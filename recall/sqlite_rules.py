@@ -14,6 +14,7 @@ from time import monotonic
 from typing import Literal
 
 from recall.evidence import EvidenceBundle, EvidenceItem
+from recall.support import QuerySupport
 
 _ISO = "YYYY-MM-DD"
 _COMPACT = "YYMMDD"
@@ -210,6 +211,8 @@ def _verify_rules(
         if checked is not None:
             items.append(checked)
     prepared = replace(bundle, items=tuple(items), cards=())
+    if prepared.items != bundle.items:
+        prepared = replace(prepared, query_support=QuerySupport())
     if not items:
         prepared = replace(
             prepared, decision="abstain", reason_code="no_verified_database_rules",
