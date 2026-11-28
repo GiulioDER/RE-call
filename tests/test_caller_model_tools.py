@@ -17,6 +17,15 @@ Invariants, and the failure each catches:
 - C9 the repair tool answers exactly as `recall repair-checks` does, phase by phase.
 - C10 the repair tool refuses duplicate JSON keys, as the CLI does.
 - C11 the two gated tools' published schemas match `tests/fixtures/mcp_caller_model_tool_schemas.json`.
+- C12 a caller's reply of an opening fence, 2,000 spaces and no closing fence is answered in under a
+  second, and fenced replies unfence as before: one read-scoped call holding the GIL for seconds
+  (CCA PERF-001).
+- C13 compiling the caller's SQL stops at the snapshot budget, and a reply over 16,000 characters
+  is refused: a statement whose compile the progress handler never interrupts (PERF-002).
+- C14 a tenant and a snapshot name are each one directory entry, and a link to the tenant's own
+  snapshot is still accepted: one tenant reaching another's directory (SEC-002).
+- C15 a snapshot root with a space on each side is read per call as startup read it: a tool that is
+  registered and then refuses every call (BUG-001).
 
 Red proof, 2026-11-28, on a Linux test host: each mutation applied alone, its test run alone,
 failing in the intended assertion, then the file restored byte for byte (sha256 checked).
@@ -39,6 +48,18 @@ failing in the intended assertion, then the file restored byte for byte (sha256 
 - M10 (C10) `_unique_keys` no longer raising: "DID NOT RAISE ToolError".
 - M11 (C11) one word of `recall_repair_checks`'s description changed: "a caller-model tool schema
   changed".
+
+Red proof for C12 to C15, 2026-11-28, on the same Linux host: each run against the code before its
+fix (`recall/sqlite_planning.py` and `recall_mcp/server_caller_model.py` as at PR head 5505183d0),
+by `cca_checks tautology verify` and again by hand, failing in the intended assertion.
+- M12 (C12) `_unfence`'s fence regex: "the fence regex backtracked on the caller's reply", 8.1 s.
+- M13 (C13) `_validate_sql` with no length cap and no deadline authorizer: "compiling the caller's
+  SQL ran past its budget", 23.6 s. With only the length cap removed (the deadline kept), the
+  padded reply came back as `sql`: `None == 'invalid_read_only_sql'`.
+- M14 (C14) `_snapshot_path` joining the raw tenant and name: `('team', 'a/x.sqlite')` returned the
+  nested path. Against the first fix, which compared the resolved name, its symlink case failed:
+  "a link to the tenant's own snapshot was refused".
+- M15 (C15) the per-call read of the unstripped root: `'snapshot_not_allowed' is None`.
 """
 
 from __future__ import annotations
@@ -47,6 +68,7 @@ import asyncio
 import os
 import json
 import sqlite3
+import time
 from contextlib import closing
 from pathlib import Path
 from types import SimpleNamespace
@@ -237,7 +259,7 @@ def test_a_wal_snapshot_missing_its_files_is_refused_untouched(tmp_path: Path) -
     assert sorted(p.name for p in path.parent.iterdir()) == before, "the check created a file"
 
 
-def _invoke(name: str, token: _Token, registry: _Registry, root: Path, monkeypatch, **kwargs: Any) -> Any:
+def _invoke(name: str, token: _Token, registry: _Registry, root: Path | str, monkeypatch, **kwargs: Any) -> Any:
     setattr_on_server(monkeypatch, "get_access_token", lambda: token)
     for key, value in {**GATES, caller_model.SNAPSHOT_ROOT_ENV: str(root)}.items():
         monkeypatch.setenv(key, value)
@@ -277,6 +299,71 @@ def test_the_sql_tool_reads_the_authorised_tenants_snapshot(tmp_path: Path, monk
     refused = json.loads(_invoke("recall_sql_plan", other, _Registry(), root, monkeypatch,
                                  snapshot="a.sqlite", phase="plan", query="q"))
     assert refused["reason_code"] == "snapshot_not_allowed", "another tenant read the caller's snapshot"
+
+
+def _fingerprint(snapshot: Path) -> str:
+    first = planning.plan_sql_prompt(_bundle(*NOTES), snapshot)
+    assert isinstance(first, planning.SQLitePlanningPrompt), first
+    return first.snapshot_fingerprint
+
+
+def test_a_degenerate_fence_is_unfenced_in_linear_time(snapshot: Path) -> None:
+    """C12."""
+    reply = "\x60\x60\x60" + " " * 2_000 + "x"
+    start = time.monotonic()
+    result = planning.validate_sql_reply(snapshot, reply, snapshot_fingerprint=_fingerprint(snapshot))
+    assert time.monotonic() - start < 1.0, "the fence regex backtracked on the caller's reply"
+    assert result.reason_code == "invalid_read_only_sql"
+    for raw, body in (("\x60\x60\x60sqlite\nSELECT 1\n\x60\x60\x60", "SELECT 1"), ("\x60\x60\x60SELECT 1\x60\x60\x60", "SELECT 1"),
+                      ("\x60\x60\x60sqlx\nSELECT 1\x60\x60\x60", "sqlx\nSELECT 1"), ("\x60" * 5, "\x60" * 5)):
+        assert planning._unfence(raw, "sql|sqlite") == body, raw
+
+
+def _cte_chain(depth: int) -> str:
+    ctes = ["c0 AS (SELECT account_id FROM account)"]
+    ctes += [f"c{i} AS NOT MATERIALIZED (SELECT x.account_id FROM c{i - 1} x, c{i - 1} y)" for i in range(1, depth + 1)]
+    return f"WITH {', '.join(ctes)} SELECT * FROM c{depth}"
+
+
+def test_compiling_the_callers_sql_is_bounded(snapshot: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """C13."""
+    monkeypatch.setattr(planning, "_BUDGET_SECONDS", 0.1, raising=False)
+    fingerprint = _fingerprint(snapshot)
+    start = time.monotonic()
+    result = planning.validate_sql_reply(snapshot, _cte_chain(15), snapshot_fingerprint=fingerprint)
+    assert time.monotonic() - start < 2.0, "compiling the caller's SQL ran past its budget"
+    assert result.reason_code == "invalid_read_only_sql"
+    padded = "SELECT 1 /*" + "x" * 16_000 + "*/"
+    assert planning.validate_sql_reply(snapshot, padded, snapshot_fingerprint=fingerprint).reason_code == "invalid_read_only_sql"
+
+
+def test_a_snapshot_name_or_tenant_must_be_one_directory_entry(tmp_path: Path) -> None:
+    """C14."""
+    root = tmp_path / "root"
+    own = _database(root / "team" / "own.sqlite")
+    _database(root / "team" / "a" / "x.sqlite")
+    assert caller_model._snapshot_path(str(root), "team", "own.sqlite") == own.resolve()
+    for tenant, name in (("team", "a/x.sqlite"), ("team/a", "x.sqlite"), (".", "team/own.sqlite"),
+                         ("team", "a/../own.sqlite")):
+        assert caller_model._snapshot_path(str(root), tenant, name) == "snapshot_not_allowed", (tenant, name)
+    try:
+        (root / "team" / "current.sqlite").symlink_to(own)
+    except OSError:
+        pytest.skip("this host cannot create symlinks without privilege")
+    assert caller_model._snapshot_path(str(root), "team", "current.sqlite") == own.resolve(), (
+        "a link to the tenant's own snapshot was refused"
+    )
+
+
+def test_a_padded_snapshot_root_is_read_as_startup_read_it(tmp_path: Path, monkeypatch) -> None:
+    """C15."""
+    root = tmp_path / "root"
+    _database(root / _CALLER / "a.sqlite")
+    monkeypatch.setattr(caller_model, "_evidence_bundle", lambda *_args: _bundle(*NOTES))
+    token = _Token([SCOPE_READ], {"tenant": _CALLER})
+    answer = json.loads(_invoke("recall_sql_plan", token, _Registry(), f" {root} ", monkeypatch,
+                                snapshot="a.sqlite", phase="plan", query="weekly accounts"))
+    assert answer.get("reason_code") is None, answer
 
 
 @pytest.mark.parametrize("name", ["recall_sql_plan", "recall_repair_checks"])

@@ -11,13 +11,15 @@ from contextlib import ExitStack
 from dataclasses import dataclass, replace
 from hashlib import sha256
 from pathlib import Path
+from time import monotonic
 from typing import TypedDict, TypeVar, cast
 
 from recall.evidence import EVIDENCE_CLOSE, EVIDENCE_OPEN, EvidenceBundle, _compact_item_payload, _encode
-from recall.sqlite_rules import _columns_pragma, _fold, _identifier, _open_snapshot, _snapshot_deadline, _verify_rules
+from recall.sqlite_rules import _BUDGET_SECONDS, _columns_pragma, _fold, _identifier, _open_snapshot, _snapshot_deadline, _verify_rules
 
 # docs/API.md states these limits; a plan over any of them is treated as malformed.
 _MAX_PLAN_CHARS = 16_000
+_MAX_SQL_CHARS = 16_000
 _MAX_TEXT_CHARS = 1_200
 _MAX_ENTRIES = 24
 _MAX_VALUES = 8
@@ -46,6 +48,7 @@ _WRITE = _DATA + (
     "a stored candidate can still be wrong for the question. If the requested meaning is "
     "materially ambiguous, output CLARIFY: and one question. Otherwise output only SQL."
 )
+_FENCE = "\x60\x60\x60"
 _READ_ACTIONS = {sqlite3.SQLITE_SELECT, sqlite3.SQLITE_READ, sqlite3.SQLITE_FUNCTION, sqlite3.SQLITE_RECURSIVE}
 _BLOCKED_FUNCTIONS = {"load_extension", "readfile", "writefile", "fts3_tokenizer"}
 _R = TypeVar("_R")
@@ -77,9 +80,14 @@ class _Plan(TypedDict):
 
 
 def _unfence(text: str, language: str) -> str:
+    # Sliced, not matched: the caller's reply reaches this, and a fence regex with `\s*` on both
+    # sides of a lazy body backtracks cubically (1,500 spaces took 3.8 s, holding the GIL).
     text = text.strip()
-    match = re.fullmatch(rf"\x60\x60\x60(?:(?:{language})\b)?\s*(.*?)\s*\x60\x60\x60", text, re.S | re.I)
-    return match[1].strip() if match else text
+    if len(text) < 2 * len(_FENCE) or not (text.startswith(_FENCE) and text.endswith(_FENCE)):
+        return text
+    body = text[len(_FENCE) : -len(_FENCE)]
+    tag = re.match(rf"(?:{language})\b", body, re.I)
+    return body[tag.end() if tag else 0 :].strip()
 
 
 def _scalar(value: object) -> bool:
@@ -226,6 +234,8 @@ def _read_authorizer(
 
 
 def _validate_sql(conn: sqlite3.Connection, raw: str, used_plan: bool) -> SQLiteQueryResult:
+    if len(raw) > _MAX_SQL_CHARS:
+        return SQLiteQueryResult(reason_code="invalid_read_only_sql", used_checked_plan=used_plan)
     if clarification := re.fullmatch(r"CLARIFY:\s*(.+)", raw.strip(), re.S | re.I):
         if clarification[1].strip():
             return SQLiteQueryResult(clarification=clarification[1].strip(), used_checked_plan=used_plan)
@@ -236,9 +246,18 @@ def _validate_sql(conn: sqlite3.Connection, raw: str, used_plan: bool) -> SQLite
         return SQLiteQueryResult(reason_code="invalid_read_only_sql", used_checked_plan=used_plan)
     if not re.match(r"(?:SELECT|WITH)\b", sql, re.I):
         return SQLiteQueryResult(reason_code="invalid_read_only_sql", used_checked_plan=used_plan)
-    conn.set_authorizer(_read_authorizer)
+    end = monotonic() + _BUDGET_SECONDS
+
+    def authorize(action: int, arg1: str | None, arg2: str | None, database: str | None, source: str | None) -> int:
+        # The progress handler never fires while a statement compiles, and a chain of CTEs that
+        # each join the previous one twice compiles for seconds; the authorizer is called throughout.
+        if monotonic() > end:
+            return sqlite3.SQLITE_DENY
+        return _read_authorizer(action, arg1, arg2, database, source)
+
+    conn.set_authorizer(authorize)
     try:
-        with _snapshot_deadline(conn):
+        with _snapshot_deadline(conn, end):
             conn.execute("EXPLAIN " + sql)
     except sqlite3.Error:
         return SQLiteQueryResult(reason_code="invalid_read_only_sql", used_checked_plan=used_plan)

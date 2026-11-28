@@ -197,9 +197,9 @@ plan, not whether every check passed. When evidence is unavailable or the
 snapshot cannot supply the schema and notes, the workflow returns a
 `reason_code` before calling the model. Callback exceptions propagate to the
 caller. Successful calls return either `sql` or a `clarification`. When the
-second reply is neither a clarification nor one read-only `SELECT` or `WITH`
-statement that compiles, the result carries `reason_code`
-`invalid_read_only_sql` and no SQL.
+second reply is longer than 16,000 characters, or is neither a clarification
+nor one read-only `SELECT` or `WITH` statement that compiles, the result
+carries `reason_code` `invalid_read_only_sql` and no SQL.
 
 A plan is also malformed when it exceeds a limit: 16,000 characters in all,
 1,200 characters for `grain` or `measure`, 24 entries in each of `fields`,

@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 from collections.abc import Mapping
 from dataclasses import asdict
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any, Literal, cast
 
 from mcp.server.mcpserver import Context
@@ -63,10 +63,14 @@ REPAIR_CHECKS_ENV = "RECALL_MCP_REPAIR_CHECKS"
 _WAL_VERSION = 2
 
 
+def _snapshot_root(env: Mapping[str, str]) -> str:
+    return env.get(SNAPSHOT_ROOT_ENV, "").strip()
+
+
 def caller_model_tools_off(env: Mapping[str, str]) -> frozenset[str]:
     """The caller-model tools this environment does not turn on. Refuses a malformed setting."""
     off: set[str] = set()
-    root = env.get(SNAPSHOT_ROOT_ENV, "").strip()
+    root = _snapshot_root(env)
     if not root:
         off.add(SQL_PLAN_TOOL)
     elif not Path(root).is_dir():
@@ -80,15 +84,28 @@ def _invalid(message: str) -> ToolError:
     return ToolError(json.dumps({"error": "invalid_arguments", "message": message}, sort_keys=True))
 
 
+def _one_entry(text: str) -> bool:
+    """Whether `text` names one directory entry, on POSIX and on Windows alike."""
+    return text not in {"", ".", ".."} and PurePosixPath(text).name == text == PureWindowsPath(text).name
+
+
 def _snapshot_path(root: str, tenant: str, name: str) -> Path | str:
     """`<root>/<tenant>/<name>` when it is a regular file inside that directory, else a reason code.
 
     A WAL database missing its `-wal` or `-shm` file is refused: opening it read-only would create
     them beside it, and this package writes no file.
     """
+    if not (_one_entry(tenant) and _one_entry(name)):
+        return "snapshot_not_allowed"
     base = confined(Path(root), tenant) if root else None
-    path = confined(base, name) if base is not None and name else None
-    if path is None or not path.is_file():
+    path = confined(base, name) if base is not None else None
+    if base is None or path is None or not path.is_file():
+        return "snapshot_not_allowed"
+    # The tenant directory is compared after resolving, so a link to another tenant's directory is
+    # refused, and so is another tenant's case spelling on Windows, where resolve() returns the case
+    # stored on disk. On macOS it keeps the caller's spelling, so there two tenants whose names
+    # differ only in case still share one directory on a case-insensitive volume.
+    if (base.parent, base.name) != (Path(root).resolve(), tenant):
         return "snapshot_not_allowed"
     with path.open("rb") as handle:
         header = handle.read(20)
@@ -212,7 +229,7 @@ def _register_caller_model_tools(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
             k: max hits to retrieve (default 5).
         """
         store = await _require(SCOPE_READ, ctx)
-        root = _runtime_env_for(_state(ctx)).get(SNAPSHOT_ROOT_ENV, "")
+        root = _snapshot_root(_runtime_env_for(_state(ctx)))
         path = await _to_thread(lambda: _snapshot_path(root, str(getattr(store, "tenant", "default")), snapshot))
         if isinstance(path, str):
             return json.dumps({"phase": phase, **asdict(SQLiteQueryResult(reason_code=path))})
