@@ -49,6 +49,7 @@ from recall_mcp.models import (
     SearchResult,
 )
 from recall_mcp.evidence_cards import register_evidence_cards
+from recall_mcp.jira_native import ISSUE_REFERENCE, native_jira_related
 from recall.decision_ledger import DecisionLedger
 from recall.observability import METRICS, get_logger
 from recall.paged_evidence import PagedDepthDecision, decide_depth, paged_evidence_enabled
@@ -64,6 +65,8 @@ from recall_mcp.factories import (
 from recall_mcp.settings import (
     jira_exact_id_base,
     jira_exact_id_source_prefix,
+    jira_issue_source,
+    jira_link_follow_enabled,
     runtime_environment,
     tenant_retrieval_environment,
 )
@@ -101,6 +104,7 @@ class _Retrieval:
     #: False when the first served hit came from another federation leg: related expansion looks
     #: the seed up in the serving store, which does not hold that leg's chunks.
     related_seed_in_store: bool = True
+    native_jira_items: tuple[TrustedHit, ...] = ()
 
 
 class _ServedDepthLedger(DecisionLedger):
@@ -168,6 +172,16 @@ def _searched_generation(store: object) -> Iterator[str]:
     yield str(getattr(store, "generation_id", "legacy"))
 
 
+def _native_jira_request(env: Mapping[str, str] | None) -> dict[str, bool]:
+    """The keyword that asks `_retrieve_trusted` for native Jira items, passed only when it is on.
+
+    Passing it only then keeps a caller-supplied `_retrieve_trusted_fn` (test doubles) on exactly
+    the call it saw before the switch existed, as the paged depth keyword does.
+    """
+    values = runtime_environment() if env is None else env
+    return {"native_jira": True} if jira_link_follow_enabled(values.get("RECALL_JIRA_LINK_FOLLOW")) else {}
+
+
 def _retrieve_trusted(
     store: PgVectorStore,
     embedder: Embedder,
@@ -188,12 +202,17 @@ def _retrieve_trusted(
     admission_factory: Callable[[RetrievalProfile], RetrievalAdmission] | None = None,
     trusted_search_fn: Callable[..., TrustedResult] | None = None,
     paged_depth: bool = False,
+    native_jira: bool = False,
 ) -> _Retrieval:
     """The guarded, instrumented retrieval shared by search and evidence assembly.
 
     The optional factories preserve the legacy service test seams while this module owns the
     retrieval execution boundary. The guards and observations stay in one implementation so
     search, evidence, graph-first, and reasoning paths cannot silently diverge.
+
+    `native_jira` asks for native Jira link expansion. Only `search_memory` and `evidence_memory`
+    pass it, because they are the callers that serve `native_jira_items`; for any other caller the
+    Voyage call would send text out and its answer would be discarded.
     """
     # Resolved here, not as parameter defaults: a default is bound when the function is defined,
     # so patching reached nothing. The reranker builder and the admission are read from the module
@@ -258,6 +277,7 @@ def _retrieve_trusted(
     request_started = time.perf_counter()
     admission_wait_ms = 0.0
     candidate_traces: list[tuple[RetrievalCandidateTrace, TrustedResult, Calibration]] = []
+    native_jira_items: tuple[TrustedHit, ...] = ()
 
     def capture_trace(
         raw: RetrievalCandidateTrace,
@@ -312,28 +332,44 @@ def _retrieve_trusted(
                         candidate_trace_callback=capture_trace if capture_candidate_trace else None,
                     )
 
+                # Both Jira routes apply only to a plain, unscoped, authorized retrieval. Holding the
+                # policy and context themselves, not a bool, keeps them typed as present below.
+                jira_access = (
+                    (security_policy, access_context)
+                    if source is None and security_policy is not None and access_context is not None
+                    and pool_k is None and effective_pre_trust_transform is None
+                    and query_vector_callback is None and not capture_candidate_trace
+                    and "://" not in query
+                    else None
+                )
                 jira_source = None
-                if (
-                    source is None and security_policy is not None and access_context is not None
-                    and getattr(store, "tenant", None) == access_context.tenant and pool_k is None
-                    and effective_pre_trust_transform is None and query_vector_callback is None
-                    and not capture_candidate_trace and "://" not in query
-                ):
+                if jira_access is not None and getattr(store, "tenant", None) == jira_access[1].tenant:
                     base = jira_exact_id_base(values.get("RECALL_JIRA_EXACT_ID_BASE_URL", ""))
                     if base:
                         keys = {key.upper() for key in _JIRA_ISSUE_KEY.findall(query)}
                         if len(keys) == 1:
                             key = next(iter(keys))
                             prefix = jira_exact_id_source_prefix(values.get("RECALL_JIRA_EXACT_ID_SOURCE_PREFIX", ""))
-                            jira_source = f"{prefix}/{key}.md" if prefix else f"{base}/browse/{key}"
+                            jira_source = jira_issue_source(base, prefix, key)
 
                 result = retrieve(jira_source if jira_source is not None else source)
+                exact_id_served = jira_source is not None
                 if jira_source is not None and (
                     result.abstained or not result.calibrated or result.staleness.stale
                     or not any(hit.verdict == "ok" for hit in result.hits)
                     or any(hit.chunk.source != jira_source for hit in result.hits)
                 ):
                     result = retrieve(source)
+                    exact_id_served = False
+                if (
+                    native_jira and jira_access is not None and not exact_id_served
+                    and jira_link_follow_enabled(values.get("RECALL_JIRA_LINK_FOLLOW"))
+                    and not ISSUE_REFERENCE.search(query)
+                ):
+                    linked, tokens = native_jira_related(store, result, *jira_access, values)
+                    native_jira_items = tuple(linked)
+                    if tokens:
+                        _log.info("native Jira Voyage usage tokens=%d", tokens)
     except RetrievalOverloaded as exc:
         METRICS.increment(
             "recall_retrieval_rejected_total", profile=profile.name, reason=exc.reason
@@ -360,6 +396,7 @@ def _retrieve_trusted(
         query_vector=timed.last_query_vector,
         candidate_trace=candidate_traces[0] if candidate_traces else None,
         paged_depth=depth_decision,
+        native_jira_items=native_jira_items,
     )
 
 
@@ -750,6 +787,7 @@ def search_memory(
         security_policy,
         access_context,
         env,
+        **_native_jira_request(env),
     )
     result, timed = retrieval.result, retrieval.timed
     route = route_query(query)
@@ -790,6 +828,12 @@ def search_memory(
             related_diagnostics.append(f"rejected_related:{related_result.rejected_count}")
         except ValueError as exc:
             related_diagnostics.append(f"related_refused:{type(exc).__name__}")
+    existing_related = {item.chunk_id for item in related_items}
+    related_items.extend(
+        _search_hit_model_fn(item, include_scores=False)
+        for item in retrieval.native_jira_items
+        if retrieval.related_seed_in_store and item.chunk.id not in existing_related
+    )
     advice = _search_advice_fn(result, hits, reasoning_available) + ELIGIBILITY_NOTE
     evidence_enabled = search_evidence_enabled(values)
     evidence = _search_evidence(result, retrieval.effective_k) if evidence_enabled else None
@@ -932,6 +976,7 @@ def evidence_memory(
         access_context,
         env,
         **({"paged_depth": True} if paged else {}),
+        **_native_jira_request(env),
     )
     result = retrieval.result
     route = route_query(query)
@@ -1021,6 +1066,12 @@ def evidence_memory(
     related_items = []
     if related_result is not None:
         related_items = [_trusted_evidence_item_model_fn(item) for item in related_result.items]
+    existing_related = {item.chunk_id for item in related_items}
+    related_items.extend(
+        _trusted_evidence_item_model_fn(item)
+        for item in retrieval.native_jira_items
+        if retrieval.related_seed_in_store and item.chunk.id not in existing_related
+    )
     return EvidenceResult(
         query=query,
         decision_state=bundle.decision_state,

@@ -163,6 +163,9 @@ def prepare_federated_execution(
         env: Mapping[str, str] | None = None,
         **kwargs: object,
     ) -> _Retrieval:
+        # Native Jira expansion goes to the control run and the primary leg only: the merge serves
+        # the primary's native items, so a secondary leg's expansion would call Voyage for nothing.
+        native = {"native_jira": True} if kwargs.get("native_jira") is True else {}
         del store, embedder, kwargs
         retrievals: dict[str, _Retrieval] = {}
         failures: dict[str, Exception] = {}
@@ -179,6 +182,7 @@ def prepare_federated_execution(
                 security_policy,
                 access_context,
                 env,
+                **native,
             )
 
         def make_leg_retriever(tenant: str) -> Callable[[str, int], TrustedResult]:
@@ -206,6 +210,7 @@ def prepare_federated_execution(
                         security_policy,
                         leg_context,
                         env,
+                        **(native if tenant == primary_tenant else {}),
                     )
                 except Exception as exc:  # BROAD-CATCH: fail-closed
                     # federate() omits a failed leg; the primary's own error is re-raised below
