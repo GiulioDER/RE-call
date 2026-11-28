@@ -106,7 +106,24 @@ def test_an_anchor_found_zero_times_is_a_problem(root: Path) -> None:
 
 def test_an_anchor_outside_its_symbol_is_a_problem(root: Path) -> None:
     problems = _problems(root, find="    marker_two = 2", replace="    marker_two = 0")
-    assert any("outside" in p and "first" in p for p in problems)
+    assert any("outside symbol first" in p for p in problems)
+
+
+def test_an_anchor_running_past_its_symbol_is_a_problem(root: Path) -> None:
+    """Red proof: dropping the `last_line not in span` check in `_anchor_problems` fails this."""
+    problems = _problems(
+        root,
+        find="    return x + marker_one\n\n\n@functools.cache",
+        replace="    return x\n\n\n@functools.cache",
+    )
+    assert any("outside symbol first" in p for p in problems)
+
+
+def test_an_unparsable_target_is_a_problem(root: Path) -> None:
+    """Red proof: removing the `except` around `symbol_span` in `_anchor_problems` fails this."""
+    (root / "pkg" / "mod.py").write_text("def first(:\n    marker_one = 1\n", encoding="utf-8")
+    problems = _problems(root)
+    assert any("cannot be parsed" in p and p.startswith("first-adds-one") for p in problems)
 
 
 def test_a_bare_test_file_is_refused(root: Path) -> None:

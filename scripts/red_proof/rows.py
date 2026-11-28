@@ -129,12 +129,20 @@ def _anchor_problems(row: Row, root: Path) -> list[str]:
     count = data.count(needle)
     if count != 1:
         return [f"{row.id}: anchor found {count} times in {row.target}, expected exactly once"]
-    span = symbol_span(data.decode("utf-8"), row.symbol)
+    try:
+        span = symbol_span(data.decode("utf-8"), row.symbol)
+    except (SyntaxError, UnicodeDecodeError) as error:
+        return [f"{row.id}: target {row.target} cannot be parsed: {error}"]
     if span is None:
         return [f"{row.id}: symbol {row.symbol} not found in {row.target}"]
-    line = data[: data.index(needle)].count(b"\n") + 1
-    if line not in span:
-        return [f"{row.id}: anchor at line {line} is outside symbol {row.symbol} ({span.start} to {span.stop - 1})"]
+    start = data.index(needle)
+    first_line = data[:start].count(b"\n") + 1
+    last_line = first_line + needle.count(b"\n")
+    if first_line not in span or last_line not in span:
+        return [
+            f"{row.id}: anchor at lines {first_line} to {last_line} is outside symbol "
+            f"{row.symbol} ({span.start} to {span.stop - 1})"
+        ]
     return []
 
 
