@@ -226,6 +226,22 @@ proceed, but no checkpoint can move past the workflow's read, so the WAL file
 grows and a `FULL`, `RESTART` or `TRUNCATE` checkpoint waits. Use a copy of the
 database that no process writes to.
 
+A caller that is itself the model can run the same workflow one turn at a time,
+with no callback and no transaction held between turns:
+`plan_sql_prompt(bundle, snapshot)` returns the first turn's `system` and `user`
+messages with an `evidence_digest` and a `snapshot_fingerprint`;
+`write_sql_prompt(bundle, snapshot, plan, evidence_digest=..., snapshot_fingerprint=..., code_fields=...)`
+checks the plan reply and returns the second turn; and
+`validate_sql_reply(snapshot, reply, snapshot_fingerprint=..., used_checked_plan=...)`
+returns the `SQLiteQueryResult`. The prompts are the ones the callback form sends.
+Each call opens its own read transaction, so the digest and fingerprint are what
+connect them: `write_sql_prompt` returns `reason_code` `evidence_changed` when the
+question, schema, verified notes or index generation differ from the first turn's,
+and both later calls return `snapshot_changed` when the database or its `-wal` file
+changed in size or modification time. That detects a change; it does not prove
+that two reads saw one state, so the advice above to use an unwritten copy holds.
+The `recall_sql_plan` MCP tool serves this form.
+
 ### Verified fix selection
 
 `recall records --repo owner/name --select-fix request.json` takes an explicit shortlist
@@ -344,6 +360,10 @@ invocation. Text fields are limited to 4096 characters and the failed edit to 65
 Unknown fields, duplicate JSON keys, wrong-role choices and mismatched observations
 are rejected.
 
+The `recall_repair_checks` MCP tool takes the same three documents as JSON text
+arguments (`request`, `selection`, `observations`) with a `phase`, and returns the
+same JSON the CLI prints. A refused input is a tool error, `invalid_arguments`.
+
 ## MCP
 
 ### Health endpoints
@@ -437,6 +457,8 @@ the same drift test diffs this table against the `@mcp.tool` registrations:
 | `recall_inventory` | List sources with their content SHA-256. Generation storage hashes source bytes. Legacy storage hashes Markdown as UTF-8 after BOM removal, universal-newline normalization and NUL removal; other files use raw bytes. These digests differ from indexing fingerprints. Hosted hooks upload normalized Markdown to agree with both backends. Not in the `read` or `search` presets. |
 | `recall_resolve_reference` | Before writing `supersedes:` into a memo file, ask which memo a reference names, by search's own rule: `resolved` (with `write`, the shortest form that names it alone), `ambiguous` (several memos share the name; write the one meant with its folder, from `candidates`), `dangling` or `self`. With a source security policy it resolves among the sources the caller may read. Writes nothing. `recall_index` also lists, in `ambiguous_references`, every stored reference that names more than one memo. This receipt omits the advisory when source policy is configured. Use `recall_resolve_reference` for an individual reference. |
 | `recall_stats` | Report counters and operational state. |
+| `recall_sql_plan` | Registered only when `RECALL_SQLITE_SNAPSHOT_ROOT` names a directory. Writes read-only SQLite SQL from trusted field notes with the calling agent as the model, in three calls: `plan` (returns the planning prompt), `write` (checks the agent's plan in the snapshot, returns the SQL prompt) and `validate` (compiles the agent's SQL under a read-only authorizer). No state is kept between calls; see [Snapshot-checked SQL planning](#snapshot-checked-sql-planning). `snapshot` is a file name inside `<root>/<tenant>/`; anything else is refused as `snapshot_not_allowed`, and a WAL database missing its `-wal` or `-shm` file as `snapshot_wal_files_missing`, since opening it would create them. The agent receives the schema of every ordinary table, up to three verified notes, and for the `code_fields` it names up to three stored values each. The server never runs the SQL. Scope `recall:read`. |
+| `recall_repair_checks` | Registered only when `RECALL_MCP_REPAIR_CHECKS` is on. The three phases of `recall repair-checks` (see [Repair check selection](#repair-check-selection)) with the calling agent as the selector: inputs are the CLI's JSON documents as text, outputs are its JSON. Reads no store or file. Scope `recall:read`. |
 | `recall_remember` | Assistant surface (`RECALL_ASSISTANT_MEMOS` names a memo folder inside `RECALL_INDEX_ROOT`): write ONE fact as one memo, with `valid_from`, `valid_until`, `supersedes` (only a memo the assistant wrote: of this folder by its memo id, or of another assistant's memo folder under the same `RECALL_INDEX_ROOT` by the id search names it by, such as `agent-b/note-0001`; written into the memo as the target's path under the index root) and an optional structured `fact`, and, on a lite store, index it before returning `{memo_id}` (on PostgreSQL the memo is left to the next build of the corpus, a receipt says `index_state` `pending`, and `settle` reads only what the served generation holds; a legacy call raises if indexing fails; with a receipt the failure is reported as `index_state`, see [Memo corrections](MEMO_CORRECTIONS.md)). Optional `request_id`, `expected_revision` and `include_receipt` provide recoverable corrections as described below. With `include_receipt` and a `fact`, the receipt's `fact_key` names the fact's key, its `state` (`current`, `contested`, `not_in_force`, `not_single_valued` or `unchecked`), the values `in_force` with their memos, and the `proposals` rule `deterministic.stated_key_successor` makes (each `requires_review`): of the memos stating one single-valued key, each supersedes the one of the latest earlier `valid_from`, whatever the value. Optional `settle` writes that proposal into the new memo as its `supersedes`, when the operator has set `RECALL_ASSISTANT_SETTLE_SUCCESSORS` (otherwise the call is refused): only when the writer named no `supersedes`, the caller has the read scope, no source security policy is configured, the memo is dated, RE-call's predicate table calls the predicate single-valued (spaces and hyphens in it read as underscores, so `phone number` is the table's `phone_number`), the one earlier memo it would supersede is the only memo holding the key, and that memo is an assistant memo file with no successor yet, indexed or not. The answer's `settle` is `{"settled": <memo id>}`, `{"settled": null}` (nothing to settle) or `{"declined": <reason>}` (`writer_named_supersedes`, `no_fact`, `unchecked`, `invalid`, `not_single_in_table`, `not_single_valued`, `undated`, `several_older_memos`, `other_memos_hold_key`, `not_assistant_memo`, `target_has_successor`, `target_missing`), and a declined call is written without the edge. Each settled memo is listed under `settled` in the folder's authorship ledger. With the surface on, `recall_search`, `recall_evidence`, `recall_current_facts` and `recall_apply_fact` answer in a compact view naming each hit by its memo id; the `assistant` preset serves exactly these six tools. Unset, none of this is registered. Scope `recall:write`. |
 | `recall_forget_memo` | Assistant surface: forget one memo of the memo folder by its id, retracting the facts whose only evidence it was and erasing their values from the fact ledger, then delete its file. `{deleted: 0}` for an id that names no memo there. Scope `recall:forget`. |
 
