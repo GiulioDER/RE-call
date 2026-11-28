@@ -910,6 +910,12 @@ def _cmd_search(args: argparse.Namespace) -> None:
         scope = _search_scope(args)
     except ValueError as exc:
         raise SystemExit(f"recall search: {exc}") from exc
+    # Also before the embedder: the MCP server refuses a bad judge setting at startup, and the CLI
+    # must refuse it as a message before a model load, not as a traceback after the search.
+    try:
+        judge = resolve_answerability_judge(os.environ)
+    except ValueError as exc:
+        raise SystemExit(f"recall search: {exc}") from exc
     embedder = _make_embedder(_lite_read_embedder(args, "search"))
     # ⚠️ Deliberately NOT `load_for(embedder.name)`, and a bug audit talked me into that once.
     #
@@ -977,7 +983,6 @@ def _cmd_search(args: argparse.Namespace) -> None:
             )
         except TrustRefusal as exc:
             raise SystemExit(refusal_message(exc)) from exc
-        judge = resolve_answerability_judge(os.environ)
         if sqlite_snapshot is not None:
             _print_evidence(
                 result, max_items=args.k, document_mode=args.expand_documents,

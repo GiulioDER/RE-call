@@ -6,8 +6,10 @@ hit's verdict, the abstention decision or what is citable.
 The request, the system prompt, the evidence payload shape and the strict parser are the
 configuration measured on 2026-11-28 over 175 Gauntlet near-miss questions (DeepSeek V4 Pro 0813 by
 verdict, separability 0.928 against Opus 5.5's 0.936, about USD 0.0023 and 1.4 s median per
-question). They are kept byte-identical to that measurement, because the numbers hold for this
-prompt and parser only. Every surface fills the payload from the evidence bundle it cites
+question). Source: recall-lab `research/preregistrations/2026-11-27-as0-luna-deepseek-judges.md`,
+result section (commit 2787ac36), with the per-question rows in `research/results/as0-ld/`. They
+are kept byte-identical to that measurement, because the numbers hold for this prompt and parser
+only. Every surface fills the payload from the evidence bundle it cites
 (`bundle_evidence`), so one query is judged on the same bytes by every tool. The verdict is used,
 never the raw confidence: this model reports confidence in its own verdict
 (`stated: false, confidence: 99`), not the probability the prompt asks for.
@@ -20,10 +22,16 @@ import threading
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
+from typing import TypedDict
 from urllib import request
 
 from recall._env import strict_bool
-from recall.answer_provider import _OPENER, CallRateGate, configure_call_rate
+from recall.answer_provider import (
+    NO_REDIRECT_OPENER,
+    OPENROUTER_BASE_URL,
+    CallRateGate,
+    configure_call_rate,
+)
 from recall.errors import RecallError
 from recall.evidence import EvidenceBundle, EvidenceItem, EvidencePolicy, build_evidence_bundle
 from recall.observability import get_logger
@@ -32,9 +40,25 @@ from recall.types import TrustedResult
 
 _log = get_logger("answerability")
 
+__all__ = [
+    "DEFAULT_CALLS_PER_MIN",
+    "ENABLE_VARIABLE",
+    "MODEL",
+    "RATE_VARIABLE",
+    "TIMEOUT_SECONDS",
+    "AnswerabilityRateLimited",
+    "JudgeEvidence",
+    "Transport",
+    "bundle_evidence",
+    "judge_query_support",
+    "judged",
+    "judged_bundle",
+    "resolve_answerability_judge",
+]
+
 ENABLE_VARIABLE = "RECALL_ANSWERABILITY_JUDGE"
 MODEL = "deepseek/deepseek-v4-pro-0813"
-ENDPOINT = "https://openrouter.ai/api/v1/chat/completions"
+ENDPOINT = f"{OPENROUTER_BASE_URL}/chat/completions"
 #: Reasoning tokens count against `max_tokens`, so a smaller budget truncates the verdict.
 MAX_TOKENS = 8000
 #: The measurement allowed up to three calls until the strict parser accepted one.
@@ -61,6 +85,14 @@ rule to a stated date). Something the evidence only mentions, implies or leaves 
 count. Return ONLY a JSON object: {"stated": boolean, "confidence": integer from 0 to 100}, where
 confidence is the probability that the evidence states the answer."""
 
+class JudgeEvidence(TypedDict):
+    """One cited passage, as the judge reads it."""
+
+    chunk_id: str
+    source: str
+    text: str
+
+
 #: One chat completion: (system, user, timeout in seconds) to the assistant's text.
 Transport = Callable[[str, str, float], str]
 
@@ -73,7 +105,7 @@ _RATE_GATE = CallRateGate(RATE_VARIABLE, "answerability judge", AnswerabilityRat
 _IN_FLIGHT = threading.BoundedSemaphore(MAX_CONCURRENT_CALLS)
 
 
-def parse_json_object(text: str) -> dict:
+def parse_json_object(text: str) -> dict[str, object]:
     start, end = text.find("{"), text.rfind("}")
     if start < 0 or end <= start:
         raise ValueError("no JSON object")
@@ -94,10 +126,10 @@ def parse_judge(text: str) -> tuple[bool, float]:
     return stated, float(conf)
 
 
-def evidence_payload(question: str, chunks: list[dict]) -> str:
-    return json.dumps({"question": question,
-                       "evidence": [{"chunk_id": c["chunk_id"], "source": c["source"], "text": c["text"]}
-                                    for c in chunks]}, ensure_ascii=False)
+def evidence_payload(question: str, chunks: Sequence[JudgeEvidence]) -> str:
+    evidence = [{"chunk_id": c["chunk_id"], "source": c["source"], "text": c["text"]}
+                for c in chunks]
+    return json.dumps({"question": question, "evidence": evidence}, ensure_ascii=False)
 
 
 def openrouter_transport(api_key: str) -> Transport:
@@ -106,14 +138,15 @@ def openrouter_transport(api_key: str) -> Transport:
         # Debited before the call, so a refusal costs nothing.
         _RATE_GATE.take()
         body = {"model": MODEL, "temperature": 0, "max_tokens": MAX_TOKENS,
-                "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
+                "messages": [{"role": "system", "content": system},
+                             {"role": "user", "content": user}],
                 "usage": {"include": True}, "reasoning": {"enabled": True}}
         req = request.Request(ENDPOINT, data=json.dumps(body).encode("utf-8"), method="POST",
                               headers={"Content-Type": "application/json"})
         # Unredirected as well as sent through the no-redirect opener: a 30x never carries the key.
         req.add_unredirected_header("Authorization", f"Bearer {api_key}")
         deadline = time.monotonic() + timeout
-        with _OPENER.open(req, timeout=timeout) as response:
+        with NO_REDIRECT_OPENER.open(req, timeout=timeout) as response:
             data = json.loads(_read_by(response, deadline).decode("utf-8"))
         return str(data["choices"][0]["message"].get("content") or "")
 
@@ -145,7 +178,9 @@ def resolve_answerability_judge(env: Mapping[str, str]) -> Transport | None:
     return openrouter_transport(api_key)
 
 
-def judge_query_support(query: str, evidence: list[dict], transport: Transport) -> QuerySupport:
+def judge_query_support(
+    query: str, evidence: Sequence[JudgeEvidence], transport: Transport
+) -> QuerySupport:
     """Judge `evidence` (chunk_id, source, text) as cited; with none, nothing is sent.
 
     `failed` when a call raises (the rate ceiling included), when `TIMEOUT_SECONDS` pass with no
@@ -154,7 +189,8 @@ def judge_query_support(query: str, evidence: list[dict], transport: Transport) 
     if not evidence:
         return QuerySupport()
     if not _IN_FLIGHT.acquire(blocking=False):
-        _log.warning("Answerability judge skipped: %d calls already in flight", MAX_CONCURRENT_CALLS)
+        _log.warning("Answerability judge skipped: %d calls already in flight",
+                     MAX_CONCURRENT_CALLS)
         return QuerySupport(status="failed", method="llm_judge", model=MODEL)
     outcome: list[QuerySupport | BaseException] = []
 
@@ -183,24 +219,27 @@ def _judge(user: str, transport: Transport) -> QuerySupport:
     for _ in range(ATTEMPTS):
         remaining = deadline - time.monotonic()
         if remaining <= 0:
-            _log.warning("Answerability judge gave no parsable reply within %.0f s", TIMEOUT_SECONDS)
+            _log.warning("Answerability judge gave no parsable reply within %.0f s",
+                         TIMEOUT_SECONDS)
             return QuerySupport(status="failed", method="llm_judge", model=MODEL)
         try:
             text = transport(JUDGE_SYSTEM, user, remaining)
-        except Exception as exc:  # BROAD-CATCH: error-translation, a transport fault becomes `failed`, never a verdict
+        except Exception as exc:  # BROAD-CATCH: error-translation, a fault is never a verdict
             _log.warning("Answerability judge call failed (%s)", type(exc).__name__)
             return QuerySupport(status="failed", method="llm_judge", model=MODEL)
         try:
             stated, _confidence = parse_judge(text)
-        except (ValueError, KeyError, TypeError):
+        except (ValueError, KeyError, TypeError, RecursionError):
             continue
-        return QuerySupport(status="stated" if stated else "not_stated", method="llm_judge", model=MODEL)
+        return QuerySupport(status="stated" if stated else "not_stated",
+                            method="llm_judge", model=MODEL)
     return QuerySupport(status="unparsed", method="llm_judge", model=MODEL)
 
 
-def bundle_evidence(items: Sequence[EvidenceItem]) -> list[dict]:
+def bundle_evidence(items: Sequence[EvidenceItem]) -> list[JudgeEvidence]:
     """The judge's evidence: exactly the items a bundle cites, with the source label it shows."""
-    return [{"chunk_id": item.chunk_id, "source": item.source, "text": item.text} for item in items]
+    return [JudgeEvidence(chunk_id=item.chunk_id, source=item.source, text=item.text)
+            for item in items]
 
 
 def judged(result: TrustedResult, max_items: int, transport: Transport | None) -> TrustedResult:
@@ -212,7 +251,9 @@ def judged(result: TrustedResult, max_items: int, transport: Transport | None) -
     return replace(result, query_support=support)
 
 
-def judged_bundle(bundle: EvidenceBundle, query: str, transport: Transport | None) -> EvidenceBundle:
+def judged_bundle(
+    bundle: EvidenceBundle, query: str, transport: Transport | None
+) -> EvidenceBundle:
     """`bundle` with exactly its own items judged, or unchanged when the judge is off."""
     if transport is None:
         return bundle

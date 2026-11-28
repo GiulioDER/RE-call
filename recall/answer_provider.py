@@ -31,6 +31,8 @@ ANSWER_PROMPT_DIGEST = hashlib.sha256(b"recall-answer-provider-v2").hexdigest()
 #: `.env.example` went on calling it the only bound on paid calls.
 DEFAULT_ANSWER_CALLS_PER_MIN = 30.0
 
+OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
+
 #: Disables the ceiling. A word, not a number: `0` reads as both "no limit" and "nothing
 #: allowed", and in a spend control that ambiguity is how a cap gets removed by mistake.
 ANSWER_RATE_OFF = "off"
@@ -336,7 +338,7 @@ def resolve_answer_provider(
             "RECALL_REASONING_ANSWER_MODEL is required when the answer provider is enabled"
         )
     default_base_url = (
-        "http://127.0.0.1:11434/v1" if provider == "ollama" else "https://openrouter.ai/api/v1"
+        "http://127.0.0.1:11434/v1" if provider == "ollama" else OPENROUTER_BASE_URL
     )
     base_url = source.get("RECALL_REASONING_ANSWER_BASE_URL", default_base_url).strip()
     parsed = urlparse(base_url)
@@ -513,7 +515,7 @@ class _NoRedirect(request.HTTPRedirectHandler):
         return None
 
 
-_OPENER = request.build_opener(_NoRedirect)
+NO_REDIRECT_OPENER = request.build_opener(_NoRedirect)
 
 
 class _OpenRouterClient:
@@ -551,7 +553,7 @@ class _OpenRouterClient:
             },
             method="POST",
         )
-        with _OPENER.open(req, timeout=self.timeout) as response:
+        with NO_REDIRECT_OPENER.open(req, timeout=self.timeout) as response:
             raw = json.loads(response.read().decode("utf-8"))
         choices = raw.get("choices") or []
         first = choices[0] if choices else {}
@@ -568,6 +570,8 @@ class _OpenRouterClient:
 
 __all__ = [
     "AnswerRateLimited",
+    "NO_REDIRECT_OPENER",
+    "OPENROUTER_BASE_URL",
     "OllamaAnswerProvider",
     "OpenRouterAnswerProvider",
     "resolve_answer_profile",

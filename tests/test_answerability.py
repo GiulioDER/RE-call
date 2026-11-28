@@ -26,6 +26,14 @@ Invariants and the failure each one catches:
   after the deadline (CCA FA-1-1, FA-2-1).
 - A14 the search waits no longer than the deadline for a call stuck anywhere, and the call keeps
   its in-flight slot until it ends (CCA FA-2-2).
+- A15 a reply nested past the recursion limit is unparsed, not an error (CCA STAKES-004).
+- A16 `recall search` refuses a bad judge setting as a message before the embedder loads (CCA
+  ENV-001).
+- A17 `recall search` sends its citable evidence to the judge and prints the verdict (CCA
+  CODE-008).
+- A18 to A20 guard the fix audit repairs: one OPENROUTER_BASE_URL, every imported name public,
+  and no false claim about the opener (CCA FA-1-1, FA-1-3, FA-1-2).
+- A21 the agent SDK refuses a bad judge setting at construction (CCA ENV-001, BUG-003).
 
 Red proof, 2026-11-28, on the remote test host, each mutation applied alone to `recall/answerability.py` or the named
 file, then reverted; every test below failed in its own assertion:
@@ -98,7 +106,7 @@ class _Opener:
 def opener(monkeypatch):
     def install(*replies):
         fake = _Opener(*replies)
-        monkeypatch.setattr(answerability, "_OPENER", fake)
+        monkeypatch.setattr(answerability, "NO_REDIRECT_OPENER", fake)
         return fake
     return install
 
@@ -361,3 +369,138 @@ def test_a12_the_cli_judges_what_it_prints(opener, capsys) -> None:
         "the CLI judged passages it did not print"
     )
     assert printed["bundle"]["query_support"]["status"] == "stated"
+
+
+def test_a15_a_reply_nested_past_the_recursion_limit_is_unparsed(opener) -> None:
+    """STAKES-004 (CCA deferred run 20261128T130601Z): a reply whose JSON nests deeper than the
+    recursion limit is an attempt the strict parser refused, not an error that fails the search.
+    """
+    nested = '{"stated": ' + "[" * 200000 + "]" * 200000 + "}"
+    opener(nested, nested, nested)
+    assert _judge(["ok"]).status == "unparsed", "a deeply nested reply escaped the parse loop"
+
+
+def _cli_args(**overrides):
+    import argparse
+
+    values = dict(query="q?", folder=None, facet=None, embedder="hashing",
+                  dsn="postgresql://u:p@127.0.0.1:1/recall", table="chunks", tenant="default",
+                  _runtime_route=None, k=5, locale=None, evidence=False, expand_documents=False)
+    values.update(overrides)
+    return argparse.Namespace(**values)
+
+
+def test_a16_recall_search_refuses_a_bad_judge_setting_before_loading(monkeypatch) -> None:
+    """ENV-001 (CCA deferred run 20261128T130601Z): `recall search` with the judge on and no key
+    ends with a "recall search:" message before the embedder loads, as the MCP server refuses
+    the same setting at startup, instead of a traceback after the search.
+    """
+    from recall.cli_commands import index_search
+    from tests.test_wizard_cca_hunt2_cli import _quiet_environment, _reached
+
+    _quiet_environment(monkeypatch)
+    monkeypatch.setenv("RECALL_ANSWERABILITY_JUDGE", "1")
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    monkeypatch.setattr(index_search, "_make_embedder", _reached("the embedder"))
+    with pytest.raises(SystemExit) as caught:
+        index_search._cmd_search(_cli_args())
+    message = str(caught.value.code)
+    assert message.startswith("recall search:") and "OPENROUTER_API_KEY" in message, message
+
+
+class _CliStore:
+    generation_id = "gen-7"
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc) -> bool:
+        return False
+
+    def check_schema(self) -> None:
+        return None
+
+
+def test_a17_recall_search_judges_its_listing(opener, monkeypatch, capsys) -> None:
+    """CODE-008 (CCA deferred run 20261128T130601Z): `recall search` with the judge on sends its
+    citable evidence to the judge once and prints the verdict in the listing.
+    """
+    from recall.cli_commands import index_search
+    from tests.test_wizard_cca_hunt2_cli import _quiet_environment
+
+    _quiet_environment(monkeypatch)
+    for name, value in ON.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setattr(index_search, "_make_embedder",
+                        lambda *_a, **_k: test_search_evidence._Embedder())
+    monkeypatch.setattr(index_search, "open_legacy_store", lambda *_a, **_k: _CliStore())
+    monkeypatch.setattr(index_search, "_cli_trust", lambda *_a, **_k: (None, None))
+    monkeypatch.setattr(index_search, "load_source_policy", lambda *_a, **_k: None)
+    monkeypatch.setattr(index_search, "_lite_search_environment", lambda *_a, **_k: None)
+    monkeypatch.setattr(index_search, "trusted_search",
+                        lambda *_a, **_k: _result(["ok", "ok"]))
+    fake = opener('{"stated": true, "confidence": 90}')
+    index_search._cmd_search(_cli_args())
+    assert len(fake.bodies) == 1, "recall search did not send its evidence to the judge"
+    assert "query support: stated" in capsys.readouterr().out
+
+
+def _module_tree(path: str):
+    import ast
+    from pathlib import Path
+
+    return ast.parse((Path(__file__).resolve().parents[1] / path).read_text(encoding="utf-8"))
+
+
+def test_a18_the_openrouter_base_url_has_one_definition() -> None:
+    """FA-1-1 (CCA deferred run 20261128T130601Z, fix audit pass 1): `OPENROUTER_BASE_URL` is
+    assigned in `recall/answer_provider.py` only; `recall/setup.py` imports it, so the setup
+    wizard, the answer provider and the judge cannot drift to different endpoints.
+    """
+    import ast
+
+    for path in ("recall/setup.py", "recall/answerability.py"):
+        assigned = [node for node in ast.walk(_module_tree(path)) if isinstance(node, ast.Assign)
+                    and any(getattr(target, "id", None) == "OPENROUTER_BASE_URL"
+                            for target in node.targets)]
+        assert assigned == [], f"{path} defines its own OPENROUTER_BASE_URL"
+
+
+def test_a19_every_name_imported_from_the_judge_is_public() -> None:
+    """FA-1-3 (CCA deferred run 20261128T130601Z, fix audit pass 1): each name another package
+    imports from `recall.answerability` is in its `__all__`, the public surface it declares.
+    """
+    import ast
+
+    imported = {alias.name for path in ("recall_mcp/settings.py", "recall_mcp/retrieval.py",
+                                        "recall/cli_commands/index_search.py")
+                for node in ast.walk(_module_tree(path))
+                if isinstance(node, ast.ImportFrom) and node.module == "recall.answerability"
+                for alias in node.names}
+    assert imported, "no module imports from recall.answerability, so nothing was checked"
+    assert imported <= set(answerability.__all__), imported - set(answerability.__all__)
+
+
+def test_a20_no_comment_claims_one_opener_serves_every_openrouter_caller() -> None:
+    """FA-1-2 (CCA deferred run 20261128T130601Z, fix audit pass 1). A prose guard, not a
+    behaviour test: the opener comment claimed every OpenRouter caller in the package used it,
+    while `recall/compiled_graph/provider.py` keeps its own, so the claim was deleted, and this
+    keeps that false invariant from returning to `recall/answer_provider.py`.
+    """
+    from pathlib import Path
+
+    source = (Path(__file__).resolve().parents[1] / "recall/answer_provider.py").read_text(
+        encoding="utf-8")
+    assert "Every OpenRouter caller" not in source, "the false opener invariant is back"
+
+
+def test_a21_recall_agent_memory_refuses_a_bad_judge_setting_at_construction() -> None:
+    """ENV-001 and its merged BUG-003 (CCA deferred run 20261128T130601Z, architect REVISE):
+    the agent SDK's `RecallAgentMemory` refuses the judge on without a key when it is built, as
+    the MCP server does at startup, instead of raising a raw ValueError from inside a search.
+    """
+    from recall_agent.memory import RecallAgentMemory
+
+    with pytest.raises(ValueError, match="OPENROUTER_API_KEY"):
+        # A stand-in store, not a PgVectorStore: construction never queries it.
+        RecallAgentMemory(store=_CliStore(), env={"RECALL_ANSWERABILITY_JUDGE": "1"})  # type: ignore[arg-type]
