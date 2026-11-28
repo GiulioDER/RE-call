@@ -564,8 +564,8 @@ without a report; its calibration ID is retained only when all merged diagnostic
 fit. Read from the store, a report with inconsistent counts, rates, measurement states or
 provisional warnings is an `unavailable` diagnostic and does not change evidence admission;
 decoding a reasoning response whose diagnostics are inconsistent (a report that disagrees with its
-status, or coverage naming another calibration than the response) raises
-`EvidenceValidationError`.
+status, coverage naming another calibration than the response, or a judged `query_support` on a
+bundle with no items) raises `EvidenceValidationError`.
 
 Search and evidence responses add `query_support` and `calibration_coverage`. Existing
 `decision_state`, `decision`, `abstained`, verdicts, confidence and citation eligibility retain
@@ -579,9 +579,12 @@ null, on certified, degraded and empty results alike. With `RECALL_ANSWERABILITY
 judge reads the passages the response cites and `status` is its verdict, `stated` or `not_stated`,
 or `failed` (the call raised, timed out or was refused by the judge's limits) or `unparsed` (no
 reply passed the strict parser) when it gave none; `method` is `llm_judge` and `model` names the
-judge's model exactly when `status` is not `not_checked`. A verdict is advisory: it never changes
-verdicts, abstention or what is citable, and it checks no claim, so callers establish support for
-each claim whatever it says. `validate_answer` still checks structure and citation identity only.
+judge's model exactly when `status` is not `not_checked`. A verdict covers exactly the passages
+the judge read: a bundle or result that cites other passages (another evidence policy, retrieval
+expansion, proof repair, a SQLite snapshot rule check) or none reports `not_checked`. A verdict is
+advisory: it never changes verdicts, abstention or what is citable, and it checks no claim, so
+callers establish support for each claim whatever it says. `validate_answer` still checks structure
+and citation identity only.
 
 `calibration_coverage` contains the selected `calibration_id`, a `status`, a `method` and a
 `report`. When available, `method` is `synthetic_corpus_probes` and `report` preserves the stored

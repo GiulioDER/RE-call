@@ -72,6 +72,11 @@ passed there, so it was proved against the fix instead, each mutation applied al
   replaced by `False`: "a repair that added nothing lost the verdict".
 - A25 the `prepared.items != bundle.items` test in `recall/sqlite_rules.py::_verify_rules` replaced
   by `True`: "a check that kept every item lost the verdict".
+
+A25's last assertion, an abstaining check, never ran on `95f836959`, which failed earlier in the
+test, so it was proved alone (CCA DOC-003, run 20261128T203053Z): the same test in
+`_verify_rules` narrowed to `prepared.items != bundle.items and items` failed with "an abstaining
+check kept the verdict".
 """
 
 from __future__ import annotations
