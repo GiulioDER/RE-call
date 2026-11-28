@@ -55,6 +55,8 @@ def _verdicts(junit_xml: str) -> dict[tuple[str, str], tuple[str, str]]:
 
 
 def classify(junit_xml: str, nodes: tuple[str, ...], expect: str) -> tuple[Status, str]:
+    if not nodes:
+        return Status.INCONCLUSIVE, "no nodes were listed, so nothing was proven"
     prefixes = _MESSAGE_PREFIXES.get(expect)
     if prefixes is None:
         return Status.INCONCLUSIVE, f"unknown expect {expect!r}"
@@ -84,6 +86,8 @@ def classify(junit_xml: str, nodes: tuple[str, ...], expect: str) -> tuple[Statu
 
 
 def baseline_green(junit_xml: str, nodes: tuple[str, ...]) -> tuple[bool, str]:
+    if not nodes:
+        return False, "no nodes were listed, so nothing was proven"
     try:
         verdicts = _verdicts(junit_xml)
         keys = [junit_key(node) for node in nodes]

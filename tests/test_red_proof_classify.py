@@ -23,6 +23,15 @@ failure before error. `test_all_nodes_failing_with_assertion_error_is_killed`: `
 `test_an_unknown_expect_is_inconclusive_and_never_raises`: unknown expect fell back to `"assert "`.
 `test_a_node_id_without_a_separator_is_inconclusive_and_never_raises`: the `not rest` check in
 `junit_key` removed (the reason no longer names the node).
+
+Fix round 2, recorded 2026-11-28, same method:
+`test_a_duplicate_testcase_in_either_order_is_inconclusive[False]`: `_verdicts` first duplicate wins,
+`assert KILLED is INCONCLUSIVE`. `test_an_empty_node_list_is_never_killed`: the `not nodes` guard
+removed from `classify`, `assert KILLED is INCONCLUSIVE`. `test_an_empty_node_list_is_never_baseline_green`:
+the guard removed from `baseline_green`, `assert True is False`.
+`test_a_node_id_without_a_separator_is_inconclusive_and_never_raises`: `ValueError` removed from the
+except tuple of `classify`, the test fails with `ValueError: tests/test_x.py is not a node id` raised
+out of `classify` (the never raises property itself).
 """
 
 from __future__ import annotations
@@ -183,3 +192,15 @@ def test_an_unknown_expect_is_inconclusive_and_never_raises():
 
 def test_assert_prefix_needs_its_trailing_space():
     assert classify(one(failure("assertion failed oddly")), (NODE,), "assertion")[0] is Status.INCONCLUSIVE
+
+
+def test_an_empty_node_list_is_never_killed():
+    status, reason = classify(one(failure("assert 1 == 2")), (), "assertion")
+    assert status is Status.INCONCLUSIVE
+    assert "no nodes" in reason
+
+
+def test_an_empty_node_list_is_never_baseline_green():
+    ok, reason = baseline_green(one(""), ())
+    assert ok is False
+    assert "no nodes" in reason
