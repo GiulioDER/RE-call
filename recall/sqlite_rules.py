@@ -231,7 +231,8 @@ def verify_sqlite_rules(
     cleared, and a bundle left with no item abstains with
     ``reason_code="no_verified_database_rules"``. Column scans share a two-second budget; a note
     whose scan runs past it gets ``unverified_format`` and is dropped from the bundle, rather than
-    raising.
+    raising. A bundle whose items the check changed or dropped reports ``query_support`` as
+    ``not_checked``: a judge's verdict covers only the passages it read.
 
     Raises:
         sqlite3.Error: the snapshot cannot be opened or read, including when a writer holds it
