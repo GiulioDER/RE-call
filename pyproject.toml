@@ -546,7 +546,7 @@ source_modules = [
     "recall_mcp.reasoning_common", "recall_mcp.reasoning_diagnostics",
     "recall_mcp.reasoning_engine", "recall_mcp.related_api", "recall_mcp.rescue_builder", "recall_mcp.retrieval",
     "recall_mcp.semantic_graph_cache", "recall_mcp.server_assistant", "recall_mcp.server_auth",
-    "recall_mcp.server_calibration", "recall_mcp.server_common", "recall_mcp.server_facts",
+    "recall_mcp.server_calibration", "recall_mcp.server_caller_model", "recall_mcp.server_common", "recall_mcp.server_facts",
     "recall_mcp.server_lifespan", "recall_mcp.server_memory_admin", "recall_mcp.server_search",
     "recall_mcp.settings",
     "recall_mcp.stale_reports_api", "recall_mcp.status", "recall_mcp.stores", "recall_mcp.threads",

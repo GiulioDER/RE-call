@@ -136,7 +136,7 @@ def _evidence_bundle(
         access_context,
         _runtime_env_for(state),
     )
-    return build_evidence_bundle(retrieval.result, EvidencePolicy(max_items=retrieval.effective_k))
+    return build_evidence_bundle(retrieval.result, policy=EvidencePolicy(max_items=retrieval.effective_k))
 
 
 def _register_caller_model_tools(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
