@@ -102,7 +102,8 @@ def test_native_jira_authorizes_before_voyage_and_preserves_primary_evidence(tmp
 
     owner = run(principal="owner")
     assert [hit.chunk.id for hit in owner.native_jira_items] == [owner_only.id, shared.id]
-    # BUG-002: a hyphenated token that is not an issue key no longer suppresses link following.
+    # BUG-002: a lowercase hyphenated token such as utf-8 no longer suppresses link following. An
+    # uppercase one such as UTF-8 still does, because it is written as Jira writes an issue key.
     # Red proof, 2026-11-28: with the gate on the case-insensitive `_JIRA_ISSUE_KEY` again,
     # this failed with `assert [] == ['OPS-42']`.
     assert [hit.chunk.id for hit in run(query="why does utf-8 input fail").native_jira_items] == [shared.id]
@@ -330,8 +331,8 @@ def test_a_deeply_nested_export_is_refused_not_raised(tmp_path):
 def test_a_padded_links_file_path_is_read_as_startup_validated_it(tmp_path):
     """ENV-006: startup strips the path, so the reader strips it too instead of failing silently.
 
-    Red proof, 2026-11-28: with the raw path, the reader returned None (the first run of
-    this test failed at the subscript of that None; the assertion now names it).
+    Red proof, 2026-11-28: with `.strip()` removed from the reader in `_verified_export`,
+    this test failed at its assertion with `assert (None is not None)`.
     """
     export = tmp_path / "links.json"
     export.write_text(json.dumps({"site": BASE, "tenant_id": "t", "generation_id": "g",
