@@ -14,6 +14,11 @@ from pathlib import Path
 from typing import Callable, Literal, Mapping, Sequence
 
 from recall._env import _unquote, refuse_removed_entailment
+# OpenAI compatible endpoints the reasoning arm can be pointed at. The base URL is the only
+# record of which provider was chosen: `_host_of` in the truth extraction engine already turns
+# it into an audit identity, so a separate provider name would be a second source of truth for
+# the same fact. OpenRouter's is defined once, beside the answer provider that calls it.
+from recall.answer_provider import OPENROUTER_BASE_URL
 from recall.calibration import Calibration, from_samples, save
 from recall.claude_code import (
     PLUGIN_INSTALL_LINES,
@@ -38,12 +43,6 @@ from recall.memory_index import (  # noqa: F401  # re-exported: public names of 
 SETUP_BEGIN = "# recall setup begin"
 SETUP_END = "# recall setup end"
 DEFAULT_ENV_PATH = Path(".env")
-
-#: OpenAI compatible endpoints the reasoning arm can be pointed at. The base URL is the only
-#: record of which provider was chosen: `_host_of` in the truth extraction engine already turns
-#: it into an audit identity, so a separate provider name would be a second source of truth for
-#: the same fact.
-OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 
 #: Sentinel for "ask me for a base URL", distinct from any real URL.
 LOCAL_PROVIDER = "local"
