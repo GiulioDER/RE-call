@@ -66,12 +66,38 @@ def rank_jira_documents(query: str, docs: list[str], api_key: str) -> tuple[list
     return order, tokens
 
 
-def _verified_export(
-    env: Mapping[str, str], tenant: str, generation: str
-) -> tuple[str, str, dict[str, list[str]]] | None:
+Export = tuple[str, str, dict[str, list[str]]]
+_EXPORTS: dict[str, tuple[tuple[Any, ...], Export | None]] = {}
+_EXPORTS_LOCK = threading.Lock()
+
+
+def _verified_export(env: Mapping[str, str], tenant: str, generation: str) -> Export | None:
+    """The verified links export, parsed again only when the file or the request's binding changes.
+
+    Parsing and validating it costs 6.7 ms per request at 111 KB and 51 ms at the 1 MiB cap
+    (recall-lab preregistration 2026-11-28-perf002), so each path keeps its last verdict, keyed on
+    the file's identity and everything else the verdict depends on.
+    """
     filename = env.get("RECALL_JIRA_NATIVE_LINKS_FILE")
     if not filename:
         return None
+    try:
+        stat = Path(filename).stat()
+    except OSError:
+        return None
+    key = (stat.st_ino, stat.st_mtime_ns, stat.st_size, tenant, generation,
+           env.get("RECALL_JIRA_EXACT_ID_BASE_URL", ""), env.get("RECALL_JIRA_EXACT_ID_SOURCE_PREFIX", ""))
+    with _EXPORTS_LOCK:
+        cached = _EXPORTS.get(filename)
+    if cached is not None and cached[0] == key:
+        return cached[1]
+    verified = _read_export(env, filename, tenant, generation)
+    with _EXPORTS_LOCK:
+        _EXPORTS[filename] = (key, verified)
+    return verified
+
+
+def _read_export(env: Mapping[str, str], filename: str, tenant: str, generation: str) -> Export | None:
     try:
         with Path(filename).open("rb") as stream:
             raw = stream.read(MAX_EXPORT_BYTES + 1)
@@ -103,7 +129,7 @@ def native_jira_related(
     api_key = env.get("VOYAGE_API_KEY", "")
     if (not api_key or not access.egress_allowed or result.abstained or not result.calibrated
             or result.staleness.stale or result.tenant_id != access.tenant
-            or store.tenant != access.tenant or not result.generation_id):
+            or getattr(store, "tenant", None) != access.tenant or not result.generation_id):
         return [], 0
     verified = _verified_export(env, access.tenant, result.generation_id)
     read = getattr(store, "iter_scoped_chunks", None)

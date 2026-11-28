@@ -105,6 +105,18 @@ def test_native_jira_authorizes_before_voyage_and_preserves_primary_evidence(tmp
     assert [item.chunk_id for item in search.related_items] == [shared.id]
     assert [item.chunk_id for item in evidence.related_items] == [shared.id]
 
+    # STAKES-002: when federation serves rank 1 from another tenant, native items, which were
+    # linked from this store's candidates, are withheld exactly as trusted related evidence is.
+    # Red proof, 2026-11-28: without the related_seed_in_store gate in search_memory, the
+    # first assertion below failed, `[SearchHit(chunk_id='OPS-42', ...)] == []`; with only the
+    # evidence_memory gate removed, the second failed, `[EvidenceItemModel(chunk_id='OPS-42', ...)] == []`.
+    elsewhere = replace(retrieved, related_seed_in_store=False)
+    assert search_memory(store, object(), "test evidence", env={},
+                         _retrieve_trusted_fn=lambda *a, **kw: elsewhere).related_items == []
+    assert evidence_memory(store, object(), "test evidence", env={},
+                           _retrieve_trusted_fn=lambda *a, **kw: elsewhere,
+                           register_evidence_cards_fn=lambda *a, **kw: None).related_items == []
+
     def unavailable(*args):
         raise ValueError("provider failed")
 
@@ -274,3 +286,55 @@ def test_link_follow_accepts_only_on_or_off():
     with pytest.raises(ValueError, match="requires RECALL_JIRA_NATIVE_LINKS_FILE"):
         _validate_runtime_options({"RECALL_JIRA_LINK_FOLLOW": " ON "})
     _validate_runtime_options({"RECALL_JIRA_LINK_FOLLOW": "off"})
+
+
+def test_a_store_without_a_tenant_skips_the_expansion():
+    """STAKES-001: a store that names no tenant is skipped, as the exact-ID gate skips it.
+
+    Red proof, 2026-11-28: with `store.tenant` read directly in `native_jira_related`,
+    this test failed with `AttributeError: 'object' object has no attribute 'tenant'`.
+    """
+    result = SimpleNamespace(abstained=False, calibrated=True, staleness=SimpleNamespace(stale=False),
+                             tenant_id="test", generation_id="pinned")
+    access = AccessContext("reader", "test", egress_allowed=True)
+    assert jira_native.native_jira_related(object(), result, None, access, {"VOYAGE_API_KEY": "k"}) == ([], 0)
+
+
+def test_the_links_export_is_parsed_once_until_the_file_changes(tmp_path, monkeypatch):
+    """PERF-002: repeated requests reuse the verified export; a regenerated file applies at once.
+
+    Measured before this cache (recall-lab research/preregistrations/
+    2026-11-28-perf002-jira-native-export-parse-cost.md): 6.7 ms median per request for a 111 KB
+    export and 51 ms at the 1 MiB cap, all of it repeated on every eligible request.
+
+    Red proof, 2026-11-28: against `recall_mcp/jira_native.py` at 470d111ab (no cache in
+    `_verified_export`), this test failed at `assert len(opened) == 1` with `assert 3 == 1`.
+    """
+    import os
+    from pathlib import Path
+
+    export = tmp_path / "links.json"
+    graph = {"site": BASE, "tenant_id": "t", "generation_id": "g", "links": {"OPS-1": ["OPS-2"]}}
+    export.write_text(json.dumps(graph), encoding="utf-8")
+    env = {"RECALL_JIRA_NATIVE_LINKS_FILE": str(export)}
+    opened = []
+    real_open = Path.open
+
+    def counting_open(path, *args, **kwargs):
+        if path == export:
+            opened.append(path)
+        return real_open(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", counting_open)
+    monkeypatch.setattr(jira_native, "_EXPORTS", {}, raising=False)
+    for _ in range(3):
+        assert jira_native._verified_export(env, "t", "g")[2] == {"OPS-1": ["OPS-2"]}
+    assert len(opened) == 1
+
+    export.write_text(json.dumps({**graph, "links": {"OPS-1": ["OPS-2", "OPS-3"]}}), encoding="utf-8")
+    later = export.stat().st_mtime_ns + 1_000_000_000
+    os.utime(export, ns=(later, later))
+    opened.clear()  # write_text opens the file through Path.open too
+    assert jira_native._verified_export(env, "t", "g")[2] == {"OPS-1": ["OPS-2", "OPS-3"]}
+    assert jira_native._verified_export(env, "t", "retired") is None
+    assert len(opened) == 2

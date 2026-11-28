@@ -787,7 +787,8 @@ def search_memory(
     existing_related = {item.chunk_id for item in related_items}
     related_items.extend(
         _search_hit_model_fn(item, include_scores=False)
-        for item in retrieval.native_jira_items if item.chunk.id not in existing_related
+        for item in retrieval.native_jira_items
+        if retrieval.related_seed_in_store and item.chunk.id not in existing_related
     )
     advice = _search_advice_fn(result, hits, reasoning_available) + ELIGIBILITY_NOTE
     evidence_enabled = search_evidence_enabled(values)
@@ -1017,7 +1018,8 @@ def evidence_memory(
     existing_related = {item.chunk_id for item in related_items}
     related_items.extend(
         _trusted_evidence_item_model_fn(item)
-        for item in retrieval.native_jira_items if item.chunk.id not in existing_related
+        for item in retrieval.native_jira_items
+        if retrieval.related_seed_in_store and item.chunk.id not in existing_related
     )
     return EvidenceResult(
         query=query,
