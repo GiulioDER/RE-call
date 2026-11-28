@@ -8,6 +8,21 @@ Red proof, recorded 2026-11-28 (before the ledger exists, so recorded here):
 `scripts.red_proof.classify.classify` the `<error>` branch of the per node verdict was made to count
 as a matching failure, so a run whose node errored on setup came back KILLED. The test failed in its
 assertion (`Status.KILLED == Status.INCONCLUSIVE`). Restored, it passes.
+
+Fix round 1, recorded 2026-11-28: each test below failed in its assertion (`Status` mismatch, or the
+reason text for the separator test) under one mutation of `scripts.red_proof.classify`, then passed
+restored.
+`test_a_duplicate_testcase_in_either_order_is_inconclusive[True]`: `_verdicts` last duplicate wins.
+`test_a_failure_plus_teardown_error_in_one_testcase_is_inconclusive`: `_case_verdict` priority put
+failure before error. `test_all_nodes_failing_with_assertion_error_is_killed`: `"assert "` dropped from
+`_MESSAGE_PREFIXES`. `test_an_assertion_with_a_message_is_killed`: `"AssertionError"` dropped.
+`test_assert_prefix_needs_its_trailing_space`: `"assert "` became `"assert"`.
+`test_did_not_raise_needs_failed_with_that_message`: did-not-raise prefix changed to another text.
+`test_an_assertion_is_not_a_did_not_raise`: did-not-raise prefix became `""`.
+`test_a_failure_of_another_type_is_inconclusive`: the `startswith(prefixes)` mismatch branch disabled.
+`test_an_unknown_expect_is_inconclusive_and_never_raises`: unknown expect fell back to `"assert "`.
+`test_a_node_id_without_a_separator_is_inconclusive_and_never_raises`: the `not rest` check in
+`junit_key` removed (the reason no longer names the node).
 """
 
 from __future__ import annotations
