@@ -27,8 +27,8 @@ failing in the intended assertion, then the file restored byte for byte (sha256 
 - M3 (C3) the fingerprint check in `validate_sql_reply` removed: `None == 'snapshot_changed'`.
 - M4 (C4) `surface = surface - caller_model_off` removed from `build_server`: "a caller-model tool
   was offered with no setting".
-- M5 (C5) `not path.is_relative_to(base)` removed from `_snapshot_path`: `../globex/b.sqlite`
-  resolved to the other tenant's file.
+- M5 (C5) `_snapshot_path` resolving `base / name` instead of `confined(base, name)`: an absolute
+  path to the caller's file was accepted where `snapshot_not_allowed` was expected.
 - M6 (C6) the WAL condition in `_snapshot_path` made false: the path came back where
   `snapshot_wal_files_missing` was expected.
 - M7 (C7) `_evidence_bundle` handed `state["store"]`: the stores were the unauthenticated fallback,

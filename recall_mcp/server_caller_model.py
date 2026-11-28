@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 from collections.abc import Mapping
 from dataclasses import asdict
-from pathlib import Path, PurePath
+from pathlib import Path
 from typing import Any, Literal, cast
 
 from mcp.server.mcpserver import Context
@@ -18,6 +18,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
 from recall._env import strict_bool
+from recall.confinement import confined
 from recall.embeddings import Embedder
 from recall.evidence import EvidenceBundle, EvidencePolicy, build_evidence_bundle
 from recall.profiles import RetrievalOverloaded
@@ -85,11 +86,9 @@ def _snapshot_path(root: str, tenant: str, name: str) -> Path | str:
     A WAL database missing its `-wal` or `-shm` file is refused: opening it read-only would create
     them beside it, and this package writes no file.
     """
-    if not root or not name or PurePath(name).is_absolute() or PurePath(name).drive:
-        return "snapshot_not_allowed"
-    base = (Path(root) / tenant).resolve()
-    path = (base / name).resolve()
-    if not base.is_relative_to(Path(root).resolve()) or not path.is_relative_to(base) or not path.is_file():
+    base = confined(Path(root), tenant) if root else None
+    path = confined(base, name) if base is not None and name else None
+    if path is None or not path.is_file():
         return "snapshot_not_allowed"
     with path.open("rb") as handle:
         header = handle.read(20)
