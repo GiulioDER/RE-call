@@ -334,15 +334,18 @@ def test_the_offset_docs_name_the_mcp_ingest_route() -> None:
     """Whether MCP ingest records offsets depends on its route: the generation route chunks with
     ``CodeChunker`` and records ``text_spans`` (``recall_mcp/server_ingest.py``, the
     ``route.uses_generation`` branch), the legacy route with ``chunk_code`` and records none. So
-    the guide and the Unreleased changelog may name MCP ingest only together with its route. This
-    pins prose, not behaviour, and knows the route by three names: MCP ingest, the MCP write path
-    and the ``recall_ingest`` tool."""
+    the guide and the newest changelog section's entries about offsets may name MCP ingest only
+    together with its route. Other entries of a release name ``recall_ingest`` for other reasons
+    (``indexed_via``). This pins prose, not behaviour, and knows the route by three names: MCP
+    ingest, the MCP write path and the ``recall_ingest`` tool."""
     root = Path(__file__).resolve().parents[1]
     changelog = (root / "CHANGELOG.md").read_text(encoding="utf-8")
-    unreleased = re.search(r"^## \[Unreleased\]\n(.*?)(?=^## \[)", changelog, re.M | re.S)
-    assert unreleased is not None
+    newest = re.search(r"^## \[[^\]]+\][^\n]*\n(.*?)(?=^## \[)", changelog, re.M | re.S)
+    assert newest is not None
+    offset_entries = [e for e in re.split(r"\n(?=\* )", newest.group(1)) if "offset" in e or "text_spans" in e]
+    assert offset_entries, "the newest changelog section has no entry about offsets"
     texts = {
-        "CHANGELOG.md": unreleased.group(1),
+        "CHANGELOG.md": "\n".join(offset_entries),
         "docs/COMPILED_GRAPH.md": (root / "docs/COMPILED_GRAPH.md").read_text(encoding="utf-8"),
     }
     route_names = r"(?:MCP ingest|MCP write path|recall_ingest`?)"

@@ -6,54 +6,29 @@ This file keeps the release surface short. The full historical changelog lives a
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning is pre-1.0
 `0.MINOR.PATCH`, so a minor bump may still break schema or API.
 
-## [Unreleased]
-
-### Changed
-
-* The `code` chunker (version 4) records `text_spans` on every chunk: where each run of the file
-  the chunk holds starts and ends, and where it sits in the chunk text. The compiled graph reads
-  them, so a code tenant built by a generation build, MCP ingest on the generation route included,
-  now compiles; code indexed by `recall index`, or by MCP ingest on the legacy route, still records
-  no offsets and is skipped. The chunk text is unchanged, but the version is part of the pipeline
-  fingerprint, so the next build of a code tenant re-chunks every source and embeds whatever the
-  embedding cache does not already hold. Every code chunk id changes with the fingerprint, and a
-  calibration cannot be carried forward across a pipeline change, so the rebuilt generation must
-  be calibrated afresh before it is promoted.
-
-### Security
-
-* With a source policy configured, the compiled graph sends a source to its hosted model only when
-  the source's rule lists the new `compile` purpose, the operator context passes the rule's
-  principal, clearance and egress checks, and every stored chunk carries the current policy
-  digest. The build ignored the policy before, so a source the current policy refuses could
-  still be sent. The artifact is now bound to the policy digest and that context, and withheld sources are counted
-  in the build summary and the dry run.
-
-### Fixed
-
-* The compiled graph skips a source none of whose chunks carries usable character offsets
-  (every indexing path, a Lite write, `recall index` and a PostgreSQL generation build, records
-  `text_start` and `text_end` for Markdown only, and a code file has offsets only as the
-  `text_spans` a generation build's `code` chunker records from version 4), and
-  the build summary and `recall graph compile --dry-run` now say how many were skipped and
-  why. They were skipped without a word, so a code tenant's dry run read `0 source(s) to
-  compile`.
-
 ## [0.17.0] (2026-11-27)
 
-RE-call 0.17.0 adds the compiled graph: an evidence graph that a model you configure builds from
-your sources, which may promote at most two linked chunks into ranks 9 and 10 of a search and widen
-the reasoning query's graph expansion. It is off by default, calls no model until you turn it on,
-and carries no quality claim; measure it with `shadow` on your own corpus first. The release also
-supports PostgreSQL 19, serves the assistant memo surface on PostgreSQL, and keeps provider keys off
-HTTP redirects.
+RE-call 0.17.0 brings language models into RE-call, each use opt-in and off by default.
+
+* **A model builds evidence.** The compiled graph has a model you configure compile your sources
+  into typed records linked to the chunks they quote; it may promote at most two linked chunks into
+  ranks 9 and 10 of a search and widen the reasoning query's graph expansion. It now compiles code
+  tenants, sends a hosted model only what the source policy admits, and lets the operator state a
+  model's token reserve. It calls no model until you turn it on and carries no quality claim;
+  measure it with `shadow` on your own corpus first.
+* **A model judges evidence.** The supersession arbiter can be limited to memo pairs written on
+  the same day.
+* **RE-call checks what goes to your model.** It selects one proved fix from a shortlist, packages
+  the repair checks a caller chose from a fixed menu, checks a SQLite query plan against the
+  snapshot before the model writes the SQL, and checks field notes against that snapshot before it
+  renders the prompt. The caller supplies the model in each case.
+* **A hosted reranker follows links.** Native Jira links are ranked by Voyage `rerank-3`.
+
+The release also supports PostgreSQL 19, serves the assistant memo surface on PostgreSQL, keeps
+provider keys off HTTP redirects, and refuses a media path that decodes differently twice.
 
 ### Added
 
-* `RECALL_ARBITER_SAME_DAY=1` makes the supersession arbiter judge only memo pairs whose file
-  names start with the same date. The other pairs are counted in the run summary and never sent
-  to the model. It is off by default, because it drops every replacement written on a different
-  day; see [TRUTH_EXTRACTION_DESIGN.md](docs/TRUTH_EXTRACTION_DESIGN.md).
 * The compiled graph, opt-in and off by default: a model you configure
   (`RECALL_COMPILED_GRAPH_MODEL`, for example `openai/gpt-6-luna-pro`) compiles each source into
   typed records that keep only text copied verbatim from the excerpts they cite, and the server
@@ -68,6 +43,18 @@ HTTP redirects.
   no model is called. Forget removes every artifact quoting a forgotten source, and the remnant of
   an earlier erase that stopped part way. It carries no quality claim. See
   [COMPILED_GRAPH.md](docs/COMPILED_GRAPH.md).
+* `RECALL_COMPILED_GRAPH_RESERVE_EXTRA_INPUT_TOKENS` (default 0) and
+  `RECALL_COMPILED_GRAPH_RESERVE_OUTPUT_TOKENS` (default 2,400, refused below it) state, per model
+  like the prices, how many tokens the compiled graph model may bill beyond the request. The build
+  reserved each call's worst case from the request alone, so a model that bills tokens the request
+  does not carry (`openai/gpt-6-luna-pro` through OpenRouter does, on every reply) exhausted the
+  budget and stopped a build after two calls. The dry run prices calls with the same figures. A
+  reply above the stated figures still stops the build, and the compile cache lets the next build
+  resume.
+* `RECALL_ARBITER_SAME_DAY=1` makes the supersession arbiter judge only memo pairs whose file
+  names start with the same date. The other pairs are counted in the run summary and never sent
+  to the model. It is off by default, because it drops every replacement written on a different
+  day; see [TRUTH_EXTRACTION_DESIGN.md](docs/TRUTH_EXTRACTION_DESIGN.md).
 * `recall records --repo owner/name --select-fix request.json` selects one proved fix from a
   shortlist the caller supplies, for a bug-fix agent. It checks the exact pre-fix revision, the
   reported symptoms and the observed regression diagnostic, and never serves a record with an
@@ -80,18 +67,42 @@ HTTP redirects.
   citable earlier repair. RE-call validates the choice against each check's role and packages only
   the selected checks and their observed outcomes for the retry. The caller supplies the model and
   runs the checks; see [API.md](docs/API.md#repair-check-selection).
-* Opt-in exact Jira issue routing: with `RECALL_JIRA_EXACT_ID_BASE_URL` (and, for a generation
-  built from Jira exports, `RECALL_JIRA_EXACT_ID_SOURCE_PREFIX`), a query naming one unambiguous
-  Jira key, with a source policy and caller context, first searches that issue's source on the
-  same pinned generation, with the same authorization and trust checks, and falls back to ordinary
-  retrieval when that finds no current, trusted hit. An explicit source filter takes precedence;
-  see [API.md](docs/API.md).
 * `recall.sqlite_planning.generate_sql_from_evidence` drafts one read-only SQLite query from
   trusted evidence in two calls to a model callback the caller supplies. The first call plans
   fields, joins and filters; RE-call checks the plan against the snapshot, and the second call
   writes SQL, which is compiled under a read-only authorizer on the same transaction. The caller
   runs the query. It is opt-in and calls no model of its own; see
   [API.md](docs/API.md#snapshot-checked-sql-planning).
+* `recall search --sqlite-snapshot FILE` checks the retrieved field notes against the SQLite file
+  the analytics query will use, in one read-only transaction, before printing the evidence bundle
+  and prompt. A note headed `table.column` is kept when the table and column exist. A
+  `Format: YYYY-MM-DD` or `Format: YYMMDD` declaration is checked against every non-null value of
+  the column; when the values use the other format, the declaration is removed from the prompt
+  text. Notes for missing fields, other date notations and unresolvable claims are left out, and
+  `snapshot_rule_checks` gives each note's status. The bundle abstains when no note remains. It
+  cannot be combined with `--locale`. The library form is
+  `recall.sqlite_rules.verify_sqlite_rules`; see
+  [API.md](docs/API.md#snapshot-checked-sqlite-rules).
+* `EvidenceItem.snapshot_format` carries the date format the snapshot check observed, as its own
+  field of the evidence payload rather than in the note text, so a note cannot pass its own words
+  off as a verified observation. The key appears only on checked items, so every other prompt is
+  unchanged. `recall.evidence.render_snapshot_evidence_prompt` renders a checked bundle with a
+  system message that tells the model what the field means and that it takes precedence over a
+  format stated in the text; `recall search --sqlite-snapshot` uses it.
+* Opt-in native Jira link following: with `RECALL_JIRA_LINK_FOLLOW=on` and
+  `RECALL_JIRA_NATIVE_LINKS_FILE` (a native issue link export bound to the served generation,
+  required when link following is on), `recall_search` and `recall_evidence` append up to four
+  one-hop Jira destinations of their hits to `related_items`, ranked by Voyage `rerank-3` against
+  the query, each with the title of the issue that links to it. A destination is authorized before
+  its text is loaded or sent to Voyage. Primary ranking and the exact ID route are unchanged, a
+  query naming an issue key is not expanded, and a Voyage failure answers without the links. It is
+  off by default; when on, it sends linked issue text to Voyage.
+* Opt-in exact Jira issue routing: with `RECALL_JIRA_EXACT_ID_BASE_URL` (and, for a generation
+  built from Jira exports, `RECALL_JIRA_EXACT_ID_SOURCE_PREFIX`), a query naming one unambiguous
+  Jira key, with a source policy and caller context, first searches that issue's source on the
+  same pinned generation, with the same authorization and trust checks, and falls back to ordinary
+  retrieval when that finds no current, trusted hit. An explicit source filter takes precedence;
+  see [API.md](docs/API.md).
 * Each indexed chunk records `indexed_via`, the write channel its source first entered the index
   through: `cli_index` (`recall index`), `recall_index`, `recall_ingest`, `recall_remember` or
   `folder_refresh` (a lite folder refresh, the SessionEnd hook, setup). A re-index through another
@@ -123,25 +134,18 @@ HTTP redirects.
   successor yet. Otherwise the memo is written without the edge and the answer's `settle` names the
   reason ([API](docs/API.md) lists them); a retry of the same `request_id` answers what its first
   call did. Settled edges are listed in the memo folder's authorship ledger under `settled`.
-* `recall search --sqlite-snapshot FILE` checks the retrieved field notes against the SQLite file
-  the analytics query will use, in one read-only transaction, before printing the evidence bundle
-  and prompt. A note headed `table.column` is kept when the table and column exist. A
-  `Format: YYYY-MM-DD` or `Format: YYMMDD` declaration is checked against every non-null value of
-  the column; when the values use the other format, the declaration is removed from the prompt
-  text. Notes for missing fields, other date notations and unresolvable claims are left out, and
-  `snapshot_rule_checks` gives each note's status. The bundle abstains when no note remains. It
-  cannot be combined with `--locale`. The library form is
-  `recall.sqlite_rules.verify_sqlite_rules`; see
-  [API.md](docs/API.md#snapshot-checked-sqlite-rules).
-* `EvidenceItem.snapshot_format` carries the date format the snapshot check observed, as its own
-  field of the evidence payload rather than in the note text, so a note cannot pass its own words
-  off as a verified observation. The key appears only on checked items, so every other prompt is
-  unchanged. `recall.evidence.render_snapshot_evidence_prompt` renders a checked bundle with a
-  system message that tells the model what the field means and that it takes precedence over a
-  format stated in the text; `recall search --sqlite-snapshot` uses it.
 
 ### Changed
 
+* The `code` chunker (version 4) records `text_spans` on every chunk: where each run of the file
+  the chunk holds starts and ends, and where it sits in the chunk text. The compiled graph reads
+  them, so a code tenant built by a generation build, MCP ingest on the generation route included,
+  now compiles; code indexed by `recall index`, or by MCP ingest on the legacy route, still records
+  no offsets and is skipped. The chunk text is unchanged, but the version is part of the pipeline
+  fingerprint, so the next build of a code tenant re-chunks every source and embeds whatever the
+  embedding cache does not already hold. Every code chunk id changes with the fingerprint, and a
+  calibration cannot be carried forward across a pipeline change, so the rebuilt generation must
+  be calibrated afresh before it is promoted.
 * On a lite store, a memo you forget or withdraw stays forgotten while its file is still in the
   memo folder. `recall lite refresh` (and the MCP server's refresh, and `recall index <folder>`)
   used to index it again on the next run; now they leave it out and report it as `forgotten`.
@@ -168,9 +172,24 @@ HTTP redirects.
   `RECALL_INDEX_ROOT` and delete the file so the next build leaves it out. `RECALL_INDEX_ROOT` must
   be the folder the manifest is built from, and `RECALL_STATED_FACT_SOURCES` must name the memo
   folder.
+* `recall wizard` with `data_root` warns before it writes the stack when RE-call runs from a
+  source, folder or editable install. The generated Dockerfile installs the last released version
+  from PyPI, which may not read a database that newer code has already migrated. A wheel install
+  is not warned.
 
 ### Fixed
 
+* The compiled graph skips a source none of whose chunks carries usable character offsets
+  (every indexing path, a Lite write, `recall index` and a PostgreSQL generation build, records
+  `text_start` and `text_end` for Markdown only, and a code file has offsets only as the
+  `text_spans` a generation build's `code` chunker records from version 4), and
+  the build summary and `recall graph compile --dry-run` now say how many were skipped and
+  why. They were skipped without a word, so a code tenant's dry run read `0 source(s) to
+  compile`.
+* A finished generation build refreshes the planner statistics of the four graph tables it
+  wrote, as it already did for the chunks. Autovacuum does not fire for one generation of a table
+  every tenant shares, so the planner estimated one entity for a new generation, and the lite
+  dashboard's corpus graph ran past its 15 second statement timeout and answered 503.
 * The MCP handshake reports the installed RE-call version in `serverInfo.version`.
 * A generation build that reuses an unchanged source derives its `tsvector` on the server running
   the build instead of copying the earlier generation's. A copy carried an old server's stemming
@@ -179,6 +198,17 @@ HTTP redirects.
 
 ### Security
 
+* With a source policy configured, the compiled graph sends a source to its hosted model only when
+  the source's rule lists the new `compile` purpose, the operator context passes the rule's
+  principal, clearance and egress checks, and every stored chunk carries the current policy
+  digest. The build ignored the policy before, so a source the current policy refuses could
+  still be sent. The artifact is now bound to the policy digest and that context, and withheld sources are counted
+  in the build summary and the dry run.
+* A multimodal media path whose single URL decode differs from its fully decoded form is
+  refused. An S3 client decodes a URI once while containment was judged on the fully decoded path,
+  so `me%2564ia/a.png` passed as `media/a.png` and was fetched as `me%64ia/a.png`, outside the
+  root. A key whose literal name holds `%` and two hex digits can no longer be referenced;
+  ordinary encodings such as `%20` and a lone `%25` are still admitted.
 * A provider key no longer follows an HTTP redirect. urllib's default opener resent a POST that
   answered 301, 302 or 303 as a GET to the host the `Location` named, with the
   `Authorization: Bearer` header. The OpenRouter and OpenAI-compatible answer client now refuses
