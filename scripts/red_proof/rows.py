@@ -87,8 +87,11 @@ def _row_from_table(index: int, table: dict[str, Any]) -> tuple[Row | None, list
 
 
 def load_ledger(path: Path) -> list[Row]:
-    with path.open("rb") as handle:
-        data = tomllib.load(handle)
+    return parse_ledger(path.read_bytes().decode("utf-8"))
+
+
+def parse_ledger(text: str) -> list[Row]:
+    data = tomllib.loads(text)
     problems = [f"ledger: unknown top level key {key!r}" for key in data if key != "proof"]
     rows: list[Row] = []
     for index, table in enumerate(data.get("proof", [])):
