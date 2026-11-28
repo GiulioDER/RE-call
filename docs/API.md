@@ -577,8 +577,9 @@ correct. Callers must establish support for each claim from the eligible passage
 With the opt-in answerability judge off (the default) it is `not_checked` with `method` and `model`
 null, on certified, degraded and empty results alike. It is also `not_checked` on
 `recall_search` while `RECALL_SEARCH_EVIDENCE=off`: that response cites no passages, so the judge
-is not called. With `RECALL_ANSWERABILITY_JUDGE=1` the judge reads the passages the response cites and `status` is its verdict, `stated` or `not_stated`,
-or `failed` (the call raised, timed out or was refused by the judge's limits) or `unparsed` (no
+is not called. With `RECALL_ANSWERABILITY_JUDGE=1` the judge reads the passages the response
+cites and `status` is its verdict, `stated` or `not_stated`, or `failed` (the call raised, timed
+out or was refused by the judge's limits) or `unparsed` (no
 reply passed the strict parser) when it gave none; `method` is `llm_judge` and `model` names the
 judge's model exactly when `status` is not `not_checked`. A verdict is advisory: it never changes
 verdicts, abstention or what is citable, and it checks no claim, so callers establish support for
