@@ -48,7 +48,7 @@ from recall_mcp.models import (
     SearchResult,
 )
 from recall_mcp.evidence_cards import register_evidence_cards
-from recall_mcp.jira_native import native_jira_related
+from recall_mcp.jira_native import ISSUE_REFERENCE, native_jira_related
 from recall.decision_ledger import DecisionLedger
 from recall.observability import METRICS, get_logger
 from recall.paged_evidence import PagedDepthDecision, decide_depth, paged_evidence_enabled
@@ -171,6 +171,16 @@ def _searched_generation(store: object) -> Iterator[str]:
     yield str(getattr(store, "generation_id", "legacy"))
 
 
+def _native_jira_request(env: Mapping[str, str] | None) -> dict[str, bool]:
+    """The keyword that asks `_retrieve_trusted` for native Jira items, passed only when it is on.
+
+    Passing it only then keeps a caller-supplied `_retrieve_trusted_fn` (test doubles) on exactly
+    the call it saw before the switch existed, as the paged depth keyword does.
+    """
+    values = runtime_environment() if env is None else env
+    return {"native_jira": True} if jira_link_follow_enabled(values.get("RECALL_JIRA_LINK_FOLLOW")) else {}
+
+
 def _retrieve_trusted(
     store: PgVectorStore,
     embedder: Embedder,
@@ -191,12 +201,17 @@ def _retrieve_trusted(
     admission_factory: Callable[[RetrievalProfile], RetrievalAdmission] | None = None,
     trusted_search_fn: Callable[..., TrustedResult] | None = None,
     paged_depth: bool = False,
+    native_jira: bool = False,
 ) -> _Retrieval:
     """The guarded, instrumented retrieval shared by search and evidence assembly.
 
     The optional factories preserve the legacy service test seams while this module owns the
     retrieval execution boundary. The guards and observations stay in one implementation so
     search, evidence, graph-first, and reasoning paths cannot silently diverge.
+
+    `native_jira` asks for native Jira link expansion. Only `search_memory` and `evidence_memory`
+    pass it, because they are the callers that serve `native_jira_items`; for any other caller the
+    Voyage call would send text out and its answer would be discarded.
     """
     # Resolved here, not as parameter defaults: a default is bound when the function is defined,
     # so patching reached nothing. The reranker builder and the admission are read from the module
@@ -316,13 +331,15 @@ def _retrieve_trusted(
                         candidate_trace_callback=capture_trace if capture_candidate_trace else None,
                     )
 
-                jira_source = None
-                if (
+                # Both Jira routes apply only to a plain, unscoped, authorized retrieval.
+                jira_routable = (
                     source is None and security_policy is not None and access_context is not None
-                    and getattr(store, "tenant", None) == access_context.tenant and pool_k is None
-                    and effective_pre_trust_transform is None and query_vector_callback is None
-                    and not capture_candidate_trace and "://" not in query
-                ):
+                    and pool_k is None and effective_pre_trust_transform is None
+                    and query_vector_callback is None and not capture_candidate_trace
+                    and "://" not in query
+                )
+                jira_source = None
+                if jira_routable and getattr(store, "tenant", None) == access_context.tenant:
                     base = jira_exact_id_base(values.get("RECALL_JIRA_EXACT_ID_BASE_URL", ""))
                     if base:
                         keys = {key.upper() for key in _JIRA_ISSUE_KEY.findall(query)}
@@ -332,17 +349,18 @@ def _retrieve_trusted(
                             jira_source = jira_issue_source(base, prefix, key)
 
                 result = retrieve(jira_source if jira_source is not None else source)
+                exact_id_served = jira_source is not None
                 if jira_source is not None and (
                     result.abstained or not result.calibrated or result.staleness.stale
                     or not any(hit.verdict == "ok" for hit in result.hits)
                     or any(hit.chunk.source != jira_source for hit in result.hits)
                 ):
                     result = retrieve(source)
+                    exact_id_served = False
                 if (
-                    jira_link_follow_enabled(values.get("RECALL_JIRA_LINK_FOLLOW"))
-                    and source is None and security_policy is not None and access_context is not None
-                    and pool_k is None and effective_pre_trust_transform is None and query_vector_callback is None
-                    and not capture_candidate_trace and not _JIRA_ISSUE_KEY.search(query) and "://" not in query
+                    native_jira and jira_routable and not exact_id_served
+                    and jira_link_follow_enabled(values.get("RECALL_JIRA_LINK_FOLLOW"))
+                    and not ISSUE_REFERENCE.search(query)
                 ):
                     linked, tokens = native_jira_related(store, result, security_policy, access_context, values)
                     native_jira_items = tuple(linked)
@@ -748,6 +766,7 @@ def search_memory(
         security_policy,
         access_context,
         env,
+        **_native_jira_request(env),
     )
     result, timed = retrieval.result, retrieval.timed
     route = route_query(query)
@@ -930,6 +949,7 @@ def evidence_memory(
         access_context,
         env,
         **({"paged_depth": True} if paged else {}),
+        **_native_jira_request(env),
     )
     result = retrieval.result
     route = route_query(query)

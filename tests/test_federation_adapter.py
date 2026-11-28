@@ -163,6 +163,47 @@ def test_plan_adapter_binds_each_leg_and_returns_federation_diagnostics(
     assert diagnostics["rescue_count"] == 1
 
 
+@pytest.mark.parametrize("requested", [True, False])
+def test_adapter_asks_only_the_served_leg_for_native_jira_items(requested: bool) -> None:
+    """STAKES-003: a federated search asks the primary leg, whose native items it serves, exactly
+    when its caller did, and never a secondary leg, whose native items the merge discards.
+
+    Red proof, 2026-11-28: with the adapter dropping the keyword (`native = {}`), the
+    requested case failed at the final assertion, `assert ([{}, {}] and False)`.
+    """
+    registry = _Registry()
+    profile = resolve_retrieval_profile({})
+    seen: list[tuple[str, dict[str, object]]] = []
+
+    def retrieve(store: object, _embedder: object, query: str, *_args: object, **kwargs: object) -> _Retrieval:
+        tenant = str(store).split(":", 1)[1]
+        seen.append((tenant, kwargs))
+        return _Retrieval(
+            result=_result(tenant, f"{tenant}-chunk"), timed=cast(TimedEmbedder, object()),
+            profile=profile, request_started=0.0, admission_wait_ms=0.0, effective_k=5,
+        )
+
+    execution = prepare_federated_execution(
+        _plan(),
+        config=FederationConfig(mode="active", max_legs=2, result_k=2, primary_prefix=1, rescue_slots=1),
+        registry=registry,  # type: ignore[arg-type]  # a two-method double, not a StoreRegistry
+        current_store="store:memory",
+        current_embedder=HashingEmbedder(dim=64),
+        env={},
+        retrieve_trusted_fn=retrieve,
+    )
+    assert execution.retrieve_trusted is not None
+    execution.retrieve_trusted(
+        execution.store, execution.embedder, "q", None, 5, None, None, None, None, {},
+        **({"native_jira": True} if requested else {}),
+    )
+    assert {tenant for tenant, _ in seen} == {"memory", "code"}
+    assert all(
+        call == ({"native_jira": True} if requested and tenant == "memory" else {})
+        for tenant, call in seen
+    )
+
+
 def test_adapter_keeps_tenant_generation_and_profile_bound_per_leg() -> None:
     registry = _Registry()
     primary_embedder = HashingEmbedder(dim=64)

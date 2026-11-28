@@ -74,19 +74,26 @@ def test_native_jira_authorizes_before_voyage_and_preserves_primary_evidence(tmp
 
     monkeypatch.setattr(jira_native, "rank_jira_documents", rank)
 
-    def run(env=configured, principal="reader", query="test evidence", source=None, *, egress=True):
+    def run(env=configured, principal="reader", query="test evidence", source=None, *, egress=True,
+            native=True):
         return _retrieve_trusted(
             store, object(), query, source, 5, None, None,
             security_policy=policy, access_context=AccessContext(principal, "test", egress_allowed=egress),
             env=env, reranker_builder=lambda *a, **kw: None,
             admission_factory=lambda profile: nullcontext(),
             trusted_search_fn=lambda *a, **kw: baseline,
+            native_jira=native,
         )
 
     assert run({}).native_jira_items == ()
     assert run(query="test OPS-9999").native_jira_items == ()
     assert run(source=seed.source).native_jira_items == ()
     assert run(egress=False).native_jira_items == ()
+    # STAKES-003: a caller that does not consume native items (provenance, reasoning, graph-first)
+    # does not ask for them, so it sends nothing to Voyage. Red proof, 2026-11-28: with the
+    # `native_jira and` check removed from the gate in `_retrieve_trusted`, this failed with
+    # `assert (TrustedHit(...),) == ()`.
+    assert run(native=False).native_jira_items == ()
     assert not store.hydrated and not requests
     retrieved = run()
     assert [hit.chunk.id for hit in retrieved.native_jira_items] == [shared.id]
@@ -95,6 +102,15 @@ def test_native_jira_authorizes_before_voyage_and_preserves_primary_evidence(tmp
 
     owner = run(principal="owner")
     assert [hit.chunk.id for hit in owner.native_jira_items] == [owner_only.id, shared.id]
+    # BUG-002: a hyphenated token that is not an issue key no longer suppresses link following.
+    # Red proof, 2026-11-28: with the gate on the case-insensitive `_JIRA_ISSUE_KEY` again,
+    # this failed with `assert [] == ['OPS-42']`.
+    assert [hit.chunk.id for hit in run(query="why does utf-8 input fail").native_jira_items] == [shared.id]
+    # STAKES-003: with the exact ID route configured, a query it serves (a lowercase key it
+    # resolves) gets no link expansion; a query it only tried and fell back from still does.
+    exact = {**configured, "RECALL_JIRA_EXACT_ID_BASE_URL": BASE}
+    assert run(exact, query="why does ops-41 crash").native_jira_items == ()
+    assert [hit.chunk.id for hit in run(exact, query="why does utf-8 input fail").native_jira_items] == [shared.id]
     search = search_memory(store, object(), "test evidence", env={},
                            _retrieve_trusted_fn=lambda *a, **kw: retrieved)
     evidence = evidence_memory(store, object(), "test evidence", env={},
@@ -286,6 +302,42 @@ def test_link_follow_accepts_only_on_or_off():
     with pytest.raises(ValueError, match="requires RECALL_JIRA_NATIVE_LINKS_FILE"):
         _validate_runtime_options({"RECALL_JIRA_LINK_FOLLOW": " ON "})
     _validate_runtime_options({"RECALL_JIRA_LINK_FOLLOW": "off"})
+
+
+def test_the_service_adapter_forwards_the_native_jira_request(monkeypatch):
+    """BUG-001: `recall_mcp.service` callers with link following on reach the retrieval owner
+    with the request instead of failing on an unknown keyword."""
+    from recall_mcp import service
+
+    forwarded = {}
+    monkeypatch.setattr(service._retrieval, "_retrieve_trusted",
+                        lambda *args, **kwargs: forwarded.update(kwargs))
+    service._retrieve_trusted(*([None] * 7), native_jira=True)
+    assert forwarded["native_jira"] is True
+
+
+def test_a_deeply_nested_export_is_refused_not_raised(tmp_path):
+    """BUG-004: an export nested past the parser's recursion limit is refused like any bad export.
+
+    Red proof, 2026-11-28: before RecursionError joined the reader's except tuple, this
+    test failed with `RecursionError: maximum recursion depth exceeded while decoding a JSON array`.
+    """
+    export = tmp_path / "links.json"
+    export.write_text("[" * 200_000, encoding="utf-8")
+    assert jira_native._verified_export({"RECALL_JIRA_NATIVE_LINKS_FILE": str(export)}, "t", "g") is None
+
+
+def test_a_padded_links_file_path_is_read_as_startup_validated_it(tmp_path):
+    """ENV-006: startup strips the path, so the reader strips it too instead of failing silently.
+
+    Red proof, 2026-11-28: with the raw path, the reader returned None (the first run of
+    this test failed at the subscript of that None; the assertion now names it).
+    """
+    export = tmp_path / "links.json"
+    export.write_text(json.dumps({"site": BASE, "tenant_id": "t", "generation_id": "g",
+                                  "links": {"OPS-1": ["OPS-2"]}}), encoding="utf-8")
+    verified = jira_native._verified_export({"RECALL_JIRA_NATIVE_LINKS_FILE": f"  {export}\n"}, "t", "g")
+    assert verified is not None and verified[2] == {"OPS-1": ["OPS-2"]}
 
 
 def test_a_store_without_a_tenant_skips_the_expansion():

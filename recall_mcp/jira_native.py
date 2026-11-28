@@ -18,9 +18,22 @@ from recall.trust_policy import dependency_mode_from_env
 from recall.types import Chunk, RetrievalResult, ScoredChunk, TrustedHit, TrustedResult, metadata_ordinal
 from recall_mcp.settings import jira_exact_id_base, jira_exact_id_source_prefix, jira_issue_source
 
+#: An issue key as Jira writes it. The patterns below derive from it. The exact ID route in
+#: `recall_mcp.retrieval` matches keys in any case on purpose, since users type them in any case.
 KEY = re.compile(r"[A-Z][A-Z0-9]+-[0-9]+")
-TITLE_NOISE = re.compile(r"https?://\S+|\b[A-Z][A-Z0-9]+-[0-9]+\b", re.IGNORECASE)
+#: An issue key written as Jira writes it, in a query. Such a query skips link expansion, as does
+#: any query the exact ID route served, whatever the case of its key.
+ISSUE_REFERENCE = re.compile(rf"(?<![\w/-]){KEY.pattern}(?![\w/-])")
+TITLE_NOISE = re.compile(rf"https?://\S+|\b{KEY.pattern}\b", re.IGNORECASE)
 MAX_EXPORT_BYTES = 1024 * 1024
+MAX_LINKS_PER_KEY = 64
+MAX_SEEDS = 8
+MAX_CANDIDATES = 16
+MAX_DESTINATIONS = 4
+DOCUMENT_CHARS = 1000
+TITLE_CHARS = 160
+RERANK_MODEL = "rerank-3"
+RERANK_TIMEOUT_SECONDS = 0.9
 
 
 _CLIENTS: dict[str, Any] = {}
@@ -39,7 +52,7 @@ def _voyage_client(api_key: str) -> Any:
             from recall.embeddings import _voyage_client_class
 
             client = _CLIENTS[api_key] = _voyage_client_class("Native Jira link ranking")(
-                api_key=api_key, timeout=0.9, connection_retries=0
+                api_key=api_key, timeout=RERANK_TIMEOUT_SECONDS, connection_retries=0
             )
         return client
 
@@ -52,7 +65,7 @@ def rank_jira_documents(query: str, docs: list[str], api_key: str) -> tuple[list
     from recall._voyage_http import VoyageError
 
     try:
-        result = _voyage_client(api_key).rerank(query, docs, model="rerank-3", truncation=False)
+        result = _voyage_client(api_key).rerank(query, docs, model=RERANK_MODEL, truncation=False)
     except (VoyageError, IndexError) as error:
         raise ValueError("Voyage reranking unavailable") from error
     ranked = sorted(result.results, key=lambda item: (-item.relevance_score, item.index))
@@ -78,7 +91,7 @@ def _verified_export(env: Mapping[str, str], tenant: str, generation: str) -> Ex
     (recall-lab preregistration 2026-11-28-perf002), so each path keeps its last verdict, keyed on
     the file's identity and everything else the verdict depends on.
     """
-    filename = env.get("RECALL_JIRA_NATIVE_LINKS_FILE")
+    filename = env.get("RECALL_JIRA_NATIVE_LINKS_FILE", "").strip()
     if not filename:
         return None
     try:
@@ -112,12 +125,13 @@ def _read_export(env: Mapping[str, str], filename: str, tenant: str, generation:
         links = export.get("links")
         if not base or (configured_base and base != configured_base) or not isinstance(links, dict):
             return None
-        if any(not KEY.fullmatch(key) or not isinstance(targets, list) or len(targets) > 64
+        if any(not KEY.fullmatch(key) or not isinstance(targets, list) or len(targets) > MAX_LINKS_PER_KEY
                or any(not isinstance(target, str) or not KEY.fullmatch(target) for target in targets)
                for key, targets in links.items()):
             return None
         return base, prefix, links
-    except (OSError, TypeError, ValueError, AttributeError):
+    # RecursionError: an export nested past the parser's depth limit, still under the byte cap.
+    except (OSError, TypeError, ValueError, AttributeError, RecursionError):
         return None
 
 
@@ -125,7 +139,12 @@ def native_jira_related(
     store: Any, result: TrustedResult, security: SourceSecurityPolicy, access: AccessContext,
     env: Mapping[str, str],
 ) -> tuple[list[TrustedHit], int]:
-    """Keep primary retrieval intact and rerank only within a separately authorized expansion."""
+    """Keep primary retrieval intact and rerank only within a separately authorized expansion.
+
+    Returns the ranked destination hits and the Voyage tokens billed, or `([], 0)` when nothing
+    qualifies or Voyage is unavailable. Document 0 sent to Voyage is the top linking seed: it gives
+    the ranking the seed's context, is ranked with the destinations, and is dropped from the result.
+    """
     api_key = env.get("VOYAGE_API_KEY", "")
     if (not api_key or not access.egress_allowed or result.abstained or not result.calibrated
             or result.staleness.stale or result.tenant_id != access.tenant
@@ -141,7 +160,7 @@ def native_jira_related(
     support: Counter[str] = Counter()
     parents: dict[str, Chunk] = {}
     seeds: set[str] = set()
-    for hit in result.hits[:8]:
+    for hit in result.hits[:MAX_SEEDS]:
         seed = hit.chunk
         if hit.verdict != "ok" or seed.source in seeds or not security.allows_stored_chunk(seed, access):
             continue
@@ -154,7 +173,7 @@ def native_jira_related(
             if source not in primary:
                 support[source] += 1
                 parents.setdefault(source, seed)
-    sources = sorted(support, key=lambda source: (-support[source], source))[:16]
+    sources = sorted(support, key=lambda source: (-support[source], source))[:MAX_CANDIDATES]
     if not sources:
         return [], 0
     first: dict[str, Chunk] = {}
@@ -173,7 +192,7 @@ def native_jira_related(
         chunk = hydrate(first[source].id)
         if chunk is not None and chunk.source == source and security.allows_stored_chunk(chunk, access):
             eligible.append(ScoredChunk(chunk, 0.0, score_kind="structural"))
-        if len(eligible) == 4:
+        if len(eligible) == MAX_DESTINATIONS:
             break
     if not eligible:
         return [], 0
@@ -197,11 +216,11 @@ def native_jira_related(
     if not targets:
         return [], 0
     first_seed = parents[targets[0].chunk.source]
-    docs = [first_seed.text[:1000]]
+    docs = [first_seed.text[:DOCUMENT_CHARS]]
     for hit in targets:
         parent = parents[hit.chunk.source]
-        title = " ".join(TITLE_NOISE.sub(" ", parent.text.partition("\n")[0]).split())[:160]
-        text = hit.chunk.text[:1000]
+        title = " ".join(TITLE_NOISE.sub(" ", parent.text.partition("\n")[0]).split())[:TITLE_CHARS]
+        text = hit.chunk.text[:DOCUMENT_CHARS]
         docs.append(text + "\nLinked from retrieved issue: " + title if title else text)
     try:
         order, tokens = rank_jira_documents(result.query, docs, api_key)
