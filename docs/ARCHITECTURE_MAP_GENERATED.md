@@ -861,7 +861,7 @@ They are observations, not automatic failures.
 | `recall.sparse` | 1 | 1 |
 | `recall.sql_identifiers` | 0 | 0 |
 | `recall.sqlite_planning` | 2 | 8 |
-| `recall.sqlite_rules` | 1 | 7 |
+| `recall.sqlite_rules` | 2 | 7 |
 | `recall.stale_reports` | 5 | 165 |
 | `recall.state_dir` | 0 | 0 |
 | `recall.stated_facts` | 12 | 150 |
