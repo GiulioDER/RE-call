@@ -439,6 +439,7 @@ def _retrieve_trusted(
     capture_candidate_trace: bool = False,
     *,
     paged_depth: bool = False,
+    native_jira: bool = False,
 ) -> _Retrieval:
     """Compatibility adapter for the retrieval execution owner."""
     return _retrieval._retrieve_trusted(
@@ -460,6 +461,7 @@ def _retrieve_trusted(
         admission_factory=_admission,
         trusted_search_fn=trusted_search,
         paged_depth=paged_depth,
+        native_jira=native_jira,
     )
 
 

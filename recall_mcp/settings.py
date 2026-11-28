@@ -266,6 +266,8 @@ ENVIRONMENT_SCHEMA: tuple[EnvironmentSpec, ...] = (
     EnvironmentSpec("RECALL_PAGED_EVIDENCE", "Retrieval", "off, or on to return the profile's paged evidence depth for PDF and PPTX results when k is unset", "off"),
     EnvironmentSpec("RECALL_JIRA_EXACT_ID_BASE_URL", "Retrieval", "Canonical HTTPS base of the Jira connector for opt-in exact issue routing"),
     EnvironmentSpec("RECALL_JIRA_EXACT_ID_SOURCE_PREFIX", "Retrieval", "Optional file or S3 URI prefix for Jira issue exports named KEY.md"),
+    EnvironmentSpec("RECALL_JIRA_LINK_FOLLOW", "Retrieval", "Enable Voyage ranked native Jira related evidence for this connector", "off"),
+    EnvironmentSpec("RECALL_JIRA_NATIVE_LINKS_FILE", "Retrieval", "Generation-bound native Jira issue link export, required when link following is on"),
     EnvironmentSpec("RECALL_ATOMIC_RESCUE_ARTIFACT", "Retrieval", "generation bound atomic rescue artifact manifest"),
     EnvironmentSpec("RECALL_ATOMIC_RESCUE_ARTIFACT_ROOT", "Retrieval", "active generation atomic rescue artifact registry"),
     EnvironmentSpec("RECALL_ATOMIC_RESCUE_PLACEMENT", "Retrieval", "dense rank six before fusion, or fused rank six after it", "dense"),
@@ -380,6 +382,23 @@ def jira_exact_id_source_prefix(value: str) -> str:
     return prefix
 
 
+def jira_issue_source(base: str, prefix: str, key: str) -> str:
+    """The stored source of one Jira issue: the export file under `prefix`, else its browse URL."""
+    return f"{prefix}/{key}.md" if prefix else f"{base}/browse/{key}"
+
+
+def jira_link_follow_enabled(value: str | None) -> bool:
+    """Parse `RECALL_JIRA_LINK_FOLLOW`; unset, empty or blank means off, else it must be on or off.
+
+    The one parser: startup validation calls it too, so a value the server starts with can never
+    be refused per request.
+    """
+    selected = (value or "").strip().casefold() or "off"
+    if selected not in {"off", "on"}:
+        raise ValueError("RECALL_JIRA_LINK_FOLLOW must be off or on")
+    return selected == "on"
+
+
 def _validate_runtime_options(source: Mapping[str, str]) -> None:
     """Validate scalar MCP options before any stores, providers, or listeners are created."""
     from recall.retrieval_plan import RetrievalPlanResolver
@@ -433,6 +452,10 @@ def _validate_runtime_options(source: Mapping[str, str]) -> None:
     jira_prefix = jira_exact_id_source_prefix(source.get("RECALL_JIRA_EXACT_ID_SOURCE_PREFIX", ""))
     if jira_prefix and not jira_base:
         raise ValueError("RECALL_JIRA_EXACT_ID_SOURCE_PREFIX needs RECALL_JIRA_EXACT_ID_BASE_URL")
+    if jira_link_follow_enabled(source.get("RECALL_JIRA_LINK_FOLLOW")) and not source.get(
+        "RECALL_JIRA_NATIVE_LINKS_FILE", ""
+    ).strip():
+        raise ValueError("RECALL_JIRA_LINK_FOLLOW=on requires RECALL_JIRA_NATIVE_LINKS_FILE")
     from recall_mcp.semantic_graph_cache import validate_graph_precision_environment
 
     validate_graph_precision_environment(source)
