@@ -9,7 +9,7 @@ design violation.
 
 Packages: `recall`, `recall_mcp`, `recall_agent`, `recall_hooks`, `recall_interop`, `recall_consistency`
 Modules: 394
-Cross package edges: 478
+Cross package edges: 480
 
 ## Highest fan in modules
 
@@ -265,6 +265,8 @@ They are observations, not automatic failures.
 | `recall_mcp.indexing` | `recall.security_policy` |
 | `recall_mcp.indexing` | `recall.stated_facts` |
 | `recall_mcp.indexing` | `recall.store` |
+| `recall_mcp.jira_native` | `recall._voyage_http` |
+| `recall_mcp.jira_native` | `recall.embeddings` |
 | `recall_mcp.jira_native` | `recall.security_policy` |
 | `recall_mcp.jira_native` | `recall.supersession` |
 | `recall_mcp.jira_native` | `recall.trust_gate` |
@@ -948,7 +950,7 @@ They are observations, not automatic failures.
 | `recall_mcp.graph_first_api` | 15 | 169 |
 | `recall_mcp.graph_projection` | 6 | 48 |
 | `recall_mcp.indexing` | 23 | 163 |
-| `recall_mcp.jira_native` | 6 | 161 |
+| `recall_mcp.jira_native` | 8 | 161 |
 | `recall_mcp.lifecycle` | 27 | 161 |
 | `recall_mcp.limits` | 5 | 15 |
 | `recall_mcp.lite_refresh` | 7 | 151 |
