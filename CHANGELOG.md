@@ -66,6 +66,13 @@ memo surface on PostgreSQL.
   the selected checks and their observed outcomes for the retry. The caller supplies the model and
   runs the checks; RE-call calls no model and spends no credit; see
   [API.md](docs/API.md#repair-check-selection).
+* For contributors, the agent skill `.claude/skills/verify-recall` proves a change by driving
+  RE-call the way a user does. Its `control_recall.py` runs this checkout's `recall` CLI and MCP
+  server over stdio on a throwaway Lite store under the system temp folder, and saves each
+  command's arguments, output and exit code as evidence. Its feature files say how to prove
+  indexing, search, supersession, Lite refresh, forget, the MCP server and doctor, and the
+  `verify-recall walk` workflow runs every recipe nightly on master with the offline `hashing`
+  embedder. It calls no model and no paid API, and it ships in neither the wheel nor the sdist.
 * Opt-in exact Jira issue routing: with `RECALL_JIRA_EXACT_ID_BASE_URL` (and, for a generation
   built from Jira exports, `RECALL_JIRA_EXACT_ID_SOURCE_PREFIX`), a query naming one unambiguous
   Jira key, with a source policy and caller context, first searches that issue's source on the
