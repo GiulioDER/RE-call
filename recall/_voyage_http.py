@@ -172,9 +172,9 @@ def decode_embedding(value: Any, output_dtype: str | None) -> Any:
     return values.tolist()
 
 
-def _make_session() -> requests.Session:
+def _make_session(connection_retries: int) -> requests.Session:
     session = requests.Session()
-    session.mount("https://", HTTPAdapter(max_retries=MAX_CONNECTION_RETRIES))
+    session.mount("https://", HTTPAdapter(max_retries=connection_retries))
     return session
 
 
@@ -183,6 +183,8 @@ class Client:
 
     The constructor keeps the SDK's keywords so callers and test doubles are interchangeable.
     `max_retries` is accepted for that reason and must be 0: retrying belongs to the caller.
+    `connection_retries` is the SDK's connection-level retry count; a caller with a hard latency
+    bound on a request path passes 0, so its timeout bounds a single connection attempt.
     """
 
     def __init__(
@@ -191,6 +193,7 @@ class Client:
         max_retries: int = 0,
         timeout: float | None = None,
         base_url: str | None = None,
+        connection_retries: int = MAX_CONNECTION_RETRIES,
     ) -> None:
         if not api_key:
             raise AuthenticationError(
@@ -202,6 +205,7 @@ class Client:
         self._headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
         self._base_url = (base_url or default_base_url(api_key)).rstrip("/")
         self._timeout = timeout if timeout else 600
+        self._connection_retries = connection_retries
         self._local = threading.local()
 
     def _session(self) -> requests.Session:
@@ -210,7 +214,7 @@ class Client:
         if session is None or time.time() - local.created >= MAX_SESSION_LIFETIME_SECS:
             if session is not None:
                 session.close()
-            session = local.session = _make_session()
+            session = local.session = _make_session(self._connection_retries)
             local.created = time.time()
         return session
 

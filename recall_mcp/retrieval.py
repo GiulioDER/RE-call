@@ -64,6 +64,8 @@ from recall_mcp.factories import (
 from recall_mcp.settings import (
     jira_exact_id_base,
     jira_exact_id_source_prefix,
+    jira_issue_source,
+    jira_link_follow_enabled,
     runtime_environment,
     tenant_retrieval_environment,
 )
@@ -327,7 +329,7 @@ def _retrieve_trusted(
                         if len(keys) == 1:
                             key = next(iter(keys))
                             prefix = jira_exact_id_source_prefix(values.get("RECALL_JIRA_EXACT_ID_SOURCE_PREFIX", ""))
-                            jira_source = f"{prefix}/{key}.md" if prefix else f"{base}/browse/{key}"
+                            jira_source = jira_issue_source(base, prefix, key)
 
                 result = retrieve(jira_source if jira_source is not None else source)
                 if jira_source is not None and (
@@ -337,7 +339,7 @@ def _retrieve_trusted(
                 ):
                     result = retrieve(source)
                 if (
-                    values.get("RECALL_JIRA_LINK_FOLLOW", "").strip().lower() == "on"
+                    jira_link_follow_enabled(values.get("RECALL_JIRA_LINK_FOLLOW"))
                     and source is None and security_policy is not None and access_context is not None
                     and pool_k is None and effective_pre_trust_transform is None and query_vector_callback is None
                     and not capture_candidate_trace and not _JIRA_ISSUE_KEY.search(query) and "://" not in query

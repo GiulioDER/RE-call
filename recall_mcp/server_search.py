@@ -333,7 +333,9 @@ def _register_search_tools(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
                 expansion is on.
             related_max_items: maximum related items returned, bounded by the serving contract.
                 Supersession evaluates the complete matching lineage before limiting returned items;
-                source and ordinal relations also limit candidates.
+                source and ordinal relations also limit candidates. A server running with
+                `RECALL_JIRA_LINK_FOLLOW=on` also appends up to four native Jira destinations
+                to `related_items`, whatever `include_related` and this limit say.
 
         Returns:
             JSON with abstention, calibration status and ID, tenant/generation/pipeline/corpus/
@@ -451,7 +453,9 @@ def _register_search_tools(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
                 expansion is on.
             related_max_items: maximum related items returned, bounded by the serving contract.
                 Supersession evaluates the complete matching lineage before limiting returned items;
-                source and ordinal relations also limit candidates.
+                source and ordinal relations also limit candidates. A server running with
+                `RECALL_JIRA_LINK_FOLLOW=on` also appends up to four native Jira destinations
+                to `related_items`, whatever `include_related` and this limit say.
 
         Returns:
             JSON with the decision, the reason code when empty, trust and calibration state, the

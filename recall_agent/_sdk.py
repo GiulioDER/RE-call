@@ -40,7 +40,9 @@ _RELATED_PROPERTIES: dict[str, Any] = {
         "description": (
             "Maximum related items returned, bounded by the serving contract. "
             "Supersession evaluates the complete matching lineage before limiting returned items; "
-            "source and ordinal relations also limit candidates."
+            "source and ordinal relations also limit candidates. A server running with "
+            "`RECALL_JIRA_LINK_FOLLOW=on` also appends up to four native Jira destinations to "
+            "`related_items`, whatever `include_related` and this limit say."
         ),
     },
 }

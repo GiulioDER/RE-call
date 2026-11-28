@@ -1,7 +1,11 @@
 """Native link expansion keeps ACL filtering before text hydration and Voyage."""
+import json
 from contextlib import nullcontext
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
+
+import pytest
 
 from recall.security_policy import AccessContext, SourceRule, SourceSecurityPolicy
 from recall.trust_gate import evaluate
@@ -111,3 +115,162 @@ def test_native_jira_authorizes_before_voyage_and_preserves_primary_evidence(tmp
     count = len(store.hydrated)
     assert run().native_jira_items == ()
     assert len(store.hydrated) == count
+
+
+RANKING = {"data": [{"index": 1, "relevance_score": 0.9}, {"index": 0, "relevance_score": 0.1}],
+           "usage": {"total_tokens": 7}}
+
+
+def _voyage_transports(monkeypatch, payload):
+    """Answer every rerank request with `payload` on either HTTP stack, recording URL and client."""
+    import httpx2
+    import requests
+
+    from recall import _voyage_http, embeddings
+
+    calls = []
+
+    def post(url, **kwargs):  # httpx2's module-level post builds a fresh client for each call
+        calls.append((url, object()))
+        body = {**payload, "model": "rerank-3"}
+        return SimpleNamespace(raise_for_status=lambda: None, json=lambda: body)
+
+    def request(session, method, url, **kwargs):
+        calls.append((url, session))
+        response = requests.Response()
+        response.status_code = 200
+        response._content = json.dumps(payload).encode()
+        return response
+
+    monkeypatch.setattr(httpx2, "post", post)
+    monkeypatch.setattr(requests.Session, "request", request)
+    monkeypatch.setattr(embeddings, "_voyage_client_class", lambda owner: _voyage_http.Client)
+    monkeypatch.setattr(jira_native, "_CLIENTS", {}, raising=False)
+    return calls
+
+
+def test_rerank_follows_the_voyage_host_rule_for_the_key(monkeypatch):
+    """SEC-001: an Atlas `al-` key is sent to the Atlas host, as every other Voyage call sends it."""
+    calls = _voyage_transports(monkeypatch, RANKING)
+    assert jira_native.rank_jira_documents("q", ["seed", "target"], "al-synthetic") == ([1, 0], 7)
+    jira_native.rank_jira_documents("q", ["seed", "target"], "pa-synthetic")
+    assert [url for url, _ in calls] == [
+        "https://ai.mongodb.com/v1/rerank", "https://api.voyageai.com/v1/rerank",
+    ]
+
+
+def test_rerank_reuses_one_http_session_per_key(monkeypatch):
+    """PERF-003: repeated rankings with one key share one HTTP session instead of a client each."""
+    calls = _voyage_transports(monkeypatch, RANKING)
+    for _ in range(3):
+        jira_native.rank_jira_documents("q", ["seed", "target"], "pa-synthetic")
+    assert len(calls) == 3 and len({id(client) for _, client in calls}) == 1
+
+
+def test_a_voyage_timeout_is_reported_as_unavailable(monkeypatch):
+    """FIX-001 mechanism: the 0.9 s request bound fires and surfaces as the caller's ValueError."""
+    import requests
+
+    _voyage_transports(monkeypatch, RANKING)
+    seen = []
+
+    def timed_out(session, method, url, **kwargs):
+        seen.append(kwargs["timeout"])
+        raise requests.exceptions.ReadTimeout("synthetic")
+
+    monkeypatch.setattr(requests.Session, "request", timed_out)
+    with pytest.raises(ValueError, match="Voyage reranking unavailable"):
+        jira_native.rank_jira_documents("q", ["seed", "target"], "pa-synthetic")
+    assert seen == [0.9]
+
+
+def test_concurrent_first_rankings_build_one_client(monkeypatch):
+    """FIX-002 mechanism: threads that race for the first client of a key all receive the same one."""
+    import threading
+    import time
+
+    from recall import _voyage_http, embeddings
+
+    built = []
+    gate = threading.Barrier(8)
+
+    class Counted(_voyage_http.Client):
+        def __init__(self, **kwargs):
+            built.append(self)
+            # Yield inside the check-then-build window: without it the first thread finishes
+            # before any switch, and the race the lock prevents never happens.
+            time.sleep(0.01)
+            super().__init__(**kwargs)
+
+    monkeypatch.setattr(embeddings, "_voyage_client_class", lambda owner: Counted)
+    monkeypatch.setattr(jira_native, "_CLIENTS", {})
+    clients = []
+
+    def first():
+        gate.wait()
+        clients.append(jira_native._voyage_client("pa-synthetic"))
+
+    threads = [threading.Thread(target=first) for _ in range(8)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert len(built) == 1 and len({id(client) for client in clients}) == 1
+
+
+def test_a_stalled_connect_is_tried_once(monkeypatch):
+    """FA-1-1: through the real HTTP adapter, a connect timeout costs one attempt, not three."""
+    import urllib3.connection
+    from urllib3.exceptions import ConnectTimeoutError
+
+    from recall import _voyage_http, embeddings
+
+    attempts = []
+
+    def stalled(connection):
+        attempts.append(connection.host)
+        raise ConnectTimeoutError(connection, "synthetic connect timeout")
+
+    monkeypatch.setattr(urllib3.connection.HTTPSConnection, "connect", stalled)
+    monkeypatch.setattr(embeddings, "_voyage_client_class", lambda owner: _voyage_http.Client)
+    monkeypatch.setattr(jira_native, "_CLIENTS", {})
+    with pytest.raises(ValueError, match="Voyage reranking unavailable"):
+        jira_native.rank_jira_documents("q", ["seed", "target"], "pa-synthetic")
+    assert attempts == ["api.voyageai.com"]
+
+
+def test_issue_sources_for_browse_and_export_forms():
+    """CODE-002: one rule names an issue's stored source in both connector forms."""
+    from recall_mcp.settings import jira_issue_source
+
+    assert jira_issue_source(BASE, "", "OPS-41") == f"{BASE}/browse/OPS-41"
+    assert jira_issue_source(BASE, "file:///exports/jira", "OPS-41") == "file:///exports/jira/OPS-41.md"
+
+
+@pytest.mark.parametrize("payload", [
+    {"data": [{"index": 0, "relevance_score": 0.5}], "usage": {"total_tokens": 7}},
+    {"data": [{"index": 0, "relevance_score": 0.5}, {"index": 0, "relevance_score": 0.4}],
+     "usage": {"total_tokens": 7}},
+    {"data": [{"index": 2, "relevance_score": 0.5}, {"index": 0, "relevance_score": 0.4}],
+     "usage": {"total_tokens": 7}},
+    {"data": [{"index": 1, "relevance_score": float("nan")}, {"index": 0, "relevance_score": 0.4}],
+     "usage": {"total_tokens": 7}},
+    {**RANKING, "usage": {"total_tokens": 0}},
+], ids=["missing", "duplicate", "out-of-range", "nan-score", "no-tokens"])
+def test_rerank_refuses_a_ranking_that_is_not_a_valid_permutation(monkeypatch, payload):
+    """CODE-008: a Voyage answer that is not a scored permutation of the documents is refused."""
+    _voyage_transports(monkeypatch, payload)
+    with pytest.raises(ValueError):
+        jira_native.rank_jira_documents("q", ["seed", "target"], "pa-synthetic")
+
+
+def test_link_follow_accepts_only_on_or_off():
+    """ENV-002 and CODE-008: startup refuses a value other than on or off, and on without a file."""
+    from recall_mcp.settings import _validate_runtime_options
+
+    with pytest.raises(ValueError, match="RECALL_JIRA_LINK_FOLLOW must be off or on"):
+        _validate_runtime_options({"RECALL_JIRA_LINK_FOLLOW": "true",
+                                   "RECALL_JIRA_NATIVE_LINKS_FILE": "links.json"})
+    with pytest.raises(ValueError, match="requires RECALL_JIRA_NATIVE_LINKS_FILE"):
+        _validate_runtime_options({"RECALL_JIRA_LINK_FOLLOW": " ON "})
+    _validate_runtime_options({"RECALL_JIRA_LINK_FOLLOW": "off"})

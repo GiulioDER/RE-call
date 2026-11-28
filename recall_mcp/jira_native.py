@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import math
 import re
+import threading
 from collections import Counter
 from collections.abc import Mapping
 from datetime import UTC, datetime
@@ -15,33 +16,51 @@ from recall.supersession import store_supersession_graph
 from recall.trust_gate import evaluate
 from recall.trust_policy import dependency_mode_from_env
 from recall.types import Chunk, RetrievalResult, ScoredChunk, TrustedHit, TrustedResult, metadata_ordinal
-from recall_mcp.settings import jira_exact_id_base, jira_exact_id_source_prefix
+from recall_mcp.settings import jira_exact_id_base, jira_exact_id_source_prefix, jira_issue_source
 
 KEY = re.compile(r"[A-Z][A-Z0-9]+-[0-9]+")
 TITLE_NOISE = re.compile(r"https?://\S+|\b[A-Z][A-Z0-9]+-[0-9]+\b", re.IGNORECASE)
 MAX_EXPORT_BYTES = 1024 * 1024
 
 
+_CLIENTS: dict[str, Any] = {}
+_CLIENTS_LOCK = threading.Lock()
+
+
+def _voyage_client(api_key: str) -> Any:
+    """One client per key, so its sessions keep their connections and its host follows the key.
+
+    No connection retries: the call runs inside the request's admission slot, so 0.9 s must bound
+    one attempt rather than three.
+    """
+    with _CLIENTS_LOCK:
+        client = _CLIENTS.get(api_key)
+        if client is None:
+            from recall.embeddings import _voyage_client_class
+
+            client = _CLIENTS[api_key] = _voyage_client_class("Native Jira link ranking")(
+                api_key=api_key, timeout=0.9, connection_retries=0
+            )
+        return client
+
+
 def rank_jira_documents(query: str, docs: list[str], api_key: str) -> tuple[list[int], int]:
-    import httpx2
+    """Return the Voyage `rerank-3` order of `docs` and the tokens billed.
+
+    Raises ValueError when Voyage is unavailable or its ranking is not a permutation of `docs`.
+    """
+    from recall._voyage_http import VoyageError
 
     try:
-        response = httpx2.post(
-            "https://api.voyageai.com/v1/rerank", headers={"Authorization": f"Bearer {api_key}"},
-            json={"query": query, "documents": docs, "model": "rerank-3", "truncation": False,
-                  "return_documents": False},
-            timeout=0.9, follow_redirects=False,
-        )
-        response.raise_for_status()
-    except httpx2.HTTPError as error:
+        result = _voyage_client(api_key).rerank(query, docs, model="rerank-3", truncation=False)
+    except (VoyageError, IndexError) as error:
         raise ValueError("Voyage reranking unavailable") from error
-    result = response.json()
-    ranked = sorted(result["data"], key=lambda item: (-item["relevance_score"], item["index"]))
-    order = [item["index"] for item in ranked]
-    tokens = result["usage"]["total_tokens"]
-    if (result["model"] != "rerank-3" or sorted(order) != list(range(len(docs)))
+    ranked = sorted(result.results, key=lambda item: (-item.relevance_score, item.index))
+    order = [item.index for item in ranked]
+    tokens = result.total_tokens
+    if (sorted(order) != list(range(len(docs)))
             or any(type(index) is not int for index in order)
-            or any(not math.isfinite(item["relevance_score"]) for item in ranked)
+            or any(not math.isfinite(item.relevance_score) for item in ranked)
             or type(tokens) is not int or tokens <= 0):
         raise ValueError("Invalid Voyage ranking")
     return order, tokens
@@ -49,7 +68,7 @@ def rank_jira_documents(query: str, docs: list[str], api_key: str) -> tuple[list
 
 def _verified_export(
     env: Mapping[str, str], tenant: str, generation: str
-) -> tuple[str, dict[str, list[str]]] | None:
+) -> tuple[str, str, dict[str, list[str]]] | None:
     filename = env.get("RECALL_JIRA_NATIVE_LINKS_FILE")
     if not filename:
         return None
@@ -71,7 +90,7 @@ def _verified_export(
                or any(not isinstance(target, str) or not KEY.fullmatch(target) for target in targets)
                for key, targets in links.items()):
             return None
-        return (prefix + "/" if prefix else base + "/browse/"), links
+        return base, prefix, links
     except (OSError, TypeError, ValueError, AttributeError):
         return None
 
@@ -91,9 +110,7 @@ def native_jira_related(
     hydrate = getattr(store, "chunk_by_id", None)
     if verified is None or not callable(read) or not callable(hydrate):
         return [], 0
-    prefix, graph = verified
-    is_export = prefix.startswith(("file://", "s3://"))
-    suffix = ".md" if is_export else ""
+    base, prefix, graph = verified
     primary = {hit.chunk.source for hit in result.hits}
     support: Counter[str] = Counter()
     parents: dict[str, Chunk] = {}
@@ -102,14 +119,12 @@ def native_jira_related(
         seed = hit.chunk
         if hit.verdict != "ok" or seed.source in seeds or not security.allows_stored_chunk(seed, access):
             continue
-        if not seed.source.startswith(prefix) or not seed.source.endswith(suffix):
-            continue
-        key = seed.source[len(prefix):].removesuffix(suffix)
-        if not KEY.fullmatch(key):
+        key = seed.source.rpartition("/")[2].removesuffix(".md")
+        if not KEY.fullmatch(key) or seed.source != jira_issue_source(base, prefix, key):
             continue
         seeds.add(seed.source)
         for target in set(graph.get(key, [])) - {key}:
-            source = prefix + target + suffix
+            source = jira_issue_source(base, prefix, target)
             if source not in primary:
                 support[source] += 1
                 parents.setdefault(source, seed)
