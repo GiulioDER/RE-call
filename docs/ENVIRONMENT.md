@@ -217,7 +217,9 @@ OPENROUTER_API_KEY=
 #                                                      # .env: set it in that server's environment.
 #
 # Optional answerability judge for `recall_search`, `recall_evidence` and `recall search`. Off
-# unless RECALL_ANSWERABILITY_JUDGE=1. When on, each search with citable evidence SENDS THE QUERY
+# unless RECALL_ANSWERABILITY_JUDGE=1. A `recall_search` response has citable evidence only while
+# RECALL_SEARCH_EVIDENCE is on; with it off, search is not judged and query_support stays
+# not_checked. When on, each search with citable evidence SENDS THE QUERY
 # AND THE FULL TEXT AND SOURCE OF EVERY CITED PASSAGE TO OPENROUTER, a third party (see
 # docs/SECURITY_MODEL.md), in up to three paid calls when replies fail to parse
 # (deepseek/deepseek-v4-pro-0813, about USD 0.0023 and 1.4 s median per query as measured on

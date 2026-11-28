@@ -343,9 +343,10 @@ def _register_search_tools(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
         Returns:
             JSON with abstention, calibration status and ID, tenant/generation/pipeline/corpus/
             query-set identities, freshness, advice, hits carrying provenance and verdicts, the
-            citable `evidence` (decision, reason_code, citable chunk_ids; absent when the server
-            runs with RECALL_SEARCH_EVIDENCE=off), plus per-stage timings, `total_ms`,
-            `latency_budget_ms` (null when no budget is enforced) and `budget_exceeded`.
+            citable `evidence` (decision, reason_code, citable chunk_ids; absent, and `query_support`
+            `not_checked`, when the server runs with RECALL_SEARCH_EVIDENCE=off), plus per-stage
+            timings, `total_ms`, `latency_budget_ms` (null when no budget is enforced) and
+            `budget_exceeded`.
 
         Raises:
             RetrievalOverloaded: the process has no capacity to begin this retrieval within its

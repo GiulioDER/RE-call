@@ -798,7 +798,10 @@ def search_memory(
     # the library-authored advice. It is small, and that is the point — a stage nobody measures
     # is a stage nobody can rule out when a p95 moves.
     assembly_started = time.perf_counter()
-    judge = resolve_answerability_judge(values)
+    evidence_enabled = search_evidence_enabled(values)
+    # The verdict describes the passages the response cites; with search evidence off it cites
+    # none, so nothing is sent. A bad judge setting is still refused at startup (`settings.py`).
+    judge = resolve_answerability_judge(values) if evidence_enabled else None
     judge_started = time.perf_counter()
     result = judged(result, _search_evidence_limit(retrieval.effective_k), judge)
     judge_ms = None if judge is None else (time.perf_counter() - judge_started) * 1000.0
@@ -835,7 +838,6 @@ def search_memory(
         if retrieval.related_seed_in_store and item.chunk.id not in existing_related
     )
     advice = _search_advice_fn(result, hits, reasoning_available) + ELIGIBILITY_NOTE
-    evidence_enabled = search_evidence_enabled(values)
     evidence = _search_evidence(result, retrieval.effective_k) if evidence_enabled else None
     historical = _historical_evidence(result, retrieval.effective_k) if evidence_enabled else None
     if evidence is not None and evidence.decision == "answer":

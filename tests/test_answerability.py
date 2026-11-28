@@ -34,6 +34,8 @@ Invariants and the failure each one catches:
 - A18 to A20 guard the fix audit repairs: one OPENROUTER_BASE_URL, every imported name public,
   and no false claim about the opener (CCA FA-1-1, FA-1-3, FA-1-2).
 - A21 the agent SDK refuses a bad judge setting at construction (CCA ENV-001, BUG-003).
+- A22 `recall_search` with search evidence off cites nothing, so it calls no judge and reports
+  `not_checked` (CCA run 20261128T203053Z, architect gate on PR 1541).
 
 Red proof, 2026-11-28, on the remote test host, each mutation applied alone to `recall/answerability.py` or the named
 file, then reverted; every test below failed in its own assertion:
@@ -52,6 +54,10 @@ file, then reverted; every test below failed in its own assertion:
   in `evidence_memory`.
 - A7 `test_a7_the_decoder_keeps_and_checks_judged_support`: `_query_support_from_dict` restored to
   its pre-change body, which refuses any non-null `method`.
+- A22 `tests/test_answerability.py::test_a22_search_without_citable_evidence_sends_nothing_to_the_judge`:
+  baseline, the unfixed `recall_mcp/retrieval.py::search_memory` at `95f836959`, which judged
+  before reading RECALL_SEARCH_EVIDENCE; failed `AssertionError: recall_search judged evidence it
+  does not cite` (`status: 'stated' != 'not_checked'`), 2026-11-28 on the remote test host.
 """
 
 from __future__ import annotations
@@ -504,3 +510,22 @@ def test_a21_recall_agent_memory_refuses_a_bad_judge_setting_at_construction() -
     with pytest.raises(ValueError, match="OPENROUTER_API_KEY"):
         # A stand-in store, not a PgVectorStore: construction never queries it.
         RecallAgentMemory(store=_CliStore(), env={"RECALL_ANSWERABILITY_JUDGE": "1"})  # type: ignore[arg-type]
+
+
+def test_a22_search_without_citable_evidence_sends_nothing_to_the_judge(opener) -> None:
+    """With `RECALL_SEARCH_EVIDENCE=off`, `recall_search` lists no citable passages, so it makes
+    no judge call and reports `not_checked`; `recall_evidence` still judges its own bundle. The
+    control, search evidence on, makes the call for both tools.
+    """
+    fake = opener('{"stated": true, "confidence": 90}', '{"stated": true, "confidence": 90}')
+    search, evidence = _both(["ok", "ok"], env={**ON, "RECALL_SEARCH_EVIDENCE": "off"})
+    assert search.evidence is None
+    assert search.query_support == QuerySupport(), "recall_search judged evidence it does not cite"
+    assert len(fake.bodies) == 1, "recall_search sent passages to the judge"
+    assert evidence.query_support.status == "stated", "recall_evidence stopped judging its bundle"
+
+    fake = opener('{"stated": true, "confidence": 90}', '{"stated": true, "confidence": 90}')
+    search, evidence = _both(["ok", "ok"], env=ON)
+    assert search.evidence is not None and search.evidence.citable == ["c0", "c1"]
+    assert search.query_support.status == "stated", "the control made no judge call"
+    assert len(fake.bodies) == 2
