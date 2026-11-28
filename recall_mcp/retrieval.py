@@ -331,15 +331,18 @@ def _retrieve_trusted(
                         candidate_trace_callback=capture_trace if capture_candidate_trace else None,
                     )
 
-                # Both Jira routes apply only to a plain, unscoped, authorized retrieval.
-                jira_routable = (
-                    source is None and security_policy is not None and access_context is not None
+                # Both Jira routes apply only to a plain, unscoped, authorized retrieval. Holding the
+                # policy and context themselves, not a bool, keeps them typed as present below.
+                jira_access = (
+                    (security_policy, access_context)
+                    if source is None and security_policy is not None and access_context is not None
                     and pool_k is None and effective_pre_trust_transform is None
                     and query_vector_callback is None and not capture_candidate_trace
                     and "://" not in query
+                    else None
                 )
                 jira_source = None
-                if jira_routable and getattr(store, "tenant", None) == access_context.tenant:
+                if jira_access is not None and getattr(store, "tenant", None) == jira_access[1].tenant:
                     base = jira_exact_id_base(values.get("RECALL_JIRA_EXACT_ID_BASE_URL", ""))
                     if base:
                         keys = {key.upper() for key in _JIRA_ISSUE_KEY.findall(query)}
@@ -358,11 +361,11 @@ def _retrieve_trusted(
                     result = retrieve(source)
                     exact_id_served = False
                 if (
-                    native_jira and jira_routable and not exact_id_served
+                    native_jira and jira_access is not None and not exact_id_served
                     and jira_link_follow_enabled(values.get("RECALL_JIRA_LINK_FOLLOW"))
                     and not ISSUE_REFERENCE.search(query)
                 ):
-                    linked, tokens = native_jira_related(store, result, security_policy, access_context, values)
+                    linked, tokens = native_jira_related(store, result, *jira_access, values)
                     native_jira_items = tuple(linked)
                     if tokens:
                         _log.info("native Jira Voyage usage tokens=%d", tokens)
