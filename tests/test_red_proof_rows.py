@@ -119,6 +119,20 @@ def test_an_anchor_running_past_its_symbol_is_a_problem(root: Path) -> None:
     assert any("outside symbol first" in p for p in problems)
 
 
+def test_an_anchor_ending_in_a_newline_on_the_last_line_of_its_symbol_is_valid(root: Path) -> None:
+    """Red proof: `last_line` counting `needle.count` without `rstrip` in `_anchor_problems`
+    reports the anchor as outside `first` (line 7 against span 4 to 6)."""
+    assert _problems(root, find="    return x + marker_one\n", replace="    return x\n") == []
+
+
+@pytest.mark.parametrize("content", [b"def first(x):\n    marker_one = 1\n\xff\n", b"def first(x):\n    marker_one = 1\n\x00\n"])
+def test_an_undecodable_or_null_byte_target_is_a_problem(root: Path, content: bytes) -> None:
+    """Red proof: narrowing the except in `_anchor_problems` to SyntaxError fails the first case."""
+    (root / "pkg" / "mod.py").write_bytes(content)
+    problems = _problems(root, find="    marker_one = 1")
+    assert any("cannot be parsed" in p and p.startswith("first-adds-one") for p in problems)
+
+
 def test_an_unparsable_target_is_a_problem(root: Path) -> None:
     """Red proof: removing the `except` around `symbol_span` in `_anchor_problems` fails this."""
     (root / "pkg" / "mod.py").write_text("def first(:\n    marker_one = 1\n", encoding="utf-8")

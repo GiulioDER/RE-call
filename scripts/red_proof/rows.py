@@ -131,13 +131,13 @@ def _anchor_problems(row: Row, root: Path) -> list[str]:
         return [f"{row.id}: anchor found {count} times in {row.target}, expected exactly once"]
     try:
         span = symbol_span(data.decode("utf-8"), row.symbol)
-    except (SyntaxError, UnicodeDecodeError) as error:
+    except (SyntaxError, ValueError) as error:
         return [f"{row.id}: target {row.target} cannot be parsed: {error}"]
     if span is None:
         return [f"{row.id}: symbol {row.symbol} not found in {row.target}"]
     start = data.index(needle)
     first_line = data[:start].count(b"\n") + 1
-    last_line = first_line + needle.count(b"\n")
+    last_line = first_line + needle.rstrip(b"\n").count(b"\n")
     if first_line not in span or last_line not in span:
         return [
             f"{row.id}: anchor at lines {first_line} to {last_line} is outside symbol "
