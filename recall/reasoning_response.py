@@ -391,7 +391,8 @@ def _evidence_bundle_from_dict(payload: Mapping[str, object]) -> EvidenceBundle:
         items=items,
         trust_state=trust_state,
         failure_code=_optional_str(payload.get("failure_code")),
-        query_support=_query_support_from_dict(_mapping(payload.get("query_support", {}))),
+        query_support=_query_support_from_dict(
+            _mapping(payload.get("query_support", {})), cited=bool(items)),
         calibration_coverage=_coverage_from_dict(_mapping(payload.get("calibration_coverage", {}))),
         cards=tuple(
             EvidenceCard(
@@ -433,8 +434,11 @@ def _evidence_bundle_from_dict(payload: Mapping[str, object]) -> EvidenceBundle:
     )
 
 
-def _query_support_from_dict(payload: Mapping[str, object]) -> QuerySupport:
+def _query_support_from_dict(payload: Mapping[str, object], *, cited: bool) -> QuerySupport:
     status = _checked_literal(payload.get("status", "not_checked"), get_args(SupportStatus), "query_support.status")
+    if status != "not_checked" and not cited:
+        raise EvidenceValidationError(
+            "query_support judged no evidence: a bundle with no items is not_checked")
     scope = _checked_literal(
         payload.get("scope", "returned_evidence"), get_args(SupportScope), "query_support.scope",
     )

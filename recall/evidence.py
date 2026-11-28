@@ -474,7 +474,6 @@ def build_evidence_bundle(
             items=(),
             trust_state=result.trust_state,
             failure_code=result.failure_code,
-            query_support=result.query_support,
             calibration_coverage=result.calibration_coverage,
         )
     trusted = [hit for hit in result.hits if hit.verdict == "ok"]
@@ -501,7 +500,6 @@ def build_evidence_bundle(
                 items=(),
                 trust_state=result.trust_state,
                 failure_code=result.failure_code,
-                query_support=result.query_support,
                 calibration_coverage=result.calibration_coverage,
             )
     elif policy.selection_mode == "beam":
@@ -578,10 +576,17 @@ def build_evidence_bundle(
         items=tuple(selected),
         trust_state=result.trust_state,
         failure_code=result.failure_code,
-        query_support=result.query_support,
+        query_support=_judged_support(result, selected),
         calibration_coverage=result.calibration_coverage,
         cards=() if missing_slots else cards_from_trusted_result(result),
     )
+
+
+def _judged_support(result: TrustedResult, items: list[EvidenceItem]) -> QuerySupport:
+    """`result`'s verdict when `items` are exactly the passages it judged, else `not_checked`."""
+    if items and tuple(item.chunk_id for item in items) == result.query_support_chunk_ids:
+        return result.query_support
+    return QuerySupport()
 
 
 def _document_key(hit: TrustedHit) -> str:
