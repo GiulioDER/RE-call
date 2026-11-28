@@ -1,0 +1,163 @@
+"""Red proof ledger rows: loading and static validation.
+
+A row names a mutation (an exact anchor in a target file, inside one symbol) and the test nodes
+that must fail under it. This module only reads and checks; it mutates nothing and imports nothing
+outside the standard library.
+
+Red proof for `tests/test_red_proof_rows.py::test_an_anchor_found_twice_is_a_problem`:
+mutation of `_anchor_problems` changing `count != 1` to `count < 1`; the test must fail in its
+assertion because the "found 2 times" message is no longer produced. See the test module docstring
+for the recorded run.
+"""
+
+from __future__ import annotations
+
+import ast
+import re
+import tomllib
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Literal
+
+EXPECT_VALUES = ("assertion", "did-not-raise")
+KEBAB = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
+DEFAULT_TIMEOUT_SECONDS = 240
+
+_REQUIRED = {
+    "id": str,
+    "label": str,
+    "target": str,
+    "symbol": str,
+    "find": str,
+    "replace": str,
+    "tests": list,
+    "recorded": str,
+}
+_OPTIONAL = {"expect": str, "db": bool, "timeout_seconds": int}
+
+
+class LedgerError(Exception):
+    def __init__(self, problems: list[str]) -> None:
+        super().__init__("; ".join(problems))
+        self.problems = problems
+
+
+@dataclass(frozen=True)
+class Row:
+    id: str
+    label: str
+    target: str
+    symbol: str
+    find: str
+    replace: str
+    tests: tuple[str, ...]
+    expect: Literal["assertion", "did-not-raise"]
+    db: bool
+    timeout_seconds: int
+    recorded: str
+
+
+def _row_from_table(index: int, table: dict[str, Any]) -> tuple[Row | None, list[str]]:
+    name = table.get("id") if isinstance(table.get("id"), str) else f"proof #{index + 1}"
+    problems = [f"{name}: unknown key {key!r}" for key in table if key not in _REQUIRED | _OPTIONAL]
+    for key, kind in (_REQUIRED | _OPTIONAL).items():
+        if key not in table:
+            if key in _REQUIRED:
+                problems.append(f"{name}: missing key {key!r}")
+        elif not isinstance(table[key], kind) or (kind is int and isinstance(table[key], bool)):
+            problems.append(f"{name}: key {key!r} must be {kind.__name__}")
+    if not problems and not all(isinstance(t, str) for t in table["tests"]):
+        problems.append(f"{name}: key 'tests' must hold strings")
+    if problems:
+        return None, problems
+    row = Row(
+        id=table["id"],
+        label=table["label"],
+        target=table["target"],
+        symbol=table["symbol"],
+        find=table["find"],
+        replace=table["replace"],
+        tests=tuple(table["tests"]),
+        expect=table.get("expect", "assertion"),
+        db=table.get("db", False),
+        timeout_seconds=table.get("timeout_seconds", DEFAULT_TIMEOUT_SECONDS),
+        recorded=table["recorded"],
+    )
+    return row, []
+
+
+def load_ledger(path: Path) -> list[Row]:
+    with path.open("rb") as handle:
+        data = tomllib.load(handle)
+    problems = [f"ledger: unknown top level key {key!r}" for key in data if key != "proof"]
+    rows: list[Row] = []
+    for index, table in enumerate(data.get("proof", [])):
+        row, row_problems = _row_from_table(index, table)
+        problems.extend(row_problems)
+        if row is not None:
+            rows.append(row)
+    if problems:
+        raise LedgerError(problems)
+    return rows
+
+
+def symbol_span(source: str, symbol: str) -> range | None:
+    """Lines (1-based) of a module level def or a `Class.method`, decorators included."""
+    scope: list[ast.stmt] = ast.parse(source).body
+    *owners, leaf = symbol.split(".")
+    for owner in owners:
+        classes = [n for n in scope if isinstance(n, ast.ClassDef) and n.name == owner]
+        if not classes:
+            return None
+        scope = classes[0].body
+    kinds = (ast.FunctionDef, ast.AsyncFunctionDef)
+    found = [n for n in scope if isinstance(n, kinds) and n.name == leaf]
+    if not found:
+        return None
+    node = found[0]
+    first = min([node.lineno, *(d.lineno for d in node.decorator_list)])
+    assert node.end_lineno is not None
+    return range(first, node.end_lineno + 1)
+
+
+def _anchor_problems(row: Row, root: Path) -> list[str]:
+    target = root / row.target
+    if not target.is_file():
+        return [f"{row.id}: target {row.target} does not exist"]
+    data = target.read_bytes()
+    needle = row.find.encode("utf-8")
+    count = data.count(needle)
+    if count != 1:
+        return [f"{row.id}: anchor found {count} times in {row.target}, expected exactly once"]
+    span = symbol_span(data.decode("utf-8"), row.symbol)
+    if span is None:
+        return [f"{row.id}: symbol {row.symbol} not found in {row.target}"]
+    line = data[: data.index(needle)].count(b"\n") + 1
+    if line not in span:
+        return [f"{row.id}: anchor at line {line} is outside symbol {row.symbol} ({span.start} to {span.stop - 1})"]
+    return []
+
+
+def validate(rows: list[Row], root: Path, *, allow_files: bool = False) -> list[str]:
+    problems: list[str] = []
+    seen: set[str] = set()
+    for row in rows:
+        if row.id in seen:
+            problems.append(f"{row.id}: duplicate id")
+        seen.add(row.id)
+        if not KEBAB.match(row.id):
+            problems.append(f"{row.id}: id is not kebab case")
+        if row.replace == row.find:
+            problems.append(f"{row.id}: replace must differ from find")
+        if row.expect not in EXPECT_VALUES:
+            problems.append(f"{row.id}: expect must be one of {', '.join(EXPECT_VALUES)}")
+        if not row.tests:
+            problems.append(f"{row.id}: tests is empty")
+        if not allow_files:
+            problems.extend(
+                f"{row.id}: {test} is a bare file, list a node ID (file::test)"
+                for test in row.tests
+                if "::" not in test
+            )
+        problems.extend(_anchor_problems(row, root))
+    return problems
