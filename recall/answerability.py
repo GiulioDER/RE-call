@@ -248,7 +248,8 @@ def judged(result: TrustedResult, max_items: int, transport: Transport | None) -
         return result
     bundle = build_evidence_bundle(result, EvidencePolicy(max_items=max_items))
     support = judge_query_support(result.query, bundle_evidence(bundle.items), transport)
-    return replace(result, query_support=support)
+    return replace(result, query_support=support,
+                   query_support_chunk_ids=tuple(item.chunk_id for item in bundle.items))
 
 
 def judged_bundle(

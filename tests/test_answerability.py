@@ -34,7 +34,11 @@ Invariants and the failure each one catches:
 - A18 to A20 guard the fix audit repairs: one OPENROUTER_BASE_URL, every imported name public,
   and no false claim about the opener (CCA FA-1-1, FA-1-3, FA-1-2).
 - A21 the agent SDK refuses a bad judge setting at construction (CCA ENV-001, BUG-003).
-- A22 `recall_search` with search evidence off cites nothing, so it calls no judge and reports
+- A22 to A25 a verdict travels only with the evidence it judged (CCA STAKES-003): a bundle, an
+  expanded result, a repaired bundle and a snapshot-checked bundle keep `query_support` when they
+  cite exactly the judged passages, and are `not_checked` when they cite others or none.
+- A26 the reasoning response decoder refuses a judged support on a bundle with no items.
+- A27 `recall_search` with search evidence off cites nothing, so it calls no judge and reports
   `not_checked` (CCA run 20261128T203053Z, architect gate on PR 1541).
 
 Red proof, 2026-11-28, on the remote test host, each mutation applied alone to `recall/answerability.py` or the named
@@ -54,10 +58,32 @@ file, then reverted; every test below failed in its own assertion:
   in `evidence_memory`.
 - A7 `test_a7_the_decoder_keeps_and_checks_judged_support`: `_query_support_from_dict` restored to
   its pre-change body, which refuses any non-null `method`.
-- A22 `tests/test_answerability.py::test_a22_search_without_citable_evidence_sends_nothing_to_the_judge`:
+- A27 `tests/test_answerability.py::test_a27_search_without_citable_evidence_sends_nothing_to_the_judge`:
   baseline, the unfixed `recall_mcp/retrieval.py::search_memory` at `95f836959`, which judged
   before reading RECALL_SEARCH_EVIDENCE; failed `AssertionError: recall_search judged evidence it
-  does not cite` (`status: 'stated' != 'not_checked'`), 2026-11-28 on the remote test host.
+  does not cite` (`status: 'stated' != 'not_checked'`), 2026-11-28 on the remote test host,
+  when the test was named `test_a22_...`; it was renumbered, unchanged, once STAKES-003 took A22.
+
+Red proof for STAKES-003, 2026-11-28, on the remote test host. The "cites other or no passages"
+half of A22 to A26 ran against PR 1535's head `95f836959`, which copied the verdict at every site,
+and each failed in its own assertion: A22 with all four reshaped bundles (`abstained`,
+`answer_slot_gap`, `fewer items`, `budget exhausted`) still `stated`; A23 "an expanded result kept
+a verdict on fewer hits"; A24 "a repaired bundle kept a verdict on fewer items"; A25 "a check that
+dropped items kept the verdict"; A26 "DID NOT RAISE". The "cites exactly the judged passages" half
+passed there, so it was proved against the fix instead, each mutation applied alone:
+- A22 `recall/evidence.py::_judged_support` returning `QuerySupport()` on a match: "a bundle citing
+  exactly the judged items lost it".
+- A23 `unchanged = False` in `recall/reasoning_expansion.py::merge_trusted_results`: "an expansion
+  that added nothing lost the verdict".
+- A24 the `tuple(selected) == initial.items` test in `recall/proof_obligations.py::_merge_bundles`
+  replaced by `False`: "a repair that added nothing lost the verdict".
+- A25 the `prepared.items != bundle.items` test in `recall/sqlite_rules.py::_verify_rules` replaced
+  by `True`: "a check that kept every item lost the verdict".
+
+A25's last assertion, an abstaining check, never ran on `95f836959`, which failed earlier in the
+test, so it was proved alone (CCA DOC-003, run 20261128T203053Z): the same test in
+`_verify_rules` narrowed to `prepared.items != bundle.items and items` failed with "an abstaining
+check kept the verdict".
 """
 
 from __future__ import annotations
@@ -74,7 +100,8 @@ import pytest
 from recall import answerability
 from recall.answer_provider import CallRateGate
 from recall.cli_commands.index_search import _print_evidence
-from recall.evidence import EvidenceValidationError
+from recall.evidence import AnswerSlot, EvidencePolicy, EvidenceValidationError, build_evidence_bundle
+from recall.reasoning_expansion import merge_trusted_results
 from recall.reasoning_response import reasoning_response_from_dict
 from recall.support import QuerySupport
 from recall_mcp.settings import _validate_runtime_options
@@ -512,7 +539,93 @@ def test_a21_recall_agent_memory_refuses_a_bad_judge_setting_at_construction() -
         RecallAgentMemory(store=_CliStore(), env={"RECALL_ANSWERABILITY_JUDGE": "1"})  # type: ignore[arg-type]
 
 
-def test_a22_search_without_citable_evidence_sends_nothing_to_the_judge(opener) -> None:
+def _stated(opener):
+    """A result the judge found `stated` on the three passages a bundle of five cites."""
+    opener('{"stated": true, "confidence": 90}')
+    transport = answerability.resolve_answerability_judge(ON)
+    assert transport is not None
+    result = answerability.judged(_result(["ok", "ok", "ok"]), 5, transport)
+    assert result.query_support.status == "stated"
+    return result
+
+
+class _OneTokenPerChar:
+    def count_tokens(self, text: str) -> int:
+        return len(text)
+
+
+def test_a22_a_bundle_keeps_a_verdict_only_on_the_items_it_judged(opener) -> None:
+    result = _stated(opener)
+    same = build_evidence_bundle(result, EvidencePolicy(max_items=5))
+    assert same.query_support.status == "stated", "a bundle citing exactly the judged items lost it"
+    reshaped = {
+        "abstained": build_evidence_bundle(
+            replace(result, abstained=True, reason="corpus gap"), EvidencePolicy(max_items=5)),
+        "answer_slot_gap": build_evidence_bundle(result, EvidencePolicy(
+            max_items=5, answer_slots=(AnswerSlot("owner", ("nobody",)),))),
+        "fewer items": build_evidence_bundle(result, EvidencePolicy(max_items=1)),
+        "budget exhausted": build_evidence_bundle(result, EvidencePolicy(
+            max_items=5, max_tokens=1, tokenizer=_OneTokenPerChar())),
+    }
+    assert [len(bundle.items) for bundle in reshaped.values()] == [0, 0, 1, 0]
+    carried = {name: bundle.query_support.status for name, bundle in reshaped.items()
+               if bundle.query_support != QuerySupport()}
+    assert not carried, f"a verdict was copied onto items it did not judge: {carried}"
+
+
+def test_a23_an_expanded_result_keeps_a_verdict_only_on_the_hits_it_judged(opener) -> None:
+    result = _stated(opener)
+    same = merge_trusted_results(result, [result], original_query="q?")
+    assert same.query_support.status == "stated", "an expansion that added nothing lost the verdict"
+    wider = merge_trusted_results(result, [_result(["ok"] * 5)], original_query="q?")
+    assert len(wider.hits) == 5
+    assert wider.query_support == QuerySupport(), "an expanded result kept a verdict on fewer hits"
+
+
+def test_a24_a_repaired_bundle_keeps_a_verdict_only_on_the_items_it_judged(opener) -> None:
+    from recall.proof_obligations import _merge_bundles
+
+    bundle = build_evidence_bundle(_stated(opener), EvidencePolicy(max_items=5))
+    assert _merge_bundles(bundle, bundle).query_support.status == "stated", (
+        "a repair that added nothing lost the verdict")
+    repair = build_evidence_bundle(_result(["ok"] * 5), EvidencePolicy(max_items=5))
+    repaired = _merge_bundles(bundle, repair)
+    assert len(repaired.items) == 5
+    assert repaired.query_support == QuerySupport(), "a repaired bundle kept a verdict on fewer items"
+
+
+def test_a25_a_snapshot_check_keeps_a_verdict_only_on_the_items_it_judged(opener) -> None:
+    import sqlite3
+
+    from recall.sqlite_rules import _verify_rules
+
+    conn = sqlite3.connect(":memory:")
+    conn.execute("CREATE TABLE t (c TEXT)")
+    bundle = build_evidence_bundle(_stated(opener), EvidencePolicy(max_items=5))
+    notes = replace(bundle, items=tuple(replace(item, text="t.c\nThe column holds a name.")
+                                        for item in bundle.items))
+    kept, _checks = _verify_rules(conn, notes)
+    assert kept.query_support.status == "stated", "a check that kept every item lost the verdict"
+    mixed = replace(notes, items=(notes.items[0], *bundle.items[1:]))
+    fewer, _checks = _verify_rules(conn, mixed)
+    assert len(fewer.items) == 1
+    assert fewer.query_support == QuerySupport(), "a check that dropped items kept the verdict"
+    none, _checks = _verify_rules(conn, bundle)
+    assert none.items == () and none.decision == "abstain"
+    assert none.query_support == QuerySupport(), "an abstaining check kept the verdict"
+
+
+def test_a26_the_decoder_refuses_a_verdict_on_no_evidence() -> None:
+    payload = _response().to_dict()
+    payload["trusted_evidence"]["items"] = []
+    reasoning_response_from_dict(payload)
+    payload["trusted_evidence"]["query_support"] = {
+        "status": "stated", "scope": "returned_evidence", "method": "llm_judge", "model": "m"}
+    with pytest.raises(EvidenceValidationError, match="judged no evidence"):
+        reasoning_response_from_dict(payload)
+
+
+def test_a27_search_without_citable_evidence_sends_nothing_to_the_judge(opener) -> None:
     """With `RECALL_SEARCH_EVIDENCE=off`, `recall_search` lists no citable passages, so it makes
     no judge call and reports `not_checked`; `recall_evidence` still judges its own bundle. The
     control, search evidence on, makes the call for both tools.
