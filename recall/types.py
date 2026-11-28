@@ -501,6 +501,9 @@ class TrustedResult:
     failure_code: str | None = None
 
     query_support: QuerySupport = field(default_factory=QuerySupport)
+    #: The chunk ids `query_support` judged, in citation order: a bundle keeps the verdict only
+    #: when it cites exactly these (`recall.evidence.build_evidence_bundle`).
+    query_support_chunk_ids: tuple[str, ...] = ()
     calibration_coverage: CalibrationCoverage = field(default_factory=CalibrationCoverage)
 
     @property

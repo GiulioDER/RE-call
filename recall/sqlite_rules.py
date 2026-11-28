@@ -14,6 +14,7 @@ from time import monotonic
 from typing import Literal
 
 from recall.evidence import EvidenceBundle, EvidenceItem
+from recall.support import QuerySupport
 
 _ISO = "YYYY-MM-DD"
 _COMPACT = "YYMMDD"
@@ -210,6 +211,8 @@ def _verify_rules(
         if checked is not None:
             items.append(checked)
     prepared = replace(bundle, items=tuple(items), cards=())
+    if prepared.items != bundle.items:
+        prepared = replace(prepared, query_support=QuerySupport())
     if not items:
         prepared = replace(
             prepared, decision="abstain", reason_code="no_verified_database_rules",
@@ -228,7 +231,8 @@ def verify_sqlite_rules(
     cleared, and a bundle left with no item abstains with
     ``reason_code="no_verified_database_rules"``. Column scans share a two-second budget; a note
     whose scan runs past it gets ``unverified_format`` and is dropped from the bundle, rather than
-    raising.
+    raising. A bundle whose items the check changed or dropped reports ``query_support`` as
+    ``not_checked``: a judge's verdict covers only the passages it read.
 
     Raises:
         sqlite3.Error: the snapshot cannot be opened or read, including when a writer holds it

@@ -17,7 +17,7 @@ from recall.answer_provider import CallRateGate, configure_call_rate
 from recall.errors import RecallError
 from recall.provider_metadata import ProviderMetadata
 from recall.reasoning_proposals import ProviderFailure
-from recall.support import merge_calibration_coverage
+from recall.support import QuerySupport, merge_calibration_coverage
 from recall.trust import decision_state_for
 from recall.types import TrustedHit, TrustedResult
 
@@ -449,6 +449,7 @@ def merge_trusted_results(
 
     trusted = [hit for hit in hits if hit.verdict == "ok"]
     last = expanded[-1] if expanded else initial
+    unchanged = hits == initial.hits
     return TrustedResult(
         query=original_query,
         hits=hits,
@@ -472,7 +473,8 @@ def merge_trusted_results(
         query_set_digest=initial.query_set_digest,
         trust_state=initial.trust_state,
         failure_code=initial.failure_code,
-        query_support=initial.query_support,
+        query_support=initial.query_support if unchanged else QuerySupport(),
+        query_support_chunk_ids=initial.query_support_chunk_ids if unchanged else (),
         calibration_coverage=merge_calibration_coverage(
             initial.calibration_coverage, *(result.calibration_coverage for result in expanded)
         ),
