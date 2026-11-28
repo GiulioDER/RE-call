@@ -19,6 +19,7 @@ class Status(str, Enum):
 
 
 _PASSED = "passed"
+_RESULT_TAGS = ("failure", "error", "skipped")
 _MESSAGE_PREFIXES = {
     "assertion": ("assert ", "AssertionError"),
     "did-not-raise": ("Failed: DID NOT RAISE",),
@@ -27,38 +28,49 @@ _MESSAGE_PREFIXES = {
 
 def junit_key(node_id: str) -> tuple[str, str]:
     path, *rest = node_id.replace("\\", "/").split("::")
+    if not rest:
+        raise ValueError(f"{node_id} is not a node id: no :: separator")
     module = path.removesuffix(".py").replace("/", ".")
     *classes, name = rest
     return ".".join([module, *classes]), name
 
 
+def _case_verdict(case: ET.Element) -> tuple[str, str]:
+    """One testcase to (kind, message). An error or skip anywhere in it outranks a failure."""
+    found = [(child.tag, child.get("message", "")) for child in case if child.tag in _RESULT_TAGS]
+    for tag in ("error", "skipped", "failure"):
+        for kind, message in found:
+            if kind == tag:
+                return kind, message
+    return _PASSED, ""
+
+
 def _verdicts(junit_xml: str) -> dict[tuple[str, str], tuple[str, str]]:
-    """Map each testcase key to (kind, message), kind in passed, failure, error, skipped."""
+    """Map each testcase key to (kind, message), kind in passed, failure, error, skipped, duplicate."""
     verdicts: dict[tuple[str, str], tuple[str, str]] = {}
-    for case in ET.fromstring(junit_xml).iter("testcase"):  # noqa: S314 - XML is pytest's own output and defusedxml is not stdlib
-        kind, message = _PASSED, ""
-        for child in case:
-            if child.tag in ("failure", "error", "skipped"):
-                kind, message = child.tag, child.get("message", "")
-                break
-        verdicts[(case.get("classname", ""), case.get("name", ""))] = (kind, message)
+    for case in ET.fromstring(junit_xml).iter("testcase"):  # noqa: S314 (XML is pytest's own output and defusedxml is not stdlib)
+        key = (case.get("classname", ""), case.get("name", ""))
+        verdicts[key] = ("duplicate", "appears more than once") if key in verdicts else _case_verdict(case)
     return verdicts
 
 
 def classify(junit_xml: str, nodes: tuple[str, ...], expect: str) -> tuple[Status, str]:
+    prefixes = _MESSAGE_PREFIXES.get(expect)
+    if prefixes is None:
+        return Status.INCONCLUSIVE, f"unknown expect {expect!r}"
     try:
         verdicts = _verdicts(junit_xml)
-    except ET.ParseError as error:
-        return Status.INCONCLUSIVE, f"JUnit XML did not parse: {error}"
-    prefixes = _MESSAGE_PREFIXES[expect]
+        keys = [junit_key(node) for node in nodes]
+    except (ET.ParseError, ValueError) as error:
+        return Status.INCONCLUSIVE, f"JUnit XML did not parse or a node id is malformed: {error}"
     survivor = ""
     mismatch = ""
-    for node in nodes:
-        found = verdicts.get(junit_key(node))
+    for node, key in zip(nodes, keys):
+        found = verdicts.get(key)
         if found is None:
             return Status.INCONCLUSIVE, f"{node} is missing from the JUnit XML"
         kind, message = found
-        if kind in ("error", "skipped"):
+        if kind in ("error", "skipped", "duplicate"):
             return Status.INCONCLUSIVE, f"{node} has a {kind} result: {message}"
         if kind == _PASSED:
             survivor = survivor or node
@@ -74,10 +86,11 @@ def classify(junit_xml: str, nodes: tuple[str, ...], expect: str) -> tuple[Statu
 def baseline_green(junit_xml: str, nodes: tuple[str, ...]) -> tuple[bool, str]:
     try:
         verdicts = _verdicts(junit_xml)
-    except ET.ParseError as error:
-        return False, f"JUnit XML did not parse: {error}"
-    for node in nodes:
-        found = verdicts.get(junit_key(node))
+        keys = [junit_key(node) for node in nodes]
+    except (ET.ParseError, ValueError) as error:
+        return False, f"JUnit XML did not parse or a node id is malformed: {error}"
+    for node, key in zip(nodes, keys):
+        found = verdicts.get(key)
         if found is None:
             return False, f"{node} is missing from the JUnit XML"
         if found[0] != _PASSED:

@@ -12,6 +12,8 @@ assertion (`Status.KILLED == Status.INCONCLUSIVE`). Restored, it passes.
 
 from __future__ import annotations
 
+import pytest
+
 from scripts.red_proof.classify import Status, baseline_green, classify, junit_key
 
 
@@ -133,3 +135,36 @@ def test_baseline_green_needs_every_node_present_and_passed():
     assert ok is False
     assert "test_gone" in reason
     assert baseline_green("<broken", (NODE,))[0] is False
+
+
+def test_a_failure_plus_teardown_error_in_one_testcase_is_inconclusive():
+    both = failure("assert 1 == 2") + '<error message="failed on teardown with &quot;RuntimeError: x&quot;">b</error>'
+    assert classify(one(both), (NODE,), "assertion")[0] is Status.INCONCLUSIVE
+    assert baseline_green(one(both), (NODE,))[0] is False
+
+
+@pytest.mark.parametrize("error_first", [True, False])
+def test_a_duplicate_testcase_in_either_order_is_inconclusive(error_first):
+    bad = case(*CASE, '<error message="failed on setup">b</error>')
+    killed = case(*CASE, failure("assert 1 == 2"))
+    xml = suite(bad, killed) if error_first else suite(killed, bad)
+    status, reason = classify(xml, (NODE,), "assertion")
+    assert status is Status.INCONCLUSIVE
+    assert "test_a" in reason
+
+
+def test_a_node_id_without_a_separator_is_inconclusive_and_never_raises():
+    status, reason = classify(one(failure("assert 1 == 2")), ("tests/test_x.py",), "assertion")
+    assert status is Status.INCONCLUSIVE
+    assert "tests/test_x.py" in reason
+    assert baseline_green(one(""), ("tests/test_x.py",))[0] is False
+
+
+def test_an_unknown_expect_is_inconclusive_and_never_raises():
+    status, reason = classify(one(failure("assert 1 == 2")), (NODE,), "bogus")
+    assert status is Status.INCONCLUSIVE
+    assert "bogus" in reason
+
+
+def test_assert_prefix_needs_its_trailing_space():
+    assert classify(one(failure("assertion failed oddly")), (NODE,), "assertion")[0] is Status.INCONCLUSIVE
