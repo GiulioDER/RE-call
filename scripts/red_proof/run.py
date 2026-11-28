@@ -3,7 +3,10 @@
 A row's nodes first run on unmodified code (one baseline per distinct node set). Only a green
 baseline lets the row's mutation be applied. The file is restored in `finally` and from SIGINT and
 SIGTERM handlers, then its SHA-256 is compared with the original; a mismatch raises `RestoreError`,
-which `run_rows` lets propagate so no further row runs. Standard library only.
+which `run_rows` lets propagate so no further row runs. A signal whose previous handler returns
+raises `Interrupted`, so the row gets no verdict. On a timeout or a signal the pytest child is
+killed: on POSIX its whole process group, so processes a test started go too; on Windows only the
+direct child, which leaves any process it started running. Standard library only.
 """
 
 from __future__ import annotations
@@ -32,6 +35,23 @@ _SIGNALS = (signal.SIGINT, signal.SIGTERM)
 
 class RestoreError(Exception):
     pass
+
+
+class Interrupted(Exception):
+    pass
+
+
+_child: subprocess.Popen[str] | None = None
+
+
+def _kill_child(proc: subprocess.Popen[str]) -> None:
+    if sys.platform == "win32":
+        proc.kill()
+        return
+    try:
+        os.killpg(proc.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass  # the whole group has already exited
 
 
 @dataclass
@@ -63,10 +83,12 @@ def mutated(path: Path, find: bytes, replace: bytes) -> Iterator[None]:
     def on_signal(signum: int, frame: FrameType | None) -> None:
         _write(path, original)
         restore_handlers()
+        if _child is not None:
+            _kill_child(_child)
         handler = previous[signum]
         if callable(handler):
             handler(signum, frame)
-            return
+            raise Interrupted(f"signal {signum} arrived while {path} was mutated")
         signal.raise_signal(signum)
 
     for signum in _SIGNALS:
@@ -99,18 +121,25 @@ def run_nodes(
             sys.executable, "-m", "pytest", "-p", "no:cacheprovider", "-q",
             f"--junitxml={junit}", *nodes,
         ]
-        try:
-            done = subprocess.run(
-                command, cwd=root, env=child_env, stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT, timeout=timeout, encoding="utf-8", errors="replace",
-            )
-        except subprocess.TimeoutExpired as expired:
-            output = expired.output or ""
-            if isinstance(output, bytes):
-                output = output.decode("utf-8", errors="replace")
-            return None, output, True
+        global _child
+        with subprocess.Popen(
+            command, cwd=root, env=child_env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            encoding="utf-8", errors="replace", start_new_session=sys.platform != "win32",
+        ) as proc:
+            _child = proc
+            try:
+                stdout, _ = proc.communicate(timeout=timeout)
+            except subprocess.TimeoutExpired:
+                _kill_child(proc)
+                stdout, _ = proc.communicate()
+                return None, stdout, True
+            except BaseException:
+                _kill_child(proc)
+                raise
+            finally:
+                _child = None
         text = junit.read_text(encoding="utf-8") if junit.is_file() else ""
-        return text or None, done.stdout, False
+        return text or None, stdout, False
 
 
 def _tail(output: str) -> str:

@@ -1,6 +1,8 @@
 """Checks for `pkg.calc`. Named check_*.py so the main suite never collects them."""
 
 import os
+import subprocess
+import sys
 import time
 
 import pytest
@@ -44,3 +46,12 @@ def test_child_env_then_adds():
     assert os.environ.get("PYTHONUTF8") == "1"
     assert os.environ.get("RED_PROOF_EXTRA") == "seen"
     assert add(1, 1) == 2
+
+
+def test_spawns_a_sleeper_when_paused():
+    pause = pause_seconds()
+    if pause:
+        sleeper = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"])
+        with open(os.environ["RED_PROOF_PID_FILE"], "w", encoding="utf-8") as out:
+            out.write(str(sleeper.pid))
+    time.sleep(pause)

@@ -23,6 +23,15 @@ restored file, `DID NOT RAISE RestoreError`.
 `test_sigint_inside_mutated_restores_before_the_previous_handler_runs`: `on_signal` skipped its
 restore, the previous handler saw `x = 2`. `test_sigterm_mid_row_restores_the_file` is skipped on
 Windows and has no red proof from this machine.
+
+Fix round 1, recorded 2026-11-29: `test_a_previous_handler_that_returns_still_aborts_the_row`
+failed with `DID NOT RAISE Interrupted` when the `raise Interrupted` after a returning previous
+handler in `mutated.on_signal` was replaced by `return`, then passed restored.
+`test_a_timeout_kills_the_processes_the_test_started` is POSIX only and has no red proof from this
+machine (Windows); its intended mutation is dropping `start_new_session` or the `os.killpg` call in
+`_kill_child`. `test_an_interrupt_during_a_child_run_kills_the_child` failed at
+`assert len(killed) == 1` (0 kills) with the `except BaseException` branch of `run_nodes` removed,
+then passed restored.
 """
 
 from __future__ import annotations
@@ -146,6 +155,27 @@ def test_child_env_disables_bytecode(tmp_path: Path, monkeypatch: pytest.MonkeyP
     assert list(root.rglob("__pycache__")) == []
 
 
+def test_an_interrupt_during_a_child_run_kills_the_child(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = _copy(tmp_path)
+    killed: list[int] = []
+    real_kill = run._kill_child
+
+    def interrupted(self: subprocess.Popen[str], *args: object, **kwargs: object) -> None:
+        raise KeyboardInterrupt
+
+    def spy(proc: subprocess.Popen[str]) -> None:
+        killed.append(proc.pid)
+        real_kill(proc)
+
+    monkeypatch.setattr(subprocess.Popen, "communicate", interrupted)
+    monkeypatch.setattr(run, "_kill_child", spy)
+    with pytest.raises(KeyboardInterrupt):
+        run.run_nodes(root, ("checks/check_calc.py::test_adds",), 60, env=NO_PLUGINS)
+    assert len(killed) == 1
+
+
 def test_mutated_applies_once_and_restores(tmp_path: Path) -> None:
     target = tmp_path / "m.py"
     target.write_bytes(b"x = 1\n")
@@ -168,6 +198,28 @@ def test_mutated_raises_when_the_restored_digest_differs(
     with pytest.raises(run.RestoreError):
         with run.mutated(target, b"x = 1", b"x = 2"):
             pass
+
+
+def test_a_previous_handler_that_returns_still_aborts_the_row(tmp_path: Path) -> None:
+    target = tmp_path / "m.py"
+    target.write_bytes(b"x = 1\n")
+    called: list[int] = []
+    body_finished: list[bool] = []
+
+    def previous(signum: int, frame: object) -> None:
+        called.append(signum)
+
+    saved = signal.signal(signal.SIGINT, previous)
+    try:
+        with pytest.raises(run.Interrupted):
+            with run.mutated(target, b"x = 1", b"x = 2"):
+                signal.raise_signal(signal.SIGINT)
+                body_finished.append(True)
+    finally:
+        signal.signal(signal.SIGINT, saved)
+    assert called == [signal.SIGINT]
+    assert body_finished == []
+    assert target.read_bytes() == b"x = 1\n"
 
 
 def test_sigint_inside_mutated_restores_before_the_previous_handler_runs(tmp_path: Path) -> None:
@@ -227,8 +279,34 @@ def test_sigterm_mid_row_restores_the_file(tmp_path: Path) -> None:
     finally:
         if child.poll() is None:
             child.kill()
-        try:
-            os.killpg(child.pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
+        if sys.platform != "win32":
+            try:
+                os.killpg(child.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
     assert calc.read_bytes() == original
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="Windows kills only the direct child; a process it started keeps running",
+)
+def test_a_timeout_kills_the_processes_the_test_started(tmp_path: Path) -> None:
+    root = _copy(tmp_path)
+    pid_file = tmp_path / "sleeper.pid"
+    row = replace(
+        _pause_row(timeout_seconds=10),
+        tests=("checks/check_calc.py::test_spawns_a_sleeper_when_paused",),
+    )
+    env = {**NO_PLUGINS, "RED_PROOF_PID_FILE": str(pid_file)}
+    [result] = run.run_rows([row], root, env=env)
+    assert result.reason.startswith("mutated run timed out"), result.reason
+    pid = int(pid_file.read_text(encoding="utf-8"))
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return
+        time.sleep(0.05)
+    pytest.fail(f"the sleeper {pid} the test started is still running after the timeout")
