@@ -1,0 +1,172 @@
+"""Mutate a target, run the row's test nodes with JUnit XML, and restore the file byte for byte.
+
+A row's nodes first run on unmodified code (one baseline per distinct node set). Only a green
+baseline lets the row's mutation be applied. The file is restored in `finally` and from SIGINT and
+SIGTERM handlers, then its SHA-256 is compared with the original; a mismatch raises `RestoreError`,
+which `run_rows` lets propagate so no further row runs. Standard library only.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import os
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
+from dataclasses import dataclass
+from pathlib import Path
+from types import FrameType
+from typing import Any
+
+from scripts.red_proof.classify import Status, baseline_green, classify
+from scripts.red_proof.rows import Row, validate
+
+OUTPUT_TAIL_CHARS = 4000
+CHILD_ENV = {"PYTHONDONTWRITEBYTECODE": "1", "PYTHONUTF8": "1"}
+_SIGNALS = (signal.SIGINT, signal.SIGTERM)
+
+
+class RestoreError(Exception):
+    pass
+
+
+@dataclass
+class RowResult:
+    row_id: str
+    status: Status
+    reason: str
+    seconds: float
+    output_tail: str
+
+
+def _write(path: Path, data: bytes) -> None:
+    path.write_bytes(data)
+
+
+@contextmanager
+def mutated(path: Path, find: bytes, replace: bytes) -> Iterator[None]:
+    original = path.read_bytes()
+    count = original.count(find)
+    if count != 1:
+        raise ValueError(f"{path}: anchor found {count} times, expected exactly once")
+    digest = hashlib.sha256(original).hexdigest()
+    previous: dict[int, Any] = {}
+
+    def restore_handlers() -> None:
+        for signum, handler in previous.items():
+            signal.signal(signum, handler)
+
+    def on_signal(signum: int, frame: FrameType | None) -> None:
+        _write(path, original)
+        restore_handlers()
+        handler = previous[signum]
+        if callable(handler):
+            handler(signum, frame)
+            return
+        signal.raise_signal(signum)
+
+    for signum in _SIGNALS:
+        handler = signal.getsignal(signum)
+        if handler == signal.SIG_IGN:
+            continue
+        previous[signum] = signal.SIG_DFL if handler is None else handler
+        signal.signal(signum, on_signal)
+    try:
+        _write(path, original.replace(find, replace, 1))
+        yield
+    finally:
+        _write(path, original)
+        restore_handlers()
+        if hashlib.sha256(path.read_bytes()).hexdigest() != digest:
+            raise RestoreError(f"{path} does not match its original SHA-256 after restore")
+
+
+def run_nodes(
+    root: Path, nodes: tuple[str, ...], timeout: int, *, env: Mapping[str, str] | None = None
+) -> tuple[str | None, str, bool]:
+    """Run pytest on `nodes` from `root`. Returns (JUnit text or None, combined output, timed out).
+
+    The child sees `os.environ`, then `env` over it, then `CHILD_ENV` over both.
+    """
+    child_env = {**os.environ, **(env or {}), **CHILD_ENV}
+    with tempfile.TemporaryDirectory(prefix="red-proof-") as scratch:
+        junit = Path(scratch) / "junit.xml"
+        command = [
+            sys.executable, "-m", "pytest", "-p", "no:cacheprovider", "-q",
+            f"--junitxml={junit}", *nodes,
+        ]
+        try:
+            done = subprocess.run(
+                command, cwd=root, env=child_env, stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT, timeout=timeout, encoding="utf-8", errors="replace",
+            )
+        except subprocess.TimeoutExpired as expired:
+            output = expired.output or ""
+            if isinstance(output, bytes):
+                output = output.decode("utf-8", errors="replace")
+            return None, output, True
+        text = junit.read_text(encoding="utf-8") if junit.is_file() else ""
+        return text or None, done.stdout, False
+
+
+def _tail(output: str) -> str:
+    return output[-OUTPUT_TAIL_CHARS:]
+
+
+def _baseline(
+    root: Path, nodes: tuple[str, ...], timeout: int, env: Mapping[str, str] | None
+) -> tuple[bool, str, str]:
+    junit, output, timed_out = run_nodes(root, nodes, timeout, env=env)
+    if timed_out:
+        return False, f"baseline timed out after {timeout} s", output
+    if junit is None:
+        return False, "baseline wrote no JUnit XML", output
+    green, why = baseline_green(junit, nodes)
+    return green, why if green else f"baseline not green: {why}", output
+
+
+def _mutation_verdict(
+    row: Row, root: Path, env: Mapping[str, str] | None
+) -> tuple[Status, str, str]:
+    with mutated(root / row.target, row.find.encode("utf-8"), row.replace.encode("utf-8")):
+        junit, output, timed_out = run_nodes(root, row.tests, row.timeout_seconds, env=env)
+    if timed_out:
+        return Status.INCONCLUSIVE, f"mutated run timed out after {row.timeout_seconds} s", output
+    if junit is None:
+        return Status.INCONCLUSIVE, "mutated run wrote no JUnit XML", output
+    status, reason = classify(junit, row.tests, row.expect)
+    return status, reason, output
+
+
+def run_rows(
+    rows: list[Row], root: Path, *, env: Mapping[str, str] | None = None
+) -> list[RowResult]:
+    problems = validate(rows, root)
+    stale = {
+        row.id: "; ".join(p for p in problems if p.startswith(f"{row.id}: "))
+        for row in rows
+        if any(p.startswith(f"{row.id}: ") for p in problems)
+    }
+    timeouts: dict[tuple[str, ...], int] = {}
+    for row in rows:
+        if row.id not in stale:
+            timeouts[row.tests] = max(timeouts.get(row.tests, 0), row.timeout_seconds)
+    baselines = {nodes: _baseline(root, nodes, timeout, env) for nodes, timeout in timeouts.items()}
+
+    results: list[RowResult] = []
+    for row in rows:
+        started = time.monotonic()
+        if row.id in stale:
+            results.append(RowResult(row.id, Status.STALE, stale[row.id], 0.0, ""))
+            continue
+        green, why, output = baselines[row.tests]
+        if not green:
+            results.append(RowResult(row.id, Status.INCONCLUSIVE, why, 0.0, _tail(output)))
+            continue
+        status, reason, output = _mutation_verdict(row, root, env)
+        results.append(RowResult(row.id, status, reason, time.monotonic() - started, _tail(output)))
+    return results
