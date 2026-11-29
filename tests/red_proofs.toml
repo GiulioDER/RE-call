@@ -1290,3 +1290,18 @@ find = "text = (root / path).read_text(encoding=\"utf-8\")"
 replace = "text = (root / path).read_text(encoding=\"utf-8\", errors=\"replace\")"
 tests = ["tests/test_check_docs.py::test_a_document_that_is_not_utf8_refuses_a_clean_verdict"]
 recorded = "2026-11-29"
+
+# recall_hooks/general_knowledge.py
+
+[[proof]]
+id = "gk-claim-unserialized"
+label = "two claims of one session read and write the state without the session lock"
+target = "recall_hooks/general_knowledge.py"
+symbol = "claim_for_session"
+find = "with _claim_lock(base, key):"
+replace = "if True:"
+tests = [
+    "tests/test_general_knowledge_cca_regressions.py::test_concurrent_claims_never_duplicate_or_lose_ids[x]",
+    "tests/test_general_knowledge_cca_regressions.py::test_concurrent_claims_never_duplicate_or_lose_ids[y]",
+]
+recorded = "2026-11-30"
