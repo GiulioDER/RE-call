@@ -214,8 +214,11 @@ is not your own work, say so in the pull request and name its source and license
   pre-fix implementation or a deliberate plausible mutation of the production code, and require
   an assertion failure. `ImportError`, collection, fixture setup, timeout, network, or an
   uncollected test does not count. Restore the implementation, run the exact test green, and record
-  the test node ID, baseline or mutation, targeted production symbol, and failure reason. See
+  the test node ID, baseline or mutation, targeted production symbol, and failure reason. Record
+  only a failure you saw; if you could not run the test red, say so in the pull request. See
   `docs/ENGINEERING.md` for what a *good* regression test in this repo looks like.
+- `CHANGELOG.md` has an entry under `## [Unreleased]`, and the live document that describes the
+  changed behavior is updated in the same PR; `AGENTS.md` lists the standard and the gates.
 - If a published claim changes because of your PR — a number moves, a caveat needs updating —
   update it in the same PR. A stale published number is the failure mode this project exists to
   catch; don't reintroduce it in its own docs. The claims live in `README.md`,

@@ -1,5 +1,8 @@
 # Does fine-tuning the embedder help? A controlled study
 
+> This is a record. It was true as of its own date and is not kept in step with the code; for what
+> ships now, read the code and `docs/FEATURE_MAP.md`.
+
 > **Status:** historical controlled study. The measurements below are preserved as evidence for the
 > corpora and training recipe used at the time. They are not a current default recommendation or a
 > benchmark of the latest embedding backends. Use [EVIDENCE.md](EVIDENCE.md) for the maintained claim

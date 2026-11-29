@@ -1,5 +1,8 @@
 # RE-call brand guidelines
 
+> This is a record, retired to the archive. It was true as of its own date and is not kept in step
+> with the code; for what ships now, read the code and `docs/FEATURE_MAP.md`.
+
 The RE-call desktop UI, README graphics, GitHub Pages, and social preview use the same visual language. This file is the versioned source of truth for that language.
 
 ## Palette

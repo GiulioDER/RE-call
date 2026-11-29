@@ -4,20 +4,87 @@ RE-call gives agents continuity across sessions without turning nearby, stale, o
 into fact. If you are deciding whether persistent memory is relevant to your task, read
 [docs/FOR_AGENTS.md](docs/FOR_AGENTS.md) first.
 
-This file is a map, not a replacement for the sources below.
+This file is the map and the standard a change must meet. Before changing this repository, also
+read [CLAUDE.md](CLAUDE.md) completely: it holds the working rules (session isolation, the test
+database, paid tests, the public tree) that the standard below relies on.
 
-## Before changing this repository
+## Where things live
 
-Read [CLAUDE.md](CLAUDE.md) completely. It contains the repository working rules, session
-isolation requirements, validation commands, and evidence discipline that apply to every change.
+| Path | What it holds |
+|---|---|
+| `recall/` | The library and the `recall` command line; `recall/cli.py` registers every command. |
+| `recall_mcp/` | The MCP server; one `recall_mcp/server_*.py` module per tool family. |
+| `recall_agent/`, `recall_hooks/` | In process tools for agent SDKs, and the Claude Code and Codex hooks. |
+| `recall/migrations/` | Schema migrations; their roles and operation are in `docs/MIGRATIONS.md`. |
+| `tests/` | The test suite; DB tests need the checkout's own container (see `CLAUDE.md`). |
+| `scripts/`, `tools/` | Repository checks and generators run by CI. |
+| `benchmarks/`, `results/` | Benchmark harnesses, and the committed results that published numbers cite. |
+| `plugin/`, `codex-plugin/`, `integrations/` | Agent plugins and framework integrations. |
+| `docs/` | Product documentation; [docs/README.md](docs/README.md) maps it. |
+
+To find where a feature lives, read [docs/FEATURE_MAP.md](docs/FEATURE_MAP.md), or run
+`python tools/feature_map.py --which <path>` for a file. For the boundary between product,
+evidence and archive, read [docs/REPOSITORY_MAP.md](docs/REPOSITORY_MAP.md).
 
 ## Product sources of truth
 
 1. [README.md](README.md) contains the product contract, quickstart, and supported integrations.
-2. [docs/README.md](docs/README.md) maps the maintained documentation and historical records.
-3. [docs/API.md](docs/API.md) defines the supported Python, CLI, and MCP surfaces.
-4. [docs/EVIDENCE.md](docs/EVIDENCE.md) separates measured claims from limits and withdrawn claims.
-5. [docs/PRODUCTION.md](docs/PRODUCTION.md) defines production boundaries and refusal behavior.
+2. [docs/API.md](docs/API.md) defines the supported Python, CLI, and MCP surfaces.
+3. [docs/EVIDENCE.md](docs/EVIDENCE.md) separates measured claims from limits and withdrawn claims.
+4. [docs/PRODUCTION.md](docs/PRODUCTION.md) defines production boundaries and refusal behavior.
+
+## Three kinds of document
+
+`python scripts/check_docs.py` sorts every tracked Markdown file into one of these.
+
+1. **Live documents** describe the code as it is, and CI keeps them true: every relative link
+   resolves, every backticked repository path exists, and the dash count does not change
+   unrecorded. Everything not listed below is live.
+2. **Records** are true as of their date and are not kept in step with the code: the dated
+   designs, plans and studies in `docs/` (`*_DESIGN.md`, `*_PLAN.md`, `*_STUDY.md`), `docs/archive/`,
+   `docs/research/` and `CHANGELOG.md`. Each opens with a banner beginning "This is a record". Do not
+   copy a command or a path from a record without checking it against the code.
+3. **Evidence** is frozen: pre-registrations, results and fixtures (`docs/preregistrations/`,
+   `docs/results/`, `results/`, `tests/fixtures/` and the others in `EVIDENCE_PREFIXES` of
+   `scripts/check_docs.py`). Append to it; never edit a number in it.
+
+## The standard for a change
+
+1. **A behavior change comes with a test proven red first.** Run it against the code before your
+   fix, or with your fix reverted by hand, and see it fail in its own assertion; then run it green.
+   Record the test, the baseline or mutation and the failure in the test's docstring, as
+   `tests/test_comment_ratchet.py` does. **Write only a failure you saw.** If you could not run the
+   test red, write no red proof and say so in the pull request. Never take the red run with
+   `git stash`: every worktree of this clone shares one stash.
+2. **Add a `CHANGELOG.md` entry** under `## [Unreleased]`, in the section that fits (`### Added`,
+   `### Changed`, `### Fixed`), saying what changed for a user and why.
+3. **Update the live document that describes the behavior, in the same change:** `docs/API.md` for
+   a Python, CLI or MCP surface; `docs/ENVIRONMENT.md` for an environment variable;
+   `docs/feature_map.toml` for a new command, MCP tool or module, then regenerate with
+   `python tools/feature_map.py`.
+4. **No escape notes.** No `TODO`, `FIXME`, `XXX` or "for now": do the work, or leave the code
+   without the note. `python scripts/check_comment_ratchet.py` refuses a new one.
+5. **A suppression names its code and its reason**, as in `recall/wizard/stack.py`:
+   `# noqa: S105 (the local-only development credential; see host_dsn)`.
+6. **No dash as punctuation** in prose you write: use a comma, a colon, a semicolon, parentheses or a
+   full stop. A hyphen inside a word or an identifier is fine.
+7. **Change only what the task needs**, and stage by pathspec, never `git add -A`.
+
+## The gates
+
+CI runs all of these, and the merge gate requires them:
+
+| Gate | Command |
+|---|---|
+| Lint | `python -m ruff check .` (never `ruff format`) |
+| Types | `python -m mypy` |
+| Tests | `python -m pytest tests/ -q -n 3`, against the checkout's own database (`CLAUDE.md`) |
+| Documents | `python scripts/check_docs.py` |
+| Escape comments | `python scripts/check_comment_ratchet.py` |
+| Public tree | `python scripts/check_public_tree.py` |
+| Feature map | `python tools/feature_map.py --check` |
+| Import graph | `python tools/architecture_map.py --check` |
+| Citations | `python scripts/check_doc_citations.py` and `python scripts/check_citation_anchors.py` |
 
 ## Model facing surfaces
 

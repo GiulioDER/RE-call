@@ -1,5 +1,8 @@
 # Audit memory Implementation Plan
 
+> This is a record. It was true as of its own date and is not kept in step with the code; for what
+> ships now, read the code and `docs/FEATURE_MAP.md`.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development
 > (recommended) or superpowers:executing-plans to implement your session's tasks. Steps use
 > checkbox (`- [ ]`) syntax for tracking.

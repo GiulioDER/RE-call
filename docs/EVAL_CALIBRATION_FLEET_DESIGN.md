@@ -1,5 +1,8 @@
 # Eval calibration fleet: certifying that the harness reports the number it claims
 
+> This is a record. It was true as of its own date and is not kept in step with the code; for what
+> ships now, read the code and `docs/FEATURE_MAP.md`.
+
 > Design, 2026-08-15. Status: implemented, shipped on branch `claude/eval-calibration-fleet`.
 > Scope: `tests/fleet/`, covering `recall/eval/harness._score_config` and
 > `recall/eval/promotion/aggregate.py`. Test only, nothing ships in the wheel.

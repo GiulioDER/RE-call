@@ -65,7 +65,7 @@ installers write everything else into the hook config file (`recall-hook.json`).
 | `CCA_BUGS_DIR` | unset | The CCA ledger folder, read exactly as CCA reads it (no `~` expansion). |
 | `RECALL_AUDITOR_BRIEF_BUDGET` | `3` seconds | Wall clock for the auditor brief, at most 4 (below the 5 s Codex SubagentStart timeout); an unusable value is logged and replaced. |
 | `CLAUDE_PID` | set by Claude Code | The client process whose MCP transports SessionEnd closes. |
-| `RECALL_MCP_CLIENT`, `RECALL_MCP_SESSION_ID` | set by `scripts/session-mcp.sh` | MCP transport identity markers SessionEnd uses when no client pid is available. |
+| `RECALL_MCP_CLIENT`, `RECALL_MCP_SESSION_ID` | set by the launcher that writes `.mcp.json`, outside this repository | MCP transport identity markers SessionEnd uses when no client pid is available. |
 
 Two keys of the hook config file decide where the hooks act, and both are absolute paths:
 

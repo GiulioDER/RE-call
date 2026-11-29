@@ -1,5 +1,8 @@
 # The RE-call evaluation suite — design
 
+> This is a record. It was true as of its own date and is not kept in step with the code; for what
+> ships now, read the code and `docs/FEATURE_MAP.md`.
+
 Companion to [PREREGISTRATION-currency.md](archive/preregistrations/PREREGISTRATION-currency.md), which pre-registers
 Track A. This file specifies the whole suite and the rules that apply to every track.
 

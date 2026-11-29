@@ -1,5 +1,8 @@
 # AML Coding multi-view memory plan
 
+> This is a record. It was true as of its own date and is not kept in step with the code; for what
+> ships now, read the code and `docs/FEATURE_MAP.md`.
+
 Status: M1 closed; M0 retained as the raw base; compiler v3 failed the frozen rank-100 admission
 gate; M2/M3 retrieval remains unauthorized as of 2026-09-19.
 
