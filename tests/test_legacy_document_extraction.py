@@ -73,7 +73,14 @@ def test_malformed_msg_fails_with_typed_error(tmp_path: Path) -> None:
 
 
 @pytest.mark.skipif(_libreoffice_executable() is None, reason="LibreOffice is not installed")
-def test_libreoffice_converts_legacy_office_sources(tmp_path: Path) -> None:
+def test_libreoffice_converts_legacy_office_sources(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # LibreOffice 26.2.7 on Windows refuses every source ("source file could not be loaded",
+    # exit 1) when USERPROFILE names any folder but the account's own profile, and converts when it
+    # is unset, measured 2026-11-29. conftest's `_confine_claude_client_config` points it at a fake
+    # home for every test, so this test and the conversions `extract_document` starts unset it.
+    monkeypatch.delenv("USERPROFILE", raising=False)
     docx = pytest.importorskip("docx")
     workbook_module = pytest.importorskip("openpyxl")
     pptx_module = pytest.importorskip("pptx")
