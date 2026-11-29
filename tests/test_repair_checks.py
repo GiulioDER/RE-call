@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from recall.cli import main
-from recall.cli_commands import repair_checks
+from recall import repair_checks
 
 
 @pytest.fixture
@@ -118,7 +118,7 @@ def test_input_over_the_size_limit_is_refused(
     removed, the read still stops one byte past the limit, so the truncated request is refused as
     ``invalid JSON`` and the ``match`` fails.
     """
-    request_payload["failed_edit"] = "x" * repair_checks._MAX_INPUT_BYTES
+    request_payload["failed_edit"] = "x" * repair_checks.MAX_INPUT_BYTES
     request = _write(tmp_path, "request.json", request_payload)
     with pytest.raises(SystemExit, match="request exceeds 512 KiB"):
         main(["repair-checks", "prompt", request])

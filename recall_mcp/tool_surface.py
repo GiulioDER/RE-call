@@ -72,6 +72,10 @@ ALL_TOOL_NAMES: frozenset[str] = frozenset(
         # RECALL_ASSISTANT_MEMOS names a memo folder, so `all` adds nothing anywhere else.
         "recall_remember",
         "recall_forget_memo",
+        # Caller-model workflows (`recall_mcp.server_caller_model`): registered only when the
+        # operator turns each on, so `all` adds them nowhere else.
+        "recall_sql_plan",
+        "recall_repair_checks",
     }
 )
 
@@ -101,6 +105,8 @@ TOOL_PRESETS: Mapping[str, frozenset[str]] = {
             "recall_forget_memo",
         }
     ),
+    # The workflows in which the calling agent is the model; each still needs its own setting.
+    "caller-model": frozenset({"recall_sql_plan", "recall_repair_checks"}),
 }
 
 #: Tools a lite server (one SQLite file, `sqlite:///`) does not register. A lite calibration that
