@@ -4,15 +4,24 @@ Every test copies `tests/fixtures/red_proof_ledger/` into `tmp_path`, so the tra
 never mutated. Child pytest runs inherit `PYTEST_DISABLE_PLUGIN_AUTOLOAD=1`, because the fixture
 uses no plugins.
 
-Each test's proof is a ledger row: red_proofs.toml#cli-survived-exits-one,
-red_proofs.toml#cli-json-carries-reason, red_proofs.toml#cli-check-refuses-an-invalid-ledger,
-red_proofs.toml#cli-collect-refuses-a-missing-node, red_proofs.toml#cli-restore-failure-reports-results,
-red_proofs.toml#run-restore-error-carries-results, red_proofs.toml#cli-changed-rechecks-on-base,
-red_proofs.toml#cli-broken-on-base-passes, red_proofs.toml#cli-discover-exits-one-when-nothing-fails,
+Each test's proof is a ledger row, one per line:
+red_proofs.toml#cli-survived-exits-one,
+red_proofs.toml#cli-json-carries-reason,
+red_proofs.toml#cli-check-refuses-an-invalid-ledger,
+red_proofs.toml#cli-collect-refuses-a-missing-node,
+red_proofs.toml#cli-restore-failure-reports-results,
+red_proofs.toml#run-restore-error-carries-results,
+red_proofs.toml#cli-changed-rechecks-on-base,
+red_proofs.toml#cli-broken-on-base-passes,
+red_proofs.toml#cli-discover-exits-one-when-nothing-fails,
 red_proofs.toml#cli-discover-names-nodes-by-file,
-red_proofs.toml#cli-discover-sees-did-not-raise, red_proofs.toml#cli-discover-skips-red-at-baseline,
+red_proofs.toml#cli-discover-sees-did-not-raise,
+red_proofs.toml#cli-discover-skips-red-at-baseline,
 red_proofs.toml#cli-discover-reports-mixed-kinds,
-red_proofs.toml#cli-discover-reports-other-outcomes, red_proofs.toml#cli-discover-reports-a-survivor, red_proofs.toml#cli-prose-ratchet-refuses-a-rise,
+red_proofs.toml#cli-discover-reports-other-outcomes,
+red_proofs.toml#cli-discover-reports-a-survivor,
+red_proofs.toml#cli-discover-keeps-other-lines-to-three-fields,
+red_proofs.toml#cli-prose-ratchet-refuses-a-rise,
 red_proofs.toml#cli-prose-update-writes-the-baseline.
 """
 
@@ -271,3 +280,12 @@ def test_discover_reports_what_happened_to_nodes_that_were_not_killed(
     assert "other: checks/check_guard.py::test_refuses_a_negative\tfailure\tKeyError: -1" in err
     assert "passed under mutation: checks/check_guard.py::test_returns_a_positive" in err
     assert not [line for line in err if "test_red_already" in line and not line.startswith("red at baseline")]
+
+
+def test_discover_keeps_a_tab_in_a_message_out_of_the_other_line(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    paths = _guard(root, find="raise ValueError(n)", replace='raise RuntimeError("tab\\there")')
+    assert main(["discover", "--id", "guard", *paths]) == 1
+    err = capsys.readouterr().err.splitlines()
+    assert "other: checks/check_guard.py::test_refuses_a_negative\tfailure\tRuntimeError: tab here" in err

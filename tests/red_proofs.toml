@@ -654,3 +654,13 @@ find = 'print(f"passed under mutation: {node}", file=sys.stderr)'
 replace = "pass"
 tests = ["tests/test_red_proof_cli.py::test_discover_reports_what_happened_to_nodes_that_were_not_killed"]
 recorded = "2026-11-29"
+
+[[proof]]
+id = "cli-discover-keeps-other-lines-to-three-fields"
+label = "a tab in a failure message adds fields to the other line"
+target = "scripts/red_proof/cli.py"
+symbol = "_discover"
+find = '.replace("\t", " ")[:200]'
+replace = "[:200]"
+tests = ["tests/test_red_proof_cli.py::test_discover_keeps_a_tab_in_a_message_out_of_the_other_line"]
+recorded = "2026-11-29"

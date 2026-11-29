@@ -210,7 +210,7 @@ def _discover(args: argparse.Namespace) -> int:
         if outcome == "passed":
             print(f"passed under mutation: {node}", file=sys.stderr)
             continue
-        first_line = (message.splitlines() or [""])[0][:200]
+        first_line = (message.splitlines() or [""])[0].replace("\t", " ")[:200]
         print(f"other: {node}\t{outcome}\t{first_line}", file=sys.stderr)
     if not found:
         print(f"{row.id}: no node failed with an assertion or did-not-raise under the mutation")
