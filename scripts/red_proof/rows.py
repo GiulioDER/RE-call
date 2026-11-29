@@ -4,10 +4,7 @@ A row names a mutation (an exact anchor in a target file, inside one symbol) and
 that must fail under it. This module only reads and checks; it mutates nothing and imports nothing
 outside the standard library.
 
-Red proof for `tests/test_red_proof_rows.py::test_an_anchor_found_twice_is_a_problem`:
-mutation of `_anchor_problems` changing `count != 1` to `count < 1`; the test must fail in its
-assertion because the "found 2 times" message is no longer produced. See the test module docstring
-for the recorded run.
+Red proof for its tests: the rows listed in `tests/test_red_proof_rows.py`'s module docstring.
 """
 
 from __future__ import annotations

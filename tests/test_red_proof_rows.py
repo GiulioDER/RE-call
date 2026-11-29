@@ -1,9 +1,8 @@
 """Ledger rows load, and static validation refuses rows that cannot be a proof.
 
-Red proof, recorded 2026-11-28 (before the ledger exists, so recorded here):
-`tests/test_red_proof_rows.py::test_an_anchor_found_twice_is_a_problem`, mutation: the anchor count
-check in `scripts.red_proof.rows._anchor_problems` changed from `count != 1` to `count < 1`. The
-test failed in its assertion (`"found 2 times"` absent from the problem list). Restored, it passes.
+Proofs: red_proofs.toml#rows-anchor-found-twice, red_proofs.toml#rows-anchor-running-past-its-symbol,
+red_proofs.toml#rows-anchor-trailing-newline, red_proofs.toml#rows-backslash-node-accepted. The two
+proofs that fail with an exception rather than an assertion stay in their test docstrings.
 """
 
 from __future__ import annotations
@@ -110,7 +109,6 @@ def test_an_anchor_outside_its_symbol_is_a_problem(root: Path) -> None:
 
 
 def test_an_anchor_running_past_its_symbol_is_a_problem(root: Path) -> None:
-    """Red proof: dropping the `last_line not in span` check in `_anchor_problems` fails this."""
     problems = _problems(
         root,
         find="    return x + marker_one\n\n\n@functools.cache",
@@ -120,8 +118,6 @@ def test_an_anchor_running_past_its_symbol_is_a_problem(root: Path) -> None:
 
 
 def test_an_anchor_ending_in_a_newline_on_the_last_line_of_its_symbol_is_valid(root: Path) -> None:
-    """Red proof: `last_line` counting `needle.count` without `rstrip` in `_anchor_problems`
-    reports the anchor as outside `first` (line 7 against span 4 to 6)."""
     assert _problems(root, find="    return x + marker_one\n", replace="    return x\n") == []
 
 
@@ -146,8 +142,6 @@ def test_a_bare_test_file_is_refused(root: Path) -> None:
 
 
 def test_a_test_node_with_a_backslash_in_its_file_is_refused(root: Path) -> None:
-    """Red proof: in `validate`, the backslash check `"\\\\" in ...` replaced by `False`; fails at
-    the `any(...)` assertion because no problem names the row."""
     problems = _problems(root, tests='["tests\\\\test_a.py::test_one"]')
     assert any("first-adds-one" in p and "use / separators" in p for p in problems)
 

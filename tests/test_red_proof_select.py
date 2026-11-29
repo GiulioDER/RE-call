@@ -1,48 +1,18 @@
 """Row selection against a base: which ledger rows does a change touch.
 
-Red proof, recorded 2026-11-29 (before the ledger exists, so recorded here). Each mutation was
-applied to `scripts/red_proof/select.py`, the exact test run, and the file restored:
+Proofs: red_proofs.toml#select-symbol-edit-ignored, red_proofs.toml#select-any-edit-to-the-target,
+red_proofs.toml#select-pure-deletion-ignored, red_proofs.toml#select-edited-row-ignored,
+red_proofs.toml#select-changed-test-file-ignored, red_proofs.toml#select-conftest-ignored,
+red_proofs.toml#select-runner-directory-ignored, red_proofs.toml#select-unreadable-ledger-unnamed,
+red_proofs.toml#select-missing-ledger-reads-the-current-one, red_proofs.toml#select-new-target-ignored,
+red_proofs.toml#select-target-checked-at-base-not-merge-base, red_proofs.toml#select-deleted-target-ignored,
+red_proofs.toml#select-paths-split-on-whitespace.
 
-- `test_an_edit_inside_the_symbol_selects_the_row`: in `_symbol_edited`, `bool(lines & set(span))`
-  replaced by `False`; fails at `assert [r.id for r in selected] == ["alpha"]` (got `[]`).
-- `test_an_edit_outside_the_symbol_selects_nothing`: in `select_rows`, the `_symbol_edited` call
-  replaced by `row.target in changed_files` (any edit to the file selects); fails at
-  `assert selected == []` (got both rows).
-- `test_a_pure_deletion_inside_the_symbol_selects_the_row`: in `changed_lines`, `if count == 0:`
-  replaced by `if False:` (the `+N,0` branch never runs); fails at
-  `assert ids == ["alpha"]` (got `[]`).
-- `test_an_edited_row_and_a_new_row_are_selected`: in `select_rows`, `base_rows.get(row.id) != row`
-  replaced by `row.id not in base_rows` (an edited row no longer counts); fails at
-  `assert ids == ["alpha", "gamma"]` (got `["gamma"]`).
-- `test_a_changed_test_file_selects_rows_that_name_its_nodes`: the node file check replaced by
-  `False`; fails at `assert ids == ["beta"]` (got `[]`).
-- `test_a_changed_conftest_selects_every_row`: the `conftest.py` clause of `_runs_everything`
-  removed; fails at `assert ids == ["alpha", "beta"]` (got `[]`).
-- `test_a_change_under_the_runner_directory_selects_every_row`: the `RUNNER_DIRECTORY` clause of
-  `_runs_everything` removed; fails at `assert ids == ["alpha", "beta"]` (got `[]`).
-- `test_an_unreadable_ledger_at_base_selects_every_row`: in `select_rows`, the reason
-  `ALL_UNREADABLE` replaced by `"changed"`; fails at
-  `assert reason == "all: ledger at base unreadable"`.
-- `test_a_missing_ledger_at_base_selects_every_row`: in `ledger_at_base`, a missing ledger
-  returning `{}` replaced by returning the current rows; fails at `assert ids == ["alpha", "beta"]`
-  (got `[]`).
-- `test_an_empty_target_file_new_since_base_selects_its_row`: in `select_rows`, the clause
-  `not _exists_at(root, merge_base, row.target)` replaced by `False`; fails at
-  `assert ids == ["other"]` (got `[]`). An empty file has no hunk, so only this rule sees it.
-- `test_a_target_absent_at_the_merge_base_selects_its_row_though_base_has_it`: in `select_rows`,
-  `_exists_at(root, merge_base, row.target)` replaced by `_exists_at(root, base, row.target)`;
-  fails at `assert ids == ["other"]` (got `[]`).
-- `test_a_target_deleted_at_head_selects_its_row`: in `_symbol_edited`, the deleted-at-HEAD early
-  `return True` replaced by `return False`; fails at `assert ids == ["alpha", "beta"]` (got `[]`).
-  Without the early return the pre-fix code raised `RuntimeError` from `git show HEAD:...`.
-- `test_a_test_file_with_a_space_in_its_path_selects_its_row`: in `select_rows`, the NUL split of
-  `git diff --name-only -z` replaced by `.split()`; fails at `assert ids == ["spaced"]`.
-- `test_a_non_utf8_target_does_not_stop_the_selection`: in `git`, `errors="replace"` replaced by
-  `errors="strict"`; the test fails with `TypeError: expected string or bytes-like object, got
-  'NoneType'` after the reader thread's `UnicodeDecodeError` (0xe9) leaves `git` stdout empty. That
-  is an exception from the production call, not an assertion: the defect is the crash itself.
-- `test_changed_lines_reads_added_modified_and_deleted_hunks` shares the `count == 0` mutation with
-  the deletion test and fails at its `==` assertion on the returned set.
+Red proof left as prose, recorded 2026-11-29, because the failure is an exception rather than an
+assertion: `test_a_non_utf8_target_does_not_stop_the_selection` fails with `errors="replace"`
+replaced by `errors="strict"` in `git`, with `TypeError: expected string or bytes-like object, got
+'NoneType'` after the reader thread's `UnicodeDecodeError` (0xe9) leaves `git` stdout empty. The
+defect is the crash itself.
 """
 
 from __future__ import annotations

@@ -20,7 +20,7 @@ class Status(str, Enum):
 
 _PASSED = "passed"
 _RESULT_TAGS = ("failure", "error", "skipped")
-_MESSAGE_PREFIXES = {
+MESSAGE_PREFIXES = {
     "assertion": ("assert ", "AssertionError"),
     "did-not-raise": ("Failed: DID NOT RAISE",),
 }
@@ -57,7 +57,7 @@ def _verdicts(junit_xml: str) -> dict[tuple[str, str], tuple[str, str]]:
 def classify(junit_xml: str, nodes: tuple[str, ...], expect: str) -> tuple[Status, str]:
     if not nodes:
         return Status.INCONCLUSIVE, "no nodes were listed, so nothing was proven"
-    prefixes = _MESSAGE_PREFIXES.get(expect)
+    prefixes = MESSAGE_PREFIXES.get(expect)
     if prefixes is None:
         return Status.INCONCLUSIVE, f"unknown expect {expect!r}"
     try:

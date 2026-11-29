@@ -34,7 +34,11 @@ _SIGNALS = (signal.SIGINT, signal.SIGTERM)
 
 
 class RestoreError(Exception):
-    pass
+    """A restore that did not reproduce the original bytes; `results` holds the rows run before it."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__(message)
+        self.results: list[RowResult] = []
 
 
 class Interrupted(Exception):
@@ -196,6 +200,10 @@ def run_rows(
         if not green:
             results.append(RowResult(row.id, Status.INCONCLUSIVE, why, 0.0, _tail(output)))
             continue
-        status, reason, output = _mutation_verdict(row, root, env)
+        try:
+            status, reason, output = _mutation_verdict(row, root, env)
+        except RestoreError as error:
+            error.results = results
+            raise
         results.append(RowResult(row.id, status, reason, time.monotonic() - started, _tail(output)))
     return results

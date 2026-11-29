@@ -6,32 +6,19 @@ suite never collects them. Every child run gets `PYTEST_DISABLE_PLUGIN_AUTOLOAD=
 `run_rows(env=...)`, because the fixture project uses no plugins and autoloading this machine's
 installed ones costs about 15 s per child.
 
-Red proof, recorded 2026-11-29: each test below failed in its assertion under one mutation of
-`scripts.red_proof.run`, then passed restored.
-`test_each_fixture_row_classifies_as_designed` and `test_mutated_applies_once_and_restores`: `mutated`
-wrote `original` instead of the replaced bytes, so every row came back SURVIVED and the file read
-`x = 1`. `test_a_red_baseline_mutates_nothing`: the `if not green` check in `run_rows` became
-`if False`, `assert KILLED is INCONCLUSIVE`. `test_an_invalid_row_is_stale_and_mutates_nothing`: the
-stale row was appended as INCONCLUSIVE, `assert INCONCLUSIVE is STALE`.
-`test_timeout_restores_the_file`: the `timed_out` check in `_mutation_verdict` became `if False`, the
-reason read `mutated run wrote no JUnit XML`. `test_child_env_disables_bytecode`: three mutations,
-each failing at `assert INCONCLUSIVE is KILLED` because the fixture check went red on its baseline:
-`PYTHONDONTWRITEBYTECODE` dropped from `CHILD_ENV`; `env` dropped from the merge in `run_nodes`
-(`RED_PROOF_EXTRA` missing); `env` merged over `CHILD_ENV` (`PYTHONUTF8` read `0`).
-`test_mutated_raises_when_the_restored_digest_differs`: `mutated` hashed `original` instead of the
-restored file, `DID NOT RAISE RestoreError`.
-`test_sigint_inside_mutated_restores_before_the_previous_handler_runs`: `on_signal` skipped its
-restore, the previous handler saw `x = 2`. `test_sigterm_mid_row_restores_the_file` is skipped on
-Windows and has no red proof from this machine.
+Proofs: red_proofs.toml#run-mutated-writes-the-original, red_proofs.toml#run-red-baseline-still-mutates,
+red_proofs.toml#run-stale-row-is-inconclusive, red_proofs.toml#run-mutated-timeout-unreported,
+red_proofs.toml#run-child-env-drops-the-caller-env, red_proofs.toml#run-caller-env-overrides-child-env,
+red_proofs.toml#run-interrupt-leaves-the-child, red_proofs.toml#run-restore-digest-of-the-original,
+red_proofs.toml#run-signal-skips-the-restore, red_proofs.toml#run-returning-handler-continues-the-row.
 
-Fix round 1, recorded 2026-11-29: `test_a_previous_handler_that_returns_still_aborts_the_row`
-failed with `DID NOT RAISE Interrupted` when the `raise Interrupted` after a returning previous
-handler in `mutated.on_signal` was replaced by `return`, then passed restored.
-`test_a_timeout_kills_the_processes_the_test_started` is POSIX only and has no red proof from this
-machine (Windows); its intended mutation is dropping `start_new_session` or the `os.killpg` call in
-`_kill_child`. `test_an_interrupt_during_a_child_run_kills_the_child` failed at
-`assert len(killed) == 1` (0 kills) with the `except BaseException` branch of `run_nodes` removed,
-then passed restored.
+Red proof left as prose, recorded 2026-11-29: `test_child_env_disables_bytecode` also failed at
+`assert INCONCLUSIVE is KILLED` with `PYTHONDONTWRITEBYTECODE` dropped from `CHILD_ENV`, a module
+constant outside any function, so that mutation is not a ledger row.
+`test_sigterm_mid_row_restores_the_file` is skipped on Windows and
+`test_a_timeout_kills_the_processes_the_test_started` is POSIX only; neither has a proof from this
+machine. The intended mutation of the second is dropping `start_new_session` or the `os.killpg` call
+in `_kill_child`.
 """
 
 from __future__ import annotations

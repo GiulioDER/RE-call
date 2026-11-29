@@ -5,23 +5,12 @@ commit), then a second commit on top. The failed results handed to `recheck_on_b
 hand, since only the base run is under test; that run is real. Child pytest runs get
 `PYTEST_DISABLE_PLUGIN_AUTOLOAD=1` because the fixture uses no plugins.
 
-Red proof, recorded 2026-11-29. Each mutation was applied to `scripts/red_proof/base.py`, the exact
-test run, and the file restored:
+Proofs: red_proofs.toml#base-broken-keeps-the-branch-status, red_proofs.toml#base-any-base-result-is-broken,
+red_proofs.toml#base-row-identity-ignored.
 
-- `test_a_row_failing_on_both_sides_is_broken_on_base`: the `BROKEN_ON_BASE` status in
-  `_broken_on_base` replaced by `result.status`; fails at
-  `assert result.status is Status.BROKEN_ON_BASE` (got SURVIVED).
-- `test_a_row_failing_only_on_the_branch_keeps_its_failure`: the `is not Status.KILLED` condition
-  replaced by `True` (any base result counts as broken); fails at
-  `assert (result.status, result.reason) == (SURVIVED, ...)` (got BROKEN_ON_BASE).
-- `test_a_row_new_in_the_branch_is_never_broken_on_base` and
-  `test_a_row_that_differs_at_base_keeps_its_result`: the identity test in `recheck_on_base`,
-  `base_rows.get(result.row_id) == by_id[result.row_id]`, extended with `or True`; both fail at
-  `assert result.status is Status.SURVIVED` (got BROKEN_ON_BASE), because the unchanged fixture
-  sources make the row survive on the base as well.
-- `test_a_stale_row_that_the_base_kills_keeps_its_stale_result` (fix round 1): the
-  `is not Status.KILLED` condition replaced by `True`; fails at
-  `assert (result.status, result.reason) == (STALE, "anchor found 0 times")` (got BROKEN_ON_BASE).
+Red proof left as prose, recorded 2026-11-29, for mutations that make two edits or lie outside
+any function. Each was applied to `scripts/red_proof/base.py`, the exact test run, and the file restored:
+
 - `test_the_base_worktree_is_removed`: the `finally` block's `worktree remove` and `prune` calls
   deleted; fails at `assert listed == [repo.resolve()]` (the temporary worktree is still listed).
 - `test_the_base_worktree_is_removed_when_the_run_raises`: the same mutation; fails at the same

@@ -1,0 +1,365 @@
+# Draft rows for the 21 safety core mutations of scripts/safety_core_mutations.py, read only by
+# `python scripts/red_proof_ledger.py discover --id ID`. `tests` keeps each mutation's old file or
+# node list; Task 8 resolves each to the nodes that fail and moves the row into red_proofs.toml.
+
+[[proof]]
+id = "transaction-time-visibility-guard-is-removed"
+label = "transaction time visibility guard is removed"
+target = "recall/trust_gate.py"
+symbol = "_verdict"
+find = '    if known_as_of is not None and first_known is not None and first_known > known_as_of:'
+replace = '    if False:'
+tests = [
+    "tests/test_trust.py",
+    "tests/test_bitemporal.py",
+    "tests/test_advice_injection.py",
+]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "ambiguous-supersession-is-served-as-ordinary-memory"
+label = "ambiguous supersession is served as ordinary memory"
+target = "recall/trust_gate.py"
+symbol = "_verdict"
+find = '    if file is not None and file in unresolved:'
+replace = '    if False:'
+tests = [
+    "tests/test_trust.py",
+    "tests/test_bitemporal.py",
+    "tests/test_advice_injection.py",
+    "tests/test_trusted_search.py",
+]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "superseded-hit-is-treated-as-current"
+label = "superseded hit is treated as current"
+target = "recall/trust_gate.py"
+symbol = "_verdict"
+find = '''
+    if successor is not None:
+        return "superseded", validity'''
+replace = '''
+    if False:
+        return "superseded", validity'''
+tests = [
+    "tests/test_trust.py",
+    "tests/test_bitemporal.py",
+    "tests/test_advice_injection.py",
+]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "low-confidence-threshold-guard-is-disabled"
+label = "low confidence threshold guard is disabled"
+target = "recall/trust_gate.py"
+symbol = "_verdict"
+find = '''
+    if getattr(hit, "score_kind", "dense_cosine") == "dense_cosine" and (
+        not math.isfinite(hit.score) or not math.isfinite(threshold) or hit.score < threshold
+    ):'''
+replace = '    if False:'
+tests = [
+    "tests/test_trust.py",
+    "tests/test_bitemporal.py",
+    "tests/test_advice_injection.py",
+]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "calibration-is-ignored-in-favour-of-the-uncalibrated-fallback"
+label = "calibration is ignored in favour of the uncalibrated fallback"
+target = "recall/trust_gate.py"
+symbol = "evaluate"
+find = '''
+    cal = calibration or _UNCALIBRATED
+    trusted: list[TrustedHit] = []'''
+replace = '''
+    cal = _UNCALIBRATED
+    trusted: list[TrustedHit] = []'''
+tests = [
+    "tests/test_trust.py",
+    "tests/test_bitemporal.py",
+    "tests/test_advice_injection.py",
+]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "corpus-controlled-quotes-are-not-stripped-before-rendering"
+label = "corpus controlled quotes are not stripped before rendering"
+target = "recall/trust_verdicts.py"
+symbol = "safe_ref"
+find = '''
+    cleaned = " ".join(cleaned.replace('"', "'").split())'''
+replace = '    cleaned = " ".join(cleaned.split())'
+tests = [
+    "tests/test_advice_injection.py",
+]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "http-server-is-built-without-a-token-verifier"
+label = "HTTP server is built without a token verifier"
+target = "recall_mcp/server.py"
+symbol = "build_server"
+find = '        token_verifier=verifier,'
+replace = '        token_verifier=None,'
+tests = [
+    "tests/test_mcp_auth_http.py",
+]
+timeout_seconds = 180
+recorded = "2026-11-29"
+
+[[proof]]
+id = "requested-tenant-binding-is-removed"
+label = "requested tenant binding is removed"
+target = "recall_mcp/server.py"
+symbol = "build_server"
+find = '        if requested_tenant is not None and requested_tenant != tenant:'
+replace = '        if False:'
+tests = [
+    "tests/test_mcp_tool_authorization.py",
+    "tests/test_mcp_auth_wiring.py",
+    "tests/test_mcp_trust_refusal.py",
+]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "scope-argument-is-replaced-with-read-scope"
+label = "scope argument is replaced with read scope"
+target = "recall_mcp/server.py"
+symbol = "build_server"
+find = '            tenant = authorize(token.scopes, token.claims, scope)'
+replace = '            tenant = authorize(token.scopes, token.claims, SCOPE_READ)'
+tests = [
+    "tests/test_mcp_tool_authorization.py",
+    "tests/test_mcp_auth_wiring.py",
+    "tests/test_mcp_trust_refusal.py",
+]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "per-tenant-rate-limit-check-is-removed"
+label = "per tenant rate limit check is removed"
+target = "recall_mcp/server.py"
+symbol = "build_server"
+find = '''
+                await _check_limiter_async(limiter, tenant, _SCOPE_BUDGETS[scope], 1.0)
+'''
+replace = '''
+                pass
+'''
+tests = [
+    "tests/test_mcp_tool_authorization.py",
+    "tests/test_mcp_auth_wiring.py",
+    "tests/test_mcp_trust_refusal.py",
+]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "authorised-tenant-is-replaced-by-the-process-default"
+label = "authorised tenant is replaced by the process default"
+target = "recall_mcp/server.py"
+symbol = "build_server"
+find = '''
+        store = await _to_thread(lambda: registry.get(tenant))
+        if scope != SCOPE_READ and idempotency_key:'''
+replace = '''
+        store = state["store"]
+        if scope != SCOPE_READ and idempotency_key:'''
+tests = [
+    "tests/test_mcp_tool_authorization.py",
+    "tests/test_mcp_auth_wiring.py",
+    "tests/test_mcp_trust_refusal.py",
+]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "production-identity-enforcement-is-removed"
+label = "production identity enforcement is removed"
+target = "recall/generations.py"
+symbol = "GenerationManager.create"
+find = '''
+        if self.environment == "production":
+            pipeline.require_production_identity()'''
+replace = '''
+        if False:
+            pipeline.require_production_identity()'''
+tests = [
+    "tests/test_generations.py::test_promotion_is_explicitly_unsafe_and_unavailable_in_production",
+    "tests/test_generations.py::test_promotion_refuses_a_generation_that_is_not_ready",
+    "tests/test_generations.py::test_the_gate_follows_the_serving_environment_not_the_build_one",
+    "tests/test_generations.py::test_production_rejects_an_unverified_embedder_identity",
+    "tests/test_generations.py::test_gc_retains_two_previous_active_generations_not_failed_builds",
+]
+db = true
+recorded = "2026-11-29"
+
+[[proof]]
+id = "production-calibration-gate-is-removed"
+label = "production calibration gate is removed"
+target = "recall/generations.py"
+symbol = "GenerationManager.promote"
+find = '''
+            if self.certification_required:
+                self.require_certified_for_production(generation_id, conn=conn)'''
+replace = '''
+            if False:
+                self.require_certified_for_production(generation_id, conn=conn)'''
+tests = [
+    "tests/test_generations.py::test_promotion_is_explicitly_unsafe_and_unavailable_in_production",
+    "tests/test_generations.py::test_promotion_refuses_a_generation_that_is_not_ready",
+    "tests/test_generations.py::test_the_gate_follows_the_serving_environment_not_the_build_one",
+    "tests/test_generations.py::test_production_rejects_an_unverified_embedder_identity",
+    "tests/test_generations.py::test_gc_retains_two_previous_active_generations_not_failed_builds",
+]
+db = true
+recorded = "2026-11-29"
+
+[[proof]]
+id = "promotion-accepts-a-non-ready-generation"
+label = "promotion accepts a non ready generation"
+target = "recall/generations.py"
+symbol = "GenerationManager.promote"
+find = '''
+            if target.state != GenerationState.READY:
+                raise InvalidGenerationTransition(
+                    f"promotion requires ready state, found {target.state.value}"
+                )'''
+replace = '''
+            if False:
+                raise InvalidGenerationTransition(
+                    f"promotion requires ready state, found {target.state.value}"
+                )'''
+tests = [
+    "tests/test_generations.py::test_promotion_is_explicitly_unsafe_and_unavailable_in_production",
+    "tests/test_generations.py::test_promotion_refuses_a_generation_that_is_not_ready",
+    "tests/test_generations.py::test_the_gate_follows_the_serving_environment_not_the_build_one",
+    "tests/test_generations.py::test_production_rejects_an_unverified_embedder_identity",
+    "tests/test_generations.py::test_gc_retains_two_previous_active_generations_not_failed_builds",
+]
+db = true
+recorded = "2026-11-29"
+
+[[proof]]
+id = "active-generation-retirement-is-removed-during-promotion"
+label = "active generation retirement is removed during promotion"
+target = "recall/generations.py"
+symbol = "GenerationManager.promote"
+find = '''
+            if active:
+                conn.execute(
+                    "UPDATE recall_generations SET state = 'retired', "
+                    "retired_at = clock_timestamp() "
+                    "WHERE tenant_id = %s AND generation_id = %s AND state = 'active'",
+                    (self.tenant_id, active),
+                )'''
+replace = '''
+            if False:
+                conn.execute(
+                    "UPDATE recall_generations SET state = 'retired', "
+                    "retired_at = clock_timestamp() "
+                    "WHERE tenant_id = %s AND generation_id = %s AND state = 'active'",
+                    (self.tenant_id, active),
+                )'''
+tests = [
+    "tests/test_generations.py::test_search_snapshot_sees_one_generation_during_concurrent_promotion",
+]
+db = true
+timeout_seconds = 300
+recorded = "2026-11-29"
+
+[[proof]]
+id = "failed-generations-are-retained-by-the-garbage-collector"
+label = "failed generations are retained by the garbage collector"
+target = "recall/generations.py"
+symbol = "GenerationManager.gc"
+find = '''
+                if generation_state == GenerationState.RETIRED.value and (
+                    kept_retired < retain_previous
+                ):'''
+replace = '                if False:'
+tests = [
+    "tests/test_generations.py::test_gc_retains_two_previous_active_generations_not_failed_builds",
+]
+db = true
+recorded = "2026-11-29"
+
+[[proof]]
+id = "untrusted-evidence-cards-are-accepted"
+label = "untrusted evidence cards are accepted"
+target = "recall/provenance_controller.py"
+symbol = "ProvenanceController._resolve"
+find = '''
+            if not card.trusted_for_application:
+                return DecisionCode.TRUST_UNAVAILABLE'''
+replace = '''
+            if False:
+                return DecisionCode.TRUST_UNAVAILABLE'''
+tests = [
+    "tests/test_provenance_controller.py",
+    "tests/test_provenance_regressions.py",
+]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "source-digest-revalidation-is-removed"
+label = "source digest revalidation is removed"
+target = "recall/provenance_controller.py"
+symbol = "ProvenanceController._resolve"
+find = '''
+                if current_digest != card.source_digest:
+                    return DecisionCode.SOURCE_CHANGED'''
+replace = '''
+                if False:
+                    return DecisionCode.SOURCE_CHANGED'''
+tests = [
+    "tests/test_provenance_controller.py",
+    "tests/test_provenance_regressions.py",
+]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "contradictions-are-accepted-without-authored-supersession"
+label = "contradictions are accepted without authored supersession"
+target = "recall/provenance_controller.py"
+symbol = "ProvenanceController._apply_fact"
+find = '        if unsettled:'
+replace = '        if False:'
+tests = [
+    "tests/test_provenance_controller.py",
+    "tests/test_provenance_regressions.py",
+]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "refusal-decisions-are-marked-allowed"
+label = "refusal decisions are marked allowed"
+target = "recall/provenance_controller.py"
+symbol = "ProvenanceController._decision"
+find = '            allowed=code in {DecisionCode.APPLIED, DecisionCode.DUPLICATE},'
+replace = '            allowed=True,'
+tests = [
+    "tests/test_provenance_controller.py",
+    "tests/test_provenance_regressions.py",
+]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "materialization-failure-handling-is-skipped"
+label = "materialization failure handling is skipped"
+target = "recall/provenance_controller.py"
+symbol = "ProvenanceController._delivered"
+find = '''
+        if self.materializer is not None:
+            leased: FactEvent | None = None
+            try:'''
+replace = '''
+        if False:
+            leased: FactEvent | None = None
+            try:'''
+tests = [
+    "tests/test_provenance_controller.py",
+    "tests/test_provenance_regressions.py",
+]
+recorded = "2026-11-29"

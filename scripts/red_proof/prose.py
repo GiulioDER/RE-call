@@ -40,4 +40,4 @@ def update_baseline(counts: dict[str, int], baseline: dict[str, int]) -> dict[st
 
 
 def write_baseline(path: Path, data: dict[str, int]) -> None:
-    path.write_text(json.dumps(data, indent=1, sort_keys=True) + "\n", encoding="utf-8")
+    path.write_text(json.dumps(data, indent=1, sort_keys=True) + "\n", encoding="utf-8", newline="\n")

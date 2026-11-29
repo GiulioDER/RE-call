@@ -1,0 +1,596 @@
+# The red proof ledger: each row is a mutation of one symbol and the test nodes that must fail
+# under it. `python scripts/red_proof_ledger.py check` validates it; `run` re-runs the rows.
+# Schema and rules: docs/RED_PROOF_LEDGER_DESIGN.md.
+
+# scripts/red_proof/rows.py
+
+[[proof]]
+id = "rows-anchor-found-twice"
+label = "an anchor found twice passes the anchor count check"
+target = "scripts/red_proof/rows.py"
+symbol = "_anchor_problems"
+find = "if count != 1:"
+replace = "if count < 1:"
+tests = ["tests/test_red_proof_rows.py::test_an_anchor_found_twice_is_a_problem"]
+recorded = "2026-11-28"
+
+[[proof]]
+id = "ledger-valid-sees-the-anchor-count"
+label = "every anchor found once is reported as a problem"
+target = "scripts/red_proof/rows.py"
+symbol = "_anchor_problems"
+find = "if count != 1:"
+replace = "if count != 2:"
+tests = ["tests/test_red_proof_ledger_valid.py::test_the_repository_ledger_is_valid"]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "rows-anchor-running-past-its-symbol"
+label = "the last line of an anchor is not checked against its symbol"
+target = "scripts/red_proof/rows.py"
+symbol = "_anchor_problems"
+find = "if first_line not in span or last_line not in span:"
+replace = "if first_line not in span:"
+tests = ["tests/test_red_proof_rows.py::test_an_anchor_running_past_its_symbol_is_a_problem"]
+recorded = "2026-11-28"
+
+[[proof]]
+id = "rows-anchor-trailing-newline"
+label = "a trailing newline counts as one more anchor line"
+target = "scripts/red_proof/rows.py"
+symbol = "_anchor_problems"
+find = 'last_line = first_line + needle.rstrip(b"\n").count(b"\n")'
+replace = 'last_line = first_line + needle.count(b"\n")'
+tests = ["tests/test_red_proof_rows.py::test_an_anchor_ending_in_a_newline_on_the_last_line_of_its_symbol_is_valid"]
+recorded = "2026-11-28"
+
+[[proof]]
+id = "rows-backslash-node-accepted"
+label = "a node with a backslash in its file part is accepted"
+target = "scripts/red_proof/rows.py"
+symbol = "validate"
+find = 'if "\\" in test.split("::", 1)[0]'
+replace = "if False"
+tests = ["tests/test_red_proof_rows.py::test_a_test_node_with_a_backslash_in_its_file_is_refused"]
+recorded = "2026-11-28"
+
+# scripts/red_proof/classify.py
+
+[[proof]]
+id = "classify-last-duplicate-wins"
+label = "a duplicate testcase overwrites the first instead of being marked"
+target = "scripts/red_proof/classify.py"
+symbol = "_verdicts"
+find = 'verdicts[key] = ("duplicate", "appears more than once") if key in verdicts else _case_verdict(case)'
+replace = "verdicts[key] = _case_verdict(case)"
+tests = ["tests/test_red_proof_classify.py::test_a_duplicate_testcase_in_either_order_is_inconclusive[True]"]
+recorded = "2026-11-28"
+
+[[proof]]
+id = "classify-first-duplicate-wins"
+label = "a duplicate testcase keeps the first instead of being marked"
+target = "scripts/red_proof/classify.py"
+symbol = "_verdicts"
+find = 'verdicts[key] = ("duplicate", "appears more than once") if key in verdicts else _case_verdict(case)'
+replace = "verdicts[key] = verdicts.get(key) or _case_verdict(case)"
+tests = ["tests/test_red_proof_classify.py::test_a_duplicate_testcase_in_either_order_is_inconclusive[False]"]
+recorded = "2026-11-28"
+
+[[proof]]
+id = "classify-failure-outranks-error"
+label = "a failure outranks an error in the same testcase"
+target = "scripts/red_proof/classify.py"
+symbol = "_case_verdict"
+find = 'for tag in ("error", "skipped", "failure"):'
+replace = 'for tag in ("failure", "error", "skipped"):'
+tests = ["tests/test_red_proof_classify.py::test_a_failure_plus_teardown_error_in_one_testcase_is_inconclusive"]
+recorded = "2026-11-28"
+
+[[proof]]
+id = "classify-any-failure-matches"
+label = "a failure of another type counts as the expected one"
+target = "scripts/red_proof/classify.py"
+symbol = "classify"
+find = "elif not message.startswith(prefixes):"
+replace = "elif False:"
+tests = ["tests/test_red_proof_classify.py::test_a_failure_of_another_type_is_inconclusive"]
+recorded = "2026-11-28"
+
+[[proof]]
+id = "classify-unknown-expect-falls-back"
+label = "an unknown expect falls back to the assertion prefix"
+target = "scripts/red_proof/classify.py"
+symbol = "classify"
+find = "prefixes = MESSAGE_PREFIXES.get(expect)"
+replace = 'prefixes = MESSAGE_PREFIXES.get(expect, ("assert ",))'
+tests = ["tests/test_red_proof_classify.py::test_an_unknown_expect_is_inconclusive_and_never_raises"]
+recorded = "2026-11-28"
+
+[[proof]]
+id = "classify-node-without-separator"
+label = "a node id without a separator is not refused by name"
+target = "scripts/red_proof/classify.py"
+symbol = "junit_key"
+find = "    if not rest:\n"
+replace = "    if False:\n"
+tests = ["tests/test_red_proof_classify.py::test_a_node_id_without_a_separator_is_inconclusive_and_never_raises"]
+recorded = "2026-11-28"
+
+[[proof]]
+id = "classify-empty-node-list-killed"
+label = "an empty node list is classified killed"
+target = "scripts/red_proof/classify.py"
+symbol = "classify"
+find = '''    if not nodes:
+        return Status.INCONCLUSIVE, "no nodes were listed, so nothing was proven"'''
+replace = '''    if False:
+        return Status.INCONCLUSIVE, "no nodes were listed, so nothing was proven"'''
+tests = ["tests/test_red_proof_classify.py::test_an_empty_node_list_is_never_killed"]
+recorded = "2026-11-28"
+
+[[proof]]
+id = "classify-empty-node-list-baseline-green"
+label = "an empty node list is a green baseline"
+target = "scripts/red_proof/classify.py"
+symbol = "baseline_green"
+find = '''    if not nodes:
+        return False, "no nodes were listed, so nothing was proven"'''
+replace = '''    if False:
+        return False, "no nodes were listed, so nothing was proven"'''
+tests = ["tests/test_red_proof_classify.py::test_an_empty_node_list_is_never_baseline_green"]
+recorded = "2026-11-28"
+
+# scripts/red_proof/run.py
+
+[[proof]]
+id = "run-mutated-writes-the-original"
+label = "the mutation is never written"
+target = "scripts/red_proof/run.py"
+symbol = "mutated"
+find = "_write(path, original.replace(find, replace, 1))"
+replace = "_write(path, original)"
+tests = [
+    "tests/test_red_proof_run.py::test_each_fixture_row_classifies_as_designed",
+    "tests/test_red_proof_run.py::test_mutated_applies_once_and_restores",
+]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "run-red-baseline-still-mutates"
+label = "a red baseline does not stop the mutation"
+target = "scripts/red_proof/run.py"
+symbol = "run_rows"
+find = "        if not green:\n"
+replace = "        if False:\n"
+tests = ["tests/test_red_proof_run.py::test_a_red_baseline_mutates_nothing"]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "run-stale-row-is-inconclusive"
+label = "an invalid row is reported inconclusive instead of stale"
+target = "scripts/red_proof/run.py"
+symbol = "run_rows"
+find = 'results.append(RowResult(row.id, Status.STALE, stale[row.id], 0.0, ""))'
+replace = 'results.append(RowResult(row.id, Status.INCONCLUSIVE, stale[row.id], 0.0, ""))'
+tests = ["tests/test_red_proof_run.py::test_an_invalid_row_is_stale_and_mutates_nothing"]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "run-mutated-timeout-unreported"
+label = "a mutated run that timed out is not reported as a timeout"
+target = "scripts/red_proof/run.py"
+symbol = "_mutation_verdict"
+find = '''    if timed_out:
+        return Status.INCONCLUSIVE, f"mutated run timed out'''
+replace = '''    if False:
+        return Status.INCONCLUSIVE, f"mutated run timed out'''
+tests = ["tests/test_red_proof_run.py::test_timeout_restores_the_file"]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "run-child-env-drops-the-caller-env"
+label = "the caller's env never reaches the child"
+target = "scripts/red_proof/run.py"
+symbol = "run_nodes"
+find = "child_env = {**os.environ, **(env or {}), **CHILD_ENV}"
+replace = "child_env = {**os.environ, **CHILD_ENV}"
+tests = ["tests/test_red_proof_run.py::test_child_env_disables_bytecode"]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "run-caller-env-overrides-child-env"
+label = "the caller's env overrides the runner's own child settings"
+target = "scripts/red_proof/run.py"
+symbol = "run_nodes"
+find = "child_env = {**os.environ, **(env or {}), **CHILD_ENV}"
+replace = "child_env = {**os.environ, **CHILD_ENV, **(env or {})}"
+tests = ["tests/test_red_proof_run.py::test_child_env_disables_bytecode"]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "run-interrupt-leaves-the-child"
+label = "an interrupt during a child run leaves the child running"
+target = "scripts/red_proof/run.py"
+symbol = "run_nodes"
+find = '''            except BaseException:
+                _kill_child(proc)
+                raise
+'''
+replace = ""
+tests = ["tests/test_red_proof_run.py::test_an_interrupt_during_a_child_run_kills_the_child"]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "run-restore-digest-of-the-original"
+label = "the restore check hashes the original instead of the file"
+target = "scripts/red_proof/run.py"
+symbol = "mutated"
+find = "if hashlib.sha256(path.read_bytes()).hexdigest() != digest:"
+replace = "if hashlib.sha256(original).hexdigest() != digest:"
+tests = ["tests/test_red_proof_run.py::test_mutated_raises_when_the_restored_digest_differs"]
+expect = "did-not-raise"
+recorded = "2026-11-29"
+
+[[proof]]
+id = "run-signal-skips-the-restore"
+label = "a signal hands over to the previous handler before restoring"
+target = "scripts/red_proof/run.py"
+symbol = "mutated"
+find = '''        _write(path, original)
+        restore_handlers()
+        if _child is not None:'''
+replace = '''        restore_handlers()
+        if _child is not None:'''
+tests = ["tests/test_red_proof_run.py::test_sigint_inside_mutated_restores_before_the_previous_handler_runs"]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "run-returning-handler-continues-the-row"
+label = "a previous handler that returns lets the row continue"
+target = "scripts/red_proof/run.py"
+symbol = "mutated"
+find = 'raise Interrupted(f"signal {signum} arrived while {path} was mutated")'
+replace = "return"
+tests = ["tests/test_red_proof_run.py::test_a_previous_handler_that_returns_still_aborts_the_row"]
+expect = "did-not-raise"
+recorded = "2026-11-29"
+
+[[proof]]
+id = "run-restore-error-carries-results"
+label = "a restore failure drops the results gathered before it"
+target = "scripts/red_proof/run.py"
+symbol = "run_rows"
+find = "            error.results = results\n"
+replace = ""
+tests = ["tests/test_red_proof_cli.py::test_a_restore_failure_prints_the_results_so_far_and_exits_three"]
+recorded = "2026-11-29"
+
+# scripts/red_proof/select.py
+
+[[proof]]
+id = "select-symbol-edit-ignored"
+label = "an edit inside the symbol does not select the row"
+target = "scripts/red_proof/select.py"
+symbol = "_symbol_edited"
+find = "return span is None or bool(lines & set(span))"
+replace = "return span is None or False"
+tests = ["tests/test_red_proof_select.py::test_an_edit_inside_the_symbol_selects_the_row"]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "select-any-edit-to-the-target"
+label = "any edit to the target file selects the row"
+target = "scripts/red_proof/select.py"
+symbol = "select_rows"
+find = "or (row.target in changed_files and _symbol_edited(row, base, root))"
+replace = "or row.target in changed_files"
+tests = ["tests/test_red_proof_select.py::test_an_edit_outside_the_symbol_selects_nothing"]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "select-pure-deletion-ignored"
+label = "a pure deletion hunk counts no line"
+target = "scripts/red_proof/select.py"
+symbol = "changed_lines"
+find = "if count == 0:"
+replace = "if False:"
+tests = [
+    "tests/test_red_proof_select.py::test_a_pure_deletion_inside_the_symbol_selects_the_row",
+    "tests/test_red_proof_select.py::test_changed_lines_reads_added_modified_and_deleted_hunks",
+]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "select-edited-row-ignored"
+label = "a row edited since the base is not selected"
+target = "scripts/red_proof/select.py"
+symbol = "select_rows"
+find = "base_rows.get(row.id) != row"
+replace = "row.id not in base_rows"
+tests = ["tests/test_red_proof_select.py::test_an_edited_row_and_a_new_row_are_selected"]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "select-changed-test-file-ignored"
+label = "a changed file holding a row's node does not select it"
+target = "scripts/red_proof/select.py"
+symbol = "select_rows"
+find = 'or any(test.split("::", 1)[0] in changed_files for test in row.tests)'
+replace = "or False"
+tests = ["tests/test_red_proof_select.py::test_a_changed_test_file_selects_rows_that_name_its_nodes"]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "select-conftest-ignored"
+label = "a changed conftest does not select every row"
+target = "scripts/red_proof/select.py"
+symbol = "_runs_everything"
+find = '''        or (name.startswith("tests/") and name.rsplit("/", 1)[-1] == "conftest.py")
+'''
+replace = ""
+tests = ["tests/test_red_proof_select.py::test_a_changed_conftest_selects_every_row"]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "select-runner-directory-ignored"
+label = "a change under the runner directory does not select every row"
+target = "scripts/red_proof/select.py"
+symbol = "_runs_everything"
+find = "        or name.startswith(RUNNER_DIRECTORY)\n"
+replace = ""
+tests = ["tests/test_red_proof_select.py::test_a_change_under_the_runner_directory_selects_every_row"]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "select-unreadable-ledger-unnamed"
+label = "an unreadable ledger at base is not named as the reason"
+target = "scripts/red_proof/select.py"
+symbol = "select_rows"
+find = "return list(rows), ALL_UNREADABLE"
+replace = 'return list(rows), "changed"'
+tests = ["tests/test_red_proof_select.py::test_an_unreadable_ledger_at_base_selects_every_row"]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "select-missing-ledger-reads-the-current-one"
+label = "a ledger missing at base is read as the current ledger"
+target = "scripts/red_proof/select.py"
+symbol = "ledger_at_base"
+find = "        return {}\n"
+replace = '''        return {row.id: row for row in parse_ledger(ledger.read_text(encoding="utf-8"))}
+'''
+tests = ["tests/test_red_proof_select.py::test_a_missing_ledger_at_base_selects_every_row"]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "select-new-target-ignored"
+label = "a target new since the merge base does not select its row"
+target = "scripts/red_proof/select.py"
+symbol = "select_rows"
+find = "or not _exists_at(root, base_commit, row.target)"
+replace = "or False"
+tests = ["tests/test_red_proof_select.py::test_an_empty_target_file_new_since_base_selects_its_row"]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "select-target-checked-at-base-not-merge-base"
+label = "a new target is looked up at the base instead of the merge base"
+target = "scripts/red_proof/select.py"
+symbol = "select_rows"
+find = "or not _exists_at(root, base_commit, row.target)"
+replace = "or not _exists_at(root, base, row.target)"
+tests = ["tests/test_red_proof_select.py::test_a_target_absent_at_the_merge_base_selects_its_row_though_base_has_it"]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "select-deleted-target-ignored"
+label = "a target deleted at HEAD does not select its row"
+target = "scripts/red_proof/select.py"
+symbol = "_symbol_edited"
+find = '''    if not _exists_at(root, "HEAD", row.target):
+        return True'''
+replace = '''    if not _exists_at(root, "HEAD", row.target):
+        return False'''
+tests = ["tests/test_red_proof_select.py::test_a_target_deleted_at_head_selects_its_row"]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "select-paths-split-on-whitespace"
+label = "changed paths are split on whitespace instead of NUL"
+target = "scripts/red_proof/select.py"
+symbol = "select_rows"
+find = 'names.split("\0")'
+replace = "names.split()"
+tests = ["tests/test_red_proof_select.py::test_a_test_file_with_a_space_in_its_path_selects_its_row"]
+recorded = "2026-11-29"
+
+# scripts/red_proof/base.py
+
+[[proof]]
+id = "base-broken-keeps-the-branch-status"
+label = "a row broken on base keeps its branch status"
+target = "scripts/red_proof/base.py"
+symbol = "_broken_on_base"
+find = "status=Status.BROKEN_ON_BASE"
+replace = "status=result.status"
+tests = ["tests/test_red_proof_base.py::test_a_row_failing_on_both_sides_is_broken_on_base"]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "base-any-base-result-is-broken"
+label = "a row the base kills is still reported broken on base"
+target = "scripts/red_proof/base.py"
+symbol = "recheck_on_base"
+find = "on_base[result.row_id].status is not Status.KILLED"
+replace = "True"
+tests = [
+    "tests/test_red_proof_base.py::test_a_row_failing_only_on_the_branch_keeps_its_failure",
+    "tests/test_red_proof_base.py::test_a_stale_row_that_the_base_kills_keeps_its_stale_result",
+]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "base-row-identity-ignored"
+label = "a row absent or different at base is rechecked there"
+target = "scripts/red_proof/base.py"
+symbol = "recheck_on_base"
+find = "and base_rows.get(result.row_id) == by_id[result.row_id]"
+replace = "and base_rows.get(result.row_id) == by_id[result.row_id] or True"
+tests = [
+    "tests/test_red_proof_base.py::test_a_row_new_in_the_branch_is_never_broken_on_base",
+    "tests/test_red_proof_base.py::test_a_row_that_differs_at_base_keeps_its_result",
+]
+recorded = "2026-11-29"
+
+# scripts/red_proof/prose.py
+
+[[proof]]
+id = "prose-update-takes-the-new-count"
+label = "an update takes every new count, raising the baseline"
+target = "scripts/red_proof/prose.py"
+symbol = "update_baseline"
+find = "lowered = {path: min(recorded, counts.get(path, 0)) for path, recorded in baseline.items()}"
+replace = "lowered = dict(counts)"
+tests = ["tests/test_red_proof_prose.py::test_update_lowers_but_never_raises"]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "prose-new-file-defaults-to-its-own-count"
+label = "a file absent from the baseline defaults to its own count"
+target = "scripts/red_proof/prose.py"
+symbol = "check_ratchet"
+find = "if n > baseline.get(path, 0)"
+replace = "if n > baseline.get(path, n)"
+tests = ["tests/test_red_proof_prose.py::test_a_new_file_with_prose_fails"]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "prose-ledger-reference-counted"
+label = "a line naming a ledger row is counted as prose"
+target = "scripts/red_proof/prose.py"
+symbol = "prose_counts"
+find = "if PROSE.search(line) and LEDGER_REFERENCE not in line"
+replace = "if PROSE.search(line)"
+tests = ["tests/test_red_proof_prose.py::test_a_line_naming_a_ledger_row_is_not_counted"]
+recorded = "2026-11-29"
+
+# scripts/red_proof/cli.py
+
+[[proof]]
+id = "cli-survived-exits-one"
+label = "a survived row exits zero"
+target = "scripts/red_proof/cli.py"
+symbol = "_run"
+find = "return 0 if all(result.status in PASSING for result in results) else 1"
+replace = "return 0 if all(result.status in PASSING for result in results) else 0"
+tests = ["tests/test_red_proof_cli.py::test_a_survived_row_exits_one"]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "cli-broken-on-base-passes"
+label = "a row broken on base fails the run"
+target = "scripts/red_proof/cli.py"
+symbol = "_run"
+find = "return 0 if all(result.status in PASSING for result in results) else 1"
+replace = "return 0 if all(result.status is Status.KILLED for result in results) else 1"
+tests = ["tests/test_red_proof_cli.py::test_changed_reruns_a_failure_on_base_and_a_broken_on_base_row_passes"]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "cli-changed-rechecks-on-base"
+label = "the base recheck is dropped from the results"
+target = "scripts/red_proof/cli.py"
+symbol = "_run"
+find = "results = [by_id.get(result.row_id, result) for result in results]"
+replace = "results = list(results)"
+tests = ["tests/test_red_proof_cli.py::test_changed_reruns_a_failure_on_base_and_a_broken_on_base_row_passes"]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "cli-restore-failure-reports-results"
+label = "a restore failure prints none of the rows run before it"
+target = "scripts/red_proof/cli.py"
+symbol = "_run"
+find = "_report(results or error.results, args.json)"
+replace = "_report(results, args.json)"
+tests = ["tests/test_red_proof_cli.py::test_a_restore_failure_prints_the_results_so_far_and_exits_three"]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "cli-json-carries-reason"
+label = "the JSON report drops the reason"
+target = "scripts/red_proof/cli.py"
+symbol = "_report"
+find = """                "reason": result.reason,
+"""
+replace = ""
+tests = ["tests/test_red_proof_cli.py::test_a_killed_row_exits_zero_and_json_carries_each_field"]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "cli-check-refuses-an-invalid-ledger"
+label = "check exits zero on validation problems"
+target = "scripts/red_proof/cli.py"
+symbol = "_check"
+find = '''    if problems:
+        return 2
+    print(f"{len(rows)} rows valid")'''
+replace = '''    if False:
+        return 2
+    print(f"{len(rows)} rows valid")'''
+tests = ["tests/test_red_proof_cli.py::test_an_invalid_ledger_exits_two"]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "cli-collect-refuses-a-missing-node"
+label = "a failed collection passes check"
+target = "scripts/red_proof/cli.py"
+symbol = "_collect"
+find = "if done.returncode != 0:"
+replace = "if False:"
+tests = ["tests/test_red_proof_cli.py::test_check_collect_refuses_a_node_that_does_not_exist"]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "cli-discover-exits-one-when-nothing-fails"
+label = "discover exits zero when no node failed"
+target = "scripts/red_proof/cli.py"
+symbol = "_discover"
+find = "return 0 if found else 1"
+replace = "return 0"
+tests = ["tests/test_red_proof_cli.py::test_discover_exits_one_when_no_node_fails"]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "cli-discover-names-nodes-by-file"
+label = "discover names a node by its JUnit classname instead of its file"
+target = "scripts/red_proof/cli.py"
+symbol = "_node_id"
+find = 'return "::".join([modules[module], *classes, name])'
+replace = 'return f"{classname}::{name}"'
+tests = ["tests/test_red_proof_cli.py::test_discover_prints_the_nodes_a_mutation_fails_with_their_time"]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "cli-prose-ratchet-refuses-a-rise"
+label = "the prose ratchet exits zero over its baseline"
+target = "scripts/red_proof/cli.py"
+symbol = "_prose_ratchet"
+find = '''    if problems:
+        return 2
+    print(f"prose ratchet holds'''
+replace = '''    if False:
+        return 2
+    print(f"prose ratchet holds'''
+tests = ["tests/test_red_proof_cli.py::test_the_prose_ratchet_refuses_a_rise_and_update_lowers_the_baseline"]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "cli-prose-update-writes-the-baseline"
+label = "an update never writes the lowered baseline"
+target = "scripts/red_proof/cli.py"
+symbol = "_prose_ratchet"
+find = "        write_baseline(path, baseline)\n"
+replace = "        pass\n"
+tests = ["tests/test_red_proof_cli.py::test_the_prose_ratchet_refuses_a_rise_and_update_lowers_the_baseline"]
+recorded = "2026-11-29"

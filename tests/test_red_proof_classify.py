@@ -3,34 +3,24 @@
 pytest writes no `type` attribute on `<failure>`, only `message`, so the classifier reads the message.
 The fixtures below follow the shape pytest 9.1.1 writes.
 
-Red proof, recorded 2026-11-28 (before the ledger exists, so recorded here):
-`tests/test_red_proof_classify.py::test_an_error_element_is_inconclusive`, mutation: in
-`scripts.red_proof.classify.classify` the `<error>` branch of the per node verdict was made to count
-as a matching failure, so a run whose node errored on setup came back KILLED. The test failed in its
-assertion (`Status.KILLED == Status.INCONCLUSIVE`). Restored, it passes.
+Proofs: red_proofs.toml#classify-last-duplicate-wins, red_proofs.toml#classify-first-duplicate-wins,
+red_proofs.toml#classify-failure-outranks-error, red_proofs.toml#classify-any-failure-matches,
+red_proofs.toml#classify-unknown-expect-falls-back, red_proofs.toml#classify-node-without-separator,
+red_proofs.toml#classify-empty-node-list-killed, red_proofs.toml#classify-empty-node-list-baseline-green.
 
-Fix round 1, recorded 2026-11-28: each test below failed in its assertion (`Status` mismatch, or the
-reason text for the separator test) under one mutation of `scripts.red_proof.classify`, then passed
-restored.
-`test_a_duplicate_testcase_in_either_order_is_inconclusive[True]`: `_verdicts` last duplicate wins.
-`test_a_failure_plus_teardown_error_in_one_testcase_is_inconclusive`: `_case_verdict` priority put
-failure before error. `test_all_nodes_failing_with_assertion_error_is_killed`: `"assert "` dropped from
-`_MESSAGE_PREFIXES`. `test_an_assertion_with_a_message_is_killed`: `"AssertionError"` dropped.
-`test_assert_prefix_needs_its_trailing_space`: `"assert "` became `"assert"`.
-`test_did_not_raise_needs_failed_with_that_message`: did-not-raise prefix changed to another text.
-`test_an_assertion_is_not_a_did_not_raise`: did-not-raise prefix became `""`.
-`test_a_failure_of_another_type_is_inconclusive`: the `startswith(prefixes)` mismatch branch disabled.
-`test_an_unknown_expect_is_inconclusive_and_never_raises`: unknown expect fell back to `"assert "`.
-`test_a_node_id_without_a_separator_is_inconclusive_and_never_raises`: the `not rest` check in
-`junit_key` removed (the reason no longer names the node).
-
-Fix round 2, recorded 2026-11-28, same method:
-`test_a_duplicate_testcase_in_either_order_is_inconclusive[False]`: `_verdicts` first duplicate wins,
-`assert KILLED is INCONCLUSIVE`. `test_an_empty_node_list_is_never_killed`: the `not nodes` guard
-removed from `classify`, `assert KILLED is INCONCLUSIVE`. `test_an_empty_node_list_is_never_baseline_green`:
-the guard removed from `baseline_green`, `assert True is False`.
+Red proof left as prose, recorded 2026-11-28: each test below failed in its assertion under one
+mutation of `scripts.red_proof.classify`, then passed restored. These are not ledger rows because the
+mutated line lies outside any function (`MESSAGE_PREFIXES` is a module constant), because the edit
+was not recorded exactly, or because the failure is an exception.
+`test_an_error_element_is_inconclusive`: the `<error>` branch of the per node verdict made to count as
+a matching failure, so a node that errored on setup came back KILLED
+(`Status.KILLED == Status.INCONCLUSIVE`). `test_all_nodes_failing_with_assertion_error_is_killed`:
+`"assert "` dropped from `MESSAGE_PREFIXES`. `test_an_assertion_with_a_message_is_killed`:
+`"AssertionError"` dropped. `test_assert_prefix_needs_its_trailing_space`: `"assert "` became
+`"assert"`. `test_did_not_raise_needs_failed_with_that_message`: the did-not-raise prefix changed to
+another text. `test_an_assertion_is_not_a_did_not_raise`: the did-not-raise prefix became `""`.
 `test_a_node_id_without_a_separator_is_inconclusive_and_never_raises`: `ValueError` removed from the
-except tuple of `classify`, the test fails with `ValueError: tests/test_x.py is not a node id` raised
+except tuple of `classify`; the test fails with `ValueError: tests/test_x.py is not a node id` raised
 out of `classify` (the never raises property itself).
 """
 

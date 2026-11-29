@@ -1,22 +1,19 @@
 """The count of red proof prose lines per test file may fall and never rise unreviewed.
 
-Red proof, recorded 2026-11-29 on the branch that adds `scripts/red_proof/prose.py`:
+Proofs: red_proofs.toml#prose-update-takes-the-new-count,
+red_proofs.toml#prose-new-file-defaults-to-its-own-count, red_proofs.toml#prose-ledger-reference-counted.
 
-* `test_update_lowers_but_never_raises`: mutate `update_baseline` to take the new count
-  unconditionally (`lowered = dict(counts)`). The test fails at its final assertion: `tests/b.py`
-  comes back as 5 where the baseline held 2.
-* `test_a_new_file_with_prose_fails`: mutate `check_ratchet` to default an absent baseline entry to
-  the file's own count (`baseline.get(path, n)`). The test fails at `assert len(messages) == 1`
-  with 0 messages.
-* `test_a_line_naming_a_ledger_row_is_not_counted`: mutate `prose_counts` to drop the
-  `red_proofs.toml#` exclusion. The test fails at its final assertion: `tests/test_row.py` counts 2 where 1 is expected.
+Red proof left as prose, recorded 2026-11-29, because text mode writes CRLF only on Windows, so the
+row would survive on CI's Linux runner: `test_write_baseline_writes_lf_line_endings` failed on the
+pre-fix `write_baseline` (no `newline` argument) at `assert b'\\r' not in b'{\\r\\n "tests/a.py": 1,...'`,
+then passed with `newline="\\n"`.
 """
 
 from __future__ import annotations
 
 from pathlib import Path
 
-from scripts.red_proof.prose import check_ratchet, prose_counts, update_baseline
+from scripts.red_proof.prose import check_ratchet, prose_counts, update_baseline, write_baseline
 
 
 def test_a_new_file_with_prose_fails(tmp_path: Path) -> None:
@@ -45,3 +42,9 @@ def test_update_lowers_but_never_raises() -> None:
     baseline = {"tests/a.py": 3, "tests/b.py": 2, "tests/c.py": 1}
     counts = {"tests/a.py": 1, "tests/b.py": 5, "tests/d.py": 4}
     assert update_baseline(counts, baseline) == {"tests/a.py": 1, "tests/b.py": 2}
+
+
+def test_write_baseline_writes_lf_line_endings(tmp_path: Path) -> None:
+    path = tmp_path / "baseline.json"
+    write_baseline(path, {"tests/a.py": 1, "tests/b.py": 2})
+    assert b"\r" not in path.read_bytes()
