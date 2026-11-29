@@ -19,6 +19,7 @@ from recall.repair_checks import (
     parse_document,
     prompt_payload,
     resolve_checks,
+    resolve_payload,
 )
 
 _T = TypeVar("_T")
@@ -48,7 +49,7 @@ def _run(args: argparse.Namespace) -> None:
     try:
         checks = resolve_checks(request, selection)
         if args.phase == "resolve":
-            print(json.dumps({"checks": [check.model_dump() for check in checks]}))
+            print(json.dumps(resolve_payload(checks)))
             return
         observations = _read_json(args.observations, "observations", OBSERVATIONS)
         print(json.dumps(feedback_payload(checks, observations)))

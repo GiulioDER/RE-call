@@ -307,8 +307,12 @@ class SQLitePlanningPrompt:
 def plan_sql_prompt(bundle: EvidenceBundle, snapshot: Path) -> SQLitePlanningPrompt | SQLiteQueryResult:
     """Return the first turn of `generate_sql_from_evidence`, for a caller that is the model."""
 
-    def body(_conn: sqlite3.Connection, data: dict[str, object], _fields: _Fields) -> SQLitePlanningPrompt:
-        return _turn(_PLAN, data, _evidence_digest(bundle, data), _snapshot_fingerprint(snapshot, data["schema"]))
+    def body(
+        _conn: sqlite3.Connection, data: dict[str, object], _fields: _Fields
+    ) -> SQLitePlanningPrompt | SQLiteQueryResult:
+        if (fingerprint := _snapshot_fingerprint(snapshot, data["schema"])) is None:
+            return SQLiteQueryResult(reason_code="sqlite_snapshot_unavailable")
+        return _turn(_PLAN, data, _evidence_digest(bundle, data), fingerprint)
 
     return _run_prepared(bundle, snapshot, body)
 
@@ -324,8 +328,9 @@ def write_sql_prompt(
 ) -> SQLitePlanningPrompt | SQLiteQueryResult:
     """Check the caller's plan reply and return the second turn.
 
-    Returns `reason_code` `evidence_changed` when the question, schema, verified notes or index
-    generation differ from the first turn's, and `snapshot_changed` when the file changed since.
+    Returns `reason_code` `evidence_changed` when the question, schema, retrieved notes or index
+    generation differ from the first turn's, `snapshot_changed` when the file changed since, and
+    `sqlite_snapshot_unavailable` when the file or its `-wal` file cannot be examined.
     """
 
     def body(
@@ -333,7 +338,9 @@ def write_sql_prompt(
     ) -> SQLitePlanningPrompt | SQLiteQueryResult:
         if _evidence_digest(bundle, data) != evidence_digest:
             return SQLiteQueryResult(reason_code="evidence_changed")
-        if _snapshot_fingerprint(snapshot, data["schema"]) != snapshot_fingerprint:
+        if (fingerprint := _snapshot_fingerprint(snapshot, data["schema"])) is None:
+            return SQLiteQueryResult(reason_code="sqlite_snapshot_unavailable")
+        if fingerprint != snapshot_fingerprint:
             return SQLiteQueryResult(reason_code="snapshot_changed")
         checked = _with_checked_plan(conn, fields, data, plan, code_fields)
         return _turn(_WRITE, checked, evidence_digest, snapshot_fingerprint)
@@ -352,7 +359,9 @@ def validate_sql_reply(
                 schema, _ = _catalog(conn)
         except (OSError, sqlite3.Error):
             return SQLiteQueryResult(reason_code="sqlite_snapshot_unavailable")
-        if _snapshot_fingerprint(snapshot, schema) != snapshot_fingerprint:
+        if (fingerprint := _snapshot_fingerprint(snapshot, schema)) is None:
+            return SQLiteQueryResult(reason_code="sqlite_snapshot_unavailable")
+        if fingerprint != snapshot_fingerprint:
             return SQLiteQueryResult(reason_code="snapshot_changed", used_checked_plan=used_checked_plan)
         return _validate_sql(conn, reply, used_checked_plan)
 
@@ -420,11 +429,16 @@ def _with_checked_plan(
 
 
 def _evidence_digest(bundle: EvidenceBundle, data: dict[str, object]) -> str:
-    return sha256(f"{bundle.index_generation}\n{_encode(data)}".encode()).hexdigest()
+    retrieved = [_compact_item_payload(item) for item in bundle.items]
+    payload = {"question": data["question"], "schema": data["schema"], "retrieved": retrieved}
+    return sha256(f"{bundle.index_generation}\n{_encode(payload)}".encode()).hexdigest()
 
 
-def _snapshot_fingerprint(snapshot: Path, schema: object) -> str:
-    """Detects a change to the file between phases; it does not prove that two reads saw one state."""
+def _snapshot_fingerprint(snapshot: Path, schema: object) -> str | None:
+    """Detects a change to the file between phases; it does not prove that two reads saw one state.
+
+    None when the file cannot be examined.
+    """
     digest = sha256(json.dumps(schema).encode())
     path = snapshot.resolve()
     for part in (path, path.with_name(path.name + "-wal")):
@@ -433,6 +447,8 @@ def _snapshot_fingerprint(snapshot: Path, schema: object) -> str:
         except FileNotFoundError:
             digest.update(b"absent;")
             continue
+        except OSError:
+            return None
         digest.update(f"{stat.st_size}:{stat.st_mtime_ns};".encode())
     return digest.hexdigest()
 

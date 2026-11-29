@@ -81,6 +81,11 @@ class _Observation(_StrictModel):
     detail: _Text | None = None
 
 
+RepairChecksRequest = _Request
+RepairSelection = _Selection
+RepairCheck = _Check
+RepairObservation = _Observation
+
 REQUEST: TypeAdapter[_Request] = TypeAdapter(_Request)
 SELECTION: TypeAdapter[_Selection | None] = TypeAdapter(_Selection | None)
 OBSERVATIONS: TypeAdapter[list[_Observation]] = TypeAdapter(Annotated[list[_Observation], Field(max_length=2)])
@@ -109,7 +114,8 @@ def parse_document(raw: bytes, label: str, adapter: TypeAdapter[_T]) -> _T:
         raise RepairChecksError(f"invalid JSON in {label}") from exc
 
 
-def prompt_payload(request: _Request) -> dict[str, object]:
+def prompt_payload(request: RepairChecksRequest) -> dict[str, object]:
+    """The `prompt` phase: the selector's instructions, the request and the answer's JSON Schema."""
     return {
         "instructions": SELECTOR_INSTRUCTIONS,
         "input": request.model_dump(exclude_none=True),
@@ -117,7 +123,11 @@ def prompt_payload(request: _Request) -> dict[str, object]:
     }
 
 
-def resolve_checks(request: _Request, selection: _Selection | None) -> list[_Check]:
+def resolve_checks(request: RepairChecksRequest, selection: RepairSelection | None) -> list[RepairCheck]:
+    """The diagnostic and preservation checks `selection` names, in that order; `[]` when it abstains.
+
+    Raises RepairChecksError when an ID is not in the menu under its role.
+    """
     if selection is None:
         return []
     menu = {(check.role, check.id): check for check in request.checks}
@@ -128,7 +138,16 @@ def resolve_checks(request: _Request, selection: _Selection | None) -> list[_Che
         raise RepairChecksError(f"selection must name a menu check for {role}") from exc
 
 
-def feedback_payload(checks: list[_Check], observations: list[_Observation]) -> dict[str, object]:
+def resolve_payload(checks: list[RepairCheck]) -> dict[str, object]:
+    """The `resolve` phase's answer, which the CLI prints and the MCP tool returns."""
+    return {"checks": [check.model_dump() for check in checks]}
+
+
+def feedback_payload(checks: list[RepairCheck], observations: list[RepairObservation]) -> dict[str, object]:
+    """Each selected check with its observation, for the repair retry.
+
+    Raises RepairChecksError unless there is exactly one observation per check (`[]` after an abstention).
+    """
     by_id = {observation.id: observation for observation in observations}
     if len(by_id) != len(observations) or by_id.keys() != {check.id for check in checks}:
         raise RepairChecksError("supply exactly one observation per selected check")

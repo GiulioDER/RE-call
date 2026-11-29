@@ -26,6 +26,15 @@ Invariants, and the failure each catches:
   snapshot is still accepted: one tenant reaching another's directory (SEC-002).
 - C15 a snapshot root with a space on each side is read per call as startup read it: a tool that is
   registered and then refuses every call (BUG-001).
+- C16 a tool surface the settings leave empty stops the server: a server with no tools (BUG-002).
+- C17 a note the scan budget drops in `write` does not make the evidence differ from `plan`'s: a
+  caller told to start again on an unchanged snapshot (BUG-003).
+- C18 a `-wal` file that cannot be examined (in `plan`, `write` and `validate`), and a snapshot
+  that cannot be opened, return `sqlite_snapshot_unavailable`: a raw OSError reaching the client
+  (BUG-004).
+- C19 the repair tool parses its documents off the event loop (PERF-003).
+- C20 `recall/sqlite_planning.py` passes mypy on its own: a digest built of a type `_encode` does
+  not accept, which only the type checker catches (CCA fix audit FA-1-1).
 
 Red proof, 2026-11-28, on a Linux test host: each mutation applied alone, its test run alone,
 failing in the intended assertion, then the file restored byte for byte (sha256 checked).
@@ -60,6 +69,17 @@ by `cca_checks tautology verify` and again by hand, failing in the intended asse
   nested path. Against the first fix, which compared the resolved name, its symlink case failed:
   "a link to the tenant's own snapshot was refused".
 - M15 (C15) the per-call read of the unstripped root: `'snapshot_not_allowed' is None`.
+
+Red proof for C16 to C19, 2026-11-29, on the same host, against the code before the CCA deferred
+pass (the commit after PR head 5505183d0 that fixed C12 to C15), failing as stated.
+- M16 (C16) no check after the settings remove tools: "DID NOT RAISE ToolSurfaceError".
+- M17 (C17) the digest over the verified notes: `write` returned `reason_code='evidence_changed'`.
+- M18 (C18) `_snapshot_fingerprint` catching only FileNotFoundError: the PermissionError from the
+  `-wal` stat escaped. With only `_snapshot_path` before its fix, the PermissionError from the open
+  escaped.
+- M19 (C19) parsing in the async body: "the repair documents were parsed on the event loop".
+- M20 (C20) the first form of the C17 fix, `_encode([question, schema, retrieved])`: mypy reported
+  `Argument 1 to "_encode" has incompatible type "list[object]"`.
 """
 
 from __future__ import annotations
@@ -68,8 +88,10 @@ import asyncio
 import os
 import json
 import sqlite3
+import threading
 import time
 from contextlib import closing
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -84,6 +106,7 @@ from recall.evidence import EvidenceBundle, EvidenceItem
 from recall_mcp.auth import SCOPE_READ
 from recall_mcp.server import build_server
 from recall_mcp.settings import Settings, bootstrap_settings
+from recall_mcp.tool_surface import ToolSurfaceError
 from tests.server_modules import setattr_on_server
 from tests.test_lite_mcp import _env
 from tests.test_mcp_tool_authorization import _ALL_SCOPES, _CALLER, _OTHER, _Limiter, _Registry, _state, _Token
@@ -221,7 +244,7 @@ def _offered(env: dict[str, str]) -> set[str]:
 
 def test_the_tools_are_offered_only_when_turned_on(lite_env: dict[str, str], tmp_path: Path) -> None:
     """C4."""
-    names = {"recall_sql_plan", "recall_repair_checks"}
+    names = {caller_model.SQL_PLAN_TOOL, caller_model.REPAIR_CHECKS_TOOL}
     assert not names & _offered(lite_env), "a caller-model tool was offered with no setting"
     on = {**lite_env, **GATES, caller_model.SNAPSHOT_ROOT_ENV: str(tmp_path)}
     assert names <= _offered(on)
@@ -364,6 +387,96 @@ def test_a_padded_snapshot_root_is_read_as_startup_read_it(tmp_path: Path, monke
     answer = json.loads(_invoke("recall_sql_plan", token, _Registry(), f" {root} ", monkeypatch,
                                 snapshot="a.sqlite", phase="plan", query="weekly accounts"))
     assert answer.get("reason_code") is None, answer
+
+
+def test_a_surface_left_empty_by_the_settings_stops_the_server(lite_env: dict[str, str]) -> None:
+    """C16."""
+    with pytest.raises(ToolSurfaceError, match="keeps no tool"):
+        _offered({**lite_env, "RECALL_MCP_TOOLS": "caller-model"})
+
+
+def test_a_note_dropped_by_the_scan_budget_does_not_change_the_evidence(
+    snapshot: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """C17."""
+    verify, verified = planning._verify_rules, []
+
+    def verify_then_drop(conn: sqlite3.Connection, bundle: EvidenceBundle) -> Any:
+        notes, checks = verify(conn, bundle)
+        verified.append(len(notes.items))
+        return (notes if len(verified) == 1 else replace(notes, items=notes.items[:1])), checks
+
+    monkeypatch.setattr(planning, "_verify_rules", verify_then_drop)
+    first = planning.plan_sql_prompt(_bundle(*NOTES), snapshot)
+    assert isinstance(first, planning.SQLitePlanningPrompt), first
+    second = planning.write_sql_prompt(
+        _bundle(*NOTES), snapshot, json.dumps(PLAN),
+        evidence_digest=first.evidence_digest, snapshot_fingerprint=first.snapshot_fingerprint,
+    )
+    assert verified == [2, 2], "the write phase did not lose a verified note"
+    assert isinstance(second, planning.SQLitePlanningPrompt), second
+
+
+def test_an_unreadable_snapshot_is_reported_not_raised(snapshot: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """C18."""
+    fingerprint = _fingerprint(snapshot)
+    stat = Path.stat
+
+    def wal_denied(self: Path, *args: Any, **kwargs: Any) -> Any:
+        if self.name.endswith("-wal"):
+            raise PermissionError(13, "denied", str(self))
+        return stat(self, *args, **kwargs)
+
+    first = planning.plan_sql_prompt(_bundle(*NOTES), snapshot)
+    assert isinstance(first, planning.SQLitePlanningPrompt), first
+    monkeypatch.setattr(Path, "stat", wal_denied)
+    phases = {
+        "plan": planning.plan_sql_prompt(_bundle(*NOTES), snapshot),
+        "write": planning.write_sql_prompt(
+            _bundle(*NOTES), snapshot, json.dumps(PLAN),
+            evidence_digest=first.evidence_digest, snapshot_fingerprint=fingerprint,
+        ),
+        "validate": planning.validate_sql_reply(snapshot, SQL, snapshot_fingerprint=fingerprint),
+    }
+    monkeypatch.undo()
+    assert {phase: getattr(turn, "reason_code", None) for phase, turn in phases.items()} == dict.fromkeys(
+        phases, "sqlite_snapshot_unavailable"
+    )
+
+    def denied(self: Path, *args: Any, **kwargs: Any) -> Any:
+        raise PermissionError(13, "denied", str(self))
+
+    root = snapshot.parent
+    _database(root / _CALLER / "a.sqlite")
+    monkeypatch.setattr(Path, "open", denied)
+    assert caller_model._snapshot_path(str(root), _CALLER, "a.sqlite") == "sqlite_snapshot_unavailable"
+
+
+def test_the_repair_tool_parses_off_the_event_loop(tmp_path: Path, monkeypatch) -> None:
+    """C19."""
+    threads: list[int] = []
+    parse = caller_model.parse_document
+
+    def recorded(*args: Any) -> Any:
+        threads.append(threading.get_ident())
+        return parse(*args)
+
+    monkeypatch.setattr(caller_model, "parse_document", recorded)
+    token = _Token([SCOPE_READ], {"tenant": _CALLER})
+    _invoke("recall_repair_checks", token, _Registry(), tmp_path, monkeypatch, phase="prompt", request=json.dumps(REQUEST))
+    assert threads and threading.get_ident() not in threads, "the repair documents were parsed on the event loop"
+
+
+def test_the_planning_module_type_checks() -> None:
+    """C20."""
+    api = pytest.importorskip("mypy.api", reason="mypy is in the dev extra; the typecheck job runs it elsewhere")
+    root = Path(__file__).resolve().parents[1]
+    out, err, status = api.run([
+        "--no-incremental", f"--cache-dir={os.devnull}", "--follow-imports=silent",
+        "--config-file", str(root / "pyproject.toml"), str(root / "recall" / "sqlite_planning.py"),
+    ])
+    problems = [line for line in (out + err).splitlines() if ": error:" in line]
+    assert (status, problems) == (0, []), "\n".join(problems) or err
 
 
 @pytest.mark.parametrize("name", ["recall_sql_plan", "recall_repair_checks"])

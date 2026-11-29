@@ -11,11 +11,12 @@ import json
 from collections.abc import Mapping
 from dataclasses import asdict
 from pathlib import Path, PurePosixPath, PureWindowsPath
-from typing import Any, Literal, cast
+from typing import Any, Literal, TypeVar, cast
 
 from mcp.server.mcpserver import Context
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
+from pydantic import TypeAdapter
 
 from recall._env import strict_bool
 from recall.confinement import confined
@@ -31,6 +32,7 @@ from recall.repair_checks import (
     parse_document,
     prompt_payload,
     resolve_checks,
+    resolve_payload,
 )
 from recall.sqlite_planning import (
     SQLitePlanningPrompt,
@@ -59,7 +61,10 @@ REPAIR_CHECKS_TOOL = "recall_repair_checks"
 #: The directory whose per-tenant subdirectories hold the snapshots `recall_sql_plan` may read.
 SNAPSHOT_ROOT_ENV = "RECALL_SQLITE_SNAPSHOT_ROOT"
 REPAIR_CHECKS_ENV = "RECALL_MCP_REPAIR_CHECKS"
+_T = TypeVar("_T")
 #: SQLite file header bytes 18 and 19 are the write and read versions; 2 means WAL.
+_HEADER_BYTES = 20
+_VERSION_BYTES = slice(18, 20)
 _WAL_VERSION = 2
 
 
@@ -93,7 +98,8 @@ def _snapshot_path(root: str, tenant: str, name: str) -> Path | str:
     """`<root>/<tenant>/<name>` when it is a regular file inside that directory, else a reason code.
 
     A WAL database missing its `-wal` or `-shm` file is refused: opening it read-only would create
-    them beside it, and this package writes no file.
+    them beside it. The check and the later open are separate, so a snapshot a process still writes
+    to can lose and regain those files in between; the root must hold unwritten copies.
     """
     if not (_one_entry(tenant) and _one_entry(name)):
         return "snapshot_not_allowed"
@@ -107,9 +113,12 @@ def _snapshot_path(root: str, tenant: str, name: str) -> Path | str:
     # differ only in case still share one directory on a case-insensitive volume.
     if (base.parent, base.name) != (Path(root).resolve(), tenant):
         return "snapshot_not_allowed"
-    with path.open("rb") as handle:
-        header = handle.read(20)
-    wal = len(header) == 20 and _WAL_VERSION in (header[18], header[19])
+    try:
+        with path.open("rb") as handle:
+            header = handle.read(_HEADER_BYTES)
+    except OSError:
+        return "sqlite_snapshot_unavailable"
+    wal = len(header) == _HEADER_BYTES and _WAL_VERSION in header[_VERSION_BYTES]
     if wal and not all(path.with_name(path.name + suffix).is_file() for suffix in ("-wal", "-shm")):
         return "snapshot_wal_files_missing"
     return path
@@ -230,7 +239,7 @@ def _register_caller_model_tools(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
         """
         store = await _require(SCOPE_READ, ctx)
         root = _snapshot_root(_runtime_env_for(_state(ctx)))
-        path = await _to_thread(lambda: _snapshot_path(root, str(getattr(store, "tenant", "default")), snapshot))
+        path = await _to_thread(lambda: _snapshot_path(root, store.tenant, snapshot))
         if isinstance(path, str):
             return json.dumps({"phase": phase, **asdict(SQLiteQueryResult(reason_code=path))})
         if phase == "validate":
@@ -244,23 +253,24 @@ def _register_caller_model_tools(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
             return json.dumps({"phase": phase, **asdict(result)})
         if not query:
             raise _invalid(f"{phase} needs query")
-        if phase == "write" and (reply is None or evidence_digest is None or snapshot_fingerprint is None):
+        if phase == "plan":
+            bundle = await _bundle(ctx, store, query, source, k)
+            first = await _to_thread(lambda: plan_sql_prompt(bundle, path))
+            return json.dumps(_turn_payload(phase, first, bundle.index_generation))
+        if reply is None or evidence_digest is None or snapshot_fingerprint is None:
             raise _invalid("write needs reply, evidence_digest and snapshot_fingerprint")
         bundle = await _bundle(ctx, store, query, source, k)
-        if phase == "plan":
-            turn = await _to_thread(lambda: plan_sql_prompt(bundle, path))
-        else:
-            turn = await _to_thread(
-                lambda: write_sql_prompt(
-                    bundle,
-                    path,
-                    cast(str, reply),
-                    evidence_digest=cast(str, evidence_digest),
-                    snapshot_fingerprint=cast(str, snapshot_fingerprint),
-                    code_fields=code_fields or (),
-                )
+        second = await _to_thread(
+            lambda: write_sql_prompt(
+                bundle,
+                path,
+                reply,
+                evidence_digest=evidence_digest,
+                snapshot_fingerprint=snapshot_fingerprint,
+                code_fields=code_fields or (),
             )
-        return json.dumps(_turn_payload(phase, turn, bundle.index_generation))
+        )
+        return json.dumps(_turn_payload(phase, second, bundle.index_generation))
 
     @mcp.tool(
         name="recall_repair_checks",
@@ -300,19 +310,24 @@ def _register_caller_model_tools(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
             observations: required for `feedback`.
         """
         await _require(SCOPE_READ, ctx)
-        try:
-            parsed = parse_document(request.encode("utf-8", "surrogatepass"), "request", REQUEST)
+
+        def document(text: str, label: str, adapter: TypeAdapter[_T]) -> _T:
+            return parse_document(text.encode("utf-8", "surrogatepass"), label, adapter)
+
+        def answer() -> str:
+            parsed = document(request, "request", REQUEST)
             if phase == "prompt":
                 return json.dumps(prompt_payload(parsed))
             if selection is None:
                 raise _invalid(f"{phase} needs selection")
-            checks = resolve_checks(parsed, parse_document(selection.encode("utf-8", "surrogatepass"), "selection", SELECTION))
+            checks = resolve_checks(parsed, document(selection, "selection", SELECTION))
             if phase == "resolve":
-                return json.dumps({"checks": [check.model_dump() for check in checks]})
+                return json.dumps(resolve_payload(checks))
             if observations is None:
                 raise _invalid("feedback needs observations")
-            return json.dumps(
-                feedback_payload(checks, parse_document(observations.encode("utf-8", "surrogatepass"), "observations", OBSERVATIONS))
-            )
+            return json.dumps(feedback_payload(checks, document(observations, "observations", OBSERVATIONS)))
+
+        try:
+            return await _to_thread(answer)
         except RepairChecksError as exc:
             raise _invalid(str(exc)) from exc

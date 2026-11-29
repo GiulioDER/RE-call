@@ -54,7 +54,13 @@ from recall_mcp.settings import (
     bootstrap_settings,
 )
 from recall_mcp.stores import StoreRegistry
-from recall_mcp.tool_surface import LITE_UNSERVED_TOOLS, FilteredToolRegistrar, resolve_tool_surface
+from recall_mcp.tool_surface import (
+    LITE_UNSERVED_TOOLS,
+    TOOL_SURFACE_ENV,
+    FilteredToolRegistrar,
+    ToolSurfaceError,
+    resolve_tool_surface,
+)
 from recall_mcp.server_auth import (  # noqa: F401  # re-exported: public names of this module
     Transport,
     TRANSPORTS,
@@ -546,6 +552,13 @@ def build_server(settings: Settings | None = None) -> MCPServer:
     if assistant is None:
         surface = surface - ASSISTANT_TOOLS
     surface = surface - caller_model_off
+    if not surface:
+        raise ToolSurfaceError(
+            f"{TOOL_SURFACE_ENV} keeps no tool once the tools this server does not serve are removed: "
+            "those a lite store never serves, the assistant tools without RECALL_ASSISTANT_MEMOS, and "
+            "recall_sql_plan or recall_repair_checks without their settings. Name a tool it serves, or "
+            f"unset {TOOL_SURFACE_ENV}."
+        )
     registrar = FilteredToolRegistrar(mcp, surface)
     # With the assistant surface on, four tools are registered in another form by
     # `_register_assistant_tools`, which reuses the held declarations' annotations and descriptions.
