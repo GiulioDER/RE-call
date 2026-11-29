@@ -11,70 +11,28 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version
 
 ## [Unreleased]
 
-### Added
-
-* A documentation contract for contributors and agents. `AGENTS.md` now states where things live,
-  the three kinds of document (live, record, evidence) and the standard a change must meet, and
-  `CLAUDE.md` imports it. `scripts/check_docs.py`, a new required CI job, fails a live document
-  with a broken relative link or a backticked repository path that does not exist, a record
-  without its "This is a record" banner, and a live document whose count of dashes used as
-  punctuation differs from `scripts/doc_check_baseline.json`. The pull request template no longer
-  points the suite at the shared `docker compose` database, which the suite would drop tables in.
-  `docs/DOCUMENT_BUNDLE_DESIGN.md` was a diverged second copy of an archived record; its
-  correction now lives in `docs/archive/DOCUMENT_BUNDLE_DESIGN.md`, the only copy.
-* `recall generation hold <id> --reason ...` keeps one generation from every `generation gc`,
-  whatever its age or rank, until `recall generation release <id>`. Before, gc kept only the
-  active and previous generations and the newest `--retain-previous` retired ones, so a
-  generation an experiment had pinned was collected once it aged out, and the only way to keep it
-  was to stop gc for the whole tenant. The hold is recorded in the audit trail, so it needs no
-  migration; `generation list` marks a held generation and `gc` names what it kept.
-
-### Changed
-
-* The `code` chunker (version 4) records `text_spans` on every chunk: where each run of the file
-  the chunk holds starts and ends, and where it sits in the chunk text. The compiled graph reads
-  them, so a code tenant built by a generation build, MCP ingest on the generation route included,
-  now compiles; code indexed by `recall index`, or by MCP ingest on the legacy route, still records
-  no offsets and is skipped. The chunk text is unchanged, but the version is part of the pipeline
-  fingerprint, so the next build of a code tenant re-chunks every source and embeds whatever the
-  embedding cache does not already hold. Every code chunk id changes with the fingerprint, and a
-  calibration cannot be carried forward across a pipeline change, so the rebuilt generation must
-  be calibrated afresh before it is promoted.
-
-### Security
-
-* With a source policy configured, the compiled graph sends a source to its hosted model only when
-  the source's rule lists the new `compile` purpose, the operator context passes the rule's
-  principal, clearance and egress checks, and every stored chunk carries the current policy
-  digest. The build ignored the policy before, so a source the current policy refuses could
-  still be sent. The artifact is now bound to the policy digest and that context, and withheld sources are counted
-  in the build summary and the dry run.
-
-### Fixed
-
-* The compiled graph skips a source none of whose chunks carries usable character offsets
-  (every indexing path, a Lite write, `recall index` and a PostgreSQL generation build, records
-  `text_start` and `text_end` for Markdown only, and a code file has offsets only as the
-  `text_spans` a generation build's `code` chunker records from version 4), and
-  the build summary and `recall graph compile --dry-run` now say how many were skipped and
-  why. They were skipped without a word, so a code tenant's dry run read `0 source(s) to
-  compile`.
-
 ## [0.17.0] (2026-11-27)
 
-RE-call 0.17.0 adds the compiled graph: an evidence graph that a model you configure builds from
-your sources, which may promote at most two linked chunks into ranks 9 and 10 of a search and widen
-the reasoning query's graph expansion. It is off by default, calls no model until you turn it on,
-and carries no quality claim; measure it with `shadow` on your own corpus first. The release also
-supports PostgreSQL 19, serves the assistant memo surface on PostgreSQL, and keeps provider keys off
-HTTP redirects.
+RE-call 0.17.0 brings language models into RE-call in several places. Each is off by default and
+calls only a model and key you configure. The largest is the compiled graph: an evidence graph
+that a model builds from your sources, which may promote at most two linked chunks into ranks 9
+and 10 of a search and widen the reasoning query's graph expansion. It carries no quality claim;
+measure it with `shadow` on your own corpus first. The supersession arbiter can now judge only
+same-day pairs; native Jira links can be ordered by Voyage `rerank-3`; an answerability judge can
+report whether the cited passages state what was asked; and two helpers (SQLite query planning
+and repair check selection) check what your own model proposes. Provider keys no longer follow
+HTTP redirects. The release also supports PostgreSQL 19 and serves the assistant
+memo surface on PostgreSQL.
 
 ### Added
 
 * `RECALL_ARBITER_SAME_DAY=1` makes the supersession arbiter judge only memo pairs whose file
-  names start with the same date. The other pairs are counted in the run summary and never sent
-  to the model. It is off by default, because it drops every replacement written on a different
-  day; see [TRUTH_EXTRACTION_DESIGN.md](docs/TRUTH_EXTRACTION_DESIGN.md).
+  names start with the same date. The arbiter (`recall rewrite plan` with
+  `RECALL_SUPERSESSION_ARBITER=1`) is a hosted model judge, `openai/gpt-6.1-sol` on OpenRouter by
+  default, and spends credit on `RECALL_ARBITER_API_KEY`; this switch drops pairs before any call,
+  so it also cuts that spend. The other pairs are counted in the run summary and never sent to the
+  model. It is off by default, because it drops every replacement written on a different day; see
+  [TRUTH_EXTRACTION_DESIGN.md](docs/TRUTH_EXTRACTION_DESIGN.md).
 * The compiled graph, opt-in and off by default: a model you configure
   (`RECALL_COMPILED_GRAPH_MODEL`, for example `openai/gpt-6-luna-pro`) compiles each source into
   typed records that keep only text copied verbatim from the excerpts they cite, and the server
@@ -87,8 +45,18 @@ HTTP redirects.
   every PostgreSQL promotion, or with `recall graph compile`, within a required USD cap per build,
   and stops on a credit refusal without writing anything. With the mode `off` nothing is built and
   no model is called. Forget removes every artifact quoting a forgotten source, and the remnant of
-  an earlier erase that stopped part way. It carries no quality claim. See
-  [COMPILED_GRAPH.md](docs/COMPILED_GRAPH.md).
+  an earlier erase that stopped part way. It calls an OpenAI-compatible endpoint
+  (`RECALL_COMPILED_GRAPH_BASE_URL`, default OpenRouter) with `RECALL_COMPILED_GRAPH_API_KEY`;
+  there is no default model and no default price. Every build sends source text and spends credit
+  on that key, in `shadow` as well as `active`, and so does every Lite write while the mode is on.
+  `recall graph compile --dry-run` prints the worst-case spend and sends nothing. It carries no
+  quality claim. See [COMPILED_GRAPH.md](docs/COMPILED_GRAPH.md).
+* `RECALL_COMPILED_GRAPH_RESERVE_EXTRA_INPUT_TOKENS` (default 0) and
+  `RECALL_COMPILED_GRAPH_RESERVE_OUTPUT_TOKENS` (default and minimum 2,400) state how many tokens a
+  compile model bills beyond the request. Some models, such as `openai/gpt-6-luna-pro` through
+  OpenRouter, bill more than the request carries, and without these a build stops after its first
+  calls. A reply above the stated figures still stops the build, and the dry run prices calls with
+  the same figures.
 * `recall records --repo owner/name --select-fix request.json` selects one proved fix from a
   shortlist the caller supplies, for a bug-fix agent. It checks the exact pre-fix revision, the
   reported symptoms and the observed regression diagnostic, and never serves a record with an
@@ -100,19 +68,61 @@ HTTP redirects.
   repair, one diagnostic and one preservation check from a fixed menu, optionally guided by a
   citable earlier repair. RE-call validates the choice against each check's role and packages only
   the selected checks and their observed outcomes for the retry. The caller supplies the model and
-  runs the checks; see [API.md](docs/API.md#repair-check-selection).
+  runs the checks; RE-call calls no model and spends no credit; see
+  [API.md](docs/API.md#repair-check-selection).
+* For contributors, the agent skill `.claude/skills/verify-recall` proves a change by driving
+  RE-call the way a user does. Its `control_recall.py` runs this checkout's `recall` CLI and MCP
+  server over stdio on a throwaway Lite store under the system temp folder, and saves each
+  command's arguments, output and exit code as evidence. Its feature files say how to prove
+  indexing, search, supersession, Lite refresh, forget, the MCP server and doctor, and the
+  `verify-recall walk` workflow runs every recipe nightly on master with the offline `hashing`
+  embedder. It calls no model and no paid API, and it ships in neither the wheel nor the sdist.
+* For contributors, a red proof is now a row in `tests/red_proofs.toml`: one find and replace
+  inside one Python symbol, and the test nodes it must make fail. The required `red-proofs` CI job
+  re-runs every row whose symbol, row or tests a pull request touches, and counts it only when
+  each node fails in an assertion, never through an import, collection, fixture or timeout
+  failure; a nightly job runs every row. `python scripts/red_proof_ledger.py check` validates the
+  ledger. See [CONTRIBUTING.md](CONTRIBUTING.md).
+* For contributors and agents, a documentation contract. `AGENTS.md` now states where things
+  live, the three kinds of document (live, record, evidence) and the standard a change must meet,
+  and `CLAUDE.md` imports it. `scripts/check_docs.py`, a new required CI job, fails a live document
+  with a broken relative link or a backticked repository path that does not exist, a record
+  without its "This is a record" banner, and a live document whose count of dashes used as
+  punctuation differs from `scripts/doc_check_baseline.json`. The pull request template no longer
+  points the suite at the shared `docker compose` database, which the suite would drop tables in.
+  `docs/DOCUMENT_BUNDLE_DESIGN.md` was a diverged second copy of an archived record; its
+  correction now lives in `docs/archive/DOCUMENT_BUNDLE_DESIGN.md`, the only copy.
 * Opt-in exact Jira issue routing: with `RECALL_JIRA_EXACT_ID_BASE_URL` (and, for a generation
   built from Jira exports, `RECALL_JIRA_EXACT_ID_SOURCE_PREFIX`), a query naming one unambiguous
   Jira key, with a source policy and caller context, first searches that issue's source on the
   same pinned generation, with the same authorization and trust checks, and falls back to ordinary
   retrieval when that finds no current, trusted hit. An explicit source filter takes precedence;
   see [API.md](docs/API.md).
+* Opt-in native Jira link following (`RECALL_JIRA_LINK_FOLLOW=on`, which requires
+  `RECALL_JIRA_NATIVE_LINKS_FILE`, an export of the issue links bound to the served generation).
+  When `recall_search` or `recall_evidence` returns Jira issues among its top hits, it also
+  returns up to four issues they link to as related evidence, ordered by Voyage `rerank-3` with the
+  top linking issue's title as context. Each linked issue is authorized, and egress must be
+  allowed, before its text is loaded or sent to Voyage. The primary hits and their order are
+  unchanged; a query that names an issue key skips the expansion, and when Voyage fails or
+  `VOYAGE_API_KEY` is unset the call returns without links. Each expansion spends Voyage credit on
+  `VOYAGE_API_KEY`.
 * `recall.sqlite_planning.generate_sql_from_evidence` drafts one read-only SQLite query from
   trusted evidence in two calls to a model callback the caller supplies. The first call plans
   fields, joins and filters; RE-call checks the plan against the snapshot, and the second call
   writes SQL, which is compiled under a read-only authorizer on the same transaction. The caller
   runs the query. It is opt-in and calls no model of its own; see
   [API.md](docs/API.md#snapshot-checked-sql-planning).
+* Both caller-model helpers are also MCP tools in which the calling agent is the model, each off
+  by default and needing `recall:read`. `recall_sql_plan` (`plan`, `write`, `validate`) is
+  registered only when `RECALL_SQLITE_SNAPSHOT_ROOT` names an existing directory, and reads only
+  snapshot files inside `<root>/<tenant>/`; it keeps no state between calls, so `write` repeats
+  the retrieval and refuses `evidence_changed` when the evidence moved since `plan`, and `write`
+  and `validate` refuse `snapshot_changed` when the database file changed. The server never runs
+  the SQL. `recall_repair_checks` (`prompt`, `resolve`, `feedback`) is registered only with
+  `RECALL_MCP_REPAIR_CHECKS` on and returns the same JSON as `recall repair-checks`. Neither calls
+  a model or spends credit; the `caller-model` tool preset names both. See
+  [API.md](docs/API.md).
 * Each indexed chunk records `indexed_via`, the write channel its source first entered the index
   through: `cli_index` (`recall index`), `recall_index`, `recall_ingest`, `recall_remember` or
   `folder_refresh` (a lite folder refresh, the SessionEnd hook, setup). A re-index through another
@@ -161,8 +171,33 @@ HTTP redirects.
   system message that tells the model what the field means and that it takes precedence over a
   format stated in the text; `recall search --sqlite-snapshot` uses it.
 
+* `recall generation hold <id> --reason ...` keeps one generation from every `generation gc`,
+  whatever its age or rank, until `recall generation release <id>`. Before, gc kept only the
+  active and previous generations and the newest `--retain-previous` retired ones, so a
+  generation an experiment had pinned was collected once it aged out, and the only way to keep it
+  was to stop gc for the whole tenant. The hold is recorded in the audit trail, so it needs no
+  migration; `generation list` marks a held generation and `gc` names what it kept.
+* An opt-in answerability judge (`RECALL_ANSWERABILITY_JUDGE=1`, off by default) reports in
+  `query_support` whether the passages a `recall_search`, `recall_evidence` or `recall search`
+  response cites state what the query asks: `stated` or `not_stated`, or `failed` or `unparsed`
+  when it gave no verdict. It only annotates: verdicts, abstention and what is citable never
+  change, and callers still establish support for each claim. It calls
+  `deepseek/deepseek-v4-pro-0813` on OpenRouter with `OPENROUTER_API_KEY`, and every judged
+  search sends the query and the full text and source of each cited passage there and spends
+  credit on that key, in up to three calls when a reply fails to parse. A search with no citable
+  evidence, including `recall_search` with `RECALL_SEARCH_EVIDENCE` off, is not judged. A search
+  waits at most 60 s for a verdict; at most 4 judge calls run at once per process, and
+  `RECALL_ANSWERABILITY_JUDGE_MAX_CALLS_PER_MIN` (default 30) caps paid calls per minute. The
+  server refuses to start with the judge on and no key; the server `recall setup` registers does
+  not read `.env`, so set the judge variables in its environment. See
+  [API.md](docs/API.md) and [SECURITY_MODEL.md](docs/SECURITY_MODEL.md).
+
 ### Changed
 
+* `query_support` gains `method` and `model` and the statuses `stated`, `not_stated`, `failed`
+  and `unparsed`. With the answerability judge off it is `not_checked` with `method` and `model`
+  null, as before. A judged verdict is kept only on the exact passages it judged: a result or
+  bundle rebuilt with other evidence, or with none, reports `not_checked`.
 * On a lite store, a memo you forget or withdraw stays forgotten while its file is still in the
   memo folder. `recall lite refresh` (and the MCP server's refresh, and `recall index <folder>`)
   used to index it again on the next run; now they leave it out and report it as `forgotten`.
@@ -189,6 +224,15 @@ HTTP redirects.
   `RECALL_INDEX_ROOT` and delete the file so the next build leaves it out. `RECALL_INDEX_ROOT` must
   be the folder the manifest is built from, and `RECALL_STATED_FACT_SOURCES` must name the memo
   folder.
+* The `code` chunker (version 4) records `text_spans` on every chunk: where each run of the file
+  the chunk holds starts and ends, and where it sits in the chunk text. The compiled graph reads
+  them, so a code tenant built by a generation build, MCP ingest on the generation route included,
+  now compiles; code indexed by `recall index`, or by MCP ingest on the legacy route, still records
+  no offsets and is skipped. The chunk text is unchanged, but the version is part of the pipeline
+  fingerprint, so the next build of a code tenant re-chunks every source and embeds whatever the
+  embedding cache does not already hold. Every code chunk id changes with the fingerprint, and a
+  calibration cannot be carried forward across a pipeline change, so the rebuilt generation must
+  be calibrated afresh before it is promoted.
 
 ### Fixed
 
@@ -197,6 +241,21 @@ HTTP redirects.
   the build instead of copying the earlier generation's. A copy carried an old server's stemming
   through every rebuild after a PostgreSQL major upgrade, while the generation recorded the new
   server's stemmer, so the stemmer check passed on stale lexemes.
+* A finished generation build refreshes the planner statistics of the four graph tables it wrote
+  (`recall_graph_entities_v1`, `_mentions_v1`, `_relations_v1`, `_relation_evidence_v1`), as it
+  already did for `recall_chunks_v1`. Without them the planner estimated one entity for a new
+  generation, and the dashboard's corpus graph could run past its statement timeout and answer
+  503.
+* `recall wizard` with `data_root` warns before writing the stack when RE-call runs from a source,
+  folder or editable install. The generated Dockerfile installs the last released version from
+  PyPI, which may be older than the running code and the database it has migrated.
+* The compiled graph skips a source none of whose chunks carries usable character offsets
+  (every indexing path, a Lite write, `recall index` and a PostgreSQL generation build, records
+  `text_start` and `text_end` for Markdown only, and a code file has offsets only as the
+  `text_spans` a generation build's `code` chunker records from version 4), and
+  the build summary and `recall graph compile --dry-run` now say how many were skipped and
+  why. They were skipped without a word, so a code tenant's dry run read `0 source(s) to
+  compile`.
 
 ### Security
 
@@ -205,6 +264,17 @@ HTTP redirects.
   `Authorization: Bearer` header. The OpenRouter and OpenAI-compatible answer client now refuses
   redirects, and the setup wizard's model catalogue and the restore smoke check keep the key on the
   first hop only.
+* With a source policy configured, the compiled graph sends a source to its hosted model only when
+  the source's rule lists the new `compile` purpose, the operator context passes the rule's
+  principal, clearance and egress checks, and every stored chunk carries the current policy
+  digest. The build ignored the policy before, so a source the current policy refuses could
+  still be sent. The artifact is now bound to the policy digest and that context, and withheld
+  sources are counted in the build summary and the dry run.
+* A multimodal media path whose single URL decode differs from its fully decoded form is refused.
+  Containment was judged on the fully decoded path while an S3 client decodes once, so
+  `me%2564ia/a.png` passed as `media/a.png` and was fetched from outside the media root. A key
+  whose literal name holds `%` followed by two hex digits can no longer be referenced; ordinary
+  encodings such as `%20` stay accepted.
 
 ## [0.16.1] (2026-11-23)
 
