@@ -383,7 +383,7 @@ whoever is reclaiming disk want opposite things.
 
 ## The Windows executable
 
-GitHub releases do not ship this executable as a downloadable asset (none has, through 0.16.0).
+GitHub releases do not ship this executable as a downloadable asset (none has, through 0.17.0).
 Build it locally from the repository when you need a Python-free Windows bundle.
 
 `packaging/recall-install.spec` builds a frozen bundle of the graphical installer, for somebody who
