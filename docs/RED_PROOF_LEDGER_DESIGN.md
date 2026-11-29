@@ -148,7 +148,9 @@ For each selected row:
    - `stale`: the anchor check above failed.
 
 Output: one line per row, a summary line, and with `--json` a machine readable report. Exit 0 only
-when every selected row is `killed`.
+when every selected row is `killed`. `--json-file PATH` writes that report to PATH and keeps the
+lines on stdout, so CI's log shows the pytest output of every row that did not pass; the JSON
+carries it too, as `output_tail`.
 
 ### Selecting rows on a pull request
 

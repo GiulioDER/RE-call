@@ -1,7 +1,8 @@
 """The count of red proof prose lines per test file may fall and never rise unreviewed.
 
 Proofs: red_proofs.toml#prose-update-takes-the-new-count,
-red_proofs.toml#prose-new-file-defaults-to-its-own-count, red_proofs.toml#prose-ledger-reference-counted.
+red_proofs.toml#prose-new-file-defaults-to-its-own-count, red_proofs.toml#prose-ledger-reference-counted,
+red_proofs.toml#prose-refusal-names-both-routes.
 
 Red proof left as prose, recorded 2026-11-29, because text mode writes CRLF only on Windows, so the
 row would survive on CI's Linux runner: `test_write_baseline_writes_lf_line_endings` failed on the
@@ -26,6 +27,12 @@ def test_a_new_file_with_prose_fails(tmp_path: Path) -> None:
     assert len(messages) == 1
     assert "tests/sub/test_new.py" in messages[0]
     assert check_ratchet(counts, {"tests/sub/test_new.py": 1}) == []
+
+
+def test_the_refusal_names_a_ledger_row_and_a_reasoned_baseline_rise() -> None:
+    [message] = check_ratchet({"tests/a.py": 2}, {"tests/a.py": 1})
+    assert "tests/red_proofs.toml" in message
+    assert "scripts/red_proof_prose_baseline.json" in message and "in the PR" in message
 
 
 def test_a_line_naming_a_ledger_row_is_not_counted(tmp_path: Path) -> None:

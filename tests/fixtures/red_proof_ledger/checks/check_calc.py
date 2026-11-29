@@ -51,7 +51,11 @@ def test_child_env_then_adds():
 def test_spawns_a_sleeper_when_paused():
     pause = pause_seconds()
     if pause:
-        sleeper = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"])
+        sleeper = subprocess.Popen(
+            [sys.executable, "-c", "import time; time.sleep(120)"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
         with open(os.environ["RED_PROOF_PID_FILE"], "w", encoding="utf-8") as out:
             out.write(str(sleeper.pid))
     time.sleep(pause)

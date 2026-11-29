@@ -7,6 +7,9 @@ uses no plugins.
 Each test's proof is a ledger row, one per line:
 red_proofs.toml#cli-survived-exits-one,
 red_proofs.toml#cli-json-carries-reason,
+red_proofs.toml#cli-json-carries-the-output-tail,
+red_proofs.toml#cli-json-file-is-written,
+red_proofs.toml#cli-json-file-keeps-the-text-report,
 red_proofs.toml#cli-check-refuses-an-invalid-ledger,
 red_proofs.toml#cli-collect-refuses-a-missing-node,
 red_proofs.toml#cli-restore-failure-reports-results,
@@ -75,6 +78,18 @@ def test_a_survived_row_exits_one(root: Path, capsys: pytest.CaptureFixture[str]
     out = capsys.readouterr().out
     assert "survived" in out and "survives" in out
     assert "summary: total=1 killed=0 survived=1" in out
+
+
+def test_json_file_keeps_the_text_report_and_a_failing_row_carries_its_output(
+    root: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    report_file = tmp_path / "report.json"
+    assert main(["run", "--id", "survives", "--json-file", str(report_file), *_paths(root)]) == 1
+    assert "summary: total=1 killed=0 survived=1" in capsys.readouterr().out
+    assert report_file.is_file()
+    [report] = json.loads(report_file.read_text(encoding="utf-8"))
+    assert report["status"] == "survived"
+    assert "1 passed" in report.get("output_tail", "")
 
 
 def test_an_invalid_ledger_exits_two(root: Path, capsys: pytest.CaptureFixture[str]) -> None:

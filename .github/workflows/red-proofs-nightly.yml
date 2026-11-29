@@ -55,7 +55,7 @@ jobs:
           pip show mcp | grep -E '^(Name|Version):'
 
       - name: Run every row
-        run: python scripts/red_proof_ledger.py run --all --json > "$RUNNER_TEMP/red-proofs.json"
+        run: python scripts/red_proof_ledger.py run --all --json-file "$RUNNER_TEMP/red-proofs.json"
 
       - name: Summary
         if: always()
@@ -80,7 +80,7 @@ jobs:
   report:
     name: File the failure as an issue
     needs: run
-    if: failure() && github.event_name != 'pull_request'
+    if: failure() && github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     permissions:
       issues: write

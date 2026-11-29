@@ -216,6 +216,12 @@ is not your own work, say so in the pull request and name its source and license
   uncollected test does not count. Restore the implementation, run the exact test green, and record
   the test node ID, baseline or mutation, targeted production symbol, and failure reason. See
   `docs/ENGINEERING.md` for what a *good* regression test in this repo looks like.
+- Record that red proof as a row in `tests/red_proofs.toml` and cite it from the test docstring as
+  `red_proofs.toml#<id>`. `python scripts/red_proof_ledger.py check` validates the ledger.
+  `discover --id <id>` lists the nodes a mutation kills; it runs pytest, so use CI or a light local
+  run. A proof that no row can express stays prose in the docstring and raises that file's count in
+  `scripts/red_proof_prose_baseline.json`; argue the reason in the PR. A flaky row is fixed in its
+  test, never retried.
 - If a published claim changes because of your PR — a number moves, a caveat needs updating —
   update it in the same PR. A stale published number is the failure mode this project exists to
   catch; don't reintroduce it in its own docs. The claims live in `README.md`,

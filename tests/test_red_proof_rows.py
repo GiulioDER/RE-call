@@ -1,8 +1,8 @@
 """Ledger rows load, and static validation refuses rows that cannot be a proof.
 
 Proofs: red_proofs.toml#rows-anchor-found-twice, red_proofs.toml#rows-anchor-running-past-its-symbol,
-red_proofs.toml#rows-anchor-trailing-newline, red_proofs.toml#rows-backslash-node-accepted. The two
-proofs that fail with an exception rather than an assertion stay in their test docstrings.
+red_proofs.toml#rows-anchor-trailing-newline, red_proofs.toml#rows-backslash-node-accepted,
+red_proofs.toml#rows-unparsable-target-reported-valid.
 """
 
 from __future__ import annotations
@@ -121,16 +121,16 @@ def test_an_anchor_ending_in_a_newline_on_the_last_line_of_its_symbol_is_valid(r
     assert _problems(root, find="    return x + marker_one\n", replace="    return x\n") == []
 
 
-@pytest.mark.parametrize("content", [b"def first(x):\n    marker_one = 1\n\xff\n", b"def first(x):\n    marker_one = 1\n\x00\n"])
+@pytest.mark.parametrize("content", [b"def first(x):\n    marker_one = 1\n\xff\n", b"def first(x):\n    marker_one = 1\n\x00\n"], ids=["undecodable", "null-byte"])
 def test_an_undecodable_or_null_byte_target_is_a_problem(root: Path, content: bytes) -> None:
-    """Red proof: narrowing the except in `_anchor_problems` to SyntaxError fails the first case."""
+    """Proof: red_proofs.toml#rows-unparsable-target-reported-valid."""
     (root / "pkg" / "mod.py").write_bytes(content)
     problems = _problems(root, find="    marker_one = 1")
     assert any("cannot be parsed" in p and p.startswith("first-adds-one") for p in problems)
 
 
 def test_an_unparsable_target_is_a_problem(root: Path) -> None:
-    """Red proof: removing the `except` around `symbol_span` in `_anchor_problems` fails this."""
+    """Proof: red_proofs.toml#rows-unparsable-target-reported-valid."""
     (root / "pkg" / "mod.py").write_text("def first(:\n    marker_one = 1\n", encoding="utf-8")
     problems = _problems(root)
     assert any("cannot be parsed" in p and p.startswith("first-adds-one") for p in problems)

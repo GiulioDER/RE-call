@@ -28,7 +28,8 @@ def prose_counts(root: Path) -> dict[str, int]:
 def check_ratchet(counts: dict[str, int], baseline: dict[str, int]) -> list[str]:
     return [
         f"{path}: {n} red proof prose line(s), baseline {baseline.get(path, 0)}; "
-        "record the proof as a ledger row instead"
+        "record the proof as a row in tests/red_proofs.toml, or, if no row can express it, raise "
+        "this file's count in scripts/red_proof_prose_baseline.json and give the reason in the PR"
         for path, n in sorted(counts.items())
         if n > baseline.get(path, 0)
     ]

@@ -54,6 +54,20 @@ replace = "if False"
 tests = ["tests/test_red_proof_rows.py::test_a_test_node_with_a_backslash_in_its_file_is_refused"]
 recorded = "2026-11-28"
 
+[[proof]]
+id = "rows-unparsable-target-reported-valid"
+label = "a target that cannot be decoded or parsed is reported as valid"
+target = "scripts/red_proof/rows.py"
+symbol = "_anchor_problems"
+find = 'return [f"{row.id}: target {row.target} cannot be parsed: {error}"]'
+replace = "return []"
+tests = [
+    "tests/test_red_proof_rows.py::test_an_undecodable_or_null_byte_target_is_a_problem[undecodable]",
+    "tests/test_red_proof_rows.py::test_an_undecodable_or_null_byte_target_is_a_problem[null-byte]",
+    "tests/test_red_proof_rows.py::test_an_unparsable_target_is_a_problem",
+]
+recorded = "2026-11-29"
+
 # scripts/red_proof/classify.py
 
 [[proof]]
@@ -265,6 +279,33 @@ replace = ""
 tests = ["tests/test_red_proof_cli.py::test_a_restore_failure_prints_the_results_so_far_and_exits_three"]
 recorded = "2026-11-29"
 
+# The next two rows run only on POSIX: their tests are skipped on Windows, so there they are
+# inconclusive. The SIGTERM row repeats the mutation of run-signal-skips-the-restore instead of
+# adding its node there, so that row stays runnable on Windows.
+
+[[proof]]
+id = "run-sigterm-skips-the-restore"
+label = "a SIGTERM mid row ends the runner before the file is restored"
+target = "scripts/red_proof/run.py"
+symbol = "mutated"
+find = '''        _write(path, original)
+        restore_handlers()
+        if _child is not None:'''
+replace = '''        restore_handlers()
+        if _child is not None:'''
+tests = ["tests/test_red_proof_run.py::test_sigterm_mid_row_restores_the_file"]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "run-timeout-kills-only-the-direct-child"
+label = "a timeout kills the pytest child but not the processes its test started"
+target = "scripts/red_proof/run.py"
+symbol = "_kill_child"
+find = "os.killpg(proc.pid, signal.SIGKILL)"
+replace = "proc.kill()"
+tests = ["tests/test_red_proof_run.py::test_a_timeout_kills_the_processes_the_test_started"]
+recorded = "2026-11-29"
+
 # scripts/red_proof/select.py
 
 [[proof]]
@@ -474,6 +515,17 @@ replace = "if PROSE.search(line)"
 tests = ["tests/test_red_proof_prose.py::test_a_line_naming_a_ledger_row_is_not_counted"]
 recorded = "2026-11-29"
 
+[[proof]]
+id = "prose-refusal-names-both-routes"
+label = "the refusal names only the ledger route, not a reasoned baseline rise"
+target = "scripts/red_proof/prose.py"
+symbol = "check_ratchet"
+find = '''"record the proof as a row in tests/red_proofs.toml, or, if no row can express it, raise "
+        "this file's count in scripts/red_proof_prose_baseline.json and give the reason in the PR"'''
+replace = '"record the proof as a ledger row instead"'
+tests = ["tests/test_red_proof_prose.py::test_the_refusal_names_a_ledger_row_and_a_reasoned_baseline_rise"]
+recorded = "2026-11-29"
+
 # scripts/red_proof/cli.py
 
 [[proof]]
@@ -511,8 +563,8 @@ id = "cli-restore-failure-reports-results"
 label = "a restore failure prints none of the rows run before it"
 target = "scripts/red_proof/cli.py"
 symbol = "_run"
-find = "_report(results or error.results, args.json)"
-replace = "_report(results, args.json)"
+find = "_report(results or error.results, args)"
+replace = "_report(results, args)"
 tests = ["tests/test_red_proof_cli.py::test_a_restore_failure_prints_the_results_so_far_and_exits_three"]
 recorded = "2026-11-29"
 
@@ -520,11 +572,43 @@ recorded = "2026-11-29"
 id = "cli-json-carries-reason"
 label = "the JSON report drops the reason"
 target = "scripts/red_proof/cli.py"
-symbol = "_report"
-find = """                "reason": result.reason,
+symbol = "_json_row"
+find = """        "reason": result.reason,
 """
 replace = ""
 tests = ["tests/test_red_proof_cli.py::test_a_killed_row_exits_zero_and_json_carries_each_field"]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "cli-json-carries-the-output-tail"
+label = "the JSON report drops the pytest output of a failing row"
+target = "scripts/red_proof/cli.py"
+symbol = "_json_row"
+find = """        row["output_tail"] = result.output_tail
+"""
+replace = """        pass
+"""
+tests = ["tests/test_red_proof_cli.py::test_json_file_keeps_the_text_report_and_a_failing_row_carries_its_output"]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "cli-json-file-is-written"
+label = "the JSON file is never written"
+target = "scripts/red_proof/cli.py"
+symbol = "_report"
+find = "if args.json_file is not None:"
+replace = "if False:"
+tests = ["tests/test_red_proof_cli.py::test_json_file_keeps_the_text_report_and_a_failing_row_carries_its_output"]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "cli-json-file-keeps-the-text-report"
+label = "a JSON file replaces the text report on stdout"
+target = "scripts/red_proof/cli.py"
+symbol = "_report"
+find = "    if args.json:\n"
+replace = "    if args.json or args.json_file is not None:\n"
+tests = ["tests/test_red_proof_cli.py::test_json_file_keeps_the_text_report_and_a_failing_row_carries_its_output"]
 recorded = "2026-11-29"
 
 [[proof]]

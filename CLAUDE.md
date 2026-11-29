@@ -92,6 +92,13 @@ restore the implementation and run that exact test green. Record the test node I
 baseline, the production symbol or line targeted, and the failure reason in the test docstring or
 pull request. A test that has only been seen green is not regression evidence.
 
+The proof goes into `tests/red_proofs.toml` as a row, and the test docstring cites it as
+`red_proofs.toml#<id>`. `python scripts/red_proof_ledger.py check` validates the ledger;
+`discover --id <id>` lists the nodes a row's mutation kills, and since it runs pytest, use CI or a
+light local run. A proof no row can express stays prose in the docstring and raises that file's
+count in `scripts/red_proof_prose_baseline.json`, with the reason argued in the PR. A flaky row is
+fixed in its test, never retried.
+
 ```bash
 eval "$(scripts/session-db.sh up)"
 python -m pytest tests/ -q -n 3          # or: make test

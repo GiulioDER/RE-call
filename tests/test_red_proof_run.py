@@ -11,15 +11,17 @@ red_proofs.toml#run-stale-row-is-inconclusive, red_proofs.toml#run-mutated-timeo
 red_proofs.toml#run-child-env-drops-the-caller-env, red_proofs.toml#run-caller-env-overrides-child-env,
 red_proofs.toml#run-interrupt-leaves-the-child, red_proofs.toml#run-restore-digest-of-the-original,
 red_proofs.toml#run-signal-skips-the-restore, red_proofs.toml#run-returning-handler-continues-the-row,
-red_proofs.toml#run-db-row-needs-the-dsn.
+red_proofs.toml#run-db-row-needs-the-dsn, red_proofs.toml#run-sigterm-skips-the-restore,
+red_proofs.toml#run-timeout-kills-only-the-direct-child. The last two run only on POSIX, where
+their tests are not skipped; CI runs them on Linux.
 
 Red proof left as prose, recorded 2026-11-29: `test_child_env_disables_bytecode` also failed at
 `assert INCONCLUSIVE is KILLED` with `PYTHONDONTWRITEBYTECODE` dropped from `CHILD_ENV`, a module
 constant outside any function, so that mutation is not a ledger row.
-`test_sigterm_mid_row_restores_the_file` is skipped on Windows and
-`test_a_timeout_kills_the_processes_the_test_started` is POSIX only; neither has a proof from this
-machine. The intended mutation of the second is dropping `start_new_session` or the `os.killpg` call
-in `_kill_child`.
+
+The sleeper that `test_a_timeout_kills_the_processes_the_test_started` relies on writes to
+`/dev/null`: holding the runner's output pipe would make `communicate()` wait for it to exit, and a
+surviving sleeper would never be seen alive.
 """
 
 from __future__ import annotations
@@ -73,6 +75,14 @@ def _pause_row(timeout_seconds: int) -> Row:
         timeout_seconds=timeout_seconds,
         recorded="2026-11-29",
     )
+
+
+def _alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
 
 
 def _digest(path: Path) -> str:
@@ -292,13 +302,12 @@ def test_a_timeout_kills_the_processes_the_test_started(tmp_path: Path) -> None:
     assert result.reason.startswith("mutated run timed out"), result.reason
     pid = int(pid_file.read_text(encoding="utf-8"))
     deadline = time.monotonic() + 10
-    while time.monotonic() < deadline:
-        try:
-            os.kill(pid, 0)
-        except ProcessLookupError:
-            return
+    while _alive(pid) and time.monotonic() < deadline:
         time.sleep(0.05)
-    pytest.fail(f"the sleeper {pid} the test started is still running after the timeout")
+    survived = _alive(pid)
+    if survived:
+        os.kill(pid, signal.SIGKILL)
+    assert not survived, f"the sleeper {pid} the test started is still running after the timeout"
 
 
 def test_a_db_row_without_a_dsn_is_inconclusive_and_runs_nothing(

@@ -69,18 +69,24 @@ def _check(args: argparse.Namespace) -> int:
     return _collect(rows, args.root) if args.collect else 0
 
 
-def _report(results: list[RowResult], as_json: bool) -> None:
-    if as_json:
-        report = [
-            {
-                "row_id": result.row_id,
-                "status": result.status.value,
-                "reason": result.reason,
-                "seconds": round(result.seconds, 3),
-            }
-            for result in results
-        ]
-        print(json.dumps(report, indent=1))
+def _json_row(result: RowResult) -> dict[str, object]:
+    row: dict[str, object] = {
+        "row_id": result.row_id,
+        "status": result.status.value,
+        "reason": result.reason,
+        "seconds": round(result.seconds, 3),
+    }
+    if result.status not in PASSING:
+        row["output_tail"] = result.output_tail
+    return row
+
+
+def _report(results: list[RowResult], args: argparse.Namespace) -> None:
+    report = json.dumps([_json_row(result) for result in results], indent=1)
+    if args.json_file is not None:
+        args.json_file.write_text(report + "\n", encoding="utf-8", newline="\n")
+    if args.json:
+        print(report)
         return
     for result in results:
         print(f"{result.status.value:<15} {result.row_id} ({result.seconds:.1f} s): {result.reason}")
@@ -122,10 +128,10 @@ def _run(args: argparse.Namespace) -> int:
             by_id = {result.row_id: result for result in rechecked}
             results = [by_id.get(result.row_id, result) for result in results]
     except RestoreError as error:
-        _report(results or error.results, args.json)
+        _report(results or error.results, args)
         print(f"restore failure: {error}", file=sys.stderr)
         return 3
-    _report(results, args.json)
+    _report(results, args)
     return 0 if all(result.status in PASSING for result in results) else 1
 
 
@@ -247,6 +253,9 @@ def _parser() -> argparse.ArgumentParser:
     which.add_argument("--changed", metavar="BASE", help="rows a change against BASE touches")
     which.add_argument("--id", action="append", metavar="ID")
     run.add_argument("--json", action="store_true", help="print a JSON report instead of lines")
+    run.add_argument(
+        "--json-file", type=Path, metavar="PATH", help="also write the JSON report to PATH"
+    )
     run.set_defaults(handler=_run)
     discover = commands.add_parser(
         "discover", parents=[common], help=f"print the nodes a row's mutation fails (default ledger {LEDGER})"
