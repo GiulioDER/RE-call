@@ -141,7 +141,7 @@ target = "pkg/calc.py"
 symbol = "{symbol}"
 find = '{find}'
 replace = '{replace}'
-tests = ["checks/check_calc.py"]
+tests = ["checks/check_calc.py::test_adds"]
 recorded = "2026-11-29"
 """
 
@@ -227,7 +227,7 @@ target = "pkg/guard.py"
 symbol = "checked"
 find = '''{find}'''
 replace = '''{replace}'''
-tests = ["checks/check_guard.py"]
+tests = ["checks/check_guard.py::test_refuses_a_negative"]
 recorded = "2026-11-29"
 """
 

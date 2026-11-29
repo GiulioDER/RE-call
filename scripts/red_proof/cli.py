@@ -27,7 +27,6 @@ from scripts.red_proof.select import select_rows
 
 ROOT = Path(__file__).resolve().parents[2]
 LEDGER = "tests/red_proofs.toml"
-DRAFT = "tests/red_proofs.draft.toml"
 PASSING = (Status.KILLED, Status.BROKEN_ON_BASE)
 
 
@@ -158,11 +157,11 @@ def _failure_kind(message: str) -> str | None:
 
 
 def _discover(args: argparse.Namespace) -> int:
-    ledger = args.ledger or args.root / DRAFT
+    ledger = args.ledger or args.root / LEDGER
     rows = _load(ledger)
     if rows is None:
         return 2
-    problems = validate(rows, args.root, allow_files=True)
+    problems = validate(rows, args.root)
     for problem in problems:
         print(problem)
     row = next((row for row in rows if row.id == args.id), None)
@@ -250,7 +249,7 @@ def _parser() -> argparse.ArgumentParser:
     run.add_argument("--json", action="store_true", help="print a JSON report instead of lines")
     run.set_defaults(handler=_run)
     discover = commands.add_parser(
-        "discover", parents=[common], help=f"print the nodes a row's mutation fails (default ledger {DRAFT})"
+        "discover", parents=[common], help=f"print the nodes a row's mutation fails (default ledger {LEDGER})"
     )
     discover.add_argument("--id", required=True, metavar="ID")
     discover.set_defaults(handler=_discover)

@@ -1654,7 +1654,7 @@ jobs:
               rc=1
               continue
             fi
-            python scripts/red_proof_ledger.py discover --id "$id" --ledger tests/red_proofs.draft.toml \
+            python scripts/red_proof_ledger.py discover --id "$id" \
               > "$RUNNER_TEMP/discover-$id.txt" 2>&1 || { echo "::error::discover failed for $id"; rc=1; }
           done
           python scripts/red_proof_ledger.py run --all --json > "$RUNNER_TEMP/red-proofs.json"

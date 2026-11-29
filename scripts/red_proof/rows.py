@@ -146,7 +146,7 @@ def _anchor_problems(row: Row, root: Path) -> list[str]:
     return []
 
 
-def validate(rows: list[Row], root: Path, *, allow_files: bool = False) -> list[str]:
+def validate(rows: list[Row], root: Path) -> list[str]:
     problems: list[str] = []
     seen: set[str] = set()
     for row in rows:
@@ -161,12 +161,11 @@ def validate(rows: list[Row], root: Path, *, allow_files: bool = False) -> list[
             problems.append(f"{row.id}: expect must be one of {', '.join(EXPECT_VALUES)}")
         if not row.tests:
             problems.append(f"{row.id}: tests is empty")
-        if not allow_files:
-            problems.extend(
-                f"{row.id}: {test} is a bare file, list a node ID (file::test)"
-                for test in row.tests
-                if "::" not in test
-            )
+        problems.extend(
+            f"{row.id}: {test} is a bare file, list a node ID (file::test)"
+            for test in row.tests
+            if "::" not in test
+        )
         problems.extend(
             f"{row.id}: {test} has a backslash in its file part, use / separators"
             for test in row.tests

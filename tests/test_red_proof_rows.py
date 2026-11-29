@@ -150,11 +150,6 @@ def test_a_backslash_after_the_node_separator_is_allowed(root: Path) -> None:
     assert _problems(root, tests='["tests/test_a.py::test_one[a\\\\b]"]') == []
 
 
-def test_allow_files_accepts_a_bare_test_file(root: Path) -> None:
-    rows = load_ledger(_write_ledger(root, tests='["tests/test_a.py"]'))
-    assert validate(rows, root, allow_files=True) == []
-
-
 def test_duplicate_and_non_kebab_ids_are_refused(root: Path) -> None:
     ledger = _write_ledger(root)
     text = ledger.read_text(encoding="utf-8")
