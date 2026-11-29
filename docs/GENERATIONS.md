@@ -164,6 +164,16 @@ retention only through an explicit administrative command:
 recall --tenant acme generation gc --retention-days 7 --retain-previous 2
 ```
 
+To keep one generation past both limits, for an experiment pinned to it, hold it. A held
+generation is never collected and takes none of the `--retain-previous` places; the hold is an
+audit event naming its actor and reason, `generation list` marks it `held=`, and `gc` names it.
+Release it when it is no longer needed, and the next gc applies the limits again:
+
+```bash
+recall --tenant acme generation hold gen_0123 --reason "pinned by the placement experiment"
+recall --tenant acme generation release gen_0123
+```
+
 Forget acquires a source-specific transaction lock, deletes the source from active, previous,
 ready, building, validating, retired, and failed v1 generations, then commits an audit event and a
 persistent tombstone. A concurrent build observes the tombstone and cannot reintroduce the source.

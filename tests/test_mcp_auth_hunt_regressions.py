@@ -24,7 +24,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 
 import recall_mcp.server as server
 from recall.profiles import RetrievalOverloaded
-from recall.retrieval_plan import RetrievalPlan
+from recall.retrieval_plan import RetrievalPlan, RetrievalPlanResolver
 from recall.security_policy import SourceRule, SourceSecurityPolicy
 from recall.types import Chunk
 from recall_mcp.auth import SCOPE_FORGET, SCOPE_READ, SCOPE_WRITE, AuthConfigError
@@ -182,6 +182,57 @@ def test_search_serializes_only_authorized_route_tenants(monkeypatch):
     result = json.loads(_run("recall_search", state, monkeypatch, _Token([SCOPE_READ]), query="memo"))
     assert result["retrieval_plan"]["allowed_tenants"] == ["acme"]
     assert plan.allowed_tenants == frozenset({"acme", "hidden"})
+
+
+def test_retrieval_plan_refuses_a_store_that_names_no_tenant():
+    """A store without a tenant must not be planned as the tenant ``"default"``.
+
+    Invariant: `_retrieval_plan_for` plans for the tenant the store is bound to, and a store
+    that names none is an error, never a substitute tenant whose data the plan would then read.
+    Red proof: against ad30b1587 (`server_search._retrieval_plan_for` read
+    `getattr(store, "tenant", None)` and replaced a non-str with ``"default"``) the call returned
+    a plan for ``"default"`` and the test failed with ``Failed: DID NOT RAISE AttributeError``.
+    """
+    import recall_mcp.server_search as server_search
+
+    state = {"retrieval_plan_resolver": RetrievalPlanResolver.from_env({})}
+    with pytest.raises(AttributeError, match="tenant"):
+        server_search._retrieval_plan_for(
+            state, SimpleNamespace(), "memo", scope=None, source=None, modality=None, route_id=None,
+        )
+
+
+def test_search_serializes_no_substitute_tenant_for_a_store_that_names_none(monkeypatch):
+    """The plan's reported route tenants come from the store's own tenant, never ``"default"``.
+
+    Invariant: without `recall:federate`, `allowed_tenants` in the reply is cut to the store's
+    tenant, and a store that names none is an error. Failure mode caught: the cut used
+    ``getattr(store, "tenant", "default")``, so a route holding a tenant literally named
+    ``"default"`` was reported as the caller's. Red proof: against ad30b1587
+    (`server_search._run_retrieval_tool`, the `allowed_tenants` cut) the tool returned a reply
+    and the test failed with ``Failed: DID NOT RAISE AttributeError``.
+    """
+    state = _authenticated(_Registry())
+    monkeypatch.setattr(state["stores"], "get", lambda _tenant: SimpleNamespace())
+    plan = RetrievalPlan(
+        route_id="acme-route", primary_tenant="acme", allowed_tenants=frozenset({"acme", "default"}),
+    )
+    setattr_on_server(monkeypatch, "_retrieval_plan_for", lambda *args, **kwargs: plan)
+    setattr_on_server(
+        monkeypatch, "prepare_federated_execution",
+        lambda *args, **kwargs: SimpleNamespace(
+            store=kwargs["current_store"], embedder=None, retrieve_trusted=None,
+        ),
+    )
+    setattr_on_server(monkeypatch, "federation_diagnostics", lambda _: None)
+    setattr_on_server(
+        monkeypatch, "search_memory",
+        lambda **kwargs: SimpleNamespace(
+            model_copy=lambda update: SimpleNamespace(model_dump_json=lambda **opts: json.dumps(update)),
+        ),
+    )
+    with pytest.raises(AttributeError, match="tenant"):
+        _run("recall_search", state, monkeypatch, _Token([SCOPE_READ]), query="memo")
 
 
 # --- SEC-001 ---------------------------------------------------------------------------------

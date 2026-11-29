@@ -15,9 +15,10 @@ calls only a model and key you configure. The largest is the compiled graph: an 
 that a model builds from your sources, which may promote at most two linked chunks into ranks 9
 and 10 of a search and widen the reasoning query's graph expansion. It carries no quality claim;
 measure it with `shadow` on your own corpus first. The supersession arbiter can now judge only
-same-day pairs; native Jira links can be ordered by Voyage `rerank-3`; and two helpers (SQLite
-query planning and repair check selection) check what your own model proposes. Provider keys no
-longer follow HTTP redirects. The release also supports PostgreSQL 19 and serves the assistant
+same-day pairs; native Jira links can be ordered by Voyage `rerank-3`; an answerability judge can
+report whether the cited passages state what was asked; and two helpers (SQLite query planning
+and repair check selection) check what your own model proposes. Provider keys no longer follow
+HTTP redirects. The release also supports PostgreSQL 19 and serves the assistant
 memo surface on PostgreSQL.
 
 ### Added
@@ -142,8 +143,33 @@ memo surface on PostgreSQL.
   system message that tells the model what the field means and that it takes precedence over a
   format stated in the text; `recall search --sqlite-snapshot` uses it.
 
+* `recall generation hold <id> --reason ...` keeps one generation from every `generation gc`,
+  whatever its age or rank, until `recall generation release <id>`. Before, gc kept only the
+  active and previous generations and the newest `--retain-previous` retired ones, so a
+  generation an experiment had pinned was collected once it aged out, and the only way to keep it
+  was to stop gc for the whole tenant. The hold is recorded in the audit trail, so it needs no
+  migration; `generation list` marks a held generation and `gc` names what it kept.
+* An opt-in answerability judge (`RECALL_ANSWERABILITY_JUDGE=1`, off by default) reports in
+  `query_support` whether the passages a `recall_search`, `recall_evidence` or `recall search`
+  response cites state what the query asks: `stated` or `not_stated`, or `failed` or `unparsed`
+  when it gave no verdict. It only annotates: verdicts, abstention and what is citable never
+  change, and callers still establish support for each claim. It calls
+  `deepseek/deepseek-v4-pro-0813` on OpenRouter with `OPENROUTER_API_KEY`, and every judged
+  search sends the query and the full text and source of each cited passage there and spends
+  credit on that key, in up to three calls when a reply fails to parse. A search with no citable
+  evidence, including `recall_search` with `RECALL_SEARCH_EVIDENCE` off, is not judged. A search
+  waits at most 60 s for a verdict; at most 4 judge calls run at once per process, and
+  `RECALL_ANSWERABILITY_JUDGE_MAX_CALLS_PER_MIN` (default 30) caps paid calls per minute. The
+  server refuses to start with the judge on and no key; the server `recall setup` registers does
+  not read `.env`, so set the judge variables in its environment. See
+  [API.md](docs/API.md) and [SECURITY_MODEL.md](docs/SECURITY_MODEL.md).
+
 ### Changed
 
+* `query_support` gains `method` and `model` and the statuses `stated`, `not_stated`, `failed`
+  and `unparsed`. With the answerability judge off it is `not_checked` with `method` and `model`
+  null, as before. A judged verdict is kept only on the exact passages it judged: a result or
+  bundle rebuilt with other evidence, or with none, reports `not_checked`.
 * On a lite store, a memo you forget or withdraw stays forgotten while its file is still in the
   memo folder. `recall lite refresh` (and the MCP server's refresh, and `recall index <folder>`)
   used to index it again on the next run; now they leave it out and report it as `forgotten`.

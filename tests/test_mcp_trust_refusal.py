@@ -30,7 +30,7 @@ def test_search_tool_keeps_trust_refusal_payload_visible(monkeypatch: pytest.Mon
     context = SimpleNamespace(
         request_context=SimpleNamespace(
             lifespan_context={
-                "store": object(),
+                "store": SimpleNamespace(tenant="default"),
                 "embedder": object(),
                 "settings": Settings.from_env({}),
             }

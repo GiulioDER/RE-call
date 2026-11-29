@@ -73,7 +73,7 @@ removal.
 | `recall schema` | Apply, inspect, and plan PostgreSQL schema migrations (`status`, `plan`, `apply`, `grants`), and rewrite the chunk and fact tables after erasure (`compact`, PostgreSQL 19 or later). |
 | `recall manifest` | Build and verify index manifests (`create`, `inventory`, `verify`). |
 | `recall lite` | The one-file local store (`recall setup --lite`). `refresh` indexes what changed in the memo folder under the store's write lane and recalibrates; `--check` reports what a refresh would find and writes nothing. The MCP server runs the same refresh on its own when `RECALL_INDEX_ROOT` names the folder: at start, and before a search at most every `RECALL_LITE_REFRESH_INTERVAL` seconds (30), waiting up to `RECALL_LITE_REFRESH_WAIT` (3); `RECALL_LITE_AUTO_REFRESH=0` turns it off. |
-| `recall generation` | Immutable generation lifecycle (`build`, `validate`, `promote`, `abandon`, `rollback`, `list`, `gc`, `stated-facts`: record the facts a generation's memos state, the active one by default; `rescue`: build the atomic rescue artifact a generation serves with, the active one by default, which `promote` and `rollback` do themselves under an active rescue). |
+| `recall generation` | Immutable generation lifecycle (`build`, `validate`, `promote`, `abandon`, `rollback`, `list`, `gc`, `hold` and `release`: keep one generation from `gc` until it is released, with a recorded reason; `stated-facts`: record the facts a generation's memos state, the active one by default; `rescue`: build the atomic rescue artifact a generation serves with, the active one by default, which `promote` and `rollback` do themselves under an active rescue). |
 | `recall graph` | Inspect (`status`) or rebuild (`rebuild`) the deterministic Evidence Graph V1 without changing chunks or generation identity. On PostgreSQL `rebuild` takes `--generation`; on a lite store the graph belongs to the file's one corpus, so `--generation` is optional (see [LITE.md](LITE.md#see-how-memos-link)). `compile` builds the opt-in LLM-compiled graph (`RECALL_COMPILED_GRAPH_*`, off by default) for the corpus in force: `--dry-run` prices it and sends nothing, `--force` clears a backoff left by a credit or provider stop, `--retry-rejected` sends cached refusals again. |
 | `recall index` | Index a folder of supported documents or code. |
 | `recall forget` | Permanently erase indexed sources; the right-to-erasure path. Facts whose only evidence they were are retracted, and the values the sources supplied are erased from the fact ledger and the evidence cards (rewritten in place under fresh ids); the replay receipts naming them are deleted. `--vacuum` also compacts a lite file. |
@@ -564,8 +564,8 @@ without a report; its calibration ID is retained only when all merged diagnostic
 fit. Read from the store, a report with inconsistent counts, rates, measurement states or
 provisional warnings is an `unavailable` diagnostic and does not change evidence admission;
 decoding a reasoning response whose diagnostics are inconsistent (a report that disagrees with its
-status, or coverage naming another calibration than the response) raises
-`EvidenceValidationError`.
+status, coverage naming another calibration than the response, or a judged `query_support` on a
+bundle with no items) raises `EvidenceValidationError`.
 
 Search and evidence responses add `query_support` and `calibration_coverage`. Existing
 `decision_state`, `decision`, `abstained`, verdicts, confidence and citation eligibility retain
@@ -573,8 +573,18 @@ their behavior. `supported`, `answer` and a citable chunk mean that retrieval tr
 evidence; they do not establish that the requested detail is stated or that a generated claim is
 correct. Callers must establish support for each claim from the eligible passages.
 
-`query_support` is `{ "status": "not_checked", "scope": "returned_evidence", "method": null }`.
-No answerability verifier runs. It remains not checked on certified, degraded and empty results.
+`query_support` is `{ "status": ..., "scope": "returned_evidence", "method": ..., "model": ... }`.
+With the opt-in answerability judge off (the default) it is `not_checked` with `method` and `model`
+null, on certified, degraded and empty results alike. It is also `not_checked` on `recall_search`
+while `RECALL_SEARCH_EVIDENCE=off`: that response cites no passages, so the judge is not called.
+With `RECALL_ANSWERABILITY_JUDGE=1` the judge reads the passages the response cites and `status` is
+its verdict, `stated` or `not_stated`, or `failed` (the call raised, timed out or was refused by the
+judge's limits) or `unparsed` (no reply passed the strict parser) when it gave none; `method` is
+`llm_judge` and `model` names the judge's model exactly when `status` is not `not_checked`. A
+verdict covers exactly the passages the judge read: a bundle or result that cites other passages
+(another evidence policy, retrieval expansion, proof repair, a SQLite snapshot rule check) or none
+reports `not_checked`. A verdict is advisory: it never changes verdicts, abstention or what is
+citable, and it checks no claim, so callers establish support for each claim whatever it says.
 `validate_answer` still checks structure and citation identity only.
 
 `calibration_coverage` contains the selected `calibration_id`, a `status`, a `method` and a
