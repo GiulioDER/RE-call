@@ -14,10 +14,10 @@ from pathlib import Path
 from typing import Callable, Literal, Mapping, Sequence
 
 from recall._env import _unquote, refuse_removed_entailment
-# OpenAI compatible endpoints the reasoning arm can be pointed at. The base URL is the only
-# record of which provider was chosen: `_host_of` in the truth extraction engine already turns
-# it into an audit identity, so a separate provider name would be a second source of truth for
-# the same fact. OpenRouter's is defined once, beside the answer provider that calls it.
+# OpenRouter's OpenAI compatible endpoint, one the reasoning arm can be pointed at. The base URL
+# is the only record of which provider was chosen: `_host_of` in the truth extraction engine
+# already turns it into an audit identity, so a separate provider name would be a second source
+# of truth for the same fact.
 from recall.answer_provider import OPENROUTER_BASE_URL
 from recall.calibration import Calibration, from_samples, save
 from recall.claude_code import (
