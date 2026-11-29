@@ -10,7 +10,7 @@ import json
 import re
 from pathlib import Path
 
-BASELINE = Path(__file__).resolve().parents[1] / "red_proof_prose_baseline.json"
+BASELINE = Path("scripts/red_proof_prose_baseline.json")
 PROSE = re.compile(r"red proof", re.IGNORECASE)
 LEDGER_REFERENCE = "red_proofs.toml#"
 

@@ -113,7 +113,8 @@ Rules the loader enforces before any mutation runs, each a refusal naming the ro
 - `id` is unique and kebab case. `find` occurs exactly once in `target`, and that occurrence lies
   inside the line span of `symbol` as `ast` reports it. `replace` differs from `find`.
 - `tests` lists node IDs, never whole files, so a row cannot be killed by an unrelated test in the
-  same file. Each listed node is collected (`pytest --collect-only -q`).
+  same file. `check --collect` confirms each listed node is collected (`pytest --collect-only
+  -q`); CI runs it before `run`, which itself does not collect.
 - `expect` is one of the two values above.
 
 The migrated safety-core rows name whole test files today. Migration resolves each to the nodes
@@ -152,8 +153,9 @@ For each selected row:
 
 Output: one line per row, a summary line, and with `--json` a machine readable report. While it
 runs, each baseline and each mutated row also prints a line to stderr as it finishes, so a run the
-job timeout kills still shows how far it got. Exit 0 only
-when every selected row is `killed`. `--json-file PATH` writes that report to PATH and keeps the
+job timeout kills still shows how far it got. Exit 0 only when every selected row is `killed`, or
+`broken on base` under `--changed`; 1 otherwise; 2 when the ledger cannot be loaded or is invalid;
+3 on a restore failure. `--json-file PATH` writes that report to PATH and keeps the
 lines on stdout, so CI's log shows the pytest output of every row that did not pass; the JSON
 carries it too, as `output_tail`.
 
@@ -207,7 +209,9 @@ then `prose-ratchet`. Serial, since each row mutates a shared file.
 **It is a required check (owner decision, 2026-11-28):** `red-proofs` joins the `needs` list of the
 `merge-gate` job. Because it blocks merges, `inconclusive` and timeout results must be reliable from
 the first run: an `inconclusive` row fails the job with the output that explains it, and the
-per-row timeout is set from measured CI durations of the row's nodes, not guessed.
+per-row timeout is set from measured CI durations of the row's nodes, not guessed. A row with no
+measured `timeout_seconds` uses the 240 s default (`DEFAULT_TIMEOUT_SECONDS` in
+`scripts/red_proof/rows.py`).
 
 A scheduled workflow runs `run --all` nightly on `master` and opens, or comments on, the issue
 "red proof ledger nightly run failed", in the same shape as the `verify-recall walk` workflow.

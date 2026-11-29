@@ -200,7 +200,7 @@ Selection rules, verbatim from the spec: a changed line inside the row's symbol;
   - `run (--all | --changed BASE | --id ID ...) [--json] [--root PATH] [--ledger PATH]`
   - `discover --id ID`: apply the row's mutation, run the whole files that hold its nodes, print the node IDs that failed with `AssertionError` and each one's JUnit `time`
   - `prose-ratchet [--update]`
-  - Exit codes: 0 all killed (or broken on base); 1 any survived, inconclusive or stale; 2 ledger invalid or baseline red; 3 restore failure
+  - Exit codes: 0 all killed (or broken on base); 1 any survived, inconclusive or stale; 2 ledger invalid, or the prose ratchet over its baseline (a red baseline makes its row inconclusive, so exit 1); 3 restore failure
 
 - [ ] **Step 1: Write the failing tests:**
   - `tests/test_red_proof_cli.py`: exit codes 0, 1, 2 over the Task 3 fixture via `--root` and `--ledger`; `--json` carries `row_id`, `status`, `reason`, `seconds` per row
@@ -235,7 +235,7 @@ Selection rules, verbatim from the spec: a changed line inside the row's symbol;
 
 ## Done means
 
-- `red-proofs` is green on the pull request with all 21 safety-core rows and the runner's own rows `killed`, read from the job output, not from the job's colour.
+- `red-proofs` is green on the pull request with every safety-core row and the runner's own rows `killed` (one of the 21 mutations could not become a row; the design's outcome paragraph says why), read from the job output, not from the job's colour.
 - One deliberate survivor proves the gate can fail: on a scratch commit, weaken one safety-core guard so its row survives; the `red-proofs` job and `merge-gate` go red; drop the commit. Recorded in the PR.
 - The nightly workflow ran once by `workflow_dispatch` and passed.
 - `docs/RED_PROOF_LEDGER_DESIGN.md` status line updated to "implemented in PR <n>".

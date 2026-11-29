@@ -438,7 +438,7 @@ id = "select-new-target-ignored"
 label = "a target new since the merge base does not select its row"
 target = "scripts/red_proof/select.py"
 symbol = "select_rows"
-find = "or not _exists_at(root, base_commit, row.target)"
+find = "or not exists_at_base(row.target)"
 replace = "or False"
 tests = ["tests/test_red_proof_select.py::test_an_empty_target_file_new_since_base_selects_its_row"]
 recorded = "2026-11-29"
@@ -448,8 +448,8 @@ id = "select-target-checked-at-base-not-merge-base"
 label = "a new target is looked up at the base instead of the merge base"
 target = "scripts/red_proof/select.py"
 symbol = "select_rows"
-find = "or not _exists_at(root, base_commit, row.target)"
-replace = "or not _exists_at(root, base, row.target)"
+find = "at_base[target] = _exists_at(root, base_commit, target)"
+replace = "at_base[target] = _exists_at(root, base, target)"
 tests = ["tests/test_red_proof_select.py::test_a_target_absent_at_the_merge_base_selects_its_row_though_base_has_it"]
 recorded = "2026-11-29"
 
@@ -658,13 +658,9 @@ recorded = "2026-11-29"
 id = "cli-check-refuses-an-invalid-ledger"
 label = "check exits zero on validation problems"
 target = "scripts/red_proof/cli.py"
-symbol = "_check"
-find = '''    if problems:
-        return 2
-    print(f"{len(rows)} rows valid")'''
-replace = '''    if False:
-        return 2
-    print(f"{len(rows)} rows valid")'''
+symbol = "_valid_rows"
+find = "    return None if problems else rows"
+replace = "    return rows"
 tests = ["tests/test_red_proof_cli.py::test_an_invalid_ledger_exits_two"]
 recorded = "2026-11-29"
 

@@ -110,11 +110,18 @@ def select_rows(rows: list[Row], base: str, root: Path, ledger: Path) -> tuple[l
     if base_rows is None:
         return list(rows), ALL_UNREADABLE
     base_commit = merge_base(root, base)
+    at_base: dict[str, bool] = {}
+
+    def exists_at_base(target: str) -> bool:
+        if target not in at_base:
+            at_base[target] = _exists_at(root, base_commit, target)
+        return at_base[target]
+
     selected = [
         row
         for row in rows
         if base_rows.get(row.id) != row
-        or not _exists_at(root, base_commit, row.target)
+        or not exists_at_base(row.target)
         or any(test.split("::", 1)[0] in changed_files for test in row.tests)
         or (row.target in changed_files and _symbol_edited(row, base, root))
     ]

@@ -22,7 +22,9 @@ from scripts.red_proof.base import recheck_on_base
 from scripts.red_proof.classify import MESSAGE_PREFIXES, RESULT_TAGS, Status
 from scripts.red_proof.prose import BASELINE, check_ratchet, prose_counts, update_baseline, write_baseline
 from scripts.red_proof.rows import LedgerError, Row, load_ledger, validate
-from scripts.red_proof.run import CHILD_ENV, RestoreError, RowResult, mutated, run_nodes, run_rows
+from scripts.red_proof.run import (
+    CHILD_ENV, OUTPUT_TAIL_CHARS, RestoreError, RowResult, mutated, run_nodes, run_rows,
+)
 from scripts.red_proof.select import select_rows
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -50,20 +52,25 @@ def _collect(rows: list[Row], root: Path) -> int:
         encoding="utf-8", errors="replace", check=False,
     )
     if done.returncode != 0:
-        print(done.stdout[-4000:] + done.stderr[-4000:])
+        print(done.stdout[-OUTPUT_TAIL_CHARS:] + done.stderr[-OUTPUT_TAIL_CHARS:])
         return 2
     print(f"collected every one of {len(nodes)} nodes")
     return 0
 
 
-def _check(args: argparse.Namespace) -> int:
-    rows = _load(args.ledger or args.root / LEDGER)
+def _valid_rows(ledger: Path, root: Path) -> list[Row] | None:
+    rows = _load(ledger)
     if rows is None:
-        return 2
-    problems = validate(rows, args.root)
+        return None
+    problems = validate(rows, root)
     for problem in problems:
         print(problem)
-    if problems:
+    return None if problems else rows
+
+
+def _check(args: argparse.Namespace) -> int:
+    rows = _valid_rows(args.ledger or args.root / LEDGER, args.root)
+    if rows is None:
         return 2
     print(f"{len(rows)} rows valid")
     return _collect(rows, args.root) if args.collect else 0
@@ -164,22 +171,18 @@ def _failure_kind(message: str) -> str | None:
 
 def _discover(args: argparse.Namespace) -> int:
     ledger = args.ledger or args.root / LEDGER
-    rows = _load(ledger)
+    rows = _valid_rows(ledger, args.root)
     if rows is None:
         return 2
-    problems = validate(rows, args.root)
-    for problem in problems:
-        print(problem)
     row = next((row for row in rows if row.id == args.id), None)
     if row is None:
         print(f"{args.id}: no such row in {ledger}")
-    if problems or row is None:
         return 2
     files = list(dict.fromkeys(test.split("::", 1)[0] for test in row.tests))
     baseline, output, timed_out = run_nodes(args.root, tuple(files), row.timeout_seconds)
     if timed_out or baseline is None:
         print(f"{row.id}: the baseline run timed out or wrote no JUnit XML")
-        print(output[-4000:])
+        print(output[-OUTPUT_TAIL_CHARS:])
         return 1
     passed: set[str] = set()
     for node, outcome, _, _ in junit_results(baseline, files):
@@ -195,7 +198,7 @@ def _discover(args: argparse.Namespace) -> int:
         return 3
     if timed_out or junit is None:
         print(f"{row.id}: the mutated run timed out or wrote no JUnit XML")
-        print(output[-4000:])
+        print(output[-OUTPUT_TAIL_CHARS:])
         return 1
     under_mutation = junit_results(junit, files)
     found = [
@@ -223,7 +226,7 @@ def _discover(args: argparse.Namespace) -> int:
 
 
 def _prose_ratchet(args: argparse.Namespace) -> int:
-    path = args.root / "scripts" / BASELINE.name
+    path = args.root / BASELINE
     baseline = json.loads(path.read_text(encoding="utf-8"))
     counts = prose_counts(args.root)
     if args.update:

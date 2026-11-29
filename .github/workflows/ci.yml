@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
     inputs:
       red_proof_discover:
-        description: Comma separated red proof ledger ids to run discover on, writing draft rows to the artifact
+        description: Comma separated red proof ledger ids to run discover on; the artifact lists, per id, the nodes the mutation kills with their kind and JUnit time
         required: false
         default: ""
 
