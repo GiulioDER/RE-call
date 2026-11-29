@@ -999,3 +999,49 @@ tests = [
 ]
 timeout_seconds = 60
 recorded = "2026-11-29"
+
+[[proof]]
+id = "http-server-is-built-without-a-token-verifier"
+label = "HTTP server is built without a token verifier"
+target = "recall_mcp/server.py"
+symbol = "build_server"
+find = '        token_verifier=verifier,'
+replace = '        token_verifier=None,'
+tests = [
+    "tests/test_mcp_auth_http.py::test_build_server_hands_the_sdk_the_verifier_build_auth_made",
+]
+timeout_seconds = 60
+recorded = "2026-11-29"
+
+[[proof]]
+id = "requested-tenant-binding-is-removed"
+label = "requested tenant binding is removed"
+target = "recall_mcp/server.py"
+symbol = "build_server"
+find = '        if requested_tenant is not None and requested_tenant != tenant:'
+replace = '        if False:'
+tests = [
+    "tests/test_mcp_tool_authorization.py::test_a_read_tool_refuses_an_explicit_foreign_tenant",
+]
+expect = "did-not-raise"
+timeout_seconds = 60
+recorded = "2026-11-29"
+
+[[proof]]
+id = "production-identity-enforcement-is-removed"
+label = "production identity enforcement is removed"
+target = "recall/generations.py"
+symbol = "GenerationManager.create"
+find = '''
+        if self.environment == "production":
+            pipeline.require_production_identity()'''
+replace = '''
+        if False:
+            pipeline.require_production_identity()'''
+tests = [
+    "tests/test_generations.py::test_production_refuses_an_unverified_embedder_identity_even_when_allowed",
+]
+db = true
+expect = "did-not-raise"
+timeout_seconds = 60
+recorded = "2026-11-29"

@@ -1207,6 +1207,33 @@ def test_production_rejects_an_unverified_embedder_identity(manager) -> None:
 
 
 @requires_db
+def test_production_refuses_an_unverified_embedder_identity_even_when_allowed(manager) -> None:
+    """`allow_unverified=True` never admits a mutable embedder identity to a production build.
+
+    The test above also meets the development check that demands `allow_unverified=True`, so
+    without the production identity check it fails with that check's error instead. Passing the
+    flag leaves `require_production_identity` as the only refusal.
+    Red proof: `red_proofs.toml#production-identity-enforcement-is-removed`.
+    """
+    manifest = _manifest(manager.tenant_id, b"unverified production source")
+    unverified = PipelineIdentity(
+        EmbedderIdentity(
+            "fixture",
+            "mutable-model-alias",
+            64,
+            unverified_reason="development-only test identity",
+        ),
+        ChunkerIdentity("paragraph-pack", 1, {"max_chars": 800, "overlap": 80}),
+    )
+    production = GenerationManager(
+        TEST_DSN, manager.tenant_id, actor="pytest", environment="production"
+    )
+
+    with pytest.raises(UnverifiedPipelineError, match="immutable embedder revision"):
+        production.create(manifest, unverified, allow_unverified=True)
+
+
+@requires_db
 def test_generation_cli_build_validate_promote_and_list(
     manager, tmp_path, monkeypatch, capsys
 ) -> None:

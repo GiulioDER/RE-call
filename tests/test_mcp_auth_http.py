@@ -175,3 +175,57 @@ def test_the_server_never_writes_a_token_to_its_log(live_server):
     contents = log_path.read_text(encoding="utf-8", errors="replace")
     assert token not in contents
     assert token[:8] not in contents
+
+
+def test_build_server_hands_the_sdk_the_verifier_build_auth_made(tmp_path, monkeypatch):
+    """The verifier `build_auth` resolved is the one `build_server` passes to `MCPServer`.
+
+    The subprocess tests above cannot say this in an assertion: given `auth` with no verifier, the
+    SDK refuses to construct the server, so they error in setup with "server exited early". That
+    refusal lives in the dependency, and this test pins recall's own half of the contract. The SDK
+    double records what it was handed and builds an unauthenticated server, so only the recorded
+    arguments are under test. Red proof: `red_proofs.toml#http-server-is-built-without-a-token-verifier`.
+    """
+    import recall_mcp.server as srv
+    from recall_mcp.settings import bootstrap_settings
+
+    token = secrets.token_urlsafe(32)
+    tokens = tmp_path / "tokens.json"
+    tokens.write_text(
+        json.dumps(
+            {"principals": [
+                {"name": "agent", "token": token, "tenant": "team-a", "scopes": ["recall:read"]}
+            ]}
+        ),
+        encoding="utf-8",
+    )
+    tokens.chmod(0o600)
+    env = {
+        "RECALL_TRANSPORT": "streamable-http",
+        "RECALL_EMBEDDER": "hashing",
+        "RECALL_AUTH_TOKENS_FILE": str(tokens),
+        "RECALL_AUTH_ISSUER_URL": "http://127.0.0.1:8765",
+        "RECALL_AUTH_RESOURCE_URL": "http://127.0.0.1:8765",
+    }
+    resolved: list[object] = []
+    real_build_auth = srv.build_auth
+
+    def recording_build_auth(*args, **kwargs):
+        result = real_build_auth(*args, **kwargs)
+        resolved.append(result[0])
+        return result
+
+    handed: dict[str, object] = {}
+    real_server = srv.MCPServer
+
+    def recording_server(*args, **kwargs):
+        handed.update(kwargs)
+        return real_server(*args, **{**kwargs, "token_verifier": None, "auth": None})
+
+    monkeypatch.setattr(srv, "build_auth", recording_build_auth)
+    monkeypatch.setattr(srv, "MCPServer", recording_server)
+    srv.build_server(bootstrap_settings(env))
+
+    assert len(resolved) == 1 and resolved[0] is not None
+    assert handed["token_verifier"] is resolved[0]
+    assert handed["auth"] is not None
