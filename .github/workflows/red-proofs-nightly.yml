@@ -1,0 +1,105 @@
+name: red proof ledger nightly
+
+# Runs every row of tests/red_proofs.toml against master. The required `red-proofs` job in ci.yml
+# runs only the rows a pull request touches, so this is what catches a row broken by a change
+# outside its files. A failure opens one issue, or comments on the open one.
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  run:
+    name: Run every red proof row
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    services:
+      db:
+        image: pgvector/pgvector:pg18
+        env:
+          POSTGRES_USER: recall
+          POSTGRES_PASSWORD: recall
+          POSTGRES_DB: recall
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U recall"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 30
+
+    env:
+      RECALL_TEST_DSN: postgresql://recall:recall@localhost:5432/recall
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
+
+      - name: Install
+        run: |
+          bash .github/scripts/locked_install.sh dev documents
+          pip show mcp | grep -E '^(Name|Version):'
+
+      - name: Run every row
+        run: python scripts/red_proof_ledger.py run --all --json-file "$RUNNER_TEMP/red-proofs.json"
+
+      - name: Summary
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/red-proofs.json" ]; then
+            {
+              echo '```json'
+              cat "$RUNNER_TEMP/red-proofs.json"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Keep the run output
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: red-proofs-nightly
+          path: ${{ runner.temp }}/red-proofs.json
+          retention-days: 14
+          if-no-files-found: warn
+
+  report:
+    name: File the failure as an issue
+    needs: run
+    if: failure() && github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - name: Open or update the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title="red proof ledger nightly run failed"
+          body="The nightly run of every red proof row failed on master: $RUN_URL
+
+          The run's summary lists each row and its verdict. A row that survived means its test no
+          longer fails for the defect it protects against: fix the test or the production line, not
+          the row. Close this issue when a nightly run passes."
+          number=$(gh issue list --repo "$REPO" --state open --search "in:title \"$title\"" --json number --jq '.[0].number // empty')
+          if [ -n "$number" ]; then
+            gh issue comment "$number" --repo "$REPO" --body "Still failing: $RUN_URL"
+          else
+            gh issue create --repo "$REPO" --title "$title" --body "$body"
+          fi

@@ -9,14 +9,17 @@ import sqlite3
 from collections.abc import Callable, Collection
 from contextlib import ExitStack
 from dataclasses import dataclass, replace
+from hashlib import sha256
 from pathlib import Path
-from typing import TypedDict, cast
+from time import monotonic
+from typing import TypedDict, TypeVar, cast
 
 from recall.evidence import EVIDENCE_CLOSE, EVIDENCE_OPEN, EvidenceBundle, _compact_item_payload, _encode
-from recall.sqlite_rules import _columns_pragma, _fold, _identifier, _open_snapshot, _snapshot_deadline, _verify_rules
+from recall.sqlite_rules import _BUDGET_SECONDS, _columns_pragma, _fold, _identifier, _open_snapshot, _snapshot_deadline, _verify_rules
 
 # docs/API.md states these limits; a plan over any of them is treated as malformed.
 _MAX_PLAN_CHARS = 16_000
+_MAX_SQL_CHARS = 16_000
 _MAX_TEXT_CHARS = 1_200
 _MAX_ENTRIES = 24
 _MAX_VALUES = 8
@@ -45,8 +48,11 @@ _WRITE = _DATA + (
     "a stored candidate can still be wrong for the question. If the requested meaning is "
     "materially ambiguous, output CLARIFY: and one question. Otherwise output only SQL."
 )
+_FENCE = "\x60\x60\x60"
 _READ_ACTIONS = {sqlite3.SQLITE_SELECT, sqlite3.SQLITE_READ, sqlite3.SQLITE_FUNCTION, sqlite3.SQLITE_RECURSIVE}
 _BLOCKED_FUNCTIONS = {"load_extension", "readfile", "writefile", "fts3_tokenizer"}
+_R = TypeVar("_R")
+_Fields = dict[str, tuple[str, str]]
 
 
 @dataclass(frozen=True)
@@ -74,9 +80,14 @@ class _Plan(TypedDict):
 
 
 def _unfence(text: str, language: str) -> str:
+    # Sliced, not matched: the caller's reply reaches this, and a fence regex with `\s*` on both
+    # sides of a lazy body backtracks cubically (1,500 spaces took 3.8 s, holding the GIL).
     text = text.strip()
-    match = re.fullmatch(rf"\x60\x60\x60(?:(?:{language})\b)?\s*(.*?)\s*\x60\x60\x60", text, re.S | re.I)
-    return match[1].strip() if match else text
+    if len(text) < 2 * len(_FENCE) or not (text.startswith(_FENCE) and text.endswith(_FENCE)):
+        return text
+    body = text[len(_FENCE) : -len(_FENCE)]
+    tag = re.match(rf"(?:{language})\b", body, re.I)
+    return body[tag.end() if tag else 0 :].strip()
 
 
 def _scalar(value: object) -> bool:
@@ -223,6 +234,8 @@ def _read_authorizer(
 
 
 def _validate_sql(conn: sqlite3.Connection, raw: str, used_plan: bool) -> SQLiteQueryResult:
+    if len(raw) > _MAX_SQL_CHARS:
+        return SQLiteQueryResult(reason_code="invalid_read_only_sql", used_checked_plan=used_plan)
     if clarification := re.fullmatch(r"CLARIFY:\s*(.+)", raw.strip(), re.S | re.I):
         if clarification[1].strip():
             return SQLiteQueryResult(clarification=clarification[1].strip(), used_checked_plan=used_plan)
@@ -233,9 +246,18 @@ def _validate_sql(conn: sqlite3.Connection, raw: str, used_plan: bool) -> SQLite
         return SQLiteQueryResult(reason_code="invalid_read_only_sql", used_checked_plan=used_plan)
     if not re.match(r"(?:SELECT|WITH)\b", sql, re.I):
         return SQLiteQueryResult(reason_code="invalid_read_only_sql", used_checked_plan=used_plan)
-    conn.set_authorizer(_read_authorizer)
+    end = monotonic() + _BUDGET_SECONDS
+
+    def authorize(action: int, arg1: str | None, arg2: str | None, database: str | None, source: str | None) -> int:
+        # The progress handler never fires while a statement compiles, and a chain of CTEs that
+        # each join the previous one twice compiles for seconds; the authorizer is called throughout.
+        if monotonic() > end:
+            return sqlite3.SQLITE_DENY
+        return _read_authorizer(action, arg1, arg2, database, source)
+
+    conn.set_authorizer(authorize)
     try:
-        with _snapshot_deadline(conn):
+        with _snapshot_deadline(conn, end):
             conn.execute("EXPLAIN " + sql)
     except sqlite3.Error:
         return SQLiteQueryResult(reason_code="invalid_read_only_sql", used_checked_plan=used_plan)
@@ -263,36 +285,173 @@ def generate_sql_from_evidence(
     before any model call, or ``invalid_read_only_sql`` after both calls when the second reply is
     not one read-only statement that compiles. Callback exceptions propagate.
     """
-    if bundle.decision != "answer" or bundle.trust_state != "trusted" or bundle.stale or not bundle.calibrated:
-        return SQLiteQueryResult(reason_code=bundle.failure_code or bundle.reason_code or "insufficient_trusted_evidence")
-    code_fields = frozenset(_fold(name) for name in code_fields)
+
+    def body(conn: sqlite3.Connection, data: dict[str, object], fields: _Fields) -> SQLiteQueryResult:
+        data = _with_checked_plan(conn, fields, data, generator(_PLAN, _message(data)), code_fields)
+        return _validate_sql(conn, generator(_WRITE, _message(data)), "checked_plan" in data)
+
+    return _run_prepared(bundle, snapshot, body)
+
+
+@dataclass(frozen=True)
+class SQLitePlanningPrompt:
+    """One model turn of the stateless form, and the two values the next phase must match."""
+
+    system: str
+    user: str
+    evidence_digest: str
+    snapshot_fingerprint: str
+    used_checked_plan: bool = False
+
+
+def plan_sql_prompt(bundle: EvidenceBundle, snapshot: Path) -> SQLitePlanningPrompt | SQLiteQueryResult:
+    """Return the first turn of `generate_sql_from_evidence`, for a caller that is the model."""
+
+    def body(
+        _conn: sqlite3.Connection, data: dict[str, object], _fields: _Fields
+    ) -> SQLitePlanningPrompt | SQLiteQueryResult:
+        if (fingerprint := _snapshot_fingerprint(snapshot, data["schema"])) is None:
+            return SQLiteQueryResult(reason_code="sqlite_snapshot_unavailable")
+        return _turn(_PLAN, data, _evidence_digest(bundle, data), fingerprint)
+
+    return _run_prepared(bundle, snapshot, body)
+
+
+def write_sql_prompt(
+    bundle: EvidenceBundle,
+    snapshot: Path,
+    plan: str,
+    *,
+    evidence_digest: str,
+    snapshot_fingerprint: str,
+    code_fields: Collection[str] = (),
+) -> SQLitePlanningPrompt | SQLiteQueryResult:
+    """Check the caller's plan reply and return the second turn.
+
+    Returns `reason_code` `evidence_changed` when the question, schema, retrieved notes or index
+    generation differ from the first turn's, `snapshot_changed` when the file changed since, and
+    `sqlite_snapshot_unavailable` when the file or its `-wal` file cannot be examined.
+    """
+
+    def body(
+        conn: sqlite3.Connection, data: dict[str, object], fields: _Fields
+    ) -> SQLitePlanningPrompt | SQLiteQueryResult:
+        if _evidence_digest(bundle, data) != evidence_digest:
+            return SQLiteQueryResult(reason_code="evidence_changed")
+        if (fingerprint := _snapshot_fingerprint(snapshot, data["schema"])) is None:
+            return SQLiteQueryResult(reason_code="sqlite_snapshot_unavailable")
+        if fingerprint != snapshot_fingerprint:
+            return SQLiteQueryResult(reason_code="snapshot_changed")
+        checked = _with_checked_plan(conn, fields, data, plan, code_fields)
+        return _turn(_WRITE, checked, evidence_digest, snapshot_fingerprint)
+
+    return _run_prepared(bundle, snapshot, body)
+
+
+def validate_sql_reply(
+    snapshot: Path, reply: str, *, snapshot_fingerprint: str, used_checked_plan: bool = False
+) -> SQLiteQueryResult:
+    """Validate the caller's second reply as `generate_sql_from_evidence` validates its generator's."""
     with ExitStack() as stack:
         try:
             conn = stack.enter_context(_open_snapshot(snapshot))
             with _snapshot_deadline(conn):
-                schema, fields = _catalog(conn)
-            notes, _ = _verify_rules(conn, bundle)
+                schema, _ = _catalog(conn)
         except (OSError, sqlite3.Error):
             return SQLiteQueryResult(reason_code="sqlite_snapshot_unavailable")
-        if not schema:
+        if (fingerprint := _snapshot_fingerprint(snapshot, schema)) is None:
             return SQLiteQueryResult(reason_code="sqlite_snapshot_unavailable")
-        if notes.decision != "answer":
-            return SQLiteQueryResult(reason_code=notes.reason_code)
-        notes = replace(notes, items=notes.items[:_MAX_NOTES])
-        data: dict[str, object] = {
-            "question": bundle.query,
-            "schema": schema,
-            "notes": [_compact_item_payload(item) for item in notes.items],
-        }
-        plan = _parse_plan(generator(_PLAN, EVIDENCE_OPEN + _encode(data) + EVIDENCE_CLOSE))
-        checked_plan = None
-        if plan is not None:
-            try:
-                with _snapshot_deadline(conn):
-                    checked_plan = _check_plan(conn, fields, plan, code_fields)
-            except sqlite3.Error:
-                checked_plan = None
-        if checked_plan is not None:
-            data["checked_plan"] = checked_plan
-        output = generator(_WRITE, EVIDENCE_OPEN + _encode(data) + EVIDENCE_CLOSE)
-        return _validate_sql(conn, output, "checked_plan" in data)
+        if fingerprint != snapshot_fingerprint:
+            return SQLiteQueryResult(reason_code="snapshot_changed", used_checked_plan=used_checked_plan)
+        return _validate_sql(conn, reply, used_checked_plan)
+
+
+def _trusted_failure(bundle: EvidenceBundle) -> SQLiteQueryResult | None:
+    if bundle.decision != "answer" or bundle.trust_state != "trusted" or bundle.stale or not bundle.calibrated:
+        return SQLiteQueryResult(reason_code=bundle.failure_code or bundle.reason_code or "insufficient_trusted_evidence")
+    return None
+
+
+def _prepare(conn: sqlite3.Connection, bundle: EvidenceBundle) -> tuple[dict[str, object], _Fields] | SQLiteQueryResult:
+    try:
+        with _snapshot_deadline(conn):
+            schema, fields = _catalog(conn)
+        notes, _ = _verify_rules(conn, bundle)
+    except (OSError, sqlite3.Error):
+        return SQLiteQueryResult(reason_code="sqlite_snapshot_unavailable")
+    if not schema:
+        return SQLiteQueryResult(reason_code="sqlite_snapshot_unavailable")
+    if notes.decision != "answer":
+        return SQLiteQueryResult(reason_code=notes.reason_code)
+    notes = replace(notes, items=notes.items[:_MAX_NOTES])
+    data: dict[str, object] = {
+        "question": bundle.query,
+        "schema": schema,
+        "notes": [_compact_item_payload(item) for item in notes.items],
+    }
+    return data, fields
+
+
+def _run_prepared(
+    bundle: EvidenceBundle,
+    snapshot: Path,
+    body: Callable[[sqlite3.Connection, dict[str, object], _Fields], _R],
+) -> _R | SQLiteQueryResult:
+    if (failure := _trusted_failure(bundle)) is not None:
+        return failure
+    with ExitStack() as stack:
+        try:
+            conn = stack.enter_context(_open_snapshot(snapshot))
+        except (OSError, sqlite3.Error):
+            return SQLiteQueryResult(reason_code="sqlite_snapshot_unavailable")
+        prepared = _prepare(conn, bundle)
+        if isinstance(prepared, SQLiteQueryResult):
+            return prepared
+        return body(conn, *prepared)
+
+
+def _message(data: dict[str, object]) -> str:
+    return EVIDENCE_OPEN + _encode(data) + EVIDENCE_CLOSE
+
+
+def _with_checked_plan(
+    conn: sqlite3.Connection, fields: _Fields, data: dict[str, object], raw_plan: str, code_fields: Collection[str]
+) -> dict[str, object]:
+    plan = _parse_plan(raw_plan)
+    if plan is None:
+        return data
+    try:
+        with _snapshot_deadline(conn):
+            checked_plan = _check_plan(conn, fields, plan, frozenset(_fold(name) for name in code_fields))
+    except sqlite3.Error:
+        return data
+    return {**data, "checked_plan": checked_plan}
+
+
+def _evidence_digest(bundle: EvidenceBundle, data: dict[str, object]) -> str:
+    retrieved = [_compact_item_payload(item) for item in bundle.items]
+    payload = {"question": data["question"], "schema": data["schema"], "retrieved": retrieved}
+    return sha256(f"{bundle.index_generation}\n{_encode(payload)}".encode()).hexdigest()
+
+
+def _snapshot_fingerprint(snapshot: Path, schema: object) -> str | None:
+    """Detects a change to the file between phases; it does not prove that two reads saw one state.
+
+    None when the file cannot be examined.
+    """
+    digest = sha256(json.dumps(schema).encode())
+    path = snapshot.resolve()
+    for part in (path, path.with_name(path.name + "-wal")):
+        try:
+            stat = part.stat()
+        except FileNotFoundError:
+            digest.update(b"absent;")
+            continue
+        except OSError:
+            return None
+        digest.update(f"{stat.st_size}:{stat.st_mtime_ns};".encode())
+    return digest.hexdigest()
+
+
+def _turn(system: str, data: dict[str, object], evidence_digest: str, fingerprint: str) -> SQLitePlanningPrompt:
+    return SQLitePlanningPrompt(system, _message(data), evidence_digest, fingerprint, "checked_plan" in data)

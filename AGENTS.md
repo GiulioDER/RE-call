@@ -52,10 +52,11 @@ evidence and archive, read [docs/REPOSITORY_MAP.md](docs/REPOSITORY_MAP.md).
 
 1. **A behavior change comes with a test proven red first.** Run it against the code before your
    fix, or with your fix reverted by hand, and see it fail in its own assertion; then run it green.
-   Record the test, the baseline or mutation and the failure in the test's docstring, as
-   `tests/test_comment_ratchet.py` does. **Write only a failure you saw.** If you could not run the
-   test red, write no red proof and say so in the pull request. Never take the red run with
-   `git stash`: every worktree of this clone shares one stash.
+   Record the mutation and the test nodes it fails as a row of `tests/red_proofs.toml`, and cite it
+   from the test's docstring as `red_proofs.toml#<id>`, as `tests/test_check_docs.py` does; CI
+   re-runs a row whenever the code it covers changes. **Write only a failure you saw.** If you
+   could not run the test red, write no red proof and say so in the pull request. Never take the
+   red run with `git stash`: every worktree of this clone shares one stash.
 2. **Add a `CHANGELOG.md` entry** under `## [Unreleased]`, in the section that fits (`### Added`,
    `### Changed`, `### Fixed`), saying what changed for a user and why.
 3. **Update the live document that describes the behavior, in the same change:** `docs/API.md` for
@@ -81,6 +82,7 @@ CI runs all of these, and the merge gate requires them:
 | Tests | `python -m pytest tests/ -q -n 3`, against the checkout's own database (`CLAUDE.md`) |
 | Documents | `python scripts/check_docs.py` |
 | Escape comments | `python scripts/check_comment_ratchet.py` |
+| Red proof ledger | `python scripts/red_proof_ledger.py check` and `python scripts/red_proof_ledger.py prose-ratchet` |
 | Public tree | `python scripts/check_public_tree.py` |
 | Feature map | `python tools/feature_map.py --check` |
 | Import graph | `python tools/architecture_map.py --check` |

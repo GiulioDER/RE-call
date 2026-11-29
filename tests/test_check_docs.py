@@ -7,29 +7,11 @@ never read; and a live file's dash count differs from its baseline in neither di
 mode caught: an agent reading a pointer to a file that moved, or a dated plan as current fact, with
 nothing in CI that notices.
 
-Red proof, 2026-11-29, on the remote test host: one mutation to ``scripts/check_docs.py`` per test, run alone with
-``python -B`` and restored; each failed at its own assertion, then all thirteen passed:
-
-- ``kind`` without the ``PREREGISTRATION`` name rule:
-  ``test_each_document_is_evidence_a_record_or_live`` (``'live' == 'evidence'``).
-- the ``#fragment`` kept on the target:
-  ``test_a_broken_relative_link_in_a_live_document_is_a_finding`` (``GONE.md#top`` reported).
-- links accepted from the repository root as well as from the document (the review finding that
-  replaced the first version's rule): ``test_a_link_resolves_from_its_document_not_from_the_root``.
-- the title alternative of ``LINK`` disabled with ``(?!)``:
-  ``test_a_link_with_a_title_angle_brackets_or_parentheses_is_read`` (``[] == [...]``).
-- links read before inline code is removed: ``test_a_link_inside_code_is_not_a_link``.
-- the tracked top-level name filter removed:
-  ``test_a_missing_path_under_a_tracked_top_level_name_is_a_finding`` (a ``.codex`` finding).
-- ``ALLOWED_MISSING`` ignored: ``test_an_allowlisted_prefix_is_not_a_finding``.
-- ``BANNER_LINES = 11``: ``test_a_record_needs_its_banner_within_ten_lines`` (``[] == [...]``).
-- evidence read like a live document: ``test_evidence_is_never_read``.
-- dashes counted inside inline code: ``test_dashes_in_code_are_not_counted`` (``4 == 3``).
-- the fall branch of ``ratchet`` removed: ``test_the_ratchet_fails_on_a_rise_and_on_a_fall``.
-- ``main`` returning 0 on a report:
-  ``test_the_command_fails_on_a_finding_and_passes_once_it_is_fixed`` (``0 == 1``).
-- documents read with ``errors="replace"``:
-  ``test_a_document_that_is_not_utf8_refuses_a_clean_verdict`` (``0 == 2``).
+Each test cites its row of the ledger in its docstring (``red_proofs.toml#check-docs-...``), except
+one: the title alternative of the module-level ``LINK`` pattern cannot be a
+row, because a row's anchor must sit inside a def. Red proof for it, 2026-11-29: ``LINK`` with that
+alternative disabled by ``(?!)`` made
+``test_a_link_with_a_title_angle_brackets_or_parentheses_is_read`` fail on ``[] == [...]``.
 """
 
 from __future__ import annotations
@@ -51,6 +33,7 @@ BANNER = "# Title\n\n> This is a record. True as of its date.\n"
 
 
 def test_each_document_is_evidence_a_record_or_live() -> None:
+    """red_proofs.toml#check-docs-preregistration-name-is-evidence"""
     assert check.kind("docs/preregistrations/2026-01-01-x.md") == "evidence"
     assert check.kind("benchmarks/agent_ab/PREREGISTRATION_SMOKE.md") == "evidence"
     assert check.kind("docs/FOO_DESIGN.md") == "record"
@@ -61,11 +44,13 @@ def test_each_document_is_evidence_a_record_or_live() -> None:
 
 
 def test_a_broken_relative_link_in_a_live_document_is_a_finding() -> None:
+    """red_proofs.toml#check-docs-link-fragment-dropped"""
     text = "[api](API.md#x) and [web](https://x.test/a.md) and [top](#top) and [gone](GONE.md#top)\n"
     assert check.findings("docs/README.md", text, TREE) == ["docs/README.md: broken link (GONE.md)"]
 
 
 def test_a_link_resolves_from_its_document_not_from_the_root() -> None:
+    """red_proofs.toml#check-docs-link-not-from-root"""
     assert check.findings("docs/README.md", "[root](docs/API.md)\n", TREE) == [
         "docs/README.md: broken link (docs/API.md)"
     ]
@@ -78,11 +63,13 @@ def test_a_link_with_a_title_angle_brackets_or_parentheses_is_read() -> None:
 
 
 def test_a_link_inside_code_is_not_a_link() -> None:
+    """red_proofs.toml#check-docs-link-inside-inline-code"""
     text = "Write `- [Title](file.md)` like this.\n\n```\n[x](missing.md)\n```\n"
     assert check.findings("docs/README.md", text, TREE) == []
 
 
 def test_a_missing_path_under_a_tracked_top_level_name_is_a_finding() -> None:
+    """red_proofs.toml#check-docs-path-outside-tracked-names"""
     text = "See `recall/index.py:12`, `docs/API.md`, `recall/gone.py`, `.codex/config.toml`.\n"
     assert check.findings("docs/README.md", text, TREE) == [
         "docs/README.md: names a path that does not exist (`recall/gone.py`)"
@@ -90,11 +77,13 @@ def test_a_missing_path_under_a_tracked_top_level_name_is_a_finding() -> None:
 
 
 def test_an_allowlisted_prefix_is_not_a_finding() -> None:
+    """red_proofs.toml#check-docs-allowlist-honoured"""
     tree = check.known_paths(["benchmarks/x.py", "docs/README.md"])
     assert check.findings("docs/README.md", "`benchmarks/locomo/run.py`\n", tree) == []
 
 
 def test_a_record_needs_its_banner_within_ten_lines() -> None:
+    """red_proofs.toml#check-docs-banner-within-ten-lines"""
     assert check.findings("docs/X_DESIGN.md", BANNER, TREE) == []
     late = "# Title\n" + "\n" * 9 + "> This is a record.\n"
     assert check.findings("docs/X_DESIGN.md", late, TREE) == [
@@ -103,14 +92,17 @@ def test_a_record_needs_its_banner_within_ten_lines() -> None:
 
 
 def test_evidence_is_never_read() -> None:
+    """red_proofs.toml#check-docs-evidence-never-read"""
     assert check.findings("results/FINDINGS.md", "[gone](GONE.md) `recall/gone.py`\n", TREE) == []
 
 
 def test_dashes_in_code_are_not_counted() -> None:
+    """red_proofs.toml#check-docs-dashes-outside-code"""
     assert check.dashes("one — two – three -- four\n`a — b`\n```\nc — d\n```\nx-y\n") == 3
 
 
 def test_the_ratchet_fails_on_a_rise_and_on_a_fall() -> None:
+    """red_proofs.toml#check-docs-ratchet-fails-on-fall"""
     assert check.ratchet({"a.md": 3, "b.md": 1}, {"a.md": 2, "b.md": 1, "c.md": 4}) == [
         "a.md: 3 dashes used as punctuation, baseline 2",
         "c.md: 0 dashes, below baseline 4; lower it with --write-baseline",
@@ -125,6 +117,7 @@ def _git(repo: Path, *args: str) -> None:
 def test_the_command_fails_on_a_finding_and_passes_once_it_is_fixed(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    """red_proofs.toml#check-docs-command-exit-on-finding"""
     _git(tmp_path, "init", "-q")
     (tmp_path / "README.md").write_text("See [gone](GONE.md). One — two.\n", encoding="utf-8")
     _git(tmp_path, "add", "README.md")
@@ -145,6 +138,7 @@ def test_the_command_fails_on_a_finding_and_passes_once_it_is_fixed(
 
 
 def test_a_document_that_is_not_utf8_refuses_a_clean_verdict(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """red_proofs.toml#check-docs-undecodable-refused"""
     _git(tmp_path, "init", "-q")
     (tmp_path / "README.md").write_bytes(b"caf\xe9\n")
     _git(tmp_path, "add", "README.md")

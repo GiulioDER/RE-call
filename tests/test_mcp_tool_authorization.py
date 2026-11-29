@@ -429,6 +429,36 @@ def test_a_tool_refuses_an_explicit_foreign_tenant(monkeypatch) -> None:
     assert registry.requested == []
 
 
+def test_a_read_tool_refuses_an_explicit_foreign_tenant(monkeypatch) -> None:
+    """The token's tenant binding is the only refusal on a read tool that takes a tenant.
+
+    `recall_ingest` above also meets a staging path guard, so without the binding it fails with
+    that guard's error instead. `recall_calibration_status` has no later guard: without the binding
+    it answers for the caller's own tenant and the foreign tenant argument is silently ignored.
+    Red proof: `red_proofs.toml#requested-tenant-binding-is-removed`.
+    """
+    registry = _Registry()
+    token = _Token([SCOPE_READ], {"tenant": _CALLER})
+    reached: list[str] = []
+
+    def _status(store):
+        reached.append(store.tenant)
+        return {}
+
+    setattr_on_server(monkeypatch, "calibration_status", _status)
+    with pytest.raises(PermissionError, match="scoped to tenant 'acme', not 'globex'"):
+        _invoke(
+            "recall_calibration_status",
+            _state(registry, _Limiter()),
+            token,
+            monkeypatch,
+            overrides={"tenant": _OTHER},
+        )
+
+    assert reached == []
+    assert registry.requested == []
+
+
 def _scope_advertised_by(tool) -> str:
     """The scope a tool's PUBLISHED annotations imply, independent of anything in this file.
 

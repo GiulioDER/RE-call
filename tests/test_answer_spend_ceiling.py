@@ -17,8 +17,8 @@ failed on the 31st call. Production symbols targeted: `OllamaAnswerProvider.__ca
 `resolve_answer_provider`.
 
 The transport is faked where the module calls it, `urllib.request.urlopen` for Ollama and
-`NO_REDIRECT_OPENER.open` for OpenRouter, so both clients run their real code and no request leaves the
-process.
+`NO_REDIRECT_OPENER.open` for OpenRouter, so both clients run their real code and no request
+leaves the process.
 """
 
 from __future__ import annotations
