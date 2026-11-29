@@ -11,7 +11,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version
 
 ## [Unreleased]
 
-## [0.17.0] (2026-11-27)
+## [0.17.0] (2026-11-29)
 
 RE-call 0.17.0 brings language models into RE-call in several places. Each is off by default and
 calls only a model and key you configure. The largest is the compiled graph: an evidence graph
