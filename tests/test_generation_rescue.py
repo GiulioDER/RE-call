@@ -363,6 +363,9 @@ class _CliManager:
     def collected_generation_ids(self) -> set[str]:
         return set()
 
+    def holds(self) -> dict[str, str]:
+        return {}
+
 
 def _args(command: str, **values: object) -> argparse.Namespace:
     values.setdefault("generation_cmd", command)

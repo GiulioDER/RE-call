@@ -98,6 +98,10 @@ _log = get_logger("generations")
 RESCUE_BUILT_EVENT = "atomic_rescue_built"
 #: The same for a compiled graph build (`recall.compiled_graph.service`), read by `compiled_graph_roots`.
 COMPILED_GRAPH_BUILT_EVENT = "compiled_graph_built"
+#: An operator's hold on one generation, and its release; the latest of the two per generation
+#: decides, so `gc` and `holds` read the same audit rows (`_holds`).
+GENERATION_HOLD_EVENT = "generation_hold"
+GENERATION_HOLD_RELEASED_EVENT = "generation_hold_released"
 
 DEFAULT_RETENTION_DAYS = 7
 DEFAULT_RETAIN_PREVIOUS = 2
@@ -2523,9 +2527,10 @@ class GenerationManager:
     ) -> tuple[str, ...]:
         """Delete, irreversibly, this tenant's retired and failed generations past retention.
 
-        The active and previous generations are never deleted. Retired generations are kept,
-        newest first, until `retain_previous` are held, and the previous generation counts toward
-        that number; failed generations get no such protection. Age is `retired_at`, else
+        The active and previous generations are never deleted, nor is one under an operator's
+        hold (`hold`), and a held one takes no `retain_previous` place. Retired generations are
+        kept, newest first, until `retain_previous` are held, and the previous generation counts
+        toward that number; failed generations get no such protection. Age is `retired_at`, else
         `created_at`, against `retention_days`. After the commit it retracts, for good, the facts
         whose memos no remaining generation holds (`retract_collected_facts`); a failed retraction
         sets `last_gc_facts_retracted` to -1 and the next gc completes it. Returns the deleted
@@ -2537,7 +2542,7 @@ class GenerationManager:
         cutoff = now - timedelta(days=retention_days)
         with self._connect() as conn, conn.transaction():
             state = self._lock_tenant_state(conn)
-            protected = {str(item) for item in (state or ()) if item}
+            protected = {str(item) for item in (state or ()) if item} | set(self._holds(conn))
             rows = conn.execute(
                 "SELECT generation_id, state, COALESCE(retired_at, created_at) AS age "
                 "FROM recall_generations WHERE tenant_id = %s "
@@ -2582,6 +2587,48 @@ class GenerationManager:
             _log.exception("retracting the facts of collected generations failed for %r", self.tenant_id)
             self.last_gc_facts_retracted = -1
         return tuple(delete)
+
+    def hold(self, generation_id: str, reason: str) -> None:
+        """Keep `generation_id` from every `gc`, whatever its age or rank, until `release_hold`.
+
+        Recorded in the audit trail under the tenant lock `gc` takes, so a hold outlives the
+        process, names its actor and reason, and cannot land between a gc's read and its delete.
+        Holding a held generation replaces its reason.
+        """
+        if not reason.strip():
+            raise ValueError("a hold must name its reason")
+        with self._connect() as conn, conn.transaction():
+            self._lock_tenant_state(conn)
+            self._require_generation(conn, generation_id)
+            self._audit(
+                conn, GENERATION_HOLD_EVENT, generation_id=generation_id, payload={"reason": reason}
+            )
+
+    def release_hold(self, generation_id: str) -> None:
+        """End the hold on `generation_id`; the next `gc` may collect it."""
+        with self._connect() as conn, conn.transaction():
+            self._lock_tenant_state(conn)
+            if generation_id not in self._holds(conn):
+                raise InvalidGenerationTransition(f"generation {generation_id!r} is not held")
+            self._audit(conn, GENERATION_HOLD_RELEASED_EVENT, generation_id=generation_id)
+
+    def holds(self) -> dict[str, str]:
+        """Every generation of this tenant under a hold, with the reason it was placed for."""
+        with self._connect() as conn:
+            return self._holds(conn)
+
+    def _holds(self, conn: psycopg.Connection) -> dict[str, str]:
+        rows = conn.execute(
+            "SELECT DISTINCT ON (generation_id) generation_id, event_type, payload->>'reason' "
+            "FROM recall_audit_events WHERE tenant_id = %s AND event_type IN (%s, %s) "
+            "ORDER BY generation_id, created_at DESC",
+            (self.tenant_id, GENERATION_HOLD_EVENT, GENERATION_HOLD_RELEASED_EVENT),
+        ).fetchall()
+        return {
+            str(generation_id): str(reason)
+            for generation_id, event_type, reason in rows
+            if event_type == GENERATION_HOLD_EVENT
+        }
 
     def collected_generation_ids(self) -> set[str]:
         """Every generation any gc of this tenant deleted, read from the audit trail.

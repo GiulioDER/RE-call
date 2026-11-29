@@ -1003,6 +1003,89 @@ def test_gc_retains_two_previous_active_generations_not_failed_builds(manager) -
     assert {record.generation_id for record in manager.list_generations()} == set(generations)
 
 
+def _promoted(manager, count: int) -> list[str]:
+    pipeline = _pipeline("model-a")
+    generations: list[str] = []
+    for ordinal in range(count):
+        data = f"revision {ordinal}".encode()
+        manifest = _manifest(manager.tenant_id, data, version=f"v{ordinal}")
+        generation = _ready(manager, manifest, pipeline, _reader(manifest, data), _Embedder(1))
+        manager.promote(generation, unsafe_development=True)
+        generations.append(generation)
+    return generations
+
+
+@requires_db
+def test_a_held_retired_generation_survives_gc_until_released(manager) -> None:
+    """A hold keeps a retired generation past both retention limits, and a release lets gc take it.
+
+    Red proof (2026-11-29): with `| set(self._holds(conn))` deleted from `GenerationManager.gc`,
+    this failed at `held not in collected`: the first gc collected the held generation, as the
+    2026-11-28 gc did to a generation an experiment had pinned. The gc runs on a fresh manager, so
+    the hold is read from the database, not from the instance that placed it.
+    """
+    held, unheld, _previous, _active = _promoted(manager, 4)
+    manager.hold(held, "pinned by an experiment")
+    later = datetime.now(timezone.utc) + timedelta(days=1)
+    restarted = GenerationManager(TEST_DSN, manager.tenant_id, actor="pytest", environment="test")
+
+    collected = restarted.gc(now=later, retention_days=0, retain_previous=0)
+
+    assert unheld in collected, "an unheld generation as old must go, or the limits did not bite"
+    assert held not in collected
+    assert restarted.holds() == {held: "pinned by an experiment"}
+
+    restarted.release_hold(held)
+    assert restarted.holds() == {}
+    with pytest.raises(InvalidGenerationTransition, match="not held"):
+        restarted.release_hold(held)
+    assert restarted.gc(now=later, retention_days=0, retain_previous=0) == (held,)
+
+
+@requires_db
+def test_a_held_generation_takes_no_retain_previous_place(manager) -> None:
+    """Holding an old generation must not push a newer retired one out of `retain_previous`.
+
+    Red proof (2026-11-29): with gc changed to count a held generation as kept
+    (`if generation_id in holds: kept_retired += 1; continue` in place of adding the holds to
+    `protected`), this failed at `assert collected == ()`: `oldest` was collected because the
+    held `newer` used the one retained place left after the previous generation.
+    """
+    oldest, newer, _previous, _active = _promoted(manager, 4)
+    manager.hold(newer, "kept for a comparison")
+
+    collected = manager.gc(
+        now=datetime.now(timezone.utc) + timedelta(days=1), retention_days=0, retain_previous=2
+    )
+
+    assert collected == ()
+    assert {oldest, newer} <= {record.generation_id for record in manager.list_generations()}
+
+
+@requires_db
+def test_generation_cli_places_shows_and_releases_a_hold(manager, capsys) -> None:
+    """`recall generation hold` and `release` reach the manager, and `list` and `gc` show the hold.
+
+    Red proof (2026-11-29): with the `held=` suffix removed from the `list` branch of
+    `recall.cli_commands.generation_cmd._cmd_generation`, this failed at the `list` assertion.
+    """
+    held, *_ = _promoted(manager, 3)
+    base = ["--serving-dsn", TEST_DSN, "--tenant", manager.tenant_id]
+
+    cli_main([*base, "generation", "hold", held, "--reason", "pinned by an experiment"])
+    assert f"held {held}" in capsys.readouterr().out
+    cli_main([*base, "generation", "list"])
+    assert f"{held} retired" in (listing := capsys.readouterr().out)
+    assert "held='pinned by an experiment'" in listing
+    cli_main([*base, "generation", "gc", "--retention-days", "0", "--retain-previous", "0"])
+    assert f"held, not collected: {held} (pinned by an experiment)" in capsys.readouterr().out
+
+    cli_main([*base, "generation", "release", held])
+    assert f"released {held}" in capsys.readouterr().out
+    with pytest.raises(SystemExit, match="not released"):
+        cli_main([*base, "generation", "release", held])
+
+
 @requires_db
 def test_promotion_is_explicitly_unsafe_and_unavailable_in_production(manager) -> None:
     data = b"ready generation"

@@ -166,6 +166,15 @@ def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     )
     p_rescue.add_argument("generation_id", nargs="?")
     generation_sub.add_parser("list", help="list immutable generation history")
+    p_hold = generation_sub.add_parser(
+        "hold", help="keep a generation from every gc until it is released"
+    )
+    p_hold.add_argument("generation_id")
+    p_hold.add_argument("--reason", required=True, help="recorded in the audit trail")
+    p_release = generation_sub.add_parser(
+        "release", help="end a generation's hold, so gc may collect it"
+    )
+    p_release.add_argument("generation_id")
     p_gc = generation_sub.add_parser("gc", help="collect expired retired generations")
     p_gc.add_argument("--retention-days", type=int, default=7)
     p_gc.add_argument("--retain-previous", type=int, default=2)
@@ -333,12 +342,28 @@ def _cmd_generation(args: argparse.Namespace) -> None:
         )
     manager = GenerationManager(args.dsn, args.tenant)
     if args.generation_cmd == "list":
+        holds = manager.holds()
         for generation in manager.list_generations():
+            held = generation.generation_id in holds
             print(
                 f"{generation.generation_id} {generation.state.value:<18} "
                 f"pipeline={generation.pipeline_fingerprint} "
                 f"corpus={generation.corpus_fingerprint}"
+                + (f" held={holds[generation.generation_id]!r}" if held else "")
             )
+        return
+    if args.generation_cmd == "hold":
+        manager.hold(args.generation_id, args.reason)
+        print(f"held {args.generation_id}; gc keeps it until `recall generation release`")
+        return
+    if args.generation_cmd == "release":
+        from recall.generation_types import InvalidGenerationTransition
+
+        try:
+            manager.release_hold(args.generation_id)
+        except InvalidGenerationTransition as exc:
+            raise SystemExit(f"not released: {exc}") from exc
+        print(f"released {args.generation_id}; the next gc may collect it")
         return
     if args.generation_cmd == "rescue":
         _cmd_rescue(args, manager)
@@ -374,6 +399,8 @@ def _cmd_generation(args: argparse.Namespace) -> None:
             retain_previous=args.retain_previous,
         )
         print(f"collected {len(collected)} generation(s): {', '.join(collected) or '(none)'}")
+        for generation_id, reason in sorted(manager.holds().items()):
+            print(f"held, not collected: {generation_id} ({reason})")
         from recall.atomic_rescue import AtomicRescueArtifactError
         from recall.generation_rescue import remove_artifacts
 
