@@ -1,6 +1,15 @@
 # Red proof ledger: design
 
-Status: draft for owner approval, 2026-11-28. Branch `claude/red-proof-ledger`.
+Status: approved by the owner 2026-11-28; implemented on branch `claude/red-proof-ledger`, 2026-11-29.
+
+Outcome of the safety core migration (goal 6), measured on CI 2026-11-29 with `discover`:
+17 of the 21 mutations failed their tests in an assertion and moved in as rows. Four were caught
+only by a second, independent guard, so their tests crashed instead of failing an assertion: three
+gained a focused test that asserts the removed guard directly, and one was dropped.
+`active-generation-retirement-is-removed-during-promotion` cannot be a row: the unique index
+`recall_generations_one_active_idx` makes `promote` raise and roll back before any wrong state
+exists, so that index, not a test, is what guards the removed block. The old runner counted all
+four as killed because it read any non-zero exit as red.
 
 ## Why
 
