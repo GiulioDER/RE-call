@@ -29,6 +29,9 @@ applied to `scripts/red_proof/select.py`, the exact test run, and the file resto
 - `test_an_empty_target_file_new_since_base_selects_its_row`: in `select_rows`, the clause
   `not _exists_at(root, merge_base, row.target)` replaced by `False`; fails at
   `assert ids == ["other"]` (got `[]`). An empty file has no hunk, so only this rule sees it.
+- `test_a_target_absent_at_the_merge_base_selects_its_row_though_base_has_it`: in `select_rows`,
+  `_exists_at(root, merge_base, row.target)` replaced by `_exists_at(root, base, row.target)`;
+  fails at `assert ids == ["other"]` (got `[]`).
 - `test_a_target_deleted_at_head_selects_its_row`: in `_symbol_edited`, the deleted-at-HEAD early
   `return True` replaced by `return False`; fails at `assert ids == ["alpha", "beta"]` (got `[]`).
   Without the early return the pre-fix code raised `RuntimeError` from `git show HEAD:...`.
@@ -227,6 +230,25 @@ def test_an_empty_target_file_new_since_base_selects_its_row(tmp_path: Path) -> 
     base = make_repo(tmp_path, ledger_text=ALPHA + other)
     write(tmp_path, "pkg/other.py", "")
     commit(tmp_path, "add the empty target the ledger already named")
+    ids, reason = selected_ids(tmp_path, base)
+    assert ids == ["other"]
+    assert reason == "changed"
+
+
+def test_a_target_absent_at_the_merge_base_selects_its_row_though_base_has_it(
+    tmp_path: Path,
+) -> None:
+    other = ALPHA.replace('id = "alpha"', 'id = "other"').replace("pkg/mod.py", "pkg/other.py")
+    ledger_text = ALPHA + BETA + other
+    make_repo(tmp_path)
+    git(tmp_path, "branch", "side")
+    write(tmp_path, "pkg/other.py", MODULE)
+    write(tmp_path, LEDGER, ledger_text)
+    base = commit(tmp_path, "base side adds the target and the row")
+    git(tmp_path, "checkout", "-q", "side")
+    write(tmp_path, "pkg/other.py", "")
+    write(tmp_path, LEDGER, ledger_text)
+    commit(tmp_path, "branch adds the target empty, with the same row")
     ids, reason = selected_ids(tmp_path, base)
     assert ids == ["other"]
     assert reason == "changed"
