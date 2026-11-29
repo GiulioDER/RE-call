@@ -56,6 +56,7 @@ from recall.support import (
     CalibrationCoverage,
     CoverageStatus,
     QuerySupport,
+    SupportMethod,
     SupportScope,
     SupportStatus,
     coverage_status,
@@ -390,7 +391,8 @@ def _evidence_bundle_from_dict(payload: Mapping[str, object]) -> EvidenceBundle:
         items=items,
         trust_state=trust_state,
         failure_code=_optional_str(payload.get("failure_code")),
-        query_support=_query_support_from_dict(_mapping(payload.get("query_support", {}))),
+        query_support=_query_support_from_dict(
+            _mapping(payload.get("query_support", {})), cited=bool(items)),
         calibration_coverage=_coverage_from_dict(_mapping(payload.get("calibration_coverage", {}))),
         cards=tuple(
             EvidenceCard(
@@ -432,14 +434,22 @@ def _evidence_bundle_from_dict(payload: Mapping[str, object]) -> EvidenceBundle:
     )
 
 
-def _query_support_from_dict(payload: Mapping[str, object]) -> QuerySupport:
+def _query_support_from_dict(payload: Mapping[str, object], *, cited: bool) -> QuerySupport:
     status = _checked_literal(payload.get("status", "not_checked"), get_args(SupportStatus), "query_support.status")
+    if status != "not_checked" and not cited:
+        raise EvidenceValidationError(
+            "query_support judged no evidence: a bundle with no items is not_checked")
     scope = _checked_literal(
         payload.get("scope", "returned_evidence"), get_args(SupportScope), "query_support.scope",
     )
-    if payload.get("method") is not None:
-        raise EvidenceValidationError("query_support.method must be null")
-    return QuerySupport(status=status, scope=scope)
+    method = payload.get("method")
+    if method is not None:
+        method = _checked_literal(method, get_args(SupportMethod), "query_support.method")
+    model = _optional_str(payload.get("model"))
+    try:
+        return QuerySupport(status=status, scope=scope, method=method, model=model)
+    except ValueError as exc:
+        raise EvidenceValidationError(str(exc)) from None
 
 
 def _coverage_from_dict(payload: Mapping[str, object]) -> CalibrationCoverage:

@@ -27,6 +27,7 @@ import threading
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
+from recall.answerability import resolve_answerability_judge
 from recall.calibration import Calibration
 from recall.embeddings import Embedder
 from recall.generation_store import GenerationStore
@@ -112,6 +113,9 @@ class RecallAgentMemory:
         # configuration it thought it had stated in full.
         env = dict(os.environ if env is None else env)
         self._env = env
+        # Refused here, as the MCP server refuses it at startup: resolved inside a search, a bad
+        # judge setting would escape `_retrieve` as a raw ValueError after the retrieval ran.
+        resolve_answerability_judge(env)
         self._dsn = resolve_dsn(env, dsn)
         # Held unresolved until first use: constructing an embedder loads an ONNX model (fastembed)
         # or makes a blocking probe request (voyage), and a host naturally builds this object on

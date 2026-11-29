@@ -311,8 +311,12 @@ def _register_search_tools(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
         a present-state answer and do not expand `evidence.citable`.
 
         Citable passages passed retrieval trust checks; this does not establish that they
-        answer the question. `query_support` reports semantic checking separately and is
-        `not_checked` here. Establish support for each claim before answering.
+        answer the question. `query_support` reports semantic checking separately: it is
+        `not_checked` unless the server runs the opt-in answerability judge and search evidence is
+        on; the judge's verdict is `stated` or `not_stated` (`failed` or `unparsed` when it gave
+        none). A verdict is one
+        model's advisory view of all the evidence, not a check of any claim: whatever it says,
+        establish support for each claim before answering.
         `calibration_coverage` reports synthetic near-miss diagnostics for the served
         calibration; missing measurements are unmeasured, not a successful check.
 
@@ -340,9 +344,10 @@ def _register_search_tools(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
         Returns:
             JSON with abstention, calibration status and ID, tenant/generation/pipeline/corpus/
             query-set identities, freshness, advice, hits carrying provenance and verdicts, the
-            citable `evidence` (decision, reason_code, citable chunk_ids; absent when the server
-            runs with RECALL_SEARCH_EVIDENCE=off), plus per-stage timings, `total_ms`,
-            `latency_budget_ms` (null when no budget is enforced) and `budget_exceeded`.
+            citable `evidence` (decision, reason_code, citable chunk_ids; absent, and `query_support`
+            `not_checked`, when the server runs with RECALL_SEARCH_EVIDENCE=off), plus per-stage
+            timings, `total_ms`, `latency_budget_ms` (null when no budget is enforced) and
+            `budget_exceeded`.
 
         Raises:
             RetrievalOverloaded: the process has no capacity to begin this retrieval within its
@@ -424,8 +429,11 @@ def _register_search_tools(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
         back rather than consumed.
 
         Citable passages passed retrieval trust checks; this does not establish that they
-        answer the question. `query_support` reports semantic checking separately and is
-        `not_checked` here. Establish support for each claim before answering.
+        answer the question. `query_support` reports semantic checking separately: it is
+        `not_checked` unless the server runs the opt-in answerability judge, whose verdict is
+        `stated` or `not_stated` (`failed` or `unparsed` when it gave none). A verdict is one
+        model's advisory view of all the evidence, not a check of any claim: whatever it says,
+        establish support for each claim before answering.
         `calibration_coverage` reports synthetic near-miss diagnostics for the served
         calibration; missing measurements are unmeasured, not a successful check.
 
