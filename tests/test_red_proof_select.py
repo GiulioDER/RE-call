@@ -20,10 +20,10 @@ applied to `scripts/red_proof/select.py`, the exact test run, and the file resto
   removed; fails at `assert ids == ["alpha", "beta"]` (got `[]`).
 - `test_a_change_under_the_runner_directory_selects_every_row`: the `RUNNER_DIRECTORY` clause of
   `_runs_everything` removed; fails at `assert ids == ["alpha", "beta"]` (got `[]`).
-- `test_an_unreadableledger_at_base_selects_every_row`: in `select_rows`, the reason
+- `test_an_unreadable_ledger_at_base_selects_every_row`: in `select_rows`, the reason
   `ALL_UNREADABLE` replaced by `"changed"`; fails at
   `assert reason == "all: ledger at base unreadable"`.
-- `test_a_missingledger_at_base_selects_every_row`: in `ledger_at_base`, a missing ledger
+- `test_a_missing_ledger_at_base_selects_every_row`: in `ledger_at_base`, a missing ledger
   returning `{}` replaced by returning the current rows; fails at `assert ids == ["alpha", "beta"]`
   (got `[]`).
 - `test_an_empty_target_file_new_since_base_selects_its_row`: in `select_rows`, the clause
@@ -37,9 +37,9 @@ applied to `scripts/red_proof/select.py`, the exact test run, and the file resto
   Without the early return the pre-fix code raised `RuntimeError` from `git show HEAD:...`.
 - `test_a_test_file_with_a_space_in_its_path_selects_its_row`: in `select_rows`, the NUL split of
   `git diff --name-only -z` replaced by `.split()`; fails at `assert ids == ["spaced"]`.
-- `test_a_non_utf8_target_does_not_stop_the_selection`: in `_git`, `errors="replace"` replaced by
+- `test_a_non_utf8_target_does_not_stop_the_selection`: in `git`, `errors="replace"` replaced by
   `errors="strict"`; the test fails with `TypeError: expected string or bytes-like object, got
-  'NoneType'` after the reader thread's `UnicodeDecodeError` (0xe9) leaves `_git` stdout empty. That
+  'NoneType'` after the reader thread's `UnicodeDecodeError` (0xe9) leaves `git` stdout empty. That
   is an exception from the production call, not an assertion: the defect is the crash itself.
 - `test_changed_lines_reads_added_modified_and_deleted_hunks` shares the `count == 0` mutation with
   the deletion test and fails at its `==` assertion on the returned set.
@@ -216,7 +216,7 @@ def test_a_change_under_the_runner_directory_selects_every_row(tmp_path: Path) -
     assert reason == "all: runner or conftest changed"
 
 
-def test_an_unreadableledger_at_base_selects_every_row(tmp_path: Path) -> None:
+def test_an_unreadable_ledger_at_base_selects_every_row(tmp_path: Path) -> None:
     base = make_repo(tmp_path, ledger_text="[[proof]\nnot toml")
     write(tmp_path, LEDGER, ALPHA + BETA)
     commit(tmp_path, "repair the ledger")
@@ -285,7 +285,7 @@ def test_a_non_utf8_target_does_not_stop_the_selection(tmp_path: Path) -> None:
     assert reason == "changed"
 
 
-def test_a_missingledger_at_base_selects_every_row(tmp_path: Path) -> None:
+def test_a_missing_ledger_at_base_selects_every_row(tmp_path: Path) -> None:
     base = make_repo(tmp_path, ledger_text=None)
     write(tmp_path, LEDGER, ALPHA + BETA)
     commit(tmp_path, "add the ledger")

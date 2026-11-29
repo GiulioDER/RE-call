@@ -20,7 +20,7 @@ from pathlib import Path
 from scripts.red_proof.classify import Status
 from scripts.red_proof.rows import Row
 from scripts.red_proof.run import RowResult, run_rows
-from scripts.red_proof.select import _git, _git_ok, ledger_at_base, merge_base
+from scripts.red_proof.select import git, git_ok, ledger_at_base, merge_base
 
 RECHECKED = (Status.STALE, Status.SURVIVED, Status.INCONCLUSIVE)
 
@@ -51,14 +51,16 @@ def recheck_on_base(
     ]
     if not candidates:
         return list(failed)
-    with tempfile.TemporaryDirectory(prefix="red-proof-base-") as parent:
-        checkout = Path(parent) / "base"
-        _git_ok(root, "worktree", "add", "--detach", str(checkout), commit)
-        try:
-            on_base = {r.row_id: r for r in run_rows(candidates, checkout, env=env)}
-        finally:
-            _git(root, "worktree", "remove", "--force", str(checkout))
-            _git(root, "worktree", "prune")
+    try:
+        with tempfile.TemporaryDirectory(prefix="red-proof-base-") as parent:
+            checkout = Path(parent) / "base"
+            git_ok(root, "worktree", "add", "--detach", str(checkout), commit)
+            try:
+                on_base = {r.row_id: r for r in run_rows(candidates, checkout, env=env)}
+            finally:
+                git(root, "worktree", "remove", "--force", str(checkout))
+    finally:
+        git(root, "worktree", "prune")
     return [
         _broken_on_base(result, commit, on_base[result.row_id])
         if result.row_id in on_base and on_base[result.row_id].status is not Status.KILLED

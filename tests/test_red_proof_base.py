@@ -19,6 +19,9 @@ test run, and the file restored:
   `base_rows.get(result.row_id) == by_id[result.row_id]`, extended with `or True`; both fail at
   `assert result.status is Status.SURVIVED` (got BROKEN_ON_BASE), because the unchanged fixture
   sources make the row survive on the base as well.
+- `test_a_stale_row_that_the_base_kills_keeps_its_stale_result` (fix round 1): the
+  `is not Status.KILLED` condition replaced by `True`; fails at
+  `assert (result.status, result.reason) == (STALE, "anchor found 0 times")` (got BROKEN_ON_BASE).
 - `test_the_base_worktree_is_removed`: the `finally` block's `worktree remove` and `prune` calls
   deleted; fails at `assert listed == [repo.resolve()]` (the temporary worktree is still listed).
 - `test_the_base_worktree_is_removed_when_the_run_raises`: the same mutation; fails at the same
@@ -31,6 +34,7 @@ from __future__ import annotations
 
 import shutil
 import subprocess
+from collections.abc import Mapping
 from pathlib import Path
 
 import pytest
@@ -89,8 +93,10 @@ def _worktrees(repo: Path) -> list[Path]:
     ]
 
 
-def _recheck(repo: Path, base: str, failed: list[RowResult], **kwargs: object) -> list[RowResult]:
-    return recheck_on_base(failed, _rows(repo), base, repo, repo / LEDGER, **kwargs)  # type: ignore[arg-type]  # kwargs is only ever env
+def _recheck(
+    repo: Path, base: str, failed: list[RowResult], env: Mapping[str, str] | None = None
+) -> list[RowResult]:
+    return recheck_on_base(failed, _rows(repo), base, repo, repo / LEDGER, env=env)
 
 
 def test_a_row_failing_on_both_sides_is_broken_on_base(tmp_path: Path) -> None:
@@ -109,6 +115,16 @@ def test_a_row_failing_only_on_the_branch_keeps_its_failure(tmp_path: Path) -> N
     _commit(repo, "branch weakens the check")
     [result] = _recheck(repo, base, [_failed("kills", Status.SURVIVED)], env=NO_PLUGINS)
     assert (result.status, result.reason) == (Status.SURVIVED, "failed on the branch")
+
+
+def test_a_stale_row_that_the_base_kills_keeps_its_stale_result(tmp_path: Path) -> None:
+    repo, base = _repo(tmp_path)
+    calc = repo / "pkg" / "calc.py"
+    calc.write_bytes(calc.read_bytes().replace(b"return a + b", b"return a + b  "))
+    _commit(repo, "branch trims nothing but moves the anchor")
+    stale = RowResult("kills", Status.STALE, "anchor found 0 times", 0.0, "")
+    [result] = _recheck(repo, base, [stale], env=NO_PLUGINS)
+    assert (result.status, result.reason) == (Status.STALE, "anchor found 0 times")
 
 
 def test_a_row_new_in_the_branch_is_never_broken_on_base(tmp_path: Path) -> None:

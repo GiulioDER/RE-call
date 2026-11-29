@@ -39,7 +39,7 @@ def changed_lines(diff_text: str) -> set[int]:
     return lines
 
 
-def _git(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
+def git(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         ["git", "-C", str(root), *args],
         capture_output=True,
@@ -50,8 +50,8 @@ def _git(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
     )
 
 
-def _git_ok(root: Path, *args: str) -> str:
-    result = _git(root, *args)
+def git_ok(root: Path, *args: str) -> str:
+    result = git(root, *args)
     if result.returncode != 0:
         raise RuntimeError(f"git {' '.join(args)} failed: {result.stderr.strip()}")
     return result.stdout
@@ -67,13 +67,13 @@ def _runs_everything(changed_files: set[str]) -> bool:
 
 
 def _exists_at(root: Path, revision: str, path: str) -> bool:
-    return _git(root, "cat-file", "-e", f"{revision}:{path}").returncode == 0
+    return git(root, "cat-file", "-e", f"{revision}:{path}").returncode == 0
 
 
 def ledger_at_base(root: Path, base: str, ledger: Path) -> dict[str, Row] | None:
     """Rows of the ledger at the base by id; empty when it did not exist, None when unreadable."""
     relative = ledger.resolve().relative_to(root.resolve()).as_posix()
-    shown = _git(root, "show", f"{base}:{relative}")
+    shown = git(root, "show", f"{base}:{relative}")
     if shown.returncode != 0:
         return {}
     try:
@@ -83,17 +83,17 @@ def ledger_at_base(root: Path, base: str, ledger: Path) -> dict[str, Row] | None
 
 
 def merge_base(root: Path, base: str) -> str:
-    return _git_ok(root, "merge-base", base, "HEAD").strip()
+    return git_ok(root, "merge-base", base, "HEAD").strip()
 
 
 def _symbol_edited(row: Row, base: str, root: Path) -> bool:
     if not _exists_at(root, "HEAD", row.target):
         return True
-    diff = _git_ok(root, "diff", "-U0", f"{base}...HEAD", "--", row.target)
+    diff = git_ok(root, "diff", "-U0", f"{base}...HEAD", "--", row.target)
     lines = changed_lines(diff)
     if not lines:
         return False
-    source = _git_ok(root, "show", f"HEAD:{row.target}")
+    source = git_ok(root, "show", f"HEAD:{row.target}")
     try:
         span = symbol_span(source, row.symbol)
     except (SyntaxError, ValueError):
@@ -102,7 +102,7 @@ def _symbol_edited(row: Row, base: str, root: Path) -> bool:
 
 
 def select_rows(rows: list[Row], base: str, root: Path, ledger: Path) -> tuple[list[Row], str]:
-    names = _git_ok(root, "diff", "--name-only", "-z", f"{base}...HEAD")
+    names = git_ok(root, "diff", "--name-only", "-z", f"{base}...HEAD")
     changed_files = {name for name in names.split("\0") if name}
     if _runs_everything(changed_files):
         return list(rows), ALL_CHANGED
