@@ -13,16 +13,20 @@
 - [ ] `ruff check .` passes
 - [ ] The complete CI test suite passes against a real pgvector database, including its coverage
       threshold. The merge gate must be required; a targeted audit job is not sufficient.
-- [ ] `pytest -v` passes against a real pgvector database (`docker compose up -d --wait` — no mock
-      DB in this project)
+- [ ] `pytest -v` passes against this checkout's own pgvector database
+      (`eval "$(scripts/session-db.sh up)"`; there is no mock DB, and the suite drops tables, so never
+      point it at the shared `docker compose` container)
 - [ ] If a dependency changed: `uv lock` was run and the updated `uv.lock` is included (CI runs
       `uv lock --check` as a hard gate)
 - [ ] New behavior has a test that was proven red against the pre-fix implementation or a deliberate
       plausible mutation, then green against this change. The red state is an assertion failure, not
       `ImportError`, collection, fixture setup, timeout, network, or an uncollected test. The PR
-      records the test node ID, baseline or mutation, targeted production symbol, and failure reason.
+      records the test node ID, baseline or mutation, targeted production symbol, and failure reason,
+      and only a failure that was actually observed: a test that could not be run red says so here
       The test asserts the actual invariant, not a value a shortcut fix could also satisfy (see the
       README's "Engineering" section for examples from this repo)
+- [ ] `CHANGELOG.md` has an entry under `## [Unreleased]`, and the live document that describes the
+      changed behavior is updated (see the standard in `AGENTS.md`)
 - [ ] If this changes a published number (README claims table, `results/FINDINGS.md`,
       `docs/WRITEUP.md`) — the doc is updated in this PR, not left to drift
 - [ ] If this changes calibration, retrieval quality, or the trust layer — `make eval` was re-run

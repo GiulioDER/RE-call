@@ -1,5 +1,8 @@
 # Embedding and Reranker Model Landscape for Retrieval Quality
 
+> This is a record. It was true as of its own date and is not kept in step with the code; for what
+> ships now, read the code and `docs/FEATURE_MAP.md`.
+
 This is a September 2026 research snapshot. Its model shortlist, proposed experiments, provider
 limits, and comparisons describe that period, not the current product defaults. For supported
 configuration, use [operating modes](../OPERATING_MODES.md) and the

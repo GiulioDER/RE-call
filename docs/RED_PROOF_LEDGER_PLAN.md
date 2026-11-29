@@ -1,5 +1,8 @@
 # Red proof ledger implementation plan
 
+> This is a record. It was true as of its own date and is not kept in step with the code; for what
+> ships now, read the code and `docs/FEATURE_MAP.md`.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Every recorded red proof is re-run by a required CI job whenever the code it covers changes, and counts as killed only when its listed tests fail in an assertion.

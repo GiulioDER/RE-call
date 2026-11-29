@@ -1,5 +1,8 @@
 # Persistent extraction cache
 
+> This is a record, retired to the archive. It was true as of its own date and is not kept in step
+> with the code; for what ships now, read the code and `docs/FEATURE_MAP.md`.
+
 Status: design, approved 2026-08-12. Implements `--cache PATH` for `recall extract run`.
 
 ## Why this exists

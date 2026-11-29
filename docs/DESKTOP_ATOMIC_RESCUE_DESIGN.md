@@ -1,5 +1,8 @@
 # Atomic rescue on desktop installs (the Docker stack)
 
+> This is a record. It was true as of its own date and is not kept in step with the code; for what
+> ships now, read the code and `docs/FEATURE_MAP.md`.
+
 Status: approved by the owner on 2026-11-17; built in PR 1339.
 
 ## Why

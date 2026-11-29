@@ -1,5 +1,8 @@
 # Truth extraction and reviewed rewrites: design, and the consolidation it starts from
 
+> This is a record. It was true as of its own date and is not kept in step with the code; for what
+> ships now, read the code and `docs/FEATURE_MAP.md`.
+
 Status: **design approved, not yet implemented.** The unusual part of this document is its
 starting point. The feature described here has already been built three times, on three branches,
 none merged. The first deliverable is therefore not code but a decision about which of the three

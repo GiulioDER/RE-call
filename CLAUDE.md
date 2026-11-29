@@ -5,6 +5,11 @@ paid for in lost work. The maintainer's own operating rules (their hosts, their 
 their research workflow) live in a `CLAUDE.local.md` outside this repository and load alongside
 this file on their machine only.
 
+@AGENTS.md
+
+[AGENTS.md](AGENTS.md), imported above, is the map and the standard a change must meet: where
+things live, the three kinds of document, and the gates CI runs.
+
 ## Research records stay out of this repository
 
 Pre-registrations, run traces and experiment write-ups are kept in the maintainer's private
@@ -90,7 +95,9 @@ or a deliberate plausible mutation of the production code. It must fail in the i
 not through `ImportError`, collection, fixture setup, timeout, network, or an uncollected test. Then
 restore the implementation and run that exact test green. Record the test node ID, the mutation or
 baseline, the production symbol or line targeted, and the failure reason in the test docstring or
-pull request. A test that has only been seen green is not regression evidence.
+pull request. A test that has only been seen green is not regression evidence. Write only a
+failure you saw: if you could not run the test red, record no red proof and say so in the pull
+request.
 
 The proof goes into `tests/red_proofs.toml` as a row, and the test docstring cites it as
 `red_proofs.toml#<id>`. `python scripts/red_proof_ledger.py check` validates the ledger;

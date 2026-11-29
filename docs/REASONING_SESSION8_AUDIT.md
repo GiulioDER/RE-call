@@ -1,5 +1,8 @@
 # Reasoning Session 8 Audit
 
+> This is a record. It was true as of its own date and is not kept in step with the code; for what
+> ships now, read the code and `docs/FEATURE_MAP.md`.
+
 Date: 2026-08-10
 
 Base revision: `bfc2739294f8fecac9535df4605702112eb84395`

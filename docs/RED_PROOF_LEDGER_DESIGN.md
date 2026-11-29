@@ -1,5 +1,8 @@
 # Red proof ledger: design
 
+> This is a record. It was true as of its own date and is not kept in step with the code; for what
+> ships now, read the code and `docs/FEATURE_MAP.md`.
+
 Status: approved by the owner 2026-11-28; implemented on branch `claude/red-proof-ledger`, 2026-11-29.
 
 Outcome of the safety core migration (goal 6), measured on CI 2026-11-29 with `discover`:

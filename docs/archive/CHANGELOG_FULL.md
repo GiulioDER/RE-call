@@ -1,5 +1,8 @@
 # Changelog
 
+> This is a record, retired to the archive. It was true as of its own date and is not kept in step
+> with the code; for what ships now, read the code and `docs/FEATURE_MAP.md`.
+
 All notable changes to this project are documented here. Format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning is pre-1.0 `0.MINOR.PATCH`, so
 a minor bump may still break schema or API. Dates are commit dates from `git log`, not release-tag

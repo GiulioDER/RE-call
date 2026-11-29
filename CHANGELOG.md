@@ -1,5 +1,8 @@
 # Changelog
 
+> This is a record. Each entry is true as of its release and is not revised afterwards; the code
+> and the live documents describe what ships now.
+
 This file keeps the release surface short. The full historical changelog lives at
 [docs/archive/CHANGELOG_FULL.md](docs/archive/CHANGELOG_FULL.md).
 
@@ -80,6 +83,15 @@ memo surface on PostgreSQL.
   each node fails in an assertion, never through an import, collection, fixture or timeout
   failure; a nightly job runs every row. `python scripts/red_proof_ledger.py check` validates the
   ledger. See [CONTRIBUTING.md](CONTRIBUTING.md).
+* For contributors and agents, a documentation contract. `AGENTS.md` now states where things
+  live, the three kinds of document (live, record, evidence) and the standard a change must meet,
+  and `CLAUDE.md` imports it. `scripts/check_docs.py`, a new required CI job, fails a live document
+  with a broken relative link or a backticked repository path that does not exist, a record
+  without its "This is a record" banner, and a live document whose count of dashes used as
+  punctuation differs from `scripts/doc_check_baseline.json`. The pull request template no longer
+  points the suite at the shared `docker compose` database, which the suite would drop tables in.
+  `docs/DOCUMENT_BUNDLE_DESIGN.md` was a diverged second copy of an archived record; its
+  correction now lives in `docs/archive/DOCUMENT_BUNDLE_DESIGN.md`, the only copy.
 * Opt-in exact Jira issue routing: with `RECALL_JIRA_EXACT_ID_BASE_URL` (and, for a generation
   built from Jira exports, `RECALL_JIRA_EXACT_ID_SOURCE_PREFIX`), a query naming one unambiguous
   Jira key, with a source policy and caller context, first searches that issue's source on the
