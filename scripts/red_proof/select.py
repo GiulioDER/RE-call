@@ -45,6 +45,7 @@ def _git(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
         capture_output=True,
         text=True,
         encoding="utf-8",
+        errors="replace",
         check=False,
     )
 
@@ -82,6 +83,8 @@ def _ledger_at_base(root: Path, base: str, ledger: Path) -> dict[str, Row] | Non
 
 
 def _symbol_edited(row: Row, base: str, root: Path) -> bool:
+    if not _exists_at(root, "HEAD", row.target):
+        return True
     diff = _git_ok(root, "diff", "-U0", f"{base}...HEAD", "--", row.target)
     lines = changed_lines(diff)
     if not lines:
@@ -95,17 +98,19 @@ def _symbol_edited(row: Row, base: str, root: Path) -> bool:
 
 
 def select_rows(rows: list[Row], base: str, root: Path, ledger: Path) -> tuple[list[Row], str]:
-    changed_files = set(_git_ok(root, "diff", "--name-only", f"{base}...HEAD").split())
+    names = _git_ok(root, "diff", "--name-only", "-z", f"{base}...HEAD")
+    changed_files = {name for name in names.split("\0") if name}
     if _runs_everything(changed_files):
         return list(rows), ALL_CHANGED
     base_rows = _ledger_at_base(root, base, ledger)
     if base_rows is None:
         return list(rows), ALL_UNREADABLE
+    merge_base = _git_ok(root, "merge-base", base, "HEAD").strip()
     selected = [
         row
         for row in rows
         if base_rows.get(row.id) != row
-        or not _exists_at(root, base, row.target)
+        or not _exists_at(root, merge_base, row.target)
         or any(test.split("::", 1)[0] in changed_files for test in row.tests)
         or (row.target in changed_files and _symbol_edited(row, base, root))
     ]

@@ -26,9 +26,18 @@ applied to `scripts/red_proof/select.py`, the exact test run, and the file resto
 - `test_a_missing_ledger_at_base_selects_every_row`: in `_ledger_at_base`, a missing ledger
   returning `{}` replaced by returning the current rows; fails at `assert ids == ["alpha", "beta"]`
   (got `[]`).
-- `test_a_target_file_new_since_base_selects_its_row`: a nonbehavioural control, no red proof. A
-  target that did not exist at base has every symbol line added, so the line rule selects the row
-  without the `_exists_at` check; no mutation of that check can fail the test.
+- `test_an_empty_target_file_new_since_base_selects_its_row`: in `select_rows`, the clause
+  `not _exists_at(root, merge_base, row.target)` replaced by `False`; fails at
+  `assert ids == ["other"]` (got `[]`). An empty file has no hunk, so only this rule sees it.
+- `test_a_target_deleted_at_head_selects_its_row`: in `_symbol_edited`, the deleted-at-HEAD early
+  `return True` replaced by `return False`; fails at `assert ids == ["alpha", "beta"]` (got `[]`).
+  Without the early return the pre-fix code raised `RuntimeError` from `git show HEAD:...`.
+- `test_a_test_file_with_a_space_in_its_path_selects_its_row`: in `select_rows`, the NUL split of
+  `git diff --name-only -z` replaced by `.split()`; fails at `assert ids == ["spaced"]`.
+- `test_a_non_utf8_target_does_not_stop_the_selection`: in `_git`, `errors="replace"` replaced by
+  `errors="strict"`; the test fails with `TypeError: expected string or bytes-like object, got
+  'NoneType'` after the reader thread's `UnicodeDecodeError` (0xe9) leaves `_git` stdout empty. That
+  is an exception from the production call, not an assertion: the defect is the crash itself.
 - `test_changed_lines_reads_added_modified_and_deleted_hunks` shares the `count == 0` mutation with
   the deletion test and fails at its `==` assertion on the returned set.
 """
@@ -213,13 +222,44 @@ def test_an_unreadable_ledger_at_base_selects_every_row(tmp_path: Path) -> None:
     assert reason == "all: ledger at base unreadable"
 
 
-def test_a_target_file_new_since_base_selects_its_row(tmp_path: Path) -> None:
+def test_an_empty_target_file_new_since_base_selects_its_row(tmp_path: Path) -> None:
     other = ALPHA.replace('id = "alpha"', 'id = "other"').replace("pkg/mod.py", "pkg/other.py")
     base = make_repo(tmp_path, ledger_text=ALPHA + other)
-    write(tmp_path, "pkg/other.py", MODULE)
-    commit(tmp_path, "add the target the ledger already named")
+    write(tmp_path, "pkg/other.py", "")
+    commit(tmp_path, "add the empty target the ledger already named")
     ids, reason = selected_ids(tmp_path, base)
     assert ids == ["other"]
+    assert reason == "changed"
+
+
+def test_a_target_deleted_at_head_selects_its_row(tmp_path: Path) -> None:
+    base = make_repo(tmp_path)
+    (tmp_path / "pkg" / "mod.py").unlink()
+    commit(tmp_path, "delete the target")
+    ids, reason = selected_ids(tmp_path, base)
+    assert ids == ["alpha", "beta"]
+    assert reason == "changed"
+
+
+def test_a_test_file_with_a_space_in_its_path_selects_its_row(tmp_path: Path) -> None:
+    spaced = BETA.replace('id = "beta"', 'id = "spaced"').replace(
+        "tests/test_beta.py::test_beta", "tests/with space/test_s.py::test_s"
+    )
+    base = make_repo(tmp_path, ledger_text=ALPHA + spaced)
+    write(tmp_path, "tests/with space/test_s.py", "def test_s():\n    pass\n")
+    commit(tmp_path, "add the test file")
+    ids, reason = selected_ids(tmp_path, base)
+    assert ids == ["spaced"]
+    assert reason == "changed"
+
+
+def test_a_non_utf8_target_does_not_stop_the_selection(tmp_path: Path) -> None:
+    base = make_repo(tmp_path)
+    edited = MODULE.replace("first = 1", "first = 5  # caf\xe9")
+    (tmp_path / "pkg" / "mod.py").write_bytes(edited.encode("latin-1"))
+    commit(tmp_path, "edit alpha with a latin-1 byte")
+    ids, reason = selected_ids(tmp_path, base)
+    assert ids == ["alpha"]
     assert reason == "changed"
 
 

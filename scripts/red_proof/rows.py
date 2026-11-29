@@ -170,5 +170,10 @@ def validate(rows: list[Row], root: Path, *, allow_files: bool = False) -> list[
                 for test in row.tests
                 if "::" not in test
             )
+        problems.extend(
+            f"{row.id}: {test} has a backslash in its file part, use / separators"
+            for test in row.tests
+            if "\\" in test.split("::", 1)[0]
+        )
         problems.extend(_anchor_problems(row, root))
     return problems

@@ -145,6 +145,17 @@ def test_a_bare_test_file_is_refused(root: Path) -> None:
     assert any("node ID" in p for p in problems)
 
 
+def test_a_test_node_with_a_backslash_in_its_file_is_refused(root: Path) -> None:
+    """Red proof: in `validate`, the backslash check `"\\\\" in ...` replaced by `False`; fails at
+    the `any(...)` assertion because no problem names the row."""
+    problems = _problems(root, tests='["tests\\\\test_a.py::test_one"]')
+    assert any("first-adds-one" in p and "use / separators" in p for p in problems)
+
+
+def test_a_backslash_after_the_node_separator_is_allowed(root: Path) -> None:
+    assert _problems(root, tests='["tests/test_a.py::test_one[a\\\\b]"]') == []
+
+
 def test_allow_files_accepts_a_bare_test_file(root: Path) -> None:
     rows = load_ledger(_write_ledger(root, tests='["tests/test_a.py"]'))
     assert validate(rows, root, allow_files=True) == []
