@@ -62,7 +62,11 @@ flowchart LR
   end
   subgraph a_7["Research"]
     f_evaluation["Evaluation harness and consistency audit"]
-    f_benchmarks["Benchmark runners and the claim gate"]
+    f_benchmarks["Benchmark runners, live probes and the claim gate"]
+  end
+  subgraph a_8["Repository"]
+    f_repo_gates["Repository gates and release"]
+    f_site["Project site"]
   end
   s_cli --> f_install
   s_scripts --> f_install
@@ -142,7 +146,9 @@ flowchart LR
 | [Production operations](#operations) | Operations | `recall backup`, `recall secret` |
 | [Observability and the decision ledger](#observability) | Operations | library only |
 | [Evaluation harness and consistency audit](#evaluation) | Research | library only |
-| [Benchmark runners and the claim gate](#benchmarks) | Research | library only |
+| [Benchmark runners, live probes and the claim gate](#benchmarks) | Research | library only |
+| [Repository gates and release](#repo-gates) | Repository | library only |
+| [Project site](#site) | Repository | library only |
 | [Shared foundation](#foundation) | Operations | library only |
 
 <a id="install"></a>
@@ -172,7 +178,7 @@ The command tree, its global options, and the helpers its command families share
 
 - **Entry points:** `recall` (script)
 - **Modules:** `recall/cli.py`, `recall/cli_commands/__init__.py`, `recall/cli_commands/_shared.py`, `recall/cli_commands/_lite.py`, `recall/cli_commands/_input.py`
-- **Tests:** `tests/test_cli*.py`
+- **Tests:** `tests/test_cli*.py`, `tests/test_every_command_classifies_table.py`
 - **Docs:** `docs/API.md`
 
 <a id="hooks"></a>
@@ -418,7 +424,7 @@ A PySide6 client: install front end, drag and drop ingest, runtime profiles and 
 
 - **Entry points:** `recall-desktop` (script)
 - **Modules:** `recall/desktop/*`
-- **Tests:** `tests/test_desktop*.py`, `tests/test_github.py`
+- **Tests:** `tests/test_desktop*.py`, `tests/test_github.py`, `tests/test_installer_workflow.py`
 - **Docs:** `docs/INSTALLATION.md`
 
 <a id="integrations"></a>
@@ -435,8 +441,8 @@ RE-call as in-process memory for Claude Agent SDK apps, LangChain and LlamaIndex
 
 The Starlette service behind the hosted Add, Search and delete contract, with its retrieval and rendering stages.
 
-- **Modules:** `recall_aml/*`
-- **Tests:** `tests/test_aml*.py`
+- **Modules:** `recall_aml/*`, `scripts/aml_*.py`, `scripts/build_aml_atomic_rescue_artifact.py`
+- **Tests:** `tests/test_aml*.py`, `tests/test_build_aml_atomic_rescue_artifact.py`, `tests/test_undecidable_gates.py`
 - **Docs:** `docs/RECALL_HOSTED_INTEGRATION.md`, `docs/AML_CODING_MULTI_VIEW_PLAN.md`, `docs/AML_MULTIMODAL_FULL2_DISCLOSURE.md`
 
 <a id="storage"></a>
@@ -445,8 +451,8 @@ The Starlette service behind the hosted Add, Search and delete contract, with it
 The pgvector store, its mutations and idempotency receipts, the connection pool, and versioned, checksum-verified migrations.
 
 - **Entry points:** `recall schema`, `recall idempotency`
-- **Modules:** `recall/store.py`, `recall/store_mutation.py`, `recall/store_receipts.py`, `recall/idempotency_receipts.py`, `recall/pool.py`, `recall/db_constants.py`, `recall/sql_identifiers.py`, `recall/types.py`, `recall/schema.py`, `recall/migrations/*`, `recall/cli_commands/schema_cmd.py`, `recall/cli_commands/idempotency_cmd.py`
-- **Tests:** `tests/test_store*.py`, `tests/test_schema*.py`, `tests/test_idempotency*.py`, `tests/test_tenancy*.py`, `tests/test_shared_pool_tenant_isolation.py`, `tests/test_hnsw_filtered_recall.py`
+- **Modules:** `recall/store.py`, `recall/store_mutation.py`, `recall/store_receipts.py`, `recall/idempotency_receipts.py`, `recall/pool.py`, `recall/db_constants.py`, `recall/sql_identifiers.py`, `recall/types.py`, `recall/schema.py`, `recall/migrations/*`, `recall/cli_commands/schema_cmd.py`, `recall/cli_commands/idempotency_cmd.py`, `scripts/check_hnsw_recall.py`
+- **Tests:** `tests/test_store*.py`, `tests/test_schema*.py`, `tests/test_idempotency*.py`, `tests/test_tenancy*.py`, `tests/test_shared_pool_tenant_isolation.py`, `tests/test_hnsw_filtered_recall.py`, `tests/test_check_hnsw_recall_*.py`, `tests/test_registry_schema_check.py`, `tests/test_tsv_recompute_doc.py`
 - **Docs:** `docs/MIGRATIONS.md`, `docs/COMPATIBILITY.md`
 
 <a id="operations"></a>
@@ -478,13 +484,31 @@ Reproducible retrieval evaluation (LOCOMO, LongMemEval, BEIR, synthetic scale), 
 - **Docs:** `docs/BENCHMARKS.md`, `docs/RESEARCH_PROTOCOL.md`, `docs/EVAL_CALIBRATION_FLEET_DESIGN.md`, `docs/RAG_TRAINING_STUDY.md`
 
 <a id="benchmarks"></a>
-## Benchmark runners and the claim gate
+## Benchmark runners, live probes and the claim gate
 
-Repo-only runners for the published benchmarks (LOCOMO, BEAM, MTRAG, ATM-Bench, EnterpriseRAG, the ladder), their judges and LLM clients, and the gate that ties every published number to a committed artifact.
+Repo-only runners for the published benchmarks (LOCOMO, BEAM, MTRAG, ATM-Bench, EnterpriseRAG, the ladder), their judges and LLM clients, the live retrieval and atomic fact experiment scripts, and the gate that ties every published number to a committed artifact.
 
-- **Modules:** `benchmarks/*`
-- **Tests:** `tests/test_bench*.py`, `tests/test_beam*.py`, `tests/test_ladder*.py`, `tests/test_mtrag*.py`, `tests/test_atm*.py`, `tests/test_h2h*.py`, `tests/test_claude_exec*.py`, `tests/test_membench*.py`, `tests/test_published_numbers_have_artifacts.py`
+- **Modules:** `benchmarks/*`, `scripts/run_live_*.py`, `scripts/*atomic_fact*.py`, `scripts/*spare_slot*.py`
+- **Tests:** `tests/test_bench*.py`, `tests/test_beam*.py`, `tests/test_ladder*.py`, `tests/test_mtrag*.py`, `tests/test_atm*.py`, `tests/test_h2h*.py`, `tests/test_claude_exec*.py`, `tests/test_membench*.py`, `tests/test_published_numbers_have_artifacts.py`, `tests/test_live_*.py`, `tests/test_*atomic_fact*.py`, `tests/test_guarded_spare_slot_*.py`, `tests/test_replay_source_admission_spare_slots.py`
 - **Docs:** `docs/BENCHMARKS.md`, `docs/EVIDENCE_ECONOMICS.md`, `docs/ATM_BENCH.md`, `docs/MTRAG_BENCHMARK.md`, `docs/ENTERPRISE_RAG_SUBMISSION.md`
+
+<a id="repo-gates"></a>
+## Repository gates and release
+
+The checks CI runs on the repository itself: no private content in the public tree, the comment and citation ratchets, docs, environment and API parity, packaging and dependency policy, the red proof ledger, mutation testing, the prior art registry, the generated maps, and the release and tag guards.
+
+- **Modules:** `scripts/check_public_tree.py`, `scripts/public_tree_*`, `scripts/check_comment_ratchet.py`, `scripts/check_citation_anchors.py`, `scripts/check_doc_citations.py`, `scripts/check_docs.py`, `scripts/doc_check_baseline.json`, `scripts/check_broad_exception_intent.py`, `scripts/check_optional_imports.py`, `scripts/check_requirements_hashes.py`, `scripts/capped_audit_ignores.py`, `scripts/generate_env_docs.py`, `scripts/red_proof*`, `scripts/mutation_*`, `scripts/mutmut_type_filter.py`, `scripts/bounded.py`, `scripts/release.py`, `scripts/verify_release_tag.py`, `tools/*`
+- **Tests:** `tests/test_public_tree*.py`, `tests/test_comment_ratchet.py`, `tests/test_citation_anchors.py`, `tests/test_doc_citations.py`, `tests/test_check_docs.py`, `tests/test_findings_crossrefs.py`, `tests/test_broad_exception_*.py`, `tests/test_optional_import_profiles.py`, `tests/test_api_doc_drift.py`, `tests/test_env_example_parity.py`, `tests/test_readme_test_count_is_a_floor.py`, `tests/test_dependency_audit_policy.py`, `tests/test_capped_audit_ignores.py`, `tests/test_dependabot_ignores_match_pins.py`, `tests/test_license_metadata.py`, `tests/test_sdist_allowlist.py`, `tests/test_wheel_import_closure.py`, `tests/test_compatibility_policy.py`, `tests/test_results_artifact_*.py`, `tests/test_red_proof_*.py`, `tests/test_mutation_*.py`, `tests/test_mutmut_*.py`, `tests/test_prior_art_*.py`, `tests/test_feature_map.py`, `tests/test_architecture_map.py`, `tests/test_verify_recall.py`, `tests/test_recall_skill_contract.py`, `tests/test_requires_db_coverage.py`, `tests/test_paid_api_guard.py`, `tests/test_provider_stub_teardown.py`, `tests/test_openrouter_security_scan.py`, `tests/test_bounded_command.py`, `tests/test_release_script.py`, `tests/test_release_tag_workflow.py`, `tests/test_verify_release_tag.py`
+- **Docs:** `docs/REPOSITORY_MAP.md`, `docs/ARCHITECTURE_MAP_GENERATED.md`, `docs/FEATURE_MAP.md`, `docs/RED_PROOF_LEDGER_DESIGN.md`, `docs/RED_PROOF_LEDGER_PLAN.md`, `docs/PRIOR_ART.md`
+
+<a id="site"></a>
+## Project site
+
+The static homepage under `site/`: its metadata, translation control and brand assets.
+
+- **Modules:** `site/*`
+- **Tests:** `tests/test_site_*.py`, `tests/test_readme_runtime.py`, `tests/test_brand_assets.py`
+- **Docs:** `docs/brand-guidelines.md`
 
 <a id="foundation"></a>
 ## Shared foundation
