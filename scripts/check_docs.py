@@ -35,6 +35,7 @@ import re
 import subprocess
 import sys
 from pathlib import Path
+from urllib.parse import unquote
 
 ROOT = Path(__file__).resolve().parents[1]
 BASELINE = Path(__file__).with_name("doc_check_baseline.json")
@@ -74,7 +75,12 @@ ALLOWED_MISSING = {
     "results/platform/": "Mem0's published results tree, quoted by benchmarks/beam/UPSTREAM.md",
 }
 
-LINK = re.compile(r"\]\(([^)#\s]+)(?:#[^)]*)?\)")
+#: ``[text](target "title")``: the target is either ``<...>`` or a run with at most one level of
+#: balanced parentheses, and an optional title follows it.
+LINK = re.compile(
+    r"\]\(\s*(?:<([^>\n]+)>|((?:[^()\s]|\([^()\s]*\))+))"
+    r"(?:\s+(?:\"[^\"\n]*\"|'[^'\n]*'|\([^()\n]*\)))?\s*\)"
+)
 TICKED_PATH = re.compile(r"`([A-Za-z0-9_.~/-]+/[A-Za-z0-9_.-]+\.[a-z]{1,5})(?::\d+(?:-\d+)?)?`")
 FENCE = re.compile(r"```.*?```", re.S)
 INLINE_CODE = re.compile(r"`[^`\n]*`")
@@ -106,9 +112,13 @@ def known_paths(files: list[str]) -> set[str]:
     return known
 
 
+def _from_document(source: str, target: str, known: set[str]) -> bool:
+    return posixpath.normpath(posixpath.join(posixpath.dirname(source), target)) in known
+
+
 def _exists(source: str, target: str, known: set[str]) -> bool:
-    relative = posixpath.normpath(posixpath.join(posixpath.dirname(source), target))
-    return relative in known or posixpath.normpath(target) in known
+    """A backticked path may be written from the document's folder or from the repository root."""
+    return _from_document(source, target, known) or posixpath.normpath(target) in known
 
 
 def dashes(text: str) -> int:
@@ -130,10 +140,11 @@ def findings(path: str, text: str, known: set[str]) -> list[str]:
     out: list[str] = []
     prose = FENCE.sub("", text)
     for match in LINK.finditer(INLINE_CODE.sub("", prose)):
-        target = match.group(1)
-        if SCHEME.match(target) or target.startswith("/"):
+        target = unquote((match.group(1) or match.group(2)).split("#", 1)[0])
+        if not target or SCHEME.match(target) or target.startswith("/"):
             continue
-        if not _exists(path, target, known):
+        # A renderer resolves a relative link from the document's own folder, never the root.
+        if not _from_document(path, target, known):
             out.append(f"{path}: broken link ({target})")
     for match in TICKED_PATH.finditer(prose):
         target = match.group(1)

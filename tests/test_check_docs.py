@@ -8,12 +8,16 @@ mode caught: an agent reading a pointer to a file that moved, or a dated plan as
 nothing in CI that notices.
 
 Red proof, 2026-11-29, on VPS2: one mutation to ``scripts/check_docs.py`` per test, run alone with
-``python -B`` and restored; each failed at its own assertion, then all eleven passed:
+``python -B`` and restored; each failed at its own assertion, then all thirteen passed:
 
 - ``kind`` without the ``PREREGISTRATION`` name rule:
   ``test_each_document_is_evidence_a_record_or_live`` (``'live' == 'evidence'``).
-- links resolved from the repository root only, not from the document:
-  ``test_a_broken_relative_link_in_a_live_document_is_a_finding`` (an extra ``API.md`` finding).
+- the ``#fragment`` kept on the target:
+  ``test_a_broken_relative_link_in_a_live_document_is_a_finding`` (``GONE.md#top`` reported).
+- links accepted from the repository root as well as from the document (the review finding that
+  replaced the first version's rule): ``test_a_link_resolves_from_its_document_not_from_the_root``.
+- the title alternative of ``LINK`` disabled with ``(?!)``:
+  ``test_a_link_with_a_title_angle_brackets_or_parentheses_is_read`` (``[] == [...]``).
 - links read before inline code is removed: ``test_a_link_inside_code_is_not_a_link``.
 - the tracked top-level name filter removed:
   ``test_a_missing_path_under_a_tracked_top_level_name_is_a_finding`` (a ``.codex`` finding).
@@ -57,8 +61,20 @@ def test_each_document_is_evidence_a_record_or_live() -> None:
 
 
 def test_a_broken_relative_link_in_a_live_document_is_a_finding() -> None:
-    text = "[api](API.md) and [root](docs/API.md) and [web](https://x.test/a.md) and [gone](GONE.md#top)\n"
+    text = "[api](API.md#x) and [web](https://x.test/a.md) and [top](#top) and [gone](GONE.md#top)\n"
     assert check.findings("docs/README.md", text, TREE) == ["docs/README.md: broken link (GONE.md)"]
+
+
+def test_a_link_resolves_from_its_document_not_from_the_root() -> None:
+    assert check.findings("docs/README.md", "[root](docs/API.md)\n", TREE) == [
+        "docs/README.md: broken link (docs/API.md)"
+    ]
+
+
+def test_a_link_with_a_title_angle_brackets_or_parentheses_is_read() -> None:
+    tree = check.known_paths(["docs/README.md", "docs/x_(1).md", "docs/my file.md"])
+    text = '[a](x_(1).md) [b](<my file.md>) [c](my%20file.md) [d](GONE.md "title")\n'
+    assert check.findings("docs/README.md", text, tree) == ["docs/README.md: broken link (GONE.md)"]
 
 
 def test_a_link_inside_code_is_not_a_link() -> None:
