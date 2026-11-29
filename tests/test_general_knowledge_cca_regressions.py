@@ -70,23 +70,50 @@ def test_diagnostic_log_is_private(tmp_path):
 def test_concurrent_claims_never_duplicate_or_lose_ids(tmp_path, monkeypatch, second_id):
     """BUG-001: concurrent successful callers serialize the entire read/update operation.
 
-    Red at 15b0501e: both callers return x, or saved state loses x/y. A barrier at the existing
-    write boundary exposes the race. Its bounded wait permits the first serialized writer to
-    finish after repair; timeout is orchestration, never the failure assertion.
+    Red at 15b0501e (no lock): both callers return x, or saved state loses x/y. Ledger row:
+    red_proofs.toml#gk-claim-unserialized.
+
+    A writer waits until the other caller has either read the state (no serialization: the race
+    is then certain) or asked for the session lock (serialized: it is then certain to wait for
+    this writer). The lock wait is the test's own, so a stalled runner cannot make the second
+    caller time out and fail open, which `claim_for_session` documents and this test must not
+    read as the race.
     """
-    barrier = threading.Barrier(2)
-    original = gk._write_claimed
+    session_lock = gk._session_key("s1")
+    state = tmp_path / "state" / f"{session_lock}.json"
+    arrived: set[int] = set()
+    changed = threading.Condition()
+    unsynchronized: list[str] = []
+    original_lock, original_read, original_write = gk._claim_lock, gk._read_claimed, gk._write_claimed
+
+    def arrive():
+        with changed:
+            arrived.add(threading.get_ident())
+            changed.notify_all()
+
+    def observed_lock(home, key):
+        if key == session_lock:
+            arrive()
+        return original_lock(home, key, timeout=30.0)
+
+    def observed_read(path):
+        claimed = original_read(path)
+        if path == state:
+            arrive()
+        return claimed
 
     def synchronized_write(path, claimed):
-        try:
-            barrier.wait(timeout=0.15)
-        except threading.BrokenBarrierError:
-            pass
-        original(path, claimed)
+        with changed:
+            if not changed.wait_for(lambda: len(arrived) == 2, timeout=30.0):
+                unsynchronized.append(path.name)
+        original_write(path, claimed)
 
+    monkeypatch.setattr(gk, "_claim_lock", observed_lock)
+    monkeypatch.setattr(gk, "_read_claimed", observed_read)
     monkeypatch.setattr(gk, "_write_claimed", synchronized_write)
     with ThreadPoolExecutor(max_workers=2) as pool:
         results = list(pool.map(lambda name: gk.claim_for_session("s1", [name], tmp_path), ["x", second_id]))
+    assert not unsynchronized, "the second caller never reached the state or the lock"
     delivered = [name for result in results for name in result]
     assert len(delivered) == len(set(delivered)), "concurrent callers delivered an entry twice"
     saved = json.loads((tmp_path / "state" / "s1.json").read_text(encoding="utf-8"))
