@@ -19,7 +19,7 @@
 - No stored code hash and no sync step. No quarantine or skip field on a row.
 - `tests` holds node IDs only, never a bare file.
 - Exit 0 only when every selected row is `killed` (or `broken on base`, on a pull request).
-- The runner never runs on VPS2. On this workstation, `pytest` is refused by `local_check_guard`; the focused commands below are light checks and carry its escape word as a trailing shell comment, `# ALLOW_LOCAL_CHECK`. The DB rows and the full migration run only in CI.
+- The runner never runs on a shared server. On a developer workstation, `pytest` is refused by `local_check_guard`; the focused commands below are light checks and carry its escape word as a trailing shell comment, `# ALLOW_LOCAL_CHECK`. The DB rows and the full migration run only in CI.
 - Lint `python -m ruff check .`; never `ruff format`. Stage by pathspec. Commits signed. No `TODO`, `FIXME` or bare suppression markers (comment ratchet).
 - Every new behaviour test carries red proof. Until the ledger exists (Task 7) record it in the test docstring; Task 7 moves the runner's own proofs into ledger rows.
 - Pushing the branch and dispatching CI are done only with the owner's go-ahead at that moment.

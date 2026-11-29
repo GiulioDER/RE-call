@@ -52,8 +52,9 @@ longer holds fails the pull request that broke it.
   cannot express (a mutation across several files, a non-Python target, a guard tested from a shell
   script, proof against the pre-fix commit, a test that skips in CI) stays prose, and its file's
   count rises in the baseline file, where the reviewer sees it in the diff.
-- Running on this workstation or on VPS2. Local pytest here is refused by the `local_check_guard`
-  hook, and VPS2 runs live services. The runner runs in CI only, including the migration's red runs.
+- Running on a developer workstation or on a shared server. A workstation may refuse heavy pytest
+  runs, and a shared server runs other services. The runner runs in CI only, including the
+  migration's red runs.
 
 ### Anti-goals (a failure even if it works)
 
@@ -187,7 +188,7 @@ same shape as `scripts/public_tree_baseline.json` and `scripts/check_comment_rat
 1. Move the 21 `Mutation` entries into ledger rows, adding `symbol`. To resolve each row's test
    files to nodes, the runner gains `discover --id ID`, which applies the mutation, runs the whole
    files, and prints the nodes that failed in an assertion. It runs in the `red-proofs` job, started
-   by `workflow_dispatch` on the migration branch, never on VPS2 or this workstation.
+   by `workflow_dispatch` on the migration branch, never on a shared server or a workstation.
 2. The migration pull request adds all 21 rows, so its own `red-proofs` run executes every one;
    every row must be `killed`. A row that is `inconclusive` under
    the new classification was never a valid proof: fix the test or the mutation, and say which in
