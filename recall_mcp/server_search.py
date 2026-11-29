@@ -114,9 +114,7 @@ def _retrieval_plan_for(
     resolver = state.get("retrieval_plan_resolver")
     if not isinstance(resolver, RetrievalPlanResolver):
         resolver = RetrievalPlanResolver.from_env(_runtime_env_for(state))
-    tenant = getattr(store, "tenant", None)
-    if not isinstance(tenant, str):
-        tenant = "default"
+    tenant = store.tenant
     plan = resolver.resolve(
         current_tenant=tenant,
         query=query,
@@ -240,7 +238,7 @@ def _register_search_tools(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
                     token = get_access_token()
                     if token is None or SCOPE_FEDERATE not in (token.scopes or ()):
                         plan_payload["allowed_tenants"] = sorted(
-                            retrieval_plan.allowed_tenants & {getattr(store, "tenant", "default")}
+                            retrieval_plan.allowed_tenants & {store.tenant}
                         )
                     elif (bound := (token.claims or {}).get("bound_tenants")) is not None:
                         plan_payload["allowed_tenants"] = sorted(retrieval_plan.allowed_tenants & set(bound))
