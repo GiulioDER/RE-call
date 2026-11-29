@@ -7,7 +7,7 @@ never read; and a live file's dash count differs from its baseline in neither di
 mode caught: an agent reading a pointer to a file that moved, or a dated plan as current fact, with
 nothing in CI that notices.
 
-Red proof, 2026-11-29, on VPS2: one mutation to ``scripts/check_docs.py`` per test, run alone with
+Red proof, 2026-11-29, on the remote test host: one mutation to ``scripts/check_docs.py`` per test, run alone with
 ``python -B`` and restored; each failed at its own assertion, then all thirteen passed:
 
 - ``kind`` without the ``PREREGISTRATION`` name rule:
