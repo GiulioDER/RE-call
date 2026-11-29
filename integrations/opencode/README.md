@@ -20,7 +20,7 @@ also want the per-turn memory block and write tools limited to the session you d
    .venv-recall/Scripts/pip install "recall-rag[fastembed,mcp]"     # bin/pip on macOS and Linux
    ```
 
-   The plugin offers `recall_remember`'s `settle`, which a release after 0.16.1 serves; an older server
+   The plugin offers `recall_remember`'s `settle`, which 0.17.0 and later serve; an older server
    does not know it.
 
 2. **A Lite store**, created once (the plugin does not run setup). RE-call certifies trusted answers only
