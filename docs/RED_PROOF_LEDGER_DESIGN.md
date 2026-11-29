@@ -181,6 +181,23 @@ base`, the pull request is not failed for it, and the nightly issue carries it. 
 `inconclusive` decided nothing, so the row keeps its branch result. Otherwise the pull request broke
 it, and it fails. The remedy is always to fix forward; the ledger has no quarantine or skip field.
 
+### Baselines run alone, never batched (owner decision, 2026-11-29)
+
+A row's baseline runs its node set in its own pytest process, with the same `run_nodes` invocation
+the mutated run uses; rows with an identical node set share that one run, and nothing else is shared.
+A baseline batched per test file, or over the union of every selected row, would start fewer
+processes, but it observes the nodes beside other tests. A node that passes only because another test
+left state behind would then read green, fail alone under the mutation for that reason, and be
+reported `killed`: the green row that observed nothing. Rerunning a not green node set alone fixes the
+opposite case (a spurious `inconclusive`) and not this one, so a fallback does not save it.
+
+The cost falls only on runs that select every row: a change under `scripts/red_proof/`, to the
+ledger script or to any `conftest.py`, and the nightly run. The CCA audit of the first build
+(finding PERF-001, 2026-11-29) put baselines and job setup together at about 300 s of a 665 s run
+step (CI run 46265971381, 93 rows, about 81 distinct node sets); the share that is process startup
+was not measured. Revisit only with that share measured and a batching scheme that keeps the
+invariant above.
+
 ### CI
 
 A new job `red-proofs` in `.github/workflows/ci.yml`, with the same pgvector service and locked
@@ -233,5 +250,6 @@ once the ledger exists):
 
 ## Left to the builder
 
-The JSON report's field names, the summary format, how baselines are cached within one run, and the
-exact JUnit parsing, as long as the classification rules above hold.
+The JSON report's field names, the summary format and the exact JUnit parsing, as long as the
+classification rules above hold. How baselines are shared is no longer the builder's call: see
+"Baselines run alone, never batched".
