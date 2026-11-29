@@ -6,7 +6,7 @@ hand, since only the base run is under test; that run is real. Child pytest runs
 `PYTEST_DISABLE_PLUGIN_AUTOLOAD=1` because the fixture uses no plugins.
 
 Proofs: red_proofs.toml#base-broken-keeps-the-branch-status, red_proofs.toml#base-any-base-result-is-broken,
-red_proofs.toml#base-row-identity-ignored.
+red_proofs.toml#base-row-identity-ignored, red_proofs.toml#base-inconclusive-is-broken.
 
 Red proof left as prose, recorded 2026-11-29, for mutations that make two edits or lie outside
 any function. Each was applied to `scripts/red_proof/base.py`, the exact test run, and the file restored:
@@ -95,6 +95,16 @@ def test_a_row_failing_on_both_sides_is_broken_on_base(tmp_path: Path) -> None:
     assert result.status is Status.BROKEN_ON_BASE, result.reason
     assert result.reason.startswith(f"broken on base {base[:9]}: survived: "), result.reason
     assert result.row_id == "survives"
+
+
+@pytest.mark.parametrize(
+    "on_branch", [Status.SURVIVED, Status.INCONCLUSIVE], ids=["survived", "inconclusive"]
+)
+def test_a_row_the_base_cannot_decide_keeps_its_failure(tmp_path: Path, on_branch: Status) -> None:
+    repo, base = _repo(tmp_path)
+    _branch_commit(repo)
+    [result] = _recheck(repo, base, [_failed("skips", on_branch)], env=NO_PLUGINS)
+    assert (result.status, result.reason) == (on_branch, "failed on the branch")
 
 
 def test_a_row_failing_only_on_the_branch_keeps_its_failure(tmp_path: Path) -> None:

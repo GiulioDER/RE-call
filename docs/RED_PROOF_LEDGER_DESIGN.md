@@ -138,16 +138,21 @@ For each selected row:
 3. **Run** `python -m pytest -p no:cacheprovider -q --junitxml=<tmp> <nodes>` with
    `PYTHONDONTWRITEBYTECODE=1` and `PYTHONUTF8=1`.
 4. **Restore** in `finally`, and also from a signal handler for SIGINT and SIGTERM; then compare the
-   file's SHA-256 with the original and exit 3 on any mismatch before the next row.
+   file's SHA-256 with the original and exit 3 on any mismatch, or on a restore write that fails,
+   before the next row.
 5. **Classify** from the JUnit XML, not the exit code:
-   - `killed`: every listed node is present, and each has a `<failure>` whose type matches `expect`
-     (`AssertionError` for `assertion`; pytest's `Failed` with "DID NOT RAISE" for `did-not-raise`).
+   - `killed`: every listed node is present, and each has a `<failure>` whose message matches
+     `expect`. pytest writes no `type` attribute on `<failure>`, so the match is on the start of the
+     message: `assert ` or `AssertionError` for `assertion`, `Failed: DID NOT RAISE` for
+     `did-not-raise`.
    - `survived`: any listed node passed.
    - `inconclusive`: a node is missing, has an `<error>` (setup, collection, import), was skipped,
      failed with another type, or the run timed out.
    - `stale`: the anchor check above failed.
 
-Output: one line per row, a summary line, and with `--json` a machine readable report. Exit 0 only
+Output: one line per row, a summary line, and with `--json` a machine readable report. While it
+runs, each baseline and each mutated row also prints a line to stderr as it finishes, so a run the
+job timeout kills still shows how far it got. Exit 0 only
 when every selected row is `killed`. `--json-file PATH` writes that report to PATH and keeps the
 lines on stdout, so CI's log shows the pytest output of every row that did not pass; the JSON
 carries it too, as `output_tail`.
@@ -156,11 +161,14 @@ carries it too, as `output_tail`.
 
 A row is selected when any of these changed against the merge base:
 
-- a line inside the row's `symbol` in `target` (by `touched_functions` in
-  `scripts/mutation_code_changes.py`, applied to the diff of that file);
+- a line inside the row's `symbol` in `target` (by `changed_lines` and `symbol_span` in
+  `scripts/red_proof/select.py`, applied to the diff of that file; a pure deletion counts the lines
+  on both sides of it);
 - the row itself in `tests/red_proofs.toml` (a new or edited row always runs);
 - a file holding one of the row's listed nodes;
-- `scripts/red_proof_ledger.py` itself, or any `conftest.py` under `tests/`, which select every row.
+- the row's `target` absent at the merge base;
+- `scripts/red_proof_ledger.py` itself, anything under `scripts/red_proof/`, or any `conftest.py`
+  under `tests/`, which select every row, as does a ledger that cannot be read at the merge base.
 
 A pull request that touches no covered code runs `check` only, in seconds.
 
@@ -168,9 +176,10 @@ A pull request that touches no covered code runs `check` only, in seconds.
 
 A helper the symbol calls, or a fixture, can change on `master` and break a row whose own code did
 not change. When a selected row is not `killed` on a pull request, the runner runs that row once more
-on the merge base. If it fails there too, the row is reported `broken on base`, the pull request is
-not failed for it, and the nightly issue carries it. Otherwise the pull request broke it, and it
-fails. The remedy is always to fix forward; the ledger has no quarantine or skip field.
+on the merge base. If it fails there too (it survives, or is stale), the row is reported `broken on
+base`, the pull request is not failed for it, and the nightly issue carries it. A base run that is
+`inconclusive` decided nothing, so the row keeps its branch result. Otherwise the pull request broke
+it, and it fails. The remedy is always to fix forward; the ledger has no quarantine or skip field.
 
 ### CI
 

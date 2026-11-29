@@ -2,8 +2,10 @@
 
 A row's nodes first run on unmodified code (one baseline per distinct node set). Only a green
 baseline lets the row's mutation be applied. The file is restored in `finally` and from SIGINT and
-SIGTERM handlers, then its SHA-256 is compared with the original; a mismatch raises `RestoreError`,
-which `run_rows` lets propagate so no further row runs. A signal whose previous handler returns
+SIGTERM handlers, then its SHA-256 is compared with the original; a mismatch, or a restore write
+that fails, raises `RestoreError`, which `run_rows` lets propagate so no further row runs. Each
+baseline and each mutated row prints one line to stderr as it finishes, so a run killed by a job
+timeout still shows how far it got. A signal whose previous handler returns
 raises `Interrupted`, so the row gets no verdict. On a timeout or a signal the pytest child is
 killed: on POSIX its whole process group, so processes a test started go too; on Windows only the
 direct child, which leaves any process it started running. Standard library only.
@@ -105,8 +107,12 @@ def mutated(path: Path, find: bytes, replace: bytes) -> Iterator[None]:
         _write(path, original.replace(find, replace, 1))
         yield
     finally:
-        _write(path, original)
-        restore_handlers()
+        try:
+            _write(path, original)
+        except OSError as error:
+            raise RestoreError(f"{path} could not be restored: {error}") from error
+        finally:
+            restore_handlers()
         if hashlib.sha256(path.read_bytes()).hexdigest() != digest:
             raise RestoreError(f"{path} does not match its original SHA-256 after restore")
 
@@ -190,7 +196,11 @@ def run_rows(
     for row in rows:
         if row.id not in stale and row.id not in needs_dsn:
             timeouts[row.tests] = max(timeouts.get(row.tests, 0), row.timeout_seconds)
-    baselines = {nodes: _baseline(root, nodes, timeout, env) for nodes, timeout in timeouts.items()}
+    baselines: dict[tuple[str, ...], tuple[bool, str, str]] = {}
+    for nodes, timeout in timeouts.items():
+        baselines[nodes] = _baseline(root, nodes, timeout, env)
+        verdict = "green" if baselines[nodes][0] else "not green"
+        print(f"baseline {verdict}: {' '.join(nodes)}", file=sys.stderr, flush=True)
 
     results: list[RowResult] = []
     for row in rows:
@@ -211,4 +221,5 @@ def run_rows(
             error.results = results
             raise
         results.append(RowResult(row.id, status, reason, time.monotonic() - started, _tail(output)))
+        print(f"{status.value} {row.id} ({results[-1].seconds:.1f} s)", file=sys.stderr, flush=True)
     return results

@@ -12,7 +12,9 @@ red_proofs.toml#run-child-env-drops-the-caller-env, red_proofs.toml#run-caller-e
 red_proofs.toml#run-interrupt-leaves-the-child, red_proofs.toml#run-restore-digest-of-the-original,
 red_proofs.toml#run-signal-skips-the-restore, red_proofs.toml#run-returning-handler-continues-the-row,
 red_proofs.toml#run-db-row-needs-the-dsn, red_proofs.toml#run-sigterm-skips-the-restore,
-red_proofs.toml#run-timeout-kills-only-the-direct-child. The last two run only on POSIX, where
+red_proofs.toml#run-timeout-kills-only-the-direct-child, red_proofs.toml#run-restore-write-error-escapes,
+red_proofs.toml#run-rows-silent-until-the-end, red_proofs.toml#run-baselines-silent-until-the-end.
+The sigterm and timeout-kill rows run only on POSIX, where
 their tests are not skipped; CI runs them on Linux.
 
 Red proof left as prose, recorded 2026-11-29: `test_child_env_disables_bytecode` also failed at
@@ -197,6 +199,40 @@ def test_mutated_raises_when_the_restored_digest_differs(
     with pytest.raises(run.RestoreError):
         with run.mutated(target, b"x = 1", b"x = 2"):
             pass
+
+
+def test_a_restore_write_that_fails_is_a_restore_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    target = tmp_path / "m.py"
+    target.write_bytes(b"x = 1\n")
+    real_write = run._write
+
+    def failing_restore(path: Path, data: bytes) -> None:
+        if data == b"x = 1\n":
+            raise OSError("the file is locked by another process")
+        real_write(path, data)
+
+    monkeypatch.setattr(run, "_write", failing_restore)
+    handler = signal.getsignal(signal.SIGINT)
+    caught: BaseException | None = None
+    try:
+        with run.mutated(target, b"x = 1", b"x = 2"):
+            pass
+    except (OSError, run.RestoreError) as error:
+        caught = error
+    assert isinstance(caught, run.RestoreError), repr(caught)
+    assert signal.getsignal(signal.SIGINT) is handler
+
+
+def test_each_baseline_and_row_is_reported_as_it_finishes(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = _copy(tmp_path)
+    run.run_rows([_rows(root)["kills"]], root, env=NO_PLUGINS)
+    err = capsys.readouterr().err.splitlines()
+    assert "baseline green: checks/check_calc.py::test_adds" in err
+    assert [line for line in err if line.startswith("killed kills (")], err
 
 
 def test_a_previous_handler_that_returns_still_aborts_the_row(tmp_path: Path) -> None:

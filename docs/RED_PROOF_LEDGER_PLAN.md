@@ -13,7 +13,7 @@
 ## Global Constraints
 
 - The runner imports nothing outside the standard library, so the job cannot fail on dependency resolution (same reason as `citation-anchors`).
-- Classification reads JUnit XML, never the exit code. `killed` only when every listed node is present and each has a `<failure>` whose type matches `expect`: `AssertionError` for `assertion`; `Failed` with message containing `DID NOT RAISE` for `did-not-raise`.
+- Classification reads JUnit XML, never the exit code. `killed` only when every listed node is present and each has a `<failure>` whose message starts as `expect` requires (pytest writes no `type` attribute): `assert ` or `AssertionError` for `assertion`; `Failed: DID NOT RAISE` for `did-not-raise`.
 - Every pytest child runs with `PYTHONDONTWRITEBYTECODE=1`, `PYTHONUTF8=1` and `-p no:cacheprovider`.
 - A mutated file is restored in `finally` and on SIGINT and SIGTERM, then compared by SHA-256; a mismatch exits 3 before any further row.
 - No stored code hash and no sync step. No quarantine or skip field on a row.
@@ -82,7 +82,7 @@
   - `test_a_missing_node_is_inconclusive`
   - `test_a_skipped_node_is_inconclusive`
   - `test_a_failure_of_another_type_is_inconclusive` (`type="KeyError"`)
-  - `test_did_not_raise_needs_failed_with_that_message`: `type="Failed" message="DID NOT RAISE <class 'ValueError'>"` is killed under `did-not-raise`, inconclusive under `assertion`
+  - `test_did_not_raise_needs_failed_with_that_message`: `message="Failed: DID NOT RAISE <class 'ValueError'>"` (no `type` attribute) is killed under `did-not-raise`, inconclusive under `assertion`
   - `test_parametrized_class_node_maps_to_its_junit_key` (Review Focus 2)
 - [ ] **Step 2: Run, expect `ModuleNotFoundError`.**
   Run: `python -m pytest tests/test_red_proof_classify.py -q  # ALLOW_LOCAL_CHECK`

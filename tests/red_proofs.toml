@@ -279,6 +279,36 @@ replace = ""
 tests = ["tests/test_red_proof_cli.py::test_a_restore_failure_prints_the_results_so_far_and_exits_three"]
 recorded = "2026-11-29"
 
+[[proof]]
+id = "run-restore-write-error-escapes"
+label = "a restore write that fails escapes as an OSError instead of a restore failure"
+target = "scripts/red_proof/run.py"
+symbol = "mutated"
+find = 'raise RestoreError(f"{path} could not be restored: {error}") from error'
+replace = "raise"
+tests = ["tests/test_red_proof_run.py::test_a_restore_write_that_fails_is_a_restore_error"]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "run-rows-silent-until-the-end"
+label = "a finished row prints nothing until the whole run returns"
+target = "scripts/red_proof/run.py"
+symbol = "run_rows"
+find = 'print(f"{status.value} {row.id} ({results[-1].seconds:.1f} s)", file=sys.stderr, flush=True)'
+replace = "pass"
+tests = ["tests/test_red_proof_run.py::test_each_baseline_and_row_is_reported_as_it_finishes"]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "run-baselines-silent-until-the-end"
+label = "a finished baseline prints nothing until the whole run returns"
+target = "scripts/red_proof/run.py"
+symbol = "run_rows"
+find = """print(f"baseline {verdict}: {' '.join(nodes)}", file=sys.stderr, flush=True)"""
+replace = "pass"
+tests = ["tests/test_red_proof_run.py::test_each_baseline_and_row_is_reported_as_it_finishes"]
+recorded = "2026-11-29"
+
 # The next two rows run only on POSIX: their tests are skipped on Windows, so there they are
 # inconclusive. The SIGTERM row repeats the mutation of run-signal-skips-the-restore instead of
 # adding its node there, so that row stays runnable on Windows.
@@ -462,11 +492,24 @@ id = "base-any-base-result-is-broken"
 label = "a row the base kills is still reported broken on base"
 target = "scripts/red_proof/base.py"
 symbol = "recheck_on_base"
-find = "on_base[result.row_id].status is not Status.KILLED"
+find = "on_base[result.row_id].status in BROKEN_THERE"
 replace = "True"
 tests = [
     "tests/test_red_proof_base.py::test_a_row_failing_only_on_the_branch_keeps_its_failure",
     "tests/test_red_proof_base.py::test_a_stale_row_that_the_base_kills_keeps_its_stale_result",
+]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "base-inconclusive-is-broken"
+label = "a row the base cannot decide is reported broken on base"
+target = "scripts/red_proof/base.py"
+symbol = "recheck_on_base"
+find = "on_base[result.row_id].status in BROKEN_THERE"
+replace = "on_base[result.row_id].status is not Status.KILLED"
+tests = [
+    "tests/test_red_proof_base.py::test_a_row_the_base_cannot_decide_keeps_its_failure[survived]",
+    "tests/test_red_proof_base.py::test_a_row_the_base_cannot_decide_keeps_its_failure[inconclusive]",
 ]
 recorded = "2026-11-29"
 

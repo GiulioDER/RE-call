@@ -1,10 +1,12 @@
 """Tell a row broken on the merge base from one this change broke.
 
 A row that did not kill its mutation on the branch is run again on the merge base, but only when
-the ledger at the merge base holds an identical row (every field equal). If it does not kill there
-either, the row was already broken before this change and its result becomes `BROKEN_ON_BASE`. A row
-that is absent or different at the merge base keeps the branch result, and so does a row the base
-kills. One temporary worktree at the merge base serves every rechecked row and is always removed.
+the ledger at the merge base holds an identical row (every field equal). If it survives or is stale
+there too, the row was already broken before this change and its result becomes `BROKEN_ON_BASE`.
+A row that is absent or different at the merge base keeps the branch result, and so does a row the
+base kills or cannot decide (inconclusive): a base run that decided nothing is no evidence the row
+was broken there. One temporary worktree at the merge base serves every rechecked row and is
+always removed.
 The base sources run with this branch's runner. Standard library only.
 
 Red proof for `tests/test_red_proof_base.py`: see that module's docstring.
@@ -23,6 +25,7 @@ from scripts.red_proof.run import RowResult, run_rows
 from scripts.red_proof.select import git, git_ok, ledger_at_base, merge_base
 
 RECHECKED = (Status.STALE, Status.SURVIVED, Status.INCONCLUSIVE)
+BROKEN_THERE = (Status.STALE, Status.SURVIVED)
 
 
 def _broken_on_base(result: RowResult, commit: str, on_base: RowResult) -> RowResult:
@@ -63,7 +66,7 @@ def recheck_on_base(
         git(root, "worktree", "prune")
     return [
         _broken_on_base(result, commit, on_base[result.row_id])
-        if result.row_id in on_base and on_base[result.row_id].status is not Status.KILLED
+        if result.row_id in on_base and on_base[result.row_id].status in BROKEN_THERE
         else result
         for result in failed
     ]
