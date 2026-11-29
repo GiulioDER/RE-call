@@ -217,12 +217,15 @@ OPENROUTER_API_KEY=
 #                                                      # .env: set it in that server's environment.
 #
 # Optional answerability judge for `recall_search`, `recall_evidence` and `recall search`. Off
-# unless RECALL_ANSWERABILITY_JUDGE=1. When on, each search with citable evidence SENDS THE QUERY
+# unless RECALL_ANSWERABILITY_JUDGE=1. A `recall_search` response has citable evidence only while
+# RECALL_SEARCH_EVIDENCE is on; with it off, search is not judged and query_support stays
+# not_checked. With the judge on, each search with citable evidence SENDS THE QUERY
 # AND THE FULL TEXT AND SOURCE OF EVERY CITED PASSAGE TO OPENROUTER, a third party (see
 # docs/SECURITY_MODEL.md), in up to three paid calls when replies fail to parse
 # (deepseek/deepseek-v4-pro-0813, about USD 0.0023 and 1.4 s median per query as measured on
 # 2026-11-28; source: recall-lab research/preregistrations/2026-11-27-as0-luna-deepseek-judges.md,
-# result commit 2787ac36, rows in research/results/as0-ld/). query_support reports its verdict: stated or not_stated, or failed or unparsed when
+# result commit 2787ac36, rows in research/results/as0-ld/).
+# query_support reports its verdict: stated or not_stated, or failed or unparsed when
 # it gave none. It annotates only: verdicts, abstention and citable evidence are unchanged. A
 # search waits at most 60 s for a verdict over all attempts, then reports failed; a call still
 # running then finishes in the background, holding one of the 4 slots judge calls may use at once

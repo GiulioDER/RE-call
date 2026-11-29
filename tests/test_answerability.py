@@ -38,6 +38,8 @@ Invariants and the failure each one catches:
   expanded result, a repaired bundle and a snapshot-checked bundle keep `query_support` when they
   cite exactly the judged passages, and are `not_checked` when they cite others or none.
 - A26 the reasoning response decoder refuses a judged support on a bundle with no items.
+- A27 `recall_search` with search evidence off cites nothing, so it calls no judge and reports
+  `not_checked` (CCA run 20261128T203053Z, architect gate on PR 1541).
 
 Red proof, 2026-11-28, on the remote test host, each mutation applied alone to `recall/answerability.py` or the named
 file, then reverted; every test below failed in its own assertion:
@@ -56,6 +58,11 @@ file, then reverted; every test below failed in its own assertion:
   in `evidence_memory`.
 - A7 `test_a7_the_decoder_keeps_and_checks_judged_support`: `_query_support_from_dict` restored to
   its pre-change body, which refuses any non-null `method`.
+- A27 `tests/test_answerability.py::test_a27_search_without_citable_evidence_sends_nothing_to_the_judge`:
+  baseline, the unfixed `recall_mcp/retrieval.py::search_memory` at `95f836959`, which judged
+  before reading RECALL_SEARCH_EVIDENCE; failed `AssertionError: recall_search judged evidence it
+  does not cite` (`status: 'stated' != 'not_checked'`), 2026-11-28 on the remote test host,
+  when the test was named `test_a22_...`; it was renumbered, unchanged, once STAKES-003 took A22.
 
 Red proof for STAKES-003, 2026-11-28, on the remote test host. The "cites other or no passages"
 half of A22 to A26 ran against PR 1535's head `95f836959`, which copied the verdict at every site,
@@ -616,3 +623,22 @@ def test_a26_the_decoder_refuses_a_verdict_on_no_evidence() -> None:
         "status": "stated", "scope": "returned_evidence", "method": "llm_judge", "model": "m"}
     with pytest.raises(EvidenceValidationError, match="judged no evidence"):
         reasoning_response_from_dict(payload)
+
+
+def test_a27_search_without_citable_evidence_sends_nothing_to_the_judge(opener) -> None:
+    """With `RECALL_SEARCH_EVIDENCE=off`, `recall_search` lists no citable passages, so it makes
+    no judge call and reports `not_checked`; `recall_evidence` still judges its own bundle. The
+    control, search evidence on, makes the call for both tools.
+    """
+    fake = opener('{"stated": true, "confidence": 90}', '{"stated": true, "confidence": 90}')
+    search, evidence = _both(["ok", "ok"], env={**ON, "RECALL_SEARCH_EVIDENCE": "off"})
+    assert search.evidence is None
+    assert search.query_support == QuerySupport(), "recall_search judged evidence it does not cite"
+    assert len(fake.bodies) == 1, "recall_search sent passages to the judge"
+    assert evidence.query_support.status == "stated", "recall_evidence stopped judging its bundle"
+
+    fake = opener('{"stated": true, "confidence": 90}', '{"stated": true, "confidence": 90}')
+    search, evidence = _both(["ok", "ok"], env=ON)
+    assert search.evidence is not None and search.evidence.citable == ["c0", "c1"]
+    assert search.query_support.status == "stated", "the control made no judge call"
+    assert len(fake.bodies) == 2
