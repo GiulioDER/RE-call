@@ -11,7 +11,8 @@ red_proofs.toml#run-restore-error-carries-results, red_proofs.toml#cli-changed-r
 red_proofs.toml#cli-broken-on-base-passes, red_proofs.toml#cli-discover-exits-one-when-nothing-fails,
 red_proofs.toml#cli-discover-names-nodes-by-file,
 red_proofs.toml#cli-discover-sees-did-not-raise, red_proofs.toml#cli-discover-skips-red-at-baseline,
-red_proofs.toml#cli-discover-reports-mixed-kinds, red_proofs.toml#cli-prose-ratchet-refuses-a-rise,
+red_proofs.toml#cli-discover-reports-mixed-kinds,
+red_proofs.toml#cli-discover-reports-other-outcomes, red_proofs.toml#cli-discover-reports-a-survivor, red_proofs.toml#cli-prose-ratchet-refuses-a-rise,
 red_proofs.toml#cli-prose-update-writes-the-baseline.
 """
 
@@ -255,3 +256,18 @@ def test_discover_says_when_a_row_kills_with_both_kinds(
     kinds = sorted(line.split("\t")[1] for line in captured.out.splitlines())
     assert kinds == ["assertion", "did-not-raise"]
     assert "mixed kinds" in captured.err
+
+
+def test_discover_reports_what_happened_to_nodes_that_were_not_killed(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    paths = _guard(root, find="raise ValueError(n)", replace="raise KeyError(n)")
+    assert main(["discover", "--id", "guard", *paths]) == 1
+    captured = capsys.readouterr()
+    assert captured.out.splitlines() == [
+        "guard: no node failed with an assertion or did-not-raise under the mutation"
+    ]
+    err = captured.err.splitlines()
+    assert "other: checks/check_guard.py::test_refuses_a_negative\tfailure\tKeyError: -1" in err
+    assert "passed under mutation: checks/check_guard.py::test_returns_a_positive" in err
+    assert not [line for line in err if "test_red_already" in line and not line.startswith("red at baseline")]

@@ -634,3 +634,23 @@ find = "if len(kinds) > 1:"
 replace = "if False:"
 tests = ["tests/test_red_proof_cli.py::test_discover_says_when_a_row_kills_with_both_kinds"]
 recorded = "2026-11-29"
+
+[[proof]]
+id = "cli-discover-reports-other-outcomes"
+label = "discover stays silent about a node that failed another way"
+target = "scripts/red_proof/cli.py"
+symbol = "_discover"
+find = 'print(f"other: {node}\t{outcome}\t{first_line}", file=sys.stderr)'
+replace = "pass"
+tests = ["tests/test_red_proof_cli.py::test_discover_reports_what_happened_to_nodes_that_were_not_killed"]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "cli-discover-reports-a-survivor"
+label = "discover stays silent about a node that passed under the mutation"
+target = "scripts/red_proof/cli.py"
+symbol = "_discover"
+find = 'print(f"passed under mutation: {node}", file=sys.stderr)'
+replace = "pass"
+tests = ["tests/test_red_proof_cli.py::test_discover_reports_what_happened_to_nodes_that_were_not_killed"]
+recorded = "2026-11-29"

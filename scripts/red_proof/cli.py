@@ -192,9 +192,10 @@ def _discover(args: argparse.Namespace) -> int:
         print(f"{row.id}: the mutated run timed out or wrote no JUnit XML")
         print(output[-4000:])
         return 1
+    under_mutation = junit_results(junit, files)
     found = [
         (node, kind, seconds)
-        for node, outcome, message, seconds in junit_results(junit, files)
+        for node, outcome, message, seconds in under_mutation
         if outcome == "failure" and node in passed and (kind := _failure_kind(message)) is not None
     ]
     for node, kind, seconds in found:
@@ -202,6 +203,15 @@ def _discover(args: argparse.Namespace) -> int:
     kinds = sorted({kind for _, kind, _ in found})
     if len(kinds) > 1:
         print(f"{row.id}: mixed kinds {' and '.join(kinds)}; split the row by kind", file=sys.stderr)
+    killed = {node for node, _, _ in found}
+    for node, outcome, message, _ in under_mutation:
+        if node not in passed or node in killed:
+            continue
+        if outcome == "passed":
+            print(f"passed under mutation: {node}", file=sys.stderr)
+            continue
+        first_line = (message.splitlines() or [""])[0][:200]
+        print(f"other: {node}\t{outcome}\t{first_line}", file=sys.stderr)
     if not found:
         print(f"{row.id}: no node failed with an assertion or did-not-raise under the mutation")
     return 0 if found else 1
