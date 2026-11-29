@@ -60,11 +60,13 @@ jobs:
       - name: Summary
         if: always()
         run: |
-          {
-            echo '```json'
-            cat "$RUNNER_TEMP/red-proofs.json"
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY" || true
+          if [ -f "$RUNNER_TEMP/red-proofs.json" ]; then
+            {
+              echo '```json'
+              cat "$RUNNER_TEMP/red-proofs.json"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
 
       - name: Keep the run output
         if: always()

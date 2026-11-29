@@ -1638,28 +1638,41 @@ jobs:
           BASE_REF: ${{ github.base_ref }}
         run: |
           python scripts/red_proof_ledger.py run --changed "origin/$BASE_REF" --json > "$RUNNER_TEMP/red-proofs.json"
-          {
-            echo '```json'
-            cat "$RUNNER_TEMP/red-proofs.json"
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Discover rows and time every row
         if: github.event_name == 'workflow_dispatch' && inputs.red_proof_discover != ''
         env:
           DISCOVER_IDS: ${{ inputs.red_proof_discover }}
         run: |
+          rc=0
           IFS=',' read -ra ids <<< "$DISCOVER_IDS"
           for id in "${ids[@]}"; do
             id="${id//[[:space:]]/}"
             [ -n "$id" ] || continue
+            if ! [[ "$id" =~ ^[A-Za-z0-9_.-]+$ ]]; then
+              echo "::error::invalid discover id: $id"
+              rc=1
+              continue
+            fi
             python scripts/red_proof_ledger.py discover --id "$id" --ledger tests/red_proofs.draft.toml \
-              > "$RUNNER_TEMP/discover-$id.txt" 2>&1 || true
+              > "$RUNNER_TEMP/discover-$id.txt" 2>&1 || { echo "::error::discover failed for $id"; rc=1; }
           done
           python scripts/red_proof_ledger.py run --all --json > "$RUNNER_TEMP/red-proofs.json"
+          exit "$rc"
 
       - name: Ratchet the red proof prose in test files
         run: python scripts/red_proof_ledger.py prose-ratchet
+
+      - name: Summary
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/red-proofs.json" ]; then
+            {
+              echo '```json'
+              cat "$RUNNER_TEMP/red-proofs.json"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
 
       - name: Keep the run output
         if: always()
