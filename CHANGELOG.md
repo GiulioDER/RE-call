@@ -8,6 +8,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version
 
 ## [Unreleased]
 
+### Added
+
+* `recall generation hold <id> --reason ...` keeps one generation from every `generation gc`,
+  whatever its age or rank, until `recall generation release <id>`. Before, gc kept only the
+  active and previous generations and the newest `--retain-previous` retired ones, so a
+  generation an experiment had pinned was collected once it aged out, and the only way to keep it
+  was to stop gc for the whole tenant. The hold is recorded in the audit trail, so it needs no
+  migration; `generation list` marks a held generation and `gc` names what it kept.
+
 ### Changed
 
 * The `code` chunker (version 4) records `text_spans` on every chunk: where each run of the file
