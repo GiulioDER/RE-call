@@ -28,6 +28,7 @@ SERVER_MODULES = (
     "recall_mcp.server_ingest",
     "recall_mcp.server_calibration",
     "recall_mcp.server_memory_admin",
+    "recall_mcp.server_caller_model",
     "recall_mcp.server_assistant",
 )
 

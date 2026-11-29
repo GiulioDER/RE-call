@@ -17,8 +17,8 @@ failed on the 31st call. Production symbols targeted: `OllamaAnswerProvider.__ca
 `resolve_answer_provider`.
 
 The transport is faked where the module calls it, `urllib.request.urlopen` for Ollama and
-`_OPENER.open` for OpenRouter, so both clients run their real code and no request leaves the
-process.
+`NO_REDIRECT_OPENER.open` for OpenRouter, so both clients run their real code and no request
+leaves the process.
 """
 
 from __future__ import annotations
@@ -64,7 +64,7 @@ def transport(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[str]]:
         return io.BytesIO(json.dumps(raw).encode("utf-8"))
 
     monkeypatch.setattr(ap.request, "urlopen", _urlopen)
-    monkeypatch.setattr(ap._OPENER, "open", _urlopen)
+    monkeypatch.setattr(ap.NO_REDIRECT_OPENER, "open", _urlopen)
     yield sent
     # The ceiling is process-wide by design, so leave it unconfigured for the next test.
     ap.resolve_answer_provider({**_LOCAL, "RECALL_REASONING_ANSWER_MAX_CALLS_PER_MIN": "off"})

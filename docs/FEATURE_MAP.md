@@ -89,6 +89,7 @@ flowchart LR
   s_cli --> f_audit_records
   s_mcp --> f_audit_records
   s_cli --> f_repair_checks
+  s_mcp --> f_repair_checks
   s_mcp --> f_agent_reports
   s_mcp --> f_mcp_server
   s_scripts --> f_mcp_server
@@ -113,7 +114,7 @@ flowchart LR
 | [Multimodal memory](#multimodal) | Write path | library only |
 | [Generations, promotion and routing](#generations) | Write path | `recall-enterprise` (script), `recall generation` |
 | [Corpus manifests](#manifests) | Write path | `recall manifest` |
-| [Search, evidence and the trust gate](#search) | Read path | `recall search`, `recall scopes`, `recall demo`, `recall code`, `recall_search`, `recall_evidence` |
+| [Search, evidence and the trust gate](#search) | Read path | `recall search`, `recall scopes`, `recall demo`, `recall code`, `recall_search`, `recall_evidence`, `recall_sql_plan` |
 | [Calibration and drift](#calibration) | Read path | `recall calibration`, `recall_calibration_status`, `recall_calibration_run`, `recall_calibration_publish` |
 | [Atomic rescue](#atomic-rescue) | Read path | library only |
 | [Semantic graph and related evidence](#graph) | Read path | `recall graph`, `recall_related` |
@@ -123,7 +124,7 @@ flowchart LR
 | [Claim extraction and rewrite](#claim-extraction) | Memory truth | `recall extract`, `recall rewrite` |
 | [Forget and withdraw](#forget) | Memory truth | `recall forget`, `recall withdraw`, `recall_forget`, `recall_withdraw` |
 | [Audit records](#audit-records) | Memory truth | `recall records`, `recall_records` |
-| [Repair check selection](#repair-checks) | Memory truth | `recall repair-checks` |
+| [Repair check selection](#repair-checks) | Memory truth | `recall repair-checks`, `recall_repair_checks` |
 | [Agent stale and use reports](#agent-reports) | Memory truth | `recall_report_stale`, `recall_report_use` |
 | [MCP server](#mcp-server) | Surfaces | `recall-mcp` (script), `recall-codex-mcp` (script), `recall_stats`, `recall_tenants`, `recall_inventory`, `recall_resolve_reference` |
 | [Authentication, tenancy and source policy](#auth) | Surfaces | library only |
@@ -232,9 +233,9 @@ Canonical, immutable corpus manifests and allowlisted S3 object retrieval.
 
 Retrieve, rerank, scope and judge: calibrated abstention, trust verdicts, citable evidence bundles, federation across tenants.
 
-- **Entry points:** `recall search`, `recall scopes`, `recall demo`, `recall code`, `recall_search`, `recall_evidence`
-- **Modules:** `recall/retriever.py`, `recall/rerank.py`, `recall/guards.py`, `recall/trust.py`, `recall/trust_gate.py`, `recall/trust_policy.py`, `recall/trust_verdicts.py`, `recall/evidence.py`, `recall/paged_evidence.py`, `recall/explanations.py`, `recall/support.py`, `recall/unknown_terms.py`, `recall/scope.py`, `recall/scope_prior.py`, `recall/retrieval_plan.py`, `recall/query_class.py`, `recall/query_anchor_admission.py`, `recall/profiles.py`, `recall/retrieval_slo.py`, `recall/federation.py`, `recall/sqlite_rules.py`, `recall/sqlite_planning.py`, `recall/cli_commands/index_search.py`, `recall_mcp/retrieval.py`, `recall_mcp/server_search.py`, `recall_mcp/federation_adapter.py`, `recall_mcp/jira_native.py`
-- **Tests:** `tests/test_trust*.py`, `tests/test_retrieval*.py`, `tests/test_evidence*.py`, `tests/test_query*.py`
+- **Entry points:** `recall search`, `recall scopes`, `recall demo`, `recall code`, `recall_search`, `recall_evidence`, `recall_sql_plan`
+- **Modules:** `recall/retriever.py`, `recall/rerank.py`, `recall/guards.py`, `recall/trust.py`, `recall/trust_gate.py`, `recall/trust_policy.py`, `recall/trust_verdicts.py`, `recall/evidence.py`, `recall/paged_evidence.py`, `recall/explanations.py`, `recall/support.py`, `recall/answerability.py`, `recall/unknown_terms.py`, `recall/scope.py`, `recall/scope_prior.py`, `recall/retrieval_plan.py`, `recall/query_class.py`, `recall/query_anchor_admission.py`, `recall/profiles.py`, `recall/retrieval_slo.py`, `recall/federation.py`, `recall/sqlite_rules.py`, `recall/sqlite_planning.py`, `recall/cli_commands/index_search.py`, `recall_mcp/retrieval.py`, `recall_mcp/server_search.py`, `recall_mcp/federation_adapter.py`, `recall_mcp/jira_native.py`, `recall_mcp/server_caller_model.py`
+- **Tests:** `tests/test_trust*.py`, `tests/test_retrieval*.py`, `tests/test_evidence*.py`, `tests/test_query*.py`, `tests/test_caller_model_tools.py`
 - **Docs:** `docs/HOW_IT_WORKS.md`, `docs/EVIDENCE.md`, `docs/FEDERATED_RETRIEVAL.md`, `docs/RETRIEVAL_SLO.md`, `docs/ROUTING_GATES.md`
 
 <a id="calibration"></a>
@@ -331,9 +332,9 @@ Bug and fix records keyed to the code they describe, looked up by exact key.
 
 After a failed repair, build a selector prompt over a fixed menu of checks, validate the chosen pair, and package the observed results for the retry.
 
-- **Entry points:** `recall repair-checks`
-- **Modules:** `recall/cli_commands/repair_checks.py`
-- **Tests:** `tests/test_repair_checks.py`
+- **Entry points:** `recall repair-checks`, `recall_repair_checks`
+- **Modules:** `recall/repair_checks.py`, `recall/cli_commands/repair_checks.py`, `recall_mcp/server_caller_model.py`
+- **Tests:** `tests/test_repair_checks.py`, `tests/test_caller_model_tools.py`
 - **Docs:** `docs/API.md`
 
 <a id="agent-reports"></a>

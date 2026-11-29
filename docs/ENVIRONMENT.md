@@ -23,6 +23,8 @@ read the MCP registration, so apply those settings when running CLI searches or 
 | `RECALL_LITE_REFIT_WAIT` | `120` seconds | Maximum wait in the separate calibration queue. |
 | `RECALL_ASSISTANT_MEMOS` | Unset (off) | A folder inside `RECALL_INDEX_ROOT` where the assistant tools write memo files. On PostgreSQL a memo is indexed by the next build of the corpus, so `RECALL_INDEX_ROOT` must be the folder the manifest is built from, and `RECALL_STATED_FACT_SOURCES` must name the memo folder for its facts to be recorded. |
 | `RECALL_ASSISTANT_SETTLE_SUCCESSORS` | `0` (off) | Lets `recall_remember(settle=true)` write the `supersedes` rule `deterministic.stated_key_successor` proposes (see [API](API.md)); read only with `RECALL_ASSISTANT_MEMOS` set. Accepts 1/true/yes/on, and 0/false/no/off or empty for off; any other value stops the server at startup. |
+| `RECALL_SQLITE_SNAPSHOT_ROOT` | Unset (off) | An existing directory whose `<tenant>/` subdirectories hold the SQLite snapshots `recall_sql_plan` may read; unset, the tool is not registered. A directory that does not exist stops the server at startup. Only the operator should place files there: the server reads them as given. Place unwritten copies: a database a process still writes to can have its `-wal` and `-shm` files recreated by a read. |
+| `RECALL_MCP_REPAIR_CHECKS` | `0` (off) | Registers `recall_repair_checks`. Accepts 1/true/yes/on, and 0/false/no/off or empty for off; any other value stops the server at startup. |
 | `RECALL_STATED_FACT_SOURCES` | Unset: the folders refresh follows | Prefixes of the stored memo names whose stated facts are recorded, comma or space separated; `none` records none. On PostgreSQL it names URIs, absolute paths or paths under `RECALL_INDEX_ROOT`, and unset records none. An absolute path is matched after its symlinks are resolved, so name the folder the memos are stored under; a prefix that resolves elsewhere is logged as a warning. |
 | `RECALL_INDEX_MAX_FILES` | `2000` | File budget for automatic refresh and MCP indexing. |
 | `RECALL_INDEX_MAX_BYTES` | `20000000` bytes | Byte budget for automatic refresh and MCP indexing. |
@@ -216,6 +218,28 @@ OPENROUTER_API_KEY=
 #                                                      # `recall setup` registers does not read
 #                                                      # .env: set it in that server's environment.
 #
+# Optional answerability judge for `recall_search`, `recall_evidence` and `recall search`. Off
+# unless RECALL_ANSWERABILITY_JUDGE=1. A `recall_search` response has citable evidence only while
+# RECALL_SEARCH_EVIDENCE is on; with it off, search is not judged and query_support stays
+# not_checked. With the judge on, each search with citable evidence SENDS THE QUERY
+# AND THE FULL TEXT AND SOURCE OF EVERY CITED PASSAGE TO OPENROUTER, a third party (see
+# docs/SECURITY_MODEL.md), in up to three paid calls when replies fail to parse
+# (deepseek/deepseek-v4-pro-0813, about USD 0.0023 and 1.4 s median per query as measured on
+# 2026-11-28; source: recall-lab research/preregistrations/2026-11-27-as0-luna-deepseek-judges.md,
+# result commit 2787ac36, rows in research/results/as0-ld/).
+# query_support reports its verdict: stated or not_stated, or failed or unparsed when
+# it gave none. It annotates only: verdicts, abstention and citable evidence are unchanged. A
+# search waits at most 60 s for a verdict over all attempts, then reports failed; a call still
+# running then finishes in the background, holding one of the 4 slots judge calls may use at once
+# per process, and a search that finds all 4 busy reports failed. Needs OPENROUTER_API_KEY; the
+# server refuses to start when the judge is on without it. The server `recall setup` registers
+# does not read .env, and setup forwards OPENROUTER_API_KEY but not the two judge variables: set
+# them in that server's environment, or only `recall search` is judged.
+# RECALL_ANSWERABILITY_JUDGE=0
+# RECALL_ANSWERABILITY_JUDGE_MAX_CALLS_PER_MIN=30      # ceiling on PAID judge calls, per PROCESS,
+#                                                      # in any 60 second span; over it a search
+#                                                      # reports failed. `off` removes it, never 0.
+#
 # Optional answer provider for `recall_reasoning_query`. Disabled unless
 # RECALL_REASONING_ANSWER_ENABLED=1; with it unset the tool abstains with
 # refusal_reason="no_answer_provider", which is the shipped default. Provider failures are
@@ -297,16 +321,19 @@ OPENROUTER_API_KEY=
 # local OpenAI-compatible gateway is reached.
 
 # --- Which tools the MCP server serves ---
-# Unset serves every tool (`ALL_TOOL_NAMES` in `recall_mcp/tool_surface.py`, 29 tools), which is
-# the historical behaviour. Every tool definition is re-sent on every turn whether or not it is
+# Unset serves every tool (`ALL_TOOL_NAMES` in `recall_mcp/tool_surface.py`, 31 tools) that this
+# server serves, which is the historical behaviour. Under any preset, `recall_sql_plan` and
+# `recall_repair_checks` also need RECALL_SQLITE_SNAPSHOT_ROOT and RECALL_MCP_REPAIR_CHECKS, the
+# assistant tools need RECALL_ASSISTANT_MEMOS, and a lite store never serves recall_calibration_publish. Every tool definition is re-sent on every turn whether or not it is
 # ever called: measured 2026-08-27 on claude-haiku-4.5, when the server had 18 tools, about
 # 153 input tokens per tool per turn, so all 18 cost 5,727 input tokens against 3,731 for the
 # `search` preset. A read-only client pays for the indexing and calibration tools regardless,
 # because scopes gate EXECUTION and not LISTING.
 # Presets: `all`; `search` (recall_search, recall_evidence); `read` (those plus recall_related,
-# recall_current_state, recall_stats). Explicit tool names compose with presets, separated by
-# commas or spaces. A name that is neither a tool nor a preset REFUSES to start, rather than
-# serving a smaller surface silently.
+# recall_current_state, recall_stats); `caller-model` (recall_sql_plan, recall_repair_checks).
+# Explicit tool names compose with presets, separated by commas or spaces. A name that is neither
+# a tool nor a preset REFUSES to start, rather than serving a smaller surface silently, and so does
+# a surface that keeps no tool once the tools this server does not serve are removed.
 # This narrows what is OFFERED and is not an authorisation boundary: scopes are that.
 # RECALL_MCP_TOOLS=search
 

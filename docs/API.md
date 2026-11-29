@@ -73,7 +73,7 @@ removal.
 | `recall schema` | Apply, inspect, and plan PostgreSQL schema migrations (`status`, `plan`, `apply`, `grants`), and rewrite the chunk and fact tables after erasure (`compact`, PostgreSQL 19 or later). |
 | `recall manifest` | Build and verify index manifests (`create`, `inventory`, `verify`). |
 | `recall lite` | The one-file local store (`recall setup --lite`). `refresh` indexes what changed in the memo folder under the store's write lane and recalibrates; `--check` reports what a refresh would find and writes nothing. The MCP server runs the same refresh on its own when `RECALL_INDEX_ROOT` names the folder: at start, and before a search at most every `RECALL_LITE_REFRESH_INTERVAL` seconds (30), waiting up to `RECALL_LITE_REFRESH_WAIT` (3); `RECALL_LITE_AUTO_REFRESH=0` turns it off. |
-| `recall generation` | Immutable generation lifecycle (`build`, `validate`, `promote`, `abandon`, `rollback`, `list`, `gc`, `stated-facts`: record the facts a generation's memos state, the active one by default; `rescue`: build the atomic rescue artifact a generation serves with, the active one by default, which `promote` and `rollback` do themselves under an active rescue). |
+| `recall generation` | Immutable generation lifecycle (`build`, `validate`, `promote`, `abandon`, `rollback`, `list`, `gc`, `hold` and `release`: keep one generation from `gc` until it is released, with a recorded reason; `stated-facts`: record the facts a generation's memos state, the active one by default; `rescue`: build the atomic rescue artifact a generation serves with, the active one by default, which `promote` and `rollback` do themselves under an active rescue). |
 | `recall graph` | Inspect (`status`) or rebuild (`rebuild`) the deterministic Evidence Graph V1 without changing chunks or generation identity. On PostgreSQL `rebuild` takes `--generation`; on a lite store the graph belongs to the file's one corpus, so `--generation` is optional (see [LITE.md](LITE.md#see-how-memos-link)). `compile` builds the opt-in LLM-compiled graph (`RECALL_COMPILED_GRAPH_*`, off by default) for the corpus in force: `--dry-run` prices it and sends nothing, `--force` clears a backoff left by a credit or provider stop, `--retry-rejected` sends cached refusals again. |
 | `recall index` | Index a folder of supported documents or code. |
 | `recall forget` | Permanently erase indexed sources; the right-to-erasure path. Facts whose only evidence they were are retracted, and the values the sources supplied are erased from the fact ledger and the evidence cards (rewritten in place under fresh ids); the replay receipts naming them are deleted. `--vacuum` also compacts a lite file. |
@@ -197,9 +197,9 @@ plan, not whether every check passed. When evidence is unavailable or the
 snapshot cannot supply the schema and notes, the workflow returns a
 `reason_code` before calling the model. Callback exceptions propagate to the
 caller. Successful calls return either `sql` or a `clarification`. When the
-second reply is neither a clarification nor one read-only `SELECT` or `WITH`
-statement that compiles, the result carries `reason_code`
-`invalid_read_only_sql` and no SQL.
+second reply is longer than 16,000 characters, or is neither a clarification
+nor one read-only `SELECT` or `WITH` statement that compiles, the result
+carries `reason_code` `invalid_read_only_sql` and no SQL.
 
 A plan is also malformed when it exceeds a limit: 16,000 characters in all,
 1,200 characters for `grain` or `measure`, 24 entries in each of `fields`,
@@ -225,6 +225,24 @@ fails with `database is locked`, until the workflow returns. In WAL mode writes
 proceed, but no checkpoint can move past the workflow's read, so the WAL file
 grows and a `FULL`, `RESTART` or `TRUNCATE` checkpoint waits. Use a copy of the
 database that no process writes to.
+
+A caller that is itself the model can run the same workflow one turn at a time,
+with no callback and no transaction held between turns:
+`plan_sql_prompt(bundle, snapshot)` returns the first turn's `system` and `user`
+messages with an `evidence_digest` and a `snapshot_fingerprint`;
+`write_sql_prompt(bundle, snapshot, plan, evidence_digest=..., snapshot_fingerprint=..., code_fields=...)`
+checks the plan reply and returns the second turn; and
+`validate_sql_reply(snapshot, reply, snapshot_fingerprint=..., used_checked_plan=...)`
+returns the `SQLiteQueryResult`. The prompts are the ones the callback form sends.
+Each call opens its own read transaction, so the digest and fingerprint are what
+connect them: `write_sql_prompt` returns `reason_code` `evidence_changed` when the
+question, schema, retrieved notes or index generation differ from the first turn's
+(not the notes left after the snapshot checks, whose scans share a time budget),
+and both later calls return `snapshot_changed` when the database or its `-wal` file
+changed in size or modification time, or `sqlite_snapshot_unavailable` when either
+cannot be examined. That detects a change; it does not prove
+that two reads saw one state, so the advice above to use an unwritten copy holds.
+The `recall_sql_plan` MCP tool serves this form.
 
 ### Verified fix selection
 
@@ -344,6 +362,10 @@ invocation. Text fields are limited to 4096 characters and the failed edit to 65
 Unknown fields, duplicate JSON keys, wrong-role choices and mismatched observations
 are rejected.
 
+The `recall_repair_checks` MCP tool takes the same three documents as JSON text
+arguments (`request`, `selection`, `observations`) with a `phase`, and returns the
+same JSON the CLI prints. A refused input is a tool error, `invalid_arguments`.
+
 ## MCP
 
 ### Health endpoints
@@ -437,6 +459,8 @@ the same drift test diffs this table against the `@mcp.tool` registrations:
 | `recall_inventory` | List sources with their content SHA-256. Generation storage hashes source bytes. Legacy storage hashes Markdown as UTF-8 after BOM removal, universal-newline normalization and NUL removal; other files use raw bytes. These digests differ from indexing fingerprints. Hosted hooks upload normalized Markdown to agree with both backends. Not in the `read` or `search` presets. |
 | `recall_resolve_reference` | Before writing `supersedes:` into a memo file, ask which memo a reference names, by search's own rule: `resolved` (with `write`, the shortest form that names it alone), `ambiguous` (several memos share the name; write the one meant with its folder, from `candidates`), `dangling` or `self`. With a source security policy it resolves among the sources the caller may read. Writes nothing. `recall_index` also lists, in `ambiguous_references`, every stored reference that names more than one memo. This receipt omits the advisory when source policy is configured. Use `recall_resolve_reference` for an individual reference. |
 | `recall_stats` | Report counters and operational state. |
+| `recall_sql_plan` | Registered only when `RECALL_SQLITE_SNAPSHOT_ROOT` names a directory. Writes read-only SQLite SQL from trusted field notes with the calling agent as the model, in three calls: `plan` (returns the planning prompt), `write` (checks the agent's plan in the snapshot, returns the SQL prompt) and `validate` (compiles the agent's SQL under a read-only authorizer). No state is kept between calls; see [Snapshot-checked SQL planning](#snapshot-checked-sql-planning). `snapshot` is a file name inside `<root>/<tenant>/`; anything else is refused as `snapshot_not_allowed`, and a WAL database missing its `-wal` or `-shm` file as `snapshot_wal_files_missing`, since opening it would create them; a snapshot or `-wal` file that cannot be examined returns `sqlite_snapshot_unavailable`. The agent receives the schema of every ordinary table, up to three verified notes, whether the values of each equality filter in its plan are stored and whether each join's two fields share a stored value, and for at most three of the `code_fields` it names up to three stored values each. The server never runs the SQL. Scope `recall:read`. |
+| `recall_repair_checks` | Registered only when `RECALL_MCP_REPAIR_CHECKS` is on. The three phases of `recall repair-checks` (see [Repair check selection](#repair-check-selection)) with the calling agent as the selector: inputs are the CLI's JSON documents as text, outputs are its JSON. Reads no store or file. Scope `recall:read`. |
 | `recall_remember` | Assistant surface (`RECALL_ASSISTANT_MEMOS` names a memo folder inside `RECALL_INDEX_ROOT`): write ONE fact as one memo, with `valid_from`, `valid_until`, `supersedes` (only a memo the assistant wrote: of this folder by its memo id, or of another assistant's memo folder under the same `RECALL_INDEX_ROOT` by the id search names it by, such as `agent-b/note-0001`; written into the memo as the target's path under the index root) and an optional structured `fact`, and, on a lite store, index it before returning `{memo_id}` (on PostgreSQL the memo is left to the next build of the corpus, a receipt says `index_state` `pending`, and `settle` reads only what the served generation holds; a legacy call raises if indexing fails; with a receipt the failure is reported as `index_state`, see [Memo corrections](MEMO_CORRECTIONS.md)). Optional `request_id`, `expected_revision` and `include_receipt` provide recoverable corrections as described below. With `include_receipt` and a `fact`, the receipt's `fact_key` names the fact's key, its `state` (`current`, `contested`, `not_in_force`, `not_single_valued` or `unchecked`), the values `in_force` with their memos, and the `proposals` rule `deterministic.stated_key_successor` makes (each `requires_review`): of the memos stating one single-valued key, each supersedes the one of the latest earlier `valid_from`, whatever the value. Optional `settle` writes that proposal into the new memo as its `supersedes`, when the operator has set `RECALL_ASSISTANT_SETTLE_SUCCESSORS` (otherwise the call is refused): only when the writer named no `supersedes`, the caller has the read scope, no source security policy is configured, the memo is dated, RE-call's predicate table calls the predicate single-valued (spaces and hyphens in it read as underscores, so `phone number` is the table's `phone_number`), the one earlier memo it would supersede is the only memo holding the key, and that memo is an assistant memo file with no successor yet, indexed or not. The answer's `settle` is `{"settled": <memo id>}`, `{"settled": null}` (nothing to settle) or `{"declined": <reason>}` (`writer_named_supersedes`, `no_fact`, `unchecked`, `invalid`, `not_single_in_table`, `not_single_valued`, `undated`, `several_older_memos`, `other_memos_hold_key`, `not_assistant_memo`, `target_has_successor`, `target_missing`), and a declined call is written without the edge. Each settled memo is listed under `settled` in the folder's authorship ledger. With the surface on, `recall_search`, `recall_evidence`, `recall_current_facts` and `recall_apply_fact` answer in a compact view naming each hit by its memo id; the `assistant` preset serves exactly these six tools. Unset, none of this is registered. Scope `recall:write`. |
 | `recall_forget_memo` | Assistant surface: forget one memo of the memo folder by its id, retracting the facts whose only evidence it was and erasing their values from the fact ledger, then delete its file. `{deleted: 0}` for an id that names no memo there. Scope `recall:forget`. |
 
@@ -564,8 +588,8 @@ without a report; its calibration ID is retained only when all merged diagnostic
 fit. Read from the store, a report with inconsistent counts, rates, measurement states or
 provisional warnings is an `unavailable` diagnostic and does not change evidence admission;
 decoding a reasoning response whose diagnostics are inconsistent (a report that disagrees with its
-status, or coverage naming another calibration than the response) raises
-`EvidenceValidationError`.
+status, coverage naming another calibration than the response, or a judged `query_support` on a
+bundle with no items) raises `EvidenceValidationError`.
 
 Search and evidence responses add `query_support` and `calibration_coverage`. Existing
 `decision_state`, `decision`, `abstained`, verdicts, confidence and citation eligibility retain
@@ -573,8 +597,18 @@ their behavior. `supported`, `answer` and a citable chunk mean that retrieval tr
 evidence; they do not establish that the requested detail is stated or that a generated claim is
 correct. Callers must establish support for each claim from the eligible passages.
 
-`query_support` is `{ "status": "not_checked", "scope": "returned_evidence", "method": null }`.
-No answerability verifier runs. It remains not checked on certified, degraded and empty results.
+`query_support` is `{ "status": ..., "scope": "returned_evidence", "method": ..., "model": ... }`.
+With the opt-in answerability judge off (the default) it is `not_checked` with `method` and `model`
+null, on certified, degraded and empty results alike. It is also `not_checked` on `recall_search`
+while `RECALL_SEARCH_EVIDENCE=off`: that response cites no passages, so the judge is not called.
+With `RECALL_ANSWERABILITY_JUDGE=1` the judge reads the passages the response cites and `status` is
+its verdict, `stated` or `not_stated`, or `failed` (the call raised, timed out or was refused by the
+judge's limits) or `unparsed` (no reply passed the strict parser) when it gave none; `method` is
+`llm_judge` and `model` names the judge's model exactly when `status` is not `not_checked`. A
+verdict covers exactly the passages the judge read: a bundle or result that cites other passages
+(another evidence policy, retrieval expansion, proof repair, a SQLite snapshot rule check) or none
+reports `not_checked`. A verdict is advisory: it never changes verdicts, abstention or what is
+citable, and it checks no claim, so callers establish support for each claim whatever it says.
 `validate_answer` still checks structure and citation identity only.
 
 `calibration_coverage` contains the selected `calibration_id`, a `status`, a `method` and a

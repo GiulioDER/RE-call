@@ -66,7 +66,7 @@ def test_reference_routes_every_mcp_tool_exactly_once() -> None:
     routed = re.findall(r"^\| `(recall_[a-z_]+)` \|", reference, flags=re.MULTILINE)
     assert len(routed) == len(set(routed)), "a tool appears in more than one routing row"
     assert set(routed) == _tool_names()
-    assert len(routed) == 29
+    assert len(routed) == 31
     assert f"the {len(routed)} RE-call MCP tools" in reference
 
 

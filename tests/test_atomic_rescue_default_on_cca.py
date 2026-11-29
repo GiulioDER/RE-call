@@ -329,6 +329,9 @@ class _GcManager:
     def gc(self, **_: object) -> tuple[str, ...]:
         return ("gen_old",)
 
+    def holds(self) -> dict[str, str]:
+        return {}
+
     def collected_generation_ids(self) -> set[str]:
         # `gen_older` was collected by an earlier gc that could not remove its artifact.
         return {"gen_old", "gen_older"}

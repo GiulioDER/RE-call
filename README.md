@@ -12,17 +12,16 @@
   <a href="https://re-call.dev/"><img src="docs/assets/re_call_logo.png" alt="RE-call" width="56" height="56" align="absmiddle"> official site</a>
 </h3>
 
-**RE-call is persistent memory for agents, built on hybrid retrieval with rank fusion.**
-On SQLite or PostgreSQL, it combines dense vectors and full-text search using reciprocal rank
-fusion (RRF).
+# RE-call gives your agent a real brain.
 
-**Atomic rescue** recovers a passage when a single sentence matches the query.
-A **semantic graph** maps the links between your memos.
+Your agent forgets everything when the session ends, and Claude Code loads only the first
+200 <!--@ citation-pending: Claude Code's documented auto memory load limit (code.claude.com/docs/en/memory, read 2026-11-14), not a RE-call measurement --> lines of its memory index. RE-call searches every memo, hands your agent the one that
+answers, and when nothing in memory matches, it says so instead of returning the nearest note.
 
-**The trust layer** abstains when no result clears a threshold calibrated on your own store.
-It ranks superseded memos below their successors.
-Set `valid_from` and `valid_until` to define when a memo is valid. Search flags memos
-that are expired or not yet valid. Use `recall forget` to erase a memo's indexed data from the store.
+Two commands. One SQLite database. No Docker, no account, no API key.
+
+Ranked #4 <!--@ citation-pending: official AML Cycle 2 closed-source Multimodal board placing, from the organisers' results, not a RE-call measurement --> (closed-source Multimodal) and joint #5 <!--@ citation-pending: official AML Cycle 2 open-source Coding board placing, from the organisers' results, not a RE-call measurement --> (open-source Coding) on the
+Agent Memory Leaderboard, Cycle 2 <!--@ citation-pending: the leaderboard's own round name, not a RE-call measurement -->, with the PostgreSQL service build.
 
 [Benchmarks and limits](docs/EVIDENCE.md) · [Security policy](SECURITY.md) · [For agents](docs/FOR_AGENTS.md)
 
@@ -167,6 +166,19 @@ recall_search {"query": "my long background job on the server died when I closed
 The question names only the symptom. Memory returns the fix that worked, a second case of the
 same failure, and the neighbouring failure where that fix does not apply. The agent reads what was
 learned the first time instead of repeating the diagnosis.
+
+## How it works
+
+RE-call is hybrid retrieval with rank fusion: on SQLite or PostgreSQL, it combines dense vectors
+and full-text search using reciprocal rank fusion (RRF).
+
+**Atomic rescue** recovers a passage when a single sentence matches the query.
+A **semantic graph** maps the links between your memos.
+
+**The trust layer** abstains when no result clears a threshold calibrated on your own store.
+It ranks superseded memos below their successors.
+Set `valid_from` and `valid_until` to define when a memo is valid. Search flags memos
+that are expired or not yet valid. Use `recall forget` to erase a memo's indexed data from the store.
 
 ## Lite or PostgreSQL
 
