@@ -1,0 +1,1170 @@
+# The red proof ledger: each row is a mutation of one symbol and the test nodes that must fail
+# under it. `python scripts/red_proof_ledger.py check` validates it; `run` re-runs the rows.
+# Schema and rules: docs/RED_PROOF_LEDGER_DESIGN.md.
+
+# scripts/red_proof/rows.py
+
+[[proof]]
+id = "rows-anchor-found-twice"
+label = "an anchor found twice passes the anchor count check"
+target = "scripts/red_proof/rows.py"
+symbol = "_anchor_problems"
+find = "if count != 1:"
+replace = "if count < 1:"
+tests = ["tests/test_red_proof_rows.py::test_an_anchor_found_twice_is_a_problem"]
+recorded = "2026-11-28"
+
+[[proof]]
+id = "ledger-valid-sees-the-anchor-count"
+label = "every anchor found once is reported as a problem"
+target = "scripts/red_proof/rows.py"
+symbol = "_anchor_problems"
+find = "if count != 1:"
+replace = "if count != 2:"
+tests = ["tests/test_red_proof_ledger_valid.py::test_the_repository_ledger_is_valid"]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "rows-anchor-running-past-its-symbol"
+label = "the last line of an anchor is not checked against its symbol"
+target = "scripts/red_proof/rows.py"
+symbol = "_anchor_problems"
+find = "if first_line not in span or last_line not in span:"
+replace = "if first_line not in span:"
+tests = ["tests/test_red_proof_rows.py::test_an_anchor_running_past_its_symbol_is_a_problem"]
+recorded = "2026-11-28"
+
+[[proof]]
+id = "rows-anchor-trailing-newline"
+label = "a trailing newline counts as one more anchor line"
+target = "scripts/red_proof/rows.py"
+symbol = "_anchor_problems"
+find = 'last_line = first_line + needle.rstrip(b"\n").count(b"\n")'
+replace = 'last_line = first_line + needle.count(b"\n")'
+tests = ["tests/test_red_proof_rows.py::test_an_anchor_ending_in_a_newline_on_the_last_line_of_its_symbol_is_valid"]
+recorded = "2026-11-28"
+
+[[proof]]
+id = "rows-backslash-node-accepted"
+label = "a node with a backslash in its file part is accepted"
+target = "scripts/red_proof/rows.py"
+symbol = "validate"
+find = 'if "\\" in test.split("::", 1)[0]'
+replace = "if False"
+tests = ["tests/test_red_proof_rows.py::test_a_test_node_with_a_backslash_in_its_file_is_refused"]
+recorded = "2026-11-28"
+
+[[proof]]
+id = "rows-unparsable-target-reported-valid"
+label = "a target that cannot be decoded or parsed is reported as valid"
+target = "scripts/red_proof/rows.py"
+symbol = "_anchor_problems"
+find = 'return [f"{row.id}: target {row.target} cannot be parsed: {error}"]'
+replace = "return []"
+tests = [
+    "tests/test_red_proof_rows.py::test_an_undecodable_or_null_byte_target_is_a_problem[undecodable]",
+    "tests/test_red_proof_rows.py::test_an_undecodable_or_null_byte_target_is_a_problem[null-byte]",
+    "tests/test_red_proof_rows.py::test_an_unparsable_target_is_a_problem",
+]
+recorded = "2026-11-29"
+
+# scripts/red_proof/classify.py
+
+[[proof]]
+id = "classify-last-duplicate-wins"
+label = "a duplicate testcase overwrites the first instead of being marked"
+target = "scripts/red_proof/classify.py"
+symbol = "_verdicts"
+find = 'verdicts[key] = ("duplicate", "appears more than once") if key in verdicts else _case_verdict(case)'
+replace = "verdicts[key] = _case_verdict(case)"
+tests = ["tests/test_red_proof_classify.py::test_a_duplicate_testcase_in_either_order_is_inconclusive[True]"]
+recorded = "2026-11-28"
+
+[[proof]]
+id = "classify-first-duplicate-wins"
+label = "a duplicate testcase keeps the first instead of being marked"
+target = "scripts/red_proof/classify.py"
+symbol = "_verdicts"
+find = 'verdicts[key] = ("duplicate", "appears more than once") if key in verdicts else _case_verdict(case)'
+replace = "verdicts[key] = verdicts.get(key) or _case_verdict(case)"
+tests = ["tests/test_red_proof_classify.py::test_a_duplicate_testcase_in_either_order_is_inconclusive[False]"]
+recorded = "2026-11-28"
+
+[[proof]]
+id = "classify-failure-outranks-error"
+label = "a failure outranks an error in the same testcase"
+target = "scripts/red_proof/classify.py"
+symbol = "_case_verdict"
+find = 'for tag in ("error", "skipped", "failure"):'
+replace = 'for tag in ("failure", "error", "skipped"):'
+tests = ["tests/test_red_proof_classify.py::test_a_failure_plus_teardown_error_in_one_testcase_is_inconclusive"]
+recorded = "2026-11-28"
+
+[[proof]]
+id = "classify-any-failure-matches"
+label = "a failure of another type counts as the expected one"
+target = "scripts/red_proof/classify.py"
+symbol = "classify"
+find = "elif not message.startswith(prefixes):"
+replace = "elif False:"
+tests = ["tests/test_red_proof_classify.py::test_a_failure_of_another_type_is_inconclusive"]
+recorded = "2026-11-28"
+
+[[proof]]
+id = "classify-unknown-expect-falls-back"
+label = "an unknown expect falls back to the assertion prefix"
+target = "scripts/red_proof/classify.py"
+symbol = "classify"
+find = "prefixes = MESSAGE_PREFIXES.get(expect)"
+replace = 'prefixes = MESSAGE_PREFIXES.get(expect, ("assert ",))'
+tests = ["tests/test_red_proof_classify.py::test_an_unknown_expect_is_inconclusive_and_never_raises"]
+recorded = "2026-11-28"
+
+[[proof]]
+id = "classify-node-without-separator"
+label = "a node id without a separator is not refused by name"
+target = "scripts/red_proof/classify.py"
+symbol = "junit_key"
+find = "    if not rest:\n"
+replace = "    if False:\n"
+tests = ["tests/test_red_proof_classify.py::test_a_node_id_without_a_separator_is_inconclusive_and_never_raises"]
+recorded = "2026-11-28"
+
+[[proof]]
+id = "classify-empty-node-list-killed"
+label = "an empty node list is classified killed"
+target = "scripts/red_proof/classify.py"
+symbol = "classify"
+find = '''    if not nodes:
+        return Status.INCONCLUSIVE, "no nodes were listed, so nothing was proven"'''
+replace = '''    if False:
+        return Status.INCONCLUSIVE, "no nodes were listed, so nothing was proven"'''
+tests = ["tests/test_red_proof_classify.py::test_an_empty_node_list_is_never_killed"]
+recorded = "2026-11-28"
+
+[[proof]]
+id = "classify-empty-node-list-baseline-green"
+label = "an empty node list is a green baseline"
+target = "scripts/red_proof/classify.py"
+symbol = "baseline_green"
+find = '''    if not nodes:
+        return False, "no nodes were listed, so nothing was proven"'''
+replace = '''    if False:
+        return False, "no nodes were listed, so nothing was proven"'''
+tests = ["tests/test_red_proof_classify.py::test_an_empty_node_list_is_never_baseline_green"]
+recorded = "2026-11-28"
+
+# scripts/red_proof/run.py
+
+[[proof]]
+id = "run-mutated-writes-the-original"
+label = "the mutation is never written"
+target = "scripts/red_proof/run.py"
+symbol = "mutated"
+find = "_write(path, original.replace(find, replace, 1))"
+replace = "_write(path, original)"
+tests = [
+    "tests/test_red_proof_run.py::test_each_fixture_row_classifies_as_designed",
+    "tests/test_red_proof_run.py::test_mutated_applies_once_and_restores",
+]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "run-red-baseline-still-mutates"
+label = "a red baseline does not stop the mutation"
+target = "scripts/red_proof/run.py"
+symbol = "run_rows"
+find = "        if not green:\n"
+replace = "        if False:\n"
+tests = ["tests/test_red_proof_run.py::test_a_red_baseline_mutates_nothing"]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "run-stale-row-is-inconclusive"
+label = "an invalid row is reported inconclusive instead of stale"
+target = "scripts/red_proof/run.py"
+symbol = "run_rows"
+find = 'results.append(RowResult(row.id, Status.STALE, stale[row.id], 0.0, ""))'
+replace = 'results.append(RowResult(row.id, Status.INCONCLUSIVE, stale[row.id], 0.0, ""))'
+tests = ["tests/test_red_proof_run.py::test_an_invalid_row_is_stale_and_mutates_nothing"]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "run-mutated-timeout-unreported"
+label = "a mutated run that timed out is not reported as a timeout"
+target = "scripts/red_proof/run.py"
+symbol = "_mutation_verdict"
+find = '''    if timed_out:
+        return Status.INCONCLUSIVE, f"mutated run timed out'''
+replace = '''    if False:
+        return Status.INCONCLUSIVE, f"mutated run timed out'''
+tests = ["tests/test_red_proof_run.py::test_timeout_restores_the_file"]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "run-child-env-drops-the-caller-env"
+label = "the caller's env never reaches the child"
+target = "scripts/red_proof/run.py"
+symbol = "run_nodes"
+find = "child_env = {**os.environ, **(env or {}), **CHILD_ENV}"
+replace = "child_env = {**os.environ, **CHILD_ENV}"
+tests = ["tests/test_red_proof_run.py::test_child_env_disables_bytecode"]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "run-caller-env-overrides-child-env"
+label = "the caller's env overrides the runner's own child settings"
+target = "scripts/red_proof/run.py"
+symbol = "run_nodes"
+find = "child_env = {**os.environ, **(env or {}), **CHILD_ENV}"
+replace = "child_env = {**os.environ, **CHILD_ENV, **(env or {})}"
+tests = ["tests/test_red_proof_run.py::test_child_env_disables_bytecode"]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "run-interrupt-leaves-the-child"
+label = "an interrupt during a child run leaves the child running"
+target = "scripts/red_proof/run.py"
+symbol = "run_nodes"
+find = '''            except BaseException:
+                _kill_child(proc)
+                raise
+'''
+replace = ""
+tests = ["tests/test_red_proof_run.py::test_an_interrupt_during_a_child_run_kills_the_child"]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "run-restore-digest-of-the-original"
+label = "the restore check hashes the original instead of the file"
+target = "scripts/red_proof/run.py"
+symbol = "mutated"
+find = "if hashlib.sha256(path.read_bytes()).hexdigest() != digest:"
+replace = "if hashlib.sha256(original).hexdigest() != digest:"
+tests = ["tests/test_red_proof_run.py::test_mutated_raises_when_the_restored_digest_differs"]
+expect = "did-not-raise"
+recorded = "2026-11-29"
+
+[[proof]]
+id = "run-signal-skips-the-restore"
+label = "a signal hands over to the previous handler before restoring"
+target = "scripts/red_proof/run.py"
+symbol = "mutated"
+find = '''        _write(path, original)
+        restore_handlers()
+        if _child is not None:'''
+replace = '''        restore_handlers()
+        if _child is not None:'''
+tests = ["tests/test_red_proof_run.py::test_sigint_inside_mutated_restores_before_the_previous_handler_runs"]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "run-returning-handler-continues-the-row"
+label = "a previous handler that returns lets the row continue"
+target = "scripts/red_proof/run.py"
+symbol = "mutated"
+find = 'raise Interrupted(f"signal {signum} arrived while {path} was mutated")'
+replace = "return"
+tests = ["tests/test_red_proof_run.py::test_a_previous_handler_that_returns_still_aborts_the_row"]
+expect = "did-not-raise"
+recorded = "2026-11-29"
+
+[[proof]]
+id = "run-restore-error-carries-results"
+label = "a restore failure drops the results gathered before it"
+target = "scripts/red_proof/run.py"
+symbol = "run_rows"
+find = "            error.results = results\n"
+replace = ""
+tests = ["tests/test_red_proof_cli.py::test_a_restore_failure_prints_the_results_so_far_and_exits_three"]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "run-restore-write-error-escapes"
+label = "a restore write that fails escapes as an OSError instead of a restore failure"
+target = "scripts/red_proof/run.py"
+symbol = "mutated"
+find = 'raise RestoreError(f"{path} could not be restored: {error}") from error'
+replace = "raise"
+tests = ["tests/test_red_proof_run.py::test_a_restore_write_that_fails_is_a_restore_error"]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "run-rows-silent-until-the-end"
+label = "a finished row prints nothing until the whole run returns"
+target = "scripts/red_proof/run.py"
+symbol = "run_rows"
+find = 'print(f"{status.value} {row.id} ({results[-1].seconds:.1f} s)", file=sys.stderr, flush=True)'
+replace = "pass"
+tests = ["tests/test_red_proof_run.py::test_each_baseline_and_row_is_reported_as_it_finishes"]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "run-baselines-silent-until-the-end"
+label = "a finished baseline prints nothing until the whole run returns"
+target = "scripts/red_proof/run.py"
+symbol = "run_rows"
+find = """print(f"baseline {verdict}: {' '.join(nodes)}", file=sys.stderr, flush=True)"""
+replace = "pass"
+tests = ["tests/test_red_proof_run.py::test_each_baseline_and_row_is_reported_as_it_finishes"]
+recorded = "2026-11-29"
+
+# The next two rows run only on POSIX: their tests are skipped on Windows, so there they are
+# inconclusive. The SIGTERM row repeats the mutation of run-signal-skips-the-restore instead of
+# adding its node there, so that row stays runnable on Windows.
+
+[[proof]]
+id = "run-sigterm-skips-the-restore"
+label = "a SIGTERM mid row ends the runner before the file is restored"
+target = "scripts/red_proof/run.py"
+symbol = "mutated"
+find = '''        _write(path, original)
+        restore_handlers()
+        if _child is not None:'''
+replace = '''        restore_handlers()
+        if _child is not None:'''
+tests = ["tests/test_red_proof_run.py::test_sigterm_mid_row_restores_the_file"]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "run-timeout-kills-only-the-direct-child"
+label = "a timeout kills the pytest child but not the processes its test started"
+target = "scripts/red_proof/run.py"
+symbol = "_kill_child"
+find = "os.killpg(proc.pid, signal.SIGKILL)"
+replace = "proc.kill()"
+tests = ["tests/test_red_proof_run.py::test_a_timeout_kills_the_processes_the_test_started"]
+recorded = "2026-11-29"
+
+# scripts/red_proof/select.py
+
+[[proof]]
+id = "select-symbol-edit-ignored"
+label = "an edit inside the symbol does not select the row"
+target = "scripts/red_proof/select.py"
+symbol = "_symbol_edited"
+find = "return span is None or bool(lines & set(span))"
+replace = "return span is None or False"
+tests = ["tests/test_red_proof_select.py::test_an_edit_inside_the_symbol_selects_the_row"]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "select-any-edit-to-the-target"
+label = "any edit to the target file selects the row"
+target = "scripts/red_proof/select.py"
+symbol = "select_rows"
+find = "or (row.target in changed_files and _symbol_edited(row, base, root))"
+replace = "or row.target in changed_files"
+tests = ["tests/test_red_proof_select.py::test_an_edit_outside_the_symbol_selects_nothing"]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "select-pure-deletion-ignored"
+label = "a pure deletion hunk counts no line"
+target = "scripts/red_proof/select.py"
+symbol = "changed_lines"
+find = "if count == 0:"
+replace = "if False:"
+tests = [
+    "tests/test_red_proof_select.py::test_a_pure_deletion_inside_the_symbol_selects_the_row",
+    "tests/test_red_proof_select.py::test_changed_lines_reads_added_modified_and_deleted_hunks",
+]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "select-edited-row-ignored"
+label = "a row edited since the base is not selected"
+target = "scripts/red_proof/select.py"
+symbol = "select_rows"
+find = "base_rows.get(row.id) != row"
+replace = "row.id not in base_rows"
+tests = ["tests/test_red_proof_select.py::test_an_edited_row_and_a_new_row_are_selected"]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "select-changed-test-file-ignored"
+label = "a changed file holding a row's node does not select it"
+target = "scripts/red_proof/select.py"
+symbol = "select_rows"
+find = 'or any(test.split("::", 1)[0] in changed_files for test in row.tests)'
+replace = "or False"
+tests = ["tests/test_red_proof_select.py::test_a_changed_test_file_selects_rows_that_name_its_nodes"]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "select-conftest-ignored"
+label = "a changed conftest does not select every row"
+target = "scripts/red_proof/select.py"
+symbol = "_runs_everything"
+find = '''        or (name.startswith("tests/") and name.rsplit("/", 1)[-1] == "conftest.py")
+'''
+replace = ""
+tests = ["tests/test_red_proof_select.py::test_a_changed_conftest_selects_every_row"]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "select-runner-directory-ignored"
+label = "a change under the runner directory does not select every row"
+target = "scripts/red_proof/select.py"
+symbol = "_runs_everything"
+find = "        or name.startswith(RUNNER_DIRECTORY)\n"
+replace = ""
+tests = ["tests/test_red_proof_select.py::test_a_change_under_the_runner_directory_selects_every_row"]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "select-unreadable-ledger-unnamed"
+label = "an unreadable ledger at base is not named as the reason"
+target = "scripts/red_proof/select.py"
+symbol = "select_rows"
+find = "return list(rows), ALL_UNREADABLE"
+replace = 'return list(rows), "changed"'
+tests = ["tests/test_red_proof_select.py::test_an_unreadable_ledger_at_base_selects_every_row"]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "select-missing-ledger-reads-the-current-one"
+label = "a ledger missing at base is read as the current ledger"
+target = "scripts/red_proof/select.py"
+symbol = "ledger_at_base"
+find = "        return {}\n"
+replace = '''        return {row.id: row for row in parse_ledger(ledger.read_text(encoding="utf-8"))}
+'''
+tests = ["tests/test_red_proof_select.py::test_a_missing_ledger_at_base_selects_every_row"]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "select-new-target-ignored"
+label = "a target new since the merge base does not select its row"
+target = "scripts/red_proof/select.py"
+symbol = "select_rows"
+find = "or not exists_at_base(row.target)"
+replace = "or False"
+tests = ["tests/test_red_proof_select.py::test_an_empty_target_file_new_since_base_selects_its_row"]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "select-target-checked-at-base-not-merge-base"
+label = "a new target is looked up at the base instead of the merge base"
+target = "scripts/red_proof/select.py"
+symbol = "select_rows"
+find = "at_base[target] = _exists_at(root, base_commit, target)"
+replace = "at_base[target] = _exists_at(root, base, target)"
+tests = ["tests/test_red_proof_select.py::test_a_target_absent_at_the_merge_base_selects_its_row_though_base_has_it"]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "select-deleted-target-ignored"
+label = "a target deleted at HEAD does not select its row"
+target = "scripts/red_proof/select.py"
+symbol = "_symbol_edited"
+find = '''    if not _exists_at(root, "HEAD", row.target):
+        return True'''
+replace = '''    if not _exists_at(root, "HEAD", row.target):
+        return False'''
+tests = ["tests/test_red_proof_select.py::test_a_target_deleted_at_head_selects_its_row"]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "select-paths-split-on-whitespace"
+label = "changed paths are split on whitespace instead of NUL"
+target = "scripts/red_proof/select.py"
+symbol = "select_rows"
+find = 'names.split("\0")'
+replace = "names.split()"
+tests = ["tests/test_red_proof_select.py::test_a_test_file_with_a_space_in_its_path_selects_its_row"]
+recorded = "2026-11-29"
+
+# scripts/red_proof/base.py
+
+[[proof]]
+id = "base-broken-keeps-the-branch-status"
+label = "a row broken on base keeps its branch status"
+target = "scripts/red_proof/base.py"
+symbol = "_broken_on_base"
+find = "status=Status.BROKEN_ON_BASE"
+replace = "status=result.status"
+tests = ["tests/test_red_proof_base.py::test_a_row_failing_on_both_sides_is_broken_on_base"]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "base-any-base-result-is-broken"
+label = "a row the base kills is still reported broken on base"
+target = "scripts/red_proof/base.py"
+symbol = "recheck_on_base"
+find = "on_base[result.row_id].status in BROKEN_THERE"
+replace = "True"
+tests = [
+    "tests/test_red_proof_base.py::test_a_row_failing_only_on_the_branch_keeps_its_failure",
+    "tests/test_red_proof_base.py::test_a_stale_row_that_the_base_kills_keeps_its_stale_result",
+]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "base-inconclusive-is-broken"
+label = "a row the base cannot decide is reported broken on base"
+target = "scripts/red_proof/base.py"
+symbol = "recheck_on_base"
+find = "on_base[result.row_id].status in BROKEN_THERE"
+replace = "on_base[result.row_id].status is not Status.KILLED"
+tests = [
+    "tests/test_red_proof_base.py::test_a_row_the_base_cannot_decide_keeps_its_failure[survived]",
+    "tests/test_red_proof_base.py::test_a_row_the_base_cannot_decide_keeps_its_failure[inconclusive]",
+]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "base-row-identity-ignored"
+label = "a row absent or different at base is rechecked there"
+target = "scripts/red_proof/base.py"
+symbol = "recheck_on_base"
+find = "and base_rows.get(result.row_id) == by_id[result.row_id]"
+replace = "and base_rows.get(result.row_id) == by_id[result.row_id] or True"
+tests = [
+    "tests/test_red_proof_base.py::test_a_row_new_in_the_branch_is_never_broken_on_base",
+    "tests/test_red_proof_base.py::test_a_row_that_differs_at_base_keeps_its_result",
+]
+recorded = "2026-11-29"
+
+# scripts/red_proof/prose.py
+
+[[proof]]
+id = "prose-update-takes-the-new-count"
+label = "an update takes every new count, raising the baseline"
+target = "scripts/red_proof/prose.py"
+symbol = "update_baseline"
+find = "lowered = {path: min(recorded, counts.get(path, 0)) for path, recorded in baseline.items()}"
+replace = "lowered = dict(counts)"
+tests = ["tests/test_red_proof_prose.py::test_update_lowers_but_never_raises"]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "prose-new-file-defaults-to-its-own-count"
+label = "a file absent from the baseline defaults to its own count"
+target = "scripts/red_proof/prose.py"
+symbol = "check_ratchet"
+find = "if n > baseline.get(path, 0)"
+replace = "if n > baseline.get(path, n)"
+tests = ["tests/test_red_proof_prose.py::test_a_new_file_with_prose_fails"]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "prose-ledger-reference-counted"
+label = "a line naming a ledger row is counted as prose"
+target = "scripts/red_proof/prose.py"
+symbol = "prose_counts"
+find = "if PROSE.search(line) and LEDGER_REFERENCE not in line"
+replace = "if PROSE.search(line)"
+tests = ["tests/test_red_proof_prose.py::test_a_line_naming_a_ledger_row_is_not_counted"]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "prose-refusal-names-both-routes"
+label = "the refusal names only the ledger route, not a reasoned baseline rise"
+target = "scripts/red_proof/prose.py"
+symbol = "check_ratchet"
+find = '''"record the proof as a row in tests/red_proofs.toml, or, if no row can express it, raise "
+        "this file's count in scripts/red_proof_prose_baseline.json and give the reason in the PR"'''
+replace = '"record the proof as a ledger row instead"'
+tests = ["tests/test_red_proof_prose.py::test_the_refusal_names_a_ledger_row_and_a_reasoned_baseline_rise"]
+recorded = "2026-11-29"
+
+# scripts/red_proof/cli.py
+
+[[proof]]
+id = "cli-survived-exits-one"
+label = "a survived row exits zero"
+target = "scripts/red_proof/cli.py"
+symbol = "_run"
+find = "return 0 if all(result.status in PASSING for result in results) else 1"
+replace = "return 0 if all(result.status in PASSING for result in results) else 0"
+tests = ["tests/test_red_proof_cli.py::test_a_survived_row_exits_one"]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "cli-broken-on-base-passes"
+label = "a row broken on base fails the run"
+target = "scripts/red_proof/cli.py"
+symbol = "_run"
+find = "return 0 if all(result.status in PASSING for result in results) else 1"
+replace = "return 0 if all(result.status is Status.KILLED for result in results) else 1"
+tests = ["tests/test_red_proof_cli.py::test_changed_reruns_a_failure_on_base_and_a_broken_on_base_row_passes"]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "cli-changed-rechecks-on-base"
+label = "the base recheck is dropped from the results"
+target = "scripts/red_proof/cli.py"
+symbol = "_run"
+find = "results = [by_id.get(result.row_id, result) for result in results]"
+replace = "results = list(results)"
+tests = ["tests/test_red_proof_cli.py::test_changed_reruns_a_failure_on_base_and_a_broken_on_base_row_passes"]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "cli-restore-failure-reports-results"
+label = "a restore failure prints none of the rows run before it"
+target = "scripts/red_proof/cli.py"
+symbol = "_run"
+find = "_report(results or error.results, args)"
+replace = "_report(results, args)"
+tests = ["tests/test_red_proof_cli.py::test_a_restore_failure_prints_the_results_so_far_and_exits_three"]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "cli-json-carries-reason"
+label = "the JSON report drops the reason"
+target = "scripts/red_proof/cli.py"
+symbol = "_json_row"
+find = """        "reason": result.reason,
+"""
+replace = ""
+tests = ["tests/test_red_proof_cli.py::test_a_killed_row_exits_zero_and_json_carries_each_field"]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "cli-json-carries-the-output-tail"
+label = "the JSON report drops the pytest output of a failing row"
+target = "scripts/red_proof/cli.py"
+symbol = "_json_row"
+find = """        row["output_tail"] = result.output_tail
+"""
+replace = """        pass
+"""
+tests = ["tests/test_red_proof_cli.py::test_json_file_keeps_the_text_report_and_a_failing_row_carries_its_output"]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "cli-json-file-is-written"
+label = "the JSON file is never written"
+target = "scripts/red_proof/cli.py"
+symbol = "_report"
+find = "if args.json_file is not None:"
+replace = "if False:"
+tests = ["tests/test_red_proof_cli.py::test_json_file_keeps_the_text_report_and_a_failing_row_carries_its_output"]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "cli-json-file-keeps-the-text-report"
+label = "a JSON file replaces the text report on stdout"
+target = "scripts/red_proof/cli.py"
+symbol = "_report"
+find = "    if args.json:\n"
+replace = "    if args.json or args.json_file is not None:\n"
+tests = ["tests/test_red_proof_cli.py::test_json_file_keeps_the_text_report_and_a_failing_row_carries_its_output"]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "cli-check-refuses-an-invalid-ledger"
+label = "check exits zero on validation problems"
+target = "scripts/red_proof/cli.py"
+symbol = "_valid_rows"
+find = "    return None if problems else rows"
+replace = "    return rows"
+tests = ["tests/test_red_proof_cli.py::test_an_invalid_ledger_exits_two"]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "cli-collect-refuses-a-missing-node"
+label = "a failed collection passes check"
+target = "scripts/red_proof/cli.py"
+symbol = "_collect"
+find = "if done.returncode != 0:"
+replace = "if False:"
+tests = ["tests/test_red_proof_cli.py::test_check_collect_refuses_a_node_that_does_not_exist"]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "cli-discover-exits-one-when-nothing-fails"
+label = "discover exits zero when no node failed"
+target = "scripts/red_proof/cli.py"
+symbol = "_discover"
+find = "return 0 if found else 1"
+replace = "return 0"
+tests = ["tests/test_red_proof_cli.py::test_discover_exits_one_when_no_node_fails"]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "cli-discover-names-nodes-by-file"
+label = "discover names a node by its JUnit classname instead of its file"
+target = "scripts/red_proof/cli.py"
+symbol = "_node_id"
+find = 'return "::".join([modules[module], *classes, name])'
+replace = 'return f"{classname}::{name}"'
+tests = ["tests/test_red_proof_cli.py::test_discover_prints_the_nodes_a_mutation_fails_with_their_time"]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "cli-prose-ratchet-refuses-a-rise"
+label = "the prose ratchet exits zero over its baseline"
+target = "scripts/red_proof/cli.py"
+symbol = "_prose_ratchet"
+find = '''    if problems:
+        return 2
+    print(f"prose ratchet holds'''
+replace = '''    if False:
+        return 2
+    print(f"prose ratchet holds'''
+tests = ["tests/test_red_proof_cli.py::test_the_prose_ratchet_refuses_a_rise_and_update_lowers_the_baseline"]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "cli-prose-update-writes-the-baseline"
+label = "an update never writes the lowered baseline"
+target = "scripts/red_proof/cli.py"
+symbol = "_prose_ratchet"
+find = "        write_baseline(path, baseline)\n"
+replace = "        pass\n"
+tests = ["tests/test_red_proof_cli.py::test_the_prose_ratchet_refuses_a_rise_and_update_lowers_the_baseline"]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "run-db-row-needs-the-dsn"
+label = "a db row without RECALL_TEST_DSN is run anyway"
+target = "scripts/red_proof/run.py"
+symbol = "run_rows"
+find = "        if row.id in needs_dsn:\n"
+replace = "        if False:\n"
+tests = ["tests/test_red_proof_run.py::test_a_db_row_without_a_dsn_is_inconclusive_and_runs_nothing"]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "cli-discover-sees-did-not-raise"
+label = "discover drops a did-not-raise failure"
+target = "scripts/red_proof/cli.py"
+symbol = "_failure_kind"
+find = 'for kind in ("did-not-raise", "assertion"):'
+replace = 'for kind in ("assertion",):'
+tests = ["tests/test_red_proof_cli.py::test_discover_reports_a_did_not_raise_and_skips_a_node_red_at_baseline"]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "cli-discover-skips-red-at-baseline"
+label = "discover prints a node that was already red at baseline"
+target = "scripts/red_proof/cli.py"
+symbol = "_discover"
+find = " and node in passed"
+replace = ""
+tests = ["tests/test_red_proof_cli.py::test_discover_reports_a_did_not_raise_and_skips_a_node_red_at_baseline"]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "cli-discover-reports-mixed-kinds"
+label = "discover stays silent about a row that kills with both kinds"
+target = "scripts/red_proof/cli.py"
+symbol = "_discover"
+find = "if len(kinds) > 1:"
+replace = "if False:"
+tests = ["tests/test_red_proof_cli.py::test_discover_says_when_a_row_kills_with_both_kinds"]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "cli-discover-reports-other-outcomes"
+label = "discover stays silent about a node that failed another way"
+target = "scripts/red_proof/cli.py"
+symbol = "_discover"
+find = 'print(f"other: {node}\t{outcome}\t{first_line}", file=sys.stderr)'
+replace = "pass"
+tests = ["tests/test_red_proof_cli.py::test_discover_reports_what_happened_to_nodes_that_were_not_killed"]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "cli-discover-reports-a-survivor"
+label = "discover stays silent about a node that passed under the mutation"
+target = "scripts/red_proof/cli.py"
+symbol = "_discover"
+find = 'print(f"passed under mutation: {node}", file=sys.stderr)'
+replace = "pass"
+tests = ["tests/test_red_proof_cli.py::test_discover_reports_what_happened_to_nodes_that_were_not_killed"]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "cli-discover-keeps-other-lines-to-three-fields"
+label = "a tab in a failure message adds fields to the other line"
+target = "scripts/red_proof/cli.py"
+symbol = "_discover"
+find = '.replace("\t", " ")[:200]'
+replace = "[:200]"
+tests = ["tests/test_red_proof_cli.py::test_discover_keeps_a_tab_in_a_message_out_of_the_other_line"]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "transaction-time-visibility-guard-is-removed"
+label = "transaction time visibility guard is removed"
+target = "recall/trust_gate.py"
+symbol = "_verdict"
+find = '    if known_as_of is not None and first_known is not None and first_known > known_as_of:'
+replace = '    if False:'
+tests = [
+    "tests/test_bitemporal.py::test_a_memory_written_after_the_as_of_instant_is_not_yet_known",
+    "tests/test_bitemporal.py::test_transaction_time_is_checked_before_supersession",
+    "tests/test_bitemporal.py::test_any_amount_of_lateness_hides_it[delta0]",
+    "tests/test_bitemporal.py::test_any_amount_of_lateness_hides_it[delta1]",
+]
+timeout_seconds = 60
+recorded = "2026-11-29"
+
+[[proof]]
+id = "ambiguous-supersession-is-served-as-ordinary-memory"
+label = "ambiguous supersession is served as ordinary memory"
+target = "recall/trust_gate.py"
+symbol = "_verdict"
+find = '    if file is not None and file in unresolved:'
+replace = '    if False:'
+tests = [
+    "tests/test_trusted_search.py::test_ambiguous_supersession_target_is_not_served_as_ok",
+]
+timeout_seconds = 60
+recorded = "2026-11-29"
+
+[[proof]]
+id = "superseded-hit-is-treated-as-current"
+label = "superseded hit is treated as current"
+target = "recall/trust_gate.py"
+symbol = "_verdict"
+find = '''
+    if successor is not None:
+        return "superseded", validity'''
+replace = '''
+    if False:
+        return "superseded", validity'''
+tests = [
+    "tests/test_trust.py::test_superseded_loses_even_with_high_score",
+    "tests/test_trust.py::test_superseded_only_hits_abstain_with_reason",
+    "tests/test_trust.py::test_precedence_superseded_beats_expired_beats_low_confidence",
+    "tests/test_trust.py::test_successor_promotion_when_stale_hit_was_confident",
+    "tests/test_advice_injection.py::test_the_blocking_memory_is_still_identifiable_in_a_structured_field",
+]
+timeout_seconds = 60
+recorded = "2026-11-29"
+
+[[proof]]
+id = "low-confidence-threshold-guard-is-disabled"
+label = "low confidence threshold guard is disabled"
+target = "recall/trust_gate.py"
+symbol = "_verdict"
+find = '''
+    if getattr(hit, "score_kind", "dense_cosine") == "dense_cosine" and (
+        not math.isfinite(hit.score) or not math.isfinite(threshold) or hit.score < threshold
+    ):'''
+replace = '    if False:'
+tests = [
+    "tests/test_trust.py::test_low_confidence_verdict_below_threshold_and_abstains",
+    "tests/test_trust.py::test_calibrated_threshold_controls_verdicts_instead_of_fallback_threshold",
+    "tests/test_trust.py::test_no_successor_promotion_when_stale_hit_was_weak",
+]
+timeout_seconds = 60
+recorded = "2026-11-29"
+
+[[proof]]
+id = "calibration-is-ignored-in-favour-of-the-uncalibrated-fallback"
+label = "calibration is ignored in favour of the uncalibrated fallback"
+target = "recall/trust_gate.py"
+symbol = "evaluate"
+find = '''
+    cal = calibration or _UNCALIBRATED
+    trusted: list[TrustedHit] = []'''
+replace = '''
+    cal = _UNCALIBRATED
+    trusted: list[TrustedHit] = []'''
+tests = [
+    "tests/test_trust.py::test_calibrated_threshold_controls_verdicts_instead_of_fallback_threshold",
+]
+timeout_seconds = 60
+recorded = "2026-11-29"
+
+[[proof]]
+id = "corpus-controlled-quotes-are-not-stripped-before-rendering"
+label = "corpus controlled quotes are not stripped before rendering"
+target = "recall/trust_verdicts.py"
+symbol = "safe_ref"
+find = '''
+    cleaned = " ".join(cleaned.replace('"', "'").split())'''
+replace = '    cleaned = " ".join(cleaned.split())'
+tests = [
+    "tests/test_advice_injection.py::TestSafeRef::test_an_embedded_quote_cannot_close_the_quoting_early",
+]
+timeout_seconds = 60
+recorded = "2026-11-29"
+
+[[proof]]
+id = "scope-argument-is-replaced-with-read-scope"
+label = "scope argument is replaced with read scope"
+target = "recall_mcp/server.py"
+symbol = "build_server"
+find = '            tenant = authorize(token.scopes, token.claims, scope)'
+replace = '            tenant = authorize(token.scopes, token.claims, SCOPE_READ)'
+tests = [
+    "tests/test_mcp_tool_authorization.py::test_a_tool_refuses_a_token_carrying_no_tenant[recall_index]",
+    "tests/test_mcp_tool_authorization.py::test_a_tool_refuses_a_token_carrying_no_tenant[recall_calibration_run]",
+    "tests/test_mcp_tool_authorization.py::test_a_tool_refuses_a_token_carrying_no_tenant[recall_forget]",
+    "tests/test_mcp_tool_authorization.py::test_a_tool_refuses_a_token_carrying_no_tenant[recall_calibration_publish]",
+    "tests/test_mcp_tool_authorization.py::test_a_tool_refuses_a_token_carrying_no_tenant[recall_apply_fact]",
+    "tests/test_mcp_tool_authorization.py::test_a_tool_refuses_a_token_carrying_no_tenant[recall_ingest]",
+    "tests/test_mcp_tool_authorization.py::test_a_tool_refuses_a_token_carrying_no_tenant[recall_withdraw]",
+    "tests/test_mcp_tool_authorization.py::test_a_tool_refuses_a_token_carrying_no_tenant[recall_report_use]",
+]
+timeout_seconds = 60
+recorded = "2026-11-29"
+
+[[proof]]
+id = "per-tenant-rate-limit-check-is-removed-assertion"
+label = "per tenant rate limit check is removed"
+target = "recall_mcp/server.py"
+symbol = "build_server"
+find = '''
+                await _check_limiter_async(limiter, tenant, _SCOPE_BUDGETS[scope], 1.0)
+'''
+replace = '''
+                pass
+'''
+tests = [
+    "tests/test_mcp_tool_authorization.py::test_a_tool_debits_its_own_budget_for_the_callers_own_tenant[recall_records]",
+    "tests/test_mcp_tool_authorization.py::test_a_tool_debits_its_own_budget_for_the_callers_own_tenant[recall_rewrite_plan]",
+    "tests/test_mcp_tool_authorization.py::test_a_tool_debits_its_own_budget_for_the_callers_own_tenant[recall_apply_fact]",
+    "tests/test_mcp_tool_authorization.py::test_a_tool_debits_its_own_budget_for_the_callers_own_tenant[recall_reasoning_audit]",
+    "tests/test_mcp_tool_authorization.py::test_a_tool_debits_its_own_budget_for_the_callers_own_tenant[recall_stats]",
+    "tests/test_mcp_tool_authorization.py::test_a_tool_debits_its_own_budget_for_the_callers_own_tenant[recall_withdraw]",
+    "tests/test_mcp_tool_authorization.py::test_a_tool_debits_its_own_budget_for_the_callers_own_tenant[recall_current_facts]",
+    "tests/test_mcp_tool_authorization.py::test_a_tool_debits_its_own_budget_for_the_callers_own_tenant[recall_ingest]",
+]
+timeout_seconds = 60
+recorded = "2026-11-29"
+
+[[proof]]
+id = "per-tenant-rate-limit-check-is-removed-did-not-raise"
+label = "per tenant rate limit check is removed"
+target = "recall_mcp/server.py"
+symbol = "build_server"
+find = '''
+                await _check_limiter_async(limiter, tenant, _SCOPE_BUDGETS[scope], 1.0)
+'''
+replace = '''
+                pass
+'''
+tests = [
+    "tests/test_mcp_tool_authorization.py::test_a_tool_propagates_the_rate_limit_refusal[recall_reasoning_query]",
+    "tests/test_mcp_tool_authorization.py::test_a_tool_propagates_the_rate_limit_refusal[recall_resolve_reference]",
+    "tests/test_mcp_tool_authorization.py::test_a_tool_propagates_the_rate_limit_refusal[recall_tenants]",
+    "tests/test_mcp_tool_authorization.py::test_a_tool_propagates_the_rate_limit_refusal[recall_job_status]",
+]
+expect = "did-not-raise"
+timeout_seconds = 60
+recorded = "2026-11-29"
+
+[[proof]]
+id = "authorised-tenant-is-replaced-by-the-process-default"
+label = "authorised tenant is replaced by the process default"
+target = "recall_mcp/server.py"
+symbol = "build_server"
+find = '''
+        store = await _to_thread(lambda: registry.get(tenant))
+        if scope != SCOPE_READ and idempotency_key:'''
+replace = '''
+        store = state["store"]
+        if scope != SCOPE_READ and idempotency_key:'''
+tests = [
+    "tests/test_mcp_tool_authorization.py::test_a_tool_resolves_every_store_it_touches_for_the_callers_own_tenant[recall_current_facts]",
+    "tests/test_mcp_tool_authorization.py::test_a_tool_uses_the_store_require_handed_back[recall_index]",
+    "tests/test_mcp_tool_authorization.py::test_a_tool_resolves_every_store_it_touches_for_the_callers_own_tenant[recall_report_use]",
+    "tests/test_mcp_tool_authorization.py::test_a_tool_uses_the_store_require_handed_back[recall_resolve_reference]",
+    "tests/test_mcp_tool_authorization.py::test_a_tool_uses_the_store_require_handed_back[recall_tenants]",
+    "tests/test_mcp_tool_authorization.py::test_a_tool_uses_the_store_require_handed_back[recall_ingest]",
+    "tests/test_mcp_tool_authorization.py::test_a_tool_resolves_every_store_it_touches_for_the_callers_own_tenant[recall_search]",
+    "tests/test_mcp_tool_authorization.py::test_a_tool_resolves_every_store_it_touches_for_the_callers_own_tenant[recall_stats]",
+]
+timeout_seconds = 60
+recorded = "2026-11-29"
+
+[[proof]]
+id = "production-calibration-gate-is-removed"
+label = "production calibration gate is removed"
+target = "recall/generations.py"
+symbol = "GenerationManager.promote"
+find = '''
+            if self.certification_required:
+                self.require_certified_for_production(generation_id, conn=conn)'''
+replace = '''
+            if False:
+                self.require_certified_for_production(generation_id, conn=conn)'''
+tests = [
+    "tests/test_generations.py::test_the_gate_follows_the_serving_environment_not_the_build_one",
+]
+db = true
+expect = "did-not-raise"
+timeout_seconds = 60
+recorded = "2026-11-29"
+
+[[proof]]
+id = "promotion-accepts-a-non-ready-generation"
+label = "promotion accepts a non ready generation"
+target = "recall/generations.py"
+symbol = "GenerationManager.promote"
+find = '''
+            if target.state != GenerationState.READY:
+                raise InvalidGenerationTransition(
+                    f"promotion requires ready state, found {target.state.value}"
+                )'''
+replace = '''
+            if False:
+                raise InvalidGenerationTransition(
+                    f"promotion requires ready state, found {target.state.value}"
+                )'''
+tests = [
+    "tests/test_generations.py::test_promotion_refuses_a_generation_that_is_not_ready",
+]
+db = true
+expect = "did-not-raise"
+timeout_seconds = 60
+recorded = "2026-11-29"
+
+[[proof]]
+id = "failed-generations-are-retained-by-the-garbage-collector"
+label = "failed generations are retained by the garbage collector"
+target = "recall/generations.py"
+symbol = "GenerationManager.gc"
+find = '''
+                if generation_state == GenerationState.RETIRED.value and (
+                    kept_retired < retain_previous
+                ):'''
+replace = '                if False:'
+tests = [
+    "tests/test_generations.py::test_gc_retains_two_previous_active_generations_not_failed_builds",
+]
+db = true
+timeout_seconds = 60
+recorded = "2026-11-29"
+
+[[proof]]
+id = "untrusted-evidence-cards-are-accepted"
+label = "untrusted evidence cards are accepted"
+target = "recall/provenance_controller.py"
+symbol = "ProvenanceController._resolve"
+find = '''
+            if not card.trusted_for_application:
+                return DecisionCode.TRUST_UNAVAILABLE'''
+replace = '''
+            if False:
+                return DecisionCode.TRUST_UNAVAILABLE'''
+tests = [
+    "tests/test_provenance_controller.py::test_untrusted_card_is_rejected_before_fact_append",
+]
+timeout_seconds = 60
+recorded = "2026-11-29"
+
+[[proof]]
+id = "source-digest-revalidation-is-removed"
+label = "source digest revalidation is removed"
+target = "recall/provenance_controller.py"
+symbol = "ProvenanceController._resolve"
+find = '''
+                if current_digest != card.source_digest:
+                    return DecisionCode.SOURCE_CHANGED'''
+replace = '''
+                if False:
+                    return DecisionCode.SOURCE_CHANGED'''
+tests = [
+    "tests/test_provenance_controller.py::test_source_change_is_refused_even_when_the_card_was_valid_when_issued",
+]
+timeout_seconds = 60
+recorded = "2026-11-29"
+
+[[proof]]
+id = "contradictions-are-accepted-without-authored-supersession"
+label = "contradictions are accepted without authored supersession"
+target = "recall/provenance_controller.py"
+symbol = "ProvenanceController._apply_fact"
+find = '        if unsettled:'
+replace = '        if False:'
+tests = [
+    "tests/test_provenance_controller.py::test_controller_blocks_contradiction_even_if_ledger_does_not",
+]
+timeout_seconds = 60
+recorded = "2026-11-29"
+
+[[proof]]
+id = "refusal-decisions-are-marked-allowed"
+label = "refusal decisions are marked allowed"
+target = "recall/provenance_controller.py"
+symbol = "ProvenanceController._decision"
+find = '            allowed=code in {DecisionCode.APPLIED, DecisionCode.DUPLICATE},'
+replace = '            allowed=True,'
+tests = [
+    "tests/test_provenance_controller.py::test_controller_blocks_contradiction_even_if_ledger_does_not",
+    "tests/test_provenance_controller.py::test_untrusted_card_is_rejected_before_fact_append",
+    "tests/test_provenance_controller.py::test_card_without_structured_support_is_absent_write_evidence",
+    "tests/test_provenance_controller.py::test_authoritative_card_revalidation_rejects_changed_structured_support",
+    "tests/test_provenance_controller.py::test_ledger_read_outage_fails_closed_without_asserting",
+    "tests/test_provenance_controller.py::test_materialization_failure_is_not_success_and_replay_retries_same_event",
+    "tests/test_provenance_controller.py::test_replaying_a_recorded_refusal_cannot_become_an_allowed_duplicate",
+    "tests/test_provenance_controller.py::test_future_conflict_is_rejected_before_its_validity_window_starts",
+]
+timeout_seconds = 60
+recorded = "2026-11-29"
+
+[[proof]]
+id = "materialization-failure-handling-is-skipped"
+label = "materialization failure handling is skipped"
+target = "recall/provenance_controller.py"
+symbol = "ProvenanceController._delivered"
+find = '''
+        if self.materializer is not None:
+            leased: FactEvent | None = None
+            try:'''
+replace = '''
+        if False:
+            leased: FactEvent | None = None
+            try:'''
+tests = [
+    "tests/test_provenance_controller.py::test_materialization_failure_is_not_success_and_replay_retries_same_event",
+    "tests/test_provenance_controller.py::test_materialization_outbox_recovery_replays_without_a_second_fact_event",
+    "tests/test_provenance_controller.py::test_sqlite_materialization_outbox_survives_reopen",
+]
+timeout_seconds = 60
+recorded = "2026-11-29"
+
+[[proof]]
+id = "http-server-is-built-without-a-token-verifier"
+label = "HTTP server is built without a token verifier"
+target = "recall_mcp/server.py"
+symbol = "build_server"
+find = '        token_verifier=verifier,'
+replace = '        token_verifier=None,'
+tests = [
+    "tests/test_mcp_auth_http.py::test_build_server_hands_the_sdk_the_verifier_build_auth_made",
+]
+timeout_seconds = 60
+recorded = "2026-11-29"
+
+[[proof]]
+id = "requested-tenant-binding-is-removed"
+label = "requested tenant binding is removed"
+target = "recall_mcp/server.py"
+symbol = "build_server"
+find = '        if requested_tenant is not None and requested_tenant != tenant:'
+replace = '        if False:'
+tests = [
+    "tests/test_mcp_tool_authorization.py::test_a_read_tool_refuses_an_explicit_foreign_tenant",
+]
+expect = "did-not-raise"
+timeout_seconds = 60
+recorded = "2026-11-29"
+
+[[proof]]
+id = "production-identity-enforcement-is-removed"
+label = "production identity enforcement is removed"
+target = "recall/generations.py"
+symbol = "GenerationManager.create"
+find = '''
+        if self.environment == "production":
+            pipeline.require_production_identity()'''
+replace = '''
+        if False:
+            pipeline.require_production_identity()'''
+tests = [
+    "tests/test_generations.py::test_production_refuses_an_unverified_embedder_identity_even_when_allowed",
+]
+db = true
+expect = "did-not-raise"
+timeout_seconds = 60
+recorded = "2026-11-29"
