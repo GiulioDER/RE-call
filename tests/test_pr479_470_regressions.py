@@ -10,7 +10,9 @@ from __future__ import annotations
 import asyncio
 import base64
 import json
-import tracemalloc
+import os
+import subprocess
+import sys
 from contextlib import asynccontextmanager
 from pathlib import Path
 from types import SimpleNamespace
@@ -47,26 +49,43 @@ def test_upload_accepts_the_decoded_byte_boundary(monkeypatch, tmp_path, parts):
     assert [p.read_bytes() for p in sorted(root.iterdir())] == list(parts)
 
 
-def test_padded_oversize_is_refused_without_copying_the_payload(monkeypatch, tmp_path):
+_REFUSAL_PEAK = """
+import base64, tracemalloc
+from recall.desktop import uploads
+uploads._MAX_TOTAL_BYTES = 5
+encoded = base64.b64encode(b"x" * (1024 * 1024)).decode("ascii")
+tracemalloc.start()
+try:
+    uploads.stage_uploads("acme", [{"name": "large", "content_b64": encoded}])
+except uploads.UploadError:
+    print("refused", tracemalloc.get_traced_memory()[1])
+else:
+    print("accepted")
+"""
+
+
+def test_padded_oversize_is_refused_without_copying_the_payload(tmp_path):
     """FIX-001 revision: bound guard allocations independently of encoded input size.
 
     Red against the first repair's str.rstrip: a padded 1 MiB payload allocates
     another roughly 1.3 MiB string before refusal. The constant-size suffix guard
     stays below 128 KiB, allowing ordinary staging/error bookkeeping overhead.
-    """
-    from recall.desktop import uploads
 
-    monkeypatch.setenv("RECALL_INDEX_ROOT", str(tmp_path))
-    monkeypatch.setattr(uploads, "_MAX_TOTAL_BYTES", 5)
-    encoded = base64.b64encode(b"x" * (1024 * 1024)).decode("ascii")
-    tracemalloc.start()
-    try:
-        with pytest.raises(uploads.UploadError):
-            uploads.stage_uploads("acme", [{"name": "large", "content_b64": encoded}])
-        _current, peak = tracemalloc.get_traced_memory()
-    finally:
-        tracemalloc.stop()
-    assert peak < 128 * 1024, "the refusal guard copied the oversized padded payload"
+    tracemalloc counts every thread of the process, so the refusal runs in a fresh
+    interpreter: inside a shared xdist worker another test's thread pushed the peak
+    to 7.7 MB on CI run 46276458672 while the guard itself allocates about 6 KB.
+    """
+    root = Path(__file__).resolve().parents[1]
+    env = {**os.environ, "RECALL_INDEX_ROOT": str(tmp_path)}
+    env["PYTHONPATH"] = os.pathsep.join(filter(None, [str(root), env.get("PYTHONPATH")]))
+    done = subprocess.run(
+        [sys.executable, "-c", _REFUSAL_PEAK], cwd=root, env=env,
+        capture_output=True, text=True, timeout=120, check=False,
+    )
+    assert done.returncode == 0, done.stderr
+    outcome, _, peak = done.stdout.strip().rpartition("\n")[2].partition(" ")
+    assert outcome == "refused", done.stdout
+    assert int(peak) < 128 * 1024, "the refusal guard copied the oversized padded payload"
 
 
 @requires_db
