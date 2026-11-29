@@ -74,6 +74,12 @@ memo surface on PostgreSQL.
   indexing, search, supersession, Lite refresh, forget, the MCP server and doctor, and the
   `verify-recall walk` workflow runs every recipe nightly on master with the offline `hashing`
   embedder. It calls no model and no paid API, and it ships in neither the wheel nor the sdist.
+* For contributors, a red proof is now a row in `tests/red_proofs.toml`: one find and replace
+  inside one Python symbol, and the test nodes it must make fail. The required `red-proofs` CI job
+  re-runs every row whose symbol, row or tests a pull request touches, and counts it only when
+  each node fails in an assertion, never through an import, collection, fixture or timeout
+  failure; a nightly job runs every row. `python scripts/red_proof_ledger.py check` validates the
+  ledger. See [CONTRIBUTING.md](CONTRIBUTING.md).
 * Opt-in exact Jira issue routing: with `RECALL_JIRA_EXACT_ID_BASE_URL` (and, for a generation
   built from Jira exports, `RECALL_JIRA_EXACT_ID_SOURCE_PREFIX`), a query naming one unambiguous
   Jira key, with a source policy and caller context, first searches that issue's source on the
