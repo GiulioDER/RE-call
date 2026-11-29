@@ -1,0 +1,223 @@
+"""Keep the tracked Markdown true to the tree: links resolve, named paths exist, records say so.
+
+An agent bases its work on what it reads and has none of the writer's knowledge, so a link to a
+moved file or a path that no longer exists sends it somewhere wrong while reading as a pointer.
+Every tracked ``.md`` file is one of three kinds (``AGENTS.md`` defines them):
+
+* **evidence** (pre-registrations, results, fixtures, frozen corpora): never checked, never edited;
+* **records** (dated designs, plans, studies, the changelog, the archive): true as of their date,
+  and each must say so with ``This is a record`` within its first ten lines;
+* **live** documents, everything else: no broken relative link, no backticked repository path that
+  does not exist (unless its prefix is in ``ALLOWED_MISSING`` with its reason), and no more dashes
+  used as punctuation than ``scripts/doc_check_baseline.json`` records for that file.
+
+A backticked path is taken as a claim about this repository only when its first segment is a
+tracked top-level name (``recall/``, ``docs/``, ``scripts/`` ...). Documents here also quote paths in
+the user's home (``.codex/config.toml``), on a host, and in other projects' trees, and nothing in
+this tree can say whether those exist.
+
+The dash count is RATCHETED in both directions: a file over its count fails, and so does a file
+under it, until ``--write-baseline`` records the lower number, so the baseline only ever tells the
+truth about the tree. A rise recorded with ``--write-baseline`` is visible in the diff and has to be
+argued for in the pull request.
+
+    python scripts/check_docs.py                   # every tracked .md file
+    python scripts/check_docs.py --write-baseline  # record the current dash counts
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import posixpath
+import re
+import subprocess
+import sys
+from pathlib import Path
+from urllib.parse import unquote
+
+ROOT = Path(__file__).resolve().parents[1]
+BASELINE = Path(__file__).with_name("doc_check_baseline.json")
+BANNER = "This is a record"
+BANNER_LINES = 10
+
+EVIDENCE_PREFIXES = (
+    "docs/preregistrations/",
+    "docs/results/",
+    "results/",
+    "benchmarks/archive/",
+    "benchmarks/agent_ab/workspaces/",
+    "benchmarks/fixtures/",
+    "benchmarks/finetune/confusable_corpus/",
+    "benchmarks/labelling/truth_extraction/fixtures/",
+    "tests/fixtures/",
+    "integrations/opencode/tests/fixtures/",
+    "recall/eval/corpus/",
+    "corpus/",
+)
+EVIDENCE_FILES = frozenset({
+    "benchmarks/labelling/RESULTS.md",
+    "docs/AML_MULTIMODAL_FULL2_DISCLOSURE.md",
+})
+RECORD_PREFIXES = ("docs/archive/", "docs/research/")
+RECORD_FILES = frozenset({
+    "CHANGELOG.md",
+    "benchmarks/SUITE-DESIGN.md",
+    "docs/REASONING_SESSION8_AUDIT.md",
+})
+RECORD_NAME = re.compile(r"^docs/[A-Z0-9_]+_(?:DESIGN|PLAN|STUDY)\.md$")
+
+#: A backticked path under one of these prefixes is not expected in the tree; each names why.
+ALLOWED_MISSING = {
+    ".claude/settings.json": "Claude Code's per-checkout settings file, local and never tracked",
+    "benchmarks/locomo/": "mem0ai/memory-benchmarks' tree, quoted by docs/their-harness-parity.md",
+    "results/platform/": "Mem0's published results tree, quoted by benchmarks/beam/UPSTREAM.md",
+}
+
+#: ``[text](target "title")``: the target is either ``<...>`` or a run with at most one level of
+#: balanced parentheses, and an optional title follows it.
+LINK = re.compile(
+    r"\]\(\s*(?:<([^>\n]+)>|((?:[^()\s]|\([^()\s]*\))+))"
+    r"(?:\s+(?:\"[^\"\n]*\"|'[^'\n]*'|\([^()\n]*\)))?\s*\)"
+)
+TICKED_PATH = re.compile(r"`([A-Za-z0-9_.~/-]+/[A-Za-z0-9_.-]+\.[a-z]{1,5})(?::\d+(?:-\d+)?)?`")
+FENCE = re.compile(r"```.*?```", re.S)
+INLINE_CODE = re.compile(r"`[^`\n]*`")
+DASH = re.compile("[–—]| -- ")
+SCHEME = re.compile(r"^[a-z][a-z0-9+.-]*:")
+
+
+def kind(path: str) -> str:
+    """``evidence``, ``record`` or ``live`` for one tracked Markdown path."""
+    if path.startswith(EVIDENCE_PREFIXES) or path in EVIDENCE_FILES:
+        return "evidence"
+    if posixpath.basename(path).startswith("PREREGISTRATION"):
+        return "evidence"
+    if path in RECORD_FILES or RECORD_NAME.match(path):
+        return "record"
+    if path.startswith(RECORD_PREFIXES) and posixpath.basename(path) != "README.md":
+        return "record"
+    return "live"
+
+
+def known_paths(files: list[str]) -> set[str]:
+    """Every tracked file and every directory that holds one."""
+    known = set(files)
+    for name in files:
+        parent = posixpath.dirname(name)
+        while parent:
+            known.add(parent)
+            parent = posixpath.dirname(parent)
+    return known
+
+
+def _from_document(source: str, target: str, known: set[str]) -> bool:
+    return posixpath.normpath(posixpath.join(posixpath.dirname(source), target)) in known
+
+
+def _exists(source: str, target: str, known: set[str]) -> bool:
+    """A backticked path may be written from the document's folder or from the repository root."""
+    return _from_document(source, target, known) or posixpath.normpath(target) in known
+
+
+def dashes(text: str) -> int:
+    return len(DASH.findall(INLINE_CODE.sub("", FENCE.sub("", text))))
+
+
+def findings(path: str, text: str, known: set[str]) -> list[str]:
+    """What is wrong with one document, as ``path: message`` lines (dashes are counted apart).
+
+    ``known`` is ``known_paths`` of the tracked files; its top-level names decide which backticked
+    paths are claims about this repository.
+    """
+    which = kind(path)
+    if which == "evidence":
+        return []
+    if which == "record":
+        head = "\n".join(text.splitlines()[:BANNER_LINES])
+        return [] if BANNER in head else [f"{path}: a record without '{BANNER}' in its first {BANNER_LINES} lines"]
+    out: list[str] = []
+    prose = FENCE.sub("", text)
+    for match in LINK.finditer(INLINE_CODE.sub("", prose)):
+        target = unquote((match.group(1) or match.group(2)).split("#", 1)[0])
+        if not target or SCHEME.match(target) or target.startswith("/"):
+            continue
+        # A renderer resolves a relative link from the document's own folder, never the root.
+        if not _from_document(path, target, known):
+            out.append(f"{path}: broken link ({target})")
+    for match in TICKED_PATH.finditer(prose):
+        target = match.group(1)
+        if target.split("/", 1)[0] not in known or target.startswith(tuple(ALLOWED_MISSING)):
+            continue
+        if not _exists(path, target, known):
+            out.append(f"{path}: names a path that does not exist (`{target}`)")
+    return out
+
+
+def tracked(root: Path) -> list[str]:
+    result = subprocess.run(["git", "ls-files", "-z"], cwd=root, capture_output=True, check=True)
+    return [os.fsdecode(name) for name in result.stdout.split(b"\0") if name]
+
+
+def scan(root: Path) -> tuple[list[str], dict[str, int], list[str]]:
+    """Findings, per-file dash counts of live documents, and the files that could not be read."""
+    files = tracked(root)
+    known = known_paths(files)
+    out: list[str] = []
+    counts: dict[str, int] = {}
+    unread: list[str] = []
+    for path in sorted(f for f in files if f.endswith(".md")):
+        try:
+            text = (root / path).read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            unread.append(path)
+            continue
+        out.extend(findings(path, text, known))
+        if kind(path) == "live" and (n := dashes(text)):
+            counts[path] = n
+    return out, counts, unread
+
+
+def ratchet(counts: dict[str, int], baseline: dict[str, int]) -> list[str]:
+    """A line for every file whose dash count differs from its recorded count, either way."""
+    out = []
+    for path in sorted(set(counts) | set(baseline)):
+        now, recorded = counts.get(path, 0), baseline.get(path, 0)
+        if now > recorded:
+            out.append(f"{path}: {now} dashes used as punctuation, baseline {recorded}")
+        elif now < recorded:
+            out.append(f"{path}: {now} dashes, below baseline {recorded}; lower it with --write-baseline")
+    return out
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--write-baseline", action="store_true", help="record the current dash counts")
+    args = parser.parse_args(argv)
+    found, counts, unread = scan(ROOT)
+    if unread:
+        for path in unread:
+            print(f"{path}: could not be read as UTF-8", file=sys.stderr)
+        print(f"{len(unread)} file(s) not checked; refusing a clean verdict.", file=sys.stderr)
+        return 2
+    if args.write_baseline:
+        BASELINE.write_text(json.dumps(dict(sorted(counts.items())), indent=1) + "\n", encoding="utf-8")
+        print(f"wrote {BASELINE.name}: {sum(counts.values())} dash(es) in {len(counts)} file(s)")
+        return 0
+    report = found + ratchet(counts, json.loads(BASELINE.read_text(encoding="utf-8")))
+    for line in report:
+        print(line)
+    if report:
+        print(
+            f"\n{len(report)} finding(s). Fix the link or path, give a record its banner, or write "
+            "the sentence without a dash; a changed dash count is recorded with --write-baseline.",
+            file=sys.stderr,
+        )
+        return 1
+    print(f"docs check: clean, {sum(counts.values())} recorded dash(es) in {len(counts)} live file(s)")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

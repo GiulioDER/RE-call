@@ -128,6 +128,7 @@
  "tests/test_cca_pr699_690_deferred.py": 1,
  "tests/test_cca_pr760_769.py": 1,
  "tests/test_cca_storage_core_deferred.py": 14,
+ "tests/test_check_docs.py": 1,
  "tests/test_check_hnsw_recall_path.py": 1,
  "tests/test_check_hnsw_recall_scoring.py": 10,
  "tests/test_citation_anchors.py": 1,

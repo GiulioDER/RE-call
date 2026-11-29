@@ -1,5 +1,8 @@
 # CLAUDE.md and memory/MEMORY.md scaffolding in `recall setup`
 
+> This is a record, retired to the archive. It was true as of its own date and is not kept in step
+> with the code; for what ships now, read the code and `docs/FEATURE_MAP.md`.
+
 Date: 2026-08-12
 Status: implemented (commits c4b027e..a9c802c on claude/recall-config-setup-f241a6)
 

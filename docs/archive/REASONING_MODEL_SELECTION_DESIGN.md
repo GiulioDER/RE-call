@@ -1,5 +1,8 @@
 # Reasoning model selection in `recall setup`
 
+> This is a record, retired to the archive. It was true as of its own date and is not kept in step
+> with the code; for what ships now, read the code and `docs/FEATURE_MAP.md`.
+
 Status: design, approved 2026-08-14. Implements the wizard half only. The consuming code is the
 reasoning arm, which is being built separately.
 

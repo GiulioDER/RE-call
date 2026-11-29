@@ -1,5 +1,8 @@
 # Serving a corpus before it has a calibration
 
+> This is a record. It was true as of its own date and is not kept in step with the code; for what
+> ships now, read the code and `docs/FEATURE_MAP.md`.
+
 **Status:** design, 2026-08-18; **partly implemented, 2026-08-20.** This used to say "Nothing here
 is implemented", and that line survived one commit past the point where it stopped being true, which
 is how the certification gate came to contradict section 6 decision 2 without anybody noticing.

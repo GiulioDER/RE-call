@@ -1,5 +1,8 @@
 # Audit memory: anchored records for the CCA auditor brief
 
+> This is a record. It was true as of its own date and is not kept in step with the code; for what
+> ships now, read the code and `docs/FEATURE_MAP.md`.
+
 Date: 2026-10-21
 Status: draft, owner decisions 1 to 8 recorded; implementation plan in
 `docs/AUDIT_MEMORY_PLAN.md`

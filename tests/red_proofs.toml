@@ -1168,3 +1168,125 @@ db = true
 expect = "did-not-raise"
 timeout_seconds = 60
 recorded = "2026-11-29"
+
+# scripts/check_docs.py
+
+[[proof]]
+id = "check-docs-preregistration-name-is-evidence"
+label = "a PREREGISTRATION file outside the evidence folders counts as live"
+target = "scripts/check_docs.py"
+symbol = "kind"
+find = "if posixpath.basename(path).startswith(\"PREREGISTRATION\"):"
+replace = "if False:"
+tests = ["tests/test_check_docs.py::test_each_document_is_evidence_a_record_or_live"]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "check-docs-link-fragment-dropped"
+label = "a link's #fragment is kept on the path it looks up"
+target = "scripts/check_docs.py"
+symbol = "findings"
+find = ".split(\"#\", 1)[0])"
+replace = ")"
+tests = ["tests/test_check_docs.py::test_a_broken_relative_link_in_a_live_document_is_a_finding"]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "check-docs-link-not-from-root"
+label = "a link is also accepted as a path from the repository root"
+target = "scripts/check_docs.py"
+symbol = "findings"
+find = "        if not _from_document(path, target, known):"
+replace = "        if not _exists(path, target, known):"
+tests = ["tests/test_check_docs.py::test_a_link_resolves_from_its_document_not_from_the_root"]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "check-docs-link-inside-inline-code"
+label = "a link written inside inline code is read as a link"
+target = "scripts/check_docs.py"
+symbol = "findings"
+find = "LINK.finditer(INLINE_CODE.sub(\"\", prose))"
+replace = "LINK.finditer(prose)"
+tests = ["tests/test_check_docs.py::test_a_link_inside_code_is_not_a_link"]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "check-docs-path-outside-tracked-names"
+label = "a path rooted outside this repository's top-level names is checked"
+target = "scripts/check_docs.py"
+symbol = "findings"
+find = "target.split(\"/\", 1)[0] not in known or "
+replace = ""
+tests = ["tests/test_check_docs.py::test_a_missing_path_under_a_tracked_top_level_name_is_a_finding"]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "check-docs-allowlist-honoured"
+label = "ALLOWED_MISSING is ignored"
+target = "scripts/check_docs.py"
+symbol = "findings"
+find = " or target.startswith(tuple(ALLOWED_MISSING))"
+replace = ""
+tests = ["tests/test_check_docs.py::test_an_allowlisted_prefix_is_not_a_finding"]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "check-docs-banner-within-ten-lines"
+label = "a banner on the eleventh line passes"
+target = "scripts/check_docs.py"
+symbol = "findings"
+find = "text.splitlines()[:BANNER_LINES]"
+replace = "text.splitlines()[:BANNER_LINES + 1]"
+tests = ["tests/test_check_docs.py::test_a_record_needs_its_banner_within_ten_lines"]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "check-docs-evidence-never-read"
+label = "evidence is read like a live document"
+target = "scripts/check_docs.py"
+symbol = "findings"
+find = "if which == \"evidence\":"
+replace = "if which == \"never\":"
+tests = ["tests/test_check_docs.py::test_evidence_is_never_read"]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "check-docs-dashes-outside-code"
+label = "dashes inside inline code are counted"
+target = "scripts/check_docs.py"
+symbol = "dashes"
+find = "DASH.findall(INLINE_CODE.sub(\"\", FENCE.sub(\"\", text)))"
+replace = "DASH.findall(FENCE.sub(\"\", text))"
+tests = ["tests/test_check_docs.py::test_dashes_in_code_are_not_counted"]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "check-docs-ratchet-fails-on-fall"
+label = "a dash count below its baseline passes"
+target = "scripts/check_docs.py"
+symbol = "ratchet"
+find = "        elif now < recorded:"
+replace = "        elif False:"
+tests = ["tests/test_check_docs.py::test_the_ratchet_fails_on_a_rise_and_on_a_fall"]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "check-docs-command-exit-on-finding"
+label = "the command exits 0 with findings"
+target = "scripts/check_docs.py"
+symbol = "main"
+find = "return 1"
+replace = "return 0"
+tests = ["tests/test_check_docs.py::test_the_command_fails_on_a_finding_and_passes_once_it_is_fixed"]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "check-docs-undecodable-refused"
+label = "a document that is not UTF-8 is read with replacements"
+target = "scripts/check_docs.py"
+symbol = "scan"
+find = "text = (root / path).read_text(encoding=\"utf-8\")"
+replace = "text = (root / path).read_text(encoding=\"utf-8\", errors=\"replace\")"
+tests = ["tests/test_check_docs.py::test_a_document_that_is_not_utf8_refuses_a_clean_verdict"]
+recorded = "2026-11-29"

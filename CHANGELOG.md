@@ -1,5 +1,8 @@
 # Changelog
 
+> This is a record. Each entry is true as of its release and is not revised afterwards; the code
+> and the live documents describe what ships now.
+
 This file keeps the release surface short. The full historical changelog lives at
 [docs/archive/CHANGELOG_FULL.md](docs/archive/CHANGELOG_FULL.md).
 
@@ -10,6 +13,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version
 
 ### Added
 
+* A documentation contract for contributors and agents. `AGENTS.md` now states where things live,
+  the three kinds of document (live, record, evidence) and the standard a change must meet, and
+  `CLAUDE.md` imports it. `scripts/check_docs.py`, a new required CI job, fails a live document
+  with a broken relative link or a backticked repository path that does not exist, a record
+  without its "This is a record" banner, and a live document whose count of dashes used as
+  punctuation differs from `scripts/doc_check_baseline.json`. The pull request template no longer
+  points the suite at the shared `docker compose` database, which the suite would drop tables in.
+  `docs/DOCUMENT_BUNDLE_DESIGN.md` was a diverged second copy of an archived record; its
+  correction now lives in `docs/archive/DOCUMENT_BUNDLE_DESIGN.md`, the only copy.
 * `recall generation hold <id> --reason ...` keeps one generation from every `generation gc`,
   whatever its age or rank, until `recall generation release <id>`. Before, gc kept only the
   active and previous generations and the newest `--retain-previous` retired ones, so a

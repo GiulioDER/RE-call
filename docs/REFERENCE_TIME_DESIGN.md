@@ -1,5 +1,8 @@
 # Reference time for as-of retrieval: design, and why the obvious version must not ship
 
+> This is a record. It was true as of its own date and is not kept in step with the code; for what
+> ships now, read the code and `docs/FEATURE_MAP.md`.
+
 Prior work searched: `docs_search(source_type="memory")` on temporal/validity/newest-wins. Two
 memos are load-bearing and both changed this design rather than decorating it:
 `project-recall-entailment-supersession-phase0-done-2026-07-18` (supersession already shipped) and

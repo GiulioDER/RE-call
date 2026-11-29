@@ -1,5 +1,8 @@
 # Machine owned derived block
 
+> This is a record. It was true as of its own date and is not kept in step with the code; for what
+> ships now, read the code and `docs/FEATURE_MAP.md`.
+
 Date: 2026-08-11
 Status: approved, not yet implemented
 
