@@ -70,7 +70,7 @@ def _exists_at(root: Path, revision: str, path: str) -> bool:
     return _git(root, "cat-file", "-e", f"{revision}:{path}").returncode == 0
 
 
-def _ledger_at_base(root: Path, base: str, ledger: Path) -> dict[str, Row] | None:
+def ledger_at_base(root: Path, base: str, ledger: Path) -> dict[str, Row] | None:
     """Rows of the ledger at the base by id; empty when it did not exist, None when unreadable."""
     relative = ledger.resolve().relative_to(root.resolve()).as_posix()
     shown = _git(root, "show", f"{base}:{relative}")
@@ -80,6 +80,10 @@ def _ledger_at_base(root: Path, base: str, ledger: Path) -> dict[str, Row] | Non
         return {row.id: row for row in parse_ledger(shown.stdout)}
     except (tomllib.TOMLDecodeError, LedgerError):
         return None
+
+
+def merge_base(root: Path, base: str) -> str:
+    return _git_ok(root, "merge-base", base, "HEAD").strip()
 
 
 def _symbol_edited(row: Row, base: str, root: Path) -> bool:
@@ -102,15 +106,15 @@ def select_rows(rows: list[Row], base: str, root: Path, ledger: Path) -> tuple[l
     changed_files = {name for name in names.split("\0") if name}
     if _runs_everything(changed_files):
         return list(rows), ALL_CHANGED
-    base_rows = _ledger_at_base(root, base, ledger)
+    base_rows = ledger_at_base(root, base, ledger)
     if base_rows is None:
         return list(rows), ALL_UNREADABLE
-    merge_base = _git_ok(root, "merge-base", base, "HEAD").strip()
+    base_commit = merge_base(root, base)
     selected = [
         row
         for row in rows
         if base_rows.get(row.id) != row
-        or not _exists_at(root, merge_base, row.target)
+        or not _exists_at(root, base_commit, row.target)
         or any(test.split("::", 1)[0] in changed_files for test in row.tests)
         or (row.target in changed_files and _symbol_edited(row, base, root))
     ]
