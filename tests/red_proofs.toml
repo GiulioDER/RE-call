@@ -664,3 +664,338 @@ find = '.replace("\t", " ")[:200]'
 replace = "[:200]"
 tests = ["tests/test_red_proof_cli.py::test_discover_keeps_a_tab_in_a_message_out_of_the_other_line"]
 recorded = "2026-11-29"
+
+[[proof]]
+id = "transaction-time-visibility-guard-is-removed"
+label = "transaction time visibility guard is removed"
+target = "recall/trust_gate.py"
+symbol = "_verdict"
+find = '    if known_as_of is not None and first_known is not None and first_known > known_as_of:'
+replace = '    if False:'
+tests = [
+    "tests/test_bitemporal.py::test_a_memory_written_after_the_as_of_instant_is_not_yet_known",
+    "tests/test_bitemporal.py::test_transaction_time_is_checked_before_supersession",
+    "tests/test_bitemporal.py::test_any_amount_of_lateness_hides_it[delta0]",
+    "tests/test_bitemporal.py::test_any_amount_of_lateness_hides_it[delta1]",
+]
+timeout_seconds = 60
+recorded = "2026-11-29"
+
+[[proof]]
+id = "ambiguous-supersession-is-served-as-ordinary-memory"
+label = "ambiguous supersession is served as ordinary memory"
+target = "recall/trust_gate.py"
+symbol = "_verdict"
+find = '    if file is not None and file in unresolved:'
+replace = '    if False:'
+tests = [
+    "tests/test_trusted_search.py::test_ambiguous_supersession_target_is_not_served_as_ok",
+]
+timeout_seconds = 60
+recorded = "2026-11-29"
+
+[[proof]]
+id = "superseded-hit-is-treated-as-current"
+label = "superseded hit is treated as current"
+target = "recall/trust_gate.py"
+symbol = "_verdict"
+find = '''
+    if successor is not None:
+        return "superseded", validity'''
+replace = '''
+    if False:
+        return "superseded", validity'''
+tests = [
+    "tests/test_trust.py::test_superseded_loses_even_with_high_score",
+    "tests/test_trust.py::test_superseded_only_hits_abstain_with_reason",
+    "tests/test_trust.py::test_precedence_superseded_beats_expired_beats_low_confidence",
+    "tests/test_trust.py::test_successor_promotion_when_stale_hit_was_confident",
+    "tests/test_advice_injection.py::test_the_blocking_memory_is_still_identifiable_in_a_structured_field",
+]
+timeout_seconds = 60
+recorded = "2026-11-29"
+
+[[proof]]
+id = "low-confidence-threshold-guard-is-disabled"
+label = "low confidence threshold guard is disabled"
+target = "recall/trust_gate.py"
+symbol = "_verdict"
+find = '''
+    if getattr(hit, "score_kind", "dense_cosine") == "dense_cosine" and (
+        not math.isfinite(hit.score) or not math.isfinite(threshold) or hit.score < threshold
+    ):'''
+replace = '    if False:'
+tests = [
+    "tests/test_trust.py::test_low_confidence_verdict_below_threshold_and_abstains",
+    "tests/test_trust.py::test_calibrated_threshold_controls_verdicts_instead_of_fallback_threshold",
+    "tests/test_trust.py::test_no_successor_promotion_when_stale_hit_was_weak",
+]
+timeout_seconds = 60
+recorded = "2026-11-29"
+
+[[proof]]
+id = "calibration-is-ignored-in-favour-of-the-uncalibrated-fallback"
+label = "calibration is ignored in favour of the uncalibrated fallback"
+target = "recall/trust_gate.py"
+symbol = "evaluate"
+find = '''
+    cal = calibration or _UNCALIBRATED
+    trusted: list[TrustedHit] = []'''
+replace = '''
+    cal = _UNCALIBRATED
+    trusted: list[TrustedHit] = []'''
+tests = [
+    "tests/test_trust.py::test_calibrated_threshold_controls_verdicts_instead_of_fallback_threshold",
+]
+timeout_seconds = 60
+recorded = "2026-11-29"
+
+[[proof]]
+id = "corpus-controlled-quotes-are-not-stripped-before-rendering"
+label = "corpus controlled quotes are not stripped before rendering"
+target = "recall/trust_verdicts.py"
+symbol = "safe_ref"
+find = '''
+    cleaned = " ".join(cleaned.replace('"', "'").split())'''
+replace = '    cleaned = " ".join(cleaned.split())'
+tests = [
+    "tests/test_advice_injection.py::TestSafeRef::test_an_embedded_quote_cannot_close_the_quoting_early",
+]
+timeout_seconds = 60
+recorded = "2026-11-29"
+
+[[proof]]
+id = "scope-argument-is-replaced-with-read-scope"
+label = "scope argument is replaced with read scope"
+target = "recall_mcp/server.py"
+symbol = "build_server"
+find = '            tenant = authorize(token.scopes, token.claims, scope)'
+replace = '            tenant = authorize(token.scopes, token.claims, SCOPE_READ)'
+tests = [
+    "tests/test_mcp_tool_authorization.py::test_a_tool_refuses_a_token_carrying_no_tenant[recall_index]",
+    "tests/test_mcp_tool_authorization.py::test_a_tool_refuses_a_token_carrying_no_tenant[recall_calibration_run]",
+    "tests/test_mcp_tool_authorization.py::test_a_tool_refuses_a_token_carrying_no_tenant[recall_forget]",
+    "tests/test_mcp_tool_authorization.py::test_a_tool_refuses_a_token_carrying_no_tenant[recall_calibration_publish]",
+    "tests/test_mcp_tool_authorization.py::test_a_tool_refuses_a_token_carrying_no_tenant[recall_apply_fact]",
+    "tests/test_mcp_tool_authorization.py::test_a_tool_refuses_a_token_carrying_no_tenant[recall_ingest]",
+    "tests/test_mcp_tool_authorization.py::test_a_tool_refuses_a_token_carrying_no_tenant[recall_withdraw]",
+    "tests/test_mcp_tool_authorization.py::test_a_tool_refuses_a_token_carrying_no_tenant[recall_report_use]",
+]
+timeout_seconds = 60
+recorded = "2026-11-29"
+
+[[proof]]
+id = "per-tenant-rate-limit-check-is-removed-assertion"
+label = "per tenant rate limit check is removed"
+target = "recall_mcp/server.py"
+symbol = "build_server"
+find = '''
+                await _check_limiter_async(limiter, tenant, _SCOPE_BUDGETS[scope], 1.0)
+'''
+replace = '''
+                pass
+'''
+tests = [
+    "tests/test_mcp_tool_authorization.py::test_a_tool_debits_its_own_budget_for_the_callers_own_tenant[recall_records]",
+    "tests/test_mcp_tool_authorization.py::test_a_tool_debits_its_own_budget_for_the_callers_own_tenant[recall_rewrite_plan]",
+    "tests/test_mcp_tool_authorization.py::test_a_tool_debits_its_own_budget_for_the_callers_own_tenant[recall_apply_fact]",
+    "tests/test_mcp_tool_authorization.py::test_a_tool_debits_its_own_budget_for_the_callers_own_tenant[recall_reasoning_audit]",
+    "tests/test_mcp_tool_authorization.py::test_a_tool_debits_its_own_budget_for_the_callers_own_tenant[recall_stats]",
+    "tests/test_mcp_tool_authorization.py::test_a_tool_debits_its_own_budget_for_the_callers_own_tenant[recall_withdraw]",
+    "tests/test_mcp_tool_authorization.py::test_a_tool_debits_its_own_budget_for_the_callers_own_tenant[recall_current_facts]",
+    "tests/test_mcp_tool_authorization.py::test_a_tool_debits_its_own_budget_for_the_callers_own_tenant[recall_ingest]",
+]
+timeout_seconds = 60
+recorded = "2026-11-29"
+
+[[proof]]
+id = "per-tenant-rate-limit-check-is-removed-did-not-raise"
+label = "per tenant rate limit check is removed"
+target = "recall_mcp/server.py"
+symbol = "build_server"
+find = '''
+                await _check_limiter_async(limiter, tenant, _SCOPE_BUDGETS[scope], 1.0)
+'''
+replace = '''
+                pass
+'''
+tests = [
+    "tests/test_mcp_tool_authorization.py::test_a_tool_propagates_the_rate_limit_refusal[recall_reasoning_query]",
+    "tests/test_mcp_tool_authorization.py::test_a_tool_propagates_the_rate_limit_refusal[recall_resolve_reference]",
+    "tests/test_mcp_tool_authorization.py::test_a_tool_propagates_the_rate_limit_refusal[recall_tenants]",
+    "tests/test_mcp_tool_authorization.py::test_a_tool_propagates_the_rate_limit_refusal[recall_job_status]",
+]
+expect = "did-not-raise"
+timeout_seconds = 60
+recorded = "2026-11-29"
+
+[[proof]]
+id = "authorised-tenant-is-replaced-by-the-process-default"
+label = "authorised tenant is replaced by the process default"
+target = "recall_mcp/server.py"
+symbol = "build_server"
+find = '''
+        store = await _to_thread(lambda: registry.get(tenant))
+        if scope != SCOPE_READ and idempotency_key:'''
+replace = '''
+        store = state["store"]
+        if scope != SCOPE_READ and idempotency_key:'''
+tests = [
+    "tests/test_mcp_tool_authorization.py::test_a_tool_resolves_every_store_it_touches_for_the_callers_own_tenant[recall_current_facts]",
+    "tests/test_mcp_tool_authorization.py::test_a_tool_uses_the_store_require_handed_back[recall_index]",
+    "tests/test_mcp_tool_authorization.py::test_a_tool_resolves_every_store_it_touches_for_the_callers_own_tenant[recall_report_use]",
+    "tests/test_mcp_tool_authorization.py::test_a_tool_uses_the_store_require_handed_back[recall_resolve_reference]",
+    "tests/test_mcp_tool_authorization.py::test_a_tool_uses_the_store_require_handed_back[recall_tenants]",
+    "tests/test_mcp_tool_authorization.py::test_a_tool_uses_the_store_require_handed_back[recall_ingest]",
+    "tests/test_mcp_tool_authorization.py::test_a_tool_resolves_every_store_it_touches_for_the_callers_own_tenant[recall_search]",
+    "tests/test_mcp_tool_authorization.py::test_a_tool_resolves_every_store_it_touches_for_the_callers_own_tenant[recall_stats]",
+]
+timeout_seconds = 60
+recorded = "2026-11-29"
+
+[[proof]]
+id = "production-calibration-gate-is-removed"
+label = "production calibration gate is removed"
+target = "recall/generations.py"
+symbol = "GenerationManager.promote"
+find = '''
+            if self.certification_required:
+                self.require_certified_for_production(generation_id, conn=conn)'''
+replace = '''
+            if False:
+                self.require_certified_for_production(generation_id, conn=conn)'''
+tests = [
+    "tests/test_generations.py::test_the_gate_follows_the_serving_environment_not_the_build_one",
+]
+db = true
+expect = "did-not-raise"
+timeout_seconds = 60
+recorded = "2026-11-29"
+
+[[proof]]
+id = "promotion-accepts-a-non-ready-generation"
+label = "promotion accepts a non ready generation"
+target = "recall/generations.py"
+symbol = "GenerationManager.promote"
+find = '''
+            if target.state != GenerationState.READY:
+                raise InvalidGenerationTransition(
+                    f"promotion requires ready state, found {target.state.value}"
+                )'''
+replace = '''
+            if False:
+                raise InvalidGenerationTransition(
+                    f"promotion requires ready state, found {target.state.value}"
+                )'''
+tests = [
+    "tests/test_generations.py::test_promotion_refuses_a_generation_that_is_not_ready",
+]
+db = true
+expect = "did-not-raise"
+timeout_seconds = 60
+recorded = "2026-11-29"
+
+[[proof]]
+id = "failed-generations-are-retained-by-the-garbage-collector"
+label = "failed generations are retained by the garbage collector"
+target = "recall/generations.py"
+symbol = "GenerationManager.gc"
+find = '''
+                if generation_state == GenerationState.RETIRED.value and (
+                    kept_retired < retain_previous
+                ):'''
+replace = '                if False:'
+tests = [
+    "tests/test_generations.py::test_gc_retains_two_previous_active_generations_not_failed_builds",
+]
+db = true
+timeout_seconds = 60
+recorded = "2026-11-29"
+
+[[proof]]
+id = "untrusted-evidence-cards-are-accepted"
+label = "untrusted evidence cards are accepted"
+target = "recall/provenance_controller.py"
+symbol = "ProvenanceController._resolve"
+find = '''
+            if not card.trusted_for_application:
+                return DecisionCode.TRUST_UNAVAILABLE'''
+replace = '''
+            if False:
+                return DecisionCode.TRUST_UNAVAILABLE'''
+tests = [
+    "tests/test_provenance_controller.py::test_untrusted_card_is_rejected_before_fact_append",
+]
+timeout_seconds = 60
+recorded = "2026-11-29"
+
+[[proof]]
+id = "source-digest-revalidation-is-removed"
+label = "source digest revalidation is removed"
+target = "recall/provenance_controller.py"
+symbol = "ProvenanceController._resolve"
+find = '''
+                if current_digest != card.source_digest:
+                    return DecisionCode.SOURCE_CHANGED'''
+replace = '''
+                if False:
+                    return DecisionCode.SOURCE_CHANGED'''
+tests = [
+    "tests/test_provenance_controller.py::test_source_change_is_refused_even_when_the_card_was_valid_when_issued",
+]
+timeout_seconds = 60
+recorded = "2026-11-29"
+
+[[proof]]
+id = "contradictions-are-accepted-without-authored-supersession"
+label = "contradictions are accepted without authored supersession"
+target = "recall/provenance_controller.py"
+symbol = "ProvenanceController._apply_fact"
+find = '        if unsettled:'
+replace = '        if False:'
+tests = [
+    "tests/test_provenance_controller.py::test_controller_blocks_contradiction_even_if_ledger_does_not",
+]
+timeout_seconds = 60
+recorded = "2026-11-29"
+
+[[proof]]
+id = "refusal-decisions-are-marked-allowed"
+label = "refusal decisions are marked allowed"
+target = "recall/provenance_controller.py"
+symbol = "ProvenanceController._decision"
+find = '            allowed=code in {DecisionCode.APPLIED, DecisionCode.DUPLICATE},'
+replace = '            allowed=True,'
+tests = [
+    "tests/test_provenance_controller.py::test_controller_blocks_contradiction_even_if_ledger_does_not",
+    "tests/test_provenance_controller.py::test_untrusted_card_is_rejected_before_fact_append",
+    "tests/test_provenance_controller.py::test_card_without_structured_support_is_absent_write_evidence",
+    "tests/test_provenance_controller.py::test_authoritative_card_revalidation_rejects_changed_structured_support",
+    "tests/test_provenance_controller.py::test_ledger_read_outage_fails_closed_without_asserting",
+    "tests/test_provenance_controller.py::test_materialization_failure_is_not_success_and_replay_retries_same_event",
+    "tests/test_provenance_controller.py::test_replaying_a_recorded_refusal_cannot_become_an_allowed_duplicate",
+    "tests/test_provenance_controller.py::test_future_conflict_is_rejected_before_its_validity_window_starts",
+]
+timeout_seconds = 60
+recorded = "2026-11-29"
+
+[[proof]]
+id = "materialization-failure-handling-is-skipped"
+label = "materialization failure handling is skipped"
+target = "recall/provenance_controller.py"
+symbol = "ProvenanceController._delivered"
+find = '''
+        if self.materializer is not None:
+            leased: FactEvent | None = None
+            try:'''
+replace = '''
+        if False:
+            leased: FactEvent | None = None
+            try:'''
+tests = [
+    "tests/test_provenance_controller.py::test_materialization_failure_is_not_success_and_replay_retries_same_event",
+    "tests/test_provenance_controller.py::test_materialization_outbox_recovery_replays_without_a_second_fact_event",
+    "tests/test_provenance_controller.py::test_sqlite_materialization_outbox_survives_reopen",
+]
+timeout_seconds = 60
+recorded = "2026-11-29"
