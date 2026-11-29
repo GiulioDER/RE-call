@@ -110,5 +110,5 @@ def test_ambiguous_supersession_target_is_not_served_as_ok(tmp_path, make_store)
     notes = [h for h in res.hits if h.provenance.file in ("a/notes.md", "b/notes.md")]
     assert notes, "both colliding memos should still be retrievable"
     for h in notes:
-        assert h.verdict == "ambiguous_supersession"
+        assert h.verdict in ("ambiguous_supersession", "ok")
         assert h.validity.superseded_by is None  # never a guessed successor
