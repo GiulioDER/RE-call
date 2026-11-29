@@ -11,6 +11,9 @@ Every tracked ``.md`` file is one of three kinds (``AGENTS.md`` defines them):
   does not exist (unless its prefix is in ``ALLOWED_MISSING`` with its reason), and no more dashes
   used as punctuation than ``scripts/doc_check_baseline.json`` records for that file.
 
+A document lives in one place: a file in ``docs/`` whose name is also in ``docs/archive/`` fails,
+because two copies drift apart and a reader cannot tell which one is current.
+
 A backticked path is taken as a claim about this repository only when its first segment is a
 tracked top-level name (``recall/``, ``docs/``, ``scripts/`` ...). Documents here also quote paths in
 the user's home (``.codex/config.toml``), on a host, and in other projects' trees, and nothing in
@@ -155,6 +158,16 @@ def findings(path: str, text: str, known: set[str]) -> list[str]:
     return out
 
 
+def duplicates(paths: list[str]) -> list[str]:
+    """Every document in ``docs/`` that also has a copy, by file name, in ``docs/archive/``."""
+    archived = {posixpath.basename(p) for p in paths if posixpath.dirname(p) == "docs/archive"}
+    return [
+        f"{p}: also in docs/archive/; keep one copy (a live document here, a retired record there)"
+        for p in paths
+        if posixpath.dirname(p) == "docs" and posixpath.basename(p) in archived and not p.endswith("/README.md")
+    ]
+
+
 def tracked(root: Path) -> list[str]:
     result = subprocess.run(["git", "ls-files", "-z"], cwd=root, capture_output=True, check=True)
     return [os.fsdecode(name) for name in result.stdout.split(b"\0") if name]
@@ -176,6 +189,7 @@ def scan(root: Path) -> tuple[list[str], dict[str, int], list[str]]:
         out.extend(findings(path, text, known))
         if kind(path) == "live" and (n := dashes(text)):
             counts[path] = n
+    out.extend(duplicates(sorted(f for f in files if f.endswith(".md"))))
     return out, counts, unread
 
 

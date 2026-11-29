@@ -20,8 +20,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version
   without its "This is a record" banner, and a live document whose count of dashes used as
   punctuation differs from `scripts/doc_check_baseline.json`. The pull request template no longer
   points the suite at the shared `docker compose` database, which the suite would drop tables in.
-  `docs/DOCUMENT_BUNDLE_DESIGN.md` was a diverged second copy of an archived record; its
-  correction now lives in `docs/archive/DOCUMENT_BUNDLE_DESIGN.md`, the only copy.
+  A document now lives in one place, and the check fails a file in `docs/` that also has a copy in
+  `docs/archive/`. Two such pairs had diverged: the corrected text of the bundle design now lives
+  only in `docs/archive/DOCUMENT_BUNDLE_DESIGN.md`, a retired record, and the brand guidelines
+  only in `docs/brand-guidelines.md`, the live document; the older copy of each is gone.
 * `recall generation hold <id> --reason ...` keeps one generation from every `generation gc`,
   whatever its age or rank, until `recall generation release <id>`. Before, gc kept only the
   active and previous generations and the newest `--retain-previous` retired ones, so a

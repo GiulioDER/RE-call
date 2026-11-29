@@ -1290,3 +1290,13 @@ find = "text = (root / path).read_text(encoding=\"utf-8\")"
 replace = "text = (root / path).read_text(encoding=\"utf-8\", errors=\"replace\")"
 tests = ["tests/test_check_docs.py::test_a_document_that_is_not_utf8_refuses_a_clean_verdict"]
 recorded = "2026-11-29"
+
+[[proof]]
+id = "check-docs-one-copy-per-document"
+label = "a document in docs/ with a copy in docs/archive/ passes"
+target = "scripts/check_docs.py"
+symbol = "duplicates"
+find = "if posixpath.dirname(p) == \"docs\" and posixpath.basename(p) in archived"
+replace = "if False"
+tests = ["tests/test_check_docs.py::test_a_document_in_docs_and_in_the_archive_is_a_finding"]
+recorded = "2026-11-29"

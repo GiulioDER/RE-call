@@ -110,6 +110,14 @@ def test_the_ratchet_fails_on_a_rise_and_on_a_fall() -> None:
     assert check.ratchet({"a.md": 2}, {"a.md": 2}) == []
 
 
+def test_a_document_in_docs_and_in_the_archive_is_a_finding() -> None:
+    """red_proofs.toml#check-docs-one-copy-per-document"""
+    paths = ["docs/A.md", "docs/archive/A.md", "docs/README.md", "docs/archive/README.md", "docs/sub/B.md"]
+    assert check.duplicates(paths) == [
+        "docs/A.md: also in docs/archive/; keep one copy (a live document here, a retired record there)"
+    ]
+
+
 def _git(repo: Path, *args: str) -> None:
     subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True)
 

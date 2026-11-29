@@ -43,7 +43,9 @@ evidence and archive, read [docs/REPOSITORY_MAP.md](docs/REPOSITORY_MAP.md).
 2. **Records** are true as of their date and are not kept in step with the code: the dated
    designs, plans and studies in `docs/` (`*_DESIGN.md`, `*_PLAN.md`, `*_STUDY.md`), `docs/archive/`,
    `docs/research/` and `CHANGELOG.md`. Each opens with a banner beginning "This is a record". Do not
-   copy a command or a path from a record without checking it against the code.
+   copy a command or a path from a record without checking it against the code. A document lives
+   in one place: retiring a record moves it to `docs/archive/` and leaves no copy behind, and a
+   live document has no copy there.
 3. **Evidence** is frozen: pre-registrations, results and fixtures (`docs/preregistrations/`,
    `docs/results/`, `results/`, `tests/fixtures/` and the others in `EVIDENCE_PREFIXES` of
    `scripts/check_docs.py`). Append to it; never edit a number in it.
