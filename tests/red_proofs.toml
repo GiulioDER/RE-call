@@ -594,3 +594,43 @@ find = "        write_baseline(path, baseline)\n"
 replace = "        pass\n"
 tests = ["tests/test_red_proof_cli.py::test_the_prose_ratchet_refuses_a_rise_and_update_lowers_the_baseline"]
 recorded = "2026-11-29"
+
+[[proof]]
+id = "run-db-row-needs-the-dsn"
+label = "a db row without RECALL_TEST_DSN is run anyway"
+target = "scripts/red_proof/run.py"
+symbol = "run_rows"
+find = "        if row.id in needs_dsn:\n"
+replace = "        if False:\n"
+tests = ["tests/test_red_proof_run.py::test_a_db_row_without_a_dsn_is_inconclusive_and_runs_nothing"]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "cli-discover-sees-did-not-raise"
+label = "discover drops a did-not-raise failure"
+target = "scripts/red_proof/cli.py"
+symbol = "_failure_kind"
+find = 'for kind in ("did-not-raise", "assertion"):'
+replace = 'for kind in ("assertion",):'
+tests = ["tests/test_red_proof_cli.py::test_discover_reports_a_did_not_raise_and_skips_a_node_red_at_baseline"]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "cli-discover-skips-red-at-baseline"
+label = "discover prints a node that was already red at baseline"
+target = "scripts/red_proof/cli.py"
+symbol = "_discover"
+find = " and node in passed"
+replace = ""
+tests = ["tests/test_red_proof_cli.py::test_discover_reports_a_did_not_raise_and_skips_a_node_red_at_baseline"]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "cli-discover-reports-mixed-kinds"
+label = "discover stays silent about a row that kills with both kinds"
+target = "scripts/red_proof/cli.py"
+symbol = "_discover"
+find = "if len(kinds) > 1:"
+replace = "if False:"
+tests = ["tests/test_red_proof_cli.py::test_discover_says_when_a_row_kills_with_both_kinds"]
+recorded = "2026-11-29"

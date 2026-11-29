@@ -9,7 +9,9 @@ red_proofs.toml#cli-json-carries-reason, red_proofs.toml#cli-check-refuses-an-in
 red_proofs.toml#cli-collect-refuses-a-missing-node, red_proofs.toml#cli-restore-failure-reports-results,
 red_proofs.toml#run-restore-error-carries-results, red_proofs.toml#cli-changed-rechecks-on-base,
 red_proofs.toml#cli-broken-on-base-passes, red_proofs.toml#cli-discover-exits-one-when-nothing-fails,
-red_proofs.toml#cli-discover-names-nodes-by-file, red_proofs.toml#cli-prose-ratchet-refuses-a-rise,
+red_proofs.toml#cli-discover-names-nodes-by-file,
+red_proofs.toml#cli-discover-sees-did-not-raise, red_proofs.toml#cli-discover-skips-red-at-baseline,
+red_proofs.toml#cli-discover-reports-mixed-kinds, red_proofs.toml#cli-prose-ratchet-refuses-a-rise,
 red_proofs.toml#cli-prose-update-writes-the-baseline.
 """
 
@@ -145,12 +147,12 @@ def test_discover_prints_the_nodes_a_mutation_fails_with_their_time(
     monkeypatch.setenv("RED_PROOF_EXTRA", "seen")
     paths = _draft(root, id="adds", symbol="add", find="return a + b", replace="return a - b")
     assert main(["discover", "--id", "adds", *paths]) == 0
-    found = [line.split() for line in capsys.readouterr().out.splitlines()]
-    assert [node for node, _ in found] == [
-        "checks/check_calc.py::test_adds",
-        "checks/check_calc.py::test_child_env_then_adds",
+    found = [line.split("\t") for line in capsys.readouterr().out.splitlines()]
+    assert [(node, kind) for node, kind, _ in found] == [
+        ("checks/check_calc.py::test_adds", "assertion"),
+        ("checks/check_calc.py::test_child_env_then_adds", "assertion"),
     ]
-    assert all(float(seconds) >= 0 for _, seconds in found)
+    assert all(float(seconds) >= 0 for _, _, seconds in found)
     assert (root / "pkg" / "calc.py").read_bytes() == (FIXTURE / "pkg" / "calc.py").read_bytes()
 
 
@@ -179,3 +181,77 @@ def test_the_prose_ratchet_refuses_a_rise_and_update_lowers_the_baseline(root: P
     assert main(["prose-ratchet", "--update", "--root", str(root)]) == 0
     assert json.loads(baseline.read_text(encoding="utf-8")) == {"tests/test_x.py": 1}
     assert main(["prose-ratchet", "--root", str(root)]) == 0
+
+
+GUARD = """\
+def checked(n):
+    if n < 0:
+        raise ValueError(n)
+    return n
+"""
+
+GUARD_CHECKS = """\
+import pytest
+
+from pkg.guard import checked
+
+
+def test_refuses_a_negative():
+    with pytest.raises(ValueError):
+        checked(-1)
+
+
+def test_returns_a_positive():
+    assert checked(2) == 2
+
+
+def test_red_already():
+    assert checked(1) == 2
+"""
+
+GUARD_DRAFT = """\
+[[proof]]
+id = "guard"
+label = "a draft row over the guard"
+target = "pkg/guard.py"
+symbol = "checked"
+find = '''{find}'''
+replace = '''{replace}'''
+tests = ["checks/check_guard.py"]
+recorded = "2026-11-29"
+"""
+
+
+def _guard(root: Path, find: str, replace: str) -> list[str]:
+    (root / "pkg" / "guard.py").write_text(GUARD, encoding="utf-8", newline="\n")
+    (root / "checks" / "check_guard.py").write_text(GUARD_CHECKS, encoding="utf-8", newline="\n")
+    text = GUARD_DRAFT.format(find=find, replace=replace)
+    (root / "draft.toml").write_text(text, encoding="utf-8", newline="\n")
+    return _paths(root, "draft.toml")
+
+
+def test_discover_reports_a_did_not_raise_and_skips_a_node_red_at_baseline(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    paths = _guard(root, find="if n < 0:", replace="if n < -5:")
+    assert main(["discover", "--id", "guard", *paths]) == 0
+    captured = capsys.readouterr()
+    found = [line.split("\t") for line in captured.out.splitlines()]
+    assert [(node, kind) for node, kind, _ in found] == [
+        ("checks/check_guard.py::test_refuses_a_negative", "did-not-raise")
+    ]
+    assert "red at baseline: checks/check_guard.py::test_red_already" in captured.err
+    assert "mixed" not in captured.err
+
+
+def test_discover_says_when_a_row_kills_with_both_kinds(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    paths = _guard(
+        root, find="    if n < 0:\n        raise ValueError(n)\n    return n\n", replace="    return n + 1\n"
+    )
+    assert main(["discover", "--id", "guard", *paths]) == 0
+    captured = capsys.readouterr()
+    kinds = sorted(line.split("\t")[1] for line in captured.out.splitlines())
+    assert kinds == ["assertion", "did-not-raise"]
+    assert "mixed kinds" in captured.err

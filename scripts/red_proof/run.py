@@ -184,9 +184,11 @@ def run_rows(
         for row in rows
         if any(p.startswith(f"{row.id}: ") for p in problems)
     }
+    has_dsn = bool({**os.environ, **(env or {})}.get("RECALL_TEST_DSN"))
+    needs_dsn = {row.id for row in rows if row.db and not has_dsn}
     timeouts: dict[tuple[str, ...], int] = {}
     for row in rows:
-        if row.id not in stale:
+        if row.id not in stale and row.id not in needs_dsn:
             timeouts[row.tests] = max(timeouts.get(row.tests, 0), row.timeout_seconds)
     baselines = {nodes: _baseline(root, nodes, timeout, env) for nodes, timeout in timeouts.items()}
 
@@ -195,6 +197,9 @@ def run_rows(
         started = time.monotonic()
         if row.id in stale:
             results.append(RowResult(row.id, Status.STALE, stale[row.id], 0.0, ""))
+            continue
+        if row.id in needs_dsn:
+            results.append(RowResult(row.id, Status.INCONCLUSIVE, "needs RECALL_TEST_DSN", 0.0, ""))
             continue
         green, why, output = baselines[row.tests]
         if not green:

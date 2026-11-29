@@ -10,7 +10,8 @@ Proofs: red_proofs.toml#run-mutated-writes-the-original, red_proofs.toml#run-red
 red_proofs.toml#run-stale-row-is-inconclusive, red_proofs.toml#run-mutated-timeout-unreported,
 red_proofs.toml#run-child-env-drops-the-caller-env, red_proofs.toml#run-caller-env-overrides-child-env,
 red_proofs.toml#run-interrupt-leaves-the-child, red_proofs.toml#run-restore-digest-of-the-original,
-red_proofs.toml#run-signal-skips-the-restore, red_proofs.toml#run-returning-handler-continues-the-row.
+red_proofs.toml#run-signal-skips-the-restore, red_proofs.toml#run-returning-handler-continues-the-row,
+red_proofs.toml#run-db-row-needs-the-dsn.
 
 Red proof left as prose, recorded 2026-11-29: `test_child_env_disables_bytecode` also failed at
 `assert INCONCLUSIVE is KILLED` with `PYTHONDONTWRITEBYTECODE` dropped from `CHILD_ENV`, a module
@@ -31,6 +32,7 @@ import subprocess
 import sys
 import textwrap
 import time
+from collections.abc import Mapping
 from contextlib import AbstractContextManager
 from dataclasses import replace
 from pathlib import Path
@@ -297,3 +299,31 @@ def test_a_timeout_kills_the_processes_the_test_started(tmp_path: Path) -> None:
             return
         time.sleep(0.05)
     pytest.fail(f"the sleeper {pid} the test started is still running after the timeout")
+
+
+def test_a_db_row_without_a_dsn_is_inconclusive_and_runs_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("RECALL_TEST_DSN", raising=False)
+    root = _copy(tmp_path)
+    rows = _rows(root)
+    db_row = replace(rows["kills"], id="kills-with-db", db=True)
+    calls: list[tuple[str, ...]] = []
+    real_run_nodes = run.run_nodes
+
+    def spy(
+        root: Path, nodes: tuple[str, ...], timeout: int, *, env: Mapping[str, str] | None = None
+    ) -> tuple[str | None, str, bool]:
+        calls.append(nodes)
+        return real_run_nodes(root, nodes, timeout, env=env)
+
+    monkeypatch.setattr(run, "run_nodes", spy)
+    results = run.run_rows([db_row, rows["kills"]], root, env=NO_PLUGINS)
+    assert [(r.row_id, r.status, r.reason) for r in results] == [
+        ("kills-with-db", Status.INCONCLUSIVE, "needs RECALL_TEST_DSN"),
+        ("kills", Status.KILLED, "every node failed with assertion"),
+    ]
+    assert len(calls) == 2
+    with_dsn = {**NO_PLUGINS, "RECALL_TEST_DSN": "postgresql://unused"}
+    [result] = run.run_rows([db_row], root, env=with_dsn)
+    assert result.status is Status.KILLED, result.reason

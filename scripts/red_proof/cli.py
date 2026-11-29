@@ -19,7 +19,7 @@ from collections import Counter
 from pathlib import Path
 
 from scripts.red_proof.base import recheck_on_base
-from scripts.red_proof.classify import MESSAGE_PREFIXES, Status
+from scripts.red_proof.classify import MESSAGE_PREFIXES, RESULT_TAGS, Status
 from scripts.red_proof.prose import BASELINE, check_ratchet, prose_counts, update_baseline, write_baseline
 from scripts.red_proof.rows import LedgerError, Row, load_ledger, validate
 from scripts.red_proof.run import CHILD_ENV, RestoreError, RowResult, mutated, run_nodes, run_rows
@@ -138,17 +138,23 @@ def _node_id(classname: str, name: str, modules: dict[str, str]) -> str:
     return f"{classname}::{name}"
 
 
-def failed_nodes(junit_xml: str, files: list[str], expect: str) -> list[tuple[str, str]]:
-    """(node ID, JUnit time) of each testcase whose only result is a failure matching `expect`."""
+def junit_results(junit_xml: str, files: list[str]) -> list[tuple[str, str, str, str]]:
+    """(node ID, outcome, message, JUnit time) per testcase; an error or skip outranks a failure."""
     modules = {file.removesuffix(".py").replace("/", "."): file for file in files}
-    found: list[tuple[str, str]] = []
+    results: list[tuple[str, str, str, str]] = []
     for case in ET.fromstring(junit_xml).iter("testcase"):  # noqa: S314 (XML is pytest's own output and defusedxml is not stdlib)
-        failure = case.find("failure")
-        if failure is None or case.find("error") is not None or case.find("skipped") is not None:
-            continue
-        if failure.get("message", "").startswith(MESSAGE_PREFIXES[expect]):
-            found.append((_node_id(case.get("classname", ""), case.get("name", ""), modules), case.get("time", "")))
-    return found
+        found = {child.tag: child.get("message", "") for child in case if child.tag in RESULT_TAGS}
+        outcome = next((tag for tag in ("error", "skipped", "failure") if tag in found), "passed")
+        node = _node_id(case.get("classname", ""), case.get("name", ""), modules)
+        results.append((node, outcome, found.get(outcome, ""), case.get("time", "")))
+    return results
+
+
+def _failure_kind(message: str) -> str | None:
+    for kind in ("did-not-raise", "assertion"):
+        if message.startswith(MESSAGE_PREFIXES[kind]):
+            return kind
+    return None
 
 
 def _discover(args: argparse.Namespace) -> int:
@@ -165,6 +171,17 @@ def _discover(args: argparse.Namespace) -> int:
     if problems or row is None:
         return 2
     files = list(dict.fromkeys(test.split("::", 1)[0] for test in row.tests))
+    baseline, output, timed_out = run_nodes(args.root, tuple(files), row.timeout_seconds)
+    if timed_out or baseline is None:
+        print(f"{row.id}: the baseline run timed out or wrote no JUnit XML")
+        print(output[-4000:])
+        return 1
+    passed: set[str] = set()
+    for node, outcome, _, _ in junit_results(baseline, files):
+        if outcome == "passed":
+            passed.add(node)
+        else:
+            print(f"red at baseline: {node} ({outcome})", file=sys.stderr)
     try:
         with mutated(args.root / row.target, row.find.encode("utf-8"), row.replace.encode("utf-8")):
             junit, output, timed_out = run_nodes(args.root, tuple(files), row.timeout_seconds)
@@ -175,11 +192,18 @@ def _discover(args: argparse.Namespace) -> int:
         print(f"{row.id}: the mutated run timed out or wrote no JUnit XML")
         print(output[-4000:])
         return 1
-    found = failed_nodes(junit, files, row.expect)
-    for node, seconds in found:
-        print(f"{node} {seconds}")
+    found = [
+        (node, kind, seconds)
+        for node, outcome, message, seconds in junit_results(junit, files)
+        if outcome == "failure" and node in passed and (kind := _failure_kind(message)) is not None
+    ]
+    for node, kind, seconds in found:
+        print(f"{node}\t{kind}\t{seconds}")
+    kinds = sorted({kind for _, kind, _ in found})
+    if len(kinds) > 1:
+        print(f"{row.id}: mixed kinds {' and '.join(kinds)}; split the row by kind", file=sys.stderr)
     if not found:
-        print(f"{row.id}: no node failed with {row.expect} under the mutation")
+        print(f"{row.id}: no node failed with an assertion or did-not-raise under the mutation")
     return 0 if found else 1
 
 

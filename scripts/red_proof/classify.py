@@ -19,7 +19,7 @@ class Status(str, Enum):
 
 
 _PASSED = "passed"
-_RESULT_TAGS = ("failure", "error", "skipped")
+RESULT_TAGS = ("failure", "error", "skipped")
 MESSAGE_PREFIXES = {
     "assertion": ("assert ", "AssertionError"),
     "did-not-raise": ("Failed: DID NOT RAISE",),
@@ -37,7 +37,7 @@ def junit_key(node_id: str) -> tuple[str, str]:
 
 def _case_verdict(case: ET.Element) -> tuple[str, str]:
     """One testcase to (kind, message). An error or skip anywhere in it outranks a failure."""
-    found = [(child.tag, child.get("message", "")) for child in case if child.tag in _RESULT_TAGS]
+    found = [(child.tag, child.get("message", "")) for child in case if child.tag in RESULT_TAGS]
     for tag in ("error", "skipped", "failure"):
         for kind, message in found:
             if kind == tag:
