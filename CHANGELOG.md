@@ -95,6 +95,16 @@ memo surface on PostgreSQL.
   writes SQL, which is compiled under a read-only authorizer on the same transaction. The caller
   runs the query. It is opt-in and calls no model of its own; see
   [API.md](docs/API.md#snapshot-checked-sql-planning).
+* Both caller-model helpers are also MCP tools in which the calling agent is the model, each off
+  by default and needing `recall:read`. `recall_sql_plan` (`plan`, `write`, `validate`) is
+  registered only when `RECALL_SQLITE_SNAPSHOT_ROOT` names an existing directory, and reads only
+  snapshot files inside `<root>/<tenant>/`; it keeps no state between calls, so `write` repeats
+  the retrieval and refuses `evidence_changed` when the evidence moved since `plan`, and `write`
+  and `validate` refuse `snapshot_changed` when the database file changed. The server never runs
+  the SQL. `recall_repair_checks` (`prompt`, `resolve`, `feedback`) is registered only with
+  `RECALL_MCP_REPAIR_CHECKS` on and returns the same JSON as `recall repair-checks`. Neither calls
+  a model or spends credit; the `caller-model` tool preset names both. See
+  [API.md](docs/API.md).
 * Each indexed chunk records `indexed_via`, the write channel its source first entered the index
   through: `cli_index` (`recall index`), `recall_index`, `recall_ingest`, `recall_remember` or
   `folder_refresh` (a lite folder refresh, the SessionEnd hook, setup). A re-index through another
