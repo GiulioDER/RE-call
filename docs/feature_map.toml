@@ -19,7 +19,10 @@ modules = [
     "recall/wizard/*", "recall/setup.py", "recall/quickstart.py", "recall/seed.py",
     "recall/claude_code.py", "recall/codex.py", "recall/cli_commands/setup_wizard.py",
 ]
-tests = ["tests/test_wizard*.py", "tests/test_setup*.py", "tests/test_quickstart*.py", "tests/test_codex*.py", "tests/test_claude_code*.py"]
+tests = [
+    "tests/test_wizard*.py", "tests/test_setup*.py", "tests/test_quickstart*.py", "tests/test_codex*.py",
+    "tests/test_claude_code*.py", "tests/test_seed.py", "tests/test_directory_plugin.py",
+]
 docs = ["docs/INSTALLATION.md", "docs/GETTING_STARTED.md", "docs/WIZARD.md", "docs/CODEX_RECALL_INTEGRATION.md"]
 
 [[feature]]
@@ -46,10 +49,14 @@ docs = ["docs/API.md"]
 id = "hooks"
 area = "Install and connect"
 name = "Claude Code and Codex hooks"
-summary = "Search memory with the user's prompt and with what the agent is about to write, keep the memo folder indexed, and close this session's MCP transports."
+summary = "Search memory with the user's prompt and with what the agent is about to write, brief auditor subagents with prior bugs, inject owner-curated general knowledge, screen what leaves the machine, sync to a hosted store, keep the memo folder indexed, and close this session's MCP transports."
 scripts = ["recall-hooks", "recall-codex-hooks"]
 modules = ["recall_hooks/*", "recall/memory_index.py"]
-tests = ["tests/test_hooks*.py", "tests/test_recall_hooks*.py", "tests/test_auditor*.py", "tests/test_hosted*.py"]
+tests = [
+    "tests/test_hooks*.py", "tests/test_recall_hooks*.py", "tests/test_auditor*.py", "tests/test_hosted*.py",
+    "tests/test_prompt_time*.py", "tests/test_write_time*.py", "tests/test_general_knowledge*.py",
+    "tests/test_memory_refresh.py",
+]
 docs = ["docs/USING_WITH_CLAUDE.md", "docs/CODEX_RECALL_INTEGRATION.md"]
 
 [[feature]]
@@ -65,7 +72,11 @@ modules = [
     "recall/uploads.py", "recall/cli_commands/index_search.py",
     "recall_mcp/indexing.py", "recall_mcp/server_ingest.py", "recall_mcp/desktop_ingest.py",
 ]
-tests = ["tests/test_index*.py", "tests/test_context*.py", "tests/test_document*.py"]
+tests = [
+    "tests/test_index*.py", "tests/test_context*.py", "tests/test_document*.py", "tests/test_frontmatter*.py",
+    "tests/test_extraction.py", "tests/test_legacy_document_extraction.py", "tests/test_extracted_block_nul.py",
+    "tests/test_libreoffice_profile_pool.py", "tests/test_prune_guard.py",
+]
 docs = ["docs/HOW_IT_WORKS.md"]
 
 [[feature]]
@@ -78,7 +89,12 @@ modules = [
     "recall/embedding_providers/*", "recall/embedding_registry.py", "recall/_voyage_http.py",
     "recall/sparse.py", "recall/cache.py", "recall_mcp/factories.py",
 ]
-tests = ["tests/test_embedding*.py", "tests/test_voyage*.py", "tests/test_sparse*.py"]
+tests = [
+    "tests/test_embedding*.py", "tests/test_voyage*.py", "tests/test_sparse*.py", "tests/test_learned_sparse*.py",
+    "tests/test_cache.py", "tests/test_bge_large_profile.py", "tests/test_prompted_sentence_transformer.py",
+    "tests/test_fallback_profile_id_distinctness.py", "tests/test_provider_fingerprint_reaches_registered_profiles.py",
+    "tests/test_onnxruntime_version_is_fingerprint_key_material.py", "tests/test_profile_identity_gates.py",
+]
 docs = ["docs/VOYAGE_CONTEXT4.md", "docs/MODEL_LICENSES.md"]
 
 [[feature]]
@@ -104,7 +120,11 @@ modules = [
     "recall/enterprise_cli.py", "recall/source_conditioning.py",
     "recall/cli_commands/generation_cmd.py", "recall_mcp/generation_admin.py",
 ]
-tests = ["tests/test_generation*.py", "tests/test_promotion*.py", "tests/test_enterprise*.py"]
+tests = [
+    "tests/test_generation*.py", "tests/test_promotion*.py", "tests/test_enterprise*.py", "tests/test_lineage.py",
+    "tests/test_runtime_route.py", "tests/test_build_progress.py", "tests/test_source_conditioning.py",
+    "tests/test_local_manifest_gate.py",
+]
 docs = ["docs/GENERATIONS.md", "docs/ENTERPRISE_RETRIEVAL.md"]
 
 [[feature]]
@@ -114,28 +134,48 @@ name = "Corpus manifests"
 summary = "Canonical, immutable corpus manifests and allowlisted S3 object retrieval."
 cli = ["manifest"]
 modules = ["recall/manifest.py", "recall/cli_commands/manifest_cmd.py"]
-tests = ["tests/test_manifest*.py"]
+tests = ["tests/test_manifest*.py", "tests/test_reader_for_manifest.py", "tests/test_local_object_reader.py"]
 docs = ["docs/ENTERPRISE_RETRIEVAL.md"]
 
 [[feature]]
 id = "search"
 area = "Read path"
 name = "Search, evidence and the trust gate"
-summary = "Retrieve, rerank, scope and judge: calibrated abstention, trust verdicts, citable evidence bundles, federation across tenants."
+summary = "Retrieve, rerank, scope and judge: calibrated abstention, trust verdicts, citable evidence bundles, federation across tenants, an optional hosted answerability judge, and opt-in one-hop Jira links."
 cli = ["search", "scopes", "demo", "code"]
-mcp = ["recall_search", "recall_evidence", "recall_sql_plan"]
+mcp = ["recall_search", "recall_evidence"]
 modules = [
     "recall/retriever.py", "recall/rerank.py", "recall/guards.py", "recall/trust.py",
     "recall/trust_gate.py", "recall/trust_policy.py", "recall/trust_verdicts.py", "recall/evidence.py",
     "recall/paged_evidence.py", "recall/explanations.py", "recall/support.py", "recall/answerability.py", "recall/unknown_terms.py",
     "recall/scope.py", "recall/scope_prior.py", "recall/retrieval_plan.py", "recall/query_class.py",
     "recall/query_anchor_admission.py", "recall/profiles.py", "recall/retrieval_slo.py",
-    "recall/federation.py", "recall/sqlite_rules.py", "recall/sqlite_planning.py", "recall/cli_commands/index_search.py",
+    "recall/federation.py", "recall/cli_commands/index_search.py",
     "recall_mcp/retrieval.py", "recall_mcp/server_search.py", "recall_mcp/federation_adapter.py",
-    "recall_mcp/jira_native.py", "recall_mcp/server_caller_model.py",
+    "recall_mcp/jira_native.py",
 ]
-tests = ["tests/test_trust*.py", "tests/test_retrieval*.py", "tests/test_evidence*.py", "tests/test_query*.py", "tests/test_caller_model_tools.py"]
-docs = ["docs/HOW_IT_WORKS.md", "docs/EVIDENCE.md", "docs/FEDERATED_RETRIEVAL.md", "docs/RETRIEVAL_SLO.md", "docs/ROUTING_GATES.md"]
+tests = [
+    "tests/test_trust*.py", "tests/test_retrieval*.py", "tests/test_evidence*.py", "tests/test_query*.py",
+    "tests/test_retriever*.py", "tests/test_rerank*.py", "tests/test_reranker*.py", "tests/test_late_interaction_rerank.py",
+    "tests/test_scope*.py", "tests/test_guards.py", "tests/test_unknown_term*.py", "tests/test_paged_evidence.py",
+    "tests/test_answerability.py", "tests/test_federat*.py", "tests/test_search_*.py", "tests/test_strict_trust_search.py",
+    "tests/test_fused_*.py", "tests/test_hybrid_fusion_contract.py", "tests/test_successor_expansion.py",
+    "tests/test_jira*.py",
+]
+docs = [
+    "docs/HOW_IT_WORKS.md", "docs/EVIDENCE.md", "docs/FEDERATED_RETRIEVAL.md", "docs/RETRIEVAL_SLO.md",
+    "docs/ROUTING_GATES.md", "docs/RETRIEVAL_PROBLEM_RESOLUTION.md",
+]
+
+[[feature]]
+id = "sqlite-planning"
+area = "Read path"
+name = "SQLite query planning"
+summary = "Opt-in: check retrieved SQLite field rules against the query snapshot, then let the calling agent write read-only SQL through a snapshot-checked plan."
+mcp = ["recall_sql_plan"]
+modules = ["recall/sqlite_rules.py", "recall/sqlite_planning.py", "recall_mcp/server_caller_model.py"]
+tests = ["tests/test_evidence_sqlite_planning.py", "tests/test_caller_model_tools.py"]
+docs = ["docs/API.md"]
 
 [[feature]]
 id = "calibration"
@@ -150,7 +190,10 @@ modules = [
     "recall/near_miss_certificate.py", "recall/served_gap.py",
     "recall/cli_commands/calibration_cmd.py", "recall_mcp/server_calibration.py",
 ]
-tests = ["tests/test_calibration*.py", "tests/test_near*.py"]
+tests = [
+    "tests/test_calibration*.py", "tests/test_near*.py", "tests/test_postgres_near_miss_parity.py",
+    "tests/test_served_gap.py", "tests/test_uncalibrated_warning.py",
+]
 docs = ["docs/CALIBRATION.md", "docs/FIRST_CALIBRATION.md", "docs/UNCALIBRATED_FIRST_RUN_DESIGN.md"]
 
 [[feature]]
@@ -169,7 +212,7 @@ docs = ["docs/DESKTOP_ATOMIC_RESCUE_DESIGN.md"]
 id = "graph"
 area = "Read path"
 name = "Semantic graph and related evidence"
-summary = "The derived evidence graph, graph-first candidate construction, and trusted evidence related to one chunk."
+summary = "The derived evidence graph, the opt-in compiled graph an LLM builds from a tenant's sources, graph-first candidate construction, and trusted evidence related to one chunk."
 cli = ["graph"]
 mcp = ["recall_related"]
 modules = [
@@ -179,7 +222,7 @@ modules = [
     "recall_mcp/graph_expansion.py", "recall_mcp/graph_first_api.py", "recall_mcp/graph_projection.py",
     "recall_mcp/semantic_graph_cache.py", "recall_mcp/related_api.py",
 ]
-tests = ["tests/test_graph*.py", "tests/test_related*.py", "tests/test_compiled_graph*.py"]
+tests = ["tests/test_graph*.py", "tests/test_related*.py", "tests/test_compiled_graph*.py", "tests/test_semantic_graph*.py"]
 docs = ["docs/REASONING_GRAPH.md", "docs/COMPILED_GRAPH.md"]
 
 [[feature]]
@@ -200,8 +243,11 @@ modules = [
     "recall/provider_metadata.py", "recall/_chat_content.py", "recall/cli_commands/reasoning_cmd.py",
     "recall_mcp/reasoning_*.py", "recall_mcp/query_construction_api.py", "recall_mcp/server_reasoning.py",
 ]
-tests = ["tests/test_reasoning*.py", "tests/test_answer*.py"]
-docs = ["docs/REASONING_API.md", "docs/REASONING_CONTRACT.md", "docs/REASONING_OPERATIONS.md", "docs/INFERENCE_PROPOSALS.md"]
+tests = ["tests/test_reasoning*.py", "tests/test_answer_*.py", "tests/test_proof_*.py", "tests/test_proposal_metrics.py"]
+docs = [
+    "docs/REASONING_API.md", "docs/REASONING_CONTRACT.md", "docs/REASONING_OPERATIONS.md", "docs/INFERENCE_PROPOSALS.md",
+    "docs/REASONING_RELEASE_NOTES.md",
+]
 
 [[feature]]
 id = "supersession"
@@ -216,7 +262,11 @@ modules = [
     "recall/semantic_lint.py", "recall/check.py", "recall/fix.py", "recall/derived_block.py",
     "recall/dependency_invalidation.py", "recall/current_state.py", "recall/cli_commands/lint_check.py",
 ]
-tests = ["tests/test_supersession*.py", "tests/test_lint*.py"]
+tests = [
+    "tests/test_supersession*.py", "tests/test_lint*.py", "tests/test_check.py", "tests/test_fix.py",
+    "tests/test_semantic_lint.py", "tests/test_current_state.py", "tests/test_dependency_invalidation.py",
+    "tests/test_derived_block*.py", "tests/test_multi_supersedes.py",
+]
 docs = ["docs/MEMO_CORRECTIONS.md", "docs/DERIVED_BLOCK_DESIGN.md", "docs/ENTAILMENT_SUPERSESSION_STUDY.md"]
 
 [[feature]]
@@ -233,7 +283,10 @@ modules = [
     "recall/cli_commands/provenance_cmd.py",
     "recall_mcp/provenance.py", "recall_mcp/evidence_cards.py", "recall_mcp/server_facts.py",
 ]
-tests = ["tests/test_fact*.py", "tests/test_provenance*.py", "tests/test_stated*.py"]
+tests = [
+    "tests/test_fact*.py", "tests/test_provenance*.py", "tests/test_stated*.py", "tests/test_declared_keys*.py",
+    "tests/test_apply_fact*.py", "tests/test_absent_memo_facts.py", "tests/test_gc_retraction.py",
+]
 docs = ["docs/PROVENANCE_CONTROLLER.md", "docs/REFERENCE_TIME_DESIGN.md"]
 
 [[feature]]
@@ -265,8 +318,8 @@ summary = "Bug and fix records keyed to the code they describe, looked up by exa
 cli = ["records"]
 mcp = ["recall_records"]
 modules = ["recall/records.py", "recall/records_files.py", "recall/anchors.py", "recall/fix_selection.py", "recall/cli_commands/records_cmd.py"]
-tests = ["tests/test_records*.py", "tests/test_anchors*.py"]
-docs = ["docs/AUDIT_MEMORY_DESIGN.md"]
+tests = ["tests/test_records*.py", "tests/test_anchors*.py", "tests/test_fix_selection.py", "tests/test_recall_record_schema.py"]
+docs = ["docs/AUDIT_MEMORY_DESIGN.md", "docs/AUDIT_MEMORY_PLAN.md"]
 
 [[feature]]
 id = "repair-checks"
@@ -304,8 +357,13 @@ modules = [
     "recall_mcp/config_report.py", "recall_mcp/translation.py", "recall_mcp/codex_server.py",
     "recall_mcp/service.py", "recall_mcp/access_log.py",
 ]
-tests = ["tests/test_mcp*.py"]
-docs = ["docs/API.md", "docs/USING_WITH_CLAUDE.md"]
+tests = [
+    "tests/test_mcp*.py", "tests/test_tool_surface.py", "tests/test_limits.py", "tests/test_rate_limit_http.py",
+    "tests/test_redis_rate_limiter_live.py", "tests/test_access_log.py", "tests/test_translation.py",
+    "tests/test_settings*.py", "tests/test_server_env_validation.py", "tests/test_service_*.py",
+    "tests/test_input_bounds.py", "tests/test_error_path_disclosure.py",
+]
+docs = ["docs/API.md", "docs/USING_WITH_CLAUDE.md", "docs/FOR_AGENTS.md"]
 
 [[feature]]
 id = "auth"
@@ -359,7 +417,7 @@ name = "Windows desktop app"
 summary = "A PySide6 client: install front end, drag and drop ingest, runtime profiles and release updates."
 scripts = ["recall-desktop"]
 modules = ["recall/desktop/*"]
-tests = ["tests/test_desktop*.py"]
+tests = ["tests/test_desktop*.py", "tests/test_github.py"]
 docs = ["docs/INSTALLATION.md"]
 
 [[feature]]
@@ -368,7 +426,7 @@ area = "Surfaces"
 name = "Agent SDK and framework integrations"
 summary = "RE-call as in-process memory for Claude Agent SDK apps, LangChain and LlamaIndex retrievers, and a façade for other benchmark harnesses."
 modules = ["recall_agent/*", "recall/integrations/*", "recall_interop/*"]
-tests = ["tests/test_agent*.py", "tests/test_integrations*.py"]
+tests = ["tests/test_agent*.py", "tests/test_integrations*.py", "tests/test_recall_agent*.py", "tests/test_their_harness_backend.py"]
 docs = ["docs/USING_WITH_AGENT_SDK.md", "docs/their-harness-parity.md"]
 
 [[feature]]
@@ -378,7 +436,7 @@ name = "Hosted memory API (AML)"
 summary = "The Starlette service behind the hosted Add, Search and delete contract, with its retrieval and rendering stages."
 modules = ["recall_aml/*"]
 tests = ["tests/test_aml*.py"]
-docs = ["docs/RECALL_HOSTED_INTEGRATION.md"]
+docs = ["docs/RECALL_HOSTED_INTEGRATION.md", "docs/AML_CODING_MULTI_VIEW_PLAN.md", "docs/AML_MULTIMODAL_FULL2_DISCLOSURE.md"]
 
 [[feature]]
 id = "storage"
@@ -392,7 +450,10 @@ modules = [
     "recall/schema.py", "recall/migrations/*", "recall/cli_commands/schema_cmd.py",
     "recall/cli_commands/idempotency_cmd.py",
 ]
-tests = ["tests/test_store*.py", "tests/test_schema*.py", "tests/test_idempotency*.py"]
+tests = [
+    "tests/test_store*.py", "tests/test_schema*.py", "tests/test_idempotency*.py", "tests/test_tenancy*.py",
+    "tests/test_shared_pool_tenant_isolation.py", "tests/test_hnsw_filtered_recall.py",
+]
 docs = ["docs/MIGRATIONS.md", "docs/COMPATIBILITY.md"]
 
 [[feature]]
@@ -414,7 +475,7 @@ area = "Operations"
 name = "Observability and the decision ledger"
 summary = "Logging, metrics, timing, and the append-only witness of what the trust layer decided and why."
 modules = ["recall/observability.py", "recall/timing.py", "recall/decision_ledger.py"]
-tests = ["tests/test_observability*.py", "tests/test_decision*.py"]
+tests = ["tests/test_observability*.py", "tests/test_decision*.py", "tests/test_timing.py"]
 docs = ["docs/MEMORY_OBSERVABILITY.md", "docs/DECISION_LEDGER.md"]
 
 [[feature]]
@@ -423,8 +484,24 @@ area = "Research"
 name = "Evaluation harness and consistency audit"
 summary = "Reproducible retrieval evaluation (LOCOMO, LongMemEval, BEIR, synthetic scale), promotion evidence, and the corpus consistency report."
 modules = ["recall/eval/*", "recall_consistency/*"]
-tests = ["tests/test_eval*.py", "tests/test_consistency*.py"]
-docs = ["docs/BENCHMARKS.md", "docs/RESEARCH_PROTOCOL.md"]
+tests = ["tests/test_eval*.py", "tests/test_consistency*.py", "tests/test_arm_check.py", "tests/test_hostload.py"]
+docs = ["docs/BENCHMARKS.md", "docs/RESEARCH_PROTOCOL.md", "docs/EVAL_CALIBRATION_FLEET_DESIGN.md", "docs/RAG_TRAINING_STUDY.md"]
+
+[[feature]]
+id = "benchmarks"
+area = "Research"
+name = "Benchmark runners and the claim gate"
+summary = "Repo-only runners for the published benchmarks (LOCOMO, BEAM, MTRAG, ATM-Bench, EnterpriseRAG, the ladder), their judges and LLM clients, and the gate that ties every published number to a committed artifact."
+modules = ["benchmarks/*"]
+tests = [
+    "tests/test_bench*.py", "tests/test_beam*.py", "tests/test_ladder*.py", "tests/test_mtrag*.py",
+    "tests/test_atm*.py", "tests/test_h2h*.py", "tests/test_claude_exec*.py", "tests/test_membench*.py",
+    "tests/test_published_numbers_have_artifacts.py",
+]
+docs = [
+    "docs/BENCHMARKS.md", "docs/EVIDENCE_ECONOMICS.md", "docs/ATM_BENCH.md", "docs/MTRAG_BENCHMARK.md",
+    "docs/ENTERPRISE_RAG_SUBMISSION.md",
+]
 
 [[feature]]
 id = "foundation"
@@ -436,5 +513,10 @@ modules = [
     "recall/version.py", "recall/atomic_write.py", "recall/confinement.py", "recall/source_identity.py",
     "recall/state_dir.py", "recall/schemas/*",
 ]
-tests = ["tests/test_confinement*.py", "tests/test_source_identity*.py"]
-docs = ["docs/ENGINEERING.md"]
+tests = [
+    "tests/test_confinement*.py", "tests/test_source_identity*.py", "tests/test_state_dir.py",
+    "tests/test_error_hierarchy.py", "tests/test_frozen_helper.py", "tests/test_env_loader.py",
+    "tests/test_version_is_single_sourced.py", "tests/test_lazy_package_init.py",
+    "tests/test_entry_points_refuse_cwd_executables.py",
+]
+docs = ["docs/ENGINEERING.md", "docs/ENVIRONMENT.md", "docs/ENVIRONMENT_GENERATED.md", "docs/DEPENDENCIES.md"]

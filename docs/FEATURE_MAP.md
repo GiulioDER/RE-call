@@ -29,6 +29,7 @@ flowchart LR
   end
   subgraph a_3["Read path"]
     f_search["Search, evidence and the trust gate"]
+    f_sqlite_planning["SQLite query planning"]
     f_calibration["Calibration and drift"]
     f_atomic_rescue["Atomic rescue"]
     f_graph["Semantic graph and related evidence"]
@@ -61,6 +62,7 @@ flowchart LR
   end
   subgraph a_7["Research"]
     f_evaluation["Evaluation harness and consistency audit"]
+    f_benchmarks["Benchmark runners and the claim gate"]
   end
   s_cli --> f_install
   s_scripts --> f_install
@@ -73,6 +75,7 @@ flowchart LR
   s_cli --> f_manifests
   s_cli --> f_search
   s_mcp --> f_search
+  s_mcp --> f_sqlite_planning
   s_cli --> f_calibration
   s_mcp --> f_calibration
   s_cli --> f_graph
@@ -114,7 +117,8 @@ flowchart LR
 | [Multimodal memory](#multimodal) | Write path | library only |
 | [Generations, promotion and routing](#generations) | Write path | `recall-enterprise` (script), `recall generation` |
 | [Corpus manifests](#manifests) | Write path | `recall manifest` |
-| [Search, evidence and the trust gate](#search) | Read path | `recall search`, `recall scopes`, `recall demo`, `recall code`, `recall_search`, `recall_evidence`, `recall_sql_plan` |
+| [Search, evidence and the trust gate](#search) | Read path | `recall search`, `recall scopes`, `recall demo`, `recall code`, `recall_search`, `recall_evidence` |
+| [SQLite query planning](#sqlite-planning) | Read path | `recall_sql_plan` |
 | [Calibration and drift](#calibration) | Read path | `recall calibration`, `recall_calibration_status`, `recall_calibration_run`, `recall_calibration_publish` |
 | [Atomic rescue](#atomic-rescue) | Read path | library only |
 | [Semantic graph and related evidence](#graph) | Read path | `recall graph`, `recall_related` |
@@ -138,6 +142,7 @@ flowchart LR
 | [Production operations](#operations) | Operations | `recall backup`, `recall secret` |
 | [Observability and the decision ledger](#observability) | Operations | library only |
 | [Evaluation harness and consistency audit](#evaluation) | Research | library only |
+| [Benchmark runners and the claim gate](#benchmarks) | Research | library only |
 | [Shared foundation](#foundation) | Operations | library only |
 
 <a id="install"></a>
@@ -147,7 +152,7 @@ Take a machine from nothing to a calibrated corpus wired into Claude Code or Cod
 
 - **Entry points:** `recall-install` (script), `recall-uninstall` (script), `recall setup`, `recall wizard`, `recall uninstall`, `recall quickstart`
 - **Modules:** `recall/wizard/*`, `recall/setup.py`, `recall/quickstart.py`, `recall/seed.py`, `recall/claude_code.py`, `recall/codex.py`, `recall/cli_commands/setup_wizard.py`
-- **Tests:** `tests/test_wizard*.py`, `tests/test_setup*.py`, `tests/test_quickstart*.py`, `tests/test_codex*.py`, `tests/test_claude_code*.py`
+- **Tests:** `tests/test_wizard*.py`, `tests/test_setup*.py`, `tests/test_quickstart*.py`, `tests/test_codex*.py`, `tests/test_claude_code*.py`, `tests/test_seed.py`, `tests/test_directory_plugin.py`
 - **Docs:** `docs/INSTALLATION.md`, `docs/GETTING_STARTED.md`, `docs/WIZARD.md`, `docs/CODEX_RECALL_INTEGRATION.md`
 
 <a id="doctor"></a>
@@ -173,11 +178,11 @@ The command tree, its global options, and the helpers its command families share
 <a id="hooks"></a>
 ## Claude Code and Codex hooks
 
-Search memory with the user's prompt and with what the agent is about to write, keep the memo folder indexed, and close this session's MCP transports.
+Search memory with the user's prompt and with what the agent is about to write, brief auditor subagents with prior bugs, inject owner-curated general knowledge, screen what leaves the machine, sync to a hosted store, keep the memo folder indexed, and close this session's MCP transports.
 
 - **Entry points:** `recall-hooks` (script), `recall-codex-hooks` (script)
 - **Modules:** `recall_hooks/*`, `recall/memory_index.py`
-- **Tests:** `tests/test_hooks*.py`, `tests/test_recall_hooks*.py`, `tests/test_auditor*.py`, `tests/test_hosted*.py`
+- **Tests:** `tests/test_hooks*.py`, `tests/test_recall_hooks*.py`, `tests/test_auditor*.py`, `tests/test_hosted*.py`, `tests/test_prompt_time*.py`, `tests/test_write_time*.py`, `tests/test_general_knowledge*.py`, `tests/test_memory_refresh.py`
 - **Docs:** `docs/USING_WITH_CLAUDE.md`, `docs/CODEX_RECALL_INTEGRATION.md`
 
 <a id="indexing"></a>
@@ -187,7 +192,7 @@ Turn files into chunks and vectors: reading documents, front matter, chunking, b
 
 - **Entry points:** `recall index`, `recall_index`, `recall_ingest`, `recall_job_status`
 - **Modules:** `recall/index.py`, `recall/index_budget.py`, `recall/index_lock.py`, `recall/document.py`, `recall/frontmatter.py`, `recall/extraction.py`, `recall/context.py`, `recall/chunk_records.py`, `recall/uploads.py`, `recall/cli_commands/index_search.py`, `recall_mcp/indexing.py`, `recall_mcp/server_ingest.py`, `recall_mcp/desktop_ingest.py`
-- **Tests:** `tests/test_index*.py`, `tests/test_context*.py`, `tests/test_document*.py`
+- **Tests:** `tests/test_index*.py`, `tests/test_context*.py`, `tests/test_document*.py`, `tests/test_frontmatter*.py`, `tests/test_extraction.py`, `tests/test_legacy_document_extraction.py`, `tests/test_extracted_block_nul.py`, `tests/test_libreoffice_profile_pool.py`, `tests/test_prune_guard.py`
 - **Docs:** `docs/HOW_IT_WORKS.md`
 
 <a id="embeddings"></a>
@@ -196,7 +201,7 @@ Turn files into chunks and vectors: reading documents, front matter, chunking, b
 Local and hosted embedders, the registry that pins each profile's identity, learned sparse retrieval, and the content-addressed cache.
 
 - **Modules:** `recall/embeddings.py`, `recall/embedding_core.py`, `recall/embedding_prompts.py`, `recall/embedding_providers/*`, `recall/embedding_registry.py`, `recall/_voyage_http.py`, `recall/sparse.py`, `recall/cache.py`, `recall_mcp/factories.py`
-- **Tests:** `tests/test_embedding*.py`, `tests/test_voyage*.py`, `tests/test_sparse*.py`
+- **Tests:** `tests/test_embedding*.py`, `tests/test_voyage*.py`, `tests/test_sparse*.py`, `tests/test_learned_sparse*.py`, `tests/test_cache.py`, `tests/test_bge_large_profile.py`, `tests/test_prompted_sentence_transformer.py`, `tests/test_fallback_profile_id_distinctness.py`, `tests/test_provider_fingerprint_reaches_registered_profiles.py`, `tests/test_onnxruntime_version_is_fingerprint_key_material.py`, `tests/test_profile_identity_gates.py`
 - **Docs:** `docs/VOYAGE_CONTEXT4.md`, `docs/MODEL_LICENSES.md`
 
 <a id="multimodal"></a>
@@ -215,7 +220,7 @@ Immutable blue green index generations: build, promote, roll back, the routing c
 
 - **Entry points:** `recall-enterprise` (script), `recall generation`
 - **Modules:** `recall/generations.py`, `recall/generation_build.py`, `recall/generation_store.py`, `recall/generation_types.py`, `recall/control_plane.py`, `recall/lineage.py`, `recall/migration.py`, `recall/promotion.py`, `recall/build_progress.py`, `recall/runtime_route.py`, `recall/enterprise_cli.py`, `recall/source_conditioning.py`, `recall/cli_commands/generation_cmd.py`, `recall_mcp/generation_admin.py`
-- **Tests:** `tests/test_generation*.py`, `tests/test_promotion*.py`, `tests/test_enterprise*.py`
+- **Tests:** `tests/test_generation*.py`, `tests/test_promotion*.py`, `tests/test_enterprise*.py`, `tests/test_lineage.py`, `tests/test_runtime_route.py`, `tests/test_build_progress.py`, `tests/test_source_conditioning.py`, `tests/test_local_manifest_gate.py`
 - **Docs:** `docs/GENERATIONS.md`, `docs/ENTERPRISE_RETRIEVAL.md`
 
 <a id="manifests"></a>
@@ -225,18 +230,28 @@ Canonical, immutable corpus manifests and allowlisted S3 object retrieval.
 
 - **Entry points:** `recall manifest`
 - **Modules:** `recall/manifest.py`, `recall/cli_commands/manifest_cmd.py`
-- **Tests:** `tests/test_manifest*.py`
+- **Tests:** `tests/test_manifest*.py`, `tests/test_reader_for_manifest.py`, `tests/test_local_object_reader.py`
 - **Docs:** `docs/ENTERPRISE_RETRIEVAL.md`
 
 <a id="search"></a>
 ## Search, evidence and the trust gate
 
-Retrieve, rerank, scope and judge: calibrated abstention, trust verdicts, citable evidence bundles, federation across tenants.
+Retrieve, rerank, scope and judge: calibrated abstention, trust verdicts, citable evidence bundles, federation across tenants, an optional hosted answerability judge, and opt-in one-hop Jira links.
 
-- **Entry points:** `recall search`, `recall scopes`, `recall demo`, `recall code`, `recall_search`, `recall_evidence`, `recall_sql_plan`
-- **Modules:** `recall/retriever.py`, `recall/rerank.py`, `recall/guards.py`, `recall/trust.py`, `recall/trust_gate.py`, `recall/trust_policy.py`, `recall/trust_verdicts.py`, `recall/evidence.py`, `recall/paged_evidence.py`, `recall/explanations.py`, `recall/support.py`, `recall/answerability.py`, `recall/unknown_terms.py`, `recall/scope.py`, `recall/scope_prior.py`, `recall/retrieval_plan.py`, `recall/query_class.py`, `recall/query_anchor_admission.py`, `recall/profiles.py`, `recall/retrieval_slo.py`, `recall/federation.py`, `recall/sqlite_rules.py`, `recall/sqlite_planning.py`, `recall/cli_commands/index_search.py`, `recall_mcp/retrieval.py`, `recall_mcp/server_search.py`, `recall_mcp/federation_adapter.py`, `recall_mcp/jira_native.py`, `recall_mcp/server_caller_model.py`
-- **Tests:** `tests/test_trust*.py`, `tests/test_retrieval*.py`, `tests/test_evidence*.py`, `tests/test_query*.py`, `tests/test_caller_model_tools.py`
-- **Docs:** `docs/HOW_IT_WORKS.md`, `docs/EVIDENCE.md`, `docs/FEDERATED_RETRIEVAL.md`, `docs/RETRIEVAL_SLO.md`, `docs/ROUTING_GATES.md`
+- **Entry points:** `recall search`, `recall scopes`, `recall demo`, `recall code`, `recall_search`, `recall_evidence`
+- **Modules:** `recall/retriever.py`, `recall/rerank.py`, `recall/guards.py`, `recall/trust.py`, `recall/trust_gate.py`, `recall/trust_policy.py`, `recall/trust_verdicts.py`, `recall/evidence.py`, `recall/paged_evidence.py`, `recall/explanations.py`, `recall/support.py`, `recall/answerability.py`, `recall/unknown_terms.py`, `recall/scope.py`, `recall/scope_prior.py`, `recall/retrieval_plan.py`, `recall/query_class.py`, `recall/query_anchor_admission.py`, `recall/profiles.py`, `recall/retrieval_slo.py`, `recall/federation.py`, `recall/cli_commands/index_search.py`, `recall_mcp/retrieval.py`, `recall_mcp/server_search.py`, `recall_mcp/federation_adapter.py`, `recall_mcp/jira_native.py`
+- **Tests:** `tests/test_trust*.py`, `tests/test_retrieval*.py`, `tests/test_evidence*.py`, `tests/test_query*.py`, `tests/test_retriever*.py`, `tests/test_rerank*.py`, `tests/test_reranker*.py`, `tests/test_late_interaction_rerank.py`, `tests/test_scope*.py`, `tests/test_guards.py`, `tests/test_unknown_term*.py`, `tests/test_paged_evidence.py`, `tests/test_answerability.py`, `tests/test_federat*.py`, `tests/test_search_*.py`, `tests/test_strict_trust_search.py`, `tests/test_fused_*.py`, `tests/test_hybrid_fusion_contract.py`, `tests/test_successor_expansion.py`, `tests/test_jira*.py`
+- **Docs:** `docs/HOW_IT_WORKS.md`, `docs/EVIDENCE.md`, `docs/FEDERATED_RETRIEVAL.md`, `docs/RETRIEVAL_SLO.md`, `docs/ROUTING_GATES.md`, `docs/RETRIEVAL_PROBLEM_RESOLUTION.md`
+
+<a id="sqlite-planning"></a>
+## SQLite query planning
+
+Opt-in: check retrieved SQLite field rules against the query snapshot, then let the calling agent write read-only SQL through a snapshot-checked plan.
+
+- **Entry points:** `recall_sql_plan`
+- **Modules:** `recall/sqlite_rules.py`, `recall/sqlite_planning.py`, `recall_mcp/server_caller_model.py`
+- **Tests:** `tests/test_evidence_sqlite_planning.py`, `tests/test_caller_model_tools.py`
+- **Docs:** `docs/API.md`
 
 <a id="calibration"></a>
 ## Calibration and drift
@@ -245,7 +260,7 @@ Fit, publish and carry forward the per-embedder abstention threshold, watch drif
 
 - **Entry points:** `recall calibration`, `recall_calibration_status`, `recall_calibration_run`, `recall_calibration_publish`
 - **Modules:** `recall/calibration.py`, `recall/calibration_v2.py`, `recall/calibration_v2_artifact.py`, `recall/calibration_v2_bounds.py`, `recall/drift.py`, `recall/near_miss.py`, `recall/near_miss_certificate.py`, `recall/served_gap.py`, `recall/cli_commands/calibration_cmd.py`, `recall_mcp/server_calibration.py`
-- **Tests:** `tests/test_calibration*.py`, `tests/test_near*.py`
+- **Tests:** `tests/test_calibration*.py`, `tests/test_near*.py`, `tests/test_postgres_near_miss_parity.py`, `tests/test_served_gap.py`, `tests/test_uncalibrated_warning.py`
 - **Docs:** `docs/CALIBRATION.md`, `docs/FIRST_CALIBRATION.md`, `docs/UNCALIBRATED_FIRST_RUN_DESIGN.md`
 
 <a id="atomic-rescue"></a>
@@ -260,11 +275,11 @@ Small word-window views built per generation, so a fact buried in a long chunk c
 <a id="graph"></a>
 ## Semantic graph and related evidence
 
-The derived evidence graph, graph-first candidate construction, and trusted evidence related to one chunk.
+The derived evidence graph, the opt-in compiled graph an LLM builds from a tenant's sources, graph-first candidate construction, and trusted evidence related to one chunk.
 
 - **Entry points:** `recall graph`, `recall_related`
 - **Modules:** `recall/semantic_graph/*`, `recall/compiled_graph/*`, `recall/graph_first.py`, `recall/query_entity_resolution.py`, `recall/related.py`, `recall/cli_commands/graph_cmd.py`, `recall_mcp/graph_expansion.py`, `recall_mcp/graph_first_api.py`, `recall_mcp/graph_projection.py`, `recall_mcp/semantic_graph_cache.py`, `recall_mcp/related_api.py`
-- **Tests:** `tests/test_graph*.py`, `tests/test_related*.py`, `tests/test_compiled_graph*.py`
+- **Tests:** `tests/test_graph*.py`, `tests/test_related*.py`, `tests/test_compiled_graph*.py`, `tests/test_semantic_graph*.py`
 - **Docs:** `docs/REASONING_GRAPH.md`, `docs/COMPILED_GRAPH.md`
 
 <a id="reasoning"></a>
@@ -274,8 +289,8 @@ Opt-in multi-hop reasoning over trusted evidence: projections, inference proposa
 
 - **Entry points:** `recall reasoning`, `recall_reasoning_query`, `recall_reasoning_projection`, `recall_reasoning_proposals`, `recall_reasoning_audit`, `recall_query_construction_challenge`, `recall_rewrite_plan`
 - **Modules:** `recall/reasoning.py`, `recall/reasoning_expansion.py`, `recall/reasoning_expansion_service.py`, `recall/reasoning_graph.py`, `recall/reasoning_graph_service.py`, `recall/reasoning_planner.py`, `recall/reasoning_response.py`, `recall/reasoning_proposals/*`, `recall/proof_obligations.py`, `recall/proof_provider.py`, `recall/query_construction.py`, `recall/answer_provider.py`, `recall/provider_metadata.py`, `recall/_chat_content.py`, `recall/cli_commands/reasoning_cmd.py`, `recall_mcp/reasoning_*.py`, `recall_mcp/query_construction_api.py`, `recall_mcp/server_reasoning.py`
-- **Tests:** `tests/test_reasoning*.py`, `tests/test_answer*.py`
-- **Docs:** `docs/REASONING_API.md`, `docs/REASONING_CONTRACT.md`, `docs/REASONING_OPERATIONS.md`, `docs/INFERENCE_PROPOSALS.md`
+- **Tests:** `tests/test_reasoning*.py`, `tests/test_answer_*.py`, `tests/test_proof_*.py`, `tests/test_proposal_metrics.py`
+- **Docs:** `docs/REASONING_API.md`, `docs/REASONING_CONTRACT.md`, `docs/REASONING_OPERATIONS.md`, `docs/INFERENCE_PROPOSALS.md`, `docs/REASONING_RELEASE_NOTES.md`
 
 <a id="supersession"></a>
 ## Supersession and write-time lint
@@ -284,7 +299,7 @@ Which memo replaced which: the resolution rule, the arbiter that proposes missin
 
 - **Entry points:** `recall lint`, `recall check`, `recall_current_state`
 - **Modules:** `recall/supersession.py`, `recall/supersession_arbiter.py`, `recall/supersession_cues.py`, `recall/supersession_records.py`, `recall/store_supersession.py`, `recall/lint.py`, `recall/semantic_lint.py`, `recall/check.py`, `recall/fix.py`, `recall/derived_block.py`, `recall/dependency_invalidation.py`, `recall/current_state.py`, `recall/cli_commands/lint_check.py`
-- **Tests:** `tests/test_supersession*.py`, `tests/test_lint*.py`
+- **Tests:** `tests/test_supersession*.py`, `tests/test_lint*.py`, `tests/test_check.py`, `tests/test_fix.py`, `tests/test_semantic_lint.py`, `tests/test_current_state.py`, `tests/test_dependency_invalidation.py`, `tests/test_derived_block*.py`, `tests/test_multi_supersedes.py`
 - **Docs:** `docs/MEMO_CORRECTIONS.md`, `docs/DERIVED_BLOCK_DESIGN.md`, `docs/ENTAILMENT_SUPERSESSION_STUDY.md`
 
 <a id="facts"></a>
@@ -294,7 +309,7 @@ Structured facts with provenance: the append-only ledger, what is in force now, 
 
 - **Entry points:** `recall provenance`, `recall_current_facts`, `recall_apply_fact`
 - **Modules:** `recall/fact_current.py`, `recall/fact_events.py`, `recall/fact_ledger.py`, `recall/fact_projection.py`, `recall/stated_facts.py`, `recall/declared_keys.py`, `recall/provenance_controller.py`, `recall/provenance_cards.py`, `recall/provenance_card_hash.py`, `recall/provenance_json.py`, `recall/cli_commands/provenance_cmd.py`, `recall_mcp/provenance.py`, `recall_mcp/evidence_cards.py`, `recall_mcp/server_facts.py`
-- **Tests:** `tests/test_fact*.py`, `tests/test_provenance*.py`, `tests/test_stated*.py`
+- **Tests:** `tests/test_fact*.py`, `tests/test_provenance*.py`, `tests/test_stated*.py`, `tests/test_declared_keys*.py`, `tests/test_apply_fact*.py`, `tests/test_absent_memo_facts.py`, `tests/test_gc_retraction.py`
 - **Docs:** `docs/PROVENANCE_CONTROLLER.md`, `docs/REFERENCE_TIME_DESIGN.md`
 
 <a id="claim-extraction"></a>
@@ -324,8 +339,8 @@ Bug and fix records keyed to the code they describe, looked up by exact key.
 
 - **Entry points:** `recall records`, `recall_records`
 - **Modules:** `recall/records.py`, `recall/records_files.py`, `recall/anchors.py`, `recall/fix_selection.py`, `recall/cli_commands/records_cmd.py`
-- **Tests:** `tests/test_records*.py`, `tests/test_anchors*.py`
-- **Docs:** `docs/AUDIT_MEMORY_DESIGN.md`
+- **Tests:** `tests/test_records*.py`, `tests/test_anchors*.py`, `tests/test_fix_selection.py`, `tests/test_recall_record_schema.py`
+- **Docs:** `docs/AUDIT_MEMORY_DESIGN.md`, `docs/AUDIT_MEMORY_PLAN.md`
 
 <a id="repair-checks"></a>
 ## Repair check selection
@@ -354,8 +369,8 @@ The server agents call: tool registration and surfaces, lifespan, settings, per-
 
 - **Entry points:** `recall-mcp` (script), `recall-codex-mcp` (script), `recall_stats`, `recall_tenants`, `recall_inventory`, `recall_resolve_reference`
 - **Modules:** `recall_mcp/__init__.py`, `recall_mcp/server.py`, `recall_mcp/server_common.py`, `recall_mcp/server_lifespan.py`, `recall_mcp/server_memory_admin.py`, `recall_mcp/settings.py`, `recall_mcp/stores.py`, `recall_mcp/threads.py`, `recall_mcp/tool_surface.py`, `recall_mcp/models.py`, `recall_mcp/compat.py`, `recall_mcp/status.py`, `recall_mcp/lifecycle.py`, `recall_mcp/limits.py`, `recall_mcp/config_report.py`, `recall_mcp/translation.py`, `recall_mcp/codex_server.py`, `recall_mcp/service.py`, `recall_mcp/access_log.py`
-- **Tests:** `tests/test_mcp*.py`
-- **Docs:** `docs/API.md`, `docs/USING_WITH_CLAUDE.md`
+- **Tests:** `tests/test_mcp*.py`, `tests/test_tool_surface.py`, `tests/test_limits.py`, `tests/test_rate_limit_http.py`, `tests/test_redis_rate_limiter_live.py`, `tests/test_access_log.py`, `tests/test_translation.py`, `tests/test_settings*.py`, `tests/test_server_env_validation.py`, `tests/test_service_*.py`, `tests/test_input_bounds.py`, `tests/test_error_path_disclosure.py`
+- **Docs:** `docs/API.md`, `docs/USING_WITH_CLAUDE.md`, `docs/FOR_AGENTS.md`
 
 <a id="auth"></a>
 ## Authentication, tenancy and source policy
@@ -403,7 +418,7 @@ A PySide6 client: install front end, drag and drop ingest, runtime profiles and 
 
 - **Entry points:** `recall-desktop` (script)
 - **Modules:** `recall/desktop/*`
-- **Tests:** `tests/test_desktop*.py`
+- **Tests:** `tests/test_desktop*.py`, `tests/test_github.py`
 - **Docs:** `docs/INSTALLATION.md`
 
 <a id="integrations"></a>
@@ -412,7 +427,7 @@ A PySide6 client: install front end, drag and drop ingest, runtime profiles and 
 RE-call as in-process memory for Claude Agent SDK apps, LangChain and LlamaIndex retrievers, and a façade for other benchmark harnesses.
 
 - **Modules:** `recall_agent/*`, `recall/integrations/*`, `recall_interop/*`
-- **Tests:** `tests/test_agent*.py`, `tests/test_integrations*.py`
+- **Tests:** `tests/test_agent*.py`, `tests/test_integrations*.py`, `tests/test_recall_agent*.py`, `tests/test_their_harness_backend.py`
 - **Docs:** `docs/USING_WITH_AGENT_SDK.md`, `docs/their-harness-parity.md`
 
 <a id="hosted"></a>
@@ -422,7 +437,7 @@ The Starlette service behind the hosted Add, Search and delete contract, with it
 
 - **Modules:** `recall_aml/*`
 - **Tests:** `tests/test_aml*.py`
-- **Docs:** `docs/RECALL_HOSTED_INTEGRATION.md`
+- **Docs:** `docs/RECALL_HOSTED_INTEGRATION.md`, `docs/AML_CODING_MULTI_VIEW_PLAN.md`, `docs/AML_MULTIMODAL_FULL2_DISCLOSURE.md`
 
 <a id="storage"></a>
 ## PostgreSQL store, schema and receipts
@@ -431,7 +446,7 @@ The pgvector store, its mutations and idempotency receipts, the connection pool,
 
 - **Entry points:** `recall schema`, `recall idempotency`
 - **Modules:** `recall/store.py`, `recall/store_mutation.py`, `recall/store_receipts.py`, `recall/idempotency_receipts.py`, `recall/pool.py`, `recall/db_constants.py`, `recall/sql_identifiers.py`, `recall/types.py`, `recall/schema.py`, `recall/migrations/*`, `recall/cli_commands/schema_cmd.py`, `recall/cli_commands/idempotency_cmd.py`
-- **Tests:** `tests/test_store*.py`, `tests/test_schema*.py`, `tests/test_idempotency*.py`
+- **Tests:** `tests/test_store*.py`, `tests/test_schema*.py`, `tests/test_idempotency*.py`, `tests/test_tenancy*.py`, `tests/test_shared_pool_tenant_isolation.py`, `tests/test_hnsw_filtered_recall.py`
 - **Docs:** `docs/MIGRATIONS.md`, `docs/COMPATIBILITY.md`
 
 <a id="operations"></a>
@@ -450,7 +465,7 @@ Aurora backup and restore drills, staged secret rotation, health controllers and
 Logging, metrics, timing, and the append-only witness of what the trust layer decided and why.
 
 - **Modules:** `recall/observability.py`, `recall/timing.py`, `recall/decision_ledger.py`
-- **Tests:** `tests/test_observability*.py`, `tests/test_decision*.py`
+- **Tests:** `tests/test_observability*.py`, `tests/test_decision*.py`, `tests/test_timing.py`
 - **Docs:** `docs/MEMORY_OBSERVABILITY.md`, `docs/DECISION_LEDGER.md`
 
 <a id="evaluation"></a>
@@ -459,8 +474,17 @@ Logging, metrics, timing, and the append-only witness of what the trust layer de
 Reproducible retrieval evaluation (LOCOMO, LongMemEval, BEIR, synthetic scale), promotion evidence, and the corpus consistency report.
 
 - **Modules:** `recall/eval/*`, `recall_consistency/*`
-- **Tests:** `tests/test_eval*.py`, `tests/test_consistency*.py`
-- **Docs:** `docs/BENCHMARKS.md`, `docs/RESEARCH_PROTOCOL.md`
+- **Tests:** `tests/test_eval*.py`, `tests/test_consistency*.py`, `tests/test_arm_check.py`, `tests/test_hostload.py`
+- **Docs:** `docs/BENCHMARKS.md`, `docs/RESEARCH_PROTOCOL.md`, `docs/EVAL_CALIBRATION_FLEET_DESIGN.md`, `docs/RAG_TRAINING_STUDY.md`
+
+<a id="benchmarks"></a>
+## Benchmark runners and the claim gate
+
+Repo-only runners for the published benchmarks (LOCOMO, BEAM, MTRAG, ATM-Bench, EnterpriseRAG, the ladder), their judges and LLM clients, and the gate that ties every published number to a committed artifact.
+
+- **Modules:** `benchmarks/*`
+- **Tests:** `tests/test_bench*.py`, `tests/test_beam*.py`, `tests/test_ladder*.py`, `tests/test_mtrag*.py`, `tests/test_atm*.py`, `tests/test_h2h*.py`, `tests/test_claude_exec*.py`, `tests/test_membench*.py`, `tests/test_published_numbers_have_artifacts.py`
+- **Docs:** `docs/BENCHMARKS.md`, `docs/EVIDENCE_ECONOMICS.md`, `docs/ATM_BENCH.md`, `docs/MTRAG_BENCHMARK.md`, `docs/ENTERPRISE_RAG_SUBMISSION.md`
 
 <a id="foundation"></a>
 ## Shared foundation
@@ -468,5 +492,5 @@ Reproducible retrieval evaluation (LOCOMO, LongMemEval, BEIR, synthetic scale), 
 What everything imports: errors, limits, the version, safe file replacement, path containment, document identity and the `.recall` state directory.
 
 - **Modules:** `recall/__init__.py`, `recall/_env.py`, `recall/_frozen.py`, `recall/errors.py`, `recall/constants.py`, `recall/version.py`, `recall/atomic_write.py`, `recall/confinement.py`, `recall/source_identity.py`, `recall/state_dir.py`, `recall/schemas/*`
-- **Tests:** `tests/test_confinement*.py`, `tests/test_source_identity*.py`
-- **Docs:** `docs/ENGINEERING.md`
+- **Tests:** `tests/test_confinement*.py`, `tests/test_source_identity*.py`, `tests/test_state_dir.py`, `tests/test_error_hierarchy.py`, `tests/test_frozen_helper.py`, `tests/test_env_loader.py`, `tests/test_version_is_single_sourced.py`, `tests/test_lazy_package_init.py`, `tests/test_entry_points_refuse_cwd_executables.py`
+- **Docs:** `docs/ENGINEERING.md`, `docs/ENVIRONMENT.md`, `docs/ENVIRONMENT_GENERATED.md`, `docs/DEPENDENCIES.md`
