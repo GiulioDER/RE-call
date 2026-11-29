@@ -85,9 +85,12 @@ pass (the commit after PR head 5505183d0 that fixed C12 to C15), failing as stat
 from __future__ import annotations
 
 import asyncio
+import importlib.util
 import os
 import json
 import sqlite3
+import subprocess
+import sys
 import threading
 import time
 from contextlib import closing
@@ -469,16 +472,23 @@ def test_the_repair_tool_parses_off_the_event_loop(tmp_path: Path, monkeypatch) 
 
 def test_the_planning_module_type_checks() -> None:
     """C20."""
-    api = pytest.importorskip("mypy.api", reason="mypy is in the dev extra; the typecheck job runs it elsewhere")
+    if importlib.util.find_spec("mypy") is None:
+        pytest.skip("mypy is in the dev extra; the typecheck job runs it elsewhere")
     if "MUTANT_UNDER_TEST" in os.environ:
         pytest.skip("under mutation testing the module is mutmut's rewrite, which mutmut type-checks itself")
     root = Path(__file__).resolve().parents[1]
-    out, err, status = api.run([
-        "--no-incremental", f"--cache-dir={os.devnull}", "--follow-imports=silent",
-        "--config-file", str(root / "pyproject.toml"), str(root / "recall" / "sqlite_planning.py"),
-    ])
-    problems = [line for line in (out + err).splitlines() if ": error:" in line]
-    assert (status, problems) == (0, []), "\n".join(problems) or err
+    # In a child process: mypy/main.py raises sys.setrecursionlimit to 16384 for the whole process,
+    # which let a later test in the same worker compile a regex it relies on failing to compile.
+    run = subprocess.run(
+        [
+            sys.executable, "-m", "mypy", "--no-incremental", f"--cache-dir={os.devnull}",
+            "--follow-imports=silent", "--config-file", str(root / "pyproject.toml"),
+            str(root / "recall" / "sqlite_planning.py"),
+        ],
+        capture_output=True, text=True, cwd=root, check=False,
+    )
+    problems = [line for line in (run.stdout + run.stderr).splitlines() if ": error:" in line]
+    assert (run.returncode, problems) == (0, []), "\n".join(problems) or run.stderr
 
 
 @pytest.mark.parametrize("name", ["recall_sql_plan", "recall_repair_checks"])
