@@ -470,6 +470,8 @@ def test_the_repair_tool_parses_off_the_event_loop(tmp_path: Path, monkeypatch) 
 def test_the_planning_module_type_checks() -> None:
     """C20."""
     api = pytest.importorskip("mypy.api", reason="mypy is in the dev extra; the typecheck job runs it elsewhere")
+    if os.environ.get("MUTANT_UNDER_TEST"):
+        pytest.skip("under mutation testing the module is mutmut's rewrite, which mutmut type-checks itself")
     root = Path(__file__).resolve().parents[1]
     out, err, status = api.run([
         "--no-incremental", f"--cache-dir={os.devnull}", "--follow-imports=silent",
