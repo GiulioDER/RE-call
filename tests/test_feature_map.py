@@ -41,6 +41,8 @@ assert SPEC and SPEC.loader
 fmap = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(fmap)
 
+VERIFY = ".claude/skills/verify-recall/references/features/search.md"
+
 KINDS = """
 [kinds.command]
 summary = "A command."
@@ -55,11 +57,11 @@ name = "Search"
 summary = "Find things."
 kind = "command"
 exemplar = true
-verify = "verify/search.md"
+verify = ".claude/skills/verify-recall/references/features/search.md"
 scripts = ["recall"]
 cli = ["search", "index"]
 mcp = ["recall_search", "recall_index"]
-modules = ["recall/*", "recall_mcp/*", "pyproject.toml", "scripts/*"]
+modules = ["recall/*", "recall_mcp/*", "pyproject.toml", "scripts/*", ".claude/skills/verify-recall/walk.py"]
 tests = ["tests/test_search.py"]
 docs = ["docs/SEARCH.md", "CHANGELOG.md"]
 change = ["docs/SEARCH.md"]
@@ -73,7 +75,7 @@ area = "Read path"
 name = "Other"
 summary = "Other things."
 kind = "command"
-verify = "verify/search.md"
+verify = ".claude/skills/verify-recall/references/features/search.md"
 modules = ["other/thing.py"]
 change = ["docs/SEARCH.md"]
 """
@@ -93,7 +95,7 @@ def _repo(tmp_path: Path, toml: str = FEATURE, extra: dict[str, str] | None = No
         "tests/test_search.py": "",
         "docs/SEARCH.md": "# Search\n",
         "CHANGELOG.md": "# Changelog\n",
-        "verify/search.md": "# Search\n\n```verify\ntrue\n```\n",
+        VERIFY: "# Search\n\n```verify\ntrue\n```\n",
         "docs/feature_map.toml": kinds + toml,
         **(extra or {}),
     }
@@ -102,6 +104,7 @@ def _repo(tmp_path: Path, toml: str = FEATURE, extra: dict[str, str] | None = No
         (tmp_path / name).write_text(text, encoding="utf-8")
     (tmp_path / "scripts").mkdir(exist_ok=True)
     shutil.copy(REPO / "scripts" / "check_comment_ratchet.py", tmp_path / "scripts" / "check_comment_ratchet.py")
+    shutil.copy(REPO / fmap.WALKER, tmp_path / fmap.WALKER)
     subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
     subprocess.run(["git", "add", "-A"], cwd=tmp_path, check=True)
     return tmp_path
@@ -234,8 +237,26 @@ def test_an_example_with_a_bare_suppression_is_reported(tmp_path: Path) -> None:
 
 def test_a_verify_file_without_a_block_is_reported(tmp_path: Path) -> None:
     """red_proofs.toml#feature-map-verify-needs-a-block"""
-    root = _repo(tmp_path, extra={"verify/search.md": "# Search\n\nRun it by hand.\n"})
-    assert _problems(root) == ["search: verify `verify/search.md` has no ```verify block"]
+    root = _repo(tmp_path, extra={VERIFY: "# Search\n\nRun it by hand.\n"})
+    assert _problems(root) == [f"search: verify `{VERIFY}` has no ```verify block"]
+
+
+def test_a_verify_fence_the_walker_does_not_run_is_reported(tmp_path: Path) -> None:
+    """red_proofs.toml#feature-map-verify-fence-is-the-walkers"""
+    root = _repo(tmp_path, extra={VERIFY: "# Search\n\n```verify-x\ntrue\n```\n"})
+    assert _problems(root) == [f"search: verify `{VERIFY}` has no ```verify block"]
+
+
+def test_a_verify_file_the_walker_does_not_read_is_reported(tmp_path: Path) -> None:
+    """red_proofs.toml#feature-map-verify-is-walked"""
+    root = _repo(tmp_path, FEATURE.replace(VERIFY, "docs/verify.md"), {"docs/verify.md": "```verify\ntrue\n```\n"})
+    assert f"search: verify `docs/verify.md` is not a file {fmap.WALKER} reads" in _problems(root)
+
+
+def test_an_example_test_file_with_a_bare_suppression_is_reported(tmp_path: Path) -> None:
+    """red_proofs.toml#feature-map-example-tests-are-read"""
+    root = _repo(tmp_path, extra={"tests/test_search.py": "import os  # noqa\n"})
+    assert _problems(root) == ["search: an example carries an escape comment, tests/test_search.py:1 bare-suppression"]
 
 
 def test_a_change_path_that_does_not_exist_is_reported(tmp_path: Path) -> None:
@@ -249,3 +270,9 @@ def test_the_page_names_each_kinds_example(tmp_path: Path) -> None:
     root = _repo(tmp_path)
     features, kinds = fmap.load(root)
     assert "| command | A command. | [Search](#search) |" in fmap.render(features, kinds)
+
+
+def test_a_kind_table_with_a_wrong_or_missing_key_is_reported(tmp_path: Path) -> None:
+    """red_proofs.toml#feature-map-kind-keys-checked"""
+    root = _repo(tmp_path, kinds=KINDS.replace("change =", "chnage ="))
+    assert _problems(root) == ["kinds.command: missing `change`", "kinds.command: unknown key `chnage`"]

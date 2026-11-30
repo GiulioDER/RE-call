@@ -77,11 +77,11 @@ class _StubGenerationStore(GenerationStore):
         """What `forget` does to a live generation: same id, new fingerprint."""
         self._pinned_corpus.set(("gen-1", "corpus-2"))
 
-    def _with_retry(self, op):  # type: ignore[no-untyped-def]
+    def _with_retry(self, op):  # type: ignore[no-untyped-def]  # a test double left unannotated; the function it stands in for is typed
         self.statements += 1
         return op(self)
 
-    def execute(self, sql, _params=None):  # type: ignore[no-untyped-def]
+    def execute(self, sql, _params=None):  # type: ignore[no-untyped-def]  # a test double left unannotated; the function it stands in for is typed
         if "recall_supersession_revisions" in sql:
             return _Rows([(0,)])
         # The audit ledger holds the records of removed memos (`recall.supersession_records`):
@@ -116,7 +116,7 @@ def test_calibration_verdict_is_re_resolved_after_an_erasure(monkeypatch) -> Non
     store = _StubGenerationStore()
     resolutions: list[str] = []
 
-    def resolve(self, op):  # type: ignore[no-untyped-def]
+    def resolve(self, op):  # type: ignore[no-untyped-def]  # a test double left unannotated; the function it stands in for is typed
         resolutions.append("resolved")
         return object()
 
@@ -147,7 +147,7 @@ def test_graph_readiness_is_re_read_after_an_erasure(monkeypatch) -> None:
         diagnostic_count=0,
     )
 
-    def read(_connection, _tenant, generation):  # type: ignore[no-untyped-def]
+    def read(_connection, _tenant, generation):  # type: ignore[no-untyped-def]  # a test double left unannotated; the function it stands in for is typed
         reads.append(generation)
         return ready
 
@@ -181,13 +181,13 @@ class _ErasableGenerationStore:
         return "gen-1"
 
     @contextmanager
-    def snapshot(self):  # type: ignore[no-untyped-def]
+    def snapshot(self):  # type: ignore[no-untyped-def]  # a test double left unannotated; the function it stands in for is typed
         yield "gen-1"
 
     def graph_readiness(self) -> _Readiness:
         return _Readiness()
 
-    def _serving_identity(self, generation_id=None):  # type: ignore[no-untyped-def]
+    def _serving_identity(self, generation_id=None):  # type: ignore[no-untyped-def]  # a test double left unannotated; the function it stands in for is typed
         return generation_id or "gen-1", self.corpus
 
     def load_semantic_graph(self, generation_id: str) -> SemanticGraphProjection:
@@ -218,7 +218,7 @@ def test_the_reasoning_projection_is_rebuilt_after_an_erasure(
 ) -> None:
     projections: list[str] = []
 
-    def project(store, *, include_text=False, **_kwargs):  # type: ignore[no-untyped-def]
+    def project(store, *, include_text=False, **_kwargs):  # type: ignore[no-untyped-def]  # a test double left unannotated; the function it stands in for is typed
         projections.append(store.corpus)
         return build_reasoning_graph(
             [], tenant_id="acme", generation_id="gen-1", include_text=include_text

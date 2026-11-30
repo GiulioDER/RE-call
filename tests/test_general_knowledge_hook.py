@@ -691,7 +691,7 @@ def test_command_trigger_matches_program_not_substring(tmp_path):
     Seen: `assert not True` on the `python -m pytest` line.
     """
     entries = loaded(tmp_path, example_entry(triggers=[{"command": "pytest"}]))
-    matches = lambda command: bool(gk.match_triggers(entries, command, None))  # noqa: E731
+    matches = lambda command: bool(gk.match_triggers(entries, command, None))  # noqa: E731  # a one-line helper local to this test
     assert matches("pytest -q")
     assert matches("cd x && PYTEST -q")
     assert matches("C:\\Python\\Scripts\\pytest.exe tests")
@@ -710,7 +710,7 @@ def test_host_trigger_matches_ssh_alias_and_scp_prefix(tmp_path):
     `assert not True` on the `ssh examplehost2 ls` line). C: `_names_host` drops the `startswith(wanted + ":")` clause (`assert False` on the `scp f examplehost:/tmp` line).
     """
     entries = loaded(tmp_path, example_entry(triggers=[{"host": "examplehost"}]))
-    matches = lambda command: bool(gk.match_triggers(entries, command, None))  # noqa: E731
+    matches = lambda command: bool(gk.match_triggers(entries, command, None))  # noqa: E731  # a one-line helper local to this test
     assert matches("ssh examplehost 'ls'")
     assert matches("ssh -p 22 deploy@examplehost uptime")
     assert matches("scp f examplehost:/tmp")
@@ -731,7 +731,7 @@ def test_regex_trigger(tmp_path):
     B: `pattern.search` is run on the first segment's program only (`assert False` on the first `matches(...)` line).
     """
     entries = loaded(tmp_path, example_entry(triggers=[{"command_regex": r"(^|\s)make test\b"}]))
-    matches = lambda command: bool(gk.match_triggers(entries, command, None))  # noqa: E731
+    matches = lambda command: bool(gk.match_triggers(entries, command, None))  # noqa: E731  # a one-line helper local to this test
     assert matches("make test")
     assert matches("cd build && make test -j4")
     assert not matches("make tests")
@@ -779,7 +779,7 @@ def test_project_scope_filters_entries(tmp_path):
         example_entry(id="gk-example-global", scope="global"),
         example_entry(id="gk-example-alpha", scope="project:alpha"),
     )
-    ids = lambda project: [e.id for e in gk.match_triggers(entries, "pytest", project)]  # noqa: E731
+    ids = lambda project: [e.id for e in gk.match_triggers(entries, "pytest", project)]  # noqa: E731  # a one-line helper local to this test
     assert ids("alpha") == ["gk-example-global", "gk-example-alpha"]
     assert ids("beta") == ["gk-example-global"]
     assert ids(None) == ["gk-example-global"]
@@ -1032,7 +1032,7 @@ def test_a_host_alias_survives_an_at_sign_in_the_path_part(tmp_path):
     `_names_host`. Seen: `assert False` for `scp examplehost:/var/x@1 .`.
     """
     entries = loaded(tmp_path, example_entry(triggers=[{"host": "examplehost"}]))
-    matches = lambda command: bool(gk.match_triggers(entries, command, None))  # noqa: E731
+    matches = lambda command: bool(gk.match_triggers(entries, command, None))  # noqa: E731  # a one-line helper local to this test
     assert matches("scp examplehost:/var/x@1 .")
     assert matches("scp deploy@examplehost:/var/x@1 .")
     assert not matches("scp f other:/x@examplehost")
@@ -1314,8 +1314,8 @@ def test_log_event_never_raises_on_a_record_that_is_not_a_mapping(tmp_path):
     Seen: `AttributeError: 'NoneType' object has no attribute 'items'` raised out of `log_event`.
     """
     path = tmp_path / "gk.jsonl"
-    assert gk.log_event(None, path) is None  # type: ignore[arg-type]
-    assert gk.log_event(["event"], path) is None  # type: ignore[arg-type]
+    assert gk.log_event(None, path) is None  # type: ignore[arg-type]  # a wrong type on purpose: the test pins the guard against it
+    assert gk.log_event(["event"], path) is None  # type: ignore[arg-type]  # a wrong type on purpose: the test pins the guard against it
     assert not path.exists()
 
 def test_log_event_appends_json_lines(tmp_path):
@@ -1590,11 +1590,11 @@ def test_a_non_string_command_or_error_does_not_raise():
     Mutation: `failure_signature` slices `error[:MAX_ERROR_CHARS]` without the `isinstance` guard.
     Symbol: `failure_signature`. Seen: `TypeError: 'NoneType' object is not subscriptable`.
     """
-    assert gk.failure_signature(None, None) == "|exit:?"  # type: ignore[arg-type]
-    assert gk.failure_signature(["pytest"], {"error": "x"}) == "|exit:?"  # type: ignore[arg-type]
-    assert gk.failure_signature("pytest", 7) == "pytest|exit:?"  # type: ignore[arg-type]
-    assert gk.command_family(None) == ""  # type: ignore[arg-type]
-    assert gk.rank_for_failure([entry()], None, 0.0) == []  # type: ignore[arg-type]
+    assert gk.failure_signature(None, None) == "|exit:?"  # type: ignore[arg-type]  # a wrong type on purpose: the test pins the guard against it
+    assert gk.failure_signature(["pytest"], {"error": "x"}) == "|exit:?"  # type: ignore[arg-type]  # a wrong type on purpose: the test pins the guard against it
+    assert gk.failure_signature("pytest", 7) == "pytest|exit:?"  # type: ignore[arg-type]  # a wrong type on purpose: the test pins the guard against it
+    assert gk.command_family(None) == ""  # type: ignore[arg-type]  # a wrong type on purpose: the test pins the guard against it
+    assert gk.rank_for_failure([entry()], None, 0.0) == []  # type: ignore[arg-type]  # a wrong type on purpose: the test pins the guard against it
 
 
 @pytest.mark.parametrize(
@@ -1754,7 +1754,7 @@ def test_rank_for_failure_returns_at_most_the_per_call_cap_and_never_raises():
     error = "worker crashed with an out of memory failure during collection of tests"
     assert len(gk.rank_for_failure(entries, error, 0.0)) == gk.MAX_PER_CALL
     assert len(gk.rank_for_failure([entries[0], entries[0]], error, 0.0)) <= 1
-    assert gk.rank_for_failure([example_entry()], error, 0.0) == []  # type: ignore[list-item]
+    assert gk.rank_for_failure([example_entry()], error, 0.0) == []  # type: ignore[list-item]  # a wrong type on purpose: the test pins the guard against it
     assert gk.rank_for_failure(entries, "   \n", 0.0) == []
     assert gk.rank_for_failure([], error, 0.0) == []
 

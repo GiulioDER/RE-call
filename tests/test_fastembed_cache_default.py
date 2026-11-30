@@ -38,7 +38,7 @@ class _StubTextEmbedding:
 def stub_fastembed(monkeypatch: pytest.MonkeyPatch) -> type[_StubTextEmbedding]:
     _StubTextEmbedding.instances = []
     module = types.ModuleType("fastembed")
-    module.TextEmbedding = _StubTextEmbedding  # type: ignore[attr-defined]
+    module.TextEmbedding = _StubTextEmbedding  # type: ignore[attr-defined]  # set on a stub module built at runtime
     monkeypatch.setitem(sys.modules, "fastembed", module)
     return _StubTextEmbedding
 
@@ -86,7 +86,7 @@ def test_the_late_interaction_reranker_uses_the_same_cache(monkeypatch, tmp_path
             seen.update(kwargs)
 
     module = types.ModuleType("fastembed")
-    module.LateInteractionTextEmbedding = _StubLateInteraction  # type: ignore[attr-defined]
+    module.LateInteractionTextEmbedding = _StubLateInteraction  # type: ignore[attr-defined]  # set on a stub module built at runtime
     monkeypatch.setitem(sys.modules, "fastembed", module)
     for key, value in _platform_env(tmp_path).items():
         monkeypatch.setenv(key, value)

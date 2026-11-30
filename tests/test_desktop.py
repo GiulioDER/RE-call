@@ -742,7 +742,7 @@ def test_every_background_job_delivers_its_callback(monkeypatch: pytest.MonkeyPa
         # These two properties are what stop the runnable being destroyed before Qt delivers its
         # queued signal, and they hold deterministically.
         held: list[object] = []
-        window.pool.start = lambda worker: held.append(worker)  # type: ignore[method-assign]
+        window.pool.start = lambda worker: held.append(worker)  # type: ignore[method-assign]  # a recording stub in place of the method for this test
         window._run(lambda: 1, lambda _value: None)
         assert held, "the job must reach the pool"
         assert held[0].autoDelete() is False, (
@@ -874,7 +874,7 @@ def test_provisioning_is_dispatched_to_the_pool_not_the_gui_thread(
     window = MainWindow(profile, runtime=DockerRuntime(profile))
     try:
         dispatched: list[tuple[object, ...]] = []
-        window._run = lambda fn, done, failed=None: dispatched.append((fn, done, failed))  # type: ignore[method-assign]
+        window._run = lambda fn, done, failed=None: dispatched.append((fn, done, failed))  # type: ignore[method-assign]  # a recording stub in place of the method for this test
 
         window._provision_project("acme")
 
@@ -968,7 +968,7 @@ def test_a_compose_failure_reports_dockers_own_words(monkeypatch: pytest.MonkeyP
     profile = RuntimeProfile(mode=RuntimeMode.DOCKER, compose_file="whatever.yml")
     runtime = DockerRuntime(profile)
 
-    def failing(command, **kwargs):  # noqa: ANN001, ANN003
+    def failing(command, **kwargs):  # noqa: ANN001, ANN003  # a fake subprocess.run that takes whatever the caller passes
         raise _subprocess.CalledProcessError(
             1, command, output="", stderr="dependency failed to start: container is unhealthy"
         )
@@ -980,7 +980,7 @@ def test_a_compose_failure_reports_dockers_own_words(monkeypatch: pytest.MonkeyP
         "the captured stderr must reach the user; without it every compose failure reads alike"
     )
 
-    def timing_out(command, **kwargs):  # noqa: ANN001, ANN003
+    def timing_out(command, **kwargs):  # noqa: ANN001, ANN003  # a fake subprocess.run that takes whatever the caller passes
         raise _subprocess.TimeoutExpired(command, kwargs["timeout"])
 
     monkeypatch.setattr(_subprocess, "run", timing_out)
@@ -1058,7 +1058,7 @@ def test_a_build_gets_a_longer_budget_than_a_status_read(
     runtime = DockerRuntime(profile)
     seen: dict[str, int] = {}
 
-    def fake_run(command, **kwargs):  # noqa: ANN001, ANN003
+    def fake_run(command, **kwargs):  # noqa: ANN001, ANN003  # a fake subprocess.run that takes whatever the caller passes
         seen[command[command.index("whatever.yml") + 1]] = kwargs["timeout"]
         return _subprocess.CompletedProcess(command, 0, "", "")
 
@@ -1214,7 +1214,7 @@ def test_restarting_the_stack_forgets_the_routing_it_derived(
             closed.append("closed")
 
     runtime._services = frozenset({"db", "recall-a-docs"})
-    runtime._gateways["a-docs"] = Gateway()  # type: ignore[assignment]
+    runtime._gateways["a-docs"] = Gateway()  # type: ignore[assignment]  # a test double in place of the real gateway
 
     runtime._compose("up", "-d", "--wait")
 
@@ -1692,7 +1692,7 @@ def test_an_untargeted_call_reaches_the_default_projects_server() -> None:
             default_tenant="myproject",
         )
     )
-    runtime._gateways["myproject"] = _Gateway("myproject")  # type: ignore[assignment]
+    runtime._gateways["myproject"] = _Gateway("myproject")  # type: ignore[assignment]  # a test double in place of the real gateway
 
     assert runtime.list_tenants() == ["alpha", "beta"]
     assert calls == [("recall_tenants", {"tenant": "myproject"})], (
@@ -1806,7 +1806,7 @@ def test_testing_a_connection_never_runs_on_the_gui_thread(
 
         monkeypatch.setattr("recall.desktop.main_window.probe_database", _never)
         dispatched: list[tuple[object, ...]] = []
-        window._run = lambda fn, done, failed=None: dispatched.append((fn, done, failed))  # type: ignore[method-assign]
+        window._run = lambda fn, done, failed=None: dispatched.append((fn, done, failed))  # type: ignore[method-assign]  # a recording stub in place of the method for this test
 
         window._test_database()
 
@@ -1826,7 +1826,7 @@ def test_an_empty_connection_string_is_refused_before_any_work(
     try:
         window.dsn_edit.setText("   ")
         dispatched: list[object] = []
-        window._run = lambda fn, done, failed=None: dispatched.append(fn)  # type: ignore[method-assign]
+        window._run = lambda fn, done, failed=None: dispatched.append(fn)  # type: ignore[method-assign]  # a recording stub in place of the method for this test
 
         window._test_database()
 
@@ -2270,9 +2270,9 @@ def test_the_embedder_saved_in_settings_reaches_the_local_server(
 
     saved = profiles.load_profile(target)
     assert saved is not None and saved.embedder == "voyage:voyage-4"
-    env = create_runtime(saved)._env_for("acme-docs")  # type: ignore[attr-defined]
+    env = create_runtime(saved)._env_for("acme-docs")  # type: ignore[attr-defined]  # _env_for is on the concrete manager, not the type create_runtime returns
     assert env.get("RECALL_EMBEDDER") == "voyage:voyage-4", env
-    assert "RECALL_EMBEDDER" not in create_runtime(_LOCAL)._env_for("acme-docs"), (  # type: ignore[attr-defined]
+    assert "RECALL_EMBEDDER" not in create_runtime(_LOCAL)._env_for("acme-docs"), (  # type: ignore[attr-defined]  # _env_for is on the concrete manager, not the type create_runtime returns
         "an unnamed embedder stays with the environment the app was started from"
     )
 

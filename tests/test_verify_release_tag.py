@@ -9,7 +9,7 @@ import pytest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "scripts"))
 
-import verify_release_tag  # noqa: E402
+import verify_release_tag  # noqa: E402  # imported after scripts/ is put on sys.path
 
 
 def _write_project(root: pathlib.Path, version: str) -> None:

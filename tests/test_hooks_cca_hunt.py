@@ -445,11 +445,11 @@ def test_dat003_a_stats_refresh_does_not_revert_a_concurrent_config_edit(
             return self
 
     sql = types.ModuleType("psycopg.sql")
-    sql.SQL = SQL  # type: ignore[attr-defined]
-    sql.Identifier = str  # type: ignore[attr-defined]
+    sql.SQL = SQL  # type: ignore[attr-defined]  # set on a stub module built at runtime
+    sql.Identifier = str  # type: ignore[attr-defined]  # set on a stub module built at runtime
     psycopg = types.ModuleType("psycopg")
-    psycopg.connect = connect  # type: ignore[attr-defined]
-    psycopg.sql = sql  # type: ignore[attr-defined]
+    psycopg.connect = connect  # type: ignore[attr-defined]  # set on a stub module built at runtime
+    psycopg.sql = sql  # type: ignore[attr-defined]  # set on a stub module built at runtime
     monkeypatch.setitem(sys.modules, "psycopg", psycopg)
     monkeypatch.setitem(sys.modules, "psycopg.sql", sql)
 

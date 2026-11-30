@@ -35,6 +35,7 @@ from pathlib import Path
 import psycopg
 import pytest
 
+from recall.embeddings import resolve_embedder
 from recall.generation_store import GenerationStore
 from recall.lite import LiteStore
 from recall.security_policy import AccessContext, SourceRule, SourceSecurityPolicy
@@ -51,7 +52,7 @@ from tests.test_generations import (  # noqa: F401  # manager: fixture
     manager,
 )
 
-HASHING_DIM = 64
+HASHING_DIM = resolve_embedder("hashing", env={}).dim
 ERASURE = frozenset({"erasure"})
 MEMOS = {
     "notes/old.md": "# Pay\n\nThe old salary band.\n",
@@ -216,7 +217,7 @@ def test_a6_postgres_forget_refuses_a_source_whose_file_is_denied(make_store) ->
 
 
 @requires_db
-def test_a7_generation_store_decides_adopted_rows_by_their_file(manager) -> None:  # noqa: F811
+def test_a7_generation_store_decides_adopted_rows_by_their_file(manager) -> None:  # noqa: F811  # the parameter is the fixture imported above
     """Node tests/test_erasure_authorization.py::test_a7_generation_store_decides_adopted_rows_by_their_file.
 
     Red on master `91bad3448`: `DID NOT RAISE PermissionError`; the forget erased the adopted rows.
@@ -246,7 +247,7 @@ def test_a7_generation_store_decides_adopted_rows_by_their_file(manager) -> None
 
 
 @requires_db
-def test_a8_generation_store_reads_the_generation_tables_file(manager) -> None:  # noqa: F811
+def test_a8_generation_store_reads_the_generation_tables_file(manager) -> None:  # noqa: F811  # the parameter is the fixture imported above
     """Node tests/test_erasure_authorization.py::test_a8_generation_store_reads_the_generation_tables_file.
 
     Red on master `91bad3448`: `AttributeError: 'GenerationStore' object has no attribute

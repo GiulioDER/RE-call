@@ -22,10 +22,13 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
@@ -33,6 +36,10 @@ CHECKOUT = Path(__file__).resolve().parents[3]
 FEATURES = Path(__file__).with_name("references") / "features"
 BLOCK = re.compile(r"^```verify\n(.*?)^```", re.M | re.S)
 BLOCK_TIMEOUT_S = 1800
+# GitHub cancels a job after six hours and the report is written only at the end, so the blocks
+# stop starting after five, leaving the lite scenario and the report an hour.
+WALK_BUDGET_S = 5 * 3600
+KILL_GRACE_S = 60
 OUTPUT_TAIL = 60
 CONTROL = [sys.executable, "-X", "utf8", str(Path(__file__).with_name("control_recall.py"))]
 QUESTION = "how long do pricing snapshot cache entries live"
@@ -44,6 +51,7 @@ class Walk:
         self.results: list[tuple[str, str, bool, str]] = []
         self.named: list[str] = []
         self.failed_blocks: list[tuple[str, str, str]] = []
+        self.ran_blocks: list[tuple[str, str, int]] = []
 
     def ctl(self, *args: str) -> tuple[dict[str, Any], int]:
         done = subprocess.run(CONTROL + list(args), capture_output=True, text=True, encoding="utf-8")
@@ -66,6 +74,48 @@ def blocks() -> list[tuple[str, str]]:
     return [(path.stem, match.group(1)) for path in sorted(FEATURES.glob("*.md")) for match in BLOCK.finditer(path.read_text(encoding="utf-8"))]
 
 
+def _kill_tree(process: subprocess.Popen[str]) -> None:
+    """Kill a block's bash and everything it started.
+
+    Killing bash alone leaves the pytest it started holding the output pipe, and on Windows the
+    read then waits for that orphan to finish.
+    """
+    if os.name == "nt":
+        try:
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(process.pid)], capture_output=True, timeout=KILL_GRACE_S)
+        except subprocess.TimeoutExpired:
+            process.kill()  # taskkill hung: end bash at least, though its children may survive
+    else:
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            return  # the group exited between the timeout and the kill
+
+
+def run_block(bash: str, script: str, timeout: float) -> tuple[int, str]:
+    """Run one block in its own process group; (exit code, output), -1 when it timed out."""
+    group: dict[str, Any] = (
+        {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt" else {"start_new_session": True}
+    )
+    process = subprocess.Popen([bash, "-eo", "pipefail", "-c", script], cwd=CHECKOUT, stdout=subprocess.PIPE,
+                               stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace", **group)
+    try:
+        output, _ = process.communicate(timeout=timeout)
+        return process.returncode, output
+    except subprocess.TimeoutExpired:
+        _kill_tree(process)
+    except BaseException:
+        # Its own process group does not get the terminal's Ctrl+C, so an interrupted walk ends it here.
+        _kill_tree(process)
+        raise
+    try:
+        output, _ = process.communicate(timeout=KILL_GRACE_S)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        output = f"(its output was not readable {KILL_GRACE_S}s after the kill)"
+    return -1, f"timed out after {timeout}s\n{output}"
+
+
 def run_blocks(walk: Walk) -> None:
     # `shutil.which`, not a bare "bash": on Windows a bare name can resolve to the WSL launcher in
     # System32 before Git Bash.
@@ -73,14 +123,18 @@ def run_blocks(walk: Walk) -> None:
     if bash is None:
         walk.check("walk", "bash is on PATH to run the verify blocks", False, "no bash")
         return
+    deadline = time.monotonic() + WALK_BUDGET_S
     for fid, script in blocks():
-        try:
-            done = subprocess.run([bash, "-eo", "pipefail", "-c", script], cwd=CHECKOUT, capture_output=True, text=True,
-                                  encoding="utf-8", errors="replace", timeout=BLOCK_TIMEOUT_S)
-            code, output = done.returncode, done.stdout + done.stderr
-        except subprocess.TimeoutExpired:
-            code, output = -1, f"timed out after {BLOCK_TIMEOUT_S}s"
+        if not script.strip():
+            walk.check(fid, "its verify block has a command", False, "empty block")
+            continue
         first = script.strip().splitlines()[0]
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            walk.check(fid, f"verify block `{first[:80]}` ran within the walk's budget", False, f"{WALK_BUDGET_S}s spent")
+            continue
+        code, output = run_block(bash, script, min(BLOCK_TIMEOUT_S, remaining))
+        walk.ran_blocks.append((fid, first, code))
         walk.check(fid, f"verify block `{first[:80]}` exits 0", code == 0, f"exit {code}")
         if code != 0:
             tail = "\n".join(output.rstrip().splitlines()[-OUTPUT_TAIL:])
@@ -168,7 +222,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--report", type=Path, help="also write a Markdown report here")
     args = parser.parse_args(argv)
     walk = Walk()
-    run_blocks(walk)
+    try:
+        run_blocks(walk)
+    except Exception as error:  # BROAD-CATCH: error-translation  # a crash is a failed walk, reported like one
+        walk.check("walk", "the verify blocks ran", False, f"{type(error).__name__}: {error}")
     launched, _ = walk.ctl("launch")
     run_id = str(launched.get("run", ""))
     try:
@@ -191,6 +248,8 @@ def main(argv: list[str] | None = None) -> int:
         lines = [f"# verify-recall walk: {'FAILED' if failed else 'passed'}", "", summary, ""]
         lines += ["| Feature | Check | Detail |", "|---|---|---|"]
         lines += [f"| {f} | {n} | `{d}` |" for f, n, _, d in failed] or ["| | all checks passed | |"]
+        lines += ["", "## Verify blocks", "", "| Feature | Block | Exit |", "|---|---|---|"]
+        lines += [f"| {fid} | `{first[:80]}` | {code} |" for fid, first, code in walk.ran_blocks] or ["| | none ran | |"]
         for fid, script, tail in walk.failed_blocks:
             lines += ["", f"## {fid}: failing verify block", "", "```bash", script, "```", "", "```text", tail, "```"]
         args.report.write_text("\n".join(lines) + "\n", encoding="utf-8")

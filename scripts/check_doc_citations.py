@@ -230,11 +230,9 @@ def line_map(path: str, base: str) -> dict[str, list[tuple[int, int, int, int]]]
     """How lines of `path` moved between `base` and the working tree, as `{"hunks": [...]}`.
 
     Each hunk is `(old_start, old_count, new_start, new_count)` from `git diff --unified=0`;
-    `resolve` turns one into the old line's new number, or None.
-
-    None as a value means the line itself was changed or removed, which is a stronger finding than
-    a move: whatever was cited may no longer be there at all. A None RETURN means the file did not
-    change, so every citation into it is still good.
+    `resolve` turns one into the old line's new number, or None when the line itself was changed or
+    removed. A None return here means the file did not change, so every citation into it is still
+    good.
     """
     # `base`, NOT `base..HEAD`. This diffs the base against the WORKING TREE, which is the file
     # `check_citation` reads into `body` and the file whoever repairs the citation will open.

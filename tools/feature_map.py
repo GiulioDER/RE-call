@@ -14,13 +14,14 @@ being true, so this tool checks it against the code rather than trusting it:
 * no file is claimed whole by the ``modules`` of two features (a path written exactly wins over
   another feature's glob, and ``path#text`` claims only a part);
 * every name exists, every glob matches a file, every ``path#text`` finds its text, every
-  ``verify`` file holds a ``verify`` block;
+  ``verify`` file is one the walker (``.claude/skills/verify-recall/walk.py``) reads and holds a
+  block its rule matches;
 * every kind has exactly one ``exemplar``, and that example has tests, docs, a recipe, a verify
   block, and no escape note or reason-less suppression in its files.
 
 Commands and tools are read from the source with ``ast``, never imported, so this runs with the
-standard library alone (the escape-comment rules are loaded from ``scripts/check_comment_ratchet.py``
-by path). The page renders the globs as written, so a new file under an existing glob needs no
+standard library alone (the escape-comment rules are loaded from ``scripts/check_comment_ratchet.py``,
+and the verify block rule from the walker, by path). The page renders the globs as written, so a new file under an existing glob needs no
 regeneration; only a change to the TOML, or a surface or file no feature claims, does.
 
     python tools/feature_map.py                 # check, then write docs/FEATURE_MAP.md
@@ -33,9 +34,6 @@ from __future__ import annotations
 import argparse
 import ast
 import fnmatch
-import importlib.util
-import os
-import subprocess
 import sys
 import tokenize
 import tomllib
@@ -53,7 +51,10 @@ PACKAGES = (
 CLAIMS = ("modules", "tests", "docs")
 KEYS = ("scripts", "cli", "mcp", *CLAIMS, "change", "exemplar")
 REQUIRED = ("id", "area", "name", "summary", "kind", "modules", "change", "verify")
+KIND_KEYS = ("summary", "change")
+GLOB_CHARS = frozenset("*?[")
 VERIFY_FENCE = "```verify"
+WALKER = ".claude/skills/verify-recall/walk.py"
 
 
 class MapError(Exception):
@@ -61,15 +62,12 @@ class MapError(Exception):
 
 
 def tracked(root: Path) -> list[str]:
-    """Every file git tracks plus every untracked file it does not ignore, that exists on disk.
+    """The files the documentation check reads, so the map and that check agree on what exists.
 
     Untracked files count so the check passes or fails locally before anything is staged.
     """
-    result = subprocess.run(
-        ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"], cwd=root, capture_output=True, check=True
-    )
-    names = {os.fsdecode(name) for name in result.stdout.split(b"\0") if name}
-    return sorted(name for name in names if (root / name).is_file())
+    files: list[str] = _load(ROOT, "check_docs", "scripts/check_docs.py").tracked(root)
+    return files
 
 
 def _strings(node: ast.AST) -> set[str]:
@@ -131,18 +129,23 @@ def _change_path(item: object) -> str | None:
     return None
 
 
-def _ratchet(root: Path) -> ModuleType:
-    """The escape-comment rules, loaded by path so this tool needs nothing on sys.path."""
-    spec = importlib.util.spec_from_file_location("check_comment_ratchet", root / "scripts" / "check_comment_ratchet.py")
-    if spec is None or spec.loader is None:
-        raise MapError("scripts/check_comment_ratchet.py cannot be loaded")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+def _load(root: Path, name: str, rel: str) -> ModuleType:
+    """A repository script, loaded by path so this tool needs nothing on sys.path.
+
+    Compiled from its source rather than imported, so no ``__pycache__`` lands in the tree the map
+    is checking.
+    """
+    path = root / rel
+    if not path.is_file():
+        raise MapError(f"{rel} cannot be loaded")
+    module = ModuleType(name)
+    module.__file__ = str(path)
+    exec(compile(path.read_text(encoding="utf-8"), str(path), "exec"), module.__dict__)  # noqa: S102  # runs this repository's own script, read from a fixed path
     return module
 
 
 def _escapes(root: Path, files: set[str]) -> list[str]:
-    ratchet = _ratchet(root)
+    ratchet = _load(root, "check_comment_ratchet", "scripts/check_comment_ratchet.py")
     out = []
     for path in sorted(f for f in files if f.endswith(".py")):
         try:
@@ -167,6 +170,8 @@ def problems(features: list[dict[str, Any]], kinds: dict[str, dict[str, Any]], r
     parts: dict[str, set[str]] = {}
     owned: dict[str, set[str]] = {}
     seen: set[str] = set()
+    walker = _load(root, "walk", WALKER)
+    walked = {p.resolve().relative_to(root.resolve()).as_posix() for p in Path(walker.FEATURES).glob("*.md")}
 
     def anchored(fid: str, key: str, entry: str) -> str | None:
         path, anchor = split(entry)
@@ -202,12 +207,15 @@ def problems(features: list[dict[str, Any]], kinds: dict[str, dict[str, Any]], r
                         if key == "modules":
                             parts.setdefault(hit, set()).add(fid)
                     continue
-                matched = [f for f in files if fnmatch.fnmatchcase(f, path)]
+                if GLOB_CHARS.isdisjoint(path):
+                    matched = [path] if path in fileset else []
+                else:
+                    matched = [f for f in files if fnmatch.fnmatchcase(f, path)]
                 if not matched:
                     out.append(f"{fid}: {key} `{path}` matches no file")
                 covered.update(matched)
+                mine.update(matched)
                 if key == "modules":
-                    mine.update(matched)
                     table = exact if path in fileset else globbed
                     for hit in matched:
                         table.setdefault(hit, set()).add(fid)
@@ -218,16 +226,18 @@ def problems(features: list[dict[str, Any]], kinds: dict[str, dict[str, Any]], r
                 out.append(f"{fid}: verify `{verify}` does not exist")
             else:
                 covered.add(verify)
-                if VERIFY_FENCE not in (root / verify).read_text(encoding="utf-8"):
+                if verify not in walked:
+                    out.append(f"{fid}: verify `{verify}` is not a file {WALKER} reads")
+                elif not walker.BLOCK.search((root / verify).read_text(encoding="utf-8")):
                     out.append(f"{fid}: verify `{verify}` has no {VERIFY_FENCE} block")
         for item in feature.get("change", []):
             out += _check_change(fid, item, fileset, dirs, anchored)
 
     for kind, table in kinds.items():
+        out += [f"kinds.{kind}: missing `{key}`" for key in KIND_KEYS if not table.get(key)]
+        out += [f"kinds.{kind}: unknown key `{key}`" for key in table if key not in KIND_KEYS]
         for item in table.get("change", []):
             out += _check_change(f"kinds.{kind}", item, fileset, dirs, anchored)
-        if not table.get("summary"):
-            out.append(f"kinds.{kind}: missing `summary`")
         marked = [str(f["id"]) for f in features if f.get("kind") == kind and f.get("exemplar") is True]
         if len(marked) != 1:
             out.append(f"kinds.{kind}: {len(marked)} features marked `exemplar` ({', '.join(marked) or 'none'}); mark exactly one")

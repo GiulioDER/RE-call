@@ -28,6 +28,7 @@ from pathlib import Path
 
 import pytest
 
+from recall.embeddings import resolve_embedder
 from recall.lite import LiteStore
 from tests.conftest import TEST_DSN, requires_db
 from tests.lite_cli_support import _offline, run_cli  # noqa: F401  # _offline: autouse fixture
@@ -35,7 +36,7 @@ from tests.test_lite_cli import _MEMOS, _dsn, _memos
 
 _run = run_cli
 #: The width `--embedder hashing` indexes at, so a test can open the store the CLI built.
-HASHING_DIM = 64
+HASHING_DIM = resolve_embedder("hashing", env={}).dim
 
 
 def _store_path(tmp_path: Path) -> Path:

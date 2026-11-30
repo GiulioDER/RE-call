@@ -156,14 +156,15 @@ def findings(path: str, text: str, known: set[str]) -> list[str]:
     return out
 
 
-def tracked(root: Path) -> list[str]:
-    """Every file git tracks plus every untracked file it does not ignore, that exists on disk.
+def tracked(root: Path, *, untracked: bool = True) -> list[str]:
+    """Every file git tracks, plus every untracked file it does not ignore unless `untracked=False`.
 
-    Untracked files count so a new document is checked, and can be linked, before it is staged.
+    Only files that exist on disk are listed. Untracked files count so a new document is checked,
+    and can be linked, before it is staged; `untracked=False` gives what a clean checkout holds,
+    which is all a committed baseline may record.
     """
-    result = subprocess.run(
-        ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"], cwd=root, capture_output=True, check=True
-    )
+    others = ["--others", "--exclude-standard"] if untracked else []
+    result = subprocess.run(["git", "ls-files", "-z", "--cached", *others], cwd=root, capture_output=True, check=True)
     names = {os.fsdecode(name) for name in result.stdout.split(b"\0") if name}
     return sorted(name for name in names if (root / name).is_file())
 
@@ -215,6 +216,12 @@ def main(argv: list[str] | None = None) -> int:
         print(f"{len(unread)} file(s) not checked; refusing a clean verdict.", file=sys.stderr)
         return 2
     if args.write_baseline:
+        not_in_index = sorted(set(counts) - set(tracked(ROOT, untracked=False)))
+        if not_in_index:
+            for path in not_in_index:
+                print(f"{path}: untracked, so a clean checkout would not match its count", file=sys.stderr)
+            print("Stage these documents, or move them aside, before writing the baseline.", file=sys.stderr)
+            return 2
         BASELINE.write_text(json.dumps(dict(sorted(counts.items())), indent=1) + "\n", encoding="utf-8")
         print(f"wrote {BASELINE.name}: {sum(counts.values())} dash(es) in {len(counts)} file(s)")
         return 0

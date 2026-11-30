@@ -27,7 +27,13 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import re
+import shutil
+import signal
+import subprocess
+import sys
+import time
 import tomllib
 from pathlib import Path
 
@@ -128,3 +134,120 @@ def test_the_walk_runs_every_verify_block_and_shows_a_failure(tmp_path: Path, mo
 def test_every_feature_file_has_a_verify_block() -> None:
     """red_proofs.toml#verify-walk-finds-every-feature"""
     assert sorted({fid for fid, _ in walk.blocks()}) == sorted(p.stem for p in _feature_files())
+
+
+@pytest.mark.skipif(os.name == "nt", reason="liveness is read with os.kill(pid, 0), which on Windows sends a console Ctrl+C event (CTRL_C_EVENT is 0), and SIGKILL does not exist there")
+def test_a_timed_out_block_leaves_no_process_behind(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """red_proofs.toml#verify-walk-timeout-kills-the-tree"""
+    pidfile = tmp_path / "pid"
+    child = f"import os, time; open({str(pidfile)!r}, 'w').write(str(os.getpid())); time.sleep(120)"
+    (tmp_path / "slow.md").write_text(f"# Slow\n\n```verify\n{sys.executable} -c \"{child}\"\ntrue\n```\n",
+                                      encoding="utf-8")
+    monkeypatch.setattr(walk, "FEATURES", tmp_path)
+    monkeypatch.setattr(walk, "CHECKOUT", tmp_path)
+    monkeypatch.setattr(walk, "BLOCK_TIMEOUT_S", 3)
+    w = walk.Walk()
+    walk.run_blocks(w)
+    pid = int(pidfile.read_text(encoding="utf-8"))
+    deadline = time.monotonic() + 10
+    alive = True
+    while alive and time.monotonic() < deadline:
+        try:
+            os.kill(pid, 0)
+            time.sleep(0.2)
+        except ProcessLookupError:
+            alive = False
+    if alive:
+        os.kill(pid, signal.SIGKILL)
+    assert [(f, ok, d) for f, _, ok, d in w.results] == [("slow", False, '"exit -1"')]
+    assert not alive, "the block's python outlived the timeout"
+
+
+def test_the_report_lists_every_block_it_ran(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """red_proofs.toml#verify-walk-report-lists-every-block"""
+    (tmp_path / "good.md").write_text("# Good\n\n```verify\necho fine\n```\n", encoding="utf-8")
+    monkeypatch.setattr(walk, "FEATURES", tmp_path)
+    monkeypatch.setattr(walk, "CHECKOUT", tmp_path)
+    monkeypatch.setattr(walk.Walk, "ctl", lambda self, *args: ({}, 1))
+    report = tmp_path / "report.md"
+    assert walk.main(["--report", str(report)]) == 1
+    assert "| good | `echo fine` | 0 |" in report.read_text(encoding="utf-8")
+
+
+@pytest.mark.skipif(os.name == "nt", reason="liveness is read with os.kill(pid, 0), which on Windows sends a console Ctrl+C event (CTRL_C_EVENT is 0), and SIGKILL does not exist there")
+def test_an_interrupted_block_leaves_no_process_behind(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """red_proofs.toml#verify-walk-interrupt-kills-the-tree"""
+    pidfile = tmp_path / "pid"
+    child = f"import os, time; open({str(pidfile)!r}, 'w').write(str(os.getpid())); time.sleep(120)"
+    monkeypatch.setattr(walk, "CHECKOUT", tmp_path)
+
+    def interrupted(self: subprocess.Popen[str], timeout: float | None = None) -> tuple[str, str]:
+        deadline = time.monotonic() + 10
+        while not (pidfile.exists() and pidfile.read_text(encoding="utf-8")) and time.monotonic() < deadline:
+            time.sleep(0.05)
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(subprocess.Popen, "communicate", interrupted)
+    with pytest.raises(KeyboardInterrupt):
+        walk.run_block(shutil.which("bash") or "bash", f"{sys.executable} -c \"{child}\"\ntrue\n", 60)
+    monkeypatch.undo()
+    pid = int(pidfile.read_text(encoding="utf-8"))
+    deadline = time.monotonic() + 10
+    alive = True
+    while alive and time.monotonic() < deadline:
+        try:
+            os.kill(pid, 0)
+            time.sleep(0.2)
+        except ProcessLookupError:
+            alive = False
+    if alive:
+        os.kill(pid, signal.SIGKILL)
+    assert not alive, "the block's python outlived the interrupt"
+
+
+def test_an_empty_block_is_a_failed_check_not_a_crash(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """red_proofs.toml#verify-walk-empty-block-fails"""
+    (tmp_path / "empty.md").write_text("# Empty\n\n```verify\n```\n", encoding="utf-8")
+    (tmp_path / "good.md").write_text("# Good\n\n```verify\necho fine\n```\n", encoding="utf-8")
+    monkeypatch.setattr(walk, "FEATURES", tmp_path)
+    monkeypatch.setattr(walk, "CHECKOUT", tmp_path)
+    w = walk.Walk()
+    try:
+        walk.run_blocks(w)
+        crashed = ""
+    except Exception as error:
+        crashed = repr(error)
+    assert crashed == ""
+    assert [(f, ok) for f, _, ok, _ in w.results] == [("empty", False), ("good", True)]
+
+
+def test_a_crash_in_the_blocks_still_writes_the_report(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """red_proofs.toml#verify-walk-block-crash-reported"""
+    features = tmp_path / "features"
+    features.mkdir()
+    (features / "bad.md").write_bytes(b"# Bad\n\n```verify\necho caf\xe9\n```\n")
+    monkeypatch.setattr(walk, "FEATURES", features)
+    monkeypatch.setattr(walk, "CHECKOUT", tmp_path)
+    monkeypatch.setattr(walk.Walk, "ctl", lambda self, *args: ({}, 1))
+    report = tmp_path / "report.md"
+    try:
+        status = walk.main(["--report", str(report)])
+        crashed = ""
+    except Exception as error:
+        status, crashed = None, repr(error)
+    assert (status, crashed) == (1, "")
+    assert "| walk | the verify blocks ran | `" in report.read_text(encoding="utf-8")
+
+
+def test_blocks_stop_starting_once_the_walk_budget_is_spent(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """red_proofs.toml#verify-walk-budget-bounds-the-blocks"""
+    (tmp_path / "a.md").write_text("# A\n\n```verify\nsleep 30\n```\n", encoding="utf-8")
+    (tmp_path / "b.md").write_text("# B\n\n```verify\necho never\n```\n", encoding="utf-8")
+    monkeypatch.setattr(walk, "FEATURES", tmp_path)
+    monkeypatch.setattr(walk, "CHECKOUT", tmp_path)
+    monkeypatch.setattr(walk, "WALK_BUDGET_S", 2)
+    w = walk.Walk()
+    started = time.monotonic()
+    walk.run_blocks(w)
+    assert time.monotonic() - started < 25
+    assert [(f, ok, d) for f, _, ok, d in w.results] == [("a", False, '"exit -1"'), ("b", False, '"2s spent"')]

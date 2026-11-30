@@ -21,7 +21,7 @@ import pytest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "scripts"))
 
-import release  # noqa: E402
+import release  # noqa: E402  # imported after scripts/ is put on sys.path
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
 LITE_INSTALL_EXAMPLES = {

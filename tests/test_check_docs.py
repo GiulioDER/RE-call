@@ -169,3 +169,21 @@ def test_an_untracked_document_is_checked_before_it_is_staged(tmp_path: Path, mo
     monkeypatch.setattr(check, "ALLOWED_MISSING", {})
     found, _, _ = check.scan(tmp_path)
     assert found == ["NEW.md: broken link (GONE.md)"]
+
+
+def test_a_baseline_is_not_written_from_an_untracked_document(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """red_proofs.toml#check-docs-baseline-ignores-untracked"""
+    _git(tmp_path, "init", "-q")
+    (tmp_path / "README.md").write_text("Start here.\n", encoding="utf-8")
+    _git(tmp_path, "add", "README.md")
+    (tmp_path / "DRAFT.md").write_text("One — two.\n", encoding="utf-8")
+    baseline = tmp_path / "baseline.json"
+    baseline.write_text("{}\n", encoding="utf-8")
+    monkeypatch.setattr(check, "ROOT", tmp_path)
+    monkeypatch.setattr(check, "BASELINE", baseline)
+    monkeypatch.setattr(check, "ALLOWED_MISSING", {})
+    assert check.main(["--write-baseline"]) == 2
+    assert "DRAFT.md: untracked" in capsys.readouterr().err
+    assert json.loads(baseline.read_text(encoding="utf-8")) == {}

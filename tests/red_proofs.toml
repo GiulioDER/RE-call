@@ -1326,7 +1326,7 @@ recorded = "2026-11-30"
 [[proof]]
 id = "feature-map-reads-untracked-files"
 label = "an untracked file is invisible to the map check"
-target = "tools/feature_map.py"
+target = "scripts/check_docs.py"
 symbol = "tracked"
 find = "\"--others\", "
 replace = ""
@@ -1398,8 +1398,8 @@ id = "feature-map-verify-needs-a-block"
 label = "a verify file with no verify block passes"
 target = "tools/feature_map.py"
 symbol = "problems"
-find = "if VERIFY_FENCE not in"
-replace = "if False and VERIFY_FENCE not in"
+find = "elif not walker.BLOCK.search("
+replace = "elif False and not walker.BLOCK.search("
 tests = ["tests/test_feature_map.py::test_a_verify_file_without_a_block_is_reported"]
 recorded = "2026-11-30"
 
@@ -1470,4 +1470,124 @@ symbol = "_derive_everything"
 find = "for module in (\"recall.cli_commands.index_search\", \"recall.cli_commands._shared\"):"
 replace = "for module in (\"recall.cli_commands._shared\", \"recall.cli_commands.index_search\"):"
 tests = ["tests/test_erasure_leaves_no_trace.py::test_the_cli_embedder_patch_does_not_outlive_the_test"]
+recorded = "2026-11-30"
+
+[[proof]]
+id = "feature-map-verify-is-walked"
+label = "a verify file the walker never reads passes"
+target = "tools/feature_map.py"
+symbol = "problems"
+find = "if verify not in walked:"
+replace = "if False:"
+tests = ["tests/test_feature_map.py::test_a_verify_file_the_walker_does_not_read_is_reported"]
+recorded = "2026-11-30"
+
+[[proof]]
+id = "feature-map-verify-fence-is-the-walkers"
+label = "a fence the walker does not run passes as a verify block"
+target = "tools/feature_map.py"
+symbol = "problems"
+find = "elif not walker.BLOCK.search((root / verify).read_text(encoding=\"utf-8\")):"
+replace = "elif VERIFY_FENCE not in (root / verify).read_text(encoding=\"utf-8\"):"
+tests = ["tests/test_feature_map.py::test_a_verify_fence_the_walker_does_not_run_is_reported"]
+recorded = "2026-11-30"
+
+[[proof]]
+id = "feature-map-example-tests-are-read"
+label = "an example's whole test files are not read for escape comments"
+target = "tools/feature_map.py"
+symbol = "problems"
+find = "                mine.update(matched)\n                if key == \"modules\":\n"
+replace = "                if key == \"modules\":\n                    mine.update(matched)\n"
+tests = ["tests/test_feature_map.py::test_an_example_test_file_with_a_bare_suppression_is_reported"]
+recorded = "2026-11-30"
+
+[[proof]]
+id = "verify-walk-timeout-kills-the-tree"
+label = "a timed out block kills bash and leaves its child running"
+target = ".claude/skills/verify-recall/walk.py"
+symbol = "_kill_tree"
+find = "os.killpg(process.pid, signal.SIGKILL)"
+replace = "process.kill()"
+tests = ["tests/test_verify_recall.py::test_a_timed_out_block_leaves_no_process_behind"]
+recorded = "2026-11-30"
+
+[[proof]]
+id = "verify-walk-report-lists-every-block"
+label = "the report lists only the failing blocks"
+target = ".claude/skills/verify-recall/walk.py"
+symbol = "main"
+find = "for fid, first, code in walk.ran_blocks]"
+replace = "for fid, first, code in walk.ran_blocks if code != 0]"
+tests = ["tests/test_verify_recall.py::test_the_report_lists_every_block_it_ran"]
+recorded = "2026-11-30"
+
+[[proof]]
+id = "verify-walk-interrupt-kills-the-tree"
+label = "an interrupted block leaves its child running"
+target = ".claude/skills/verify-recall/walk.py"
+symbol = "run_block"
+find = "    except BaseException:\n        # Its own process group does not get the terminal's Ctrl+C, so an interrupted walk ends it here.\n        _kill_tree(process)\n        raise\n"
+replace = ""
+tests = ["tests/test_verify_recall.py::test_an_interrupted_block_leaves_no_process_behind"]
+recorded = "2026-11-30"
+
+[[proof]]
+id = "check-docs-baseline-ignores-untracked"
+label = "a baseline records an untracked document's dashes"
+target = "scripts/check_docs.py"
+symbol = "main"
+find = "        not_in_index = sorted(set(counts) - set(tracked(ROOT, untracked=False)))"
+replace = "        not_in_index: list[str] = []"
+tests = ["tests/test_check_docs.py::test_a_baseline_is_not_written_from_an_untracked_document"]
+recorded = "2026-11-30"
+
+[[proof]]
+id = "feature-map-kind-keys-checked"
+label = "a kind without a change recipe passes"
+target = "tools/feature_map.py"
+symbol = "problems"
+find = "for key in KIND_KEYS if not table.get(key)]"
+replace = "for key in (\"summary\",) if not table.get(key)]"
+tests = ["tests/test_feature_map.py::test_a_kind_table_with_a_wrong_or_missing_key_is_reported"]
+recorded = "2026-11-30"
+
+[[proof]]
+id = "feature-map-literal-path-is-looked-up"
+label = "a literal claim path matches nothing"
+target = "tools/feature_map.py"
+symbol = "problems"
+find = "                    matched = [path] if path in fileset else []"
+replace = "                    matched = []"
+tests = ["tests/test_feature_map.py::test_the_fixture_map_is_clean"]
+recorded = "2026-11-30"
+
+[[proof]]
+id = "verify-walk-empty-block-fails"
+label = "an empty verify block crashes the walk"
+target = ".claude/skills/verify-recall/walk.py"
+symbol = "run_blocks"
+find = "        if not script.strip():\n            walk.check(fid, \"its verify block has a command\", False, \"empty block\")\n            continue\n"
+replace = ""
+tests = ["tests/test_verify_recall.py::test_an_empty_block_is_a_failed_check_not_a_crash"]
+recorded = "2026-11-30"
+
+[[proof]]
+id = "verify-walk-block-crash-reported"
+label = "a crash in the verify blocks leaves no report"
+target = ".claude/skills/verify-recall/walk.py"
+symbol = "main"
+find = "    try:\n        run_blocks(walk)\n    except Exception as error:  # BROAD-CATCH: error-translation  # a crash is a failed walk, reported like one\n        walk.check(\"walk\", \"the verify blocks ran\", False, f\"{type(error).__name__}: {error}\")\n"
+replace = "    run_blocks(walk)\n"
+tests = ["tests/test_verify_recall.py::test_a_crash_in_the_blocks_still_writes_the_report"]
+recorded = "2026-11-30"
+
+[[proof]]
+id = "verify-walk-budget-bounds-the-blocks"
+label = "blocks keep starting after the walk's budget is spent"
+target = ".claude/skills/verify-recall/walk.py"
+symbol = "run_blocks"
+find = "        if remaining <= 0:"
+replace = "        if False:"
+tests = ["tests/test_verify_recall.py::test_blocks_stop_starting_once_the_walk_budget_is_spent"]
 recorded = "2026-11-30"

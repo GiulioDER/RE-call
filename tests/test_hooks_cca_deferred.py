@@ -230,7 +230,7 @@ def test_num002_the_relay_child_times_out_before_the_client_gives_up() -> None:
     source = inspect.getsource(relay._serve)
     match = re.search(r'statement_timeout=(?:(\d+)s|\{(.+?)\}ms)', source)
     assert match, "no statement_timeout in the relay helper"
-    seconds = float(match.group(1)) if match.group(1) else eval(match.group(2), vars(relay)) / 1000  # noqa: S307
+    seconds = float(match.group(1)) if match.group(1) else eval(match.group(2), vars(relay)) / 1000  # noqa: S307  # evaluates the relay's own constant expression, read from its source
     assert seconds < relay.REQUEST_TIMEOUT_SECONDS, seconds
 
 
