@@ -419,9 +419,6 @@
  "scripts/check_libreoffice_msg.py": {
   "bare-suppression": 1
  },
- "scripts/desktop_image_smoke.py": {
-  "bare-suppression": 1
- },
  "scripts/measure_hosted_embedding_widths.py": {
   "bare-suppression": 1
  },
@@ -478,9 +475,6 @@
  },
  "scripts/run_openrouter_answer_batch.py": {
   "bare-suppression": 3
- },
- "scripts/write_time_recall_hook_tests.py": {
-  "bare-suppression": 1
  },
  "tests/conftest.py": {
   "bare-suppression": 7

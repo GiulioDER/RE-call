@@ -43,7 +43,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT / "scripts"))
 
-import write_time_recall_hook as hook  # noqa: E402
+import write_time_recall_hook as hook  # noqa: E402 - importable only after the sys.path line above
 
 FAILURES: list[str] = []
 
