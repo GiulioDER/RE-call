@@ -152,8 +152,8 @@ def _selftest() -> int:
         # The engine, reached only from inside a callback in normal use, which is exactly why a
         # bundle can be missing it and look healthy.
         from recall.wizard.headless import load_config, run_headless  # noqa: F401
-        from recall.wizard.pipeline import run_corpus  # noqa: F401
-        from recall.wizard.uninstall import plan_uninstall  # noqa: F401
+        from recall.wizard.pipeline import run_corpus  # noqa: F401 - imported to prove the bundle carries it
+        from recall.wizard.uninstall import plan_uninstall  # noqa: F401 - imported to prove the bundle carries it
 
         # ⛔ **The native payload, which is the half that was never checked.** PyInstaller's
         # characteristic failure is a missing binary extension, and every binary in this bundle
@@ -165,8 +165,8 @@ def _selftest() -> int:
         # says why it matters: "an installer that cannot embed cannot install". Until this line
         # existed, a bundle missing all three passed the selftest and died on that click.
         import fastembed  # noqa: F401
-        import onnxruntime  # noqa: F401
-        import tokenizers  # noqa: F401
+        import onnxruntime  # noqa: F401 - imported to prove the bundle carries it
+        import tokenizers  # noqa: F401 - imported to prove the bundle carries it
     except Exception as exc:  # noqa: BLE001 - the whole point is to name what is missing  # BROAD-CATCH: fail-open
         print(f"selftest: import failed: {type(exc).__name__}: {exc}", file=sys.stderr)
         return 1

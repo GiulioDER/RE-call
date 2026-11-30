@@ -44,12 +44,12 @@ CLOSE_WAIT_MS = 2000
 _qt_core: Any = None
 try:  # pragma: no cover - exercised on environments without the desktop extra
     _qt_core = importlib.import_module("PySide6.QtCore")
-except ImportError:  # pragma: no cover
+except ImportError:  # pragma: no cover (runs only where the desktop extra is not installed)
     pass
 
 # ⚠️ `getattr` rather than a re-assignment in the `except`, matching `recall/desktop/ui.py`. CI
-# type-checks WITHOUT the desktop extra, so there the fallback branch is live and a
-# `# type: ignore` on it is UNUSED, which `warn_unused_ignores` rejects; locally PySide6 is present
+# type-checks WITHOUT the desktop extra, so there the fallback branch is live and an ignore
+# comment on it is UNUSED, which `warn_unused_ignores` rejects; locally PySide6 is present
 # and the same ignore is required. No single ignore comment can be correct in both, so the fix is
 # to write it so no ignore is needed at all.
 QObject: Any = getattr(_qt_core, "QObject", None)
@@ -138,6 +138,6 @@ if QObject is not None:
 
 else:  # pragma: no cover - no desktop extra installed
 
-    JobSignals = None  # type: ignore[assignment,misc]
-    Job = None  # type: ignore[assignment,misc]
-    StreamingJob = None  # type: ignore[assignment,misc]
+    JobSignals = None  # type: ignore[assignment,misc]  # no Qt class without PySide6; callers test for None
+    Job = None  # type: ignore[assignment,misc]  # no Qt class without PySide6; callers test for None
+    StreamingJob = None  # type: ignore[assignment,misc]  # no Qt class without PySide6; callers test for None

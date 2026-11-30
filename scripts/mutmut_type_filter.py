@@ -204,6 +204,10 @@ def summarise(report_lines: list[str]) -> str:
     )
 
 
+def _read(path: str) -> str:
+    return Path(path).read_text(encoding="utf-8")
+
+
 def main(argv: list[str]) -> int:
     if len(argv) == 2 and argv[0] == "--summary":
         print(summarise(Path(argv[1]).read_text(encoding="utf-8").splitlines()))
@@ -214,16 +218,15 @@ def main(argv: list[str]) -> int:
         return 2
     returncode: int | None = None
     try:
-        completed = subprocess.run(argv, capture_output=True, encoding="utf-8", check=False)  # noqa: S603
+        completed = subprocess.run(argv, capture_output=True, encoding="utf-8", check=False)  # noqa: S603 - argv is this script's own command line, never a shell string
         returncode = completed.returncode
         sys.stderr.write(completed.stderr)
         if returncode >= 2 or returncode < 0:
             tail = (completed.stderr or completed.stdout).strip().splitlines()[-3:]
             dropped = [{"reason": "unavailable", "returncode": returncode, "message": " / ".join(tail)}]
         else:
-            read = lambda path: Path(path).read_text(encoding="utf-8")  # noqa: E731
-            protocols = broken_protocols([read(arg) for arg in argv[1:] if arg.endswith(".py")])
-            kept, dropped = filter_diagnostics(completed.stdout.splitlines(), read, protocols)
+            protocols = broken_protocols([_read(arg) for arg in argv[1:] if arg.endswith(".py")])
+            kept, dropped = filter_diagnostics(completed.stdout.splitlines(), _read, protocols)
             for line in kept:
                 print(line)
     except Exception as error:  # noqa: BLE001 - a filter that cannot run must not read as a clean check

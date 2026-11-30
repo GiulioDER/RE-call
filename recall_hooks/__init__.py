@@ -273,10 +273,8 @@ def _unsynced_notice(config: dict[str, Any]) -> str:
     """
     if not hosted_mode(config):
         return ""
-    try:
-        from .hosted import SKIP_EMPTY, read_manifest
-    except ImportError:  # pragma: no cover
-        return ""
+    from .hosted import SKIP_EMPTY, read_manifest
+
     manifest = read_manifest(config)
     pending = manifest.get("pending") or {}
     error = manifest.get("last_error") or {}

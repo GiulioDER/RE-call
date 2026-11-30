@@ -288,7 +288,7 @@ def refresh(config: dict[str, Any], refresh_token: str, *, now: float | None = N
     if not cfg["token_url"].startswith("https://"):
         raise AuthError("token_url must be https; a bearer token must not cross a plaintext hop")
     try:
-        with urllib.request.urlopen(request, timeout=15) as response:  # noqa: S310
+        with urllib.request.urlopen(request, timeout=15) as response:  # noqa: S310 - scheme is checked above
             payload = json.loads(response.read(1_000_000))
     except urllib.error.HTTPError as exc:
         raise AuthError(f"the identity provider refused the refresh ({exc.code})") from exc
