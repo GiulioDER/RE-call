@@ -78,7 +78,7 @@ def test_release_checksums_verify_beside_the_downloaded_assets(tmp_path: pathlib
     """
     workflow = WORKFLOW.read_text(encoding="utf-8")
     step = workflow[workflow.index("name: Generate release checksums") :]
-    command = re.search(r"^\s*run:\s*(.+)$", step, re.MULTILINE).group(1)  # type: ignore[union-attr]
+    command = re.search(r"^\s*run:\s*(.+)$", step, re.MULTILINE).group(1)  # type: ignore[union-attr]  # a step without a run line fails the test here
     build = tmp_path / "build"
     (build / "dist" / "packages").mkdir(parents=True)
     for name in ("recall_rag-9.9.9-py3-none-any.whl", "recall_rag-9.9.9.tar.gz"):

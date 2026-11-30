@@ -27,7 +27,13 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import re
+import shutil
+import signal
+import subprocess
+import sys
+import time
 import tomllib
 from pathlib import Path
 
@@ -128,3 +134,72 @@ def test_the_walk_runs_every_verify_block_and_shows_a_failure(tmp_path: Path, mo
 def test_every_feature_file_has_a_verify_block() -> None:
     """red_proofs.toml#verify-walk-finds-every-feature"""
     assert sorted({fid for fid, _ in walk.blocks()}) == sorted(p.stem for p in _feature_files())
+
+
+@pytest.mark.skipif(os.name == "nt", reason="liveness is read with os.kill(pid, 0), which on Windows sends a console Ctrl+C event (CTRL_C_EVENT is 0), and SIGKILL does not exist there")
+def test_a_timed_out_block_leaves_no_process_behind(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """red_proofs.toml#verify-walk-timeout-kills-the-tree"""
+    pidfile = tmp_path / "pid"
+    child = f"import os, time; open({str(pidfile)!r}, 'w').write(str(os.getpid())); time.sleep(120)"
+    (tmp_path / "slow.md").write_text(f"# Slow\n\n```verify\n{sys.executable} -c \"{child}\"\ntrue\n```\n",
+                                      encoding="utf-8")
+    monkeypatch.setattr(walk, "FEATURES", tmp_path)
+    monkeypatch.setattr(walk, "CHECKOUT", tmp_path)
+    monkeypatch.setattr(walk, "BLOCK_TIMEOUT_S", 3)
+    w = walk.Walk()
+    walk.run_blocks(w)
+    pid = int(pidfile.read_text(encoding="utf-8"))
+    deadline = time.monotonic() + 10
+    alive = True
+    while alive and time.monotonic() < deadline:
+        try:
+            os.kill(pid, 0)
+            time.sleep(0.2)
+        except ProcessLookupError:
+            alive = False
+    if alive:
+        os.kill(pid, signal.SIGKILL)
+    assert [(f, ok, d) for f, _, ok, d in w.results] == [("slow", False, '"exit -1"')]
+    assert not alive, "the block's python outlived the timeout"
+
+
+def test_the_report_lists_every_block_it_ran(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """red_proofs.toml#verify-walk-report-lists-every-block"""
+    (tmp_path / "good.md").write_text("# Good\n\n```verify\necho fine\n```\n", encoding="utf-8")
+    monkeypatch.setattr(walk, "FEATURES", tmp_path)
+    monkeypatch.setattr(walk, "CHECKOUT", tmp_path)
+    monkeypatch.setattr(walk.Walk, "ctl", lambda self, *args: ({}, 1))
+    report = tmp_path / "report.md"
+    assert walk.main(["--report", str(report)]) == 1
+    assert "| good | `echo fine` | 0 |" in report.read_text(encoding="utf-8")
+
+
+@pytest.mark.skipif(os.name == "nt", reason="liveness is read with os.kill(pid, 0), which on Windows sends a console Ctrl+C event (CTRL_C_EVENT is 0), and SIGKILL does not exist there")
+def test_an_interrupted_block_leaves_no_process_behind(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """red_proofs.toml#verify-walk-interrupt-kills-the-tree"""
+    pidfile = tmp_path / "pid"
+    child = f"import os, time; open({str(pidfile)!r}, 'w').write(str(os.getpid())); time.sleep(120)"
+    monkeypatch.setattr(walk, "CHECKOUT", tmp_path)
+
+    def interrupted(self: subprocess.Popen[str], timeout: float | None = None) -> tuple[str, str]:
+        deadline = time.monotonic() + 10
+        while not (pidfile.exists() and pidfile.read_text(encoding="utf-8")) and time.monotonic() < deadline:
+            time.sleep(0.05)
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(subprocess.Popen, "communicate", interrupted)
+    with pytest.raises(KeyboardInterrupt):
+        walk.run_block(shutil.which("bash") or "bash", f"{sys.executable} -c \"{child}\"\ntrue\n", 60)
+    monkeypatch.undo()
+    pid = int(pidfile.read_text(encoding="utf-8"))
+    deadline = time.monotonic() + 10
+    alive = True
+    while alive and time.monotonic() < deadline:
+        try:
+            os.kill(pid, 0)
+            time.sleep(0.2)
+        except ProcessLookupError:
+            alive = False
+    if alive:
+        os.kill(pid, signal.SIGKILL)
+    assert not alive, "the block's python outlived the interrupt"

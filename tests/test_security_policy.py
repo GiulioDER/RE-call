@@ -218,7 +218,7 @@ def test_enterprise_startup_refuses_without_a_source_policy(monkeypatch: pytest.
     lifespan = server._make_lifespan(None, settings=Settings.from_env(env))
 
     async def enter() -> None:
-        async with lifespan(None):  # type: ignore[arg-type]
+        async with lifespan(None):  # type: ignore[arg-type]  # the lifespan never reads its app argument
             pass
 
     with pytest.raises(RuntimeError, match="requires RECALL_SOURCE_POLICY_FILE"):

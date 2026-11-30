@@ -4,7 +4,7 @@ What every test leans on: conftest, helpers, fixtures, the red proof ledger and 
 
 ## Reach it
 
-Run `scripts/session-db.sh up` for a database, then `python -m pytest tests/ -q -n 3`.
+Run `eval "$(scripts/session-db.sh up)"` for a database, then `python -m pytest tests/ -q -n 3`.
 
 ## Drive it
 

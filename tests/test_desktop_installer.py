@@ -189,7 +189,7 @@ def test_the_install_runs_off_the_ui_thread_and_streams_progress(
     window = _installer(monkeypatch, tmp_path)
     try:
         started: list[Any] = []
-        window.pool.start = lambda job: started.append(job)  # type: ignore[method-assign]
+        window.pool.start = lambda job: started.append(job)  # type: ignore[method-assign]  # a recording stub in place of the method for this test
         window._fields["data_root"].set_value(str(tmp_path / "store"))
         window._mark_edited("data_root")
 
@@ -299,7 +299,7 @@ def test_the_saved_config_path_is_shown_before_anything_is_built(
     """
     window = _installer(monkeypatch, tmp_path)
     try:
-        window.pool.start = lambda job: None  # type: ignore[method-assign]
+        window.pool.start = lambda job: None  # type: ignore[method-assign]  # a stub that drops the job, so nothing is built
         window._fields["data_root"].set_value(str(tmp_path / "store"))
         window._mark_edited("data_root")
 
@@ -405,7 +405,7 @@ def test_the_written_config_is_one_the_engine_actually_loads(
 
     window = _installer(monkeypatch, tmp_path, writer=write_config, runner=_runner)
     try:
-        window.pool.start = lambda job: job.run()  # type: ignore[method-assign]
+        window.pool.start = lambda job: job.run()  # type: ignore[method-assign]  # runs the job inline in place of the thread pool
         window._fields["project"].set_value("acme")
         window._fields["data_root"].set_value(str(tmp_path / "store"))
         window._mark_edited("data_root")
@@ -944,7 +944,7 @@ def test_an_existing_database_install_hands_the_desktop_its_database_and_embedde
     assert written is not None
     assert written.mode is RuntimeMode.LOCAL_DATABASE
     assert (written.dsn, written.default_tenant) == ("postgresql://u:p@127.0.0.1:5432/r", "acme")
-    assert create_runtime(written)._env_for("acme-docs")["RECALL_EMBEDDER"] == "voyage:voyage-4"  # type: ignore[attr-defined]
+    assert create_runtime(written)._env_for("acme-docs")["RECALL_EMBEDDER"] == "voyage:voyage-4"  # type: ignore[attr-defined]  # _env_for is on the concrete manager, not the type create_runtime returns
     assert "desktop:" in window.log.toPlainText()
 
 

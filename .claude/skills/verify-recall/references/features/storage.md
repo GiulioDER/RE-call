@@ -21,4 +21,4 @@ The walk's report lists each block it ran with its exit code, and prints a faili
 
 ## Gotchas
 
-- Nearly every store test needs PostgreSQL and skips without `RECALL_TEST_DSN`; start one with `scripts/session-db.sh up`.
+- Nearly every store test needs PostgreSQL and skips without `RECALL_TEST_DSN`; start one with `eval "$(scripts/session-db.sh up)"`.

@@ -740,12 +740,6 @@
  "tests/test_decision_ledger.py": {
   "bare-suppression": 1
  },
- "tests/test_desktop.py": {
-  "bare-suppression": 11
- },
- "tests/test_desktop_installer.py": {
-  "bare-suppression": 4
- },
  "tests/test_document_bundles.py": {
   "bare-suppression": 1
  },
@@ -785,12 +779,6 @@
  "tests/test_enterprise_readiness.py": {
   "bare-suppression": 7
  },
- "tests/test_erasure_authorization.py": {
-  "bare-suppression": 2
- },
- "tests/test_erasure_retires_generation_caches.py": {
-  "bare-suppression": 7
- },
  "tests/test_error_path_disclosure.py": {
   "bare-suppression": 2
  },
@@ -824,9 +812,6 @@
  "tests/test_fallback_profile_id_distinctness.py": {
   "bare-suppression": 2
  },
- "tests/test_fastembed_cache_default.py": {
-  "bare-suppression": 2
- },
  "tests/test_federate_subject_binding.py": {
   "bare-suppression": 1
  },
@@ -841,9 +826,6 @@
  },
  "tests/test_fts_stemmer_probe.py": {
   "bare-suppression": 6
- },
- "tests/test_general_knowledge_hook.py": {
-  "bare-suppression": 13
  },
  "tests/test_generation_build.py": {
   "bare-suppression": 6
@@ -883,12 +865,6 @@
  },
  "tests/test_hnsw_filtered_recall.py": {
   "bare-suppression": 8
- },
- "tests/test_hooks_cca_deferred.py": {
-  "bare-suppression": 1
- },
- "tests/test_hooks_cca_hunt.py": {
-  "bare-suppression": 4
  },
  "tests/test_hunt_index_embedding_identity.py": {
   "bare-suppression": 4
@@ -1148,12 +1124,6 @@
  "tests/test_release_mcp_reports.py": {
   "bare-suppression": 1
  },
- "tests/test_release_script.py": {
-  "bare-suppression": 1
- },
- "tests/test_release_tag_workflow.py": {
-  "bare-suppression": 1
- },
  "tests/test_report_tools_database_names.py": {
   "bare-suppression": 1
  },
@@ -1192,9 +1162,6 @@
  },
  "tests/test_search_evidence.py": {
   "bare-suppression": 6
- },
- "tests/test_security_policy.py": {
-  "bare-suppression": 1
  },
  "tests/test_semantic_graph.py": {
   "bare-suppression": 2
@@ -1278,9 +1245,6 @@
   "bare-suppression": 1
  },
  "tests/test_validity_empty_window.py": {
-  "bare-suppression": 1
- },
- "tests/test_verify_release_tag.py": {
   "bare-suppression": 1
  },
  "tests/test_version_is_single_sourced.py": {
