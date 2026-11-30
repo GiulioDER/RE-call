@@ -69,7 +69,7 @@ try:  # pragma: no cover - exercised on environments without the desktop extra
         QVBoxLayout,
         QWidget,
     )
-except ImportError:  # pragma: no cover
+except ImportError:  # pragma: no cover (runs only where the desktop extra is not installed)
     pass
 
 # See `recall/desktop/jobs.py`: resolved by `getattr` so no ignore is needed in either environment.
@@ -523,7 +523,7 @@ if QApplication is not None:
 
 else:  # pragma: no cover - no desktop extra installed
 
-    InstallerWindow = None  # type: ignore[assignment,misc]
+    InstallerWindow = None  # type: ignore[assignment,misc]  # no window class without PySide6; callers test for None
 
 
 def _scrubbed(message: str, dsn: str) -> str:

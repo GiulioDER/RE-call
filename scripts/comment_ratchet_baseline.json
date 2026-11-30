@@ -122,15 +122,6 @@
  "recall/declared_keys.py": {
   "bare-suppression": 2
  },
- "recall/desktop/install_ui.py": {
-  "bare-suppression": 2
- },
- "recall/desktop/jobs.py": {
-  "bare-suppression": 5
- },
- "recall/desktop/main.py": {
-  "bare-suppression": 4
- },
  "recall/embedding_providers/local.py": {
   "bare-suppression": 2
  },
@@ -214,12 +205,6 @@
  },
  "recall_aml/storage.py": {
   "bare-suppression": 3
- },
- "recall_hooks/__init__.py": {
-  "bare-suppression": 1
- },
- "recall_hooks/credentials.py": {
-  "bare-suppression": 1
  },
  "recall_mcp/factories.py": {
   "bare-suppression": 1
@@ -428,26 +413,14 @@
  "scripts/capture_guarded_spare_slot_dev_features.py": {
   "bare-suppression": 5
  },
- "scripts/check_doc_citations.py": {
-  "bare-suppression": 2
- },
  "scripts/check_hnsw_recall.py": {
   "bare-suppression": 5
  },
  "scripts/check_libreoffice_msg.py": {
   "bare-suppression": 1
  },
- "scripts/desktop_image_smoke.py": {
-  "bare-suppression": 1
- },
  "scripts/measure_hosted_embedding_widths.py": {
   "bare-suppression": 1
- },
- "scripts/mutation_code_changes.py": {
-  "bare-suppression": 2
- },
- "scripts/mutmut_type_filter.py": {
-  "bare-suppression": 2
  },
  "scripts/prepare_atomic_fact_pilot.py": {
   "bare-suppression": 1
@@ -502,9 +475,6 @@
  },
  "scripts/run_openrouter_answer_batch.py": {
   "bare-suppression": 3
- },
- "scripts/write_time_recall_hook_tests.py": {
-  "bare-suppression": 1
  },
  "tests/conftest.py": {
   "bare-suppression": 7
@@ -1357,8 +1327,5 @@
  },
  "tests/test_wizard_wiring.py": {
   "bare-suppression": 1
- },
- "tools/prior_art/cli.py": {
-  "bare-suppression": 2
  }
 }

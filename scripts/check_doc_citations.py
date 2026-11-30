@@ -226,8 +226,11 @@ def frozen_line(doc: Path, rel: str, zones: list[dict]) -> int | None:
     return None
 
 
-def line_map(path: str, base: str) -> dict[int, int | None] | None:
-    """How lines of `path` moved between `base` and the working tree, as {old: new or None}.
+def line_map(path: str, base: str) -> dict[str, list[tuple[int, int, int, int]]] | None:
+    """How lines of `path` moved between `base` and the working tree, as `{"hunks": [...]}`.
+
+    Each hunk is `(old_start, old_count, new_start, new_count)` from `git diff --unified=0`;
+    `resolve` turns one into the old line's new number, or None.
 
     None as a value means the line itself was changed or removed, which is a stronger finding than
     a move: whatever was cited may no longer be there at all. A None RETURN means the file did not
@@ -254,7 +257,7 @@ def line_map(path: str, base: str) -> dict[int, int | None] | None:
                 int(m.group(1)), int(m.group(2) or 1), int(m.group(3)), int(m.group(4) or 1)
             )
             hunks.append((old_start, old_count, new_start, new_count))
-    return {"hunks": hunks}  # type: ignore[return-value]
+    return {"hunks": hunks}
 
 
 def resolve(old_line: int, hunks: list[tuple[int, int, int, int]]) -> int | None:
@@ -346,7 +349,7 @@ def check_one(
     key = (path, base)
     if key not in cache:
         raw = line_map(path, base)
-        cache[key] = None if raw is None else raw["hunks"]  # type: ignore[index]
+        cache[key] = None if raw is None else raw["hunks"]
     hunks = cache[key]
     if hunks is None:
         return []  # file unchanged since this document was last touched

@@ -84,10 +84,10 @@ def touched_functions(source: str, lines: set[int]) -> list[tuple[str | None, st
     """
     out: list[tuple[str | None, str]] = []
 
-    def span(node: ast.AST) -> range:
+    def span(node: ast.stmt) -> range:
         decorators = getattr(node, "decorator_list", [])
-        start = min([node.lineno, *(d.lineno for d in decorators)])  # type: ignore[attr-defined]
-        return range(start, (node.end_lineno or node.lineno) + 1)  # type: ignore[attr-defined]
+        start = min([node.lineno, *(d.lineno for d in decorators)])
+        return range(start, (node.end_lineno or node.lineno) + 1)
 
     for node in ast.parse(source).body:
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and lines & set(span(node)):

@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import sys
 from pathlib import Path
+from typing import Any
 from urllib.request import Request, urlopen
 
 from .convention import check_prior_work_declarations
@@ -28,10 +29,10 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _check_links(dataset: dict[str, object], timeout: float) -> int:
+def _check_links(dataset: dict[str, Any], timeout: float) -> int:
     failures = 0
-    for source in dataset["sources"]:  # type: ignore[index]
-        url = str(source["canonical_url"])  # type: ignore[index]
+    for source in dataset["sources"]:
+        url = str(source["canonical_url"])
         # Scheme checked before opening. `urlopen` honours `file:`, so a dataset entry naming
         # `file:///etc/passwd` would make this link CHECKER a local-file reader that prints the
         # status of whatever it found. The dataset is repo-controlled, so this is a small hole,

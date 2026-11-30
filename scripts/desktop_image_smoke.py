@@ -80,7 +80,7 @@ def _check_user() -> None:
 
 
 def _check_entry_points() -> None:
-    import recall_mcp.server  # noqa: F401
+    import recall_mcp.server  # noqa: F401 - the import is the check: the server must load in the image
 
     # stderr stays on the console: a CalledProcessError says only the exit status.
     subprocess.run(["recall", "--help"], check=True, stdout=subprocess.DEVNULL, timeout=120)
