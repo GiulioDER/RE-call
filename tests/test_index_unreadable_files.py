@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 from pathlib import Path
 
 import pytest
@@ -78,7 +79,12 @@ def test_unrepresentable_name_is_counted_and_skipped(tmp_path: Path) -> None:
     root.mkdir()
     (root / "good.md").write_text("# Good\n\nreadable memo\n", encoding="utf-8")
     bad = root / BAD_NAME
-    bad.write_bytes(b"# Bad\n\nname cannot be represented\n")
+    try:
+        bad.write_bytes(b"# Bad\n\nname cannot be represented\n")
+    except OSError as error:
+        if error.errno != errno.EILSEQ:
+            raise
+        pytest.skip("this filesystem refuses a name that is not valid UTF-8 (macOS APFS), so the case cannot arise")
     assert _unencodable(bad.name)
 
     stats, store = _index(root)

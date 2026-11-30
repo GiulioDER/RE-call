@@ -1291,6 +1291,160 @@ replace = "text = (root / path).read_text(encoding=\"utf-8\", errors=\"replace\"
 tests = ["tests/test_check_docs.py::test_a_document_that_is_not_utf8_refuses_a_clean_verdict"]
 recorded = "2026-11-29"
 
+[[proof]]
+id = "check-docs-stale-allowance"
+label = "an ALLOWED_MISSING entry no live document uses passes"
+target = "scripts/check_docs.py"
+symbol = "scan"
+find = "if not any(target.startswith(prefix) for target in named)"
+replace = "if False"
+tests = ["tests/test_check_docs.py::test_an_allowance_no_live_document_uses_is_a_finding"]
+recorded = "2026-11-30"
+
+[[proof]]
+id = "check-docs-reads-untracked-files"
+label = "an untracked document is not checked until it is staged"
+target = "scripts/check_docs.py"
+symbol = "tracked"
+find = "\"--others\", "
+replace = ""
+tests = ["tests/test_check_docs.py::test_an_untracked_document_is_checked_before_it_is_staged"]
+recorded = "2026-11-30"
+
+# tools/feature_map.py
+
+[[proof]]
+id = "feature-map-every-file-is-claimed"
+label = "a file no feature claims passes"
+target = "tools/feature_map.py"
+symbol = "problems"
+find = "sorted(fileset - covered - {SOURCE, OUTPUT})"
+replace = "[]"
+tests = ["tests/test_feature_map.py::test_a_file_no_feature_claims_is_reported"]
+recorded = "2026-11-30"
+
+[[proof]]
+id = "feature-map-reads-untracked-files"
+label = "an untracked file is invisible to the map check"
+target = "tools/feature_map.py"
+symbol = "tracked"
+find = "\"--others\", "
+replace = ""
+tests = ["tests/test_feature_map.py::test_an_untracked_file_is_read_before_it_is_staged"]
+recorded = "2026-11-30"
+
+[[proof]]
+id = "feature-map-one-owner-per-file"
+label = "two features may claim one file whole"
+target = "tools/feature_map.py"
+symbol = "problems"
+find = "if len(whole) > 1:"
+replace = "if len(whole) > 9:"
+tests = ["tests/test_feature_map.py::test_a_file_two_features_claim_whole_is_reported"]
+recorded = "2026-11-30"
+
+[[proof]]
+id = "feature-map-exact-path-wins"
+label = "an exact path counts as a glob, so it conflicts with another feature's glob"
+target = "tools/feature_map.py"
+symbol = "problems"
+find = "table = exact if path in fileset else globbed"
+replace = "table = globbed"
+tests = ["tests/test_feature_map.py::test_an_exact_path_wins_over_another_features_glob"]
+recorded = "2026-11-30"
+
+[[proof]]
+id = "feature-map-anchor-text-must-exist"
+label = "a path#text claim passes when the text is not in the file"
+target = "tools/feature_map.py"
+symbol = "problems"
+find = "if anchor is not None and anchor not in"
+replace = "if False and anchor not in"
+tests = ["tests/test_feature_map.py::test_parts_of_one_file_may_belong_to_two_features"]
+recorded = "2026-11-30"
+
+[[proof]]
+id = "feature-map-whole-and-part-conflict"
+label = "a whole claim and a part claim on one file pass"
+target = "tools/feature_map.py"
+symbol = "problems"
+find = "elif whole and path in parts and parts[path] - whole:"
+replace = "elif False:"
+tests = ["tests/test_feature_map.py::test_a_whole_claim_and_a_part_claim_on_one_file_are_reported"]
+recorded = "2026-11-30"
+
+[[proof]]
+id = "feature-map-one-example-per-kind"
+label = "a kind with no example passes"
+target = "tools/feature_map.py"
+symbol = "problems"
+find = "if len(marked) != 1:"
+replace = "if len(marked) > 1:"
+tests = ["tests/test_feature_map.py::test_a_kind_needs_exactly_one_example"]
+recorded = "2026-11-30"
+
+[[proof]]
+id = "feature-map-example-meets-the-standard"
+label = "an example's escape comments are not read"
+target = "tools/feature_map.py"
+symbol = "problems"
+find = "for line in _escapes(root, owned.get(fid, set()))]"
+replace = "for line in []]"
+tests = ["tests/test_feature_map.py::test_an_example_with_a_bare_suppression_is_reported"]
+recorded = "2026-11-30"
+
+[[proof]]
+id = "feature-map-verify-needs-a-block"
+label = "a verify file with no verify block passes"
+target = "tools/feature_map.py"
+symbol = "problems"
+find = "if VERIFY_FENCE not in"
+replace = "if False and VERIFY_FENCE not in"
+tests = ["tests/test_feature_map.py::test_a_verify_file_without_a_block_is_reported"]
+recorded = "2026-11-30"
+
+[[proof]]
+id = "feature-map-change-paths-exist"
+label = "a change path that does not exist passes"
+target = "tools/feature_map.py"
+symbol = "_check_change"
+find = "return [] if path in fileset or path in dirs else"
+replace = "return [] if True else"
+tests = ["tests/test_feature_map.py::test_a_change_path_that_does_not_exist_is_reported"]
+recorded = "2026-11-30"
+
+[[proof]]
+id = "feature-map-page-names-the-example"
+label = "the page names no example for any kind"
+target = "tools/feature_map.py"
+symbol = "render"
+find = "if kind in example else \"none\""
+replace = "if False else \"none\""
+tests = ["tests/test_feature_map.py::test_the_page_names_each_kinds_example"]
+recorded = "2026-11-30"
+
+# .claude/skills/verify-recall/walk.py
+
+[[proof]]
+id = "verify-walk-runs-every-block"
+label = "a failing verify block is counted as a pass"
+target = ".claude/skills/verify-recall/walk.py"
+symbol = "run_blocks"
+find = "code == 0, f\"exit {code}\")"
+replace = "True, f\"exit {code}\")"
+tests = ["tests/test_verify_recall.py::test_the_walk_runs_every_verify_block_and_shows_a_failure"]
+recorded = "2026-11-30"
+
+[[proof]]
+id = "verify-walk-finds-every-feature"
+label = "the walk skips the last feature file"
+target = ".claude/skills/verify-recall/walk.py"
+symbol = "blocks"
+find = "sorted(FEATURES.glob(\"*.md\"))"
+replace = "sorted(FEATURES.glob(\"*.md\"))[:-1]"
+tests = ["tests/test_verify_recall.py::test_every_feature_file_has_a_verify_block"]
+recorded = "2026-11-30"
+
 # recall_hooks/general_knowledge.py
 
 [[proof]]

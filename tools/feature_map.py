@@ -1,18 +1,27 @@
 """Generate docs/FEATURE_MAP.md from docs/feature_map.toml, and refuse a map that has drifted.
 
-The map tells a reader, human or agent, where each feature lives: its entry points (console
-scripts, ``recall`` commands, MCP tools), its modules, tests and docs. Its value depends on being
-true, so this tool checks it against the code rather than trusting it:
+The map tells a reader, human or agent, where each feature lives (its entry points, files, tests and
+docs), how to change it (its kind's `change` recipe plus its own) and how to prove it works (its
+`verify` recipe), and it marks one feature per kind as the example to copy. Its value depends on
+being true, so this tool checks it against the code rather than trusting it:
 
 * every console script in ``pyproject.toml``, every ``recall`` command in
   ``recall.cli._COMMAND_REGISTRATIONS`` and every MCP tool in
   ``recall_mcp.tool_surface.ALL_TOOL_NAMES`` is named by some feature;
-* every tracked module of a package in ``PACKAGES`` is matched by some feature's ``modules``;
-* every name a feature lists exists, and every glob matches at least one tracked file.
+* every file git tracks, and every untracked file it does not ignore, is claimed by some feature's
+  ``modules``, ``tests``, ``docs`` or ``verify``; every module of a package in ``PACKAGES`` by a
+  feature's ``modules``;
+* no file is claimed whole by the ``modules`` of two features (a path written exactly wins over
+  another feature's glob, and ``path#text`` claims only a part);
+* every name exists, every glob matches a file, every ``path#text`` finds its text, every
+  ``verify`` file holds a ``verify`` block;
+* every kind has exactly one ``exemplar``, and that example has tests, docs, a recipe, a verify
+  block, and no escape note or reason-less suppression in its files.
 
 Commands and tools are read from the source with ``ast``, never imported, so this runs with the
-standard library alone. The page renders the globs as written, so a new module under an existing
-glob needs no regeneration; only a change to the TOML, or a surface no feature claims, does.
+standard library alone (the escape-comment rules are loaded from ``scripts/check_comment_ratchet.py``
+by path). The page renders the globs as written, so a new file under an existing glob needs no
+regeneration; only a change to the TOML, or a surface or file no feature claims, does.
 
     python tools/feature_map.py                 # check, then write docs/FEATURE_MAP.md
     python tools/feature_map.py --check         # check, and compare with the committed page
@@ -24,11 +33,14 @@ from __future__ import annotations
 import argparse
 import ast
 import fnmatch
+import importlib.util
 import os
 import subprocess
 import sys
+import tokenize
 import tomllib
 from pathlib import Path
+from types import ModuleType
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -38,8 +50,10 @@ PACKAGES = (
     "recall", "recall_mcp", "recall_agent", "recall_hooks", "recall_interop", "recall_consistency",
     "recall_aml",
 )
-KEYS = ("scripts", "cli", "mcp", "modules", "tests", "docs")
-REQUIRED = ("id", "area", "name", "summary", "modules")
+CLAIMS = ("modules", "tests", "docs")
+KEYS = ("scripts", "cli", "mcp", *CLAIMS, "change", "exemplar")
+REQUIRED = ("id", "area", "name", "summary", "kind", "modules", "change", "verify")
+VERIFY_FENCE = "```verify"
 
 
 class MapError(Exception):
@@ -47,8 +61,15 @@ class MapError(Exception):
 
 
 def tracked(root: Path) -> list[str]:
-    result = subprocess.run(["git", "ls-files", "-z"], cwd=root, capture_output=True, check=True)
-    return [os.fsdecode(name) for name in result.stdout.split(b"\0") if name]
+    """Every file git tracks plus every untracked file it does not ignore, that exists on disk.
+
+    Untracked files count so the check passes or fails locally before anything is staged.
+    """
+    result = subprocess.run(
+        ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"], cwd=root, capture_output=True, check=True
+    )
+    names = {os.fsdecode(name) for name in result.stdout.split(b"\0") if name}
+    return sorted(name for name in names if (root / name).is_file())
 
 
 def _strings(node: ast.AST) -> set[str]:
@@ -85,21 +106,77 @@ def console_scripts(root: Path) -> set[str]:
     return set(tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))["project"]["scripts"])
 
 
-def load(root: Path) -> list[dict[str, Any]]:
-    features = tomllib.loads((root / SOURCE).read_text(encoding="utf-8")).get("feature", [])
+def load(root: Path) -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]]]:
+    data = tomllib.loads((root / SOURCE).read_text(encoding="utf-8"))
+    features = data.get("feature", [])
     if not isinstance(features, list) or not features:
         raise MapError(f"{SOURCE}: no [[feature]] entries")
-    return features
+    kinds = data.get("kinds", {})
+    if not isinstance(kinds, dict) or not kinds:
+        raise MapError(f"{SOURCE}: no [kinds.*] tables")
+    return features, kinds
 
 
-def problems(features: list[dict[str, Any]], root: Path, files: list[str]) -> list[str]:
+def split(entry: str) -> tuple[str, str | None]:
+    """``path#text`` into the path and the text it must contain (None for a whole file)."""
+    path, sep, anchor = entry.partition("#")
+    return path, anchor if sep else None
+
+
+def _change_path(item: object) -> str | None:
+    if isinstance(item, str):
+        return item
+    if isinstance(item, dict) and isinstance(item.get("path"), str) and isinstance(item.get("when"), str):
+        return str(item["path"])
+    return None
+
+
+def _ratchet(root: Path) -> ModuleType:
+    """The escape-comment rules, loaded by path so this tool needs nothing on sys.path."""
+    spec = importlib.util.spec_from_file_location("check_comment_ratchet", root / "scripts" / "check_comment_ratchet.py")
+    if spec is None or spec.loader is None:
+        raise MapError("scripts/check_comment_ratchet.py cannot be loaded")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _escapes(root: Path, files: set[str]) -> list[str]:
+    ratchet = _ratchet(root)
+    out = []
+    for path in sorted(f for f in files if f.endswith(".py")):
+        try:
+            found = ratchet.findings(path, (root / path).read_text(encoding="utf-8"))
+        except (SyntaxError, tokenize.TokenError, UnicodeDecodeError) as error:
+            out.append(f"{path} cannot be read for escape comments ({type(error).__name__})")
+            continue
+        out += [f"{p}:{row} {kind}" for p, row, kind, _ in found]
+    return out
+
+
+def problems(features: list[dict[str, Any]], kinds: dict[str, dict[str, Any]], root: Path, files: list[str]) -> list[str]:
     """Everything that makes the map untrue, as one line each."""
     out: list[str] = []
+    fileset = set(files)
+    dirs = {"/".join(f.split("/")[:i]) for f in files for i in range(1, f.count("/") + 1)}
     surfaces = {"scripts": console_scripts(root), "cli": cli_commands(root), "mcp": mcp_tools(root)}
     claimed: dict[str, set[str]] = {key: set() for key in surfaces}
-    modules = [f for f in files if f.endswith(".py") and f.split("/", 1)[0] in PACKAGES]
     covered: set[str] = set()
+    exact: dict[str, set[str]] = {}
+    globbed: dict[str, set[str]] = {}
+    parts: dict[str, set[str]] = {}
+    owned: dict[str, set[str]] = {}
     seen: set[str] = set()
+
+    def anchored(fid: str, key: str, entry: str) -> str | None:
+        path, anchor = split(entry)
+        if path not in fileset:
+            out.append(f"{fid}: {key} `{path}` does not exist")
+            return None
+        if anchor is not None and anchor not in (root / path).read_text(encoding="utf-8", errors="replace"):
+            out.append(f"{fid}: {key} `{entry}`: the text after `#` is not in {path}")
+        return path
+
     for feature in features:
         fid = str(feature.get("id", "?"))
         out += [f"{fid}: missing `{key}`" for key in REQUIRED if not feature.get(key)]
@@ -107,22 +184,84 @@ def problems(features: list[dict[str, Any]], root: Path, files: list[str]) -> li
         if fid in seen:
             out.append(f"{fid}: duplicate id")
         seen.add(fid)
+        if feature.get("kind") and feature["kind"] not in kinds:
+            out.append(f"{fid}: kind `{feature['kind']}` has no [kinds.{feature['kind']}] table")
         for key, known in surfaces.items():
             for name in feature.get(key, []):
                 claimed[key].add(name)
                 if name not in known:
                     out.append(f"{fid}: {key} `{name}` does not exist")
-        for key in ("modules", "tests", "docs"):
-            for pattern in feature.get(key, []):
-                matched = fnmatch.filter(files, pattern)
+        mine: set[str] = set()
+        for key in CLAIMS:
+            for entry in feature.get(key, []):
+                path, anchor = split(entry)
+                if anchor is not None:
+                    if (hit := anchored(fid, key, entry)) is not None:
+                        covered.add(hit)
+                        mine.add(hit)
+                        if key == "modules":
+                            parts.setdefault(hit, set()).add(fid)
+                    continue
+                matched = [f for f in files if fnmatch.fnmatchcase(f, path)]
                 if not matched:
-                    out.append(f"{fid}: {key} `{pattern}` matches no tracked file")
+                    out.append(f"{fid}: {key} `{path}` matches no file")
+                covered.update(matched)
                 if key == "modules":
-                    covered.update(matched)
+                    mine.update(matched)
+                    table = exact if path in fileset else globbed
+                    for hit in matched:
+                        table.setdefault(hit, set()).add(fid)
+        owned[fid] = mine
+        verify = feature.get("verify")
+        if isinstance(verify, str):
+            if verify not in fileset:
+                out.append(f"{fid}: verify `{verify}` does not exist")
+            else:
+                covered.add(verify)
+                if VERIFY_FENCE not in (root / verify).read_text(encoding="utf-8"):
+                    out.append(f"{fid}: verify `{verify}` has no {VERIFY_FENCE} block")
+        for item in feature.get("change", []):
+            out += _check_change(fid, item, fileset, dirs, anchored)
+
+    for kind, table in kinds.items():
+        for item in table.get("change", []):
+            out += _check_change(f"kinds.{kind}", item, fileset, dirs, anchored)
+        if not table.get("summary"):
+            out.append(f"kinds.{kind}: missing `summary`")
+        marked = [str(f["id"]) for f in features if f.get("kind") == kind and f.get("exemplar") is True]
+        if len(marked) != 1:
+            out.append(f"kinds.{kind}: {len(marked)} features marked `exemplar` ({', '.join(marked) or 'none'}); mark exactly one")
+
+    for path in sorted(set(exact) | set(globbed) | set(parts)):
+        whole = exact.get(path) or globbed.get(path, set())
+        if len(whole) > 1:
+            out.append(f"`{path}` is claimed whole by the modules of {', '.join(sorted(whole))}")
+        elif whole and path in parts and parts[path] - whole:
+            out.append(f"`{path}` is claimed whole by {next(iter(whole))} and in part by {', '.join(sorted(parts[path] - whole))}")
+
+    for feature in features:
+        if feature.get("exemplar") is not True:
+            continue
+        fid = str(feature["id"])
+        out += [f"{fid}: an example needs `{key}`" for key in ("tests", "docs") if not feature.get(key)]
+        out += [f"{fid}: an example carries an escape comment, {line}" for line in _escapes(root, owned.get(fid, set()))]
+
     for key, known in surfaces.items():
         out += [f"{key} `{name}` is in no feature" for name in sorted(known - claimed[key])]
-    out += [f"module `{path}` is in no feature" for path in sorted(set(modules) - covered)]
+    modules = {f for f in files if f.endswith(".py") and f.split("/", 1)[0] in PACKAGES}
+    out += [f"module `{path}` is in no feature's modules" for path in sorted(modules - set(exact) - set(globbed) - set(parts))]
+    out += [f"file `{path}` is in no feature" for path in sorted(fileset - covered - {SOURCE, OUTPUT})]
     return out
+
+
+def _check_change(owner: str, item: object, fileset: set[str], dirs: set[str], anchored: Any) -> list[str]:
+    path = _change_path(item)
+    if path is None:
+        return [f"{owner}: a `change` item must be a path or {{ path, when }}, not {item!r}"]
+    if "#" in path:
+        anchored(owner, "change", path)
+        return []
+    return [] if path in fileset or path in dirs else [f"{owner}: change `{path}` does not exist"]
 
 
 def _entry_points(feature: dict[str, Any]) -> list[str]:
@@ -135,21 +274,45 @@ def _node(fid: str) -> str:
     return "f_" + fid.replace("-", "_")
 
 
-def render(features: list[dict[str, Any]]) -> str:
+def _change_line(item: object) -> str:
+    when = item.get("when") if isinstance(item, dict) else None
+    return f"`{_change_path(item)}`" + (f" when {when}" if when else "")
+
+
+def render(features: list[dict[str, Any]], kinds: dict[str, dict[str, Any]]) -> str:
     areas: dict[str, list[dict[str, Any]]] = {}
     for feature in features:
         areas.setdefault(str(feature["area"]), []).append(feature)
+    example = {str(f["kind"]): f for f in features if f.get("exemplar") is True}
     lines = [
         "# Feature map",
         "",
         "Generated by `python tools/feature_map.py` from [`feature_map.toml`](feature_map.toml); edit that",
-        "file, never this one. CI refuses a command, MCP tool, console script or module that no feature",
-        "claims, a path that does not exist, and a page that differs from its source.",
+        "file, never this one. CI refuses an entry point or a file that no feature claims, a path that",
+        "does not exist, a kind without exactly one example, an example below the standard in",
+        "[`AGENTS.md`](../AGENTS.md), and a page that differs from its source.",
         "",
         "To find where something lives: look its entry point up in the index below, or run",
         "`python tools/feature_map.py --which <path>` for the features a file belongs to. A `*` in a",
         "path matches across directories. For which module imports which, see",
         "[`ARCHITECTURE_MAP_GENERATED.md`](ARCHITECTURE_MAP_GENERATED.md).",
+        "",
+        "## Kinds and their examples",
+        "",
+        "To build a new feature, find its kind here, open the example and copy its structure; then touch",
+        "every place in the kind's recipe and in the example's own.",
+        "",
+        "| Kind | What it is | Example to copy |",
+        "|---|---|---|",
+    ]
+    lines += [
+        f"| {kind} | {table['summary']} | " + (f"[{example[kind]['name']}](#{example[kind]['id']})" if kind in example else "none") + " |"
+        for kind, table in kinds.items()
+    ]
+    for kind, table in kinds.items():
+        lines += ["", f"**Recipe for every {kind} feature:**", ""]
+        lines += [f"- {_change_line(item)}" for item in table.get("change", [])]
+    lines += [
         "",
         "```mermaid",
         "flowchart LR",
@@ -168,36 +331,49 @@ def render(features: list[dict[str, Any]]) -> str:
                 lines.append(f"  {node} --> {_node(str(feature['id']))}")
         if any(s != "recall" for s in feature.get("scripts", [])):
             lines.append(f"  s_scripts --> {_node(str(feature['id']))}")
-    lines += ["```", "", "## Index", "", "| Feature | Area | Entry points |", "|---|---|---|"]
+    lines += ["```", "", "## Index", "", "| Feature | Kind | Area | Entry points |", "|---|---|---|---|"]
     lines += [
-        f"| [{f['name']}](#{f['id']}) | {f['area']} | {', '.join(_entry_points(f)) or 'library only'} |"
+        f"| [{f['name']}](#{f['id']}) | {f['kind']}{' (example)' if f.get('exemplar') is True else ''} | {f['area']} | "
+        f"{', '.join(_entry_points(f)) or 'library only'} |"
         for f in features
     ]
     for feature in features:
         lines += ["", f'<a id="{feature["id"]}"></a>', f"## {feature['name']}", "", str(feature["summary"]), ""]
+        mark = ", the example to copy for this kind" if feature.get("exemplar") is True else ""
+        lines.append(f"- **Kind:** {feature['kind']}{mark}")
         if entry := _entry_points(feature):
             lines.append(f"- **Entry points:** {', '.join(entry)}")
-        for key, label in (("modules", "Modules"), ("tests", "Tests"), ("docs", "Docs")):
+        for key, label in (("modules", "Files"), ("tests", "Tests"), ("docs", "Docs")):
             if values := feature.get(key):
                 lines.append(f"- **{label}:** " + ", ".join(f"`{v}`" for v in values))
+        verify = str(feature["verify"])
+        lines.append(f"- **Verify:** [`{verify}`](../{verify})")
+        lines.append(f"- **Change also:** the {feature['kind']} recipe, and " + ", ".join(_change_line(i) for i in feature["change"]))
     return "\n".join(lines) + "\n"
+
+
+def which(features: list[dict[str, Any]], path: str) -> list[dict[str, Any]]:
+    """The features whose claims (``path#text`` counting as the whole path) match ``path``."""
+    def hit(feature: dict[str, Any]) -> bool:
+        patterns = [split(p)[0] for k in CLAIMS for p in feature.get(k, [])] + [str(feature.get("verify", ""))]
+        return any(fnmatch.fnmatchcase(path, p) for p in patterns)
+    return [f for f in features if hit(f)]
 
 
 def main(argv: list[str] | None = None, root: Path = ROOT) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--check", action="store_true", help="verify the map and the committed page")
-    group.add_argument("--which", metavar="PATH", help="print the features whose globs match PATH")
+    group.add_argument("--which", metavar="PATH", help="print the features whose paths match PATH")
     args = parser.parse_args(argv)
     try:
-        features = load(root)
+        features, kinds = load(root)
         if args.which:
-            path = Path(args.which).as_posix()
-            hits = [f for f in features if any(fnmatch.fnmatchcase(path, p) for k in ("modules", "tests", "docs") for p in f.get(k, []))]
+            hits = which(features, Path(args.which).as_posix())
             for f in hits:
                 print(f"{f['id']}: {f['name']}")
             return 0 if hits else 1
-        found = problems(features, root, tracked(root))
+        found = problems(features, kinds, root, tracked(root))
     except MapError as error:
         print(error, file=sys.stderr)
         return 2
@@ -205,17 +381,17 @@ def main(argv: list[str] | None = None, root: Path = ROOT) -> int:
         print("\n".join(found), file=sys.stderr)
         print(f"\n{len(found)} problem(s) in {SOURCE}. Fix it, then run `python tools/feature_map.py`.", file=sys.stderr)
         return 1
-    rendered = render(features)
+    rendered = render(features, kinds)
     output = root / OUTPUT
     if args.check:
         committed = output.read_text(encoding="utf-8") if output.is_file() else None
         if committed != rendered:
             print(f"{OUTPUT} is stale: regenerate with `python tools/feature_map.py`", file=sys.stderr)
             return 1
-        print(f"{OUTPUT} is current: {len(features)} features")
+        print(f"{OUTPUT} is current: {len(features)} features in {len(kinds)} kinds")
         return 0
     output.write_bytes(rendered.encode("utf-8"))
-    print(f"wrote {OUTPUT}: {len(features)} features")
+    print(f"wrote {OUTPUT}: {len(features)} features in {len(kinds)} kinds")
     return 0
 
 

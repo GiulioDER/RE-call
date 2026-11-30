@@ -1,0 +1,23 @@
+# Claude Code and Codex hooks
+
+The Claude Code and Codex hooks: prompt-time and write-time memory, auditor briefs, hosted sync, and session close.
+
+## Reach it
+
+A client runs `recall-hooks <event>` (or `recall-codex-hooks`) from the hook entries the plugin installs.
+
+## Drive it
+
+Run from the checkout root; the block exits 0 when the feature works.
+
+```verify
+python -m pytest -q tests/test_hooks*.py tests/test_recall_hooks*.py tests/test_auditor*.py tests/test_hosted*.py tests/test_prompt_time*.py tests/test_write_time*.py tests/test_general_knowledge*.py tests/test_memory_refresh.py tests/test_pr530_hook_payload.py tests/test_pr538_relay_safety.py tests/test_pr579_*.py
+```
+
+## Evidence
+
+The walk's report lists each block it ran with its exit code, and prints a failing block's command and the tail of its output. Keep that report, or the output of the block run by hand, with the claim.
+
+## Gotchas
+
+- A hook returns 0 whatever happens, so a broken hook is silent in the client; the tests are where it shows.

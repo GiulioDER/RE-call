@@ -18,14 +18,18 @@ and adapted to this repository.
 
 ## Upkeep
 
-- **Nightly, by itself:** the `verify-recall walk` workflow runs `walk.py` on master, which drives
-  every recipe below and checks each stated end state. A failure opens (or comments on) the issue
-  "verify-recall nightly walk failed", with the failed checks in the run summary and the evidence
-  as an artifact. Fix the feature file when the map drifted, the code when RE-call regressed.
+- **Nightly, by itself:** the `verify-recall walk` workflow runs `walk.py` on master on Linux,
+  Windows and macOS. It runs every `verify` block in every feature file, then drives the lite
+  scenario below and checks each stated end state. A failure opens (or comments on) the issue
+  "verify-recall nightly walk failed", with each failing block's command and output in the run
+  summary and the evidence as an artifact. Fix the feature file when the map drifted, the code when
+  RE-call regressed.
 - **With every recipe change:** change its check in `walk.py` in the same commit; the workflow
   walks a pull request that touches this directory.
-- **Structure:** `tests/test_verify_recall.py` refuses a feature file whose name is not a feature
-  id in `docs/feature_map.toml`, one without the four sections, or one the index does not link.
+- **Structure:** every feature in `docs/feature_map.toml` names its file here as `verify`, and
+  `tools/feature_map.py --check` refuses one that is missing or has no `verify` block.
+  `tests/test_verify_recall.py` refuses a feature file whose name is not a feature id, one without
+  the four sections (Reach it, Drive it, Evidence, Gotchas), or one the index does not link.
 - **Weekly, by an agent:** the maintainer's cloud routine "verify-recall weekly maintenance"
   (Mondays 05:00 UTC) does the judgment the walk cannot: reads each feature file against its
   modules and the week's commits, looks for new commands and tools with no file, runs the walk,

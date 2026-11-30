@@ -2,20 +2,31 @@
 
 `recall doctor` says which part of an install is wrong, and writes nothing.
 
-## Sub-features
+**Sub-features:**
 
 - `doctor-json`: one entry per check with `name`, `status` (`ok`, `warn`, `fail`, `skip`), `detail`.
 
-## How to get to it (user POV)
+## Reach it
 
 Run `recall --serving-dsn <dsn> doctor --json --project-root <project>`.
 
-## Driving it with control_recall
+## Drive it
+
+The nightly walk drives the steps below through `control_recall.py` and checks each end state (`walk.py`). This block runs the feature's own tests and exits 0 when it works:
+
+```verify
+python -m recall.cli doctor --help >/dev/null
+python -m pytest -q tests/test_doctor*.py tests/test_capabilities*.py
+```
 
 - **Health.** Run `doctor --run <run>`. `healthy` is true, `checks.database` and `checks.corpus` are
   `ok`, `checks.docker` is `skip` (a lite store needs none).
 - **Which code ran.** The evidence file's `recall package` detail names this checkout's `recall`
   directory; `control_recall doctor` fails if it names anything else.
+
+## Evidence
+
+The walk's report lists each block it ran with its exit code, and prints a failing block's command and the tail of its output. Keep that report, or the output of the block run by hand, with the claim. For a drive through `control_recall.py`, name the run id and its `evidence/` files.
 
 ## Gotchas
 
