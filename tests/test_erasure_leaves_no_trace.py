@@ -32,6 +32,7 @@ Red proof (2026-11-05), each restored afterwards, both failing in the final `== 
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
 
 import pytest
@@ -39,6 +40,7 @@ import pytest
 from recall.evidence import cards_from_trusted_result
 from recall.index import Indexer
 from recall.lite import LiteStore
+from recall.lite.store import LiteStoreError
 from recall.lite.calibration import ensure_calibrated
 from recall_mcp.evidence_cards import register_evidence_cards
 from recall_mcp.retrieval import _retrieve_trusted
@@ -46,6 +48,8 @@ from tests.test_lite_calibration import _NOUNS, DIM, ContentWordEmbedder, _word
 from tests.test_lite_cli import _run
 
 CANARY = "zqxerasurecanary"
+#: `--embedder hashing` is always 64 dimensions (`recall.embeddings`).
+HASHING_DIM = 64
 #: The fact the canary memo states. Its value is the canary, so every ledger row, card and current
 #: fact derived from it carries the canary too.
 CLAIM = {"namespace": "memory", "subject": "user", "predicate": "drink", "object": CANARY}
@@ -109,8 +113,10 @@ def _derive_everything(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple
     (inputs / "cards.json").write_text(json.dumps([c.to_payload() for c in cards]), encoding="utf-8")
     (inputs / "claim.json").write_text(json.dumps(CLAIM), encoding="utf-8")
     # `forget` imports `_make_embedder` by name, so the CLI's own copy is patched as well; without
-    # it forget builds the default embedder, which needs an extra CI does not install.
-    for module in ("recall.cli_commands._shared", "recall.cli_commands.index_search"):
+    # it forget builds the default embedder, which needs an extra CI does not install. The copy is
+    # patched first: resolving it may be its first import, which must bind the real factory, not
+    # this patch (`test_the_cli_embedder_patch_does_not_outlive_the_test`).
+    for module in ("recall.cli_commands.index_search", "recall.cli_commands._shared"):
         monkeypatch.setattr(f"{module}._make_embedder", lambda *_a, **_k: ContentWordEmbedder())
     dsn = "sqlite:///" + store_path.as_posix()
     applied = _run(["--dsn", dsn, "provenance", "apply", "--claim", str(inputs / "claim.json"),
@@ -133,3 +139,30 @@ def test_a_forgotten_memo_leaves_no_byte_of_its_text(tmp_path: Path, monkeypatch
         assert store.checkpoint()
 
     assert _holding_the_canary(roots, skip) == []
+
+
+def test_the_cli_embedder_patch_does_not_outlive_the_test(tmp_path: Path) -> None:
+    """Once the patches are undone, `recall --embedder hashing index` builds a hashing store again.
+
+    Failure mode: patching `_shared` before `index_search` was first imported let that import bind
+    the patch as its own `_make_embedder`, so the undo "restored" the patch, and every later
+    `--embedder hashing` in the process built this file's 2048-dimension embedder. Five tests of
+    `tests/test_erasure_authorization.py` failed after this file in one serial run, opening such a
+    store as the 64-dimension hashing store they had indexed; this test does what they do.
+    red_proofs.toml#erasure-trace-patch-undone
+    """
+    (tmp_path / "patched").mkdir()
+    with pytest.MonkeyPatch.context() as patch:
+        _derive_everything(tmp_path / "patched", patch)
+    folder = tmp_path / "later"
+    folder.mkdir()
+    (folder / "note.md").write_text("# Note\n\nA later test's memo.\n", encoding="utf-8")
+    store_path = tmp_path / "later-store" / "memory.db"
+    _run(["--embedder", "hashing", "--dsn", "sqlite:///" + store_path.as_posix(), "index", str(folder)])
+    try:
+        with LiteStore(store_path, dim=HASHING_DIM):
+            refused = ""
+    except LiteStoreError as error:
+        refused = str(error)
+    assert refused == ""
+    assert sys.modules["recall.cli_commands.index_search"]._make_embedder.__name__ == "_make_embedder"
