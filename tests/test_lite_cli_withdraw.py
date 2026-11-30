@@ -15,12 +15,13 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from recall.embeddings import resolve_embedder
 from recall.lite import LiteStore
 from tests.conftest import TEST_DSN, requires_db
 from tests.lite_cli_support import _offline, run_cli  # noqa: F401  # _offline: autouse fixture
 from tests.test_lite_cli import _dsn, _memos
 
-HASHING_DIM = 64
+HASHING_DIM = resolve_embedder("hashing", env={}).dim
 MEMOS = {
     "paris.md": "# Home\n\nI live in Paris.\n",
     "rome.md": "---\nsupersedes: paris.md\n---\n# Home\n\nI moved to Rome.\n",

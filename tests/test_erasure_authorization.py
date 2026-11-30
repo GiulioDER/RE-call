@@ -35,6 +35,7 @@ from pathlib import Path
 import psycopg
 import pytest
 
+from recall.embeddings import resolve_embedder
 from recall.generation_store import GenerationStore
 from recall.lite import LiteStore
 from recall.security_policy import AccessContext, SourceRule, SourceSecurityPolicy
@@ -51,7 +52,7 @@ from tests.test_generations import (  # noqa: F401  # manager: fixture
     manager,
 )
 
-HASHING_DIM = 64
+HASHING_DIM = resolve_embedder("hashing", env={}).dim
 ERASURE = frozenset({"erasure"})
 MEMOS = {
     "notes/old.md": "# Pay\n\nThe old salary band.\n",

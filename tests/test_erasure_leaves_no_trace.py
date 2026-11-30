@@ -31,12 +31,14 @@ Red proof (2026-11-05), each restored afterwards, both failing in the final `== 
 
 from __future__ import annotations
 
+import importlib
 import json
 import sys
 from pathlib import Path
 
 import pytest
 
+from recall.embeddings import resolve_embedder
 from recall.evidence import cards_from_trusted_result
 from recall.index import Indexer
 from recall.lite import LiteStore
@@ -48,8 +50,7 @@ from tests.test_lite_calibration import _NOUNS, DIM, ContentWordEmbedder, _word
 from tests.test_lite_cli import _run
 
 CANARY = "zqxerasurecanary"
-#: `--embedder hashing` is always 64 dimensions (`recall.embeddings`).
-HASHING_DIM = 64
+HASHING_DIM = resolve_embedder("hashing", env={}).dim
 #: The fact the canary memo states. Its value is the canary, so every ledger row, card and current
 #: fact derived from it carries the canary too.
 CLAIM = {"namespace": "memory", "subject": "user", "predicate": "drink", "object": CANARY}
@@ -152,17 +153,24 @@ def test_the_cli_embedder_patch_does_not_outlive_the_test(tmp_path: Path) -> Non
     red_proofs.toml#erasure-trace-patch-undone
     """
     (tmp_path / "patched").mkdir()
-    with pytest.MonkeyPatch.context() as patch:
-        _derive_everything(tmp_path / "patched", patch)
-    folder = tmp_path / "later"
-    folder.mkdir()
-    (folder / "note.md").write_text("# Note\n\nA later test's memo.\n", encoding="utf-8")
-    store_path = tmp_path / "later-store" / "memory.db"
-    _run(["--embedder", "hashing", "--dsn", "sqlite:///" + store_path.as_posix(), "index", str(folder)])
-    try:
-        with LiteStore(store_path, dim=HASHING_DIM):
-            refused = ""
-    except LiteStoreError as error:
-        refused = str(error)
-    assert refused == ""
-    assert sys.modules["recall.cli_commands.index_search"]._make_embedder.__name__ == "_make_embedder"
+    importlib.import_module("recall.cli_commands.index_search")
+    with pytest.MonkeyPatch.context() as fresh:
+        # An earlier test may already have imported it, and the defect shows only on a first
+        # import, so this test imports it afresh and puts the earlier module back when done.
+        # monkeypatch resolves a dotted target through the package attribute, so both go.
+        fresh.delitem(sys.modules, "recall.cli_commands.index_search")
+        fresh.delattr(importlib.import_module("recall.cli_commands"), "index_search")
+        with pytest.MonkeyPatch.context() as patch:
+            _derive_everything(tmp_path / "patched", patch)
+        folder = tmp_path / "later"
+        folder.mkdir()
+        (folder / "note.md").write_text("# Note\n\nA later test's memo.\n", encoding="utf-8")
+        store_path = tmp_path / "later-store" / "memory.db"
+        _run(["--embedder", "hashing", "--dsn", "sqlite:///" + store_path.as_posix(), "index", str(folder)])
+        try:
+            with LiteStore(store_path, dim=HASHING_DIM):
+                refused = ""
+        except LiteStoreError as error:
+            refused = str(error)
+        assert refused == ""
+        assert sys.modules["recall.cli_commands.index_search"]._make_embedder.__name__ == "_make_embedder"

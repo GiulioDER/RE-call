@@ -203,3 +203,51 @@ def test_an_interrupted_block_leaves_no_process_behind(tmp_path: Path, monkeypat
     if alive:
         os.kill(pid, signal.SIGKILL)
     assert not alive, "the block's python outlived the interrupt"
+
+
+def test_an_empty_block_is_a_failed_check_not_a_crash(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """red_proofs.toml#verify-walk-empty-block-fails"""
+    (tmp_path / "empty.md").write_text("# Empty\n\n```verify\n```\n", encoding="utf-8")
+    (tmp_path / "good.md").write_text("# Good\n\n```verify\necho fine\n```\n", encoding="utf-8")
+    monkeypatch.setattr(walk, "FEATURES", tmp_path)
+    monkeypatch.setattr(walk, "CHECKOUT", tmp_path)
+    w = walk.Walk()
+    try:
+        walk.run_blocks(w)
+        crashed = ""
+    except Exception as error:
+        crashed = repr(error)
+    assert crashed == ""
+    assert [(f, ok) for f, _, ok, _ in w.results] == [("empty", False), ("good", True)]
+
+
+def test_a_crash_in_the_blocks_still_writes_the_report(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """red_proofs.toml#verify-walk-block-crash-reported"""
+    features = tmp_path / "features"
+    features.mkdir()
+    (features / "bad.md").write_bytes(b"# Bad\n\n```verify\necho caf\xe9\n```\n")
+    monkeypatch.setattr(walk, "FEATURES", features)
+    monkeypatch.setattr(walk, "CHECKOUT", tmp_path)
+    monkeypatch.setattr(walk.Walk, "ctl", lambda self, *args: ({}, 1))
+    report = tmp_path / "report.md"
+    try:
+        status = walk.main(["--report", str(report)])
+        crashed = ""
+    except Exception as error:
+        status, crashed = None, repr(error)
+    assert (status, crashed) == (1, "")
+    assert "| walk | the verify blocks ran | `" in report.read_text(encoding="utf-8")
+
+
+def test_blocks_stop_starting_once_the_walk_budget_is_spent(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """red_proofs.toml#verify-walk-budget-bounds-the-blocks"""
+    (tmp_path / "a.md").write_text("# A\n\n```verify\nsleep 30\n```\n", encoding="utf-8")
+    (tmp_path / "b.md").write_text("# B\n\n```verify\necho never\n```\n", encoding="utf-8")
+    monkeypatch.setattr(walk, "FEATURES", tmp_path)
+    monkeypatch.setattr(walk, "CHECKOUT", tmp_path)
+    monkeypatch.setattr(walk, "WALK_BUDGET_S", 2)
+    w = walk.Walk()
+    started = time.monotonic()
+    walk.run_blocks(w)
+    assert time.monotonic() - started < 25
+    assert [(f, ok, d) for f, _, ok, d in w.results] == [("a", False, '"exit -1"'), ("b", False, '"2s spent"')]

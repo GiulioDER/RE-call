@@ -34,8 +34,6 @@ from __future__ import annotations
 import argparse
 import ast
 import fnmatch
-import os
-import subprocess
 import sys
 import tokenize
 import tomllib
@@ -53,6 +51,8 @@ PACKAGES = (
 CLAIMS = ("modules", "tests", "docs")
 KEYS = ("scripts", "cli", "mcp", *CLAIMS, "change", "exemplar")
 REQUIRED = ("id", "area", "name", "summary", "kind", "modules", "change", "verify")
+KIND_KEYS = ("summary", "change")
+GLOB_CHARS = frozenset("*?[")
 VERIFY_FENCE = "```verify"
 WALKER = ".claude/skills/verify-recall/walk.py"
 
@@ -62,15 +62,12 @@ class MapError(Exception):
 
 
 def tracked(root: Path) -> list[str]:
-    """Every file git tracks plus every untracked file it does not ignore, that exists on disk.
+    """The files the documentation check reads, so the map and that check agree on what exists.
 
     Untracked files count so the check passes or fails locally before anything is staged.
     """
-    result = subprocess.run(
-        ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"], cwd=root, capture_output=True, check=True
-    )
-    names = {os.fsdecode(name) for name in result.stdout.split(b"\0") if name}
-    return sorted(name for name in names if (root / name).is_file())
+    files: list[str] = _load(ROOT, "check_docs", "scripts/check_docs.py").tracked(root)
+    return files
 
 
 def _strings(node: ast.AST) -> set[str]:
@@ -210,7 +207,10 @@ def problems(features: list[dict[str, Any]], kinds: dict[str, dict[str, Any]], r
                         if key == "modules":
                             parts.setdefault(hit, set()).add(fid)
                     continue
-                matched = [f for f in files if fnmatch.fnmatchcase(f, path)]
+                if GLOB_CHARS.isdisjoint(path):
+                    matched = [path] if path in fileset else []
+                else:
+                    matched = [f for f in files if fnmatch.fnmatchcase(f, path)]
                 if not matched:
                     out.append(f"{fid}: {key} `{path}` matches no file")
                 covered.update(matched)
@@ -234,10 +234,10 @@ def problems(features: list[dict[str, Any]], kinds: dict[str, dict[str, Any]], r
             out += _check_change(fid, item, fileset, dirs, anchored)
 
     for kind, table in kinds.items():
+        out += [f"kinds.{kind}: missing `{key}`" for key in KIND_KEYS if not table.get(key)]
+        out += [f"kinds.{kind}: unknown key `{key}`" for key in table if key not in KIND_KEYS]
         for item in table.get("change", []):
             out += _check_change(f"kinds.{kind}", item, fileset, dirs, anchored)
-        if not table.get("summary"):
-            out.append(f"kinds.{kind}: missing `summary`")
         marked = [str(f["id"]) for f in features if f.get("kind") == kind and f.get("exemplar") is True]
         if len(marked) != 1:
             out.append(f"kinds.{kind}: {len(marked)} features marked `exemplar` ({', '.join(marked) or 'none'}); mark exactly one")

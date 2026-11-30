@@ -270,3 +270,9 @@ def test_the_page_names_each_kinds_example(tmp_path: Path) -> None:
     root = _repo(tmp_path)
     features, kinds = fmap.load(root)
     assert "| command | A command. | [Search](#search) |" in fmap.render(features, kinds)
+
+
+def test_a_kind_table_with_a_wrong_or_missing_key_is_reported(tmp_path: Path) -> None:
+    """red_proofs.toml#feature-map-kind-keys-checked"""
+    root = _repo(tmp_path, kinds=KINDS.replace("change =", "chnage ="))
+    assert _problems(root) == ["kinds.command: missing `change`", "kinds.command: unknown key `chnage`"]

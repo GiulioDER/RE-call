@@ -28,6 +28,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
@@ -35,6 +36,9 @@ CHECKOUT = Path(__file__).resolve().parents[3]
 FEATURES = Path(__file__).with_name("references") / "features"
 BLOCK = re.compile(r"^```verify\n(.*?)^```", re.M | re.S)
 BLOCK_TIMEOUT_S = 1800
+# GitHub cancels a job after six hours and the report is written only at the end, so the blocks
+# stop starting after five, leaving the lite scenario and the report an hour.
+WALK_BUDGET_S = 5 * 3600
 KILL_GRACE_S = 60
 OUTPUT_TAIL = 60
 CONTROL = [sys.executable, "-X", "utf8", str(Path(__file__).with_name("control_recall.py"))]
@@ -119,9 +123,17 @@ def run_blocks(walk: Walk) -> None:
     if bash is None:
         walk.check("walk", "bash is on PATH to run the verify blocks", False, "no bash")
         return
+    deadline = time.monotonic() + WALK_BUDGET_S
     for fid, script in blocks():
-        code, output = run_block(bash, script, BLOCK_TIMEOUT_S)
+        if not script.strip():
+            walk.check(fid, "its verify block has a command", False, "empty block")
+            continue
         first = script.strip().splitlines()[0]
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            walk.check(fid, f"verify block `{first[:80]}` ran within the walk's budget", False, f"{WALK_BUDGET_S}s spent")
+            continue
+        code, output = run_block(bash, script, min(BLOCK_TIMEOUT_S, remaining))
         walk.ran_blocks.append((fid, first, code))
         walk.check(fid, f"verify block `{first[:80]}` exits 0", code == 0, f"exit {code}")
         if code != 0:
@@ -210,7 +222,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--report", type=Path, help="also write a Markdown report here")
     args = parser.parse_args(argv)
     walk = Walk()
-    run_blocks(walk)
+    try:
+        run_blocks(walk)
+    except Exception as error:  # BROAD-CATCH: error-translation  # a crash is a failed walk, reported like one
+        walk.check("walk", "the verify blocks ran", False, f"{type(error).__name__}: {error}")
     launched, _ = walk.ctl("launch")
     run_id = str(launched.get("run", ""))
     try:
