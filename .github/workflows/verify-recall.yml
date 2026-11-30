@@ -1,7 +1,9 @@
 name: verify-recall walk
 
-# Drives every feature recipe in `.claude/skills/verify-recall/references/features/` against
-# master, nightly, with the offline `hashing` embedder: no model, no paid API, no database server.
+# Runs every `verify` block in `.claude/skills/verify-recall/references/features/`, then drives the
+# lite scenario in `walk.py`, against master, nightly, on every platform RE-call supports (the
+# first-run-lite matrix in ci.yml), with the offline `hashing` embedder: no model, no paid API, no
+# database server, so database-backed tests in a block skip.
 # A failure means RE-call's behavior and the skill's feature map no longer agree. The nightly or
 # manual run then opens one issue, or comments on the open one, with the failed checks; fix the
 # feature file (doc drift) or the code (a regression), never by weakening the check.
@@ -17,14 +19,22 @@ on:
     paths:
       - .claude/skills/verify-recall/**
       - .github/workflows/verify-recall.yml
+      - docs/feature_map.toml
 
 permissions:
   contents: read
 
 jobs:
   walk:
-    name: Walk every verify-recall recipe
-    runs-on: ubuntu-latest
+    name: Walk every verify-recall recipe (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
         with:
@@ -41,8 +51,14 @@ jobs:
       - name: Install
         run: bash .github/scripts/locked_install.sh dev
 
+      # Every platform's temporary directory set to the runner's, so the runs land where the
+      # artifact step looks (macOS puts TMPDIR under /var/folders, Windows uses TEMP).
       - name: Walk
         id: walk
+        env:
+          TMPDIR: ${{ runner.temp }}
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
         run: python .claude/skills/verify-recall/walk.py --report "$RUNNER_TEMP/walk-report.md"
 
       - name: Summary
@@ -53,10 +69,10 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
-          name: verify-recall-walk
+          name: verify-recall-walk-${{ matrix.os }}
           path: |
             ${{ runner.temp }}/walk-report.md
-            /tmp/recall-verify/
+            ${{ runner.temp }}/recall-verify/
           retention-days: 14
           if-no-files-found: warn
 

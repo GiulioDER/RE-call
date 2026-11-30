@@ -3,18 +3,24 @@
 Search ranks the store's chunks for a question, and the trust gate decides whether any of them may
 be served: certified answer, abstention, or a refusal with a code.
 
-## Sub-features
+**Sub-features:**
 
 - `search-strict`: the default; an uncertified store is refused with a code on stderr, exit 1.
 - `search-development`: `RECALL_TRUST_MODE=development` retrieves anyway and marks every result
   `[DEGRADED:<code>]`, exit 0.
 - `search-certified`: a confident answer or an abstention. Needs a certified calibration.
 
-## How to get to it (user POV)
+## Reach it
 
 Run `recall search "<question>"` against the store, optionally with `RECALL_TRUST_MODE=development`.
 
-## Driving it with control_recall
+## Drive it
+
+The nightly walk drives the steps below through `control_recall.py` and checks each end state (`walk.py`). This block runs the feature's own tests and exits 0 when it works:
+
+```verify
+python -m pytest -q tests/test_guards.py tests/test_evidence.py tests/test_strict_trust_search.py
+```
 
 - **Strict refusal.** Run `search --run <run> "how long do pricing snapshot cache entries live"`.
   `exit` is 1, `code` is `CALIBRATION_UNCERTIFIED` on a fresh run (`CALIBRATION_STALE` after a
@@ -24,6 +30,10 @@ Run `recall search "<question>"` against the store, optionally with `RECALL_TRUS
 - **Certified answer and abstention.** Unreachable with `hashing`. Prerequisite: a run launched with
   a real embedder where embedding is allowed. The vetted queries for that run are in
   `recall/quickstart.py` `DEMO_QUERIES`; the third must abstain.
+
+## Evidence
+
+The walk's report lists each block it ran with its exit code, and prints a failing block's command and the tail of its output. Keep that report, or the output of the block run by hand, with the claim. For a drive through `control_recall.py`, name the run id and its `evidence/` files.
 
 ## Gotchas
 

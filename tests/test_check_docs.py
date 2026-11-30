@@ -125,6 +125,7 @@ def test_the_command_fails_on_a_finding_and_passes_once_it_is_fixed(
     baseline.write_text("{}\n", encoding="utf-8")
     monkeypatch.setattr(check, "ROOT", tmp_path)
     monkeypatch.setattr(check, "BASELINE", baseline)
+    monkeypatch.setattr(check, "ALLOWED_MISSING", {})
 
     assert check.main([]) == 1
     out = capsys.readouterr().out
@@ -147,3 +148,24 @@ def test_a_document_that_is_not_utf8_refuses_a_clean_verdict(tmp_path: Path, mon
     monkeypatch.setattr(check, "ROOT", tmp_path)
     monkeypatch.setattr(check, "BASELINE", baseline)
     assert check.main([]) == 2
+
+
+def test_an_allowance_no_live_document_uses_is_a_finding(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """red_proofs.toml#check-docs-stale-allowance"""
+    _git(tmp_path, "init", "-q")
+    (tmp_path / "README.md").write_text("Quoted from elsewhere: `kept/data.json`.\n", encoding="utf-8")
+    _git(tmp_path, "add", "README.md")
+    monkeypatch.setattr(check, "ALLOWED_MISSING", {"kept/": "quoted from another tree", "gone/": "no longer quoted"})
+    found, _, _ = check.scan(tmp_path)
+    assert found == ["ALLOWED_MISSING: no live document names a path under `gone/` any more; remove the entry"]
+
+
+def test_an_untracked_document_is_checked_before_it_is_staged(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """red_proofs.toml#check-docs-reads-untracked-files"""
+    _git(tmp_path, "init", "-q")
+    (tmp_path / "README.md").write_text("Start here.\n", encoding="utf-8")
+    _git(tmp_path, "add", "README.md")
+    (tmp_path / "NEW.md").write_text("See [gone](GONE.md).\n", encoding="utf-8")
+    monkeypatch.setattr(check, "ALLOWED_MISSING", {})
+    found, _, _ = check.scan(tmp_path)
+    assert found == ["NEW.md: broken link (GONE.md)"]

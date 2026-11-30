@@ -36,12 +36,17 @@ import pytest
 ROOT = Path(__file__).parents[1]
 SKILL = ROOT / ".claude" / "skills" / "verify-recall"
 FEATURES = SKILL / "references" / "features"
-SECTIONS = ["Sub-features", "How to get to it (user POV)", "Driving it with control_recall", "Gotchas"]
+SECTIONS = ["Reach it", "Drive it", "Evidence", "Gotchas"]
 
 SPEC = importlib.util.spec_from_file_location("control_recall", SKILL / "control_recall.py")
 assert SPEC and SPEC.loader
 control = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(control)
+
+WALK_SPEC = importlib.util.spec_from_file_location("walk", SKILL / "walk.py")
+assert WALK_SPEC and WALK_SPEC.loader
+walk = importlib.util.module_from_spec(WALK_SPEC)
+WALK_SPEC.loader.exec_module(walk)
 
 
 def _feature_files() -> list[Path]:
@@ -103,3 +108,23 @@ def test_a_strict_search_refuses_by_code_and_cleanup_keeps_the_evidence(
     assert not (tmp_path / run / "scratch").exists()
     assert all(Path(str(e)).is_file() for e in (launched["evidence"], searched["evidence"]))
     assert cleaned["evidence_kept"] == ["001-launch-index.json", "002-search.json"]
+
+
+def test_the_walk_runs_every_verify_block_and_shows_a_failure(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """red_proofs.toml#verify-walk-runs-every-block"""
+    (tmp_path / "good.md").write_text("# Good\n\n```verify\necho fine\n```\n", encoding="utf-8")
+    (tmp_path / "bad.md").write_text("# Bad\n\n```verify\necho first\necho the reason it broke\nexit 3\n```\n"
+                                     "\n```bash\nexit 9\n```\n", encoding="utf-8")
+    monkeypatch.setattr(walk, "FEATURES", tmp_path)
+    monkeypatch.setattr(walk, "CHECKOUT", tmp_path)
+    w = walk.Walk()
+    walk.run_blocks(w)
+    assert [(f, ok) for f, _, ok, _ in w.results] == [("bad", False), ("good", True)]
+    assert len(w.failed_blocks) == 1
+    fid, script, tail = w.failed_blocks[0]
+    assert (fid, script.splitlines()[-1]) == ("bad", "exit 3") and "the reason it broke" in tail
+
+
+def test_every_feature_file_has_a_verify_block() -> None:
+    """red_proofs.toml#verify-walk-finds-every-feature"""
+    assert sorted({fid for fid, _ in walk.blocks()}) == sorted(p.stem for p in _feature_files())

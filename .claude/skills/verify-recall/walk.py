@@ -1,11 +1,17 @@
-"""Walk every recipe in references/features/ on a fresh run and check each stated end state.
+"""Walk every recipe in references/features/: run each `verify` block, then the lite scenario.
 
 The mechanical half of keeping this skill honest: if RE-call's behavior drifts from what a feature
-file says, a check here fails and names the feature. It drives the app only through
-`control_recall.py`, as an agent would, removes its run's scratch when done (pass or fail), keeps
-the evidence, and exits 1 when any check failed. The nightly `verify-recall` workflow runs it on
-master and files an issue with the report; a person or `/maintain-verification-skill` then fixes
-the feature file or reports the regression.
+file says, a block or a check here fails and names the feature. Two parts:
+
+* every fenced ```verify block in every feature file, run with bash from the checkout root; a block
+  passes when it exits 0, and a failing one is reported with its command and the tail of its output;
+* the scenario below, which drives the app only through `control_recall.py`, as an agent would,
+  on a fresh lite run, checks each stated end state, removes its run's scratch when done (pass or
+  fail), and keeps the evidence.
+
+It exits 1 when any block or check failed. The `verify-recall` workflow runs it nightly on master,
+and on every supported platform, and files an issue with the report; a person or
+`/maintain-verification-skill` then fixes the feature file or reports the regression.
 
     python .claude/skills/verify-recall/walk.py [--report walk-report.md]
 
@@ -16,11 +22,18 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
 from typing import Any
 
+CHECKOUT = Path(__file__).resolve().parents[3]
+FEATURES = Path(__file__).with_name("references") / "features"
+BLOCK = re.compile(r"^```verify\n(.*?)^```", re.M | re.S)
+BLOCK_TIMEOUT_S = 1800
+OUTPUT_TAIL = 60
 CONTROL = [sys.executable, "-X", "utf8", str(Path(__file__).with_name("control_recall.py"))]
 QUESTION = "how long do pricing snapshot cache entries live"
 NEW_MEMO = "# Zephyr rollout\n\nThe zephyr rollout ships behind the zephyr flag in three waves, ten percent first.\n"
@@ -30,6 +43,7 @@ class Walk:
     def __init__(self) -> None:
         self.results: list[tuple[str, str, bool, str]] = []
         self.named: list[str] = []
+        self.failed_blocks: list[tuple[str, str, str]] = []
 
     def ctl(self, *args: str) -> tuple[dict[str, Any], int]:
         done = subprocess.run(CONTROL + list(args), capture_output=True, text=True, encoding="utf-8")
@@ -45,6 +59,33 @@ class Walk:
         passed = bool(ok)
         self.results.append((feature, name, passed, "" if passed else json.dumps(detail, default=str)[:600]))
         print(f"{'PASS' if passed else 'FAIL'} {feature}: {name}" + ("" if passed else f"  [{self.results[-1][3]}]"))
+
+
+def blocks() -> list[tuple[str, str]]:
+    """(feature id, block text) for every ```verify block, in file order."""
+    return [(path.stem, match.group(1)) for path in sorted(FEATURES.glob("*.md")) for match in BLOCK.finditer(path.read_text(encoding="utf-8"))]
+
+
+def run_blocks(walk: Walk) -> None:
+    # `shutil.which`, not a bare "bash": on Windows a bare name can resolve to the WSL launcher in
+    # System32 before Git Bash.
+    bash = shutil.which("bash")
+    if bash is None:
+        walk.check("walk", "bash is on PATH to run the verify blocks", False, "no bash")
+        return
+    for fid, script in blocks():
+        try:
+            done = subprocess.run([bash, "-eo", "pipefail", "-c", script], cwd=CHECKOUT, capture_output=True, text=True,
+                                  encoding="utf-8", errors="replace", timeout=BLOCK_TIMEOUT_S)
+            code, output = done.returncode, done.stdout + done.stderr
+        except subprocess.TimeoutExpired:
+            code, output = -1, f"timed out after {BLOCK_TIMEOUT_S}s"
+        first = script.strip().splitlines()[0]
+        walk.check(fid, f"verify block `{first[:80]}` exits 0", code == 0, f"exit {code}")
+        if code != 0:
+            tail = "\n".join(output.rstrip().splitlines()[-OUTPUT_TAIL:])
+            walk.failed_blocks.append((fid, script.strip(), tail))
+            print(f"---- {fid}: exit {code}\n{script.strip()}\n---- last {OUTPUT_TAIL} lines\n{tail}\n----")
 
 
 def run(walk: Walk, run_id: str, launched: dict[str, Any]) -> None:
@@ -127,6 +168,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--report", type=Path, help="also write a Markdown report here")
     args = parser.parse_args(argv)
     walk = Walk()
+    run_blocks(walk)
     launched, _ = walk.ctl("launch")
     run_id = str(launched.get("run", ""))
     try:
@@ -149,6 +191,8 @@ def main(argv: list[str] | None = None) -> int:
         lines = [f"# verify-recall walk: {'FAILED' if failed else 'passed'}", "", summary, ""]
         lines += ["| Feature | Check | Detail |", "|---|---|---|"]
         lines += [f"| {f} | {n} | `{d}` |" for f, n, _, d in failed] or ["| | all checks passed | |"]
+        for fid, script, tail in walk.failed_blocks:
+            lines += ["", f"## {fid}: failing verify block", "", "```bash", script, "```", "", "```text", tail, "```"]
         args.report.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return 1 if failed else 0
 

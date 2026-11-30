@@ -68,7 +68,8 @@ RECORD_FILES = frozenset({
 })
 RECORD_NAME = re.compile(r"^docs/[A-Z0-9_]+_(?:DESIGN|PLAN|STUDY)\.md$")
 
-#: A backticked path under one of these prefixes is not expected in the tree; each names why.
+#: A backticked path under one of these prefixes is not expected in the tree; each names why. An
+#: entry no live document uses any more is itself a finding, so the list cannot outlive its reason.
 ALLOWED_MISSING = {
     ".claude/settings.json": "Claude Code's per-checkout settings file, local and never tracked",
     "benchmarks/locomo/": "mem0ai/memory-benchmarks' tree, quoted by docs/their-harness-parity.md",
@@ -156,8 +157,15 @@ def findings(path: str, text: str, known: set[str]) -> list[str]:
 
 
 def tracked(root: Path) -> list[str]:
-    result = subprocess.run(["git", "ls-files", "-z"], cwd=root, capture_output=True, check=True)
-    return [os.fsdecode(name) for name in result.stdout.split(b"\0") if name]
+    """Every file git tracks plus every untracked file it does not ignore, that exists on disk.
+
+    Untracked files count so a new document is checked, and can be linked, before it is staged.
+    """
+    result = subprocess.run(
+        ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"], cwd=root, capture_output=True, check=True
+    )
+    names = {os.fsdecode(name) for name in result.stdout.split(b"\0") if name}
+    return sorted(name for name in names if (root / name).is_file())
 
 
 def scan(root: Path) -> tuple[list[str], dict[str, int], list[str]]:
@@ -167,6 +175,7 @@ def scan(root: Path) -> tuple[list[str], dict[str, int], list[str]]:
     out: list[str] = []
     counts: dict[str, int] = {}
     unread: list[str] = []
+    named: set[str] = set()
     for path in sorted(f for f in files if f.endswith(".md")):
         try:
             text = (root / path).read_text(encoding="utf-8")
@@ -174,8 +183,12 @@ def scan(root: Path) -> tuple[list[str], dict[str, int], list[str]]:
             unread.append(path)
             continue
         out.extend(findings(path, text, known))
-        if kind(path) == "live" and (n := dashes(text)):
-            counts[path] = n
+        if kind(path) == "live":
+            named.update(match.group(1) for match in TICKED_PATH.finditer(FENCE.sub("", text)))
+            if n := dashes(text):
+                counts[path] = n
+    out += [f"ALLOWED_MISSING: no live document names a path under `{prefix}` any more; remove the entry"
+            for prefix in sorted(ALLOWED_MISSING) if not any(target.startswith(prefix) for target in named)]
     return out, counts, unread
 
 

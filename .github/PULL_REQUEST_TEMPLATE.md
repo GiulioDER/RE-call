@@ -29,6 +29,8 @@
       changed behavior is updated (see the standard in `AGENTS.md`)
 - [ ] If this changes a published number (README claims table, `results/FINDINGS.md`,
       `docs/WRITEUP.md`) — the doc is updated in this PR, not left to drift
+- [ ] If this fixes a defect that came from copying an example, is the example or its recipe fixed in
+      this pull request?
 - [ ] If this changes calibration, retrieval quality, or the trust layer — `make eval` was re-run
       and the result reviewed, not assumed unchanged
 

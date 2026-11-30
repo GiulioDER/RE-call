@@ -3,17 +3,23 @@
 A memo that declares `supersedes: <older memo>` retires the older one: search keeps showing the
 older memo, marked superseded and pointing at its replacement, and never serves it as the answer.
 
-## Sub-features
+**Sub-features:**
 
 - `supersession-cli`: the CLI row reads `superseded ... <old> -> use <new>`.
 - `supersession-mcp`: the MCP hit carries `"superseded_by": "<new>"`.
 
-## How to get to it (user POV)
+## Reach it
 
 Write the newer memo with `supersedes: cache_ttl_v1.md` in its front matter, index, then search for
 the subject. The seed already holds two such pairs.
 
-## Driving it with control_recall
+## Drive it
+
+The nightly walk drives the steps below through `control_recall.py` and checks each end state (`walk.py`). This block runs the feature's own tests and exits 0 when it works:
+
+```verify
+python -m pytest -q tests/test_check.py tests/test_supersession_freshness.py
+```
 
 - **CLI.** Run `search --run <run> --development "how long do pricing snapshot cache entries live"`.
   The `rows` hold `cache_ttl_v2.md` with `state` `ok` and `cache_ttl_v1.md` with `state`
@@ -22,6 +28,10 @@ the subject. The seed already holds two such pairs.
 - **MCP.** Run `mcp --run <run> --development recall_search --args '{"query": "how long do pricing
   snapshot cache entries live"}'`. In `structured.hits`, `cache_ttl_v2.md` comes first and
   `cache_ttl_v1.md` has `superseded_by` `cache_ttl_v2.md`.
+
+## Evidence
+
+The walk's report lists each block it ran with its exit code, and prints a failing block's command and the tail of its output. Keep that report, or the output of the block run by hand, with the claim. For a drive through `control_recall.py`, name the run id and its `evidence/` files.
 
 ## Gotchas
 

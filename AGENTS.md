@@ -21,9 +21,12 @@ database, paid tests, the public tree) that the standard below relies on.
 | `benchmarks/`, `results/` | Benchmark harnesses, and the committed results that published numbers cite. |
 | `plugin/`, `codex-plugin/`, `integrations/` | Agent plugins and framework integrations. |
 | `docs/` | Product documentation; [docs/README.md](docs/README.md) maps it. |
+| `.claude/skills/verify-recall/` | How to prove each feature works: one `verify` file per feature, and the walk that runs them. |
 
 To find where a feature lives, read [docs/FEATURE_MAP.md](docs/FEATURE_MAP.md), or run
-`python tools/feature_map.py --which <path>` for a file. For the boundary between product,
+`python tools/feature_map.py --which <path>` for a file. Every feature in its source,
+`docs/feature_map.toml`, has a `kind`, a `change` recipe (its kind's, plus its own) and a `verify`
+file, and one feature of each kind is marked `exemplar = true` as the example to copy. For the boundary between product,
 evidence and archive, read [docs/REPOSITORY_MAP.md](docs/REPOSITORY_MAP.md).
 
 ## Product sources of truth
@@ -58,18 +61,44 @@ evidence and archive, read [docs/REPOSITORY_MAP.md](docs/REPOSITORY_MAP.md).
    could not run the test red, write no red proof and say so in the pull request. Never take the
    red run with `git stash`: every worktree of this clone shares one stash.
 2. **Add a `CHANGELOG.md` entry** under `## [Unreleased]`, in the section that fits (`### Added`,
-   `### Changed`, `### Fixed`), saying what changed for a user and why.
+   `### Changed`, `### Fixed`), saying what changed for a user and why, as the entries already in
+   `CHANGELOG.md` do.
 3. **Update the live document that describes the behavior, in the same change:** `docs/API.md` for
    a Python, CLI or MCP surface; `docs/ENVIRONMENT.md` for an environment variable;
-   `docs/feature_map.toml` for a new command, MCP tool or module, then regenerate with
-   `python tools/feature_map.py`.
+   `docs/feature_map.toml` for a new command, MCP tool or file, then regenerate with
+   `python tools/feature_map.py`. The feature's `change` recipe in the map lists every place; the
+   `recall_sql_plan` row of `docs/API.md` shows a surface described where a reader looks for it.
 4. **No escape notes.** No `TODO`, `FIXME`, `XXX` or "for now": do the work, or leave the code
-   without the note. `python scripts/check_comment_ratchet.py` refuses a new one.
+   without the note, as `tools/feature_map.py` does. `python scripts/check_comment_ratchet.py`
+   refuses a new one.
 5. **A suppression names its code and its reason**, as in `recall/wizard/stack.py`:
    `# noqa: S105 (the local-only development credential; see host_dsn)`.
 6. **No dash as punctuation** in prose you write: use a comma, a colon, a semicolon, parentheses or a
-   full stop. A hyphen inside a word or an identifier is fine.
-7. **Change only what the task needs**, and stage by pathspec, never `git add -A`.
+   full stop. A hyphen inside a word or an identifier is fine. `docs/API.md` holds none;
+   `python scripts/check_docs.py` counts them per file against `scripts/doc_check_baseline.json`.
+7. **Change only what the task needs**, and stage by pathspec, never `git add -A`, as the `## Git`
+   section of `CLAUDE.md` says.
+8. **Prove the change where it is used.** Run the `verify` blocks in the changed feature's file
+   under `.claude/skills/verify-recall/references/features/`, as `forget.md` there shows, and keep
+   their output as the evidence.
+
+## Building and fixing features
+
+**How to build a new feature.** Decide its `kind`, then open the entry in `docs/feature_map.toml` with
+that `kind` and `exemplar = true`. Copy its structure: its files, its tests, its document and its
+`verify` file. Touch every place in its `change` list. Add your feature's entry to the map.
+
+**When you fix a defect.** If the defect also exists in the example the feature was copied from, or
+the example's recipe would have let it through, remove its cause in the same pull request, in the
+strongest place that stops it for good, in this order: the structure, a type, a lint rule or check,
+the recipe, and only last the example's own code. A feature that meets more of the standard than
+its kind's example may replace it: move the `exemplar` mark in the same pull request.
+
+The kinds, their examples and their recipes are listed at the top of
+[docs/FEATURE_MAP.md](docs/FEATURE_MAP.md). The map check refuses an example that lacks tests, a
+document, a recipe or a `verify` block, or that carries an escape note or a reason-less
+suppression. Checks only tighten: a rule added because of a defect is never loosened to let a later
+change through.
 
 ## The gates
 
@@ -87,6 +116,12 @@ CI runs all of these, and the merge gate requires them:
 | Feature map | `python tools/feature_map.py --check` |
 | Import graph | `python tools/architecture_map.py --check` |
 | Citations | `python scripts/check_doc_citations.py` and `python scripts/check_citation_anchors.py` |
+
+Outside the merge gate, the `verify-recall walk` workflow runs `python .claude/skills/verify-recall/walk.py`
+nightly on Linux, Windows and macOS, and on every pull request that changes the skill or the map:
+it runs every feature's `verify` blocks, then a lite store scenario. Per feature, the commands differ;
+each feature's `verify` file holds its own. Its database tests skip there, because the walk starts
+no PostgreSQL: run those against your checkout's own database (`CLAUDE.md`).
 
 ## Model facing surfaces
 
