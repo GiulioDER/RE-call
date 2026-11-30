@@ -1,6 +1,7 @@
 __pycache__/
 *.pyc
 .pytest_cache/
+.hypothesis/
 .ruff_cache/
 .mypy_cache/
 .coverage
