@@ -32,6 +32,7 @@ Red proof (2026-11-05), each restored afterwards, both failing in the final `== 
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
 
 import pytest
@@ -109,8 +110,10 @@ def _derive_everything(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple
     (inputs / "cards.json").write_text(json.dumps([c.to_payload() for c in cards]), encoding="utf-8")
     (inputs / "claim.json").write_text(json.dumps(CLAIM), encoding="utf-8")
     # `forget` imports `_make_embedder` by name, so the CLI's own copy is patched as well; without
-    # it forget builds the default embedder, which needs an extra CI does not install.
-    for module in ("recall.cli_commands._shared", "recall.cli_commands.index_search"):
+    # it forget builds the default embedder, which needs an extra CI does not install. The copy is
+    # patched first: resolving it may be its first import, which must bind the real factory, not
+    # this patch (`test_the_cli_embedder_patch_does_not_outlive_the_test`).
+    for module in ("recall.cli_commands.index_search", "recall.cli_commands._shared"):
         monkeypatch.setattr(f"{module}._make_embedder", lambda *_a, **_k: ContentWordEmbedder())
     dsn = "sqlite:///" + store_path.as_posix()
     applied = _run(["--dsn", dsn, "provenance", "apply", "--claim", str(inputs / "claim.json"),
@@ -133,3 +136,17 @@ def test_a_forgotten_memo_leaves_no_byte_of_its_text(tmp_path: Path, monkeypatch
         assert store.checkpoint()
 
     assert _holding_the_canary(roots, skip) == []
+
+
+def test_the_cli_embedder_patch_does_not_outlive_the_test(tmp_path: Path) -> None:
+    """Once the patches are undone, the CLI's copy of `_make_embedder` is the real factory again.
+
+    Failure mode: patching `_shared` before `index_search` was first imported let that import bind
+    the patch as its own `_make_embedder`, so the undo "restored" the patch, and every later
+    `--embedder hashing` in the process built this file's 2048-dimension embedder (five tests of
+    `tests/test_erasure_authorization.py` failed after this file in one serial run).
+    red_proofs.toml#erasure-trace-patch-undone
+    """
+    with pytest.MonkeyPatch.context() as patch:
+        _derive_everything(tmp_path, patch)
+    assert sys.modules["recall.cli_commands.index_search"]._make_embedder.__name__ == "_make_embedder"
