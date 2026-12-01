@@ -13,7 +13,7 @@ from datetime import datetime
 from typing import Any
 from urllib.parse import urlsplit
 
-from recall.frontmatter import dependencies_from_metadata
+from recall.frontmatter import MARKDOWN_SUFFIXES, dependencies_from_metadata
 from recall.semantic_graph._model import (
     ENTITY_KINDS,
     RELATION_KINDS,
@@ -51,6 +51,17 @@ def _graph_metadata(chunk: Chunk) -> Mapping[str, Any]:
     return value if isinstance(value, Mapping) else {}
 
 
+def _is_markdown(chunk: Chunk) -> bool:
+    """Whether the chunk's file is Markdown, by the suffixes every reader treats as Markdown.
+
+    `#` opens a heading only in Markdown; in Python, shell or YAML it opens a comment.
+    """
+    name = chunk.metadata.get("file")
+    if not isinstance(name, str):
+        name = chunk.source
+    return posixpath.splitext(name)[1].lower() in MARKDOWN_SUFFIXES
+
+
 def _entity_specs(chunk: Chunk) -> list[tuple[str, EntityKind, ExtractionMethod]]:
     specs: list[tuple[str, EntityKind, ExtractionMethod]] = []
     file_name = chunk.metadata.get("file")
@@ -76,6 +87,8 @@ def _entity_specs(chunk: Chunk) -> list[tuple[str, EntityKind, ExtractionMethod]
                 and kind_value in ENTITY_KINDS
             ):
                 specs.append((graph_label, kind_value, "metadata"))
+    if not _is_markdown(chunk):
+        return specs
     for line in chunk.text.splitlines():
         heading = re.match(r"^#{1,6}\s+(.+?)\s*#*$", line)
         if heading:

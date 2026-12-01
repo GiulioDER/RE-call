@@ -1591,3 +1591,15 @@ find = "        if remaining <= 0:"
 replace = "        if False:"
 tests = ["tests/test_verify_recall.py::test_blocks_stop_starting_once_the_walk_budget_is_spent"]
 recorded = "2026-11-30"
+
+# recall/semantic_graph/_build.py
+
+[[proof]]
+id = "semantic-graph-headings-only-from-markdown"
+label = "a `#` comment in a Python file is read as a Markdown heading"
+target = "recall/semantic_graph/_build.py"
+symbol = "_entity_specs"
+find = "    if not _is_markdown(chunk):\n        return specs\n"
+replace = ""
+tests = ["tests/test_semantic_graph.py::test_headings_are_read_only_from_markdown_sources"]
+recorded = "2026-12-01"
