@@ -2248,3 +2248,13 @@ find = "value.startswith(PLACEHOLDER_PREFIX)"
 replace = "PLACEHOLDER_PREFIX in value"
 tests = ["tests/test_contract_commands.py::test_map_check_accepts_a_completed_scaffold"]
 recorded = "2026-12-01"
+
+[[proof]]
+id = "prune-throttle-reads-stamp-mtime"
+label = "the cleanup throttle trusts a stamp mtime that runs ahead of time.time() and reruns the cleanup"
+target = "recall_hooks/general_knowledge.py"
+symbol = "_prune_state"
+find = "if 0 <= now - float(saved[1]) < PRUNE_INTERVAL_SECONDS:"
+replace = "if 0 <= now - stamp.stat().st_mtime < PRUNE_INTERVAL_SECONDS:"
+tests = ["tests/test_general_knowledge_cca_regressions.py::test_cleanup_throttle_ignores_a_stamp_mtime_ahead_of_the_clock"]
+recorded = "2026-12-01"

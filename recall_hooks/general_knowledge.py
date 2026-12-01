@@ -827,18 +827,21 @@ def _prune_state(state_dir: Path) -> None:
     Name enumeration is O(n), with only 128 candidates retained in memory. A shared cursor advances
     past retained files too, so old files cannot be starved by an unchanged first batch. Cleanup
     touches only regular `*.json` state and abandoned `*.tmp` files in the state directory.
+
+    The stamp holds `[cursor, time of the last cleanup]`, that time read from `time.time()`, the
+    clock it is compared with. The file's mtime comes from another clock: with Python 3.12 on
+    Windows it can run ahead of `time.time()`, and a stamp dated in the future reran the cleanup.
     """
     try:
         with _claim_lock(state_dir.parent, "cleanup"):
             now = time.time()
             stamp = state_dir.parent / ".state-cleanup"
-            try:
-                elapsed = now - stamp.stat().st_mtime
-                if 0 <= elapsed < PRUNE_INTERVAL_SECONDS:
-                    return
-            except FileNotFoundError:
-                pass
             saved = _read_claimed(stamp)
+            try:
+                if 0 <= now - float(saved[1]) < PRUNE_INTERVAL_SECONDS:
+                    return
+            except (IndexError, ValueError):
+                pass  # no stamp, or one without a stored time: clean up now, which rewrites it
             cursor = saved[0] if saved else ""
             cutoff = now - STATE_MAX_AGE_SECONDS
             with os.scandir(state_dir) as listing:
@@ -859,7 +862,7 @@ def _prune_state(state_dir: Path) -> None:
                     continue
             # Atomically persist progress and the throttle timestamp under the shared lock.
             next_cursor = candidates[-1].name if len(candidates) == MAX_PRUNE_FILES else ""
-            _write_claimed(stamp, [next_cursor])
+            _write_claimed(stamp, [next_cursor, repr(now)])
     except OSError:
         return
 

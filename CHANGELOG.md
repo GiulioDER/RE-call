@@ -45,6 +45,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version
 
 ### Fixed
 
+* The general knowledge hook's hourly state cleanup runs once per hour on Windows too. Its
+  throttle compared `time.time()` with the stamp file's mtime, which with Python 3.12 on Windows
+  can run ahead of `time.time()`, so a claim made just after a cleanup could run the cleanup
+  again. The stamp now stores the time of the last cleanup, and the throttle compares against it.
+
 * The semantic graph reads headings only from Markdown files (`.md`, `.markdown`, `.mdx`). It
   read every line starting with `#` as a heading, so each top-level `# comment` in a Python file
   became a `concept` entity, inflating the entity and mention counts of a code tenant and seeding

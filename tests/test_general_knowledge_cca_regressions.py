@@ -170,6 +170,27 @@ def test_cleanup_is_not_repeated_for_every_claim(tmp_path, monkeypatch):
     assert len(scans) == 1, "every claim repeated directory-wide cleanup"
 
 
+def test_cleanup_throttle_ignores_a_stamp_mtime_ahead_of_the_clock(tmp_path, monkeypatch):
+    """The throttle reads the time stored in its stamp, not the file's mtime, which can run ahead
+    of `time.time()` (Python 3.12 on Windows). See red_proofs.toml#prune-throttle-reads-stamp-mtime.
+    """
+    (tmp_path / "state").mkdir()
+    stamp = tmp_path / ".state-cleanup"
+    now = gk.time.time()
+    stamp.write_text(json.dumps(["", repr(now)]), encoding="utf-8")
+    os.utime(stamp, (now + 1, now + 1))
+    original = gk.os.scandir
+    scans = []
+
+    def count(path):
+        scans.append(path)
+        return original(path)
+
+    monkeypatch.setattr(gk.os, "scandir", count)
+    assert gk.claim_for_session("s1", ["x"], tmp_path) == ["x"]
+    assert scans == [], "a stamp dated ahead of the clock reran the hourly cleanup"
+
+
 def test_cleanup_examines_a_bounded_batch(tmp_path, monkeypatch):
     """PERF-002: one public claim checks metadata of at most 128 state entries during cleanup.
 
@@ -242,7 +263,8 @@ def test_cleanup_reaches_old_files_after_retained_batches(tmp_path, monkeypatch)
     for index in range(4):
         stamp = tmp_path / ".state-cleanup"
         if stamp.exists():
+            cursor = json.loads(stamp.read_text(encoding="utf-8"))[0]
             previous = gk.time.time() - gk.PRUNE_INTERVAL_SECONDS - 1
-            os.utime(stamp, (previous, previous))
+            stamp.write_text(json.dumps([cursor, repr(previous)]), encoding="utf-8")
         assert gk.claim_for_session(f"cleanup-{index}", ["x"], tmp_path) == ["x"]
     assert not expired.exists(), "retained first-batch files starved later expired files"
