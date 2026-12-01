@@ -1603,3 +1603,75 @@ find = "    if not _is_markdown(chunk):\n        return specs\n"
 replace = ""
 tests = ["tests/test_semantic_graph.py::test_headings_are_read_only_from_markdown_sources"]
 recorded = "2026-12-01"
+
+# recall/answerability.py and recall_mcp/retrieval.py: the judge's admit mode
+
+[[proof]]
+id = "answerability-admit-needs-the-judge"
+label = "admit mode is accepted with the judge off"
+target = "recall/answerability.py"
+symbol = "answerability_mode"
+find = 'if mode == "admit" and not strict_bool(env.get(ENABLE_VARIABLE), name=ENABLE_VARIABLE):'
+replace = "if False:"
+tests = ["tests/test_answerability.py::test_a29_admit_mode_is_off_by_default_and_refuses_a_bad_setting"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "answerability-admit-only-low-confidence"
+label = "a stated verdict admits refusals other than the threshold"
+target = "recall/answerability.py"
+symbol = "admitted"
+find = 'refused = {hit.chunk.id for hit in top if hit.verdict == "low_confidence"}'
+replace = 'refused = {hit.chunk.id for hit in top if hit.verdict != "ok"}'
+tests = ["tests/test_answerability.py::test_a30_stated_admits_only_the_threshold_refusals"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "answerability-admit-only-on-stated"
+label = "a not_stated verdict admits"
+target = "recall/answerability.py"
+symbol = "admitted"
+find = 'if support.status != "stated":'
+replace = 'if support.status == "failed":'
+tests = ["tests/test_answerability.py::test_a31_any_other_verdict_changes_nothing_but_query_support"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "answerability-admit-trusted-only"
+label = "a result that is not trusted is judged and admitted"
+target = "recall/answerability.py"
+symbol = "admitted"
+find = 'if transport is None or result.trust_state != "trusted":'
+replace = "if transport is None:"
+tests = ["tests/test_answerability.py::test_a32_no_threshold_refusal_or_no_certified_trust_means_no_call"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "answerability-admit-reaches-retrieval"
+label = "the retrieval never applies admit mode"
+target = "recall_mcp/retrieval.py"
+symbol = "_retrieve_trusted"
+find = 'if answerability_mode(values) == "admit":'
+replace = "if False:"
+tests = ["tests/test_answerability.py::test_a33_admit_mode_reaches_search_and_evidence_once_each"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "answerability-admit-judged-once"
+label = "recall_search judges again the passages admit mode judged"
+target = "recall/answerability.py"
+symbol = "judged"
+find = 'if bundle.query_support.status != "not_checked":'
+replace = "if False:"
+tests = ["tests/test_answerability.py::test_a33_admit_mode_reaches_search_and_evidence_once_each"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "answerability-admit-bundle-judged-once"
+label = "recall_evidence judges again the passages admit mode judged"
+target = "recall/answerability.py"
+symbol = "judged_bundle"
+find = 'if transport is None or bundle.query_support.status != "not_checked":'
+replace = "if transport is None:"
+tests = ["tests/test_answerability.py::test_a33_admit_mode_reaches_search_and_evidence_once_each"]
+recorded = "2026-12-01"

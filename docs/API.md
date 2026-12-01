@@ -609,6 +609,11 @@ verdict covers exactly the passages the judge read: a bundle or result that cite
 (another evidence policy, retrieval expansion, proof repair, a SQLite snapshot rule check) or none
 reports `not_checked`. A verdict is advisory: it never changes verdicts, abstention or what is
 citable, and it checks no claim, so callers establish support for each claim whatever it says.
+The one exception is opt-in: with `RECALL_ANSWERABILITY_JUDGE_MODE=admit`, a `stated` verdict on a
+retrieval's top hits turns each of them the calibrated threshold alone refused (`low_confidence`)
+into `ok`, so search, evidence and the reasoning query can answer from it. Such a hit keeps its
+calibrated `confidence` below 0.5, and `query_support` reports the verdict on the hits judged. No
+other verdict changes, and a result that is not `trusted` is never judged. See `docs/ENVIRONMENT.md`.
 `validate_answer` still checks structure and citation identity only.
 
 `calibration_coverage` contains the selected `calibration_id`, a `status`, a `method` and a

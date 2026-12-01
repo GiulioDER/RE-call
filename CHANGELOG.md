@@ -11,6 +11,17 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version
 
 ## [Unreleased]
 
+### Added
+
+* `RECALL_ANSWERABILITY_JUDGE_MODE=admit`, off by default, lets the answerability judge admit what
+  the calibrated threshold alone refused. When a retrieval's top hits include a `low_confidence`
+  one, they go to the judge, and a `stated` verdict turns each such hit `ok`, so search, evidence
+  and the reasoning query answer from it instead of abstaining. Other refusals stand, untrusted
+  results are never judged, and the default `annotate` mode is unchanged. On one code tenant the
+  threshold refused 66 queries whose answer was in the top 5; the judge admitted 51 of them while
+  admitting 0 of 103 off-topic and 2 of 32 in-codebase unanswerable queries. It needs
+  `RECALL_ANSWERABILITY_JUDGE=1` and sends the top hits to OpenRouter on each such retrieval.
+
 ### Fixed
 
 * The semantic graph reads headings only from Markdown files (`.md`, `.markdown`, `.mdx`). It

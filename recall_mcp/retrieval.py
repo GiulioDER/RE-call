@@ -27,7 +27,13 @@ from recall.related import RelatedEvidenceResult, trusted_related
 from recall.rerank import COREB_CODE_RERANKER_MODEL
 from recall.store import PgVectorStore
 from recall.timing import TimedEmbedder
-from recall.answerability import judged, judged_bundle, resolve_answerability_judge
+from recall.answerability import (
+    admitted,
+    answerability_mode,
+    judged,
+    judged_bundle,
+    resolve_answerability_judge,
+)
 from recall.support import ELIGIBILITY_NOTE
 from recall.trust import decision_state_for, trusted_search
 from recall.trust_policy import TrustPolicy, TrustRefusal
@@ -105,6 +111,8 @@ class _Retrieval:
     #: the seed up in the serving store, which does not hold that leg's chunks.
     related_seed_in_store: bool = True
     native_jira_items: tuple[TrustedHit, ...] = ()
+    #: Milliseconds the answerability judge took in `admit` mode, None when it did not run.
+    admit_judge_ms: float | None = None
 
 
 class _ServedDepthLedger(DecisionLedger):
@@ -386,17 +394,24 @@ def _retrieve_trusted(
     if capture_candidate_trace and len(candidate_traces) != 1:
         raise RuntimeError("sampled shadow did not retain exactly one candidate trace")
     depth_decision = paged_decisions[-1] if paged_decisions else None
+    effective_k = depth_decision.depth if depth_decision is not None else k
+    admit_judge_ms = None
+    if answerability_mode(values) == "admit":
+        admit_started = time.perf_counter()
+        result = admitted(result, effective_k, resolve_answerability_judge(values))
+        admit_judge_ms = (time.perf_counter() - admit_started) * 1000.0
     return _Retrieval(
         result,
         timed,
         profile,
         request_started,
         admission_wait_ms,
-        depth_decision.depth if depth_decision is not None else k,
+        effective_k,
         query_vector=timed.last_query_vector,
         candidate_trace=candidate_traces[0] if candidate_traces else None,
         paged_depth=depth_decision,
         native_jira_items=native_jira_items,
+        admit_judge_ms=admit_judge_ms,
     )
 
 
@@ -405,21 +420,24 @@ def _cost_surface(
 ) -> tuple[dict[str, float], float, bool]:
     """Return retrieval stage timings, total latency, and the budget verdict.
 
-    `judge_ms` is the opt-in answerability judge's time inside evidence assembly. It is a hosted
-    call, not retrieval work: it gets its own stage and is left out of the retrieval budget.
+    `judge_ms` is the opt-in answerability judge's time inside evidence assembly, and
+    `retrieval.admit_judge_ms` its time in `admit` mode inside the retrieval. Both are hosted
+    calls, not retrieval work: they share one stage and are left out of the retrieval budget.
     """
     profile = retrieval.profile
     now = time.perf_counter()
     stage_ms = dict(retrieval.result.diagnostics.stage_ms)
     stage_ms["admission_wait"] = round(retrieval.admission_wait_ms, 3)
     assembly_ms = (now - assembly_started) * 1000.0
+    admit_ms = retrieval.admit_judge_ms
+    if judge_ms is not None or admit_ms is not None:
+        stage_ms["answerability_judge"] = round((judge_ms or 0.0) + (admit_ms or 0.0), 3)
     if judge_ms is not None:
-        stage_ms["answerability_judge"] = round(judge_ms, 3)
         assembly_ms -= judge_ms
     stage_ms["evidence_assembly"] = round(assembly_ms, 3)
     elapsed_ms = (now - retrieval.request_started) * 1000.0
     total_ms = round(elapsed_ms, 3)
-    served_ms = elapsed_ms - retrieval.admission_wait_ms - (judge_ms or 0.0)
+    served_ms = elapsed_ms - retrieval.admission_wait_ms - (judge_ms or 0.0) - (admit_ms or 0.0)
     budget = profile.enforced_budget_ms
     budget_exceeded = budget is not None and served_ms > budget
     for stage, value in stage_ms.items():

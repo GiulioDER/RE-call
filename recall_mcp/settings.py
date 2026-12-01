@@ -20,7 +20,7 @@ from urllib.parse import unquote, urlsplit
 
 from recall.answer_provider import DEFAULT_ANSWER_CALLS_PER_MIN
 from recall.answerability import DEFAULT_CALLS_PER_MIN as DEFAULT_JUDGE_CALLS_PER_MIN
-from recall.answerability import resolve_answerability_judge
+from recall.answerability import answerability_mode, resolve_answerability_judge
 from recall.multimodal import MultimodalTenantConfig
 from recall.ops.secrets import aws_region
 from recall.ops.secret_mapping import (  # noqa: F401  # re-exported
@@ -413,6 +413,7 @@ def _validate_runtime_options(source: Mapping[str, str]) -> None:
     FederationConfig.from_env(source)
     dependency_mode_from_env(source)
     resolve_answerability_judge(source)
+    answerability_mode(source)
     for name in (
         "RECALL_TRANSLATION_ENABLED",
         "RECALL_TRANSLATION_ALLOW_HTTP",
