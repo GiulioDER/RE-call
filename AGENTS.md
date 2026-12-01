@@ -1,5 +1,10 @@
 # RE-call agent map
 
+**To build a feature:** run `python scripts/new <kind> <id>` and copy the example it names. Touch every
+place it lists and run `python scripts/check` until it passes.
+**To fix a defect:** fix it, then run `python scripts/check`. Read the rest of this file only when one
+of these commands sends you here.
+
 RE-call gives agents continuity across sessions without turning nearby, stale, or unsupported text
 into fact. If you are deciding whether persistent memory is relevant to your task, read
 [docs/FOR_AGENTS.md](docs/FOR_AGENTS.md) first.
@@ -38,7 +43,7 @@ evidence and archive, read [docs/REPOSITORY_MAP.md](docs/REPOSITORY_MAP.md).
 
 ## Three kinds of document
 
-`python scripts/check_docs.py` sorts every tracked Markdown file into one of these.
+The documentation check in `scripts/check` sorts every tracked Markdown file into one of these.
 
 1. **Live documents** describe the code as it is, and CI keeps them true: every relative link
    resolves, every backticked repository path exists, and the dash count does not change
@@ -65,17 +70,17 @@ evidence and archive, read [docs/REPOSITORY_MAP.md](docs/REPOSITORY_MAP.md).
    `CHANGELOG.md` do.
 3. **Update the live document that describes the behavior, in the same change:** `docs/API.md` for
    a Python, CLI or MCP surface; `docs/ENVIRONMENT.md` for an environment variable;
-   `docs/feature_map.toml` for a new command, MCP tool or file, then regenerate with
-   `python tools/feature_map.py`. The feature's `change` recipe in the map lists every place; the
+   `docs/feature_map.toml` for a new command, MCP tool or file (`scripts/check` rewrites
+   `docs/FEATURE_MAP.md` from it). The feature's `change` recipe in the map lists every place; the
    `recall_sql_plan` row of `docs/API.md` shows a surface described where a reader looks for it.
 4. **No escape notes.** No `TODO`, `FIXME`, `XXX` or "for now": do the work, or leave the code
-   without the note, as `tools/feature_map.py` does. `python scripts/check_comment_ratchet.py`
-   refuses a new one.
+   without the note, as `tools/feature_map.py` does. `scripts/check` refuses a new
+   one.
 5. **A suppression names its code and its reason**, as in `recall/wizard/stack.py`:
    `# noqa: S105 (the local-only development credential; see host_dsn)`.
 6. **No dash as punctuation** in prose you write: use a comma, a colon, a semicolon, parentheses or a
    full stop. A hyphen inside a word or an identifier is fine. `docs/API.md` holds none;
-   `python scripts/check_docs.py` counts them per file against `scripts/doc_check_baseline.json`.
+   `scripts/check` counts them per file against `scripts/doc_check_baseline.json`.
 7. **Change only what the task needs**, and stage by pathspec, never `git add -A`, as the `## Git`
    section of `CLAUDE.md` says.
 8. **Prove the change where it is used.** Run the `verify` blocks in the changed feature's file
@@ -84,9 +89,10 @@ evidence and archive, read [docs/REPOSITORY_MAP.md](docs/REPOSITORY_MAP.md).
 
 ## Building and fixing features
 
-**How to build a new feature.** Decide its `kind`, then open the entry in `docs/feature_map.toml` with
-that `kind` and `exemplar = true`. Copy its structure: its files, its tests, its document and its
-`verify` file. Touch every place in its `change` list. Add your feature's entry to the map.
+**How to build a new feature.** Decide its `kind` and run `python scripts/new <kind> <id>`. It names the
+starting example of that kind, lists every place the change must touch, and writes the stub map
+entry and `verify` file. Copy the example's structure: its files, its tests, its document and its
+`verify` file. Touch every listed place, fill every stub, and run `python scripts/check` until it passes.
 
 **When you fix a defect.** If the defect also exists in the example the feature was copied from, or
 the example's recipe would have let it through, remove its cause in the same pull request, in the
@@ -102,20 +108,22 @@ change through.
 
 ## The gates
 
-CI runs all of these, and the merge gate requires them:
+CI runs the gates below. `python scripts/check` rewrites the feature map, rewrites the import graph
+when `grimp` is installed, and runs the documentation, comment and red proof checks. Follow a
+failure's `fix:` instruction. Lint, types and tests have their own commands.
 
-| Gate | Command |
-|---|---|
-| Lint | `python -m ruff check .` (never `ruff format`) |
-| Types | `python -m mypy` |
-| Tests | `python -m pytest tests/ -q -n 3`, against the checkout's own database (`CLAUDE.md`) |
-| Documents | `python scripts/check_docs.py` |
-| Escape comments | `python scripts/check_comment_ratchet.py` |
-| Red proof ledger | `python scripts/red_proof_ledger.py check` and `python scripts/red_proof_ledger.py prose-ratchet` |
-| Public tree | `python scripts/check_public_tree.py` |
-| Feature map | `python tools/feature_map.py --check` |
-| Import graph | `python tools/architecture_map.py --check` |
-| Citations | `python scripts/check_doc_citations.py` and `python scripts/check_citation_anchors.py` |
+| Gate | CI job | Locally |
+|---|---|---|
+| Lint | `test` | `python -m ruff check .` (never `ruff format`) |
+| Types | `typecheck` | `python -m mypy` |
+| Tests | `test` | `python -m pytest tests/ -q -n 3`, against the checkout's own database (`CLAUDE.md`) |
+| Documents | `docs` | `scripts/check` |
+| Escape comments | `comment-ratchet` | `scripts/check` |
+| Red proof ledger | `red-proofs` | `scripts/check` |
+| Feature map | `architecture` | `scripts/check` |
+| Import graph | `architecture` | `scripts/check` with `grimp` installed |
+| Public tree | `public-tree` | CI only: it needs a private deny list |
+| Citations | `citations`, `citation-anchors` | CI only: they guard records and evidence an ordinary change does not touch |
 
 Outside the merge gate, the `verify-recall walk` workflow runs `python .claude/skills/verify-recall/walk.py`
 nightly on Linux, Windows and macOS, and on every pull request that changes the skill or the map:

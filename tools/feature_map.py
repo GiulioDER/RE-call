@@ -34,6 +34,7 @@ from __future__ import annotations
 import argparse
 import ast
 import fnmatch
+import re
 import sys
 import tokenize
 import tomllib
@@ -55,6 +56,22 @@ KIND_KEYS = ("summary", "change")
 GLOB_CHARS = frozenset("*?[")
 VERIFY_FENCE = "```verify"
 WALKER = ".claude/skills/verify-recall/walk.py"
+#: What ``scripts/new`` writes into every stub field; the map is refused while any remains.
+PLACEHOLDER = "FILL IN"
+PLACEHOLDER_PREFIX = f"{PLACEHOLDER}:"
+VERIFY_PLACEHOLDER = re.compile(rf"^[ \t]*(?:(?:#{{1,6}}|[*+-])[ \t]+)?{PLACEHOLDER_PREFIX}")
+INDEX_PLACEHOLDER = re.compile(rf"^[ \t]*[*+-] \[[^]]+\]\([^)]+\): {PLACEHOLDER_PREFIX}")
+
+
+def _has_placeholder(value: object) -> bool:
+    if isinstance(value, list):
+        return any(_has_placeholder(item) for item in value)
+    return isinstance(value, str) and value.startswith(PLACEHOLDER_PREFIX)
+
+
+def entry_of(fid: str) -> str:
+    """Where a feature's entry is, for the fix half of a problem line."""
+    return f'the [[feature]] with id = "{fid}" in {SOURCE}'
 
 
 class MapError(Exception):
@@ -176,28 +193,40 @@ def problems(features: list[dict[str, Any]], kinds: dict[str, dict[str, Any]], r
     def anchored(fid: str, key: str, entry: str) -> str | None:
         path, anchor = split(entry)
         if path not in fileset:
-            out.append(f"{fid}: {key} `{path}` does not exist")
+            out.append(f"{fid}: {key} `{path}` does not exist; fix: correct the path in {where(fid)}, or remove it")
             return None
         if anchor is not None and anchor not in (root / path).read_text(encoding="utf-8", errors="replace"):
-            out.append(f"{fid}: {key} `{entry}`: the text after `#` is not in {path}")
+            out.append(f"{fid}: {key} `{entry}`: the text after `#` is not in {path}; "
+                       f"fix: change it in {where(fid)} to text that {path} contains")
         return path
+
+    def where(fid: str) -> str:
+        return entry_of(fid) if not fid.startswith("kinds.") else f"[{fid}] in {SOURCE}"
 
     for feature in features:
         fid = str(feature.get("id", "?"))
-        out += [f"{fid}: missing `{key}`" for key in REQUIRED if not feature.get(key)]
-        out += [f"{fid}: unknown key `{key}`" for key in feature if key not in REQUIRED + KEYS]
+        filled = [key for key, value in feature.items() if _has_placeholder(value)]
+        out += [f"{fid}.{key}: still holds the placeholder {PLACEHOLDER}; fix: replace it in {entry_of(fid)} with the real value"
+                for key in filled]
+        out += [f"{fid}: missing `{key}`; fix: add `{key} = ...` to {entry_of(fid)}, as the example of its kind has it"
+                for key in REQUIRED if not feature.get(key)]
+        out += [f"{fid}: unknown key `{key}`; fix: remove it from {entry_of(fid)}; the keys are {', '.join(REQUIRED + KEYS)}"
+                for key in feature if key not in REQUIRED + KEYS]
         if fid in seen:
-            out.append(f"{fid}: duplicate id")
+            out.append(f"{fid}: duplicate id; fix: give the newer entry an id no other feature has")
         seen.add(fid)
         if feature.get("kind") and feature["kind"] not in kinds:
-            out.append(f"{fid}: kind `{feature['kind']}` has no [kinds.{feature['kind']}] table")
+            out.append(f"{fid}: kind `{feature['kind']}` has no [kinds.{feature['kind']}] table; "
+                       f"fix: set kind in {entry_of(fid)} to one of {', '.join(kinds)}")
         for key, known in surfaces.items():
-            for name in feature.get(key, []):
+            for name in [] if key in filled else feature.get(key, []):
                 claimed[key].add(name)
                 if name not in known:
-                    out.append(f"{fid}: {key} `{name}` does not exist")
+                    out.append(f"{fid}: {key} `{name}` does not exist; fix: correct or remove it in {entry_of(fid)}")
         mine: set[str] = set()
         for key in CLAIMS:
+            if key in filled:
+                continue
             for entry in feature.get(key, []):
                 path, anchor = split(entry)
                 if anchor is not None:
@@ -212,7 +241,7 @@ def problems(features: list[dict[str, Any]], kinds: dict[str, dict[str, Any]], r
                 else:
                     matched = [f for f in files if fnmatch.fnmatchcase(f, path)]
                 if not matched:
-                    out.append(f"{fid}: {key} `{path}` matches no file")
+                    out.append(f"{fid}: {key} `{path}` matches no file; fix: correct the glob in {entry_of(fid)}, or remove it")
                 covered.update(matched)
                 mine.update(matched)
                 if key == "modules":
@@ -221,57 +250,88 @@ def problems(features: list[dict[str, Any]], kinds: dict[str, dict[str, Any]], r
                         table.setdefault(hit, set()).add(fid)
         owned[fid] = mine
         verify = feature.get("verify")
-        if isinstance(verify, str):
+        if isinstance(verify, str) and "verify" not in filled:
             if verify not in fileset:
-                out.append(f"{fid}: verify `{verify}` does not exist")
+                out.append(f"{fid}: verify `{verify}` does not exist; fix: write it with the four sections "
+                           f"(Reach it, Drive it, Evidence, Gotchas), as the example of kind {feature.get('kind')} has them")
             else:
                 covered.add(verify)
                 if verify not in walked:
-                    out.append(f"{fid}: verify `{verify}` is not a file {WALKER} reads")
-                elif not walker.BLOCK.search((root / verify).read_text(encoding="utf-8")):
-                    out.append(f"{fid}: verify `{verify}` has no {VERIFY_FENCE} block")
-        for item in feature.get("change", []):
-            out += _check_change(fid, item, fileset, dirs, anchored)
+                    out.append(f"{fid}: verify `{verify}` is not a file {WALKER} reads; "
+                               f"fix: move it to {Path(walker.FEATURES).resolve().relative_to(root.resolve()).as_posix()}/{fid}.md")
+                else:
+                    try:
+                        text = (root / verify).read_text(encoding="utf-8")
+                    except (OSError, UnicodeDecodeError):
+                        out.append(f"{fid}: verify {verify} could not be read as UTF-8; "
+                                   "fix: restore read access and save the document as UTF-8")
+                    else:
+                        if not walker.BLOCK.search(text):
+                            out.append(f"{fid}: verify `{verify}` has no {VERIFY_FENCE} block; "
+                                       f"fix: add one under Drive it, holding commands that exit 0 when {fid} works")
+                        if lines := [str(n) for n, line in enumerate(text.splitlines(), 1) if VERIFY_PLACEHOLDER.match(line)]:
+                            out.append(f"{fid}: {verify} still holds the placeholder {PLACEHOLDER} on line {', '.join(lines)}; "
+                                       f"fix: replace each with the real text, and real commands in its {VERIFY_FENCE} block")
+        if "change" not in filled:
+            for item in feature.get("change", []):
+                out += _check_change(fid, item, fileset, dirs, anchored)
+
+    index = Path(walker.FEATURES) / "README.md"
+    if index.is_file() and (lines := [str(n) for n, line in enumerate(index.read_text(encoding="utf-8").splitlines(), 1)
+                                      if INDEX_PLACEHOLDER.match(line)]):
+        out.append(f"{index.resolve().relative_to(root.resolve()).as_posix()} still holds the placeholder {PLACEHOLDER} on line "
+                   f"{', '.join(lines)}; fix: replace each with the feature's name, as the other lines of its list have it")
 
     for kind, table in kinds.items():
-        out += [f"kinds.{kind}: missing `{key}`" for key in KIND_KEYS if not table.get(key)]
-        out += [f"kinds.{kind}: unknown key `{key}`" for key in table if key not in KIND_KEYS]
+        out += [f"kinds.{kind}: missing `{key}`; fix: add `{key} = ...` to [kinds.{kind}] in {SOURCE}"
+                for key in KIND_KEYS if not table.get(key)]
+        out += [f"kinds.{kind}: unknown key `{key}`; fix: remove it from [kinds.{kind}]; the keys are {', '.join(KIND_KEYS)}"
+                for key in table if key not in KIND_KEYS]
         for item in table.get("change", []):
             out += _check_change(f"kinds.{kind}", item, fileset, dirs, anchored)
         marked = [str(f["id"]) for f in features if f.get("kind") == kind and f.get("exemplar") is True]
         if len(marked) != 1:
-            out.append(f"kinds.{kind}: {len(marked)} features marked `exemplar` ({', '.join(marked) or 'none'}); mark exactly one")
+            out.append(f"kinds.{kind}: {len(marked)} features marked `exemplar` ({', '.join(marked) or 'none'}); "
+                       f"fix: leave `exemplar = true` on exactly one {kind} feature, the one that best meets AGENTS.md")
 
     for path in sorted(set(exact) | set(globbed) | set(parts)):
         whole = exact.get(path) or globbed.get(path, set())
         if len(whole) > 1:
-            out.append(f"`{path}` is claimed whole by the modules of {', '.join(sorted(whole))}")
+            out.append(f"`{path}` is claimed whole by the modules of {', '.join(sorted(whole))}; "
+                       f"fix: keep it in one feature's modules, or have each claim its part as `{path}#<text in it>`")
         elif whole and path in parts and parts[path] - whole:
-            out.append(f"`{path}` is claimed whole by {next(iter(whole))} and in part by {', '.join(sorted(parts[path] - whole))}")
+            out.append(f"`{path}` is claimed whole by {next(iter(whole))} and in part by {', '.join(sorted(parts[path] - whole))}; "
+                       f"fix: have {next(iter(whole))} claim its part as `{path}#<text in it>` too")
 
     for feature in features:
         if feature.get("exemplar") is not True:
             continue
         fid = str(feature["id"])
-        out += [f"{fid}: an example needs `{key}`" for key in ("tests", "docs") if not feature.get(key)]
-        out += [f"{fid}: an example carries an escape comment, {line}" for line in _escapes(root, owned.get(fid, set()))]
+        out += [f"{fid}: an example needs `{key}`; fix: add its {key} to {entry_of(fid)}, or move `exemplar` to a feature that has them"
+                for key in ("tests", "docs") if not feature.get(key)]
+        out += [f"{fid}: an example carries an escape comment, {line}; "
+                "fix: do the work the note defers, or give the suppression its code and a reason on the same line"
+                for line in _escapes(root, owned.get(fid, set()))]
 
     for key, known in surfaces.items():
-        out += [f"{key} `{name}` is in no feature" for name in sorted(known - claimed[key])]
+        out += [f"{key} `{name}` is in no feature; fix: add it to `{key}` of the feature that owns it, "
+                f"or run scripts/new <kind> <id> for a new feature" for name in sorted(known - claimed[key])]
     modules = {f for f in files if f.endswith(".py") and f.split("/", 1)[0] in PACKAGES}
-    out += [f"module `{path}` is in no feature's modules" for path in sorted(modules - set(exact) - set(globbed) - set(parts))]
-    out += [f"file `{path}` is in no feature" for path in sorted(fileset - covered - {SOURCE, OUTPUT})]
+    out += [f"module `{path}` is in no feature's modules; fix: add it to `modules` of the feature that owns it, "
+            f"or run scripts/new <kind> <id> for a new feature" for path in sorted(modules - set(exact) - set(globbed) - set(parts))]
+    out += [f"file `{path}` is in no feature; fix: add it to `modules`, `tests` or `docs` of the feature it belongs to"
+            for path in sorted(fileset - covered - {SOURCE, OUTPUT})]
     return out
 
 
 def _check_change(owner: str, item: object, fileset: set[str], dirs: set[str], anchored: Any) -> list[str]:
     path = _change_path(item)
     if path is None:
-        return [f"{owner}: a `change` item must be a path or {{ path, when }}, not {item!r}"]
+        return [f"{owner}: a `change` item must be a path or {{ path, when }}, not {item!r}; fix: rewrite it in that form"]
     if "#" in path:
         anchored(owner, "change", path)
         return []
-    return [] if path in fileset or path in dirs else [f"{owner}: change `{path}` does not exist"]
+    return [] if path in fileset or path in dirs else [f"{owner}: change `{path}` does not exist; fix: correct the path, or remove the item"]
 
 
 def _entry_points(feature: dict[str, Any]) -> list[str]:
@@ -297,8 +357,8 @@ def render(features: list[dict[str, Any]], kinds: dict[str, dict[str, Any]]) -> 
     lines = [
         "# Feature map",
         "",
-        "Generated by `python tools/feature_map.py` from [`feature_map.toml`](feature_map.toml); edit that",
-        "file, never this one. CI refuses an entry point or a file that no feature claims, a path that",
+        "Generated by `scripts/check` from [`feature_map.toml`](feature_map.toml); edit that file, never",
+        "this one. CI refuses an entry point or a file that no feature claims, a path that",
         "does not exist, a kind without exactly one example, an example below the standard in",
         "[`AGENTS.md`](../AGENTS.md), and a page that differs from its source.",
         "",
@@ -389,14 +449,14 @@ def main(argv: list[str] | None = None, root: Path = ROOT) -> int:
         return 2
     if found:
         print("\n".join(found), file=sys.stderr)
-        print(f"\n{len(found)} problem(s) in {SOURCE}. Fix it, then run `python tools/feature_map.py`.", file=sys.stderr)
+        print(f"\n{len(found)} problem(s) in {SOURCE}; each line ends with its fix.", file=sys.stderr)
         return 1
     rendered = render(features, kinds)
     output = root / OUTPUT
     if args.check:
         committed = output.read_text(encoding="utf-8") if output.is_file() else None
         if committed != rendered:
-            print(f"{OUTPUT} is stale: regenerate with `python tools/feature_map.py`", file=sys.stderr)
+            print(f"{OUTPUT} is stale; fix: run scripts/check, which rewrites it", file=sys.stderr)
             return 1
         print(f"{OUTPUT} is current: {len(features)} features in {len(kinds)} kinds")
         return 0

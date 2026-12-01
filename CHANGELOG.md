@@ -13,6 +13,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version
 
 ### Added
 
+* `python scripts/check` checks the feature map, documentation, escape comments and red proof
+  ledger. It also checks the import graph when `grimp` is installed, rewrites the generated maps
+  for the checks it runs, and reports what to fix.
+  `scripts/new <kind> <id>` starts a feature from its kind's starting example: it prints the example
+  and the full recipe, and writes the stub map entry, `verify` file and index line, which
+  `scripts/check` refuses until every placeholder is filled. Scaffolding preserves valid TOML
+  formatting and refuses conflicting output paths before writing. `AGENTS.md` opens with these two
+  commands, and no agent-facing document tells an agent to run the checkers one by one.
+
 * `RECALL_ANSWERABILITY_JUDGE_MODE=admit`, off by default, lets the answerability judge admit what
   the calibrated threshold alone refused. When a retrieval's top hits include a `low_confidence`
   one, they go to the judge, and a `stated` verdict turns each such hit `ok`, so search, evidence

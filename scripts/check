@@ -1,0 +1,21 @@
+#!/usr/bin/env python3
+"""Regenerate the maps and report findings from the repository checks.
+
+Run: python scripts/check. Exit 1 on any failure. The import graph requires grimp.
+The work is in scripts/contract_check.py.
+"""
+
+import runpy
+import sys
+from io import TextIOWrapper
+from pathlib import Path
+
+
+def main() -> None:
+    if isinstance(sys.stdout, TextIOWrapper):
+        sys.stdout.reconfigure(errors="backslashreplace")
+    runpy.run_path(str(Path(__file__).with_name("contract_check.py")), run_name="__main__")
+
+
+if __name__ == "__main__":
+    main()

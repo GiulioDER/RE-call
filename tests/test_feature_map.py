@@ -111,8 +111,11 @@ def _repo(tmp_path: Path, toml: str = FEATURE, extra: dict[str, str] | None = No
 
 
 def _problems(root: Path) -> list[str]:
+    """The map check's problem lines without their fixes, once every line is shown to name one."""
     features, kinds = fmap.load(root)
-    return fmap.problems(features, kinds, root, fmap.tracked(root))
+    found = fmap.problems(features, kinds, root, fmap.tracked(root))
+    assert all("; fix: " in line for line in found), found
+    return [line.split("; fix: ")[0] for line in found]
 
 
 def test_the_committed_map_is_current() -> None:
@@ -223,10 +226,10 @@ def test_a_whole_claim_and_a_part_claim_on_one_file_are_reported(tmp_path: Path)
 def test_a_kind_needs_exactly_one_example(tmp_path: Path) -> None:
     """red_proofs.toml#feature-map-one-example-per-kind"""
     none = _repo(tmp_path / "none", FEATURE.replace("exemplar = true\n", ""))
-    assert _problems(none) == ["kinds.command: 0 features marked `exemplar` (none); mark exactly one"]
+    assert _problems(none) == ["kinds.command: 0 features marked `exemplar` (none)"]
     two = _repo(tmp_path / "two", FEATURE + OTHER.replace('kind = "command"', 'kind = "command"\nexemplar = true'),
                 {"other/thing.py": ""})
-    assert "kinds.command: 2 features marked `exemplar` (search, other); mark exactly one" in _problems(two)
+    assert "kinds.command: 2 features marked `exemplar` (search, other)" in _problems(two)
 
 
 def test_an_example_with_a_bare_suppression_is_reported(tmp_path: Path) -> None:
