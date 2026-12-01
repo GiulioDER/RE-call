@@ -692,6 +692,7 @@ def test_an_exception_s_text_stays_local_and_a_client_is_told_its_type(
     "a client was told the exception's text"; restored, all three passed.
     """
     import recall.lite.atomic as atomic_mod
+    import recall.lite.calibration as calibration_mod
     import recall.lite.refresh as refresh_mod
 
     store, root, _ = setup
@@ -700,7 +701,7 @@ def test_an_exception_s_text_stays_local_and_a_client_is_told_its_type(
         raise RuntimeError(_PROVIDER_ERROR)
 
     if stage == "index":
-        monkeypatch.setattr(refresh_mod, "_calibrate", provider_failure)
+        monkeypatch.setattr(calibration_mod, "ensure_calibrated", provider_failure)
     elif stage == "atomic rescue":
         monkeypatch.setattr(atomic_mod, "ensure_rescue_artifact", provider_failure)
     else:
@@ -723,6 +724,7 @@ def test_recall_stats_tells_a_client_only_the_exception_s_type(
     state file's `last` unchanged again; this test failed at "recall_stats served the exception's
     text"; restored, it passed.
     """
+    import recall.lite.calibration as calibration_mod
     import recall.lite.refresh as refresh_mod
 
     root = Path(lite_env["RECALL_INDEX_ROOT"])
@@ -731,7 +733,7 @@ def test_recall_stats_tells_a_client_only_the_exception_s_type(
     def provider_failure(*args: object, **kwargs: object) -> Any:
         raise RuntimeError(_PROVIDER_ERROR)
 
-    monkeypatch.setattr(refresh_mod, "_calibrate", provider_failure)
+    monkeypatch.setattr(calibration_mod, "ensure_calibrated", provider_failure)
     db = Path(lite_env["RECALL_DSN"].removeprefix("sqlite:///"))
     with LiteStore(db, dim=DIM) as store:
         refresh_mod.refresh(store, [root], ContentWordEmbedder())  # type: ignore[arg-type]

@@ -249,6 +249,11 @@ memo surface on PostgreSQL.
 
 ### Changed
 
+* What follows a write to a lite store now runs from one module, `recall.lite.upkeep`, for
+  `recall lite refresh`, `recall setup`, `recall index` and `recall_index`: the calibration, the
+  embedder record, the stated facts, the atomic rescue artifact and, for a refresh, the semantic
+  graph. What each command prints and how it fails are unchanged. A step added later now reaches
+  all four writers, and the refresh's check for an unchanged folder, at once.
 * `query_support` gains `method` and `model` and the statuses `stated`, `not_stated`, `failed`
   and `unparsed`. With the answerability judge off it is `not_checked` with `method` and `model`
   null, as before. A judged verdict is kept only on the exact passages it judged: a result or

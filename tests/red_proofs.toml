@@ -2258,3 +2258,81 @@ find = "if 0 <= now - float(saved[1]) < PRUNE_INTERVAL_SECONDS:"
 replace = "if 0 <= now - stamp.stat().st_mtime < PRUNE_INTERVAL_SECONDS:"
 tests = ["tests/test_general_knowledge_cca_regressions.py::test_cleanup_throttle_ignores_a_stamp_mtime_ahead_of_the_clock"]
 recorded = "2026-12-01"
+
+[[proof]]
+id = "upkeep-calibration-failure-runs-later-steps"
+label = "a failed calibration no longer stops the steps after it"
+target = "recall/lite/upkeep.py"
+symbol = "after_write"
+find = '''        done.failure = (CALIBRATION, exc)
+        return done'''
+replace = '''        done.failure = (CALIBRATION, exc)'''
+tests = ["tests/test_lite_upkeep.py::test_the_steps_run_in_order_and_the_first_failure_stops_the_rest[calibration]"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "upkeep-rescue-failure-runs-the-graph"
+label = "a failed rescue build no longer stops the semantic graph after it"
+target = "recall/lite/upkeep.py"
+symbol = "after_write"
+find = '''        done.failure = (ATOMIC_RESCUE, exc)
+        return done'''
+replace = '''        done.failure = (ATOMIC_RESCUE, exc)'''
+tests = ["tests/test_lite_upkeep.py::test_the_steps_run_in_order_and_the_first_failure_stops_the_rest[atomic rescue]"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "upkeep-stated-facts-before-embedder-spec"
+label = "the stated facts run before the embedder record, and again after it"
+target = "recall/lite/upkeep.py"
+symbol = "after_write"
+find = "    if record_spec is not None:"
+replace = '''    done.stated = reconcile_stated_facts(store, roots=roots, write_env=write_env)
+    if record_spec is not None:'''
+tests = [
+    "tests/test_lite_upkeep.py::test_the_steps_run_in_order_and_the_first_failure_stops_the_rest[None]",
+    "tests/test_lite_upkeep.py::test_the_steps_run_in_order_and_the_first_failure_stops_the_rest[embedder spec]",
+    "tests/test_lite_upkeep.py::test_the_steps_run_in_order_and_the_first_failure_stops_the_rest[atomic rescue]",
+    "tests/test_lite_upkeep.py::test_the_steps_run_in_order_and_the_first_failure_stops_the_rest[semantic graph]",
+]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "upkeep-graph-built-unasked"
+label = "the semantic graph is rebuilt for a writer that did not ask for it"
+target = "recall/lite/upkeep.py"
+symbol = "after_write"
+find = "    if not graph:"
+replace = "    if False:"
+tests = ["tests/test_lite_upkeep.py::test_without_the_graph_the_steps_stop_at_the_rescue"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "upkeep-current-ignores-the-stated-marker"
+label = "a changed stating rule no longer makes an unchanged folder refresh"
+target = "recall/lite/upkeep.py"
+symbol = "is_current"
+find = "    if marker is None or marker != stated:"
+replace = "    if marker is None:"
+tests = ["tests/test_lite_upkeep.py::test_is_current_turns_false_for_each_item_left_stale_alone[stated facts]"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "upkeep-current-ignores-the-graph"
+label = "a missing semantic graph no longer makes an unchanged folder refresh"
+target = "recall/lite/upkeep.py"
+symbol = "is_current"
+find = "    if not store.graph_current():"
+replace = "    if False:"
+tests = ["tests/test_lite_upkeep.py::test_is_current_turns_false_for_each_item_left_stale_alone[semantic graph]"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "upkeep-current-ignores-the-rescue-artifact"
+label = "a missing rescue artifact no longer makes an unchanged folder refresh"
+target = "recall/lite/upkeep.py"
+symbol = "is_current"
+find = "    return root is None or artifact_in_force(store, root)"
+replace = "    return True"
+tests = ["tests/test_lite_upkeep.py::test_is_current_turns_false_for_each_item_left_stale_alone[atomic rescue]"]
+recorded = "2026-12-01"

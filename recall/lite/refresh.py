@@ -11,8 +11,8 @@ the same ideas map onto less machinery:
 | short-circuit when unchanged | the snapshot and the store's corpus equal those the last successful refresh left |
 | `embed.lock` queue | the store's write lane, `lite_lane(..., purpose=refresh_purpose(roots), coalesce=True)` |
 | build | `Indexer.index_path`, which already skips unchanged content and prunes vanished files |
-| calibrate | `ensure_calibrated` (carry forward, refit when needed) |
-| semantic graph | `LiteStore.rebuild_semantic_graph`, when a write cleared it (`recall.lite.graph`) |
+| calibrate | `ensure_calibrated` (carry forward, refit when needed), through `recall.lite.upkeep` |
+| semantic graph | `LiteStore.rebuild_semantic_graph`, when a write cleared it (`recall.lite.graph`), through `recall.lite.upkeep` |
 | promote, gc | nothing: one corpus, no generations |
 | `last-memory-refresh.json` | `<db stem>.refresh.json` beside the store |
 
@@ -46,7 +46,6 @@ from recall.lite.writer_lock import LiteWriterBusy, LiteWriterCoalesced, lite_la
 
 if TYPE_CHECKING:
     from recall.embeddings import Embedder
-    from recall.lite.calibration import CalibrationOutcome
     from recall.lite.store import LiteStore
     from recall.security_policy import AccessContext, SourceSecurityPolicy
     from recall.store import PgVectorStore
@@ -382,32 +381,11 @@ def _fail(report: RefreshReport, exc: BaseException, stage: str = "") -> None:
     report.error_type = f"{stage}{type(exc).__name__}"
 
 
-def _stated_marker(store: LiteStore, roots: Sequence[Path]) -> str | None:
-    """`recall.stated_facts.stated_marker` for these roots; None when it cannot be computed, so a
-    marker problem forces a refresh rather than hiding one."""
-    from recall.stated_facts import stated_marker
-
-    try:
-        return stated_marker(store, roots=roots)
-    except Exception:  # BROAD-CATCH: fail-open  # a refresh runs; nothing is skipped on its account
-        _log.warning("stated facts marker for %s could not be computed", store.path, exc_info=True)
-        return None
-
-
 def _key_base(root: Path, key_root: Path | None) -> Path:
     """What a file under `root` is named relative to: `key_root` when `root` lies under it."""
     # Picks the key root for stored names; no file is read.
     # ast-grep-ignore: containment-via-confined
     return key_root if key_root is not None and root.is_relative_to(key_root) else root
-
-
-def _calibrate(
-    store: LiteStore, embedder: Embedder, background: bool, env: Mapping[str, str] | None
-) -> CalibrationOutcome:
-    """`ensure_calibrated`, in the background when asked; a refit builds from `env`."""
-    from recall.lite.calibration import ensure_calibrated
-
-    return ensure_calibrated(store, embedder, background=background, env=env)
 
 
 def _finish(
@@ -465,6 +443,7 @@ def refresh(
     record_spec: str | None = None,
     record_profile: str | None = None,
     refusal_env: Mapping[str, str] | None = None,
+    rescue_env: Mapping[str, str] | None = None,
     indexed_via: str = "folder_refresh",
 ) -> RefreshReport:
     """Bring `store` up to date with `roots`. See the module docstring; never raises on a busy lane.
@@ -498,7 +477,12 @@ def refresh(
     is asked with it under the lane, and a refusal is a FAILED refresh that embeds nothing. The
     atomic rescue artifact is built from it too, by this refresh and by a refit it schedules, so
     a server builds under the settings its search reads; without it, from the process
-    environment.
+    environment. `rescue_env`, when given, replaces `refusal_env` for that build and for nothing
+    else (setup's, which registers settings its own shell does not hold).
+
+    Everything that follows the write (calibration, embedder spec, stated facts, the rescue
+    artifact, the semantic graph) is `recall.lite.upkeep.after_write`; its first failure is a
+    FAILED refresh, except a failure to record the embedder spec, which raises.
     """
     if security_policy is not None and security_context is None:
         raise ValueError("security_context is required when security_policy is configured")
@@ -514,10 +498,13 @@ def refresh(
         report.fingerprint, report.files_seen = before.fingerprint, before.count
     # A missing folder is refused under the lane (`_refresh_locked`), where the refusal is written
     # safely; nothing outside the lane writes the state file (CCA BUG-004).
-    from recall.lite.atomic import artifact_in_force, configured_root
+    from recall.lite.atomic import configured_root
+    from recall.lite.upkeep import is_current
 
+    upkeep_env = refusal_env if rescue_env is None else rescue_env
+    # A malformed rescue setting refuses the refresh here, forced or not, before anything is indexed.
+    configured_root(store.tenant, upkeep_env)
     last = read_state(db).get("last_success") or {}
-    rescue_root = configured_root(store.tenant, refusal_env)
     if (
         not force
         and before is not None
@@ -528,16 +515,8 @@ def refresh(
         # on every run (CCA PERF-005).
         and last.get("corpus_version") == store.corpus_revision()
         and last.get("policy") == key
-        # A store upgraded with its memos in place, or a stating rule changed, has facts to record
-        # although no memo changed (`recall.stated_facts.stated_marker`).
-        and (marker := _stated_marker(store, resolved)) is not None
-        and last.get("stated") == marker
-        # A store upgraded from a release before the graph, or a rebuild a write raced, has no
-        # graph although no memo changed (CCA BUG-007).
-        and store.graph_current()
-        # A refresh run without the rescue's settings (a person's `recall lite refresh`) built no
-        # artifact, and with the rescue on every unscoped search refuses until one does.
-        and (rescue_root is None or artifact_in_force(store, rescue_root))
+        # Everything a write keeps current besides the corpus (`recall.lite.upkeep`).
+        and is_current(store, resolved, stated=last.get("stated"), env=upkeep_env)
     ):
         # Nothing is written: this path holds no lane, and rewriting the file here could put back
         # a `last_success` that a concurrent refresh has just replaced.
@@ -562,6 +541,7 @@ def refresh(
                 record_spec=record_spec,
                 record_profile=record_profile,
                 refusal_env=refusal_env,
+                rescue_env=rescue_env,
                 indexed_via=indexed_via,
             )
     except LiteWriterCoalesced:
@@ -594,8 +574,6 @@ def _refresh_locked(
     rescue_env: Mapping[str, str] | None = None,
     indexed_via: str = "folder_refresh",
 ) -> RefreshReport:
-    """`rescue_env`, when given, is the environment the atomic rescue artifact is built under in
-    place of `refusal_env` (setup's, which registers settings its own shell does not hold)."""
     from recall.cache import default_cache
     from recall.context import context_policy_for_profile
     from recall.embeddings import embedding_profile_id
@@ -666,65 +644,43 @@ def _refresh_locked(
                 report.skipped += stats.skipped
                 report.deleted += stats.deleted
                 report.forgotten += stats.forgotten
-        calibration = _calibrate(store, embedder, background_calibration, refusal_env)
     except Exception as exc:  # BROAD-CATCH: fail-open  # recorded in the state file and returned
         _log.warning("lite refresh of %s failed: %s", db, exc)
         _fail(report, exc)
         if isinstance(exc, PruneGuardTripped):
             # The guard's own advice names `recall index`; a lite user runs this command.
             report.reason += " To accept the deletions, run `recall lite refresh --allow-prune`."
-        # The failure may be the store's own (closed, corrupt, locked): counting it must not stop
-        # the failure from being recorded (CCA BUG-002).
-        with suppress(Exception):
-            report.chunks_total = store.count()
-        return _finish(db, roots, report, key_root=key_root)
-    # The facts the refreshed memos state about themselves, recorded once each; never raises
-    # (`recall.stated_facts`). Ledger writes do not move `_version()`, so this cannot re-trigger a
-    # refresh.
-    from recall.stated_facts import reconcile_stated_facts
+        return _failed(db, roots, report, store, key_root)
+    from recall.lite.upkeep import CALIBRATION, EMBEDDER_SPEC, after_write, stated_marker
 
-    stated = reconcile_stated_facts(store, roots=roots)
-    report.facts_stated, report.facts_malformed = stated.facts_stated, stated.facts_malformed
-    report.stated = stated.render()
-    if record_spec is not None:
-        # Under the write lane, with the re-embed it describes, so no other writer can rebind the
-        # store between them (CCA BUG-002): a later refresh with no flag resolves this embedder.
-        store.record_embedder_spec(
-            record_spec, profile=record_profile, model=str(embedder.name), dimension=int(embedder.dim)
-        )
-    from recall.lite.atomic import ensure_rescue_artifact
-
-    try:
-        # After the calibration it names and the bookkeeping of the write it describes, so a
-        # failed build cannot skip either; None while the rescue is off (`recall.lite.atomic`).
-        atomic = ensure_rescue_artifact(store, embedder, env=refusal_env if rescue_env is None else rescue_env)
-    except Exception as exc:  # BROAD-CATCH: fail-closed  # FAILED is not a success, so the next refresh builds again
-        _log.warning("atomic rescue build for %s failed: %s", db, exc)
-        _fail(report, exc, "atomic rescue: ")
-        # The failure may be the store's own, as above (CCA BUG-002).
-        with suppress(Exception):
-            report.chunks_total = store.count()
-        return _finish(db, roots, report, key_root=key_root)
-    try:
-        # The navigation graph (`recall.lite.graph`): any write above cleared it, so it is built
-        # here, where a refresh already pays for reading the corpus, rather than on the next read.
-        # Last, so a failed build skips none of the facts, the embedder binding or the rescue
-        # artifact above (CCA STAKES-001, the owner's decision of 2026-11-15).
-        if not store.graph_readiness().ready:
-            store.rebuild_semantic_graph()
-        with store.snapshot():
-            # Another writer can make the builder discard its projection. A current projection
-            # built by a concurrent refresh is also a valid winner.
-            if not store.graph_readiness().ready:
-                raise RuntimeError("the corpus changed while its semantic graph was built")
-            success_generation = store.lite_generation_id()
-            corpus_version = store.corpus_revision()
-    except Exception as exc:  # BROAD-CATCH: fail-closed  # FAILED is not a success, so the next refresh builds again
-        _log.warning("semantic graph build for %s failed: %s", db, exc)
-        _fail(report, exc, "semantic graph: ")
-        with suppress(Exception):
-            report.chunks_total = store.count()
-        return _finish(db, roots, report, key_root=key_root)
+    # Under the write lane, so the embedder spec is recorded with the re-embed it describes and no
+    # other writer can rebind the store between them (CCA BUG-002). Stated facts are ledger writes,
+    # which do not move `_version()`, so they cannot re-trigger a refresh.
+    upkeep = after_write(
+        store,
+        embedder,
+        env=refusal_env if rescue_env is None else rescue_env,
+        background_calibration=background_calibration,
+        roots=roots,
+        record_spec=record_spec,
+        record_profile=record_profile,
+        graph=True,
+    )
+    if upkeep.stated is not None:
+        stated = upkeep.stated
+        report.facts_stated, report.facts_malformed = stated.facts_stated, stated.facts_malformed
+        report.stated = stated.render()
+    if upkeep.failure is not None:
+        stage, error = upkeep.failure
+        if stage == EMBEDDER_SPEC:
+            raise error
+        # FAILED is not a success, so the next refresh runs every step again.
+        _log.warning("lite refresh of %s failed at %s: %s", db, stage, error)
+        _fail(report, error, "" if stage == CALIBRATION else f"{stage}: ")
+        return _failed(db, roots, report, store, key_root)
+    assert upkeep.calibration is not None  # every step ran, so `after_write` set it
+    calibration, atomic = upkeep.calibration, upkeep.atomic
+    success_generation, corpus_version = upkeep.generation_id, upkeep.corpus_version
     report.outcome = Outcome.REFRESHED
     report.reason = f"{current.count} file(s) checked in {time.monotonic() - started:.1f}s"
     report.calibration, report.calibration_reason = calibration.status.value, calibration.reason
@@ -743,8 +699,18 @@ def _refresh_locked(
         corpus_version=corpus_version,
         policy=policy_key(security_policy, security_context),
         key_root=key_root,
-        stated=_stated_marker(store, roots) if report.facts_stated >= 0 else None,
+        stated=stated_marker(store, roots) if report.facts_stated >= 0 else None,
     )
+
+
+def _failed(
+    db: Path, roots: list[Path], report: RefreshReport, store: LiteStore, key_root: Path | None
+) -> RefreshReport:
+    """Record a refresh `_fail` has marked FAILED. The failure may be the store's own (closed,
+    corrupt, locked): counting it must not stop the failure from being recorded (CCA BUG-002)."""
+    with suppress(Exception):
+        report.chunks_total = store.count()
+    return _finish(db, roots, report, key_root=key_root)
 
 
 @dataclass
