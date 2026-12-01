@@ -20,6 +20,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version
   serving and logs that it wants a rebuild; run `recall graph rebuild` per generation to drop the
   comment entities.
 
+* Query-aware `recall_evidence` skips ordinal neighbour lookups when the remaining neighbour
+  allowance cannot fit an evidence item, avoiding extra store reads.
+
 ## [0.17.0] (2026-11-29)
 
 RE-call 0.17.0 brings language models into RE-call in several places. Each is off by default and

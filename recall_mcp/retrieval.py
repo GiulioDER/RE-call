@@ -84,6 +84,9 @@ _JIRA_ISSUE_KEY = re.compile(r"(?<![\w/-])[A-Za-z][A-Za-z0-9]+-[0-9]+(?![\w/-])"
 #: that it lets `RECALL_PAGED_EVIDENCE=on` widen the depth for paged documents.
 DEFAULT_EVIDENCE_K = 5
 _QUERY_AWARE_ENCODING = "o200k_base"
+# Each of the 12 JSON keys contributes a letter token and a separate punctuation token
+# under o200k_base's pretokenization. Appending can replace at most the three final `"}]` bytes.
+_O200K_MIN_EVIDENCE_ITEM_TOKENS = 2 * 12 - 3
 # The chunks at ordinal plus and minus one: migration 0036 holds one chunk per (source, ordinal),
 # and `trusted_related` returns nearest first, so those two come before any chunk two away.
 _ORDINAL_NEIGHBOUR_FETCH = 2
@@ -1085,6 +1088,7 @@ def evidence_memory(
             max_items=limit,
             tokenizer=_query_aware_tokenizer(),
             neighbours=neighbours,
+            minimum_neighbour_tokens=_O200K_MIN_EVIDENCE_ITEM_TOKENS,
         )
         related_ids.update(hit.chunk.id for hit in neighbours_added)
         existing = {hit.chunk.id for hit in ranked_result.hits}

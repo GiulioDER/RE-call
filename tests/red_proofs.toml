@@ -138,9 +138,19 @@ id = "query-aware-reads-neighbours-past-the-allowance"
 label = "neighbours are read for every anchor after the neighbour allowance is spent"
 target = "recall/evidence.py"
 symbol = "build_query_aware_evidence_bundle"
-find = "if packet.full() or packet.used >= neighbour_limit:"
+find = "if packet.full() or neighbour_limit - packet.used < minimum_neighbour_tokens:"
 replace = "if packet.full():"
 tests = ["tests/test_query_aware_evidence.py::test_neighbour_lookups_stop_once_the_neighbour_allowance_is_spent"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "query-aware-reads-neighbours-with-unusable-remainder"
+label = "a positive token remainder triggers another ordinal lookup even when no item can fit"
+target = "recall/evidence.py"
+symbol = "build_query_aware_evidence_bundle"
+find = "if packet.full() or neighbour_limit - packet.used < minimum_neighbour_tokens:"
+replace = "if packet.full() or packet.used >= neighbour_limit:"
+tests = ["tests/test_query_aware_evidence.py::test_mcp_stops_neighbour_reads_with_one_token_left"]
 recorded = "2026-12-01"
 
 [[proof]]
