@@ -107,21 +107,45 @@ class _TokenCounter:
         return len(self.encode(text))
 
 
+@contextmanager
+def _tiktoken_cache_only(load: Any) -> Iterator[None]:
+    """Refuse tiktoken's download path while an encoding loads, leaving its cache reads intact.
+
+    tiktoken 0.14 offers no offline switch, and on a cache miss `tiktoken.load.read_file_cached`
+    fetches through `read_file`, which calls `requests.get` with no timeout: a stalled proxy then
+    blocks startup without bound (measured 2026-12-01).
+    """
+    read_file: Callable[[str], bytes] = load.read_file
+
+    def local_only(blobpath: str) -> bytes:
+        if "://" in blobpath:
+            raise FileNotFoundError(f"{blobpath} is not in the tiktoken cache")
+        return read_file(blobpath)
+
+    load.read_file = local_only
+    try:
+        yield
+    finally:
+        load.read_file = read_file
+
+
 @cache
 def _query_aware_tokenizer() -> Tokenizer:
     try:
         import tiktoken
+        from tiktoken import load
     except ImportError as exc:
         raise ValueError(
             "RECALL_QUERY_AWARE_EVIDENCE requires recall-rag[evidence-packing]"
         ) from exc
     try:
-        encoding = tiktoken.get_encoding(_QUERY_AWARE_ENCODING)
+        with _tiktoken_cache_only(load):
+            encoding = tiktoken.get_encoding(_QUERY_AWARE_ENCODING)
     except OSError as exc:
-        # A cold cache makes tiktoken download the file; requests' errors are OSErrors.
         raise ValueError(
-            f"RECALL_QUERY_AWARE_EVIDENCE could not load the {_QUERY_AWARE_ENCODING} tokenizer; "
-            f"prewarm it in the service's TIKTOKEN_CACHE_DIR ({exc})"
+            f"RECALL_QUERY_AWARE_EVIDENCE could not load the {_QUERY_AWARE_ENCODING} tokenizer "
+            f"from the service's TIKTOKEN_CACHE_DIR, and the server never downloads it; prewarm "
+            f"it there ({exc})"
         ) from exc
     return _TokenCounter(encoding.encode_ordinary)
 

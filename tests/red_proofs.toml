@@ -60,7 +60,17 @@ target = "recall_mcp/retrieval.py"
 symbol = "_query_aware_tokenizer"
 find = "except OSError as exc:"
 replace = "except ImportError as exc:"
-tests = ["tests/test_query_aware_evidence.py::test_tokenizer_download_failure_is_a_configuration_refusal"]
+tests = ["tests/test_query_aware_evidence.py::test_cold_tokenizer_cache_refuses_startup_without_a_request"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "query-aware-tokenizer-downloads-on-cache-miss"
+label = "a cold tokenizer cache sends startup to the network, where a stalled proxy blocks it without bound"
+target = "recall_mcp/retrieval.py"
+symbol = "_tiktoken_cache_only"
+find = 'if "://" in blobpath:'
+replace = "if False:"
+tests = ["tests/test_query_aware_evidence.py::test_cold_tokenizer_cache_refuses_startup_without_a_request"]
 recorded = "2026-12-01"
 
 [[proof]]
