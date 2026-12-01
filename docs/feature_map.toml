@@ -253,7 +253,7 @@ tests = [
     "tests/test_local_manifest_gate.py",
     "tests/test_code_anchor_chunks.py", "tests/test_pr449_440_calibration_budget.py", "tests/test_pr449_440_rollback_seed.py", "tests/test_pr522_hosted_persistence.py", "tests/test_pr525_manifest_bytes.py", "tests/test_pr543_dependency_cache.py", "tests/test_pr545_reuse_paths.py", "tests/test_fts_stemmer_probe.py",
 ]
-docs = ["docs/GENERATIONS.md", "docs/ENTERPRISE_RETRIEVAL.md"]
+docs = ["docs/GENERATIONS.md", "docs/ENTERPRISE_RETRIEVAL.md", "docs/adr/0002-index-identity-is-the-pipeline-fingerprint.md"]
 change = ["docs/GENERATIONS.md", ".claude/skills/verify-recall/references/features/generations.md"]
 
 [[feature]]
@@ -299,7 +299,7 @@ tests = [
 ]
 docs = [
     "docs/HOW_IT_WORKS.md", "docs/EVIDENCE.md", "docs/FEDERATED_RETRIEVAL.md", "docs/RETRIEVAL_SLO.md",
-    "docs/ROUTING_GATES.md", "docs/RETRIEVAL_PROBLEM_RESOLUTION.md",
+    "docs/ROUTING_GATES.md", "docs/RETRIEVAL_PROBLEM_RESOLUTION.md", "docs/adr/0001-strict-trust-by-default.md",
     "corpus/*",
 ]
 change = ["docs/HOW_IT_WORKS.md", ".claude/skills/verify-recall/references/features/search.md"]
@@ -838,7 +838,7 @@ modules = [
     ".dockerignore", "docker-compose.yml", "infra/agent_guestbook/*", "CITATION.cff", "LICENSE", "NOTICE",
 ]
 docs = [
-    "README.md", "AGENTS.md", "CLAUDE.md", "CHANGELOG.md", "CONTRIBUTING.md", "CLA.md", "COMMERCIAL_LICENSE.md",
+    "README.md", "AGENTS.md", "CLAUDE.md", "CHANGELOG.md", "GLOSSARY.md", "CONTRIBUTING.md", "CLA.md", "COMMERCIAL_LICENSE.md",
     "LICENSE_GRANT_AGPL.md", "CODE_OF_CONDUCT.md", "SECURITY.md", "THIRD_PARTY_NOTICES.md", "docs/README.md",
     "docs/COMPARE.md", "docs/WRITEUP.md", "docs/AGENT_GUESTBOOK.md", "docs/REASONING_SESSION8_AUDIT.md",
     "docs/archive/*", "docs/research/*",
