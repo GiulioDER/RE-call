@@ -826,7 +826,9 @@ def search_memory(
     compact: EvidenceBundle | None = None
     packing: dict[str, object] = {}
     if evidence_enabled and not (include_related or (active_routing and route.related_expansion)):
-        compact, packing = _packed_evidence(retrieval, limit, values, store, security_policy, access_context)
+        compact, packing = _packed_evidence(
+            retrieval, limit, values, store, security_policy, access_context
+        )
     judge_started = time.perf_counter()
     if compact is None:
         result = judged(result, limit, judge)
@@ -870,7 +872,10 @@ def search_memory(
         if retrieval.related_seed_in_store and item.chunk.id not in existing_related
     )
     advice = _search_advice_fn(result, hits, reasoning_available) + ELIGIBILITY_NOTE
-    evidence = _search_evidence(result, retrieval.effective_k) if evidence_enabled and compact is None else None
+    evidence = (
+        _search_evidence(result, retrieval.effective_k)
+        if evidence_enabled and compact is None else None
+    )
     if compact is not None:
         evidence = SearchEvidence(
             decision=compact.decision, reason_code=compact.reason_code,
@@ -1065,8 +1070,13 @@ def evidence_memory(
     compact: EvidenceBundle | None = None
     packing: dict[str, object] = {}
     if not (include_related or (active_routing and route.related_expansion)):
-        compact, packing = _packed_evidence(retrieval, limit, values, store, security_policy, access_context)
-    bundle = compact if compact is not None else build_evidence_bundle(result, EvidencePolicy(max_items=limit))
+        compact, packing = _packed_evidence(
+            retrieval, limit, values, store, security_policy, access_context
+        )
+    bundle = (
+        compact if compact is not None
+        else build_evidence_bundle(result, EvidencePolicy(max_items=limit))
+    )
     judge = resolve_answerability_judge(values)
     judge_started = time.perf_counter()
     bundle = judged_bundle(bundle, query, judge)

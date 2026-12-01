@@ -6,6 +6,7 @@ from starlette.testclient import TestClient
 from recall.rerank import NoOpReranker
 from recall_aml.app import create_app
 from recall_aml.config import HostedSettings
+from recall_aml.models import SearchItem
 from recall_aml.retrieval import HostedRetriever
 from recall_aml.service import HostedService
 from recall_aml.textual_compact import TextualCompactor, evidence_body
@@ -84,3 +85,77 @@ def test_textual_http_admission_and_fallback(monkeypatch, failure):
         for items in (ranked_items, fallback_items):
             assert all(item["session_id"] == "session" and item["created_at"] for item in items)
             assert len(evidence_body([item["content"] for item in items])) <= 8000
+
+
+def _text_items(count, width):
+    return [
+        SearchItem(id=f"i{index}", content=chr(97 + index % 26) * width, source="s",
+                   session_id="session", kind="raw", score=1.0 - index / 1000)
+        for index in range(count)
+    ]
+
+
+def test_pack_counts_each_item_once_when_the_cap_binds():
+    """Invariant: packing tokenizes each candidate once plus the chosen body, not one body per
+    candidate. Red proof: the pre-fix loop at recall_aml/textual_compact.py
+    (TextualCompactor.pack re-counting `evidence_body` of every trial) counted 653,560
+    characters here against the 60,000 bound; the fixed loop counts 28,116 and keeps the same
+    39 items (measured 2026-12-01 by calling pack directly on both versions)."""
+    counted = []
+
+    def count(body):
+        counted.append(len(body))
+        return len(body)
+
+    items = _text_items(100, 200)
+    kept = TextualCompactor(lambda q, d: [], count_tokens=count).pack(
+        "q", items, top_k=100, allow_rerank=False
+    )
+    assert len(evidence_body([item.content for item in kept])) <= 8000
+    assert [item.id for item in kept] == [item.id for item in items[: len(kept)]]
+    assert sum(counted) <= 3 * sum(len(item.content) for item in items)
+
+
+def test_pack_holds_the_cap_when_joined_counts_exceed_the_estimate():
+    """Invariant: the admitted body never exceeds the cap, even when joining bullets costs more
+    tokens than the per-item estimate. Red proof: deleting the exact recount loop in
+    TextualCompactor.pack admits 39 items whose body counts 9,436 and fails the cap assertion;
+    the fixed pack trims to 33 items counting 7,978 (measured 2026-12-01)."""
+
+    def count(body):
+        return len(body) + 40 * body.count("\n")
+
+    kept = TextualCompactor(lambda q, d: [], count_tokens=count).pack(
+        "q", _text_items(60, 200), top_k=60, allow_rerank=False
+    )
+    assert kept
+    assert count(evidence_body([item.content for item in kept])) <= 8000
+
+
+def test_admission_timeout_falls_back_to_original_rank(monkeypatch):
+    """Invariant: the shared admission client sends one bounded attempt, and a transport timeout
+    leaves packing on original rank. Red proof: in recall/rerank.py voyage_admission_client,
+    `timeout=VOYAGE_ADMISSION_SECONDS * 10` fails the first assertion with [12.5]
+    (measured 2026-12-01)."""
+    import requests
+
+    from recall.rerank import (
+        VOYAGE_ADMISSION_SECONDS, voyage_admission_client, voyage_admission_scores,
+    )
+
+    seen = []
+
+    def request(self, method, url, timeout=None, **_kwargs):
+        seen.append(timeout)
+        raise requests.exceptions.ReadTimeout("slow")
+
+    monkeypatch.setattr(requests.Session, "request", request)
+    client = voyage_admission_client("test-key")
+    compactor = TextualCompactor(
+        lambda query, documents: voyage_admission_scores(client, query, documents)[0],
+        count_tokens=len,
+    )
+    items = _text_items(5, 100)
+    kept = compactor.pack("q", items, top_k=3, allow_rerank=True)
+    assert seen == [VOYAGE_ADMISSION_SECONDS]
+    assert [item.id for item in kept] == [item.id for item in items[:3]]

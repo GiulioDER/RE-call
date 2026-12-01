@@ -4324,7 +4324,7 @@ requires-dist = [
     { name = "threadpoolctl", marker = "extra == 'dev'", specifier = ">=3.1" },
     { name = "threadpoolctl", marker = "extra == 'fastembed'", specifier = ">=3.1" },
     { name = "tiktoken", marker = "extra == 'dev'", specifier = "==0.14.0" },
-    { name = "tiktoken", marker = "extra == 'textual'", specifier = "==0.14.0" },
+    { name = "tiktoken", marker = "extra == 'textual'", specifier = "~=0.14.0" },
     { name = "tokenizers", marker = "extra == 'desktop'", specifier = ">=0.13,<1" },
     { name = "tokenizers", marker = "extra == 'fastembed'", specifier = ">=0.13,<1" },
     { name = "torch", marker = "extra == 'rerank'", specifier = ">=2.13,<3" },

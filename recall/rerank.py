@@ -12,6 +12,8 @@ from recall.types import ScoredChunk
 if TYPE_CHECKING:  # pragma: no cover - numpy arrives with the fastembed extra
     import numpy as np
 
+    from recall._voyage_http import Client
+
 
 @runtime_checkable
 class Reranker(Protocol):
@@ -126,6 +128,30 @@ def voyage_admission_order(results: list[tuple[int, float]], size: int) -> list[
     ) or len({index for index, _ in results}) != size:
         raise ValueError("invalid Voyage rerank permutation")
     return [index for index, _ in sorted(results, key=lambda item: (-item[1], item[0]))]
+
+
+#: The Textual admission stage of the MCP path and the hosted C10 variant (settled 2026-12-01).
+#: One definition, so the two paths cannot drift onto different models, caps or waits.
+VOYAGE_ADMISSION_MODEL = "rerank-3-lite"
+EVIDENCE_TOKEN_CAP = 8_000
+VOYAGE_ADMISSION_SECONDS = 1.25
+
+
+def voyage_admission_client(api_key: str | None) -> Client:
+    """A Voyage client bounded by the admission wait, with no connection retries."""
+    from recall._voyage_http import Client
+
+    return Client(api_key=api_key, timeout=VOYAGE_ADMISSION_SECONDS, connection_retries=0)
+
+
+def voyage_admission_scores(
+    client: Client, query: str, documents: list[str]
+) -> tuple[list[tuple[int, float]], int]:
+    """Score every document once, untruncated; returns (index, score) pairs and usage tokens."""
+    result = client.rerank(
+        query, documents, model=VOYAGE_ADMISSION_MODEL, top_k=len(documents), truncation=False,
+    )
+    return [(row.index, row.relevance_score) for row in result.results], result.total_tokens
 
 
 class VoyageReranker:

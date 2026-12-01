@@ -488,7 +488,11 @@ the ordinary projection is returned without the cap, and `details.textual_packin
 For `recall_search` the stage also requires search evidence to be on. Voyage can choose which whole
 passages fit, and the result presents those passages in retrieval order with their original
 citations. Under `explain=true`, `details.textual_packing` reports the stage outcome, candidate and
-item counts, timing and provider usage. The search tool's citable IDs use the same selection
+item counts, timing and provider usage. Its `status` is `no_selection_needed` (voyage mode, no limit
+binds), `original` (original mode, or one candidate when a limit binds), `egress_denied` or
+`unavailable` (nothing was sent to Voyage), `voyage` (Voyage ordered admission) or `fallback` (the
+request was sent and failed, timed out or returned an invalid ranking). Every status but `voyage`
+admits in retrieval order. The search tool's citable IDs use the same selection
 policy as the evidence tool's items at the same effective depth and item limit.
 
 `recall_search` and `recall_evidence` carry `atomic_rescue_skipped`, an empty string unless

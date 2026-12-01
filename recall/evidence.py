@@ -433,7 +433,6 @@ def render_compact_evidence_prompt(bundle: EvidenceBundle) -> tuple[str, str]:
     return SYSTEM_PROMPT, f"{EVIDENCE_OPEN}{_encode(data)}{EVIDENCE_CLOSE}"
 
 
-
 def admit_evidence(
     bundle: EvidenceBundle,
     *,
@@ -442,22 +441,43 @@ def admit_evidence(
     count_tokens: Callable[[str], int],
     priority: Sequence[int] | None = None,
 ) -> EvidenceBundle:
-    """Select whole items under the canonical user-message cap, retaining retrieval order."""
+    """Select whole items under the canonical user-message cap, retaining retrieval order.
+
+    Args:
+        priority: the order in which item indexes are offered for admission; retrieval order
+            when None. It decides membership only: the result keeps retrieval order.
+        max_items: admission stops once this many items are kept.
+
+    Each item is counted once and admitted while the running estimate fits; the chosen message
+    is then counted exactly, and the lowest priority item is dropped until it fits, so the cap
+    always holds. A bundle that is not ``answer`` is returned unchanged. An empty selection
+    abstains with ``evidence_budget_exhausted``, and any dropped item resets ``query_support``.
+    """
     if bundle.decision != "answer":
         return bundle
     order = range(len(bundle.items)) if priority is None else priority
+    estimate = count_tokens(_user_message(bundle.query, ()))
     kept: list[int] = []
     for index in order:
-        trial = sorted([*kept, index])
-        items = tuple(bundle.items[i] for i in trial)
-        if count_tokens(_user_message(bundle.query, items)) <= max_tokens:
-            kept = trial
+        # One separator joins each further item to the evidence array.
+        cost = count_tokens(_encode(_item_payload(bundle.items[index]))) + (1 if kept else 0)
+        if estimate + cost <= max_tokens:
+            kept.append(index)
+            estimate += cost
             if len(kept) == max_items:
                 break
-    selected = tuple(bundle.items[i] for i in kept)
+
+    def chosen() -> tuple[EvidenceItem, ...]:
+        return tuple(bundle.items[i] for i in sorted(kept))
+
+    while kept and count_tokens(_user_message(bundle.query, chosen())) > max_tokens:
+        kept.pop()
+    selected = chosen()
     allowed_ids = {item.chunk_id for item in selected}
     return replace(
-        bundle, items=selected, cards=tuple(card for card in bundle.cards if card.chunk_id in allowed_ids),
+        bundle,
+        items=selected,
+        cards=tuple(card for card in bundle.cards if card.chunk_id in allowed_ids),
         decision="answer" if selected else "abstain",
         reason_code=None if selected else "evidence_budget_exhausted",
         query_support=bundle.query_support if selected == bundle.items else QuerySupport(),

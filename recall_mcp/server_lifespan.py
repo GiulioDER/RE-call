@@ -43,6 +43,7 @@ from recall_mcp.settings import (
     reset_runtime_settings,
     unserved_atomic_rescue_tenants,
 )
+from recall_mcp.textual_evidence import textual_packing_warnings
 from recall_mcp.factories import make_embedder
 from recall_mcp.retrieval import startup_retrieval_profile
 from recall.profiles import RetrievalProfile
@@ -359,15 +360,16 @@ def _make_lifespan(
                 )
             if enterprise and token_registry is None:
                 raise RuntimeError("enterprise control plane requires authenticated tenant routing")
-            unserved = unserved_atomic_rescue_tenants(
-                runtime_env, (tenant,) if token_registry is None else token_registry.tenants
-            )
+            served = (tenant,) if token_registry is None else token_registry.tenants
+            unserved = unserved_atomic_rescue_tenants(runtime_env, served)
             if unserved:
                 _log.warning(
                     "RECALL_ATOMIC_RESCUE_MODE_BY_TENANT names tenant(s) this server does not "
                     "serve, which keep no override: %s",
                     ", ".join(unserved),
                 )
+            for message in textual_packing_warnings(runtime_env, served):
+                _log.warning("%s", message)
             if token_registry is None:
                 # Pooled + timed out: a server shares this store across concurrent tool calls,
                 # and one connection would serialise them however many threads are available.

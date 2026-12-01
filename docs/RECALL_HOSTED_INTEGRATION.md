@@ -357,6 +357,8 @@ up to 100 text items. Enable it only for corpora approved to share eligible evid
 
 Search uses `rerank-3-lite` to decide admission under an 8,000-token `o200k_base` evidence cap and
 honors `top_k`. It returns admitted items with their existing retrieval order, scores and metadata.
+Items repeating an earlier id are dropped. A response holding any non-text item keeps the
+multimodal contract and returns the first `top_k` items without the cap.
 Startup needs the `o200k_base` data in `TIKTOKEN_CACHE_DIR` or network access to obtain it.
 The rerank waits at most 1.25 seconds with no connection retries. Errors, invalid provider results,
 insufficient time and any enabled forget mode use original-rank packing. Set

@@ -62,7 +62,7 @@ Cross package edges: 499
 |---:|---|
 | 59 | `recall_mcp.service` |
 | 32 | `recall.cli_commands.index_search` |
-| 31 | `recall_mcp.server_lifespan` |
+| 32 | `recall_mcp.server_lifespan` |
 | 28 | `recall_mcp.server` |
 | 27 | `recall.generations` |
 | 27 | `recall_mcp.lifecycle` |
@@ -854,7 +854,7 @@ They are observations, not automatic failures.
 | `recall.records_files` | 5 | 44 |
 | `recall.related` | 10 | 150 |
 | `recall.repair_checks` | 1 | 1 |
-| `recall.rerank` | 5 | 17 |
+| `recall.rerank` | 6 | 17 |
 | `recall.retrieval_plan` | 1 | 1 |
 | `recall.retrieval_slo` | 0 | 0 |
 | `recall.retriever` | 8 | 43 |
@@ -996,7 +996,7 @@ They are observations, not automatic failures.
 | `recall_mcp.server_common` | 11 | 175 |
 | `recall_mcp.server_facts` | 6 | 178 |
 | `recall_mcp.server_ingest` | 21 | 214 |
-| `recall_mcp.server_lifespan` | 31 | 187 |
+| `recall_mcp.server_lifespan` | 32 | 187 |
 | `recall_mcp.server_memory_admin` | 17 | 178 |
 | `recall_mcp.server_reasoning` | 25 | 214 |
 | `recall_mcp.server_search` | 18 | 182 |

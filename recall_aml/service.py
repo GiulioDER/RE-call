@@ -2194,7 +2194,9 @@ class HostedService:
             components["atomic_rescue"] = True
         if self._behavior.textual_compact:
             components["textual_compact"] = True
-            components["textual_voyage_reranker"] = self._textual_rerank and self.forget_mode == "off"
+            components["textual_voyage_reranker"] = (
+                self._textual_rerank and self.forget_mode == "off"
+            )
         return components
 
     def _atomic_rescue_binding(

@@ -166,7 +166,7 @@ mcp = [
 # pip-audit reports against older versions (2026-11-06). Pillow decodes user-supplied images here.
 voyage = ["voyageai>=0.2.2", "requests>=2.33", "pillow>=13"]
 # Exact evidence accounting for the opt-in hosted Textual variant.
-textual = ["tiktoken==0.14.0"]
+textual = ["tiktoken~=0.14.0"]
 # Operators enabling the generation-bound atomic rescue artifact install this extra explicitly.
 # NumPy is also a core dependency now (LiteStore); it stays listed here so the extra states what
 # atomic rescue needs on its own.
