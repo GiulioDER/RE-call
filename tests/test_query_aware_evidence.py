@@ -160,26 +160,44 @@ def test_query_aware_switch_reads_blank_as_off_and_refuses_other_words() -> None
         query_aware_evidence_enabled({"RECALL_QUERY_AWARE_EVIDENCE": "yes"})
 
 
-def test_tokenizer_download_failure_is_a_configuration_refusal(monkeypatch) -> None:
-    """DEPLOY-002: a tokenizer that cannot be fetched refuses startup with a ValueError.
+def test_cold_tokenizer_cache_refuses_startup_without_a_request(monkeypatch, tmp_path) -> None:
+    """A cold tokenizer cache refuses startup at once, naming TIKTOKEN_CACHE_DIR, and sends nothing.
 
-    red_proofs.toml#query-aware-tokenizer-download-error-escapes
+    Invariant: loading the query-aware tokenizer never reaches the network. tiktoken downloads
+    o200k_base on a cache miss through ``requests.get`` with no timeout, so a proxy that accepts and
+    never answers blocked startup past a 300 s cap (measured 2026-12-01). Only that transport is
+    replaced here; tiktoken's registry, cache lookup and loader are real.
+
+    Red proof, 2026-12-01, against master 385eb9d37 (``tiktoken.get_encoding`` called directly):
+    failed at ``assert requested == []`` with the o200k_base URL requested, while the ValueError
+    assertion passed, since the stand-in transport raises a connection error. Ledger rows
+    red_proofs.toml#query-aware-tokenizer-downloads-on-cache-miss (the URL guard in
+    ``_tiktoken_cache_only``) and #query-aware-tokenizer-download-error-escapes (the OSError
+    conversion in ``_query_aware_tokenizer``).
     """
-    import sys
-
     import pytest
+    import requests
+    import tiktoken.load
+    import tiktoken.registry
 
-    def offline(_name: str):
-        raise ConnectionError("network unreachable")
+    requested: list[str] = []
 
-    monkeypatch.setitem(sys.modules, "tiktoken", SimpleNamespace(get_encoding=offline))
+    def stalled(url: str, *args, **kwargs):
+        requested.append(url)
+        raise requests.exceptions.ConnectTimeout(f"stand-in for a stalled proxy: {url}")
+
+    monkeypatch.setattr(requests, "get", stalled)
+    monkeypatch.setattr(tiktoken.registry, "ENCODINGS", {})
+    monkeypatch.setenv("TIKTOKEN_CACHE_DIR", str(tmp_path))
+    read_file = tiktoken.load.read_file
     retrieval._query_aware_tokenizer.cache_clear()
     try:
-        with pytest.raises(Exception) as caught:
+        with pytest.raises(ValueError, match="TIKTOKEN_CACHE_DIR"):
             retrieval._query_aware_tokenizer()
-        assert isinstance(caught.value, ValueError) and "TIKTOKEN_CACHE_DIR" in str(caught.value)
     finally:
         retrieval._query_aware_tokenizer.cache_clear()
+    assert requested == []
+    assert tiktoken.load.read_file is read_file
 
 
 def test_query_aware_audit_counts_only_the_pool_it_packed(monkeypatch) -> None:

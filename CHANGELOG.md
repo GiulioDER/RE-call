@@ -34,6 +34,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version
 * Query-aware `recall_evidence` skips ordinal neighbour lookups when the remaining neighbour
   allowance cannot fit an evidence item, avoiding extra store reads.
 
+* With `RECALL_QUERY_AWARE_EVIDENCE=on`, MCP startup loads the `o200k_base` tokenizer from
+  tiktoken's cache only. On a cold cache tiktoken downloaded it with no timeout, so a proxy that
+  accepted the connection and never answered blocked startup without bound. A cold cache now
+  refuses startup at once with an error naming `TIKTOKEN_CACHE_DIR`; prewarm that directory as
+  `docs/PRODUCTION.md` describes.
+
 ## [0.17.0] (2026-11-29)
 
 RE-call 0.17.0 brings language models into RE-call in several places. Each is off by default and

@@ -314,11 +314,12 @@ applying and memories served as `ok` can correctly come back `superseded`.
 
 Install the `recall-rag[mcp,evidence-packing]` extra and set
 `RECALL_QUERY_AWARE_EVIDENCE=on` on an MCP deployment to enable this policy for
-`recall_evidence`. The process loads the `o200k_base` tokenizer at startup, and a cold cache
-makes tiktoken download it. Set `TIKTOKEN_CACHE_DIR` to a persistent directory in the service's
+`recall_evidence`. The process loads the `o200k_base` tokenizer from tiktoken's cache at startup
+and never downloads it, so a cold cache refuses startup at once with an error naming
+`TIKTOKEN_CACHE_DIR`. Set `TIKTOKEN_CACHE_DIR` to a persistent directory in the service's
 environment and prewarm it there during provisioning, with the same value, using
-`python -c "import tiktoken; tiktoken.get_encoding('o200k_base')"`. Without it tiktoken caches
-under the system temporary directory, and a failed download refuses startup. Setting
+`python -c "import tiktoken; tiktoken.get_encoding('o200k_base')"`. Without it tiktoken looks
+under the system temporary directory, which a reboot may clear. Setting
 `RECALL_QUERY_AWARE_EVIDENCE=off` restores ranked prefix selection.
 
 The policy takes a ranked prefix up to
