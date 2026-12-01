@@ -11,7 +11,7 @@ A client calls the hosted service's HTTP API; see `docs/RECALL_HOSTED_INTEGRATIO
 Run from the checkout root; the block exits 0 when the feature works.
 
 ```verify
-python -m pytest -q tests/test_aml_hosted_preflight.py tests/test_aml_delete_configuration.py tests/test_aml_promotion_gate.py
+python -m pytest -q tests/test_aml_hosted_preflight.py tests/test_aml_delete_configuration.py tests/test_aml_promotion_gate.py tests/test_aml_textual_compact.py
 ```
 
 ## Evidence

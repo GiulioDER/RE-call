@@ -39,6 +39,7 @@ from recall_aml.search_deadline import DeadlineEmbedder
 from recall_aml.readiness import verify_model_readiness
 from recall_aml.service import HostedService, reranker_switch
 from recall_aml.storage import PgHostedRepository
+from recall_aml.textual_compact import TextualCompactor
 from recall_aml.multimodal import MultimodalEmbedder, VoyageMultimodalEmbedder
 from recall_aml.variants import HostedVariant, variant
 
@@ -256,6 +257,10 @@ def build_app(settings: HostedSettings | None = None) -> Any:
             specialist_retrievers=specialist_retrievers,
             image_text_extractor=build_image_text_extractor(settings, behavior),
             rerank_model=selected_rerank_model,
+            textual_compactor=(
+                TextualCompactor.from_voyage(settings.voyage_api_key)
+                if behavior.textual_compact else None
+            ),
             model_clients_ready=all(
                 readiness[name]
                 for name in ("embedder_ready",)

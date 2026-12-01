@@ -433,6 +433,37 @@ def render_compact_evidence_prompt(bundle: EvidenceBundle) -> tuple[str, str]:
     return SYSTEM_PROMPT, f"{EVIDENCE_OPEN}{_encode(data)}{EVIDENCE_CLOSE}"
 
 
+
+def admit_evidence(
+    bundle: EvidenceBundle,
+    *,
+    max_items: int,
+    max_tokens: int,
+    count_tokens: Callable[[str], int],
+    priority: Sequence[int] | None = None,
+) -> EvidenceBundle:
+    """Select whole items under the canonical user-message cap, retaining retrieval order."""
+    if bundle.decision != "answer":
+        return bundle
+    order = range(len(bundle.items)) if priority is None else priority
+    kept: list[int] = []
+    for index in order:
+        trial = sorted([*kept, index])
+        items = tuple(bundle.items[i] for i in trial)
+        if count_tokens(_user_message(bundle.query, items)) <= max_tokens:
+            kept = trial
+            if len(kept) == max_items:
+                break
+    selected = tuple(bundle.items[i] for i in kept)
+    allowed_ids = {item.chunk_id for item in selected}
+    return replace(
+        bundle, items=selected, cards=tuple(card for card in bundle.cards if card.chunk_id in allowed_ids),
+        decision="answer" if selected else "abstain",
+        reason_code=None if selected else "evidence_budget_exhausted",
+        query_support=bundle.query_support if selected == bundle.items else QuerySupport(),
+    )
+
+
 def build_evidence_bundle(
     result: TrustedResult, policy: EvidencePolicy = EvidencePolicy()
 ) -> EvidenceBundle:

@@ -347,6 +347,23 @@ skips the code route. Both Full 2 runs use the `content` gate, which covers ever
 code-like items and phrases alone, and the `v2` rendering, which keeps week expressions relative to
 an anchor date. Nothing stored, embedded, or ranked changes.
 
+### Compact Textual Search
+
+For a dedicated, text-only hosted corpus, install `recall[voyage,textual]` alongside your hosted
+runtime and start with `RECALL_AML_VARIANT=C10_textual_voyage_compact`. Ingest into a fresh store
+with this variant so the persisted raw rows retain per-message speaker and time. Oversize messages
+use normal hosted raw message segmentation. The variant uses Voyage Code-4 and BM25 to retrieve
+up to 100 text items. Enable it only for corpora approved to share eligible evidence with Voyage.
+
+Search uses `rerank-3-lite` to decide admission under an 8,000-token `o200k_base` evidence cap and
+honors `top_k`. It returns admitted items with their existing retrieval order, scores and metadata.
+Startup needs the `o200k_base` data in `TIKTOKEN_CACHE_DIR` or network access to obtain it.
+The rerank waits at most 1.25 seconds with no connection retries. Errors, invalid provider results,
+insufficient time and any enabled forget mode use original-rank packing. Set
+`RECALL_AML_TEXTUAL_VOYAGE_RERANKER=0` to use the same compact path without sending evidence to the
+reranker. `/version` reports both Textual components when the variant is active. The ordinary
+hosted rerank switch does not apply to this variant.
+
 ### Variants that served no AML run
 
 With `RECALL_AML_VARIANT` unset the service runs `A4_pack_7000` (`DEFAULT_VARIANT` in

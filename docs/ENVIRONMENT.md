@@ -607,3 +607,21 @@ RECALL_SHADOW_QWEN_MODEL_PATH=
 # Enables database backed tenant generation routing and fail closed readiness.
 RECALL_ENTERPRISE_CONTROL_PLANE=0
 ```
+
+## Hosted Textual packing
+
+`RECALL_AML_TEXTUAL_VOYAGE_RERANKER=0` disables the Voyage admission step of
+`RECALL_AML_VARIANT=C10_textual_voyage_compact`. The selected variant normally enables that step and
+uses original-rank packing as a fallback. See [hosted Textual Search](RECALL_HOSTED_INTEGRATION.md#compact-textual-search).
+
+## MCP compact evidence
+
+Set `RECALL_TEXTUAL_EVIDENCE_PACKING=voyage` and `RECALL_TEXTUAL_EVIDENCE_TENANT` to the exact tenant
+approved for this feature. The default `off` mode preserves the ordinary projection.
+Install `recall[mcp,voyage,textual]` and provide an `o200k_base` tokenizer cache at startup.
+Voyage mode requires `VOYAGE_API_KEY` and `RECALL_SOURCE_POLICY_FILE`.
+
+The optional admission stage sends the query and candidate texts to Voyage only for a fresh,
+certified, single-tenant retrieval when the principal allows egress and all candidate sources are
+classified public by the active source policy. It runs only when a count or token limit binds.
+Set the mode to `original` for the same compact projection without the rerank request.

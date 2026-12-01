@@ -161,6 +161,7 @@ class HostedVariant:
     #: What ``RECALL_ATOMIC_RESCUE_MODE`` and ``RECALL_ATOMIC_RESCUE_PLACEMENT`` mean when unset.
     atomic_rescue_default_mode: str = "off"
     atomic_rescue_default_placement: str = "dense"
+    textual_compact: bool = False
 
 
 ATTRIBUTION_VARIANTS = (
@@ -323,6 +324,21 @@ SPECIALIST_VARIANTS = (
         atomic_rescue_default_placement="fused",
     ),
 )
+TEXTUAL_VARIANTS = (
+    HostedVariant(
+        "C10_textual_voyage_compact",
+        True,
+        False,
+        False,
+        False,
+        False,
+        None,
+        textual_compact=True,
+        embedding_profile="voyage-code-4-v1",
+        canonical_bm25=True,
+        exact_dense=True,
+    ),
+)
 CLEAN_RERANK_VARIANTS = (
     HostedVariant("B0_raw", True, False, False, False, False, None),
     HostedVariant("B1_raw_rerank", True, False, False, True, False, None),
@@ -439,6 +455,7 @@ VARIANTS = (
     + CODING_MATRIX_VARIANTS
     + CODE4_OFFICIAL_VARIANTS
     + SPECIALIST_VARIANTS
+    + TEXTUAL_VARIANTS
     + CLEAN_RERANK_VARIANTS
     + CODE_AWARE_VARIANTS
     + ANCHOR_COMPILER_VARIANTS

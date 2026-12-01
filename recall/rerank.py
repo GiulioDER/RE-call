@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 import threading
 from contextlib import nullcontext
 from pathlib import Path
@@ -112,6 +113,19 @@ class CrossEncoderReranker:
 #: Voyage's cross-encoder. Named here rather than inlined so the wizard, the docs and
 #: `reranker_from_name` cannot drift apart on which model "voyage" means.
 DEFAULT_VOYAGE_RERANK_MODEL = "rerank-2.5"
+
+
+def voyage_admission_order(results: list[tuple[int, float]], size: int) -> list[int]:
+    """Accept only a complete finite ranking and break score ties by original rank."""
+    if len(results) != size or any(
+        type(index) is not int
+        or not 0 <= index < size
+        or isinstance(score, bool)
+        or not math.isfinite(score)
+        for index, score in results
+    ) or len({index for index, _ in results}) != size:
+        raise ValueError("invalid Voyage rerank permutation")
+    return [index for index, _ in sorted(results, key=lambda item: (-item[1], item[0]))]
 
 
 class VoyageReranker:

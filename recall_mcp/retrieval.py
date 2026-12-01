@@ -50,6 +50,7 @@ from recall_mcp.models import (
 )
 from recall_mcp.evidence_cards import register_evidence_cards
 from recall_mcp.jira_native import ISSUE_REFERENCE, native_jira_related
+from recall_mcp.textual_evidence import compact_textual_evidence
 from recall.decision_ledger import DecisionLedger
 from recall.observability import METRICS, get_logger
 from recall.paged_evidence import PagedDepthDecision, decide_depth, paged_evidence_enabled
@@ -603,6 +604,25 @@ def _search_evidence_limit(effective_k: int) -> int:
     return max(1, min(effective_k, MAX_SEARCH_K))
 
 
+def _packed_evidence(
+    retrieval: _Retrieval,
+    limit: int,
+    env: Mapping[str, str],
+    store: PgVectorStore,
+    security: SourceSecurityPolicy | None,
+    access: AccessContext | None,
+) -> tuple[EvidenceBundle | None, dict[str, object]]:
+    budget = retrieval.profile.enforced_budget_ms
+    remaining = float("inf") if budget is None else (
+        (budget + retrieval.admission_wait_ms) / 1000
+        - (time.perf_counter() - retrieval.request_started)
+    )
+    return compact_textual_evidence(
+        retrieval.result, limit, env=env, store_tenant=getattr(store, "tenant", None),
+        security=security, access=access, remaining_seconds=remaining,
+    )
+
+
 def _search_evidence(result: TrustedResult, effective_k: int) -> SearchEvidence:
     """The citable part of `recall_evidence`'s bundle, from the trusted result search already has.
 
@@ -802,8 +822,20 @@ def search_memory(
     # The verdict describes the passages the response cites; with search evidence off it cites
     # none, so nothing is sent. A bad judge setting is still refused at startup (`settings.py`).
     judge = resolve_answerability_judge(values) if evidence_enabled else None
+    limit = _search_evidence_limit(retrieval.effective_k)
+    compact: EvidenceBundle | None = None
+    packing: dict[str, object] = {}
+    if evidence_enabled and not (include_related or (active_routing and route.related_expansion)):
+        compact, packing = _packed_evidence(retrieval, limit, values, store, security_policy, access_context)
     judge_started = time.perf_counter()
-    result = judged(result, _search_evidence_limit(retrieval.effective_k), judge)
+    if compact is None:
+        result = judged(result, limit, judge)
+    else:
+        compact = judged_bundle(compact, query, judge)
+        result = replace(
+            result, query_support=compact.query_support,
+            query_support_chunk_ids=tuple(item.chunk_id for item in compact.items),
+        )
     judge_ms = None if judge is None else (time.perf_counter() - judge_started) * 1000.0
     hits = [_search_hit_model_fn(hit, include_scores=True) for hit in result.hits]
     related_items: list[SearchHit] = []
@@ -838,7 +870,12 @@ def search_memory(
         if retrieval.related_seed_in_store and item.chunk.id not in existing_related
     )
     advice = _search_advice_fn(result, hits, reasoning_available) + ELIGIBILITY_NOTE
-    evidence = _search_evidence(result, retrieval.effective_k) if evidence_enabled else None
+    evidence = _search_evidence(result, retrieval.effective_k) if evidence_enabled and compact is None else None
+    if compact is not None:
+        evidence = SearchEvidence(
+            decision=compact.decision, reason_code=compact.reason_code,
+            citable=[item.chunk_id for item in compact.items],
+        )
     historical = _historical_evidence(result, retrieval.effective_k) if evidence_enabled else None
     if evidence is not None and evidence.decision == "answer":
         advice += SEARCH_EVIDENCE_NOTE
@@ -861,12 +898,13 @@ def search_memory(
             expansion_mode=route.expansion_mode,
             candidate_pool_size=result.diagnostics.candidate_pool_size,
             stage_names=tuple(sorted(result.diagnostics.stage_ms)),
-            selection_reason="retrieval_order_preserved",
+            selection_reason="compact_evidence" if packing else "retrieval_order_preserved",
             trust_reason=None if not result.abstained else result.reason,
             abstention_reason=result.reason if result.abstained else None,
             generation_id=result.generation_id or "legacy",
             # Counts only, never corpus text or identifiers; see `memory_audit`.
-            details={"memory_audit": memory_audit(result.hits)},
+            details={"memory_audit": memory_audit(result.hits),
+                     **({"textual_packing": packing} if packing else {})},
         ).as_dict()
     return SearchResult(
         query=query,
@@ -1024,7 +1062,11 @@ def evidence_memory(
             related_diagnostics.append(f"rejected_related:{related_result.rejected_count}")
         except ValueError as exc:
             related_diagnostics.append(f"related_refused:{type(exc).__name__}")
-    bundle = build_evidence_bundle(result, EvidencePolicy(max_items=limit))
+    compact: EvidenceBundle | None = None
+    packing: dict[str, object] = {}
+    if not (include_related or (active_routing and route.related_expansion)):
+        compact, packing = _packed_evidence(retrieval, limit, values, store, security_policy, access_context)
+    bundle = compact if compact is not None else build_evidence_bundle(result, EvidencePolicy(max_items=limit))
     judge = resolve_answerability_judge(values)
     judge_started = time.perf_counter()
     bundle = judged_bundle(bundle, query, judge)
@@ -1045,7 +1087,7 @@ def evidence_memory(
             expansion_mode=route.expansion_mode,
             candidate_pool_size=result.diagnostics.candidate_pool_size,
             stage_names=tuple(sorted(result.diagnostics.stage_ms)),
-            selection_reason="evidence_bundle_prefix",
+            selection_reason="compact_evidence" if packing else "evidence_bundle_prefix",
             trust_reason=None if not bundle.trust_state else bundle.trust_state,
             abstention_reason=bundle.reason_code,
             related_seed_chunk_id=(related_result.seed_chunk_id if related_result else None),
@@ -1055,6 +1097,7 @@ def evidence_memory(
             # candidates when expansion ran, so `context.selection_ratio` is the share of that
             # pool the evidence boundary admitted.
             details={
+                **({"textual_packing": packing} if packing else {}),
                 "memory_audit": memory_audit(
                     result.hits, context_chunk_ids=[item.chunk_id for item in bundle.items]
                 ),

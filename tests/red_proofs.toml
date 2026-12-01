@@ -2,6 +2,48 @@
 # under it. `python scripts/red_proof_ledger.py check` validates it; `run` re-runs the rows.
 # Schema and rules: docs/RED_PROOF_LEDGER_DESIGN.md.
 
+# recall_aml/textual_compact.py
+
+[[proof]]
+id = "core-voyage-admission"
+label = "original rank overrides Voyage admission inside the trusted bundle"
+target = "recall/evidence.py"
+symbol = "admit_evidence"
+find = "order = range(len(bundle.items)) if priority is None else priority"
+replace = "order = range(len(bundle.items))"
+tests = ["tests/test_evidence_textual_compact.py::test_compact_evidence_uses_same_admission_in_both_tools[voyage]"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "core-voyage-egress"
+label = "trusted retrieval sends texts without public classification and egress permission"
+target = "recall_mcp/textual_evidence.py"
+symbol = "compact_textual_evidence"
+find = "if not _can_send(result, security, access):"
+replace = "if False:"
+tests = ["tests/test_evidence_textual_compact.py::test_compact_evidence_requires_egress_and_public_classification"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "core-voyage-fallback"
+label = "provider failure returns a different rank instead of the original evidence"
+target = "recall_mcp/textual_evidence.py"
+symbol = "compact_textual_evidence"
+find = 'status = "fallback"'
+replace = "status = \"fallback\"\n                order = list(reversed(range(len(candidates.items))))"
+tests = ["tests/test_evidence_textual_compact.py::test_compact_evidence_uses_same_admission_in_both_tools[provider-rejected]"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "textual-admission"
+label = "original rank overrides Voyage admission priority"
+target = "recall_aml/textual_compact.py"
+symbol = "TextualCompactor.pack"
+find = "for index in order:"
+replace = "for index in range(len(unique)):"
+tests = ["tests/test_aml_textual_compact.py::test_textual_http_admission_and_fallback"]
+recorded = "2026-12-01"
+
 # scripts/red_proof/rows.py
 
 [[proof]]
