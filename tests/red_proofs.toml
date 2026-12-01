@@ -2057,3 +2057,13 @@ find = "make_parent(lock)"
 replace = "lock.parent.mkdir(exist_ok=True)"
 tests = ["tests/test_contract_commands.py::test_new_creates_owner_only_state_dir_on_posix"]
 recorded = "2026-12-01"
+
+[[proof]]
+id = "contract-new-completed-scaffold"
+label = "the map rejects a completed scaffold because its prose mentions the placeholder label"
+target = "tools/feature_map.py"
+symbol = "_has_placeholder"
+find = "value.startswith(PLACEHOLDER_PREFIX)"
+replace = "PLACEHOLDER_PREFIX in value"
+tests = ["tests/test_contract_commands.py::test_map_check_accepts_a_completed_scaffold"]
+recorded = "2026-12-01"

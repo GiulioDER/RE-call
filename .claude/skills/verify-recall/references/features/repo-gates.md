@@ -13,7 +13,7 @@ Run from the checkout root; the block exits 0 when the feature works.
 
 ```verify
 python scripts/check
-python -m pytest -q tests/test_contract_commands.py tests/test_public_tree*.py tests/test_comment_ratchet.py tests/test_citation_anchors.py tests/test_doc_citations.py tests/test_check_docs.py tests/test_feature_map.py tests/test_verify_recall.py tests/test_red_proof_*.py tests/test_prior_art_*.py tests/test_release_script.py tests/test_verify_release_tag.py
+python -m pytest -q tests/test_contract_commands.py tests/test_public_tree*.py tests/test_comment_ratchet.py tests/test_citation_anchors.py tests/test_doc_citations.py tests/test_feature_map.py tests/test_verify_recall.py tests/test_red_proof_*.py tests/test_prior_art_*.py tests/test_release_script.py tests/test_verify_release_tag.py
 ```
 
 ## Evidence

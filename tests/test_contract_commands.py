@@ -83,6 +83,38 @@ def test_new_writes_stubs_the_map_check_refuses_until_filled(tmp_path: Path, cap
     assert all(line.startswith(("ping", INDEX)) for line in found), found
 
 
+def test_map_check_accepts_a_completed_scaffold(tmp_path: Path) -> None:
+    """red_proofs.toml#contract-new-completed-scaffold"""
+    root = _tooled(tmp_path)
+    assert new.main(["command", "ping"], root) == 0
+    index = root / INDEX
+    verify = index.with_name("ping.md")
+    verify.write_text('# Ping\n\n```verify\npython -c "import recall.ping"\n```\n', encoding="utf-8")
+    index.write_text(index.read_text(encoding="utf-8").replace("FILL IN: its name.", "Ping."), encoding="utf-8")
+    (root / "recall/ping.py").touch()
+    (root / "tests/test_ping.py").touch()
+    (root / "docs/PING.md").write_text("# Ping\n", encoding="utf-8")
+    cli = root / "recall/cli.py"
+    cli.write_text(cli.read_text(encoding="utf-8").replace('{"index"}', '{"index", "ping"}'), encoding="utf-8")
+
+    source = root / fmap.SOURCE
+    existing, heading, _ = source.read_text(encoding="utf-8").rpartition('[[feature]]\nid = "ping"\n')
+    assert heading
+    source.write_text(existing + heading + f'''area = "Read path"
+name = "Ping"
+summary = "Explain why the FILL IN: label marks a scaffold."
+kind = "command"
+verify = "{verify.relative_to(root).as_posix()}"
+cli = ["ping"]
+modules = ["recall/ping.py"]
+tests = ["tests/test_ping.py"]
+docs = ["docs/PING.md"]
+change = ["docs/PING.md"]
+''', encoding="utf-8")
+
+    assert _problems(root) == []
+
+
 def test_new_refuses_an_unknown_kind_and_a_taken_id(tmp_path: Path) -> None:
     root = _tooled(tmp_path)
     before = (root / fmap.SOURCE).read_text(encoding="utf-8")
