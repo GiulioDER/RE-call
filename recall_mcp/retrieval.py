@@ -101,7 +101,15 @@ def _query_aware_tokenizer() -> Tokenizer:
         raise ValueError(
             "RECALL_QUERY_AWARE_EVIDENCE requires recall-rag[evidence-packing]"
         ) from exc
-    return _TokenCounter(tiktoken.get_encoding("o200k_base").encode_ordinary)
+    try:
+        encoding = tiktoken.get_encoding("o200k_base")
+    except OSError as exc:
+        # A cold cache makes tiktoken download the file; requests' errors are OSErrors.
+        raise ValueError(
+            "RECALL_QUERY_AWARE_EVIDENCE could not load the o200k_base tokenizer; prewarm it "
+            f"in the service's TIKTOKEN_CACHE_DIR ({exc})"
+        ) from exc
+    return _TokenCounter(encoding.encode_ordinary)
 
 
 @dataclass(frozen=True)
@@ -1080,11 +1088,10 @@ def evidence_memory(
             tokenizer=_query_aware_tokenizer(),
             neighbours=neighbours,
         )
-        if neighbours_added:
-            related_ids.update(hit.chunk.id for hit in neighbours_added)
-            existing = {hit.chunk.id for hit in result.hits}
-            new_hits = [hit for hit in neighbours_added if hit.chunk.id not in existing]
-            result = replace(result, hits=result.hits + new_hits)
+        related_ids.update(hit.chunk.id for hit in neighbours_added)
+        existing = {hit.chunk.id for hit in ranked_result.hits}
+        new_hits = [hit for hit in neighbours_added if hit.chunk.id not in existing]
+        result = replace(ranked_result, hits=ranked_result.hits + new_hits)
     else:
         bundle = build_evidence_bundle(result, EvidencePolicy(max_items=limit))
     judge = resolve_answerability_judge(values)
@@ -1114,7 +1121,8 @@ def evidence_memory(
             related_relation=(related_result.relation if related_result else None),
             generation_id=bundle.index_generation,
             # Audited over the pool the bundle was selected from, which includes the related
-            # candidates when expansion ran, so `context.selection_ratio` is the share of that
+            # candidates when expansion ran (query-aware packing selects from the ranked hits and
+            # their ordinal neighbours only), so `context.selection_ratio` is the share of that
             # pool the evidence boundary admitted.
             details={
                 "memory_audit": memory_audit(

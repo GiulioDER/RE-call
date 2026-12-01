@@ -405,7 +405,15 @@ def jira_link_follow_enabled(value: str | None) -> bool:
 
 
 def query_aware_evidence_enabled(source: Mapping[str, str]) -> bool:
-    return _bool(source, "RECALL_QUERY_AWARE_EVIDENCE", False)
+    """Parse `RECALL_QUERY_AWARE_EVIDENCE`; unset, empty or blank means off, else on or off.
+
+    The one parser: startup validation calls it too, so a value the server starts with can never
+    be refused per request.
+    """
+    selected = (source.get("RECALL_QUERY_AWARE_EVIDENCE") or "").strip().casefold() or "off"
+    if selected not in {"off", "on"}:
+        raise ValueError("RECALL_QUERY_AWARE_EVIDENCE must be off or on")
+    return selected == "on"
 
 
 def _validate_runtime_options(source: Mapping[str, str]) -> None:

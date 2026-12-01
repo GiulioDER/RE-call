@@ -502,6 +502,8 @@ def build_query_aware_evidence_bundle(
         if hit.verdict == "ok":
             ranked_by_id.setdefault(hit.chunk.id, hit)
     ranked = list(ranked_by_id.values())
+    if not ranked:
+        return build_evidence_bundle(result, policy), ()
     packet: list[TrustedHit] = []
     chosen: set[str] = set()
     fragments: list[str] = []

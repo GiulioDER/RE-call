@@ -314,9 +314,11 @@ applying and memories served as `ok` can correctly come back `superseded`.
 
 Install the `recall-rag[mcp,evidence-packing]` extra and set
 `RECALL_QUERY_AWARE_EVIDENCE=on` on an MCP deployment to enable this policy for
-`recall_evidence`. The process loads the `o200k_base` tokenizer at startup. For a service
-without network access, prewarm it in the service's `TIKTOKEN_CACHE_DIR` during provisioning
-with `python -c "import tiktoken; tiktoken.get_encoding('o200k_base')"`. Setting
+`recall_evidence`. The process loads the `o200k_base` tokenizer at startup, and a cold cache
+makes tiktoken download it. Set `TIKTOKEN_CACHE_DIR` to a persistent directory in the service's
+environment and prewarm it there during provisioning, with the same value, using
+`python -c "import tiktoken; tiktoken.get_encoding('o200k_base')"`. Without it tiktoken caches
+under the system temporary directory, and a failed download refuses startup. Setting
 `RECALL_QUERY_AWARE_EVIDENCE=off` restores ranked prefix selection.
 
 The policy takes a ranked prefix up to
@@ -332,6 +334,8 @@ query-linked words absent from the selected passages in that same source. The ca
 tokens covers the serialized evidence array, including citation metadata and JSON escaping. The
 request's item cap and the retrieval profile's depth still apply. If the first ranked passage
 exceeds the anchor allocation, ranked passages can still fill the packet up to the final cap.
+Related expansion (`include_related`, or related expansion under active routing) is still
+returned in `related_items`, but it is not packed into the evidence while this policy is on.
 
 Use `recall_evidence(explain=true)` to check for
 `selection_reason: query_aware_evidence`. Compare request latency and complete evidence
