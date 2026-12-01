@@ -319,12 +319,17 @@ without network access, prewarm it in the service's `TIKTOKEN_CACHE_DIR` during 
 with `python -c "import tiktoken; tiktoken.get_encoding('o200k_base')"`. Setting
 `RECALL_QUERY_AWARE_EVIDENCE=off` restores ranked prefix selection.
 
-The policy takes a ranked prefix up to 4,000 tokens, protects up to 3,000 more tokens of
-ranked passages, and offers up to 1,000 tokens to independently trusted passages at the
+The policy takes a ranked prefix up to
+4,000<!--@ citation-pending: source constant _ANCHOR_TOKENS in recall/evidence.py --> tokens,
+protects up to 3,000<!--@ citation-pending: source constant _PROTECTED_TOKENS in recall/evidence.py -->
+more tokens of ranked passages, and offers up to
+1,000<!--@ citation-pending: source constant _NEIGHBOUR_TOKENS in recall/evidence.py -->
+tokens to independently trusted passages at the
 immediate predecessor and successor ordinals of each anchor. An ordinal is a stored chunk
 position within its source. Backfill uses remaining space for ranked passages, rewarding
-query-linked words absent from the selected passages in that same source. The 8,000-token cap
-covers the serialized evidence array, including citation metadata and JSON escaping. The
+query-linked words absent from the selected passages in that same source. The cap of
+8,000<!--@ citation-pending: source constant _EVIDENCE_TOKENS in recall/evidence.py -->
+tokens covers the serialized evidence array, including citation metadata and JSON escaping. The
 request's item cap and the retrieval profile's depth still apply. If the first ranked passage
 exceeds the anchor allocation, ranked passages can still fill the packet up to the final cap.
 
