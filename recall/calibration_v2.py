@@ -115,25 +115,6 @@ def canonical_query_set(
     return value, canonical_sha256(list(value))
 
 
-class QuerySetChanged(CalibrationBindingError):
-    """A stored labelled query set no longer canonicalises to the digest its calibration records."""
-
-
-def stored_query_set(
-    rows: Sequence[Mapping[str, Any]], expected_digest: str
-) -> tuple[dict[str, Any], ...]:
-    """The labelled questions a calibration was fitted on, refused when they were edited since.
-
-    The check both stores' carry-forward make before re-scoring, so the evidence cannot change
-    between the fit and the re-verification. Raises `QuerySetChanged`, or `CalibrationBindingError`
-    for rows that do not canonicalise at all.
-    """
-    labels, digest = canonical_query_set(rows)
-    if digest != expected_digest:
-        raise QuerySetChanged("stored labelled query set no longer matches its digest")
-    return labels
-
-
 def require_distinct_scored_queries(labels: Sequence[Mapping[str, Any]]) -> None:
     """Refuse a labelled set that repeats a query the scorer would score twice.
 
@@ -1441,3 +1422,22 @@ class CalibrationRepository:
             )
             self._audit(conn, "calibration_imported_legacy_unbound", calibration_id, None)
         return calibration_id
+
+
+class QuerySetChanged(CalibrationBindingError):
+    """A stored labelled query set no longer canonicalises to the digest its calibration records."""
+
+
+def stored_query_set(
+    rows: Sequence[Mapping[str, Any]], expected_digest: str
+) -> tuple[dict[str, Any], ...]:
+    """The labelled questions a calibration was fitted on, refused when they were edited since.
+
+    The check both stores' carry-forward make before re-scoring, so the evidence cannot change
+    between the fit and the re-verification. Raises `QuerySetChanged`, or `CalibrationBindingError`
+    for rows that do not canonicalise at all.
+    """
+    labels, digest = canonical_query_set(rows)
+    if digest != expected_digest:
+        raise QuerySetChanged("stored labelled query set no longer matches its digest")
+    return labels
