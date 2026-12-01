@@ -2,7 +2,8 @@
 
 Owner decision 2026-11-15: the rescue is on when RE-call is first installed. Under an active rescue
 a generation without its artifact refuses every unscoped search (`recall.trust`), so every path
-that makes a generation serve must build first (`recall.generation_rescue`).
+that makes a generation serve builds first (`recall.generation_promotion`), and a certified
+promotion or rollback refuses a generation whose artifact is missing (`GenerationManager.promote`).
 
 Red proofs (RP-n below), each a deliberate mutation of the production line named, run against the
 test named, then reverted. The DB tests ran red in CI on DO NOT MERGE commits: RP-11, RP-13 and
@@ -36,16 +37,22 @@ from tests.test_wizard_pipeline import (
 # ------------------------------------------------------------------------------------- the wizard
 
 
-def test_the_rescue_is_built_after_publish_and_before_promote(tmp_path: Path) -> None:
-    """RP-1: `run_corpus` calling `rescue` after `manager.promote` made this fail on the order."""
+def test_the_rescue_is_built_after_publish_and_before_promote(tmp_path: Path, monkeypatch) -> None:
+    """The build precedes the promotion.
+
+    Red proof: red_proofs.toml#promotion-promotes-without-building
+    """
+    import recall.generation_rescue as generation_rescue
     from recall.wizard.corpora import docs_corpus
     from recall.wizard.pipeline import run_corpus
 
     recorder = _Recorder()
 
-    def rescue(generation_id: str) -> str:
+    def rescue(dsn: str, tenant: str, generation_id: str, make_embedder: object, **_: object) -> str:
         recorder.note("rescue")
         return f"built for {generation_id}"
+
+    monkeypatch.setattr(generation_rescue, "ensure_for_promotion", rescue)
 
     outcome = run_corpus(
         docs_corpus(_corpus(tmp_path, files=45)),
@@ -53,24 +60,28 @@ def test_the_rescue_is_built_after_publish_and_before_promote(tmp_path: Path) ->
         calibrations=_FakeCalibrations(recorder),
         embedder=_FakeEmbedder(),
         corpus_version="2026-01-01",
-        rescue=rescue,
     )
 
     assert recorder.calls == ["create", "build", "validate", "calibrate", "publish", "rescue", "promote"]
     assert outcome.atomic == "built for gen_test" and "rescue" in outcome.steps
 
 
-def test_a_failed_rescue_build_refuses_the_promotion_and_reclaims(tmp_path: Path) -> None:
-    """RP-2: the `except` around `rescue` swallowing the error (no re-raise) made this fail: the
-    generation was promoted. Promoted without its artifact it refuses every unscoped search."""
+def test_a_failed_rescue_build_refuses_the_promotion_and_reclaims(tmp_path: Path, monkeypatch) -> None:
+    """Promoted without its artifact a generation refuses every unscoped search.
+
+    Red proof: red_proofs.toml#promotion-refuses-nothing-without-building
+    """
+    import recall.generation_rescue as generation_rescue
     from recall.wizard.corpora import docs_corpus
     from recall.wizard.pipeline import run_corpus
 
     recorder = _Recorder()
     manager = _FakeManager(recorder)
 
-    def rescue(generation_id: str) -> str:
+    def rescue(*args: object, **kwargs: object) -> str:
         raise AtomicRescueArtifactError("no room")
+
+    monkeypatch.setattr(generation_rescue, "ensure_for_promotion", rescue)
 
     with pytest.raises(AtomicRescueArtifactError):
         run_corpus(
@@ -79,23 +90,25 @@ def test_a_failed_rescue_build_refuses_the_promotion_and_reclaims(tmp_path: Path
             calibrations=_FakeCalibrations(recorder),
             embedder=_FakeEmbedder(),
             corpus_version="2026-01-01",
-            rescue=rescue,
         )
 
     assert "promote" not in recorder.calls
     assert manager.abandoned and "rescue" in manager.abandoned[0]
 
 
-def test_an_uncertified_generation_builds_no_rescue(tmp_path: Path) -> None:
+def test_an_uncertified_generation_builds_no_rescue(tmp_path: Path, monkeypatch) -> None:
     """Nothing serves it, and the builder refuses a generation without a certified calibration."""
+    import recall.generation_rescue as generation_rescue
     from recall.wizard.corpora import docs_corpus
     from recall.wizard.pipeline import run_corpus
 
     recorder = _Recorder()
 
-    def rescue(generation_id: str) -> str:
+    def rescue(*args: object, **kwargs: object) -> str:
         recorder.note("rescue")
         return "built"
+
+    monkeypatch.setattr(generation_rescue, "ensure_for_promotion", rescue)
 
     outcome = run_corpus(
         docs_corpus(_corpus(tmp_path, files=45)),
@@ -103,7 +116,6 @@ def test_an_uncertified_generation_builds_no_rescue(tmp_path: Path) -> None:
         calibrations=_FakeCalibrations(recorder, certified=False),
         embedder=_FakeEmbedder(),
         corpus_version="2026-01-01",
-        rescue=rescue,
     )
 
     assert "rescue" not in recorder.calls and outcome.atomic == ""
@@ -340,8 +352,10 @@ def test_a_docker_service_serves_with_the_rescue_off() -> None:
 
 class _CliManager:
     calls: list[str] = []
+    certification_required = True
 
     def __init__(self, dsn: str, tenant: str, **_: object) -> None:
+        self.dsn, self.tenant_id, self.rescue_env = dsn, tenant, {}
         self.last_stated_facts = 0
 
     def promote(self, generation_id: str, *, unsafe_development: bool = False) -> None:
@@ -382,8 +396,11 @@ def _args(command: str, **values: object) -> argparse.Namespace:
 def test_the_cli_builds_before_it_serves_and_refuses_when_it_cannot(
     monkeypatch, command: str, values: dict[str, object], target: str
 ) -> None:
-    """RP-8: deleting the `_rescue_before_serving` call in the promote branch (and, separately, the
-    rollback branch) made the matching case fail: the generation went live without its artifact."""
+    """The generation must not go live without its artifact.
+
+    Red proof: red_proofs.toml#promotion-refuses-nothing-without-building
+    Red proof: red_proofs.toml#rollback-restores-without-building
+    """
     import recall.generation_rescue as rescue
     import recall.generations as generations
     from recall.cli_commands.generation_cmd import _cmd_generation
@@ -640,6 +657,95 @@ def test_a_recalibrated_generation_gets_a_new_artifact(rescue_tenant, tmp_path: 
 
     assert report.startswith(f"atomic rescue: built for {generation_id}"), report
     assert _search(tenant, embedder, tmp_path).trust_state == "trusted"
+
+
+def _serving_manager(tenant: str, env: dict[str, str]):
+    """A manager that serves `tenant` under production, so promotion requires certification."""
+    from recall.generations import GenerationManager
+
+    return GenerationManager(
+        TEST_DSN, tenant, actor="pytest", environment="test", serving_environment="production", rescue_env=env
+    )
+
+
+@requires_db
+def test_a_certified_promotion_without_its_rescue_artifact_is_refused(rescue_tenant, tmp_path: Path) -> None:
+    """The precondition is `promote`'s own: a caller that skips `recall.generation_promotion` and
+    promotes directly is refused while the artifact is missing, and served once it is built.
+
+    Red proof: red_proofs.toml#promote-serves-without-rescue-artifact.
+    """
+    from recall.generation_rescue import build_artifact
+    from recall.generation_types import NoActiveGeneration, UnsafePromotion
+    from tests.test_calibration_carry_forward import _CarryEmbedder
+
+    tenant, builder = rescue_tenant
+    embedder = _CarryEmbedder()
+    generation_id = _certified_ready(builder, embedder)
+    manager = _serving_manager(tenant, {"RECALL_ATOMIC_RESCUE_MODE": "active", ROOT_ENV: str(tmp_path)})
+
+    with pytest.raises(UnsafePromotion, match="is missing"):
+        manager.promote(generation_id)
+    with pytest.raises(NoActiveGeneration):
+        manager.active_generation_id()
+
+    build_artifact(TEST_DSN, tenant, generation_id, embedder, tmp_path)
+    manager.promote(generation_id)
+    assert manager.active_generation_id() == generation_id
+
+
+@requires_db
+def test_a_certified_promotion_under_skip_needs_no_artifact(rescue_tenant, tmp_path: Path) -> None:
+    """Under RECALL_ATOMIC_RESCUE_WHEN_MISSING=skip a missing artifact answers without the rescue,
+    so the check does not refuse. Red proof: red_proofs.toml#promote-check-ignores-skip."""
+    from recall.generation_types import UnsafePromotion
+    from tests.test_calibration_carry_forward import _CarryEmbedder
+
+    tenant, builder = rescue_tenant
+    generation_id = _certified_ready(builder, _CarryEmbedder())
+    manager = _serving_manager(
+        tenant,
+        {"RECALL_ATOMIC_RESCUE_MODE": "active", ROOT_ENV: str(tmp_path), "RECALL_ATOMIC_RESCUE_WHEN_MISSING": "skip"},
+    )
+
+    refused = ""
+    try:
+        manager.promote(generation_id)
+    except UnsafePromotion as exc:
+        refused = str(exc)
+
+    assert refused == "", "under skip a missing artifact must not refuse the promotion"
+    assert manager.active_generation_id() == generation_id
+
+
+@requires_db
+def test_a_certified_rollback_to_a_generation_without_its_artifact_is_refused(rescue_tenant, tmp_path: Path) -> None:
+    """Rolling back puts a generation back into service, so it meets the promotion's precondition.
+
+    Red proof: red_proofs.toml#rollback-serves-without-rescue-artifact.
+    """
+    import shutil
+
+    from recall.generation_rescue import build_artifact, generation_artifact_dirs
+    from recall.generation_types import UnsafePromotion
+    from tests.test_calibration_carry_forward import _CarryEmbedder
+
+    tenant, builder = rescue_tenant
+    embedder = _CarryEmbedder()
+    first, second = (_certified_ready(builder, embedder, version) for version in ("v1", "v2"))
+    manager = _serving_manager(tenant, {"RECALL_ATOMIC_RESCUE_MODE": "active", ROOT_ENV: str(tmp_path)})
+    for generation_id in (first, second):
+        build_artifact(TEST_DSN, tenant, generation_id, embedder, tmp_path)
+        manager.promote(generation_id)
+    for directory in generation_artifact_dirs(tmp_path, first):
+        shutil.rmtree(directory)
+
+    with pytest.raises(UnsafePromotion, match="is missing"):
+        manager.rollback()
+    assert manager.active_generation_id() == second
+
+    build_artifact(TEST_DSN, tenant, first, embedder, tmp_path)
+    assert manager.rollback() == first
 
 
 @requires_db

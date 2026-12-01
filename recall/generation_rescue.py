@@ -7,11 +7,12 @@ before artifacts were keyed by calibration at `<generation_id>/` (`artifact_mani
 unless its lineage is the serving one, and refuses the search when it is missing. So in active mode
 a generation must have its artifact before it serves. Under RECALL_ATOMIC_RESCUE_WHEN_MISSING=skip
 (a desktop install) a missing artifact makes the search answer without the rescue instead, and the
-host server builds it (`recall_mcp.rescue_builder`). `ensure_for_promotion` is called before every certified
-promotion in this package (the wizard, `recall generation promote` and `rollback`, a certified
-desktop upload; a development-mode upload promotes without one) and raises when it cannot build,
-which refuses the promotion; `recall generation rescue` builds one by hand, which a recalibrated
-generation needs, since an artifact names the calibration it serves beside.
+host server builds it (`recall_mcp.rescue_builder`). `recall.generation_promotion` calls
+`ensure_for_promotion` before every promotion and rollback that can have an artifact, and it raises
+when it cannot build, which refuses the promotion; under `refuse` a certified promotion of a
+generation without its artifact is refused by `GenerationManager.promote` itself. `recall generation
+rescue` builds one by hand, which a recalibrated generation needs, since an artifact names the
+calibration it serves beside.
 
 The artifact is assembled as a lite store's is (`recall.lite.atomic`): the micro views of each chunk
 text are embedded once and kept in `<root>/micro-views.sqlite` (`recall.atomic_view_store`), keyed
@@ -96,9 +97,9 @@ def ensure_for_promotion(
     """
     from recall.compiled_graph.service import ensure_for_generation
 
-    # The CLI promotion and rollback, the wizard and desktop uploads pass here (an upload without
-    # required certification calls `ensure_for_generation` itself), so the compiled graph is built
-    # before the generation serves, whether or not the rescue is on.
+    # Every promotion that can have an artifact passes here (`recall.generation_promotion`; one
+    # that cannot calls `ensure_for_generation` itself), so the compiled graph is built before the
+    # generation serves, whether or not the rescue is on.
     compiled = ensure_for_generation(
         dsn, tenant, generation_id, make_embedder, os.environ if env is None else env
     )

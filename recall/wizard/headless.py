@@ -42,7 +42,7 @@ import importlib.util
 import json
 import os
 import textwrap
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import MISSING, dataclass, field, fields, replace
 from pathlib import Path
 from typing import Protocol
@@ -868,45 +868,32 @@ class _RealServices:
                 actor="recall-wizard",
                 environment="development",
                 serving_environment=spec.serving_environment,
+                rescue_env=_rescue_env(self.atomic_env),
             ),
             calibrations=CalibrationRepository(self.config.resolved_dsn, spec.tenant),
             embedder=self.embedder(),
             corpus_version=self.config.corpus_version,
             project=self.config.project,
             progress=progress,
-            rescue=self._rescue_builder(spec.tenant),
         )
 
-    def _rescue_builder(self, tenant: str) -> Callable[[str], str | None] | None:
-        """Build a certified generation's atomic rescue, and its compiled graph when that is on for
-        the tenant, under the settings its server gets."""
-        from recall.compiled_graph.service import compiled_graph_mode
-        from recall.lite.atomic import MODE_ENV
-
-        env = {**_rescue_base_env(), **self.atomic_env}
-        rescue_active = self.atomic_env.get(MODE_ENV, "").lower() == "active"
-        try:
-            graph_on = compiled_graph_mode(env, tenant) != "off"
-        except ValueError:
-            # A malformed mode is reported by the build itself, which never raises.
-            graph_on = True
-        if not rescue_active and not graph_on:
-            return None
-        if not rescue_active:
-            # Only the compiled graph: the rescue's own gate would read the process's mode from
-            # `env` and could refuse a rescue that `atomic_env` turned off.
-            from recall.compiled_graph.service import ensure_for_generation
-
-            def compile_only(generation_id: str) -> None:
-                # It never raises and logs its own failure; the promotion goes on either way.
-                ensure_for_generation(self.config.resolved_dsn, tenant, generation_id, self.embedder, env)
-
-            return compile_only
+    def _rescue_builder(self, tenant: str) -> Callable[[str], str | None]:
+        """Rebuild a reused generation's atomic rescue, and its compiled graph when that is on for
+        the tenant, under the settings its server gets; a promotion builds them itself."""
         from recall.generation_rescue import ensure_for_promotion
 
         return lambda generation_id: ensure_for_promotion(
-            self.config.resolved_dsn, tenant, generation_id, self.embedder, env=env
+            self.config.resolved_dsn, tenant, generation_id, self.embedder, env=_rescue_env(self.atomic_env)
         )
+
+
+def _rescue_env(atomic_env: Mapping[str, str]) -> dict[str, str]:
+    """The environment a generation's atomic rescue and compiled graph are built under: the
+    settings its server gets. The rescue mode is this run's alone, so one this process carries
+    cannot turn on a rescue that `atomic_env` left off, which would refuse for want of a root."""
+    from recall.lite.atomic import MODE_ENV
+
+    return {**_rescue_base_env(), **atomic_env, MODE_ENV: atomic_env.get(MODE_ENV, "off")}
 
 
 def _rescue_base_env() -> dict[str, str]:
@@ -1702,9 +1689,8 @@ def run_headless(
                     # Its `atomic` says what the earlier run built, under that run's root and mode,
                     # which the digest does not cover: built again under this run's (an artifact in
                     # force costs a lookup), so `_with_rescue` registers what holds now (CCA DAT-004).
-                    builder = wiring._rescue_builder(spec.tenant)
                     try:
-                        atomic = (builder(recorded.generation_id) or "") if builder else ""
+                        atomic = wiring._rescue_builder(spec.tenant)(recorded.generation_id) or ""
                     except Exception as exc:  # BROAD-CATCH: fail-closed
                         # The generation is already serving: dropped to `failures`, whatever the
                         # cause, it would lose its server. Served with the rescue pinned off instead,

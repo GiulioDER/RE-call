@@ -43,6 +43,18 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version
   8,000-token evidence budget. It presents selected turns in retrieval order and falls back to
   the same packing rule in original rank order if the provider is unavailable.
 
+### Changed
+
+* Promotion owns its atomic rescue precondition. Under an active rescue with
+  `RECALL_ATOMIC_RESCUE_WHEN_MISSING=refuse`, a certified `GenerationManager.promote` or `rollback`
+  refuses a generation whose artifact is missing, checked inside the promotion transaction, so
+  code that promotes directly can no longer make a generation serve that refuses every unscoped
+  search. `recall generation promote` and `rollback`, the wizard and an MCP upload now make one
+  call, `recall.generation_promotion`, which builds the compiled graph and the artifact before the
+  transaction. A development-mode promotion now builds the artifact only for a generation with a
+  certified calibration: from the CLI, one without is promoted instead of refused, and a
+  development upload of one with a certified calibration now builds it.
+
 ### Fixed
 
 * The general knowledge hook's hourly state cleanup runs once per hour on Windows too. Its

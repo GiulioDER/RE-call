@@ -2258,3 +2258,96 @@ find = "if 0 <= now - float(saved[1]) < PRUNE_INTERVAL_SECONDS:"
 replace = "if 0 <= now - stamp.stat().st_mtime < PRUNE_INTERVAL_SECONDS:"
 tests = ["tests/test_general_knowledge_cca_regressions.py::test_cleanup_throttle_ignores_a_stamp_mtime_ahead_of_the_clock"]
 recorded = "2026-12-01"
+
+[[proof]]
+id = "development-promotion-skips-a-buildable-rescue"
+label = "a development promotion of a generation with a certified calibration builds no rescue"
+target = "recall/generation_promotion.py"
+symbol = "_prepare"
+find = 'if manager.certification_required or manager.calibration_status_for(generation_id) == "certified":'
+replace = "if manager.certification_required:"
+tests = [
+    "tests/test_generation_promotion.py::test_a_development_promotion_builds_the_rescue_only_for_a_certified_generation[certified-expected_builds0-built]",
+]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "promotion-promotes-without-building"
+label = "a promotion goes ahead without building the rescue first"
+target = "recall/generation_promotion.py"
+symbol = "promote"
+find = "built = _prepare(manager, generation_id, make_embedder)"
+replace = 'built = ""'
+tests = [
+    "tests/test_generation_rescue.py::test_the_rescue_is_built_after_publish_and_before_promote",
+    "tests/test_generation_promotion.py::test_a_certified_promotion_builds_the_rescue_before_it_promotes",
+]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "promotion-refuses-nothing-without-building"
+label = "a rescue that cannot be built no longer refuses the promotion"
+target = "recall/generation_promotion.py"
+symbol = "promote"
+find = "built = _prepare(manager, generation_id, make_embedder)"
+replace = 'built = ""'
+expect = "did-not-raise"
+tests = [
+    "tests/test_generation_rescue.py::test_a_failed_rescue_build_refuses_the_promotion_and_reclaims",
+    "tests/test_generation_rescue.py::test_the_cli_builds_before_it_serves_and_refuses_when_it_cannot[promote-values0-gen_new]",
+]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "rollback-restores-without-building"
+label = "a rollback restores its target without building the rescue first"
+target = "recall/generation_promotion.py"
+symbol = "rollback"
+find = "built = _prepare(manager, target, make_embedder)"
+replace = 'built = ""'
+expect = "did-not-raise"
+tests = [
+    "tests/test_generation_rescue.py::test_the_cli_builds_before_it_serves_and_refuses_when_it_cannot[rollback-values1-gen_previous]",
+]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "promote-serves-without-rescue-artifact"
+label = "a certified promotion serves a generation whose rescue artifact is missing"
+target = "recall/generations.py"
+symbol = "GenerationManager.promote"
+find = "self._require_rescue_artifact(conn, generation_id)"
+replace = "None"
+expect = "did-not-raise"
+tests = [
+    "tests/test_generation_rescue.py::test_a_certified_promotion_without_its_rescue_artifact_is_refused",
+]
+db = true
+recorded = "2026-12-01"
+
+[[proof]]
+id = "rollback-serves-without-rescue-artifact"
+label = "a certified rollback restores a generation whose rescue artifact is missing"
+target = "recall/generations.py"
+symbol = "GenerationManager.rollback"
+find = "self._require_rescue_artifact(conn, previous)"
+replace = "None"
+expect = "did-not-raise"
+tests = [
+    "tests/test_generation_rescue.py::test_a_certified_rollback_to_a_generation_without_its_artifact_is_refused",
+]
+db = true
+recorded = "2026-12-01"
+
+[[proof]]
+id = "promote-check-ignores-skip"
+label = "the artifact check refuses a promotion under skip, where a missing artifact still serves"
+target = "recall/generations.py"
+symbol = "GenerationManager._require_rescue_artifact"
+find = ' or atomic_rescue_when_missing(env) == "skip"'
+replace = ""
+tests = [
+    "tests/test_generation_rescue.py::test_a_certified_promotion_under_skip_needs_no_artifact",
+]
+db = true
+recorded = "2026-12-01"

@@ -441,12 +441,16 @@ class GenerationManager:
         environment: str | None = None,
         serving_environment: str | None = None,
         fact_write_env: Mapping[str, str] | None = None,
+        rescue_env: Mapping[str, str] | None = None,
     ) -> None:
         if not tenant_id.strip():
             raise ValueError("tenant_id must be non-empty")
         self._dsn = dsn
         self.tenant_id = tenant_id
         self.actor = actor
+        # Where promotion reads the atomic rescue settings: an MCP caller passes its runtime
+        # environment, the server's own configuration; None is the process environment.
+        self._rescue_env = rescue_env
         # Where a promote or rollback reads RECALL_FACT_WRITE_DSN when it records stated facts: an
         # MCP caller passes its runtime environment, which holds secrets os.environ does not (CCA
         # ENV-001); None is the process environment.
@@ -481,6 +485,15 @@ class GenerationManager:
     @property
     def certification_required(self) -> bool:
         return self.serving_environment == "production"
+
+    @property
+    def dsn(self) -> str:
+        return self._dsn
+
+    @property
+    def rescue_env(self) -> Mapping[str, str]:
+        """The environment the atomic rescue mode, root and missing-artifact policy are read from."""
+        return os.environ if self._rescue_env is None else self._rescue_env
 
     @contextmanager
     def _connect(self) -> Iterator[psycopg.Connection]:
@@ -1900,6 +1913,44 @@ class GenerationManager:
                 f"{resolution.status.value}; run `recall calibration calibrate`"
             )
 
+    def _require_rescue_artifact(self, conn: psycopg.Connection, generation_id: str) -> None:
+        """Refuse to make `generation_id` serve without the atomic rescue artifact it needs.
+
+        Under an active rescue with RECALL_ATOMIC_RESCUE_WHEN_MISSING=refuse, every unscoped search
+        on a generation without its artifact refuses (`recall.trust`). The artifact is built
+        outside this transaction (`recall.generation_promotion`); here its manifest is only looked for. Under
+        `skip` a missing artifact answers without the rescue, so none is required.
+        """
+        from recall.atomic_rescue import AtomicRescueArtifactError, atomic_rescue_when_missing
+        from recall.calibration_v2 import CalibrationRepository, CalibrationStatus
+        from recall.generation_rescue import artifact_manifest
+        from recall.lite.atomic import ROOT_ENV, configured_root, rescue_active
+
+        env = self.rescue_env
+        if not rescue_active(self.tenant_id, env) or atomic_rescue_when_missing(env) == "skip":
+            return
+        refused = f"generation {generation_id} cannot serve tenant {self.tenant_id!r} under its active atomic rescue"
+        root = configured_root(self.tenant_id, env)
+        if root is None:
+            raise UnsafePromotion(f"{refused}: {ROOT_ENV} is not set, so it has no artifact")
+        resolution = CalibrationRepository(self._dsn, self.tenant_id, actor=self.actor).resolve_within(
+            conn, generation_id
+        )
+        if resolution.status is not CalibrationStatus.CERTIFIED or resolution.artifact is None:
+            raise UnsafePromotion(
+                f"{refused}: its calibration is {resolution.status.value}, so no artifact can serve it"
+            )
+        try:
+            manifest = artifact_manifest(root, generation_id, resolution.artifact.calibration_id)
+        except AtomicRescueArtifactError as exc:
+            raise UnsafePromotion(f"{refused}: {exc}") from exc
+        if not manifest.is_file():
+            raise UnsafePromotion(
+                f"{refused}: its artifact {manifest} is missing. Build it with "
+                f"`recall --tenant {self.tenant_id} generation rescue {generation_id}`, or promote "
+                "through `recall.generation_promotion`, which builds it first"
+            )
+
     def _validate(self, generation_id: str) -> ValidationResult:
         with self._connect() as conn, conn.transaction():
             current = self._require_generation(conn, generation_id, lock=True)
@@ -2102,6 +2153,7 @@ class GenerationManager:
                 )
             if self.certification_required:
                 self.require_certified_for_production(generation_id, conn=conn)
+                self._require_rescue_artifact(conn, generation_id)
             active = str(state[0]) if state and state[0] else None
             # The incoming generation must never serve without the claims its omitted memos
             # keep retired. An append failure rolls back the publication with these records.
@@ -2179,9 +2231,9 @@ class GenerationManager:
     ) -> str:
         """Restore the previous generation; with `expected_target`, only if it is still that one.
 
-        The CLI builds the target's atomic rescue artifact before it calls this, outside the lock,
-        and a promote landing meanwhile moves the previous pointer to a generation nothing built
-        for; `expected_target` turns that into a refusal (`recall.generation_rescue`).
+        `recall.generation_promotion.rollback` builds the target's atomic rescue artifact before it calls this,
+        outside the lock, and a promote landing meanwhile moves the previous pointer to a generation
+        nothing built for; `expected_target` turns that into a refusal.
         """
         with self._connect() as conn, conn.transaction():
             state = self._lock_tenant_state(conn)
@@ -2199,6 +2251,8 @@ class GenerationManager:
                 raise InvalidGenerationTransition(
                     f"rollback target is {target.state.value}, expected retired or ready"
                 )
+            if self.certification_required:
+                self._require_rescue_artifact(conn, previous)
             status = self.calibration_status_for(previous, conn=conn)
             if active:
                 conn.execute(

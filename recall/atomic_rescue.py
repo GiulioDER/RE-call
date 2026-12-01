@@ -19,7 +19,7 @@ import secrets
 import shutil
 import threading
 import time
-from typing import Any, Callable, Iterable, Mapping, Sequence
+from typing import Any, Callable, Iterable, Literal, Mapping, Sequence
 
 from recall.atomic_write import _flush_directory
 from recall.embeddings import Embedder, embedding_profile, embedding_profile_id
@@ -33,6 +33,24 @@ ATOMIC_RESCUE_SCHEMA_VERSION = 1
 
 class AtomicRescueArtifactError(ValueError, RecallError):
     """The configured atomic rescue artifact is absent, malformed, or stale."""
+
+
+AtomicRescueWhenMissing = Literal["refuse", "skip"]
+
+
+def atomic_rescue_when_missing(source: Mapping[str, str]) -> AtomicRescueWhenMissing:
+    """Parse `RECALL_ATOMIC_RESCUE_WHEN_MISSING`; unset means refuse, else refuse or skip.
+
+    The one parser: MCP startup validation (`recall_mcp.settings`), the search path, the startup
+    warning and the CLI's publish report all call it, so a value the server starts with is read
+    the same way everywhere and a misspelling is refused wherever it is read.
+    """
+    selected = source.get("RECALL_ATOMIC_RESCUE_WHEN_MISSING", "refuse").strip().lower()
+    if selected == "refuse":
+        return "refuse"
+    if selected == "skip":
+        return "skip"
+    raise AtomicRescueArtifactError("RECALL_ATOMIC_RESCUE_WHEN_MISSING must be refuse or skip")
 
 
 class AtomicRescueLineageError(AtomicRescueArtifactError):
@@ -1255,8 +1273,10 @@ __all__ = [
     "AtomicRescueSelection",
     "AtomicRescueSelectionError",
     "AtomicRescueView",
+    "AtomicRescueWhenMissing",
     "GatedAtomicRescueSelection",
     "artifact_names_any",
+    "atomic_rescue_when_missing",
     "clear_atomic_rescue_artifact_cache",
     "evict_atomic_rescue_artifacts",
     "atomic_rescue_expectation_parity",
