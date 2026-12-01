@@ -310,6 +310,37 @@ applying and memories served as `ok` can correctly come back `superseded`.
 
 0.5.2 (LOCOMO benchmark) and 0.5.3 (LangChain / LlamaIndex retrievers) are purely additive.
 
+## Query-aware evidence packing
+
+Install the `recall-rag[mcp,evidence-packing]` extra and set
+`RECALL_QUERY_AWARE_EVIDENCE=on` on an MCP deployment to enable this policy for
+`recall_evidence`. The process loads the `o200k_base` tokenizer at startup, and a cold cache
+makes tiktoken download it. Set `TIKTOKEN_CACHE_DIR` to a persistent directory in the service's
+environment and prewarm it there during provisioning, with the same value, using
+`python -c "import tiktoken; tiktoken.get_encoding('o200k_base')"`. Without it tiktoken caches
+under the system temporary directory, and a failed download refuses startup. Setting
+`RECALL_QUERY_AWARE_EVIDENCE=off` restores ranked prefix selection.
+
+The policy takes a ranked prefix up to
+4,000<!--@ citation-pending: source constant _ANCHOR_TOKENS in recall/evidence.py --> tokens,
+protects up to 3,000<!--@ citation-pending: source constant _PROTECTED_TOKENS in recall/evidence.py -->
+more tokens of ranked passages, and offers up to
+1,000<!--@ citation-pending: source constant _NEIGHBOUR_TOKENS in recall/evidence.py -->
+tokens to independently trusted passages at the
+immediate predecessor and successor ordinals of each anchor. An ordinal is a stored chunk
+position within its source. Backfill uses remaining space for ranked passages, rewarding
+query-linked words absent from the selected passages in that same source. The cap of
+8,000<!--@ citation-pending: source constant _EVIDENCE_TOKENS in recall/evidence.py -->
+tokens covers the serialized evidence array, including citation metadata and JSON escaping. The
+request's item cap and the retrieval profile's depth still apply. If the first ranked passage
+exceeds the anchor allocation, ranked passages can still fill the packet up to the final cap.
+Related expansion (`include_related`, or related expansion under active routing) is still
+returned in `related_items`, but it is not packed into the evidence while this policy is on.
+
+Use `recall_evidence(explain=true)` to check for
+`selection_reason: query_aware_evidence`. Compare request latency and complete evidence
+coverage with the flag off on the same corpus and profile before wider use.
+
 ## Native Jira related evidence
 
 For a dedicated Jira connector, `RECALL_JIRA_LINK_FOLLOW=on` enables one-hop native link expansion in both search and evidence. Supply `RECALL_JIRA_NATIVE_LINKS_FILE` as a local, operator-managed JSON object with `site`, `tenant_id`, `generation_id`, and `links`. Map each seed issue key to its Jira-native destination keys. `tenant_id` and `generation_id` must equal the served tenant and its certified generation, `site` must be a canonical HTTPS Jira base (and must equal `RECALL_JIRA_EXACT_ID_BASE_URL` when that is set), `links` must be an object that maps each key to a list, every key and destination must be an uppercase Jira key such as `OPS-42`, a key may list at most 64<!--@ citation-pending: source constant, not a measurement: MAX_LINKS_PER_KEY in recall_mcp/jira_native.py --> destinations, and the file may be at most 1<!--@ citation-pending: source constant, not a measurement: MAX_EXPORT_BYTES in recall_mcp/jira_native.py --> MiB. An export that breaks any of these rules is ignored as a whole, with no log line. Generate a new export when the certified generation changes. Link following also needs `VOYAGE_API_KEY`: without it, the expansion returns nothing.

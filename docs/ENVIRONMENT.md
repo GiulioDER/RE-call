@@ -562,6 +562,12 @@ RECALL_MULTIMODAL_OBJECT_ROOT=
 # An explicit k is never widened, and hosted-quality does not opt in. See
 # docs/ENTERPRISE_RETRIEVAL.md.
 #
+# Query-aware evidence packing (RECALL_QUERY_AWARE_EVIDENCE, default off; blank means off, any
+# value other than on or off refuses startup). When on, recall_evidence packs its evidence by
+# token budget instead of taking the ranked prefix. It needs recall-rag[evidence-packing] and
+# loads the o200k_base tokenizer at startup; see "Query-aware evidence packing" in
+# docs/PRODUCTION.md for the budgets and for TIKTOKEN_CACHE_DIR.
+#
 # The budget is enforced at the door: a request that cannot START within it is shed before the
 # query is embedded. A request that queued and then ran fast is NOT reported over budget; the
 # verdict is computed on the work the request itself did, because the budget is already spent as

@@ -17,6 +17,7 @@ from recall.types import (
     EvidenceCard,
     TrustedHit,
     TrustedResult,
+    metadata_ordinal,
     source_content_digest,
 )
 
@@ -433,6 +434,218 @@ def render_compact_evidence_prompt(bundle: EvidenceBundle) -> tuple[str, str]:
     return SYSTEM_PROMPT, f"{EVIDENCE_OPEN}{_encode(data)}{EVIDENCE_CLOSE}"
 
 
+_ANCHOR_TOKENS = 4_000
+_PROTECTED_TOKENS = 3_000
+_NEIGHBOUR_TOKENS = 1_000
+_EVIDENCE_TOKENS = 8_000
+# A BPE tokenizer can merge tokens only across the few punctuation characters where an item joins
+# the array (`}]` becoming `},{`), so an item adds at least its own one-item cost less this slack.
+_JOIN_SLACK_TOKENS = 8
+_SPAN = re.compile(r"[\n.!?]+")
+_WORD = re.compile(r"[a-z0-9]+")
+_STOPWORDS = frozenset("""
+about after again all also am an and any are as ask at be been before being between both but by
+can could did do does doing done during each few for from get got had has have having he her here
+hers him his how i if in into is it its just like many me more most much my near no nor not now of
+off on once one only or other ought our out over own please really same she should so some such than
+that the their them then there these they thing things this those through to too under until up us
+very was we well were what when where which while who whom why will with would yes yet you your
+""".split())
+
+
+def _content_words(text: str) -> set[str]:
+    return {
+        word for word in _WORD.findall(text.lower())
+        if (word.isdigit() or len(word) >= 3) and word not in _STOPWORDS
+    }
+
+
+def _linked_words(text: str, question: set[str]) -> tuple[float, set[str]]:
+    words: set[str] = set()
+    for span in _SPAN.split(text):
+        terms = _content_words(span)
+        if terms & question:
+            words.update(terms)
+    match = len(words & question) / len(question) if question else 0.0
+    return match, words - question
+
+
+def _immediate_neighbours(
+    anchor: TrustedHit, candidates: Sequence[TrustedHit]
+) -> list[TrustedHit]:
+    centre = metadata_ordinal(anchor.chunk.metadata)
+    if centre is None:
+        return []
+    return [
+        hit
+        for hit in candidates
+        if hit.verdict == "ok"
+        and hit.chunk.source == anchor.chunk.source
+        and metadata_ordinal(hit.chunk.metadata) in (centre - 1, centre + 1)
+    ]
+
+
+@dataclass
+class _Packet:
+    """The evidence array being packed, priced as the serialized JSON array the model receives."""
+
+    tokenizer: Tokenizer
+    max_items: int
+    hits: list[TrustedHit] = field(default_factory=list)
+    chosen: set[str] = field(default_factory=set)
+    fragments: list[str] = field(default_factory=list)
+    used: int = 0
+    empty: int = 0
+    priced: dict[str, tuple[TrustedHit, str, int]] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        self.empty = self.used = self.tokenizer.count_tokens("[]")
+
+    def full(self) -> bool:
+        return len(self.hits) >= self.max_items
+
+    def holds(self, hit: TrustedHit) -> bool:
+        return hit.chunk.id in self.chosen
+
+    def admit(self, hit: TrustedHit, limit: int) -> bool:
+        if self.full() or self.holds(hit):
+            return False
+        cid = hit.chunk.id
+        entry = self.priced.get(cid)
+        # A neighbour can share a chunk id with a ranked hit yet carry other scores, so a cached
+        # price is reused only for the same hit object.
+        if entry is None or entry[0] is not hit:
+            fragment = _encode(_item_payload(_evidence_item(hit)))
+            entry = hit, fragment, self.tokenizer.count_tokens(f"[{fragment}]")
+            self.priced[cid] = entry
+        _, fragment, alone = entry
+        if self.used + alone - self.empty - _JOIN_SLACK_TOKENS > limit:
+            return False
+        cost = self.tokenizer.count_tokens("[" + ",".join([*self.fragments, fragment]) + "]")
+        if cost > limit:
+            return False
+        self.hits.append(hit)
+        self.chosen.add(cid)
+        self.fragments.append(fragment)
+        self.used = cost
+        return True
+
+
+def build_query_aware_evidence_bundle(
+    result: TrustedResult,
+    *,
+    max_items: int,
+    tokenizer: Tokenizer,
+    neighbours: Callable[[TrustedHit], Sequence[TrustedHit]],
+) -> tuple[EvidenceBundle, tuple[TrustedHit, ...]]:
+    """Protect ranked evidence and independently trusted neighbours before query-aware backfill.
+
+    Every cap counts the serialized evidence array with `tokenizer`. The ranked prefix that fits
+    `_ANCHOR_TOKENS` are the anchors; later ranked hits are protected within `_PROTECTED_TOKENS`
+    more; the immediate ordinal neighbours of each anchor are offered `_NEIGHBOUR_TOKENS` more;
+    backfill fills the rest of `_EVIDENCE_TOKENS` with ranked hits, preferring query-linked words
+    their source has not yet contributed. `neighbours(anchor)` returns candidates already trust
+    evaluated in the same generation; a neighbour is used only when it is `ok`, from the anchor's
+    source, and at ordinal plus or minus one (one chunk per position: migration 0036). When no
+    ranked prefix fits `_ANCHOR_TOKENS`, nothing is protected, no neighbour is read, and ranked
+    hits fill `_EVIDENCE_TOKENS` in rank order.
+
+    Returns the bundle and the neighbours admitted into it, which the caller marks as related.
+    A result with ranked trusted hits of which none fits is reported as
+    `evidence_budget_exhausted` with `no_supporting_evidence`, not with the stock reason.
+    """
+    policy = EvidencePolicy(max_items=max_items)
+    if result.abstained:
+        return build_evidence_bundle(result, policy), ()
+
+    ranked_by_id: dict[str, TrustedHit] = {}
+    for hit in result.hits:
+        if hit.verdict == "ok":
+            ranked_by_id.setdefault(hit.chunk.id, hit)
+    ranked = list(ranked_by_id.values())
+    if not ranked:
+        return build_evidence_bundle(result, policy), ()
+    packet = _Packet(tokenizer, max_items)
+
+    for hit in ranked:
+        if not packet.admit(hit, _ANCHOR_TOKENS):
+            break
+    anchors = tuple(packet.hits)
+    added_neighbours: list[TrustedHit] = []
+    if anchors:
+        protected_limit = min(_EVIDENCE_TOKENS, packet.used + _PROTECTED_TOKENS)
+        for hit in ranked[len(anchors):]:
+            if packet.full():
+                break
+            packet.admit(hit, protected_limit)
+        neighbour_limit = min(_EVIDENCE_TOKENS, packet.used + _NEIGHBOUR_TOKENS)
+        for anchor in anchors:
+            if packet.full() or packet.used >= neighbour_limit:
+                break
+            if metadata_ordinal(anchor.chunk.metadata) is None:
+                continue
+            for hit in _immediate_neighbours(anchor, neighbours(anchor)):
+                if packet.admit(hit, neighbour_limit):
+                    added_neighbours.append(hit)
+
+    pending = {
+        rank: hit for rank, hit in enumerate(ranked, 1) if not packet.holds(hit)
+    }
+    if not anchors:
+        for hit in pending.values():
+            if packet.full():
+                break
+            packet.admit(hit, _EVIDENCE_TOKENS)
+    elif pending and not packet.full():
+        question = _content_words(result.query)
+        covered: dict[str, set[str]] = {}
+        for hit in packet.hits:
+            _, linked = _linked_words(hit.chunk.text, question)
+            covered.setdefault(hit.chunk.source, set()).update(linked)
+        features = {
+            rank: _linked_words(hit.chunk.text, question) for rank, hit in pending.items()
+        }
+
+        def priority(rank: int) -> tuple[float, int]:
+            match, words = features[rank]
+            source_words = covered.get(pending[rank].chunk.source, set())
+            novelty = len(words - source_words) / len(words) if words else 0.0
+            return -(1 + match * novelty) / rank, rank
+
+        order = {rank: priority(rank) for rank in pending}
+        while pending and not packet.full():
+            rank = min(pending, key=order.__getitem__)
+            hit = pending.pop(rank)
+            if packet.admit(hit, _EVIDENCE_TOKENS):
+                source = hit.chunk.source
+                covered.setdefault(source, set()).update(features[rank][1])
+                for other, candidate in pending.items():
+                    if candidate.chunk.source == source:
+                        order[other] = priority(other)
+
+    bundle = build_evidence_bundle(replace(result, hits=packet.hits), policy)
+    if ranked and not packet.hits:
+        bundle = replace(
+            bundle, reason_code="evidence_budget_exhausted", decision_state="no_supporting_evidence"
+        )
+    return bundle, tuple(added_neighbours)
+
+
+def _evidence_item(hit: TrustedHit) -> EvidenceItem:
+    return EvidenceItem(
+        chunk_id=hit.chunk.id,
+        text=hit.chunk.text,
+        source=hit.provenance.file or hit.provenance.source,
+        ordinal=hit.provenance.ord,
+        indexed_at=hit.provenance.indexed_at,
+        valid_from=hit.validity.valid_from,
+        valid_until=hit.validity.valid_until,
+        cosine=hit.cosine,
+        confidence=hit.confidence,
+        authority=hit.authority,
+    )
+
+
 def build_evidence_bundle(
     result: TrustedResult, policy: EvidencePolicy = EvidencePolicy()
 ) -> EvidenceBundle:
@@ -510,18 +723,7 @@ def build_evidence_bundle(
     for hit in trusted:
         if len(selected) >= policy.max_items:
             break
-        item = EvidenceItem(
-            chunk_id=hit.chunk.id,
-            text=hit.chunk.text,
-            source=hit.provenance.file or hit.provenance.source,
-            ordinal=hit.provenance.ord,
-            indexed_at=hit.provenance.indexed_at,
-            valid_from=hit.validity.valid_from,
-            valid_until=hit.validity.valid_until,
-            cosine=hit.cosine,
-            confidence=hit.confidence,
-            authority=hit.authority,
-        )
+        item = _evidence_item(hit)
         if policy.max_tokens is not None:
             # Allocated INSIDE the branch that reads it. Both shipped callers leave `max_tokens`
             # unset, so building this tuple unconditionally was an O(n^2) sequence of allocations

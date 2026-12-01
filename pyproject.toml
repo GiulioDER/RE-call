@@ -151,6 +151,7 @@ mcp = [
     "httpx2>=2.12,<3",
     "starlette>=1.3.1",
 ]
+evidence-packing = ["tiktoken~=0.14.0"]
 # >=0.2.2 is kept for profile identity, not for an API. 🔁 Corrected 2026-11-06: this said
 # `VoyageEmbedder` passes `max_retries` to `voyageai.Client`, which first appears in 0.2.2. That
 # stopped being true when the text embedders moved to `recall._voyage_http`, which does not import

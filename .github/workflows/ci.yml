@@ -102,6 +102,8 @@ jobs:
             extra: "[dev]"
           - profile: documents
             extra: "[documents]"
+          - profile: evidence-packing
+            extra: "[evidence-packing]"
           - profile: eval
             extra: "[eval]"
           - profile: extract

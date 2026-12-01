@@ -2,6 +2,158 @@
 # under it. `python scripts/red_proof_ledger.py check` validates it; `run` re-runs the rows.
 # Schema and rules: docs/RED_PROOF_LEDGER_DESIGN.md.
 
+[[proof]]
+id = "query-aware-backfill-reverts-to-rank"
+label = "ordinary rank displaces the complementary passage after protected evidence"
+target = "recall/evidence.py"
+symbol = "build_query_aware_evidence_bundle"
+find = "return -(1 + match * novelty) / rank, rank"
+replace = "return -1 / rank, rank"
+tests = ["tests/test_query_aware_evidence.py::test_query_aware_backfill_keeps_protected_ranks_and_immediate_trusted_neighbours"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "query-aware-budget-ignores-serialization"
+label = "raw passage length admits evidence over the serialized packet cap"
+target = "recall/evidence.py"
+symbol = "_Packet.admit"
+find = "if cost > limit:"
+replace = "if len(hit.chunk.text) > limit:"
+tests = ["tests/test_query_aware_evidence.py::test_query_aware_budget_counts_escaped_json_and_keeps_a_whole_ranked_fallback"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "query-aware-neighbour-ignores-generation"
+label = "an independently trusted neighbour from another generation enters the bundle"
+target = "recall_mcp/retrieval.py"
+symbol = "evidence_memory"
+find = "if related.generation_id != generation:"
+replace = "if False:"
+tests = ["tests/test_query_aware_evidence.py::test_mcp_opt_in_never_uses_a_neighbour_from_a_different_generation"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "query-aware-demoted-hits-read-as-corpus-gap"
+label = "with no trusted hit the packer hands the stock builder an empty list and reports a corpus gap"
+target = "recall/evidence.py"
+symbol = "build_query_aware_evidence_bundle"
+find = "if not ranked:"
+replace = "if False:"
+tests = ["tests/test_query_aware_evidence.py::test_query_aware_reports_demoted_hits_like_the_ranked_prefix"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "query-aware-switch-accepts-boolean-synonyms"
+label = "the query-aware switch accepts yes, true or 1 instead of refusing them"
+target = "recall_mcp/settings.py"
+symbol = "query_aware_evidence_enabled"
+find = 'raise ValueError("RECALL_QUERY_AWARE_EVIDENCE must be off or on")'
+replace = 'return selected in {"on", "yes", "true", "1"}'
+expect = "did-not-raise"
+tests = ["tests/test_query_aware_evidence.py::test_query_aware_switch_reads_blank_as_off_and_refuses_other_words"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "query-aware-tokenizer-download-error-escapes"
+label = "a failed tokenizer download escapes startup as a network error, not a configuration refusal"
+target = "recall_mcp/retrieval.py"
+symbol = "_query_aware_tokenizer"
+find = "except OSError as exc:"
+replace = "except ImportError as exc:"
+tests = ["tests/test_query_aware_evidence.py::test_tokenizer_download_failure_is_a_configuration_refusal"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "query-aware-audit-counts-related-expansion"
+label = "the query-aware memory audit counts related expansion hits the packer never saw"
+target = "recall_mcp/retrieval.py"
+symbol = "evidence_memory"
+find = "result = replace(ranked_result, hits=ranked_result.hits + new_hits)"
+replace = "result = replace(result, hits=result.hits + new_hits)"
+tests = ["tests/test_query_aware_evidence.py::test_query_aware_audit_counts_only_the_pool_it_packed"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "query-aware-prices-every-refused-candidate"
+label = "a candidate over the remaining budget re-tokenizes the whole joined packet"
+target = "recall/evidence.py"
+symbol = "_Packet.admit"
+find = "if self.used + alone - self.empty - _JOIN_SLACK_TOKENS > limit:"
+replace = "if False:"
+tests = ["tests/test_query_aware_evidence.py::test_a_candidate_that_cannot_fit_is_refused_without_pricing_the_whole_packet"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "query-aware-precheck-counts-array-overhead-twice"
+label = "the packet precheck rejects a candidate that fits when array overhead is counted once"
+target = "recall/evidence.py"
+symbol = "_Packet.admit"
+find = "if self.used + alone - self.empty - _JOIN_SLACK_TOKENS > limit:"
+replace = "if self.used + alone - _JOIN_SLACK_TOKENS > limit:"
+tests = ["tests/test_query_aware_evidence.py::test_precheck_does_not_count_array_overhead_twice"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "query-aware-neighbour-priced-as-ranked-hit"
+label = "a neighbour sharing a chunk id with a refused ranked hit is priced with the ranked hit's fragment"
+target = "recall/evidence.py"
+symbol = "_Packet.admit"
+find = "if entry is None or entry[0] is not hit:"
+replace = "if entry is None:"
+tests = ["tests/test_query_aware_evidence.py::test_a_neighbour_is_priced_as_itself_not_as_a_refused_ranked_hit_with_its_id"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "query-aware-neighbour-read-fetches-past-the-adjacent-pair"
+label = "a neighbour read asks for more than the two chunks at ordinal plus and minus one"
+target = "recall_mcp/retrieval.py"
+symbol = "evidence_memory"
+find = "max_items=_ORDINAL_NEIGHBOUR_FETCH"
+replace = "max_items=4"
+tests = ["tests/test_query_aware_evidence.py::test_neighbour_reads_ask_for_exactly_the_two_adjacent_ordinals"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "query-aware-neighbour-beyond-the-adjacent-ordinal"
+label = "a same-source chunk two ordinals away is taken as an immediate neighbour"
+target = "recall/evidence.py"
+symbol = "_immediate_neighbours"
+find = "metadata_ordinal(hit.chunk.metadata) in (centre - 1, centre + 1)"
+replace = "metadata_ordinal(hit.chunk.metadata) is not None"
+tests = ["tests/test_query_aware_evidence.py::test_query_aware_backfill_keeps_protected_ranks_and_immediate_trusted_neighbours"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "query-aware-backfill-keeps-stale-priorities"
+label = "a source that contributed a passage keeps its stale backfill priority"
+target = "recall/evidence.py"
+symbol = "build_query_aware_evidence_bundle"
+find = "order[other] = priority(other)"
+replace = "pass"
+tests = ["tests/test_query_aware_evidence.py::test_backfill_reranks_a_source_after_it_contributes_a_passage"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "query-aware-reads-neighbours-past-the-allowance"
+label = "neighbours are read for every anchor after the neighbour allowance is spent"
+target = "recall/evidence.py"
+symbol = "build_query_aware_evidence_bundle"
+find = "if packet.full() or packet.used >= neighbour_limit:"
+replace = "if packet.full():"
+tests = ["tests/test_query_aware_evidence.py::test_neighbour_lookups_stop_once_the_neighbour_allowance_is_spent"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "query-aware-startup-skips-the-tokenizer"
+label = "startup accepts the switch without loading the tokenizer, so the first request fails"
+target = "recall_mcp/retrieval.py"
+symbol = "startup_retrieval_profile"
+find = "        _query_aware_tokenizer()\n"
+replace = "        pass\n"
+expect = "did-not-raise"
+tests = ["tests/test_query_aware_evidence.py::test_startup_refuses_query_aware_packing_without_its_extra"]
+recorded = "2026-12-01"
+
 # scripts/red_proof/rows.py
 
 [[proof]]
