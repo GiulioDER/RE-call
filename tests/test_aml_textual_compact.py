@@ -133,10 +133,11 @@ def test_pack_holds_the_cap_when_joined_counts_exceed_the_estimate():
 
 
 def test_admission_timeout_falls_back_to_original_rank(monkeypatch):
-    """Invariant: the shared admission client sends one bounded attempt, and a transport timeout
-    leaves packing on original rank. Red proof: in recall/rerank.py voyage_admission_client,
-    `timeout=VOYAGE_ADMISSION_SECONDS * 10` fails the first assertion with [12.5]
-    (measured 2026-12-01)."""
+    """Invariant: the shared admission client passes the admission wait to the transport, mounts
+    no connection retries, and a transport timeout leaves packing on original rank. Red proof:
+    in recall/rerank.py voyage_admission_client, `timeout=VOYAGE_ADMISSION_SECONDS * 10` fails
+    the `seen` assertion with [12.5], and `connection_retries=2` fails the retry assertion with
+    2 (both measured 2026-12-01)."""
     import requests
 
     from recall.rerank import (
@@ -158,4 +159,25 @@ def test_admission_timeout_falls_back_to_original_rank(monkeypatch):
     items = _text_items(5, 100)
     kept = compactor.pack("q", items, top_k=3, allow_rerank=True)
     assert seen == [VOYAGE_ADMISSION_SECONDS]
+    assert client._session().get_adapter("https://").max_retries.total == 0
     assert [item.id for item in kept] == [item.id for item in items[:3]]
+
+
+def test_pack_trim_drops_the_lowest_priority_item_first():
+    """Invariant: when the exact recount trims, it drops the lowest priority admitted items, so
+    the survivors are the highest ranked ones, shown in retrieval order. Red proof: `kept.pop(0)`
+    in TextualCompactor.pack keeps i21..i53 instead of i27..i59 and drops the top ranked i59
+    (measured 2026-12-01; the mutant fails the ids assertion)."""
+
+    def count(body):
+        return len(body) + 40 * body.count("\n")
+
+    items = _text_items(60, 200)
+    kept = TextualCompactor(
+        lambda query, documents: [(index, float(index)) for index in range(len(documents))],
+        count_tokens=count,
+    ).pack("q", items, top_k=60, allow_rerank=True)
+    ids = [item.id for item in kept]
+    assert len(ids) < 39  # the recount trimmed below the estimate's admission
+    assert ids == [item.id for item in items[len(items) - len(ids):]]
+    assert count(evidence_body([item.content for item in kept])) <= 8000

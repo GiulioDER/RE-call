@@ -6,7 +6,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from recall.evidence import EvidencePolicy, admit_evidence, build_evidence_bundle, render_evidence_prompt
+from recall.evidence import (
+    EvidencePolicy, admit_evidence, build_evidence_bundle, render_evidence_prompt,
+)
 from recall.profiles import resolve_retrieval_profile
 from recall.security_policy import AccessContext, SourceRule, SourceSecurityPolicy
 from recall.timing import TimedEmbedder
@@ -187,3 +189,23 @@ def test_startup_names_configurations_that_disable_compact_evidence():
     assert len(textual_evidence.textual_packing_warnings(env, ("textual-public",))) == 1
     off = {"RECALL_TEXTUAL_EVIDENCE_PACKING": "off", "RECALL_FEDERATION_MODE": "shadow"}
     assert textual_evidence.textual_packing_warnings(off, ()) == []
+
+
+def test_admission_trim_drops_the_lowest_priority_item_first():
+    """Invariant: when the exact recount trims, it drops the lowest priority admitted items, so
+    the survivors are the highest ranked ones, shown in retrieval order. Red proof: `kept.pop(0)`
+    in admit_evidence drops the top ranked item and fails the ids assertion (measured
+    2026-12-01 by calling this test against that mutant)."""
+
+    def count(text):
+        return len(text) + 40 * text.count('},{')
+
+    bundle = _bundle(["x" * 400 for _ in range(40)])
+    selected = admit_evidence(
+        bundle, max_items=40, max_tokens=8_000, count_tokens=count,
+        priority=list(range(39, -1, -1)),
+    )
+    ids = [item.chunk_id for item in selected.items]
+    assert 0 < len(ids) < 40
+    assert ids == [item.chunk_id for item in bundle.items[len(bundle.items) - len(ids):]]
+    assert count(render_evidence_prompt(selected)[1]) <= 8_000
