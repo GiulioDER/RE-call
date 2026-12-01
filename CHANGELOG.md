@@ -21,6 +21,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version
   `scripts/check` refuses until every placeholder is filled. Scaffolding preserves valid TOML
   formatting and refuses conflicting output paths before writing. `AGENTS.md` opens with these two
   commands, and no agent-facing document tells an agent to run the checkers one by one.
+* `GLOSSARY.md` names the project's concepts (tenant, generation, verdict, abstain, refusal and
+  the rest) and the one word to use for each, and `docs/adr/` records the first two decisions
+  with the options they rejected: strict trust by default, and the pipeline fingerprint as an
+  index's identity. Agents and contributors read the same vocabulary, and a rejected option is
+  not proposed again without a new record.
 
 * `RECALL_ANSWERABILITY_JUDGE_MODE=admit`, off by default, lets the answerability judge admit what
   the calibrated threshold alone refused. When a retrieval's top hits include a `low_confidence`

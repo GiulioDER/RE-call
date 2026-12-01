@@ -26,6 +26,7 @@ database, paid tests, the public tree) that the standard below relies on.
 | `benchmarks/`, `results/` | Benchmark harnesses, and the committed results that published numbers cite. |
 | `plugin/`, `codex-plugin/`, `integrations/` | Agent plugins and framework integrations. |
 | `docs/` | Product documentation; [docs/README.md](docs/README.md) maps it. |
+| `GLOSSARY.md`, `docs/adr/` | The word to use for each concept, and the decisions not to reopen without a new record. |
 | `.claude/skills/verify-recall/` | How to prove each feature works: one `verify` file per feature, and the walk that runs them. |
 
 To find where a feature lives, read [docs/FEATURE_MAP.md](docs/FEATURE_MAP.md), or run
