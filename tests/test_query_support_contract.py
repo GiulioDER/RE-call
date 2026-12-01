@@ -133,14 +133,16 @@ def test_every_bundle_branch_preserves_the_diagnostics(served, path):
 
 @pytest.mark.parametrize("surface", ["search", "evidence"])
 @pytest.mark.parametrize("answerable", [True, False], ids=["answer", "abstain"])
-def test_mcp_and_compact_surfaces_preserve_coverage(served, tmp_path, surface, answerable):
+def test_mcp_and_compact_surfaces_preserve_coverage(
+    served, tmp_path, monkeypatch, surface, answerable
+):
+    monkeypatch.setattr(retrieval, "register_evidence_cards", lambda *a, **kw: None)
     kwargs = dict(k=5, env={})
     query = _strict(served).query if answerable else "remote absent"
     if surface == "search":
         result = retrieval.search_memory(served, ContentWordEmbedder(), query, **kwargs)
     else:
-        result = retrieval.evidence_memory(served, ContentWordEmbedder(), query, **kwargs,
-                                          register_evidence_cards_fn=lambda *a, **k: None)
+        result = retrieval.evidence_memory(served, ContentWordEmbedder(), query, **kwargs)
     payload = result.model_dump()
     assert payload.get("query_support") == EXPECTED, "MCP omitted unchecked answerability"
     assert payload.get("calibration_coverage", {}).get("calibration_id") == _strict(served).calibration_id

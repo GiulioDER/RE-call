@@ -25,6 +25,7 @@ from __future__ import annotations
 import contextlib
 import functools
 from collections.abc import Callable
+from typing import Any
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
@@ -99,10 +100,11 @@ def _both(verdicts: list[str], env: dict[str, str] | None = None,  # type: ignor
     )
     env = {} if env is None else env
     search = retrieval.search_memory(_Store(), _Embedder(), "q", k=5, env=env,  # type: ignore[arg-type]
-                                     _retrieve_trusted_fn=retrieve)
-    evidence = retrieval.evidence_memory(_Store(), _Embedder(), "q", k=5, env=env,  # type: ignore[arg-type]
-                                         _retrieve_trusted_fn=retrieve,
-                                         register_evidence_cards_fn=lambda *_a, **_k: None)
+                                     retrieve=retrieve)
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(retrieval, "register_evidence_cards", lambda *_a, **_k: None)
+        evidence = retrieval.evidence_memory(_Store(), _Embedder(), "q", k=5, env=env,  # type: ignore[arg-type]
+                                             retrieve=retrieve)
     return search, evidence
 
 
@@ -359,3 +361,63 @@ def test_a_degraded_search_qualifies_its_citations_as_evidence_does(
     assert search.evidence.citable == [item.chunk_id for item in evidence.items]
     assert note in evidence.advice
     assert note in search.advice, "a degraded search told the agent to cite without qualification"
+
+
+@pytest.mark.parametrize(
+    ("query", "routing", "include_related", "expands"),
+    [
+        ("guitar", "active", False, False),
+        ("why did the guitar break", "shadow", False, False),
+        ("why did the guitar break", "active", False, True),
+        ("guitar", "shadow", True, True),
+    ],
+    ids=["unrouted-active", "causal-shadow", "causal-active", "client-asked"],
+)
+def test_both_tools_take_the_same_related_expansion_decision(
+    monkeypatch: pytest.MonkeyPatch, query: str, routing: str, include_related: bool, expands: bool,
+) -> None:
+    """Related expansion runs when the client asks for it or active routing chooses it for the
+    query's class, and compact packing runs exactly when it does not, in both tools.
+
+    red_proofs.toml#related-expansion-ignores-active-routing
+    red_proofs.toml#compact-packing-runs-while-expanding
+    """
+    from time import perf_counter
+    from types import SimpleNamespace
+
+    from recall.profiles import resolve_retrieval_profile
+    from recall.related import RelatedEvidenceResult
+    from recall.timing import TimedEmbedder
+
+    trusted = TrustedResult(
+        query, [_hit(0, "ok"), _hit(1, "ok")], False, "", False, _STALE, diagnostics=_DIAG,
+        calibration_id="cal", calibration_status="certified", tenant_id="t1", generation_id="g1",
+    )
+    seeds: list[str] = []
+
+    def related(_store: object, seed: str, *, relation: str, **_kwargs: object) -> RelatedEvidenceResult:
+        seeds.append(seed)
+        return RelatedEvidenceResult(seed, relation, (_hit(5, "ok"),), 0, "g1")
+
+    def retrieve(*_args: object, **_kwargs: object) -> retrieval._Retrieval:
+        return retrieval._Retrieval(
+            trusted, TimedEmbedder(object()), resolve_retrieval_profile({}), perf_counter(), 0, 5
+        )
+
+    monkeypatch.setattr(retrieval, "trusted_related", related)
+    monkeypatch.setattr(retrieval, "register_evidence_cards", lambda *_a, **_k: None)
+    env = {
+        "RECALL_ROUTING_MODE": routing,
+        "RECALL_TEXTUAL_EVIDENCE_PACKING": "original",
+        "RECALL_TEXTUAL_EVIDENCE_TENANT": "t1",
+    }
+    store: Any = SimpleNamespace(tenant="t1")
+    embedder: Any = _Embedder()
+    for tool in (retrieval.search_memory, retrieval.evidence_memory):
+        seeds.clear()
+        response = tool(store, embedder, query, k=5, env=env, explain=True,
+                        include_related=include_related, retrieve=retrieve)
+        assert seeds == (["c0"] if expands else []), f"{tool.__name__} expanded wrongly"
+        assert [item.chunk_id for item in response.related_items] == (["c5"] if expands else [])
+        packed = "textual_packing" in response.explanation["details"]
+        assert packed is not expands, f"{tool.__name__} packed while expanding, or neither"

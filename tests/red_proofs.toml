@@ -2258,3 +2258,26 @@ find = "if 0 <= now - float(saved[1]) < PRUNE_INTERVAL_SECONDS:"
 replace = "if 0 <= now - stamp.stat().st_mtime < PRUNE_INTERVAL_SECONDS:"
 tests = ["tests/test_general_knowledge_cca_regressions.py::test_cleanup_throttle_ignores_a_stamp_mtime_ahead_of_the_clock"]
 recorded = "2026-12-01"
+
+[[proof]]
+id = "related-expansion-ignores-active-routing"
+label = "active routing no longer expands a causal query's related evidence in either tool"
+target = "recall_mcp/retrieval.py"
+symbol = "_run_pipeline"
+find = "expand_related = include_related or (active_routing and route.related_expansion)"
+replace = "expand_related = include_related"
+tests = ["tests/test_search_evidence.py::test_both_tools_take_the_same_related_expansion_decision[causal-active]"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "compact-packing-runs-while-expanding"
+label = "compact packing runs beside related expansion instead of in its place"
+target = "recall_mcp/retrieval.py"
+symbol = "_run_pipeline"
+find = "if evidence and not expand_related:"
+replace = "if evidence:"
+tests = [
+    "tests/test_search_evidence.py::test_both_tools_take_the_same_related_expansion_decision[causal-active]",
+    "tests/test_search_evidence.py::test_both_tools_take_the_same_related_expansion_decision[client-asked]",
+]
+recorded = "2026-12-01"

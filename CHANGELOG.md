@@ -43,6 +43,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version
   8,000-token evidence budget. It presents selected turns in retrieval order and falls back to
   the same packing rule in original rank order if the provider is unavailable.
 
+### Changed
+
+* `recall_search` and `recall_evidence` now share one run of retrieval, routing, the related
+  expansion decision, compact packing and the answerability judge, so the two tools can no longer
+  decide one of these differently. Their responses are unchanged. For Python callers,
+  `recall_mcp.retrieval.search_memory` and `evidence_memory` drop their private `_*_fn` keyword
+  arguments; the one that remains is `retrieve`, which runs the retrieval in place of the built in
+  one (the server passes the federation adapter's).
+
 ### Fixed
 
 * The general knowledge hook's hourly state cleanup runs once per hour on Windows too. Its
