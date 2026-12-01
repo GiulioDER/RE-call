@@ -183,7 +183,10 @@ target = "recall_mcp/textual_evidence.py"
 symbol = "compact_textual_evidence"
 find = "if not _can_send(result, security, access):"
 replace = "if False:"
-tests = ["tests/test_evidence_textual_compact.py::test_compact_evidence_requires_egress_and_public_classification"]
+tests = [
+    "tests/test_evidence_textual_compact.py::test_compact_evidence_requires_egress_and_public_classification[False-public]",
+    "tests/test_evidence_textual_compact.py::test_compact_evidence_requires_egress_and_public_classification[True-internal]",
+]
 recorded = "2026-12-01"
 
 [[proof]]
@@ -203,7 +206,11 @@ target = "recall_aml/textual_compact.py"
 symbol = "TextualCompactor.pack"
 find = "for index in order:"
 replace = "for index in range(len(unique)):"
-tests = ["tests/test_aml_textual_compact.py::test_textual_http_admission_and_fallback"]
+tests = [
+    "tests/test_aml_textual_compact.py::test_textual_http_admission_and_fallback[provider]",
+    "tests/test_aml_textual_compact.py::test_textual_http_admission_and_fallback[permutation]",
+    "tests/test_aml_textual_compact.py::test_textual_http_admission_and_fallback[deadline]",
+]
 recorded = "2026-12-01"
 
 # scripts/red_proof/rows.py

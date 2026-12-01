@@ -184,7 +184,8 @@ def compact_textual_evidence(
             try:
                 order, tokens = future.result(timeout=wait)
                 status = "voyage"
-            except Exception:  # BROAD-CATCH: optional provider failure keeps the original bundle
+            # An optional provider failure keeps the original bundle.
+            except Exception:  # BROAD-CATCH: fail-open
                 future.cancel()
                 status = "fallback"
     selected = admit_evidence(

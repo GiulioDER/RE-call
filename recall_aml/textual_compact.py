@@ -80,7 +80,8 @@ class TextualCompactor:
                 results = bounded_call(lambda: self._ranker(query, rendered), wait)
                 order = voyage_admission_order(results, len(unique))
                 log.info("textual_rerank_completed", extra={"candidate_count": len(unique)})
-            except Exception as exc:  # BROAD-CATCH: original rank is the packing fallback
+            # Original rank is the complete packing fallback.
+            except Exception as exc:  # BROAD-CATCH: fail-open
                 log.warning("textual_rerank_fallback", extra={"error_class": type(exc).__name__})
 
         kept: list[int] = []
