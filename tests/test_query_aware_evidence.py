@@ -168,12 +168,8 @@ def test_cold_tokenizer_cache_refuses_startup_without_a_request(monkeypatch, tmp
     never answers blocked startup past a 300 s cap (measured 2026-12-01). Only that transport is
     replaced here; tiktoken's registry, cache lookup and loader are real.
 
-    Red proof, 2026-12-01, against master 385eb9d37 (``tiktoken.get_encoding`` called directly):
-    failed at ``assert requested == []`` with the o200k_base URL requested, while the ValueError
-    assertion passed, since the stand-in transport raises a connection error. Ledger rows
-    red_proofs.toml#query-aware-tokenizer-downloads-on-cache-miss (the URL guard in
-    ``_tiktoken_cache_only``) and #query-aware-tokenizer-download-error-escapes (the OSError
-    conversion in ``_query_aware_tokenizer``).
+    red_proofs.toml#query-aware-tokenizer-downloads-on-cache-miss
+    red_proofs.toml#query-aware-tokenizer-download-error-escapes
     """
     import pytest
     import requests
