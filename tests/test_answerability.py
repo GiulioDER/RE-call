@@ -126,6 +126,7 @@ from recall.evidence import AnswerSlot, EvidencePolicy, EvidenceValidationError,
 from recall.reasoning_expansion import merge_trusted_results
 from recall.reasoning_response import reasoning_response_from_dict
 from recall.support import QuerySupport
+from recall.trust_verdicts import NOT_STATED_REASON
 from recall_mcp.settings import _validate_runtime_options
 from tests.test_query_support_reasoning import _response
 from tests import test_search_evidence
@@ -789,3 +790,106 @@ def test_a33_admit_mode_reaches_search_and_evidence_once_each(opener) -> None:
     assert evidence.decision == "answer" and [item.chunk_id for item in evidence.items] == ["c0", "c1"]
     assert evidence.query_support.status == "stated"
     assert len(fake.bodies) == 2, f"{len(fake.bodies)} judge calls for two retrievals"
+
+
+GATE = {**ON, "RECALL_ANSWERABILITY_JUDGE_MODE": "gate"}
+
+
+def _gated(verdicts, max_items=5):
+    transport = answerability.resolve_answerability_judge(ON)
+    assert transport is not None
+    return answerability.admitted(_result(verdicts), max_items, transport, veto=True)
+
+
+def test_a34_gate_mode_needs_the_judge() -> None:
+    """A34: `gate` is a mode, and like `admit` it refuses to start with the judge off.
+    red_proofs.toml#answerability-gate-needs-the-judge"""
+    assert answerability.answerability_mode(GATE) == "gate"
+    with pytest.raises(ValueError, match="gate needs RECALL_ANSWERABILITY_JUDGE=1"):
+        answerability.answerability_mode({"RECALL_ANSWERABILITY_JUDGE_MODE": "gate"})
+    with pytest.raises(ValueError, match="gate needs RECALL_ANSWERABILITY_JUDGE=1"):
+        _validate_runtime_options({"RECALL_ANSWERABILITY_JUDGE_MODE": "gate"})
+
+
+def test_a35_not_stated_withholds_the_ok_hits_it_read(opener) -> None:
+    """A35: in `gate` mode a `not_stated` verdict on top hits that the threshold passed turns each
+    `ok` among them `not_stated`, leaves the other refusals alone, and abstains with the judge's
+    reason; the judge read every top hit. red_proofs.toml#answerability-gate-vetoes-not-stated"""
+    fake = opener('{"stated": false, "confidence": 95}')
+    result = _gated(["ok", "superseded", "ok"])
+    assert {hit.chunk.id: hit.verdict for hit in result.hits} == {
+        "c0": "not_stated", "c1": "not_stated", "c2": "superseded"}, "the veto did not withhold"
+    assert result.abstained and result.reason == NOT_STATED_REASON
+    assert result.decision_state == "no_supporting_evidence"
+    assert result.query_support.status == "not_stated"
+    assert result.query_support_chunk_ids == ("c0", "c1", "c2")
+    (body,) = fake.bodies
+    assert [item["chunk_id"] for item in json.loads(body["messages"][1]["content"])["evidence"]] == [
+        "c0", "c1", "c2"], "the judge did not read every top hit"
+
+
+def test_a36_a_fault_or_an_unjudged_hit_never_withholds(opener) -> None:
+    """A36: `failed` and `unparsed` withhold nothing (a judge fault leaves the threshold's decision
+    standing), and an `ok` hit past `max_items`, which the judge did not read, keeps the result
+    answering. red_proofs.toml#answerability-gate-only-on-not-stated and
+    red_proofs.toml#answerability-gate-keeps-unjudged-ok"""
+    opener(OSError("connection reset"))
+    result = _gated(["ok", "ok"])
+    assert [hit.verdict for hit in result.hits] == ["ok", "ok"], "a judge fault withheld answers"
+    assert not result.abstained and result.query_support.status == "failed"
+    opener("no json here", "still none", "nor here")
+    result = _gated(["ok"])
+    assert result.hits[0].verdict == "ok" and result.query_support.status == "unparsed"
+    opener('{"stated": false, "confidence": 95}')
+    result = _gated(["ok", "ok"], max_items=1)
+    assert [hit.verdict for hit in result.hits] == ["ok", "not_stated"]
+    assert not result.abstained and result.reason == "", "an unjudged ok hit stopped answering"
+
+
+def test_a37_stated_on_answering_hits_changes_only_query_support(opener) -> None:
+    """A37: in `gate` mode a `stated` verdict on top hits the threshold passed changes no verdict;
+    in `admit` mode the same hits are never judged, so admit mode never withholds."""
+    opener('{"stated": true, "confidence": 95}')
+    result = _gated(["ok", "superseded"])
+    assert [hit.verdict for hit in result.hits] == ["ok", "superseded"] and not result.abstained
+    assert result.query_support.status == "stated"
+    fake = opener()
+    plain = _result(["ok", "ok"])
+    assert _admitted(["ok", "ok"]) == plain and fake.bodies == []
+
+
+def test_a38_gate_mode_reaches_search_and_evidence_once_each(opener) -> None:
+    """A38: with `RECALL_ANSWERABILITY_JUDGE_MODE=gate`, `recall_search` and `recall_evidence`
+    abstain on hits the judge says do not state the answer, each with ONE judge call; in `admit`
+    mode the same retrieval answers. red_proofs.toml#answerability-gate-reaches-retrieval"""
+    opener('{"stated": false, "confidence": 90}', '{"stated": false, "confidence": 90}')
+    search, evidence = _both(["ok", "ok"], env=ADMIT)
+    assert not search.abstained and evidence.decision == "answer", "admit mode withheld answers"
+    fake = opener('{"stated": false, "confidence": 90}', '{"stated": false, "confidence": 90}')
+    search, evidence = _both(["ok", "ok"], env=GATE)
+    assert search.abstained, "recall_search answered from hits the judge withheld"
+    assert [hit.verdict for hit in search.hits] == ["not_stated", "not_stated"]
+    assert search.evidence is not None and search.evidence.citable == []
+    assert evidence.decision == "abstain" and evidence.items == ()
+    assert len(fake.bodies) == 2, f"{len(fake.bodies)} judge calls for two retrievals"
+
+
+def test_a39_recall_search_applies_gate_mode(opener, monkeypatch, capsys) -> None:
+    """A39: `recall search` with `RECALL_ANSWERABILITY_JUDGE_MODE=gate` withholds hits the judge
+    says do not state the answer and prints the judge's reason, after ONE judge call.
+    red_proofs.toml#answerability-gate-reaches-cli"""
+    _quiet_environment(monkeypatch)
+    for name, value in GATE.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setattr(index_search, "_make_embedder",
+                        lambda *_a, **_k: test_search_evidence._Embedder())
+    monkeypatch.setattr(index_search, "open_legacy_store", lambda *_a, **_k: _CliStore())
+    monkeypatch.setattr(index_search, "_cli_trust", lambda *_a, **_k: (None, None))
+    monkeypatch.setattr(index_search, "load_source_policy", lambda *_a, **_k: None)
+    monkeypatch.setattr(index_search, "_lite_search_environment", lambda *_a, **_k: None)
+    monkeypatch.setattr(index_search, "trusted_search",
+                        lambda *_a, **_k: _result(["ok", "ok"]))
+    fake = opener('{"stated": false, "confidence": 90}')
+    index_search._cmd_search(_cli_args())
+    assert len(fake.bodies) == 1, f"{len(fake.bodies)} judge calls"
+    assert NOT_STATED_REASON in capsys.readouterr().out, "recall search answered from withheld hits"

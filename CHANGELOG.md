@@ -13,6 +13,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version
 
 ### Added
 
+* `RECALL_ANSWERABILITY_JUDGE_MODE=gate`, off by default, lets the answerability judge withhold an
+  answer as well as admit one. It admits as `admit` does, and it also judges top hits the calibrated
+  threshold passed: when the judge says they do not state the answer, each of them gets the new
+  verdict `not_stated`, and a result left with no `ok` hit abstains. A judge fault (`failed`,
+  `unparsed`) withholds nothing. On one code tenant the stock gate answered 86 of 118 questions about
+  the codebase whose answer it does not hold; the judge said not stated on 79 of them, and on 13 of
+  105 gold questions answered with a gold hit, where two blind auditors found the answer unstated in
+  all 13. It needs `RECALL_ANSWERABILITY_JUDGE=1` and sends the top hits to OpenRouter on every
+  trusted retrieval with an `ok` or `low_confidence` top hit.
 * `RECALL_ANSWERABILITY_JUDGE_MODE=admit`, off by default, lets the answerability judge admit what
   the calibrated threshold alone refused. When a retrieval's top hits include a `low_confidence`
   one, they go to the judge, and a `stated` verdict turns each such hit `ok`, so search, evidence

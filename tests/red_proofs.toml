@@ -1944,7 +1944,7 @@ id = "answerability-admit-needs-the-judge"
 label = "admit mode is accepted with the judge off"
 target = "recall/answerability.py"
 symbol = "answerability_mode"
-find = 'if mode == "admit" and not strict_bool(env.get(ENABLE_VARIABLE), name=ENABLE_VARIABLE):'
+find = 'if mode != "annotate" and not strict_bool(env.get(ENABLE_VARIABLE), name=ENABLE_VARIABLE):'
 replace = "if False:"
 tests = ["tests/test_answerability.py::test_a29_admit_mode_is_off_by_default_and_refuses_a_bad_setting"]
 recorded = "2026-12-01"
@@ -1984,7 +1984,7 @@ id = "answerability-admit-reaches-retrieval"
 label = "the retrieval never applies admit mode"
 target = "recall_mcp/retrieval.py"
 symbol = "_retrieve_trusted"
-find = 'if answerability_mode(values) == "admit":'
+find = 'if mode != "annotate":'
 replace = "if False:"
 tests = ["tests/test_answerability.py::test_a33_admit_mode_reaches_search_and_evidence_once_each"]
 recorded = "2026-12-01"
@@ -2007,4 +2007,66 @@ symbol = "judged_bundle"
 find = 'if transport is None or bundle.query_support.status != "not_checked":'
 replace = "if transport is None:"
 tests = ["tests/test_answerability.py::test_a33_admit_mode_reaches_search_and_evidence_once_each"]
+recorded = "2026-12-01"
+
+# recall/answerability.py and recall_mcp/retrieval.py: the judge's gate mode (admit and veto)
+
+[[proof]]
+id = "answerability-gate-needs-the-judge"
+label = "gate mode is accepted with the judge off"
+target = "recall/answerability.py"
+symbol = "answerability_mode"
+find = 'if mode != "annotate" and not strict_bool(env.get(ENABLE_VARIABLE), name=ENABLE_VARIABLE):'
+replace = 'if mode == "admit" and not strict_bool(env.get(ENABLE_VARIABLE), name=ENABLE_VARIABLE):'
+tests = ["tests/test_answerability.py::test_a34_gate_mode_needs_the_judge"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "answerability-gate-vetoes-not-stated"
+label = "a not_stated verdict in gate mode withholds nothing"
+target = "recall/answerability.py"
+symbol = "admitted"
+find = 'if veto and support.status == "not_stated":'
+replace = "if False:"
+tests = ["tests/test_answerability.py::test_a35_not_stated_withholds_the_ok_hits_it_read"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "answerability-gate-only-on-not-stated"
+label = "a failed or unparsed verdict in gate mode withholds answers"
+target = "recall/answerability.py"
+symbol = "admitted"
+find = 'if veto and support.status == "not_stated":'
+replace = "if veto:"
+tests = ["tests/test_answerability.py::test_a36_a_fault_or_an_unjudged_hit_never_withholds"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "answerability-gate-keeps-unjudged-ok"
+label = "a veto abstains although an ok hit the judge did not read remains"
+target = "recall/answerability.py"
+symbol = "_vetoed"
+find = "abstained=result.abstained or not answers,"
+replace = "abstained=True,"
+tests = ["tests/test_answerability.py::test_a36_a_fault_or_an_unjudged_hit_never_withholds"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "answerability-gate-reaches-retrieval"
+label = "the retrieval runs gate mode as admit mode"
+target = "recall_mcp/retrieval.py"
+symbol = "_retrieve_trusted"
+find = 'veto=mode == "gate")'
+replace = "veto=False)"
+tests = ["tests/test_answerability.py::test_a38_gate_mode_reaches_search_and_evidence_once_each"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "answerability-gate-reaches-cli"
+label = "recall search runs gate mode as admit mode"
+target = "recall/cli_commands/index_search.py"
+symbol = "_cmd_search"
+find = 'veto=mode == "gate")'
+replace = "veto=False)"
+tests = ["tests/test_answerability.py::test_a39_recall_search_applies_gate_mode"]
 recorded = "2026-12-01"

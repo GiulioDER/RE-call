@@ -174,7 +174,7 @@ class _Retrieval:
     #: the seed up in the serving store, which does not hold that leg's chunks.
     related_seed_in_store: bool = True
     native_jira_items: tuple[TrustedHit, ...] = ()
-    #: Milliseconds the answerability judge took in `admit` mode, None when it did not run.
+    #: Milliseconds the answerability judge took in `admit` or `gate` mode, None when it did not run.
     admit_judge_ms: float | None = None
 
 
@@ -459,9 +459,10 @@ def _retrieve_trusted(
     depth_decision = paged_decisions[-1] if paged_decisions else None
     effective_k = depth_decision.depth if depth_decision is not None else k
     admit_judge_ms = None
-    if answerability_mode(values) == "admit":
+    mode = answerability_mode(values)
+    if mode != "annotate":
         admit_started = time.perf_counter()
-        result = admitted(result, effective_k, resolve_answerability_judge(values))
+        result = admitted(result, effective_k, resolve_answerability_judge(values), veto=mode == "gate")
         admit_judge_ms = (time.perf_counter() - admit_started) * 1000.0
     return _Retrieval(
         result,

@@ -3,7 +3,8 @@
 Off unless `RECALL_ANSWERABILITY_JUDGE` is true. In its default mode it fills `query_support` only:
 it never changes a hit's verdict, the abstention decision or what is citable. In `admit` mode
 (`RECALL_ANSWERABILITY_JUDGE_MODE=admit`) it also admits hits the calibrated threshold alone
-refused, when it says they state the answer (`admitted`).
+refused, when it says they state the answer (`admitted`). In `gate` mode it also withholds `ok`
+hits when it says they do not state it.
 
 The request, the system prompt, the evidence payload shape and the strict parser are the
 configuration measured on 2026-11-28 over 175 Gauntlet near-miss questions (DeepSeek V4 Pro 0813 by
@@ -38,8 +39,8 @@ from recall.errors import RecallError
 from recall.evidence import EvidenceBundle, EvidenceItem, EvidencePolicy, build_evidence_bundle
 from recall.observability import get_logger
 from recall.support import QuerySupport
-from recall.trust_verdicts import decision_state_for
-from recall.types import TrustedResult
+from recall.trust_verdicts import NOT_STATED_REASON, decision_state_for
+from recall.types import TrustedHit, TrustedResult
 
 _log = get_logger("answerability")
 
@@ -70,8 +71,14 @@ ENABLE_VARIABLE = "RECALL_ANSWERABILITY_JUDGE"
 #: off-topic and 2 of 32 in-codebase unanswerable ones (recall-lab
 #: `research/preregistrations/2026-12-01-answerability-judge-code-band.md` and
 #: `2026-12-01-answerability-judge-code-near-miss.md`, results `d4914d6c` and `2ba88348`).
+#: `gate` admits as `admit` does, and also judges top hits that are already `ok`: a `not_stated`
+#: verdict turns each of them `not_stated`, so a result left with no `ok` hit abstains. Measured
+#: 2026-12-01 on the code tenant: of 86 in-codebase unanswerable queries the gate answered, the
+#: judge said not stated on 79; on 105 gold queries answered with a gold hit it said not stated on
+#: 13, and two blind auditors found the answer unstated in all 13 (recall-lab
+#: `research/preregistrations/2026-12-01-veto-loss-blind-audit.md`, result `617412a0`).
 MODE_VARIABLE = "RECALL_ANSWERABILITY_JUDGE_MODE"
-MODES = ("annotate", "admit")
+MODES = ("annotate", "admit", "gate")
 MODEL = "deepseek/deepseek-v4-pro-0813"
 ENDPOINT = f"{OPENROUTER_BASE_URL}/chat/completions"
 #: Reasoning tokens count against `max_tokens`, so a smaller budget truncates the verdict.
@@ -285,22 +292,27 @@ def judged_bundle(
 
 
 def answerability_mode(env: Mapping[str, str]) -> str:
-    """`RECALL_ANSWERABILITY_JUDGE_MODE`: `annotate` (the default) or `admit`.
+    """`RECALL_ANSWERABILITY_JUDGE_MODE`: `annotate` (the default), `admit` or `gate`.
 
-    `admit` needs the judge on, so a server asked to admit without one refuses to start rather than
-    silently annotating nothing.
+    `admit` and `gate` need the judge on, so a server asked for either without one refuses to start
+    rather than silently annotating nothing.
     """
     mode = (env.get(MODE_VARIABLE) or "").strip().lower() or "annotate"
     if mode not in MODES:
         raise ValueError(f"{MODE_VARIABLE} must be one of {', '.join(MODES)}, not {mode!r}")
-    if mode == "admit" and not strict_bool(env.get(ENABLE_VARIABLE), name=ENABLE_VARIABLE):
-        raise ValueError(f"{MODE_VARIABLE}=admit needs {ENABLE_VARIABLE}=1")
+    if mode != "annotate" and not strict_bool(env.get(ENABLE_VARIABLE), name=ENABLE_VARIABLE):
+        raise ValueError(f"{MODE_VARIABLE}={mode} needs {ENABLE_VARIABLE}=1")
     return mode
 
 
-def admitted(result: TrustedResult, max_items: int, transport: Transport | None) -> TrustedResult:
+def admitted(
+    result: TrustedResult, max_items: int, transport: Transport | None, *, veto: bool = False
+) -> TrustedResult:
     """`admit` mode: the top `max_items` hits judged when any of them the confidence threshold alone
     refused, and those refusals turned `ok` when the judge says the hits state the answer.
+
+    With `veto` (`gate` mode) the top hits are judged when any of them is `ok` too, and a
+    `not_stated` verdict turns each `ok` hit among them `not_stated` (`_vetoed`).
 
     Only `low_confidence` changes, the one verdict `recall.trust_gate` gives for a score under the
     calibrated threshold; superseded, expired, unknown-term and every other refusal stand. A result
@@ -310,15 +322,20 @@ def admitted(result: TrustedResult, max_items: int, transport: Transport | None)
     if transport is None or result.trust_state != "trusted":
         return result
     top = result.hits[:max_items]
-    if not any(hit.verdict == "low_confidence" for hit in top):
+    judgeable = ("low_confidence", "ok") if veto else ("low_confidence",)
+    if not any(hit.verdict in judgeable for hit in top):
         return result
     evidence = [JudgeEvidence(chunk_id=hit.chunk.id, source=hit.provenance.file or hit.chunk.source,
                               text=hit.chunk.text) for hit in top]
     support = judge_query_support(result.query, evidence, transport)
     judged_ids = tuple(item["chunk_id"] for item in evidence)
     if support.status != "stated":
+        if veto and support.status == "not_stated":
+            return _vetoed(result, top, support, judged_ids)
         return replace(result, query_support=support, query_support_chunk_ids=judged_ids)
     refused = {hit.chunk.id for hit in top if hit.verdict == "low_confidence"}
+    if not refused:
+        return replace(result, query_support=support, query_support_chunk_ids=judged_ids)
     hits = [replace(hit, verdict="ok") if hit.chunk.id in refused else hit for hit in result.hits]
     _log.info("Answerability judge admitted %d hit(s) the confidence threshold refused", len(refused))
     return replace(
@@ -326,6 +343,30 @@ def admitted(result: TrustedResult, max_items: int, transport: Transport | None)
         hits=[hit for hit in hits if hit.verdict == "ok"] + [hit for hit in hits if hit.verdict != "ok"],
         abstained=False,
         reason="",
+        decision_state=decision_state_for(hits, gap_warning=result.gap_warning),
+        query_support=support,
+        query_support_chunk_ids=judged_ids,
+    )
+
+
+def _vetoed(
+    result: TrustedResult, top: Sequence[TrustedHit], support: QuerySupport,
+    judged_ids: tuple[str, ...],
+) -> TrustedResult:
+    """`gate` mode on a `not_stated` verdict: each `ok` hit the judge read becomes `not_stated`, and
+    the result abstains when no `ok` hit is left. A `failed` or `unparsed` verdict never gets here,
+    so a judge fault leaves the threshold's decision standing."""
+    vetoed = {hit.chunk.id for hit in top if hit.verdict == "ok"}
+    if not vetoed:
+        return replace(result, query_support=support, query_support_chunk_ids=judged_ids)
+    hits = [replace(hit, verdict="not_stated") if hit.chunk.id in vetoed else hit for hit in result.hits]
+    answers = any(hit.verdict == "ok" for hit in hits)
+    _log.info("Answerability judge withheld %d hit(s) that do not state the answer", len(vetoed))
+    return replace(
+        result,
+        hits=[hit for hit in hits if hit.verdict == "ok"] + [hit for hit in hits if hit.verdict != "ok"],
+        abstained=result.abstained or not answers,
+        reason=result.reason if answers else NOT_STATED_REASON,
         decision_state=decision_state_for(hits, gap_warning=result.gap_warning),
         query_support=support,
         query_support_chunk_ids=judged_ids,
