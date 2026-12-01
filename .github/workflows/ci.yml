@@ -122,6 +122,8 @@ jobs:
             extra: "[sparse]"
           - profile: voyage
             extra: "[voyage]"
+          - profile: textual
+            extra: "[textual]"
           - profile: desktop
             extra: "[desktop]"
           - profile: langchain

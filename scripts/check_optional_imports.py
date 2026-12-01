@@ -65,6 +65,7 @@ PROFILE_IMPORTS: dict[str, tuple[str, ...]] = {
     "s3": ("boto3",),
     "sparse": ("transformers", "torch"),
     "voyage": ("voyageai", "PIL"),
+    "textual": ("tiktoken", "recall_mcp.textual_evidence"),
     "desktop": (
         "PySide6",
         "keyring",

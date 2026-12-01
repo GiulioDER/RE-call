@@ -146,6 +146,9 @@ def _env_flag(name: str, default: bool) -> bool:
 def reranker_switch(behavior: HostedVariant) -> bool:
     """RK-1: ``RECALL_AML_RERANKER`` (1/0) when set, else the variant's ``reranker``.
 
+    Always off for a ``textual_compact`` variant, whatever ``RECALL_AML_RERANKER`` says: that
+    variant orders admission with ``RECALL_AML_TEXTUAL_VOYAGE_RERANKER`` instead.
+
     The one definition of the switch: startup readiness (``__main__.build_app``) and every Search
     (``HostedService.reranker_enabled``) both read it here.
     """

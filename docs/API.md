@@ -481,7 +481,11 @@ it held then. These candidates never expand present-state citations. Setting
 removes their citation advice.
 
 MCP operators can enable [compact evidence](ENVIRONMENT.md#mcp-compact-evidence) for one approved
-tenant. The canonical reader message then has an 8,000-token cap. Voyage can choose which whole
+tenant. The canonical reader message then has an 8,000-token cap when the retrieval is on that
+tenant, calibrated, fresh, not abstained and bound to a generation, `RECALL_FEDERATION_MODE` is
+`off`, and no related expansion is requested (by `include_related` or by the route). Otherwise
+the ordinary projection is returned without the cap, and `details.textual_packing` is absent.
+For `recall_search` the stage also requires search evidence to be on. Voyage can choose which whole
 passages fit, and the result presents those passages in retrieval order with their original
 citations. Under `explain=true`, `details.textual_packing` reports the stage outcome, candidate and
 item counts, timing and provider usage. The search tool's citable IDs use the same selection
