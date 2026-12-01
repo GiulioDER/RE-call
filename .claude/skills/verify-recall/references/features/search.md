@@ -19,7 +19,7 @@ Run `recall search "<question>"` against the store, optionally with `RECALL_TRUS
 The nightly walk drives the steps below through `control_recall.py` and checks each end state (`walk.py`). This block runs the feature's own tests and exits 0 when it works:
 
 ```verify
-python -m pytest -q tests/test_guards.py tests/test_evidence.py tests/test_strict_trust_search.py
+python -m pytest -q tests/test_guards.py tests/test_evidence.py tests/test_strict_trust_search.py tests/test_answerability.py
 ```
 
 - **Strict refusal.** Run `search --run <run> "how long do pricing snapshot cache entries live"`.
@@ -42,3 +42,5 @@ The walk's report lists each block it ran with its exit code, and prints a faili
 - `conf` is not `cos`: a superseded row can have the highest cosine and still lose (see supersession).
 - Development mode applies a fixed 0.5 demonstration threshold bound to nothing; its `state`
   values (`ok`, `low_confidence`) say nothing about a certified store.
+- With `RECALL_ANSWERABILITY_JUDGE_MODE=admit` (judge on, paid), an `ok` row can carry `conf`
+  below 0.5: the judge admitted a hit the threshold refused. Its `query_support` is `stated`.

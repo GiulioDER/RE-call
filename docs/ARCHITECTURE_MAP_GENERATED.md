@@ -613,7 +613,7 @@ They are observations, not automatic failures.
 | `recall._voyage_http` | 1 | 1 |
 | `recall.anchors` | 0 | 0 |
 | `recall.answer_provider` | 3 | 8 |
-| `recall.answerability` | 7 | 10 |
+| `recall.answerability` | 8 | 48 |
 | `recall.atomic_rescue` | 5 | 18 |
 | `recall.atomic_view_store` | 1 | 1 |
 | `recall.atomic_write` | 0 | 0 |

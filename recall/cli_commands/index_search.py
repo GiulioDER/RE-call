@@ -10,7 +10,14 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import cast
 
-from recall.answerability import Transport, judged, judged_bundle, resolve_answerability_judge
+from recall.answerability import (
+    Transport,
+    admitted,
+    answerability_mode,
+    judged,
+    judged_bundle,
+    resolve_answerability_judge,
+)
 from recall.cache import default_cache
 from recall.context import context_policy_for_profile
 from recall.embeddings import embedding_profile_id
@@ -914,6 +921,7 @@ def _cmd_search(args: argparse.Namespace) -> None:
     # must refuse it as a message before a model load, not as a traceback after the search.
     try:
         judge = resolve_answerability_judge(os.environ)
+        admit = answerability_mode(os.environ) == "admit"
     except ValueError as exc:
         raise SystemExit(f"recall search: {exc}") from exc
     embedder = _make_embedder(_lite_read_embedder(args, "search"))
@@ -983,6 +991,8 @@ def _cmd_search(args: argparse.Namespace) -> None:
             )
         except TrustRefusal as exc:
             raise SystemExit(refusal_message(exc)) from exc
+        if admit:
+            result = admitted(result, max(1, args.k), judge)
         if sqlite_snapshot is not None:
             _print_evidence(
                 result, max_items=args.k, document_mode=args.expand_documents,

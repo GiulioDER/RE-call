@@ -11,7 +11,9 @@ documents and keeps validity, lineage, confidence, and provenance attached to ev
 Vector search returns nearby text. RE-call also checks whether that text is current, supported, and
 trustworthy enough for the query. A superseded claim is marked `superseded`; a result that does not
 clear the calibrated trust gate becomes `ABSTAIN` with a reason. Declared supersession makes the current memory win
-over stale but similar memory.
+over stale but similar memory. An optional hosted answerability judge, off by default, can in its
+`admit` mode let through hits that only the calibrated threshold refused, when it says they state
+the answer.
 
 The default path uses local embeddings plus hybrid dense and keyword retrieval. PostgreSQL uses
 its full text search; Lite uses SQLite `FTS5`. It needs no memory-layer LLM call. Additional retrieval,

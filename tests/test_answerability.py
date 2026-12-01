@@ -691,3 +691,101 @@ def test_a28_the_judge_posts_to_the_shared_openrouter_endpoint(opener) -> None:
     assert _judge(["ok"]).status == "stated"
     assert fake.urls == [f"{OPENROUTER_BASE_URL}/chat/completions"], fake.urls
     assert fake.urls == ["https://openrouter.ai/api/v1/chat/completions"], fake.urls
+
+
+ADMIT = {**ON, "RECALL_ANSWERABILITY_JUDGE_MODE": "admit"}
+
+
+def _admitted(verdicts, env=ON, max_items=5):
+    transport = answerability.resolve_answerability_judge(env)
+    assert transport is not None
+    return answerability.admitted(_result(verdicts), max_items, transport)
+
+
+def test_a29_admit_mode_is_off_by_default_and_refuses_a_bad_setting() -> None:
+    """A29: no setting means `annotate`; an unknown mode, or `admit` with the judge off, refuses at
+    startup instead of annotating nothing. red_proofs.toml#answerability-admit-needs-the-judge"""
+    assert answerability.answerability_mode({}) == "annotate"
+    assert answerability.answerability_mode(ON) == "annotate"
+    assert answerability.answerability_mode(ADMIT) == "admit"
+    def refusal(check, env) -> str:
+        try:
+            check(env)
+        except ValueError as exc:
+            return str(exc)
+        return "accepted"
+
+    mode = answerability.answerability_mode
+    assert "must be one of" in refusal(mode, {**ON, "RECALL_ANSWERABILITY_JUDGE_MODE": "admti"})
+    admit_alone = {"RECALL_ANSWERABILITY_JUDGE_MODE": "admit"}
+    assert "needs RECALL_ANSWERABILITY_JUDGE=1" in refusal(mode, admit_alone), \
+        "admit mode was accepted with the judge off"
+    assert "needs RECALL_ANSWERABILITY_JUDGE=1" in refusal(_validate_runtime_options, admit_alone), \
+        "the server would start in admit mode with the judge off"
+
+
+def test_a30_stated_admits_only_the_threshold_refusals(opener) -> None:
+    """A30: a `stated` verdict on the top hits turns each `low_confidence` among them `ok`, clears
+    the abstention, and leaves every other refusal standing; the judge read every top hit.
+    red_proofs.toml#answerability-admit-only-low-confidence"""
+    fake = opener('{"stated": true, "confidence": 95}')
+    result = _admitted(["low_confidence", "superseded", "low_confidence"])
+    assert {hit.chunk.id: hit.verdict for hit in result.hits} == {
+        "c0": "ok", "c1": "superseded", "c2": "ok"}, "a refusal other than the threshold changed"
+    assert [hit.chunk.id for hit in result.hits] == ["c0", "c2", "c1"], "admitted hits not first"
+    assert not result.abstained and result.reason == ""
+    assert result.decision_state == "supported"
+    assert result.query_support.status == "stated"
+    assert result.query_support_chunk_ids == ("c0", "c1", "c2")
+    (body,) = fake.bodies
+    assert [item["chunk_id"] for item in json.loads(body["messages"][1]["content"])["evidence"]] == [
+        "c0", "c1", "c2"], "the judge did not read every top hit"
+
+
+def test_a31_any_other_verdict_changes_nothing_but_query_support(opener) -> None:
+    """A31: `not_stated`, `failed` and `unparsed` admit nothing: verdicts and abstention stand, and
+    `query_support` reports the verdict on the hits judged.
+    red_proofs.toml#answerability-admit-only-on-stated"""
+    opener('{"stated": false, "confidence": 97}')
+    result = _admitted(["low_confidence", "low_confidence"])
+    assert [hit.verdict for hit in result.hits] == ["low_confidence", "low_confidence"]
+    assert result.abstained and result.query_support.status == "not_stated"
+    opener(OSError("connection reset"))
+    result = _admitted(["low_confidence"])
+    assert result.hits[0].verdict == "low_confidence" and result.abstained
+    assert result.query_support.status == "failed"
+
+
+def test_a32_no_threshold_refusal_or_no_certified_trust_means_no_call(opener) -> None:
+    """A32: top hits with no `low_confidence` send nothing; nor does a result that is not
+    `trusted`, whose threshold is not certified. red_proofs.toml#answerability-admit-trusted-only"""
+    fake = opener()
+    transport = answerability.resolve_answerability_judge(ON)
+    plain = _result(["ok", "superseded"])
+    assert answerability.admitted(plain, 5, transport) is plain
+    degraded = replace(_result(["low_confidence"]), trust_state="degraded")
+    assert answerability.admitted(degraded, 5, transport) is degraded
+    beyond = _result(["superseded", "low_confidence"])
+    assert answerability.admitted(beyond, 1, transport) is beyond, "a hit past max_items was judged"
+    assert fake.bodies == []
+
+
+def test_a33_admit_mode_reaches_search_and_evidence_once_each(opener) -> None:
+    """A33: with `RECALL_ANSWERABILITY_JUDGE_MODE=admit`, `recall_search` and `recall_evidence`
+    answer from the admitted hits, each with ONE judge call (the annotating judge does not judge the
+    same passages again); in `annotate` mode the same retrieval still abstains.
+    red_proofs.toml#answerability-admit-reaches-retrieval and
+    red_proofs.toml#answerability-admit-judged-once"""
+    fake = opener()
+    search, evidence = _both(["low_confidence", "low_confidence"], env=ON)
+    assert search.abstained and evidence.decision == "abstain"
+    assert fake.bodies == [], "annotate mode judged a result with nothing citable"
+    fake = opener('{"stated": true, "confidence": 90}', '{"stated": true, "confidence": 90}')
+    search, evidence = _both(["low_confidence", "low_confidence"], env=ADMIT)
+    assert not search.abstained, "recall_search did not admit"
+    assert [hit.verdict for hit in search.hits] == ["ok", "ok"]
+    assert search.evidence is not None and search.evidence.citable == ["c0", "c1"]
+    assert search.query_support.status == "stated"
+    assert evidence.decision == "answer" and [item.chunk_id for item in evidence.items] == ["c0", "c1"]
+    assert evidence.query_support.status == "stated"
+    assert len(fake.bodies) == 2, f"{len(fake.bodies)} judge calls for two retrievals"
