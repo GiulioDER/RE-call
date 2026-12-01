@@ -379,7 +379,7 @@ EVIDENCE_OPEN = "<evidence_data>"
 EVIDENCE_CLOSE = "</evidence_data>"
 
 
-def _encode(data: dict[str, object] | list[dict[str, object]]) -> str:
+def _encode(data: dict[str, object]) -> str:
     """JSON-encode ``data`` so that no corpus byte can close the evidence delimiter.
 
     ``json.dumps`` escapes quotes, backslashes and control characters. It does **not** escape
@@ -438,6 +438,9 @@ _ANCHOR_TOKENS = 4_000
 _PROTECTED_TOKENS = 3_000
 _NEIGHBOUR_TOKENS = 1_000
 _EVIDENCE_TOKENS = 8_000
+# A BPE tokenizer can merge tokens only across the few punctuation characters where an item joins
+# the array (`}]` becoming `},{`), so an item adds at least its own one-item cost less this slack.
+_JOIN_SLACK_TOKENS = 8
 _SPAN = re.compile(r"[\n.!?]+")
 _WORD = re.compile(r"[a-z0-9]+")
 _STOPWORDS = frozenset("""
@@ -485,6 +488,52 @@ def _immediate_neighbours(
     ]
 
 
+@dataclass
+class _Packet:
+    """The evidence array being packed, priced as the serialized JSON array the model receives."""
+
+    tokenizer: Tokenizer
+    max_items: int
+    hits: list[TrustedHit] = field(default_factory=list)
+    chosen: set[str] = field(default_factory=set)
+    fragments: list[str] = field(default_factory=list)
+    used: int = 0
+    empty: int = 0
+    priced: dict[str, tuple[TrustedHit, str, int]] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        self.empty = self.used = self.tokenizer.count_tokens("[]")
+
+    def full(self) -> bool:
+        return len(self.hits) >= self.max_items
+
+    def holds(self, hit: TrustedHit) -> bool:
+        return hit.chunk.id in self.chosen
+
+    def admit(self, hit: TrustedHit, limit: int) -> bool:
+        if self.full() or self.holds(hit):
+            return False
+        cid = hit.chunk.id
+        entry = self.priced.get(cid)
+        # A neighbour can share a chunk id with a ranked hit yet carry other scores, so a cached
+        # price is reused only for the same hit object.
+        if entry is None or entry[0] is not hit:
+            fragment = _encode(_item_payload(_evidence_item(hit)))
+            entry = hit, fragment, self.tokenizer.count_tokens(f"[{fragment}]")
+            self.priced[cid] = entry
+        _, fragment, alone = entry
+        if self.used + alone - self.empty - _JOIN_SLACK_TOKENS > limit:
+            return False
+        cost = self.tokenizer.count_tokens("[" + ",".join([*self.fragments, fragment]) + "]")
+        if cost > limit:
+            return False
+        self.hits.append(hit)
+        self.chosen.add(cid)
+        self.fragments.append(fragment)
+        self.used = cost
+        return True
+
+
 def build_query_aware_evidence_bundle(
     result: TrustedResult,
     *,
@@ -492,7 +541,22 @@ def build_query_aware_evidence_bundle(
     tokenizer: Tokenizer,
     neighbours: Callable[[TrustedHit], Sequence[TrustedHit]],
 ) -> tuple[EvidenceBundle, tuple[TrustedHit, ...]]:
-    """Protect ranked evidence and independently trusted neighbours before query-aware backfill."""
+    """Protect ranked evidence and independently trusted neighbours before query-aware backfill.
+
+    Every cap counts the serialized evidence array with `tokenizer`. The ranked prefix that fits
+    `_ANCHOR_TOKENS` are the anchors; later ranked hits are protected within `_PROTECTED_TOKENS`
+    more; the immediate ordinal neighbours of each anchor are offered `_NEIGHBOUR_TOKENS` more;
+    backfill fills the rest of `_EVIDENCE_TOKENS` with ranked hits, preferring query-linked words
+    their source has not yet contributed. `neighbours(anchor)` returns candidates already trust
+    evaluated in the same generation; a neighbour is used only when it is the only candidate from
+    the anchor's source, of any verdict, at ordinal plus or minus one, and is `ok`. When no ranked
+    prefix fits `_ANCHOR_TOKENS`, nothing is protected, no neighbour is read, and ranked hits fill
+    `_EVIDENCE_TOKENS` in rank order.
+
+    Returns the bundle and the neighbours admitted into it, which the caller marks as related.
+    A result with ranked trusted hits of which none fits is reported as
+    `evidence_budget_exhausted` with `no_supporting_evidence`, not with the stock reason.
+    """
     policy = EvidencePolicy(max_items=max_items)
     if result.abstained:
         return build_evidence_bundle(result, policy), ()
@@ -504,60 +568,43 @@ def build_query_aware_evidence_bundle(
     ranked = list(ranked_by_id.values())
     if not ranked:
         return build_evidence_bundle(result, policy), ()
-    packet: list[TrustedHit] = []
-    chosen: set[str] = set()
-    fragments: list[str] = []
-    used = tokenizer.count_tokens("[]")
-
-    def admit(hit: TrustedHit, limit: int) -> bool:
-        nonlocal used
-        cid = hit.chunk.id
-        if cid in chosen or len(packet) >= max_items:
-            return False
-        fragment = _encode(_item_payload(_evidence_item(hit)))
-        cost = tokenizer.count_tokens("[" + ",".join([*fragments, fragment]) + "]")
-        if cost > limit:
-            return False
-        packet.append(hit)
-        chosen.add(cid)
-        fragments.append(fragment)
-        used = cost
-        return True
+    packet = _Packet(tokenizer, max_items)
 
     for hit in ranked:
-        if not admit(hit, _ANCHOR_TOKENS):
+        if not packet.admit(hit, _ANCHOR_TOKENS):
             break
-    anchors = tuple(packet)
+    anchors = tuple(packet.hits)
     added_neighbours: list[TrustedHit] = []
     if anchors:
-        protected_limit = min(_EVIDENCE_TOKENS, used + _PROTECTED_TOKENS)
+        protected_limit = min(_EVIDENCE_TOKENS, packet.used + _PROTECTED_TOKENS)
         for hit in ranked[len(anchors):]:
-            if len(packet) >= max_items:
+            if packet.full():
                 break
-            admit(hit, protected_limit)
-        neighbour_limit = min(_EVIDENCE_TOKENS, used + _NEIGHBOUR_TOKENS)
+            packet.admit(hit, protected_limit)
+        neighbour_limit = min(_EVIDENCE_TOKENS, packet.used + _NEIGHBOUR_TOKENS)
         for anchor in anchors:
-            if len(packet) >= max_items:
+            if packet.full() or packet.used >= neighbour_limit:
                 break
             if metadata_ordinal(anchor.chunk.metadata) is None:
                 continue
             for hit in _immediate_neighbours(anchor, neighbours(anchor)):
-                if admit(hit, neighbour_limit):
+                if packet.admit(hit, neighbour_limit):
                     added_neighbours.append(hit)
 
     pending = {
-        rank: hit for rank, hit in enumerate(ranked, 1) if hit.chunk.id not in chosen
+        rank: hit for rank, hit in enumerate(ranked, 1) if not packet.holds(hit)
     }
     if not anchors:
         for hit in pending.values():
-            if len(packet) >= max_items:
+            if packet.full():
                 break
-            admit(hit, _EVIDENCE_TOKENS)
-    elif pending and len(packet) < max_items:
+            packet.admit(hit, _EVIDENCE_TOKENS)
+    elif pending and not packet.full():
         question = _content_words(result.query)
         covered: dict[str, set[str]] = {}
-        for hit in packet:
-            covered.setdefault(hit.chunk.source, set()).update(_linked_words(hit.chunk.text, question)[1])
+        for hit in packet.hits:
+            _, linked = _linked_words(hit.chunk.text, question)
+            covered.setdefault(hit.chunk.source, set()).update(linked)
         features = {
             rank: _linked_words(hit.chunk.text, question) for rank, hit in pending.items()
         }
@@ -568,14 +615,19 @@ def build_query_aware_evidence_bundle(
             novelty = len(words - source_words) / len(words) if words else 0.0
             return -(1 + match * novelty) / rank, rank
 
-        while pending and len(packet) < max_items:
-            rank = min(pending, key=priority)
+        order = {rank: priority(rank) for rank in pending}
+        while pending and not packet.full():
+            rank = min(pending, key=order.__getitem__)
             hit = pending.pop(rank)
-            if admit(hit, _EVIDENCE_TOKENS):
-                covered.setdefault(hit.chunk.source, set()).update(features[rank][1])
+            if packet.admit(hit, _EVIDENCE_TOKENS):
+                source = hit.chunk.source
+                covered.setdefault(source, set()).update(features[rank][1])
+                for other, candidate in pending.items():
+                    if candidate.chunk.source == source:
+                        order[other] = priority(other)
 
-    bundle = build_evidence_bundle(replace(result, hits=packet), policy)
-    if ranked and not packet:
+    bundle = build_evidence_bundle(replace(result, hits=packet.hits), policy)
+    if ranked and not packet.hits:
         bundle = replace(
             bundle, reason_code="evidence_budget_exhausted", decision_state="no_supporting_evidence"
         )

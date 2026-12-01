@@ -12,7 +12,7 @@ import time
 from contextlib import contextmanager
 from datetime import datetime
 from dataclasses import dataclass, replace
-from functools import cache
+from functools import cache, partial
 from collections.abc import Mapping
 from collections.abc import Callable, Iterator, Sequence
 from typing import TYPE_CHECKING, Any
@@ -83,6 +83,10 @@ _JIRA_ISSUE_KEY = re.compile(r"(?<![\w/-])[A-Za-z][A-Za-z0-9]+-[0-9]+(?![\w/-])"
 #: `recall_evidence`'s depth when the client sets no `k`. Distinct from an explicit `k=5` only in
 #: that it lets `RECALL_PAGED_EVIDENCE=on` widen the depth for paged documents.
 DEFAULT_EVIDENCE_K = 5
+_QUERY_AWARE_ENCODING = "o200k_base"
+# Ordinal neighbours fetched per anchor, nearest first (`trusted_related` orders by ordinal
+# distance, then chunk id).
+_ORDINAL_NEIGHBOUR_FETCH = 4
 
 
 @dataclass(frozen=True)
@@ -102,12 +106,12 @@ def _query_aware_tokenizer() -> Tokenizer:
             "RECALL_QUERY_AWARE_EVIDENCE requires recall-rag[evidence-packing]"
         ) from exc
     try:
-        encoding = tiktoken.get_encoding("o200k_base")
+        encoding = tiktoken.get_encoding(_QUERY_AWARE_ENCODING)
     except OSError as exc:
         # A cold cache makes tiktoken download the file; requests' errors are OSErrors.
         raise ValueError(
-            "RECALL_QUERY_AWARE_EVIDENCE could not load the o200k_base tokenizer; prewarm it "
-            f"in the service's TIKTOKEN_CACHE_DIR ({exc})"
+            f"RECALL_QUERY_AWARE_EVIDENCE could not load the {_QUERY_AWARE_ENCODING} tokenizer; "
+            f"prewarm it in the service's TIKTOKEN_CACHE_DIR ({exc})"
         ) from exc
     return _TokenCounter(encoding.encode_ordinary)
 
@@ -1031,21 +1035,22 @@ def evidence_memory(
     related_result: RelatedEvidenceResult | None = None
     related_ids: set[str] = set()
     related_diagnostics: list[str] = []
+    read_related = partial(
+        trusted_related_fn,
+        store,
+        calibration=calibration,
+        policy=policy,
+        security_policy=security_policy,
+        access_context=access_context,
+    )
     if (
         (include_related or (active_routing and route.related_expansion))
         and result.hits
         and retrieval.related_seed_in_store
     ):
         try:
-            related_result = trusted_related_fn(
-                store,
-                result.hits[0].chunk.id,
-                relation=related_relation,
-                max_items=related_max_items,
-                calibration=calibration,
-                policy=policy,
-                security_policy=security_policy,
-                access_context=access_context,
+            related_result = read_related(
+                result.hits[0].chunk.id, relation=related_relation, max_items=related_max_items
             )
             related_ids = {item.chunk.id for item in related_result.items}
             existing = {hit.chunk.id for hit in result.hits}
@@ -1064,15 +1069,8 @@ def evidence_memory(
             if not retrieval.related_seed_in_store:
                 return ()
             try:
-                related = trusted_related_fn(
-                    store,
-                    anchor.chunk.id,
-                    relation="ordinal",
-                    max_items=4,
-                    calibration=calibration,
-                    policy=policy,
-                    security_policy=security_policy,
-                    access_context=access_context,
+                related = read_related(
+                    anchor.chunk.id, relation="ordinal", max_items=_ORDINAL_NEIGHBOUR_FETCH
                 )
             except (ValueError, PermissionError) as exc:
                 related_diagnostics.append(f"related_refused:{type(exc).__name__}")

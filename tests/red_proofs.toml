@@ -16,7 +16,7 @@ recorded = "2026-12-01"
 id = "query-aware-budget-ignores-serialization"
 label = "raw passage length admits evidence over the serialized packet cap"
 target = "recall/evidence.py"
-symbol = "build_query_aware_evidence_bundle"
+symbol = "_Packet.admit"
 find = "if cost > limit:"
 replace = "if len(hit.chunk.text) > limit:"
 tests = ["tests/test_query_aware_evidence.py::test_query_aware_budget_counts_escaped_json_and_keeps_a_whole_ranked_fallback"]
@@ -71,6 +71,57 @@ symbol = "evidence_memory"
 find = "result = replace(ranked_result, hits=ranked_result.hits + new_hits)"
 replace = "result = replace(result, hits=result.hits + new_hits)"
 tests = ["tests/test_query_aware_evidence.py::test_query_aware_audit_counts_only_the_pool_it_packed"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "query-aware-prices-every-refused-candidate"
+label = "a candidate over the remaining budget re-tokenizes the whole joined packet"
+target = "recall/evidence.py"
+symbol = "_Packet.admit"
+find = "if self.used + alone - self.empty - _JOIN_SLACK_TOKENS > limit:"
+replace = "if False:"
+tests = ["tests/test_query_aware_evidence.py::test_a_candidate_that_cannot_fit_is_refused_without_pricing_the_whole_packet"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "query-aware-neighbour-priced-as-ranked-hit"
+label = "a neighbour sharing a chunk id with a refused ranked hit is priced with the ranked hit's fragment"
+target = "recall/evidence.py"
+symbol = "_Packet.admit"
+find = "if entry is None or entry[0] is not hit:"
+replace = "if entry is None:"
+tests = ["tests/test_query_aware_evidence.py::test_a_neighbour_is_priced_as_itself_not_as_a_refused_ranked_hit_with_its_id"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "query-aware-backfill-keeps-stale-priorities"
+label = "a source that contributed a passage keeps its stale backfill priority"
+target = "recall/evidence.py"
+symbol = "build_query_aware_evidence_bundle"
+find = "order[other] = priority(other)"
+replace = "pass"
+tests = ["tests/test_query_aware_evidence.py::test_backfill_reranks_a_source_after_it_contributes_a_passage"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "query-aware-reads-neighbours-past-the-allowance"
+label = "neighbours are read for every anchor after the neighbour allowance is spent"
+target = "recall/evidence.py"
+symbol = "build_query_aware_evidence_bundle"
+find = "if packet.full() or packet.used >= neighbour_limit:"
+replace = "if packet.full():"
+tests = ["tests/test_query_aware_evidence.py::test_neighbour_lookups_stop_once_the_neighbour_allowance_is_spent"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "query-aware-startup-skips-the-tokenizer"
+label = "startup accepts the switch without loading the tokenizer, so the first request fails"
+target = "recall_mcp/retrieval.py"
+symbol = "startup_retrieval_profile"
+find = "        _query_aware_tokenizer()\n"
+replace = "        pass\n"
+expect = "did-not-raise"
+tests = ["tests/test_query_aware_evidence.py::test_startup_refuses_query_aware_packing_without_its_extra"]
 recorded = "2026-12-01"
 
 # scripts/red_proof/rows.py

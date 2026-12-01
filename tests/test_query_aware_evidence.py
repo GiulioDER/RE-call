@@ -93,6 +93,21 @@ def test_query_aware_budget_counts_escaped_json_and_keeps_a_whole_ranked_fallbac
     )
     assert empty.decision == "abstain" and empty.reason_code == "evidence_budget_exhausted"
 
+    from recall.evidence import _encode, _evidence_item, _item_payload
+
+    def serialized(hits: list[TrustedHit]) -> int:
+        return len("[" + ",".join(_encode(_item_payload(_evidence_item(h))) for h in hits) + "]")
+
+    big, filler = _hit("big", "a" * 4100), _hit("filler", "b" * 100)
+    edge = _hit("edge", "")
+    over_cap_by = 4
+    edge = _hit("edge", "c" * (8000 + over_cap_by - serialized([big, filler, edge])))
+    assert serialized([big, filler, edge]) == 8000 + over_cap_by
+    near_cap, _ = build_query_aware_evidence_bundle(
+        _result([big, filler, edge]), max_items=5, tokenizer=_Characters(), neighbours=lambda _: (),
+    )
+    assert [item.chunk_id for item in near_cap.items] == ["big", "filler"]
+
 
 def test_query_aware_reports_demoted_hits_like_the_ranked_prefix() -> None:
     """BUG-001: hits that are all demoted are reported as no supporting evidence, not a corpus gap.
@@ -220,3 +235,118 @@ def test_mcp_opt_in_never_uses_a_neighbour_from_a_different_generation(monkeypat
     response = run(on)
     assert [item.chunk_id for item in response.items] == ["anchor", "near"]
     assert response.items[1].cosine is None and response.items[1].confidence is None
+
+
+def test_a_candidate_that_cannot_fit_is_refused_without_pricing_the_whole_packet() -> None:
+    """PERF-001: a candidate over the remaining budget never re-tokenizes the joined packet.
+
+    red_proofs.toml#query-aware-prices-every-refused-candidate
+    """
+    whole_packets: list[int] = []
+
+    class _CountingWords(_BodyWords):
+        def count_tokens(self, text: str) -> int:
+            if len(json.loads(text)) > 1:
+                whole_packets.append(1)
+            return super().count_tokens(text)
+
+    oversized = [_hit(f"big{rank}", "tool " * 5000) for rank in range(8)]
+    bundle, _ = build_query_aware_evidence_bundle(
+        _result([_hit("anchor", "guitar " * 3990), *oversized]),
+        max_items=10, tokenizer=_CountingWords(), neighbours=lambda _: (),
+    )
+    assert [item.chunk_id for item in bundle.items] == ["anchor"]
+    assert whole_packets == []
+
+
+def test_a_neighbour_is_priced_as_itself_not_as_a_refused_ranked_hit_with_its_id() -> None:
+    """FIX-009 repair: a neighbour sharing a chunk id with a refused ranked hit is priced as itself.
+
+    red_proofs.toml#query-aware-neighbour-priced-as-ranked-hit
+    """
+    from recall.evidence import _encode, _evidence_item, _item_payload
+
+    def serialized(hits: list[TrustedHit]) -> int:
+        return len("[" + ",".join(_encode(_item_payload(_evidence_item(h))) for h in hits) + "]")
+
+    anchor = _hit("anchor", "guitar", ordinal=2)
+    protected_limit = serialized([anchor]) + 3_000
+    filler = _hit("filler", "", source="other")
+    filler = _hit("filler", "f" * (protected_limit - 900 - serialized([anchor, filler])), source="other")
+    near = _hit("near", "", ordinal=3)
+    neighbour = replace(near, cosine=0.5, confidence=0.4)
+    room = 1_000 - (serialized([anchor, filler, neighbour]) - serialized([anchor, filler]))
+    near = _hit("near", "n" * room, ordinal=3)
+    ranked = replace(near, cosine=0.123456789, confidence=0.987654321)
+    neighbour = replace(near, cosine=0.5, confidence=0.4)
+    assert serialized([anchor, filler, neighbour]) - serialized([anchor, filler]) == 1_000
+    assert serialized([anchor, filler, ranked]) - serialized([anchor, filler]) > 1_000
+
+    blocker = _hit("blocker", "b" * 5_000, source="other")
+    bundle, added = build_query_aware_evidence_bundle(
+        _result([anchor, blocker, filler, ranked]),
+        max_items=8,
+        tokenizer=_Characters(),
+        neighbours=lambda _: [neighbour],
+    )
+    assert added == (neighbour,)
+    assert [item.chunk_id for item in bundle.items] == ["anchor", "filler", "near"]
+    assert bundle.items[2].cosine == 0.5
+
+
+def test_backfill_reranks_a_source_after_it_contributes_a_passage() -> None:
+    """PERF-003: cached backfill priorities are refreshed for the source a passage came from.
+
+    red_proofs.toml#query-aware-backfill-keeps-stale-priorities
+    """
+    filler = ". " + "zz " * 997
+    hits = [
+        _hit("anchor", "x " * 3990, source="other"),
+        _hit("protected", "y " * 2000, source="other"),
+        _hit("first", "guitar alpha beta" + filler + "zz", source="s1"),
+        _hit("repeat", "guitar alpha beta" + filler + "zz zz", source="s1"),
+        _hit("novel", "guitar gamma delta" + filler + "zz zz zz", source="s2"),
+    ]
+    bundle, _ = build_query_aware_evidence_bundle(
+        _result(hits), max_items=8, tokenizer=_BodyWords(), neighbours=lambda _: (),
+    )
+    assert [item.chunk_id for item in bundle.items] == ["anchor", "protected", "first", "novel"]
+
+
+def test_neighbour_lookups_stop_once_the_neighbour_allowance_is_spent() -> None:
+    """SEC-001: no anchor's neighbours are read after the neighbour allowance is used up.
+
+    red_proofs.toml#query-aware-reads-neighbours-past-the-allowance
+    """
+    first = _hit("first", "guitar " * 100, ordinal=2)
+    second = _hit("second", "guitar " * 100, ordinal=7)
+    near = _hit("near", "details " * 1000, ordinal=3)
+    seeds: list[str] = []
+
+    def neighbours(anchor: TrustedHit) -> list[TrustedHit]:
+        seeds.append(anchor.chunk.id)
+        return [near] if anchor is first else [_hit("far", "more", ordinal=8)]
+
+    bundle, added = build_query_aware_evidence_bundle(
+        _result([first, second]), max_items=8, tokenizer=_BodyWords(), neighbours=neighbours,
+    )
+    assert [item.chunk_id for item in bundle.items] == ["first", "second", "near"]
+    assert added == (near,) and seeds == ["first"]
+
+
+def test_startup_refuses_query_aware_packing_without_its_extra(monkeypatch) -> None:
+    """DEPLOY-003: startup, not the first request, refuses the switch when tiktoken is absent.
+
+    red_proofs.toml#query-aware-startup-skips-the-tokenizer
+    """
+    import sys
+
+    import pytest
+
+    monkeypatch.setitem(sys.modules, "tiktoken", None)
+    retrieval._query_aware_tokenizer.cache_clear()
+    try:
+        with pytest.raises(ValueError, match="evidence-packing"):
+            retrieval.startup_retrieval_profile({"RECALL_QUERY_AWARE_EVIDENCE": "on"})
+    finally:
+        retrieval._query_aware_tokenizer.cache_clear()
