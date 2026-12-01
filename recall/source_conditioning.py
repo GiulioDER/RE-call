@@ -57,8 +57,10 @@ def source_conditioning_mode(source: Mapping[str, str]) -> SourceConditioningMod
     call it, so a value the server starts with is read the same way by every request.
     """
     selected = source.get("RECALL_SOURCE_CONDITIONING_MODE", "off").strip().lower()
-    if selected == "off" or selected == "shadow":
-        return selected
+    if selected == "off":
+        return "off"
+    if selected == "shadow":
+        return "shadow"
     raise SourceConditioningArtifactError("RECALL_SOURCE_CONDITIONING_MODE must be off or shadow")
 
 

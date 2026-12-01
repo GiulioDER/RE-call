@@ -46,8 +46,10 @@ def atomic_rescue_when_missing(source: Mapping[str, str]) -> AtomicRescueWhenMis
     the same way everywhere and a misspelling is refused wherever it is read.
     """
     selected = source.get("RECALL_ATOMIC_RESCUE_WHEN_MISSING", "refuse").strip().lower()
-    if selected == "refuse" or selected == "skip":
-        return selected
+    if selected == "refuse":
+        return "refuse"
+    if selected == "skip":
+        return "skip"
     raise AtomicRescueArtifactError("RECALL_ATOMIC_RESCUE_WHEN_MISSING must be refuse or skip")
 
 
