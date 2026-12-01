@@ -805,10 +805,15 @@ def test_a34_gate_mode_needs_the_judge() -> None:
     """A34: `gate` is a mode, and like `admit` it refuses to start with the judge off.
     red_proofs.toml#answerability-gate-needs-the-judge"""
     assert answerability.answerability_mode(GATE) == "gate"
-    with pytest.raises(ValueError, match="gate needs RECALL_ANSWERABILITY_JUDGE=1"):
-        answerability.answerability_mode({"RECALL_ANSWERABILITY_JUDGE_MODE": "gate"})
-    with pytest.raises(ValueError, match="gate needs RECALL_ANSWERABILITY_JUDGE=1"):
-        _validate_runtime_options({"RECALL_ANSWERABILITY_JUDGE_MODE": "gate"})
+    gate_alone = {"RECALL_ANSWERABILITY_JUDGE_MODE": "gate"}
+    for check in (answerability.answerability_mode, _validate_runtime_options):
+        try:
+            check(gate_alone)
+            refusal = "accepted"
+        except ValueError as exc:
+            refusal = str(exc)
+        assert "gate needs RECALL_ANSWERABILITY_JUDGE=1" in refusal, \
+            f"{check.__name__} accepted gate mode with the judge off"
 
 
 def test_a35_not_stated_withholds_the_ok_hits_it_read(opener) -> None:
@@ -818,14 +823,14 @@ def test_a35_not_stated_withholds_the_ok_hits_it_read(opener) -> None:
     fake = opener('{"stated": false, "confidence": 95}')
     result = _gated(["ok", "superseded", "ok"])
     assert {hit.chunk.id: hit.verdict for hit in result.hits} == {
-        "c0": "not_stated", "c1": "not_stated", "c2": "superseded"}, "the veto did not withhold"
+        "c0": "not_stated", "c1": "superseded", "c2": "not_stated"}, "the veto did not withhold"
     assert result.abstained and result.reason == NOT_STATED_REASON
     assert result.decision_state == "no_supporting_evidence"
     assert result.query_support.status == "not_stated"
-    assert result.query_support_chunk_ids == ("c0", "c1", "c2")
+    assert result.query_support_chunk_ids == ("c0", "c2", "c1")
     (body,) = fake.bodies
     assert [item["chunk_id"] for item in json.loads(body["messages"][1]["content"])["evidence"]] == [
-        "c0", "c1", "c2"], "the judge did not read every top hit"
+        "c0", "c2", "c1"], "the judge did not read every top hit"
 
 
 def test_a36_a_fault_or_an_unjudged_hit_never_withholds(opener) -> None:
@@ -870,7 +875,7 @@ def test_a38_gate_mode_reaches_search_and_evidence_once_each(opener) -> None:
     assert search.abstained, "recall_search answered from hits the judge withheld"
     assert [hit.verdict for hit in search.hits] == ["not_stated", "not_stated"]
     assert search.evidence is not None and search.evidence.citable == []
-    assert evidence.decision == "abstain" and evidence.items == ()
+    assert evidence.decision == "abstain" and list(evidence.items) == []
     assert len(fake.bodies) == 2, f"{len(fake.bodies)} judge calls for two retrievals"
 
 
