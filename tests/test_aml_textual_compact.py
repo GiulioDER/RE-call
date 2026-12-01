@@ -97,10 +97,7 @@ def _text_items(count, width):
 
 def test_pack_counts_each_item_once_when_the_cap_binds():
     """Invariant: packing tokenizes each candidate once plus the chosen body, not one body per
-    candidate. Red proof: the pre-fix loop at recall_aml/textual_compact.py
-    (TextualCompactor.pack re-counting `evidence_body` of every trial) counted 653,560
-    characters here against the 60,000 bound; the fixed loop counts 28,116 and keeps the same
-    39 items (measured 2026-12-01 by calling pack directly on both versions)."""
+    candidate. See red_proofs.toml#textual-pack-prices-whole-body-per-item."""
     counted = []
 
     def count(body):
@@ -118,10 +115,7 @@ def test_pack_counts_each_item_once_when_the_cap_binds():
 
 def test_pack_holds_the_cap_when_joined_counts_exceed_the_estimate():
     """Invariant: the admitted body never exceeds the cap, even when joining bullets costs more
-    tokens than the per-item estimate. Red proof: deleting the exact recount loop in
-    recall.evidence.admit_whole_items, which pack calls, admits 39 items whose body counts 9,436
-    and fails the cap assertion; the fixed pack trims to 33 items counting 7,978 (measured
-    2026-12-01)."""
+    tokens than the per-item estimate. See red_proofs.toml#admission-exact-trim-removed."""
 
     def count(body):
         return len(body) + 40 * body.count("\n")
@@ -135,10 +129,9 @@ def test_pack_holds_the_cap_when_joined_counts_exceed_the_estimate():
 
 def test_admission_timeout_falls_back_to_original_rank(monkeypatch):
     """Invariant: the shared admission client passes the admission wait to the transport, mounts
-    no connection retries, and a transport timeout leaves packing on original rank. Red proof:
-    in recall/rerank.py voyage_admission_client, `timeout=VOYAGE_ADMISSION_SECONDS * 10` fails
-    the `seen` assertion with [12.5], and `connection_retries=2` fails the retry assertion with
-    2 (both measured 2026-12-01)."""
+    no connection retries, and a transport timeout leaves packing on original rank. See
+    red_proofs.toml#admission-client-timeout-unbounded and
+    red_proofs.toml#admission-client-retries-connections."""
     import requests
 
     from recall.rerank import (
@@ -166,9 +159,9 @@ def test_admission_timeout_falls_back_to_original_rank(monkeypatch):
 
 def test_pack_trim_drops_the_lowest_priority_item_first():
     """Invariant: when the exact recount trims, it drops the lowest priority admitted items, so
-    the survivors are the highest ranked ones, shown in retrieval order. Red proof: `kept.pop(0)`
-    in recall.evidence.admit_whole_items, which pack calls, keeps i21..i53 instead of i27..i59
-    and drops the top ranked i59 (measured 2026-12-01; the mutant fails the ids assertion)."""
+    the survivors are the highest ranked ones, shown in retrieval order. See
+    red_proofs.toml#admission-trim-drops-highest-priority and
+    red_proofs.toml#admission-exact-trim-removed."""
 
     def count(body):
         return len(body) + 40 * body.count("\n")

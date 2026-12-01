@@ -119,10 +119,8 @@ def _bundle(texts):
 
 def test_admission_counts_each_item_once_when_the_cap_binds():
     """Invariant: admission serializes and counts each candidate once plus the chosen message,
-    not one message per candidate. Red proof: the pre-fix recall/evidence.py admit_evidence
-    (re-counting `_user_message` of every trial) counted 363,974 characters here against the
-    93,786 bound; the fixed one counts 38,839 and keeps the same 12 items and the same message
-    (measured 2026-12-01 by calling both versions directly)."""
+    not one message per candidate. See
+    red_proofs.toml#evidence-admission-prices-whole-message-per-item."""
     counted = []
 
     def count(text):
@@ -138,9 +136,7 @@ def test_admission_counts_each_item_once_when_the_cap_binds():
 
 def test_admission_holds_the_cap_when_joined_counts_exceed_the_estimate():
     """Invariant: the admitted message never exceeds the cap when joining items costs more than
-    the per-item estimate. Red proof: deleting the exact recount loop in admit_whole_items, which
-    admit_evidence calls, admits 12 items whose message counts 8,066; the fixed one trims to 11
-    counting 7,404 (2026-12-01)."""
+    the per-item estimate. See red_proofs.toml#admission-exact-trim-removed."""
 
     def count(text):
         return len(text) + 40 * text.count('},{')
@@ -154,8 +150,7 @@ def test_admission_holds_the_cap_when_joined_counts_exceed_the_estimate():
 
 def test_single_oversized_candidate_reports_a_selection(monkeypatch):
     """Invariant: when the cap removes the only candidate, `textual_packing.status` does not say
-    no selection was needed. Red proof: the pre-fix status line in compact_textual_evidence
-    reported `no_selection_needed` with 0 items here (measured 2026-12-01)."""
+    no selection was needed. See red_proofs.toml#compact-single-candidate-reports-no-selection."""
     monkeypatch.setattr(
         textual_evidence, "evidence_encoding",
         lambda: SimpleNamespace(encode_ordinary=lambda text: text),
@@ -177,8 +172,7 @@ def test_single_oversized_candidate_reports_a_selection(monkeypatch):
 
 def test_startup_names_configurations_that_disable_compact_evidence():
     """Invariant: an unserved tenant or federation on is named at startup, not silently ignored.
-    Red proof: textual_packing_warnings mutated to return [] fails the first assertion
-    (2026-12-01)."""
+    See red_proofs.toml#compact-startup-misses-unserved-tenant."""
     env = {
         "RECALL_TEXTUAL_EVIDENCE_PACKING": "original",
         "RECALL_TEXTUAL_EVIDENCE_TENANT": "Textual-Public",
@@ -197,9 +191,9 @@ def test_startup_names_configurations_that_disable_compact_evidence():
 
 def test_admission_trim_drops_the_lowest_priority_item_first():
     """Invariant: when the exact recount trims, it drops the lowest priority admitted items, so
-    the survivors are the highest ranked ones, shown in retrieval order. Red proof: `kept.pop(0)`
-    in admit_whole_items, which admit_evidence calls, drops the top ranked item and fails the ids
-    assertion (measured 2026-12-01 by calling this test against that mutant)."""
+    the survivors are the highest ranked ones, shown in retrieval order. See
+    red_proofs.toml#admission-trim-drops-highest-priority and
+    red_proofs.toml#admission-exact-trim-removed."""
 
     def count(text):
         return len(text) + 40 * text.count('},{')
@@ -217,9 +211,8 @@ def test_admission_trim_drops_the_lowest_priority_item_first():
 
 def test_compact_evidence_takes_precedence_over_query_aware_packing(monkeypatch):
     """Invariant: with query-aware packing also on, the approved tenant's evidence items are the
-    compact selection, so they still equal the search tool's citable ids. Red proof: in
-    recall_mcp/retrieval.py evidence_memory, testing `query_aware` before `compact is not None`
-    makes the evidence items differ from the citable ids (measured 2026-12-01)."""
+    compact selection, so they still equal the search tool's citable ids. See
+    red_proofs.toml#compact-yields-to-query-aware."""
     monkeypatch.setattr(
         retrieval, "_query_aware_tokenizer", lambda: SimpleNamespace(count_tokens=len)
     )
