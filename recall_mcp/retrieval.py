@@ -114,7 +114,7 @@ def _tiktoken_cache_only(load: Any) -> Iterator[None]:
     fetches through `read_file`, which calls `requests.get` with no timeout: a stalled proxy then
     blocks startup without bound (measured 2026-12-01).
     """
-    read_file = load.read_file
+    read_file: Callable[[str], bytes] = load.read_file
 
     def local_only(blobpath: str) -> bytes:
         if "://" in blobpath:

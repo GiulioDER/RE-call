@@ -192,11 +192,12 @@ def test_cold_tokenizer_cache_refuses_startup_without_a_request(monkeypatch, tmp
     read_file = tiktoken.load.read_file
     retrieval._query_aware_tokenizer.cache_clear()
     try:
-        with pytest.raises(ValueError, match="TIKTOKEN_CACHE_DIR"):
+        with pytest.raises(Exception) as caught:
             retrieval._query_aware_tokenizer()
     finally:
         retrieval._query_aware_tokenizer.cache_clear()
     assert requested == []
+    assert isinstance(caught.value, ValueError) and "TIKTOKEN_CACHE_DIR" in str(caught.value)
     assert tiktoken.load.read_file is read_file
 
 
