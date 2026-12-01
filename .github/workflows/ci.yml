@@ -96,6 +96,8 @@ jobs:
             extra: "[analysis]"
           - profile: atomic
             extra: "[atomic]"
+          - profile: aws
+            extra: "[aws]"
           - profile: dev
             extra: "[dev]"
           - profile: documents
