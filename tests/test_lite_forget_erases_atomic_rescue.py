@@ -62,6 +62,7 @@ import pytest
 
 from recall import atomic_view_store
 from recall.atomic_rescue import AtomicRescueArtifactError
+from recall import rescue_build
 from recall.lite import atomic as lite_atomic
 from recall.atomic_rescue import clear_atomic_rescue_artifact_cache
 from recall.atomic_view_store import AtomicViewStore, chunk_view_digest
@@ -147,6 +148,7 @@ def _artifacts(root: Path) -> list[Path]:
 def test_forget_erases_the_memos_rescue_views_and_artifacts(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, no_default_secure_delete: None, erase
 ) -> None:
+    """See red_proofs.toml#forget-skips-the-store-rescue-erasure."""
     store, root, source, texts = _built(tmp_path)
     for name, value in _env(root).items():
         monkeypatch.setenv(name, value)
@@ -177,6 +179,7 @@ def test_forget_erases_the_memos_rescue_views_and_artifacts(
 
 
 def test_a_rescue_turned_off_still_has_its_views_erased(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """See red_proofs.toml#forget-skips-the-store-rescue-erasure."""
     store, root, source, texts = _built(tmp_path)
     monkeypatch.delenv("RECALL_ATOMIC_RESCUE_MODE", raising=False)
     monkeypatch.setenv(ROOT_ENV, str(root))
@@ -342,12 +345,13 @@ def test_a_forget_in_one_store_leaves_another_store_sharing_the_root(
 def test_a_forget_during_publication_leaves_no_stale_artifact(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A forget between the last build check and publication must leave no old artifact."""
+    """A forget between the last build check and publication must leave no old artifact.
+    See red_proofs.toml#rescue-build-keeps-an-artifact-a-forget-overtook."""
     root = tmp_path / "atomic"
     store, embedder = _certified(tmp_path)
     monkeypatch.setenv(ROOT_ENV, str(root))
     [source] = {chunk.source for chunk in store.iter_chunks() if Path(chunk.source).name == "ops-log.md"}
-    publish = lite_atomic.write_atomic_rescue_artifact
+    publish = rescue_build.write_atomic_rescue_artifact
     from threading import Event, Thread
 
     rows_deleted = Event()
@@ -379,7 +383,7 @@ def test_a_forget_during_publication_leaves_no_stale_artifact(
         assert source in _sources(path.parent), "negative control: the old artifact lacks the forgotten source"
         return path
 
-    monkeypatch.setattr(lite_atomic, "write_atomic_rescue_artifact", forget_then_publish)
+    monkeypatch.setattr(rescue_build, "write_atomic_rescue_artifact", forget_then_publish)
     try:
         report = ensure_rescue_artifact(store, embedder, env=_env(root))
         thread.join(10)

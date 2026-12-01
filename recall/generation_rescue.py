@@ -13,8 +13,8 @@ desktop upload; a development-mode upload promotes without one) and raises when 
 which refuses the promotion; `recall generation rescue` builds one by hand, which a recalibrated
 generation needs, since an artifact names the calibration it serves beside.
 
-The artifact is assembled as a lite store's is (`recall.lite.atomic`): the micro views of each chunk
-text are embedded once and kept in `<root>/micro-views.sqlite` (`recall.atomic_view_store`), keyed
+The artifact is built by the same build as a lite store's (`recall.rescue_build.build`), with this
+module as the generation's target: the micro views of each chunk text are embedded once and kept in `<root>/micro-views.sqlite` (`recall.atomic_view_store`), keyed
 by embedder profile and text, so a generation embeds only the views of texts no earlier one held.
 The first build embeds every view, about `w / 12` for a chunk of `w` words, which is why it costs
 more than the index build. Generation ids are unique across tenants, so one root may serve several.
@@ -25,31 +25,42 @@ from __future__ import annotations
 import json
 import os
 import re
-import shutil
-from contextlib import contextmanager, nullcontext
-from datetime import UTC, datetime
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
+from contextlib import AbstractContextManager, contextmanager, nullcontext
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from recall.atomic_rescue import (
     AtomicRescueArtifactError,
     artifact_names_any,
-    evict_atomic_rescue_artifacts,
     load_atomic_rescue_artifact,
     remove_artifact_directories,
     require_atomic_dependency,
     rescue_parents,
     resolve_atomic_rescue_manifest,
-    write_atomic_rescue_artifact,
 )
-from recall.lite.atomic import ROOT_ENV, VIEW_STORE_NAME, WHEN_MISSING_ENV, artifact_root, configured_root, rescue_active
-from recall.lite.writer_lock import try_lock, unlock
+from recall.file_lock import try_lock, unlock
 from recall.observability import get_logger
-from recall.state_dir import make_dir, write_ignore
+from recall.rescue_build import (
+    ROOT_ENV,
+    VIEW_STORE_NAME,
+    WHEN_MISSING_ENV,
+    Built,
+    Lineage,
+    Overtaken,
+    Parents,
+    artifact_root,
+    build,
+    configured_root,
+    erase,
+    rescue_active,
+)
+from recall.state_dir import make_dir
 
 if TYPE_CHECKING:
     from recall.embeddings import Embedder
+    from recall.generation_store import GenerationStore
 
 _log = get_logger("generation_rescue")
 
@@ -215,126 +226,147 @@ def build_artifact(
     is written beside it (`artifact_manifest`). The
     calibration must be certified and published, as the trust gate requires before it reaches the
     rescue, and the embedder must be the one the generation was built with. The host worker passes
-    `_build_lock_held` when it already holds this generation's lock, which is not reentrant.
+    `_build_lock_held` when it already holds this generation's lock, which is not reentrant. A build
+    a forget or a newer calibration overtook raises (`_GenerationTarget.overtaken`).
     """
-    from recall import __version__
-    from recall.atomic_view_store import AtomicViewStore, assemble
-    from recall.embedding_core import profile_lineage_mismatch
-    from recall.embeddings import embed_document_groups, embedding_profile, embedding_profile_id
-    from recall.generation_store import GenerationStore
-    from recall.generations import GenerationManager
-
     require_atomic_dependency()
     calibration_id = _published_calibration(dsn, tenant, generation_id)
-    manifest = _calibrated_manifest(root, generation_id, calibration_id)
-    # Entered as a name, not bound by `as`: `__enter__` is typed on the base store.
-    store = GenerationStore(dsn, embedder.dim, tenant=tenant)
-    with store:
-        with _artifact_write_lock(root, generation_id, already_held=_build_lock_held):
-            store.set_fixed_generation(generation_id)
-            # Sample the binding under the same lock as the early removal, so a winner
-            # published since an earlier corpus snapshot cannot be mistaken for damage.
-            binding = store.generation_binding()
-            model, dimension = binding.get("embedder_model"), binding.get("embedder_dimension")
-            if (
-                (model is not None and str(embedder.name) != model)
-                or (dimension is not None and str(embedder.dim) != dimension)
-                or profile_lineage_mismatch(
-                    embedder, binding.get("embedder_profile_id"), binding.get("embedder_profile_fingerprint")
-                )
-            ):
-                # The trust gate refuses such a server anyway; views from another model would rank nonsense.
-                raise AtomicRescueArtifactError(
-                    f"generation {generation_id} was built with {model!r}, not with {embedder.name!r}; "
-                    "build its atomic rescue with the embedder that built it"
-                )
-            lineage = {
-                "generation_id": generation_id,
-                "calibration_id": calibration_id,
-                "pipeline_fingerprint": binding.get("pipeline_fingerprint"),
-                "corpus_fingerprint": binding.get("corpus_fingerprint"),
-            }
-            # Record the root before writing vectors, including when a legacy artifact is in force.
-            GenerationManager(dsn, tenant, actor="recall-atomic-rescue").record_rescue_root(generation_id, str(root))
-            if artifact_serves(artifact_manifest(root, generation_id, calibration_id), lineage, embedder):
-                return f"in force for {generation_id}"
-            # On Windows a damaged mapped matrix cannot be removed. Refuse before the scan.
-            _remove_damaged(manifest)
-        reused = _recalibrated(root, generation_id, lineage, embedder)
-        parents = rescue_parents(store.iter_chunks()) if reused is None else []
-    make_dir(root)
-    # The root holds view vectors of the corpus, like the `.recall` directory.
-    write_ignore(root)
-    profile = embedding_profile(embedder).fingerprint()
-    if reused is not None:
-        matrix, metadata, ordinary, counts = reused
-    else:
-        try:
-            with AtomicViewStore(root / VIEW_STORE_NAME) as views:
-                matrix, metadata, counts = assemble(
-                    parents, views, profile, int(embedder.dim), lambda groups: embed_document_groups(embedder, groups)
-                )
-        except Exception as exc:  # BROAD-CATCH: cleanup-only  # earlier batches may already have committed
-            _refuse_if_corpus_moved(dsn, tenant, generation_id, embedder.dim, lineage, root, parents, error=exc)
-            raise
-        # Assembly can commit obsolete views even if the publication lock is now busy.
-        _refuse_if_corpus_moved(dsn, tenant, generation_id, embedder.dim, lineage, root, parents)
-        ordinary = len(parents)
-    # Foreground callers must protect their stages too, starting before the writer creates one.
-    with _artifact_write_lock(root, generation_id, already_held=_build_lock_held):
-        # A forget that finished before we entered the lock must not get a stale stage back.
-        _refuse_if_corpus_moved(dsn, tenant, generation_id, embedder.dim, lineage, root, parents)
-        if artifact_serves(artifact_manifest(root, generation_id, calibration_id), lineage, embedder):
-            return f"in force for {generation_id}"
-        if _published_calibration(dsn, tenant, generation_id) != calibration_id:
-            # A newer calibration published while this one assembled (CCA STAKES-004).
-            raise AtomicRescueArtifactError(
-                f"the published calibration of generation {generation_id} changed while its atomic rescue "
-                "was built, so it was not built; the build for the calibration now published replaces it, "
-                f"or run `recall --tenant {tenant} generation rescue {generation_id}`"
-            )
-        _remove_damaged(manifest)
-        try:
-            write_atomic_rescue_artifact(
-                manifest.parent,
-                matrix=matrix,
-                views=metadata,
-                generation_id=generation_id,
-                calibration_id=str(lineage["calibration_id"]),
-                pipeline_fingerprint=str(lineage["pipeline_fingerprint"]),
-                corpus_fingerprint=str(lineage["corpus_fingerprint"]),
-                embedding_profile=embedding_profile_id(embedder),
-                embedding_fingerprint=profile,
-                ordinary_chunk_count=ordinary,
-                source_commit=f"recall-rag {__version__}",
-            )
-        except OSError:
-            # The writer validated its own stage; if another build won, check the winner's lineage.
-            if not manifest.is_file():
-                raise
-            load_atomic_rescue_artifact(manifest).assert_lineage(**lineage, embedder=embedder)
-        # A forget that committed while this build ran may have left its live stage alone.
-        _refuse_if_corpus_moved(dsn, tenant, generation_id, embedder.dim, lineage, root, parents, written=manifest.parent)
-    return (
-        f"built for {generation_id}: {counts['views']} view(s) of {counts['parents']} chunk(s), "
-        f"{counts['embedded_views']} newly embedded"
+    target = _GenerationTarget(dsn, tenant, generation_id, root, calibration_id, lock_held=_build_lock_held)
+    return build(target, embedder).reason
+
+
+class _GenerationTarget:
+    """A PostgreSQL generation's artifact (`recall.rescue_build.RescueTarget`): keyed by the
+    generation and its published calibration directly under the root, with the old `<generation_id>`
+    key still served, guarded by the generation's build lock, which the host builder, prune and
+    forget take too."""
+
+    damaged = (
+        "holds a damaged artifact and cannot be replaced "
+        "while a process has its matrix open; stop that server and run `recall generation rescue`"
     )
 
+    def __init__(
+        self, dsn: str, tenant: str, generation_id: str, root: Path, calibration_id: str, *, lock_held: bool
+    ) -> None:
+        self.dsn, self.tenant, self.generation_id, self.root = dsn, tenant, generation_id, root
+        self.calibration_id, self.lock_held = calibration_id, lock_held
+        self.manifest = _calibrated_manifest(root, generation_id, calibration_id)
+        self.lineage: Lineage = {}
+        self.dim = 0
 
-def _remove_damaged(manifest: Path) -> None:
-    """Remove the directory of `manifest`, which the caller found serves nothing: a damaged
-    artifact of this very key. Raises when it stays, which Windows makes it do while a process has
-    its matrix mapped."""
-    if not manifest.parent.exists():
-        return
-    # This process's cache maps the matrix it last loaded, and Windows refuses to delete it.
-    evict_atomic_rescue_artifacts([manifest.parent])
-    shutil.rmtree(manifest.parent, ignore_errors=True)
-    if manifest.parent.exists():
-        raise AtomicRescueArtifactError(
-            f"{manifest.parent} holds a damaged artifact and cannot be replaced "
-            "while a process has its matrix open; stop that server and run `recall generation rescue`"
+    def _store(self) -> GenerationStore:
+        from recall.generation_store import GenerationStore
+
+        return GenerationStore(self.dsn, self.dim, tenant=self.tenant)
+
+    def lock(self) -> AbstractContextManager[object]:
+        return _artifact_write_lock(self.root, self.generation_id, already_held=self.lock_held)
+
+    def bind(self, embedder: Embedder) -> Lineage:
+        from recall.embedding_core import profile_lineage_mismatch
+        from recall.generations import GenerationManager
+
+        self.dim = embedder.dim
+        # Sampled under the lock, so a winner published since an earlier corpus snapshot cannot be
+        # mistaken for damage.
+        store = self._store()
+        with store:
+            store.set_fixed_generation(self.generation_id)
+            binding = store.generation_binding()
+        model, dimension = binding.get("embedder_model"), binding.get("embedder_dimension")
+        if (
+            (model is not None and str(embedder.name) != model)
+            or (dimension is not None and str(embedder.dim) != dimension)
+            or profile_lineage_mismatch(
+                embedder, binding.get("embedder_profile_id"), binding.get("embedder_profile_fingerprint")
+            )
+        ):
+            # The trust gate refuses such a server anyway; views from another model would rank nonsense.
+            raise AtomicRescueArtifactError(
+                f"generation {self.generation_id} was built with {model!r}, not with {embedder.name!r}; "
+                "build its atomic rescue with the embedder that built it"
+            )
+        self.lineage = {
+            "generation_id": self.generation_id,
+            "calibration_id": self.calibration_id,
+            "pipeline_fingerprint": binding.get("pipeline_fingerprint"),
+            "corpus_fingerprint": binding.get("corpus_fingerprint"),
+        }
+        # Recorded before writing vectors, including when a legacy artifact is in force.
+        GenerationManager(self.dsn, self.tenant, actor="recall-atomic-rescue").record_rescue_root(
+            self.generation_id, str(self.root)
         )
+        return self.lineage
+
+    def serves(self, lineage: Lineage, embedder: Embedder) -> bool:
+        return artifact_serves(artifact_manifest(self.root, self.generation_id, self.calibration_id), lineage, embedder)
+
+    def siblings(self) -> list[Path]:
+        return generation_artifact_dirs(self.root, self.generation_id)
+
+    def parents(self) -> Parents:
+        store = self._store()
+        with store:
+            store.set_fixed_generation(self.generation_id)
+            return rescue_parents(store.iter_chunks())
+
+    def moved(self, parents: Parents, *, written: Path | None = None) -> bool:
+        """See `RescueTarget.moved`. A generation gc collected meanwhile has no rows to compare, so
+        its committed tombstones name what was forgotten, and NoActiveGeneration is raised."""
+        from recall.atomic_view_store import AtomicViewStore, chunk_view_digest
+        from recall.generation_types import NoActiveGeneration
+
+        store = self._store()
+        try:
+            with store:
+                store.set_fixed_generation(self.generation_id)
+                if store.generation_binding().get("corpus_fingerprint") == self.lineage["corpus_fingerprint"]:
+                    return False
+                current = {chunk.text for chunk in store.iter_chunks()}
+        except NoActiveGeneration:
+            from recall.generations import GenerationManager
+
+            try:
+                forgotten = GenerationManager(self.dsn, self.tenant, actor="recall-atomic-rescue").tombstoned_sources(
+                    {source for _, source, _, _ in parents},
+                )
+                if forgotten:
+                    with AtomicViewStore(self.root / VIEW_STORE_NAME) as views:
+                        views.erase_digests(
+                            {chunk_view_digest(text) for _, source, _, text in parents if source in forgotten}
+                        )
+            finally:
+                if written is not None:
+                    remove_artifact_directories([written], self.root)
+            raise
+        stale = {chunk_view_digest(text) for *_, text in parents if text not in current}
+        if stale:
+            with AtomicViewStore(self.root / VIEW_STORE_NAME) as views:
+                views.erase_digests(stale)
+        if written is not None:
+            remove_artifact_directories([written], self.root)
+        return True
+
+    def calibration_current(self) -> bool:
+        return _published_calibration(self.dsn, self.tenant, self.generation_id) == self.calibration_id
+
+    def overtaken(self, why: Overtaken, counts: dict[str, int]) -> Built:
+        if why == "calibration":
+            # A newer calibration published while this one assembled (CCA STAKES-004).
+            raise AtomicRescueArtifactError(
+                f"the published calibration of generation {self.generation_id} changed while its atomic rescue "
+                "was built, so it was not built; the build for the calibration now published replaces it, "
+                f"or run `recall --tenant {self.tenant} generation rescue {self.generation_id}`"
+            )
+        raise AtomicRescueArtifactError(
+            f"the corpus of generation {self.generation_id} changed while its atomic rescue was built (a "
+            "forget landed), so it was not built; run it again"
+        )
+
+    def published(self) -> str:
+        # The host builder prunes superseded artifacts (`prune_superseded`); a promotion keeps them.
+        return ""
 
 
 def _published_calibration(dsn: str, tenant: str, generation_id: str) -> str:
@@ -359,104 +391,6 @@ def artifact_serves(manifest: Path, lineage: Mapping[str, str | None], embedder:
     except AtomicRescueArtifactError:
         return False
     return True
-
-
-def _recalibrated(
-    root: Path, generation_id: str, lineage: Mapping[str, str | None], embedder: Embedder
-) -> tuple[object, list[dict[str, object]], int, dict[str, int]] | None:
-    """The views of an artifact of `generation_id` whose only difference is its calibration, else
-    None: ``(matrix, views, ordinary chunk count, counts)``.
-
-    A new calibration of an unchanged corpus leaves every view as it was, so they are copied rather
-    than assembled again from a full scan, as the Lite builder copies a sibling (CCA PERF-001).
-    """
-    import dataclasses
-
-    import numpy as np
-
-    for directory in generation_artifact_dirs(root, generation_id):
-        manifest = directory / "manifest.json"
-        if not manifest.is_file():
-            continue
-        try:
-            artifact = load_atomic_rescue_artifact(manifest)
-            if artifact.calibration_id == lineage["calibration_id"]:
-                continue
-            artifact.assert_lineage(**{**lineage, "calibration_id": artifact.calibration_id}, embedder=embedder)
-        except AtomicRescueArtifactError:
-            continue
-        break
-    else:
-        return None
-    counts = {"parents": artifact.parent_count, "views": artifact.view_count, "embedded_views": 0}
-    # Copied, because that artifact's directory is removed by a later prune, and Windows refuses to
-    # delete a matrix that is still mapped.
-    return (
-        np.array(artifact.matrix),
-        [dataclasses.asdict(view) for view in artifact.views],
-        artifact.ordinary_chunk_count,
-        counts,
-    )
-
-
-def _refuse_if_corpus_moved(
-    dsn: str,
-    tenant: str,
-    generation_id: str,
-    dim: int,
-    lineage: Mapping[str, str | None],
-    root: Path,
-    parents: Sequence[tuple[str, str, int, str]],
-    *,
-    written: Path | None = None,
-    error: Exception | None = None,
-) -> None:
-    """Refuse a build whose generation a forget changed while it ran, erasing what it stored.
-
-    Such a forget erased the views and artifacts of its chunks before this build stored them, so it
-    cannot find them; they are erased here, by the texts the generation no longer holds, as the
-    Lite builder does (`recall.lite.atomic.ensure_rescue_artifact`, CCA BUG-004). `written` is the
-    artifact this build published, which then holds them too.
-    """
-    from recall.atomic_view_store import AtomicViewStore, chunk_view_digest
-    from recall.generation_store import GenerationStore
-
-    from recall.generation_types import NoActiveGeneration
-
-    store = GenerationStore(dsn, dim, tenant=tenant)
-    try:
-        with store:
-            store.set_fixed_generation(generation_id)
-            if store.generation_binding().get("corpus_fingerprint") == lineage["corpus_fingerprint"]:
-                return
-            current = {chunk.text for chunk in store.iter_chunks()}
-    except NoActiveGeneration:
-        # Collected rows cannot tell us what was forgotten. The committed tombstones can.
-        from recall.generations import GenerationManager
-
-        try:
-            forgotten = GenerationManager(dsn, tenant, actor="recall-atomic-rescue").tombstoned_sources(
-                {source for _, source, _, _ in parents},
-            )
-            if forgotten:
-                with AtomicViewStore(root / VIEW_STORE_NAME) as views:
-                    views.erase_digests({chunk_view_digest(text) for _, source, _, text in parents if source in forgotten})
-        finally:
-            if written is not None:
-                remove_artifact_directories([written], root)
-        raise
-    stale = {chunk_view_digest(text) for *_, text in parents if text not in current}
-    if stale:
-        with AtomicViewStore(root / VIEW_STORE_NAME) as views:
-            views.erase_digests(stale)
-    if written is not None:
-        remove_artifact_directories([written], root)
-    if error is not None:
-        raise error
-    raise AtomicRescueArtifactError(
-        f"the corpus of generation {generation_id} changed while its atomic rescue was built (a "
-        "forget landed), so it was not built; run it again"
-    )
 
 
 def _root(env: Mapping[str, str] | None) -> Path | None:
@@ -708,49 +642,41 @@ def erase_forgotten(
     vectors. Abandoned writer stages are subject to the same source check. A live writer's stage is
     left intact and reported as incomplete cleanup; the writer still checks the corpus at publication.
     """
-    from recall.atomic_view_store import AtomicViewStore, chunk_view_digest
-
     root = _root(env)
     if root is None:
         return 0, 0
-    erased = 0
     named = set(sources)
-    removed = 0
-    failures: list[str] = []
-    views_path = root / VIEW_STORE_NAME
-    if texts and views_path.is_file():
-        try:
-            with AtomicViewStore(views_path) as views:
-                erased = views.erase_digests({chunk_view_digest(text) for text in texts})
-        except Exception as exc:  # BROAD-CATCH: error-translation  # reported below, after the artifacts go
-            # The artifacts hold the same vectors, so a view store that could not be erased (a
-            # reader blocking its checkpoint) must not keep them too (CCA STAKES-005).
-            failures.append(f"the views in {views_path} could not be erased: {exc}")
-    for gid in sorted(generation_ids):
-        try:
-            _key_manifest(root, gid)
-            if (
-                not _lock_path(root, gid).exists()
-                and not generation_artifact_dirs(root, gid)
-                and not _staging_artifact_dirs(root, gid)
-            ):
-                # Nothing was ever built here, so there is nothing to remove, and taking the lock
-                # would create a file for it at every forget (CCA PERF-007). A lock file that
-                # exists is taken as before: a writer may hold it before its stage is visible.
-                continue
-            with build_lock(root, gid) as held:
-                if not held:
-                    failures.append(f"atomic rescue for {gid} is still being built")
+
+    def remove(root: Path) -> tuple[int, list[str]]:
+        removed, failures = 0, []
+        for gid in sorted(generation_ids):
+            try:
+                _key_manifest(root, gid)
+                if (
+                    not _lock_path(root, gid).exists()
+                    and not generation_artifact_dirs(root, gid)
+                    and not _staging_artifact_dirs(root, gid)
+                ):
+                    # Nothing was ever built here, so there is nothing to remove, and taking the lock
+                    # would create a file for it at every forget (CCA PERF-007). A lock file that
+                    # exists is taken as before: a writer may hold it before its stage is visible.
                     continue
-                directories = generation_artifact_dirs(root, gid)
-                directories.extend(
-                    _key_manifest(root, stage.name).parent for stage in _staging_artifact_dirs(root, gid)
-                )
-                removed += remove_artifact_directories(
-                    [directory for directory in directories if artifact_names_any(directory, named)], root
-                )
-        except (AtomicRescueArtifactError, OSError) as exc:
-            failures.append(str(exc))
+                with build_lock(root, gid) as held:
+                    if not held:
+                        failures.append(f"atomic rescue for {gid} is still being built")
+                        continue
+                    directories = generation_artifact_dirs(root, gid)
+                    directories.extend(
+                        _key_manifest(root, stage.name).parent for stage in _staging_artifact_dirs(root, gid)
+                    )
+                    removed += remove_artifact_directories(
+                        [directory for directory in directories if artifact_names_any(directory, named)], root
+                    )
+            except (AtomicRescueArtifactError, OSError) as exc:
+                failures.append(str(exc))
+        return removed, failures
+
+    erased, removed, failures = erase([root], texts, remove)
     if failures:
         raise AtomicRescueArtifactError("; ".join(failures))
     return erased, removed

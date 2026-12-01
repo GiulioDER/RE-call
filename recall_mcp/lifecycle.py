@@ -460,34 +460,6 @@ def _erase_compiled_graph(store: PgVectorStore, sources: list[str]) -> tuple[int
     return removed, [*unreached, *unread]
 
 
-def _erase_generation_rescue(
-    store: PgVectorStore, texts: list[str], sources: list[str], roots: list[Path],
-) -> tuple[int, int, list[str]]:
-    from recall.generation_rescue import erase_forgotten
-    from recall.generations import GenerationManager
-    from recall.lite.atomic import ROOT_ENV
-
-    if not roots:
-        return 0, 0, []
-    manager = GenerationManager(store._dsn, store.tenant)
-    # Collected generations can still have artifacts whose earlier cleanup failed.
-    generations = sorted(
-        {record.generation_id for record in manager.list_generations()} | manager.collected_generation_ids()
-    )
-    views_erased = artifacts_removed = 0
-    failed_roots: list[str] = []
-    for root in roots:
-        try:
-            erased, removed = erase_forgotten(generations, texts, sources, env={ROOT_ENV: str(root)})
-        except Exception:  # BROAD-CATCH: error-translation  # the other roots are still erased; this one is named
-            _log.exception("atomic rescue erasure under %s failed for tenant %r", root, store.tenant)
-            failed_roots.append(str(root))
-            continue
-        views_erased += erased
-        artifacts_removed += removed
-    return views_erased, artifacts_removed, failed_roots
-
-
 def _forget_memory_unlocked(
     store: PgVectorStore,
     sources: list[str],
@@ -553,32 +525,29 @@ def _forget_memory_unlocked(
     cached_digests = _embedded_text_digests((store, shadow_store), to_delete)
     from recall.generation_store import GenerationStore
     from recall.lite import LiteStore
+    from recall.rescue_build import RescueStore
     from recall_mcp.settings import runtime_environment
 
-    # A PostgreSQL rescue keeps nothing outside its roots: the configured one and those its builds
+    # The atomic rescue keeps nothing outside its roots: the configured one and those its builds
     # recorded, so with neither there is nothing to read or list for it (CCA PERF-005, SEC-003); a
-    # lite store falls back to the root setup chose.
+    # lite store falls back to the root setup chose. A store without a rescue has no roots.
     rescue_roots: list[Path] = []
     unreached_roots: list[str] = []
     roots_unread = False
+    rescue_store = store if isinstance(store, RescueStore) else None
 
-    def refresh_rescue_roots() -> None:
+    def refresh_rescue_roots(rescuer: RescueStore) -> None:
         nonlocal rescue_roots, unreached_roots, roots_unread
-        from recall.generation_rescue import forget_roots
+        found = rescuer.atomic_rescue_roots(runtime_environment())
+        roots_unread = found.unread
+        rescue_roots = sorted(set(rescue_roots) | set(found.usable))
+        unreached_roots = sorted((set(unreached_roots) | set(found.unreached)) - {str(root) for root in rescue_roots})
 
-        roots, unreached, roots_unread = forget_roots(
-            store._dsn, store.tenant, env=runtime_environment()
-        )
-        rescue_roots = sorted(set(rescue_roots) | set(roots))
-        unreached_roots = sorted((set(unreached_roots) | set(unreached)) - {str(root) for root in rescue_roots})
-
-    if isinstance(store, GenerationStore) and to_delete:
-        refresh_rescue_roots()
+    if rescue_store is not None and to_delete:
+        refresh_rescue_roots(rescue_store)
     # The same read for the atomic rescue, whose view store is keyed by chunk text.
     rescue_texts: list[str] = (
-        [text for text, _ in store.texts_for_sources(to_delete)]
-        if (isinstance(store, LiteStore) or rescue_roots) and to_delete
-        else []
+        [text for text, _ in store.texts_for_sources(to_delete)] if rescue_roots and to_delete else []
     )
     if erase_memo_requests:
         # Before the rows go, for the same reason: the record is how a re-run, which finds no
@@ -597,8 +566,8 @@ def _forget_memory_unlocked(
                 except Exception:  # BROAD-CATCH: error-translation
                     _log.exception("embedding cache cleanup failed after partial deletion for tenant %r", store.tenant)
                 try:
-                    refresh_rescue_roots()
-                    _erase_generation_rescue(store, [text for text, _ in erased_texts], to_delete, rescue_roots)
+                    refresh_rescue_roots(store)
+                    store.erase_atomic_rescue(rescue_roots, [text for text, _ in erased_texts], to_delete)
                 except Exception:  # BROAD-CATCH: error-translation
                     _log.exception("atomic rescue cleanup failed after partial deletion for tenant %r", store.tenant)
                 try:
@@ -666,14 +635,14 @@ def _forget_memory_unlocked(
     rescue_views_erased = rescue_artifacts_removed = 0
     failed_roots: list[str] = []
     rescue_failure = ""
-    if isinstance(store, LiteStore) and chunks_removed:
+    if rescue_store is not None and chunks_removed:
         from recall.atomic_rescue import AtomicRescueArtifactError
-        from recall.lite.atomic import erase_forgotten, unreached_rescue_roots
 
         try:
-            unreached_roots = unreached_rescue_roots(store)
-            rescue_views_erased, rescue_artifacts_removed = erase_forgotten(
-                store, rescue_texts, to_delete, env=runtime_environment()
+            # A writer can record a new root between the first lookup and committed deletion.
+            refresh_rescue_roots(rescue_store)
+            rescue_views_erased, rescue_artifacts_removed, failed_roots = rescue_store.erase_atomic_rescue(
+                rescue_roots, rescue_texts, to_delete,
             )
         except Exception as exc:  # BROAD-CATCH: error-translation
             _log.exception(
@@ -684,18 +653,6 @@ def _forget_memory_unlocked(
                 # The message reaches MCP clients, so it names only the type, as a failed refresh
                 # does (#1379); the text is in the log line above.
                 rescue_failure = f"The rescue raised {type(exc).__name__}; its message is in this host's log."
-    elif isinstance(store, GenerationStore) and chunks_removed:
-        try:
-            # A writer can record a new root between the first lookup and committed deletion.
-            refresh_rescue_roots()
-            rescue_views_erased, rescue_artifacts_removed, failed_roots = _erase_generation_rescue(
-                store, rescue_texts, to_delete, rescue_roots,
-            )
-        except Exception:  # BROAD-CATCH: error-translation
-            _log.exception(
-                "atomic rescue erasure failed after chunk deletion for tenant %r", store.tenant
-            )
-            rescue_views_erased = -1
     # Whether or not rows went now: a re-run after a failed erasure finds none, and the requested
     # names are how it still reaches what the compiled graph kept of them.
     compiled_graph_names = sorted({*requested, *to_delete})
@@ -844,7 +801,7 @@ def _forget_memory_unlocked(
             "hold the deleted vectors, and a re-run finds no rows to erase them by. Wait for "
             "active rescue builds to finish and confirm artifact ownership before removing affected files."
         )
-    if isinstance(store, GenerationStore) and chunks_removed and roots_unread:
+    if chunks_removed and roots_unread:
         message += (
             " WARNING: the record of where this tenant's atomic rescue was built could not be read, "
             "so it may still hold the deleted text's vectors in micro-views.sqlite and the generation "

@@ -403,7 +403,7 @@ Fit, publish and carry forward the per-embedder abstention threshold, watch drif
 Small word-window views built per generation, so a fact buried in a long chunk can still pass the trust gate.
 
 - **Kind:** library
-- **Files:** `recall/atomic_rescue.py`, `recall/atomic_view_store.py`, `recall/atomizer.py`, `recall/generation_rescue.py`, `recall_mcp/rescue_builder.py`, `scripts/build_atomic_micro_artifact.py`
+- **Files:** `recall/atomic_rescue.py`, `recall/atomic_view_store.py`, `recall/atomizer.py`, `recall/generation_rescue.py`, `recall/rescue_build.py`, `recall_mcp/rescue_builder.py`, `scripts/build_atomic_micro_artifact.py`
 - **Tests:** `tests/test_atomic*.py`, `tests/test_rescue*.py`, `tests/test_016_deferred_fixes.py`
 - **Docs:** `docs/DESKTOP_ATOMIC_RESCUE_DESIGN.md`
 - **Verify:** [`.claude/skills/verify-recall/references/features/atomic-rescue.md`](../.claude/skills/verify-recall/references/features/atomic-rescue.md)
@@ -571,7 +571,7 @@ RE-call with no database server: the store, its calibration, facts, graph, refre
 
 - **Kind:** command
 - **Entry points:** `recall lite`
-- **Files:** `recall/lite/*`, `recall/backends.py`, `recall/eval_clock.py`, `recall/cli_commands/lite_cmd.py`, `recall_mcp/lite_refresh.py`
+- **Files:** `recall/lite/*`, `recall/backends.py`, `recall/eval_clock.py`, `recall/file_lock.py`, `recall/cli_commands/lite_cmd.py`, `recall_mcp/lite_refresh.py`
 - **Tests:** `tests/test_lite*.py`, `tests/test_cross_folder_erasure_journals.py`, `tests/test_memo_corrections*.py`, `tests/test_memo_journal_*.py`, `tests/test_pre016_audit_fixes.py`, `tests/test_release_memo_corrections.py`, `tests/test_small_corpus_rescue_release.py`
 - **Docs:** `docs/LITE.md`
 - **Verify:** [`.claude/skills/verify-recall/references/features/lite.md`](../.claude/skills/verify-recall/references/features/lite.md)

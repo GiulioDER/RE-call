@@ -151,6 +151,17 @@ The trust state of a result returned in **Development mode** without that backin
 reported as trustworthy.
 _Avoid_: partial, best effort
 
+**Atomic rescue**:
+An optional step of the **Trust gate** that matches a query against short views of each
+**Chunk**'s text, so a fact stated in one sentence of a long **Chunk** can still earn `ok`; it
+moves at most one **Hit** into the result.
+_Avoid_: micro search, rescue pass
+
+**Rescue artifact**:
+The views an **Atomic rescue** matches against, built for one **Generation** and one
+**Calibration**; the **Trust gate** serves it only while its **Lineage** matches both.
+_Avoid_: rescue index, micro artifact
+
 **Answerability judge**:
 An optional hosted model that says whether the returned evidence states the answer. In `annotate`
 mode, the default, it only reports; in `admit` mode it can turn a `low_confidence` **Hit** into

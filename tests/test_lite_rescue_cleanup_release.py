@@ -10,6 +10,7 @@ from tests.test_lite_atomic_rescue import _certified, _env
 
 
 def test_publication_and_cleanup_hold_the_same_file_mutex(tmp_path: Path, monkeypatch) -> None:
+    """See red_proofs.toml#rescue-build-lite-publishes-under-another-mutex."""
     from recall.lite import atomic
     from recall.lite.writer_lock import _open, _try_lock, _unlock
 
@@ -24,7 +25,9 @@ def test_publication_and_cleanup_hold_the_same_file_mutex(tmp_path: Path, monkey
                 _unlock(handle)
             return not acquired
 
-    publish, cleanup = atomic.write_atomic_rescue_artifact, atomic._remove_others
+    from recall import rescue_build
+
+    publish, cleanup = rescue_build.write_atomic_rescue_artifact, atomic._remove_others
 
     def published(directory, **kwargs):
         observed.append(held(directory.parent))
@@ -34,7 +37,7 @@ def test_publication_and_cleanup_hold_the_same_file_mutex(tmp_path: Path, monkey
         observed.append(held(folder))
         return cleanup(folder, **kwargs)
 
-    monkeypatch.setattr(atomic, "write_atomic_rescue_artifact", published)
+    monkeypatch.setattr(rescue_build, "write_atomic_rescue_artifact", published)
     monkeypatch.setattr(atomic, "_remove_others", cleaned)
     try:
         atomic.ensure_rescue_artifact(store, embedder, env=_env(tmp_path / "atomic"))
@@ -44,8 +47,6 @@ def test_publication_and_cleanup_hold_the_same_file_mutex(tmp_path: Path, monkey
 
 
 def test_forget_preserves_a_legacy_artifact_without_proven_store_ownership(tmp_path: Path) -> None:
-    from recall.lite.atomic import erase_forgotten
-
     root = tmp_path / "atomic"
     legacy = root / ("lite-" + "a" * 16 + ".cal_" + "b" * 64)
     legacy.mkdir(parents=True)
@@ -53,7 +54,8 @@ def test_forget_preserves_a_legacy_artifact_without_proven_store_ownership(tmp_p
     warning = ""
     with LiteStore(tmp_path / "memory.db", dim=4) as store:
         try:
-            erase_forgotten(store, [], ["shared.md"], env={ROOT_ENV: str(root)})
+            roots = store.atomic_rescue_roots({ROOT_ENV: str(root)}).usable
+            store.erase_atomic_rescue(roots, [], ["shared.md"])
         except AtomicRescueArtifactError as exc:
             warning = str(exc)
     assert legacy.is_dir(), "an unattributed shared artifact was removed"
@@ -80,7 +82,7 @@ def test_forget_pruning_holds_the_publication_mutex(tmp_path: Path, monkeypatch)
     with LiteStore(tmp_path / "memory.db", dim=4) as store:
         old = atomic.manifest_path(root, store, "lite-" + "a" * 16, "cal_" + "b" * 64).parent
         old.mkdir(parents=True)
-        atomic.erase_forgotten(store, [], [], env={ROOT_ENV: str(root)})
+        store.erase_atomic_rescue(store.atomic_rescue_roots({ROOT_ENV: str(root)}).usable, [], [])
     assert not old.exists(), "the stale artifact was not pruned"
     assert observed == [True], "forget pruning raced an unlocked artifact publication"
 

@@ -158,10 +158,12 @@ def test_a_forget_during_the_assembly_is_not_undone(corpus: _Corpus, tmp_path: P
 
 def test_a_forget_during_the_write_is_not_undone(corpus: _Corpus, tmp_path: Path, monkeypatch) -> None:
     """BUG-004 (P1), the second window: a forget that committed after the assembly and scanned the
-    root before the artifact existed. Invariant: the artifact this build wrote is removed."""
+    root before the artifact existed. Invariant: the artifact this build wrote is removed.
+    See red_proofs.toml#rescue-build-generation-forget-during-write-does-not-raise."""
     import recall.generation_rescue as rescue
+    from recall import rescue_build
 
-    real = rescue.write_atomic_rescue_artifact
+    real = rescue_build.write_atomic_rescue_artifact
 
     def forgotten_meanwhile(*args, **kwargs):  # noqa: ANN002, ANN003, ANN202
         try:
@@ -171,7 +173,7 @@ def test_a_forget_during_the_write_is_not_undone(corpus: _Corpus, tmp_path: Path
             assert "still being built" in str(exc)
         return real(*args, **kwargs)
 
-    monkeypatch.setattr(rescue, "write_atomic_rescue_artifact", forgotten_meanwhile)
+    monkeypatch.setattr(rescue_build, "write_atomic_rescue_artifact", forgotten_meanwhile)
 
     with pytest.raises(AtomicRescueArtifactError, match="changed while"):
         rescue.build_artifact("postgresql://x", "t", "gen_1", _CarryEmbedder(), tmp_path)
@@ -363,7 +365,7 @@ def test_a_cli_forget_on_a_default_lite_install_erases_the_rescue(tmp_path: Path
     whose environment has no root, erased nothing from `<store>.atomic` and said nothing."""
     from recall.atomic_view_store import AtomicViewStore, chunk_view_digest
     from recall.calibration_v2 import CalibrationStatus
-    from recall.lite.atomic import erase_forgotten
+    from recall.lite.atomic import erase_forgotten, forget_roots
 
     text = _TEXTS["forgotten.md"]
     store_path = tmp_path / "memory.lite"
@@ -379,7 +381,8 @@ def test_a_cli_forget_on_a_default_lite_install_erases_the_rescue(tmp_path: Path
         rescue_roots=lambda: [],  # the store records no build root
     )
 
-    erased, _removed = erase_forgotten(store, [text], ["forgotten.md"], env={})  # type: ignore[arg-type]
+    roots = forget_roots(store, {}).usable  # type: ignore[arg-type] (a SimpleNamespace stands in for the LiteStore)
+    erased, _removed = erase_forgotten(store, roots, [text], ["forgotten.md"])  # type: ignore[arg-type] (a SimpleNamespace stands in for the LiteStore)
 
     assert erased == 1
 

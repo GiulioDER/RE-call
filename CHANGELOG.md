@@ -43,6 +43,19 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version
   8,000-token evidence budget. It presents selected turns in retrieval order and falls back to
   the same packing rule in original rank order if the provider is unavailable.
 
+### Changed
+
+* The atomic rescue builds and erases through one module, `recall.rescue_build`, on both stores.
+  A lite store and a PostgreSQL generation ran the same build steps in two copies, and a fix to
+  one had to be repeated in the other; each store now supplies only what differs (where its
+  artifacts live, which lock guards them, and whether a build a forget overtook is reported or
+  raised). A forget reaches the rescue through `atomic_rescue_roots` and `erase_atomic_rescue` on
+  either store instead of checking its type, and each store reports a failed erasure as before.
+  Two race paths now agree across the stores: a build re-checks under its publication lock that
+  no concurrent build already published the same artifact, and a recalibration that lands during
+  a PostgreSQL build stops it before an artifact for the superseded calibration is reported in
+  force.
+
 ### Fixed
 
 * The general knowledge hook's hourly state cleanup runs once per hour on Windows too. Its

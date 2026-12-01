@@ -339,7 +339,7 @@ def test_a_damaged_lite_flat_artifact_is_reported_by_a_forget(tmp_path: Path) ->
     On a7024d569, erase_forgotten returned success and deleted the flat folder.
     """
     from recall.calibration_v2 import CalibrationStatus
-    from recall.lite.atomic import erase_forgotten
+    from recall.lite.atomic import erase_forgotten, forget_roots
 
     flat = tmp_path / ("lite-" + "0" * 16 + ".cal_1")
     flat.mkdir()
@@ -354,7 +354,8 @@ def test_a_damaged_lite_flat_artifact_is_reported_by_a_forget(tmp_path: Path) ->
 
     warning = ""
     try:
-        erase_forgotten(store, [], ["forgotten.md"], env={ROOT_ENV: str(tmp_path)})  # type: ignore[arg-type]
+        roots = forget_roots(store, {ROOT_ENV: str(tmp_path)}).usable  # type: ignore[arg-type] (a SimpleNamespace stands in for the LiteStore)
+        erase_forgotten(store, roots, [], ["forgotten.md"])  # type: ignore[arg-type] (a SimpleNamespace stands in for the LiteStore)
     except AtomicRescueArtifactError as exc:
         warning = str(exc)
 

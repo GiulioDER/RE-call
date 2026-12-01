@@ -81,6 +81,9 @@ from recall.supersession_records import (
 )
 from recall.types import Chunk, ScoredChunk
 
+if TYPE_CHECKING:
+    from recall.rescue_build import RescueRoots
+
 #: A DSN naming a lite store: ``sqlite:///path/to/memory.db``.
 LITE_DSN_PREFIX = "sqlite:///"
 SCHEMA_VERSION = "1"
@@ -1651,6 +1654,22 @@ class LiteStore:
         from recall.lite.atomic import serving_manifest
 
         return serving_manifest(root, self, generation_id, calibration_id)
+
+    def atomic_rescue_roots(self, env: Mapping[str, str] | None) -> RescueRoots:
+        """The roots a forget erases this store's atomic rescue under (`recall.lite.atomic.forget_roots`)."""
+        from recall.lite.atomic import forget_roots
+
+        return forget_roots(self, env)
+
+    def erase_atomic_rescue(
+        self, roots: Sequence[Path], texts: Sequence[str], sources: Sequence[str]
+    ) -> tuple[int, int, list[str]]:
+        """Erase what the atomic rescue keeps of forgotten chunks under `roots`: ``(views erased,
+        artifacts removed, roots that failed)``. A failure under any root raises once every root was
+        tried (`recall.lite.atomic.erase_forgotten`), so no root is named as failed."""
+        from recall.lite import atomic
+
+        return (*atomic.erase_forgotten(self, roots, texts, sources), [])
 
     def _stemmed_terms(self, text: str) -> list[str]:
         """The query's terms as the FTS5 tokenizer stores them: stop words out, Porter-stemmed."""
