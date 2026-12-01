@@ -109,6 +109,23 @@ def test_query_aware_budget_counts_escaped_json_and_keeps_a_whole_ranked_fallbac
     assert [item.chunk_id for item in near_cap.items] == ["big", "filler"]
 
 
+def test_precheck_does_not_count_array_overhead_twice() -> None:
+    """red_proofs.toml#query-aware-precheck-counts-array-overhead-twice"""
+
+    def count_tokens(text: str) -> int:
+        return 16 + _BodyWords().count_tokens(text)
+
+    anchor = _hit("anchor", "guitar " * 3900)
+    boundary = _hit("boundary", "details " * 4084)
+    bundle, _ = build_query_aware_evidence_bundle(
+        _result([anchor, boundary]),
+        max_items=2,
+        tokenizer=SimpleNamespace(count_tokens=count_tokens),
+        neighbours=lambda _: (),
+    )
+    assert [item.chunk_id for item in bundle.items] == ["anchor", "boundary"]
+
+
 def test_query_aware_reports_demoted_hits_like_the_ranked_prefix() -> None:
     """BUG-001: hits that are all demoted are reported as no supporting evidence, not a corpus gap.
 
