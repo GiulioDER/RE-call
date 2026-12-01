@@ -35,6 +35,7 @@ from typing import TYPE_CHECKING
 from recall.atomic_rescue import (
     AtomicRescueArtifactError,
     artifact_names_any,
+    atomic_rescue_when_missing,
     evict_atomic_rescue_artifacts,
     load_atomic_rescue_artifact,
     remove_artifact_directories,
@@ -43,7 +44,7 @@ from recall.atomic_rescue import (
     resolve_atomic_rescue_manifest,
     write_atomic_rescue_artifact,
 )
-from recall.lite.atomic import ROOT_ENV, VIEW_STORE_NAME, WHEN_MISSING_ENV, artifact_root, configured_root, rescue_active
+from recall.lite.atomic import ROOT_ENV, VIEW_STORE_NAME, artifact_root, configured_root, rescue_active
 from recall.lite.writer_lock import try_lock, unlock
 from recall.observability import get_logger
 from recall.state_dir import make_dir, write_ignore
@@ -129,7 +130,7 @@ def after_publish(
         built = ensure_for_promotion(dsn, tenant, generation_id, make_embedder, env=env)
     except Exception as exc:  # BROAD-CATCH: error-translation  # the publication stands; the operator must see this
         values = os.environ if env is None else env
-        skip = values.get(WHEN_MISSING_ENV, "refuse").strip().lower() == "skip"
+        skip = atomic_rescue_when_missing(values) == "skip"
         impact = "Eligible unscoped searches continue without the rescue" if skip else "Unscoped searches refuse"
         return (
             f"WARNING: the atomic rescue is active for tenant {tenant!r} and its artifact for "

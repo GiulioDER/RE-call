@@ -420,7 +420,10 @@ def query_aware_evidence_enabled(source: Mapping[str, str]) -> bool:
 
 def _validate_runtime_options(source: Mapping[str, str]) -> None:
     """Validate scalar MCP options before any stores, providers, or listeners are created."""
+    from recall.atomic_rescue import atomic_rescue_when_missing
+    from recall.query_class import configured_routing_mode
     from recall.retrieval_plan import RetrievalPlanResolver
+    from recall.source_conditioning import source_conditioning_mode
 
     # Parse route plans at startup. A malformed plan must not survive until a request happens to
     # select it, because that would make configuration validity depend on traffic shape.
@@ -455,15 +458,10 @@ def _validate_runtime_options(source: Mapping[str, str]) -> None:
         "none",
     }:
         raise ValueError("RECALL_RATE_LIMIT_BACKEND must be local, redis, or off")
-    if source.get("RECALL_ROUTING_MODE", "shadow").strip().lower() not in {"shadow", "active"}:
-        raise ValueError("RECALL_ROUTING_MODE must be shadow or active")
+    configured_routing_mode(source)
     if source.get("RECALL_INDEX_MODE", "").strip().lower() not in {"", "legacy", "generation"}:
         raise ValueError("RECALL_INDEX_MODE must be legacy or generation")
-    if source.get("RECALL_SOURCE_CONDITIONING_MODE", "off").strip().lower() not in {
-        "off",
-        "shadow",
-    }:
-        raise ValueError("RECALL_SOURCE_CONDITIONING_MODE must be off or shadow")
+    source_conditioning_mode(source)
     if source.get("RECALL_SOURCE_CONDITIONING_SHADOW_POLICY", "alpha008").strip().lower() not in {
         "alpha008",
         "guarded_spare_slot",
@@ -510,8 +508,7 @@ def _validate_runtime_options(source: Mapping[str, str]) -> None:
         "fused",
     }:
         raise ValueError("RECALL_ATOMIC_RESCUE_PLACEMENT must be dense or fused")
-    if source.get("RECALL_ATOMIC_RESCUE_WHEN_MISSING", "refuse").strip().lower() not in {"refuse", "skip"}:
-        raise ValueError("RECALL_ATOMIC_RESCUE_WHEN_MISSING must be refuse or skip")
+    atomic_rescue_when_missing(source)
     source_conditioning_sample_rate = _number(
         source,
         "RECALL_SOURCE_CONDITIONING_SHADOW_SAMPLE_RATE",

@@ -17,6 +17,7 @@ import anyio.to_thread
 from mcp.server import MCPServer
 
 from recall import eval_clock
+from recall.atomic_rescue import atomic_rescue_when_missing
 from recall.calibration import load_for as calibration_load_for
 from recall.answer_provider import resolve_answer_profile, resolve_answer_provider
 from recall.proof_provider import resolve_proof_provider
@@ -162,7 +163,7 @@ def _rescue_skip_warning(store: object | None, env: Mapping[str, str]) -> str:
     """What a server of several tenants (no single `store`) says at startup under
     RECALL_ATOMIC_RESCUE_WHEN_MISSING=skip, else "": it has no one store to build for, so `skip`
     would answer without the rescue indefinitely and say so only per search (CCA ENV-002)."""
-    if store is not None or str(env.get("RECALL_ATOMIC_RESCUE_WHEN_MISSING", "")).strip().lower() != "skip":
+    if store is not None or atomic_rescue_when_missing(env) != "skip":
         return ""
     return (
         "RECALL_ATOMIC_RESCUE_WHEN_MISSING=skip: this server serves several tenants and builds no missing "

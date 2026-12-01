@@ -21,7 +21,7 @@ from recall.calibration import Calibration
 from recall.embeddings import Embedder
 from recall.profiles import FAST_PROFILE, RetrievalProfile, resolve_retrieval_profile
 from recall.profiles import QUALITY_PROFILE, RetrievalAdmission, RetrievalOverloaded
-from recall.query_class import route_query, routing_mode
+from recall.query_class import configured_routing_mode, route_query
 from recall.explanations import RetrievalExplanation, memory_audit
 from recall.frontmatter import INDEXED_VIA_KEY
 from recall.related import RelatedEvidenceResult, trusted_related
@@ -304,7 +304,7 @@ def _retrieve_trusted(
         runtime_environment() if env is None else env, getattr(store, "tenant", None)
     )
     profile = resolve_retrieval_profile(values)
-    selected_mode = routing_mode(values.get("RECALL_ROUTING_MODE", "shadow"))
+    selected_mode = configured_routing_mode(values)
     if selected_mode == "active" and profile.name == "legacy":
         decision = route_query(query)
         profile = FAST_PROFILE if decision.profile == "fast" else QUALITY_PROFILE
@@ -892,7 +892,7 @@ def search_memory(
     result, timed = retrieval.result, retrieval.timed
     route = route_query(query)
     values = dict(runtime_environment() if env is None else env)
-    active_routing = routing_mode(values.get("RECALL_ROUTING_MODE", "shadow")) == "active"
+    active_routing = configured_routing_mode(values) == "active"
     # `evidence_assembly` is the last stage and the one the surface did not carry. It brackets
     # turning trusted hits into the client-facing evidence: provenance, validity, verdicts and
     # the library-authored advice. It is small, and that is the point — a stage nobody measures
@@ -1107,7 +1107,7 @@ def evidence_memory(
     result = retrieval.result
     ranked_result = result
     route = route_query(query)
-    active_routing = routing_mode(values.get("RECALL_ROUTING_MODE", "shadow")) == "active"
+    active_routing = configured_routing_mode(values) == "active"
     assembly_started = time.perf_counter()
     # Clamped against the EFFECTIVE `k` as well as `MAX_SEARCH_K`, because the tool documents
     # `max_items` as never exceeding `k` and this is the line that has to make that true.
@@ -1297,7 +1297,7 @@ def startup_retrieval_profile(env: dict[str, str] | None = None) -> RetrievalPro
     values = dict(runtime_environment()) if env is None else env
     if query_aware_evidence_enabled(values):
         _query_aware_tokenizer()
-    selected_routing_mode = routing_mode(values.get("RECALL_ROUTING_MODE", "shadow"))
+    selected_routing_mode = configured_routing_mode(values)
     profile = resolve_retrieval_profile(values)
     if selected_routing_mode == "active" and profile.name == "legacy":
         # Active routing may select QUALITY_PROFILE on temporal and status queries even when no

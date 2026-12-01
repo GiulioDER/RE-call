@@ -1490,6 +1490,7 @@ def _atomic_rescue_env(config: HeadlessConfig) -> tuple[dict[str, str], str]:
     artifact, and the server builds it (`recall_mcp.rescue_builder`, docs/DESKTOP_ATOMIC_RESCUE_DESIGN.md).
     The desktop app never calls `recall_forget`, so forgets come from the host servers and the CLI.
     """
+    from recall.atomic_rescue import AtomicRescueArtifactError, atomic_rescue_when_missing
     from recall.lite.atomic import MODE_ENV, WHEN_MISSING_ENV, RescueSettingError, rescue_settings
 
     try:
@@ -1510,10 +1511,11 @@ def _atomic_rescue_env(config: HeadlessConfig) -> tuple[dict[str, str], str]:
             # (written by `_cli_rescue_env`), not a shell choice: taken as one, it registered refuse
             # where the desktop stack needs skip (CCA ENV-001; ENV-003 is the per-tenant mode's).
             when_missing = ""
-        when_missing = when_missing or "skip"
-        if when_missing.lower() not in {"refuse", "skip"}:
-            raise ConfigRefusal(f"{WHEN_MISSING_ENV} must be refuse or skip, not {when_missing!r}", (WHEN_MISSING_ENV,))
-        values[WHEN_MISSING_ENV] = when_missing
+        values[WHEN_MISSING_ENV] = when_missing or "skip"
+        try:
+            atomic_rescue_when_missing(values)
+        except AtomicRescueArtifactError as exc:
+            raise ConfigRefusal(str(exc), (WHEN_MISSING_ENV,)) from exc
     return values, note
 
 
@@ -1532,10 +1534,11 @@ def _with_rescue(
     on all of them, so a forget through any server erases what the rescue keeps. Pin the missing
     policy even outside the desktop stack so the launcher cannot inherit a different setting.
     """
+    from recall.atomic_rescue import atomic_rescue_when_missing
     from recall.lite.atomic import MODE_ENV, ROOT_ENV, WHEN_MISSING_ENV
 
     built = {outcome.tenant for outcome in outcomes if outcome.atomic}
-    skip = atomic_env.get(WHEN_MISSING_ENV, "refuse").lower() == "skip"
+    skip = atomic_rescue_when_missing(atomic_env) == "skip"
     if skip:
         # A missing artifact no longer refuses, so only a tenant with no generation (the memory
         # tenant) is pinned off: active with no generation identity raises before any artifact.
@@ -1712,9 +1715,9 @@ def run_headless(
                         # only: a psycopg error can quote the password, and progress is printed.
                         atomic = ""
                         if progress:
-                            from recall.lite.atomic import WHEN_MISSING_ENV
+                            from recall.atomic_rescue import atomic_rescue_when_missing
 
-                            skip = wiring.atomic_env.get(WHEN_MISSING_ENV, "refuse").lower() == "skip"
+                            skip = atomic_rescue_when_missing(wiring.atomic_env) == "skip"
                             consequence = (
                                 "its searches answer without it until its server builds it"
                                 if skip
