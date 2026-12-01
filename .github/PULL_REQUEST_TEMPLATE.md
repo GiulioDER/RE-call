@@ -11,7 +11,7 @@
 
 - [ ] I have agreed to `CLA.md` (the Contributor License Agreement) in this pull request or an earlier one
 - [ ] `ruff check .` passes
-- [ ] `scripts/check` passes (it runs every repository check and rewrites the generated pages)
+- [ ] `python scripts/check` passes for the checks listed in `AGENTS.md`
 - [ ] The complete CI test suite passes against a real pgvector database, including its coverage
       threshold. The merge gate must be required; a targeted audit job is not sufficient.
 - [ ] `pytest -v` passes against this checkout's own pgvector database

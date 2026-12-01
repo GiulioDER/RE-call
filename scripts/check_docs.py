@@ -218,7 +218,8 @@ def main(argv: list[str] | None = None) -> int:
     found, counts, unread = scan(ROOT)
     if unread:
         for path in unread:
-            print(f"{path}: could not be read as UTF-8", file=sys.stderr)
+            print(f"{path}: could not be read as UTF-8; fix: restore read access and save the document as UTF-8",
+                  file=sys.stderr)
         print(f"{len(unread)} file(s) not checked; refusing a clean verdict.", file=sys.stderr)
         return 2
     if args.write_baseline:

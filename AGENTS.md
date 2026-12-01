@@ -1,8 +1,8 @@
 # RE-call agent map
 
-**To build a feature:** run `scripts/new <kind> <id>` and copy the example it names; touch every
-place it lists; run `scripts/check` until it passes.
-**To fix a defect:** fix it, then run `scripts/check`. Read the rest of this file only when one
+**To build a feature:** run `python scripts/new <kind> <id>` and copy the example it names. Touch every
+place it lists and run `python scripts/check` until it passes.
+**To fix a defect:** fix it, then run `python scripts/check`. Read the rest of this file only when one
 of these commands sends you here.
 
 RE-call gives agents continuity across sessions without turning nearby, stale, or unsupported text
@@ -89,10 +89,10 @@ The documentation check in `scripts/check` sorts every tracked Markdown file int
 
 ## Building and fixing features
 
-**How to build a new feature.** Decide its `kind` and run `scripts/new <kind> <id>`. It names the
+**How to build a new feature.** Decide its `kind` and run `python scripts/new <kind> <id>`. It names the
 starting example of that kind, lists every place the change must touch, and writes the stub map
 entry and `verify` file. Copy the example's structure: its files, its tests, its document and its
-`verify` file. Touch every listed place, fill every stub, and run `scripts/check` until it passes.
+`verify` file. Touch every listed place, fill every stub, and run `python scripts/check` until it passes.
 
 **When you fix a defect.** If the defect also exists in the example the feature was copied from, or
 the example's recipe would have let it through, remove its cause in the same pull request, in the
@@ -108,10 +108,9 @@ change through.
 
 ## The gates
 
-CI runs all of these, and the merge gate requires them. Locally, run `scripts/check` for every
-repository check: it rewrites the generated pages, runs the checks below marked `scripts/check`,
-and ends each failure with the change that removes it. Do what a failure's `fix:` says; do not run
-the checkers one by one or read their source. Lint, types and tests are commands of their own.
+CI runs the gates below. `python scripts/check` rewrites the feature map, rewrites the import graph
+when `grimp` is installed, and runs the documentation, comment and red proof checks. Follow a
+failure's `fix:` instruction. Lint, types and tests have their own commands.
 
 | Gate | CI job | Locally |
 |---|---|---|
@@ -122,7 +121,7 @@ the checkers one by one or read their source. Lint, types and tests are commands
 | Escape comments | `comment-ratchet` | `scripts/check` |
 | Red proof ledger | `red-proofs` | `scripts/check` |
 | Feature map | `architecture` | `scripts/check` |
-| Import graph | `architecture` | `scripts/check` |
+| Import graph | `architecture` | `scripts/check` with `grimp` installed |
 | Public tree | `public-tree` | CI only: it needs a private deny list |
 | Citations | `citations`, `citation-anchors` | CI only: they guard records and evidence an ordinary change does not touch |
 

@@ -1,4 +1,4 @@
-# The source of docs/FEATURE_MAP.md. Edit this file, then run `python tools/feature_map.py`.
+# The source of docs/FEATURE_MAP.md. Edit this file, then run `python scripts/check`.
 #
 # One [[feature]] per thing a user or an agent can do with RE-call, and one for each part of the
 # repository's own machinery, so every file has a home. The list of features is read from the code,

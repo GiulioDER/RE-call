@@ -1,4 +1,4 @@
-"""The body of ``scripts/check``: run every repository check a change can trip, and say each fix.
+"""The body of ``scripts/check``: regenerate the maps and report the repository checks' findings.
 
 ``scripts/check`` first rewrites the two generated pages (``docs/FEATURE_MAP.md`` from
 ``docs/feature_map.toml``, ``docs/ARCHITECTURE_MAP_GENERATED.md`` from the import graph), then runs
@@ -16,6 +16,7 @@ run in CI only.
 from __future__ import annotations
 
 import importlib.util
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -47,6 +48,7 @@ TESTED_ELSEWHERE = ("tools/", "scripts/check", "scripts/contract_", ".claude/ski
 
 def _start(args: list[str], root: Path) -> subprocess.Popen[str]:
     return subprocess.Popen([sys.executable, "-B", *args], cwd=root, stdout=subprocess.PIPE,
+                            env={**os.environ, "PYTHONIOENCODING": "utf-8"},
                             stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
 
 
@@ -106,7 +108,7 @@ def main(root: Path = ROOT) -> int:
         print(line)
     if any(path.startswith(TESTED_ELSEWHERE) for path in changed(root)):
         print("note: this change touches the checkers or the verify walk; their tests run in CI on the pull request")
-    print(f"scripts/check: {len(found)} failure(s)" if found else "scripts/check: every check passes")
+    print(f"scripts/check: {len(found)} failure(s)" if found else "scripts/check: all checks that ran passed")
     return 1 if found else 0
 
 

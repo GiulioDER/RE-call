@@ -4,7 +4,8 @@ The checks CI runs on the repository itself.
 
 ## Reach it
 
-`scripts/check` runs every gate that needs no test run and no secret; each gate is also a job in `.github/workflows/ci.yml`, listed in the table in `AGENTS.md`.
+`python scripts/check` checks the feature map, documents, comments and red proof ledger. It also
+checks the import graph when `grimp` is installed. See `AGENTS.md` for the CI jobs.
 
 ## Drive it
 

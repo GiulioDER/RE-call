@@ -144,8 +144,10 @@ def test_the_command_fails_on_a_finding_and_passes_once_it_is_fixed(
     assert check.main([]) == 0
 
 
-def test_a_document_that_is_not_utf8_refuses_a_clean_verdict(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """red_proofs.toml#check-docs-undecodable-refused"""
+def test_a_document_that_is_not_utf8_refuses_a_clean_verdict(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    """red_proofs.toml#check-docs-undecodable-refused and red_proofs.toml#check-docs-undecodable-names-fix."""
     _git(tmp_path, "init", "-q")
     (tmp_path / "README.md").write_bytes(b"caf\xe9\n")
     _git(tmp_path, "add", "README.md")
@@ -154,6 +156,7 @@ def test_a_document_that_is_not_utf8_refuses_a_clean_verdict(tmp_path: Path, mon
     monkeypatch.setattr(check, "ROOT", tmp_path)
     monkeypatch.setattr(check, "BASELINE", baseline)
     assert check.main([]) == 2
+    assert "README.md: could not be read as UTF-8; fix:" in capsys.readouterr().err
 
 
 def test_an_allowance_no_live_document_uses_is_a_finding(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

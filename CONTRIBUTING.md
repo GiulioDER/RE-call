@@ -207,9 +207,9 @@ is not your own work, say so in the pull request and name its source and license
 
 ## Before opening a PR
 
-- `ruff check .` and `pytest -v` both pass locally, and so does `scripts/check`, which runs every
-  repository check (the feature map, the documents, escape comments, the red proof ledger, the
-  import graph) and rewrites the generated pages.
+- `ruff check .`, `pytest -v` and `python scripts/check` pass locally. The last command checks
+  the feature map, documents, comments and red proof ledger, and checks the import graph when
+  `grimp` is installed. It rewrites the generated maps for the checks it runs.
 - `uv lock --check` passes if you touched dependencies (or you ran `uv lock` and committed the
   result).
 - New behaviour has a test that would fail without the change. Prove that red state against the

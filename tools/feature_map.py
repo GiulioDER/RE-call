@@ -34,6 +34,7 @@ from __future__ import annotations
 import argparse
 import ast
 import fnmatch
+import re
 import sys
 import tokenize
 import tomllib
@@ -57,6 +58,15 @@ VERIFY_FENCE = "```verify"
 WALKER = ".claude/skills/verify-recall/walk.py"
 #: What ``scripts/new`` writes into every stub field; the map is refused while any remains.
 PLACEHOLDER = "FILL IN"
+PLACEHOLDER_PREFIX = f"{PLACEHOLDER}:"
+VERIFY_PLACEHOLDER = re.compile(rf"^[ \t]*(?:(?:#{{1,6}}|[*+-])[ \t]+)?{PLACEHOLDER_PREFIX}")
+INDEX_PLACEHOLDER = re.compile(rf"^[ \t]*[*+-] \[[^]]+\]\([^)]+\): {PLACEHOLDER_PREFIX}")
+
+
+def _has_placeholder(value: object) -> bool:
+    if isinstance(value, list):
+        return any(_has_placeholder(item) for item in value)
+    return isinstance(value, str) and value.startswith(PLACEHOLDER_PREFIX)
 
 
 def entry_of(fid: str) -> str:
@@ -195,7 +205,7 @@ def problems(features: list[dict[str, Any]], kinds: dict[str, dict[str, Any]], r
 
     for feature in features:
         fid = str(feature.get("id", "?"))
-        filled = [key for key, value in feature.items() if PLACEHOLDER in str(value)]
+        filled = [key for key, value in feature.items() if _has_placeholder(value)]
         out += [f"{fid}.{key}: still holds the placeholder {PLACEHOLDER}; fix: replace it in {entry_of(fid)} with the real value"
                 for key in filled]
         out += [f"{fid}: missing `{key}`; fix: add `{key} = ...` to {entry_of(fid)}, as the example of its kind has it"
@@ -246,23 +256,29 @@ def problems(features: list[dict[str, Any]], kinds: dict[str, dict[str, Any]], r
                            f"(Reach it, Drive it, Evidence, Gotchas), as the example of kind {feature.get('kind')} has them")
             else:
                 covered.add(verify)
-                text = (root / verify).read_text(encoding="utf-8")
                 if verify not in walked:
                     out.append(f"{fid}: verify `{verify}` is not a file {WALKER} reads; "
                                f"fix: move it to {Path(walker.FEATURES).resolve().relative_to(root.resolve()).as_posix()}/{fid}.md")
-                elif not walker.BLOCK.search((root / verify).read_text(encoding="utf-8")):
-                    out.append(f"{fid}: verify `{verify}` has no {VERIFY_FENCE} block; "
-                               f"fix: add one under Drive it, holding commands that exit 0 when {fid} works")
-                if lines := [str(n) for n, line in enumerate(text.splitlines(), 1) if PLACEHOLDER in line]:
-                    out.append(f"{fid}: {verify} still holds the placeholder {PLACEHOLDER} on line {', '.join(lines)}; "
-                               f"fix: replace each with the real text, and real commands in its {VERIFY_FENCE} block")
+                else:
+                    try:
+                        text = (root / verify).read_text(encoding="utf-8")
+                    except (OSError, UnicodeDecodeError):
+                        out.append(f"{fid}: verify {verify} could not be read as UTF-8; "
+                                   "fix: restore read access and save the document as UTF-8")
+                    else:
+                        if not walker.BLOCK.search(text):
+                            out.append(f"{fid}: verify `{verify}` has no {VERIFY_FENCE} block; "
+                                       f"fix: add one under Drive it, holding commands that exit 0 when {fid} works")
+                        if lines := [str(n) for n, line in enumerate(text.splitlines(), 1) if VERIFY_PLACEHOLDER.match(line)]:
+                            out.append(f"{fid}: {verify} still holds the placeholder {PLACEHOLDER} on line {', '.join(lines)}; "
+                                       f"fix: replace each with the real text, and real commands in its {VERIFY_FENCE} block")
         if "change" not in filled:
             for item in feature.get("change", []):
                 out += _check_change(fid, item, fileset, dirs, anchored)
 
     index = Path(walker.FEATURES) / "README.md"
     if index.is_file() and (lines := [str(n) for n, line in enumerate(index.read_text(encoding="utf-8").splitlines(), 1)
-                                      if PLACEHOLDER in line]):
+                                      if INDEX_PLACEHOLDER.match(line)]):
         out.append(f"{index.resolve().relative_to(root.resolve()).as_posix()} still holds the placeholder {PLACEHOLDER} on line "
                    f"{', '.join(lines)}; fix: replace each with the feature's name, as the other lines of its list have it")
 

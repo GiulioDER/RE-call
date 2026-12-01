@@ -1550,8 +1550,8 @@ id = "feature-map-verify-needs-a-block"
 label = "a verify file with no verify block passes"
 target = "tools/feature_map.py"
 symbol = "problems"
-find = "elif not walker.BLOCK.search("
-replace = "elif False and not walker.BLOCK.search("
+find = "if not walker.BLOCK.search(text):"
+replace = "if False and not walker.BLOCK.search(text):"
 tests = ["tests/test_feature_map.py::test_a_verify_file_without_a_block_is_reported"]
 recorded = "2026-11-30"
 
@@ -1639,8 +1639,8 @@ id = "feature-map-verify-fence-is-the-walkers"
 label = "a fence the walker does not run passes as a verify block"
 target = "tools/feature_map.py"
 symbol = "problems"
-find = "elif not walker.BLOCK.search((root / verify).read_text(encoding=\"utf-8\")):"
-replace = "elif VERIFY_FENCE not in (root / verify).read_text(encoding=\"utf-8\"):"
+find = "if not walker.BLOCK.search(text):"
+replace = "if VERIFY_FENCE not in text:"
 tests = ["tests/test_feature_map.py::test_a_verify_fence_the_walker_does_not_run_is_reported"]
 recorded = "2026-11-30"
 
@@ -1833,7 +1833,7 @@ id = "contract-new-stub-is-refused"
 label = "a stub field still holding the placeholder passes the map check"
 target = "tools/feature_map.py"
 symbol = "problems"
-find = "filled = [key for key, value in feature.items() if PLACEHOLDER in str(value)]"
+find = "filled = [key for key, value in feature.items() if _has_placeholder(value)]"
 replace = "filled: list[str] = []"
 tests = ["tests/test_contract_commands.py::test_new_writes_stubs_the_map_check_refuses_until_filled"]
 recorded = "2026-12-01"
@@ -1876,4 +1876,184 @@ symbol = "findings"
 find = "out.append(f\"{path}: broken link ({target}); fix: point it at a file that exists, written from {path}'s folder, or remove it\")"
 replace = "out.append(f\"{path}: broken link ({target})\")"
 tests = ["tests/test_check_docs.py::test_a_broken_relative_link_in_a_live_document_is_a_finding"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "contract-new-requires-index"
+label = "a missing verify index is accepted"
+target = "scripts/contract_new.py"
+symbol = "_scaffold"
+find = "if not index.is_file():"
+replace = "if not index.is_file():\n        return 0"
+tests = ["tests/test_contract_commands.py::test_new_leaves_the_checkout_intact_when_the_index_is_missing"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "contract-new-locks-checkout"
+label = "scaffolding proceeds while another writer holds the checkout lock"
+target = "scripts/contract_new.py"
+symbol = "main"
+find = "with config_lock.configuration_lock(lock):"
+replace = "if True:"
+tests = ["tests/test_contract_commands.py::test_new_refuses_a_second_writer_before_editing"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "contract-new-portable-name"
+label = "verify filenames are compared case-sensitively"
+target = "scripts/contract_new.py"
+symbol = "_scaffold"
+find = "path.name.casefold() == verify_path.name for path in verify_path.parent.iterdir()"
+replace = "path.name == verify_path.name for path in verify_path.parent.iterdir()"
+tests = ["tests/test_contract_commands.py::test_new_refuses_a_verify_filename_collision"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "contract-new-restores-index"
+label = "a failed map write leaves the new feature link in the index"
+target = "scripts/contract_new.py"
+symbol = "_scaffold"
+find = "atomic_write_bytes(index, previous_index)"
+replace = "pass"
+tests = ["tests/test_contract_commands.py::test_new_restores_the_index_when_the_map_write_fails"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "feature-map-checks-verify-location-first"
+label = "a verify file outside the walk is decoded before its path is rejected"
+target = "tools/feature_map.py"
+symbol = "problems"
+find = "if verify not in walked:"
+replace = "if verify not in walked:\n                    (root / verify).read_text(encoding=\"utf-8\")"
+tests = ["tests/test_contract_commands.py::test_map_check_diagnoses_misplaced_verify_without_decoding"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "feature-map-recognizes-scaffold-markers"
+label = "the map rejects prose which mentions the scaffold marker"
+target = "tools/feature_map.py"
+symbol = "_has_placeholder"
+find = "return isinstance(value, str) and value.startswith(PLACEHOLDER_PREFIX)"
+replace = "return PLACEHOLDER in str(value)"
+tests = ["tests/test_contract_commands.py::test_map_check_accepts_prose_that_mentions_the_marker"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "contract-check-decodes-child-output"
+label = "the checker inherits the Windows stream encoding from the caller"
+target = "scripts/contract_check.py"
+symbol = "_start"
+find = "env={**os.environ, \"PYTHONIOENCODING\": \"utf-8\"},"
+replace = "env=os.environ,"
+tests = ["tests/test_contract_commands.py::test_check_preserves_non_ascii_diagnostics"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "contract-new-launches"
+label = "the new launcher exits without running the scaffolder"
+target = "scripts/new"
+symbol = "main"
+find = "runpy.run_path(str(script.with_name(\"contract_new.py\")), run_name=\"__main__\")"
+replace = "return"
+tests = ["tests/test_contract_commands.py::test_new_launcher_preserves_the_map_and_writes_the_index"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "contract-new-preserves-toml"
+label = "a blank line inside an array is used as the new table boundary"
+target = "scripts/contract_new.py"
+symbol = "_scaffold"
+find = "updated_map = text.rstrip(\"\\r\\n\") + newline * 2 + stub.replace(\"\\n\", newline) + newline"
+replace = "updated_map = text.replace(\"change = [\" + newline * 2, \"change = [\" + newline + stub + newline, 1)"
+tests = ["tests/test_contract_commands.py::test_new_launcher_preserves_the_map_and_writes_the_index"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "check-docs-undecodable-names-fix"
+label = "the check gives no repair step for an unreadable document"
+target = "scripts/check_docs.py"
+symbol = "main"
+find = "; fix: restore read access and save the document as UTF-8"
+replace = ""
+tests = ["tests/test_check_docs.py::test_a_document_that_is_not_utf8_refuses_a_clean_verdict"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "contract-new-abandoned-lock"
+label = "an abandoned lock directory blocks new scaffolds"
+target = "scripts/contract_new.py"
+symbol = "main"
+find = "with config_lock.configuration_lock(lock):"
+replace = "if (root / \".git\" / \"recall-contract-new.lock\").is_dir():\n            return 2\n        with config_lock.configuration_lock(lock):"
+tests = ["tests/test_contract_commands.py::test_new_recovers_after_an_abandoned_lock"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "contract-new-interrupted-publication"
+label = "interrupting publication bypasses scaffold rollback"
+target = "scripts/contract_new.py"
+symbol = "_scaffold"
+find = "except (OSError, KeyboardInterrupt) as error:"
+replace = "except OSError as error:"
+tests = ["tests/test_contract_commands.py::test_new_handles_interruption_at_map_publication[False]"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "contract-new-independent-cleanup"
+label = "a failed verify cleanup prevents restoring the index"
+target = "scripts/contract_new.py"
+symbol = "_scaffold"
+find = "if index_attempted and index.read_bytes() != previous_index:"
+replace = "if index_attempted and not verify_path.exists() and index.read_bytes() != previous_index:"
+tests = ["tests/test_contract_commands.py::test_new_restores_index_when_verify_cleanup_fails"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "feature-map-indented-scaffold-marker"
+label = "indenting a scaffold command bypasses the placeholder check"
+target = "tools/feature_map.py"
+symbol = "problems"
+find = "if VERIFY_PLACEHOLDER.match(line)]"
+replace = "if VERIFY_PLACEHOLDER.match(line) and not line.startswith((\" \", \"\\t\"))]"
+tests = ["tests/test_contract_commands.py::test_map_check_refuses_an_indented_scaffold_command"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "contract-check-narrow-stdout"
+label = "printing a diagnostic crashes on a legacy output stream"
+target = "scripts/check"
+symbol = "main"
+find = "sys.stdout.reconfigure(errors=\"backslashreplace\")"
+replace = "pass"
+tests = ["tests/test_contract_commands.py::test_check_launcher_reports_diagnostics_to_ascii_stdout"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "contract-new-rollback-without-map-read"
+label = "a failed replacement cannot roll back if the map also cannot be reopened"
+target = "scripts/contract_new.py"
+symbol = "_scaffold"
+find = "isinstance(error, OSError) or not map_attempted"
+replace = "not map_attempted"
+tests = ["tests/test_contract_commands.py::test_new_rolls_back_after_map_write_failure_even_if_map_is_unreadable"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "contract-new-read-only-git"
+label = "the scaffold lock requires writing to the checkout's Git metadata"
+target = "scripts/contract_new.py"
+symbol = "main"
+find = 'lock = root / ".recall" / "contract-new"'
+replace = 'lock = root / ".git" / "recall-contract-new.lock"'
+tests = ["tests/test_contract_commands.py::test_new_scaffolds_with_read_only_git_metadata"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "contract-new-private-state-dir"
+label = "the scaffold creates a new state directory with the default mkdir mode"
+target = "scripts/contract_new.py"
+symbol = "main"
+find = "make_parent(lock)"
+replace = "lock.parent.mkdir(exist_ok=True)"
+tests = ["tests/test_contract_commands.py::test_new_creates_owner_only_state_dir_on_posix"]
 recorded = "2026-12-01"
