@@ -53,12 +53,24 @@ one.
 
 ## Lifecycle
 
-The enforced lifecycle is:
+The enforced lifecycle, one move per line, with the step that makes it. The states and steps live in
+`recall/generation_lifecycle.py`, and `tests/test_generation_lifecycle.py` fails when this list and
+the steps disagree.
 
 ```text
-building -> validating -> ready -> active -> retired
-                  \-> failed
+building   -> validating   build (the chunks are written)
+validating -> ready        validate
+building   -> failed       fail
+validating -> failed       fail
+failed     -> failed       fail again (the newer reason replaces the older)
+ready      -> failed       abandon (refused for the active or previous generation)
+ready      -> active       promote, or rollback to a previous generation left ready
+active     -> retired      promote (the generation it replaces)
+retired    -> active       rollback (to the previous generation)
+active     -> ready        rollback (the generation it replaces)
 ```
+
+A `legacy_unverified` generation, registered by migration 0008 for a v0.8 table, takes no step.
 
 Build, validate, and inspect with:
 

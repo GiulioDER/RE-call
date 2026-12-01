@@ -43,6 +43,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version
   8,000-token evidence budget. It presents selected turns in retrieval order and falls back to
   the same packing rule in original rank order if the provider is unavailable.
 
+### Changed
+
+* A generation's states, the steps between them and the two retention rules now live in one module,
+  `recall/generation_lifecycle.py`, which every state change in `recall/generations.py`, `gc` and
+  the atomic rescue prune ask. Behaviour and the SQL each step issues are unchanged; the rules are
+  now tested without a database. `docs/GENERATIONS.md` lists every move the code allows, including
+  rollback and abandon, which its diagram left out. `GenerationState` is importable from
+  `recall.generation_lifecycle`, and still from `recall` and `recall.lineage`.
+
 ### Fixed
 
 * The general knowledge hook's hourly state cleanup runs once per hour on Windows too. Its
