@@ -476,15 +476,12 @@ def _immediate_neighbours(
     centre = metadata_ordinal(anchor.chunk.metadata)
     if centre is None:
         return []
-    positions: dict[int, dict[str, TrustedHit]] = {centre - 1: {}, centre + 1: {}}
-    for hit in candidates:
-        ordinal = metadata_ordinal(hit.chunk.metadata)
-        if hit.chunk.source == anchor.chunk.source and ordinal is not None and ordinal in positions:
-            positions[ordinal][hit.chunk.id] = hit
     return [
         hit
-        for hits in positions.values() if len(hits) == 1
-        for hit in hits.values() if hit.verdict == "ok"
+        for hit in candidates
+        if hit.verdict == "ok"
+        and hit.chunk.source == anchor.chunk.source
+        and metadata_ordinal(hit.chunk.metadata) in (centre - 1, centre + 1)
     ]
 
 
@@ -548,10 +545,10 @@ def build_query_aware_evidence_bundle(
     more; the immediate ordinal neighbours of each anchor are offered `_NEIGHBOUR_TOKENS` more;
     backfill fills the rest of `_EVIDENCE_TOKENS` with ranked hits, preferring query-linked words
     their source has not yet contributed. `neighbours(anchor)` returns candidates already trust
-    evaluated in the same generation; a neighbour is used only when it is the only candidate from
-    the anchor's source, of any verdict, at ordinal plus or minus one, and is `ok`. When no ranked
-    prefix fits `_ANCHOR_TOKENS`, nothing is protected, no neighbour is read, and ranked hits fill
-    `_EVIDENCE_TOKENS` in rank order.
+    evaluated in the same generation; a neighbour is used only when it is `ok`, from the anchor's
+    source, and at ordinal plus or minus one (one chunk per position: migration 0036). When no
+    ranked prefix fits `_ANCHOR_TOKENS`, nothing is protected, no neighbour is read, and ranked
+    hits fill `_EVIDENCE_TOKENS` in rank order.
 
     Returns the bundle and the neighbours admitted into it, which the caller marks as related.
     A result with ranked trusted hits of which none fits is reported as

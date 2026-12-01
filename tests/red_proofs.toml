@@ -94,6 +94,26 @@ tests = ["tests/test_query_aware_evidence.py::test_a_neighbour_is_priced_as_itse
 recorded = "2026-12-01"
 
 [[proof]]
+id = "query-aware-neighbour-read-fetches-past-the-adjacent-pair"
+label = "a neighbour read asks for more than the two chunks at ordinal plus and minus one"
+target = "recall_mcp/retrieval.py"
+symbol = "evidence_memory"
+find = "max_items=_ORDINAL_NEIGHBOUR_FETCH"
+replace = "max_items=4"
+tests = ["tests/test_query_aware_evidence.py::test_neighbour_reads_ask_for_exactly_the_two_adjacent_ordinals"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "query-aware-neighbour-beyond-the-adjacent-ordinal"
+label = "a same-source chunk two ordinals away is taken as an immediate neighbour"
+target = "recall/evidence.py"
+symbol = "_immediate_neighbours"
+find = "metadata_ordinal(hit.chunk.metadata) in (centre - 1, centre + 1)"
+replace = "metadata_ordinal(hit.chunk.metadata) is not None"
+tests = ["tests/test_query_aware_evidence.py::test_query_aware_backfill_keeps_protected_ranks_and_immediate_trusted_neighbours"]
+recorded = "2026-12-01"
+
+[[proof]]
 id = "query-aware-backfill-keeps-stale-priorities"
 label = "a source that contributed a passage keeps its stale backfill priority"
 target = "recall/evidence.py"

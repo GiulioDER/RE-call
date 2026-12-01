@@ -334,6 +334,34 @@ def test_neighbour_lookups_stop_once_the_neighbour_allowance_is_spent() -> None:
     assert added == (near,) and seeds == ["first"]
 
 
+def test_neighbour_reads_ask_for_exactly_the_two_adjacent_ordinals(monkeypatch) -> None:
+    """Each anchor's neighbour read asks for two ordinal neighbours, the chunks at plus and minus one.
+
+    red_proofs.toml#query-aware-neighbour-read-fetches-past-the-adjacent-pair
+    """
+    anchor = _hit("anchor", "guitar recommendations", ordinal=5)
+    profile = SimpleNamespace(enforced_budget_ms=None)
+    monkeypatch.setattr(retrieval, "_query_aware_tokenizer", _Characters)
+    reads: list[tuple[str, int]] = []
+
+    def read_neighbours(_store, seed, *, relation, max_items, **_kwargs):
+        reads.append((relation, max_items))
+        return RelatedEvidenceResult(seed, relation, (), 0, "g1")
+
+    retrieval.evidence_memory(
+        object(), object(), "guitar",
+        env={"RECALL_QUERY_AWARE_EVIDENCE": "on"},
+        _retrieve_trusted_fn=lambda *_args, **_kwargs: SimpleNamespace(
+            result=_result([anchor]), profile=profile, effective_k=5,
+            related_seed_in_store=True, native_jira_items=(), paged_depth=None,
+        ),
+        trusted_related_fn=read_neighbours,
+        _cost_surface_fn=lambda *_args: ({}, 0.0, False),
+        register_evidence_cards_fn=lambda *_args, **_kwargs: None,
+    )
+    assert reads == [("ordinal", 2)]
+
+
 def test_startup_refuses_query_aware_packing_without_its_extra(monkeypatch) -> None:
     """DEPLOY-003: startup, not the first request, refuses the switch when tiktoken is absent.
 

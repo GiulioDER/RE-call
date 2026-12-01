@@ -84,9 +84,9 @@ _JIRA_ISSUE_KEY = re.compile(r"(?<![\w/-])[A-Za-z][A-Za-z0-9]+-[0-9]+(?![\w/-])"
 #: that it lets `RECALL_PAGED_EVIDENCE=on` widen the depth for paged documents.
 DEFAULT_EVIDENCE_K = 5
 _QUERY_AWARE_ENCODING = "o200k_base"
-# Ordinal neighbours fetched per anchor, nearest first (`trusted_related` orders by ordinal
-# distance, then chunk id).
-_ORDINAL_NEIGHBOUR_FETCH = 4
+# The chunks at ordinal plus and minus one: migration 0036 holds one chunk per (source, ordinal),
+# and `trusted_related` returns nearest first, so those two come before any chunk two away.
+_ORDINAL_NEIGHBOUR_FETCH = 2
 
 
 @dataclass(frozen=True)
