@@ -18,6 +18,7 @@ never the raw confidence: this model reports confidence in its own verdict
 """
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import threading
@@ -251,6 +252,30 @@ def _judge(user: str, transport: Transport) -> QuerySupport:
     return QuerySupport(status="unparsed", method="llm_judge", model=MODEL)
 
 
+def _log_disagreement(
+    query: str, support: QuerySupport, generation: str,
+    judged_hits: Sequence[tuple[str, float, str]],
+) -> None:
+    """One record when the judge says `not_stated` about a hit the confidence threshold passed:
+    the set where retrieval is confident and the judge disagrees. Ids, scores and a hash only, as the
+    query and the chunk text come from private corpora."""
+    if support.status != "not_stated" or not any(verdict == "ok" for _, _, verdict in judged_hits):
+        return
+    _log.info(
+        "Answerability judge found no stated answer in evidence the threshold passed",
+        extra={
+            "generation": generation,
+            "query_sha256": hashlib.sha256(query.encode("utf-8")).hexdigest(),
+            "judged": [{"chunk_id": chunk_id, "confidence": confidence, "verdict": verdict}
+                       for chunk_id, confidence, verdict in judged_hits],
+        },
+    )
+
+
+def _bundle_hits(items: Sequence[EvidenceItem]) -> list[tuple[str, float, str]]:
+    return [(item.chunk_id, item.confidence, item.verdict) for item in items]
+
+
 def bundle_evidence(items: Sequence[EvidenceItem]) -> list[JudgeEvidence]:
     """The judge's evidence: exactly the items a bundle cites, with the source label it shows."""
     return [JudgeEvidence(chunk_id=item.chunk_id, source=item.source, text=item.text)
@@ -269,6 +294,7 @@ def judged(result: TrustedResult, max_items: int, transport: Transport | None) -
     if bundle.query_support.status != "not_checked":
         return result
     support = judge_query_support(result.query, bundle_evidence(bundle.items), transport)
+    _log_disagreement(result.query, support, bundle.index_generation, _bundle_hits(bundle.items))
     return replace(result, query_support=support,
                    query_support_chunk_ids=tuple(item.chunk_id for item in bundle.items))
 
@@ -281,6 +307,7 @@ def judged_bundle(
     if transport is None or bundle.query_support.status != "not_checked":
         return bundle
     support = judge_query_support(query, bundle_evidence(bundle.items), transport)
+    _log_disagreement(query, support, bundle.index_generation, _bundle_hits(bundle.items))
     return replace(bundle, query_support=support)
 
 
@@ -316,6 +343,8 @@ def admitted(result: TrustedResult, max_items: int, transport: Transport | None)
                               text=hit.chunk.text) for hit in top]
     support = judge_query_support(result.query, evidence, transport)
     judged_ids = tuple(item["chunk_id"] for item in evidence)
+    _log_disagreement(result.query, support, result.diagnostics.index_generation,
+                      [(hit.chunk.id, hit.confidence, hit.verdict) for hit in top])
     if support.status != "stated":
         return replace(result, query_support=support, query_support_chunk_ids=judged_ids)
     refused = {hit.chunk.id for hit in top if hit.verdict == "low_confidence"}
