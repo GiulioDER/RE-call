@@ -19,6 +19,10 @@ import recall_mcp.desktop_ingest as ingest
 
 class _Manager:
     certification_required = True
+    dsn = "postgresql://fake"
+    tenant_id = "t"
+    #: Empty, so `recall.generation_promotion` builds no rescue and no compiled graph.
+    rescue_env: dict[str, str] = {}
 
     def __init__(self):
         self.state = "new"

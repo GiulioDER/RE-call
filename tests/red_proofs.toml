@@ -2351,3 +2351,23 @@ tests = [
 ]
 db = true
 recorded = "2026-12-01"
+
+[[proof]]
+id = "desktop-upload-promotes-past-a-corpus-refusal"
+label = "a desktop upload whose calibration was refused for a corpus reason is promoted anyway"
+target = "recall_mcp/desktop_ingest.py"
+symbol = "generation_ingest"
+find = "if refused is None:"
+replace = "if True:"
+tests = ["tests/test_mcp_ingest_routing.py::test_a_production_upload_calibrates_before_it_promotes"]
+recorded = "2026-12-02"
+
+[[proof]]
+id = "desktop-refusal-reclaims-nothing"
+label = "a refused desktop upload no longer releases the superseded builds"
+target = "recall_mcp/desktop_ingest.py"
+symbol = "generation_ingest"
+find = "reclaimed = _release_superseded(manager, generation.generation_id)"
+replace = "reclaimed = 0"
+tests = ["tests/test_mcp_ingest_routing.py::test_the_reclaim_call_sites_are_both_reachable"]
+recorded = "2026-12-02"
