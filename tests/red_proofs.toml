@@ -32,6 +32,47 @@ replace = "if False:"
 tests = ["tests/test_query_aware_evidence.py::test_mcp_opt_in_never_uses_a_neighbour_from_a_different_generation"]
 recorded = "2026-12-01"
 
+[[proof]]
+id = "query-aware-demoted-hits-read-as-corpus-gap"
+label = "with no trusted hit the packer hands the stock builder an empty list and reports a corpus gap"
+target = "recall/evidence.py"
+symbol = "build_query_aware_evidence_bundle"
+find = "if not ranked:"
+replace = "if False:"
+tests = ["tests/test_query_aware_evidence.py::test_query_aware_reports_demoted_hits_like_the_ranked_prefix"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "query-aware-switch-accepts-boolean-synonyms"
+label = "the query-aware switch accepts yes, true or 1 instead of refusing them"
+target = "recall_mcp/settings.py"
+symbol = "query_aware_evidence_enabled"
+find = 'raise ValueError("RECALL_QUERY_AWARE_EVIDENCE must be off or on")'
+replace = 'return selected in {"on", "yes", "true", "1"}'
+expect = "did-not-raise"
+tests = ["tests/test_query_aware_evidence.py::test_query_aware_switch_reads_blank_as_off_and_refuses_other_words"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "query-aware-tokenizer-download-error-escapes"
+label = "a failed tokenizer download escapes startup as a network error, not a configuration refusal"
+target = "recall_mcp/retrieval.py"
+symbol = "_query_aware_tokenizer"
+find = "except OSError as exc:"
+replace = "except ImportError as exc:"
+tests = ["tests/test_query_aware_evidence.py::test_tokenizer_download_failure_is_a_configuration_refusal"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "query-aware-audit-counts-related-expansion"
+label = "the query-aware memory audit counts related expansion hits the packer never saw"
+target = "recall_mcp/retrieval.py"
+symbol = "evidence_memory"
+find = "result = replace(ranked_result, hits=ranked_result.hits + new_hits)"
+replace = "result = replace(result, hits=result.hits + new_hits)"
+tests = ["tests/test_query_aware_evidence.py::test_query_aware_audit_counts_only_the_pool_it_packed"]
+recorded = "2026-12-01"
+
 # scripts/red_proof/rows.py
 
 [[proof]]

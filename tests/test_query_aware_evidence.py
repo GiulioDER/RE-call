@@ -97,9 +97,7 @@ def test_query_aware_budget_counts_escaped_json_and_keeps_a_whole_ranked_fallbac
 def test_query_aware_reports_demoted_hits_like_the_ranked_prefix() -> None:
     """BUG-001: hits that are all demoted are reported as no supporting evidence, not a corpus gap.
 
-    Red proof: against the pre-fix `build_query_aware_evidence_bundle` (no early return when no
-    hit is trusted) the packer hands the stock builder an empty hit list, so the bundle reports
-    `corpus_gap` and the reason-code assertion fails.
+    red_proofs.toml#query-aware-demoted-hits-read-as-corpus-gap
     """
     from recall.evidence import EvidencePolicy, build_evidence_bundle
 
@@ -118,8 +116,7 @@ def test_query_aware_reports_demoted_hits_like_the_ranked_prefix() -> None:
 def test_query_aware_switch_reads_blank_as_off_and_refuses_other_words() -> None:
     """BUG-003: the switch follows its on/off siblings: blank is off, true or yes is refused.
 
-    Red proof: the pre-fix parser (`_bool`) raises on a blank value and accepts `yes`, so the
-    blank assertion errors with "is not a boolean" and the `yes` refusal is never raised.
+    red_proofs.toml#query-aware-switch-accepts-boolean-synonyms
     """
     import pytest
 
@@ -134,8 +131,7 @@ def test_query_aware_switch_reads_blank_as_off_and_refuses_other_words() -> None
 def test_tokenizer_download_failure_is_a_configuration_refusal(monkeypatch) -> None:
     """DEPLOY-002: a tokenizer that cannot be fetched refuses startup with a ValueError.
 
-    Red proof: the pre-fix `_query_aware_tokenizer` lets the download's OSError escape, so
-    `pytest.raises(ValueError)` fails with the ConnectionError itself.
+    red_proofs.toml#query-aware-tokenizer-download-error-escapes
     """
     import sys
 
@@ -147,8 +143,9 @@ def test_tokenizer_download_failure_is_a_configuration_refusal(monkeypatch) -> N
     monkeypatch.setitem(sys.modules, "tiktoken", SimpleNamespace(get_encoding=offline))
     retrieval._query_aware_tokenizer.cache_clear()
     try:
-        with pytest.raises(ValueError, match="TIKTOKEN_CACHE_DIR"):
+        with pytest.raises(Exception) as caught:
             retrieval._query_aware_tokenizer()
+        assert isinstance(caught.value, ValueError) and "TIKTOKEN_CACHE_DIR" in str(caught.value)
     finally:
         retrieval._query_aware_tokenizer.cache_clear()
 
@@ -156,9 +153,7 @@ def test_tokenizer_download_failure_is_a_configuration_refusal(monkeypatch) -> N
 def test_query_aware_audit_counts_only_the_pool_it_packed(monkeypatch) -> None:
     """BUG-002: the memory audit counts the hits query-aware packing selected from.
 
-    Red proof: against the pre-fix `evidence_memory`, which merged neighbours onto the
-    related-expanded `result`, the related expansion hit stays in the audited pool and
-    `retrieved_count` is 2, not 1.
+    red_proofs.toml#query-aware-audit-counts-related-expansion
     """
     anchor = _hit("anchor", "guitar recommendations")
     expanded = _hit("expanded", "guitar shop", source="shops")
