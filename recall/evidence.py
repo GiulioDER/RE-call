@@ -537,6 +537,7 @@ def build_query_aware_evidence_bundle(
     max_items: int,
     tokenizer: Tokenizer,
     neighbours: Callable[[TrustedHit], Sequence[TrustedHit]],
+    minimum_neighbour_tokens: int = 1,
 ) -> tuple[EvidenceBundle, tuple[TrustedHit, ...]]:
     """Protect ranked evidence and independently trusted neighbours before query-aware backfill.
 
@@ -551,6 +552,8 @@ def build_query_aware_evidence_bundle(
     hits fill `_EVIDENCE_TOKENS` in rank order.
 
     Returns the bundle and the neighbours admitted into it, which the caller marks as related.
+    A caller may supply a tokenizer-specific lower bound on the token increase from appending
+    one item so neighbour reads stop while a positive but unusable allowance remains.
     A result with ranked trusted hits of which none fits is reported as
     `evidence_budget_exhausted` with `no_supporting_evidence`, not with the stock reason.
     """
@@ -580,7 +583,7 @@ def build_query_aware_evidence_bundle(
             packet.admit(hit, protected_limit)
         neighbour_limit = min(_EVIDENCE_TOKENS, packet.used + _NEIGHBOUR_TOKENS)
         for anchor in anchors:
-            if packet.full() or packet.used >= neighbour_limit:
+            if packet.full() or neighbour_limit - packet.used < minimum_neighbour_tokens:
                 break
             if metadata_ordinal(anchor.chunk.metadata) is None:
                 continue

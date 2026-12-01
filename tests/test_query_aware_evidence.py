@@ -379,6 +379,36 @@ def test_neighbour_reads_ask_for_exactly_the_two_adjacent_ordinals(monkeypatch) 
     assert reads == [("ordinal", 2)]
 
 
+def test_mcp_stops_neighbour_reads_with_one_token_left(monkeypatch) -> None:
+    """red_proofs.toml#query-aware-reads-neighbours-with-unusable-remainder"""
+    from recall import evidence
+
+    first = _hit("first", "guitar", ordinal=2)
+    second = _hit("second", "guitar", ordinal=7)
+    near = _hit("near", "details", ordinal=3)
+    fragment = evidence._encode(evidence._item_payload(evidence._evidence_item(near)))
+    monkeypatch.setattr(evidence, "_NEIGHBOUR_TOKENS", len(fragment) + 2)
+    monkeypatch.setattr(retrieval, "_query_aware_tokenizer", _Characters)
+    seeds: list[str] = []
+
+    def related(_store, seed, *, relation, **_kwargs):
+        seeds.append(seed)
+        return RelatedEvidenceResult(seed, relation, (near,) if seed == "first" else (), 0, "g1")
+
+    response = retrieval.evidence_memory(
+        object(), object(), "guitar", env={"RECALL_QUERY_AWARE_EVIDENCE": "on"},
+        _retrieve_trusted_fn=lambda *_args, **_kwargs: SimpleNamespace(
+            result=_result([first, second]), profile=SimpleNamespace(enforced_budget_ms=None),
+            effective_k=5, related_seed_in_store=True, native_jira_items=(), paged_depth=None,
+        ),
+        trusted_related_fn=related,
+        _cost_surface_fn=lambda *_args: ({}, 0.0, False),
+        register_evidence_cards_fn=lambda *_args, **_kwargs: None,
+    )
+    assert [item.chunk_id for item in response.items] == ["first", "second", "near"]
+    assert seeds == ["first"]
+
+
 def test_startup_refuses_query_aware_packing_without_its_extra(monkeypatch) -> None:
     """DEPLOY-003: startup, not the first request, refuses the switch when tiktoken is absent.
 

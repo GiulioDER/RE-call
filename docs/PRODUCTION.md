@@ -328,7 +328,8 @@ more tokens of ranked passages, and offers up to
 1,000<!--@ citation-pending: source constant _NEIGHBOUR_TOKENS in recall/evidence.py -->
 tokens to independently trusted passages at the
 immediate predecessor and successor ordinals of each anchor. An ordinal is a stored chunk
-position within its source. Backfill uses remaining space for ranked passages, rewarding
+position within its source. The policy stops looking up neighbours when the remaining allowance
+falls below the lower bound for adding an item. Backfill uses remaining space for ranked passages, rewarding
 query-linked words absent from the selected passages in that same source. The cap of
 8,000<!--@ citation-pending: source constant _EVIDENCE_TOKENS in recall/evidence.py -->
 tokens covers the serialized evidence array, including citation metadata and JSON escaping. The
