@@ -93,14 +93,14 @@ process-independent cache is a hidden channel between tests.
 Every new or materially changed behavior test must first be run against the pre-fix implementation
 or a deliberate plausible mutation of the production code. It must fail in the intended assertion,
 not through `ImportError`, collection, fixture setup, timeout, network, or an uncollected test. Then
-restore the implementation and run that exact test green. Record the test node ID, the mutation or
-baseline, the production symbol or line targeted, and the failure reason in the test docstring or
-pull request. A test that has only been seen green is not regression evidence. Write only a
-failure you saw: if you could not run the test red, record no red proof and say so in the pull
-request.
+restore the implementation and run that exact test green. A test that has only been seen green is
+not regression evidence. Write only a failure you saw: if you could not run the test red, record
+no red proof and say so in the pull request.
 
-The proof goes into `tests/red_proofs.toml` as a row, and the test docstring cites it as
-`red_proofs.toml#<id>`. `scripts/check` validates the ledger.
+Record the proof as a row of `tests/red_proofs.toml`: the mutation, the production symbol it
+targets and the test nodes it fails. The test docstring cites the row as `red_proofs.toml#<id>`
+and does not describe the proof in prose: `scripts/check` validates the ledger and refuses new
+red proof prose in test files.
 `python scripts/red_proof_ledger.py discover --id <id>` lists the nodes a row's mutation kills, and
 since it runs pytest, use CI or a light local run. A proof no row can express stays prose in the docstring and raises that file's
 count in `scripts/red_proof_prose_baseline.json`, with the reason argued in the PR. A flaky row is
