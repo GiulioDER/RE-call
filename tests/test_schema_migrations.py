@@ -67,7 +67,7 @@ def test_packaged_migrations_have_committed_checksums_and_explicit_modes():
     inventory assertion. The mutation RED/GREEN receipt is recorded with the audit.
     """
     migrations = load_migrations()
-    assert [m.version for m in migrations] == [f"{n:04d}" for n in range(1, 36)]
+    assert [m.version for m in migrations] == [f"{n:04d}" for n in range(1, 37)]
     assert migrations[0].transactional
     assert migrations[7].transactional
     assert all(m.concurrent_index for m in (*migrations[1:7], *migrations[8:10]))
@@ -93,6 +93,7 @@ def test_packaged_migrations_have_committed_checksums_and_explicit_modes():
     assert migrations[32].transactional  # 0033_validate_fact_ledger_withdrawal
     assert migrations[33].transactional  # 0034_supersession_revision
     assert migrations[34].concurrent_index == "recall_supersession_latest_idx"  # 0035
+    assert migrations[35].concurrent_index == "recall_chunks_v1_source_ordinal_uidx"  # 0036
     assert len({m.checksum for m in migrations}) == len(migrations)
 
 
@@ -554,6 +555,39 @@ def _fresh_database(prefix: str = "migdb_"):
 
 
 @requires_db
+def test_a_generation_refuses_a_second_chunk_at_a_taken_source_ordinal():
+    """0036: one chunk per (source, ordinal) in a generation, enforced by the database."""
+    tenant = "ordinal-" + uuid.uuid4().hex[:10]
+    generation = "gen-" + uuid.uuid4().hex
+    with _fresh_database(prefix="ordinaldb_") as dsn:
+        apply_migrations(dsn, table="chunks", dim=DIM)
+        with psycopg.connect(dsn, autocommit=True) as conn:
+            conn.execute(
+                "INSERT INTO recall_generations "
+                "(tenant_id, generation_id, state, pipeline_identity, pipeline_fingerprint, "
+                "corpus_fingerprint, manifest, manifest_digest, corpus_version) "
+                "VALUES (%s, %s, 'ready', '{}'::jsonb, %s, %s, '{}'::jsonb, %s, %s)",
+                (tenant, generation, "p" * 64, "c" * 64, "m" * 64, "v1"),
+            )
+
+            def insert(chunk_id: str, source: str, ordinal: int) -> None:
+                conn.execute(
+                    "INSERT INTO recall_chunks_v1 "
+                    "(tenant_id, generation_id, chunk_id, source_uri, object_version_id, "
+                    "source_sha256, chunk_ordinal, text, metadata, embedding, tsv) "
+                    "VALUES (%s, %s, %s, %s, 'v1', %s, %s, 'text', '{}'::jsonb, %s, "
+                    "to_tsvector('text'))",
+                    (tenant, generation, chunk_id, source, "s" * 64, ordinal, "[0,0,0,1]"),
+                )
+
+            insert("a", "/notes/one.md", 3)
+            insert("b", "/notes/one.md", 4)
+            insert("c", "/notes/two.md", 3)
+            with pytest.raises(psycopg.errors.UniqueViolation):
+                insert("d", "/notes/one.md", 3)
+
+
+@requires_db
 def test_a_populated_v08_install_can_be_adopted_by_the_generation_migrations():
     """Migration 0008 must survive a legacy table that actually contains rows.
 
@@ -653,6 +687,7 @@ def test_previous_release_checkpoint_upgrades_without_losing_graph_rows(monkeypa
         applied = apply_migrations(dsn, table="chunks", dim=DIM)
         assert [migration.version for migration in applied] == [
             "0025", "0026", "0027", "0028", "0029", "0030", "0031", "0032", "0033", "0034", "0035",
+            "0036",
         ]
 
         with psycopg.connect(dsn, autocommit=True) as conn:
