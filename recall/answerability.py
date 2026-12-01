@@ -1,7 +1,9 @@
 """An optional hosted judge of whether the returned evidence STATES the answer to the query.
 
-Off unless `RECALL_ANSWERABILITY_JUDGE` is true. It fills `query_support` only: it never changes a
-hit's verdict, the abstention decision or what is citable.
+Off unless `RECALL_ANSWERABILITY_JUDGE` is true. In its default mode it fills `query_support` only:
+it never changes a hit's verdict, the abstention decision or what is citable. In `admit` mode
+(`RECALL_ANSWERABILITY_JUDGE_MODE=admit`) it also admits hits the calibrated threshold alone
+refused, when it says they state the answer (`admitted`).
 
 The request, the system prompt, the evidence payload shape and the strict parser are the
 configuration measured on 2026-11-28 over 175 Gauntlet near-miss questions (DeepSeek V4 Pro 0813 by
@@ -36,6 +38,7 @@ from recall.errors import RecallError
 from recall.evidence import EvidenceBundle, EvidenceItem, EvidencePolicy, build_evidence_bundle
 from recall.observability import get_logger
 from recall.support import QuerySupport
+from recall.trust_verdicts import decision_state_for
 from recall.types import TrustedResult
 
 _log = get_logger("answerability")
@@ -44,11 +47,15 @@ __all__ = [
     "DEFAULT_CALLS_PER_MIN",
     "ENABLE_VARIABLE",
     "MODEL",
+    "MODES",
+    "MODE_VARIABLE",
     "RATE_VARIABLE",
     "TIMEOUT_SECONDS",
     "AnswerabilityRateLimited",
     "JudgeEvidence",
     "Transport",
+    "admitted",
+    "answerability_mode",
     "bundle_evidence",
     "judge_query_support",
     "judged",
@@ -57,6 +64,14 @@ __all__ = [
 ]
 
 ENABLE_VARIABLE = "RECALL_ANSWERABILITY_JUDGE"
+#: `annotate` fills `query_support` only. `admit` also turns a hit the calibrated threshold alone
+#: refused into `ok` when the judge says the top hits state the answer (`admitted`). Measured
+#: 2026-12-01 on the code tenant: 51 of 66 refused gold queries admitted, against 0 of 103
+#: off-topic and 2 of 32 in-codebase unanswerable ones (recall-lab
+#: `research/preregistrations/2026-12-01-answerability-judge-code-band.md` and
+#: `2026-12-01-answerability-judge-code-near-miss.md`, results `d4914d6c` and `2ba88348`).
+MODE_VARIABLE = "RECALL_ANSWERABILITY_JUDGE_MODE"
+MODES = ("annotate", "admit")
 MODEL = "deepseek/deepseek-v4-pro-0813"
 ENDPOINT = f"{OPENROUTER_BASE_URL}/chat/completions"
 #: Reasoning tokens count against `max_tokens`, so a smaller budget truncates the verdict.
@@ -243,10 +258,16 @@ def bundle_evidence(items: Sequence[EvidenceItem]) -> list[JudgeEvidence]:
 
 
 def judged(result: TrustedResult, max_items: int, transport: Transport | None) -> TrustedResult:
-    """`result` judged on what a bundle of `max_items` cites, or unchanged when the judge is off."""
+    """`result` judged on what a bundle of `max_items` cites, or unchanged when the judge is off.
+
+    Unchanged too when `admitted` already judged exactly the passages the bundle cites: the bundle
+    then carries that verdict, and judging the same passages again would pay twice for it.
+    """
     if transport is None:
         return result
     bundle = build_evidence_bundle(result, EvidencePolicy(max_items=max_items))
+    if bundle.query_support.status != "not_checked":
+        return result
     support = judge_query_support(result.query, bundle_evidence(bundle.items), transport)
     return replace(result, query_support=support,
                    query_support_chunk_ids=tuple(item.chunk_id for item in bundle.items))
@@ -255,8 +276,57 @@ def judged(result: TrustedResult, max_items: int, transport: Transport | None) -
 def judged_bundle(
     bundle: EvidenceBundle, query: str, transport: Transport | None
 ) -> EvidenceBundle:
-    """`bundle` with exactly its own items judged, or unchanged when the judge is off."""
-    if transport is None:
+    """`bundle` with exactly its own items judged, or unchanged when the judge is off or when it
+    already carries a verdict on exactly its items (from `admitted`)."""
+    if transport is None or bundle.query_support.status != "not_checked":
         return bundle
     support = judge_query_support(query, bundle_evidence(bundle.items), transport)
     return replace(bundle, query_support=support)
+
+
+def answerability_mode(env: Mapping[str, str]) -> str:
+    """`RECALL_ANSWERABILITY_JUDGE_MODE`: `annotate` (the default) or `admit`.
+
+    `admit` needs the judge on, so a server asked to admit without one refuses to start rather than
+    silently annotating nothing.
+    """
+    mode = (env.get(MODE_VARIABLE) or "").strip().lower() or "annotate"
+    if mode not in MODES:
+        raise ValueError(f"{MODE_VARIABLE} must be one of {', '.join(MODES)}, not {mode!r}")
+    if mode == "admit" and not strict_bool(env.get(ENABLE_VARIABLE), name=ENABLE_VARIABLE):
+        raise ValueError(f"{MODE_VARIABLE}=admit needs {ENABLE_VARIABLE}=1")
+    return mode
+
+
+def admitted(result: TrustedResult, max_items: int, transport: Transport | None) -> TrustedResult:
+    """`admit` mode: the top `max_items` hits judged when any of them the confidence threshold alone
+    refused, and those refusals turned `ok` when the judge says the hits state the answer.
+
+    Only `low_confidence` changes, the one verdict `recall.trust_gate` gives for a score under the
+    calibrated threshold; superseded, expired, unknown-term and every other refusal stand. A result
+    that is not `trusted` is never judged: the threshold it would override is not certified.
+    `query_support` reports the verdict on exactly the hits judged, admitted or not.
+    """
+    if transport is None or result.trust_state != "trusted":
+        return result
+    top = result.hits[:max_items]
+    if not any(hit.verdict == "low_confidence" for hit in top):
+        return result
+    evidence = [JudgeEvidence(chunk_id=hit.chunk.id, source=hit.provenance.file or hit.chunk.source,
+                              text=hit.chunk.text) for hit in top]
+    support = judge_query_support(result.query, evidence, transport)
+    judged_ids = tuple(item["chunk_id"] for item in evidence)
+    if support.status != "stated":
+        return replace(result, query_support=support, query_support_chunk_ids=judged_ids)
+    refused = {hit.chunk.id for hit in top if hit.verdict == "low_confidence"}
+    hits = [replace(hit, verdict="ok") if hit.chunk.id in refused else hit for hit in result.hits]
+    _log.info("Answerability judge admitted %d hit(s) the confidence threshold refused", len(refused))
+    return replace(
+        result,
+        hits=[hit for hit in hits if hit.verdict == "ok"] + [hit for hit in hits if hit.verdict != "ok"],
+        abstained=False,
+        reason="",
+        decision_state=decision_state_for(hits, gap_warning=result.gap_warning),
+        query_support=support,
+        query_support_chunk_ids=judged_ids,
+    )

@@ -433,7 +433,7 @@ the same drift test diffs this table against the `@mcp.tool` registrations:
 | Tool | Purpose |
 |---|---|
 | `recall_search` | Search trusted memory. Each hit's `indexed_via` names the channel its source first entered the index through (`cli_index`, `recall_index`, `recall_ingest`, `recall_remember`, `folder_refresh`), kept across a re-index; null for a source indexed before it was recorded or by a generation build. See [SECURITY_MODEL.md](SECURITY_MODEL.md). |
-| `recall_evidence` | Return evidence for a query. |
+| `recall_evidence` | Return evidence for a query. When query-aware packing is enabled, ordinal neighbour lookups stop once the remaining allowance falls below the minimum needed to pack an item. See [Query-aware evidence packing](PRODUCTION.md#query-aware-evidence-packing). |
 | `recall_current_facts` | Read the current structured fact projection. Each fact names its memos in `sources`; values that disagree with no supersession between their memos are listed under `contested`. `served_state` is `ok`, `degraded` (a check against the served memos failed and `served_lookups_failed` names it: after `admission` or `content` stated facts may be missing, after `presence` or `supersession` a listed fact may be retired or no longer served) or `unchecked` (a store with no such lookup). A lite store records the facts its memos state in `recall_graph` frontmatter whenever it indexes them, from the folders it refreshes, or the prefixes `RECALL_STATED_FACT_SOURCES` names (`none` turns it off). A PostgreSQL tenant records them only where that variable names places (a URI such as `s3://bucket/corpus/memory`, an absolute path, or a path under `RECALL_INDEX_ROOT`, matched against each memo's source), when a generation is promoted or rolled back, when the legacy table is indexed, and on `recall generation stated-facts`. Set the variable in the process that promotes and in the one that serves, since the rule is applied again when facts are read; with it on, a memo it admits that supersedes another memo also retires that memo's applied facts. Uploads never state. With `subject` (and optionally `predicate`) it lists only that subject's facts and contested groups, matched ignoring case and spacing, plus `similar_subjects`: subjects whose names contain or are contained in it, so a writer can reuse an existing key's exact spelling. |
 | `recall_apply_fact` | Apply a reviewed structured fact through the provenance controller. Scope `recall:fact_write`, which `recall:write` does not imply. |
 | `recall_related` | Retrieve independently trusted structural related evidence: `source`, `ordinal`, `supersession`, or `caused_by` (the regression edge between audit records, both directions). |
@@ -624,6 +624,11 @@ verdict covers exactly the passages the judge read: a bundle or result that cite
 (another evidence policy, retrieval expansion, proof repair, a SQLite snapshot rule check) or none
 reports `not_checked`. A verdict is advisory: it never changes verdicts, abstention or what is
 citable, and it checks no claim, so callers establish support for each claim whatever it says.
+The one exception is opt-in: with `RECALL_ANSWERABILITY_JUDGE_MODE=admit`, a `stated` verdict on a
+retrieval's top hits turns each of them the calibrated threshold alone refused (`low_confidence`)
+into `ok`, so search, evidence and the reasoning query can answer from it. Such a hit keeps its
+calibrated `confidence` below 0.5, and `query_support` reports the verdict on the hits judged. No
+other verdict changes, and a result that is not `trusted` is never judged. See `docs/ENVIRONMENT.md`.
 `validate_answer` still checks structure and citation identity only.
 
 `calibration_coverage` contains the selected `calibration_id`, a `status`, a `method` and a

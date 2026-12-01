@@ -228,7 +228,8 @@ OPENROUTER_API_KEY=
 # 2026-11-28; source: recall-lab research/preregistrations/2026-11-27-as0-luna-deepseek-judges.md,
 # result commit 2787ac36, rows in research/results/as0-ld/).
 # query_support reports its verdict: stated or not_stated, or failed or unparsed when
-# it gave none. It annotates only: verdicts, abstention and citable evidence are unchanged. A
+# it gave none. In the default mode it annotates only: verdicts, abstention and citable evidence
+# are unchanged (RECALL_ANSWERABILITY_JUDGE_MODE below changes that). A
 # search waits at most 60 s for a verdict over all attempts, then reports failed; a call still
 # running then finishes in the background, holding one of the 4 slots judge calls may use at once
 # per process, and a search that finds all 4 busy reports failed. Needs OPENROUTER_API_KEY; the
@@ -239,6 +240,19 @@ OPENROUTER_API_KEY=
 # RECALL_ANSWERABILITY_JUDGE_MAX_CALLS_PER_MIN=30      # ceiling on PAID judge calls, per PROCESS,
 #                                                      # in any 60 second span; over it a search
 #                                                      # reports failed. `off` removes it, never 0.
+# RECALL_ANSWERABILITY_JUDGE_MODE=annotate             # or admit; admit needs the judge on, and a
+#                                                      # server or CLI refuses it otherwise.
+# With admit, every retrieval of the MCP server (recall_search, recall_evidence, the reasoning query)
+# and of `recall search` whose top k hits include one the calibrated threshold alone refused (verdict
+# low_confidence) SENDS THOSE TOP HITS to the judge, and when it answers stated each such hit among
+# them becomes ok and the result stops abstaining. Every other refusal (superseded, expired,
+# unknown_term and the rest) stands, and a result that is not trusted is never judged. An admitted
+# hit keeps its calibrated confidence, below 0.5, and query_support names the judge and the hits it
+# read; the annotating judge does not judge those same passages again. Off by default: it changes
+# what the trust gate admits, on one model's verdict. Measured 2026-12-01 on one code tenant
+# (recall-lab research/preregistrations/2026-12-01-answerability-judge-code-band.md and
+# 2026-12-01-answerability-judge-code-near-miss.md): of the queries the threshold refused, it admitted
+# 51 of 66 whose gold was in the top 5, 0 of 103 off-topic and 2 of 32 in-codebase unanswerable ones.
 #
 # Optional answer provider for `recall_reasoning_query`. Disabled unless
 # RECALL_REASONING_ANSWER_ENABLED=1; with it unset the tool abstains with
@@ -561,6 +575,12 @@ RECALL_MULTIMODAL_OBJECT_ROOT=
 # three of the top five results come from PDF or PPTX documents, and the standard five otherwise.
 # An explicit k is never widened, and hosted-quality does not opt in. See
 # docs/ENTERPRISE_RETRIEVAL.md.
+#
+# Query-aware evidence packing (RECALL_QUERY_AWARE_EVIDENCE, default off; blank means off, any
+# value other than on or off refuses startup). When on, recall_evidence packs its evidence by
+# token budget instead of taking the ranked prefix. It needs recall-rag[evidence-packing] and
+# loads the o200k_base tokenizer at startup; see "Query-aware evidence packing" in
+# docs/PRODUCTION.md for the budgets and for TIKTOKEN_CACHE_DIR.
 #
 # The budget is enforced at the door: a request that cannot START within it is shed before the
 # query is embedded. A request that queued and then ran fast is NOT reported over budget; the

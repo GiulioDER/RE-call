@@ -5,6 +5,7 @@ from pathlib import Path
 import tomllib
 
 import pytest
+import yaml
 
 
 @pytest.fixture(scope="module")
@@ -25,6 +26,18 @@ def test_required_profiles_have_independent_contracts(checker) -> None:
     )
     assert declared | {"core"} == set(checker.PROFILE_IMPORTS)
     assert len(checker.PROFILE_IMPORTS) == len(set(checker.PROFILE_IMPORTS))
+
+
+def test_ci_installs_every_profile_on_its_own(checker) -> None:
+    """Every import profile has one CI matrix row that installs exactly its own extra."""
+    workflow = yaml.safe_load(
+        (Path(__file__).parents[1] / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    )
+    rows = workflow["jobs"]["optional-import-profiles"]["strategy"]["matrix"]["include"]
+    profiles = [row["profile"] for row in rows]
+    assert sorted(profiles) == sorted(checker.PROFILE_IMPORTS)
+    for row in rows:
+        assert row["extra"] == ("" if row["profile"] == "core" else f"[{row['profile']}]"), row
 
 
 def test_core_profile_imports_in_the_current_environment(checker) -> None:

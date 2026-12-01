@@ -16,7 +16,9 @@ from recall.types import Chunk, Provenance, StalenessReport, TrustedHit, Trusted
 from recall_mcp import retrieval, textual_evidence
 
 
-def _exercise(monkeypatch, *, mode="voyage", egress=True, classification="public"):
+def _exercise(
+    monkeypatch, *, mode="voyage", egress=True, classification="public", extra_env=None
+):
     policy = SourceSecurityPolicy([
         SourceRule("approved", classification=classification),
     ])
@@ -56,6 +58,7 @@ def _exercise(monkeypatch, *, mode="voyage", egress=True, classification="public
         "RECALL_TEXTUAL_EVIDENCE_TENANT": "textual-public",
         "VOYAGE_API_KEY": "test-key",
         "RECALL_SOURCE_POLICY_FILE": "test-policy",
+        **(extra_env or {}),
     }
 
     def retrieve(*args, **kwargs):
@@ -209,3 +212,19 @@ def test_admission_trim_drops_the_lowest_priority_item_first():
     assert 0 < len(ids) < 40
     assert ids == [item.chunk_id for item in bundle.items[len(bundle.items) - len(ids):]]
     assert count(render_evidence_prompt(selected)[1]) <= 8_000
+
+
+def test_compact_evidence_takes_precedence_over_query_aware_packing(monkeypatch):
+    """Invariant: with query-aware packing also on, the approved tenant's evidence items are the
+    compact selection, so they still equal the search tool's citable ids. Red proof: in
+    recall_mcp/retrieval.py evidence_memory, testing `query_aware` before `compact is not None`
+    makes the evidence items differ from the citable ids (measured 2026-12-01)."""
+    monkeypatch.setattr(
+        retrieval, "_query_aware_tokenizer", lambda: SimpleNamespace(count_tokens=len)
+    )
+    search, evidence, calls = _exercise(
+        monkeypatch, extra_env={"RECALL_QUERY_AWARE_EVIDENCE": "on"}
+    )
+    assert calls == [["a", "b", "c"]] * 2
+    assert [item.chunk_id for item in evidence.items] == ["b", "c"]
+    assert search.evidence is not None and search.evidence.citable == ["b", "c"]

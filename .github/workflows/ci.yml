@@ -96,10 +96,14 @@ jobs:
             extra: "[analysis]"
           - profile: atomic
             extra: "[atomic]"
+          - profile: aws
+            extra: "[aws]"
           - profile: dev
             extra: "[dev]"
           - profile: documents
             extra: "[documents]"
+          - profile: evidence-packing
+            extra: "[evidence-packing]"
           - profile: eval
             extra: "[eval]"
           - profile: extract
