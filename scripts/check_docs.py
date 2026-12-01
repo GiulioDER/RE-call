@@ -137,7 +137,10 @@ def findings(path: str, text: str, known: set[str]) -> list[str]:
         return []
     if which == "record":
         head = "\n".join(text.splitlines()[:BANNER_LINES])
-        return [] if BANNER in head else [f"{path}: a record without '{BANNER}' in its first {BANNER_LINES} lines"]
+        return [] if BANNER in head else [
+            f"{path}: a record without '{BANNER}' in its first {BANNER_LINES} lines; "
+            f"fix: add a line such as '> {BANNER}, true as of <date>.' near its top"
+        ]
     out: list[str] = []
     prose = FENCE.sub("", text)
     for match in LINK.finditer(INLINE_CODE.sub("", prose)):
@@ -146,13 +149,14 @@ def findings(path: str, text: str, known: set[str]) -> list[str]:
             continue
         # A renderer resolves a relative link from the document's own folder, never the root.
         if not _from_document(path, target, known):
-            out.append(f"{path}: broken link ({target})")
+            out.append(f"{path}: broken link ({target}); fix: point it at a file that exists, written from {path}'s folder, or remove it")
     for match in TICKED_PATH.finditer(prose):
         target = match.group(1)
         if target.split("/", 1)[0] not in known or target.startswith(tuple(ALLOWED_MISSING)):
             continue
         if not _exists(path, target, known):
-            out.append(f"{path}: names a path that does not exist (`{target}`)")
+            out.append(f"{path}: names a path that does not exist (`{target}`); "
+                       "fix: correct the path, or write it without backticks if it is not in this repository")
     return out
 
 
@@ -188,7 +192,8 @@ def scan(root: Path) -> tuple[list[str], dict[str, int], list[str]]:
             named.update(match.group(1) for match in TICKED_PATH.finditer(FENCE.sub("", text)))
             if n := dashes(text):
                 counts[path] = n
-    out += [f"ALLOWED_MISSING: no live document names a path under `{prefix}` any more; remove the entry"
+    out += [f"ALLOWED_MISSING: no live document names a path under `{prefix}` any more; "
+            "fix: remove the entry from ALLOWED_MISSING in scripts/check_docs.py"
             for prefix in sorted(ALLOWED_MISSING) if not any(target.startswith(prefix) for target in named)]
     return out, counts, unread
 
@@ -199,9 +204,10 @@ def ratchet(counts: dict[str, int], baseline: dict[str, int]) -> list[str]:
     for path in sorted(set(counts) | set(baseline)):
         now, recorded = counts.get(path, 0), baseline.get(path, 0)
         if now > recorded:
-            out.append(f"{path}: {now} dashes used as punctuation, baseline {recorded}")
+            out.append(f"{path}: {now} dashes used as punctuation, baseline {recorded}; "
+                       "fix: rewrite the new ones with a comma, a colon, a semicolon, parentheses or a full stop")
         elif now < recorded:
-            out.append(f"{path}: {now} dashes, below baseline {recorded}; lower it with --write-baseline")
+            out.append(f"{path}: {now} dashes, below baseline {recorded}; fix: set {path!r} to {now} in {BASELINE.name}")
     return out
 
 
@@ -230,8 +236,7 @@ def main(argv: list[str] | None = None) -> int:
         print(line)
     if report:
         print(
-            f"\n{len(report)} finding(s). Fix the link or path, give a record its banner, or write "
-            "the sentence without a dash; a changed dash count is recorded with --write-baseline.",
+            f"\n{len(report)} finding(s); each line ends with its fix.",
             file=sys.stderr,
         )
         return 1

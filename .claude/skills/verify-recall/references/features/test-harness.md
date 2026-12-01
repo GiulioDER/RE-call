@@ -11,7 +11,7 @@ Run `eval "$(scripts/session-db.sh up)"` for a database, then `python -m pytest 
 Run from the checkout root; the block exits 0 when the feature works.
 
 ```verify
-python scripts/red_proof_ledger.py check
+python scripts/check
 python -m pytest -q tests/test_paid_api_guard.py tests/test_requires_db_coverage.py
 ```
 

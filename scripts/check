@@ -1,0 +1,11 @@
+#!/usr/bin/env python3
+"""Run every repository check; each failure ends with the one change that removes it.
+
+Run: scripts/check   (or python scripts/check). Exit 1 on any failure. It also rewrites the
+generated pages, so nothing else needs to be run by hand. The work is in scripts/contract_check.py.
+"""
+
+import runpy
+from pathlib import Path
+
+runpy.run_path(str(Path(__file__).with_name("contract_check.py")), run_name="__main__")

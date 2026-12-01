@@ -32,6 +32,12 @@ TREE = check.known_paths(["recall/index.py", "docs/API.md", "docs/README.md"])
 BANNER = "# Title\n\n> This is a record. True as of its date.\n"
 
 
+def _what(lines: list[str]) -> list[str]:
+    """Each problem line without its fix, once every line is shown to name one."""
+    assert all("; fix: " in line for line in lines), lines
+    return [line.split("; fix: ")[0] for line in lines]
+
+
 def test_each_document_is_evidence_a_record_or_live() -> None:
     """red_proofs.toml#check-docs-preregistration-name-is-evidence"""
     assert check.kind("docs/preregistrations/2026-01-01-x.md") == "evidence"
@@ -46,12 +52,12 @@ def test_each_document_is_evidence_a_record_or_live() -> None:
 def test_a_broken_relative_link_in_a_live_document_is_a_finding() -> None:
     """red_proofs.toml#check-docs-link-fragment-dropped"""
     text = "[api](API.md#x) and [web](https://x.test/a.md) and [top](#top) and [gone](GONE.md#top)\n"
-    assert check.findings("docs/README.md", text, TREE) == ["docs/README.md: broken link (GONE.md)"]
+    assert _what(check.findings("docs/README.md", text, TREE)) == ["docs/README.md: broken link (GONE.md)"]
 
 
 def test_a_link_resolves_from_its_document_not_from_the_root() -> None:
     """red_proofs.toml#check-docs-link-not-from-root"""
-    assert check.findings("docs/README.md", "[root](docs/API.md)\n", TREE) == [
+    assert _what(check.findings("docs/README.md", "[root](docs/API.md)\n", TREE)) == [
         "docs/README.md: broken link (docs/API.md)"
     ]
 
@@ -59,19 +65,19 @@ def test_a_link_resolves_from_its_document_not_from_the_root() -> None:
 def test_a_link_with_a_title_angle_brackets_or_parentheses_is_read() -> None:
     tree = check.known_paths(["docs/README.md", "docs/x_(1).md", "docs/my file.md"])
     text = '[a](x_(1).md) [b](<my file.md>) [c](my%20file.md) [d](GONE.md "title")\n'
-    assert check.findings("docs/README.md", text, tree) == ["docs/README.md: broken link (GONE.md)"]
+    assert _what(check.findings("docs/README.md", text, tree)) == ["docs/README.md: broken link (GONE.md)"]
 
 
 def test_a_link_inside_code_is_not_a_link() -> None:
     """red_proofs.toml#check-docs-link-inside-inline-code"""
     text = "Write `- [Title](file.md)` like this.\n\n```\n[x](missing.md)\n```\n"
-    assert check.findings("docs/README.md", text, TREE) == []
+    assert _what(check.findings("docs/README.md", text, TREE)) == []
 
 
 def test_a_missing_path_under_a_tracked_top_level_name_is_a_finding() -> None:
     """red_proofs.toml#check-docs-path-outside-tracked-names"""
     text = "See `recall/index.py:12`, `docs/API.md`, `recall/gone.py`, `.codex/config.toml`.\n"
-    assert check.findings("docs/README.md", text, TREE) == [
+    assert _what(check.findings("docs/README.md", text, TREE)) == [
         "docs/README.md: names a path that does not exist (`recall/gone.py`)"
     ]
 
@@ -79,21 +85,21 @@ def test_a_missing_path_under_a_tracked_top_level_name_is_a_finding() -> None:
 def test_an_allowlisted_prefix_is_not_a_finding() -> None:
     """red_proofs.toml#check-docs-allowlist-honoured"""
     tree = check.known_paths(["benchmarks/x.py", "docs/README.md"])
-    assert check.findings("docs/README.md", "`benchmarks/locomo/run.py`\n", tree) == []
+    assert _what(check.findings("docs/README.md", "`benchmarks/locomo/run.py`\n", tree)) == []
 
 
 def test_a_record_needs_its_banner_within_ten_lines() -> None:
     """red_proofs.toml#check-docs-banner-within-ten-lines"""
-    assert check.findings("docs/X_DESIGN.md", BANNER, TREE) == []
+    assert _what(check.findings("docs/X_DESIGN.md", BANNER, TREE)) == []
     late = "# Title\n" + "\n" * 9 + "> This is a record.\n"
-    assert check.findings("docs/X_DESIGN.md", late, TREE) == [
+    assert _what(check.findings("docs/X_DESIGN.md", late, TREE)) == [
         "docs/X_DESIGN.md: a record without 'This is a record' in its first 10 lines"
     ]
 
 
 def test_evidence_is_never_read() -> None:
     """red_proofs.toml#check-docs-evidence-never-read"""
-    assert check.findings("results/FINDINGS.md", "[gone](GONE.md) `recall/gone.py`\n", TREE) == []
+    assert _what(check.findings("results/FINDINGS.md", "[gone](GONE.md) `recall/gone.py`\n", TREE)) == []
 
 
 def test_dashes_in_code_are_not_counted() -> None:
@@ -103,11 +109,11 @@ def test_dashes_in_code_are_not_counted() -> None:
 
 def test_the_ratchet_fails_on_a_rise_and_on_a_fall() -> None:
     """red_proofs.toml#check-docs-ratchet-fails-on-fall"""
-    assert check.ratchet({"a.md": 3, "b.md": 1}, {"a.md": 2, "b.md": 1, "c.md": 4}) == [
+    assert _what(check.ratchet({"a.md": 3, "b.md": 1}, {"a.md": 2, "b.md": 1, "c.md": 4})) == [
         "a.md: 3 dashes used as punctuation, baseline 2",
-        "c.md: 0 dashes, below baseline 4; lower it with --write-baseline",
+        "c.md: 0 dashes, below baseline 4",
     ]
-    assert check.ratchet({"a.md": 2}, {"a.md": 2}) == []
+    assert _what(check.ratchet({"a.md": 2}, {"a.md": 2})) == []
 
 
 def _git(repo: Path, *args: str) -> None:
@@ -157,7 +163,7 @@ def test_an_allowance_no_live_document_uses_is_a_finding(tmp_path: Path, monkeyp
     _git(tmp_path, "add", "README.md")
     monkeypatch.setattr(check, "ALLOWED_MISSING", {"kept/": "quoted from another tree", "gone/": "no longer quoted"})
     found, _, _ = check.scan(tmp_path)
-    assert found == ["ALLOWED_MISSING: no live document names a path under `gone/` any more; remove the entry"]
+    assert _what(found) == ["ALLOWED_MISSING: no live document names a path under `gone/` any more"]
 
 
 def test_an_untracked_document_is_checked_before_it_is_staged(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -168,7 +174,7 @@ def test_an_untracked_document_is_checked_before_it_is_staged(tmp_path: Path, mo
     (tmp_path / "NEW.md").write_text("See [gone](GONE.md).\n", encoding="utf-8")
     monkeypatch.setattr(check, "ALLOWED_MISSING", {})
     found, _, _ = check.scan(tmp_path)
-    assert found == ["NEW.md: broken link (GONE.md)"]
+    assert _what(found) == ["NEW.md: broken link (GONE.md)"]
 
 
 def test_a_baseline_is_not_written_from_an_untracked_document(

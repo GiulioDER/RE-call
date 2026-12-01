@@ -11,7 +11,7 @@ A reader opens `README.md`; an agent reads `AGENTS.md` first.
 Run from the checkout root; the block exits 0 when the feature works.
 
 ```verify
-python scripts/check_docs.py
+python scripts/check
 ```
 
 ## Evidence

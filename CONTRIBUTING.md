@@ -207,7 +207,9 @@ is not your own work, say so in the pull request and name its source and license
 
 ## Before opening a PR
 
-- `ruff check .` and `pytest -v` both pass locally.
+- `ruff check .` and `pytest -v` both pass locally, and so does `scripts/check`, which runs every
+  repository check (the feature map, the documents, escape comments, the red proof ledger, the
+  import graph) and rewrites the generated pages.
 - `uv lock --check` passes if you touched dependencies (or you ran `uv lock` and committed the
   result).
 - New behaviour has a test that would fail without the change. Prove that red state against the
@@ -218,8 +220,8 @@ is not your own work, say so in the pull request and name its source and license
   only a failure you saw; if you could not run the test red, say so in the pull request. See
   `docs/ENGINEERING.md` for what a *good* regression test in this repo looks like.
 - Record that red proof as a row in `tests/red_proofs.toml` and cite it from the test docstring as
-  `red_proofs.toml#<id>`. `python scripts/red_proof_ledger.py check` validates the ledger.
-  `discover --id <id>` lists the nodes a mutation kills; it runs pytest, so use CI or a light local
+  `red_proofs.toml#<id>`. `scripts/check` validates the ledger.
+  `python scripts/red_proof_ledger.py discover --id <id>` lists the nodes a mutation kills; it runs pytest, so use CI or a light local
   run. A proof that no row can express stays prose in the docstring and raises that file's count in
   `scripts/red_proof_prose_baseline.json`; argue the reason in the PR. A flaky row is fixed in its
   test, never retried.

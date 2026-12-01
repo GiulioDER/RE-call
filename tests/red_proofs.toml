@@ -1827,3 +1827,53 @@ find = 'if transport is None or bundle.query_support.status != "not_checked":'
 replace = "if transport is None:"
 tests = ["tests/test_answerability.py::test_a33_admit_mode_reaches_search_and_evidence_once_each"]
 recorded = "2026-12-01"
+
+[[proof]]
+id = "contract-new-stub-is-refused"
+label = "a stub field still holding the placeholder passes the map check"
+target = "tools/feature_map.py"
+symbol = "problems"
+find = "filled = [key for key, value in feature.items() if PLACEHOLDER in str(value)]"
+replace = "filled: list[str] = []"
+tests = ["tests/test_contract_commands.py::test_new_writes_stubs_the_map_check_refuses_until_filled"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "contract-check-rewrites-the-page"
+label = "scripts/check only checks the generated page and leaves a stale one for the agent"
+target = "scripts/contract_check.py"
+symbol = "failures"
+find = "pages = {name: _start(args, root) for name, args in PAGES.items() if name not in skipped}"
+replace = "pages = {name: _start([*args, \"--check\"], root) for name, args in PAGES.items() if name not in skipped}"
+tests = ["tests/test_contract_commands.py::test_check_rewrites_the_page_and_passes_a_clean_tree"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "contract-check-names-each-fix"
+label = "a failing check whose own output names no fix gets no fix line from scripts/check"
+target = "scripts/contract_check.py"
+symbol = "failures"
+find = "found += [f\"{name}: {line}\" for line in lines] + [f\"{name}: failed (its output is above){FIX}{fix}\"]"
+replace = "found += [f\"{name}: {line}\" for line in lines]"
+tests = ["tests/test_contract_commands.py::test_check_names_a_fix_for_every_failure"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "feature-map-every-problem-names-its-fix"
+label = "a map check problem says what is wrong but not what to change"
+target = "tools/feature_map.py"
+symbol = "problems"
+find = "out.append(f\"{fid}: duplicate id; fix: give the newer entry an id no other feature has\")"
+replace = "out.append(f\"{fid}: duplicate id\")"
+tests = ["tests/test_feature_map.py::test_a_duplicate_id_is_reported"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "check-docs-every-finding-names-its-fix"
+label = "a doc check finding says what is wrong but not what to change"
+target = "scripts/check_docs.py"
+symbol = "findings"
+find = "out.append(f\"{path}: broken link ({target}); fix: point it at a file that exists, written from {path}'s folder, or remove it\")"
+replace = "out.append(f\"{path}: broken link ({target})\")"
+tests = ["tests/test_check_docs.py::test_a_broken_relative_link_in_a_live_document_is_a_finding"]
+recorded = "2026-12-01"

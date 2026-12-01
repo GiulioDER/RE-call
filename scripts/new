@@ -1,0 +1,12 @@
+#!/usr/bin/env python3
+"""Start a new feature from the starting example of its kind.
+
+Run: scripts/new <kind> <id>   (or python scripts/new <kind> <id>). It prints the example and the
+recipe, and writes the stub map entry and verify file; scripts/check refuses each FILL IN until it
+is filled. The work is in scripts/contract_new.py.
+"""
+
+import runpy
+from pathlib import Path
+
+runpy.run_path(str(Path(__file__).with_name("contract_new.py")), run_name="__main__")
