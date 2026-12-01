@@ -72,12 +72,14 @@ from recall_aml.multimodal import (
     render_preserved,
 )
 from recall_aml.retrieval import (
+    CANDIDATE_WIDTH,
     AtomicRescueBinding,
     HostedRetriever,
     pack_evidence,
     render_full_evidence,
     render_multiview_evidence,
 )
+from recall_aml.textual_compact import TextualCompactor
 from recall_aml.storage import Repository
 from recall_aml.specialists import (
     SPECIALIST_FUSION_PROFILE,
@@ -144,10 +146,13 @@ def _env_flag(name: str, default: bool) -> bool:
 def reranker_switch(behavior: HostedVariant) -> bool:
     """RK-1: ``RECALL_AML_RERANKER`` (1/0) when set, else the variant's ``reranker``.
 
+    Always off for a ``textual_compact`` variant, whatever ``RECALL_AML_RERANKER`` says: that
+    variant orders admission with ``RECALL_AML_TEXTUAL_VOYAGE_RERANKER`` instead.
+
     The one definition of the switch: startup readiness (``__main__.build_app``) and every Search
     (``HostedService.reranker_enabled``) both read it here.
     """
-    return _env_flag(RERANKER_ENV, behavior.reranker)
+    return not behavior.textual_compact and _env_flag(RERANKER_ENV, behavior.reranker)
 
 
 RAW_SEGMENT_CHARS = 4_500
@@ -531,6 +536,7 @@ class HostedService:
         specialist_retrievers: dict[str, HostedRetriever] | None = None,
         image_text_extractor: ImageTextExtractor | None = None,
         rerank_model: str | None = None,
+        textual_compactor: TextualCompactor | None = None,
     ) -> None:
         self._repository = repository
         self._image_text_extractor = image_text_extractor
@@ -540,6 +546,12 @@ class HostedService:
         self._context_chars = context_chars
         self._model_clients_ready = model_clients_ready
         self._behavior = behavior or variant(DEFAULT_VARIANT)
+        self._textual_compactor = textual_compactor
+        self._textual_rerank = self._behavior.textual_compact and _env_flag(
+            "RECALL_AML_TEXTUAL_VOYAGE_RERANKER", True
+        )
+        if self._behavior.textual_compact and textual_compactor is None:
+            raise ValueError("the Textual variant needs a Textual compactor")
         # ``RECALL_AML_COMPILER=0`` switches the Add-time compile off for an experiment (X-1,
         # 2026-09-26): Adds store raw windows only. It can only switch the compile off; unset,
         # the variant decides.
@@ -1286,6 +1298,11 @@ class HostedService:
         forget = ForgetOutcome()
         forget_entries: list[ForgetEntry] = []
         reranker_fallback = False
+        compact = self._textual_compactor if self._behavior.textual_compact else None
+        if not query_has_text or (not isinstance(request.query, str) and any(
+            not isinstance(part, TextContentPart) for part in request.query
+        )):
+            compact = None
         run = None
         visual_leg = False
         image_text_leg = False
@@ -1570,7 +1587,7 @@ class HostedService:
                 items = render_full_evidence(
                     run.hits,
                     query_text,
-                    top_k=request.top_k,
+                    top_k=CANDIDATE_WIDTH if compact is not None else request.top_k,
                     superseded_ids=run.superseded_ids,
                 )
             if self.speaker_marks or self.session_coalesce:
@@ -1634,6 +1651,11 @@ class HostedService:
                 )
                 if noted:
                     forget.requests_applied = len(forget_applied | noted)
+            if compact is not None:
+                items = await asyncio.to_thread(
+                    compact.pack, query_text, items, top_k=request.top_k,
+                    allow_rerank=self._textual_rerank and forget.mode == "off",
+                )
             return SearchResponse(
                 data=items,
                 facet_fallback=facet_fallback,
@@ -2170,6 +2192,11 @@ class HostedService:
         }
         if self._behavior.atomic_rescue:
             components["atomic_rescue"] = True
+        if self._behavior.textual_compact:
+            components["textual_compact"] = True
+            components["textual_voyage_reranker"] = (
+                self._textual_rerank and self.forget_mode == "off"
+            )
         return components
 
     def _atomic_rescue_binding(

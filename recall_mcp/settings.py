@@ -266,6 +266,8 @@ ENVIRONMENT_SCHEMA: tuple[EnvironmentSpec, ...] = (
     EnvironmentSpec("RECALL_ATOMIC_RESCUE_MODE", "Retrieval", "off, sampled shadow, or active atomic rescue", "off"),
     EnvironmentSpec("RECALL_ATOMIC_RESCUE_MODE_BY_TENANT", "Retrieval", "per-tenant atomic rescue mode, tenant:mode comma separated; overrides RECALL_ATOMIC_RESCUE_MODE for that tenant"),
     EnvironmentSpec("RECALL_ATOMIC_RESCUE_WHEN_MISSING", "Retrieval", "refuse, or skip to answer without an active rescue whose artifact is missing, mismatched or damaged (the server then builds it)", "refuse"),
+    EnvironmentSpec("RECALL_TEXTUAL_EVIDENCE_PACKING", "Retrieval", "off, original or voyage for one approved tenant", "off"),
+    EnvironmentSpec("RECALL_TEXTUAL_EVIDENCE_TENANT", "Retrieval", "exact tenant approved for compact evidence"),
     EnvironmentSpec("RECALL_SEARCH_EVIDENCE", "Retrieval", "on, or off (also 0, false or no) to drop recall_search's evidence and historical fields and their citation advice", "on"),
     EnvironmentSpec("RECALL_PAGED_EVIDENCE", "Retrieval", "off, or on to return the profile's paged evidence depth for PDF and PPTX results when k is unset", "off"),
     EnvironmentSpec("RECALL_QUERY_AWARE_EVIDENCE", "Retrieval", "off, or on to enable budgeted query-aware MCP evidence packing", "off"),
@@ -427,6 +429,10 @@ def _validate_runtime_options(source: Mapping[str, str]) -> None:
     dependency_mode_from_env(source)
     resolve_answerability_judge(source)
     answerability_mode(source)
+    from recall_mcp.textual_evidence import evidence_encoding, textual_packing_config
+
+    if textual_packing_config(source)[0] != "off":
+        evidence_encoding()
     for name in (
         "RECALL_TRANSLATION_ENABLED",
         "RECALL_TRANSLATION_ALLOW_HTTP",

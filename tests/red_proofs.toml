@@ -164,6 +164,167 @@ expect = "did-not-raise"
 tests = ["tests/test_query_aware_evidence.py::test_startup_refuses_query_aware_packing_without_its_extra"]
 recorded = "2026-12-01"
 
+# recall_aml/textual_compact.py
+
+[[proof]]
+id = "core-voyage-admission"
+label = "original rank overrides Voyage admission inside the trusted bundle"
+target = "recall/evidence.py"
+symbol = "admit_evidence"
+find = "order = range(len(bundle.items)) if priority is None else priority"
+replace = "order = range(len(bundle.items))"
+tests = ["tests/test_evidence_textual_compact.py::test_compact_evidence_uses_same_admission_in_both_tools[voyage]"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "core-voyage-egress"
+label = "trusted retrieval sends texts without public classification and egress permission"
+target = "recall_mcp/textual_evidence.py"
+symbol = "compact_textual_evidence"
+find = "if not _can_send(result, security, access):"
+replace = "if False:"
+tests = [
+    "tests/test_evidence_textual_compact.py::test_compact_evidence_requires_egress_and_public_classification[False-public]",
+    "tests/test_evidence_textual_compact.py::test_compact_evidence_requires_egress_and_public_classification[True-internal]",
+]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "core-voyage-fallback"
+label = "provider failure returns a different rank instead of the original evidence"
+target = "recall_mcp/textual_evidence.py"
+symbol = "compact_textual_evidence"
+find = 'status = "fallback"'
+replace = "status = \"fallback\"\n                order = list(reversed(range(len(candidates.items))))"
+tests = ["tests/test_evidence_textual_compact.py::test_compact_evidence_uses_same_admission_in_both_tools[provider-rejected]"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "textual-admission"
+label = "original rank overrides Voyage admission priority"
+target = "recall_aml/textual_compact.py"
+symbol = "TextualCompactor.pack"
+find = "order = voyage_admission_order(results, len(unique))"
+replace = "order = range(len(unique))"
+tests = [
+    "tests/test_aml_textual_compact.py::test_textual_http_admission_and_fallback[provider]",
+    "tests/test_aml_textual_compact.py::test_textual_http_admission_and_fallback[permutation]",
+    "tests/test_aml_textual_compact.py::test_textual_http_admission_and_fallback[deadline]",
+]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "textual-pack-prices-whole-body-per-item"
+label = "hosted packing prices the whole evidence body for every candidate"
+target = "recall_aml/textual_compact.py"
+symbol = "TextualCompactor.pack"
+find = "item_tokens=lambda index: self._count_tokens(evidence_body([rendered[index]])),"
+replace = "item_tokens=lambda index: self._count_tokens(evidence_body(rendered)),"
+tests = [
+    "tests/test_aml_textual_compact.py::test_pack_counts_each_item_once_when_the_cap_binds",
+]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "evidence-admission-prices-whole-message-per-item"
+label = "MCP admission prices the whole reader message for every candidate"
+target = "recall/evidence.py"
+symbol = "admit_evidence"
+find = "item_tokens=lambda i: count_tokens(_encode(_item_payload(bundle.items[i]))),"
+replace = "item_tokens=lambda i: count_tokens(_user_message(bundle.query, bundle.items)),"
+tests = [
+    "tests/test_evidence_textual_compact.py::test_admission_counts_each_item_once_when_the_cap_binds",
+]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "admission-exact-trim-removed"
+label = "admission trusts its per-item estimate and never recounts the chosen set exactly"
+target = "recall/evidence.py"
+symbol = "admit_whole_items"
+find = "    while kept and exact_tokens(sorted(kept)) > max_tokens:\n        kept.pop()\n"
+replace = ""
+tests = [
+    "tests/test_aml_textual_compact.py::test_pack_holds_the_cap_when_joined_counts_exceed_the_estimate",
+    "tests/test_aml_textual_compact.py::test_pack_trim_drops_the_lowest_priority_item_first",
+    "tests/test_evidence_textual_compact.py::test_admission_holds_the_cap_when_joined_counts_exceed_the_estimate",
+    "tests/test_evidence_textual_compact.py::test_admission_trim_drops_the_lowest_priority_item_first",
+]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "admission-trim-drops-highest-priority"
+label = "the exact recount trims the highest priority admitted item first"
+target = "recall/evidence.py"
+symbol = "admit_whole_items"
+find = "        kept.pop()\n    return sorted(kept)"
+replace = "        kept.pop(0)\n    return sorted(kept)"
+tests = [
+    "tests/test_aml_textual_compact.py::test_pack_trim_drops_the_lowest_priority_item_first",
+    "tests/test_evidence_textual_compact.py::test_admission_trim_drops_the_lowest_priority_item_first",
+]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "admission-client-timeout-unbounded"
+label = "the shared admission client waits ten times the admission budget"
+target = "recall/rerank.py"
+symbol = "voyage_admission_client"
+find = "timeout=VOYAGE_ADMISSION_SECONDS, connection_retries=0"
+replace = "timeout=VOYAGE_ADMISSION_SECONDS * 10, connection_retries=0"
+tests = [
+    "tests/test_aml_textual_compact.py::test_admission_timeout_falls_back_to_original_rank",
+]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "admission-client-retries-connections"
+label = "the shared admission client retries connections"
+target = "recall/rerank.py"
+symbol = "voyage_admission_client"
+find = "timeout=VOYAGE_ADMISSION_SECONDS, connection_retries=0"
+replace = "timeout=VOYAGE_ADMISSION_SECONDS, connection_retries=2"
+tests = [
+    "tests/test_aml_textual_compact.py::test_admission_timeout_falls_back_to_original_rank",
+]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "compact-single-candidate-reports-no-selection"
+label = "one oversized candidate dropped by the cap is reported as no selection needed"
+target = "recall_mcp/textual_evidence.py"
+symbol = "compact_textual_evidence"
+find = "status = \"original\" if mode == \"original\" or needs_selection else \"no_selection_needed\""
+replace = "status = \"original\" if mode == \"original\" else \"no_selection_needed\""
+tests = [
+    "tests/test_evidence_textual_compact.py::test_single_oversized_candidate_reports_a_selection",
+]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "compact-startup-misses-unserved-tenant"
+label = "startup accepts an approved tenant this server does not serve without a warning"
+target = "recall_mcp/textual_evidence.py"
+symbol = "textual_packing_warnings"
+find = "    if tenant not in set(served):"
+replace = "    if False:"
+tests = [
+    "tests/test_evidence_textual_compact.py::test_startup_names_configurations_that_disable_compact_evidence",
+]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "compact-yields-to-query-aware"
+label = "query-aware packing replaces the approved tenant's compact evidence in recall_evidence"
+target = "recall_mcp/retrieval.py"
+symbol = "evidence_memory"
+find = "    if compact is not None:\n        bundle = compact\n"
+replace = "    if compact is not None and not query_aware:\n        bundle = compact\n"
+tests = [
+    "tests/test_evidence_textual_compact.py::test_compact_evidence_takes_precedence_over_query_aware_packing",
+]
+recorded = "2026-12-01"
+
 # scripts/red_proof/rows.py
 
 [[proof]]

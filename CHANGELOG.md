@@ -22,6 +22,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version
   admitting 0 of 103 off-topic and 2 of 32 in-codebase unanswerable queries. It needs
   `RECALL_ANSWERABILITY_JUDGE=1` and sends the top hits to OpenRouter on each such retrieval.
 
+* Normal MCP search and evidence can opt into Voyage admission for one approved public tenant.
+  Selection respects an 8,000-token reader message cap and keeps the original citation order.
+
+* The hosted Textual variant uses Voyage `rerank-3-lite` to choose which attributed turns fit an
+  8,000-token evidence budget. It presents selected turns in retrieval order and falls back to
+  the same packing rule in original rank order if the provider is unavailable.
+
 ### Fixed
 
 * The semantic graph reads headings only from Markdown files (`.md`, `.markdown`, `.mdx`). It

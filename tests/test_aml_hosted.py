@@ -2439,6 +2439,7 @@ def test_registered_variants_match_the_preregistered_single_feature_ladder():
         + CODING_MATRIX_VARIANTS
         + code4_official_variants
         + specialist_variants
+        + hosted_variants.TEXTUAL_VARIANTS
         + clean_rerank_variants
         + code_aware_variants
             + hosted_variants.ANCHOR_COMPILER_VARIANTS

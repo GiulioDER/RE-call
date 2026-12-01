@@ -4199,13 +4199,13 @@ documents = [
     { name = "python-pptx" },
     { name = "xlrd" },
 ]
-evidence-packing = [
-    { name = "tiktoken" },
-]
 eval = [
     { name = "matplotlib" },
     { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
     { name = "numpy", version = "2.5.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
+]
+evidence-packing = [
+    { name = "tiktoken" },
 ]
 extract = [
     { name = "openai" },

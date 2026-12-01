@@ -6,7 +6,8 @@ leans on the top of the returned list (BEAM probe, 2026-09-24), and answer accur
 was never measured on Textual. Two variables, both unset by default, so the served behaviour is
 unchanged:
 
-* ``RECALL_AML_RERANKER`` (1/0) overrides the variant's ``reranker`` per Search;
+* ``RECALL_AML_RERANKER`` (1/0) overrides the variant's ``reranker`` per Search, except on a
+  ``textual_compact`` variant, where it has no effect (``RECALL_AML_TEXTUAL_VOYAGE_RERANKER``);
 * ``RECALL_AML_RERANK_MODEL`` picks the Voyage model at startup, from ``RERANK_MODELS``.
 
 A reranker reorders without rescoring, so `HostedRetriever.search` reassigns the fused scores in

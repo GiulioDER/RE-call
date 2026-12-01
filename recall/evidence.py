@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime
 import re
@@ -432,6 +432,83 @@ def render_compact_evidence_prompt(bundle: EvidenceBundle) -> tuple[str, str]:
         },
     }
     return SYSTEM_PROMPT, f"{EVIDENCE_OPEN}{_encode(data)}{EVIDENCE_CLOSE}"
+
+
+def admit_whole_items(
+    order: Iterable[int],
+    *,
+    empty_tokens: int,
+    item_tokens: Callable[[int], int],
+    exact_tokens: Callable[[list[int]], int],
+    max_tokens: int,
+    max_items: int,
+) -> list[int]:
+    """Admit item indexes in `order` under a token cap; returns them in retrieval order.
+
+    Each item is priced once by `item_tokens`, plus one token for the separator that joins it to
+    the items before it, and admitted while the running estimate, starting from `empty_tokens`,
+    fits `max_tokens`; admission stops at `max_items`. The chosen set is then priced exactly by
+    `exact_tokens` (sorted indexes), and the lowest priority item is dropped until it fits, so the
+    cap always holds even where a tokenizer merges across a join.
+    """
+    estimate = empty_tokens
+    kept: list[int] = []
+    for index in order:
+        cost = item_tokens(index) + (1 if kept else 0)
+        if estimate + cost <= max_tokens:
+            kept.append(index)
+            estimate += cost
+            if len(kept) == max_items:
+                break
+    while kept and exact_tokens(sorted(kept)) > max_tokens:
+        kept.pop()
+    return sorted(kept)
+
+
+def admit_evidence(
+    bundle: EvidenceBundle,
+    *,
+    max_items: int,
+    max_tokens: int,
+    count_tokens: Callable[[str], int],
+    priority: Sequence[int] | None = None,
+) -> EvidenceBundle:
+    """Select whole items under the canonical user-message cap, retaining retrieval order.
+
+    Args:
+        priority: the order in which item indexes are offered for admission; retrieval order
+            when None. It decides membership only: the result keeps retrieval order.
+        max_items: admission stops once this many items are kept.
+
+    Admission is `admit_whole_items` over the canonical user message. A bundle that is not
+    ``answer`` is returned unchanged. An empty selection abstains with
+    ``evidence_budget_exhausted``, and any dropped item resets ``query_support``.
+    """
+    if bundle.decision != "answer":
+        return bundle
+    order = range(len(bundle.items)) if priority is None else priority
+
+    def chosen(indexes: list[int]) -> tuple[EvidenceItem, ...]:
+        return tuple(bundle.items[i] for i in indexes)
+
+    kept = admit_whole_items(
+        order,
+        empty_tokens=count_tokens(_user_message(bundle.query, ())),
+        item_tokens=lambda i: count_tokens(_encode(_item_payload(bundle.items[i]))),
+        exact_tokens=lambda indexes: count_tokens(_user_message(bundle.query, chosen(indexes))),
+        max_tokens=max_tokens,
+        max_items=max_items,
+    )
+    selected = chosen(kept)
+    allowed_ids = {item.chunk_id for item in selected}
+    return replace(
+        bundle,
+        items=selected,
+        cards=tuple(card for card in bundle.cards if card.chunk_id in allowed_ids),
+        decision="answer" if selected else "abstain",
+        reason_code=None if selected else "evidence_budget_exhausted",
+        query_support=bundle.query_support if selected == bundle.items else QuerySupport(),
+    )
 
 
 _ANCHOR_TOKENS = 4_000
