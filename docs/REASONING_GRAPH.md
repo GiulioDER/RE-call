@@ -92,8 +92,9 @@ level `supersedes` claim is produced from authored frontmatter; see **Two graphs
 extraction method, confidence, uncertainty, tenant and generation identity, pipeline and corpus
 fingerprints, and authored or candidate status.
 
-Extraction is deterministic. It reads filenames, headings, frontmatter, explicit metadata, and
-explicit relation declarations. Exact Unicode normalized aliases are resolved; fuzzy merging and
+Extraction is deterministic. It reads filenames, Markdown headings, frontmatter, explicit metadata,
+and explicit relation declarations. A heading is read only from a file with a Markdown suffix
+(`recall.frontmatter.MARKDOWN_SUFFIXES`), so a `#` comment in code is not one. Exact Unicode normalized aliases are resolved; fuzzy merging and
 embeddings are deliberately absent. Ambiguous candidates remain separate and produce diagnostics.
 Model extraction remains an ingest proposal path and cannot drive V1 graph expansion. The one
 exception is a tenant whose compiled graph mode is `active`: mentions an LLM-compiled record copied

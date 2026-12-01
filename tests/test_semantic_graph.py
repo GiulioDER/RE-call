@@ -815,6 +815,30 @@ def test_explicit_markdown_references_create_deterministic_reference_edges():
     )
 
 
+def test_headings_are_read_only_from_markdown_sources():
+    """A `# comment` line in Python source is not a heading, so it makes no concept entity.
+
+    Red proof: `red_proofs.toml#semantic-graph-headings-only-from-markdown`.
+    """
+    graph = _graph(
+        Chunk(
+            "py",
+            "file:///repo/pkg/settle.py",
+            "# Settle the open orders\ndef settle():\n    # retry once\n    return 1\n",
+            {"file": "pkg/settle.py"},
+        ),
+        Chunk("md", "file:///repo/docs/guide.md", "# Guide\n\n## Install\n", {"file": "docs/guide.md"}),
+    )
+    headings = {
+        (mention.chunk_id, mention.mention_text)
+        for mention in graph.mentions
+        if mention.extraction_method == "heading"
+    }
+    assert headings == {("md", "Guide"), ("md", "Install")}
+    names = {entity.canonical_name for entity in graph.entities}
+    assert not names & {"Settle the open orders", "retry once"}
+
+
 def test_ambiguous_file_reference_does_not_create_a_reference_edge():
     graph = _graph(
         Chunk("c1", "notes/decision.md", "See [policy](policy.md).", {"file": "decision.md"}),

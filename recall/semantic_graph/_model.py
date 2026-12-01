@@ -19,7 +19,8 @@ from recall.lineage import canonical_sha256
 #: marker records the version a graph was built with; a graph built by an older version keeps
 #: serving under its own version until `recall graph rebuild`, and `validate` rebuilds it.
 #: 3 (2026-11-06): NUM-001/002 dates, BUG-001 file identity, DOC-002 supersedes, NUM-003 dedup.
-SEMANTIC_GRAPH_SCHEMA_VERSION = 3
+#: 4 (2026-12-01): headings are read only from Markdown files, not from `#` comments in code.
+SEMANTIC_GRAPH_SCHEMA_VERSION = 4
 #: The version of a marker written before markers recorded one.
 LEGACY_GRAPH_SCHEMA_VERSION = 2
 

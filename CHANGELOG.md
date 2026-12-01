@@ -11,6 +11,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version
 
 ## [Unreleased]
 
+### Fixed
+
+* The semantic graph reads headings only from Markdown files (`.md`, `.markdown`, `.mdx`). It
+  read every line starting with `#` as a heading, so each top-level `# comment` in a Python file
+  became a `concept` entity, inflating the entity and mention counts of a code tenant and seeding
+  graph expansion with noise. The graph schema version moves from 3 to 4: an existing graph keeps
+  serving and logs that it wants a rebuild; run `recall graph rebuild` per generation to drop the
+  comment entities.
+
 ## [0.17.0] (2026-11-29)
 
 RE-call 0.17.0 brings language models into RE-call in several places. Each is off by default and
