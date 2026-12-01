@@ -52,6 +52,7 @@ from recall.calibration_v2_bounds import (  # noqa: F401  # re-exported, see abo
     threshold_error_rates,
     within_error_bound,
     InheritedThresholdVerdict,
+    carried_provenance,
     judge_inherited_threshold,
     _cumulative_corpus_delta,
     _exceeds_cumulative_bound,
@@ -112,6 +113,25 @@ def canonical_query_set(
         raise CalibrationBindingError("query set contains a duplicate labelled query")
     value = tuple(normalised)
     return value, canonical_sha256(list(value))
+
+
+class QuerySetChanged(CalibrationBindingError):
+    """A stored labelled query set no longer canonicalises to the digest its calibration records."""
+
+
+def stored_query_set(
+    rows: Sequence[Mapping[str, Any]], expected_digest: str
+) -> tuple[dict[str, Any], ...]:
+    """The labelled questions a calibration was fitted on, refused when they were edited since.
+
+    The check both stores' carry-forward make before re-scoring, so the evidence cannot change
+    between the fit and the re-verification. Raises `QuerySetChanged`, or `CalibrationBindingError`
+    for rows that do not canonicalise at all.
+    """
+    labels, digest = canonical_query_set(rows)
+    if digest != expected_digest:
+        raise QuerySetChanged("stored labelled query set no longer matches its digest")
+    return labels
 
 
 def require_distinct_scored_queries(labels: Sequence[Mapping[str, Any]]) -> None:
@@ -804,11 +824,7 @@ class CalibrationRepository:
                 f"the labelled query set {parent.query_set_digest} behind calibration "
                 f"{parent.calibration_id!r} is missing, so its threshold cannot be re-verified"
             )
-        labels, query_digest = canonical_query_set(query_rows)
-        if query_digest != parent.query_set_digest:
-            raise CalibrationBindingError(
-                "stored labelled query set no longer matches its digest"
-            )
+        labels = stored_query_set(query_rows, parent.query_set_digest)
 
         pipeline = PipelineIdentity.from_dict(lineage.pipeline_identity)
         _require_runtime_embedder(pipeline, embedder)
@@ -818,41 +834,28 @@ class CalibrationRepository:
         # The inherited threshold and scale, judged on the CHILD's scores, by the rule the lite
         # store's carry-forward shares (`judge_inherited_threshold`).
         verdict = judge_inherited_threshold(parent, answerable, unanswerable, max_error=max_error)
-        runtime, errors, certified, reason = (
-            verdict.runtime,
-            verdict.errors,
-            verdict.certified,
-            verdict.reason,
+        # The chain total, not this step's delta: what the NEXT carry-forward reads to keep
+        # cumulative drift bounded. Older provenance without the key is read by
+        # `_cumulative_corpus_delta` as its recorded step delta.
+        provenance = carried_provenance(
+            parent,
+            verdict,
+            delta,
+            cumulative_corpus_delta=cumulative,
+            max_corpus_delta=max_corpus_delta,
+            max_error=max_error,
         )
-        if runtime.separability is None or runtime.separability_ci is None:  # narrowed for mypy
-            raise CalibrationBindingError("both labelled classes are required for carry-forward")
-        provenance = {
-            "parent_calibration_id": parent.calibration_id,
-            "parent_generation_id": parent.generation_id,
-            "parent_corpus_fingerprint": parent.corpus_fingerprint,
-            "parent_separability": parent.separability,
-            "inherited_threshold": parent.threshold,
-            "inherited_scale": parent.scale,
-            "refit_threshold": verdict.refit_threshold,
-            "max_corpus_delta": max_corpus_delta,
-            "max_carry_forward_error": max_error,
-            **errors,
-            **delta,
-            # The chain total, not this step's delta: what the NEXT carry-forward reads to keep
-            # cumulative drift bounded. New in this key only for NEW artifacts; older provenance
-            # without it is read by `_cumulative_corpus_delta` as its recorded step delta.
-            "cumulative_corpus_delta": cumulative,
-        }
+        certified = verdict.certified
         artifact, payload, checksum = self._new_artifact(
             generation_id=generation_id,
             pipeline=pipeline,
             lineage=lineage,
-            query_digest=query_digest,
-            runtime=runtime,
+            query_digest=parent.query_set_digest,
+            runtime=verdict.runtime,
             answerable=answerable,
             unanswerable=unanswerable,
             certified=certified,
-            reason=reason,
+            reason=verdict.reason,
             carry_forward=provenance,
         )
         calibration_id = artifact.calibration_id

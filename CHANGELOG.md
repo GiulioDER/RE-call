@@ -43,6 +43,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version
   8,000-token evidence budget. It presents selected turns in retrieval order and falls back to
   the same packing rule in original rank order if the provider is unavailable.
 
+### Changed
+
+* `recall calibration list`, `show` and `export`, and `recall_calibration_status`, reach either
+  store through one interface (`recall.calibration_admin`) instead of each caller checking which
+  store it holds. Their output on both stores is unchanged. Carry-forward on both stores now builds
+  its provenance record and checks its stored labelled questions with one shared function each,
+  so a key or a check added to one store can no longer be missed by the other; each store keeps its
+  own drift rule and its own refusal messages.
+
 ### Fixed
 
 * The general knowledge hook's hourly state cleanup runs once per hour on Windows too. Its
