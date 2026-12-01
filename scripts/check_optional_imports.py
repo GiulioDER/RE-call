@@ -29,7 +29,7 @@ PROFILE_IMPORTS: dict[str, tuple[str, ...]] = {
         "pytest_benchmark",
     ),
     "atomic": ("numpy", "threadpoolctl", "recall.atomic_rescue"),
-    "evidence-packing": ("tiktoken", "recall.evidence"),
+    "evidence-packing": ("tiktoken", "recall.evidence", "recall_mcp.textual_evidence"),
     "fastembed": ("fastembed", "onnxruntime", "tokenizers", "recall.embeddings"),
     "mcp": ("mcp", "anyio", "psycopg_pool", "jwt", "httpx2", "recall_mcp.server"),
     "agent": ("claude_agent_sdk", "psycopg_pool", "recall_agent._sdk"),
@@ -66,7 +66,6 @@ PROFILE_IMPORTS: dict[str, tuple[str, ...]] = {
     "s3": ("boto3",),
     "sparse": ("transformers", "torch"),
     "voyage": ("voyageai", "PIL"),
-    "textual": ("tiktoken", "recall_mcp.textual_evidence"),
     "desktop": (
         "PySide6",
         "keyring",

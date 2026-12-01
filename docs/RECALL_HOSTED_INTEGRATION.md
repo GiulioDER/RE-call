@@ -349,11 +349,12 @@ an anchor date. Nothing stored, embedded, or ranked changes.
 
 ### Compact Textual Search
 
-For a dedicated, text-only hosted corpus, install `recall[voyage,textual]` alongside your hosted
-runtime and start with `RECALL_AML_VARIANT=C10_textual_voyage_compact`. Ingest into a fresh store
-with this variant so the persisted raw rows retain per-message speaker and time. Oversize messages
-use normal hosted raw message segmentation. The variant uses Voyage Code-4 and BM25 to retrieve
-up to 100 text items. Enable it only for corpora approved to share eligible evidence with Voyage.
+For a dedicated, text-only hosted corpus, install `recall-rag[voyage,evidence-packing]` alongside
+your hosted runtime and start with `RECALL_AML_VARIANT=C10_textual_voyage_compact`. Ingest into a
+fresh store with this variant so the persisted raw rows retain per-message speaker and time.
+Oversize messages use normal hosted raw message segmentation. The variant uses Voyage Code-4 and
+BM25 to retrieve up to 100 text items. Enable it only for corpora approved to share eligible
+evidence with Voyage.
 
 Search uses `rerank-3-lite` to decide admission under an 8,000-token `o200k_base` evidence cap and
 honors `top_k`. It returns admitted items with their existing retrieval order, scores and metadata.

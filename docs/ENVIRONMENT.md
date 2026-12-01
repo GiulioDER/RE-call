@@ -636,10 +636,10 @@ uses original-rank packing as a fallback. See [hosted Textual Search](RECALL_HOS
 
 ## MCP compact evidence
 
-Set `RECALL_TEXTUAL_EVIDENCE_PACKING=voyage` and `RECALL_TEXTUAL_EVIDENCE_TENANT` to the exact tenant
-approved for this feature. The default `off` mode preserves the ordinary projection.
-Install `recall[mcp,voyage,textual]`. Startup needs the `o200k_base` data in `TIKTOKEN_CACHE_DIR`
-or network access to obtain it. Voyage mode requires `VOYAGE_API_KEY` and
+Set `RECALL_TEXTUAL_EVIDENCE_PACKING=voyage` and `RECALL_TEXTUAL_EVIDENCE_TENANT` to the exact
+tenant approved for this feature. The default `off` mode preserves the ordinary projection. Install
+`recall-rag[mcp,voyage,evidence-packing]`. Startup needs the `o200k_base` data in
+`TIKTOKEN_CACHE_DIR` or network access to obtain it. Voyage mode requires `VOYAGE_API_KEY` and
 `RECALL_SOURCE_POLICY_FILE`. The stage runs only with `RECALL_FEDERATION_MODE=off`; startup logs a
 warning when federation is on or the tenant is not one this server serves, since compact evidence
 then never applies.
