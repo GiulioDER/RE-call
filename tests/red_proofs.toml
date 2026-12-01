@@ -84,6 +84,16 @@ tests = ["tests/test_query_aware_evidence.py::test_a_candidate_that_cannot_fit_i
 recorded = "2026-12-01"
 
 [[proof]]
+id = "query-aware-precheck-counts-array-overhead-twice"
+label = "the packet precheck rejects a candidate that fits when array overhead is counted once"
+target = "recall/evidence.py"
+symbol = "_Packet.admit"
+find = "if self.used + alone - self.empty - _JOIN_SLACK_TOKENS > limit:"
+replace = "if self.used + alone - _JOIN_SLACK_TOKENS > limit:"
+tests = ["tests/test_query_aware_evidence.py::test_precheck_does_not_count_array_overhead_twice"]
+recorded = "2026-12-01"
+
+[[proof]]
 id = "query-aware-neighbour-priced-as-ranked-hit"
 label = "a neighbour sharing a chunk id with a refused ranked hit is priced with the ranked hit's fragment"
 target = "recall/evidence.py"
