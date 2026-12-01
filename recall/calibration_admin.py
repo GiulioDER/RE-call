@@ -19,10 +19,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 
-from recall.calibration_v2 import CalibrationError, CalibrationRepository
+from recall.calibration_v2 import CalibrationError
 from recall.observability import get_logger
 
 if TYPE_CHECKING:
+    from recall.calibration_v2 import CalibrationRepository
     from recall.runtime_route import RuntimeRoute
     from recall.store import PgVectorStore
 
@@ -65,8 +66,10 @@ class PostgresCalibrationAdmin:
     """`CalibrationAdmin` over a tenant's `recall_calibrations` rows."""
 
     def __init__(self, dsn: str, tenant: str, *, actor: str = "recall-cli") -> None:
+        from recall import calibration_v2
+
         self._dsn, self._tenant, self._actor = dsn, tenant, actor
-        self._repository = CalibrationRepository(dsn, tenant, actor=actor)
+        self._repository = calibration_v2.CalibrationRepository(dsn, tenant, actor=actor)
 
     def list_records(self) -> CalibrationListing:
         return CalibrationListing(self._repository.list_records())
