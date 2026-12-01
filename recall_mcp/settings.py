@@ -268,6 +268,7 @@ ENVIRONMENT_SCHEMA: tuple[EnvironmentSpec, ...] = (
     EnvironmentSpec("RECALL_ATOMIC_RESCUE_WHEN_MISSING", "Retrieval", "refuse, or skip to answer without an active rescue whose artifact is missing, mismatched or damaged (the server then builds it)", "refuse"),
     EnvironmentSpec("RECALL_SEARCH_EVIDENCE", "Retrieval", "on, or off (also 0, false or no) to drop recall_search's evidence and historical fields and their citation advice", "on"),
     EnvironmentSpec("RECALL_PAGED_EVIDENCE", "Retrieval", "off, or on to return the profile's paged evidence depth for PDF and PPTX results when k is unset", "off"),
+    EnvironmentSpec("RECALL_QUERY_AWARE_EVIDENCE", "Retrieval", "off, or on to enable budgeted query-aware MCP evidence packing", "off"),
     EnvironmentSpec("RECALL_JIRA_EXACT_ID_BASE_URL", "Retrieval", "Canonical HTTPS base of the Jira connector for opt-in exact issue routing"),
     EnvironmentSpec("RECALL_JIRA_EXACT_ID_SOURCE_PREFIX", "Retrieval", "Optional file or S3 URI prefix for Jira issue exports named KEY.md"),
     EnvironmentSpec("RECALL_JIRA_LINK_FOLLOW", "Retrieval", "Enable Voyage ranked native Jira related evidence for this connector", "off"),
@@ -403,6 +404,10 @@ def jira_link_follow_enabled(value: str | None) -> bool:
     return selected == "on"
 
 
+def query_aware_evidence_enabled(source: Mapping[str, str]) -> bool:
+    return _bool(source, "RECALL_QUERY_AWARE_EVIDENCE", False)
+
+
 def _validate_runtime_options(source: Mapping[str, str]) -> None:
     """Validate scalar MCP options before any stores, providers, or listeners are created."""
     from recall.retrieval_plan import RetrievalPlanResolver
@@ -453,6 +458,7 @@ def _validate_runtime_options(source: Mapping[str, str]) -> None:
         )
     # The request path's own parser, so startup admits exactly what a request accepts.
     paged_evidence_mode(source.get("RECALL_PAGED_EVIDENCE"))
+    query_aware_evidence_enabled(source)
     jira_base = jira_exact_id_base(source.get("RECALL_JIRA_EXACT_ID_BASE_URL", ""))
     jira_prefix = jira_exact_id_source_prefix(source.get("RECALL_JIRA_EXACT_ID_SOURCE_PREFIX", ""))
     if jira_prefix and not jira_base:

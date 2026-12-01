@@ -12,6 +12,7 @@ import time
 from contextlib import contextmanager
 from datetime import datetime
 from dataclasses import dataclass, replace
+from functools import cache
 from collections.abc import Mapping
 from collections.abc import Callable, Iterator, Sequence
 from typing import TYPE_CHECKING, Any
@@ -36,7 +37,9 @@ from recall.evidence import (
     EvidenceBundle,
     EvidenceItem,
     EvidencePolicy,
+    Tokenizer,
     build_evidence_bundle,
+    build_query_aware_evidence_bundle,
     render_evidence_prompt,
 )
 from recall_mcp.models import (
@@ -67,6 +70,7 @@ from recall_mcp.settings import (
     jira_exact_id_source_prefix,
     jira_issue_source,
     jira_link_follow_enabled,
+    query_aware_evidence_enabled,
     runtime_environment,
     tenant_retrieval_environment,
 )
@@ -79,6 +83,25 @@ _JIRA_ISSUE_KEY = re.compile(r"(?<![\w/-])[A-Za-z][A-Za-z0-9]+-[0-9]+(?![\w/-])"
 #: `recall_evidence`'s depth when the client sets no `k`. Distinct from an explicit `k=5` only in
 #: that it lets `RECALL_PAGED_EVIDENCE=on` widen the depth for paged documents.
 DEFAULT_EVIDENCE_K = 5
+
+
+@dataclass(frozen=True)
+class _TokenCounter:
+    encode: Callable[[str], list[int]]
+
+    def count_tokens(self, text: str) -> int:
+        return len(self.encode(text))
+
+
+@cache
+def _query_aware_tokenizer() -> Tokenizer:
+    try:
+        import tiktoken
+    except ImportError as exc:
+        raise ValueError(
+            "RECALL_QUERY_AWARE_EVIDENCE requires recall-rag[evidence-packing]"
+        ) from exc
+    return _TokenCounter(tiktoken.get_encoding("o200k_base").encode_ordinary)
 
 
 @dataclass(frozen=True)
@@ -963,6 +986,7 @@ def evidence_memory(
     """
     values = dict(runtime_environment() if env is None else env)
     paged = k is None and paged_evidence_enabled(values)
+    query_aware = query_aware_evidence_enabled(values)
     # The keyword is passed only when it is on, so a caller-supplied `_retrieve_trusted_fn` (test
     # doubles) sees exactly the call it saw before this switch existed. Paged depth is single
     # tenant: `recall_evidence` turns federation off, and the federation adapter would drop it.
@@ -981,6 +1005,7 @@ def evidence_memory(
         **_native_jira_request(env),
     )
     result = retrieval.result
+    ranked_result = result
     route = route_query(query)
     active_routing = routing_mode(values.get("RECALL_ROUTING_MODE", "shadow")) == "active"
     assembly_started = time.perf_counter()
@@ -1024,7 +1049,44 @@ def evidence_memory(
             related_diagnostics.append(f"rejected_related:{related_result.rejected_count}")
         except ValueError as exc:
             related_diagnostics.append(f"related_refused:{type(exc).__name__}")
-    bundle = build_evidence_bundle(result, EvidencePolicy(max_items=limit))
+    if query_aware:
+        generation = ranked_result.generation_id or ranked_result.diagnostics.index_generation or "legacy"
+
+        def neighbours(anchor: TrustedHit) -> Sequence[TrustedHit]:
+            if not retrieval.related_seed_in_store:
+                return ()
+            try:
+                related = trusted_related_fn(
+                    store,
+                    anchor.chunk.id,
+                    relation="ordinal",
+                    max_items=4,
+                    calibration=calibration,
+                    policy=policy,
+                    security_policy=security_policy,
+                    access_context=access_context,
+                )
+            except (ValueError, PermissionError) as exc:
+                related_diagnostics.append(f"related_refused:{type(exc).__name__}")
+                return ()
+            if related.generation_id != generation:
+                related_diagnostics.append("related_generation_mismatch")
+                return ()
+            return related.items
+
+        bundle, neighbours_added = build_query_aware_evidence_bundle(
+            ranked_result,
+            max_items=limit,
+            tokenizer=_query_aware_tokenizer(),
+            neighbours=neighbours,
+        )
+        if neighbours_added:
+            related_ids.update(hit.chunk.id for hit in neighbours_added)
+            existing = {hit.chunk.id for hit in result.hits}
+            new_hits = [hit for hit in neighbours_added if hit.chunk.id not in existing]
+            result = replace(result, hits=result.hits + new_hits)
+    else:
+        bundle = build_evidence_bundle(result, EvidencePolicy(max_items=limit))
     judge = resolve_answerability_judge(values)
     judge_started = time.perf_counter()
     bundle = judged_bundle(bundle, query, judge)
@@ -1045,7 +1107,7 @@ def evidence_memory(
             expansion_mode=route.expansion_mode,
             candidate_pool_size=result.diagnostics.candidate_pool_size,
             stage_names=tuple(sorted(result.diagnostics.stage_ms)),
-            selection_reason="evidence_bundle_prefix",
+            selection_reason="query_aware_evidence" if query_aware else "evidence_bundle_prefix",
             trust_reason=None if not bundle.trust_state else bundle.trust_state,
             abstention_reason=bundle.reason_code,
             related_seed_chunk_id=(related_result.seed_chunk_id if related_result else None),
@@ -1125,6 +1187,8 @@ def startup_retrieval_profile(env: dict[str, str] | None = None) -> RetrievalPro
     when the reranker is built.
     """
     values = dict(runtime_environment()) if env is None else env
+    if query_aware_evidence_enabled(values):
+        _query_aware_tokenizer()
     selected_routing_mode = routing_mode(values.get("RECALL_ROUTING_MODE", "shadow"))
     profile = resolve_retrieval_profile(values)
     if selected_routing_mode == "active" and profile.name == "legacy":

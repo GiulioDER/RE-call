@@ -2,6 +2,36 @@
 # under it. `python scripts/red_proof_ledger.py check` validates it; `run` re-runs the rows.
 # Schema and rules: docs/RED_PROOF_LEDGER_DESIGN.md.
 
+[[proof]]
+id = "query-aware-backfill-reverts-to-rank"
+label = "ordinary rank displaces the complementary passage after protected evidence"
+target = "recall/evidence.py"
+symbol = "build_query_aware_evidence_bundle"
+find = "return -(1 + match * novelty) / rank, rank"
+replace = "return -1 / rank, rank"
+tests = ["tests/test_query_aware_evidence.py::test_query_aware_backfill_keeps_protected_ranks_and_immediate_trusted_neighbours"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "query-aware-budget-ignores-serialization"
+label = "raw passage length admits evidence over the serialized packet cap"
+target = "recall/evidence.py"
+symbol = "build_query_aware_evidence_bundle"
+find = "if cost > limit:"
+replace = "if len(hit.chunk.text) > limit:"
+tests = ["tests/test_query_aware_evidence.py::test_query_aware_budget_counts_escaped_json_and_keeps_a_whole_ranked_fallback"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "query-aware-neighbour-ignores-generation"
+label = "an independently trusted neighbour from another generation enters the bundle"
+target = "recall_mcp/retrieval.py"
+symbol = "evidence_memory"
+find = "if related.generation_id != generation:"
+replace = "if False:"
+tests = ["tests/test_query_aware_evidence.py::test_mcp_opt_in_never_uses_a_neighbour_from_a_different_generation"]
+recorded = "2026-12-01"
+
 # scripts/red_proof/rows.py
 
 [[proof]]

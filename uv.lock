@@ -4199,6 +4199,9 @@ documents = [
     { name = "python-pptx" },
     { name = "xlrd" },
 ]
+evidence-packing = [
+    { name = "tiktoken" },
+]
 eval = [
     { name = "matplotlib" },
     { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
@@ -4321,6 +4324,7 @@ requires-dist = [
     { name = "threadpoolctl", marker = "extra == 'dev'", specifier = ">=3.1" },
     { name = "threadpoolctl", marker = "extra == 'fastembed'", specifier = ">=3.1" },
     { name = "tiktoken", marker = "extra == 'dev'", specifier = "==0.14.0" },
+    { name = "tiktoken", marker = "extra == 'evidence-packing'", specifier = "==0.14.0" },
     { name = "tokenizers", marker = "extra == 'desktop'", specifier = ">=0.13,<1" },
     { name = "tokenizers", marker = "extra == 'fastembed'", specifier = ">=0.13,<1" },
     { name = "torch", marker = "extra == 'rerank'", specifier = ">=2.13,<3" },
@@ -4331,7 +4335,7 @@ requires-dist = [
     { name = "vulture", marker = "extra == 'analysis'", specifier = ">=2,<3" },
     { name = "xlrd", marker = "extra == 'documents'", specifier = ">=2.0" },
 ]
-provides-extras = ["fastembed", "agent-ab", "documents", "pool", "mcp", "voyage", "atomic", "openai", "s3", "aws", "sparse", "rerank", "eval", "extract", "langchain", "llamaindex", "agent", "dev", "analysis", "desktop"]
+provides-extras = ["fastembed", "agent-ab", "documents", "pool", "mcp", "evidence-packing", "voyage", "atomic", "openai", "s3", "aws", "sparse", "rerank", "eval", "extract", "langchain", "llamaindex", "agent", "dev", "analysis", "desktop"]
 
 [[package]]
 name = "redis"
