@@ -204,8 +204,8 @@ id = "textual-admission"
 label = "original rank overrides Voyage admission priority"
 target = "recall_aml/textual_compact.py"
 symbol = "TextualCompactor.pack"
-find = "for index in order:"
-replace = "for index in range(len(unique)):"
+find = "order = voyage_admission_order(results, len(unique))"
+replace = "order = range(len(unique))"
 tests = [
     "tests/test_aml_textual_compact.py::test_textual_http_admission_and_fallback[provider]",
     "tests/test_aml_textual_compact.py::test_textual_http_admission_and_fallback[permutation]",

@@ -6,6 +6,7 @@ from collections.abc import Callable, Sequence
 import logging
 from typing import Protocol
 
+from recall.evidence import admit_whole_items
 from recall.rerank import (
     EVIDENCE_TOKEN_CAP,
     VOYAGE_ADMISSION_SECONDS,
@@ -53,9 +54,8 @@ class TextualCompactor:
         Items repeating an earlier id are dropped. A response holding any non-text item is
         returned as ``items[:top_k]`` without the cap, keeping the multimodal contract; the
         service sends only text queries here. With ``allow_rerank`` and time left, Voyage orders
-        admission; any provider failure or invalid ranking falls back to original rank. Each item
-        is counted once and admitted while the running estimate fits; the chosen body is then
-        counted exactly, and the lowest priority item is dropped until it fits.
+        admission; any provider failure or invalid ranking falls back to original rank. Admission
+        is `recall.evidence.admit_whole_items` over the newline-joined evidence body.
         """
         if top_k <= 0:
             return []
@@ -84,18 +84,14 @@ class TextualCompactor:
             except Exception as exc:  # BROAD-CATCH: fail-open
                 log.warning("textual_rerank_fallback", extra={"error_class": type(exc).__name__})
 
-        kept: list[int] = []
-        estimate = 0
-        for index in order:
-            # One newline joins each further bullet to the body.
-            cost = self._count_tokens(evidence_body([rendered[index]])) + (1 if kept else 0)
-            if estimate + cost <= EVIDENCE_TOKEN_CAP:
-                kept.append(index)
-                estimate += cost
-                if len(kept) == top_k:
-                    break
-        while kept and self._count_tokens(
-            evidence_body([rendered[pos] for pos in sorted(kept)])
-        ) > EVIDENCE_TOKEN_CAP:
-            kept.pop()
-        return [unique[index] for index in sorted(kept)]
+        kept = admit_whole_items(
+            order,
+            empty_tokens=0,
+            item_tokens=lambda index: self._count_tokens(evidence_body([rendered[index]])),
+            exact_tokens=lambda indexes: self._count_tokens(
+                evidence_body([rendered[pos] for pos in indexes])
+            ),
+            max_tokens=EVIDENCE_TOKEN_CAP,
+            max_items=top_k,
+        )
+        return [unique[index] for index in kept]

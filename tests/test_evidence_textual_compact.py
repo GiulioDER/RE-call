@@ -138,8 +138,9 @@ def test_admission_counts_each_item_once_when_the_cap_binds():
 
 def test_admission_holds_the_cap_when_joined_counts_exceed_the_estimate():
     """Invariant: the admitted message never exceeds the cap when joining items costs more than
-    the per-item estimate. Red proof: deleting the exact recount loop in admit_evidence admits
-    12 items whose message counts 8,066; the fixed one trims to 11 counting 7,404 (2026-12-01)."""
+    the per-item estimate. Red proof: deleting the exact recount loop in admit_whole_items, which
+    admit_evidence calls, admits 12 items whose message counts 8,066; the fixed one trims to 11
+    counting 7,404 (2026-12-01)."""
 
     def count(text):
         return len(text) + 40 * text.count('},{')
@@ -197,8 +198,8 @@ def test_startup_names_configurations_that_disable_compact_evidence():
 def test_admission_trim_drops_the_lowest_priority_item_first():
     """Invariant: when the exact recount trims, it drops the lowest priority admitted items, so
     the survivors are the highest ranked ones, shown in retrieval order. Red proof: `kept.pop(0)`
-    in admit_evidence drops the top ranked item and fails the ids assertion (measured
-    2026-12-01 by calling this test against that mutant)."""
+    in admit_whole_items, which admit_evidence calls, drops the top ranked item and fails the ids
+    assertion (measured 2026-12-01 by calling this test against that mutant)."""
 
     def count(text):
         return len(text) + 40 * text.count('},{')

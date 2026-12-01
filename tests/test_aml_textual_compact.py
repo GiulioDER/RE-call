@@ -119,8 +119,9 @@ def test_pack_counts_each_item_once_when_the_cap_binds():
 def test_pack_holds_the_cap_when_joined_counts_exceed_the_estimate():
     """Invariant: the admitted body never exceeds the cap, even when joining bullets costs more
     tokens than the per-item estimate. Red proof: deleting the exact recount loop in
-    TextualCompactor.pack admits 39 items whose body counts 9,436 and fails the cap assertion;
-    the fixed pack trims to 33 items counting 7,978 (measured 2026-12-01)."""
+    recall.evidence.admit_whole_items, which pack calls, admits 39 items whose body counts 9,436
+    and fails the cap assertion; the fixed pack trims to 33 items counting 7,978 (measured
+    2026-12-01)."""
 
     def count(body):
         return len(body) + 40 * body.count("\n")
@@ -166,8 +167,8 @@ def test_admission_timeout_falls_back_to_original_rank(monkeypatch):
 def test_pack_trim_drops_the_lowest_priority_item_first():
     """Invariant: when the exact recount trims, it drops the lowest priority admitted items, so
     the survivors are the highest ranked ones, shown in retrieval order. Red proof: `kept.pop(0)`
-    in TextualCompactor.pack keeps i21..i53 instead of i27..i59 and drops the top ranked i59
-    (measured 2026-12-01; the mutant fails the ids assertion)."""
+    in recall.evidence.admit_whole_items, which pack calls, keeps i21..i53 instead of i27..i59
+    and drops the top ranked i59 (measured 2026-12-01; the mutant fails the ids assertion)."""
 
     def count(body):
         return len(body) + 40 * body.count("\n")
