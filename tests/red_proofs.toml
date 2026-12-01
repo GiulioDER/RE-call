@@ -2307,7 +2307,7 @@ id = "forget-skips-the-store-rescue-erasure"
 label = "a forget that deleted chunks never calls the store's atomic rescue erasure"
 target = "recall_mcp/lifecycle.py"
 symbol = "_forget_memory_unlocked"
-find = "    if callable(rescue_roots_of) and chunks_removed:"
+find = "    if rescue_store is not None and chunks_removed:"
 replace = "    if False:"
 tests = [
     "tests/test_lite_forget_erases_atomic_rescue.py::test_forget_erases_the_memos_rescue_views_and_artifacts[forget]",

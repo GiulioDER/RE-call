@@ -9,7 +9,7 @@ design violation.
 
 Packages: `recall`, `recall_mcp`, `recall_agent`, `recall_hooks`, `recall_interop`, `recall_consistency`
 Modules: 400
-Cross package edges: 496
+Cross package edges: 497
 
 ## Highest fan in modules
 
@@ -66,8 +66,8 @@ Cross package edges: 496
 | 28 | `recall_mcp.server` |
 | 27 | `recall.generations` |
 | 27 | `recall_mcp.retrieval` |
+| 25 | `recall_mcp.lifecycle` |
 | 25 | `recall_mcp.server_reasoning` |
-| 24 | `recall_mcp.lifecycle` |
 | 23 | `recall.index` |
 | 23 | `recall.trust` |
 | 23 | `recall_mcp.indexing` |
@@ -290,6 +290,7 @@ They are observations, not automatic failures.
 | `recall_mcp.lifecycle` | `recall.lite.store` |
 | `recall_mcp.lifecycle` | `recall.observability` |
 | `recall_mcp.lifecycle` | `recall.provenance_controller` |
+| `recall_mcp.lifecycle` | `recall.rescue_build` |
 | `recall_mcp.lifecycle` | `recall.security_policy` |
 | `recall_mcp.lifecycle` | `recall.source_identity` |
 | `recall_mcp.lifecycle` | `recall.store` |
@@ -971,7 +972,7 @@ They are observations, not automatic failures.
 | `recall_mcp.graph_projection` | 6 | 48 |
 | `recall_mcp.indexing` | 23 | 167 |
 | `recall_mcp.jira_native` | 8 | 165 |
-| `recall_mcp.lifecycle` | 24 | 165 |
+| `recall_mcp.lifecycle` | 25 | 165 |
 | `recall_mcp.limits` | 5 | 15 |
 | `recall_mcp.lite_refresh` | 7 | 153 |
 | `recall_mcp.models` | 2 | 5 |
