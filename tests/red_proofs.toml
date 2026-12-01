@@ -2308,3 +2308,43 @@ find = "for record in retired[:-1]}"
 replace = "for record in retired}"
 tests = ["tests/test_generation_lifecycle.py::test_rescue_prune_keeps_the_latest_retirement_pointers_and_unfinished_generations"]
 recorded = "2026-12-01"
+
+[[proof]]
+id = "answerability-logs-a-disagreement"
+label = "a not_stated verdict on evidence the threshold passed is not logged"
+target = "recall/answerability.py"
+symbol = "_log_disagreement"
+find = 'if support.status != "not_stated" or'
+replace = 'if support.status != "stated" or'
+tests = ["tests/test_answerability.py::test_a34_a_not_stated_verdict_on_passed_evidence_is_logged_without_text"]
+recorded = "2026-12-02"
+
+[[proof]]
+id = "answerability-judged-logs-a-disagreement"
+label = "judged never logs a disagreement"
+target = "recall/answerability.py"
+symbol = "judged"
+find = "_log_disagreement(result.query, support, bundle.index_generation, _bundle_hits(bundle.items))"
+replace = "pass"
+tests = ["tests/test_answerability.py::test_a34_a_not_stated_verdict_on_passed_evidence_is_logged_without_text"]
+recorded = "2026-12-02"
+
+[[proof]]
+id = "answerability-judged-bundle-logs-a-disagreement"
+label = "judged_bundle never logs a disagreement"
+target = "recall/answerability.py"
+symbol = "judged_bundle"
+find = "_log_disagreement(query, support, bundle.index_generation, _bundle_hits(bundle.items))"
+replace = "pass"
+tests = ["tests/test_answerability.py::test_a34_a_not_stated_verdict_on_passed_evidence_is_logged_without_text"]
+recorded = "2026-12-02"
+
+[[proof]]
+id = "answerability-admitted-logs-a-disagreement"
+label = "admitted logs none of the hits it judged"
+target = "recall/answerability.py"
+symbol = "admitted"
+find = "[(hit.chunk.id, hit.confidence, hit.verdict) for hit in top])"
+replace = "[])"
+tests = ["tests/test_answerability.py::test_a34_a_not_stated_verdict_on_passed_evidence_is_logged_without_text"]
+recorded = "2026-12-02"

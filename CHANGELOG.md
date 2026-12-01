@@ -13,6 +13,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version
 
 ### Added
 
+* With the answerability judge on, a `not_stated` verdict on evidence the calibrated threshold
+  passed is logged at INFO on the `recall.answerability` logger: the generation, a SHA-256 of the
+  query, and each judged hit's chunk id, confidence and verdict, never the query or chunk text.
+  These are the searches where retrieval is confident and the judge disagrees. Nothing else
+  changes.
+
+### Added
+
 * `python scripts/check` checks the feature map, documentation, escape comments and red proof
   ledger. It also checks the import graph when `grimp` is installed, rewrites the generated maps
   for the checks it runs, and reports what to fix.
