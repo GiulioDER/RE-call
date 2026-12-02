@@ -7,11 +7,11 @@ import json
 import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from enum import StrEnum
 from types import MappingProxyType
 from typing import Any, TypeAlias
 from urllib.parse import urlsplit
 from recall.errors import RecallError
+from recall.generation_lifecycle import GenerationState  # noqa: F401 (re-exported: the state's home before recall.generation_lifecycle)
 
 JsonPrimitive: TypeAlias = str | int | float | bool | None
 FrozenJson: TypeAlias = JsonPrimitive | tuple["FrozenJson", ...] | Mapping[str, "FrozenJson"]
@@ -516,16 +516,6 @@ class IndexManifestV1:
         if not isinstance(value, Mapping):
             raise LineageError("manifest root must be an object")
         return cls.from_dict(value)
-
-
-class GenerationState(StrEnum):
-    BUILDING = "building"
-    VALIDATING = "validating"
-    READY = "ready"
-    ACTIVE = "active"
-    RETIRED = "retired"
-    FAILED = "failed"
-    LEGACY_UNVERIFIED = "legacy_unverified"
 
 
 def is_sha256_hex(value: str) -> bool:

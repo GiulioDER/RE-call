@@ -1331,42 +1331,32 @@ recorded = "2026-11-29"
 [[proof]]
 id = "promotion-accepts-a-non-ready-generation"
 label = "promotion accepts a non ready generation"
-target = "recall/generations.py"
-symbol = "GenerationManager.promote"
-find = '''
-            if target.state != GenerationState.READY:
-                raise InvalidGenerationTransition(
-                    f"promotion requires ready state, found {target.state.value}"
-                )'''
-replace = '''
-            if False:
-                raise InvalidGenerationTransition(
-                    f"promotion requires ready state, found {target.state.value}"
-                )'''
+target = "recall/generation_lifecycle.py"
+symbol = "Step.allows"
+find = "        return state in self.allowed_from"
+replace = '        return state in self.allowed_from or self.name == "promote"'
 tests = [
     "tests/test_generations.py::test_promotion_refuses_a_generation_that_is_not_ready",
 ]
 db = true
 expect = "did-not-raise"
 timeout_seconds = 60
-recorded = "2026-11-29"
+recorded = "2026-12-01"
 
 [[proof]]
 id = "failed-generations-are-retained-by-the-garbage-collector"
 label = "failed generations are retained by the garbage collector"
-target = "recall/generations.py"
-symbol = "GenerationManager.gc"
-find = '''
-                if generation_state == GenerationState.RETIRED.value and (
-                    kept_retired < retain_previous
-                ):'''
-replace = '                if False:'
+target = "recall/generation_lifecycle.py"
+symbol = "collectable"
+find = "        if state is _S.RETIRED and kept_retired < retain_previous:"
+replace = "        if False:"
 tests = [
     "tests/test_generations.py::test_gc_retains_two_previous_active_generations_not_failed_builds",
+    "tests/test_generation_lifecycle.py::test_gc_keeps_retain_previous_retired_with_the_previous_pointer_as_one_and_no_failed",
 ]
 db = true
 timeout_seconds = 60
-recorded = "2026-11-29"
+recorded = "2026-12-01"
 
 [[proof]]
 id = "untrusted-evidence-cards-are-accepted"
@@ -2386,6 +2376,91 @@ replace = "            **({}),"
 tests = ["tests/test_near_miss_certificate.py::test_m4_status_reports_the_serving_calibrations_certificate_only"]
 db = true
 recorded = "2026-12-01"
+
+[[proof]]
+id = "lifecycle-promote-allows-any-state"
+label = "the promote step starts from any state"
+target = "recall/generation_lifecycle.py"
+symbol = "Step.allows"
+find = "        return state in self.allowed_from"
+replace = '        return state in self.allowed_from or self.name == "promote"'
+tests = ["tests/test_generation_lifecycle.py::test_only_a_ready_generation_is_promoted"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "lifecycle-fail-allows-any-state"
+label = "the fail step moves a ready or served generation to failed"
+target = "recall/generation_lifecycle.py"
+symbol = "Step.allows"
+find = "        return state in self.allowed_from"
+replace = '        return state in self.allowed_from or self.name == "fail"'
+tests = ["tests/test_generation_lifecycle.py::test_a_generation_that_is_ready_or_has_served_is_never_failed"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "lifecycle-abandon-allows-any-state"
+label = "the abandon step starts from any state, a move the lifecycle document does not list"
+target = "recall/generation_lifecycle.py"
+symbol = "Step.allows"
+find = "        return state in self.allowed_from"
+replace = '        return state in self.allowed_from or self.name == "abandon"'
+tests = ["tests/test_generation_lifecycle.py::test_the_documented_lifecycle_is_exactly_the_moves_the_steps_allow"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "lifecycle-gc-collects-a-protected-generation"
+label = "gc ranks a protected generation for a retained place and collects one it should keep"
+target = "recall/generation_lifecycle.py"
+symbol = "collectable"
+find = "        if generation_id in protected or state not in COLLECTABLE_STATES:"
+replace = "        if state not in COLLECTABLE_STATES:"
+tests = ["tests/test_generation_lifecycle.py::test_gc_keeps_protected_and_young_generations_and_gives_a_protected_one_no_place"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "lifecycle-gc-trusts-row-order"
+label = "gc keeps the first rows it is given rather than the newest"
+target = "recall/generation_lifecycle.py"
+symbol = "collectable"
+find = """sorted(
+        candidates, key=lambda row: _utc_instant(row[2]), reverse=True
+    )"""
+replace = "candidates"
+tests = ["tests/test_generation_lifecycle.py::test_gc_ranks_by_age_whatever_order_the_rows_arrive_in"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "lifecycle-prune-dooms-the-latest-retirement"
+label = "the rescue prune removes the artifact of the latest retirement"
+target = "recall/generation_lifecycle.py"
+symbol = "rescue_prunable"
+find = "for record in retired[:-1]}"
+replace = "for record in retired}"
+tests = ["tests/test_generation_lifecycle.py::test_rescue_prune_keeps_the_latest_retirement_pointers_and_unfinished_generations"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "lifecycle-sql-writes-a-different-destination"
+label = "promotion writes a destination that disagrees with the declared retirement step"
+target = "recall/generations.py"
+symbol = "GenerationManager.promote"
+find = "UPDATE recall_generations SET state = 'retired', "
+replace = "UPDATE recall_generations SET state = 'ready', "
+tests = ["tests/test_generation_lifecycle.py::test_lifecycle_destinations_match_generation_sql"]
+recorded = "2026-12-02"
+
+[[proof]]
+id = "lifecycle-retention-sorts-by-local-wall-time"
+label = "retention can select the newer retirement for removal across a daylight saving time fold"
+target = "recall/generation_lifecycle.py"
+symbol = "_utc_instant"
+find = "return timestamp.astimezone(UTC)"
+replace = "return timestamp"
+tests = [
+    "tests/test_generation_lifecycle.py::test_gc_keeps_the_newest_retirement_across_a_daylight_saving_fold",
+    "tests/test_generation_lifecycle.py::test_rescue_prune_keeps_the_newest_retirement_across_a_daylight_saving_fold",
+]
+recorded = "2026-12-02"
 
 [[proof]]
 id = "upkeep-calibration-failure-runs-later-steps"

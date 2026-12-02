@@ -45,10 +45,10 @@ if TYPE_CHECKING:
     # Carried by `EvidenceBundle` and every search result, so a caller annotating with them needs
     # them from the package as it gets the bundle (owner decision, 2026-10-28; CCA ENV-004 of #945).
     from recall.support import CalibrationCoverage, QuerySupport
+    from recall.generation_lifecycle import GenerationState
     from recall.lineage import (
         ChunkerIdentity,
         EmbedderIdentity,
-        GenerationState,
         IndexManifestV1,
         PipelineIdentity,
     )
@@ -229,7 +229,7 @@ _LAZY_EXPORTS: dict[str, str] = {
     "validate_answer": "recall.evidence",
     "ChunkerIdentity": "recall.lineage",
     "EmbedderIdentity": "recall.lineage",
-    "GenerationState": "recall.lineage",
+    "GenerationState": "recall.generation_lifecycle",
     "IndexManifestV1": "recall.lineage",
     "PipelineIdentity": "recall.lineage",
     "AtomicFact": "recall.types",
