@@ -11,6 +11,7 @@ from recall.security_policy import AccessContext, SourceRule, SourceSecurityPoli
 from recall.trust_gate import evaluate
 from recall.types import Chunk, RetrievalResult, ScoredChunk, StalenessReport
 from recall_mcp import jira_native
+from recall_mcp import retrieval
 from recall_mcp.retrieval import _retrieve_trusted, evidence_memory, search_memory
 
 BASE = "https://jira.example.org"
@@ -112,11 +113,12 @@ def test_native_jira_authorizes_before_voyage_and_preserves_primary_evidence(tmp
     exact = {**configured, "RECALL_JIRA_EXACT_ID_BASE_URL": BASE}
     assert run(exact, query="why does ops-41 crash").native_jira_items == ()
     assert [hit.chunk.id for hit in run(exact, query="why does utf-8 input fail").native_jira_items] == [shared.id]
+    monkeypatch.setattr(retrieval, "register_evidence_cards", lambda *a, **kw: None)
     search = search_memory(store, object(), "test evidence", env={},
-                           _retrieve_trusted_fn=lambda *a, **kw: retrieved)
+                           retrieve=lambda *a, **kw: retrieved)
     evidence = evidence_memory(store, object(), "test evidence", env={},
-                               _retrieve_trusted_fn=lambda *a, **kw: retrieved,
-                               register_evidence_cards_fn=lambda *a, **kw: None)
+                               retrieve=lambda *a, **kw: retrieved,
+)
     assert [hit.chunk_id for hit in search.hits] == [seed.id]
     assert [item.chunk_id for item in evidence.items] == [seed.id]
     assert [item.chunk_id for item in search.related_items] == [shared.id]
@@ -129,10 +131,10 @@ def test_native_jira_authorizes_before_voyage_and_preserves_primary_evidence(tmp
     # evidence_memory gate removed, the second failed, `[EvidenceItemModel(chunk_id='OPS-42', ...)] == []`.
     elsewhere = replace(retrieved, related_seed_in_store=False)
     assert search_memory(store, object(), "test evidence", env={},
-                         _retrieve_trusted_fn=lambda *a, **kw: elsewhere).related_items == []
+                         retrieve=lambda *a, **kw: elsewhere).related_items == []
     assert evidence_memory(store, object(), "test evidence", env={},
-                           _retrieve_trusted_fn=lambda *a, **kw: elsewhere,
-                           register_evidence_cards_fn=lambda *a, **kw: None).related_items == []
+                           retrieve=lambda *a, **kw: elsewhere,
+).related_items == []
 
     def unavailable(*args):
         raise ValueError("provider failed")
