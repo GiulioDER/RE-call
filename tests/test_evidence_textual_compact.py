@@ -50,6 +50,7 @@ def _exercise(
         return [2, 1, 0], 10
 
     monkeypatch.setattr(textual_evidence, "_rank", rank)
+    monkeypatch.setattr(retrieval, "register_evidence_cards", lambda *a, **kw: None)
     monkeypatch.setattr(
         textual_evidence, "evidence_encoding", lambda: SimpleNamespace(encode_ordinary=lambda text: text)
     )
@@ -66,11 +67,11 @@ def _exercise(
 
     args = dict(
         store=store, embedder=object(), query="question", k=3, explain=True, env=env,
-        security_policy=policy, access_context=access, _retrieve_trusted_fn=retrieve,
+        security_policy=policy, access_context=access, retrieve=retrieve,
     )
     return (
         retrieval.search_memory(**args),
-        retrieval.evidence_memory(**args, register_evidence_cards_fn=lambda *_, **kw: None),
+        retrieval.evidence_memory(**args),
         calls,
     )
 

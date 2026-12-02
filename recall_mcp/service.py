@@ -507,11 +507,7 @@ def search_memory(
         security_policy,
         access_context,
         env,
-        _retrieve_trusted_fn=_retrieve_trusted,
-        _search_hit_model_fn=_search_hit_model,
-        _search_advice_fn=_search_advice,
-        _cost_surface_fn=_cost_surface,
-        trusted_related_fn=trusted_related,
+        retrieve=_retrieve_trusted,
     )
 
 # Compatibility aliases for advice assembly now owned by retrieval.
@@ -558,14 +554,7 @@ def evidence_memory(
         security_policy,
         access_context,
         env,
-        _retrieve_trusted_fn=_retrieve_trusted,
-        _evidence_item_model_fn=_evidence_item_model,
-        _evidence_advice_fn=_evidence_advice,
-        _cost_surface_fn=_cost_surface,
-        _trusted_evidence_item_model_fn=_trusted_evidence_item_model,
-        _evidence_card_model_fn=_evidence_card_model,
-        trusted_related_fn=trusted_related,
-        register_evidence_cards_fn=register_evidence_cards,
+        retrieve=_retrieve_trusted,
     )
 
 def _query_construction_graph(

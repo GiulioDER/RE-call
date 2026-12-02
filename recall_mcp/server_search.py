@@ -28,7 +28,7 @@ from recall_mcp.access_log import caller_identity, record_access
 from recall_mcp.auth import SCOPE_FEDERATE, SCOPE_READ
 from recall_mcp.compat import serving_json as _serving_json
 from recall_mcp.models import EvidenceResult, SearchResult
-from recall_mcp.retrieval import _retrieve_trusted, evidence_memory, search_memory
+from recall_mcp.retrieval import evidence_memory, search_memory
 from recall_mcp.federation_adapter import federation_diagnostics, prepare_federated_execution
 from recall.profiles import RetrievalOverloaded
 from recall_mcp.stores import StoreRegistry
@@ -368,7 +368,7 @@ def _register_search_tools(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
                 security_policy=state.get("source_security_policy"),
                 access_context=_access_context(state, execution.store),
                 env=_runtime_env_for(state),
-                _retrieve_trusted_fn=execution.retrieve_trusted or _retrieve_trusted,
+                retrieve=execution.retrieve_trusted,
             )
 
         return await _run_retrieval_tool(
@@ -491,7 +491,7 @@ def _register_search_tools(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
                 security_policy=state.get("source_security_policy"),
                 access_context=_access_context(state, execution.store),
                 env=_runtime_env_for(state),
-                _retrieve_trusted_fn=execution.retrieve_trusted or _retrieve_trusted,
+                retrieve=execution.retrieve_trusted,
             )
 
         def single_tenant(state: dict) -> FederationConfig:

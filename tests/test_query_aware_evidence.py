@@ -48,6 +48,13 @@ def _result(hits: list[TrustedHit]) -> TrustedResult:
     )
 
 
+def _patch_evidence_calls(monkeypatch, related) -> None:
+    """Replace the related read, card registration and cost surface `evidence_memory` makes."""
+    monkeypatch.setattr(retrieval, "trusted_related", related)
+    monkeypatch.setattr(retrieval, "register_evidence_cards", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(retrieval, "_cost_surface", lambda *_args: ({}, 0.0, False))
+
+
 def test_query_aware_backfill_keeps_protected_ranks_and_immediate_trusted_neighbours() -> None:
     """red_proofs.toml#query-aware-backfill-reverts-to-rank"""
     ranked = [
@@ -211,16 +218,14 @@ def test_query_aware_audit_counts_only_the_pool_it_packed(monkeypatch) -> None:
         items = (expanded,) if relation == "source" else ()
         return RelatedEvidenceResult(seed, relation, items, 0, "g1")
 
+    _patch_evidence_calls(monkeypatch, related)
     response = retrieval.evidence_memory(
         object(), object(), "guitar",
         env={"RECALL_QUERY_AWARE_EVIDENCE": "on"}, explain=True, include_related=True,
-        _retrieve_trusted_fn=lambda *_args, **_kwargs: SimpleNamespace(
+        retrieve=lambda *_args, **_kwargs: SimpleNamespace(
             result=_result([anchor]), profile=profile, effective_k=5,
             related_seed_in_store=True, native_jira_items=(), paged_depth=None,
         ),
-        trusted_related_fn=related,
-        _cost_surface_fn=lambda *_args: ({}, 0.0, False),
-        register_evidence_cards_fn=lambda *_args, **_kwargs: None,
     )
     assert [item.chunk_id for item in response.items] == ["anchor"]
     assert [item.chunk_id for item in response.related_items] == ["expanded"]
@@ -241,17 +246,15 @@ def test_mcp_opt_in_never_uses_a_neighbour_from_a_different_generation(monkeypat
         issued.append((seed, security_policy, access_context))
         return RelatedEvidenceResult(seed, relation, (near,), 0, "g2")
 
+    _patch_evidence_calls(monkeypatch, read_neighbours)
     def run(env):
         return retrieval.evidence_memory(
             object(), object(), "guitar",
             env=env, explain=True, security_policy=security_policy, access_context=context,
-            _retrieve_trusted_fn=lambda *_args, **_kwargs: SimpleNamespace(
+            retrieve=lambda *_args, **_kwargs: SimpleNamespace(
                 result=result, profile=profile, effective_k=5, related_seed_in_store=True,
                 native_jira_items=(), paged_depth=None,
             ),
-            trusted_related_fn=read_neighbours,
-            _cost_surface_fn=lambda *_args: ({}, 0.0, False),
-            register_evidence_cards_fn=lambda *_args, **_kwargs: None,
         )
 
     assert [item.chunk_id for item in run({}).items] == ["anchor"]
@@ -380,16 +383,14 @@ def test_neighbour_reads_ask_for_exactly_the_two_adjacent_ordinals(monkeypatch) 
         reads.append((relation, max_items))
         return RelatedEvidenceResult(seed, relation, (), 0, "g1")
 
+    _patch_evidence_calls(monkeypatch, read_neighbours)
     retrieval.evidence_memory(
         object(), object(), "guitar",
         env={"RECALL_QUERY_AWARE_EVIDENCE": "on"},
-        _retrieve_trusted_fn=lambda *_args, **_kwargs: SimpleNamespace(
+        retrieve=lambda *_args, **_kwargs: SimpleNamespace(
             result=_result([anchor]), profile=profile, effective_k=5,
             related_seed_in_store=True, native_jira_items=(), paged_depth=None,
         ),
-        trusted_related_fn=read_neighbours,
-        _cost_surface_fn=lambda *_args: ({}, 0.0, False),
-        register_evidence_cards_fn=lambda *_args, **_kwargs: None,
     )
     assert reads == [("ordinal", 2)]
 
@@ -410,15 +411,13 @@ def test_mcp_stops_neighbour_reads_with_one_token_left(monkeypatch) -> None:
         seeds.append(seed)
         return RelatedEvidenceResult(seed, relation, (near,) if seed == "first" else (), 0, "g1")
 
+    _patch_evidence_calls(monkeypatch, related)
     response = retrieval.evidence_memory(
         object(), object(), "guitar", env={"RECALL_QUERY_AWARE_EVIDENCE": "on"},
-        _retrieve_trusted_fn=lambda *_args, **_kwargs: SimpleNamespace(
+        retrieve=lambda *_args, **_kwargs: SimpleNamespace(
             result=_result([first, second]), profile=SimpleNamespace(enforced_budget_ms=None),
             effective_k=5, related_seed_in_store=True, native_jira_items=(), paged_depth=None,
         ),
-        trusted_related_fn=related,
-        _cost_surface_fn=lambda *_args: ({}, 0.0, False),
-        register_evidence_cards_fn=lambda *_args, **_kwargs: None,
     )
     assert [item.chunk_id for item in response.items] == ["first", "second", "near"]
     assert seeds == ["first"]
