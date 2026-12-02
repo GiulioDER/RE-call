@@ -74,6 +74,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version
   The adapter docs describe the SQLite schema initialization that can occur when inspecting an
   existing Lite store.
 
+* `recall_search` and `recall_evidence` call the same retrieval pipeline. Each request runs it with
+  the tool's settings for routing, related expansion, compact packing and response-time judging.
+  Their response schemas are unchanged. Python callers can pass `retrieve` to
+  `recall_mcp.retrieval.search_memory` or `evidence_memory` to replace the built-in retriever.
+  The previous callable hooks were removed.
+
 * `recall/generation_lifecycle.py` centralizes generation states, input state guards and the
   retention rules for garbage collection and atomic rescue pruning. The SQL writes apply the
   transitions described in `docs/GENERATIONS.md`, which now includes rollback and abandon.
@@ -100,6 +106,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version
   when the tenant's rescue is off.
 
 ### Fixed
+
+* The Python retrieval helpers honor an explicit `retrieve` callable even if it evaluates to
+  false. Evidence requests reject an invalid query-aware setting before starting retrieval.
 
 * Garbage collection and atomic rescue pruning rank retirements by absolute time across daylight
   saving time changes.

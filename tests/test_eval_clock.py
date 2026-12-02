@@ -121,7 +121,7 @@ def test_the_server_under_the_clock_is_the_library_bound_to_it(clocked: Any, tmp
         bound = functools.partial(retrieval.trusted_search, now=when, known_as_of=when)
         result = retrieval.search_memory(
             state["store"], state["embedder"], QUERY, k=5, env={},
-            _retrieve_trusted_fn=functools.partial(retrieval._retrieve_trusted, trusted_search_fn=bound),
+            retrieve=functools.partial(retrieval._retrieve_trusted, trusted_search_fn=bound),
         )
         library = json.dumps(memos.render_search(json.loads(result.model_dump_json())))
         assert served == library, "the server under the clock answered unlike the library bound to it"
@@ -147,7 +147,7 @@ def test_a_supersession_written_later_is_not_yet_known_earlier(clocked: Any, tmp
         bound = functools.partial(retrieval.trusted_search, now=when, known_as_of=when)
         result = retrieval.search_memory(
             state["store"], state["embedder"], QUERY, k=10, env={},
-            _retrieve_trusted_fn=functools.partial(retrieval._retrieve_trusted, trusted_search_fn=bound),
+            retrieve=functools.partial(retrieval._retrieve_trusted, trusted_search_fn=bound),
         )
         assert served == json.dumps(memos.render_search(json.loads(result.model_dump_json()))), (
             "the rewound server answered unlike the library bound to the same time"

@@ -21,7 +21,7 @@ from recall.calibration import Calibration
 from recall.embeddings import Embedder
 from recall.profiles import FAST_PROFILE, RetrievalProfile, resolve_retrieval_profile
 from recall.profiles import QUALITY_PROFILE, RetrievalAdmission, RetrievalOverloaded
-from recall.query_class import route_query, routing_mode
+from recall.query_class import RoutingDecision, route_query, routing_mode
 from recall.explanations import RetrievalExplanation, memory_audit
 from recall.frontmatter import INDEXED_VIA_KEY
 from recall.related import RelatedEvidenceResult, trusted_related
@@ -29,6 +29,7 @@ from recall.rerank import COREB_CODE_RERANKER_MODEL
 from recall.store import PgVectorStore
 from recall.timing import TimedEmbedder
 from recall.answerability import (
+    Transport,
     admitted,
     answerability_mode,
     judged,
@@ -247,8 +248,8 @@ def _searched_generation(store: object) -> Iterator[str]:
 def _native_jira_request(env: Mapping[str, str] | None) -> dict[str, bool]:
     """The keyword that asks `_retrieve_trusted` for native Jira items, passed only when it is on.
 
-    Passing it only then keeps a caller-supplied `_retrieve_trusted_fn` (test doubles) on exactly
-    the call it saw before the switch existed, as the paged depth keyword does.
+    Passing it only then keeps a supplied `retrieve` (the federation adapter, test doubles) on
+    exactly the call it saw before the switch existed, as the paged depth keyword does.
     """
     values = runtime_environment() if env is None else env
     return {"native_jira": True} if jira_link_follow_enabled(values.get("RECALL_JIRA_LINK_FOLLOW")) else {}
@@ -695,11 +696,6 @@ def search_evidence_enabled(env: Mapping[str, str]) -> bool:
     return env.get("RECALL_SEARCH_EVIDENCE", "on").strip().lower() not in {"off", "0", "false", "no"}
 
 
-def _search_evidence_limit(effective_k: int) -> int:
-    """How many items `recall_search` cites, and so how many the answerability judge reads."""
-    return max(1, min(effective_k, MAX_SEARCH_K))
-
-
 def _packed_evidence(
     retrieval: _Retrieval,
     limit: int,
@@ -719,7 +715,7 @@ def _packed_evidence(
     )
 
 
-def _search_evidence(result: TrustedResult, effective_k: int) -> SearchEvidence:
+def _search_evidence(result: TrustedResult, limit: int) -> SearchEvidence:
     """The citable part of `recall_evidence`'s bundle, from the trusted result search already has.
 
     Same projection and same cap as the evidence tool (`build_evidence_bundle`, `max_items` bounded
@@ -728,7 +724,7 @@ def _search_evidence(result: TrustedResult, effective_k: int) -> SearchEvidence:
     and no explicit `k`, retrieves deeper into paged documents. No cards are registered here:
     that is a write, and search is read only.
     """
-    policy = EvidencePolicy(max_items=_search_evidence_limit(effective_k))
+    policy = EvidencePolicy(max_items=limit)
     bundle = build_evidence_bundle(result, policy)
     return SearchEvidence(decision=bundle.decision, reason_code=bundle.reason_code,
                           citable=[item.chunk_id for item in bundle.items])
@@ -851,6 +847,168 @@ def _evidence_advice(bundle: EvidenceBundle) -> str:
     return _advice_suffixes(advice, bundle)
 
 
+@dataclass(frozen=True)
+class _Pipeline:
+    """One request's run of the steps `recall_search` and `recall_evidence` share.
+
+    Retrieval, routing, the related expansion, compact packing and the judge are decided here,
+    once; each tool then builds only its own response from this record.
+    """
+
+    retrieval: _Retrieval
+    evidence_enabled: bool
+    query_aware: bool
+    route: RoutingDecision
+    active_routing: bool
+    #: The one related expansion decision: the client asked for it, or active routing chose it.
+    expand_related: bool
+    assembly_started: float
+    #: How many items the response may cite: `max_items` when given, never past the effective `k`.
+    limit: int
+    judge: Transport | None
+    read_related: Callable[..., RelatedEvidenceResult]
+    related: RelatedEvidenceResult | None
+    related_diagnostics: list[str]
+    compact: EvidenceBundle | None
+    packing: dict[str, object]
+
+    @property
+    def related_hits(self) -> list[TrustedHit]:
+        """The expansion's items, then the native Jira items it does not already hold."""
+        items = list(self.related.items) if self.related is not None else []
+        if not self.retrieval.related_seed_in_store:
+            return items
+        held = {hit.chunk.id for hit in items}
+        return items + [hit for hit in self.retrieval.native_jira_items if hit.chunk.id not in held]
+
+    def cost(self, judge_ms: float | None) -> tuple[dict[str, float], float, bool]:
+        return _cost_surface(self.retrieval, self.assembly_started, judge_ms)
+
+    def explanation(self, result: TrustedResult, **fields: Any) -> dict[str, Any]:
+        route = self.route
+        return RetrievalExplanation(
+            query_class=route.query_class,
+            routing_profile=route.profile,
+            routing_policy_version=route.policy_version,
+            routing_mode="active" if self.active_routing else "shadow",
+            matched_rules=route.matched_rules,
+            expansion_mode=route.expansion_mode,
+            candidate_pool_size=result.diagnostics.candidate_pool_size,
+            stage_names=tuple(sorted(result.diagnostics.stage_ms)),
+            **fields,
+        ).as_dict()
+
+
+def _run_pipeline(
+    store: PgVectorStore,
+    embedder: Embedder,
+    query: str,
+    source: str | None,
+    k: int | None,
+    calibration: Calibration | None,
+    policy: TrustPolicy | None,
+    include_related: bool,
+    related_relation: str,
+    related_max_items: int,
+    security_policy: SourceSecurityPolicy | None,
+    access_context: AccessContext | None,
+    env: Mapping[str, str] | None,
+    retrieve: Callable[..., _Retrieval] | None,
+    *,
+    max_items: int | None,
+    evidence_tool: bool,
+) -> _Pipeline:
+    """Run the steps both tools share, so neither can skip one or decide it differently.
+
+    Retrieval goes through `_retrieve_trusted` (or `retrieve`, the federation adapter's), so no
+    tool can skip the query length refusal, the `k` clamp, the admission block, the shed versus
+    failure accounting or the budget verdict. `k=None` means the client chose no depth: it
+    retrieves `DEFAULT_EVIDENCE_K`, and under `RECALL_PAGED_EVIDENCE=on` the profile's paged depth
+    when the results come from paged documents (`recall.paged_evidence`).
+
+    Search evidence settings control compact packing and response-time judging for search.
+    Base retrieval can consult the judge independently according to the answerability judge mode.
+    """
+    values = dict(runtime_environment() if env is None else env)
+    paged = k is None and paged_evidence_enabled(values)
+    query_aware = evidence_tool and query_aware_evidence_enabled(values)
+    evidence = evidence_tool or search_evidence_enabled(values)
+    # The keyword is passed only when it is on, so a supplied `retrieve` sees exactly the call it
+    # saw before this switch existed. Paged depth is single tenant: `recall_evidence` turns
+    # federation off, and the federation adapter would drop it.
+    run_retrieval: Callable[..., _Retrieval] = _retrieve_trusted if retrieve is None else retrieve
+    retrieval = run_retrieval(
+        store,
+        embedder,
+        query,
+        source,
+        DEFAULT_EVIDENCE_K if k is None else k,
+        calibration,
+        policy,
+        security_policy,
+        access_context,
+        env,
+        **({"paged_depth": True} if paged else {}),
+        **_native_jira_request(env),
+    )
+    route = route_query(query)
+    active_routing = routing_mode(values.get("RECALL_ROUTING_MODE", "shadow")) == "active"
+    expand_related = include_related or (active_routing and route.related_expansion)
+    # `evidence_assembly` is the last stage. It brackets turning trusted hits into the client
+    # facing evidence: provenance, validity, verdicts and the library authored advice. It is
+    # small, and that is the point: a stage nobody measures is a stage nobody can rule out when a
+    # p95 moves.
+    assembly_started = time.perf_counter()
+    # Clamped against the EFFECTIVE `k` as well as `MAX_SEARCH_K`, because the evidence tool
+    # documents `max_items` as never exceeding `k` and this is the line that has to make that
+    # true. `effective_k` is the profile clamped value, not the client's argument, so a
+    # fast/quality deployment bounds this at `returned_k`, or at the paged depth when the paged
+    # decision widened the request.
+    requested = max_items if max_items is not None else retrieval.effective_k
+    limit = max(1, min(requested, retrieval.effective_k, MAX_SEARCH_K))
+    read_related: Callable[..., RelatedEvidenceResult] = partial(
+        trusted_related,
+        store,
+        calibration=calibration,
+        policy=policy,
+        security_policy=security_policy,
+        access_context=access_context,
+    )
+    related: RelatedEvidenceResult | None = None
+    related_diagnostics: list[str] = []
+    hits = retrieval.result.hits
+    if expand_related and hits and retrieval.related_seed_in_store:
+        try:
+            related = read_related(
+                hits[0].chunk.id, relation=related_relation, max_items=related_max_items
+            )
+            related_diagnostics.append(f"rejected_related:{related.rejected_count}")
+        except ValueError as exc:
+            related_diagnostics.append(f"related_refused:{type(exc).__name__}")
+    compact: EvidenceBundle | None = None
+    packing: dict[str, object] = {}
+    if evidence and not expand_related:
+        compact, packing = _packed_evidence(
+            retrieval, limit, values, store, security_policy, access_context
+        )
+    return _Pipeline(
+        retrieval=retrieval,
+        evidence_enabled=evidence,
+        query_aware=query_aware,
+        route=route,
+        active_routing=active_routing,
+        expand_related=expand_related,
+        assembly_started=assembly_started,
+        limit=limit,
+        judge=resolve_answerability_judge(values) if evidence else None,
+        read_related=read_related,
+        related=related,
+        related_diagnostics=related_diagnostics,
+        compact=compact,
+        packing=packing,
+    )
+
+
 def search_memory(
     store: PgVectorStore,
     embedder: Embedder,
@@ -868,13 +1026,7 @@ def search_memory(
     access_context: AccessContext | None = None,
     env: Mapping[str, str] | None = None,
     *,
-    _retrieve_trusted_fn: Callable[..., _Retrieval] = _retrieve_trusted,
-    _search_hit_model_fn: Callable[..., SearchHit] = _search_hit_model,
-    _search_advice_fn: Callable[[TrustedResult, Sequence[SearchHit], bool], str] = _search_advice,
-    _cost_surface_fn: Callable[
-        [_Retrieval, float, float | None], tuple[dict[str, float], float, bool]
-    ] = _cost_surface,
-    trusted_related_fn: Callable[..., RelatedEvidenceResult] = trusted_related,
+    retrieve: Callable[..., _Retrieval] | None = None,
 ) -> SearchResult:
     """Run a trust-evaluated hybrid search and format it into actionable self-recall guidance.
 
@@ -891,43 +1043,21 @@ def search_memory(
     `security_policy` applies source authorization and `access_context` supplies the principal,
     tenant, purpose, clearance, and egress attributes. The context is required whenever a policy
     is supplied. Related expansion receives the same policy and context.
+
+    `retrieve` runs the retrieval in place of `_retrieve_trusted`, with its arguments; the server
+    passes the federation adapter's.
     """
-    retrieval = _retrieve_trusted_fn(
-        store,
-        embedder,
-        query,
-        source,
-        k,
-        calibration,
-        policy,
-        security_policy,
-        access_context,
-        env,
-        **_native_jira_request(env),
+    run = _run_pipeline(
+        store, embedder, query, source, k, calibration, policy, include_related,
+        related_relation, related_max_items, security_policy, access_context, env, retrieve,
+        max_items=None, evidence_tool=False,
     )
+    evidence_enabled = run.evidence_enabled
+    retrieval, compact, judge = run.retrieval, run.compact, run.judge
     result, timed = retrieval.result, retrieval.timed
-    route = route_query(query)
-    values = dict(runtime_environment() if env is None else env)
-    active_routing = routing_mode(values.get("RECALL_ROUTING_MODE", "shadow")) == "active"
-    # `evidence_assembly` is the last stage and the one the surface did not carry. It brackets
-    # turning trusted hits into the client-facing evidence: provenance, validity, verdicts and
-    # the library-authored advice. It is small, and that is the point — a stage nobody measures
-    # is a stage nobody can rule out when a p95 moves.
-    assembly_started = time.perf_counter()
-    evidence_enabled = search_evidence_enabled(values)
-    # The verdict describes the passages the response cites; with search evidence off it cites
-    # none, so nothing is sent. A bad judge setting is still refused at startup (`settings.py`).
-    judge = resolve_answerability_judge(values) if evidence_enabled else None
-    limit = _search_evidence_limit(retrieval.effective_k)
-    compact: EvidenceBundle | None = None
-    packing: dict[str, object] = {}
-    if evidence_enabled and not (include_related or (active_routing and route.related_expansion)):
-        compact, packing = _packed_evidence(
-            retrieval, limit, values, store, security_policy, access_context
-        )
     judge_started = time.perf_counter()
     if compact is None:
-        result = judged(result, limit, judge)
+        result = judged(result, run.limit, judge)
     else:
         compact = judged_bundle(compact, query, judge)
         result = replace(
@@ -935,41 +1065,11 @@ def search_memory(
             query_support_chunk_ids=tuple(item.chunk_id for item in compact.items),
         )
     judge_ms = None if judge is None else (time.perf_counter() - judge_started) * 1000.0
-    hits = [_search_hit_model_fn(hit, include_scores=True) for hit in result.hits]
-    related_items: list[SearchHit] = []
-    related_diagnostics: list[str] = []
-    if (
-        (include_related or (active_routing and route.related_expansion))
-        and result.hits
-        and retrieval.related_seed_in_store
-    ):
-        try:
-            related_result = trusted_related_fn(
-                store,
-                result.hits[0].chunk.id,
-                relation=related_relation,
-                max_items=related_max_items,
-                calibration=calibration,
-                policy=policy,
-                security_policy=security_policy,
-                access_context=access_context,
-            )
-            related_items = [
-                _search_hit_model_fn(item, include_scores=False)
-                for item in related_result.items
-            ]
-            related_diagnostics.append(f"rejected_related:{related_result.rejected_count}")
-        except ValueError as exc:
-            related_diagnostics.append(f"related_refused:{type(exc).__name__}")
-    existing_related = {item.chunk_id for item in related_items}
-    related_items.extend(
-        _search_hit_model_fn(item, include_scores=False)
-        for item in retrieval.native_jira_items
-        if retrieval.related_seed_in_store and item.chunk.id not in existing_related
-    )
-    advice = _search_advice_fn(result, hits, reasoning_available) + ELIGIBILITY_NOTE
+    hits = [_search_hit_model(hit, include_scores=True) for hit in result.hits]
+    related_items = [_search_hit_model(hit, include_scores=False) for hit in run.related_hits]
+    advice = _search_advice(result, hits, reasoning_available) + ELIGIBILITY_NOTE
     evidence = (
-        _search_evidence(result, retrieval.effective_k)
+        _search_evidence(result, run.limit)
         if evidence_enabled and compact is None else None
     )
     if compact is not None:
@@ -987,26 +1087,19 @@ def search_memory(
     if historical is not None:
         advice += HISTORICAL_RECORD_NOTE
 
-    stage_ms, total_ms, budget_exceeded = _cost_surface_fn(retrieval, assembly_started, judge_ms)
+    stage_ms, total_ms, budget_exceeded = run.cost(judge_ms)
     explanation = None
     if explain:
-        explanation = RetrievalExplanation(
-            query_class=route.query_class,
-            routing_profile=route.profile,
-            routing_policy_version=route.policy_version,
-            routing_mode="active" if active_routing else "shadow",
-            matched_rules=route.matched_rules,
-            expansion_mode=route.expansion_mode,
-            candidate_pool_size=result.diagnostics.candidate_pool_size,
-            stage_names=tuple(sorted(result.diagnostics.stage_ms)),
-            selection_reason="compact_evidence" if packing else "retrieval_order_preserved",
+        explanation = run.explanation(
+            result,
+            selection_reason="compact_evidence" if run.packing else "retrieval_order_preserved",
             trust_reason=None if not result.abstained else result.reason,
             abstention_reason=result.reason if result.abstained else None,
             generation_id=result.generation_id or "legacy",
             # Counts only, never corpus text or identifiers; see `memory_audit`.
             details={"memory_audit": memory_audit(result.hits),
-                     **({"textual_packing": packing} if packing else {})},
-        ).as_dict()
+                     **({"textual_packing": run.packing} if run.packing else {})},
+        )
     return SearchResult(
         query=query,
         decision_state=result.decision_state
@@ -1048,7 +1141,7 @@ def search_memory(
         historical=historical,
         explanation=explanation,
         related_items=related_items,
-        related_diagnostics=related_diagnostics,
+        related_diagnostics=run.related_diagnostics,
     )
 
 
@@ -1071,16 +1164,7 @@ def evidence_memory(
     access_context: AccessContext | None = None,
     env: Mapping[str, str] | None = None,
     *,
-    _retrieve_trusted_fn: Callable[..., _Retrieval] = _retrieve_trusted,
-    _evidence_item_model_fn: Callable[[EvidenceItem, set[str]], EvidenceItemModel] = _evidence_item_model,
-    _evidence_advice_fn: Callable[[EvidenceBundle], str] = _evidence_advice,
-    _cost_surface_fn: Callable[
-        [_Retrieval, float, float | None], tuple[dict[str, float], float, bool]
-    ] = _cost_surface,
-    _trusted_evidence_item_model_fn: Callable[[TrustedHit], EvidenceItemModel] = _trusted_evidence_item_model,
-    _evidence_card_model_fn: Callable[[EvidenceCard], EvidenceCardModel] = _evidence_card_model,
-    trusted_related_fn: Callable[..., RelatedEvidenceResult] = trusted_related,
-    register_evidence_cards_fn: Callable[..., object] = register_evidence_cards,
+    retrieve: Callable[..., _Retrieval] | None = None,
 ) -> EvidenceResult:
     """Retrieve, evaluate trust, and return the evidence boundary — WITHOUT calling a generator.
 
@@ -1088,10 +1172,8 @@ def evidence_memory(
     "generator neutral" means here. So the tool stops one step short: it returns the bundle and
     the two rendered messages, and the client runs its own model against them.
 
-    Additive to `search_memory`. Both go through `_retrieve_trusted` and `_cost_surface`, so this
-    path cannot skip the query-length refusal, the `k` clamp, the admission block, the
-    shed-versus-failure accounting or the budget verdict. Explanation and related fields remain
-    opt in and are additive to the existing response shape.
+    Additive to `search_memory`, and run through the same `_run_pipeline`. Explanation and related
+    fields remain opt in and are additive to the existing response shape.
 
     `security_policy` and `access_context` are forwarded to base retrieval and related evidence
     expansion, so related items receive the same source authorization boundary.
@@ -1099,79 +1181,31 @@ def evidence_memory(
     `k=None` (the tool's default) means the client chose no depth: it retrieves
     `DEFAULT_EVIDENCE_K`, and under `RECALL_PAGED_EVIDENCE=on` the profile's paged depth when the
     results come from paged documents (`recall.paged_evidence`). An explicit `k` is never widened.
+
+    `retrieve` runs the retrieval in place of `_retrieve_trusted`, with its arguments; the server
+    passes the federation adapter's.
     """
-    values = dict(runtime_environment() if env is None else env)
-    paged = k is None and paged_evidence_enabled(values)
-    query_aware = query_aware_evidence_enabled(values)
-    # The keyword is passed only when it is on, so a caller-supplied `_retrieve_trusted_fn` (test
-    # doubles) sees exactly the call it saw before this switch existed. Paged depth is single
-    # tenant: `recall_evidence` turns federation off, and the federation adapter would drop it.
-    retrieval = _retrieve_trusted_fn(
-        store,
-        embedder,
-        query,
-        source,
-        DEFAULT_EVIDENCE_K if k is None else k,
-        calibration,
-        policy,
-        security_policy,
-        access_context,
-        env,
-        **({"paged_depth": True} if paged else {}),
-        **_native_jira_request(env),
+    run = _run_pipeline(
+        store, embedder, query, source, k, calibration, policy, include_related,
+        related_relation, related_max_items, security_policy, access_context, env, retrieve,
+        max_items=max_items, evidence_tool=True,
     )
+    retrieval, limit, read_related = run.retrieval, run.limit, run.read_related
+    query_aware = run.query_aware
     result = retrieval.result
     ranked_result = result
-    route = route_query(query)
-    active_routing = routing_mode(values.get("RECALL_ROUTING_MODE", "shadow")) == "active"
-    assembly_started = time.perf_counter()
-    # Clamped against the EFFECTIVE `k` as well as `MAX_SEARCH_K`, because the tool documents
-    # `max_items` as never exceeding `k` and this is the line that has to make that true.
-    #
-    # It previously clamped to `MAX_SEARCH_K` alone. The bundle still came back within `k`, but
-    # only because `build_evidence_bundle` projects hits that retrieval had already bounded — so
-    # the guarantee lived two modules away from the claim, and the comment here named the `min`
-    # as the reason when the `min` was not the reason. `effective_k` is the profile-clamped value,
-    # not the client's argument, so a fast/quality deployment bounds this at `returned_k`, or at
-    # the paged depth when the paged decision widened the request.
-    requested = max_items if max_items is not None else retrieval.effective_k
-    limit = max(1, min(requested, retrieval.effective_k, MAX_SEARCH_K))
-    related_result: RelatedEvidenceResult | None = None
+    related_result = run.related
     related_ids: set[str] = set()
-    related_diagnostics: list[str] = []
-    read_related = partial(
-        trusted_related_fn,
-        store,
-        calibration=calibration,
-        policy=policy,
-        security_policy=security_policy,
-        access_context=access_context,
-    )
-    if (
-        (include_related or (active_routing and route.related_expansion))
-        and result.hits
-        and retrieval.related_seed_in_store
-    ):
-        try:
-            related_result = read_related(
-                result.hits[0].chunk.id, relation=related_relation, max_items=related_max_items
-            )
-            related_ids = {item.chunk.id for item in related_result.items}
-            existing = {hit.chunk.id for hit in result.hits}
-            result = replace(
-                result,
-                hits=result.hits
-                + [hit for hit in related_result.items if hit.chunk.id not in existing],
-            )
-            related_diagnostics.append(f"rejected_related:{related_result.rejected_count}")
-        except ValueError as exc:
-            related_diagnostics.append(f"related_refused:{type(exc).__name__}")
-    compact: EvidenceBundle | None = None
-    packing: dict[str, object] = {}
-    if not (include_related or (active_routing and route.related_expansion)):
-        compact, packing = _packed_evidence(
-            retrieval, limit, values, store, security_policy, access_context
+    related_diagnostics = run.related_diagnostics
+    if related_result is not None:
+        related_ids = {item.chunk.id for item in related_result.items}
+        existing = {hit.chunk.id for hit in result.hits}
+        result = replace(
+            result,
+            hits=result.hits
+            + [hit for hit in related_result.items if hit.chunk.id not in existing],
         )
+    compact = run.compact
     if compact is not None:
         bundle = compact
     elif query_aware:
@@ -1205,26 +1239,19 @@ def evidence_memory(
         result = replace(ranked_result, hits=ranked_result.hits + new_hits)
     else:
         bundle = build_evidence_bundle(result, EvidencePolicy(max_items=limit))
-    judge = resolve_answerability_judge(values)
+    judge = run.judge
     judge_started = time.perf_counter()
     bundle = judged_bundle(bundle, query, judge)
     judge_ms = None if judge is None else (time.perf_counter() - judge_started) * 1000.0
-    register_evidence_cards_fn(bundle.cards, store=store)
+    register_evidence_cards(bundle.cards, store=store)
     system, user = render_evidence_prompt(bundle)
-    items = [_evidence_item_model_fn(item, related_ids) for item in bundle.items]
-    advice = _evidence_advice_fn(bundle) + ELIGIBILITY_NOTE
-    stage_ms, total_ms, budget_exceeded = _cost_surface_fn(retrieval, assembly_started, judge_ms)
+    items = [_evidence_item_model(item, related_ids) for item in bundle.items]
+    advice = _evidence_advice(bundle) + ELIGIBILITY_NOTE
+    stage_ms, total_ms, budget_exceeded = run.cost(judge_ms)
     explanation = None
     if explain:
-        explanation = RetrievalExplanation(
-            query_class=route.query_class,
-            routing_profile=route.profile,
-            routing_policy_version=route.policy_version,
-            routing_mode="active" if active_routing else "shadow",
-            matched_rules=route.matched_rules,
-            expansion_mode=route.expansion_mode,
-            candidate_pool_size=result.diagnostics.candidate_pool_size,
-            stage_names=tuple(sorted(result.diagnostics.stage_ms)),
+        explanation = run.explanation(
+            result,
             selection_reason=(
                 "compact_evidence" if compact is not None
                 else "query_aware_evidence" if query_aware
@@ -1240,7 +1267,7 @@ def evidence_memory(
             # their ordinal neighbours only), so `context.selection_ratio` is the share of that
             # pool the evidence boundary admitted.
             details={
-                **({"textual_packing": packing} if packing else {}),
+                **({"textual_packing": run.packing} if run.packing else {}),
                 "memory_audit": memory_audit(
                     result.hits, context_chunk_ids=[item.chunk_id for item in bundle.items]
                 ),
@@ -1250,16 +1277,7 @@ def evidence_memory(
                     else {}
                 ),
             },
-        ).as_dict()
-    related_items = []
-    if related_result is not None:
-        related_items = [_trusted_evidence_item_model_fn(item) for item in related_result.items]
-    existing_related = {item.chunk_id for item in related_items}
-    related_items.extend(
-        _trusted_evidence_item_model_fn(item)
-        for item in retrieval.native_jira_items
-        if retrieval.related_seed_in_store and item.chunk.id not in existing_related
-    )
+        )
     return EvidenceResult(
         query=query,
         decision_state=bundle.decision_state,
@@ -1284,14 +1302,14 @@ def evidence_memory(
         system_prompt=system,
         user_message=user,
         items=items,
-        cards=[_evidence_card_model_fn(card) for card in bundle.cards],
+        cards=[_evidence_card_model(card) for card in bundle.cards],
         advice=advice,
         stage_ms=stage_ms,
         total_ms=total_ms,
         latency_budget_ms=retrieval.profile.enforced_budget_ms,
         budget_exceeded=budget_exceeded,
         explanation=explanation,
-        related_items=related_items,
+        related_items=[_trusted_evidence_item_model(hit) for hit in run.related_hits],
         related_diagnostics=related_diagnostics,
     )
 
