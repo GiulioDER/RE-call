@@ -47,6 +47,7 @@ from recall.source_conditioning import (
     fill_source_conditioned_spare_slots,
     load_source_conditioning_artifact,
     select_source_conditioned,
+    source_conditioning_mode,
 )
 from recall.store import PgVectorStore
 from recall.trust import trusted_search
@@ -103,13 +104,8 @@ def _source_conditioning_reuse_benchmark_audit_enabled() -> bool:
 def _source_conditioning_shadow_sampled(query: str, env: Mapping[str, str] | None = None) -> bool:
     """Resolve the off by default deterministic source conditioning shadow sample."""
     values = os.environ if env is None else env
-    mode = values.get("RECALL_SOURCE_CONDITIONING_MODE", "off").strip().lower()
-    if mode == "off":
+    if source_conditioning_mode(values) == "off":
         return False
-    if mode != "shadow":
-        raise SourceConditioningArtifactError(
-            "RECALL_SOURCE_CONDITIONING_MODE must be off or shadow"
-        )
     raw_rate = values.get("RECALL_SOURCE_CONDITIONING_SHADOW_SAMPLE_RATE", "0").strip()
     try:
         rate = float(raw_rate)

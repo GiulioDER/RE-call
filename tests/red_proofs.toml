@@ -2301,6 +2301,26 @@ tests = ["tests/test_contract_commands.py::test_map_check_accepts_a_completed_sc
 recorded = "2026-12-01"
 
 [[proof]]
+id = "aml-add-flight-cap-holds-every-queued-body"
+label = "a flight cap three times the bound lets every queued Add decode and hold its body"
+target = "recall_aml/app.py"
+symbol = "create_app"
+find = "flight_slots = asyncio.Semaphore(FLIGHTS_PER_ADD_SLOT * settings.add_concurrency)"
+replace = "flight_slots = asyncio.Semaphore(3 * FLIGHTS_PER_ADD_SLOT * settings.add_concurrency)"
+tests = ["tests/test_aml_add_response_budget.py::test_adds_beyond_the_flight_cap_wait_without_reading_their_body"]
+recorded = "2026-12-02"
+
+[[proof]]
+id = "aml-add-flight-cap-admits-two-live-flights"
+label = "one flight per Add slot leaves the second permitted Add waiting"
+target = "recall_aml/app.py"
+symbol = "create_app"
+find = "flight_slots = asyncio.Semaphore(FLIGHTS_PER_ADD_SLOT * settings.add_concurrency)"
+replace = "flight_slots = asyncio.Semaphore(settings.add_concurrency)"
+tests = ["tests/test_aml_add_response_budget.py::test_adds_beyond_the_flight_cap_wait_without_reading_their_body"]
+recorded = "2026-12-02"
+
+[[proof]]
 id = "prune-throttle-reads-stamp-mtime"
 label = "the cleanup throttle trusts a stamp mtime that runs ahead of time.time() and reruns the cleanup"
 target = "recall_hooks/general_knowledge.py"
@@ -2308,6 +2328,73 @@ symbol = "_prune_state"
 find = "if 0 <= now - float(saved[1]) < PRUNE_INTERVAL_SECONDS:"
 replace = "if 0 <= now - stamp.stat().st_mtime < PRUNE_INTERVAL_SECONDS:"
 tests = ["tests/test_general_knowledge_cca_regressions.py::test_cleanup_throttle_ignores_a_stamp_mtime_ahead_of_the_clock"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "carry-provenance-drops-parent-separability"
+label = "a carried artifact stops recording the parent's separability on either store"
+target = "recall/calibration_v2_bounds.py"
+symbol = "carried_provenance"
+find = '"parent_separability": parent.separability,'
+replace = '# "parent_separability" dropped'
+tests = [
+    "tests/test_lite_carry_forward.py::test_a_carry_records_the_shared_provenance_and_the_bridge",
+    "tests/test_calibration_carry_forward.py::test_carry_forward_records_the_shared_provenance",
+]
+db = true
+recorded = "2026-12-01"
+
+[[proof]]
+id = "carry-query-set-digest-unchecked"
+label = "a lite carry re-scores test questions edited after the fit"
+target = "recall/calibration_v2.py"
+symbol = "stored_query_set"
+find = "    if digest != expected_digest:"
+replace = "    if False:"
+tests = ["tests/test_lite_carry_forward.py::test_edited_test_questions_are_refused_before_rescoring"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "carry-query-set-digest-unchecked-postgres"
+label = "a PostgreSQL carry re-scores labelled questions edited after the fit"
+target = "recall/calibration_v2.py"
+symbol = "stored_query_set"
+find = "    if digest != expected_digest:"
+replace = "    if False:"
+tests = ["tests/test_calibration_carry_forward.py::test_carry_forward_refuses_edited_labelled_questions"]
+expect = "did-not-raise"
+db = true
+recorded = "2026-12-01"
+
+[[proof]]
+id = "calibration-admin-lite-export-not-flagged"
+label = "a lite export through the admin seam is not flagged artifact-only"
+target = "recall/lite/calibration_admin.py"
+symbol = "LiteCalibrationAdmin.export"
+find = '"artifact_only": True}'
+replace = '"artifact_only": False}'
+tests = ["tests/test_lite_cli_calibration.py::test_c3_export_writes_the_artifact_alone"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "calibration-admin-lite-status-misrouted"
+label = "the admin seam hands a lite store to the PostgreSQL adapter"
+target = "recall/calibration_admin.py"
+symbol = "calibration_admin_for"
+find = "    if isinstance(store, LiteStore):"
+replace = "    if False:"
+tests = ["tests/test_lite_mcp.py::test_index_calibrates_then_strict_search_answers"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "calibration-admin-status-drops-certificate"
+label = "PostgreSQL calibration status stops reporting the near-miss certificate"
+target = "recall/calibration_admin.py"
+symbol = "PostgresCalibrationAdmin.status"
+find = '            **(_near_miss_status(repository, str(record["calibration_id"])) if record else {}),'
+replace = "            **({}),"
+tests = ["tests/test_near_miss_certificate.py::test_m4_status_reports_the_serving_calibrations_certificate_only"]
+db = true
 recorded = "2026-12-01"
 
 [[proof]]
@@ -2962,4 +3049,154 @@ symbol = "_snapshot_fingerprint"
 find = 'file_digest(file, "sha256").digest() if part == wal'
 replace = 'b"" if part == wal'
 tests = ["tests/test_caller_model_tools.py::test_a_write_that_keeps_size_and_mtime_is_refused[wal]"]
+recorded = "2026-12-02"
+
+[[proof]]
+id = "routing-mode-startup-parses-itself"
+label = "startup validation parses RECALL_ROUTING_MODE with its own lower() check instead of the search path's parser"
+target = "recall_mcp/settings.py"
+symbol = "_validate_runtime_options"
+find = '    configured_routing_mode(source)'
+replace = '    if source.get("RECALL_ROUTING_MODE", "shadow").strip().lower() not in {"shadow", "active"}: raise ValueError("RECALL_ROUTING_MODE must be shadow or active")'
+tests = [
+    "tests/test_settings_parsed_once.py::test_routing_mode_startup_and_the_search_path_agree[long-s]",
+    "tests/test_settings_parsed_once.py::test_only_the_parser_reads_the_variable[RECALL_ROUTING_MODE]",
+]
+recorded = "2026-12-01"
+[[proof]]
+id = "routing-mode-search-path-parses-itself"
+label = "the search path reads RECALL_ROUTING_MODE itself and accepts a value startup refuses"
+target = "recall_mcp/retrieval.py"
+symbol = "startup_retrieval_profile"
+find = '    selected_routing_mode = configured_routing_mode(values)'
+replace = '    selected_routing_mode = values.get("RECALL_ROUTING_MODE", "shadow").strip().casefold()'
+tests = [
+    "tests/test_settings_parsed_once.py::test_routing_mode_startup_and_the_search_path_agree[empty]",
+    "tests/test_settings_parsed_once.py::test_routing_mode_startup_and_the_search_path_agree[bogus]",
+    "tests/test_settings_parsed_once.py::test_only_the_parser_reads_the_variable[RECALL_ROUTING_MODE]",
+]
+recorded = "2026-12-01"
+[[proof]]
+id = "source-conditioning-startup-parses-itself"
+label = "startup validation parses RECALL_SOURCE_CONDITIONING_MODE with its own check"
+target = "recall_mcp/settings.py"
+symbol = "_validate_runtime_options"
+find = '    source_conditioning_mode(source)'
+replace = '    if source.get("RECALL_SOURCE_CONDITIONING_MODE", "off").strip().lower() not in {"off", "shadow"}: raise ValueError("RECALL_SOURCE_CONDITIONING_MODE must be off or shadow")'
+tests = [
+    "tests/test_settings_parsed_once.py::test_only_the_parser_reads_the_variable[RECALL_SOURCE_CONDITIONING_MODE]",
+]
+recorded = "2026-12-01"
+[[proof]]
+id = "source-conditioning-sampler-parses-itself"
+label = "the shadow sampler reads RECALL_SOURCE_CONDITIONING_MODE itself and samples on a value startup refuses"
+target = "recall_mcp/reasoning_diagnostics.py"
+symbol = "_source_conditioning_shadow_sampled"
+find = '    if source_conditioning_mode(values) == "off":'
+replace = '    if values.get("RECALL_SOURCE_CONDITIONING_MODE", "off").strip() == "off":'
+tests = [
+    "tests/test_settings_parsed_once.py::test_source_conditioning_mode_startup_and_the_shadow_sampler_agree[empty]",
+    "tests/test_settings_parsed_once.py::test_source_conditioning_mode_startup_and_the_shadow_sampler_agree[active]",
+    "tests/test_settings_parsed_once.py::test_source_conditioning_mode_startup_and_the_shadow_sampler_agree[long-s]",
+    "tests/test_settings_parsed_once.py::test_only_the_parser_reads_the_variable[RECALL_SOURCE_CONDITIONING_MODE]",
+]
+recorded = "2026-12-01"
+[[proof]]
+id = "source-conditioning-engine-parses-itself"
+label = "the reasoning engine reads RECALL_SOURCE_CONDITIONING_MODE itself"
+target = "recall_mcp/reasoning_engine.py"
+symbol = "_execute_reasoning_query"
+find = '                shadow_requested = source_conditioning_mode(shadow_values) == "shadow"'
+replace = '                shadow_requested = shadow_values.get("RECALL_SOURCE_CONDITIONING_MODE", "off").strip().lower() != "off"'
+tests = [
+    "tests/test_settings_parsed_once.py::test_only_the_parser_reads_the_variable[RECALL_SOURCE_CONDITIONING_MODE]",
+]
+recorded = "2026-12-01"
+[[proof]]
+id = "when-missing-startup-parses-itself"
+label = "startup validation parses RECALL_ATOMIC_RESCUE_WHEN_MISSING with its own check"
+target = "recall_mcp/settings.py"
+symbol = "_validate_runtime_options"
+find = '    atomic_rescue_when_missing(source)'
+replace = '    if source.get("RECALL_ATOMIC_RESCUE_WHEN_MISSING", "refuse").strip().lower() not in {"refuse", "skip"}: raise ValueError("RECALL_ATOMIC_RESCUE_WHEN_MISSING must be refuse or skip")'
+tests = [
+    "tests/test_settings_parsed_once.py::test_only_the_parser_reads_the_variable[RECALL_ATOMIC_RESCUE_WHEN_MISSING]",
+]
+recorded = "2026-12-01"
+[[proof]]
+id = "when-missing-search-gate-parses-itself"
+label = "the search gate reads RECALL_ATOMIC_RESCUE_WHEN_MISSING itself"
+target = "recall/trust.py"
+symbol = "_trusted_search"
+find = '    when_missing = atomic_rescue_when_missing(environment_source)'
+replace = '    when_missing = environment_source.get("RECALL_ATOMIC_RESCUE_WHEN_MISSING", "refuse").strip().lower()'
+tests = [
+    "tests/test_settings_parsed_once.py::test_only_the_parser_reads_the_variable[RECALL_ATOMIC_RESCUE_WHEN_MISSING]",
+]
+recorded = "2026-12-01"
+[[proof]]
+id = "when-missing-warning-parses-itself"
+label = "the multi-tenant startup warning reads RECALL_ATOMIC_RESCUE_WHEN_MISSING itself and passes a misspelling silently"
+target = "recall_mcp/server_lifespan.py"
+symbol = "_rescue_skip_warning"
+find = 'atomic_rescue_when_missing(env) != "skip"'
+replace = 'str(env.get("RECALL_ATOMIC_RESCUE_WHEN_MISSING", "")).strip().lower() != "skip"'
+tests = [
+    "tests/test_settings_parsed_once.py::test_when_missing_startup_and_the_startup_warning_agree[empty]",
+    "tests/test_settings_parsed_once.py::test_when_missing_startup_and_the_startup_warning_agree[skp]",
+    "tests/test_settings_parsed_once.py::test_only_the_parser_reads_the_variable[RECALL_ATOMIC_RESCUE_WHEN_MISSING]",
+]
+recorded = "2026-12-01"
+[[proof]]
+id = "when-missing-publish-report-parses-itself"
+label = "the publish report reads a misspelled RECALL_ATOMIC_RESCUE_WHEN_MISSING as refuse"
+target = "recall/generation_rescue.py"
+symbol = "after_publish"
+find = '            skip = atomic_rescue_when_missing(values) == "skip"'
+replace = '            skip = values.get("RECALL_ATOMIC_RESCUE_WHEN_MISSING", "refuse").strip().lower() == "skip"'
+tests = [
+    "tests/test_settings_parsed_once.py::test_when_missing_startup_and_the_publish_report_agree[empty]",
+    "tests/test_settings_parsed_once.py::test_when_missing_startup_and_the_publish_report_agree[skp]",
+    "tests/test_settings_parsed_once.py::test_only_the_parser_reads_the_variable[RECALL_ATOMIC_RESCUE_WHEN_MISSING]",
+]
+recorded = "2026-12-01"
+[[proof]]
+id = "when-missing-rescue-builder-parses-itself"
+label = "the server's rescue builder reads RECALL_ATOMIC_RESCUE_WHEN_MISSING itself"
+target = "recall_mcp/rescue_builder.py"
+symbol = "RescueBuilder.from_env"
+find = 'atomic_rescue_when_missing(tenant_retrieval_environment(env, store.tenant)) != "skip"'
+replace = 'tenant_retrieval_environment(env, store.tenant).get("RECALL_ATOMIC_RESCUE_WHEN_MISSING", "refuse").strip().lower() != "skip"'
+tests = [
+    "tests/test_settings_parsed_once.py::test_only_the_parser_reads_the_variable[RECALL_ATOMIC_RESCUE_WHEN_MISSING]",
+]
+recorded = "2026-12-01"
+[[proof]]
+id = "when-missing-wizard-parses-itself"
+label = "the setup wizard reads RECALL_ATOMIC_RESCUE_WHEN_MISSING itself when registering servers"
+target = "recall/wizard/headless.py"
+symbol = "_with_rescue"
+find = '    when_missing = atomic_rescue_when_missing(atomic_env)'
+replace = '    when_missing = atomic_env.get(WHEN_MISSING_ENV, "refuse").lower()'
+tests = [
+    "tests/test_settings_parsed_once.py::test_only_the_parser_reads_the_variable[RECALL_ATOMIC_RESCUE_WHEN_MISSING]",
+]
+recorded = "2026-12-01"
+[[proof]]
+id = "publish-warning-retains-invalid-policy"
+label = "an invalid rescue policy escapes the post-publication rebuild warning"
+target = "recall/generation_rescue.py"
+symbol = "after_publish"
+find = '        except AtomicRescueArtifactError as policy_error:'
+replace = '        except KeyError as policy_error:'
+tests = ["tests/test_settings_parsed_once.py::test_when_missing_startup_and_the_publish_report_agree[skp]"]
+recorded = "2026-12-02"
+[[proof]]
+id = "wizard-shares-the-rescue-policy-default"
+label = "the wizard writes an independent fallback for the launcher"
+target = "recall/wizard/headless.py"
+symbol = "_with_rescue"
+find = '        block.env[WHEN_MISSING_ENV] = when_missing'
+replace = '        block.env[WHEN_MISSING_ENV] = atomic_env.get(WHEN_MISSING_ENV, "refuse")'
+tests = ["tests/test_generation_rescue.py::test_wizard_writes_the_shared_rescue_policy_default"]
 recorded = "2026-12-02"

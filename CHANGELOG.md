@@ -65,6 +65,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version
 
 ### Changed
 
+* `recall calibration list`, `show` and `export`, and `recall_calibration_status`, reach either
+  store through one interface (`recall.calibration_admin`) instead of each caller checking which
+  store it holds. Their output on both stores is unchanged. Carry-forward on both stores now builds
+  its provenance record and checks its stored labelled questions with one shared function each,
+  so a key or a check added to one store can no longer be missed by the other; each store keeps its
+  own drift rule and its own refusal messages. The adapter factory type accepts both store types.
+  The adapter docs describe the SQLite schema initialization that can occur when inspecting an
+  existing Lite store.
+
 * `recall_search` and `recall_evidence` call the same retrieval pipeline. Each request runs it with
   the tool's settings for routing, related expansion, compact packing and response-time judging.
   Their response schemas are unchanged. Python callers can pass `retrieve` to
@@ -138,6 +147,23 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version
   accepted the connection and never answered blocked startup without bound. A cold cache now
   refuses startup at once with an error naming `TIKTOKEN_CACHE_DIR`; prewarm that directory as
   `docs/PRODUCTION.md` describes.
+
+* `RECALL_ROUTING_MODE`, `RECALL_SOURCE_CONDITIONING_MODE` and `RECALL_ATOMIC_RESCUE_WHEN_MISSING`
+  each have one parser, which MCP startup validation and every reader call, so a value is read the
+  same way by the server, the library, the CLI and the setup wizard. Before, each reader parsed the
+  value itself, and they disagreed:
+  - When the CLI publishes a calibration and the rescue rebuild fails, the warning includes the
+    rebuild error and retry command. If `RECALL_ATOMIC_RESCUE_WHEN_MISSING` is invalid, the warning
+    also includes the configuration error.
+  - A library caller with a bad `RECALL_ROUTING_MODE` got "routing mode must be shadow or active";
+    it now gets the server's "RECALL_ROUTING_MODE must be shadow or active". Startup now
+    case-folds the value as the search path always did.
+  - The setup wizard refuses a bad `RECALL_ATOMIC_RESCUE_WHEN_MISSING` with the server's message,
+    which no longer quotes the value.
+  - For a bad `RECALL_SOURCE_CONDITIONING_MODE` or `RECALL_ATOMIC_RESCUE_WHEN_MISSING`, the
+    dashboard's configuration report (`python -m recall_mcp.config_report`) names the refusal's
+    type as `SourceConditioningArtifactError` or
+    `AtomicRescueArtifactError` (both still `ValueError`s), the type the request path raised.
 
 ## [0.17.0] (2026-11-29)
 

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import re
+from collections.abc import Mapping
 from typing import Literal
 
 QueryClass = Literal[
@@ -317,8 +318,17 @@ def routing_mode(value: str | None = None) -> RoutingMode:
     """Resolve the opt in routing mode without changing the default serving behavior."""
     selected = (value if value is not None else "shadow").strip().casefold()
     if selected not in {"shadow", "active"}:
-        raise ValueError("routing mode must be shadow or active")
+        raise ValueError("RECALL_ROUTING_MODE must be shadow or active")
     return selected  # type: ignore[return-value]
+
+
+def configured_routing_mode(source: Mapping[str, str]) -> RoutingMode:
+    """Parse `RECALL_ROUTING_MODE` from `source`; unset means shadow, else shadow or active.
+
+    The one parser: MCP startup validation (`recall_mcp.settings`) and every search path call it,
+    so a value the server starts with is read the same way by every request.
+    """
+    return routing_mode(source.get("RECALL_ROUTING_MODE"))
 
 
 __all__ = [
@@ -340,5 +350,6 @@ __all__ = [
     "RoutingProfile",
     "classify_query",
     "route_query",
+    "configured_routing_mode",
     "routing_mode",
 ]

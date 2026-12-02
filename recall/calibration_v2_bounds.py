@@ -121,6 +121,10 @@ class InheritedThresholdVerdict:
     reason: str
     #: What a fresh fit on these scores would choose. Diagnostic only: it reaches nothing.
     refit_threshold: float
+    #: The fresh separability and its interval. Always measured: the judge refuses a set without
+    #: both classes, so a verdict never carries a separability it could not compute.
+    separability: float
+    separability_ci: tuple[float, float]
 
 
 def judge_inherited_threshold(
@@ -146,7 +150,8 @@ def judge_inherited_threshold(
         n_answerable=len(answerable),
         n_unanswerable=len(unanswerable),
     )
-    if runtime.separability is None or runtime.separability_ci is None:
+    measured, interval = runtime.separability, runtime.separability_ci
+    if measured is None or interval is None:
         raise CalibrationBindingError("both labelled classes are required for carry-forward")
     errors = threshold_error_rates(answerable, unanswerable, parent.threshold)
     within_error = within_error_bound(errors, max_error)
@@ -162,7 +167,40 @@ def judge_inherited_threshold(
             f"and only the boundary has moved; recalibrate to place it again."
         )
     refit = from_samples(parent.runtime.embedder, list(answerable), list(unanswerable))
-    return InheritedThresholdVerdict(runtime, errors, certified, reason, refit.threshold)
+    return InheritedThresholdVerdict(runtime, errors, certified, reason, refit.threshold, measured, interval)
+
+
+def carried_provenance(
+    parent: CalibrationArtifactV2,
+    verdict: InheritedThresholdVerdict,
+    delta: Mapping[str, Any],
+    *,
+    cumulative_corpus_delta: float,
+    max_corpus_delta: float,
+    max_error: float,
+) -> dict[str, Any]:
+    """The provenance every carried artifact records, whichever store carried it.
+
+    It goes inside the artifact's checksum, so it cannot be edited away afterwards, and
+    `calibration list` reads it to say which thresholds anyone actually measured. A store adds
+    only the keys of its own drift policy; see `docs/CALIBRATION.md`. The two stores read
+    `cumulative_corpus_delta` differently on purpose: PostgreSQL sums it over a chain of carries,
+    and a lite store, which never carries a carried calibration, measures it from the fit.
+    """
+    return {
+        "parent_calibration_id": parent.calibration_id,
+        "parent_generation_id": parent.generation_id,
+        "parent_corpus_fingerprint": parent.corpus_fingerprint,
+        "parent_separability": parent.separability,
+        "inherited_threshold": parent.threshold,
+        "inherited_scale": parent.scale,
+        "refit_threshold": verdict.refit_threshold,
+        "max_corpus_delta": max_corpus_delta,
+        "max_carry_forward_error": max_error,
+        **verdict.errors,
+        **delta,
+        "cumulative_corpus_delta": cumulative_corpus_delta,
+    }
 
 
 def _cumulative_corpus_delta(carry_forward: Mapping[str, Any] | None) -> float:

@@ -71,7 +71,7 @@ from recall.security_policy import (
     AccessContext,
     SourceSecurityPolicy,
 )
-from recall.source_conditioning import SourceConditioningArtifactError
+from recall.source_conditioning import SourceConditioningArtifactError, source_conditioning_mode
 from recall.store import PgVectorStore
 from recall.trust_policy import (
     TrustPolicy,
@@ -276,12 +276,15 @@ def _execute_reasoning_query(
                 .lower()
             )
             benchmark_pin = truthy(shadow_values.get("RECALL_BENCHMARK_PIN"))
-            shadow_mode = (
-                shadow_values.get("RECALL_SOURCE_CONDITIONING_MODE", "off").strip().lower()
-            )
             shadow_sampled = False
             shadow_configuration_error = False
-            if performance is not None and shadow_mode != "off":
+            try:
+                shadow_requested = source_conditioning_mode(shadow_values) == "shadow"
+            except SourceConditioningArtifactError:
+                # Any value but off asks for the shadow, so a refused one is reported as its
+                # configuration error rather than read as off.
+                shadow_requested = shadow_configuration_error = True
+            if performance is not None and shadow_requested and not shadow_configuration_error:
                 try:
                     shadow_sampled = _source_conditioning_shadow_sampled(query, shadow_values)
                 except SourceConditioningArtifactError:
@@ -296,7 +299,7 @@ def _execute_reasoning_query(
                     atomic_configuration_error = True
             capture_source_trace = (
                 performance is not None
-                and shadow_mode != "off"
+                and shadow_requested
                 and not shadow_configuration_error
                 and shadow_sampled
                 and security_policy is None
@@ -406,7 +409,7 @@ def _execute_reasoning_query(
                         )
                     )
                 performance.set("source_admission_benchmark_audit", source_admission_audit)
-            if performance is not None and shadow_mode != "off":
+            if performance is not None and shadow_requested:
                 if shadow_configuration_error:
                     performance.set(
                         "source_conditioning_shadow",
