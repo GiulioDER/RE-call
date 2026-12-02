@@ -439,49 +439,50 @@ def test_shutdown_reports_the_adds_it_could_not_wait_for(monkeypatch, caplog) ->
 
 
 def test_adds_beyond_the_flight_cap_wait_without_reading_their_body(monkeypatch) -> None:
-    """FIX-B: every queued Add held its decoded body (up to 44 MiB) while it waited for a slot,
-    where the old path had not read it yet; 40 pending Adds held 40 bodies. At most twice the Add
-    concurrency are now decoded and held at once; the rest wait unread and are answered pending.
+    """Two live Add flights fill the cap for one Add slot. Later requests wait unread.
 
-    The bound is on bodies alive when each is decoded, not on decodes over the run: an admitted
-    Add whose preflight outlives the budget answers pending and gives its slot back (BUG-001,
-    #1042), so a queued Add may then decode one more (CI run 46772157037: three decodes, two
-    flights). Red proof: ``red_proofs.toml#aml-add-flight-cap-holds-every-queued-body``.
+    Proofs: ``red_proofs.toml#aml-add-flight-cap-holds-every-queued-body``
+    and ``red_proofs.toml#aml-add-flight-cap-admits-two-live-flights``.
     """
-    import gc
-    import weakref
-
     import recall_aml.app as app_module
 
-    decoded: list[weakref.ref[Any]] = []
-    held: list[int] = []
-    real_parse = app_module._parse
+    body_reads = 0
+    flights: set[asyncio.Task[AddResponse]] = set()
+    read_body = app_module._body
+    wait_for_flight = app_module.within
 
-    async def counting_parse(request: Any, model: Any) -> Any:
-        result = await real_parse(request, model)
-        decoded.append(weakref.ref(result))
-        gc.collect()
-        held.append(sum(ref() is not None for ref in decoded))
-        return result
+    async def record_body(request: Any) -> bytes:
+        nonlocal body_reads
+        body_reads += 1
+        return await read_body(request)
 
-    monkeypatch.setattr(app_module, "_parse", counting_parse)
-    repository = ReceiptRepository()
-    compiler = GatedCompiler()
-    service = _service(repository, compiler)
+    async def record_flight(task: asyncio.Task[AddResponse], seconds: float) -> AddResponse | None:
+        flights.add(task)
+        return await wait_for_flight(task, seconds)
+
+    async def hold_add(*_args: Any, **_kwargs: Any) -> AddResponse:
+        return await asyncio.Future[AddResponse]()
+
+    service = _service(ReceiptRepository(), GatedCompiler())
+    monkeypatch.setattr(service, "add", hold_add)
+    monkeypatch.setattr(app_module, "_body", record_body)
+    monkeypatch.setattr(app_module, "within", record_flight)
+    timeout = asyncio.timeout
+    monkeypatch.setattr(app_module.asyncio, "timeout", lambda _: timeout(None))
 
     async def scenario() -> list[httpx.Response]:
         async with _client_for(_app(service, slots=1)) as client:
-            try:
-                return list(
-                    await asyncio.gather(*(_add(client, f"r{index}", f"u{index}") for index in range(6)))
-                )
-            finally:
-                compiler.gate.set()
+            admitted = await asyncio.gather(_add(client, "r0", "u0"), _add(client, "r1", "u1"))
+            assert len(flights) == 2, "expected two admitted Add flights"
+            assert all(not flight.done() for flight in flights)
 
-    responses = asyncio.run(scenario())
+            queued = await asyncio.gather(
+                *(_add(client, f"r{index}", f"u{index}") for index in range(2, 6))
+            )
+            assert body_reads == 2, "queued Adds read their bodies while both flights were held"
+            return [*admitted, *queued]
 
-    assert all(_pending(response) for response in responses)
-    assert held and max(held) <= 2, held
+    assert all(_pending(response) for response in asyncio.run(scenario()))
 
 
 def test_a_joined_resend_does_not_keep_its_own_copy_of_the_add(monkeypatch) -> None:
