@@ -13,6 +13,18 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version
 
 ### Added
 
+* An optional repair-rule shadow observer finds explicit rules in trusted candidates
+  before evidence packing and records source offsets for one configured tenant.
+
+* `RECALL_ANSWERABILITY_JUDGE_MODE=gate`, off by default, lets the answerability judge withhold an
+  answer as well as admit one. It admits as `admit` does, and it also judges top hits the calibrated
+  threshold passed: when the judge says they do not state the answer, each of them gets the new
+  verdict `not_stated`, and a result left with no `ok` hit abstains. A judge fault (`failed`,
+  `unparsed`) withholds nothing. On one code tenant the stock gate answered 86 of 118 questions about
+  the codebase whose answer it does not hold; the judge said not stated on 79 of them, and on 13 of
+  105 gold questions answered with a gold hit, where two blind auditors found the answer unstated in
+  all 13. It needs `RECALL_ANSWERABILITY_JUDGE=1` and sends the top hits to OpenRouter on every
+  trusted retrieval with an `ok` or `low_confidence` top hit.
 * With the answerability judge on, a `not_stated` verdict on evidence the calibrated threshold
   passed is logged at INFO on the `recall.answerability` logger: the generation, a SHA-256 of the
   query, and each judged hit's chunk id, confidence and verdict, never the query or chunk text.
@@ -65,6 +77,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version
   force.
 
 ### Fixed
+
+* On Lite stores, `recall index` prints calibration and stated-facts results before building the
+  atomic rescue artifact, so those results are visible if the build is interrupted. An unchanged
+  refresh resolves the rescue root once, and forced refreshes skip the preflight state read.
 
 * The general knowledge hook's hourly state cleanup runs once per hour on Windows too. Its
   throttle compared `time.time()` with the stamp file's mtime, which with Python 3.12 on Windows
@@ -270,6 +286,10 @@ memo surface on PostgreSQL.
 
 ### Changed
 
+* For Lite stores, `recall lite refresh`, `recall setup`, `recall index` and `recall_index` share
+  calibration, stated-facts reconciliation and atomic rescue upkeep through `recall.lite.upkeep`.
+  Refresh also checks and rebuilds the semantic graph as needed. CLI indexing and refresh can ask
+  upkeep to save the embedder spec. Setup saves its embedder spec after its refresh succeeds.
 * `query_support` gains `method` and `model` and the statuses `stated`, `not_stated`, `failed`
   and `unparsed`. With the answerability judge off it is `not_checked` with `method` and `model`
   null, as before. A judged verdict is kept only on the exact passages it judged: a result or

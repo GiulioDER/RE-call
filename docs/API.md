@@ -75,7 +75,7 @@ removal.
 | `recall lite` | The one-file local store (`recall setup --lite`). `refresh` indexes what changed in the memo folder under the store's write lane and recalibrates; `--check` reports what a refresh would find and writes nothing. The MCP server runs the same refresh on its own when `RECALL_INDEX_ROOT` names the folder: at start, and before a search at most every `RECALL_LITE_REFRESH_INTERVAL` seconds (30), waiting up to `RECALL_LITE_REFRESH_WAIT` (3); `RECALL_LITE_AUTO_REFRESH=0` turns it off. |
 | `recall generation` | Immutable generation lifecycle (`build`, `validate`, `promote`, `abandon`, `rollback`, `list`, `gc`, `hold` and `release`: keep one generation from `gc` until it is released, with a recorded reason; `stated-facts`: record the facts a generation's memos state, the active one by default; `rescue`: build the atomic rescue artifact a generation serves with, the active one by default, which `promote` and `rollback` do themselves under an active rescue). |
 | `recall graph` | Inspect (`status`) or rebuild (`rebuild`) the deterministic Evidence Graph V1 without changing chunks or generation identity. On PostgreSQL `rebuild` takes `--generation`; on a lite store the graph belongs to the file's one corpus, so `--generation` is optional (see [LITE.md](LITE.md#see-how-memos-link)). `compile` builds the opt-in LLM-compiled graph (`RECALL_COMPILED_GRAPH_*`, off by default) for the corpus in force: `--dry-run` prices it and sends nothing, `--force` clears a backoff left by a credit or provider stop, `--retry-rejected` sends cached refusals again. |
-| `recall index` | Index a folder of supported documents or code. |
+| `recall index` | Index a folder of supported documents or code. For a Lite store, prints calibration and stated-facts results as they become available before building the atomic rescue artifact. |
 | `recall forget` | Permanently erase indexed sources; the right-to-erasure path. Facts whose only evidence they were are retracted, and the values the sources supplied are erased from the fact ledger and the evidence cards (rewritten in place under fresh ids); the replay receipts naming them are deleted. `--vacuum` also compacts a lite file. |
 | `recall withdraw` | Erase indexed sources that were a mistake, as `recall forget` does (fact values included), and give back what they superseded: their `supersedes:` claims become void and the chain is spliced; facts whose only evidence they were are withdrawn, which also undoes the supersessions those facts made. Previews by default, `--yes` to act; served on a lite DSN. |
 | `recall search` | Query an indexed corpus through the trust layer. |
@@ -628,7 +628,11 @@ The one exception is opt-in: with `RECALL_ANSWERABILITY_JUDGE_MODE=admit`, a `st
 retrieval's top hits turns each of them the calibrated threshold alone refused (`low_confidence`)
 into `ok`, so search, evidence and the reasoning query can answer from it. Such a hit keeps its
 calibrated `confidence` below 0.5, and `query_support` reports the verdict on the hits judged. No
-other verdict changes, and a result that is not `trusted` is never judged. See `docs/ENVIRONMENT.md`.
+other verdict changes, and a result that is not `trusted` is never judged. With
+`RECALL_ANSWERABILITY_JUDGE_MODE=gate` it admits the same way and also withholds: a `not_stated`
+verdict on top hits the threshold passed gives each of them the verdict `not_stated`, and a result
+left with no `ok` hit abstains with the judge's reason. A `failed` or `unparsed` verdict changes
+nothing. See `docs/ENVIRONMENT.md`.
 `validate_answer` still checks structure and citation identity only.
 
 `calibration_coverage` contains the selected `calibration_id`, a `status`, a `method` and a
