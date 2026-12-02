@@ -65,6 +65,16 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version
 
 ### Changed
 
+* `recall/generation_lifecycle.py` centralizes generation states, input state guards and the
+  retention rules for garbage collection and atomic rescue pruning. The SQL writes apply the
+  transitions described in `docs/GENERATIONS.md`, which now includes rollback and abandon.
+  `GenerationState` is importable from `recall/generation_lifecycle`, `recall` and `recall.lineage`.
+  The lifecycle tests compare declared destinations with the SQL in each original method body,
+  including during mutation testing.
+
+* Atomic rescue pruning updates its deletion set in place when applying collected and protected
+  generation IDs.
+
 * Promotion owns its atomic rescue precondition. Under an active rescue with
   `RECALL_ATOMIC_RESCUE_WHEN_MISSING=refuse`, a certified `GenerationManager.promote` or `rollback`
   refuses a generation whose artifact is missing, checked inside the promotion transaction, so
@@ -81,6 +91,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version
   when the tenant's rescue is off.
 
 ### Fixed
+
+* Garbage collection and atomic rescue pruning rank retirements by absolute time across daylight
+  saving time changes.
 
 * On Lite stores, `recall index` prints calibration and stated-facts results before building the
   atomic rescue artifact, so those results are visible if the build is interrupted. An unchanged

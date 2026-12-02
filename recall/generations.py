@@ -38,11 +38,22 @@ from recall.embeddings import (
     embedding_profile,
     embedding_profile_id,
 )
-from recall.generation_store import (
-    FTS_STEMMER_PROBE,
-    FTS_STEMMER_PROBE_SQL,
+from recall.generation_lifecycle import (
+    ABANDON,
+    BUILD,
+    DEFAULT_RETAIN_PREVIOUS,
+    DEFAULT_RETENTION_DAYS,
+    FAIL,
+    MARK_VALIDATING,
+    PROMOTE,
     READABLE_GENERATION_STATES,
+    REBUILD_GRAPH,
+    ROLLBACK,
+    VALIDATE,
+    GenerationState,
+    collectable,
 )
+from recall.generation_store import FTS_STEMMER_PROBE, FTS_STEMMER_PROBE_SQL
 from recall.generation_types import (  # noqa: F401  # re-exported: public names of this module
     BuildStats,
     ConcurrentIngest,
@@ -70,7 +81,6 @@ from recall.frontmatter import (  # noqa: F401  # with_provenance re-exported
     with_provenance,
 )
 from recall.lineage import (
-    GenerationState,
     IndexManifestV1,
     PipelineIdentity,
     canonical_json,
@@ -106,8 +116,6 @@ COMPILED_GRAPH_BUILT_EVENT = "compiled_graph_built"
 GENERATION_HOLD_EVENT = "generation_hold"
 GENERATION_HOLD_RELEASED_EVENT = "generation_hold_released"
 
-DEFAULT_RETENTION_DAYS = 7
-DEFAULT_RETAIN_PREVIOUS = 2
 TEMPORARY_STORAGE_MULTIPLIER = 2.2
 DEFAULT_TABLE_MAX_CHARS = 800
 DEFAULT_TABLE_OVERLAP = 80
@@ -1375,10 +1383,8 @@ class GenerationManager:
         """Move the generation from building to validating, recording what the build wrote."""
         with self._connect() as conn, conn.transaction():
             current = self._require_generation(conn, generation_id, lock=True)
-            if current.state != GenerationState.BUILDING:
-                raise InvalidGenerationTransition(
-                    f"generation changed to {current.state.value} during build"
-                )
+            if (refusal := MARK_VALIDATING.refused(current.state)) is not None:
+                raise InvalidGenerationTransition(refusal)
             if (
                 expected_corpus_fingerprint is not None
                 and current.corpus_fingerprint != expected_corpus_fingerprint
@@ -1442,10 +1448,8 @@ class GenerationManager:
             cache = open_default_cache()
             with self._connect() as conn:
                 record = self._require_generation(conn, generation_id)
-                if record.state != GenerationState.BUILDING:
-                    raise _StepPrecondition(
-                        f"build requires building state, found {record.state.value}"
-                    )
+                if (refusal := BUILD.refused(record.state)) is not None:
+                    raise _StepPrecondition(refusal)
                 manifest, pipeline = self._load_identity(conn, generation_id)
                 grouped_passages = callable(getattr(embedder, "embed_document_groups", None))
                 tombstones = (
@@ -1829,15 +1833,8 @@ class GenerationManager:
     def fail(self, generation_id: str, reason: str) -> None:
         with self._connect() as conn, conn.transaction():
             current = self._require_generation(conn, generation_id, lock=True)
-            if current.state in {
-                GenerationState.ACTIVE,
-                GenerationState.RETIRED,
-                GenerationState.READY,
-                GenerationState.LEGACY_UNVERIFIED,
-            }:
-                raise InvalidGenerationTransition(
-                    f"cannot fail generation in {current.state.value} state"
-                )
+            if (refusal := FAIL.refused(current.state)) is not None:
+                raise InvalidGenerationTransition(refusal)
             conn.execute(
                 "UPDATE recall_generations SET state = 'failed', failure_reason = %s "
                 "WHERE tenant_id = %s AND generation_id = %s",
@@ -1855,10 +1852,8 @@ class GenerationManager:
         with self._connect() as conn, conn.transaction():
             state = self._lock_tenant_state(conn)
             current = self._require_generation(conn, generation_id, lock=True)
-            if current.state != GenerationState.READY:
-                raise InvalidGenerationTransition(
-                    f"abandon requires ready state, found {current.state.value}"
-                )
+            if (refusal := ABANDON.refused(current.state)) is not None:
+                raise InvalidGenerationTransition(refusal)
             if generation_id in {str(item) for item in (state or ()) if item}:
                 raise InvalidGenerationTransition(
                     f"cannot abandon protected generation {generation_id!r}"
@@ -1983,10 +1978,8 @@ class GenerationManager:
     def _validate(self, generation_id: str) -> ValidationResult:
         with self._connect() as conn, conn.transaction():
             current = self._require_generation(conn, generation_id, lock=True)
-            if current.state != GenerationState.VALIDATING:
-                raise _StepPrecondition(
-                    f"validate requires validating state, found {current.state.value}"
-                )
+            if (refusal := VALIDATE.refused(current.state)) is not None:
+                raise _StepPrecondition(refusal)
             row = conn.execute(
                 "SELECT manifest, validation_summary FROM recall_generations "
                 "WHERE tenant_id = %s AND generation_id = %s",
@@ -2111,10 +2104,8 @@ class GenerationManager:
                     "legacy_unverified generations have no v1 chunk projection; rebuild the "
                     "generation before building its semantic graph"
                 )
-            if current.state in {GenerationState.BUILDING, GenerationState.VALIDATING}:
-                raise InvalidGenerationTransition(
-                    f"graph rebuild requires a stable generation, found {current.state.value}"
-                )
+            if (refusal := REBUILD_GRAPH.refused(current.state)) is not None:
+                raise InvalidGenerationTransition(refusal)
             graph_chunks = self._generation_chunks(conn, generation_id)
             graph_started = time.perf_counter()
             try:
@@ -2176,10 +2167,8 @@ class GenerationManager:
             )
             state = self._lock_tenant_state(conn)
             target = self._require_generation(conn, generation_id, lock=True)
-            if target.state != GenerationState.READY:
-                raise InvalidGenerationTransition(
-                    f"promotion requires ready state, found {target.state.value}"
-                )
+            if (refusal := PROMOTE.refused(target.state)) is not None:
+                raise InvalidGenerationTransition(refusal)
             if self.certification_required:
                 calibration = self._require_certified_calibration(generation_id, conn=conn)
                 self._require_rescue_artifact(conn, generation_id, calibration)
@@ -2276,10 +2265,8 @@ class GenerationManager:
                     "being prepared (a promote landed); nothing was rolled back, run it again"
                 )
             target = self._require_generation(conn, previous, lock=True)
-            if target.state not in {GenerationState.RETIRED, GenerationState.READY}:
-                raise InvalidGenerationTransition(
-                    f"rollback target is {target.state.value}, expected retired or ready"
-                )
+            if (refusal := ROLLBACK.refused(target.state)) is not None:
+                raise InvalidGenerationTransition(refusal)
             status, calibration = self._advisory_calibration_for(previous, conn=conn)
             if self.certification_required and status == "certified":
                 self._require_rescue_artifact(conn, previous, calibration)
@@ -2633,21 +2620,13 @@ class GenerationManager:
                 "ORDER BY COALESCE(retired_at, created_at) DESC",
                 (self.tenant_id,),
             ).fetchall()
-            previous = str(state[1]) if state and state[1] else None
-            kept_retired = 1 if previous else 0
-            delete: list[str] = []
-            for generation_id, generation_state, age in rows:
-                generation_id = str(generation_id)
-                if generation_id in protected:
-                    continue
-                if generation_state == GenerationState.RETIRED.value and (
-                    kept_retired < retain_previous
-                ):
-                    kept_retired += 1
-                    continue
-                if age >= cutoff:
-                    continue
-                delete.append(generation_id)
+            delete = collectable(
+                ((str(row[0]), GenerationState(row[1]), row[2]) for row in rows),
+                protected=protected,
+                previous=str(state[1]) if state and state[1] else None,
+                retain_previous=retain_previous,
+                cutoff=cutoff,
+            )
             if delete:
                 chunk_rows = conn.execute(
                     "SELECT chunk_id FROM recall_chunks_v1 "

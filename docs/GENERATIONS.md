@@ -53,12 +53,25 @@ one.
 
 ## Lifecycle
 
-The enforced lifecycle is:
+The lifecycle states and step declarations live in `recall/generation_lifecycle.py`.
+`tests/test_generation_lifecycle.py` compares the state pairs below with those declarations and
+checks the declared destinations against the production SQL writes.
+`recall/generations.py` uses the step guards to check input states and applies the transitions in SQL.
 
 ```text
-building -> validating -> ready -> active -> retired
-                  \-> failed
+building   -> validating   build (the chunks are written)
+validating -> ready        validate
+building   -> failed       fail
+validating -> failed       fail
+failed     -> failed       fail again (the newer reason replaces the older)
+ready      -> failed       abandon (refused for the active or previous generation)
+ready      -> active       promote, or rollback to a previous generation left ready
+active     -> retired      promote (the generation it replaces)
+retired    -> active       rollback (to the previous generation)
+active     -> ready        rollback (the generation it replaces)
 ```
+
+A `legacy_unverified` generation, registered by migration 0008 for a v0.8 table, takes no step.
 
 Build, validate, and inspect with:
 
@@ -171,6 +184,9 @@ retention only through an explicit administrative command:
 ```bash
 recall --tenant acme generation gc --retention-days 7 --retain-previous 2
 ```
+
+The `--retain-previous` order is by absolute retirement time, falling back to creation time
+when no retirement time is recorded.
 
 To keep one generation past both limits, for an experiment pinned to it, hold it. A held
 generation is never collected and takes none of the `--retain-previous` places; the hold is an
