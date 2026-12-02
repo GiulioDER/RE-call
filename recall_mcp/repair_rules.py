@@ -8,6 +8,7 @@ from hashlib import sha256
 import re
 from typing import Literal
 
+from recall.federation import FederationConfig
 from recall.observability import METRICS, get_logger
 from recall.types import TrustedHit, TrustedResult
 
@@ -48,8 +49,8 @@ class RuleReference:
 def repair_rule_shadow_tenant(env: Mapping[str, str]) -> str | None:
     """The tenant to observe, or None when `RECALL_REPAIR_RULES` is off or blank.
 
-    The mode is case-insensitive; the tenant is returned as written and matched exactly,
-    case included, against the served store's tenant. Raises ValueError for a mode other than
+    The mode is case-insensitive; the tenant is returned without surrounding whitespace, case
+    kept, and matched exactly against the served store's tenant. Raises ValueError for a mode other than
     off or shadow, or a shadow mode without one tenant (blank, `*` or a list).
     """
     mode = env.get("RECALL_REPAIR_RULES", "off").strip().casefold() or "off"
@@ -64,18 +65,27 @@ def repair_rule_shadow_tenant(env: Mapping[str, str]) -> str | None:
 
 
 def repair_rule_shadow_warnings(env: Mapping[str, str], served: Iterable[str]) -> list[str]:
-    """A shadow tenant this server does not serve, named at startup.
+    """Configurations that leave shadow selection off on every request, named at startup.
 
-    The exact match in `_retrieve_trusted` would otherwise leave the observer off on every
-    request with no event to say so.
+    The exact tenant match and the federation check in `_retrieve_trusted` would otherwise
+    skip every request with no event to say so.
     """
     tenant = repair_rule_shadow_tenant(env)
-    if tenant is None or tenant in set(served):
+    if tenant is None:
         return []
-    return [
-        f"RECALL_REPAIR_RULES_TENANT names {tenant!r}, which this server does not serve, "
-        "so repair rule shadow selection never runs"
-    ]
+    warnings = []
+    if tenant not in set(served):
+        warnings.append(
+            f"RECALL_REPAIR_RULES_TENANT names {tenant!r}, which this server does not serve, "
+            "so repair rule shadow selection never runs"
+        )
+    federation = FederationConfig.from_env(env).mode
+    if federation != "off":
+        warnings.append(
+            f"RECALL_FEDERATION_MODE is {federation!r}, so repair rule shadow selection never "
+            "runs; it runs only with federation off"
+        )
+    return warnings
 
 
 def is_repair_query(query: str) -> bool:

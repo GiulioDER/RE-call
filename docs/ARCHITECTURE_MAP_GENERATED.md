@@ -9,7 +9,7 @@ design violation.
 
 Packages: `recall`, `recall_mcp`, `recall_agent`, `recall_hooks`, `recall_interop`, `recall_consistency`
 Modules: 404
-Cross package edges: 499
+Cross package edges: 500
 
 ## Highest fan in modules
 
@@ -396,6 +396,7 @@ They are observations, not automatic failures.
 | `recall_mcp.related_api` | `recall.security_policy` |
 | `recall_mcp.related_api` | `recall.store` |
 | `recall_mcp.related_api` | `recall.trust_policy` |
+| `recall_mcp.repair_rules` | `recall.federation` |
 | `recall_mcp.repair_rules` | `recall.observability` |
 | `recall_mcp.repair_rules` | `recall.types` |
 | `recall_mcp.rescue_builder` | `recall._env` |
@@ -990,7 +991,7 @@ They are observations, not automatic failures.
 | `recall_mcp.reasoning_diagnostics` | 15 | 169 |
 | `recall_mcp.reasoning_engine` | 23 | 175 |
 | `recall_mcp.related_api` | 9 | 173 |
-| `recall_mcp.repair_rules` | 2 | 5 |
+| `recall_mcp.repair_rules` | 3 | 153 |
 | `recall_mcp.rescue_builder` | 6 | 153 |
 | `recall_mcp.retrieval` | 28 | 172 |
 | `recall_mcp.semantic_graph_cache` | 17 | 166 |

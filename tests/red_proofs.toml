@@ -3026,8 +3026,8 @@ id = "repair-rule-startup-misses-unserved-tenant"
 label = "startup accepts a repair rule shadow tenant this server does not serve without a warning"
 target = "recall_mcp/repair_rules.py"
 symbol = "repair_rule_shadow_warnings"
-find = "    if tenant is None or tenant in set(served):"
-replace = "    if True:"
+find = "    if tenant not in set(served):"
+replace = "    if False:"
 tests = ["tests/test_repair_rules.py::test_startup_names_an_unserved_shadow_tenant"]
 recorded = "2026-12-02"
 [[proof]]
@@ -3178,4 +3178,14 @@ symbol = "_with_rescue"
 find = '        block.env[WHEN_MISSING_ENV] = when_missing'
 replace = '        block.env[WHEN_MISSING_ENV] = atomic_env.get(WHEN_MISSING_ENV, "refuse")'
 tests = ["tests/test_generation_rescue.py::test_wizard_writes_the_shared_rescue_policy_default"]
+recorded = "2026-12-02"
+
+[[proof]]
+id = "repair-rule-startup-misses-federation"
+label = "startup accepts a repair rule shadow that federation disables without a warning"
+target = "recall_mcp/repair_rules.py"
+symbol = "repair_rule_shadow_warnings"
+find = "    if federation != \"off\":"
+replace = "    if False:"
+tests = ["tests/test_repair_rules.py::test_startup_names_federation_that_disables_shadow_selection"]
 recorded = "2026-12-02"
