@@ -53,6 +53,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version
 
 ### Fixed
 
+* On Lite stores, `recall index` prints calibration and stated-facts results before building the
+  atomic rescue artifact, so those results are visible if the build is interrupted. An unchanged
+  refresh resolves the rescue root once, and forced refreshes skip the preflight state read.
+
 * The general knowledge hook's hourly state cleanup runs once per hour on Windows too. Its
   throttle compared `time.time()` with the stamp file's mtime, which with Python 3.12 on Windows
   can run ahead of `time.time()`, so a claim made just after a cleanup could run the cleanup

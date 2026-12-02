@@ -501,7 +501,22 @@ def _cmd_index(args: argparse.Namespace) -> None:
                     return
                 # A lite install has nobody to run a calibration by hand, so indexing fits one
                 # whenever the corpus changed, and says whether strict search can now answer.
-                from recall.lite.upkeep import ATOMIC_RESCUE, after_write
+                from recall.lite.upkeep import ATOMIC_RESCUE, Upkeep, after_write
+
+                progress_error: Exception | None = None
+
+                def show_progress(results: Upkeep) -> None:
+                    nonlocal progress_error
+                    if progress_error is not None:
+                        return
+                    try:
+                        if results.stated is not None:
+                            print(results.stated.render())
+                        elif results.calibration is not None:
+                            calibration = results.calibration
+                            print(f"calibration: {calibration.status.value}: {calibration.reason}")
+                    except Exception as exc:  # BROAD-CATCH: error-translation  # re-raise the output error after upkeep
+                        progress_error = exc
 
                 upkeep = after_write(
                     store,
@@ -510,12 +525,10 @@ def _cmd_index(args: argparse.Namespace) -> None:
                     # resolves this embedder and refuses a different one (CCA ENV-003).
                     record_spec=name if switched or recorded is None or meta.get("embedder_profile") is None else None,
                     record_profile=profile,
+                    progress=show_progress,
                 )
-                if upkeep.calibration is not None:
-                    print(f"calibration: {upkeep.calibration.status.value}: {upkeep.calibration.reason}")
-                if upkeep.stated is not None:
-                    # A lite store always says: stating is on there by default.
-                    print(upkeep.stated.render())
+                if progress_error is not None:
+                    raise progress_error
                 if upkeep.failure is not None:
                     stage, error = upkeep.failure
                     if stage != ATOMIC_RESCUE:

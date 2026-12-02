@@ -504,8 +504,8 @@ def refresh(
 
     upkeep_env = refusal_env if rescue_env is None else rescue_env
     # A malformed rescue setting refuses the refresh here, forced or not, before anything is indexed.
-    configured_root(store.tenant, upkeep_env)
-    last = read_state(db).get("last_success") or {}
+    rescue_root = configured_root(store.tenant, upkeep_env)
+    last = {} if force else (read_state(db).get("last_success") or {})
     if (
         not force
         and before is not None
@@ -516,7 +516,7 @@ def refresh(
         # on every run (CCA PERF-005).
         and last.get("corpus_version") == store.corpus_revision()
         and last.get("policy") == key
-        and is_current(store, resolved, stated=last.get("stated"), env=upkeep_env)
+        and is_current(store, resolved, stated=last.get("stated"), root=rescue_root)
     ):
         # Nothing is written: this path holds no lane, and rewriting the file here could put back
         # a `last_success` that a concurrent refresh has just replaced.
@@ -541,7 +541,7 @@ def refresh(
                 record_spec=record_spec,
                 record_profile=record_profile,
                 refusal_env=refusal_env,
-                rescue_env=rescue_env,
+                rescue_env=upkeep_env,
                 indexed_via=indexed_via,
             )
     except LiteWriterCoalesced:
@@ -659,7 +659,7 @@ def _refresh_locked(
     upkeep = after_write(
         store,
         embedder,
-        env=refusal_env if rescue_env is None else rescue_env,
+        env=rescue_env,
         background_calibration=background_calibration,
         roots=roots,
         record_spec=record_spec,

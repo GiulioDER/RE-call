@@ -78,7 +78,7 @@ import os
 import sqlite3
 import subprocess
 import time
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from contextlib import closing
 from pathlib import Path
 
@@ -135,6 +135,29 @@ def test_an_unchanged_folder_takes_no_lane(store: LiteStore, project: Path, monk
     second = _run(store, project)
     assert second.outcome is Outcome.UNCHANGED, f"{second.outcome}: {second.reason}"
     assert store.count() == chunks
+
+
+def test_an_unchanged_folder_resolves_rescue_root_once(
+    store: LiteStore, project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """red_proofs.toml#lite-refresh-resolves-rescue-root-once"""
+    from recall.lite import atomic
+
+    monkeypatch.setenv("RECALL_ATOMIC_RESCUE_MODE", "off")
+    monkeypatch.delenv("RECALL_ATOMIC_RESCUE_MODE_BY_TENANT", raising=False)
+    assert _run(store, project).outcome is Outcome.REFRESHED
+    resolve_root = atomic.configured_root
+    calls = 0
+
+    def track_root(tenant: str, env: Mapping[str, str] | None = None) -> Path | None:
+        nonlocal calls
+        calls += 1
+        return resolve_root(tenant, env)
+
+    monkeypatch.setattr(atomic, "configured_root", track_root)
+
+    assert _run(store, project).outcome is Outcome.UNCHANGED
+    assert calls == 1, f"unchanged refresh resolved the rescue root {calls} times"
 
 
 def test_an_added_memo_and_a_same_size_edit_are_refreshed(store: LiteStore, project: Path) -> None:
@@ -678,6 +701,31 @@ def test_setup_and_refresh_index_alike(project: Path, monkeypatch: pytest.Monkey
     with LiteStore(report.store, dim=DIM) as opened:
         again = refresh(opened, [project / "memory"], ContentWordEmbedder())  # type: ignore[arg-type]
     assert again.indexed_files == 0, f"the first refresh after setup re-embedded {again.indexed_files} memo(s)"
+
+
+def test_setup_reads_refresh_state_only_when_recording_the_result(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """red_proofs.toml#lite-setup-skips-preflight-state-read"""
+    from recall.embedding_core import HashingEmbedder
+    from recall.lite.setup import run_lite_setup
+
+    monkeypatch.setenv("RECALL_ATOMIC_RESCUE_MODE", "off")
+    reads = 0
+
+    def track_read(db: str | Path) -> dict[str, object]:
+        nonlocal reads
+        reads += 1
+        return read_state(db)
+
+    monkeypatch.setattr(refresh_mod, "read_state", track_read)
+    report = run_lite_setup(
+        project_root=project, memory=project / "memory", embedder=HashingEmbedder(),
+        embedder_name="hashing", register=False,
+    )
+
+    assert "last_success" in read_state(report.store)
+    assert reads == 1, f"setup read the refresh state {reads} times"
 
 
 def _setup_with_model_name(project: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, list[str]]:

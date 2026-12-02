@@ -2376,3 +2376,59 @@ find = "[(hit.chunk.id, hit.confidence, hit.verdict) for hit in top])"
 replace = "[])"
 tests = ["tests/test_answerability.py::test_a34_a_not_stated_verdict_on_passed_evidence_is_logged_without_text"]
 recorded = "2026-12-02"
+
+[[proof]]
+id = "lite-refresh-resolves-rescue-root-once"
+label = "the unchanged refresh resolves its rescue root a second time"
+target = "recall/lite/refresh.py"
+symbol = "refresh"
+find = "root=rescue_root)"
+replace = "root=configured_root(store.tenant, upkeep_env))"
+tests = ["tests/test_lite_refresh.py::test_an_unchanged_folder_resolves_rescue_root_once"]
+recorded = "2026-12-02"
+
+[[proof]]
+id = "lite-setup-skips-preflight-state-read"
+label = "forced setup refresh reads state before recording its result"
+target = "recall/lite/refresh.py"
+symbol = "refresh"
+find = 'last = {} if force else (read_state(db).get("last_success") or {})'
+replace = 'last = read_state(db).get("last_success") or {}'
+tests = ["tests/test_lite_refresh.py::test_setup_reads_refresh_state_only_when_recording_the_result"]
+recorded = "2026-12-02"
+
+[[proof]]
+id = "lite-index-progress-before-rescue"
+label = "the CLI does not receive upkeep results before an interrupted rescue"
+target = "recall/cli_commands/index_search.py"
+symbol = "_cmd_index"
+find = "progress=show_progress,"
+replace = "progress=None,"
+tests = ["tests/test_lite_cli.py::test_lite_index_reports_progress_before_an_interrupted_rescue"]
+recorded = "2026-12-02"
+
+[[proof]]
+id = "lite-index-preserves-stdout-buffering"
+label = "explicit stdout flushing can stop Lite upkeep before rescue"
+target = "recall/cli_commands/index_search.py"
+symbol = "_cmd_index"
+find = '''                            print(results.stated.render())
+                        elif results.calibration is not None:
+                            calibration = results.calibration
+                            print(f"calibration: {calibration.status.value}: {calibration.reason}")'''
+replace = '''                            print(results.stated.render(), flush=True)
+                        elif results.calibration is not None:
+                            calibration = results.calibration
+                            print(f"calibration: {calibration.status.value}: {calibration.reason}", flush=True)'''
+tests = ["tests/test_lite_cli.py::test_lite_index_does_not_force_a_stdout_flush_before_rescue"]
+recorded = "2026-12-02"
+
+[[proof]]
+id = "lite-index-finishes-upkeep-after-stdout-error"
+label = "a progress write error can stop Lite upkeep before rescue"
+target = "recall/cli_commands/index_search.py"
+symbol = "_cmd_index"
+find = "progress_error = exc"
+replace = "raise"
+tests = ["tests/test_lite_cli.py::test_lite_index_finishes_upkeep_before_raising_a_stdout_write_error"]
+recorded = "2026-12-02"

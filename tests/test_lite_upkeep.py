@@ -124,6 +124,7 @@ def test_is_current_turns_false_for_each_item_left_stale_alone(
     red_proofs.toml#upkeep-current-ignores-the-rescue-artifact"""
     store, embedder, memos = _written(tmp_path)
     env = _env(tmp_path / "atomic")
+    root = Path(env["RECALL_ATOMIC_RESCUE_ARTIFACT_ROOT"])
     done = after_write(store, embedder, env=env, roots=[memos], graph=True)
     assert done.failure is None, done.failure
     assert done.calibration is not None and done.calibration.status is CalibrationStatus.CERTIFIED, done.calibration
@@ -135,10 +136,9 @@ def test_is_current_turns_false_for_each_item_left_stale_alone(
     elif stale == ATOMIC_RESCUE:
         resolution = store.resolve_calibration()
         assert resolution.artifact is not None
-        root = Path(env["RECALL_ATOMIC_RESCUE_ARTIFACT_ROOT"])
         manifest = manifest_path(root, store, store.lite_generation_id(), resolution.artifact.calibration_id)
         shutil.rmtree(manifest.parent)
 
-    current = is_current(store, [memos], stated=marker, env=env)
+    current = is_current(store, [memos], stated=marker, root=root)
 
     assert current is (stale is None), f"with {stale or 'nothing'} stale, is_current said {current}"

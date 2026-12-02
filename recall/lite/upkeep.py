@@ -30,7 +30,7 @@ builds the rescue artifact itself.
 from __future__ import annotations
 
 import logging
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -81,6 +81,7 @@ def after_write(
     record_spec: str | None = None,
     record_profile: str | None = None,
     graph: bool = False,
+    progress: Callable[[Upkeep], None] | None = None,
 ) -> Upkeep:
     """Bring everything derived from `store`'s corpus up to its last write. See the module docstring.
 
@@ -89,7 +90,8 @@ def after_write(
     (`reconcile_stated_facts`); `roots` are the memo folders the facts are stated for.
     `record_spec` and `record_profile` are recorded as the store's embedder, with `embedder`'s
     model and width. `graph` also rebuilds the semantic graph, and verifies it for the corpus as it
-    is when the build ends.
+    is when the build ends. `progress` receives the partial result after calibration and
+    after stated-facts reconciliation.
     """
     # Looked up at each call, from their modules, so a test that replaces one replaces it here.
     from recall.lite.atomic import ensure_rescue_artifact
@@ -102,6 +104,8 @@ def after_write(
     except Exception as exc:  # BROAD-CATCH: fail-closed  # returned as the failure; the caller reports or raises it
         done.failure = (CALIBRATION, exc)
         return done
+    if progress is not None:
+        progress(done)
     if record_spec is not None:
         try:
             store.record_embedder_spec(
@@ -111,6 +115,8 @@ def after_write(
             done.failure = (EMBEDDER_SPEC, exc)
             return done
     done.stated = reconcile_stated_facts(store, roots=roots, write_env=write_env)
+    if progress is not None:
+        progress(done)
     try:
         done.atomic = ensure_rescue_artifact(store, embedder, env=env)
     except Exception as exc:  # BROAD-CATCH: fail-closed  # returned as the failure; the caller reports or raises it
@@ -148,14 +154,14 @@ def stated_marker(store: LiteStore, roots: Sequence[Path]) -> str | None:
 
 
 def is_current(
-    store: LiteStore, roots: Sequence[Path], *, stated: str | None, env: Mapping[str, str] | None = None
+    store: LiteStore, roots: Sequence[Path], *, stated: str | None, root: Path | None
 ) -> bool:
     """Whether the stated-facts marker, semantic graph and configured rescue artifact are current.
 
     The caller checks the folder, corpus and policy. `stated` is the marker recorded at the last
-    successful refresh. `env` supplies the rescue settings.
+    successful refresh. `root` is the configured rescue artifact root.
     """
-    from recall.lite.atomic import artifact_in_force, configured_root
+    from recall.lite.atomic import artifact_in_force
 
     # A store upgraded with its memos in place, or a stating rule changed, has facts to record
     # although no memo changed (`recall.stated_facts.stated_marker`).
@@ -168,5 +174,4 @@ def is_current(
         return False
     # A write run without the rescue's settings (a person's `recall lite refresh`) built no
     # artifact, and with the rescue on every unscoped search refuses until one does.
-    root = configured_root(store.tenant, env)
     return root is None or artifact_in_force(store, root)
