@@ -877,3 +877,19 @@ change = [
     { path = "scripts/red_proof_prose_baseline.json", when = "a red proof stays prose in a docstring" },
     ".claude/skills/verify-recall/references/features/test-harness.md",
 ]
+
+[[feature]]
+id = "repair-rule-shadow"
+area = "Read path"
+name = "Repair rule shadow selection"
+summary = "Observe source-backed repair rules in trusted candidates before evidence packing."
+kind = "library"
+verify = ".claude/skills/verify-recall/references/features/repair-rule-shadow.md"
+modules = ["recall_mcp/repair_rules.py"]
+tests = ["tests/test_repair_rules.py"]
+docs = ["docs/PRODUCTION.md", "docs/ENVIRONMENT.md"]
+change = [
+    ".claude/skills/verify-recall/references/features/repair-rule-shadow.md",
+    "docs/PRODUCTION.md",
+    { path = "pyproject.toml#mcp-modules-do-not-reach-the-service-facade", when = "the MCP module inventory changes" },
+]

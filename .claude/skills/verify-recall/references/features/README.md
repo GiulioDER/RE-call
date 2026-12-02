@@ -73,3 +73,4 @@ One file per feature id. The seven marked *walked* are also driven step by step 
 - [plugins](plugins.md): Agent plugins and registry listings.
 - [project](project.md): Project documents, licences and governance.
 - [test-harness](test-harness.md): Test harness, fixtures and the per-checkout database.
+- [repair-rule-shadow](repair-rule-shadow.md): Repair rule shadow selection.
