@@ -2837,3 +2837,89 @@ find = "    if (\n        manager.certification_required\n        or not rescue_
 replace = "    if manager.certification_required or (\n        rescue_active(manager.tenant_id, env) and manager.calibration_status_for(generation_id) == \"certified\"\n    ):"
 tests = ["tests/test_generation_promotion.py::test_development_preparation_reports_graph_diagnostics_with_rescue_off"]
 recorded = "2026-12-02"
+
+[[proof]]
+id = "related-expansion-ignores-active-routing"
+label = "active routing no longer expands a causal query's related evidence in either tool"
+target = "recall_mcp/retrieval.py"
+symbol = "_run_pipeline"
+find = "expand_related = include_related or (active_routing and route.related_expansion)"
+replace = "expand_related = include_related"
+tests = ["tests/test_search_evidence.py::test_both_tools_take_the_same_related_expansion_decision[causal-active]"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "compact-packing-runs-while-expanding"
+label = "compact packing runs beside related expansion instead of in its place"
+target = "recall_mcp/retrieval.py"
+symbol = "_run_pipeline"
+find = "if evidence and not expand_related:"
+replace = "if evidence:"
+tests = [
+    "tests/test_search_evidence.py::test_both_tools_take_the_same_related_expansion_decision[causal-active]",
+    "tests/test_search_evidence.py::test_both_tools_take_the_same_related_expansion_decision[client-asked]",
+]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "explicit-falsey-retriever"
+label = "an explicitly supplied falsey callable is replaced by the built-in retriever"
+target = "recall_mcp/retrieval.py"
+symbol = "_run_pipeline"
+find = "_retrieve_trusted if retrieve is None else retrieve"
+replace = "retrieve or _retrieve_trusted"
+tests = [
+    "tests/test_search_evidence.py::test_explicit_retriever_can_be_falsey[search]",
+    "tests/test_search_evidence.py::test_explicit_retriever_can_be_falsey[evidence]",
+]
+recorded = "2026-12-02"
+
+[[proof]]
+id = "query-aware-retrieval-before-validation"
+label = "evidence retrieval is invoked before rejecting malformed query-aware configuration"
+target = "recall_mcp/retrieval.py"
+symbol = "_run_pipeline"
+find = '''    query_aware = evidence_tool and query_aware_evidence_enabled(values)
+    evidence = evidence_tool or search_evidence_enabled(values)
+    # The keyword is passed only when it is on, so a supplied `retrieve` sees exactly the call it
+    # saw before this switch existed. Paged depth is single tenant: `recall_evidence` turns
+    # federation off, and the federation adapter would drop it.
+    run_retrieval: Callable[..., _Retrieval] = _retrieve_trusted if retrieve is None else retrieve
+    retrieval = run_retrieval(
+        store,
+        embedder,
+        query,
+        source,
+        DEFAULT_EVIDENCE_K if k is None else k,
+        calibration,
+        policy,
+        security_policy,
+        access_context,
+        env,
+        **({"paged_depth": True} if paged else {}),
+        **_native_jira_request(env),
+    )'''
+replace = '''    evidence = evidence_tool or search_evidence_enabled(values)
+    # The keyword is passed only when it is on, so a supplied `retrieve` sees exactly the call it
+    # saw before this switch existed. Paged depth is single tenant: `recall_evidence` turns
+    # federation off, and the federation adapter would drop it.
+    run_retrieval: Callable[..., _Retrieval] = _retrieve_trusted if retrieve is None else retrieve
+    retrieval = run_retrieval(
+        store,
+        embedder,
+        query,
+        source,
+        DEFAULT_EVIDENCE_K if k is None else k,
+        calibration,
+        policy,
+        security_policy,
+        access_context,
+        env,
+        **({"paged_depth": True} if paged else {}),
+        **_native_jira_request(env),
+    )
+    query_aware = evidence_tool and query_aware_evidence_enabled(values)'''
+tests = [
+    "tests/test_search_evidence.py::test_invalid_query_aware_setting_refuses_before_retrieval",
+]
+recorded = "2026-12-02"
