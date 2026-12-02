@@ -310,19 +310,24 @@ def test_a_lost_remember_answer_is_preserved_without_retry(harness, monkeypatch)
     assert len(state["pending"]) == 1 and not state["memos"]
 
 
-def test_a_corrupt_mirror_file_does_not_end_mirroring(harness):
+def test_a_corrupt_mirror_file_does_not_end_mirroring(harness, caplog):
     """Invariant: one failed mirror write is logged and the next write still goes through.
 
-    Red proof (2026-11-08, CCA run 20261108T171507Z, local Windows, `python tests/mutations.py
-    WRITER-SURVIVES`): in re_call_hermes/provider.py, `except Exception: # one bad write` became `except
-    McpError: # one bad write`; the test failed at `assert False`. Restored, green.
+    Proof: ``red_proofs.toml#hermes-mirror-writer-survives-corrupt-journal``.
     """
     harness.scenario({"recall_remember": [{"memo_id": "m1.md"}]})
-    provider = harness.start()
     mirror = harness.data / "mirror.json"
     mirror.write_text("{not json", encoding="utf-8")
+    provider = harness.start()
     provider.on_memory_write("add", "user", "First")
-    time.sleep(0.5)
+    assert wait_for(
+        lambda: any(
+            record.getMessage() == "re-call: could not mirror a built-in memory add"
+            and record.exc_info is not None
+            and isinstance(record.exc_info[1], json.JSONDecodeError)
+            for record in caplog.records
+        )
+    ), "the first write did not report a corrupt mirror journal"
     mirror.write_text("{}", encoding="utf-8")
     provider.on_memory_write("add", "user", "Second")
     assert wait_for(lambda: [c["arguments"]["text"] for c in harness.events("call")] == ["Second"], timeout=10)

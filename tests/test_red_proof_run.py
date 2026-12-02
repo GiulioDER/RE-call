@@ -44,7 +44,7 @@ from pathlib import Path
 import pytest
 
 from scripts.red_proof import run
-from scripts.red_proof.classify import Status
+from scripts.red_proof.classify import Status, baseline_green
 from scripts.red_proof.rows import Row, load_ledger
 
 FIXTURE = Path(__file__).parent / "fixtures" / "red_proof_ledger"
@@ -104,6 +104,25 @@ def test_each_fixture_row_classifies_as_designed(tmp_path: Path) -> None:
     }, [(r.row_id, r.reason) for r in results]
     assert [r.row_id for r in results] == list(_rows(root))
     assert (root / CALC).read_bytes() == before
+
+
+def test_nested_pytest_project_keeps_repository_relative_node_ids(tmp_path: Path) -> None:
+    """See red_proofs.toml#run-pytest-keeps-repository-relative-node-ids."""
+    project = tmp_path / "standalone"
+    project.mkdir()
+    (project / "pyproject.toml").write_text(
+        "[tool.pytest.ini_options]\njunit_suite_name = 'standalone'\n", encoding="utf-8"
+    )
+    (project / "test_nested.py").write_text(
+        "def test_config(pytestconfig):\n"
+        "    assert pytestconfig.getini('junit_suite_name') == 'standalone'\n",
+        encoding="utf-8",
+    )
+    nodes = ("standalone/test_nested.py::test_config",)
+    xml, output, timed_out = run.run_nodes(tmp_path, nodes, 60, env=NO_PLUGINS)
+    assert xml and not timed_out, output
+    passed, reason = baseline_green(xml, nodes)
+    assert passed, reason
 
 
 def test_a_red_baseline_mutates_nothing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

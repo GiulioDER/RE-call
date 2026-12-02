@@ -107,6 +107,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version
 
 ### Fixed
 
+* The red proof runner uses repository-relative test IDs for standalone pytest projects such as
+  Hermes.
+
 * The Python retrieval helpers honor an explicit `retrieve` callable even if it evaluates to
   false. Evidence requests reject an invalid query-aware setting before starting retrieval.
 

@@ -3179,3 +3179,23 @@ find = '        block.env[WHEN_MISSING_ENV] = when_missing'
 replace = '        block.env[WHEN_MISSING_ENV] = atomic_env.get(WHEN_MISSING_ENV, "refuse")'
 tests = ["tests/test_generation_rescue.py::test_wizard_writes_the_shared_rescue_policy_default"]
 recorded = "2026-12-02"
+
+[[proof]]
+id = "run-pytest-keeps-repository-relative-node-ids"
+label = "pytest infers a nested root and omits the repository-relative test path from JUnit"
+target = "scripts/red_proof/run.py"
+symbol = "run_nodes"
+find = 'f"--rootdir={root.resolve()}", f"--junitxml={junit}", *nodes,'
+replace = 'f"--junitxml={junit}", *nodes,'
+tests = ["tests/test_red_proof_run.py::test_nested_pytest_project_keeps_repository_relative_node_ids"]
+recorded = "2026-12-02"
+
+[[proof]]
+id = "hermes-mirror-writer-survives-corrupt-journal"
+label = "a JSON decode error escapes the mirror writer loop"
+target = "integrations/hermes/re_call_hermes/provider.py"
+symbol = "ReCallMemoryProvider._write_loop"
+find = "except Exception:  # one bad write"
+replace = "except McpError:  # one bad write"
+tests = ["integrations/hermes/tests/test_provider.py::test_a_corrupt_mirror_file_does_not_end_mirroring"]
+recorded = "2026-12-02"

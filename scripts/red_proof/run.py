@@ -122,14 +122,14 @@ def run_nodes(
 ) -> tuple[str | None, str, bool]:
     """Run pytest on `nodes` from `root`. Returns (JUnit text or None, combined output, timed out).
 
-    The child sees `os.environ`, then `env` over it, then `CHILD_ENV` over both.
+    JUnit paths are relative to `root`. The child sees `os.environ`, then `env`, then `CHILD_ENV`.
     """
     child_env = {**os.environ, **(env or {}), **CHILD_ENV}
     with tempfile.TemporaryDirectory(prefix="red-proof-") as scratch:
         junit = Path(scratch) / "junit.xml"
         command = [
             sys.executable, "-m", "pytest", "-p", "no:cacheprovider", "-q",
-            f"--junitxml={junit}", *nodes,
+            f"--rootdir={root.resolve()}", f"--junitxml={junit}", *nodes,
         ]
         global _child
         with subprocess.Popen(
