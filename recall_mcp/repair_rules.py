@@ -14,7 +14,7 @@ from recall.types import TrustedHit, TrustedResult
 _LOG = get_logger("mcp.repair_rules")
 _REPAIR_QUERY = re.compile(r"\b(?:bug|fail(?:ed|ing|ure)?|fix(?:ed|ing)?|patch|regression|repair|retry)\b", re.I)
 _RULE = re.compile(
-    r"(?:^|(?<=[.!?])[ \t]+)[ \t]*(?:[-*>][ \t]+)?(?:\*\*)?"
+    r"(?:^[ \t]*|(?<=[.!?])[ \t]+)(?:[-*>][ \t]+)?(?:\*\*)?"
     r"(?:(?:final[ \t]+)?decision|rule|contract|invariant|required[ \t]+behavior)"
     r"(?:\*\*)?[ \t]*:[ \t]*(?:\*\*)?[ \t]*",
     re.I | re.M,

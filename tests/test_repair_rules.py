@@ -4,6 +4,7 @@ from dataclasses import replace
 from datetime import timedelta
 from hashlib import sha256
 import logging
+import time
 from types import SimpleNamespace
 
 from recall.types import Chunk, Provenance, StalenessReport, TrustedHit, TrustedResult, Validity
@@ -59,6 +60,19 @@ def test_source_filename_anchors_a_rule_when_the_query_omits_its_conditions() ->
     assert status == "selected"
     assert reference is not None
     assert current.chunk.text[reference.start:reference.end] == clause
+
+
+def test_rule_marker_scan_stays_linear_after_a_padded_sentence_end() -> None:
+    """Red proof in red_proofs.toml#repair-rule-marker-scan-is-linear-in-whitespace."""
+    padded = _hit("padded", "Export manifest." + " " * 8000 + "x")
+    started = time.perf_counter()
+    assert select_repair_rule(_result(padded)) == ("no_rule", None)
+    assert time.perf_counter() - started < 1.0
+    current = _hit("current", "Export manifest." + " " * 20 + f"Rule: {_RULE}")
+    status, reference = select_repair_rule(_result(current))
+    assert status == "selected"
+    assert reference is not None
+    assert current.chunk.text[reference.start:reference.end] == _RULE
 
 
 def test_search_observes_prepacking_rule_without_changing_client_evidence(monkeypatch, caplog) -> None:
