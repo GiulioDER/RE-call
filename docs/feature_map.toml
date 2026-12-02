@@ -887,4 +887,8 @@ verify = ".claude/skills/verify-recall/references/features/repair-rule-shadow.md
 modules = ["recall_mcp/repair_rules.py"]
 tests = ["tests/test_repair_rules.py"]
 docs = ["docs/PRODUCTION.md", "docs/ENVIRONMENT.md"]
-change = [".claude/skills/verify-recall/references/features/repair-rule-shadow.md", "docs/PRODUCTION.md"]
+change = [
+    ".claude/skills/verify-recall/references/features/repair-rule-shadow.md",
+    "docs/PRODUCTION.md",
+    { path = "pyproject.toml#mcp-modules-do-not-reach-the-service-facade", when = "the MCP module inventory changes" },
+]

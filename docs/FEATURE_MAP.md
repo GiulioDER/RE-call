@@ -772,4 +772,4 @@ Observe source-backed repair rules in trusted candidates before evidence packing
 - **Tests:** `tests/test_repair_rules.py`
 - **Docs:** `docs/PRODUCTION.md`, `docs/ENVIRONMENT.md`
 - **Verify:** [`.claude/skills/verify-recall/references/features/repair-rule-shadow.md`](../.claude/skills/verify-recall/references/features/repair-rule-shadow.md)
-- **Change also:** the library recipe, and `.claude/skills/verify-recall/references/features/repair-rule-shadow.md`, `docs/PRODUCTION.md`
+- **Change also:** the library recipe, and `.claude/skills/verify-recall/references/features/repair-rule-shadow.md`, `docs/PRODUCTION.md`, `pyproject.toml#mcp-modules-do-not-reach-the-service-facade` when the MCP module inventory changes
