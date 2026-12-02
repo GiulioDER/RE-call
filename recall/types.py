@@ -114,6 +114,9 @@ Verdict = Literal[
     #: in this memory, so no hit can be about its subject however well it scores. See
     #: `recall.unknown_terms`.
     "unknown_term",
+    #: the answerability judge read the top hits and said they do not state the answer to the
+    #: question. Only `RECALL_ANSWERABILITY_JUDGE_MODE=gate` gives it. See `recall.answerability`.
+    "not_stated",
 ]
 
 #: The chunk metadata key the code chunker writes: a list of ``[source_start, source_end,

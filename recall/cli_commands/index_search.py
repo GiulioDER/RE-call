@@ -936,7 +936,7 @@ def _cmd_search(args: argparse.Namespace) -> None:
     # must refuse it as a message before a model load, not as a traceback after the search.
     try:
         judge = resolve_answerability_judge(os.environ)
-        admit = answerability_mode(os.environ) == "admit"
+        mode = answerability_mode(os.environ)
     except ValueError as exc:
         raise SystemExit(f"recall search: {exc}") from exc
     embedder = _make_embedder(_lite_read_embedder(args, "search"))
@@ -1006,8 +1006,8 @@ def _cmd_search(args: argparse.Namespace) -> None:
             )
         except TrustRefusal as exc:
             raise SystemExit(refusal_message(exc)) from exc
-        if admit:
-            result = admitted(result, max(1, args.k), judge)
+        if mode != "annotate":
+            result = admitted(result, max(1, args.k), judge, veto=mode == "gate")
         if sqlite_snapshot is not None:
             _print_evidence(
                 result, max_items=args.k, document_mode=args.expand_documents,
