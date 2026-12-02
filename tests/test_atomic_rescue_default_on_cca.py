@@ -364,7 +364,7 @@ def test_a_cli_forget_on_a_default_lite_install_erases_the_rescue(tmp_path: Path
     """ENV-001: `recall setup --lite` registers the root on the MCP server only, so a CLI forget,
     whose environment has no root, erased nothing from `<store>.atomic` and said nothing."""
     from recall.atomic_view_store import AtomicViewStore, chunk_view_digest
-    from recall.calibration_v2 import CalibrationStatus
+    from recall.lite import LiteStore
     from recall.lite.atomic import erase_forgotten, forget_roots
 
     text = _TEXTS["forgotten.md"]
@@ -374,15 +374,9 @@ def test_a_cli_forget_on_a_default_lite_install_erases_the_rescue(tmp_path: Path
     with AtomicViewStore(default / "micro-views.sqlite") as views:
         views.put("profile", chunk_view_digest(text), [[1.0, 0.0, 0.0, 0.0]])
         views.commit()
-    store = SimpleNamespace(
-        path=store_path,
-        tenant="t",
-        resolve_calibration=lambda: SimpleNamespace(status=CalibrationStatus.CERTIFIED, artifact=None),
-        rescue_roots=lambda: [],  # the store records no build root
-    )
-
-    roots = forget_roots(store, {}).usable  # type: ignore[arg-type] (a SimpleNamespace stands in for the LiteStore)
-    erased, _removed = erase_forgotten(store, roots, [text], ["forgotten.md"])  # type: ignore[arg-type] (a SimpleNamespace stands in for the LiteStore)
+    with LiteStore(store_path, dim=4, tenant="t") as store:
+        roots = forget_roots(store, {}).usable
+        erased, _removed = erase_forgotten(store, roots, [text], ["forgotten.md"])
 
     assert erased == 1
 

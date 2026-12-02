@@ -116,3 +116,35 @@ def test_damaged_artifact_replacement_holds_the_publication_mutex(tmp_path: Path
     finally:
         store.close()
     assert observed == [True], "damaged-artifact cleanup could remove a concurrent published winner"
+
+
+def test_builder_takes_store_lock_before_file_mutex(tmp_path: Path, monkeypatch) -> None:
+    """See red_proofs.toml#lite-rescue-takes-the-file-mutex-first."""
+    from threading import Thread
+
+    from recall.lite import atomic, writer_lock
+
+    store, embedder = _certified(tmp_path)
+    mutex = writer_lock._mutex
+    store_lock_was_free: list[bool] = []
+
+    def probe_store_lock() -> None:
+        acquired = store._lock.acquire(blocking=False)
+        store_lock_was_free.append(acquired)
+        if acquired:
+            store._lock.release()
+
+    def observed_mutex(folder, lane):
+        if lane == "publish":
+            contender = Thread(target=probe_store_lock)
+            contender.start()
+            contender.join()
+        return mutex(folder, lane)
+
+    monkeypatch.setattr(writer_lock, "_mutex", observed_mutex)
+    try:
+        report = atomic.ensure_rescue_artifact(store, embedder, env=_env(tmp_path / "atomic"))
+        assert report is not None and report.manifest is not None
+        assert store_lock_was_free == [False, False], "the file mutex was requested before the store lock"
+    finally:
+        store.close()

@@ -162,12 +162,13 @@ class Built:
 
 @dataclass(frozen=True)
 class RescueRoots:
-    """The roots a forget erases under, the recorded ones it cannot reach, and whether the record
-    of roots could not be read."""
+    """Usable and unreachable rescue roots, whether reading the recorded roots failed, and
+    settings or other paths whose provenance could not be established."""
 
     usable: list[Path]
     unreached: list[str]
     unread: bool = False
+    unchecked: list[str] = field(default_factory=list)
 
 
 @runtime_checkable
@@ -253,10 +254,10 @@ def build(target: RescueTarget, embedder: Embedder) -> Built:
     if sibling is not None:
         # The same corpus under the calibration a recalibration replaced: the matrix and views depend
         # on the corpus and the embedder only, so they are copied rather than assembled again.
-        matrix, metadata = sibling.matrix, [dataclasses.asdict(view) for view in sibling.views]
+        # A concurrent forget must be able to evict the sibling's mapping on Windows.
+        matrix, metadata = sibling.matrix.copy(), [dataclasses.asdict(view) for view in sibling.views]
         ordinary = sibling.ordinary_chunk_count
         counts = {"parents": sibling.parent_count, "views": sibling.view_count, "embedded_views": 0}
-        # Its matrix is mapped, and Windows refuses to delete a mapped file: only `matrix` keeps it.
         del sibling
     else:
         try:
@@ -349,7 +350,7 @@ def _sibling(directories: Sequence[Path], lineage: Lineage, embedder: Embedder) 
 def erase(
     roots: Sequence[Path], texts: Sequence[str], remove: Callable[[Path], tuple[int, list[str]]]
 ) -> tuple[int, int, list[str]]:
-    """Erase what the rescue keeps of forgotten chunks under each of `roots` that is a directory:
+    """Erase what the rescue keeps of forgotten chunks under the discovered `roots`:
     ``(view rows erased, artifacts removed, failures)``.
 
     The views are erased by the digest of each of `texts`, read before the chunks were deleted;
@@ -363,13 +364,20 @@ def erase(
     failures: list[str] = []
     digests = {chunk_view_digest(text) for text in texts}
     for root in roots:
-        if not root.is_dir():
+        try:
+            reachable = root.is_dir()
+        except OSError as exc:
+            failures.append(f"could not reach the rescue root {root}: {exc}")
+            continue
+        if not reachable:
+            failures.append(f"the rescue root {root} is no longer reachable")
             continue
         views_path = root / VIEW_STORE_NAME
-        if digests and views_path.is_file():
+        if digests:
             try:
-                with AtomicViewStore(views_path) as views:
-                    erased += views.erase_digests(digests)
+                if views_path.is_file():
+                    with AtomicViewStore(views_path) as views:
+                        erased += views.erase_digests(digests)
             except Exception as exc:  # BROAD-CATCH: error-translation  # returned, after the artifacts go
                 failures.append(f"the views in {views_path} could not be erased: {exc}")
         gone, failed = remove(root)

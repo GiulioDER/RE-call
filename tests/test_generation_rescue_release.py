@@ -186,3 +186,30 @@ def test_dat_001_writer_rechecks_corpus_after_forget_before_lock(corpus, tmp_pat
         build_artifact("postgresql://x", "t", "gen_1", embedder, tmp_path)
     assert lock_calls == 3  # the initial check, publication, and the intervening forget
     assert not list(tmp_path.glob(".gen_1.*"))
+
+
+def test_recalibration_detaches_the_sibling_matrix(
+    corpus,  # noqa: F811  # pytest injects the imported corpus fixture
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    """See red_proofs.toml#rescue-recalibration-keeps-a-file-mapping."""
+    import numpy as np
+
+    from recall.atomic_rescue import clear_atomic_rescue_artifact_cache, load_atomic_rescue_artifact
+
+    embedder = _CarryEmbedder()
+    build_artifact("postgresql://x", "t", "gen_1", embedder, tmp_path)
+    prior = load_atomic_rescue_artifact(tmp_path / "gen_1.cal_1" / "manifest.json")
+    corpus.repository.calibration_id = "cal_2"
+    publish = rescue_build.write_atomic_rescue_artifact
+
+    def verify_detached(directory, *, matrix, **kwargs):
+        assert not np.shares_memory(prior.matrix, matrix), "the builder still holds the old file mapping"
+        return publish(directory, matrix=matrix, **kwargs)
+
+    monkeypatch.setattr(rescue_build, "write_atomic_rescue_artifact", verify_detached)
+    try:
+        assert build_artifact("postgresql://x", "t", "gen_1", embedder, tmp_path).startswith("built for gen_1")
+    finally:
+        clear_atomic_rescue_artifact_cache()

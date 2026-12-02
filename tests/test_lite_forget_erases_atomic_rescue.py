@@ -91,10 +91,10 @@ def no_default_secure_delete(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(sqlite3, "connect", connect_without_secure_delete)
 
 
-def _built(tmp_path: Path) -> tuple[LiteStore, Path, str, list[str]]:
+def _built(tmp_path: Path, *, default_root: bool = False) -> tuple[LiteStore, Path, str, list[str]]:
     """A certified store with its artifact built; the needle memo's source and chunk texts."""
-    root = tmp_path / "atomic"
     store, embedder = _certified(tmp_path)
+    root = lite_atomic.store_default_root(store.path) if default_root else tmp_path / "atomic"
     report = ensure_rescue_artifact(store, embedder, env=_env(root))
     assert report is not None and report.manifest is not None, report
     chunks = [chunk for chunk in store.iter_chunks() if Path(chunk.source).name == "ops-log.md"]
@@ -422,5 +422,166 @@ def test_a_failed_assembly_clears_views_written_after_forget(
         with pytest.raises(AtomicRescueArtifactError, match="synthetic later assembly failure"):
             ensure_rescue_artifact(store, embedder, env=_env(root))
         assert not gone.intersection(_views(root)), "forgotten views survived the failed build"
+    finally:
+        store.close()
+
+
+@pytest.mark.parametrize("reconnect", [False, True], ids=["disconnect", "reconnect"])
+def test_forget_uses_current_rescue_root_status(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, reconnect: bool) -> None:
+    """See red_proofs.toml#forget-masks-a-disconnected-root and red_proofs.toml#forget-skips-views-at-a-reconnected-root."""
+    store, root, source, texts = _built(tmp_path, default_root=True)
+    monkeypatch.delenv(ROOT_ENV, raising=False)
+    gone = {chunk_view_digest(text) for text in texts}
+    assert gone <= set(_views(root))
+
+    reachable = not reconnect
+    is_dir = Path.is_dir
+    delete_sources = store.delete_sources
+
+    def probe(path: Path) -> bool:
+        return reachable if path == root else is_dir(path)
+
+    def delete(sources, **kwargs):
+        nonlocal reachable
+        removed = delete_sources(sources, **kwargs)
+        reachable = reconnect
+        return removed
+
+    monkeypatch.setattr(Path, "is_dir", probe)
+    monkeypatch.setattr(store, "delete_sources", delete)
+    try:
+        result = forget_memory(store, [source])
+        assert result.chunks_removed > 0
+        if reconnect:
+            assert not (gone & set(_views(root))), "the recovered root kept forgotten views"
+            assert "cannot reach" not in result.message, result.message
+        else:
+            assert "cannot reach" in result.message, "the current unreachable root was not reported"
+    finally:
+        store.close()
+
+
+@pytest.mark.parametrize("problem", ["ledger", "setting"])
+def test_unreadable_rescue_root_does_not_stop_forget(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, problem: str,
+) -> None:
+    """See red_proofs.toml#forget-aborts-on-unreadable-rescue-ledger,
+    red_proofs.toml#forget-aborts-on-unresolvable-rescue-root and
+    red_proofs.toml#forget-overstates-unreachable-root-status.
+    """
+    store, root, source, texts = _built(tmp_path)
+    gone = {chunk_view_digest(text) for text in texts}
+    assert gone <= set(_views(root))
+    try:
+        if problem == "ledger":
+            monkeypatch.setenv(ROOT_ENV, str(root))
+            with store._write():
+                store._conn.execute("UPDATE meta SET value = ']' WHERE key = 'atomic_rescue_roots'")
+        else:
+            monkeypatch.setenv(ROOT_ENV, "~missing_test_home/atomic")
+            expanduser = Path.expanduser
+
+            def expand(path: Path) -> Path:
+                if path == Path("~missing_test_home/atomic"):
+                    raise RuntimeError("unavailable test home")
+                return expanduser(path)
+
+            monkeypatch.setattr(Path, "expanduser", expand)
+        try:
+            result = forget_memory(store, [source])
+        except (ValueError, RuntimeError) as exc:
+            raise AssertionError("auxiliary root discovery stopped the primary erasure") from exc
+        assert result.chunks_removed > 0
+        assert not (gone & set(_views(root))), "the usable rescue root kept forgotten views"
+        expected = "could not be read" if problem == "ledger" else "cannot reach"
+        assert expected in result.message, result.message
+        if problem == "setting":
+            assert "could not check for deleted vectors" in result.message, result.message
+    finally:
+        store.close()
+
+
+def test_a_failed_root_does_not_stop_erasure_of_later_roots(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """See red_proofs.toml#forget-stops-after-one-root-fails."""
+    store, root, source, texts = _built(tmp_path)
+    monkeypatch.setenv(ROOT_ENV, str(root))
+    first = tmp_path / "a-blocked"
+    first.mkdir()
+    store.record_rescue_root(first)
+    gone = {chunk_view_digest(text) for text in texts}
+    assert first < root and gone <= set(_views(root))
+    iterdir = Path.iterdir
+
+    def entries(path: Path):
+        if path == first:
+            raise PermissionError("test root cannot be listed")
+        return iterdir(path)
+
+    monkeypatch.setattr(Path, "iterdir", entries)
+    try:
+        result = forget_memory(store, [source])
+        assert result.chunks_removed > 0
+        assert not (gone & set(_views(root))), "the earlier root failure interrupted erasure"
+        assert "AtomicRescueArtifactError" in result.message, result.message
+    finally:
+        store.close()
+
+
+def test_failed_view_cleanup_still_removes_the_overtaken_artifact(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """See red_proofs.toml#rescue-keeps-artifact-when-view-cleanup-fails."""
+    root = tmp_path / "atomic"
+    store, embedder = _certified(tmp_path)
+    source = next(chunk.source for chunk in store.iter_chunks() if Path(chunk.source).name == "ops-log.md")
+    publish = rescue_build.write_atomic_rescue_artifact
+
+    def publish_then_delete(*args, **kwargs):
+        manifest = publish(*args, **kwargs)
+        assert store.delete_sources([source]) > 0
+        return manifest
+
+    def fail_view_cleanup(*_args):
+        raise AtomicRescueArtifactError("test view checkpoint failed")
+
+    monkeypatch.setattr(rescue_build, "write_atomic_rescue_artifact", publish_then_delete)
+    monkeypatch.setattr(lite_atomic, "_erase_stale_views", fail_view_cleanup)
+    try:
+        with pytest.raises(AtomicRescueArtifactError, match="test view checkpoint failed"):
+            ensure_rescue_artifact(store, embedder, env=_env(root))
+        assert not _artifacts(root), "the overtaken artifact survived a view cleanup failure"
+    finally:
+        clear_atomic_rescue_artifact_cache()
+        store.close()
+
+
+def test_replacement_reports_unreached_rescue_root(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture,
+) -> None:
+    """See red_proofs.toml#replacement-hides-a-rescue-root-failure."""
+    store, root, source, texts = _built(tmp_path)
+    monkeypatch.setenv(ROOT_ENV, str(root))
+    blocked = tmp_path / "blocked"
+    blocked.mkdir()
+    store.record_rescue_root(blocked)
+    gone = {chunk_view_digest(text) for text in texts}
+    assert gone <= set(_views(root))
+    is_dir = Path.is_dir
+
+    def probe(path: Path) -> bool:
+        if path == blocked:
+            raise PermissionError("test rescue root probe was denied")
+        return is_dir(path)
+
+    monkeypatch.setattr(Path, "is_dir", probe)
+    try:
+        with caplog.at_level("WARNING", logger="recall.lite.atomic"):
+            store.replace_sources([source], [], [])
+        assert not (gone & set(_views(root))), "the usable rescue root kept replaced views"
+        assert "could not reach" in caplog.text and str(blocked) in caplog.text, (
+            "replacement did not report the unreachable rescue root"
+        )
     finally:
         store.close()

@@ -7,6 +7,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 import hashlib
 import json
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from recall.cache import erase_cached_digests, text_digests
@@ -34,8 +35,6 @@ from recall.security_policy import AccessContext, SourceSecurityPolicy
 from recall.supersession import ReferenceIndex, reference_stem_key, stored_supersession_graph
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     from recall.control_plane import ControlPlane
     from recall.current_state import CurrentStateProjection
     from recall.store import PgVectorStore
@@ -419,20 +418,9 @@ def _preflight_erasure(
     return requested
 
 
-def _embedded_text_digests(stores: tuple[Any, ...], sources: list[str]) -> set[str]:
-    """Digests of the texts `sources`' chunks were embedded from: what their cache entries carry.
-
-    The chunk text's own, plus the one the indexer recorded where a contextual profile embedded
-    different text. Read before the rows are deleted, since afterwards nothing names them. A store
-    without the read (a test double) contributes none.
-    """
-    digests: set[str] = set()
-    for target in stores:
-        read = getattr(target, "texts_for_sources", None)
-        if not sources or not callable(read):
-            continue
-        digests.update(text_digests(read(sources)))
-    return digests
+def _erasure_texts(store: Any, sources: list[str]) -> list[tuple[str, dict[str, Any]]]:
+    read = getattr(store, "texts_for_sources", None)
+    return list(read(sources)) if sources and callable(read) else []
 
 
 def _erase_compiled_graph(store: PgVectorStore, sources: list[str]) -> tuple[int, list[str]]:
@@ -521,34 +509,37 @@ def _forget_memory_unlocked(
         # A deletion without its recovery aliases would make an absolute-source retry
         # irrecoverable. A preparation failure therefore leaves the chunks in place.
         raise
-    # Read before the rows go: their texts are how the cache entries are found.
-    cached_digests = _embedded_text_digests((store, shadow_store), to_delete)
     from recall.generation_store import GenerationStore
     from recall.lite import LiteStore
     from recall.rescue_build import RescueStore
     from recall_mcp.settings import runtime_environment
 
-    # The atomic rescue keeps nothing outside its roots: the configured one and those its builds
-    # recorded, so with neither there is nothing to read or list for it (CCA PERF-005, SEC-003); a
-    # lite store falls back to the root setup chose. A store without a rescue has no roots.
-    rescue_roots: list[Path] = []
-    unreached_roots: list[str] = []
-    roots_unread = False
     rescue_store = store if isinstance(store, RescueStore) else None
+    # Both caches need the primary texts before deletion, even when a rescue root is only
+    # discovered afterwards. The embedding cache also needs contextual embedding metadata.
+    primary_texts = _erasure_texts(store, to_delete)
+    cached_digests = text_digests(primary_texts)
+    cached_digests.update(text_digests(_erasure_texts(shadow_store, to_delete)))
+    rescue_texts = [text for text, _ in primary_texts] if rescue_store is not None else []
+    del primary_texts
+    rescue_roots: list[Path] = []
+    unreached_roots: dict[Path, tuple[str, bool]] = {}
+    roots_unread = False
 
     def refresh_rescue_roots(rescuer: RescueStore) -> None:
-        nonlocal rescue_roots, unreached_roots, roots_unread
+        nonlocal rescue_roots, roots_unread
         found = rescuer.atomic_rescue_roots(runtime_environment())
         roots_unread = found.unread
-        rescue_roots = sorted(set(rescue_roots) | set(found.usable))
-        unreached_roots = sorted((set(unreached_roots) | set(found.unreached)) - {str(root) for root in rescue_roots})
+        usable = set(found.usable)
+        unavailable = {Path(raw): (raw, False) for raw in found.unchecked}
+        unavailable.update({Path(raw): (raw, True) for raw in found.unreached})
+        rescue_roots = sorted((set(rescue_roots) - unavailable.keys()) | usable)
+        unreached_roots.update(unavailable)
+        for root in usable:
+            unreached_roots.pop(root, None)
 
     if rescue_store is not None and to_delete:
         refresh_rescue_roots(rescue_store)
-    # The same read for the atomic rescue, whose view store is keyed by chunk text.
-    rescue_texts: list[str] = (
-        [text for text, _ in store.texts_for_sources(to_delete)] if rescue_roots and to_delete else []
-    )
     if erase_memo_requests:
         # Before the rows go, for the same reason: the record is how a re-run, which finds no
         # rows, may still name these memos to the journal erasure below.
@@ -786,12 +777,14 @@ def _forget_memory_unlocked(
             f" Erased {rescue_views_erased} atomic rescue view set(s) and removed "
             f"{rescue_artifacts_removed} rescue artifact(s) built with the deleted text."
         )
-    if (failed_roots or unreached_roots) and not name_rescue_roots:
+    unreachable_names = sorted(name for name, recorded in unreached_roots.values() if recorded)
+    unchecked_names = sorted(name for name, recorded in unreached_roots.values() if not recorded)
+    if (failed_roots or unreachable_names or unchecked_names) and not name_rescue_roots:
         # Host paths stay on the host: an authenticated caller is told how many, and the server
         # log names them (CCA SEC-002, as #1379 does for a failed refresh).
         _log.warning(
-            "atomic rescue roots left unerased for tenant %r: failed %s, unreachable %s",
-            store.tenant, failed_roots, unreached_roots,
+            "atomic rescue roots left unerased for tenant %r, failed %s, unreachable %s, unchecked %s",
+            store.tenant, failed_roots, unreachable_names, unchecked_names,
         )
     if failed_roots:
         named = ", ".join(failed_roots) if name_rescue_roots else f"{len(failed_roots)} root(s) the server log names"
@@ -807,16 +800,19 @@ def _forget_memory_unlocked(
             "so it may still hold the deleted text's vectors in micro-views.sqlite and the generation "
             "folders under its root; delete them there, which costs only a rebuild."
         )
-    if chunks_removed and unreached_roots:
-        # A re-run finds no rows to erase them by, so the operator is told where they are.
-        where = ", ".join(unreached_roots) if name_rescue_roots else f"{len(unreached_roots)} root(s) the server log names"
-        message += (
-            f" NOTE: an atomic rescue of this tenant was built under {where}, "
-            "which this process cannot reach, so nothing the rescue keeps there was erased: its "
-            "micro-views.sqlite and the artifact folders under it still hold the deleted text's "
-            "vectors; delete them there, which costs only a rebuild. A root gone for good is named "
-            "here until an empty folder exists at that path."
-        )
+    if chunks_removed:
+        for names, recorded in ((unreachable_names, True), (unchecked_names, False)):
+            if not names:
+                continue
+            where = ", ".join(names) if name_rescue_roots else f"{len(names)} root(s) the server log names"
+            if recorded:
+                message += f" NOTE: an atomic rescue may have been built under {where}, which this process cannot reach. "
+            else:
+                message += f" NOTE: this process cannot reach {where} for atomic rescue erasure. "
+            message += (
+                "Erasure could not check for deleted vectors there, so they may remain. "
+                "Verify the root and artifact ownership before removing any affected files."
+            )
     if memo_requests_erased < 0:
         message += (
             " WARNING: the chunk deletion succeeded but erasing the memo request journal failed, "

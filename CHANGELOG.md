@@ -74,10 +74,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version
   The PostgreSQL commands, the wizard and the host builder read the rescue's settings from
   `recall.rescue_build` too, and two import contracts (`lint-imports`) keep the PostgreSQL side
   from importing the lite store.
-  Two race paths now agree across the stores: a build re-checks under its publication lock that
-  no concurrent build already published the same artifact, and a recalibration that lands during
-  a PostgreSQL build stops it before an artifact for the superseded calibration is reported in
-  force.
+  A build rechecks under its final publication lock whether another build published the same
+  artifact. PostgreSQL also rechecks the published calibration before accepting that artifact or
+  writing a new one.
 
 * `recall calibration list`, `show` and `export`, and `recall_calibration_status`, reach either
   store through one interface (`recall.calibration_admin`) instead of each caller checking which
@@ -120,6 +119,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version
   when the tenant's rescue is off.
 
 ### Fixed
+
+* Lite forget and withdrawal retain the text keys for rescue roots that become available during
+  deletion, report roots they cannot reach, and keep cleaning usable roots when another root
+  fails. Lite builds take their store and publication locks in the same order as erasure and
+  remove an overtaken artifact even when view cleanup fails. Reusing an artifact after
+  recalibration releases the builder's reference to its old file mapping so it can be removed
+  on Windows.
 
 * The Python retrieval helpers honor an explicit `retrieve` callable even if it evaluates to
   false. Evidence requests reject an invalid query-aware setting before starting retrieval.

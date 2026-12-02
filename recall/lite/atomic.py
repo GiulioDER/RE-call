@@ -41,8 +41,9 @@ import hashlib
 import os
 import re
 import shutil
-from collections.abc import Container, Mapping, Sequence
-from contextlib import AbstractContextManager
+import sqlite3
+from collections.abc import Container, Iterator, Mapping, Sequence
+from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -200,11 +201,9 @@ class _LiteTarget:
         }
 
     def lock(self) -> AbstractContextManager[object]:
-        from recall.lite.writer_lock import _mutex
-
         folder = self.manifest.parent.parent
         folder.mkdir(parents=True, exist_ok=True)
-        return _mutex(folder, "publish")
+        return _publication_lock(self.store, folder)
 
     def bind(self, embedder: Embedder) -> Lineage:
         if str(self.root) not in self.store.rescue_roots():
@@ -232,9 +231,11 @@ class _LiteTarget:
     def moved(self, parents: Parents, *, written: Path | None = None) -> bool:
         if self.store.corpus_fingerprint() == self.lineage["corpus_fingerprint"]:
             return False
-        _erase_stale_views(self.store, self.root, parents)
-        if written is not None:
-            remove_artifact_directories([written], self.root)
+        try:
+            _erase_stale_views(self.store, self.root, parents)
+        finally:
+            if written is not None:
+                remove_artifact_directories([written], self.root)
         return True
 
     def calibration_current(self) -> bool:
@@ -250,6 +251,15 @@ class _LiteTarget:
         # Their owner is unknown, so they are reported rather than removed (docs/LITE.md).
         flat = sum(1 for entry in self.root.iterdir() if entry.is_dir() and _ARTIFACT_NAME.fullmatch(entry.name))
         return f"; {flat} artifact folder(s) from before per-store folders remain in {self.root}" if flat else ""
+
+
+@contextmanager
+def _publication_lock(store: LiteStore, folder: Path) -> Iterator[None]:
+    """Use the same lock order as `LiteStore.erasing`, which already holds the store lock."""
+    from recall.lite.writer_lock import _mutex
+
+    with store._lock, _mutex(folder, "publish"):
+        yield
 
 
 def _erase_stale_views(store: LiteStore, root: Path, parents: Parents) -> None:
@@ -279,7 +289,7 @@ def erase_forgotten(
     owner. Reports any such artifact that names a forgotten source or cannot be read. Every failure
     is raised as one error after every root was tried (CCA STAKES-005).
     """
-    from recall.lite.writer_lock import _mutex
+    from recall.lite.store import LiteStoreError
 
     named = set(sources)
     unowned: list[Path] = []
@@ -289,19 +299,22 @@ def erase_forgotten(
         try:
             own = _store_folder(root, store)
             own.mkdir(parents=True, exist_ok=True)
-            with _mutex(own, "publish"):
+            with _publication_lock(store, own):
                 keep = _key_in_force(store)
                 doomed = [
                     entry for entry in own.iterdir()
                     if entry.name != keep and entry.is_dir() and _ARTIFACT_NAME.fullmatch(entry.name)
                 ]
                 removed = remove_artifact_directories(doomed, root)
-        except (AtomicRescueArtifactError, OSError) as exc:
+        except (AtomicRescueArtifactError, LiteStoreError, OSError) as exc:
             failures.append(str(exc))
-        unowned.extend(
-            entry for entry in root.iterdir()
-            if entry.is_dir() and _ARTIFACT_NAME.fullmatch(entry.name) and artifact_names_any(entry, named)
-        )
+        try:
+            unowned.extend(
+                entry for entry in root.iterdir()
+                if entry.is_dir() and _ARTIFACT_NAME.fullmatch(entry.name) and artifact_names_any(entry, named)
+            )
+        except OSError as exc:
+            failures.append(f"could not list rescue artifacts under {root}: {exc}")
         return removed, failures
 
     erased, removed, failures = erase(roots, texts, remove)
@@ -331,7 +344,14 @@ def erase_replaced(store: LiteStore, replaced: Sequence[tuple[str, dict[str, Any
     try:
         erase_cached_digests(text_digests(replaced))
         digests = {chunk_view_digest(text) for text, _ in replaced}
-        for root in _forget_roots(store, None):
+        roots = forget_roots(store, None)
+        unavailable = [*roots.unreached, *roots.unchecked]
+        if unavailable:
+            _log.warning(
+                "could not reach atomic rescue roots %s while erasing replaced views of %s",
+                ", ".join(unavailable), store.path,
+            )
+        for root in roots.usable:
             if (root / VIEW_STORE_NAME).is_file():
                 with AtomicViewStore(root / VIEW_STORE_NAME) as views:
                     views.erase_digests(digests)
@@ -343,40 +363,49 @@ def erase_replaced(store: LiteStore, replaced: Sequence[tuple[str, dict[str, Any
         )
 
 
-def _forget_roots(store: LiteStore, env: Mapping[str, str] | None) -> list[Path]:
-    """Every root a forget erases under, each once.
-
-    The root this process names, the one `recall setup --lite` chose (it registers a root only on
-    the MCP server, so a CLI forget would otherwise erase nothing and say nothing, CCA ENV-001),
-    and every root a build of this store recorded, which covers a root set only in the building
-    process's environment (CCA SEC-001).
-    """
-    named = artifact_root(env)
-    roots = [*([named] if named is not None else []), store_default_root(store.path)]
-    return list(dict.fromkeys([*roots, *(Path(root) for root in store.rescue_roots())]))
+def _root_is_directory(root: Path) -> bool | None:
+    try:
+        return root.is_dir()
+    except OSError:
+        return None
 
 
 def unreached_rescue_roots(store: LiteStore) -> list[str]:
-    """Roots a build of this store recorded that are no directory now, so a forget erased nothing
-    the rescue keeps there: a drive not mounted, or a root since removed. One that cannot be read
-    counts as unreached, since a forget runs this before deleting anything (Python before 3.14
-    raises PermissionError from `is_dir`, CCA review NEW-001)."""
-
-    def reached(root: str) -> bool:
-        try:
-            return Path(root).is_dir()
-        except OSError:
-            return False
-
-    return [root for root in store.rescue_roots() if not reached(root)]
+    """Recorded roots this process cannot reach."""
+    return [raw for raw in store.rescue_roots() if not _root_is_directory(Path(raw))]
 
 
 def forget_roots(store: LiteStore, env: Mapping[str, str] | None) -> RescueRoots:
-    """The roots a forget of `store` erases under (`_forget_roots`), less the recorded ones that are
-    no directory here, which are reported as unreached instead (`unreached_rescue_roots`)."""
-    unreached = unreached_rescue_roots(store)
-    gone = {Path(root) for root in unreached}
-    return RescueRoots([root for root in _forget_roots(store, env) if root not in gone], unreached)
+    """Check the configured, setup default, and recorded roots from one metadata snapshot."""
+    unread = False
+    try:
+        recorded = {Path(raw): raw for raw in store.rescue_roots()}
+    except (ValueError, TypeError, sqlite3.Error):
+        _log.exception("the atomic rescue roots of tenant %r could not be read", store.tenant)
+        recorded = {}
+        unread = True
+
+    unreached: list[str] = []
+    unchecked: list[str] = []
+    try:
+        named = artifact_root(env)
+    except RuntimeError:
+        values = os.environ if env is None else env
+        unchecked.append(values.get(ROOT_ENV, "").strip())
+        named = None
+
+    candidates = [named] if named is not None else []
+    candidates.extend([store_default_root(store.path), *recorded])
+    usable: list[Path] = []
+    for root in dict.fromkeys(candidates):
+        reachable = _root_is_directory(root)
+        if reachable:
+            usable.append(root)
+        elif root in recorded:
+            unreached.append(recorded[root])
+        elif reachable is None:
+            unchecked.append(str(root))
+    return RescueRoots(usable, unreached, unread, unchecked=unchecked)
 
 
 def _certified_calibration_id(resolution: Any) -> str | None:
