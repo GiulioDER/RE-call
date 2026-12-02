@@ -53,6 +53,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version
 
 ### Fixed
 
+* The hosted AML service collects late Add decoder errors without sending request details to
+  Python 3.14's event loop logger. Cancelling a request outside budgeted Add preflight also
+  cancels queued decoder work.
+
 * The hosted AML service keeps an Add's flight slot until its decoded body is let go. An Add whose
   response budget ran out while its body was still being decoded or fingerprinted in a worker
   thread was answered pending and gave its slot back at once, though the thread still held the

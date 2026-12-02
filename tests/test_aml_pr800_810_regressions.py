@@ -213,6 +213,61 @@ def test_an_expired_preflight_keeps_its_flight_slot_while_its_thread_holds_the_b
     assert max(alive) <= app_module.FLIGHTS_PER_ADD_SLOT, alive
 
 
+@pytest.mark.parametrize("tracked", [False, True], ids=["unbudgeted", "tracked"])
+def test_decode_worker_cancellation_respects_flight_ownership(tracked: bool, monkeypatch) -> None:
+    """The Add preflight owns work past its deadline and collects late decoder errors.
+
+    Red proof: ``red_proofs.toml#aml-untracked-decode-cancellation`` and
+    ``red_proofs.toml#aml-abandoned-decode-completes``.
+    """
+    import recall_aml.app as app_module
+
+    async def scenario() -> None:
+        started = asyncio.Event()
+        release = asyncio.Event()
+        workers: list[asyncio.Task[Any]] = []
+        reports: list[dict[str, Any]] = []
+        loop = asyncio.get_running_loop()
+        loop.set_exception_handler(lambda _, context: reports.append(context))
+        real_to_thread = asyncio.to_thread
+
+        async def hold_decode(fn: Any, *args: Any) -> Any:
+            if fn is not app_module._decode_model:
+                return await real_to_thread(fn, *args)
+            worker = asyncio.current_task()
+            assert worker is not None
+            workers.append(worker)
+            started.set()
+            await release.wait()
+            raise ValueError("synthetic decoder error")
+
+        monkeypatch.setattr(asyncio, "to_thread", hold_decode)
+        service = _service(ReceiptRepository(), GatedCompiler())
+        budget = BUDGET if tracked else 0
+        async with _client_for(_app(service, budget=budget, slots=1)) as client:
+            response = asyncio.create_task(_add_payload(client, "r", "u", "synthetic memory " * 4_100))
+            try:
+                await asyncio.wait_for(started.wait(), timeout=5)
+                worker = workers[0]
+                if not tracked:
+                    response.cancel()
+                    with pytest.raises(asyncio.CancelledError):
+                        await response
+                    assert worker.cancelled()
+                    return
+                assert _pending(await response)
+                completed = asyncio.Event()
+                worker.add_done_callback(lambda _: completed.set())
+                release.set()
+                await asyncio.wait_for(completed.wait(), timeout=5)
+                assert not worker.cancelled()
+                assert reports == []
+            finally:
+                release.set()
+
+    asyncio.run(scenario())
+
+
 def test_add_waiting_for_a_parse_slot_respects_its_budget() -> None:
     """BUG-001: a slow reader cannot hold another Add past its response budget.
 

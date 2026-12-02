@@ -92,15 +92,16 @@ survive Base64 expansion plus JSON framing. That body limit is the only bound on
 there is no per-message length or message-count cap, and an empty or all-blank message list is
 stored as a durable, empty Add.
 
-With `RECALL_AML_ADD_RESPONSE_BUDGET_SECONDS` set (off unless set; 0, or 10 to 95 seconds), an Add
-still running when the budget runs out is answered HTTP 503 `{"error": "add_in_progress"}` with
+With `RECALL_AML_ADD_RESPONSE_BUDGET_SECONDS` set (off unless set; 0, or 10 to 95 seconds), an
+admitted Add still running when the budget runs out is answered HTTP 503 `{"error": "add_in_progress"}` with
 `Retry-After: 1` and `X-Recall-Add-Pending: 1`, and the work carries on. A resend with the same
 `request_id` and body joins it, or, once it has finished, is answered from its stored response.
 HTTP 200 still means the Add is durable, so this 503 is a normal answer to a slow Add and not a
 failure. When the service already holds its maximum number of Adds in flight, any further Add
 (including a resend) waits with its body unread, and is answered the same way if its budget runs
-out first. An Add answered pending while its body is still being decoded or fingerprinted counts
-among them until that work ends.
+out first. If the budget expires during decoding or fingerprinting, the service returns the same
+pending response. The worker keeps its flight slot until it ends, and this attempt ends before
+admission. Resend with the same `request_id` and body to make a fresh attempt.
 
 With `RECALL_AML_TENANT_LOCK_WAIT_SECONDS` also set (off unless set; 0, or 25 to 1800 seconds, and
 only together with the response budget and at least two Add slots), an Add of a user whose earlier Add is still running

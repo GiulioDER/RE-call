@@ -245,14 +245,19 @@ def _decode_model(body: bytes, model: type[ModelT]) -> ModelT:
 
 
 async def _off_loop(fn: Callable[..., ResultT], *args: object) -> ResultT:
-    """``fn(*args)`` in a worker thread, recorded for the Add preflight awaiting it. Cancelling a
-    plain ``asyncio.to_thread`` wait leaves the thread running with nothing left that ends when
-    it does; the shielded future here still does."""
-    work = asyncio.ensure_future(asyncio.to_thread(fn, *args))
+    """Run ``fn(*args)`` off-loop and track work that holds an Add flight slot."""
     threads = _preflight_threads.get()
-    if threads is not None:
-        threads.append(work)
-    return await asyncio.shield(work)
+    if threads is None:
+        return await asyncio.to_thread(fn, *args)
+    work = asyncio.ensure_future(asyncio.to_thread(fn, *args))
+    threads.append(work)
+    try:
+        await asyncio.wait((work,))
+    except asyncio.CancelledError:
+        if work.done() and not work.cancelled():
+            work.exception()
+        raise
+    return work.result()
 
 
 async def _parse(request: Request, model: type[ModelT]) -> ModelT:
