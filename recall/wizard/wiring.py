@@ -491,7 +491,7 @@ def write_project_files(
     which is where a cheap check belongs. Passing `parents=True` here would quietly manufacture the
     tree the reader already decided not to, and would do it thirty minutes too late to be useful.
     """
-    from recall.lite.atomic import CLI_RESCUE_KEYS
+    from recall.rescue_build import CLI_RESCUE_KEYS
     from recall.setup import _update_env_block, scaffold_claude_md, scaffold_memory_index
 
     # `exist_ok=True` covers the re-run and the ordinary case of an existing project. It does NOT

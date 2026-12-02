@@ -310,7 +310,7 @@ def _cmd_rescue(args: argparse.Namespace, manager: GenerationManager) -> None:
     """
     from recall.atomic_rescue import AtomicRescueArtifactError
     from recall.generation_rescue import build_artifact
-    from recall.lite.atomic import ROOT_ENV, artifact_root
+    from recall.rescue_build import ROOT_ENV, artifact_root
 
     root = artifact_root()
     if root is None:

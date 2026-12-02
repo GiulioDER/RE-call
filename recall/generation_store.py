@@ -34,7 +34,7 @@ from recall.semantic_graph import (
     write_semantic_graph,
 )
 from recall.scope import Scope, coerce_scope
-from recall.observability import METRICS
+from recall.observability import METRICS, get_logger
 from recall.store import DEFAULT_TABLE
 from recall.store import (
     EdgeCandidates,
@@ -56,6 +56,9 @@ from recall.errors import RecallError
 if TYPE_CHECKING:
     from recall.calibration_v2 import CalibrationResolution
     from recall.pool import SharedPool
+    from recall.rescue_build import RescueRoots
+
+_log = get_logger(__name__)
 
 
 #: Which path a generation-scoped dense query takes. `exact` (the default) scans the generation
@@ -398,6 +401,45 @@ class GenerationStore(PgVectorStore):
         from recall.generation_rescue import artifact_manifest
 
         return artifact_manifest(root, generation_id, calibration_id)
+
+    def atomic_rescue_roots(self, env: Mapping[str, str] | None) -> RescueRoots:
+        """The roots a forget erases this tenant's atomic rescue under (`recall.generation_rescue.forget_roots`)."""
+        from recall.generation_rescue import forget_roots
+        from recall.rescue_build import RescueRoots
+
+        return RescueRoots(*forget_roots(self._dsn, self.tenant, env=env))
+
+    def erase_atomic_rescue(
+        self, roots: Sequence[Path], texts: Sequence[str], sources: Sequence[str]
+    ) -> tuple[int, int, list[str]]:
+        """Erase what the atomic rescue keeps of forgotten chunks under each of `roots`: ``(views
+        erased, artifacts removed, roots that failed)``. A root that fails is logged and named, and
+        the others are still erased (`recall.generation_rescue.erase_forgotten`). Every generation of
+        the tenant is searched, collected ones too, since an earlier cleanup of theirs can have failed."""
+        from recall import generation_rescue
+        from recall.generations import GenerationManager
+        from recall.rescue_build import ROOT_ENV
+
+        if not roots:
+            return 0, 0, []
+        manager = GenerationManager(self._dsn, self.tenant)
+        generations = sorted(
+            {record.generation_id for record in manager.list_generations()} | manager.collected_generation_ids()
+        )
+        views_erased = artifacts_removed = 0
+        failed_roots: list[str] = []
+        for root in roots:
+            try:
+                erased, removed = generation_rescue.erase_forgotten(
+                    generations, texts, sources, env={ROOT_ENV: str(root)}
+                )
+            except Exception:  # BROAD-CATCH: error-translation  # the other roots are still erased; this one is named
+                _log.exception("atomic rescue erasure under %s failed for tenant %r", root, self.tenant)
+                failed_roots.append(str(root))
+                continue
+            views_erased += erased
+            artifacts_removed += removed
+        return views_erased, artifacts_removed, failed_roots
 
     def generation_binding(self) -> dict[str, str]:
         """Identity of the generation this store reads, including WHICH MODEL wrote its vectors.

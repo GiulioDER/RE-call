@@ -25,9 +25,9 @@ pruned by whoever edits the queue next. Every thread takes its own ticket: `floc
 between two descriptors of one process and `LockFileEx` between two handles, so threads queue in
 the same file queue as processes. Nesting in one thread is reentrant.
 
-On Windows a byte lock is mandatory, so locking byte 0 of a ticket would stop others reading it;
-the lock sits at `_WIN_LOCK_OFFSET`, past any content. A lite file on a network filesystem is not
-supported: file locks there are unreliable.
+On Windows a byte lock is mandatory, so the lock sits past any content of a ticket
+(`recall.file_lock`), where it stops nobody reading the ticket. A lite file on a network
+filesystem is not supported: file locks there are unreliable.
 """
 
 from __future__ import annotations
@@ -46,6 +46,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import IO, Literal, get_args
 
+from recall.file_lock import try_lock as _try_lock
+from recall.file_lock import unlock as _unlock
 from recall.lite.store import LiteStoreError
 
 __all__ = [
@@ -58,8 +60,6 @@ __all__ = [
     "lite_lane",
     "lite_lane_status",
     "queued_notice",
-    "try_lock",
-    "unlock",
 ]
 
 _log = logging.getLogger(__name__)
@@ -75,49 +75,6 @@ POLL_HEAD_S = 0.01
 POLL_START_S = 0.02
 POLL_MAX_S = 0.1
 MUTEX_WAIT_S = 30.0
-_WIN_LOCK_OFFSET = 1 << 30
-
-if sys.platform == "win32":
-    import msvcrt
-
-    def _try_lock(fh: IO[bytes]) -> bool:
-        fh.seek(_WIN_LOCK_OFFSET)
-        try:
-            msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
-        except OSError:
-            return False
-        return True
-
-    def _unlock(fh: IO[bytes]) -> None:
-        fh.seek(_WIN_LOCK_OFFSET)
-        msvcrt.locking(fh.fileno(), msvcrt.LK_UNLCK, 1)
-
-else:
-    import fcntl
-
-    def _try_lock(fh: IO[bytes]) -> bool:
-        try:
-            fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError:
-            return False
-        return True
-
-    def _unlock(fh: IO[bytes]) -> None:
-        fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
-
-
-def try_lock(fh: IO[bytes]) -> bool:
-    """Try, without waiting, to take the exclusive OS lock on the open file `fh`; whether it is held.
-
-    Public for the other modules that lock a file this way (`recall.generation_rescue`), so a rename
-    here fails their import rather than a background build that swallows its exceptions.
-    """
-    return _try_lock(fh)
-
-
-def unlock(fh: IO[bytes]) -> None:
-    """Release the lock `try_lock` took on `fh`."""
-    _unlock(fh)
 
 
 class LiteWriterBusy(LiteStoreError):

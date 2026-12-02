@@ -7,9 +7,10 @@ PostgreSQL the artifact is built before a generation is promoted
 (`recall.generation_rescue.ensure_for_promotion`), or by hand with `recall generation rescue`.
 A lite store has no promotion, so `ensure_rescue_artifact` builds it after every
 write that keeps a calibration in force: a refresh, an index, and a background refit landing.
+Both backends run one build (`recall.rescue_build.build`); this module is the lite store's target.
 
 Off unless configured; `recall setup --lite` and the PostgreSQL wizard configure it on
-(`rescue_settings`). It builds only when RECALL_ATOMIC_RESCUE_ARTIFACT_ROOT is set and the store's
+(`recall.rescue_build.rescue_settings`). It builds only when RECALL_ATOMIC_RESCUE_ARTIFACT_ROOT is set and the store's
 tenant resolves to the active mode exactly as the server's and the CLI's search resolve it
 (`recall._env.tenant_retrieval_environment`), so the builder and the search agree.
 
@@ -36,19 +37,19 @@ has about `w / 12` views, each embedded like a passage.
 
 from __future__ import annotations
 
-import dataclasses
 import hashlib
 import os
 import re
 import shutil
-from collections.abc import Container, Mapping, Sequence
+import sqlite3
+from collections.abc import Container, Iterator, Mapping, Sequence
+from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from recall.atomic_rescue import (
     ARTIFACT_FILES,
-    AtomicRescueArtifact,
     AtomicRescueArtifactError,
     artifact_names_any,
     evict_atomic_rescue_artifacts,
@@ -57,11 +58,28 @@ from recall.atomic_rescue import (
     require_atomic_dependency,
     rescue_parents,
     resolve_atomic_rescue_manifest,
-    write_atomic_rescue_artifact,
 )
-from recall.errors import RecallError
 from recall.observability import get_logger
-from recall.state_dir import write_ignore
+from recall.rescue_build import (
+    CLI_RESCUE_KEYS,
+    MODE_BY_TENANT_ENV,
+    MODE_ENV,
+    ROOT_ENV,
+    VIEW_STORE_NAME,
+    WHEN_MISSING_ENV,
+    Built,
+    Lineage,
+    Overtaken,
+    Parents,
+    RescueRoots,
+    RescueSettingError,
+    artifact_root,
+    build,
+    configured_root,
+    erase,
+    rescue_active,
+    rescue_settings,
+)
 
 if TYPE_CHECKING:
     from recall.embeddings import Embedder
@@ -72,29 +90,13 @@ _log = get_logger(__name__)
 __all__ = [
     "CLI_RESCUE_KEYS", "MODE_BY_TENANT_ENV", "MODE_ENV", "ROOT_ENV", "VIEW_STORE_NAME", "WHEN_MISSING_ENV",
     "BuildReport", "RescueSettingError", "artifact_in_force", "artifact_root", "configured_root",
-    "ensure_rescue_artifact", "erase_forgotten", "erase_replaced", "manifest_path", "rescue_active",
-    "rescue_settings", "serving_manifest", "store_default_root", "unreached_rescue_roots",
+    "ensure_rescue_artifact", "erase_forgotten", "erase_replaced", "forget_roots", "manifest_path",
+    "rescue_active", "rescue_settings", "serving_manifest", "store_default_root", "unreached_rescue_roots",
 ]
 
-ROOT_ENV = "RECALL_ATOMIC_RESCUE_ARTIFACT_ROOT"
-MODE_ENV = "RECALL_ATOMIC_RESCUE_MODE"
-MODE_BY_TENANT_ENV = "RECALL_ATOMIC_RESCUE_MODE_BY_TENANT"
-WHEN_MISSING_ENV = "RECALL_ATOMIC_RESCUE_WHEN_MISSING"
-VIEW_STORE_NAME = "micro-views.sqlite"
 #: The directory names of artifacts, in a store's folder and, from the flat layout, at the top of
 #: the root: a build counts them and a forget reports any that may retain erased content.
 _ARTIFACT_NAME = re.compile(r"lite-[0-9a-f]{16}\.cal_[0-9a-f]+")
-#: The settings an installer writes for the CLI, which `recall.wizard.wiring` replaces on every run
-#: (CCA CODE-010).
-CLI_RESCUE_KEYS = (MODE_BY_TENANT_ENV, ROOT_ENV, WHEN_MISSING_ENV)
-
-
-class RescueSettingError(ValueError, RecallError):
-    """A rescue setting an installer refuses; `key` names the variable (CCA CODE-005)."""
-
-    def __init__(self, key: str, message: str) -> None:
-        super().__init__(message)
-        self.key = key
 
 
 @dataclass(frozen=True)
@@ -139,85 +141,9 @@ def serving_manifest(root: str | Path, store: LiteStore, generation_id: str, cal
     return flat if flat.is_file() else manifest
 
 
-def configured_root(tenant: str, env: Mapping[str, str] | None = None) -> Path | None:
-    """The artifact root when the rescue is active for `tenant`, else None."""
-    from recall._env import tenant_retrieval_environment
-
-    values = tenant_retrieval_environment(os.environ if env is None else env, tenant)
-    root = values.get(ROOT_ENV, "").strip()
-    if not root or not rescue_active(tenant, env):
-        return None
-    return Path(root).expanduser()
-
-
-def rescue_active(tenant: str, env: Mapping[str, str] | None = None) -> bool:
-    """Whether RECALL_ATOMIC_RESCUE_MODE resolves to `active` for `tenant`, with or without a root."""
-    from recall._env import tenant_retrieval_environment
-
-    values = tenant_retrieval_environment(os.environ if env is None else env, tenant)
-    return values.get(MODE_ENV, "off").strip().lower() == "active"
-
-
-def artifact_root(env: Mapping[str, str] | None = None) -> Path | None:
-    """The configured root whatever the mode, when it is absolute; None otherwise.
-
-    The one reading of the root for the paths that act on what a rescue built, which a rescue
-    turned off keeps (a forget, gc, `recall generation rescue`). The builders refuse a relative
-    root, so nothing was written under one.
-    """
-    value = (os.environ if env is None else env).get(ROOT_ENV, "").strip()
-    root = Path(value).expanduser() if value else None
-    return root if root is not None and root.is_absolute() else None
-
-
 def store_default_root(store_path: Path) -> Path:
     """Where `recall setup --lite` puts a store's rescue artifacts: beside the store file."""
     return store_path.with_name(store_path.name + ".atomic")
-
-
-def rescue_settings(
-    default_root: Path | None, *, off_reason: str = "", env: Mapping[str, str] | None = None
-) -> tuple[dict[str, str], str]:
-    """The atomic rescue settings an installer registers, and a note when the rescue stays off.
-
-    Shared by `recall setup --lite` and the PostgreSQL wizard. On by default (owner decision
-    2026-11-15): active, with its artifacts under `default_root`. A mode or root the shell sets is
-    used as it is, and a root is kept with `off` or `shadow` too, so a forget still erases what it
-    holds. A mistyped mode or a relative root raises RescueSettingError: the server refuses to start on the
-    first, and under the second the build and the server would resolve different roots. With no
-    mode set, the rescue stays off, with a note, without the `atomic` dependencies, when the
-    caller gives an `off_reason`, or when there is no `default_root`.
-    """
-    import importlib.util
-
-    from recall._env import _ATOMIC_RESCUE_MODES
-
-    source = os.environ if env is None else env
-    mode = source.get(MODE_ENV, "").strip()
-    root = source.get(ROOT_ENV, "").strip()
-    if mode and mode.lower() not in _ATOMIC_RESCUE_MODES:
-        raise RescueSettingError(MODE_ENV, f"{MODE_ENV} must be off, shadow, or active, not {mode!r}")
-    if root and not Path(root).expanduser().is_absolute():
-        raise RescueSettingError(ROOT_ENV, f"{ROOT_ENV} must be an absolute path, not {root!r}")
-    if not mode:
-        off = ""
-        if any(importlib.util.find_spec(name) is None for name in ("numpy", "threadpoolctl")):
-            off = 'atomic rescue is off: pip install "recall-rag[atomic]" and run it again to turn it on'
-        elif off_reason:
-            off = f"atomic rescue is off: {off_reason}"
-        if off:
-            # A root an earlier run built under stays registered, so a forget still erases what it
-            # holds (CCA ENV-002).
-            kept = root or (str(default_root) if default_root is not None and default_root.is_dir() else "")
-            return ({MODE_ENV: "off", ROOT_ENV: kept} if kept else {}), off
-        mode = "active"
-    if mode.lower() == "active" and not root:
-        if default_root is None:
-            return {}, f"atomic rescue is off: set {ROOT_ENV} to turn it on"
-        root = str(default_root)
-    elif not root and default_root is not None and default_root.is_dir():
-        root = str(default_root)
-    return {MODE_ENV: mode, **({ROOT_ENV: root} if root else {})}, ""
 
 
 def ensure_rescue_artifact(
@@ -228,13 +154,10 @@ def ensure_rescue_artifact(
     Raises when a build fails, so a write that called it reports the failure instead of leaving a
     store whose every active search would refuse on a missing artifact without saying why. A
     background refit has no caller to report to: it logs the failure, and the next write that
-    changes the memory, or `recall lite refresh --force`, builds again.
+    changes the memory, or `recall lite refresh --force`, builds again. A build a forget or a
+    refit overtook is reported, not raised (`_LiteTarget.overtaken`): the write that overtook it
+    builds again.
     """
-    from recall import __version__
-    from recall.atomic_view_store import AtomicViewStore, assemble
-    from recall.embeddings import embed_document_groups, embedding_profile, embedding_profile_id
-    from recall.lite.writer_lock import _mutex
-
     from recall.compiled_graph.service import ensure_for_store
 
     # Every Lite write that keeps a calibration in force passes here, so the compiled graph is built
@@ -251,120 +174,100 @@ def ensure_rescue_artifact(
     calibration_id = _certified_calibration_id(resolution)
     if calibration_id is None:
         return BuildReport(None, f"not built: the calibration is {resolution.status.value}")
-    binding = store.generation_binding()
-    generation_id, corpus_fingerprint = binding["generation_id"], binding["corpus_fingerprint"]
-    manifest = manifest_path(root, store, generation_id, calibration_id)  # refuses a relative root
-    if str(root) not in store.rescue_roots():
-        # Before anything is written there, so a forget from any process finds it (CCA SEC-001).
-        store.record_rescue_root(root)
-    lineage = {
-        "generation_id": generation_id,
-        "calibration_id": calibration_id,
-        "pipeline_fingerprint": binding.get("pipeline_fingerprint"),
-        "corpus_fingerprint": corpus_fingerprint,
-    }
-    folder = manifest.parent.parent
-    folder.mkdir(parents=True, exist_ok=True)
-    with _mutex(folder, "publish"):
-        if manifest.parent.exists():
-            # The same corpus and calibration again (a write undone): the artifact already describes
-            # them, unless an interrupted removal left part of it. Checked on disk first, because the
-            # loader answers a key it has cached without reading the directory again; then loaded in
-            # full, since only the verified load can tell a damaged matrix, which must be rebuilt.
-            if all((manifest.parent / name).is_file() for name in ARTIFACT_FILES):
-                try:
-                    load_atomic_rescue_artifact(manifest).assert_lineage(**lineage, embedder=embedder)
-                    return BuildReport(manifest, f"in force for {generation_id}")
-                except AtomicRescueArtifactError:
-                    pass
-            # This process's own cache maps the matrix it last built or loaded, and Windows refuses to
-            # delete a mapped file; searches in flight keep their own references. Only this directory
-            # is evicted, so another artifact in force is not reloaded by the next search.
-            evict_atomic_rescue_artifacts([manifest.parent])
-            shutil.rmtree(manifest.parent, ignore_errors=True)
-            if manifest.parent.exists():
-                raise AtomicRescueArtifactError(
-                    f"{manifest.parent} is left from an earlier build and cannot be removed while a process "
-                    "(another one, or a search in flight here) has its matrix open; the next write builds "
-                    "it once that mapping is released"
-                )
-    profile = embedding_profile(embedder).fingerprint()
-    sibling = _sibling(manifest.parent, generation_id, lineage, embedder)
-    if sibling is not None:
-        # The same corpus under the calibration a refit replaced: the matrix and views depend on
-        # the corpus and the embedder only, so they are copied rather than assembled again.
-        matrix, metadata = sibling.matrix, [dataclasses.asdict(view) for view in sibling.views]
-        ordinary = sibling.ordinary_chunk_count
-        counts = {"parents": sibling.parent_count, "views": sibling.view_count, "embedded_views": 0}
-    else:
-        parents = rescue_parents(store.iter_chunks())
-        ordinary = len(parents)
-        # The root holds view vectors and the sources of memo chunks, like the `.recall` directory.
-        root.mkdir(parents=True, exist_ok=True)
-        write_ignore(root)
-        try:
-            with AtomicViewStore(root / VIEW_STORE_NAME) as views:
-                matrix, metadata, counts = assemble(
-                    parents, views, profile, int(embedder.dim), lambda groups: embed_document_groups(embedder, groups)
-                )
-        except Exception:  # BROAD-CATCH: cleanup-only  # a previous view batch may have committed
-            if store.corpus_fingerprint() != corpus_fingerprint:
-                _erase_stale_views(store, root, parents)
-            raise
-    # A refresh and a refit publish under different store lanes. Share this short
-    # lock with forget and pruning so a stale build cannot remove their artifacts.
-    with _mutex(folder, "publish"):
-        current = store.corpus_fingerprint()
-        if current != corpus_fingerprint or _key_in_force(store) != manifest.parent.name:
-            if sibling is None and current != corpus_fingerprint:
-                _erase_stale_views(store, root, parents)
-            return BuildReport(None, "not built: the memory or its calibration changed during the build", counts)
-        try:
-            written = write_atomic_rescue_artifact(
-                manifest.parent,
-                matrix=matrix,
-                views=metadata,
-                generation_id=generation_id,
-                calibration_id=calibration_id,
-                pipeline_fingerprint=str(lineage["pipeline_fingerprint"]),
-                corpus_fingerprint=corpus_fingerprint,
-                embedding_profile=embedding_profile_id(embedder),
-                embedding_fingerprint=profile,
-                ordinary_chunk_count=ordinary,
-                source_commit=f"recall-rag {__version__}",
-            )
-        except OSError:
-            # A concurrent build of the same key (a refresh beside a background refit) published
-            # first: refused before staging (FileExistsError) or at the rename onto its directory
-            # (ENOTEMPTY, or access denied on Windows). With no artifact there, the failure was this
-            # build's own. The winner's is verified here; this build's own was, by the writer, which
-            # loads the staged directory with the serving loader before it publishes it.
-            if not manifest.is_file():
-                raise
-            load_atomic_rescue_artifact(manifest).assert_lineage(**lineage, embedder=embedder)
-            written = manifest
-        # A copied sibling's matrix is still mapped through these, and Windows refuses to delete a
-        # mapped file, so the superseded directory would outlive this build.
-        del matrix, sibling
-        if store.corpus_fingerprint() != corpus_fingerprint:
-            remove_artifact_directories([manifest.parent], root)
-            return BuildReport(None, "not built: the memory changed during publication", counts)
-        _remove_others(folder, keep={manifest.parent.name, _key_in_force(store)})
-    # Their owner is unknown, so they are reported rather than removed (docs/LITE.md).
-    flat = sum(1 for entry in root.iterdir() if entry.is_dir() and _ARTIFACT_NAME.fullmatch(entry.name))
-    left = f"; {flat} artifact folder(s) from before per-store folders remain in {root}" if flat else ""
-    return BuildReport(
-        written,
-        f"built for {generation_id}: {counts['views']} view(s) of {counts['parents']} chunk(s), "
-        f"{counts['embedded_views']} newly embedded{left}",
-        counts,
+    built = build(_LiteTarget(store, root, calibration_id), embedder)
+    return BuildReport(built.manifest, built.reason, built.counts)
+
+
+class _LiteTarget:
+    """A lite store's artifact (`recall.rescue_build.RescueTarget`): in the store's own folder,
+    keyed by the corpus and calibration in force when the build starts, guarded by that folder's
+    publish mutex, which a forget takes too."""
+
+    damaged = (
+        "is left from an earlier build and cannot be removed while a process (another one, or a search "
+        "in flight here) has its matrix open; the next write builds it once that mapping is released"
     )
 
+    def __init__(self, store: LiteStore, root: Path, calibration_id: str) -> None:
+        binding = store.generation_binding()
+        self.store, self.root, self.calibration_id = store, root, calibration_id
+        self.generation_id = binding["generation_id"]
+        self.manifest = manifest_path(root, store, self.generation_id, calibration_id)  # refuses a relative root
+        self.lineage: Lineage = {
+            "generation_id": self.generation_id,
+            "calibration_id": calibration_id,
+            "pipeline_fingerprint": binding.get("pipeline_fingerprint"),
+            "corpus_fingerprint": binding["corpus_fingerprint"],
+        }
 
-def _erase_stale_views(store: LiteStore, root: Path, parents: Sequence[tuple[str, str, int, str]]) -> None:
+    def lock(self) -> AbstractContextManager[object]:
+        folder = self.manifest.parent.parent
+        folder.mkdir(parents=True, exist_ok=True)
+        return _publication_lock(self.store, folder)
+
+    def bind(self, embedder: Embedder) -> Lineage:
+        if str(self.root) not in self.store.rescue_roots():
+            # Before anything is written there, so a forget from any process finds it (CCA SEC-001).
+            self.store.record_rescue_root(self.root)
+        return self.lineage
+
+    def serves(self, lineage: Lineage, embedder: Embedder) -> bool:
+        # Checked on disk first, because the loader answers a key it has cached without reading the
+        # directory again, and an interrupted removal can leave part of one.
+        if not all((self.manifest.parent / name).is_file() for name in ARTIFACT_FILES):
+            return False
+        try:
+            load_atomic_rescue_artifact(self.manifest).assert_lineage(**lineage, embedder=embedder)
+        except AtomicRescueArtifactError:
+            return False
+        return True
+
+    def siblings(self) -> list[Path]:
+        return sorted(self.manifest.parent.parent.glob(f"{self.generation_id}.*"))
+
+    def parents(self) -> Parents:
+        return rescue_parents(self.store.iter_chunks())
+
+    def moved(self, parents: Parents, *, written: Path | None = None) -> bool:
+        if self.store.corpus_fingerprint() == self.lineage["corpus_fingerprint"]:
+            return False
+        try:
+            _erase_stale_views(self.store, self.root, parents)
+        finally:
+            if written is not None:
+                remove_artifact_directories([written], self.root)
+        return True
+
+    def calibration_current(self) -> bool:
+        return _key_in_force(self.store) == self.manifest.parent.name
+
+    def overtaken(self, why: Overtaken, counts: dict[str, int]) -> Built:
+        if why == "publication":
+            return Built(None, "not built: the memory changed during publication", counts)
+        return Built(None, "not built: the memory or its calibration changed during the build", counts)
+
+    def published(self) -> str:
+        _remove_others(self.manifest.parent.parent, keep={self.manifest.parent.name, _key_in_force(self.store)})
+        # Their owner is unknown, so they are reported rather than removed (docs/LITE.md).
+        flat = sum(1 for entry in self.root.iterdir() if entry.is_dir() and _ARTIFACT_NAME.fullmatch(entry.name))
+        return f"; {flat} artifact folder(s) from before per-store folders remain in {self.root}" if flat else ""
+
+
+@contextmanager
+def _publication_lock(store: LiteStore, folder: Path) -> Iterator[None]:
+    """Use the same lock order as `LiteStore.erasing`, which already holds the store lock."""
+    from recall.lite.writer_lock import _mutex
+
+    with store._lock, _mutex(folder, "publish"):
+        yield
+
+
+def _erase_stale_views(store: LiteStore, root: Path, parents: Parents) -> None:
     """Erase committed view batches for texts a concurrent forget removed."""
     from recall.atomic_view_store import AtomicViewStore, chunk_view_digest
 
+    if not parents:
+        return
     current = {chunk.text for chunk in store.iter_chunks()}
     stale = {chunk_view_digest(text) for *_, text in parents if text not in current}
     if stale:
@@ -372,75 +275,49 @@ def _erase_stale_views(store: LiteStore, root: Path, parents: Sequence[tuple[str
             views.erase_digests(stale)
 
 
-def _sibling(
-    directory: Path, generation_id: str, lineage: Mapping[str, str | None], embedder: Embedder
-) -> AtomicRescueArtifact | None:
-    """A complete artifact of this corpus under another calibration, verified; None when there is none."""
-    for entry in sorted(directory.parent.glob(f"{generation_id}.*")):
-        if entry == directory or not all((entry / name).is_file() for name in ARTIFACT_FILES):
-            continue
-        try:
-            artifact = load_atomic_rescue_artifact(entry / "manifest.json")
-            artifact.assert_lineage(**{**lineage, "calibration_id": artifact.calibration_id}, embedder=embedder)
-        except AtomicRescueArtifactError:
-            continue
-        return artifact
-    return None
-
-
 def erase_forgotten(
-    store: LiteStore,
-    texts: Sequence[str],
-    sources: Sequence[str],
-    *,
-    env: Mapping[str, str] | None = None,
+    store: LiteStore, roots: Sequence[Path], texts: Sequence[str], sources: Sequence[str]
 ) -> tuple[int, int]:
     """Erase what the rescue keeps of forgotten chunks: ``(view rows erased, artifacts removed)``.
 
-    Run by a forget after the chunks are deleted, with their texts read before. The views are
-    erased by text digest from `<root>/micro-views.sqlite`, and every artifact in the store's own
-    folder is removed except the one the store resolves now: each other one was built from a
-    corpus that held the forgotten chunks, and keeps their view vectors and sources. An artifact
-    left at the top of the root by the layout before per-store folders has an unknown owner.
-    Reports any such artifact that names a forgotten source or cannot be read. Done under every
-    root `_forget_roots` names, read regardless of mode, since a rescue turned off keeps what it
-    built.
+    Run by a forget after the chunks are deleted, with their texts read before, under the roots
+    `forget_roots` names, read regardless of mode, since a rescue turned off keeps what it built.
+    The views are erased by text digest from `<root>/micro-views.sqlite`, and every artifact in the
+    store's own folder is removed except the one the store resolves now: each other one was built
+    from a corpus that held the forgotten chunks, and keeps their view vectors and sources. An
+    artifact left at the top of the root by the layout before per-store folders has an unknown
+    owner. Reports any such artifact that names a forgotten source or cannot be read. Every failure
+    is raised as one error after every root was tried (CCA STAKES-005).
     """
-    from recall.atomic_view_store import AtomicViewStore, chunk_view_digest
-    from recall.lite.writer_lock import _mutex
+    from recall.lite.store import LiteStoreError
 
-    erased = removed = 0
     named = set(sources)
     unowned: list[Path] = []
-    # Each step's failure is reported after the others ran: the views and the artifacts hold the
-    # same vectors, and one root failing must not leave the next ones unerased (CCA STAKES-005).
-    failures: list[str] = []
-    for root in _forget_roots(store, env):
-        if not root.is_dir():
-            continue
-        views_path = root / VIEW_STORE_NAME
-        if texts and views_path.is_file():
-            try:
-                with AtomicViewStore(views_path) as views:
-                    erased += views.erase_digests({chunk_view_digest(text) for text in texts})
-            except Exception as exc:  # BROAD-CATCH: error-translation  # raised below, after the rest
-                failures.append(f"the views in {views_path} could not be erased: {exc}")
+
+    def remove(root: Path) -> tuple[int, list[str]]:
+        removed, failures = 0, []
         try:
             own = _store_folder(root, store)
             own.mkdir(parents=True, exist_ok=True)
-            with _mutex(own, "publish"):
+            with _publication_lock(store, own):
                 keep = _key_in_force(store)
                 doomed = [
                     entry for entry in own.iterdir()
                     if entry.name != keep and entry.is_dir() and _ARTIFACT_NAME.fullmatch(entry.name)
                 ]
-                removed += remove_artifact_directories(doomed, root)
-        except (AtomicRescueArtifactError, OSError) as exc:
+                removed = remove_artifact_directories(doomed, root)
+        except (AtomicRescueArtifactError, LiteStoreError, OSError) as exc:
             failures.append(str(exc))
-        unowned += [
-            entry for entry in root.iterdir()
-            if entry.is_dir() and _ARTIFACT_NAME.fullmatch(entry.name) and artifact_names_any(entry, named)
-        ]
+        try:
+            unowned.extend(
+                entry for entry in root.iterdir()
+                if entry.is_dir() and _ARTIFACT_NAME.fullmatch(entry.name) and artifact_names_any(entry, named)
+            )
+        except OSError as exc:
+            failures.append(f"could not list rescue artifacts under {root}: {exc}")
+        return removed, failures
+
+    erased, removed, failures = erase(roots, texts, remove)
     if unowned:
         failures.append(
             "legacy atomic rescue artifact owner is unknown; confirm ownership before removing "
@@ -467,7 +344,14 @@ def erase_replaced(store: LiteStore, replaced: Sequence[tuple[str, dict[str, Any
     try:
         erase_cached_digests(text_digests(replaced))
         digests = {chunk_view_digest(text) for text, _ in replaced}
-        for root in _forget_roots(store, None):
+        roots = forget_roots(store, None)
+        unavailable = [*roots.unreached, *roots.unchecked]
+        if unavailable:
+            _log.warning(
+                "could not reach atomic rescue roots %s while erasing replaced views of %s",
+                ", ".join(unavailable), store.path,
+            )
+        for root in roots.usable:
             if (root / VIEW_STORE_NAME).is_file():
                 with AtomicViewStore(root / VIEW_STORE_NAME) as views:
                     views.erase_digests(digests)
@@ -479,23 +363,49 @@ def erase_replaced(store: LiteStore, replaced: Sequence[tuple[str, dict[str, Any
         )
 
 
-def _forget_roots(store: LiteStore, env: Mapping[str, str] | None) -> list[Path]:
-    """Every root a forget erases under, each once.
-
-    The root this process names, the one `recall setup --lite` chose (it registers a root only on
-    the MCP server, so a CLI forget would otherwise erase nothing and say nothing, CCA ENV-001),
-    and every root a build of this store recorded, which covers a root set only in the building
-    process's environment (CCA SEC-001).
-    """
-    named = artifact_root(env)
-    roots = [*([named] if named is not None else []), store_default_root(store.path)]
-    return list(dict.fromkeys([*roots, *(Path(root) for root in store.rescue_roots())]))
+def _root_is_directory(root: Path) -> bool | None:
+    try:
+        return root.is_dir()
+    except OSError:
+        return None
 
 
 def unreached_rescue_roots(store: LiteStore) -> list[str]:
-    """Roots a build of this store recorded that are no directory now, so a forget erased nothing
-    the rescue keeps there: a drive not mounted, or a root since removed."""
-    return [root for root in store.rescue_roots() if not Path(root).is_dir()]
+    """Recorded roots this process cannot reach."""
+    return [raw for raw in store.rescue_roots() if not _root_is_directory(Path(raw))]
+
+
+def forget_roots(store: LiteStore, env: Mapping[str, str] | None) -> RescueRoots:
+    """Check the configured, setup default, and recorded roots from one metadata snapshot."""
+    unread = False
+    try:
+        recorded = {Path(raw): raw for raw in store.rescue_roots()}
+    except (ValueError, TypeError, sqlite3.Error):
+        _log.exception("the atomic rescue roots of tenant %r could not be read", store.tenant)
+        recorded = {}
+        unread = True
+
+    unreached: list[str] = []
+    unchecked: list[str] = []
+    try:
+        named = artifact_root(env)
+    except RuntimeError:
+        values = os.environ if env is None else env
+        unchecked.append(values.get(ROOT_ENV, "").strip())
+        named = None
+
+    candidates = [named] if named is not None else []
+    candidates.extend([store_default_root(store.path), *recorded])
+    usable: list[Path] = []
+    for root in dict.fromkeys(candidates):
+        reachable = _root_is_directory(root)
+        if reachable:
+            usable.append(root)
+        elif root in recorded:
+            unreached.append(recorded[root])
+        elif reachable is None:
+            unchecked.append(str(root))
+    return RescueRoots(usable, unreached, unread, unchecked=unchecked)
 
 
 def _certified_calibration_id(resolution: Any) -> str | None:

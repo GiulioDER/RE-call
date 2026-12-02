@@ -80,7 +80,7 @@ def rollback(
 def _prepare(manager: GenerationManager, generation_id: str, make_embedder: Callable[[], Embedder]) -> str:
     """Build the compiled graph and, where an artifact can serve, the atomic rescue."""
     from recall import generation_rescue
-    from recall.lite.atomic import rescue_active
+    from recall.rescue_build import rescue_active
 
     env = manager.rescue_env
     if (

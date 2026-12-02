@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from recall import rescue_build
 from recall.generation_types import NoActiveGeneration
 from recall.generation_rescue import build_artifact
 from tests.test_atomic_rescue_default_on_cca import _forget, _view_rows
@@ -20,7 +21,7 @@ def test_a_concurrent_build_cannot_publish_between_the_early_inspection_and_remo
     from recall.atomic_rescue import AtomicRescueArtifactError
 
     serves = generation_rescue.artifact_serves
-    remove = generation_rescue._remove_damaged
+    remove = rescue_build._remove_damaged
     overtaking = False
     removed: list[Path] = []
     embedder = _CarryEmbedder()
@@ -36,13 +37,13 @@ def test_a_concurrent_build_cannot_publish_between_the_early_inspection_and_remo
                 assert "already being built" in str(exc)
         return result
 
-    def observe_removal(manifest: Path) -> None:
-        if manifest.is_file():
-            removed.append(manifest)
-        remove(manifest)
+    def observe_removal(target: rescue_build.RescueTarget) -> None:
+        if target.manifest.is_file():
+            removed.append(target.manifest)
+        remove(target)
 
     monkeypatch.setattr(generation_rescue, "artifact_serves", inspect_then_compete)
-    monkeypatch.setattr(generation_rescue, "_remove_damaged", observe_removal)
+    monkeypatch.setattr(rescue_build, "_remove_damaged", observe_removal)
     build_artifact("postgresql://x", "t", "gen_1", embedder, tmp_path)
 
     assert overtaking
@@ -51,9 +52,9 @@ def test_a_concurrent_build_cannot_publish_between_the_early_inspection_and_remo
 
 
 def test_collection_during_publication_removes_this_builds_artifact(corpus, tmp_path: Path, monkeypatch) -> None:  # noqa: F811
-    from recall import generation_rescue, generation_store
+    from recall import generation_store
 
-    publish = generation_rescue.write_atomic_rescue_artifact
+    publish = rescue_build.write_atomic_rescue_artifact
     select = generation_store.GenerationStore.set_fixed_generation
     collected = False
 
@@ -69,7 +70,7 @@ def test_collection_during_publication_removes_this_builds_artifact(corpus, tmp_
         return result
 
     monkeypatch.setattr(generation_store.GenerationStore, "set_fixed_generation", selected)
-    monkeypatch.setattr(generation_rescue, "write_atomic_rescue_artifact", publish_then_collect)
+    monkeypatch.setattr(rescue_build, "write_atomic_rescue_artifact", publish_then_collect)
     with pytest.raises(NoActiveGeneration, match="synthetic generation collection"):
         build_artifact("postgresql://x", "t", "gen_1", _CarryEmbedder(), tmp_path)
     assert not list(tmp_path.glob("gen_1.*/manifest.json")), "collection left a newly published orphan artifact"
@@ -116,7 +117,7 @@ def test_dat_001_forget_reports_a_writer_before_its_stage_is_visible(corpus, tmp
     from recall import atomic_rescue, generation_rescue
     from recall.lite.atomic import ROOT_ENV
 
-    publish = generation_rescue.write_atomic_rescue_artifact
+    publish = rescue_build.write_atomic_rescue_artifact
 
     def forget_before_stage(*args, **kwargs):  # noqa: ANN002, ANN003, ANN202
         assert not list(tmp_path.glob(".gen_1.*")), "publication already started staging"
@@ -127,7 +128,7 @@ def test_dat_001_forget_reports_a_writer_before_its_stage_is_visible(corpus, tmp
             )
         return publish(*args, **kwargs)
 
-    monkeypatch.setattr(generation_rescue, "write_atomic_rescue_artifact", forget_before_stage)
+    monkeypatch.setattr(rescue_build, "write_atomic_rescue_artifact", forget_before_stage)
     with pytest.raises(atomic_rescue.AtomicRescueArtifactError, match="changed while"):
         build_artifact("postgresql://x", "t", "gen_1", _CarryEmbedder(), tmp_path)
     assert not list(tmp_path.glob("gen_1.*/manifest.json"))
@@ -180,8 +181,35 @@ def test_dat_001_writer_rechecks_corpus_after_forget_before_lock(corpus, tmp_pat
         raise AssertionError("the writer tried to stage stale data after forget succeeded")
 
     monkeypatch.setattr(generation_rescue, "build_lock", forget_before_lock)
-    monkeypatch.setattr(generation_rescue, "write_atomic_rescue_artifact", stage_stale_data)
+    monkeypatch.setattr(rescue_build, "write_atomic_rescue_artifact", stage_stale_data)
     with pytest.raises(atomic_rescue.AtomicRescueArtifactError, match="changed while"):
         build_artifact("postgresql://x", "t", "gen_1", embedder, tmp_path)
     assert lock_calls == 3  # the initial check, publication, and the intervening forget
     assert not list(tmp_path.glob(".gen_1.*"))
+
+
+def test_recalibration_detaches_the_sibling_matrix(
+    corpus,  # noqa: F811  # pytest injects the imported corpus fixture
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    """See red_proofs.toml#rescue-recalibration-keeps-a-file-mapping."""
+    import numpy as np
+
+    from recall.atomic_rescue import clear_atomic_rescue_artifact_cache, load_atomic_rescue_artifact
+
+    embedder = _CarryEmbedder()
+    build_artifact("postgresql://x", "t", "gen_1", embedder, tmp_path)
+    prior = load_atomic_rescue_artifact(tmp_path / "gen_1.cal_1" / "manifest.json")
+    corpus.repository.calibration_id = "cal_2"
+    publish = rescue_build.write_atomic_rescue_artifact
+
+    def verify_detached(directory, *, matrix, **kwargs):
+        assert not np.shares_memory(prior.matrix, matrix), "the builder still holds the old file mapping"
+        return publish(directory, matrix=matrix, **kwargs)
+
+    monkeypatch.setattr(rescue_build, "write_atomic_rescue_artifact", verify_detached)
+    try:
+        assert build_artifact("postgresql://x", "t", "gen_1", embedder, tmp_path).startswith("built for gen_1")
+    finally:
+        clear_atomic_rescue_artifact_cache()
