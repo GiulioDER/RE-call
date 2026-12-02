@@ -101,6 +101,12 @@ The status of a published **Calibration** whose **Lineage** and query set still 
 `rejected`, `superseded`) cannot back a **Verdict** in **Strict mode**.
 _Avoid_: validated, approved
 
+**Carry-forward**:
+Re-verifying a **Certified** **Calibration**'s threshold, held fixed, on a changed corpus with the
+query set it was fitted on. The threshold is carried, never the certification; how far a corpus
+may drift before a refit is due is each store's own rule.
+_Avoid_: inheritance, reuse, provenance (that is per **Chunk**)
+
 **Trust gate**:
 The check every search passes through, including reasoning and fact paths: it gives each **Hit**
 a **Verdict** and decides whether the search **Abstains**.
