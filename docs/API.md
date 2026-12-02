@@ -628,7 +628,11 @@ The one exception is opt-in: with `RECALL_ANSWERABILITY_JUDGE_MODE=admit`, a `st
 retrieval's top hits turns each of them the calibrated threshold alone refused (`low_confidence`)
 into `ok`, so search, evidence and the reasoning query can answer from it. Such a hit keeps its
 calibrated `confidence` below 0.5, and `query_support` reports the verdict on the hits judged. No
-other verdict changes, and a result that is not `trusted` is never judged. See `docs/ENVIRONMENT.md`.
+other verdict changes, and a result that is not `trusted` is never judged. With
+`RECALL_ANSWERABILITY_JUDGE_MODE=gate` it admits the same way and also withholds: a `not_stated`
+verdict on top hits the threshold passed gives each of them the verdict `not_stated`, and a result
+left with no `ok` hit abstains with the judge's reason. A `failed` or `unparsed` verdict changes
+nothing. See `docs/ENVIRONMENT.md`.
 `validate_answer` still checks structure and citation identity only.
 
 `calibration_coverage` contains the selected `calibration_id`, a `status`, a `method` and a
