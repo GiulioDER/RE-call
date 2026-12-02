@@ -34,6 +34,7 @@ from recall.generation_lifecycle import (
     rescue_prunable,
 )
 from recall.generation_types import GenerationRecord
+from scripts.mutmut_type_filter import GENERATED_MARKER, GENERATED_SEPARATOR, is_generated_name
 
 NOW = datetime(2026, 12, 1, tzinfo=UTC)
 OLD = NOW - timedelta(days=30)
@@ -90,19 +91,22 @@ def test_lifecycle_destinations_match_generation_sql() -> None:
         if isinstance(node, ast.ClassDef) and node.name == "GenerationManager"
     )
     state_update = re.compile(r"UPDATE\s+recall_generations\s+SET\s+state\s*=\s*'([a-z_]+)'")
+    methods = {method.name: method for method in manager.body if isinstance(method, ast.FunctionDef)}
     destinations: dict[str, list[str]] = {}
-    for method in manager.body:
-        if not isinstance(method, ast.FunctionDef):
+    for name, method in methods.items():
+        if is_generated_name(name):
             continue
+        prefix = f"x{GENERATED_SEPARATOR}{manager.name}{GENERATED_SEPARATOR}{name}"
+        original = methods.get(f"{prefix}{GENERATED_MARKER}_orig", method)
         writes = sorted(
             (node.lineno, match[1])
-            for node in ast.walk(method)
+            for node in ast.walk(original)
             if isinstance(node, ast.Constant)
             and isinstance(node.value, str)
             and (match := state_update.match(node.value))
         )
         if writes:
-            destinations[method.name] = [state for _, state in writes]
+            destinations[name] = [state for _, state in writes]
 
     assert destinations == {
         "_mark_validating": [MARK_VALIDATING.to],
