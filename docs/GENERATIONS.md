@@ -115,8 +115,9 @@ instead of refusing (`docs/UNCALIBRATED_FIRST_RUN_DESIGN.md`, section 6):
 recall --tenant acme generation rollback
 ```
 
-The one exception is an active atomic rescue: rollback then builds the target's artifact first and
-refuses when it cannot, since the target would refuse every unscoped search without one
+With an active atomic rescue, the CLI prepares the rollback target's artifact and refuses if the
+build fails. A direct Python rollback can still restore a provisional target. For a certified
+target that needs rescue to serve, the transaction checks the artifact under the refuse policy
 ([below](#atomic-rescue)).
 
 Strict refusal at **read** time has landed too: under the default strict policy, a search against
@@ -133,11 +134,18 @@ artifact built before 2026-11-17, `<generation_id>/manifest.json`) and refuses w
 was built for another calibration, unless `RECALL_ATOMIC_RESCUE_WHEN_MISSING=skip` (a desktop install,
 [WIZARD.md](WIZARD.md#atomic-rescue)) lets it answer without the rescue. A certified generation
 with five or fewer chunks has no sixth candidate and serves ordinary trusted results without an
-artifact. With the rescue active, `recall generation promote` and
-`recall generation rollback` build the target generation's artifact first, and refuse, saying how
-to turn the rescue off, when they cannot: the generation needs a published certified calibration,
-and the embedder must be the one that built it. A certified upload through an MCP server does the
-same and fails instead of activating; a development-mode upload promotes without building one. Publishing a calibration (`recall calibration calibrate --publish`,
+artifact. Every promotion and rollback (`recall generation promote` and `rollback`, the wizard, an
+upload through an MCP server) goes through `recall.generation_promotion`, which builds the target
+generation's artifact first when the rescue is active and the generation has a published certified
+calibration, and refuses when it cannot: the CLI says how to turn the rescue off, and an upload
+fails instead of activating. The embedder must be the one that built the generation. A
+development-mode promotion of a generation without a certified calibration builds no artifact.
+When rescue is inactive for the tenant, development preparation skips the rescue calibration lookup.
+Under `RECALL_ATOMIC_RESCUE_WHEN_MISSING=refuse`, the transaction requires an absolute artifact
+root and a manifest matching the generation and calibration when the certified target has more
+than five chunks. The rescue check uses the calibration already resolved by the transaction.
+This applies to direct calls to `GenerationManager.promote` and `rollback`.
+Publishing a calibration (`recall calibration calibrate --publish`,
 `carry-forward --publish`, `auto` unless `--no-publish`, the MCP publish tool) rebuilds the artifact for it,
 since the artifact names its calibration; a rebuild that fails is reported with the command that
 retries it, and the publication stands. The mode is read from the environment of the process doing

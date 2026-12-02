@@ -82,6 +82,21 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version
 * Atomic rescue pruning updates its deletion set in place when applying collected and protected
   generation IDs.
 
+* Promotion owns its atomic rescue precondition. Under an active rescue with
+  `RECALL_ATOMIC_RESCUE_WHEN_MISSING=refuse`, a certified `GenerationManager.promote` or `rollback`
+  refuses a generation whose artifact is missing, checked inside the promotion transaction, so
+  code that promotes directly can no longer make a generation serve that refuses every unscoped
+  search. `recall generation promote` and `rollback`, the wizard and an MCP upload now make one
+  call, `recall.generation_promotion`, which builds the compiled graph and the artifact before the
+  transaction. A development-mode promotion now builds the artifact only for a generation with a
+  certified calibration: from the CLI, one without is promoted instead of refused, and a
+  development upload of one with a certified calibration now builds it. The transaction verifies
+  the manifest's binding without loading vectors. Direct provisional rollback and certified
+  corpora of at most five chunks retain their existing recovery and serving behavior. The wizard
+  uses the same missing artifact policy for promotion and server registration. Certified transitions
+  reuse their calibration resolution, and development preparation skips the rescue calibration lookup
+  when the tenant's rescue is off.
+
 ### Fixed
 
 * Garbage collection and atomic rescue pruning rank retirements by absolute time across daylight

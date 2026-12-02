@@ -1316,10 +1316,10 @@ target = "recall/generations.py"
 symbol = "GenerationManager.promote"
 find = '''
             if self.certification_required:
-                self.require_certified_for_production(generation_id, conn=conn)'''
+                calibration = self._require_certified_calibration(generation_id, conn=conn)'''
 replace = '''
             if False:
-                self.require_certified_for_production(generation_id, conn=conn)'''
+                calibration = self._require_certified_calibration(generation_id, conn=conn)'''
 tests = [
     "tests/test_generations.py::test_the_gate_follows_the_serving_environment_not_the_build_one",
 ]
@@ -2607,6 +2607,235 @@ symbol = "_select_eligible_rule"
 find = "if not anchors and len(query_terms & _terms(text)) < 2:"
 replace = "if len(query_terms & _terms(text)) < 2:"
 tests = ["tests/test_repair_rules.py::test_source_filename_anchors_a_rule_when_the_query_omits_its_conditions"]
+recorded = "2026-12-02"
+
+[[proof]]
+id = "development-promotion-skips-a-buildable-rescue"
+label = "a development promotion of a generation with a certified calibration builds no rescue"
+target = "recall/generation_promotion.py"
+symbol = "_prepare"
+find = '''
+    if (
+        manager.certification_required
+        or not rescue_active(manager.tenant_id, env)
+        or manager.calibration_status_for(generation_id) == "certified"
+    ):'''
+replace = '''
+    if manager.certification_required:'''
+tests = [
+    "tests/test_generation_promotion.py::test_a_development_promotion_builds_the_rescue_only_for_a_certified_generation[certified-expected_builds0-built]",
+]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "promotion-promotes-without-building"
+label = "a promotion goes ahead without building the rescue first"
+target = "recall/generation_promotion.py"
+symbol = "promote"
+find = "built = _prepare(manager, generation_id, make_embedder)"
+replace = 'built = ""'
+tests = [
+    "tests/test_generation_rescue.py::test_the_rescue_is_built_after_publish_and_before_promote",
+    "tests/test_generation_promotion.py::test_a_certified_promotion_builds_the_rescue_before_it_promotes",
+]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "promotion-refuses-nothing-without-building"
+label = "a rescue that cannot be built no longer refuses the promotion"
+target = "recall/generation_promotion.py"
+symbol = "promote"
+find = "built = _prepare(manager, generation_id, make_embedder)"
+replace = 'built = ""'
+expect = "did-not-raise"
+tests = [
+    "tests/test_generation_rescue.py::test_a_failed_rescue_build_refuses_the_promotion_and_reclaims",
+    "tests/test_generation_rescue.py::test_the_cli_builds_before_it_serves_and_refuses_when_it_cannot[promote-values0-gen_new]",
+]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "rollback-restores-without-building"
+label = "a rollback restores its target without building the rescue first"
+target = "recall/generation_promotion.py"
+symbol = "rollback"
+find = "built = _prepare(manager, target, make_embedder)"
+replace = 'built = ""'
+expect = "did-not-raise"
+tests = [
+    "tests/test_generation_rescue.py::test_the_cli_builds_before_it_serves_and_refuses_when_it_cannot[rollback-values1-gen_previous]",
+]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "promote-serves-without-rescue-artifact"
+label = "a certified promotion serves a generation whose rescue artifact is missing"
+target = "recall/generations.py"
+symbol = "GenerationManager.promote"
+find = "self._require_rescue_artifact(conn, generation_id, calibration)"
+replace = "None"
+expect = "did-not-raise"
+tests = [
+    "tests/test_generation_rescue.py::test_a_certified_promotion_without_its_rescue_artifact_is_refused",
+]
+db = true
+recorded = "2026-12-01"
+
+[[proof]]
+id = "rollback-serves-without-rescue-artifact"
+label = "a certified rollback restores a generation whose rescue artifact is missing"
+target = "recall/generations.py"
+symbol = "GenerationManager.rollback"
+find = "self._require_rescue_artifact(conn, previous, calibration)"
+replace = "None"
+expect = "did-not-raise"
+tests = [
+    "tests/test_generation_rescue.py::test_a_certified_rollback_to_a_generation_without_its_artifact_is_refused",
+]
+db = true
+recorded = "2026-12-01"
+
+[[proof]]
+id = "promote-check-ignores-skip"
+label = "the artifact check refuses a promotion under skip, where a missing artifact still serves"
+target = "recall/generations.py"
+symbol = "GenerationManager._require_rescue_artifact"
+find = ' or atomic_rescue_when_missing(env) == "skip"'
+replace = ""
+tests = [
+    "tests/test_generation_rescue.py::test_a_certified_promotion_under_skip_needs_no_artifact",
+]
+db = true
+recorded = "2026-12-01"
+
+[[proof]]
+id = "desktop-upload-promotes-past-a-corpus-refusal"
+label = "a desktop upload whose calibration was refused for a corpus reason is promoted anyway"
+target = "recall_mcp/desktop_ingest.py"
+symbol = "generation_ingest"
+find = "if refused is None:"
+replace = "if True:"
+tests = ["tests/test_mcp_ingest_routing.py::test_a_production_upload_calibrates_before_it_promotes"]
+recorded = "2026-12-02"
+
+[[proof]]
+id = "desktop-refusal-reclaims-nothing"
+label = "a refused desktop upload no longer releases the superseded builds"
+target = "recall_mcp/desktop_ingest.py"
+symbol = "generation_ingest"
+find = "reclaimed = _release_superseded(manager, generation.generation_id)"
+replace = "reclaimed = 0"
+tests = ["tests/test_mcp_ingest_routing.py::test_the_reclaim_call_sites_are_both_reachable"]
+recorded = "2026-12-02"
+
+[[proof]]
+id = "transition-accepts-a-mismatched-rescue-manifest"
+label = "presence alone admits a manifest bound to another calibration"
+target = "recall/generations.py"
+symbol = "GenerationManager._require_rescue_artifact"
+find = "if all(header.get(key) == value for key, value in binding.items()):"
+replace = "if True:"
+tests = ["tests/test_generation_rescue.py::test_a_direct_transition_checks_rescue_manifest_binding[legacy-promote]","tests/test_generation_rescue.py::test_a_direct_transition_checks_rescue_manifest_binding[legacy-rollback]","tests/test_generation_rescue.py::test_a_direct_transition_checks_rescue_manifest_binding[keyed-promote]","tests/test_generation_rescue.py::test_a_direct_transition_checks_rescue_manifest_binding[keyed-rollback]"]
+recorded = "2026-12-02"
+
+[[proof]]
+id = "transition-ignores-a-matching-rescue-manifest"
+label = "a matching manifest in either supported layout does not satisfy the transition guard"
+target = "recall/generations.py"
+symbol = "GenerationManager._require_rescue_artifact"
+find = "if all(header.get(key) == value for key, value in binding.items()):"
+replace = "if False:"
+tests = ["tests/test_generation_rescue.py::test_a_direct_transition_accepts_its_rescue_manifest[legacy-promote]","tests/test_generation_rescue.py::test_a_direct_transition_accepts_its_rescue_manifest[legacy-rollback]","tests/test_generation_rescue.py::test_a_direct_transition_accepts_its_rescue_manifest[keyed-promote]","tests/test_generation_rescue.py::test_a_direct_transition_accepts_its_rescue_manifest[keyed-rollback]"]
+recorded = "2026-12-02"
+
+[[proof]]
+id = "transition-accepts-a-relative-rescue-root"
+label = "a relative artifact root is accepted during certified promotion"
+target = "recall/generation_rescue.py"
+symbol = "active_rescue_root"
+find = "if root is not None and not root.is_absolute():"
+replace = "if False:"
+tests = ["tests/test_generation_rescue.py::test_a_direct_transition_refuses_relative_rescue_root"]
+recorded = "2026-12-02"
+
+[[proof]]
+id = "transition-discloses-the-rescue-path"
+label = "the refusal exposes the host's resolved manifest path"
+target = "recall/generations.py"
+symbol = "GenerationManager._require_rescue_artifact"
+find = "its artifact is missing or does not match the current calibration"
+replace = "its artifact {manifest} is missing or does not match the current calibration"
+tests = ["tests/test_generation_rescue.py::test_a_direct_transition_does_not_disclose_the_rescue_path"]
+recorded = "2026-12-02"
+
+[[proof]]
+id = "rescue-gates-provisional-rollback"
+label = "an uncertified target is refused during incident recovery"
+target = "recall/generations.py"
+symbol = "GenerationManager.rollback"
+find = "if self.certification_required and status == \"certified\":"
+replace = "if self.certification_required:"
+tests = ["tests/test_generation_rescue.py::test_provisional_rollback_survives_active_rescue"]
+recorded = "2026-12-02"
+
+[[proof]]
+id = "wizard-promotion-inherits-the-rescue-policy"
+label = "wizard promotion inherits an ambient policy different from server registration"
+target = "recall/wizard/headless.py"
+symbol = "_rescue_env"
+find = "        WHEN_MISSING_ENV: atomic_rescue_when_missing(atomic_env),\n"
+replace = ""
+tests = ["tests/test_generation_rescue.py::test_the_wizard_uses_the_registered_rescue_policy_for_promotion"]
+recorded = "2026-12-02"
+
+[[proof]]
+id = "transition-gates-small-certified-corpora"
+label = "certified targets with five chunks require a rescue artifact that serving never reads"
+target = "recall/generations.py"
+symbol = "GenerationManager._require_rescue_artifact"
+find = "if inventory is not None and inventory[0] <= RESCUE_PROTECTED_TOP:"
+replace = "if False:"
+tests = ["tests/test_generation_rescue.py::test_small_certified_transitions_do_not_need_a_rescue_artifact[promote]","tests/test_generation_rescue.py::test_small_certified_transitions_do_not_need_a_rescue_artifact[rollback]"]
+recorded = "2026-12-02"
+
+[[proof]]
+id = "transition-accepts-an-unreadable-rescue-manifest"
+label = "the transition accepts a manifest that cannot be parsed"
+target = "recall/generations.py"
+symbol = "GenerationManager._require_rescue_artifact"
+find = "header = read_atomic_rescue_manifest(manifest)"
+replace = "return"
+tests = ["tests/test_generation_rescue.py::test_a_direct_transition_refuses_unreadable_rescue_manifest"]
+recorded = "2026-12-02"
+
+[[proof]]
+id = "certified-transition-resolves-calibration-twice"
+label = "the rescue guard resolves calibration a second time in a certified transition"
+target = "recall/generations.py"
+symbol = "GenerationManager._require_rescue_artifact"
+find = "if calibration is None:"
+replace = "from recall.calibration_v2 import CalibrationRepository\n        calibration = CalibrationRepository(self._dsn, self.tenant_id, actor=self.actor).resolve_within(\n            conn, generation_id\n        ).artifact\n        if calibration is None:"
+tests = ["tests/test_generation_rescue.py::test_a_certified_transition_resolves_calibration_once[promote]","tests/test_generation_rescue.py::test_a_certified_transition_resolves_calibration_once[rollback]"]
+recorded = "2026-12-02"
+
+[[proof]]
+id = "development-preparation-reads-calibration-with-rescue-off"
+label = "development preparation reads calibration even though rescue is inactive"
+target = "recall/generation_promotion.py"
+symbol = "_prepare"
+find = "        or not rescue_active(manager.tenant_id, env)\n"
+replace = ""
+tests = ["tests/test_generation_promotion.py::test_development_preparation_skips_calibration_when_rescue_is_off[off]","tests/test_generation_promotion.py::test_development_preparation_skips_calibration_when_rescue_is_off[tenant-off]"]
+recorded = "2026-12-02"
+
+[[proof]]
+id = "inactive-rescue-preparation-drops-graph-diagnostics"
+label = "inactive rescue preparation drops the compiled graph diagnostic"
+target = "recall/generation_promotion.py"
+symbol = "_prepare"
+find = "    if (\n        manager.certification_required\n        or not rescue_active(manager.tenant_id, env)\n        or manager.calibration_status_for(generation_id) == \"certified\"\n    ):"
+replace = "    if manager.certification_required or (\n        rescue_active(manager.tenant_id, env) and manager.calibration_status_for(generation_id) == \"certified\"\n    ):"
+tests = ["tests/test_generation_promotion.py::test_development_preparation_reports_graph_diagnostics_with_rescue_off"]
 recorded = "2026-12-02"
 
 [[proof]]
