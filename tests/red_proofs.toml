@@ -3026,8 +3026,8 @@ id = "repair-rule-startup-misses-unserved-tenant"
 label = "startup accepts a repair rule shadow tenant this server does not serve without a warning"
 target = "recall_mcp/repair_rules.py"
 symbol = "repair_rule_shadow_warnings"
-find = "    if tenant is None or tenant in set(served):"
-replace = "    if True:"
+find = "    if tenant not in set(served):"
+replace = "    if False:"
 tests = ["tests/test_repair_rules.py::test_startup_names_an_unserved_shadow_tenant"]
 recorded = "2026-12-02"
 [[proof]]
@@ -3345,4 +3345,14 @@ symbol = "_forget_memory_unlocked"
 find = "                message += f\" NOTE: an atomic rescue may have been built under {where}, which this process cannot reach. \""
 replace = "                message += f\" NOTE: this process cannot reach {where} for atomic rescue erasure. \""
 tests = ["tests/test_atomic_rescue_deferred_cca.py::test_a_postgres_forget_names_a_recorded_root_it_cannot_reach"]
+recorded = "2026-12-02"
+
+[[proof]]
+id = "repair-rule-startup-misses-federation"
+label = "startup accepts a repair rule shadow that federation disables without a warning"
+target = "recall_mcp/repair_rules.py"
+symbol = "repair_rule_shadow_warnings"
+find = "    if federation != \"off\":"
+replace = "    if False:"
+tests = ["tests/test_repair_rules.py::test_startup_names_federation_that_disables_shadow_selection"]
 recorded = "2026-12-02"
