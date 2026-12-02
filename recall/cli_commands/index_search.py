@@ -491,40 +491,55 @@ def _cmd_index(args: argparse.Namespace) -> None:
                 # beside it. `deleted` matters more: pruning is the destructive half of `index`, and
                 # reporting it only through a log record meant a deletion could happen in silence.
                 print(_index_summary(stats))
-                if isinstance(store, LiteStore):
-                    # A lite install has nobody to run a calibration by hand, so indexing fits one
-                    # whenever the corpus changed, and says whether strict search can now answer.
-                    from recall.lite.calibration import ensure_calibrated
+                if not isinstance(store, LiteStore):
+                    from recall.stated_facts import reconcile_stated_facts
 
-                    outcome = ensure_calibrated(store, embedder)
-                    print(f"calibration: {outcome.status.value}: {outcome.reason}")
-                    if switched or recorded is None or meta.get("embedder_profile") is None:
-                        # Also on a store this command built, so the next plain index or refresh
-                        # resolves this embedder and refuses a different one (CCA ENV-003).
-                        store.record_embedder_spec(
-                            name, profile=profile, model=str(embedder.name), dimension=int(embedder.dim)
-                        )
-                from recall.stated_facts import reconcile_stated_facts
+                    # The legacy table says only once the operator turned stating on.
+                    stated = reconcile_stated_facts(store)
+                    if stated.enabled:
+                        print(stated.render())
+                    return
+                # A lite install has nobody to run a calibration by hand, so indexing fits one
+                # whenever the corpus changed, and says whether strict search can now answer.
+                from recall.lite.upkeep import ATOMIC_RESCUE, Upkeep, after_write
 
-                stated = reconcile_stated_facts(store)
-                # A lite store always says (stating is on there by default); the legacy table
-                # only once the operator turned it on.
-                if stated.enabled or isinstance(store, LiteStore):
-                    print(stated.render())
-                if isinstance(store, LiteStore):
-                    from recall.lite.atomic import ensure_rescue_artifact
+                progress_error: Exception | None = None
 
-                    # Last, after the bookkeeping of the index it describes, so a failed build
-                    # cannot skip it; refused with a message, since the index has committed.
+                def show_progress(results: Upkeep) -> None:
+                    nonlocal progress_error
+                    if progress_error is not None:
+                        return
                     try:
-                        atomic = ensure_rescue_artifact(store, embedder)
-                    except Exception as exc:  # BROAD-CATCH: fail-closed  # exits non-zero, naming the failure
-                        raise SystemExit(
-                            f"recall index: the index committed, but its atomic rescue artifact was not built "
-                            f"({type(exc).__name__}: {exc}); active searches refuse until `recall index` builds it"
-                        ) from exc
-                    if atomic is not None:
-                        print(atomic.render())
+                        if results.stated is not None:
+                            print(results.stated.render())
+                        elif results.calibration is not None:
+                            calibration = results.calibration
+                            print(f"calibration: {calibration.status.value}: {calibration.reason}")
+                    except Exception as exc:  # BROAD-CATCH: error-translation  # re-raise the output error after upkeep
+                        progress_error = exc
+
+                upkeep = after_write(
+                    store,
+                    embedder,
+                    # Also on a store this command built, so the next plain index or refresh
+                    # resolves this embedder and refuses a different one (CCA ENV-003).
+                    record_spec=name if switched or recorded is None or meta.get("embedder_profile") is None else None,
+                    record_profile=profile,
+                    progress=show_progress,
+                )
+                if progress_error is not None:
+                    raise progress_error
+                if upkeep.failure is not None:
+                    stage, error = upkeep.failure
+                    if stage != ATOMIC_RESCUE:
+                        raise error
+                    # Refused with a message, since the index has committed.
+                    raise SystemExit(
+                        f"recall index: the index committed, but its atomic rescue artifact was not built "
+                        f"({type(error).__name__}: {error}); active searches refuse until `recall index` builds it"
+                    ) from error
+                if upkeep.atomic is not None:
+                    print(upkeep.atomic.render())
         except LiteWriterBusy as exc:
             raise SystemExit(str(exc)) from exc
 
@@ -921,7 +936,7 @@ def _cmd_search(args: argparse.Namespace) -> None:
     # must refuse it as a message before a model load, not as a traceback after the search.
     try:
         judge = resolve_answerability_judge(os.environ)
-        admit = answerability_mode(os.environ) == "admit"
+        mode = answerability_mode(os.environ)
     except ValueError as exc:
         raise SystemExit(f"recall search: {exc}") from exc
     embedder = _make_embedder(_lite_read_embedder(args, "search"))
@@ -991,8 +1006,8 @@ def _cmd_search(args: argparse.Namespace) -> None:
             )
         except TrustRefusal as exc:
             raise SystemExit(refusal_message(exc)) from exc
-        if admit:
-            result = admitted(result, max(1, args.k), judge)
+        if mode != "annotate":
+            result = admitted(result, max(1, args.k), judge, veto=mode == "gate")
         if sqlite_snapshot is not None:
             _print_evidence(
                 result, max_items=args.k, document_mode=args.expand_documents,

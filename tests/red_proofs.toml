@@ -1944,7 +1944,7 @@ id = "answerability-admit-needs-the-judge"
 label = "admit mode is accepted with the judge off"
 target = "recall/answerability.py"
 symbol = "answerability_mode"
-find = 'if mode == "admit" and not strict_bool(env.get(ENABLE_VARIABLE), name=ENABLE_VARIABLE):'
+find = 'if mode != "annotate" and not strict_bool(env.get(ENABLE_VARIABLE), name=ENABLE_VARIABLE):'
 replace = "if False:"
 tests = ["tests/test_answerability.py::test_a29_admit_mode_is_off_by_default_and_refuses_a_bad_setting"]
 recorded = "2026-12-01"
@@ -1984,7 +1984,7 @@ id = "answerability-admit-reaches-retrieval"
 label = "the retrieval never applies admit mode"
 target = "recall_mcp/retrieval.py"
 symbol = "_retrieve_trusted"
-find = 'if answerability_mode(values) == "admit":'
+find = 'if mode != "annotate":'
 replace = "if False:"
 tests = ["tests/test_answerability.py::test_a33_admit_mode_reaches_search_and_evidence_once_each"]
 recorded = "2026-12-01"
@@ -2009,6 +2009,67 @@ replace = "if transport is None:"
 tests = ["tests/test_answerability.py::test_a33_admit_mode_reaches_search_and_evidence_once_each"]
 recorded = "2026-12-01"
 
+# recall/answerability.py and recall_mcp/retrieval.py: the judge's gate mode (admit and veto)
+
+[[proof]]
+id = "answerability-gate-needs-the-judge"
+label = "gate mode is accepted with the judge off"
+target = "recall/answerability.py"
+symbol = "answerability_mode"
+find = 'if mode != "annotate" and not strict_bool(env.get(ENABLE_VARIABLE), name=ENABLE_VARIABLE):'
+replace = 'if mode == "admit" and not strict_bool(env.get(ENABLE_VARIABLE), name=ENABLE_VARIABLE):'
+tests = ["tests/test_answerability.py::test_a35_gate_mode_needs_the_judge"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "answerability-gate-vetoes-not-stated"
+label = "a not_stated verdict in gate mode withholds nothing"
+target = "recall/answerability.py"
+symbol = "admitted"
+find = 'if veto and support.status == "not_stated":'
+replace = "if False:"
+tests = ["tests/test_answerability.py::test_a36_not_stated_withholds_the_ok_hits_it_read"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "answerability-gate-only-on-not-stated"
+label = "a failed or unparsed verdict in gate mode withholds answers"
+target = "recall/answerability.py"
+symbol = "admitted"
+find = 'if veto and support.status == "not_stated":'
+replace = "if veto:"
+tests = ["tests/test_answerability.py::test_a37_a_fault_or_an_unjudged_hit_never_withholds"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "answerability-gate-keeps-unjudged-ok"
+label = "a veto abstains although an ok hit the judge did not read remains"
+target = "recall/answerability.py"
+symbol = "_vetoed"
+find = "abstained=result.abstained or not answers,"
+replace = "abstained=True,"
+tests = ["tests/test_answerability.py::test_a37_a_fault_or_an_unjudged_hit_never_withholds"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "answerability-gate-reaches-retrieval"
+label = "the retrieval runs gate mode as admit mode"
+target = "recall_mcp/retrieval.py"
+symbol = "_retrieve_trusted"
+find = 'veto=mode == "gate")'
+replace = "veto=False)"
+tests = ["tests/test_answerability.py::test_a39_gate_mode_reaches_search_and_evidence_once_each"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "answerability-gate-reaches-cli"
+label = "recall search runs gate mode as admit mode"
+target = "recall/cli_commands/index_search.py"
+symbol = "_cmd_search"
+find = 'veto=mode == "gate")'
+replace = "veto=False)"
+tests = ["tests/test_answerability.py::test_a40_recall_search_applies_gate_mode"]
+recorded = "2026-12-01"
 [[proof]]
 id = "contract-new-stub-is-refused"
 label = "a stub field still holding the placeholder passes the map check"
@@ -2260,6 +2321,84 @@ tests = ["tests/test_general_knowledge_cca_regressions.py::test_cleanup_throttle
 recorded = "2026-12-01"
 
 [[proof]]
+id = "upkeep-calibration-failure-runs-later-steps"
+label = "a failed calibration no longer stops the steps after it"
+target = "recall/lite/upkeep.py"
+symbol = "after_write"
+find = '''        done.failure = (CALIBRATION, exc)
+        return done'''
+replace = '''        done.failure = (CALIBRATION, exc)'''
+tests = ["tests/test_lite_upkeep.py::test_the_steps_run_in_order_and_the_first_failure_stops_the_rest[calibration]"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "upkeep-rescue-failure-runs-the-graph"
+label = "a failed rescue build no longer stops the semantic graph after it"
+target = "recall/lite/upkeep.py"
+symbol = "after_write"
+find = '''        done.failure = (ATOMIC_RESCUE, exc)
+        return done'''
+replace = '''        done.failure = (ATOMIC_RESCUE, exc)'''
+tests = ["tests/test_lite_upkeep.py::test_the_steps_run_in_order_and_the_first_failure_stops_the_rest[atomic rescue]"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "upkeep-stated-facts-before-embedder-spec"
+label = "the stated facts run before the embedder record, and again after it"
+target = "recall/lite/upkeep.py"
+symbol = "after_write"
+find = "    if record_spec is not None:"
+replace = '''    done.stated = reconcile_stated_facts(store, roots=roots, write_env=write_env)
+    if record_spec is not None:'''
+tests = [
+    "tests/test_lite_upkeep.py::test_the_steps_run_in_order_and_the_first_failure_stops_the_rest[None]",
+    "tests/test_lite_upkeep.py::test_the_steps_run_in_order_and_the_first_failure_stops_the_rest[embedder spec]",
+    "tests/test_lite_upkeep.py::test_the_steps_run_in_order_and_the_first_failure_stops_the_rest[atomic rescue]",
+    "tests/test_lite_upkeep.py::test_the_steps_run_in_order_and_the_first_failure_stops_the_rest[semantic graph]",
+]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "upkeep-graph-built-unasked"
+label = "the semantic graph is rebuilt for a writer that did not ask for it"
+target = "recall/lite/upkeep.py"
+symbol = "after_write"
+find = "    if not graph:"
+replace = "    if False:"
+tests = ["tests/test_lite_upkeep.py::test_without_the_graph_the_steps_stop_at_the_rescue"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "upkeep-current-ignores-the-stated-marker"
+label = "a changed stating rule no longer makes an unchanged folder refresh"
+target = "recall/lite/upkeep.py"
+symbol = "is_current"
+find = "    if marker is None or marker != stated:"
+replace = "    if marker is None:"
+tests = ["tests/test_lite_upkeep.py::test_is_current_turns_false_for_each_item_left_stale_alone[stated facts]"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "upkeep-current-ignores-the-graph"
+label = "a missing semantic graph no longer makes an unchanged folder refresh"
+target = "recall/lite/upkeep.py"
+symbol = "is_current"
+find = "    if not store.graph_current():"
+replace = "    if False:"
+tests = ["tests/test_lite_upkeep.py::test_is_current_turns_false_for_each_item_left_stale_alone[semantic graph]"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "upkeep-current-ignores-the-rescue-artifact"
+label = "a missing rescue artifact no longer makes an unchanged folder refresh"
+target = "recall/lite/upkeep.py"
+symbol = "is_current"
+find = "    return root is None or artifact_in_force(store, root)"
+replace = "    return True"
+tests = ["tests/test_lite_upkeep.py::test_is_current_turns_false_for_each_item_left_stale_alone[atomic rescue]"]
+recorded = "2026-12-01"
+
+[[proof]]
 id = "answerability-logs-a-disagreement"
 label = "a not_stated verdict on evidence the threshold passed is not logged"
 target = "recall/answerability.py"
@@ -2297,6 +2436,102 @@ symbol = "admitted"
 find = "[(hit.chunk.id, hit.confidence, hit.verdict) for hit in top])"
 replace = "[])"
 tests = ["tests/test_answerability.py::test_a34_a_not_stated_verdict_on_passed_evidence_is_logged_without_text"]
+recorded = "2026-12-02"
+
+[[proof]]
+id = "lite-refresh-resolves-rescue-root-once"
+label = "the unchanged refresh resolves its rescue root a second time"
+target = "recall/lite/refresh.py"
+symbol = "refresh"
+find = "root=rescue_root)"
+replace = "root=configured_root(store.tenant, upkeep_env))"
+tests = ["tests/test_lite_refresh.py::test_an_unchanged_folder_resolves_rescue_root_once"]
+recorded = "2026-12-02"
+
+[[proof]]
+id = "lite-setup-skips-preflight-state-read"
+label = "forced setup refresh reads state before recording its result"
+target = "recall/lite/refresh.py"
+symbol = "refresh"
+find = 'last = {} if force else (read_state(db).get("last_success") or {})'
+replace = 'last = read_state(db).get("last_success") or {}'
+tests = ["tests/test_lite_refresh.py::test_setup_reads_refresh_state_only_when_recording_the_result"]
+recorded = "2026-12-02"
+
+[[proof]]
+id = "lite-index-progress-before-rescue"
+label = "the CLI does not receive upkeep results before an interrupted rescue"
+target = "recall/cli_commands/index_search.py"
+symbol = "_cmd_index"
+find = "progress=show_progress,"
+replace = "progress=None,"
+tests = ["tests/test_lite_cli.py::test_lite_index_reports_progress_before_an_interrupted_rescue"]
+recorded = "2026-12-02"
+
+[[proof]]
+id = "lite-index-preserves-stdout-buffering"
+label = "explicit stdout flushing can stop Lite upkeep before rescue"
+target = "recall/cli_commands/index_search.py"
+symbol = "_cmd_index"
+find = '''                            print(results.stated.render())
+                        elif results.calibration is not None:
+                            calibration = results.calibration
+                            print(f"calibration: {calibration.status.value}: {calibration.reason}")'''
+replace = '''                            print(results.stated.render(), flush=True)
+                        elif results.calibration is not None:
+                            calibration = results.calibration
+                            print(f"calibration: {calibration.status.value}: {calibration.reason}", flush=True)'''
+tests = ["tests/test_lite_cli.py::test_lite_index_does_not_force_a_stdout_flush_before_rescue"]
+recorded = "2026-12-02"
+
+[[proof]]
+id = "lite-index-finishes-upkeep-after-stdout-error"
+label = "a progress write error can stop Lite upkeep before rescue"
+target = "recall/cli_commands/index_search.py"
+symbol = "_cmd_index"
+find = "progress_error = exc"
+replace = "raise"
+tests = ["tests/test_lite_cli.py::test_lite_index_finishes_upkeep_before_raising_a_stdout_write_error"]
+recorded = "2026-12-02"
+
+[[proof]]
+id = "repair-rule-includes-the-full-source-paragraph"
+label = "repair rule selection drops conditions after the first sentence"
+target = "recall_mcp/repair_rules.py"
+symbol = "_select_eligible_rule"
+find = "text = body[start:end].rstrip()"
+replace = "text = body[start:end].split('. ', 1)[0].rstrip()"
+tests = ["tests/test_repair_rules.py::test_source_reference_keeps_complete_current_rule"]
+recorded = "2026-12-02"
+
+[[proof]]
+id = "repair-rule-abstains-on-current-conflict"
+label = "the selector chooses a rule even though another current rule disagrees"
+target = "recall_mcp/repair_rules.py"
+symbol = "_select_eligible_rule"
+find = "if normalized != canonical:"
+replace = "if normalized == canonical:"
+tests = ["tests/test_repair_rules.py::test_conflicting_current_rules_do_not_produce_a_reference"]
+recorded = "2026-12-02"
+
+[[proof]]
+id = "repair-rule-shadow-uses-the-full-trusted-pool"
+label = "a shadow request never captures the trusted prepacking candidates"
+target = "recall_mcp/retrieval.py"
+symbol = "_retrieve_trusted"
+find = "capture_trace if capture_candidate_trace or repair_rule_shadow else None"
+replace = "capture_trace if capture_candidate_trace else None"
+tests = ["tests/test_repair_rules.py::test_search_observes_prepacking_rule_without_changing_client_evidence"]
+recorded = "2026-12-02"
+
+[[proof]]
+id = "repair-rule-exact-filename-anchor"
+label = "the selector ignores an exact filename when the task omits the rule's other terms"
+target = "recall_mcp/repair_rules.py"
+symbol = "_select_eligible_rule"
+find = "if not anchors and len(query_terms & _terms(text)) < 2:"
+replace = "if len(query_terms & _terms(text)) < 2:"
+tests = ["tests/test_repair_rules.py::test_source_filename_anchors_a_rule_when_the_query_omits_its_conditions"]
 recorded = "2026-12-02"
 
 [[proof]]

@@ -121,6 +121,7 @@ flowchart LR
     f_atomic_rescue["Atomic rescue"]
     f_graph["Semantic graph and related evidence"]
     f_reasoning["Reasoning, proposals and query construction"]
+    f_repair_rule_shadow["Repair rule shadow selection"]
   end
   subgraph a_4["Memory truth"]
     f_supersession["Supersession and write-time lint"]
@@ -242,6 +243,7 @@ flowchart LR
 | [Agent plugins and registry listings](#plugins) | integration | Install and connect | library only |
 | [Project documents, licences and governance](#project) | repository | Repository | library only |
 | [Test harness, fixtures and the per-checkout database](#test-harness) | repository | Repository | library only |
+| [Repair rule shadow selection](#repair-rule-shadow) | library | Read path | library only |
 
 <a id="install"></a>
 ## Install, setup wizard and uninstall
@@ -759,3 +761,15 @@ What every test leans on: the shared conftest and helpers, the fixtures, the red
 - **Docs:** `CLAUDE.md`
 - **Verify:** [`.claude/skills/verify-recall/references/features/test-harness.md`](../.claude/skills/verify-recall/references/features/test-harness.md)
 - **Change also:** the repository recipe, and `CLAUDE.md### Docker: one database per checkout` when how a checkout gets its database changes, `.github/workflows/ci.yml#session-db:` when session-db.sh changes, `scripts/red_proof_prose_baseline.json` when a red proof stays prose in a docstring, `.claude/skills/verify-recall/references/features/test-harness.md`
+
+<a id="repair-rule-shadow"></a>
+## Repair rule shadow selection
+
+Observe source-backed repair rules in trusted candidates before evidence packing.
+
+- **Kind:** library
+- **Files:** `recall_mcp/repair_rules.py`
+- **Tests:** `tests/test_repair_rules.py`
+- **Docs:** `docs/PRODUCTION.md`, `docs/ENVIRONMENT.md`
+- **Verify:** [`.claude/skills/verify-recall/references/features/repair-rule-shadow.md`](../.claude/skills/verify-recall/references/features/repair-rule-shadow.md)
+- **Change also:** the library recipe, and `.claude/skills/verify-recall/references/features/repair-rule-shadow.md`, `docs/PRODUCTION.md`, `pyproject.toml#mcp-modules-do-not-reach-the-service-facade` when the MCP module inventory changes

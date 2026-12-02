@@ -26,6 +26,10 @@ _ANSI_SEQUENCE = re.compile(
 #: in under its own payload.
 MAX_REF_CHARS = 120
 
+NOT_STATED_REASON = (
+    "the answerability judge says the retrieved evidence does not state the answer (not stated)"
+)
+
 
 def terminal_safe(value: str | None) -> str:
     """Strip anything a terminal would interpret rather than display.
@@ -189,6 +193,8 @@ def abstain_reason(hits: list[TrustedHit]) -> str:
             f"best candidate ({file}) cannot be about the question's subject: the question names "
             f"a term this memory has never contained (unknown term)"
         )
+    if best.verdict == "not_stated":
+        return NOT_STATED_REASON
     if best.verdict == "dependency_invalidated":
         reason = best.invalidation
         if reason is not None:
