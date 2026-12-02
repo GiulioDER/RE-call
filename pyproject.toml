@@ -562,6 +562,33 @@ forbidden_modules = ["recall_mcp.service"]
 # through the server, which is not a reach-in.
 allow_indirect_imports = true
 
+# The atomic rescue is one build behind one seam (`recall.rescue_build`), with a lite store and a
+# PostgreSQL generation as its two targets, so the PostgreSQL side reaches nothing in `recall.lite`:
+# its settings and the build come from `recall.rescue_build`, its file lock from `recall.file_lock`.
+[[tool.importlinter.contracts]]
+id = "postgres-rescue-does-not-import-lite"
+name = "The atomic rescue's shared build and its PostgreSQL target do not import the lite store"
+type = "forbidden"
+source_modules = [
+    "recall.rescue_build", "recall.file_lock", "recall.generation_rescue",
+    "recall.generation_promotion", "recall.generations",
+]
+forbidden_modules = ["recall.lite"]
+allow_indirect_imports = true
+
+# The installers and the PostgreSQL commands read the rescue's settings where both backends read
+# them, not from the lite store's target.
+[[tool.importlinter.contracts]]
+id = "rescue-settings-come-from-rescue-build"
+name = "PostgreSQL commands, the wizard and the host builder read rescue settings from recall.rescue_build"
+type = "forbidden"
+source_modules = [
+    "recall.cli_commands.generation_cmd", "recall.wizard.headless", "recall.wizard.stack",
+    "recall.wizard.wiring", "recall_mcp.rescue_builder",
+]
+forbidden_modules = ["recall.lite.atomic"]
+allow_indirect_imports = true
+
 [tool.deptry]
 extend_exclude = ["benchmarks", "docs", "results", "scripts", "examples"]
 known_first_party = ["recall", "recall_mcp", "recall_agent", "recall_hooks", "recall_aml"]

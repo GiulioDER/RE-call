@@ -71,6 +71,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version
   artifacts live, which lock guards them, and whether a build a forget overtook is reported or
   raised). A forget reaches the rescue through `atomic_rescue_roots` and `erase_atomic_rescue` on
   either store instead of checking its type, and each store reports a failed erasure as before.
+  The PostgreSQL commands, the wizard and the host builder read the rescue's settings from
+  `recall.rescue_build` too, and two import contracts (`lint-imports`) keep the PostgreSQL side
+  from importing the lite store.
   Two race paths now agree across the stores: a build re-checks under its publication lock that
   no concurrent build already published the same artifact, and a recalibration that lands during
   a PostgreSQL build stops it before an artifact for the superseded calibration is reported in

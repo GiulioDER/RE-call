@@ -37,15 +37,17 @@ from recall.atomic_rescue import (
     load_atomic_rescue_artifact,
     write_atomic_rescue_artifact,
 )
+from recall.errors import RecallError
 from recall.state_dir import make_dir, write_ignore
 
 if TYPE_CHECKING:
     from recall.embeddings import Embedder
 
 __all__ = [
-    "MODE_BY_TENANT_ENV", "MODE_ENV", "ROOT_ENV", "VIEW_STORE_NAME", "WHEN_MISSING_ENV",
-    "Built", "Lineage", "Overtaken", "Parents", "RescueRoots", "RescueStore", "RescueTarget",
-    "artifact_root", "build", "configured_root", "erase", "rescue_active",
+    "CLI_RESCUE_KEYS", "MODE_BY_TENANT_ENV", "MODE_ENV", "ROOT_ENV", "VIEW_STORE_NAME", "WHEN_MISSING_ENV",
+    "Built", "Lineage", "Overtaken", "Parents", "RescueRoots", "RescueSettingError", "RescueStore",
+    "RescueTarget", "artifact_root", "build", "configured_root", "erase", "rescue_active",
+    "rescue_settings",
 ]
 
 ROOT_ENV = "RECALL_ATOMIC_RESCUE_ARTIFACT_ROOT"
@@ -53,6 +55,9 @@ MODE_ENV = "RECALL_ATOMIC_RESCUE_MODE"
 MODE_BY_TENANT_ENV = "RECALL_ATOMIC_RESCUE_MODE_BY_TENANT"
 WHEN_MISSING_ENV = "RECALL_ATOMIC_RESCUE_WHEN_MISSING"
 VIEW_STORE_NAME = "micro-views.sqlite"
+#: The settings an installer writes for the CLI, which `recall.wizard.wiring` replaces on every run
+#: (CCA CODE-010).
+CLI_RESCUE_KEYS = (MODE_BY_TENANT_ENV, ROOT_ENV, WHEN_MISSING_ENV)
 
 #: ``(chunk id, source, ordinal, text)`` of each chunk an artifact is assembled from.
 Parents = list[tuple[str, str, int, str]]
@@ -91,6 +96,59 @@ def artifact_root(env: Mapping[str, str] | None = None) -> Path | None:
     value = (os.environ if env is None else env).get(ROOT_ENV, "").strip()
     root = Path(value).expanduser() if value else None
     return root if root is not None and root.is_absolute() else None
+
+
+class RescueSettingError(ValueError, RecallError):
+    """A rescue setting an installer refuses; `key` names the variable (CCA CODE-005)."""
+
+    def __init__(self, key: str, message: str) -> None:
+        super().__init__(message)
+        self.key = key
+
+
+def rescue_settings(
+    default_root: Path | None, *, off_reason: str = "", env: Mapping[str, str] | None = None
+) -> tuple[dict[str, str], str]:
+    """The atomic rescue settings an installer registers, and a note when the rescue stays off.
+
+    Shared by `recall setup --lite` and the PostgreSQL wizard. On by default (owner decision
+    2026-11-15): active, with its artifacts under `default_root`. A mode or root the shell sets is
+    used as it is, and a root is kept with `off` or `shadow` too, so a forget still erases what it
+    holds. A mistyped mode or a relative root raises RescueSettingError: the server refuses to start on the
+    first, and under the second the build and the server would resolve different roots. With no
+    mode set, the rescue stays off, with a note, without the `atomic` dependencies, when the
+    caller gives an `off_reason`, or when there is no `default_root`.
+    """
+    import importlib.util
+
+    from recall._env import _ATOMIC_RESCUE_MODES
+
+    source = os.environ if env is None else env
+    mode = source.get(MODE_ENV, "").strip()
+    root = source.get(ROOT_ENV, "").strip()
+    if mode and mode.lower() not in _ATOMIC_RESCUE_MODES:
+        raise RescueSettingError(MODE_ENV, f"{MODE_ENV} must be off, shadow, or active, not {mode!r}")
+    if root and not Path(root).expanduser().is_absolute():
+        raise RescueSettingError(ROOT_ENV, f"{ROOT_ENV} must be an absolute path, not {root!r}")
+    if not mode:
+        off = ""
+        if any(importlib.util.find_spec(name) is None for name in ("numpy", "threadpoolctl")):
+            off = 'atomic rescue is off: pip install "recall-rag[atomic]" and run it again to turn it on'
+        elif off_reason:
+            off = f"atomic rescue is off: {off_reason}"
+        if off:
+            # A root an earlier run built under stays registered, so a forget still erases what it
+            # holds (CCA ENV-002).
+            kept = root or (str(default_root) if default_root is not None and default_root.is_dir() else "")
+            return ({MODE_ENV: "off", ROOT_ENV: kept} if kept else {}), off
+        mode = "active"
+    if mode.lower() == "active" and not root:
+        if default_root is None:
+            return {}, f"atomic rescue is off: set {ROOT_ENV} to turn it on"
+        root = str(default_root)
+    elif not root and default_root is not None and default_root.is_dir():
+        root = str(default_root)
+    return {MODE_ENV: mode, **({ROOT_ENV: root} if root else {})}, ""
 
 
 @dataclass(frozen=True)

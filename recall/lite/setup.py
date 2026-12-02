@@ -7,7 +7,7 @@ Five steps, each reported, none hidden:
 3. calibrate it automatically, so strict search can answer as soon as there is enough text;
 4. turn the atomic rescue on, with its artifacts beside the store (`<store>.atomic`), and build its
    first artifact during the index, unless the shell sets the mode or its packages are missing
-   (`recall.lite.atomic.rescue_settings`);
+   (`recall.rescue_build.rescue_settings`);
 5. register the MCP server for THIS project only (Claude Code's local scope), unless asked not to,
    and give each client found on this machine its hooks and skills: hooks and skills for Claude
    Code, and the same server, hooks and skills for Codex, but not the Codex plugin bundle

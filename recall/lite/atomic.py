@@ -10,7 +10,7 @@ write that keeps a calibration in force: a refresh, an index, and a background r
 Both backends run one build (`recall.rescue_build.build`); this module is the lite store's target.
 
 Off unless configured; `recall setup --lite` and the PostgreSQL wizard configure it on
-(`rescue_settings`). It builds only when RECALL_ATOMIC_RESCUE_ARTIFACT_ROOT is set and the store's
+(`recall.rescue_build.rescue_settings`). It builds only when RECALL_ATOMIC_RESCUE_ARTIFACT_ROOT is set and the store's
 tenant resolves to the active mode exactly as the server's and the CLI's search resolve it
 (`recall._env.tenant_retrieval_environment`), so the builder and the search agree.
 
@@ -58,9 +58,9 @@ from recall.atomic_rescue import (
     rescue_parents,
     resolve_atomic_rescue_manifest,
 )
-from recall.errors import RecallError
 from recall.observability import get_logger
 from recall.rescue_build import (
+    CLI_RESCUE_KEYS,
     MODE_BY_TENANT_ENV,
     MODE_ENV,
     ROOT_ENV,
@@ -71,11 +71,13 @@ from recall.rescue_build import (
     Overtaken,
     Parents,
     RescueRoots,
+    RescueSettingError,
     artifact_root,
     build,
     configured_root,
     erase,
     rescue_active,
+    rescue_settings,
 )
 
 if TYPE_CHECKING:
@@ -94,17 +96,6 @@ __all__ = [
 #: The directory names of artifacts, in a store's folder and, from the flat layout, at the top of
 #: the root: a build counts them and a forget reports any that may retain erased content.
 _ARTIFACT_NAME = re.compile(r"lite-[0-9a-f]{16}\.cal_[0-9a-f]+")
-#: The settings an installer writes for the CLI, which `recall.wizard.wiring` replaces on every run
-#: (CCA CODE-010).
-CLI_RESCUE_KEYS = (MODE_BY_TENANT_ENV, ROOT_ENV, WHEN_MISSING_ENV)
-
-
-class RescueSettingError(ValueError, RecallError):
-    """A rescue setting an installer refuses; `key` names the variable (CCA CODE-005)."""
-
-    def __init__(self, key: str, message: str) -> None:
-        super().__init__(message)
-        self.key = key
 
 
 @dataclass(frozen=True)
@@ -152,51 +143,6 @@ def serving_manifest(root: str | Path, store: LiteStore, generation_id: str, cal
 def store_default_root(store_path: Path) -> Path:
     """Where `recall setup --lite` puts a store's rescue artifacts: beside the store file."""
     return store_path.with_name(store_path.name + ".atomic")
-
-
-def rescue_settings(
-    default_root: Path | None, *, off_reason: str = "", env: Mapping[str, str] | None = None
-) -> tuple[dict[str, str], str]:
-    """The atomic rescue settings an installer registers, and a note when the rescue stays off.
-
-    Shared by `recall setup --lite` and the PostgreSQL wizard. On by default (owner decision
-    2026-11-15): active, with its artifacts under `default_root`. A mode or root the shell sets is
-    used as it is, and a root is kept with `off` or `shadow` too, so a forget still erases what it
-    holds. A mistyped mode or a relative root raises RescueSettingError: the server refuses to start on the
-    first, and under the second the build and the server would resolve different roots. With no
-    mode set, the rescue stays off, with a note, without the `atomic` dependencies, when the
-    caller gives an `off_reason`, or when there is no `default_root`.
-    """
-    import importlib.util
-
-    from recall._env import _ATOMIC_RESCUE_MODES
-
-    source = os.environ if env is None else env
-    mode = source.get(MODE_ENV, "").strip()
-    root = source.get(ROOT_ENV, "").strip()
-    if mode and mode.lower() not in _ATOMIC_RESCUE_MODES:
-        raise RescueSettingError(MODE_ENV, f"{MODE_ENV} must be off, shadow, or active, not {mode!r}")
-    if root and not Path(root).expanduser().is_absolute():
-        raise RescueSettingError(ROOT_ENV, f"{ROOT_ENV} must be an absolute path, not {root!r}")
-    if not mode:
-        off = ""
-        if any(importlib.util.find_spec(name) is None for name in ("numpy", "threadpoolctl")):
-            off = 'atomic rescue is off: pip install "recall-rag[atomic]" and run it again to turn it on'
-        elif off_reason:
-            off = f"atomic rescue is off: {off_reason}"
-        if off:
-            # A root an earlier run built under stays registered, so a forget still erases what it
-            # holds (CCA ENV-002).
-            kept = root or (str(default_root) if default_root is not None and default_root.is_dir() else "")
-            return ({MODE_ENV: "off", ROOT_ENV: kept} if kept else {}), off
-        mode = "active"
-    if mode.lower() == "active" and not root:
-        if default_root is None:
-            return {}, f"atomic rescue is off: set {ROOT_ENV} to turn it on"
-        root = str(default_root)
-    elif not root and default_root is not None and default_root.is_dir():
-        root = str(default_root)
-    return {MODE_ENV: mode, **({ROOT_ENV: root} if root else {})}, ""
 
 
 def ensure_rescue_artifact(

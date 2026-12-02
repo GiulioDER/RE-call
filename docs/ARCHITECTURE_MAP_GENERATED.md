@@ -400,7 +400,7 @@ They are observations, not automatic failures.
 | `recall_mcp.rescue_builder` | `recall.embeddings` |
 | `recall_mcp.rescue_builder` | `recall.generation_rescue` |
 | `recall_mcp.rescue_builder` | `recall.generation_store` |
-| `recall_mcp.rescue_builder` | `recall.lite.atomic` |
+| `recall_mcp.rescue_builder` | `recall.rescue_build` |
 | `recall_mcp.retrieval` | `recall.answerability` |
 | `recall_mcp.retrieval` | `recall.calibration` |
 | `recall_mcp.retrieval` | `recall.decision_ledger` |
@@ -791,7 +791,7 @@ They are observations, not automatic failures.
 | `recall.lint` | 5 | 29 |
 | `recall.lite` | 2 | 154 |
 | `recall.lite.assistant_memos` | 8 | 154 |
-| `recall.lite.atomic` | 12 | 154 |
+| `recall.lite.atomic` | 10 | 154 |
 | `recall.lite.calibration` | 12 | 154 |
 | `recall.lite.facts` | 9 | 154 |
 | `recall.lite.graph` | 5 | 154 |
@@ -858,7 +858,7 @@ They are observations, not automatic failures.
 | `recall.related` | 10 | 154 |
 | `recall.repair_checks` | 1 | 1 |
 | `recall.rerank` | 6 | 19 |
-| `recall.rescue_build` | 6 | 154 |
+| `recall.rescue_build` | 7 | 154 |
 | `recall.retrieval_plan` | 1 | 1 |
 | `recall.retrieval_slo` | 0 | 0 |
 | `recall.retriever` | 8 | 45 |
