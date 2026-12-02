@@ -441,15 +441,27 @@ def test_shutdown_reports_the_adds_it_could_not_wait_for(monkeypatch, caplog) ->
 def test_adds_beyond_the_flight_cap_wait_without_reading_their_body(monkeypatch) -> None:
     """FIX-B: every queued Add held its decoded body (up to 44 MiB) while it waited for a slot,
     where the old path had not read it yet; 40 pending Adds held 40 bodies. At most twice the Add
-    concurrency are now decoded and held; the rest wait unread and are answered pending."""
+    concurrency are now decoded and held at once; the rest wait unread and are answered pending.
+
+    The bound is on bodies alive when each is decoded, not on decodes over the run: an admitted
+    Add whose preflight outlives the budget answers pending and gives its slot back (BUG-001,
+    #1042), so a queued Add may then decode one more (CI run 46772157037: three decodes, two
+    flights). Red proof: ``red_proofs.toml#aml-add-flight-cap-holds-every-queued-body``.
+    """
+    import gc
+    import weakref
+
     import recall_aml.app as app_module
 
-    parsed: list[str] = []
+    decoded: list[weakref.ref[Any]] = []
+    held: list[int] = []
     real_parse = app_module._parse
 
     async def counting_parse(request: Any, model: Any) -> Any:
         result = await real_parse(request, model)
-        parsed.append(getattr(result, "request_id", "?"))
+        decoded.append(weakref.ref(result))
+        gc.collect()
+        held.append(sum(ref() is not None for ref in decoded))
         return result
 
     monkeypatch.setattr(app_module, "_parse", counting_parse)
@@ -469,7 +481,7 @@ def test_adds_beyond_the_flight_cap_wait_without_reading_their_body(monkeypatch)
     responses = asyncio.run(scenario())
 
     assert all(_pending(response) for response in responses)
-    assert len(parsed) == 2
+    assert held and max(held) <= 2, held
 
 
 def test_a_joined_resend_does_not_keep_its_own_copy_of_the_add(monkeypatch) -> None:

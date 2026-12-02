@@ -2298,3 +2298,13 @@ find = "[(hit.chunk.id, hit.confidence, hit.verdict) for hit in top])"
 replace = "[])"
 tests = ["tests/test_answerability.py::test_a34_a_not_stated_verdict_on_passed_evidence_is_logged_without_text"]
 recorded = "2026-12-02"
+
+[[proof]]
+id = "aml-add-flight-cap-holds-every-queued-body"
+label = "a flight cap three times the bound lets every queued Add decode and hold its body"
+target = "recall_aml/app.py"
+symbol = "create_app"
+find = "flight_slots = asyncio.Semaphore(FLIGHTS_PER_ADD_SLOT * settings.add_concurrency)"
+replace = "flight_slots = asyncio.Semaphore(3 * FLIGHTS_PER_ADD_SLOT * settings.add_concurrency)"
+tests = ["tests/test_aml_add_response_budget.py::test_adds_beyond_the_flight_cap_wait_without_reading_their_body"]
+recorded = "2026-12-02"
