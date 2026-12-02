@@ -172,7 +172,7 @@ def test_forget_memo_passes_on_an_incomplete_rescue_erasure(tmp_path: Path, monk
 def test_a_lite_forget_without_the_variable_erases_under_the_root_a_build_used(tmp_path: Path, monkeypatch) -> None:
     """T6."""
     from recall.atomic_view_store import AtomicViewStore, chunk_view_digest
-    from recall.lite.atomic import VIEW_STORE_NAME, ensure_rescue_artifact, erase_forgotten
+    from recall.lite.atomic import VIEW_STORE_NAME, ensure_rescue_artifact
     from tests.test_lite_atomic_rescue import _blank_rescue_environment, _certified, _env
 
     _blank_rescue_environment(monkeypatch)
@@ -185,7 +185,8 @@ def test_a_lite_forget_without_the_variable_erases_under_the_root_a_build_used(t
         texts = [text for text, _ in store.texts_for_sources([source])]
         store.delete_sources([source])
 
-        erased, _removed = erase_forgotten(store, texts, [source], env={})  # a CLI shell without it
+        roots = store.atomic_rescue_roots({}).usable  # a CLI shell without it
+        erased, _removed, _failed = store.erase_atomic_rescue(roots, texts, [source])
     finally:
         store.close()
     with AtomicViewStore(custom / VIEW_STORE_NAME) as views:

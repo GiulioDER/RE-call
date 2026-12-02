@@ -1934,7 +1934,7 @@ class GenerationManager:
             read_atomic_rescue_manifest,
         )
         from recall.generation_rescue import active_rescue_root, artifact_manifest
-        from recall.lite.atomic import rescue_active
+        from recall.rescue_build import rescue_active
 
         env = self.rescue_env
         if not rescue_active(self.tenant_id, env) or atomic_rescue_when_missing(env) == "skip":

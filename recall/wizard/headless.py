@@ -892,7 +892,7 @@ def _rescue_env(atomic_env: Mapping[str, str]) -> dict[str, str]:
     settings its server gets. The rescue mode is this run's alone, so one this process carries
     cannot turn on a rescue that `atomic_env` left off, which would refuse for want of a root."""
     from recall.atomic_rescue import atomic_rescue_when_missing
-    from recall.lite.atomic import MODE_ENV, WHEN_MISSING_ENV
+    from recall.rescue_build import MODE_ENV, WHEN_MISSING_ENV
 
     return {
         **_rescue_base_env(),
@@ -907,7 +907,7 @@ def _rescue_base_env() -> dict[str, str]:
     rescue builder's and the smoke test's. A re-run from the project directory holds the previous
     run's, from the `.env` the CLI loads, and it would override the mode this run registers (CCA
     ENV-003)."""
-    from recall.lite.atomic import MODE_BY_TENANT_ENV
+    from recall.rescue_build import MODE_BY_TENANT_ENV
 
     return {key: value for key, value in os.environ.items() if key != MODE_BY_TENANT_ENV}
 
@@ -1484,7 +1484,7 @@ def _atomic_rescue_env(config: HeadlessConfig) -> tuple[dict[str, str], str]:
     The desktop app never calls `recall_forget`, so forgets come from the host servers and the CLI.
     """
     from recall.atomic_rescue import AtomicRescueArtifactError, atomic_rescue_when_missing
-    from recall.lite.atomic import MODE_ENV, WHEN_MISSING_ENV, RescueSettingError, rescue_settings
+    from recall.rescue_build import MODE_ENV, WHEN_MISSING_ENV, RescueSettingError, rescue_settings
 
     try:
         values, note = rescue_settings(
@@ -1528,7 +1528,7 @@ def _with_rescue(
     policy even outside the desktop stack so the launcher cannot inherit a different setting.
     """
     from recall.atomic_rescue import atomic_rescue_when_missing
-    from recall.lite.atomic import MODE_ENV, ROOT_ENV, WHEN_MISSING_ENV
+    from recall.rescue_build import MODE_ENV, ROOT_ENV, WHEN_MISSING_ENV
 
     built = {outcome.tenant for outcome in outcomes if outcome.atomic}
     when_missing = atomic_rescue_when_missing(atomic_env)
@@ -1552,7 +1552,7 @@ def _cli_rescue_env(blocks: tuple[ServerBlock, ...]) -> dict[str, str]:
     tenant pinned off is written too: without its entry the CLI fell back to whatever
     RECALL_ATOMIC_RESCUE_MODE the shell exports, where its server does not (CCA ENV-003).
     """
-    from recall.lite.atomic import MODE_BY_TENANT_ENV, MODE_ENV, ROOT_ENV, WHEN_MISSING_ENV
+    from recall.rescue_build import MODE_BY_TENANT_ENV, MODE_ENV, ROOT_ENV, WHEN_MISSING_ENV
 
     modes = ",".join(f"{block.tenant}:{block.env[MODE_ENV]}" for block in blocks if MODE_ENV in block.env)
     root = next((block.env[ROOT_ENV] for block in blocks if ROOT_ENV in block.env), "")

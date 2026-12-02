@@ -26,6 +26,7 @@ the baselines are master at `292127550`):
 
 from __future__ import annotations
 
+import shutil
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -129,7 +130,7 @@ def test_a_damaged_directory_that_stays_refuses_before_the_scan(corpus: _Corpus,
     scanned: list[int] = []
     real = rescue.rescue_parents
     monkeypatch.setattr(rescue, "rescue_parents", lambda chunks: (scanned.append(1), real(chunks))[1])
-    monkeypatch.setattr(rescue.shutil, "rmtree", lambda path, **kw: None)
+    monkeypatch.setattr(shutil, "rmtree", lambda path, **kw: None)
 
     with pytest.raises(AtomicRescueArtifactError, match="cannot be replaced"):
         rescue.build_artifact("postgresql://x", "t", "gen_1", _CarryEmbedder(), tmp_path)
@@ -189,7 +190,7 @@ def test_dat_001_prune_keeps_lock_identity_and_clears_idle_backoff(tmp_path: Pat
 
     import recall.generations as generations
     from recall.generation_rescue import build_lock, prune_superseded
-    from recall.lite.writer_lock import try_lock
+    from recall.file_lock import try_lock
 
     monkeypatch.setattr(generations, "GenerationManager", _Manager)
     for generation_id in ("gen_active", "gen_failed"):

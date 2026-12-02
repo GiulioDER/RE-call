@@ -317,11 +317,14 @@ on a single-tenant retrieval route. The default `off` disables the observer.
 
 A repair query names one of bug, fail (failed, failing, failure), fix (fixed, fixing), patch,
 regression, repair or retry. The observer runs only for such a query on the configured tenant,
-with `RECALL_FEDERATION_MODE` off and no caller pool size or pre-trust transform; any other
-request records no counter event. The tenant is an exact,
-case-sensitive match, and startup logs a warning when it names a tenant the server does not serve.
-A rule matches when it shares two task terms with the query or names a source filename the query
-names.
+with `RECALL_FEDERATION_MODE` off; reasoning queries with one-hop graph expansion and the source
+admission benchmark audit set their own candidate pool and skip it. A request it skips records
+no counter event. The tenant is an exact, case-sensitive match, and startup logs a warning when it
+names a tenant the server does not serve or federation is not off.
+A rule matches when it shares two task terms with the query, or when both name the same file with
+one of the extensions .py, .js, .ts, .sh, .go, .rs, .java, .sql, .json, .yaml, .yml or .toml. A task
+term is a word of three or more characters that is not a common word; fix, patch, repair and retry
+are common words, so a query needs two other terms or a filename.
 
 For repair queries, the observer examines the candidate pool before evidence packing,
 using the same source authorization, calibration and validity checks as the serving

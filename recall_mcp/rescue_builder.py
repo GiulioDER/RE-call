@@ -96,7 +96,7 @@ class RescueBuilder:
         from recall._env import tenant_retrieval_environment
         from recall.generation_store import GenerationStore
         from recall.atomic_rescue import atomic_rescue_when_missing
-        from recall.lite.atomic import configured_root
+        from recall.rescue_build import configured_root
 
         if not isinstance(store, GenerationStore):
             return None
