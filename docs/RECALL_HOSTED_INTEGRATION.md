@@ -99,7 +99,8 @@ still running when the budget runs out is answered HTTP 503 `{"error": "add_in_p
 HTTP 200 still means the Add is durable, so this 503 is a normal answer to a slow Add and not a
 failure. When the service already holds its maximum number of Adds in flight, any further Add
 (including a resend) waits with its body unread, and is answered the same way if its budget runs
-out first.
+out first. An Add answered pending while its body is still being decoded or fingerprinted counts
+among them until that work ends.
 
 With `RECALL_AML_TENANT_LOCK_WAIT_SECONDS` also set (off unless set; 0, or 25 to 1800 seconds, and
 only together with the response budget and at least two Add slots), an Add of a user whose earlier Add is still running

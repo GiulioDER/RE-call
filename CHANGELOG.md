@@ -53,6 +53,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version
 
 ### Fixed
 
+* The hosted AML service keeps an Add's flight slot until its decoded body is let go. An Add whose
+  response budget ran out while its body was still being decoded or fingerprinted in a worker
+  thread was answered pending and gave its slot back at once, though the thread still held the
+  decoded body (up to 44 MiB). A queued Add could then decode another, so more bodies were alive
+  than the flight cap allows. The slot now comes back when that thread ends.
+
 * The general knowledge hook's hourly state cleanup runs once per hour on Windows too. Its
   throttle compared `time.time()` with the stamp file's mtime, which with Python 3.12 on Windows
   can run ahead of `time.time()`, so a claim made just after a cleanup could run the cleanup
