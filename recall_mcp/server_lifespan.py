@@ -33,6 +33,7 @@ from recall.security_policy import SourceSecurityPolicy, load_source_policy
 from recall.backends import is_lite_dsn, lite_route_refusal, open_legacy_store
 from recall.lite.refresh import refresh_access_context
 from recall_mcp.lite_refresh import LiteAutoRefresher
+from recall_mcp.repair_rules import repair_rule_shadow_warnings
 from recall_mcp.rescue_builder import RescueBuilder
 from recall.store import DEFAULT_TABLE, PgVectorStore, redacted_dsn
 from recall_mcp.limits import AsyncRateLimiter, async_limiter_from_env
@@ -370,6 +371,8 @@ def _make_lifespan(
                     ", ".join(unserved),
                 )
             for message in textual_packing_warnings(runtime_env, served):
+                _log.warning("%s", message)
+            for message in repair_rule_shadow_warnings(runtime_env, served):
                 _log.warning("%s", message)
             if token_registry is None:
                 # Pooled + timed out: a server shares this store across concurrent tool calls,

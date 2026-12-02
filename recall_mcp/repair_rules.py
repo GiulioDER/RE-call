@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from hashlib import sha256
 import re
@@ -14,7 +14,7 @@ from recall.types import TrustedHit, TrustedResult
 _LOG = get_logger("mcp.repair_rules")
 _REPAIR_QUERY = re.compile(r"\b(?:bug|fail(?:ed|ing|ure)?|fix(?:ed|ing)?|patch|regression|repair|retry)\b", re.I)
 _RULE = re.compile(
-    r"(?:^|(?<=[.!?])[ \t]+)[ \t]*(?:[-*>][ \t]+)?(?:\*\*)?"
+    r"(?:^[ \t]*|(?<=[.!?])[ \t]+)(?:[-*>][ \t]+)?(?:\*\*)?"
     r"(?:(?:final[ \t]+)?decision|rule|contract|invariant|required[ \t]+behavior)"
     r"(?:\*\*)?[ \t]*:[ \t]*(?:\*\*)?[ \t]*",
     re.I | re.M,
@@ -30,6 +30,7 @@ _GENERIC = frozenset(
 _MAX_CANDIDATES = 50
 _MAX_CHUNK_CHARS = 8192
 _MAX_RULE_CHARS = 1200
+_MIN_SHARED_TERMS = 2
 _Status = Literal["selected", "no_rule", "ambiguous", "ineligible", "trace_unavailable"]
 
 
@@ -45,6 +46,12 @@ class RuleReference:
 
 
 def repair_rule_shadow_tenant(env: Mapping[str, str]) -> str | None:
+    """The tenant to observe, or None when `RECALL_REPAIR_RULES` is off or blank.
+
+    The mode is case-insensitive; the tenant is returned as written and matched exactly,
+    case included, against the served store's tenant. Raises ValueError for a mode other than
+    off or shadow, or a shadow mode without one tenant (blank, `*` or a list).
+    """
     mode = env.get("RECALL_REPAIR_RULES", "off").strip().casefold() or "off"
     if mode == "off":
         return None
@@ -56,6 +63,21 @@ def repair_rule_shadow_tenant(env: Mapping[str, str]) -> str | None:
     return tenant
 
 
+def repair_rule_shadow_warnings(env: Mapping[str, str], served: Iterable[str]) -> list[str]:
+    """A shadow tenant this server does not serve, named at startup.
+
+    The exact match in `_retrieve_trusted` would otherwise leave the observer off on every
+    request with no event to say so.
+    """
+    tenant = repair_rule_shadow_tenant(env)
+    if tenant is None or tenant in set(served):
+        return []
+    return [
+        f"RECALL_REPAIR_RULES_TENANT names {tenant!r}, which this server does not serve, "
+        "so repair rule shadow selection never runs"
+    ]
+
+
 def is_repair_query(query: str) -> bool:
     return _REPAIR_QUERY.search(query) is not None
 
@@ -64,8 +86,18 @@ def _terms(text: str) -> set[str]:
     return set(_TERM.findall(text.casefold())) - _GENERIC
 
 
+def _ineligible(result: TrustedResult) -> bool:
+    return result.abstained or not result.calibrated or result.staleness.stale
+
+
 def select_repair_rule(candidates: TrustedResult) -> tuple[_Status, RuleReference | None]:
-    if candidates.abstained or not candidates.calibrated or candidates.staleness.stale:
+    """Select the one labelled rule the trusted pool states for the query.
+
+    Returns ``selected`` with a reference into the source chunk; ``ineligible`` for an
+    abstained, uncalibrated or stale pool; ``ambiguous`` when distinct applicable rules remain;
+    otherwise ``no_rule``.
+    """
+    if _ineligible(candidates):
         return "ineligible", None
     return _select_eligible_rule(candidates.query, candidates.hits)
 
@@ -73,7 +105,7 @@ def select_repair_rule(candidates: TrustedResult) -> tuple[_Status, RuleReferenc
 def _select_eligible_rule(query: str, hits: Sequence[TrustedHit]) -> tuple[_Status, RuleReference | None]:
     query_terms = _terms(query)
     query_anchors = set(_CODE_ANCHOR.findall(query.casefold()))
-    if len(query_terms) < 2 and not query_anchors:
+    if len(query_terms) < _MIN_SHARED_TERMS and not query_anchors:
         return "no_rule", None
     chosen: RuleReference | None = None
     canonical = ""
@@ -92,7 +124,7 @@ def _select_eligible_rule(query: str, hits: Sequence[TrustedHit]) -> tuple[_Stat
             if not text or len(text) > _MAX_RULE_CHARS:
                 continue
             anchors = query_anchors.intersection(_CODE_ANCHOR.findall(text.casefold()))
-            if not anchors and len(query_terms & _terms(text)) < 2:
+            if not anchors and len(query_terms & _terms(text)) < _MIN_SHARED_TERMS:
                 continue
             normalized = " ".join(text.split())
             if chosen is not None:
@@ -107,9 +139,14 @@ def _select_eligible_rule(query: str, hits: Sequence[TrustedHit]) -> tuple[_Stat
 
 
 def observe_repair_rule(served: TrustedResult, candidates: TrustedResult | None) -> None:
+    """Count one shadow decision and log a selected rule's location; the response is untouched.
+
+    Increments `recall_repair_rule_shadow_total` with ``decision`` and ``in_returned_hits``.
+    The log line carries hashes, a rank and offsets, never query or corpus text.
+    """
     decision: _Status
     reference = None
-    if served.abstained or not served.calibrated or served.staleness.stale:
+    if _ineligible(served):
         decision = "ineligible"
     elif candidates is None:
         decision = "trace_unavailable"
