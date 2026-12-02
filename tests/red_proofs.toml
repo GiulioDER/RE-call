@@ -2312,6 +2312,16 @@ tests = ["tests/test_generation_lifecycle.py::test_rescue_prune_keeps_the_latest
 recorded = "2026-12-01"
 
 [[proof]]
+id = "lifecycle-sql-writes-a-different-destination"
+label = "promotion writes a destination that disagrees with the declared retirement step"
+target = "recall/generations.py"
+symbol = "GenerationManager.promote"
+find = "UPDATE recall_generations SET state = 'retired', "
+replace = "UPDATE recall_generations SET state = 'ready', "
+tests = ["tests/test_generation_lifecycle.py::test_lifecycle_destinations_match_generation_sql"]
+recorded = "2026-12-02"
+
+[[proof]]
 id = "lifecycle-retention-sorts-by-local-wall-time"
 label = "retention can select the newer retirement for removal across a daylight saving time fold"
 target = "recall/generation_lifecycle.py"

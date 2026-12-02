@@ -54,7 +54,8 @@ one.
 ## Lifecycle
 
 The lifecycle states and step declarations live in `recall/generation_lifecycle.py`.
-`tests/test_generation_lifecycle.py` compares the state pairs below with those declarations.
+`tests/test_generation_lifecycle.py` compares the state pairs below with those declarations and
+checks the declared destinations against the production SQL writes.
 `recall/generations.py` uses the step guards to check input states and applies the transitions in SQL.
 
 ```text

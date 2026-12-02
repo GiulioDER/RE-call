@@ -57,6 +57,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version
   retention rules for garbage collection and atomic rescue pruning. The SQL writes apply the
   transitions described in `docs/GENERATIONS.md`, which now includes rollback and abandon.
   `GenerationState` is importable from `recall/generation_lifecycle`, `recall` and `recall.lineage`.
+  The lifecycle tests also check the declared destination states against the production SQL.
+
+* Atomic rescue pruning updates its deletion set in place when applying collected and protected
+  generation IDs.
 
 ### Fixed
 

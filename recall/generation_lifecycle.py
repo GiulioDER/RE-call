@@ -194,5 +194,6 @@ def rescue_prunable(
     )
     doomed = {record.generation_id for record in retired[:-1]}
     doomed |= {record.generation_id for record in records if record.state is _S.FAILED}
-    doomed |= set(collected)
-    return doomed - set(protected)
+    doomed.update(collected)
+    doomed.difference_update(protected)
+    return doomed

@@ -12,6 +12,7 @@ Each test cites its row of the ledger in its docstring (``red_proofs.toml#lifecy
 
 from __future__ import annotations
 
+import ast
 import random
 import re
 from datetime import UTC, datetime, timedelta
@@ -19,9 +20,15 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from recall.generation_lifecycle import (
+    ABANDON,
+    DEMOTE,
     FAIL,
+    MARK_VALIDATING,
     PROMOTE,
+    RETIRE,
+    ROLLBACK,
     STEPS,
+    VALIDATE,
     GenerationState,
     collectable,
     rescue_prunable,
@@ -73,6 +80,38 @@ def test_the_documented_lifecycle_is_exactly_the_moves_the_steps_allow() -> None
         if step.allows(state)
     }
     assert documented == allowed
+
+
+def test_lifecycle_destinations_match_generation_sql() -> None:
+    """red_proofs.toml#lifecycle-sql-writes-a-different-destination"""
+    source = (Path(__file__).parents[1] / "recall" / "generations.py").read_text(encoding="utf-8")
+    manager = next(
+        node for node in ast.parse(source).body
+        if isinstance(node, ast.ClassDef) and node.name == "GenerationManager"
+    )
+    state_update = re.compile(r"UPDATE\s+recall_generations\s+SET\s+state\s*=\s*'([a-z_]+)'")
+    destinations: dict[str, list[str]] = {}
+    for method in manager.body:
+        if not isinstance(method, ast.FunctionDef):
+            continue
+        writes = sorted(
+            (node.lineno, match[1])
+            for node in ast.walk(method)
+            if isinstance(node, ast.Constant)
+            and isinstance(node.value, str)
+            and (match := state_update.match(node.value))
+        )
+        if writes:
+            destinations[method.name] = [state for _, state in writes]
+
+    assert destinations == {
+        "_mark_validating": [MARK_VALIDATING.to],
+        "_validate": [VALIDATE.to],
+        "fail": [FAIL.to],
+        "abandon": [ABANDON.to],
+        "promote": [RETIRE.to, PROMOTE.to],
+        "rollback": [DEMOTE.to, ROLLBACK.to],
+    }
 
 
 def test_gc_keeps_retain_previous_retired_with_the_previous_pointer_as_one_and_no_failed() -> None:
