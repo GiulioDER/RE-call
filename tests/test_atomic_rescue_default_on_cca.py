@@ -438,7 +438,7 @@ def test_a_resumed_wizard_run_builds_the_rescue_of_a_reused_corpus(tmp_path: Pat
 
         def _rescue_builder(self, tenant: str):  # noqa: ANN202
             if self.atomic_env.get("RECALL_ATOMIC_RESCUE_MODE", "").lower() != "active":
-                return None
+                return lambda generation_id: None
             return lambda generation_id: self.rescued.append(generation_id) or f"in force for {generation_id}"
 
     resumed = _Resumed()
