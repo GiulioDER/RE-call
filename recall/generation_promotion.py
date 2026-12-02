@@ -80,13 +80,19 @@ def rollback(
 def _prepare(manager: GenerationManager, generation_id: str, make_embedder: Callable[[], Embedder]) -> str:
     """Build the compiled graph and, where an artifact can serve, the atomic rescue."""
     from recall import generation_rescue
+    from recall.lite.atomic import rescue_active
 
-    if manager.certification_required or manager.calibration_status_for(generation_id) == "certified":
+    env = manager.rescue_env
+    if (
+        manager.certification_required
+        or not rescue_active(manager.tenant_id, env)
+        or manager.calibration_status_for(generation_id) == "certified"
+    ):
         built = generation_rescue.ensure_for_promotion(
-            manager.dsn, manager.tenant_id, generation_id, make_embedder, env=manager.rescue_env
+            manager.dsn, manager.tenant_id, generation_id, make_embedder, env=env
         )
         return built or ""
     from recall.compiled_graph.service import ensure_for_generation
 
-    ensure_for_generation(manager.dsn, manager.tenant_id, generation_id, make_embedder, manager.rescue_env)
+    ensure_for_generation(manager.dsn, manager.tenant_id, generation_id, make_embedder, env)
     return ""

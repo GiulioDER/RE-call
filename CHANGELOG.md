@@ -64,7 +64,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version
   development upload of one with a certified calibration now builds it. The transaction verifies
   the manifest's binding without loading vectors. Direct provisional rollback and certified
   corpora of at most five chunks retain their existing recovery and serving behavior. The wizard
-  uses the same missing artifact policy for promotion and server registration.
+  uses the same missing artifact policy for promotion and server registration. Certified transitions
+  reuse their calibration resolution, and development preparation skips the rescue calibration lookup
+  when the tenant's rescue is off.
 
 ### Fixed
 

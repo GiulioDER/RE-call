@@ -11,7 +11,7 @@ from contextlib import contextmanager, suppress
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path, PurePosixPath
-from typing import Any, cast, get_args
+from typing import TYPE_CHECKING, Any, cast, get_args
 from urllib.parse import unquote, urlsplit
 
 import psycopg
@@ -90,6 +90,9 @@ from recall.semantic_graph import (
 from recall.supersession_records import pg_delete_removals, pg_record_removals, pg_records
 from recall.supersession import resolve_supersession_graph, supersession_rows_sql
 from recall.types import Chunk, EvidenceCard
+
+if TYPE_CHECKING:
+    from recall.calibration_v2 import CalibrationArtifactV2
 
 Chunker = Callable[[str], list[str]]
 
@@ -1875,6 +1878,12 @@ class GenerationManager:
     def calibration_status_for(
         self, generation_id: str, *, conn: psycopg.Connection | None = None
     ) -> str:
+        status, _ = self._advisory_calibration_for(generation_id, conn=conn)
+        return status
+
+    def _advisory_calibration_for(
+        self, generation_id: str, *, conn: psycopg.Connection | None = None
+    ) -> tuple[str, CalibrationArtifactV2 | None]:
         from recall.calibration_v2 import CalibrationRepository
 
         repository = CalibrationRepository(self._dsn, self.tenant_id, actor=self.actor)
@@ -1887,13 +1896,18 @@ class GenerationManager:
                 # recovery update usable when a partially migrated install makes it fail.
                 with conn.transaction():
                     resolution = repository.resolve_within(conn, generation_id)
-            return str(resolution.status.value)
+            return str(resolution.status.value), resolution.artifact
         except Exception:  # noqa: BLE001  # BROAD-CATCH: fail-open
-            return "unknown"
+            return "unknown", None
 
     def require_certified_for_production(
         self, generation_id: str, *, conn: psycopg.Connection | None = None
     ) -> None:
+        self._require_certified_calibration(generation_id, conn=conn)
+
+    def _require_certified_calibration(
+        self, generation_id: str, *, conn: psycopg.Connection | None = None
+    ) -> CalibrationArtifactV2 | None:
         from recall.calibration_v2 import CalibrationBindingError, CalibrationRepository, CalibrationStatus
 
         repository = CalibrationRepository(self._dsn, self.tenant_id, actor=self.actor)
@@ -1912,8 +1926,11 @@ class GenerationManager:
                 f"generation {generation_id} cannot go live in production: calibration is "
                 f"{resolution.status.value}; run `recall calibration calibrate`"
             )
+        return resolution.artifact
 
-    def _require_rescue_artifact(self, conn: psycopg.Connection, generation_id: str) -> None:
+    def _require_rescue_artifact(
+        self, conn: psycopg.Connection, generation_id: str, calibration: CalibrationArtifactV2 | None
+    ) -> None:
         """Check the manifest binding for a certified generation that needs rescue to serve."""
         from recall.atomic_rescue import (
             RESCUE_PROTECTED_TOP,
@@ -1921,7 +1938,6 @@ class GenerationManager:
             atomic_rescue_when_missing,
             read_atomic_rescue_manifest,
         )
-        from recall.calibration_v2 import CalibrationRepository, CalibrationStatus
         from recall.generation_rescue import active_rescue_root, artifact_manifest
         from recall.lite.atomic import rescue_active
 
@@ -1937,14 +1953,8 @@ class GenerationManager:
             return
 
         refused = f"generation {generation_id} cannot serve tenant {self.tenant_id!r} under its active atomic rescue"
-        resolution = CalibrationRepository(self._dsn, self.tenant_id, actor=self.actor).resolve_within(
-            conn, generation_id
-        )
-        calibration = resolution.artifact
-        if resolution.status is not CalibrationStatus.CERTIFIED or calibration is None:
-            raise UnsafePromotion(
-                f"{refused}: its calibration is {resolution.status.value}, so no artifact can serve it"
-            )
+        if calibration is None:
+            raise UnsafePromotion(f"{refused}: its certified calibration has no artifact binding")
         retry = (
             f"Build it with `recall --tenant {self.tenant_id} generation rescue {generation_id}`, "
             "or promote through `recall.generation_promotion`, which builds it first"
@@ -2171,8 +2181,8 @@ class GenerationManager:
                     f"promotion requires ready state, found {target.state.value}"
                 )
             if self.certification_required:
-                self.require_certified_for_production(generation_id, conn=conn)
-                self._require_rescue_artifact(conn, generation_id)
+                calibration = self._require_certified_calibration(generation_id, conn=conn)
+                self._require_rescue_artifact(conn, generation_id, calibration)
             active = str(state[0]) if state and state[0] else None
             # The incoming generation must never serve without the claims its omitted memos
             # keep retired. An append failure rolls back the publication with these records.
@@ -2270,9 +2280,9 @@ class GenerationManager:
                 raise InvalidGenerationTransition(
                     f"rollback target is {target.state.value}, expected retired or ready"
                 )
-            status = self.calibration_status_for(previous, conn=conn)
+            status, calibration = self._advisory_calibration_for(previous, conn=conn)
             if self.certification_required and status == "certified":
-                self._require_rescue_artifact(conn, previous)
+                self._require_rescue_artifact(conn, previous, calibration)
             if active:
                 conn.execute(
                     "UPDATE recall_generations SET state = 'ready', retired_at = NULL "

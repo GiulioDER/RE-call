@@ -127,9 +127,11 @@ generation's artifact first when the rescue is active and the generation has a p
 calibration, and refuses when it cannot: the CLI says how to turn the rescue off, and an upload
 fails instead of activating. The embedder must be the one that built the generation. A
 development-mode promotion of a generation without a certified calibration builds no artifact.
+When rescue is inactive for the tenant, development preparation skips the rescue calibration lookup.
 Under `RECALL_ATOMIC_RESCUE_WHEN_MISSING=refuse`, the transaction requires an absolute artifact
 root and a manifest matching the generation and calibration when the certified target has more
-than five chunks. This applies to direct calls to `GenerationManager.promote` and `rollback`.
+than five chunks. The rescue check uses the calibration already resolved by the transaction.
+This applies to direct calls to `GenerationManager.promote` and `rollback`.
 Publishing a calibration (`recall calibration calibrate --publish`,
 `carry-forward --publish`, `auto` unless `--no-publish`, the MCP publish tool) rebuilds the artifact for it,
 since the artifact names its calibration; a rebuild that fails is reported with the command that

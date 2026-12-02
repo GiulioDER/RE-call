@@ -687,7 +687,12 @@ def _serving_manager(tenant: str, env: dict[str, str]):
 
 
 @pytest.fixture
-def direct_transition(monkeypatch, tmp_path: Path):
+def calibration_reads() -> list[str]:
+    return []
+
+
+@pytest.fixture
+def direct_transition(monkeypatch, tmp_path: Path, calibration_reads: list[str]):
     from contextlib import nullcontext
 
     from recall.calibration_v2 import CalibrationRepository, CalibrationStatus
@@ -726,7 +731,12 @@ def direct_transition(monkeypatch, tmp_path: Path):
                 state=GenerationState.READY if operation == "promote" else GenerationState.RETIRED
             ),
         )
-        monkeypatch.setattr(CalibrationRepository, "resolve_within", lambda *args: calibration)
+
+        def resolve_within(_repository, _connection, generation_id: str):
+            calibration_reads.append(generation_id)
+            return calibration
+
+        monkeypatch.setattr(CalibrationRepository, "resolve_within", resolve_within)
         monkeypatch.setattr(manager, "_audit", lambda *args, **kwargs: None)
         monkeypatch.setattr(manager, "_record_stated_facts_after_activation", lambda _: 0)
         try:
@@ -758,6 +768,17 @@ def _write_transition_manifest(root: Path, layout: str, calibration_id: str) -> 
         }),
         encoding="utf-8",
     )
+
+
+@pytest.mark.parametrize("operation", ["promote", "rollback"])
+def test_a_certified_transition_resolves_calibration_once(
+    direct_transition, calibration_reads: list[str], tmp_path: Path, operation: str
+) -> None:
+    """Red proof: red_proofs.toml#certified-transition-resolves-calibration-twice."""
+    _write_transition_manifest(tmp_path, "keyed", "cal_current")
+
+    assert direct_transition(operation) == (["gen_target"], "")
+    assert calibration_reads == ["gen_target"]
 
 
 @pytest.mark.parametrize("operation", ["promote", "rollback"])

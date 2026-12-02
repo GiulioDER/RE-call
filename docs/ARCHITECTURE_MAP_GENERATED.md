@@ -772,7 +772,7 @@ They are observations, not automatic failures.
 | `recall.fix_selection` | 3 | 43 |
 | `recall.frontmatter` | 1 | 1 |
 | `recall.generation_build` | 8 | 151 |
-| `recall.generation_promotion` | 5 | 151 |
+| `recall.generation_promotion` | 6 | 151 |
 | `recall.generation_rescue` | 15 | 150 |
 | `recall.generation_store` | 17 | 150 |
 | `recall.generation_types` | 2 | 13 |
