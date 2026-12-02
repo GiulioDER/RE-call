@@ -23,6 +23,7 @@ import psycopg
 from pgvector import Vector
 
 from recall._env import parse_generation_dense_search
+from recall.generation_lifecycle import LIVE_MANIFEST_STATES, READABLE_GENERATION_STATES
 from recall.generation_types import NoActiveGeneration
 from recall.semantic_graph import (
     GraphReadiness,
@@ -88,27 +89,6 @@ def _generation_dense_search() -> str:
 class ImmutableGenerationError(RuntimeError, RecallError):
     pass
 
-
-#: The generation states whose manifests describe the CORPUS, for erasure purposes.
-#:
-#: One list, read by every query that answers "does the tenant hold this source". It was
-#: written twice once, and the second copy was unguarded: the test that pins the `failed`
-#: exclusion drives the CLI, so adding `failed` to the other copy left the whole forget
-#: suite green while an MCP erasure could tombstone a URI only a failed build ever named.
-#: A tombstone is permanent and bars that URI from every future build, so admitting a URI
-#: that was never in the corpus is irreversible. Dropping a state is the mirror harm:
-#: a genuine right-to-erasure request answered "check for typos".
-#:
-#: `failed` is the only exclusion. `building` MUST be included: it is the state a
-#: generation occupies for the whole of its ingest, and `build()` re-checks `_is_tombstoned`
-#: per object exactly so an erasure issued mid-build lands.
-LIVE_MANIFEST_STATES = ("building", "validating", "ready", "active", "retired")
-
-#: The generation states whose rows may be READ: served, pinned, fixed for a benchmark, reused by
-#: a build, or dated by one. One list for the same reason as `LIVE_MANIFEST_STATES`: it was written
-#: out as an SQL literal five times across this module and `recall.generations`, so a change to
-#: whether `retired` rows are readable could reach the pin and miss the reuse (CCA CODE-007).
-READABLE_GENERATION_STATES = ("ready", "active", "retired")
 
 #: Words whose English stems differ between PostgreSQL 18 and 19: 13 of the 9,553 distinct words
 #: in this repository's documentation, measured 2026-11-24 (19's notes: eight Snowball stemmers

@@ -27,7 +27,6 @@ import os
 import re
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager, nullcontext
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -41,6 +40,7 @@ from recall.atomic_rescue import (
     resolve_atomic_rescue_manifest,
 )
 from recall.file_lock import try_lock, unlock
+from recall.generation_lifecycle import rescue_prunable
 from recall.observability import get_logger
 from recall.rescue_build import (
     ROOT_ENV,
@@ -574,19 +574,10 @@ def prune_superseded(dsn: str, tenant: str, root: Path) -> int:
     Only this tenant's generation ids are considered, though tenants share a root.
     """
     from recall.generations import GenerationManager
-    from recall.lineage import GenerationState
 
     manager = GenerationManager(dsn, tenant, actor="recall-atomic-rescue")
     records, protected, collected = manager.rescue_prune_snapshot()
-    retired = sorted(
-        (record for record in records if record.state is GenerationState.RETIRED),
-        key=lambda record: record.retired_at or datetime.min.replace(tzinfo=UTC),
-    )
-    doomed = {record.generation_id for record in retired[:-1]}
-    doomed |= {record.generation_id for record in records if record.state is GenerationState.FAILED}
-    doomed |= collected
-    # Only a ready generation or the previous pointer can be made active after this snapshot.
-    doomed -= protected
+    doomed = rescue_prunable(records, protected=protected, collected=collected)
     if not doomed or not root.is_dir():
         return 0
     generations = {record.generation_id for record in records} | collected | protected
