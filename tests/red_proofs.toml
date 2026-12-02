@@ -1944,7 +1944,7 @@ id = "answerability-admit-needs-the-judge"
 label = "admit mode is accepted with the judge off"
 target = "recall/answerability.py"
 symbol = "answerability_mode"
-find = 'if mode == "admit" and not strict_bool(env.get(ENABLE_VARIABLE), name=ENABLE_VARIABLE):'
+find = 'if mode != "annotate" and not strict_bool(env.get(ENABLE_VARIABLE), name=ENABLE_VARIABLE):'
 replace = "if False:"
 tests = ["tests/test_answerability.py::test_a29_admit_mode_is_off_by_default_and_refuses_a_bad_setting"]
 recorded = "2026-12-01"
@@ -1984,7 +1984,7 @@ id = "answerability-admit-reaches-retrieval"
 label = "the retrieval never applies admit mode"
 target = "recall_mcp/retrieval.py"
 symbol = "_retrieve_trusted"
-find = 'if answerability_mode(values) == "admit":'
+find = 'if mode != "annotate":'
 replace = "if False:"
 tests = ["tests/test_answerability.py::test_a33_admit_mode_reaches_search_and_evidence_once_each"]
 recorded = "2026-12-01"
@@ -2009,6 +2009,67 @@ replace = "if transport is None:"
 tests = ["tests/test_answerability.py::test_a33_admit_mode_reaches_search_and_evidence_once_each"]
 recorded = "2026-12-01"
 
+# recall/answerability.py and recall_mcp/retrieval.py: the judge's gate mode (admit and veto)
+
+[[proof]]
+id = "answerability-gate-needs-the-judge"
+label = "gate mode is accepted with the judge off"
+target = "recall/answerability.py"
+symbol = "answerability_mode"
+find = 'if mode != "annotate" and not strict_bool(env.get(ENABLE_VARIABLE), name=ENABLE_VARIABLE):'
+replace = 'if mode == "admit" and not strict_bool(env.get(ENABLE_VARIABLE), name=ENABLE_VARIABLE):'
+tests = ["tests/test_answerability.py::test_a35_gate_mode_needs_the_judge"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "answerability-gate-vetoes-not-stated"
+label = "a not_stated verdict in gate mode withholds nothing"
+target = "recall/answerability.py"
+symbol = "admitted"
+find = 'if veto and support.status == "not_stated":'
+replace = "if False:"
+tests = ["tests/test_answerability.py::test_a36_not_stated_withholds_the_ok_hits_it_read"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "answerability-gate-only-on-not-stated"
+label = "a failed or unparsed verdict in gate mode withholds answers"
+target = "recall/answerability.py"
+symbol = "admitted"
+find = 'if veto and support.status == "not_stated":'
+replace = "if veto:"
+tests = ["tests/test_answerability.py::test_a37_a_fault_or_an_unjudged_hit_never_withholds"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "answerability-gate-keeps-unjudged-ok"
+label = "a veto abstains although an ok hit the judge did not read remains"
+target = "recall/answerability.py"
+symbol = "_vetoed"
+find = "abstained=result.abstained or not answers,"
+replace = "abstained=True,"
+tests = ["tests/test_answerability.py::test_a37_a_fault_or_an_unjudged_hit_never_withholds"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "answerability-gate-reaches-retrieval"
+label = "the retrieval runs gate mode as admit mode"
+target = "recall_mcp/retrieval.py"
+symbol = "_retrieve_trusted"
+find = 'veto=mode == "gate")'
+replace = "veto=False)"
+tests = ["tests/test_answerability.py::test_a39_gate_mode_reaches_search_and_evidence_once_each"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "answerability-gate-reaches-cli"
+label = "recall search runs gate mode as admit mode"
+target = "recall/cli_commands/index_search.py"
+symbol = "_cmd_search"
+find = 'veto=mode == "gate")'
+replace = "veto=False)"
+tests = ["tests/test_answerability.py::test_a40_recall_search_applies_gate_mode"]
+recorded = "2026-12-01"
 [[proof]]
 id = "contract-new-stub-is-refused"
 label = "a stub field still holding the placeholder passes the map check"
@@ -2439,4 +2500,44 @@ symbol = "admitted"
 find = "[(hit.chunk.id, hit.confidence, hit.verdict) for hit in top])"
 replace = "[])"
 tests = ["tests/test_answerability.py::test_a34_a_not_stated_verdict_on_passed_evidence_is_logged_without_text"]
+recorded = "2026-12-02"
+
+[[proof]]
+id = "repair-rule-includes-the-full-source-paragraph"
+label = "repair rule selection drops conditions after the first sentence"
+target = "recall_mcp/repair_rules.py"
+symbol = "_select_eligible_rule"
+find = "text = body[start:end].rstrip()"
+replace = "text = body[start:end].split('. ', 1)[0].rstrip()"
+tests = ["tests/test_repair_rules.py::test_source_reference_keeps_complete_current_rule"]
+recorded = "2026-12-02"
+
+[[proof]]
+id = "repair-rule-abstains-on-current-conflict"
+label = "the selector chooses a rule even though another current rule disagrees"
+target = "recall_mcp/repair_rules.py"
+symbol = "_select_eligible_rule"
+find = "if normalized != canonical:"
+replace = "if normalized == canonical:"
+tests = ["tests/test_repair_rules.py::test_conflicting_current_rules_do_not_produce_a_reference"]
+recorded = "2026-12-02"
+
+[[proof]]
+id = "repair-rule-shadow-uses-the-full-trusted-pool"
+label = "a shadow request never captures the trusted prepacking candidates"
+target = "recall_mcp/retrieval.py"
+symbol = "_retrieve_trusted"
+find = "capture_trace if capture_candidate_trace or repair_rule_shadow else None"
+replace = "capture_trace if capture_candidate_trace else None"
+tests = ["tests/test_repair_rules.py::test_search_observes_prepacking_rule_without_changing_client_evidence"]
+recorded = "2026-12-02"
+
+[[proof]]
+id = "repair-rule-exact-filename-anchor"
+label = "the selector ignores an exact filename when the task omits the rule's other terms"
+target = "recall_mcp/repair_rules.py"
+symbol = "_select_eligible_rule"
+find = "if not anchors and len(query_terms & _terms(text)) < 2:"
+replace = "if len(query_terms & _terms(text)) < 2:"
+tests = ["tests/test_repair_rules.py::test_source_filename_anchors_a_rule_when_the_query_omits_its_conditions"]
 recorded = "2026-12-02"

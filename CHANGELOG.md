@@ -13,6 +13,18 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version
 
 ### Added
 
+* An optional repair-rule shadow observer finds explicit rules in trusted candidates
+  before evidence packing and records source offsets for one configured tenant.
+
+* `RECALL_ANSWERABILITY_JUDGE_MODE=gate`, off by default, lets the answerability judge withhold an
+  answer as well as admit one. It admits as `admit` does, and it also judges top hits the calibrated
+  threshold passed: when the judge says they do not state the answer, each of them gets the new
+  verdict `not_stated`, and a result left with no `ok` hit abstains. A judge fault (`failed`,
+  `unparsed`) withholds nothing. On one code tenant the stock gate answered 86 of 118 questions about
+  the codebase whose answer it does not hold; the judge said not stated on 79 of them, and on 13 of
+  105 gold questions answered with a gold hit, where two blind auditors found the answer unstated in
+  all 13. It needs `RECALL_ANSWERABILITY_JUDGE=1` and sends the top hits to OpenRouter on every
+  trusted retrieval with an `ok` or `low_confidence` top hit.
 * With the answerability judge on, a `not_stated` verdict on evidence the calibrated threshold
   passed is logged at INFO on the `recall.answerability` logger: the generation, a SHA-256 of the
   query, and each judged hit's chunk id, confidence and verdict, never the query or chunk text.

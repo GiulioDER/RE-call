@@ -42,7 +42,7 @@ class SearchHit(BaseModel):
     verdict: str = Field(
         description="Trust verdict: ok | superseded | expired | not_yet_valid | low_confidence "
         "| ambiguous_supersession "
-        "| invalid_metadata | dependency_invalidated | unknown_term. Only 'ok' hits should be "
+        "| invalid_metadata | dependency_invalidated | unknown_term | not_stated. Only 'ok' hits should be "
         "relied on for the present state. Historical candidates require a validity check."
     )
     superseded_by: str | None = Field(
