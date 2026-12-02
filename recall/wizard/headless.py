@@ -42,7 +42,7 @@ import importlib.util
 import json
 import os
 import textwrap
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import MISSING, dataclass, field, fields, replace
 from pathlib import Path
 from typing import Protocol
@@ -868,45 +868,38 @@ class _RealServices:
                 actor="recall-wizard",
                 environment="development",
                 serving_environment=spec.serving_environment,
+                rescue_env=_rescue_env(self.atomic_env),
             ),
             calibrations=CalibrationRepository(self.config.resolved_dsn, spec.tenant),
             embedder=self.embedder(),
             corpus_version=self.config.corpus_version,
             project=self.config.project,
             progress=progress,
-            rescue=self._rescue_builder(spec.tenant),
         )
 
-    def _rescue_builder(self, tenant: str) -> Callable[[str], str | None] | None:
-        """Build a certified generation's atomic rescue, and its compiled graph when that is on for
-        the tenant, under the settings its server gets."""
-        from recall.compiled_graph.service import compiled_graph_mode
-        from recall.lite.atomic import MODE_ENV
-
-        env = {**_rescue_base_env(), **self.atomic_env}
-        rescue_active = self.atomic_env.get(MODE_ENV, "").lower() == "active"
-        try:
-            graph_on = compiled_graph_mode(env, tenant) != "off"
-        except ValueError:
-            # A malformed mode is reported by the build itself, which never raises.
-            graph_on = True
-        if not rescue_active and not graph_on:
-            return None
-        if not rescue_active:
-            # Only the compiled graph: the rescue's own gate would read the process's mode from
-            # `env` and could refuse a rescue that `atomic_env` turned off.
-            from recall.compiled_graph.service import ensure_for_generation
-
-            def compile_only(generation_id: str) -> None:
-                # It never raises and logs its own failure; the promotion goes on either way.
-                ensure_for_generation(self.config.resolved_dsn, tenant, generation_id, self.embedder, env)
-
-            return compile_only
+    def _rescue_builder(self, tenant: str) -> Callable[[str], str | None]:
+        """Rebuild a reused generation's atomic rescue, and its compiled graph when that is on for
+        the tenant, under the settings its server gets; a promotion builds them itself."""
         from recall.generation_rescue import ensure_for_promotion
 
         return lambda generation_id: ensure_for_promotion(
-            self.config.resolved_dsn, tenant, generation_id, self.embedder, env=env
+            self.config.resolved_dsn, tenant, generation_id, self.embedder, env=_rescue_env(self.atomic_env)
         )
+
+
+def _rescue_env(atomic_env: Mapping[str, str]) -> dict[str, str]:
+    """The environment a generation's atomic rescue and compiled graph are built under: the
+    settings its server gets. The rescue mode is this run's alone, so one this process carries
+    cannot turn on a rescue that `atomic_env` left off, which would refuse for want of a root."""
+    from recall.atomic_rescue import atomic_rescue_when_missing
+    from recall.rescue_build import MODE_ENV, WHEN_MISSING_ENV
+
+    return {
+        **_rescue_base_env(),
+        **atomic_env,
+        MODE_ENV: atomic_env.get(MODE_ENV, "off"),
+        WHEN_MISSING_ENV: atomic_rescue_when_missing(atomic_env),
+    }
 
 
 def _rescue_base_env() -> dict[str, str]:
@@ -914,7 +907,7 @@ def _rescue_base_env() -> dict[str, str]:
     rescue builder's and the smoke test's. A re-run from the project directory holds the previous
     run's, from the `.env` the CLI loads, and it would override the mode this run registers (CCA
     ENV-003)."""
-    from recall.lite.atomic import MODE_BY_TENANT_ENV
+    from recall.rescue_build import MODE_BY_TENANT_ENV
 
     return {key: value for key, value in os.environ.items() if key != MODE_BY_TENANT_ENV}
 
@@ -1490,7 +1483,8 @@ def _atomic_rescue_env(config: HeadlessConfig) -> tuple[dict[str, str], str]:
     artifact, and the server builds it (`recall_mcp.rescue_builder`, docs/DESKTOP_ATOMIC_RESCUE_DESIGN.md).
     The desktop app never calls `recall_forget`, so forgets come from the host servers and the CLI.
     """
-    from recall.lite.atomic import MODE_ENV, WHEN_MISSING_ENV, RescueSettingError, rescue_settings
+    from recall.atomic_rescue import AtomicRescueArtifactError, atomic_rescue_when_missing
+    from recall.rescue_build import MODE_ENV, WHEN_MISSING_ENV, RescueSettingError, rescue_settings
 
     try:
         values, note = rescue_settings(
@@ -1510,10 +1504,11 @@ def _atomic_rescue_env(config: HeadlessConfig) -> tuple[dict[str, str], str]:
             # (written by `_cli_rescue_env`), not a shell choice: taken as one, it registered refuse
             # where the desktop stack needs skip (CCA ENV-001; ENV-003 is the per-tenant mode's).
             when_missing = ""
-        when_missing = when_missing or "skip"
-        if when_missing.lower() not in {"refuse", "skip"}:
-            raise ConfigRefusal(f"{WHEN_MISSING_ENV} must be refuse or skip, not {when_missing!r}", (WHEN_MISSING_ENV,))
-        values[WHEN_MISSING_ENV] = when_missing
+        values[WHEN_MISSING_ENV] = when_missing or "skip"
+        try:
+            atomic_rescue_when_missing(values)
+        except AtomicRescueArtifactError as exc:
+            raise ConfigRefusal(str(exc), (WHEN_MISSING_ENV,)) from exc
     return values, note
 
 
@@ -1532,11 +1527,12 @@ def _with_rescue(
     on all of them, so a forget through any server erases what the rescue keeps. Pin the missing
     policy even outside the desktop stack so the launcher cannot inherit a different setting.
     """
-    from recall.lite.atomic import MODE_ENV, ROOT_ENV, WHEN_MISSING_ENV
+    from recall.atomic_rescue import atomic_rescue_when_missing
+    from recall.rescue_build import MODE_ENV, ROOT_ENV, WHEN_MISSING_ENV
 
     built = {outcome.tenant for outcome in outcomes if outcome.atomic}
-    skip = atomic_env.get(WHEN_MISSING_ENV, "refuse").lower() == "skip"
-    if skip:
+    when_missing = atomic_rescue_when_missing(atomic_env)
+    if when_missing == "skip":
         # A missing artifact no longer refuses, so only a tenant with no generation (the memory
         # tenant) is pinned off: active with no generation identity raises before any artifact.
         built = {outcome.tenant for outcome in outcomes}
@@ -1546,7 +1542,7 @@ def _with_rescue(
         block.env[MODE_ENV] = "off" if active and block.tenant not in built else configured
         if ROOT_ENV in atomic_env:
             block.env[ROOT_ENV] = atomic_env[ROOT_ENV]
-        block.env[WHEN_MISSING_ENV] = atomic_env.get(WHEN_MISSING_ENV, "refuse")
+        block.env[WHEN_MISSING_ENV] = when_missing
 
 
 def _cli_rescue_env(blocks: tuple[ServerBlock, ...]) -> dict[str, str]:
@@ -1556,7 +1552,7 @@ def _cli_rescue_env(blocks: tuple[ServerBlock, ...]) -> dict[str, str]:
     tenant pinned off is written too: without its entry the CLI fell back to whatever
     RECALL_ATOMIC_RESCUE_MODE the shell exports, where its server does not (CCA ENV-003).
     """
-    from recall.lite.atomic import MODE_BY_TENANT_ENV, MODE_ENV, ROOT_ENV, WHEN_MISSING_ENV
+    from recall.rescue_build import MODE_BY_TENANT_ENV, MODE_ENV, ROOT_ENV, WHEN_MISSING_ENV
 
     modes = ",".join(f"{block.tenant}:{block.env[MODE_ENV]}" for block in blocks if MODE_ENV in block.env)
     root = next((block.env[ROOT_ENV] for block in blocks if ROOT_ENV in block.env), "")
@@ -1702,9 +1698,8 @@ def run_headless(
                     # Its `atomic` says what the earlier run built, under that run's root and mode,
                     # which the digest does not cover: built again under this run's (an artifact in
                     # force costs a lookup), so `_with_rescue` registers what holds now (CCA DAT-004).
-                    builder = wiring._rescue_builder(spec.tenant)
                     try:
-                        atomic = (builder(recorded.generation_id) or "") if builder else ""
+                        atomic = wiring._rescue_builder(spec.tenant)(recorded.generation_id) or ""
                     except Exception as exc:  # BROAD-CATCH: fail-closed
                         # The generation is already serving: dropped to `failures`, whatever the
                         # cause, it would lose its server. Served with the rescue pinned off instead,
@@ -1712,9 +1707,9 @@ def run_headless(
                         # only: a psycopg error can quote the password, and progress is printed.
                         atomic = ""
                         if progress:
-                            from recall.lite.atomic import WHEN_MISSING_ENV
+                            from recall.atomic_rescue import atomic_rescue_when_missing
 
-                            skip = wiring.atomic_env.get(WHEN_MISSING_ENV, "refuse").lower() == "skip"
+                            skip = atomic_rescue_when_missing(wiring.atomic_env) == "skip"
                             consequence = (
                                 "its searches answer without it until its server builds it"
                                 if skip

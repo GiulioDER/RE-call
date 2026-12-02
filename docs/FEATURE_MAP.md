@@ -121,6 +121,7 @@ flowchart LR
     f_atomic_rescue["Atomic rescue"]
     f_graph["Semantic graph and related evidence"]
     f_reasoning["Reasoning, proposals and query construction"]
+    f_repair_rule_shadow["Repair rule shadow selection"]
   end
   subgraph a_4["Memory truth"]
     f_supersession["Supersession and write-time lint"]
@@ -242,6 +243,7 @@ flowchart LR
 | [Agent plugins and registry listings](#plugins) | integration | Install and connect | library only |
 | [Project documents, licences and governance](#project) | repository | Repository | library only |
 | [Test harness, fixtures and the per-checkout database](#test-harness) | repository | Repository | library only |
+| [Repair rule shadow selection](#repair-rule-shadow) | library | Read path | library only |
 
 <a id="install"></a>
 ## Install, setup wizard and uninstall
@@ -339,7 +341,7 @@ Immutable blue green index generations: build, promote, roll back, the routing c
 
 - **Kind:** command
 - **Entry points:** `recall-enterprise` (script), `recall generation`
-- **Files:** `recall/generations.py`, `recall/generation_build.py`, `recall/generation_store.py`, `recall/generation_types.py`, `recall/control_plane.py`, `recall/lineage.py`, `recall/migration.py`, `recall/promotion.py`, `recall/build_progress.py`, `recall/runtime_route.py`, `recall/enterprise_cli.py`, `recall/source_conditioning.py`, `recall/cli_commands/generation_cmd.py`, `recall_mcp/generation_admin.py`
+- **Files:** `recall/generations.py`, `recall/generation_build.py`, `recall/generation_lifecycle.py`, `recall/generation_store.py`, `recall/generation_types.py`, `recall/control_plane.py`, `recall/lineage.py`, `recall/migration.py`, `recall/promotion.py`, `recall/generation_promotion.py`, `recall/build_progress.py`, `recall/runtime_route.py`, `recall/enterprise_cli.py`, `recall/source_conditioning.py`, `recall/cli_commands/generation_cmd.py`, `recall_mcp/generation_admin.py`
 - **Tests:** `tests/test_generation*.py`, `tests/test_promotion*.py`, `tests/test_enterprise*.py`, `tests/test_lineage.py`, `tests/test_runtime_route.py`, `tests/test_build_progress.py`, `tests/test_source_conditioning.py`, `tests/test_local_manifest_gate.py`, `tests/test_code_anchor_chunks.py`, `tests/test_pr449_440_calibration_budget.py`, `tests/test_pr449_440_rollback_seed.py`, `tests/test_pr522_hosted_persistence.py`, `tests/test_pr525_manifest_bytes.py`, `tests/test_pr543_dependency_cache.py`, `tests/test_pr545_reuse_paths.py`, `tests/test_fts_stemmer_probe.py`
 - **Docs:** `docs/GENERATIONS.md`, `docs/ENTERPRISE_RETRIEVAL.md`, `docs/adr/0002-index-identity-is-the-pipeline-fingerprint.md`
 - **Verify:** [`.claude/skills/verify-recall/references/features/generations.md`](../.claude/skills/verify-recall/references/features/generations.md)
@@ -391,7 +393,7 @@ Fit, publish and carry forward the per-embedder abstention threshold, watch drif
 
 - **Kind:** command-and-tool
 - **Entry points:** `recall calibration`, `recall_calibration_status`, `recall_calibration_run`, `recall_calibration_publish`
-- **Files:** `recall/calibration.py`, `recall/calibration_v2.py`, `recall/calibration_v2_artifact.py`, `recall/calibration_v2_bounds.py`, `recall/drift.py`, `recall/near_miss.py`, `recall/near_miss_certificate.py`, `recall/served_gap.py`, `recall/cli_commands/calibration_cmd.py`, `recall_mcp/server_calibration.py`
+- **Files:** `recall/calibration.py`, `recall/calibration_admin.py`, `recall/calibration_v2.py`, `recall/calibration_v2_artifact.py`, `recall/calibration_v2_bounds.py`, `recall/drift.py`, `recall/near_miss.py`, `recall/near_miss_certificate.py`, `recall/served_gap.py`, `recall/cli_commands/calibration_cmd.py`, `recall_mcp/server_calibration.py`
 - **Tests:** `tests/test_calibration*.py`, `tests/test_near*.py`, `tests/test_postgres_near_miss_parity.py`, `tests/test_served_gap.py`, `tests/test_uncalibrated_warning.py`, `tests/test_pr449_440_drift_order.py`
 - **Docs:** `docs/CALIBRATION.md`, `docs/FIRST_CALIBRATION.md`, `docs/UNCALIBRATED_FIRST_RUN_DESIGN.md`
 - **Verify:** [`.claude/skills/verify-recall/references/features/calibration.md`](../.claude/skills/verify-recall/references/features/calibration.md)
@@ -403,7 +405,7 @@ Fit, publish and carry forward the per-embedder abstention threshold, watch drif
 Small word-window views built per generation, so a fact buried in a long chunk can still pass the trust gate.
 
 - **Kind:** library
-- **Files:** `recall/atomic_rescue.py`, `recall/atomic_view_store.py`, `recall/atomizer.py`, `recall/generation_rescue.py`, `recall_mcp/rescue_builder.py`, `scripts/build_atomic_micro_artifact.py`
+- **Files:** `recall/atomic_rescue.py`, `recall/atomic_view_store.py`, `recall/atomizer.py`, `recall/generation_rescue.py`, `recall/rescue_build.py`, `recall_mcp/rescue_builder.py`, `scripts/build_atomic_micro_artifact.py`
 - **Tests:** `tests/test_atomic*.py`, `tests/test_rescue*.py`, `tests/test_016_deferred_fixes.py`
 - **Docs:** `docs/DESKTOP_ATOMIC_RESCUE_DESIGN.md`
 - **Verify:** [`.claude/skills/verify-recall/references/features/atomic-rescue.md`](../.claude/skills/verify-recall/references/features/atomic-rescue.md)
@@ -571,7 +573,7 @@ RE-call with no database server: the store, its calibration, facts, graph, refre
 
 - **Kind:** command
 - **Entry points:** `recall lite`
-- **Files:** `recall/lite/*`, `recall/backends.py`, `recall/eval_clock.py`, `recall/cli_commands/lite_cmd.py`, `recall_mcp/lite_refresh.py`
+- **Files:** `recall/lite/*`, `recall/backends.py`, `recall/eval_clock.py`, `recall/file_lock.py`, `recall/cli_commands/lite_cmd.py`, `recall_mcp/lite_refresh.py`
 - **Tests:** `tests/test_lite*.py`, `tests/test_cross_folder_erasure_journals.py`, `tests/test_memo_corrections*.py`, `tests/test_memo_journal_*.py`, `tests/test_pre016_audit_fixes.py`, `tests/test_release_memo_corrections.py`, `tests/test_small_corpus_rescue_release.py`
 - **Docs:** `docs/LITE.md`
 - **Verify:** [`.claude/skills/verify-recall/references/features/lite.md`](../.claude/skills/verify-recall/references/features/lite.md)
@@ -759,3 +761,15 @@ What every test leans on: the shared conftest and helpers, the fixtures, the red
 - **Docs:** `CLAUDE.md`
 - **Verify:** [`.claude/skills/verify-recall/references/features/test-harness.md`](../.claude/skills/verify-recall/references/features/test-harness.md)
 - **Change also:** the repository recipe, and `CLAUDE.md### Docker: one database per checkout` when how a checkout gets its database changes, `.github/workflows/ci.yml#session-db:` when session-db.sh changes, `scripts/red_proof_prose_baseline.json` when a red proof stays prose in a docstring, `.claude/skills/verify-recall/references/features/test-harness.md`
+
+<a id="repair-rule-shadow"></a>
+## Repair rule shadow selection
+
+Observe source-backed repair rules in trusted candidates before evidence packing.
+
+- **Kind:** library
+- **Files:** `recall_mcp/repair_rules.py`
+- **Tests:** `tests/test_repair_rules.py`
+- **Docs:** `docs/PRODUCTION.md`, `docs/ENVIRONMENT.md`
+- **Verify:** [`.claude/skills/verify-recall/references/features/repair-rule-shadow.md`](../.claude/skills/verify-recall/references/features/repair-rule-shadow.md)
+- **Change also:** the library recipe, and `.claude/skills/verify-recall/references/features/repair-rule-shadow.md`, `docs/PRODUCTION.md`, `pyproject.toml#mcp-modules-do-not-reach-the-service-facade` when the MCP module inventory changes

@@ -406,7 +406,7 @@ def tenant_service(base_env: dict[str, str], *, image: str) -> dict[str, object]
     one — a second construction site would drift, and the drift would only show up as a service
     that starts differently from its siblings.
     """
-    from recall.lite.atomic import MODE_ENV, ROOT_ENV
+    from recall.rescue_build import MODE_ENV, ROOT_ENV
 
     # The tenant's own env, minus the DSN: inside the network the database is `db`, not a host
     # port. Same store, and taking the rest verbatim is what keeps one trust decision per

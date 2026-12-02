@@ -158,10 +158,12 @@ def test_a_forget_during_the_assembly_is_not_undone(corpus: _Corpus, tmp_path: P
 
 def test_a_forget_during_the_write_is_not_undone(corpus: _Corpus, tmp_path: Path, monkeypatch) -> None:
     """BUG-004 (P1), the second window: a forget that committed after the assembly and scanned the
-    root before the artifact existed. Invariant: the artifact this build wrote is removed."""
+    root before the artifact existed. Invariant: the artifact this build wrote is removed.
+    See red_proofs.toml#rescue-build-generation-forget-during-write-does-not-raise."""
     import recall.generation_rescue as rescue
+    from recall import rescue_build
 
-    real = rescue.write_atomic_rescue_artifact
+    real = rescue_build.write_atomic_rescue_artifact
 
     def forgotten_meanwhile(*args, **kwargs):  # noqa: ANN002, ANN003, ANN202
         try:
@@ -171,7 +173,7 @@ def test_a_forget_during_the_write_is_not_undone(corpus: _Corpus, tmp_path: Path
             assert "still being built" in str(exc)
         return real(*args, **kwargs)
 
-    monkeypatch.setattr(rescue, "write_atomic_rescue_artifact", forgotten_meanwhile)
+    monkeypatch.setattr(rescue_build, "write_atomic_rescue_artifact", forgotten_meanwhile)
 
     with pytest.raises(AtomicRescueArtifactError, match="changed while"):
         rescue.build_artifact("postgresql://x", "t", "gen_1", _CarryEmbedder(), tmp_path)
@@ -362,8 +364,8 @@ def test_a_cli_forget_on_a_default_lite_install_erases_the_rescue(tmp_path: Path
     """ENV-001: `recall setup --lite` registers the root on the MCP server only, so a CLI forget,
     whose environment has no root, erased nothing from `<store>.atomic` and said nothing."""
     from recall.atomic_view_store import AtomicViewStore, chunk_view_digest
-    from recall.calibration_v2 import CalibrationStatus
-    from recall.lite.atomic import erase_forgotten
+    from recall.lite import LiteStore
+    from recall.lite.atomic import erase_forgotten, forget_roots
 
     text = _TEXTS["forgotten.md"]
     store_path = tmp_path / "memory.lite"
@@ -372,14 +374,9 @@ def test_a_cli_forget_on_a_default_lite_install_erases_the_rescue(tmp_path: Path
     with AtomicViewStore(default / "micro-views.sqlite") as views:
         views.put("profile", chunk_view_digest(text), [[1.0, 0.0, 0.0, 0.0]])
         views.commit()
-    store = SimpleNamespace(
-        path=store_path,
-        tenant="t",
-        resolve_calibration=lambda: SimpleNamespace(status=CalibrationStatus.CERTIFIED, artifact=None),
-        rescue_roots=lambda: [],  # the store records no build root
-    )
-
-    erased, _removed = erase_forgotten(store, [text], ["forgotten.md"], env={})  # type: ignore[arg-type]
+    with LiteStore(store_path, dim=4, tenant="t") as store:
+        roots = forget_roots(store, {}).usable
+        erased, _removed = erase_forgotten(store, roots, [text], ["forgotten.md"])
 
     assert erased == 1
 
@@ -438,7 +435,7 @@ def test_a_resumed_wizard_run_builds_the_rescue_of_a_reused_corpus(tmp_path: Pat
 
         def _rescue_builder(self, tenant: str):  # noqa: ANN202
             if self.atomic_env.get("RECALL_ATOMIC_RESCUE_MODE", "").lower() != "active":
-                return None
+                return lambda generation_id: None
             return lambda generation_id: self.rescued.append(generation_id) or f"in force for {generation_id}"
 
     resumed = _Resumed()

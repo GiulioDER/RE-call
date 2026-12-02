@@ -58,7 +58,6 @@ import uuid
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol, cast
 
 from recall.calibration import from_samples
@@ -69,11 +68,13 @@ from recall.calibration_v2 import (
     CalibrationError,
     CalibrationResolution,
     CalibrationStatus,
+    QuerySetChanged,
     canonical_query_set,
+    carried_provenance,
     corpus_delta,
     judge_inherited_threshold,
     require_distinct_scored_queries,
-    write_calibration_bundle,
+    stored_query_set,
 )
 from recall.embedding_core import embed_query
 from recall.eval.calibrate import measure_top_cosines
@@ -314,15 +315,15 @@ def carry_forward(
     import numpy as np
 
     try:
-        labels, digest = canonical_query_set(json.loads(stored[0]))
-        if digest != fit.query_set_digest:
-            return refuse("the stored test questions no longer match the calibration's digest")
+        labels = stored_query_set(json.loads(stored[0]), fit.query_set_digest)
         vectors: Any = np.frombuffer(stored[1], dtype=np.float32)
         if vectors.size != len(labels) * fit_identity[1]:
             return refuse("the stored test-question vectors do not match the questions")
         fitted_sources = json.loads(stored[2])
         if not isinstance(fitted_sources, dict):
             return refuse("the stored source manifest does not read")
+    except QuerySetChanged:
+        return refuse("the stored test questions no longer match the calibration's digest")
     except (CalibrationError, ValueError, TypeError) as exc:
         return refuse(f"the stored evidence does not read: {exc}")
     fingerprint = store.corpus_fingerprint()
@@ -350,28 +351,22 @@ def carry_forward(
         verdict = judge_inherited_threshold(fit, answerable, unanswerable, max_error=max_error)
     except CalibrationError as exc:
         return refuse(f"the fit's threshold cannot be judged on the memory as it is now: {exc}", delta)
-    provenance: dict[str, Any] = {
-        "parent_calibration_id": fit.calibration_id,
-        "parent_generation_id": fit.generation_id,
-        "parent_corpus_fingerprint": fit.corpus_fingerprint,
-        "parent_separability": fit.separability,
-        "inherited_threshold": fit.threshold,
-        "inherited_scale": fit.scale,
-        "refit_threshold": verdict.refit_threshold,
-        "max_corpus_delta": max_corpus_delta,
-        "max_bridge_corpus_delta": MAX_BRIDGE_CORPUS_DELTA,
-        "max_carry_forward_error": max_error,
-        **verdict.errors,
-        **delta,
+    provenance = {
         # Measured from the fit itself, not summed over steps: there is only ever one step.
-        "cumulative_corpus_delta": moved,
+        **carried_provenance(
+            fit,
+            verdict,
+            delta,
+            cumulative_corpus_delta=moved,
+            max_corpus_delta=max_corpus_delta,
+            max_error=max_error,
+        ),
+        "max_bridge_corpus_delta": MAX_BRIDGE_CORPUS_DELTA,
         "refit_due": moved > max_corpus_delta,
     }
     if not verdict.certified:
         return refuse(f"the fit's threshold does not pass on the memory as it is now: {verdict.reason}", provenance)
     runtime = verdict.runtime
-    if runtime.separability is None or runtime.separability_ci is None:  # narrowed for mypy
-        return refuse("both kinds of test question are needed to re-verify", provenance)
     draft = CalibrationArtifactV2(
         # One id per (fit, corpus), so every process serving this corpus names the same calibration.
         calibration_id="cal_" + canonical_sha256({"carried_from": fit.calibration_id, "corpus": fingerprint})[:32],
@@ -383,8 +378,8 @@ def carry_forward(
         query_set_digest=fit.query_set_digest,
         threshold=runtime.threshold,
         scale=runtime.scale,
-        separability=runtime.separability,
-        separability_ci=runtime.separability_ci,
+        separability=verdict.separability,
+        separability_ci=verdict.separability_ci,
         n_answerable=len(answerable),
         n_unanswerable=len(unanswerable),
         certified=True,
@@ -942,139 +937,3 @@ def _digest_in_order(hashed: Iterable[tuple[str, bytes, bytes]]) -> str:
         outer.update(text_hash)
         outer.update(vector_hash)
     return outer.hexdigest()
-
-
-# ---------------------------------------------------------------------- the `recall calibration` CLI
-
-
-def _stored_artifacts(
-    store: LiteStore, problems: list[str] | None = None
-) -> tuple[list[CalibrationArtifactV2], bool]:
-    """Every stored calibration that verifies, in the order the store serves them, and whether the
-    row the store serves is among them.
-
-    The order is `LiteStore.calibration_rows`', so the first calibration listed is the one search
-    uses, even when two share a `created_at`. A row that does not parse or verify is left out and
-    described in `problems`, so one bad old row cannot hide the others. When the bad row is the one
-    the store serves, search refuses until the store is recalibrated, and the caller must not
-    report any other calibration as in force.
-    """
-    rows = store.calibration_rows()
-    served_rowid = rows[0][0] if rows else None
-    served_verifies = True
-    artifacts: list[CalibrationArtifactV2] = []
-    for rowid, payload in rows:
-        try:
-            artifacts.append(artifact_from_json(str(payload)))
-        except ARTIFACT_READ_ERRORS as exc:
-            if rowid == served_rowid:
-                served_verifies = False
-            if problems is not None:
-                what = "the calibration this store serves" if rowid == served_rowid else "an older calibration"
-                problems.append(
-                    f"calibration row {rowid} ({what}) does not verify and was skipped: {type(exc).__name__}: {exc}"
-                    + ("; searches refuse until the store is recalibrated (recall index)" if rowid == served_rowid else "")
-                )
-    return artifacts, served_verifies
-
-
-def _one_artifact(store: LiteStore, calibration_id: str) -> tuple[CalibrationArtifactV2, str]:
-    """The stored calibration `calibration_id` and its state now, without parsing the others.
-
-    It is in force when it is the row the store serves; a `published` one that is not has been
-    replaced, so it reads `superseded`, as in the listing.
-    """
-    served = store.calibration_rows(limit=1)
-    for rowid, payload in store.calibration_rows(calibration_id=calibration_id):
-        try:
-            artifact = artifact_from_json(payload)
-        except ARTIFACT_READ_ERRORS:
-            continue
-        if artifact.calibration_id != calibration_id:
-            continue
-        in_force = bool(served) and served[0][0] == rowid
-        state = artifact.lifecycle_state
-        return artifact, "superseded" if state == "published" and not in_force else state
-    problems: list[str] = []
-    _stored_artifacts(store, problems)  # only to say which rows did not verify
-    raise _not_found(calibration_id, problems)
-
-
-def _lifecycle_states(artifacts: Sequence[CalibrationArtifactV2], served_verifies: bool = True) -> dict[str, str]:
-    """The state each calibration is in now: a lite store serves only its newest one.
-
-    The stored artifact says `published` for every certified calibration a lite store saved (and
-    `rejected` for one that did not certify), because it was in force when it was saved. A later
-    one replaced it, so it is reported `superseded`, which is what PostgreSQL's
-    `recall_calibrations.lifecycle_state` says of a replaced calibration. When the row the store
-    serves does not verify, none of these is in force, so none is reported `published`.
-    """
-    states: dict[str, str] = {}
-    for index, artifact in enumerate(artifacts):
-        state = artifact.lifecycle_state
-        replaced = index > 0 or not served_verifies
-        states[artifact.calibration_id] = "superseded" if replaced and state == "published" else state
-    return states
-
-
-def list_records(store: LiteStore, problems: list[str] | None = None) -> list[dict[str, Any]]:
-    """`recall calibration list` on a lite store, with `CalibrationRepository.list_records`' keys."""
-    artifacts, served_verifies = _stored_artifacts(store, problems)
-    states = _lifecycle_states(artifacts, served_verifies)
-    records: list[dict[str, Any]] = []
-    for artifact in artifacts:
-        carry = artifact.carry_forward if isinstance(artifact.carry_forward, Mapping) else None
-        records.append(
-            {
-                "calibration_id": artifact.calibration_id,
-                "generation_id": artifact.generation_id,
-                "lifecycle_state": states[artifact.calibration_id],
-                "certified": bool(artifact.certified),
-                "pipeline_fingerprint": artifact.pipeline_fingerprint,
-                "corpus_fingerprint": artifact.corpus_fingerprint,
-                "query_set_digest": artifact.query_set_digest,
-                "created_at": artifact.created_at,
-                "threshold_was_measured_here": carry is None,
-                "carried_forward_from": carry.get("parent_calibration_id") if carry else None,
-                "corpus_delta": carry.get("corpus_delta") if carry else None,
-            }
-        )
-    return records
-
-
-def show_record(store: LiteStore, calibration_id: str) -> dict[str, Any]:
-    """`recall calibration show` on a lite store: the stored artifact, with its state now.
-
-    PostgreSQL prints its `recall_calibrations` row; a lite store has no such table, so this is the
-    artifact itself (the same facts, in the artifact's own field names).
-    """
-    artifact, state = _one_artifact(store, calibration_id)
-    return {**artifact.to_dict(), "lifecycle_state": state}
-
-
-def export_artifact(store: LiteStore, calibration_id: str, path: str | Path) -> Path:
-    """`recall calibration export` on a lite store: the artifact alone, flagged as such.
-
-    A PostgreSQL bundle carries the labelled query set. A lite store keeps the questions it
-    generates as evidence for `carry_forward` (a fit made before that table existed has none, and a
-    forget, or a re-index that drops a source, deletes them with it), and its export still ships
-    the artifact only, flagged `artifact_only`, rather than a `query_set`. The artifact carries its state now, as
-    PostgreSQL's export does: a replaced calibration exports `superseded`, not the `published` it
-    was saved with (the state is outside the artifact's checksum).
-    """
-    artifact, state = _one_artifact(store, calibration_id)
-    return write_calibration_bundle(
-        {"artifact": {**artifact.to_dict(), "lifecycle_state": state}, "artifact_only": True}, path
-    )
-
-
-def _not_found(calibration_id: str, problems: Sequence[str]) -> Exception:
-    """`CalibrationNotFound`, saying when stored rows that do not verify may hold the id."""
-    from recall.calibration_v2 import CalibrationNotFound
-
-    if not problems:
-        return CalibrationNotFound(calibration_id)
-    return CalibrationNotFound(
-        f"calibration {calibration_id} is not among the calibrations that verify; "
-        f"{len(problems)} stored row(s) do not verify: " + "; ".join(problems)
-    )

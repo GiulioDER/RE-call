@@ -17,6 +17,7 @@ import anyio.to_thread
 from mcp.server import MCPServer
 
 from recall import eval_clock
+from recall.atomic_rescue import atomic_rescue_when_missing
 from recall.calibration import load_for as calibration_load_for
 from recall.answer_provider import resolve_answer_profile, resolve_answer_provider
 from recall.proof_provider import resolve_proof_provider
@@ -32,6 +33,7 @@ from recall.security_policy import SourceSecurityPolicy, load_source_policy
 from recall.backends import is_lite_dsn, lite_route_refusal, open_legacy_store
 from recall.lite.refresh import refresh_access_context
 from recall_mcp.lite_refresh import LiteAutoRefresher
+from recall_mcp.repair_rules import repair_rule_shadow_warnings
 from recall_mcp.rescue_builder import RescueBuilder
 from recall.store import DEFAULT_TABLE, PgVectorStore, redacted_dsn
 from recall_mcp.limits import AsyncRateLimiter, async_limiter_from_env
@@ -162,7 +164,7 @@ def _rescue_skip_warning(store: object | None, env: Mapping[str, str]) -> str:
     """What a server of several tenants (no single `store`) says at startup under
     RECALL_ATOMIC_RESCUE_WHEN_MISSING=skip, else "": it has no one store to build for, so `skip`
     would answer without the rescue indefinitely and say so only per search (CCA ENV-002)."""
-    if store is not None or str(env.get("RECALL_ATOMIC_RESCUE_WHEN_MISSING", "")).strip().lower() != "skip":
+    if store is not None or atomic_rescue_when_missing(env) != "skip":
         return ""
     return (
         "RECALL_ATOMIC_RESCUE_WHEN_MISSING=skip: this server serves several tenants and builds no missing "
@@ -369,6 +371,8 @@ def _make_lifespan(
                     ", ".join(unserved),
                 )
             for message in textual_packing_warnings(runtime_env, served):
+                _log.warning("%s", message)
+            for message in repair_rule_shadow_warnings(runtime_env, served):
                 _log.warning("%s", message)
             if token_registry is None:
                 # Pooled + timed out: a server shares this store across concurrent tool calls,

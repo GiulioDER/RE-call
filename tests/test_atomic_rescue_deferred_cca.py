@@ -258,7 +258,9 @@ def test_a_postgres_forget_without_the_root_erases_under_the_recorded_one(
 
 def test_a_postgres_forget_names_a_recorded_root_it_cannot_reach(forget_without_a_root, monkeypatch, tmp_path: Path) -> None:
     """SEC-003: when the rescue was built under a root this process cannot reach (another host, a
-    container), nothing there is erased and a re-run finds no rows. Invariant: the note names it."""
+    container), nothing there is erased and a re-run finds no rows. Invariant: the note names it.
+    See red_proofs.toml#forget-loses-the-recorded-root-notice.
+    """
     import recall.generations as generations
 
     elsewhere = str(tmp_path / "on-another-host")
@@ -287,9 +289,7 @@ def test_a_wizard_rerun_builds_under_the_mode_it_registers(tmp_path: Path, monke
     services = _RealServices(config=SimpleNamespace(resolved_dsn="postgresql://x"))  # type: ignore[arg-type]
     services.atomic_env = {MODE_ENV: "active", ROOT_ENV: str(tmp_path)}
 
-    builder = services._rescue_builder("t")
-    assert builder is not None
-    builder("gen_1")
+    services._rescue_builder("t")("gen_1")
 
     assert rescue_active("t", seen[0]), "the previous run's per-tenant mode overrode this run's"
 
@@ -338,25 +338,20 @@ def test_a_damaged_lite_flat_artifact_is_reported_by_a_forget(tmp_path: Path) ->
 
     On a7024d569, erase_forgotten returned success and deleted the flat folder.
     """
-    from recall.calibration_v2 import CalibrationStatus
-    from recall.lite.atomic import erase_forgotten
+    from recall.lite import LiteStore
+    from recall.lite.atomic import erase_forgotten, forget_roots
 
     flat = tmp_path / ("lite-" + "0" * 16 + ".cal_1")
     flat.mkdir()
     (flat / "matrix.npy").write_bytes(b"the forgotten chunks' view vectors")
     (flat / "views.json").write_text(json.dumps({"no": "views"}), encoding="utf-8")
-    store = SimpleNamespace(
-        path=tmp_path / "memory.lite",
-        tenant="t",
-        resolve_calibration=lambda: SimpleNamespace(status=CalibrationStatus.MISSING, artifact=None),
-        rescue_roots=lambda: [],  # the store records no build root
-    )
-
     warning = ""
-    try:
-        erase_forgotten(store, [], ["forgotten.md"], env={ROOT_ENV: str(tmp_path)})  # type: ignore[arg-type]
-    except AtomicRescueArtifactError as exc:
-        warning = str(exc)
+    with LiteStore(tmp_path / "memory.lite", dim=4, tenant="t") as store:
+        roots = forget_roots(store, {ROOT_ENV: str(tmp_path)}).usable
+        try:
+            erase_forgotten(store, roots, [], ["forgotten.md"])
+        except AtomicRescueArtifactError as exc:
+            warning = str(exc)
 
     assert "owner is unknown" in warning and flat.exists(), "unowned cleanup was not reported"
 

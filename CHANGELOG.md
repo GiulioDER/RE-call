@@ -13,6 +13,18 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version
 
 ### Added
 
+* An optional repair-rule shadow observer finds explicit rules in trusted candidates
+  before evidence packing and records source offsets for one configured tenant.
+
+* `RECALL_ANSWERABILITY_JUDGE_MODE=gate`, off by default, lets the answerability judge withhold an
+  answer as well as admit one. It admits as `admit` does, and it also judges top hits the calibrated
+  threshold passed: when the judge says they do not state the answer, each of them gets the new
+  verdict `not_stated`, and a result left with no `ok` hit abstains. A judge fault (`failed`,
+  `unparsed`) withholds nothing. On one code tenant the stock gate answered 86 of 118 questions about
+  the codebase whose answer it does not hold; the judge said not stated on 79 of them, and on 13 of
+  105 gold questions answered with a gold hit, where two blind auditors found the answer unstated in
+  all 13. It needs `RECALL_ANSWERABILITY_JUDGE=1` and sends the top hits to OpenRouter on every
+  trusted retrieval with an `ok` or `low_confidence` top hit.
 * With the answerability judge on, a `not_stated` verdict on evidence the calibrated threshold
   passed is logged at INFO on the `recall.answerability` logger: the generation, a SHA-256 of the
   query, and each judged hit's chunk id, confidence and verdict, never the query or chunk text.
@@ -51,7 +63,79 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version
   8,000-token evidence budget. It presents selected turns in retrieval order and falls back to
   the same packing rule in original rank order if the provider is unavailable.
 
+### Changed
+
+* The atomic rescue builds and erases through one module, `recall.rescue_build`, on both stores.
+  A lite store and a PostgreSQL generation ran the same build steps in two copies, and a fix to
+  one had to be repeated in the other; each store now supplies only what differs (where its
+  artifacts live, which lock guards them, and whether a build a forget overtook is reported or
+  raised). A forget reaches the rescue through `atomic_rescue_roots` and `erase_atomic_rescue` on
+  either store instead of checking its type, and each store reports a failed erasure as before.
+  The PostgreSQL commands, the wizard and the host builder read the rescue's settings from
+  `recall.rescue_build` too, and two import contracts (`lint-imports`) keep the PostgreSQL side
+  from importing the lite store.
+  A build rechecks under its final publication lock whether another build published the same
+  artifact. PostgreSQL also rechecks the published calibration before accepting that artifact or
+  writing a new one.
+
+* `recall calibration list`, `show` and `export`, and `recall_calibration_status`, reach either
+  store through one interface (`recall.calibration_admin`) instead of each caller checking which
+  store it holds. Their output on both stores is unchanged. Carry-forward on both stores now builds
+  its provenance record and checks its stored labelled questions with one shared function each,
+  so a key or a check added to one store can no longer be missed by the other; each store keeps its
+  own drift rule and its own refusal messages. The adapter factory type accepts both store types.
+  The adapter docs describe the SQLite schema initialization that can occur when inspecting an
+  existing Lite store.
+
+* `recall_search` and `recall_evidence` call the same retrieval pipeline. Each request runs it with
+  the tool's settings for routing, related expansion, compact packing and response-time judging.
+  Their response schemas are unchanged. Python callers can pass `retrieve` to
+  `recall_mcp.retrieval.search_memory` or `evidence_memory` to replace the built-in retriever.
+  The previous callable hooks were removed.
+
+* `recall/generation_lifecycle.py` centralizes generation states, input state guards and the
+  retention rules for garbage collection and atomic rescue pruning. The SQL writes apply the
+  transitions described in `docs/GENERATIONS.md`, which now includes rollback and abandon.
+  `GenerationState` is importable from `recall/generation_lifecycle`, `recall` and `recall.lineage`.
+  The lifecycle tests compare declared destinations with the SQL in each original method body,
+  including during mutation testing.
+
+* Atomic rescue pruning updates its deletion set in place when applying collected and protected
+  generation IDs.
+
+* Promotion owns its atomic rescue precondition. Under an active rescue with
+  `RECALL_ATOMIC_RESCUE_WHEN_MISSING=refuse`, a certified `GenerationManager.promote` or `rollback`
+  refuses a generation whose artifact is missing, checked inside the promotion transaction, so
+  code that promotes directly can no longer make a generation serve that refuses every unscoped
+  search. `recall generation promote` and `rollback`, the wizard and an MCP upload now make one
+  call, `recall.generation_promotion`, which builds the compiled graph and the artifact before the
+  transaction. A development-mode promotion now builds the artifact only for a generation with a
+  certified calibration: from the CLI, one without is promoted instead of refused, and a
+  development upload of one with a certified calibration now builds it. The transaction verifies
+  the manifest's binding without loading vectors. Direct provisional rollback and certified
+  corpora of at most five chunks retain their existing recovery and serving behavior. The wizard
+  uses the same missing artifact policy for promotion and server registration. Certified transitions
+  reuse their calibration resolution, and development preparation skips the rescue calibration lookup
+  when the tenant's rescue is off.
+
 ### Fixed
+
+* Lite forget and withdrawal retain the text keys for rescue roots that become available during
+  deletion, report roots they cannot reach, and keep cleaning usable roots when another root
+  fails. Lite builds take their store and publication locks in the same order as erasure and
+  remove an overtaken artifact even when view cleanup fails. Reusing an artifact after
+  recalibration releases the builder's reference to its old file mapping so it can be removed
+  on Windows.
+
+* The Python retrieval helpers honor an explicit `retrieve` callable even if it evaluates to
+  false. Evidence requests reject an invalid query-aware setting before starting retrieval.
+
+* Garbage collection and atomic rescue pruning rank retirements by absolute time across daylight
+  saving time changes.
+
+* On Lite stores, `recall index` prints calibration and stated-facts results before building the
+  atomic rescue artifact, so those results are visible if the build is interrupted. An unchanged
+  refresh resolves the rescue root once, and forced refreshes skip the preflight state read.
 
 * The hosted AML service collects late Add decoder errors without sending request details to
   Python 3.14's event loop logger. Cancelling a request outside budgeted Add preflight also
@@ -84,6 +168,23 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version
   accepted the connection and never answered blocked startup without bound. A cold cache now
   refuses startup at once with an error naming `TIKTOKEN_CACHE_DIR`; prewarm that directory as
   `docs/PRODUCTION.md` describes.
+
+* `RECALL_ROUTING_MODE`, `RECALL_SOURCE_CONDITIONING_MODE` and `RECALL_ATOMIC_RESCUE_WHEN_MISSING`
+  each have one parser, which MCP startup validation and every reader call, so a value is read the
+  same way by the server, the library, the CLI and the setup wizard. Before, each reader parsed the
+  value itself, and they disagreed:
+  - When the CLI publishes a calibration and the rescue rebuild fails, the warning includes the
+    rebuild error and retry command. If `RECALL_ATOMIC_RESCUE_WHEN_MISSING` is invalid, the warning
+    also includes the configuration error.
+  - A library caller with a bad `RECALL_ROUTING_MODE` got "routing mode must be shadow or active";
+    it now gets the server's "RECALL_ROUTING_MODE must be shadow or active". Startup now
+    case-folds the value as the search path always did.
+  - The setup wizard refuses a bad `RECALL_ATOMIC_RESCUE_WHEN_MISSING` with the server's message,
+    which no longer quotes the value.
+  - For a bad `RECALL_SOURCE_CONDITIONING_MODE` or `RECALL_ATOMIC_RESCUE_WHEN_MISSING`, the
+    dashboard's configuration report (`python -m recall_mcp.config_report`) names the refusal's
+    type as `SourceConditioningArtifactError` or
+    `AtomicRescueArtifactError` (both still `ValueError`s), the type the request path raised.
 
 ## [0.17.0] (2026-11-29)
 
@@ -268,6 +369,10 @@ memo surface on PostgreSQL.
 
 ### Changed
 
+* For Lite stores, `recall lite refresh`, `recall setup`, `recall index` and `recall_index` share
+  calibration, stated-facts reconciliation and atomic rescue upkeep through `recall.lite.upkeep`.
+  Refresh also checks and rebuilds the semantic graph as needed. CLI indexing and refresh can ask
+  upkeep to save the embedder spec. Setup saves its embedder spec after its refresh succeeds.
 * `query_support` gains `method` and `model` and the statuses `stated`, `not_stated`, `failed`
   and `unparsed`. With the answerability judge off it is `not_checked` with `method` and `model`
   null, as before. A judged verdict is kept only on the exact passages it judged: a result or

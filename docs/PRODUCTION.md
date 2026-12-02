@@ -310,6 +310,36 @@ applying and memories served as `ok` can correctly come back `superseded`.
 
 0.5.2 (LOCOMO benchmark) and 0.5.3 (LangChain / LlamaIndex retrievers) are purely additive.
 
+## Repair rule shadow selection
+
+Set `RECALL_REPAIR_RULES=shadow` and `RECALL_REPAIR_RULES_TENANT` to one exact tenant
+on a single-tenant retrieval route. The default `off` disables the observer.
+
+A repair query names one of bug, fail (failed, failing, failure), fix (fixed, fixing), patch,
+regression, repair or retry. The observer runs only for such a query on the configured tenant,
+with `RECALL_FEDERATION_MODE` off; reasoning queries with one-hop graph expansion and the source
+admission benchmark audit set their own candidate pool and skip it. A request it skips records
+no counter event. The tenant is an exact, case-sensitive match, and startup logs a warning when it
+names a tenant the server does not serve or federation is not off.
+A rule matches when it shares two task terms with the query, or when both name the same file with
+one of the extensions .py, .js, .ts, .sh, .go, .rs, .java, .sql, .json, .yaml, .yml or .toml. A task
+term is a word of three or more characters that is not a common word; fix, patch, repair and retry
+are common words, so a query needs two other terms or a filename.
+
+For repair queries, the observer examines the candidate pool before evidence packing,
+using the same source authorization, calibration and validity checks as the serving
+path. It selects explicitly labelled rules with matching task terms or a source filename and abstains
+when distinct applicable passages remain. The observer leaves returned evidence and
+prompts as served and runs locally.
+
+Use the `recall_repair_rule_shadow_total{decision,in_returned_hits}` counter to track
+selection outcomes and whether the selection was present in the returned hits. `decision` is
+`selected`, `no_rule`, `ambiguous` (distinct applicable rules), `ineligible` (an abstained,
+uncalibrated or stale result, or a candidate pool from another tenant, generation or
+calibration) or `trace_unavailable` (no candidate pool was captured); `in_returned_hits` is
+`true` or `false`. Selection logs carry a
+chunk ID hash, trusted candidate rank, character offsets and the source span digest.
+
 ## Query-aware evidence packing
 
 Install the `recall-rag[mcp,evidence-packing]` extra and set

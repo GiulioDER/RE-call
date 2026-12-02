@@ -7,7 +7,7 @@ import hashlib
 import json
 import math
 from pathlib import Path
-from typing import Mapping, Sequence
+from typing import Literal, Mapping, Sequence
 
 from recall.errors import RecallError
 
@@ -45,6 +45,23 @@ _ALLOWED_VERDICTS = frozenset({"ok", "low_confidence"})
 
 class SourceConditioningArtifactError(ValueError, RecallError):
     """A source conditioning artifact is malformed, tampered, or incompatible."""
+
+
+SourceConditioningMode = Literal["off", "shadow"]
+
+
+def source_conditioning_mode(source: Mapping[str, str]) -> SourceConditioningMode:
+    """Parse `RECALL_SOURCE_CONDITIONING_MODE`; unset means off, else off or shadow.
+
+    The one parser: MCP startup validation (`recall_mcp.settings`) and the reasoning path both
+    call it, so a value the server starts with is read the same way by every request.
+    """
+    selected = source.get("RECALL_SOURCE_CONDITIONING_MODE", "off").strip().lower()
+    if selected == "off":
+        return "off"
+    if selected == "shadow":
+        return "shadow"
+    raise SourceConditioningArtifactError("RECALL_SOURCE_CONDITIONING_MODE must be off or shadow")
 
 
 def _finite_tuple(value: object, name: str, length: int) -> tuple[float, ...]:
@@ -583,6 +600,8 @@ def chunk_identifier_hash(chunk_id: object) -> str:
 
 
 __all__ = [
+    "SourceConditioningMode",
+    "source_conditioning_mode",
     "REGISTERED_ALPHA",
     "REGISTERED_CANDIDATE_K",
     "REGISTERED_DUAL_COSINE_FLOOR",

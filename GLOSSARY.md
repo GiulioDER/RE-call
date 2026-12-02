@@ -101,6 +101,12 @@ The status of a published **Calibration** whose **Lineage** and query set still 
 `rejected`, `superseded`) cannot back a **Verdict** in **Strict mode**.
 _Avoid_: validated, approved
 
+**Carry-forward**:
+Re-verifying a **Certified** **Calibration**'s threshold, held fixed, on a changed corpus with the
+query set it was fitted on. The threshold is carried, never the certification; how far a corpus
+may drift before a refit is due is each store's own rule.
+_Avoid_: inheritance, reuse, provenance (that is per **Chunk**)
+
 **Trust gate**:
 The check every search passes through, including reasoning and fact paths: it gives each **Hit**
 a **Verdict** and decides whether the search **Abstains**.
@@ -150,6 +156,17 @@ The trust state of a result whose **Verdicts** a **Certified** **Calibration**, 
 The trust state of a result returned in **Development mode** without that backing; it is never
 reported as trustworthy.
 _Avoid_: partial, best effort
+
+**Atomic rescue**:
+An optional step of the **Trust gate** that matches a query against short views of each
+**Chunk**'s text, so a fact stated in one sentence of a long **Chunk** can still earn `ok`; it
+moves at most one **Hit** into the result.
+_Avoid_: micro search, rescue pass
+
+**Rescue artifact**:
+The views an **Atomic rescue** matches against, built for one **Generation** and one
+**Calibration**; the **Trust gate** serves it only while its **Lineage** matches both.
+_Avoid_: rescue index, micro artifact
 
 **Answerability judge**:
 An optional hosted model that says whether the returned evidence states the answer. In `annotate`

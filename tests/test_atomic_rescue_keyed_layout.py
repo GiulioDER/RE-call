@@ -40,7 +40,7 @@ def test_a_recalibration_builds_beside_the_old_artifact(corpus: _Corpus, tmp_pat
     corpus.repository.calibration_id = "cal_2"  # type: ignore[attr-defined]
     removed: list[Path] = []
     real = shutil.rmtree
-    monkeypatch.setattr(rescue.shutil, "rmtree", lambda path, **kw: (removed.append(Path(path)), real(path, **kw)))
+    monkeypatch.setattr(shutil, "rmtree", lambda path, **kw: (removed.append(Path(path)), real(path, **kw)))
 
     assert rescue.build_artifact("postgresql://x", "t", "gen_1", embedder, tmp_path).startswith("built for gen_1")
 

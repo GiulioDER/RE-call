@@ -1316,10 +1316,10 @@ target = "recall/generations.py"
 symbol = "GenerationManager.promote"
 find = '''
             if self.certification_required:
-                self.require_certified_for_production(generation_id, conn=conn)'''
+                calibration = self._require_certified_calibration(generation_id, conn=conn)'''
 replace = '''
             if False:
-                self.require_certified_for_production(generation_id, conn=conn)'''
+                calibration = self._require_certified_calibration(generation_id, conn=conn)'''
 tests = [
     "tests/test_generations.py::test_the_gate_follows_the_serving_environment_not_the_build_one",
 ]
@@ -1331,42 +1331,32 @@ recorded = "2026-11-29"
 [[proof]]
 id = "promotion-accepts-a-non-ready-generation"
 label = "promotion accepts a non ready generation"
-target = "recall/generations.py"
-symbol = "GenerationManager.promote"
-find = '''
-            if target.state != GenerationState.READY:
-                raise InvalidGenerationTransition(
-                    f"promotion requires ready state, found {target.state.value}"
-                )'''
-replace = '''
-            if False:
-                raise InvalidGenerationTransition(
-                    f"promotion requires ready state, found {target.state.value}"
-                )'''
+target = "recall/generation_lifecycle.py"
+symbol = "Step.allows"
+find = "        return state in self.allowed_from"
+replace = '        return state in self.allowed_from or self.name == "promote"'
 tests = [
     "tests/test_generations.py::test_promotion_refuses_a_generation_that_is_not_ready",
 ]
 db = true
 expect = "did-not-raise"
 timeout_seconds = 60
-recorded = "2026-11-29"
+recorded = "2026-12-01"
 
 [[proof]]
 id = "failed-generations-are-retained-by-the-garbage-collector"
 label = "failed generations are retained by the garbage collector"
-target = "recall/generations.py"
-symbol = "GenerationManager.gc"
-find = '''
-                if generation_state == GenerationState.RETIRED.value and (
-                    kept_retired < retain_previous
-                ):'''
-replace = '                if False:'
+target = "recall/generation_lifecycle.py"
+symbol = "collectable"
+find = "        if state is _S.RETIRED and kept_retired < retain_previous:"
+replace = "        if False:"
 tests = [
     "tests/test_generations.py::test_gc_retains_two_previous_active_generations_not_failed_builds",
+    "tests/test_generation_lifecycle.py::test_gc_keeps_retain_previous_retired_with_the_previous_pointer_as_one_and_no_failed",
 ]
 db = true
 timeout_seconds = 60
-recorded = "2026-11-29"
+recorded = "2026-12-01"
 
 [[proof]]
 id = "untrusted-evidence-cards-are-accepted"
@@ -1944,7 +1934,7 @@ id = "answerability-admit-needs-the-judge"
 label = "admit mode is accepted with the judge off"
 target = "recall/answerability.py"
 symbol = "answerability_mode"
-find = 'if mode == "admit" and not strict_bool(env.get(ENABLE_VARIABLE), name=ENABLE_VARIABLE):'
+find = 'if mode != "annotate" and not strict_bool(env.get(ENABLE_VARIABLE), name=ENABLE_VARIABLE):'
 replace = "if False:"
 tests = ["tests/test_answerability.py::test_a29_admit_mode_is_off_by_default_and_refuses_a_bad_setting"]
 recorded = "2026-12-01"
@@ -1984,7 +1974,7 @@ id = "answerability-admit-reaches-retrieval"
 label = "the retrieval never applies admit mode"
 target = "recall_mcp/retrieval.py"
 symbol = "_retrieve_trusted"
-find = 'if answerability_mode(values) == "admit":'
+find = 'if mode != "annotate":'
 replace = "if False:"
 tests = ["tests/test_answerability.py::test_a33_admit_mode_reaches_search_and_evidence_once_each"]
 recorded = "2026-12-01"
@@ -2009,6 +1999,67 @@ replace = "if transport is None:"
 tests = ["tests/test_answerability.py::test_a33_admit_mode_reaches_search_and_evidence_once_each"]
 recorded = "2026-12-01"
 
+# recall/answerability.py and recall_mcp/retrieval.py: the judge's gate mode (admit and veto)
+
+[[proof]]
+id = "answerability-gate-needs-the-judge"
+label = "gate mode is accepted with the judge off"
+target = "recall/answerability.py"
+symbol = "answerability_mode"
+find = 'if mode != "annotate" and not strict_bool(env.get(ENABLE_VARIABLE), name=ENABLE_VARIABLE):'
+replace = 'if mode == "admit" and not strict_bool(env.get(ENABLE_VARIABLE), name=ENABLE_VARIABLE):'
+tests = ["tests/test_answerability.py::test_a35_gate_mode_needs_the_judge"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "answerability-gate-vetoes-not-stated"
+label = "a not_stated verdict in gate mode withholds nothing"
+target = "recall/answerability.py"
+symbol = "admitted"
+find = 'if veto and support.status == "not_stated":'
+replace = "if False:"
+tests = ["tests/test_answerability.py::test_a36_not_stated_withholds_the_ok_hits_it_read"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "answerability-gate-only-on-not-stated"
+label = "a failed or unparsed verdict in gate mode withholds answers"
+target = "recall/answerability.py"
+symbol = "admitted"
+find = 'if veto and support.status == "not_stated":'
+replace = "if veto:"
+tests = ["tests/test_answerability.py::test_a37_a_fault_or_an_unjudged_hit_never_withholds"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "answerability-gate-keeps-unjudged-ok"
+label = "a veto abstains although an ok hit the judge did not read remains"
+target = "recall/answerability.py"
+symbol = "_vetoed"
+find = "abstained=result.abstained or not answers,"
+replace = "abstained=True,"
+tests = ["tests/test_answerability.py::test_a37_a_fault_or_an_unjudged_hit_never_withholds"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "answerability-gate-reaches-retrieval"
+label = "the retrieval runs gate mode as admit mode"
+target = "recall_mcp/retrieval.py"
+symbol = "_retrieve_trusted"
+find = 'veto=mode == "gate")'
+replace = "veto=False)"
+tests = ["tests/test_answerability.py::test_a39_gate_mode_reaches_search_and_evidence_once_each"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "answerability-gate-reaches-cli"
+label = "recall search runs gate mode as admit mode"
+target = "recall/cli_commands/index_search.py"
+symbol = "_cmd_search"
+find = 'veto=mode == "gate")'
+replace = "veto=False)"
+tests = ["tests/test_answerability.py::test_a40_recall_search_applies_gate_mode"]
+recorded = "2026-12-01"
 [[proof]]
 id = "contract-new-stub-is-refused"
 label = "a stub field still holding the placeholder passes the map check"
@@ -2250,6 +2301,26 @@ tests = ["tests/test_contract_commands.py::test_map_check_accepts_a_completed_sc
 recorded = "2026-12-01"
 
 [[proof]]
+id = "aml-add-flight-cap-holds-every-queued-body"
+label = "a flight cap three times the bound lets every queued Add decode and hold its body"
+target = "recall_aml/app.py"
+symbol = "create_app"
+find = "flight_slots = asyncio.Semaphore(FLIGHTS_PER_ADD_SLOT * settings.add_concurrency)"
+replace = "flight_slots = asyncio.Semaphore(3 * FLIGHTS_PER_ADD_SLOT * settings.add_concurrency)"
+tests = ["tests/test_aml_add_response_budget.py::test_adds_beyond_the_flight_cap_wait_without_reading_their_body"]
+recorded = "2026-12-02"
+
+[[proof]]
+id = "aml-add-flight-cap-admits-two-live-flights"
+label = "one flight per Add slot leaves the second permitted Add waiting"
+target = "recall_aml/app.py"
+symbol = "create_app"
+find = "flight_slots = asyncio.Semaphore(FLIGHTS_PER_ADD_SLOT * settings.add_concurrency)"
+replace = "flight_slots = asyncio.Semaphore(settings.add_concurrency)"
+tests = ["tests/test_aml_add_response_budget.py::test_adds_beyond_the_flight_cap_wait_without_reading_their_body"]
+recorded = "2026-12-02"
+
+[[proof]]
 id = "prune-throttle-reads-stamp-mtime"
 label = "the cleanup throttle trusts a stamp mtime that runs ahead of time.time() and reruns the cleanup"
 target = "recall_hooks/general_knowledge.py"
@@ -2257,6 +2328,236 @@ symbol = "_prune_state"
 find = "if 0 <= now - float(saved[1]) < PRUNE_INTERVAL_SECONDS:"
 replace = "if 0 <= now - stamp.stat().st_mtime < PRUNE_INTERVAL_SECONDS:"
 tests = ["tests/test_general_knowledge_cca_regressions.py::test_cleanup_throttle_ignores_a_stamp_mtime_ahead_of_the_clock"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "carry-provenance-drops-parent-separability"
+label = "a carried artifact stops recording the parent's separability on either store"
+target = "recall/calibration_v2_bounds.py"
+symbol = "carried_provenance"
+find = '"parent_separability": parent.separability,'
+replace = '# "parent_separability" dropped'
+tests = [
+    "tests/test_lite_carry_forward.py::test_a_carry_records_the_shared_provenance_and_the_bridge",
+    "tests/test_calibration_carry_forward.py::test_carry_forward_records_the_shared_provenance",
+]
+db = true
+recorded = "2026-12-01"
+
+[[proof]]
+id = "carry-query-set-digest-unchecked"
+label = "a lite carry re-scores test questions edited after the fit"
+target = "recall/calibration_v2.py"
+symbol = "stored_query_set"
+find = "    if digest != expected_digest:"
+replace = "    if False:"
+tests = ["tests/test_lite_carry_forward.py::test_edited_test_questions_are_refused_before_rescoring"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "carry-query-set-digest-unchecked-postgres"
+label = "a PostgreSQL carry re-scores labelled questions edited after the fit"
+target = "recall/calibration_v2.py"
+symbol = "stored_query_set"
+find = "    if digest != expected_digest:"
+replace = "    if False:"
+tests = ["tests/test_calibration_carry_forward.py::test_carry_forward_refuses_edited_labelled_questions"]
+expect = "did-not-raise"
+db = true
+recorded = "2026-12-01"
+
+[[proof]]
+id = "calibration-admin-lite-export-not-flagged"
+label = "a lite export through the admin seam is not flagged artifact-only"
+target = "recall/lite/calibration_admin.py"
+symbol = "LiteCalibrationAdmin.export"
+find = '"artifact_only": True}'
+replace = '"artifact_only": False}'
+tests = ["tests/test_lite_cli_calibration.py::test_c3_export_writes_the_artifact_alone"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "calibration-admin-lite-status-misrouted"
+label = "the admin seam hands a lite store to the PostgreSQL adapter"
+target = "recall/calibration_admin.py"
+symbol = "calibration_admin_for"
+find = "    if isinstance(store, LiteStore):"
+replace = "    if False:"
+tests = ["tests/test_lite_mcp.py::test_index_calibrates_then_strict_search_answers"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "calibration-admin-status-drops-certificate"
+label = "PostgreSQL calibration status stops reporting the near-miss certificate"
+target = "recall/calibration_admin.py"
+symbol = "PostgresCalibrationAdmin.status"
+find = '            **(_near_miss_status(repository, str(record["calibration_id"])) if record else {}),'
+replace = "            **({}),"
+tests = ["tests/test_near_miss_certificate.py::test_m4_status_reports_the_serving_calibrations_certificate_only"]
+db = true
+recorded = "2026-12-01"
+
+[[proof]]
+id = "lifecycle-promote-allows-any-state"
+label = "the promote step starts from any state"
+target = "recall/generation_lifecycle.py"
+symbol = "Step.allows"
+find = "        return state in self.allowed_from"
+replace = '        return state in self.allowed_from or self.name == "promote"'
+tests = ["tests/test_generation_lifecycle.py::test_only_a_ready_generation_is_promoted"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "lifecycle-fail-allows-any-state"
+label = "the fail step moves a ready or served generation to failed"
+target = "recall/generation_lifecycle.py"
+symbol = "Step.allows"
+find = "        return state in self.allowed_from"
+replace = '        return state in self.allowed_from or self.name == "fail"'
+tests = ["tests/test_generation_lifecycle.py::test_a_generation_that_is_ready_or_has_served_is_never_failed"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "lifecycle-abandon-allows-any-state"
+label = "the abandon step starts from any state, a move the lifecycle document does not list"
+target = "recall/generation_lifecycle.py"
+symbol = "Step.allows"
+find = "        return state in self.allowed_from"
+replace = '        return state in self.allowed_from or self.name == "abandon"'
+tests = ["tests/test_generation_lifecycle.py::test_the_documented_lifecycle_is_exactly_the_moves_the_steps_allow"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "lifecycle-gc-collects-a-protected-generation"
+label = "gc ranks a protected generation for a retained place and collects one it should keep"
+target = "recall/generation_lifecycle.py"
+symbol = "collectable"
+find = "        if generation_id in protected or state not in COLLECTABLE_STATES:"
+replace = "        if state not in COLLECTABLE_STATES:"
+tests = ["tests/test_generation_lifecycle.py::test_gc_keeps_protected_and_young_generations_and_gives_a_protected_one_no_place"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "lifecycle-gc-trusts-row-order"
+label = "gc keeps the first rows it is given rather than the newest"
+target = "recall/generation_lifecycle.py"
+symbol = "collectable"
+find = """sorted(
+        candidates, key=lambda row: _utc_instant(row[2]), reverse=True
+    )"""
+replace = "candidates"
+tests = ["tests/test_generation_lifecycle.py::test_gc_ranks_by_age_whatever_order_the_rows_arrive_in"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "lifecycle-prune-dooms-the-latest-retirement"
+label = "the rescue prune removes the artifact of the latest retirement"
+target = "recall/generation_lifecycle.py"
+symbol = "rescue_prunable"
+find = "for record in retired[:-1]}"
+replace = "for record in retired}"
+tests = ["tests/test_generation_lifecycle.py::test_rescue_prune_keeps_the_latest_retirement_pointers_and_unfinished_generations"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "lifecycle-sql-writes-a-different-destination"
+label = "promotion writes a destination that disagrees with the declared retirement step"
+target = "recall/generations.py"
+symbol = "GenerationManager.promote"
+find = "UPDATE recall_generations SET state = 'retired', "
+replace = "UPDATE recall_generations SET state = 'ready', "
+tests = ["tests/test_generation_lifecycle.py::test_lifecycle_destinations_match_generation_sql"]
+recorded = "2026-12-02"
+
+[[proof]]
+id = "lifecycle-retention-sorts-by-local-wall-time"
+label = "retention can select the newer retirement for removal across a daylight saving time fold"
+target = "recall/generation_lifecycle.py"
+symbol = "_utc_instant"
+find = "return timestamp.astimezone(UTC)"
+replace = "return timestamp"
+tests = [
+    "tests/test_generation_lifecycle.py::test_gc_keeps_the_newest_retirement_across_a_daylight_saving_fold",
+    "tests/test_generation_lifecycle.py::test_rescue_prune_keeps_the_newest_retirement_across_a_daylight_saving_fold",
+]
+recorded = "2026-12-02"
+
+[[proof]]
+id = "upkeep-calibration-failure-runs-later-steps"
+label = "a failed calibration no longer stops the steps after it"
+target = "recall/lite/upkeep.py"
+symbol = "after_write"
+find = '''        done.failure = (CALIBRATION, exc)
+        return done'''
+replace = '''        done.failure = (CALIBRATION, exc)'''
+tests = ["tests/test_lite_upkeep.py::test_the_steps_run_in_order_and_the_first_failure_stops_the_rest[calibration]"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "upkeep-rescue-failure-runs-the-graph"
+label = "a failed rescue build no longer stops the semantic graph after it"
+target = "recall/lite/upkeep.py"
+symbol = "after_write"
+find = '''        done.failure = (ATOMIC_RESCUE, exc)
+        return done'''
+replace = '''        done.failure = (ATOMIC_RESCUE, exc)'''
+tests = ["tests/test_lite_upkeep.py::test_the_steps_run_in_order_and_the_first_failure_stops_the_rest[atomic rescue]"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "upkeep-stated-facts-before-embedder-spec"
+label = "the stated facts run before the embedder record, and again after it"
+target = "recall/lite/upkeep.py"
+symbol = "after_write"
+find = "    if record_spec is not None:"
+replace = '''    done.stated = reconcile_stated_facts(store, roots=roots, write_env=write_env)
+    if record_spec is not None:'''
+tests = [
+    "tests/test_lite_upkeep.py::test_the_steps_run_in_order_and_the_first_failure_stops_the_rest[None]",
+    "tests/test_lite_upkeep.py::test_the_steps_run_in_order_and_the_first_failure_stops_the_rest[embedder spec]",
+    "tests/test_lite_upkeep.py::test_the_steps_run_in_order_and_the_first_failure_stops_the_rest[atomic rescue]",
+    "tests/test_lite_upkeep.py::test_the_steps_run_in_order_and_the_first_failure_stops_the_rest[semantic graph]",
+]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "upkeep-graph-built-unasked"
+label = "the semantic graph is rebuilt for a writer that did not ask for it"
+target = "recall/lite/upkeep.py"
+symbol = "after_write"
+find = "    if not graph:"
+replace = "    if False:"
+tests = ["tests/test_lite_upkeep.py::test_without_the_graph_the_steps_stop_at_the_rescue"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "upkeep-current-ignores-the-stated-marker"
+label = "a changed stating rule no longer makes an unchanged folder refresh"
+target = "recall/lite/upkeep.py"
+symbol = "is_current"
+find = "    if marker is None or marker != stated:"
+replace = "    if marker is None:"
+tests = ["tests/test_lite_upkeep.py::test_is_current_turns_false_for_each_item_left_stale_alone[stated facts]"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "upkeep-current-ignores-the-graph"
+label = "a missing semantic graph no longer makes an unchanged folder refresh"
+target = "recall/lite/upkeep.py"
+symbol = "is_current"
+find = "    if not store.graph_current():"
+replace = "    if False:"
+tests = ["tests/test_lite_upkeep.py::test_is_current_turns_false_for_each_item_left_stale_alone[semantic graph]"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "upkeep-current-ignores-the-rescue-artifact"
+label = "a missing rescue artifact no longer makes an unchanged folder refresh"
+target = "recall/lite/upkeep.py"
+symbol = "is_current"
+find = "    return root is None or artifact_in_force(store, root)"
+replace = "    return True"
+tests = ["tests/test_lite_upkeep.py::test_is_current_turns_false_for_each_item_left_stale_alone[atomic rescue]"]
 recorded = "2026-12-01"
 
 [[proof]]
@@ -2297,6 +2598,763 @@ symbol = "admitted"
 find = "[(hit.chunk.id, hit.confidence, hit.verdict) for hit in top])"
 replace = "[])"
 tests = ["tests/test_answerability.py::test_a34_a_not_stated_verdict_on_passed_evidence_is_logged_without_text"]
+recorded = "2026-12-02"
+
+[[proof]]
+id = "lite-refresh-resolves-rescue-root-once"
+label = "the unchanged refresh resolves its rescue root a second time"
+target = "recall/lite/refresh.py"
+symbol = "refresh"
+find = "root=rescue_root)"
+replace = "root=configured_root(store.tenant, upkeep_env))"
+tests = ["tests/test_lite_refresh.py::test_an_unchanged_folder_resolves_rescue_root_once"]
+recorded = "2026-12-02"
+
+[[proof]]
+id = "lite-setup-skips-preflight-state-read"
+label = "forced setup refresh reads state before recording its result"
+target = "recall/lite/refresh.py"
+symbol = "refresh"
+find = 'last = {} if force else (read_state(db).get("last_success") or {})'
+replace = 'last = read_state(db).get("last_success") or {}'
+tests = ["tests/test_lite_refresh.py::test_setup_reads_refresh_state_only_when_recording_the_result"]
+recorded = "2026-12-02"
+
+[[proof]]
+id = "lite-index-progress-before-rescue"
+label = "the CLI does not receive upkeep results before an interrupted rescue"
+target = "recall/cli_commands/index_search.py"
+symbol = "_cmd_index"
+find = "progress=show_progress,"
+replace = "progress=None,"
+tests = ["tests/test_lite_cli.py::test_lite_index_reports_progress_before_an_interrupted_rescue"]
+recorded = "2026-12-02"
+
+[[proof]]
+id = "lite-index-preserves-stdout-buffering"
+label = "explicit stdout flushing can stop Lite upkeep before rescue"
+target = "recall/cli_commands/index_search.py"
+symbol = "_cmd_index"
+find = '''                            print(results.stated.render())
+                        elif results.calibration is not None:
+                            calibration = results.calibration
+                            print(f"calibration: {calibration.status.value}: {calibration.reason}")'''
+replace = '''                            print(results.stated.render(), flush=True)
+                        elif results.calibration is not None:
+                            calibration = results.calibration
+                            print(f"calibration: {calibration.status.value}: {calibration.reason}", flush=True)'''
+tests = ["tests/test_lite_cli.py::test_lite_index_does_not_force_a_stdout_flush_before_rescue"]
+recorded = "2026-12-02"
+
+[[proof]]
+id = "lite-index-finishes-upkeep-after-stdout-error"
+label = "a progress write error can stop Lite upkeep before rescue"
+target = "recall/cli_commands/index_search.py"
+symbol = "_cmd_index"
+find = "progress_error = exc"
+replace = "raise"
+tests = ["tests/test_lite_cli.py::test_lite_index_finishes_upkeep_before_raising_a_stdout_write_error"]
+recorded = "2026-12-02"
+
+[[proof]]
+id = "repair-rule-includes-the-full-source-paragraph"
+label = "repair rule selection drops conditions after the first sentence"
+target = "recall_mcp/repair_rules.py"
+symbol = "_select_eligible_rule"
+find = "text = body[start:end].rstrip()"
+replace = "text = body[start:end].split('. ', 1)[0].rstrip()"
+tests = ["tests/test_repair_rules.py::test_source_reference_keeps_complete_current_rule"]
+recorded = "2026-12-02"
+
+[[proof]]
+id = "repair-rule-abstains-on-current-conflict"
+label = "the selector chooses a rule even though another current rule disagrees"
+target = "recall_mcp/repair_rules.py"
+symbol = "_select_eligible_rule"
+find = "if normalized != canonical:"
+replace = "if normalized == canonical:"
+tests = ["tests/test_repair_rules.py::test_conflicting_current_rules_do_not_produce_a_reference"]
+recorded = "2026-12-02"
+
+[[proof]]
+id = "repair-rule-shadow-uses-the-full-trusted-pool"
+label = "a shadow request never captures the trusted prepacking candidates"
+target = "recall_mcp/retrieval.py"
+symbol = "_retrieve_trusted"
+find = "capture_trace if capture_candidate_trace or repair_rule_shadow else None"
+replace = "capture_trace if capture_candidate_trace else None"
+tests = ["tests/test_repair_rules.py::test_search_observes_prepacking_rule_without_changing_client_evidence"]
+recorded = "2026-12-02"
+
+[[proof]]
+id = "repair-rule-exact-filename-anchor"
+label = "the selector ignores an exact filename when the task omits the rule's other terms"
+target = "recall_mcp/repair_rules.py"
+symbol = "_select_eligible_rule"
+find = "if not anchors and len(query_terms & _terms(text)) < _MIN_SHARED_TERMS:"
+replace = "if len(query_terms & _terms(text)) < _MIN_SHARED_TERMS:"
+tests = ["tests/test_repair_rules.py::test_source_filename_anchors_a_rule_when_the_query_omits_its_conditions"]
+recorded = "2026-12-02"
+
+[[proof]]
+id = "development-promotion-skips-a-buildable-rescue"
+label = "a development promotion of a generation with a certified calibration builds no rescue"
+target = "recall/generation_promotion.py"
+symbol = "_prepare"
+find = '''
+    if (
+        manager.certification_required
+        or not rescue_active(manager.tenant_id, env)
+        or manager.calibration_status_for(generation_id) == "certified"
+    ):'''
+replace = '''
+    if manager.certification_required:'''
+tests = [
+    "tests/test_generation_promotion.py::test_a_development_promotion_builds_the_rescue_only_for_a_certified_generation[certified-expected_builds0-built]",
+]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "promotion-promotes-without-building"
+label = "a promotion goes ahead without building the rescue first"
+target = "recall/generation_promotion.py"
+symbol = "promote"
+find = "built = _prepare(manager, generation_id, make_embedder)"
+replace = 'built = ""'
+tests = [
+    "tests/test_generation_rescue.py::test_the_rescue_is_built_after_publish_and_before_promote",
+    "tests/test_generation_promotion.py::test_a_certified_promotion_builds_the_rescue_before_it_promotes",
+]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "promotion-refuses-nothing-without-building"
+label = "a rescue that cannot be built no longer refuses the promotion"
+target = "recall/generation_promotion.py"
+symbol = "promote"
+find = "built = _prepare(manager, generation_id, make_embedder)"
+replace = 'built = ""'
+expect = "did-not-raise"
+tests = [
+    "tests/test_generation_rescue.py::test_a_failed_rescue_build_refuses_the_promotion_and_reclaims",
+    "tests/test_generation_rescue.py::test_the_cli_builds_before_it_serves_and_refuses_when_it_cannot[promote-values0-gen_new]",
+]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "rollback-restores-without-building"
+label = "a rollback restores its target without building the rescue first"
+target = "recall/generation_promotion.py"
+symbol = "rollback"
+find = "built = _prepare(manager, target, make_embedder)"
+replace = 'built = ""'
+expect = "did-not-raise"
+tests = [
+    "tests/test_generation_rescue.py::test_the_cli_builds_before_it_serves_and_refuses_when_it_cannot[rollback-values1-gen_previous]",
+]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "promote-serves-without-rescue-artifact"
+label = "a certified promotion serves a generation whose rescue artifact is missing"
+target = "recall/generations.py"
+symbol = "GenerationManager.promote"
+find = "self._require_rescue_artifact(conn, generation_id, calibration)"
+replace = "None"
+expect = "did-not-raise"
+tests = [
+    "tests/test_generation_rescue.py::test_a_certified_promotion_without_its_rescue_artifact_is_refused",
+]
+db = true
+recorded = "2026-12-01"
+
+[[proof]]
+id = "rollback-serves-without-rescue-artifact"
+label = "a certified rollback restores a generation whose rescue artifact is missing"
+target = "recall/generations.py"
+symbol = "GenerationManager.rollback"
+find = "self._require_rescue_artifact(conn, previous, calibration)"
+replace = "None"
+expect = "did-not-raise"
+tests = [
+    "tests/test_generation_rescue.py::test_a_certified_rollback_to_a_generation_without_its_artifact_is_refused",
+]
+db = true
+recorded = "2026-12-01"
+
+[[proof]]
+id = "promote-check-ignores-skip"
+label = "the artifact check refuses a promotion under skip, where a missing artifact still serves"
+target = "recall/generations.py"
+symbol = "GenerationManager._require_rescue_artifact"
+find = ' or atomic_rescue_when_missing(env) == "skip"'
+replace = ""
+tests = [
+    "tests/test_generation_rescue.py::test_a_certified_promotion_under_skip_needs_no_artifact",
+]
+db = true
+recorded = "2026-12-01"
+
+[[proof]]
+id = "desktop-upload-promotes-past-a-corpus-refusal"
+label = "a desktop upload whose calibration was refused for a corpus reason is promoted anyway"
+target = "recall_mcp/desktop_ingest.py"
+symbol = "generation_ingest"
+find = "if refused is None:"
+replace = "if True:"
+tests = ["tests/test_mcp_ingest_routing.py::test_a_production_upload_calibrates_before_it_promotes"]
+recorded = "2026-12-02"
+
+[[proof]]
+id = "desktop-refusal-reclaims-nothing"
+label = "a refused desktop upload no longer releases the superseded builds"
+target = "recall_mcp/desktop_ingest.py"
+symbol = "generation_ingest"
+find = "reclaimed = _release_superseded(manager, generation.generation_id)"
+replace = "reclaimed = 0"
+tests = ["tests/test_mcp_ingest_routing.py::test_the_reclaim_call_sites_are_both_reachable"]
+recorded = "2026-12-02"
+
+[[proof]]
+id = "transition-accepts-a-mismatched-rescue-manifest"
+label = "presence alone admits a manifest bound to another calibration"
+target = "recall/generations.py"
+symbol = "GenerationManager._require_rescue_artifact"
+find = "if all(header.get(key) == value for key, value in binding.items()):"
+replace = "if True:"
+tests = ["tests/test_generation_rescue.py::test_a_direct_transition_checks_rescue_manifest_binding[legacy-promote]","tests/test_generation_rescue.py::test_a_direct_transition_checks_rescue_manifest_binding[legacy-rollback]","tests/test_generation_rescue.py::test_a_direct_transition_checks_rescue_manifest_binding[keyed-promote]","tests/test_generation_rescue.py::test_a_direct_transition_checks_rescue_manifest_binding[keyed-rollback]"]
+recorded = "2026-12-02"
+
+[[proof]]
+id = "transition-ignores-a-matching-rescue-manifest"
+label = "a matching manifest in either supported layout does not satisfy the transition guard"
+target = "recall/generations.py"
+symbol = "GenerationManager._require_rescue_artifact"
+find = "if all(header.get(key) == value for key, value in binding.items()):"
+replace = "if False:"
+tests = ["tests/test_generation_rescue.py::test_a_direct_transition_accepts_its_rescue_manifest[legacy-promote]","tests/test_generation_rescue.py::test_a_direct_transition_accepts_its_rescue_manifest[legacy-rollback]","tests/test_generation_rescue.py::test_a_direct_transition_accepts_its_rescue_manifest[keyed-promote]","tests/test_generation_rescue.py::test_a_direct_transition_accepts_its_rescue_manifest[keyed-rollback]"]
+recorded = "2026-12-02"
+
+[[proof]]
+id = "transition-accepts-a-relative-rescue-root"
+label = "a relative artifact root is accepted during certified promotion"
+target = "recall/generation_rescue.py"
+symbol = "active_rescue_root"
+find = "if root is not None and not root.is_absolute():"
+replace = "if False:"
+tests = ["tests/test_generation_rescue.py::test_a_direct_transition_refuses_relative_rescue_root"]
+recorded = "2026-12-02"
+
+[[proof]]
+id = "transition-discloses-the-rescue-path"
+label = "the refusal exposes the host's resolved manifest path"
+target = "recall/generations.py"
+symbol = "GenerationManager._require_rescue_artifact"
+find = "its artifact is missing or does not match the current calibration"
+replace = "its artifact {manifest} is missing or does not match the current calibration"
+tests = ["tests/test_generation_rescue.py::test_a_direct_transition_does_not_disclose_the_rescue_path"]
+recorded = "2026-12-02"
+
+[[proof]]
+id = "rescue-gates-provisional-rollback"
+label = "an uncertified target is refused during incident recovery"
+target = "recall/generations.py"
+symbol = "GenerationManager.rollback"
+find = "if self.certification_required and status == \"certified\":"
+replace = "if self.certification_required:"
+tests = ["tests/test_generation_rescue.py::test_provisional_rollback_survives_active_rescue"]
+recorded = "2026-12-02"
+
+[[proof]]
+id = "wizard-promotion-inherits-the-rescue-policy"
+label = "wizard promotion inherits an ambient policy different from server registration"
+target = "recall/wizard/headless.py"
+symbol = "_rescue_env"
+find = "        WHEN_MISSING_ENV: atomic_rescue_when_missing(atomic_env),\n"
+replace = ""
+tests = ["tests/test_generation_rescue.py::test_the_wizard_uses_the_registered_rescue_policy_for_promotion"]
+recorded = "2026-12-02"
+
+[[proof]]
+id = "transition-gates-small-certified-corpora"
+label = "certified targets with five chunks require a rescue artifact that serving never reads"
+target = "recall/generations.py"
+symbol = "GenerationManager._require_rescue_artifact"
+find = "if inventory is not None and inventory[0] <= RESCUE_PROTECTED_TOP:"
+replace = "if False:"
+tests = ["tests/test_generation_rescue.py::test_small_certified_transitions_do_not_need_a_rescue_artifact[promote]","tests/test_generation_rescue.py::test_small_certified_transitions_do_not_need_a_rescue_artifact[rollback]"]
+recorded = "2026-12-02"
+
+[[proof]]
+id = "transition-accepts-an-unreadable-rescue-manifest"
+label = "the transition accepts a manifest that cannot be parsed"
+target = "recall/generations.py"
+symbol = "GenerationManager._require_rescue_artifact"
+find = "header = read_atomic_rescue_manifest(manifest)"
+replace = "return"
+tests = ["tests/test_generation_rescue.py::test_a_direct_transition_refuses_unreadable_rescue_manifest"]
+recorded = "2026-12-02"
+
+[[proof]]
+id = "certified-transition-resolves-calibration-twice"
+label = "the rescue guard resolves calibration a second time in a certified transition"
+target = "recall/generations.py"
+symbol = "GenerationManager._require_rescue_artifact"
+find = "if calibration is None:"
+replace = "from recall.calibration_v2 import CalibrationRepository\n        calibration = CalibrationRepository(self._dsn, self.tenant_id, actor=self.actor).resolve_within(\n            conn, generation_id\n        ).artifact\n        if calibration is None:"
+tests = ["tests/test_generation_rescue.py::test_a_certified_transition_resolves_calibration_once[promote]","tests/test_generation_rescue.py::test_a_certified_transition_resolves_calibration_once[rollback]"]
+recorded = "2026-12-02"
+
+[[proof]]
+id = "development-preparation-reads-calibration-with-rescue-off"
+label = "development preparation reads calibration even though rescue is inactive"
+target = "recall/generation_promotion.py"
+symbol = "_prepare"
+find = "        or not rescue_active(manager.tenant_id, env)\n"
+replace = ""
+tests = ["tests/test_generation_promotion.py::test_development_preparation_skips_calibration_when_rescue_is_off[off]","tests/test_generation_promotion.py::test_development_preparation_skips_calibration_when_rescue_is_off[tenant-off]"]
+recorded = "2026-12-02"
+
+[[proof]]
+id = "inactive-rescue-preparation-drops-graph-diagnostics"
+label = "inactive rescue preparation drops the compiled graph diagnostic"
+target = "recall/generation_promotion.py"
+symbol = "_prepare"
+find = "    if (\n        manager.certification_required\n        or not rescue_active(manager.tenant_id, env)\n        or manager.calibration_status_for(generation_id) == \"certified\"\n    ):"
+replace = "    if manager.certification_required or (\n        rescue_active(manager.tenant_id, env) and manager.calibration_status_for(generation_id) == \"certified\"\n    ):"
+tests = ["tests/test_generation_promotion.py::test_development_preparation_reports_graph_diagnostics_with_rescue_off"]
+recorded = "2026-12-02"
+
+[[proof]]
+id = "related-expansion-ignores-active-routing"
+label = "active routing no longer expands a causal query's related evidence in either tool"
+target = "recall_mcp/retrieval.py"
+symbol = "_run_pipeline"
+find = "expand_related = include_related or (active_routing and route.related_expansion)"
+replace = "expand_related = include_related"
+tests = ["tests/test_search_evidence.py::test_both_tools_take_the_same_related_expansion_decision[causal-active]"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "compact-packing-runs-while-expanding"
+label = "compact packing runs beside related expansion instead of in its place"
+target = "recall_mcp/retrieval.py"
+symbol = "_run_pipeline"
+find = "if evidence and not expand_related:"
+replace = "if evidence:"
+tests = [
+    "tests/test_search_evidence.py::test_both_tools_take_the_same_related_expansion_decision[causal-active]",
+    "tests/test_search_evidence.py::test_both_tools_take_the_same_related_expansion_decision[client-asked]",
+]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "explicit-falsey-retriever"
+label = "an explicitly supplied falsey callable is replaced by the built-in retriever"
+target = "recall_mcp/retrieval.py"
+symbol = "_run_pipeline"
+find = "_retrieve_trusted if retrieve is None else retrieve"
+replace = "retrieve or _retrieve_trusted"
+tests = [
+    "tests/test_search_evidence.py::test_explicit_retriever_can_be_falsey[search]",
+    "tests/test_search_evidence.py::test_explicit_retriever_can_be_falsey[evidence]",
+]
+recorded = "2026-12-02"
+
+[[proof]]
+id = "query-aware-retrieval-before-validation"
+label = "evidence retrieval is invoked before rejecting malformed query-aware configuration"
+target = "recall_mcp/retrieval.py"
+symbol = "_run_pipeline"
+find = '''    query_aware = evidence_tool and query_aware_evidence_enabled(values)
+    evidence = evidence_tool or search_evidence_enabled(values)
+    # The keyword is passed only when it is on, so a supplied `retrieve` sees exactly the call it
+    # saw before this switch existed. Paged depth is single tenant: `recall_evidence` turns
+    # federation off, and the federation adapter would drop it.
+    run_retrieval: Callable[..., _Retrieval] = _retrieve_trusted if retrieve is None else retrieve
+    retrieval = run_retrieval(
+        store,
+        embedder,
+        query,
+        source,
+        DEFAULT_EVIDENCE_K if k is None else k,
+        calibration,
+        policy,
+        security_policy,
+        access_context,
+        env,
+        **({"paged_depth": True} if paged else {}),
+        **_native_jira_request(env),
+    )'''
+replace = '''    evidence = evidence_tool or search_evidence_enabled(values)
+    # The keyword is passed only when it is on, so a supplied `retrieve` sees exactly the call it
+    # saw before this switch existed. Paged depth is single tenant: `recall_evidence` turns
+    # federation off, and the federation adapter would drop it.
+    run_retrieval: Callable[..., _Retrieval] = _retrieve_trusted if retrieve is None else retrieve
+    retrieval = run_retrieval(
+        store,
+        embedder,
+        query,
+        source,
+        DEFAULT_EVIDENCE_K if k is None else k,
+        calibration,
+        policy,
+        security_policy,
+        access_context,
+        env,
+        **({"paged_depth": True} if paged else {}),
+        **_native_jira_request(env),
+    )
+    query_aware = evidence_tool and query_aware_evidence_enabled(values)'''
+tests = [
+    "tests/test_search_evidence.py::test_invalid_query_aware_setting_refuses_before_retrieval",
+]
+recorded = "2026-12-02"
+
+[[proof]]
+id = "repair-rule-marker-scan-is-linear-in-whitespace"
+label = "the rule marker scan backtracks quadratically over spaces after a sentence end"
+target = "recall_mcp/repair_rules.py"
+symbol = "_select_eligible_rule"
+find = "markers = list(_RULE.finditer(body))"
+replace = 'markers = list(re.compile(_RULE.pattern.replace(r"(?:^[ \t]*|(?<=[.!?])[ \t]+)", r"(?:^|(?<=[.!?])[ \t]+)[ \t]*"), _RULE.flags).finditer(body))'
+tests = ["tests/test_repair_rules.py::test_rule_marker_scan_stays_linear_after_a_padded_sentence_end"]
+recorded = "2026-12-02"
+
+[[proof]]
+id = "repair-rule-startup-misses-unserved-tenant"
+label = "startup accepts a repair rule shadow tenant this server does not serve without a warning"
+target = "recall_mcp/repair_rules.py"
+symbol = "repair_rule_shadow_warnings"
+find = "    if tenant not in set(served):"
+replace = "    if False:"
+tests = ["tests/test_repair_rules.py::test_startup_names_an_unserved_shadow_tenant"]
+recorded = "2026-12-02"
+[[proof]]
+id = "routing-mode-startup-parses-itself"
+label = "startup validation parses RECALL_ROUTING_MODE with its own lower() check instead of the search path's parser"
+target = "recall_mcp/settings.py"
+symbol = "_validate_runtime_options"
+find = '    configured_routing_mode(source)'
+replace = '    if source.get("RECALL_ROUTING_MODE", "shadow").strip().lower() not in {"shadow", "active"}: raise ValueError("RECALL_ROUTING_MODE must be shadow or active")'
+tests = [
+    "tests/test_settings_parsed_once.py::test_routing_mode_startup_and_the_search_path_agree[long-s]",
+    "tests/test_settings_parsed_once.py::test_only_the_parser_reads_the_variable[RECALL_ROUTING_MODE]",
+]
+recorded = "2026-12-01"
+[[proof]]
+id = "routing-mode-search-path-parses-itself"
+label = "the search path reads RECALL_ROUTING_MODE itself and accepts a value startup refuses"
+target = "recall_mcp/retrieval.py"
+symbol = "startup_retrieval_profile"
+find = '    selected_routing_mode = configured_routing_mode(values)'
+replace = '    selected_routing_mode = values.get("RECALL_ROUTING_MODE", "shadow").strip().casefold()'
+tests = [
+    "tests/test_settings_parsed_once.py::test_routing_mode_startup_and_the_search_path_agree[empty]",
+    "tests/test_settings_parsed_once.py::test_routing_mode_startup_and_the_search_path_agree[bogus]",
+    "tests/test_settings_parsed_once.py::test_only_the_parser_reads_the_variable[RECALL_ROUTING_MODE]",
+]
+recorded = "2026-12-01"
+[[proof]]
+id = "source-conditioning-startup-parses-itself"
+label = "startup validation parses RECALL_SOURCE_CONDITIONING_MODE with its own check"
+target = "recall_mcp/settings.py"
+symbol = "_validate_runtime_options"
+find = '    source_conditioning_mode(source)'
+replace = '    if source.get("RECALL_SOURCE_CONDITIONING_MODE", "off").strip().lower() not in {"off", "shadow"}: raise ValueError("RECALL_SOURCE_CONDITIONING_MODE must be off or shadow")'
+tests = [
+    "tests/test_settings_parsed_once.py::test_only_the_parser_reads_the_variable[RECALL_SOURCE_CONDITIONING_MODE]",
+]
+recorded = "2026-12-01"
+[[proof]]
+id = "source-conditioning-sampler-parses-itself"
+label = "the shadow sampler reads RECALL_SOURCE_CONDITIONING_MODE itself and samples on a value startup refuses"
+target = "recall_mcp/reasoning_diagnostics.py"
+symbol = "_source_conditioning_shadow_sampled"
+find = '    if source_conditioning_mode(values) == "off":'
+replace = '    if values.get("RECALL_SOURCE_CONDITIONING_MODE", "off").strip() == "off":'
+tests = [
+    "tests/test_settings_parsed_once.py::test_source_conditioning_mode_startup_and_the_shadow_sampler_agree[empty]",
+    "tests/test_settings_parsed_once.py::test_source_conditioning_mode_startup_and_the_shadow_sampler_agree[active]",
+    "tests/test_settings_parsed_once.py::test_source_conditioning_mode_startup_and_the_shadow_sampler_agree[long-s]",
+    "tests/test_settings_parsed_once.py::test_only_the_parser_reads_the_variable[RECALL_SOURCE_CONDITIONING_MODE]",
+]
+recorded = "2026-12-01"
+[[proof]]
+id = "source-conditioning-engine-parses-itself"
+label = "the reasoning engine reads RECALL_SOURCE_CONDITIONING_MODE itself"
+target = "recall_mcp/reasoning_engine.py"
+symbol = "_execute_reasoning_query"
+find = '                shadow_requested = source_conditioning_mode(shadow_values) == "shadow"'
+replace = '                shadow_requested = shadow_values.get("RECALL_SOURCE_CONDITIONING_MODE", "off").strip().lower() != "off"'
+tests = [
+    "tests/test_settings_parsed_once.py::test_only_the_parser_reads_the_variable[RECALL_SOURCE_CONDITIONING_MODE]",
+]
+recorded = "2026-12-01"
+[[proof]]
+id = "when-missing-startup-parses-itself"
+label = "startup validation parses RECALL_ATOMIC_RESCUE_WHEN_MISSING with its own check"
+target = "recall_mcp/settings.py"
+symbol = "_validate_runtime_options"
+find = '    atomic_rescue_when_missing(source)'
+replace = '    if source.get("RECALL_ATOMIC_RESCUE_WHEN_MISSING", "refuse").strip().lower() not in {"refuse", "skip"}: raise ValueError("RECALL_ATOMIC_RESCUE_WHEN_MISSING must be refuse or skip")'
+tests = [
+    "tests/test_settings_parsed_once.py::test_only_the_parser_reads_the_variable[RECALL_ATOMIC_RESCUE_WHEN_MISSING]",
+]
+recorded = "2026-12-01"
+[[proof]]
+id = "when-missing-search-gate-parses-itself"
+label = "the search gate reads RECALL_ATOMIC_RESCUE_WHEN_MISSING itself"
+target = "recall/trust.py"
+symbol = "_trusted_search"
+find = '    when_missing = atomic_rescue_when_missing(environment_source)'
+replace = '    when_missing = environment_source.get("RECALL_ATOMIC_RESCUE_WHEN_MISSING", "refuse").strip().lower()'
+tests = [
+    "tests/test_settings_parsed_once.py::test_only_the_parser_reads_the_variable[RECALL_ATOMIC_RESCUE_WHEN_MISSING]",
+]
+recorded = "2026-12-01"
+[[proof]]
+id = "when-missing-warning-parses-itself"
+label = "the multi-tenant startup warning reads RECALL_ATOMIC_RESCUE_WHEN_MISSING itself and passes a misspelling silently"
+target = "recall_mcp/server_lifespan.py"
+symbol = "_rescue_skip_warning"
+find = 'atomic_rescue_when_missing(env) != "skip"'
+replace = 'str(env.get("RECALL_ATOMIC_RESCUE_WHEN_MISSING", "")).strip().lower() != "skip"'
+tests = [
+    "tests/test_settings_parsed_once.py::test_when_missing_startup_and_the_startup_warning_agree[empty]",
+    "tests/test_settings_parsed_once.py::test_when_missing_startup_and_the_startup_warning_agree[skp]",
+    "tests/test_settings_parsed_once.py::test_only_the_parser_reads_the_variable[RECALL_ATOMIC_RESCUE_WHEN_MISSING]",
+]
+recorded = "2026-12-01"
+[[proof]]
+id = "when-missing-publish-report-parses-itself"
+label = "the publish report reads a misspelled RECALL_ATOMIC_RESCUE_WHEN_MISSING as refuse"
+target = "recall/generation_rescue.py"
+symbol = "after_publish"
+find = '            skip = atomic_rescue_when_missing(values) == "skip"'
+replace = '            skip = values.get("RECALL_ATOMIC_RESCUE_WHEN_MISSING", "refuse").strip().lower() == "skip"'
+tests = [
+    "tests/test_settings_parsed_once.py::test_when_missing_startup_and_the_publish_report_agree[empty]",
+    "tests/test_settings_parsed_once.py::test_when_missing_startup_and_the_publish_report_agree[skp]",
+    "tests/test_settings_parsed_once.py::test_only_the_parser_reads_the_variable[RECALL_ATOMIC_RESCUE_WHEN_MISSING]",
+]
+recorded = "2026-12-01"
+[[proof]]
+id = "when-missing-rescue-builder-parses-itself"
+label = "the server's rescue builder reads RECALL_ATOMIC_RESCUE_WHEN_MISSING itself"
+target = "recall_mcp/rescue_builder.py"
+symbol = "RescueBuilder.from_env"
+find = 'atomic_rescue_when_missing(tenant_retrieval_environment(env, store.tenant)) != "skip"'
+replace = 'tenant_retrieval_environment(env, store.tenant).get("RECALL_ATOMIC_RESCUE_WHEN_MISSING", "refuse").strip().lower() != "skip"'
+tests = [
+    "tests/test_settings_parsed_once.py::test_only_the_parser_reads_the_variable[RECALL_ATOMIC_RESCUE_WHEN_MISSING]",
+]
+recorded = "2026-12-01"
+[[proof]]
+id = "when-missing-wizard-parses-itself"
+label = "the setup wizard reads RECALL_ATOMIC_RESCUE_WHEN_MISSING itself when registering servers"
+target = "recall/wizard/headless.py"
+symbol = "_with_rescue"
+find = '    when_missing = atomic_rescue_when_missing(atomic_env)'
+replace = '    when_missing = atomic_env.get(WHEN_MISSING_ENV, "refuse").lower()'
+tests = [
+    "tests/test_settings_parsed_once.py::test_only_the_parser_reads_the_variable[RECALL_ATOMIC_RESCUE_WHEN_MISSING]",
+]
+recorded = "2026-12-01"
+[[proof]]
+id = "publish-warning-retains-invalid-policy"
+label = "an invalid rescue policy escapes the post-publication rebuild warning"
+target = "recall/generation_rescue.py"
+symbol = "after_publish"
+find = '        except AtomicRescueArtifactError as policy_error:'
+replace = '        except KeyError as policy_error:'
+tests = ["tests/test_settings_parsed_once.py::test_when_missing_startup_and_the_publish_report_agree[skp]"]
+recorded = "2026-12-02"
+[[proof]]
+id = "wizard-shares-the-rescue-policy-default"
+label = "the wizard writes an independent fallback for the launcher"
+target = "recall/wizard/headless.py"
+symbol = "_with_rescue"
+find = '        block.env[WHEN_MISSING_ENV] = when_missing'
+replace = '        block.env[WHEN_MISSING_ENV] = atomic_env.get(WHEN_MISSING_ENV, "refuse")'
+tests = ["tests/test_generation_rescue.py::test_wizard_writes_the_shared_rescue_policy_default"]
+recorded = "2026-12-02"
+
+[[proof]]
+id = "rescue-build-reloads-what-it-published"
+label = "the shared build loads the artifact it just published again"
+target = "recall/rescue_build.py"
+symbol = "build"
+find = "        del matrix\n"
+replace = "        del matrix\n        load_atomic_rescue_artifact(target.manifest)\n"
+tests = ["tests/test_lite_atomic_rescue.py::test_a_build_does_not_reload_the_artifact_it_just_published"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "rescue-build-keeps-an-artifact-a-forget-overtook"
+label = "the shared build keeps an artifact a forget committed during its publication"
+target = "recall/rescue_build.py"
+symbol = "build"
+find = "        if target.moved(parents, written=target.manifest.parent):"
+replace = "        if False:"
+tests = [
+    "tests/test_lite_forget_erases_atomic_rescue.py::test_a_forget_during_publication_leaves_no_stale_artifact",
+]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "rescue-build-generation-forget-during-write-does-not-raise"
+label = "a PostgreSQL build a forget overtook during its write publishes instead of refusing"
+target = "recall/rescue_build.py"
+symbol = "build"
+find = "        if target.moved(parents, written=target.manifest.parent):"
+replace = "        if False:"
+tests = ["tests/test_atomic_rescue_default_on_cca.py::test_a_forget_during_the_write_is_not_undone"]
+expect = "did-not-raise"
+recorded = "2026-12-01"
+
+[[proof]]
+id = "rescue-build-lite-publishes-under-another-mutex"
+label = "a lite build publishes under a mutex its forget and cleanup do not take"
+target = "recall/lite/atomic.py"
+symbol = "_publication_lock"
+find = '    with store._lock, _mutex(folder, "publish"):'
+replace = '    with store._lock, _mutex(folder, "build"):'
+tests = ["tests/test_lite_rescue_cleanup_release.py::test_publication_and_cleanup_hold_the_same_file_mutex"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "forget-skips-the-store-rescue-erasure"
+label = "a forget that deleted chunks never calls the store's atomic rescue erasure"
+target = "recall_mcp/lifecycle.py"
+symbol = "_forget_memory_unlocked"
+find = "    if rescue_store is not None and chunks_removed:"
+replace = "    if False:"
+tests = [
+    "tests/test_lite_forget_erases_atomic_rescue.py::test_forget_erases_the_memos_rescue_views_and_artifacts[forget]",
+    "tests/test_lite_forget_erases_atomic_rescue.py::test_forget_erases_the_memos_rescue_views_and_artifacts[withdraw]",
+    "tests/test_lite_forget_erases_atomic_rescue.py::test_a_rescue_turned_off_still_has_its_views_erased",
+]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "forget-skips-views-at-a-reconnected-root"
+label = "a rescue root not usable before deletion loses its view-erasure keys"
+target = "recall_mcp/lifecycle.py"
+symbol = "_forget_memory_unlocked"
+find = "        refresh_rescue_roots(rescue_store)\n    if erase_memo_requests:"
+replace = "        refresh_rescue_roots(rescue_store)\n        if not rescue_roots:\n            rescue_texts.clear()\n    if erase_memo_requests:"
+tests = ["tests/test_lite_forget_erases_atomic_rescue.py::test_forget_uses_current_rescue_root_status[reconnect]"]
+recorded = "2026-12-02"
+
+[[proof]]
+id = "forget-masks-a-disconnected-root"
+label = "a prior usable probe masks a root that disconnected"
+target = "recall_mcp/lifecycle.py"
+symbol = "_forget_memory_unlocked"
+find = "        unavailable.update({Path(raw): (raw, True) for raw in found.unreached})"
+replace = "        unavailable.update({Path(raw): (raw, True) for raw in found.unreached if Path(raw) not in rescue_roots})"
+tests = ["tests/test_lite_forget_erases_atomic_rescue.py::test_forget_uses_current_rescue_root_status[disconnect]"]
+recorded = "2026-12-02"
+
+[[proof]]
+id = "lite-rescue-takes-the-file-mutex-first"
+label = "a Lite build asks for the file mutex before taking its store lock"
+target = "recall/lite/atomic.py"
+symbol = "_publication_lock"
+find = "    with store._lock, _mutex(folder, \"publish\"):"
+replace = "    with _mutex(folder, \"publish\"):"
+tests = ["tests/test_lite_rescue_cleanup_release.py::test_builder_takes_store_lock_before_file_mutex"]
+recorded = "2026-12-02"
+
+[[proof]]
+id = "rescue-recalibration-keeps-a-file-mapping"
+label = "a recalibrating builder keeps a reference to the old file mapping"
+target = "recall/rescue_build.py"
+symbol = "build"
+find = "sibling.matrix.copy()"
+replace = "sibling.matrix"
+tests = ["tests/test_generation_rescue_release.py::test_recalibration_detaches_the_sibling_matrix"]
+recorded = "2026-12-02"
+
+[[proof]]
+id = "forget-aborts-on-unreadable-rescue-ledger"
+label = "a corrupt Lite rescue ledger stops primary deletion"
+target = "recall/lite/atomic.py"
+symbol = "forget_roots"
+find = "    except (ValueError, TypeError, sqlite3.Error):\n        _log.exception"
+replace = "    except (ValueError, TypeError, sqlite3.Error):\n        raise\n        _log.exception"
+tests = ["tests/test_lite_forget_erases_atomic_rescue.py::test_unreadable_rescue_root_does_not_stop_forget[ledger]"]
+recorded = "2026-12-02"
+
+[[proof]]
+id = "rescue-keeps-artifact-when-view-cleanup-fails"
+label = "a stale-view cleanup failure skips removing the artifact just published"
+target = "recall/lite/atomic.py"
+symbol = "_LiteTarget.moved"
+find = "        try:\n            _erase_stale_views(self.store, self.root, parents)\n        finally:\n            if written is not None:\n                remove_artifact_directories([written], self.root)"
+replace = "        _erase_stale_views(self.store, self.root, parents)\n        if written is not None:\n            remove_artifact_directories([written], self.root)"
+tests = ["tests/test_lite_forget_erases_atomic_rescue.py::test_failed_view_cleanup_still_removes_the_overtaken_artifact"]
+recorded = "2026-12-02"
+
+[[proof]]
+id = "forget-stops-after-one-root-fails"
+label = "an unreadable rescue directory prevents erasure under the next root"
+target = "recall/lite/atomic.py"
+symbol = "erase_forgotten"
+find = "        except OSError as exc:\n            failures.append(f\"could not list rescue artifacts under {root}: {exc}\")"
+replace = "        except OSError:\n            raise"
+tests = ["tests/test_lite_forget_erases_atomic_rescue.py::test_a_failed_root_does_not_stop_erasure_of_later_roots"]
+recorded = "2026-12-02"
+
+[[proof]]
+id = "forget-aborts-on-unresolvable-rescue-root"
+label = "a rescue setting with an unresolvable home stops primary deletion"
+target = "recall/lite/atomic.py"
+symbol = "forget_roots"
+find = "    except RuntimeError:\n        values = os.environ if env is None else env"
+replace = "    except RuntimeError:\n        raise\n        values = os.environ if env is None else env"
+tests = ["tests/test_lite_forget_erases_atomic_rescue.py::test_unreadable_rescue_root_does_not_stop_forget[setting]"]
+recorded = "2026-12-02"
+
+[[proof]]
+id = "replacement-hides-a-rescue-root-failure"
+label = "Lite replacement erases usable roots but hides unreachable ones"
+target = "recall/lite/atomic.py"
+symbol = "erase_replaced"
+find = "        if unavailable:"
+replace = "        if False:"
+tests = ["tests/test_lite_forget_erases_atomic_rescue.py::test_replacement_reports_unreached_rescue_root"]
+recorded = "2026-12-02"
+
+[[proof]]
+id = "forget-overstates-unreachable-root-status"
+label = "forget asserts deleted vectors exist under an unresolved configuration"
+target = "recall_mcp/lifecycle.py"
+symbol = "_forget_memory_unlocked"
+find = "\"Erasure could not check for deleted vectors there, so they may remain. \""
+replace = "\"Rescue files there still hold deleted vectors. \""
+tests = ["tests/test_lite_forget_erases_atomic_rescue.py::test_unreadable_rescue_root_does_not_stop_forget[setting]"]
+recorded = "2026-12-02"
+
+[[proof]]
+id = "forget-loses-the-recorded-root-notice"
+label = "the forget report loses recorded rescue-root provenance"
+target = "recall_mcp/lifecycle.py"
+symbol = "_forget_memory_unlocked"
+find = "                message += f\" NOTE: an atomic rescue may have been built under {where}, which this process cannot reach. \""
+replace = "                message += f\" NOTE: this process cannot reach {where} for atomic rescue erasure. \""
+tests = ["tests/test_atomic_rescue_deferred_cca.py::test_a_postgres_forget_names_a_recorded_root_it_cannot_reach"]
+recorded = "2026-12-02"
+
+[[proof]]
+id = "repair-rule-startup-misses-federation"
+label = "startup accepts a repair rule shadow that federation disables without a warning"
+target = "recall_mcp/repair_rules.py"
+symbol = "repair_rule_shadow_warnings"
+find = "    if federation != \"off\":"
+replace = "    if False:"
+tests = ["tests/test_repair_rules.py::test_startup_names_federation_that_disables_shadow_selection"]
 recorded = "2026-12-02"
 
 [[proof]]

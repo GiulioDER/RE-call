@@ -241,9 +241,10 @@ verify = ".claude/skills/verify-recall/references/features/generations.md"
 scripts = ["recall-enterprise"]
 cli = ["generation"]
 modules = [
-    "recall/generations.py", "recall/generation_build.py", "recall/generation_store.py",
+    "recall/generations.py", "recall/generation_build.py", "recall/generation_lifecycle.py",
+    "recall/generation_store.py",
     "recall/generation_types.py", "recall/control_plane.py", "recall/lineage.py", "recall/migration.py",
-    "recall/promotion.py", "recall/build_progress.py", "recall/runtime_route.py",
+    "recall/promotion.py", "recall/generation_promotion.py", "recall/build_progress.py", "recall/runtime_route.py",
     "recall/enterprise_cli.py", "recall/source_conditioning.py",
     "recall/cli_commands/generation_cmd.py", "recall_mcp/generation_admin.py",
 ]
@@ -328,7 +329,8 @@ verify = ".claude/skills/verify-recall/references/features/calibration.md"
 cli = ["calibration"]
 mcp = ["recall_calibration_status", "recall_calibration_run", "recall_calibration_publish"]
 modules = [
-    "recall/calibration.py", "recall/calibration_v2.py", "recall/calibration_v2_artifact.py",
+    "recall/calibration.py", "recall/calibration_admin.py", "recall/calibration_v2.py",
+    "recall/calibration_v2_artifact.py",
     "recall/calibration_v2_bounds.py", "recall/drift.py", "recall/near_miss.py",
     "recall/near_miss_certificate.py", "recall/served_gap.py",
     "recall/cli_commands/calibration_cmd.py", "recall_mcp/server_calibration.py",
@@ -350,7 +352,7 @@ kind = "library"
 verify = ".claude/skills/verify-recall/references/features/atomic-rescue.md"
 modules = [
     "recall/atomic_rescue.py", "recall/atomic_view_store.py", "recall/atomizer.py",
-    "recall/generation_rescue.py", "recall_mcp/rescue_builder.py",
+    "recall/generation_rescue.py", "recall/rescue_build.py", "recall_mcp/rescue_builder.py",
     "scripts/build_atomic_micro_artifact.py",
 ]
 tests = ["tests/test_atomic*.py", "tests/test_rescue*.py", "tests/test_016_deferred_fixes.py"]
@@ -588,7 +590,7 @@ kind = "command"
 verify = ".claude/skills/verify-recall/references/features/lite.md"
 cli = ["lite"]
 modules = [
-    "recall/lite/*", "recall/backends.py", "recall/eval_clock.py",
+    "recall/lite/*", "recall/backends.py", "recall/eval_clock.py", "recall/file_lock.py",
     "recall/cli_commands/lite_cmd.py", "recall_mcp/lite_refresh.py",
 ]
 tests = ["tests/test_lite*.py", "tests/test_cross_folder_erasure_journals.py", "tests/test_memo_corrections*.py", "tests/test_memo_journal_*.py", "tests/test_pre016_audit_fixes.py", "tests/test_release_memo_corrections.py", "tests/test_small_corpus_rescue_release.py"]
@@ -875,4 +877,20 @@ change = [
     { path = ".github/workflows/ci.yml#session-db:", when = "session-db.sh changes" },
     { path = "scripts/red_proof_prose_baseline.json", when = "a red proof stays prose in a docstring" },
     ".claude/skills/verify-recall/references/features/test-harness.md",
+]
+
+[[feature]]
+id = "repair-rule-shadow"
+area = "Read path"
+name = "Repair rule shadow selection"
+summary = "Observe source-backed repair rules in trusted candidates before evidence packing."
+kind = "library"
+verify = ".claude/skills/verify-recall/references/features/repair-rule-shadow.md"
+modules = ["recall_mcp/repair_rules.py"]
+tests = ["tests/test_repair_rules.py"]
+docs = ["docs/PRODUCTION.md", "docs/ENVIRONMENT.md"]
+change = [
+    ".claude/skills/verify-recall/references/features/repair-rule-shadow.md",
+    "docs/PRODUCTION.md",
+    { path = "pyproject.toml#mcp-modules-do-not-reach-the-service-facade", when = "the MCP module inventory changes" },
 ]

@@ -24,6 +24,10 @@ Invariants and the failure each one catches:
   the moved corpus, and the store then carries it forward to the corpus as it is now.
 - F8 a carry is refused for an embedder other than the fit's: the threshold binds to one model.
 - F9 each carry is recorded in the audit ledger, and `recall_calibration_status` reports it.
+- F11 a carry records the provenance PostgreSQL records (`SHARED_PROVENANCE_KEYS`), plus the two
+  keys of the lite drift policy, `max_bridge_corpus_delta` and `refit_due`.
+- F12 test questions edited after the fit are refused with the lite wording, before anything is
+  re-scored.
 - F10 a background refit lands while writes keep arriving during every fit. Found by the
   pre-registered latency run (recall-lab `bc7df98`): a fit that DISCARDED itself when the corpus
   moved never landed under a write every 0.3 s against a 6 s fit, the bridge ran out at memo 49,
@@ -66,6 +70,7 @@ the test host, failing in its intended assertion (JUnit XML), then the file rest
 from __future__ import annotations
 
 import json
+from typing import Any, cast
 from pathlib import Path
 
 import pytest
@@ -76,6 +81,7 @@ from recall.lite import LiteStore
 from recall.lite import calibration as cal
 from recall.trust_policy import TrustFailureCode, TrustRefusal
 from recall.types import Chunk
+from tests.test_calibration_carry_forward import SHARED_PROVENANCE_KEYS
 from tests.test_lite_calibration import ContentWordEmbedder, _shift_gap_questions, _store, _strict, _write_memos
 
 
@@ -306,3 +312,47 @@ def test_a_carry_is_recorded_and_reported(tmp_path: Path) -> None:
     carried = report["carried_forward"]
     assert isinstance(carried, dict) and carried["sources_added"] == 2
     assert "carried forward" in str(report["message"])
+
+
+def test_a_carry_records_the_shared_provenance_and_the_bridge(tmp_path: Path) -> None:
+    """F11: `red_proofs.toml#carry-provenance-drops-parent-separability`."""
+    store = _fitted(tmp_path)
+    fit = cal.artifact_from_json(str(store.latest_calibration_json()))
+    _add(store, tmp_path, 2)
+    attempt = cal.carry_forward(store)
+    assert attempt.artifact is not None, attempt.reason
+    provenance = dict(attempt.artifact.carry_forward or {})
+    expected = SHARED_PROVENANCE_KEYS | {"max_bridge_corpus_delta", "refit_due"}
+    assert set(provenance) == expected, sorted(set(provenance) ^ expected)
+    assert (provenance["inherited_threshold"], provenance["inherited_scale"]) == (fit.threshold, fit.scale)
+    assert provenance["parent_separability"] == fit.separability
+    assert provenance["max_bridge_corpus_delta"] == cal.MAX_BRIDGE_CORPUS_DELTA
+    assert provenance["refit_due"] is False
+    # Measured from the fit: a lite chain is one step long.
+    assert provenance["cumulative_corpus_delta"] == provenance["corpus_delta"]
+
+
+class _EditedQuestions:
+    """The store, with the fit's stored test questions edited afterwards: one label flipped."""
+
+    def __init__(self, store: LiteStore) -> None:
+        self._store = store
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._store, name)
+
+    def calibration_evidence(self, calibration_id: str) -> tuple[str, bytes, str] | None:
+        stored = self._store.calibration_evidence(calibration_id)
+        assert stored is not None
+        entries = json.loads(stored[0])
+        entries[0]["answerable"] = not entries[0]["answerable"]
+        return json.dumps(entries), stored[1], stored[2]
+
+
+def test_edited_test_questions_are_refused_before_rescoring(tmp_path: Path) -> None:
+    """F12: `red_proofs.toml#carry-query-set-digest-unchecked`."""
+    store = _fitted(tmp_path)
+    _add(store, tmp_path, 2)
+    attempt = cal.carry_forward(cast("Any", _EditedQuestions(store)))
+    assert attempt.artifact is None
+    assert attempt.reason == "the stored test questions no longer match the calibration's digest", attempt.reason

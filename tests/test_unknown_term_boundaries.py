@@ -21,7 +21,7 @@ from recall.scope import Scope
 from recall.security_policy import AccessContext, SourceRule, SourceSecurityPolicy
 from recall.trust_policy import TrustPolicy
 from recall.types import Chunk
-from recall_mcp import reasoning_diagnostics, service
+from recall_mcp import reasoning_diagnostics, retrieval, service
 from recall_mcp.models import EvidenceResult, SearchResult
 from recall_mcp.retrieval import evidence_memory, search_memory
 from recall_mcp.settings import ENVIRONMENT_SCHEMA
@@ -150,8 +150,8 @@ def test_public_responses_keep_gate_diagnostics(tmp_path: Path, monkeypatch: pyt
     kwargs = dict(k=1, env=env, policy=TrustPolicy.development(),
                   calibration=Calibration(embedder="test-development", threshold=0.5))
     search = search_memory(store, TinyEmbedder(), "What rotates in QQ01?", **kwargs)
-    evidence = evidence_memory(store, TinyEmbedder(), "What rotates in QQ01?",
-                               register_evidence_cards_fn=lambda *a, **kw: None, **kwargs)
+    monkeypatch.setattr(retrieval, "register_evidence_cards", lambda *a, **kw: None)
+    evidence = evidence_memory(store, TinyEmbedder(), "What rotates in QQ01?", **kwargs)
     for response in (search, evidence):
         payload = response.model_dump(mode="json")
         assert payload.get("unknown_term_check") == state, "the public response lost gate diagnostics"

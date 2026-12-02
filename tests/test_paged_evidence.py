@@ -338,10 +338,10 @@ def test_a_caller_supplied_retriever_sees_the_old_call_while_the_switch_is_off()
 
     for env in ({}, {"RECALL_PAGED_EVIDENCE": "on"}):
         with pytest.raises(RuntimeError):
-            evidence_memory(_Store(), _Embedder(), "q", env=env, _retrieve_trusted_fn=_spy)
+            evidence_memory(_Store(), _Embedder(), "q", env=env, retrieve=_spy)
     with pytest.raises(RuntimeError):
         evidence_memory(_Store(), _Embedder(), "q", k=5, env={"RECALL_PAGED_EVIDENCE": "on"},
-                        _retrieve_trusted_fn=_spy)
+                        retrieve=_spy)
     (off_args, off_kwargs), (on_args, on_kwargs), (explicit_args, explicit_kwargs) = calls
     assert off_kwargs == {} and off_args[4] == 5
     assert on_kwargs == {"paged_depth": True} and on_args[4] == 5
@@ -570,7 +570,7 @@ def test_the_switch_reaches_the_retrieval_module_path() -> None:
             trusted_search_fn=_FakeSearch(_pool(kinds)),
         )
         return retrieval.evidence_memory(
-            _Store(), _Embedder(), "q", _retrieve_trusted_fn=retrieve, **kwargs  # type: ignore[arg-type]
+            _Store(), _Embedder(), "q", retrieve=retrieve, **kwargs  # type: ignore[arg-type]
         )
 
     on = {"RECALL_PAGED_EVIDENCE": "on"}
@@ -717,7 +717,7 @@ def test_sdk_paged_depth_uses_its_captured_environment(
     monkeypatch.setattr(
         agent,
         "evidence_memory",
-        functools.partial(retrieval.evidence_memory, _retrieve_trusted_fn=retrieve),
+        functools.partial(retrieval.evidence_memory, retrieve=retrieve),
     )
     supplied = {"RECALL_PAGED_EVIDENCE": object_mode}
     memory = agent.RecallAgentMemory(

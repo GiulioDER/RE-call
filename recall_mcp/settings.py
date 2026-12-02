@@ -271,6 +271,8 @@ ENVIRONMENT_SCHEMA: tuple[EnvironmentSpec, ...] = (
     EnvironmentSpec("RECALL_SEARCH_EVIDENCE", "Retrieval", "on, or off (also 0, false or no) to drop recall_search's evidence and historical fields and their citation advice", "on"),
     EnvironmentSpec("RECALL_PAGED_EVIDENCE", "Retrieval", "off, or on to return the profile's paged evidence depth for PDF and PPTX results when k is unset", "off"),
     EnvironmentSpec("RECALL_QUERY_AWARE_EVIDENCE", "Retrieval", "off, or on to enable budgeted query-aware MCP evidence packing", "off"),
+    EnvironmentSpec("RECALL_REPAIR_RULES", "Retrieval", "off or shadow repair rule selection", "off"),
+    EnvironmentSpec("RECALL_REPAIR_RULES_TENANT", "Retrieval", "exact tenant for repair rule shadow selection"),
     EnvironmentSpec("RECALL_JIRA_EXACT_ID_BASE_URL", "Retrieval", "Canonical HTTPS base of the Jira connector for opt-in exact issue routing"),
     EnvironmentSpec("RECALL_JIRA_EXACT_ID_SOURCE_PREFIX", "Retrieval", "Optional file or S3 URI prefix for Jira issue exports named KEY.md"),
     EnvironmentSpec("RECALL_JIRA_LINK_FOLLOW", "Retrieval", "Enable Voyage ranked native Jira related evidence for this connector", "off"),
@@ -420,7 +422,10 @@ def query_aware_evidence_enabled(source: Mapping[str, str]) -> bool:
 
 def _validate_runtime_options(source: Mapping[str, str]) -> None:
     """Validate scalar MCP options before any stores, providers, or listeners are created."""
+    from recall.atomic_rescue import atomic_rescue_when_missing
+    from recall.query_class import configured_routing_mode
     from recall.retrieval_plan import RetrievalPlanResolver
+    from recall.source_conditioning import source_conditioning_mode
 
     # Parse route plans at startup. A malformed plan must not survive until a request happens to
     # select it, because that would make configuration validity depend on traffic shape.
@@ -455,15 +460,10 @@ def _validate_runtime_options(source: Mapping[str, str]) -> None:
         "none",
     }:
         raise ValueError("RECALL_RATE_LIMIT_BACKEND must be local, redis, or off")
-    if source.get("RECALL_ROUTING_MODE", "shadow").strip().lower() not in {"shadow", "active"}:
-        raise ValueError("RECALL_ROUTING_MODE must be shadow or active")
+    configured_routing_mode(source)
     if source.get("RECALL_INDEX_MODE", "").strip().lower() not in {"", "legacy", "generation"}:
         raise ValueError("RECALL_INDEX_MODE must be legacy or generation")
-    if source.get("RECALL_SOURCE_CONDITIONING_MODE", "off").strip().lower() not in {
-        "off",
-        "shadow",
-    }:
-        raise ValueError("RECALL_SOURCE_CONDITIONING_MODE must be off or shadow")
+    source_conditioning_mode(source)
     if source.get("RECALL_SOURCE_CONDITIONING_SHADOW_POLICY", "alpha008").strip().lower() not in {
         "alpha008",
         "guarded_spare_slot",
@@ -474,6 +474,9 @@ def _validate_runtime_options(source: Mapping[str, str]) -> None:
     # The request path's own parser, so startup admits exactly what a request accepts.
     paged_evidence_mode(source.get("RECALL_PAGED_EVIDENCE"))
     query_aware_evidence_enabled(source)
+    from recall_mcp.repair_rules import repair_rule_shadow_tenant
+
+    repair_rule_shadow_tenant(source)
     jira_base = jira_exact_id_base(source.get("RECALL_JIRA_EXACT_ID_BASE_URL", ""))
     jira_prefix = jira_exact_id_source_prefix(source.get("RECALL_JIRA_EXACT_ID_SOURCE_PREFIX", ""))
     if jira_prefix and not jira_base:
@@ -510,8 +513,7 @@ def _validate_runtime_options(source: Mapping[str, str]) -> None:
         "fused",
     }:
         raise ValueError("RECALL_ATOMIC_RESCUE_PLACEMENT must be dense or fused")
-    if source.get("RECALL_ATOMIC_RESCUE_WHEN_MISSING", "refuse").strip().lower() not in {"refuse", "skip"}:
-        raise ValueError("RECALL_ATOMIC_RESCUE_WHEN_MISSING must be refuse or skip")
+    atomic_rescue_when_missing(source)
     source_conditioning_sample_rate = _number(
         source,
         "RECALL_SOURCE_CONDITIONING_SHADOW_SAMPLE_RATE",

@@ -264,6 +264,7 @@ def generation_ingest(
         actor="recall-desktop",
         serving_environment=values.get("RECALL_SERVING_ENV", values.get("RECALL_ENV")),
         fact_write_env=values,
+        rescue_env=values,
     )
     with manager.tenant_ingest_lock():
         try:
@@ -344,34 +345,21 @@ def generation_ingest(
                 policy_source_root=policy_root,
             )
             manager.validate(generation.generation_id)
-            uncertified: str | None = None
-            if manager.certification_required:
-                uncertified = _certify_upload(
-                    store._dsn, store.tenant, generation.generation_id, embedder
-                )
-                if uncertified is None:
-                    # Before the promotion, which an active rescue would leave refusing every
-                    # unscoped search without the artifact; a failed build fails the upload.
-                    from recall.generation_rescue import ensure_for_promotion
+            refused = (
+                _certify_upload(store._dsn, store.tenant, generation.generation_id, embedder)
+                if manager.certification_required
+                else None
+            )
+            if refused is None:
+                # Builds the compiled graph and, for a certified upload under an active rescue, the
+                # artifact first; a failed build fails the upload (`recall.generation_promotion`).
+                from recall import generation_promotion
 
-                    ensure_for_promotion(
-                        store._dsn, store.tenant, generation.generation_id, lambda: embedder,
-                        env=values,
-                    )
-            else:
-                # Without required certification no rescue is built, but the compiled graph is
-                # still built before the promotion, as `ensure_for_promotion` does above.
-                from recall.compiled_graph.service import ensure_for_generation
-
-                ensure_for_generation(
-                    store._dsn, store.tenant, generation.generation_id, lambda: embedder, values
-                )
-            try:
-                manager.promote(
-                    generation.generation_id,
-                    unsafe_development=not manager.certification_required,
-                )
-            except UnsafePromotion as exc:
+                try:
+                    generation_promotion.promote(manager, generation.generation_id, lambda: embedder)
+                except UnsafePromotion as exc:
+                    refused = str(exc)
+            if refused is not None:
                 reclaimed = _release_superseded(manager, generation.generation_id)
                 return IndexResult(
                     files=stats.objects,
@@ -383,7 +371,7 @@ def generation_ingest(
                         + _vanished_note(vanished)
                         + _restamped_note(restamped)
                         + (f"; {reclaimed} superseded build(s) released" if reclaimed else "")
-                        + f". {uncertified or exc}"
+                        + f". {refused}"
                     ),
                 )
         except Exception as exc:  # BROAD-CATCH: fail-closed
