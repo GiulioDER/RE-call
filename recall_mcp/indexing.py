@@ -317,41 +317,40 @@ def _index_memory_unlocked(
     if stats.deleted:
         message += f" Pruned {stats.deleted} source(s) whose files are gone from disk."
     from recall.lite import LiteStore
+    from recall.lite.upkeep import ATOMIC_RESCUE, Upkeep, after_write
+    from recall.stated_facts import reconcile_stated_facts
 
-    if isinstance(store, LiteStore):
-        # A local install has nobody to run a calibration by hand: keep one in force whenever the
-        # memory changed, so strict search starts answering on its own. A changed memory carries
-        # its calibration forward when the threshold still re-verifies (milliseconds, no
-        # embedding); a refit, when one is due, runs in the background so the write returns now.
-        from recall.lite.calibration import ensure_calibrated
-
-        outcome = ensure_calibrated(store, embedder, background=True, env=values)
-        message += f" Calibration: {outcome.status.value}. {outcome.reason}"
     # The facts the indexed memos state, on a lite store or the legacy table (a generation store
     # records them when its generation is promoted). The rule is read from the process
     # environment, not `values`: it is applied again whenever facts are read, there, and a private
     # env here would let recording and reading disagree. The controller role's DSN is read from
     # `values`, the runtime environment with its secrets, as `recall_apply_fact` and forget read it.
-    from recall.stated_facts import reconcile_stated_facts
-
-    stated = reconcile_stated_facts(store, write_env=values)
+    upkeep: Upkeep | None = None
+    if isinstance(store, LiteStore):
+        # A local install has nobody to run a calibration by hand: keep one in force whenever the
+        # memory changed, so strict search starts answering on its own. A changed memory carries
+        # its calibration forward when the threshold still re-verifies (milliseconds, no
+        # embedding); a refit, when one is due, runs in the background so the write returns now.
+        upkeep = after_write(store, embedder, env=values, write_env=values, background_calibration=True)
+        if upkeep.failure is not None and upkeep.failure[0] != ATOMIC_RESCUE:
+            raise upkeep.failure[1]
+        assert upkeep.calibration is not None and upkeep.stated is not None  # only the rescue can have failed
+        message += f" Calibration: {upkeep.calibration.status.value}. {upkeep.calibration.reason}"
+        stated = upkeep.stated
+    else:
+        stated = reconcile_stated_facts(store, write_env=values)
     if stated.enabled:
         message += f" Stated facts: {stated.summary()}."
-    if isinstance(store, LiteStore):
-        from recall.lite.atomic import ensure_rescue_artifact
-
-        # After the bookkeeping of the index it describes, so a failed build cannot skip it. The
-        # index has committed, so the failure is reported in the receipt rather than raised.
-        try:
-            atomic = ensure_rescue_artifact(store, embedder, env=values)
-        except Exception as exc:  # noqa: BLE001  # BROAD-CATCH: fail-closed; active searches refuse until a build succeeds, and this says why
-            message += (
-                f" Atomic rescue was not built ({type(exc).__name__}: {exc});"
-                " active searches refuse until a later index builds it."
-            )
-        else:
-            if atomic is not None:
-                message += f" Atomic rescue: {atomic.reason}."
+    if upkeep is not None and upkeep.failure is not None:
+        # The index has committed, so the failure is reported in the receipt rather than raised;
+        # active searches refuse until a build succeeds, and this says why.
+        error = upkeep.failure[1]
+        message += (
+            f" Atomic rescue was not built ({type(error).__name__}: {error});"
+            " active searches refuse until a later index builds it."
+        )
+    elif upkeep is not None and upkeep.atomic is not None:
+        message += f" Atomic rescue: {upkeep.atomic.reason}."
     from recall_mcp.lifecycle import ambiguous_references
 
     # What search will resolve to no memo, said while the writer is still here to fix it. Advisory:

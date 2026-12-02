@@ -172,7 +172,7 @@ def run_lite_setup(
     `on_queued` is passed to the store's write lane (`recall.lite.writer_lock.lite_lane`): it is
     called once if another writer holds the store and this setup has to wait.
     """
-    from recall.lite.refresh import Outcome, RefreshReport, _refresh_locked, refresh_access_context
+    from recall.lite.refresh import Outcome, refresh, refresh_access_context
     from recall.lite.writer_lock import lite_lane
     from recall.security_policy import load_source_policy
 
@@ -228,11 +228,11 @@ def run_lite_setup(
         policy = load_source_policy()
         context = refresh_access_context(store.tenant) if policy is not None else None
         with lite_lane(store.path, purpose="setup", on_queued=on_queued):
-            refreshed = _refresh_locked(
-                store, store.path.resolve(), [memory], embedder,
-                RefreshReport(Outcome.UNCHANGED, ""),
-                background_calibration=False, allow_prune=False,
-                security_policy=policy, security_context=context, budget=None, key_root=memory,
+            # Forced, so a folder an earlier refresh left current still runs every step rather than
+            # reporting it unchanged. Setup's lane is reentrant, so the refresh takes it at once.
+            refreshed = refresh(
+                store, [memory], embedder, force=True,
+                security_policy=policy, security_context=context, key_root=memory,
                 # The settings the registered server will search under, so the artifact its first
                 # search needs exists when setup returns. Clear inherited tenant overrides:
                 # a `default:off` would skip the build for a server

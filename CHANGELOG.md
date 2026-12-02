@@ -80,6 +80,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version
 * Garbage collection and atomic rescue pruning rank retirements by absolute time across daylight
   saving time changes.
 
+* On Lite stores, `recall index` prints calibration and stated-facts results before building the
+  atomic rescue artifact, so those results are visible if the build is interrupted. An unchanged
+  refresh resolves the rescue root once, and forced refreshes skip the preflight state read.
+
 * The general knowledge hook's hourly state cleanup runs once per hour on Windows too. Its
   throttle compared `time.time()` with the stamp file's mtime, which with Python 3.12 on Windows
   can run ahead of `time.time()`, so a claim made just after a cleanup could run the cleanup
@@ -284,6 +288,10 @@ memo surface on PostgreSQL.
 
 ### Changed
 
+* For Lite stores, `recall lite refresh`, `recall setup`, `recall index` and `recall_index` share
+  calibration, stated-facts reconciliation and atomic rescue upkeep through `recall.lite.upkeep`.
+  Refresh also checks and rebuilds the semantic graph as needed. CLI indexing and refresh can ask
+  upkeep to save the embedder spec. Setup saves its embedder spec after its refresh succeeds.
 * `query_support` gains `method` and `model` and the statuses `stated`, `not_stated`, `failed`
   and `unparsed`. With the answerability judge off it is `not_checked` with `method` and `model`
   null, as before. A judged verdict is kept only on the exact passages it judged: a result or
