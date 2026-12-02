@@ -9,7 +9,7 @@ coverage.xml
 *.egg-info/
 build/
 dist/
-.venv/
+.venv
 .venv-ci/
 .mypy-venv/
 .terraform/
