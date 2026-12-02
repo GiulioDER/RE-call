@@ -238,9 +238,12 @@ Each call opens its own read transaction, so the digest and fingerprint are what
 connect them: `write_sql_prompt` returns `reason_code` `evidence_changed` when the
 question, schema, retrieved notes or index generation differ from the first turn's
 (not the notes left after the snapshot checks, whose scans share a time budget),
-and both later calls return `snapshot_changed` when the database or its `-wal` file
-changed in size or modification time, or `sqlite_snapshot_unavailable` when either
-cannot be examined. That detects a change; it does not prove
+and both later calls return `snapshot_changed` when the database header's file change
+counter, the bytes of the `-wal` file, or either file's size or modification time
+changed, or `sqlite_snapshot_unavailable` when either cannot be examined. That detects
+every rollback journal commit and every WAL commit still in the `-wal` file; a WAL
+commit checkpointed into the database, with the `-wal` file emptied, entirely between
+two calls shows only in size and modification time. It does not prove
 that two reads saw one state, so the advice above to use an unwritten copy holds.
 The `recall_sql_plan` MCP tool serves this form.
 

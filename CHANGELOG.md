@@ -98,6 +98,16 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version
 
 ### Fixed
 
+* `write_sql_prompt` and `validate_sql_reply` (and the `recall_sql_plan` MCP tool) return
+  `snapshot_changed` for a write committed to the SQLite snapshot since `plan_sql_prompt` even when
+  the database and its `-wal` file keep their size and modification time. The snapshot fingerprint
+  was built from those two values alone, so a row that fit in an existing page went unseen on a
+  filesystem whose timestamps did not move within one tick. It now also reads the database
+  header's file change counter, which every rollback journal commit increments, and the bytes of
+  the `-wal` file, which every WAL commit changes. A WAL commit that is checkpointed into the
+  database, with the `-wal` file emptied, entirely between two phases still shows only in size
+  and modification time.
+
 * The Python retrieval helpers honor an explicit `retrieve` callable even if it evaluates to
   false. Evidence requests reject an invalid query-aware setting before starting retrieval.
 
