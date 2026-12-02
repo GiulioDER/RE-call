@@ -3203,6 +3203,173 @@ tests = ["tests/test_generation_rescue.py::test_wizard_writes_the_shared_rescue_
 recorded = "2026-12-02"
 
 [[proof]]
+id = "rescue-build-reloads-what-it-published"
+label = "the shared build loads the artifact it just published again"
+target = "recall/rescue_build.py"
+symbol = "build"
+find = "        del matrix\n"
+replace = "        del matrix\n        load_atomic_rescue_artifact(target.manifest)\n"
+tests = ["tests/test_lite_atomic_rescue.py::test_a_build_does_not_reload_the_artifact_it_just_published"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "rescue-build-keeps-an-artifact-a-forget-overtook"
+label = "the shared build keeps an artifact a forget committed during its publication"
+target = "recall/rescue_build.py"
+symbol = "build"
+find = "        if target.moved(parents, written=target.manifest.parent):"
+replace = "        if False:"
+tests = [
+    "tests/test_lite_forget_erases_atomic_rescue.py::test_a_forget_during_publication_leaves_no_stale_artifact",
+]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "rescue-build-generation-forget-during-write-does-not-raise"
+label = "a PostgreSQL build a forget overtook during its write publishes instead of refusing"
+target = "recall/rescue_build.py"
+symbol = "build"
+find = "        if target.moved(parents, written=target.manifest.parent):"
+replace = "        if False:"
+tests = ["tests/test_atomic_rescue_default_on_cca.py::test_a_forget_during_the_write_is_not_undone"]
+expect = "did-not-raise"
+recorded = "2026-12-01"
+
+[[proof]]
+id = "rescue-build-lite-publishes-under-another-mutex"
+label = "a lite build publishes under a mutex its forget and cleanup do not take"
+target = "recall/lite/atomic.py"
+symbol = "_publication_lock"
+find = '    with store._lock, _mutex(folder, "publish"):'
+replace = '    with store._lock, _mutex(folder, "build"):'
+tests = ["tests/test_lite_rescue_cleanup_release.py::test_publication_and_cleanup_hold_the_same_file_mutex"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "forget-skips-the-store-rescue-erasure"
+label = "a forget that deleted chunks never calls the store's atomic rescue erasure"
+target = "recall_mcp/lifecycle.py"
+symbol = "_forget_memory_unlocked"
+find = "    if rescue_store is not None and chunks_removed:"
+replace = "    if False:"
+tests = [
+    "tests/test_lite_forget_erases_atomic_rescue.py::test_forget_erases_the_memos_rescue_views_and_artifacts[forget]",
+    "tests/test_lite_forget_erases_atomic_rescue.py::test_forget_erases_the_memos_rescue_views_and_artifacts[withdraw]",
+    "tests/test_lite_forget_erases_atomic_rescue.py::test_a_rescue_turned_off_still_has_its_views_erased",
+]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "forget-skips-views-at-a-reconnected-root"
+label = "a rescue root not usable before deletion loses its view-erasure keys"
+target = "recall_mcp/lifecycle.py"
+symbol = "_forget_memory_unlocked"
+find = "        refresh_rescue_roots(rescue_store)\n    if erase_memo_requests:"
+replace = "        refresh_rescue_roots(rescue_store)\n        if not rescue_roots:\n            rescue_texts.clear()\n    if erase_memo_requests:"
+tests = ["tests/test_lite_forget_erases_atomic_rescue.py::test_forget_uses_current_rescue_root_status[reconnect]"]
+recorded = "2026-12-02"
+
+[[proof]]
+id = "forget-masks-a-disconnected-root"
+label = "a prior usable probe masks a root that disconnected"
+target = "recall_mcp/lifecycle.py"
+symbol = "_forget_memory_unlocked"
+find = "        unavailable.update({Path(raw): (raw, True) for raw in found.unreached})"
+replace = "        unavailable.update({Path(raw): (raw, True) for raw in found.unreached if Path(raw) not in rescue_roots})"
+tests = ["tests/test_lite_forget_erases_atomic_rescue.py::test_forget_uses_current_rescue_root_status[disconnect]"]
+recorded = "2026-12-02"
+
+[[proof]]
+id = "lite-rescue-takes-the-file-mutex-first"
+label = "a Lite build asks for the file mutex before taking its store lock"
+target = "recall/lite/atomic.py"
+symbol = "_publication_lock"
+find = "    with store._lock, _mutex(folder, \"publish\"):"
+replace = "    with _mutex(folder, \"publish\"):"
+tests = ["tests/test_lite_rescue_cleanup_release.py::test_builder_takes_store_lock_before_file_mutex"]
+recorded = "2026-12-02"
+
+[[proof]]
+id = "rescue-recalibration-keeps-a-file-mapping"
+label = "a recalibrating builder keeps a reference to the old file mapping"
+target = "recall/rescue_build.py"
+symbol = "build"
+find = "sibling.matrix.copy()"
+replace = "sibling.matrix"
+tests = ["tests/test_generation_rescue_release.py::test_recalibration_detaches_the_sibling_matrix"]
+recorded = "2026-12-02"
+
+[[proof]]
+id = "forget-aborts-on-unreadable-rescue-ledger"
+label = "a corrupt Lite rescue ledger stops primary deletion"
+target = "recall/lite/atomic.py"
+symbol = "forget_roots"
+find = "    except (ValueError, TypeError, sqlite3.Error):\n        _log.exception"
+replace = "    except (ValueError, TypeError, sqlite3.Error):\n        raise\n        _log.exception"
+tests = ["tests/test_lite_forget_erases_atomic_rescue.py::test_unreadable_rescue_root_does_not_stop_forget[ledger]"]
+recorded = "2026-12-02"
+
+[[proof]]
+id = "rescue-keeps-artifact-when-view-cleanup-fails"
+label = "a stale-view cleanup failure skips removing the artifact just published"
+target = "recall/lite/atomic.py"
+symbol = "_LiteTarget.moved"
+find = "        try:\n            _erase_stale_views(self.store, self.root, parents)\n        finally:\n            if written is not None:\n                remove_artifact_directories([written], self.root)"
+replace = "        _erase_stale_views(self.store, self.root, parents)\n        if written is not None:\n            remove_artifact_directories([written], self.root)"
+tests = ["tests/test_lite_forget_erases_atomic_rescue.py::test_failed_view_cleanup_still_removes_the_overtaken_artifact"]
+recorded = "2026-12-02"
+
+[[proof]]
+id = "forget-stops-after-one-root-fails"
+label = "an unreadable rescue directory prevents erasure under the next root"
+target = "recall/lite/atomic.py"
+symbol = "erase_forgotten"
+find = "        except OSError as exc:\n            failures.append(f\"could not list rescue artifacts under {root}: {exc}\")"
+replace = "        except OSError:\n            raise"
+tests = ["tests/test_lite_forget_erases_atomic_rescue.py::test_a_failed_root_does_not_stop_erasure_of_later_roots"]
+recorded = "2026-12-02"
+
+[[proof]]
+id = "forget-aborts-on-unresolvable-rescue-root"
+label = "a rescue setting with an unresolvable home stops primary deletion"
+target = "recall/lite/atomic.py"
+symbol = "forget_roots"
+find = "    except RuntimeError:\n        values = os.environ if env is None else env"
+replace = "    except RuntimeError:\n        raise\n        values = os.environ if env is None else env"
+tests = ["tests/test_lite_forget_erases_atomic_rescue.py::test_unreadable_rescue_root_does_not_stop_forget[setting]"]
+recorded = "2026-12-02"
+
+[[proof]]
+id = "replacement-hides-a-rescue-root-failure"
+label = "Lite replacement erases usable roots but hides unreachable ones"
+target = "recall/lite/atomic.py"
+symbol = "erase_replaced"
+find = "        if unavailable:"
+replace = "        if False:"
+tests = ["tests/test_lite_forget_erases_atomic_rescue.py::test_replacement_reports_unreached_rescue_root"]
+recorded = "2026-12-02"
+
+[[proof]]
+id = "forget-overstates-unreachable-root-status"
+label = "forget asserts deleted vectors exist under an unresolved configuration"
+target = "recall_mcp/lifecycle.py"
+symbol = "_forget_memory_unlocked"
+find = "\"Erasure could not check for deleted vectors there, so they may remain. \""
+replace = "\"Rescue files there still hold deleted vectors. \""
+tests = ["tests/test_lite_forget_erases_atomic_rescue.py::test_unreadable_rescue_root_does_not_stop_forget[setting]"]
+recorded = "2026-12-02"
+
+[[proof]]
+id = "forget-loses-the-recorded-root-notice"
+label = "the forget report loses recorded rescue-root provenance"
+target = "recall_mcp/lifecycle.py"
+symbol = "_forget_memory_unlocked"
+find = "                message += f\" NOTE: an atomic rescue may have been built under {where}, which this process cannot reach. \""
+replace = "                message += f\" NOTE: this process cannot reach {where} for atomic rescue erasure. \""
+tests = ["tests/test_atomic_rescue_deferred_cca.py::test_a_postgres_forget_names_a_recorded_root_it_cannot_reach"]
+recorded = "2026-12-02"
+
+[[proof]]
 id = "repair-rule-startup-misses-federation"
 label = "startup accepts a repair rule shadow that federation disables without a warning"
 target = "recall_mcp/repair_rules.py"

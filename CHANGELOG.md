@@ -65,6 +65,19 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version
 
 ### Changed
 
+* The atomic rescue builds and erases through one module, `recall.rescue_build`, on both stores.
+  A lite store and a PostgreSQL generation ran the same build steps in two copies, and a fix to
+  one had to be repeated in the other; each store now supplies only what differs (where its
+  artifacts live, which lock guards them, and whether a build a forget overtook is reported or
+  raised). A forget reaches the rescue through `atomic_rescue_roots` and `erase_atomic_rescue` on
+  either store instead of checking its type, and each store reports a failed erasure as before.
+  The PostgreSQL commands, the wizard and the host builder read the rescue's settings from
+  `recall.rescue_build` too, and two import contracts (`lint-imports`) keep the PostgreSQL side
+  from importing the lite store.
+  A build rechecks under its final publication lock whether another build published the same
+  artifact. PostgreSQL also rechecks the published calibration before accepting that artifact or
+  writing a new one.
+
 * `recall calibration list`, `show` and `export`, and `recall_calibration_status`, reach either
   store through one interface (`recall.calibration_admin`) instead of each caller checking which
   store it holds. Their output on both stores is unchanged. Carry-forward on both stores now builds
@@ -107,8 +120,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version
 
 ### Fixed
 
-* The red proof runner uses repository-relative test IDs for standalone pytest projects such as
-  Hermes.
+* Lite forget and withdrawal retain the text keys for rescue roots that become available during
+  deletion, report roots they cannot reach, and keep cleaning usable roots when another root
+  fails. Lite builds take their store and publication locks in the same order as erasure and
+  remove an overtaken artifact even when view cleanup fails. Reusing an artifact after
+  recalibration releases the builder's reference to its old file mapping so it can be removed
+  on Windows.
 
 * The Python retrieval helpers honor an explicit `retrieve` callable even if it evaluates to
   false. Evidence requests reject an invalid query-aware setting before starting retrieval.
@@ -124,6 +141,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version
   throttle compared `time.time()` with the stamp file's mtime, which with Python 3.12 on Windows
   can run ahead of `time.time()`, so a claim made just after a cleanup could run the cleanup
   again. The stamp now stores the time of the last cleanup, and the throttle compares against it.
+
+* The red proof runner uses repository-relative test IDs for standalone pytest projects such as
+  Hermes.
 
 * The semantic graph reads headings only from Markdown files (`.md`, `.markdown`, `.mdx`). It
   read every line starting with `#` as a heading, so each top-level `# comment` in a Python file

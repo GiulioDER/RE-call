@@ -271,13 +271,15 @@ def test_a_build_that_loses_the_race_to_publish_accepts_the_winner(tmp_path: Pat
     embedder = ContentWordEmbedder()
     Indexer(store, embedder, env={}).index_path(_corpus(tmp_path))
     assert ensure_calibrated(store, embedder).status is CalibrationStatus.CERTIFIED
-    real = atomic.write_atomic_rescue_artifact
+    from recall import rescue_build
+
+    real = rescue_build.write_atomic_rescue_artifact
 
     def racing(directory, **fields):  # noqa: ANN001, ANN202
         real(directory, **fields)  # the other build publishes first
         return real(directory, **fields)
 
-    monkeypatch.setattr(atomic, "write_atomic_rescue_artifact", racing)
+    monkeypatch.setattr(rescue_build, "write_atomic_rescue_artifact", racing)
     try:
         report = ensure_rescue_artifact(store, embedder, env=_env(tmp_path / "atomic"))
     except FileExistsError:
@@ -327,13 +329,15 @@ def test_a_build_overtaken_by_a_refit_leaves_the_refit_artifact_in_force(tmp_pat
 
 def test_a_build_that_loses_the_race_at_the_rename_accepts_the_winner(tmp_path: Path, monkeypatch) -> None:
     store, embedder = _certified(tmp_path)
-    real = atomic.write_atomic_rescue_artifact
+    from recall import rescue_build
+
+    real = rescue_build.write_atomic_rescue_artifact
 
     def collides(directory, **fields):  # noqa: ANN001, ANN003, ANN202
         real(directory, **fields)  # the other build renamed its directory into place first
         raise OSError(errno.ENOTEMPTY, "Directory not empty", str(directory))
 
-    monkeypatch.setattr(atomic, "write_atomic_rescue_artifact", collides)
+    monkeypatch.setattr(rescue_build, "write_atomic_rescue_artifact", collides)
     try:
         report = ensure_rescue_artifact(store, embedder, env=_env(tmp_path / "atomic"))
     except OSError:
@@ -342,12 +346,14 @@ def test_a_build_that_loses_the_race_at_the_rename_accepts_the_winner(tmp_path: 
 
 
 def test_a_publish_that_fails_with_no_winner_still_fails(tmp_path: Path, monkeypatch) -> None:
+    from recall import rescue_build
+
     store, embedder = _certified(tmp_path)
 
     def full(directory, **fields):  # noqa: ANN001, ANN003, ANN202
         raise OSError(errno.ENOSPC, "No space left on device", str(directory))
 
-    monkeypatch.setattr(atomic, "write_atomic_rescue_artifact", full)
+    monkeypatch.setattr(rescue_build, "write_atomic_rescue_artifact", full)
     with pytest.raises(OSError, match="No space left"):
         ensure_rescue_artifact(store, embedder, env=_env(tmp_path / "atomic"))
 
@@ -709,6 +715,9 @@ def test_a_refit_removes_the_artifact_it_copied_despite_this_process_mapping(tmp
 
 
 def test_a_build_does_not_reload_the_artifact_it_just_published(tmp_path: Path, monkeypatch) -> None:
+    """See red_proofs.toml#rescue-build-reloads-what-it-published."""
+    from recall import rescue_build
+
     store, embedder = _certified(tmp_path)
     loads: list[Path] = []
     real = atomic.load_atomic_rescue_artifact
@@ -718,6 +727,7 @@ def test_a_build_does_not_reload_the_artifact_it_just_published(tmp_path: Path, 
         return real(path)
 
     monkeypatch.setattr(atomic, "load_atomic_rescue_artifact", counted)
+    monkeypatch.setattr(rescue_build, "load_atomic_rescue_artifact", counted)
     report = ensure_rescue_artifact(store, embedder, env=_env(tmp_path / "atomic"))
     assert report is not None and report.manifest is not None and report.manifest.is_file(), report
     assert not loads, f"the build hashed its own artifact again after the writer verified it: {loads}"

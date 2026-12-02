@@ -8,53 +8,53 @@ design violation.
 ## Scope
 
 Packages: `recall`, `recall_mcp`, `recall_agent`, `recall_hooks`, `recall_interop`, `recall_consistency`
-Modules: 404
-Cross package edges: 500
+Modules: 406
+Cross package edges: 498
 
 ## Highest fan in modules
 
 | Upstream modules | Module |
 |---:|---|
-| 245 | `recall.cli_commands.calibration_cmd` |
-| 245 | `recall_mcp.codex_server` |
-| 244 | `recall_mcp.server` |
-| 231 | `recall.cli_commands.dashboard_cmd` |
-| 230 | `recall.dashboard.server` |
-| 222 | `recall.cli_commands.setup_wizard` |
-| 220 | `recall_mcp.server_ingest` |
-| 220 | `recall_mcp.server_reasoning` |
-| 218 | `recall.desktop.main` |
-| 217 | `recall.desktop.ui` |
-| 216 | `recall.desktop.main_window` |
-| 211 | `recall_mcp.service` |
-| 209 | `recall.cli_commands.doctor_cmd` |
-| 209 | `recall.desktop.install_ui` |
-| 208 | `recall.cli_commands.lite_cmd` |
-| 208 | `recall.doctor` |
-| 205 | `recall.dashboard.config` |
-| 205 | `recall.wizard.llm` |
-| 205 | `recall.wizard.projects` |
-| 205 | `recall_hooks.__main__` |
-| 205 | `recall_hooks.codex` |
-| 204 | `recall.claude_code` |
-| 204 | `recall.codex` |
-| 204 | `recall.lite.setup` |
-| 204 | `recall.setup` |
-| 204 | `recall.wizard.headless` |
-| 204 | `recall.wizard.probe` |
-| 204 | `recall.wizard.state` |
-| 204 | `recall.wizard.uninstall` |
-| 204 | `recall.wizard.wiring` |
-| 204 | `recall_hooks` |
-| 204 | `recall_hooks.auditor_brief` |
-| 204 | `recall_hooks.credentials` |
-| 204 | `recall_hooks.general_knowledge` |
-| 204 | `recall_hooks.hosted` |
-| 204 | `recall_hooks.memory_refresh` |
-| 204 | `recall_hooks.prompt_time` |
-| 204 | `recall_hooks.relay` |
-| 204 | `recall_hooks.write_time` |
-| 194 | `recall.cli_commands.reasoning_cmd` |
+| 247 | `recall.cli_commands.calibration_cmd` |
+| 247 | `recall_mcp.codex_server` |
+| 246 | `recall_mcp.server` |
+| 233 | `recall.cli_commands.dashboard_cmd` |
+| 232 | `recall.dashboard.server` |
+| 224 | `recall.cli_commands.setup_wizard` |
+| 222 | `recall_mcp.server_ingest` |
+| 222 | `recall_mcp.server_reasoning` |
+| 220 | `recall.desktop.main` |
+| 219 | `recall.desktop.ui` |
+| 218 | `recall.desktop.main_window` |
+| 213 | `recall_mcp.service` |
+| 211 | `recall.cli_commands.doctor_cmd` |
+| 211 | `recall.desktop.install_ui` |
+| 210 | `recall.cli_commands.lite_cmd` |
+| 210 | `recall.doctor` |
+| 207 | `recall.dashboard.config` |
+| 207 | `recall.wizard.llm` |
+| 207 | `recall.wizard.projects` |
+| 207 | `recall_hooks.__main__` |
+| 207 | `recall_hooks.codex` |
+| 206 | `recall.claude_code` |
+| 206 | `recall.codex` |
+| 206 | `recall.lite.setup` |
+| 206 | `recall.setup` |
+| 206 | `recall.wizard.headless` |
+| 206 | `recall.wizard.probe` |
+| 206 | `recall.wizard.state` |
+| 206 | `recall.wizard.uninstall` |
+| 206 | `recall.wizard.wiring` |
+| 206 | `recall_hooks` |
+| 206 | `recall_hooks.auditor_brief` |
+| 206 | `recall_hooks.credentials` |
+| 206 | `recall_hooks.general_knowledge` |
+| 206 | `recall_hooks.hosted` |
+| 206 | `recall_hooks.memory_refresh` |
+| 206 | `recall_hooks.prompt_time` |
+| 206 | `recall_hooks.relay` |
+| 206 | `recall_hooks.write_time` |
+| 196 | `recall.cli_commands.reasoning_cmd` |
 
 ## Modules with the most direct imports
 
@@ -66,7 +66,7 @@ Cross package edges: 500
 | 31 | `recall.generations` |
 | 28 | `recall_mcp.retrieval` |
 | 28 | `recall_mcp.server` |
-| 27 | `recall_mcp.lifecycle` |
+| 25 | `recall_mcp.lifecycle` |
 | 25 | `recall_mcp.server_reasoning` |
 | 23 | `recall.index` |
 | 23 | `recall.trust` |
@@ -77,10 +77,10 @@ Cross package edges: 500
 | 21 | `recall.wizard.headless` |
 | 21 | `recall_mcp.server_ingest` |
 | 20 | `recall.cli_commands.setup_wizard` |
-| 19 | `recall.lite.store` |
+| 20 | `recall.lite.store` |
+| 19 | `recall.generation_store` |
 | 19 | `recall_mcp.provenance` |
 | 19 | `recall_mcp.settings` |
-| 18 | `recall.generation_store` |
 | 18 | `recall_mcp.assistant` |
 | 18 | `recall_mcp.server_search` |
 | 17 | `recall.cli_commands.calibration_cmd` |
@@ -94,12 +94,12 @@ Cross package edges: 500
 | 16 | `recall.cli_commands.provenance_cmd` |
 | 16 | `recall_mcp.desktop_ingest` |
 | 16 | `recall_mcp.server_caller_model` |
-| 15 | `recall.generation_rescue` |
 | 15 | `recall.setup` |
 | 15 | `recall_mcp.graph_first_api` |
 | 15 | `recall_mcp.query_construction_api` |
 | 15 | `recall_mcp.reasoning_diagnostics` |
 | 14 | `recall.calibration_v2` |
+| 14 | `recall.desktop.main` |
 
 ## Cross package edges
 
@@ -281,17 +281,15 @@ They are observations, not automatic failures.
 | `recall_mcp.lifecycle` | `recall.errors` |
 | `recall_mcp.lifecycle` | `recall.fact_redaction` |
 | `recall_mcp.lifecycle` | `recall.fact_retraction` |
-| `recall_mcp.lifecycle` | `recall.generation_rescue` |
 | `recall_mcp.lifecycle` | `recall.generation_store` |
-| `recall_mcp.lifecycle` | `recall.generations` |
 | `recall_mcp.lifecycle` | `recall.guards` |
 | `recall_mcp.lifecycle` | `recall.lineage` |
 | `recall_mcp.lifecycle` | `recall.lite` |
 | `recall_mcp.lifecycle` | `recall.lite.assistant_memos` |
-| `recall_mcp.lifecycle` | `recall.lite.atomic` |
 | `recall_mcp.lifecycle` | `recall.lite.store` |
 | `recall_mcp.lifecycle` | `recall.observability` |
 | `recall_mcp.lifecycle` | `recall.provenance_controller` |
+| `recall_mcp.lifecycle` | `recall.rescue_build` |
 | `recall_mcp.lifecycle` | `recall.security_policy` |
 | `recall_mcp.lifecycle` | `recall.source_identity` |
 | `recall_mcp.lifecycle` | `recall.store` |
@@ -404,7 +402,7 @@ They are observations, not automatic failures.
 | `recall_mcp.rescue_builder` | `recall.embeddings` |
 | `recall_mcp.rescue_builder` | `recall.generation_rescue` |
 | `recall_mcp.rescue_builder` | `recall.generation_store` |
-| `recall_mcp.rescue_builder` | `recall.lite.atomic` |
+| `recall_mcp.rescue_builder` | `recall.rescue_build` |
 | `recall_mcp.retrieval` | `recall.answerability` |
 | `recall_mcp.retrieval` | `recall.calibration` |
 | `recall_mcp.retrieval` | `recall.decision_ledger` |
@@ -613,7 +611,7 @@ They are observations, not automatic failures.
 
 | Module | Direct imports | Upstream modules |
 |---|---:|---:|
-| `recall` | 22 | 152 |
+| `recall` | 22 | 154 |
 | `recall._chat_content` | 0 | 0 |
 | `recall._env` | 0 | 0 |
 | `recall._frozen` | 0 | 0 |
@@ -625,93 +623,93 @@ They are observations, not automatic failures.
 | `recall.atomic_view_store` | 1 | 1 |
 | `recall.atomic_write` | 0 | 0 |
 | `recall.atomizer` | 0 | 0 |
-| `recall.backends` | 4 | 152 |
+| `recall.backends` | 4 | 154 |
 | `recall.build_progress` | 0 | 0 |
 | `recall.cache` | 2 | 15 |
 | `recall.calibration` | 3 | 16 |
-| `recall.calibration_admin` | 9 | 154 |
-| `recall.calibration_v2` | 14 | 152 |
+| `recall.calibration_admin` | 9 | 156 |
+| `recall.calibration_v2` | 14 | 154 |
 | `recall.calibration_v2_artifact` | 3 | 17 |
 | `recall.calibration_v2_bounds` | 2 | 18 |
 | `recall.capabilities` | 0 | 0 |
 | `recall.check` | 4 | 33 |
 | `recall.chunk_records` | 0 | 0 |
-| `recall.claude_code` | 7 | 204 |
-| `recall.cli` | 6 | 153 |
+| `recall.claude_code` | 7 | 206 |
+| `recall.cli` | 6 | 155 |
 | `recall.cli_commands` | 0 | 0 |
 | `recall.cli_commands._input` | 0 | 0 |
-| `recall.cli_commands._lite` | 3 | 153 |
-| `recall.cli_commands._shared` | 13 | 154 |
+| `recall.cli_commands._lite` | 3 | 155 |
+| `recall.cli_commands._shared` | 13 | 156 |
 | `recall.cli_commands.backup_cmd` | 1 | 8 |
-| `recall.cli_commands.calibration_cmd` | 17 | 245 |
-| `recall.cli_commands.dashboard_cmd` | 4 | 231 |
-| `recall.cli_commands.doctor_cmd` | 1 | 209 |
-| `recall.cli_commands.extract_rewrite` | 12 | 170 |
-| `recall.cli_commands.generation_cmd` | 17 | 159 |
-| `recall.cli_commands.graph_cmd` | 16 | 156 |
+| `recall.cli_commands.calibration_cmd` | 17 | 247 |
+| `recall.cli_commands.dashboard_cmd` | 4 | 233 |
+| `recall.cli_commands.doctor_cmd` | 1 | 211 |
+| `recall.cli_commands.extract_rewrite` | 12 | 172 |
+| `recall.cli_commands.generation_cmd` | 17 | 161 |
+| `recall.cli_commands.graph_cmd` | 16 | 158 |
 | `recall.cli_commands.idempotency_cmd` | 2 | 42 |
-| `recall.cli_commands.index_search` | 31 | 174 |
-| `recall.cli_commands.lint_check` | 8 | 158 |
-| `recall.cli_commands.lite_cmd` | 10 | 208 |
-| `recall.cli_commands.manifest_cmd` | 5 | 160 |
-| `recall.cli_commands.provenance_cmd` | 16 | 176 |
-| `recall.cli_commands.reasoning_cmd` | 11 | 194 |
-| `recall.cli_commands.records_cmd` | 11 | 157 |
+| `recall.cli_commands.index_search` | 31 | 176 |
+| `recall.cli_commands.lint_check` | 8 | 160 |
+| `recall.cli_commands.lite_cmd` | 10 | 210 |
+| `recall.cli_commands.manifest_cmd` | 5 | 162 |
+| `recall.cli_commands.provenance_cmd` | 16 | 178 |
+| `recall.cli_commands.reasoning_cmd` | 11 | 196 |
+| `recall.cli_commands.records_cmd` | 11 | 159 |
 | `recall.cli_commands.repair_checks` | 2 | 3 |
-| `recall.cli_commands.schema_cmd` | 2 | 155 |
+| `recall.cli_commands.schema_cmd` | 2 | 157 |
 | `recall.cli_commands.secret_cmd` | 1 | 4 |
-| `recall.cli_commands.setup_wizard` | 20 | 222 |
-| `recall.codex` | 4 | 204 |
+| `recall.cli_commands.setup_wizard` | 20 | 224 |
+| `recall.codex` | 4 | 206 |
 | `recall.compiled_graph` | 0 | 0 |
 | `recall.compiled_graph.anchors` | 0 | 0 |
 | `recall.compiled_graph.artifact` | 1 | 1 |
 | `recall.compiled_graph.budget` | 1 | 4 |
 | `recall.compiled_graph.build` | 9 | 27 |
 | `recall.compiled_graph.cache` | 4 | 6 |
-| `recall.compiled_graph.mentions` | 5 | 153 |
+| `recall.compiled_graph.mentions` | 5 | 155 |
 | `recall.compiled_graph.promotion` | 2 | 7 |
 | `recall.compiled_graph.provider` | 4 | 4 |
 | `recall.compiled_graph.records` | 1 | 1 |
-| `recall.compiled_graph.search` | 5 | 152 |
-| `recall.compiled_graph.service` | 17 | 152 |
+| `recall.compiled_graph.search` | 5 | 154 |
+| `recall.compiled_graph.service` | 17 | 154 |
 | `recall.confinement` | 0 | 0 |
 | `recall.constants` | 0 | 0 |
 | `recall.context` | 2 | 16 |
 | `recall.control_plane` | 5 | 43 |
 | `recall.current_state` | 5 | 27 |
 | `recall.dashboard` | 0 | 0 |
-| `recall.dashboard.activity` | 5 | 175 |
-| `recall.dashboard.config` | 2 | 205 |
-| `recall.dashboard.corpus` | 6 | 174 |
-| `recall.dashboard.db` | 5 | 174 |
-| `recall.dashboard.edit` | 10 | 174 |
-| `recall.dashboard.graph` | 6 | 174 |
-| `recall.dashboard.lite_db` | 13 | 174 |
+| `recall.dashboard.activity` | 5 | 177 |
+| `recall.dashboard.config` | 2 | 207 |
+| `recall.dashboard.corpus` | 6 | 176 |
+| `recall.dashboard.db` | 5 | 176 |
+| `recall.dashboard.edit` | 10 | 176 |
+| `recall.dashboard.graph` | 6 | 176 |
+| `recall.dashboard.lite_db` | 13 | 176 |
 | `recall.dashboard.markdown` | 0 | 0 |
-| `recall.dashboard.review` | 11 | 174 |
-| `recall.dashboard.server` | 17 | 230 |
-| `recall.dashboard.triage` | 6 | 174 |
+| `recall.dashboard.review` | 11 | 176 |
+| `recall.dashboard.server` | 17 | 232 |
+| `recall.dashboard.triage` | 6 | 176 |
 | `recall.db_constants` | 1 | 1 |
-| `recall.decision_ledger` | 3 | 152 |
+| `recall.decision_ledger` | 3 | 154 |
 | `recall.declared_keys` | 2 | 30 |
 | `recall.dependency_invalidation` | 5 | 25 |
 | `recall.derived_block` | 3 | 16 |
 | `recall.desktop` | 1 | 2 |
 | `recall.desktop.github` | 3 | 7 |
-| `recall.desktop.install_ui` | 10 | 209 |
+| `recall.desktop.install_ui` | 10 | 211 |
 | `recall.desktop.jobs` | 0 | 0 |
-| `recall.desktop.main` | 14 | 218 |
-| `recall.desktop.main_window` | 13 | 216 |
+| `recall.desktop.main` | 14 | 220 |
+| `recall.desktop.main_window` | 13 | 218 |
 | `recall.desktop.models` | 1 | 1 |
 | `recall.desktop.profiles` | 2 | 3 |
 | `recall.desktop.runtime` | 5 | 47 |
 | `recall.desktop.sources` | 3 | 6 |
-| `recall.desktop.ui` | 3 | 217 |
+| `recall.desktop.ui` | 3 | 219 |
 | `recall.desktop.updates` | 2 | 3 |
 | `recall.desktop.uploads` | 4 | 20 |
-| `recall.doctor` | 17 | 208 |
+| `recall.doctor` | 17 | 210 |
 | `recall.document` | 2 | 17 |
-| `recall.drift` | 6 | 154 |
+| `recall.drift` | 6 | 156 |
 | `recall.dsn_security` | 1 | 1 |
 | `recall.embedding_core` | 2 | 14 |
 | `recall.embedding_prompts` | 0 | 0 |
@@ -721,43 +719,43 @@ They are observations, not automatic failures.
 | `recall.embedding_providers.voyage` | 3 | 14 |
 | `recall.embedding_registry` | 3 | 14 |
 | `recall.embeddings` | 7 | 14 |
-| `recall.enterprise_cli` | 8 | 156 |
+| `recall.enterprise_cli` | 8 | 158 |
 | `recall.errors` | 0 | 0 |
 | `recall.eval` | 0 | 0 |
-| `recall.eval.__main__` | 3 | 156 |
-| `recall.eval._research_trust` | 3 | 153 |
+| `recall.eval.__main__` | 3 | 158 |
+| `recall.eval._research_trust` | 3 | 155 |
 | `recall.eval._scoring` | 0 | 0 |
-| `recall.eval._show_ids` | 1 | 153 |
+| `recall.eval._show_ids` | 1 | 155 |
 | `recall.eval.arm_check` | 5 | 46 |
 | `recall.eval.beir` | 0 | 0 |
 | `recall.eval.bm25` | 2 | 42 |
-| `recall.eval.calibrate` | 6 | 152 |
-| `recall.eval.cosine_dump` | 8 | 162 |
-| `recall.eval.gap_run` | 7 | 159 |
+| `recall.eval.calibrate` | 6 | 154 |
+| `recall.eval.cosine_dump` | 8 | 164 |
+| `recall.eval.gap_run` | 7 | 161 |
 | `recall.eval.gap_study` | 0 | 0 |
-| `recall.eval.harness` | 12 | 155 |
+| `recall.eval.harness` | 12 | 157 |
 | `recall.eval.hostload` | 1 | 1 |
-| `recall.eval.labelled` | 13 | 156 |
-| `recall.eval.locomo` | 10 | 158 |
-| `recall.eval.locomo_abstention` | 7 | 159 |
+| `recall.eval.labelled` | 13 | 158 |
+| `recall.eval.locomo` | 10 | 160 |
+| `recall.eval.locomo_abstention` | 7 | 161 |
 | `recall.eval.longmemeval` | 1 | 1 |
-| `recall.eval.longmemeval_perq` | 9 | 157 |
+| `recall.eval.longmemeval_perq` | 9 | 159 |
 | `recall.eval.metrics` | 1 | 1 |
 | `recall.eval.promotion` | 0 | 0 |
-| `recall.eval.promotion.__main__` | 14 | 168 |
+| `recall.eval.promotion.__main__` | 14 | 170 |
 | `recall.eval.promotion.adapters` | 2 | 2 |
 | `recall.eval.promotion.aggregate` | 6 | 50 |
 | `recall.eval.promotion.manifest` | 0 | 0 |
 | `recall.eval.promotion.records` | 0 | 0 |
 | `recall.eval.promotion.run` | 4 | 5 |
-| `recall.eval.promotion.search` | 9 | 163 |
+| `recall.eval.promotion.search` | 9 | 165 |
 | `recall.eval.provenance` | 0 | 0 |
 | `recall.eval.reasoning_session1` | 0 | 0 |
 | `recall.eval.reasoning_session3` | 4 | 46 |
 | `recall.eval.reasoning_session6` | 0 | 0 |
 | `recall.eval.resume` | 1 | 1 |
-| `recall.eval.scale` | 7 | 156 |
-| `recall.eval.synthetic` | 1 | 152 |
+| `recall.eval.scale` | 7 | 158 |
+| `recall.eval.synthetic` | 1 | 154 |
 | `recall.eval.vocab` | 0 | 0 |
 | `recall.eval_clock` | 1 | 1 |
 | `recall.evidence` | 2 | 6 |
@@ -767,51 +765,52 @@ They are observations, not automatic failures.
 | `recall.fact_events` | 1 | 5 |
 | `recall.fact_ledger` | 5 | 33 |
 | `recall.fact_projection` | 2 | 6 |
-| `recall.fact_redaction` | 10 | 152 |
-| `recall.fact_retraction` | 11 | 152 |
-| `recall.federation` | 4 | 152 |
+| `recall.fact_redaction` | 10 | 154 |
+| `recall.fact_retraction` | 11 | 154 |
+| `recall.federation` | 4 | 154 |
+| `recall.file_lock` | 0 | 0 |
 | `recall.fix` | 7 | 32 |
 | `recall.fix_selection` | 3 | 45 |
 | `recall.frontmatter` | 1 | 1 |
-| `recall.generation_build` | 8 | 153 |
+| `recall.generation_build` | 8 | 155 |
 | `recall.generation_lifecycle` | 1 | 14 |
-| `recall.generation_promotion` | 6 | 153 |
-| `recall.generation_rescue` | 15 | 152 |
-| `recall.generation_store` | 18 | 152 |
+| `recall.generation_promotion` | 6 | 155 |
+| `recall.generation_rescue` | 14 | 154 |
+| `recall.generation_store` | 19 | 154 |
 | `recall.generation_types` | 2 | 14 |
-| `recall.generations` | 31 | 152 |
+| `recall.generations` | 31 | 154 |
 | `recall.graph_first` | 2 | 33 |
 | `recall.guards` | 1 | 5 |
 | `recall.idempotency_receipts` | 3 | 16 |
-| `recall.index` | 23 | 152 |
+| `recall.index` | 23 | 154 |
 | `recall.index_budget` | 0 | 0 |
 | `recall.index_lock` | 3 | 42 |
 | `recall.integrations` | 1 | 5 |
-| `recall.integrations.langchain` | 10 | 154 |
-| `recall.integrations.llamaindex` | 10 | 154 |
+| `recall.integrations.langchain` | 10 | 156 |
+| `recall.integrations.llamaindex` | 10 | 156 |
 | `recall.lineage` | 3 | 14 |
 | `recall.lint` | 5 | 29 |
-| `recall.lite` | 2 | 152 |
-| `recall.lite.assistant_memos` | 8 | 152 |
-| `recall.lite.atomic` | 13 | 152 |
-| `recall.lite.calibration` | 12 | 152 |
-| `recall.lite.calibration_admin` | 7 | 154 |
-| `recall.lite.facts` | 9 | 152 |
-| `recall.lite.graph` | 5 | 152 |
-| `recall.lite.inspect` | 3 | 152 |
-| `recall.lite.memo_requests` | 6 | 152 |
-| `recall.lite.receipts` | 3 | 152 |
-| `recall.lite.refresh` | 13 | 152 |
-| `recall.lite.setup` | 8 | 204 |
-| `recall.lite.store` | 19 | 152 |
-| `recall.lite.upkeep` | 5 | 152 |
-| `recall.lite.writer_lock` | 1 | 152 |
+| `recall.lite` | 2 | 154 |
+| `recall.lite.assistant_memos` | 8 | 154 |
+| `recall.lite.atomic` | 10 | 154 |
+| `recall.lite.calibration` | 12 | 154 |
+| `recall.lite.calibration_admin` | 7 | 156 |
+| `recall.lite.facts` | 9 | 154 |
+| `recall.lite.graph` | 5 | 154 |
+| `recall.lite.inspect` | 3 | 154 |
+| `recall.lite.memo_requests` | 6 | 154 |
+| `recall.lite.receipts` | 3 | 154 |
+| `recall.lite.refresh` | 13 | 154 |
+| `recall.lite.setup` | 8 | 206 |
+| `recall.lite.store` | 20 | 154 |
+| `recall.lite.upkeep` | 5 | 154 |
+| `recall.lite.writer_lock` | 2 | 154 |
 | `recall.manifest` | 3 | 17 |
-| `recall.memory_index` | 6 | 153 |
+| `recall.memory_index` | 6 | 155 |
 | `recall.migration` | 1 | 42 |
 | `recall.migrations` | 0 | 0 |
 | `recall.multimodal` | 5 | 14 |
-| `recall.near_miss` | 6 | 152 |
+| `recall.near_miss` | 6 | 154 |
 | `recall.near_miss_certificate` | 2 | 18 |
 | `recall.observability` | 0 | 0 |
 | `recall.ops` | 0 | 0 |
@@ -819,7 +818,7 @@ They are observations, not automatic failures.
 | `recall.ops.db_retry` | 1 | 1 |
 | `recall.ops.health` | 1 | 1 |
 | `recall.ops.restore` | 0 | 0 |
-| `recall.ops.restore_drill` | 4 | 158 |
+| `recall.ops.restore_drill` | 4 | 160 |
 | `recall.ops.restore_smoke` | 1 | 1 |
 | `recall.ops.rotation` | 1 | 3 |
 | `recall.ops.secret_mapping` | 0 | 0 |
@@ -839,14 +838,14 @@ They are observations, not automatic failures.
 | `recall.query_class` | 0 | 0 |
 | `recall.query_construction` | 0 | 0 |
 | `recall.query_entity_resolution` | 1 | 31 |
-| `recall.quickstart` | 2 | 155 |
-| `recall.readiness` | 5 | 153 |
-| `recall.reasoning` | 13 | 152 |
-| `recall.reasoning_expansion` | 7 | 152 |
-| `recall.reasoning_expansion_service` | 5 | 152 |
+| `recall.quickstart` | 2 | 157 |
+| `recall.readiness` | 5 | 155 |
+| `recall.reasoning` | 13 | 154 |
+| `recall.reasoning_expansion` | 7 | 154 |
+| `recall.reasoning_expansion_service` | 5 | 154 |
 | `recall.reasoning_graph` | 7 | 32 |
-| `recall.reasoning_graph_service` | 4 | 152 |
-| `recall.reasoning_planner` | 6 | 152 |
+| `recall.reasoning_graph_service` | 4 | 154 |
+| `recall.reasoning_planner` | 6 | 154 |
 | `recall.reasoning_proposals` | 5 | 44 |
 | `recall.reasoning_proposals._arbiter` | 4 | 48 |
 | `recall.reasoning_proposals._deterministic` | 6 | 40 |
@@ -855,39 +854,40 @@ They are observations, not automatic failures.
 | `recall.reasoning_proposals._metrics` | 1 | 34 |
 | `recall.reasoning_proposals._providers` | 3 | 41 |
 | `recall.reasoning_proposals.types` | 2 | 33 |
-| `recall.reasoning_response` | 7 | 152 |
+| `recall.reasoning_response` | 7 | 154 |
 | `recall.records` | 8 | 43 |
 | `recall.records_files` | 5 | 46 |
-| `recall.related` | 10 | 152 |
+| `recall.related` | 10 | 154 |
 | `recall.repair_checks` | 1 | 1 |
 | `recall.rerank` | 6 | 19 |
+| `recall.rescue_build` | 7 | 154 |
 | `recall.retrieval_plan` | 1 | 1 |
 | `recall.retrieval_slo` | 0 | 0 |
 | `recall.retriever` | 8 | 45 |
-| `recall.rewrite` | 21 | 166 |
+| `recall.rewrite` | 21 | 168 |
 | `recall.runtime_route` | 2 | 3 |
 | `recall.schema` | 2 | 3 |
 | `recall.schemas` | 0 | 0 |
 | `recall.scope` | 0 | 0 |
 | `recall.scope_prior` | 2 | 6 |
 | `recall.security_policy` | 3 | 7 |
-| `recall.seed` | 5 | 153 |
+| `recall.seed` | 5 | 155 |
 | `recall.semantic_graph` | 4 | 30 |
 | `recall.semantic_graph._build` | 4 | 28 |
 | `recall.semantic_graph._model` | 2 | 16 |
 | `recall.semantic_graph._store` | 1 | 17 |
-| `recall.semantic_lint` | 8 | 153 |
+| `recall.semantic_lint` | 8 | 155 |
 | `recall.served_gap` | 0 | 0 |
-| `recall.setup` | 15 | 204 |
+| `recall.setup` | 15 | 206 |
 | `recall.source_conditioning` | 1 | 1 |
 | `recall.source_identity` | 1 | 20 |
 | `recall.sparse` | 1 | 1 |
 | `recall.sql_identifiers` | 0 | 0 |
 | `recall.sqlite_planning` | 2 | 8 |
 | `recall.sqlite_rules` | 2 | 7 |
-| `recall.stale_reports` | 5 | 167 |
+| `recall.stale_reports` | 5 | 169 |
 | `recall.state_dir` | 0 | 0 |
-| `recall.stated_facts` | 12 | 152 |
+| `recall.stated_facts` | 12 | 154 |
 | `recall.store` | 12 | 41 |
 | `recall.store_mutation` | 4 | 28 |
 | `recall.store_receipts` | 6 | 22 |
@@ -898,9 +898,9 @@ They are observations, not automatic failures.
 | `recall.supersession_records` | 1 | 22 |
 | `recall.support` | 1 | 1 |
 | `recall.timing` | 3 | 20 |
-| `recall.trust` | 23 | 152 |
+| `recall.trust` | 23 | 154 |
 | `recall.trust_gate` | 9 | 65 |
-| `recall.trust_policy` | 3 | 152 |
+| `recall.trust_policy` | 3 | 154 |
 | `recall.trust_verdicts` | 2 | 46 |
 | `recall.truth_extraction` | 4 | 25 |
 | `recall.truth_extraction._cache` | 6 | 27 |
@@ -918,101 +918,101 @@ They are observations, not automatic failures.
 | `recall.version` | 0 | 0 |
 | `recall.wizard` | 0 | 0 |
 | `recall.wizard.config_lock` | 0 | 0 |
-| `recall.wizard.corpora` | 4 | 154 |
+| `recall.wizard.corpora` | 4 | 156 |
 | `recall.wizard.database` | 2 | 42 |
-| `recall.wizard.headless` | 21 | 204 |
+| `recall.wizard.headless` | 21 | 206 |
 | `recall.wizard.identity` | 1 | 1 |
-| `recall.wizard.interactive` | 5 | 157 |
-| `recall.wizard.inventory` | 2 | 153 |
-| `recall.wizard.llm` | 5 | 205 |
-| `recall.wizard.pipeline` | 12 | 158 |
-| `recall.wizard.probe` | 2 | 204 |
-| `recall.wizard.projects` | 4 | 205 |
-| `recall.wizard.queryset` | 7 | 152 |
-| `recall.wizard.questions` | 1 | 155 |
-| `recall.wizard.stack` | 5 | 154 |
-| `recall.wizard.state` | 4 | 204 |
-| `recall.wizard.uninstall` | 8 | 204 |
-| `recall.wizard.wiring` | 11 | 204 |
-| `recall_agent` | 1 | 181 |
+| `recall.wizard.interactive` | 5 | 159 |
+| `recall.wizard.inventory` | 2 | 155 |
+| `recall.wizard.llm` | 5 | 207 |
+| `recall.wizard.pipeline` | 12 | 160 |
+| `recall.wizard.probe` | 2 | 206 |
+| `recall.wizard.projects` | 4 | 207 |
+| `recall.wizard.queryset` | 7 | 154 |
+| `recall.wizard.questions` | 1 | 157 |
+| `recall.wizard.stack` | 5 | 156 |
+| `recall.wizard.state` | 4 | 206 |
+| `recall.wizard.uninstall` | 8 | 206 |
+| `recall.wizard.wiring` | 11 | 206 |
+| `recall_agent` | 1 | 183 |
 | `recall_agent._descriptions` | 0 | 0 |
-| `recall_agent._sdk` | 2 | 180 |
-| `recall_agent.memory` | 13 | 180 |
-| `recall_agent.rendering` | 2 | 154 |
+| `recall_agent._sdk` | 2 | 182 |
+| `recall_agent.memory` | 13 | 182 |
+| `recall_agent.rendering` | 2 | 156 |
 | `recall_consistency` | 0 | 0 |
-| `recall_consistency.__main__` | 8 | 158 |
+| `recall_consistency.__main__` | 8 | 160 |
 | `recall_consistency.claim_drift` | 2 | 4 |
 | `recall_consistency.findings` | 0 | 0 |
 | `recall_consistency.history_corpus` | 1 | 2 |
 | `recall_consistency.report` | 1 | 1 |
-| `recall_consistency.stale_probe` | 5 | 154 |
-| `recall_hooks` | 11 | 204 |
-| `recall_hooks.__main__` | 1 | 205 |
-| `recall_hooks.auditor_brief` | 5 | 204 |
-| `recall_hooks.codex` | 4 | 205 |
-| `recall_hooks.credentials` | 2 | 204 |
-| `recall_hooks.general_knowledge` | 2 | 204 |
-| `recall_hooks.hosted` | 4 | 204 |
+| `recall_consistency.stale_probe` | 5 | 156 |
+| `recall_hooks` | 11 | 206 |
+| `recall_hooks.__main__` | 1 | 207 |
+| `recall_hooks.auditor_brief` | 5 | 206 |
+| `recall_hooks.codex` | 4 | 207 |
+| `recall_hooks.credentials` | 2 | 206 |
+| `recall_hooks.general_knowledge` | 2 | 206 |
+| `recall_hooks.hosted` | 4 | 206 |
 | `recall_hooks.mcp_cleanup` | 0 | 0 |
-| `recall_hooks.memory_refresh` | 4 | 204 |
-| `recall_hooks.prompt_time` | 2 | 204 |
-| `recall_hooks.relay` | 2 | 204 |
+| `recall_hooks.memory_refresh` | 4 | 206 |
+| `recall_hooks.prompt_time` | 2 | 206 |
+| `recall_hooks.relay` | 2 | 206 |
 | `recall_hooks.screening` | 0 | 0 |
-| `recall_hooks.write_time` | 2 | 204 |
-| `recall_interop` | 1 | 155 |
-| `recall_interop.memory_benchmarks` | 7 | 154 |
+| `recall_hooks.write_time` | 2 | 206 |
+| `recall_interop` | 1 | 157 |
+| `recall_interop.memory_benchmarks` | 7 | 156 |
 | `recall_mcp` | 0 | 0 |
 | `recall_mcp.access_log` | 1 | 1 |
-| `recall_mcp.assistant` | 18 | 175 |
+| `recall_mcp.assistant` | 18 | 177 |
 | `recall_mcp.auth` | 4 | 43 |
-| `recall_mcp.codex_server` | 2 | 245 |
+| `recall_mcp.codex_server` | 2 | 247 |
 | `recall_mcp.compat` | 0 | 0 |
-| `recall_mcp.config_report` | 2 | 167 |
-| `recall_mcp.desktop_ingest` | 16 | 172 |
-| `recall_mcp.evidence_cards` | 5 | 153 |
+| `recall_mcp.config_report` | 2 | 169 |
+| `recall_mcp.desktop_ingest` | 16 | 174 |
+| `recall_mcp.evidence_cards` | 5 | 155 |
 | `recall_mcp.factories` | 6 | 21 |
-| `recall_mcp.federation_adapter` | 9 | 174 |
-| `recall_mcp.generation_admin` | 8 | 173 |
-| `recall_mcp.graph_expansion` | 12 | 166 |
-| `recall_mcp.graph_first_api` | 15 | 175 |
+| `recall_mcp.federation_adapter` | 9 | 176 |
+| `recall_mcp.generation_admin` | 8 | 175 |
+| `recall_mcp.graph_expansion` | 12 | 168 |
+| `recall_mcp.graph_first_api` | 15 | 177 |
 | `recall_mcp.graph_projection` | 6 | 50 |
-| `recall_mcp.indexing` | 22 | 169 |
-| `recall_mcp.jira_native` | 8 | 167 |
-| `recall_mcp.lifecycle` | 27 | 167 |
+| `recall_mcp.indexing` | 22 | 171 |
+| `recall_mcp.jira_native` | 8 | 169 |
+| `recall_mcp.lifecycle` | 25 | 169 |
 | `recall_mcp.limits` | 5 | 17 |
-| `recall_mcp.lite_refresh` | 7 | 153 |
+| `recall_mcp.lite_refresh` | 7 | 155 |
 | `recall_mcp.models` | 2 | 5 |
 | `recall_mcp.oidc` | 4 | 44 |
-| `recall_mcp.provenance` | 19 | 173 |
-| `recall_mcp.query_construction_api` | 15 | 175 |
-| `recall_mcp.reasoning_admin` | 6 | 181 |
-| `recall_mcp.reasoning_api` | 14 | 191 |
-| `recall_mcp.reasoning_common` | 4 | 153 |
-| `recall_mcp.reasoning_diagnostics` | 15 | 169 |
-| `recall_mcp.reasoning_engine` | 23 | 175 |
-| `recall_mcp.related_api` | 9 | 173 |
-| `recall_mcp.repair_rules` | 3 | 153 |
-| `recall_mcp.rescue_builder` | 6 | 153 |
-| `recall_mcp.retrieval` | 28 | 172 |
-| `recall_mcp.semantic_graph_cache` | 17 | 166 |
-| `recall_mcp.server` | 28 | 244 |
-| `recall_mcp.server_assistant` | 11 | 182 |
-| `recall_mcp.server_auth` | 5 | 170 |
-| `recall_mcp.server_calibration` | 6 | 191 |
-| `recall_mcp.server_caller_model` | 16 | 190 |
-| `recall_mcp.server_common` | 11 | 179 |
-| `recall_mcp.server_facts` | 6 | 182 |
-| `recall_mcp.server_ingest` | 21 | 220 |
-| `recall_mcp.server_lifespan` | 34 | 191 |
-| `recall_mcp.server_memory_admin` | 17 | 182 |
-| `recall_mcp.server_reasoning` | 25 | 220 |
-| `recall_mcp.server_search` | 18 | 186 |
-| `recall_mcp.service` | 59 | 211 |
-| `recall_mcp.settings` | 19 | 166 |
-| `recall_mcp.stale_reports_api` | 5 | 169 |
-| `recall_mcp.status` | 2 | 155 |
-| `recall_mcp.stores` | 7 | 153 |
-| `recall_mcp.textual_evidence` | 6 | 153 |
+| `recall_mcp.provenance` | 19 | 175 |
+| `recall_mcp.query_construction_api` | 15 | 177 |
+| `recall_mcp.reasoning_admin` | 6 | 183 |
+| `recall_mcp.reasoning_api` | 14 | 193 |
+| `recall_mcp.reasoning_common` | 4 | 155 |
+| `recall_mcp.reasoning_diagnostics` | 15 | 171 |
+| `recall_mcp.reasoning_engine` | 23 | 177 |
+| `recall_mcp.related_api` | 9 | 175 |
+| `recall_mcp.repair_rules` | 3 | 155 |
+| `recall_mcp.rescue_builder` | 6 | 155 |
+| `recall_mcp.retrieval` | 28 | 174 |
+| `recall_mcp.semantic_graph_cache` | 17 | 168 |
+| `recall_mcp.server` | 28 | 246 |
+| `recall_mcp.server_assistant` | 11 | 184 |
+| `recall_mcp.server_auth` | 5 | 172 |
+| `recall_mcp.server_calibration` | 6 | 193 |
+| `recall_mcp.server_caller_model` | 16 | 192 |
+| `recall_mcp.server_common` | 11 | 181 |
+| `recall_mcp.server_facts` | 6 | 184 |
+| `recall_mcp.server_ingest` | 21 | 222 |
+| `recall_mcp.server_lifespan` | 34 | 193 |
+| `recall_mcp.server_memory_admin` | 17 | 184 |
+| `recall_mcp.server_reasoning` | 25 | 222 |
+| `recall_mcp.server_search` | 18 | 188 |
+| `recall_mcp.service` | 59 | 213 |
+| `recall_mcp.settings` | 19 | 168 |
+| `recall_mcp.stale_reports_api` | 5 | 171 |
+| `recall_mcp.status` | 2 | 157 |
+| `recall_mcp.stores` | 7 | 155 |
+| `recall_mcp.textual_evidence` | 6 | 155 |
 | `recall_mcp.threads` | 0 | 0 |
 | `recall_mcp.tool_surface` | 1 | 1 |
 | `recall_mcp.translation` | 4 | 9 |
