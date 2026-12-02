@@ -13,6 +13,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version
 
 ### Added
 
+* An optional repair-rule shadow observer finds explicit rules in trusted candidates
+  before evidence packing and records source offsets for one configured tenant.
+
 * `RECALL_ANSWERABILITY_JUDGE_MODE=gate`, off by default, lets the answerability judge withhold an
   answer as well as admit one. It admits as `admit` does, and it also judges top hits the calibrated
   threshold passed: when the judge says they do not state the answer, each of them gets the new

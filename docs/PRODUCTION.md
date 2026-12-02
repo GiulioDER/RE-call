@@ -310,6 +310,21 @@ applying and memories served as `ok` can correctly come back `superseded`.
 
 0.5.2 (LOCOMO benchmark) and 0.5.3 (LangChain / LlamaIndex retrievers) are purely additive.
 
+## Repair rule shadow selection
+
+Set `RECALL_REPAIR_RULES=shadow` and `RECALL_REPAIR_RULES_TENANT` to one exact tenant
+on a single-tenant retrieval route. The default `off` disables the observer.
+
+For repair queries, the observer examines the candidate pool before evidence packing,
+using the same source authorization, calibration and validity checks as the serving
+path. It selects explicitly labelled rules with matching task terms or a source filename and abstains
+when distinct applicable passages remain. The observer leaves returned evidence and
+prompts as served and runs locally.
+
+Use the `recall_repair_rule_shadow_total` counter to track selection outcomes and
+whether the selection was present in the returned hits. Selection logs carry a
+chunk ID hash, trusted candidate rank, character offsets and the source span digest.
+
 ## Query-aware evidence packing
 
 Install the `recall-rag[mcp,evidence-packing]` extra and set
