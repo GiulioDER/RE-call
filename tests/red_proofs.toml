@@ -2331,6 +2331,73 @@ tests = ["tests/test_general_knowledge_cca_regressions.py::test_cleanup_throttle
 recorded = "2026-12-01"
 
 [[proof]]
+id = "carry-provenance-drops-parent-separability"
+label = "a carried artifact stops recording the parent's separability on either store"
+target = "recall/calibration_v2_bounds.py"
+symbol = "carried_provenance"
+find = '"parent_separability": parent.separability,'
+replace = '# "parent_separability" dropped'
+tests = [
+    "tests/test_lite_carry_forward.py::test_a_carry_records_the_shared_provenance_and_the_bridge",
+    "tests/test_calibration_carry_forward.py::test_carry_forward_records_the_shared_provenance",
+]
+db = true
+recorded = "2026-12-01"
+
+[[proof]]
+id = "carry-query-set-digest-unchecked"
+label = "a lite carry re-scores test questions edited after the fit"
+target = "recall/calibration_v2.py"
+symbol = "stored_query_set"
+find = "    if digest != expected_digest:"
+replace = "    if False:"
+tests = ["tests/test_lite_carry_forward.py::test_edited_test_questions_are_refused_before_rescoring"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "carry-query-set-digest-unchecked-postgres"
+label = "a PostgreSQL carry re-scores labelled questions edited after the fit"
+target = "recall/calibration_v2.py"
+symbol = "stored_query_set"
+find = "    if digest != expected_digest:"
+replace = "    if False:"
+tests = ["tests/test_calibration_carry_forward.py::test_carry_forward_refuses_edited_labelled_questions"]
+expect = "did-not-raise"
+db = true
+recorded = "2026-12-01"
+
+[[proof]]
+id = "calibration-admin-lite-export-not-flagged"
+label = "a lite export through the admin seam is not flagged artifact-only"
+target = "recall/lite/calibration_admin.py"
+symbol = "LiteCalibrationAdmin.export"
+find = '"artifact_only": True}'
+replace = '"artifact_only": False}'
+tests = ["tests/test_lite_cli_calibration.py::test_c3_export_writes_the_artifact_alone"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "calibration-admin-lite-status-misrouted"
+label = "the admin seam hands a lite store to the PostgreSQL adapter"
+target = "recall/calibration_admin.py"
+symbol = "calibration_admin_for"
+find = "    if isinstance(store, LiteStore):"
+replace = "    if False:"
+tests = ["tests/test_lite_mcp.py::test_index_calibrates_then_strict_search_answers"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "calibration-admin-status-drops-certificate"
+label = "PostgreSQL calibration status stops reporting the near-miss certificate"
+target = "recall/calibration_admin.py"
+symbol = "PostgresCalibrationAdmin.status"
+find = '            **(_near_miss_status(repository, str(record["calibration_id"])) if record else {}),'
+replace = "            **({}),"
+tests = ["tests/test_near_miss_certificate.py::test_m4_status_reports_the_serving_calibrations_certificate_only"]
+db = true
+recorded = "2026-12-01"
+
+[[proof]]
 id = "lifecycle-promote-allows-any-state"
 label = "the promote step starts from any state"
 target = "recall/generation_lifecycle.py"

@@ -65,6 +65,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version
 
 ### Changed
 
+* `recall calibration list`, `show` and `export`, and `recall_calibration_status`, reach either
+  store through one interface (`recall.calibration_admin`) instead of each caller checking which
+  store it holds. Their output on both stores is unchanged. Carry-forward on both stores now builds
+  its provenance record and checks its stored labelled questions with one shared function each,
+  so a key or a check added to one store can no longer be missed by the other; each store keeps its
+  own drift rule and its own refusal messages. The adapter factory type accepts both store types.
+  The adapter docs describe the SQLite schema initialization that can occur when inspecting an
+  existing Lite store.
+
 * `recall_search` and `recall_evidence` call the same retrieval pipeline. Each request runs it with
   the tool's settings for routing, related expansion, compact packing and response-time judging.
   Their response schemas are unchanged. Python callers can pass `retrieve` to
