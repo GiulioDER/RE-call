@@ -50,6 +50,7 @@ from recall.atomic_rescue import (
     RESCUE_PROTECTED_TOP,
     AtomicRescueArtifactError,
     AtomicRescueLineageError,
+    atomic_rescue_when_missing,
     insert_atomic_rescue_dense,
     insert_atomic_rescue_fused,
     load_atomic_rescue_artifact,
@@ -618,9 +619,7 @@ def _trusted_search(
     )
     if atomic_placement not in ATOMIC_RESCUE_PLACEMENTS:
         raise AtomicRescueArtifactError("RECALL_ATOMIC_RESCUE_PLACEMENT is invalid")
-    when_missing = environment_source.get("RECALL_ATOMIC_RESCUE_WHEN_MISSING", "refuse").strip().lower()
-    if when_missing not in {"refuse", "skip"}:
-        raise AtomicRescueArtifactError("RECALL_ATOMIC_RESCUE_WHEN_MISSING must be refuse or skip")
+    when_missing = atomic_rescue_when_missing(environment_source)
     # Why the rescue was not applied under `skip`; empty when it was, or when it was not asked for.
     atomic_skipped = ""
     # A scope a bare `source=` can express: the retrieval dispatch below and the atomic rescue

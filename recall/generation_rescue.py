@@ -35,6 +35,7 @@ from typing import TYPE_CHECKING
 from recall.atomic_rescue import (
     AtomicRescueArtifactError,
     artifact_names_any,
+    atomic_rescue_when_missing,
     evict_atomic_rescue_artifacts,
     load_atomic_rescue_artifact,
     remove_artifact_directories,
@@ -44,7 +45,7 @@ from recall.atomic_rescue import (
     write_atomic_rescue_artifact,
 )
 from recall.generation_lifecycle import rescue_prunable
-from recall.lite.atomic import ROOT_ENV, VIEW_STORE_NAME, WHEN_MISSING_ENV, artifact_root, configured_root, rescue_active
+from recall.lite.atomic import ROOT_ENV, VIEW_STORE_NAME, artifact_root, configured_root, rescue_active
 from recall.lite.writer_lock import try_lock, unlock
 from recall.observability import get_logger
 from recall.state_dir import make_dir, write_ignore
@@ -130,12 +131,21 @@ def after_publish(
         built = ensure_for_promotion(dsn, tenant, generation_id, make_embedder, env=env)
     except Exception as exc:  # BROAD-CATCH: error-translation  # the publication stands; the operator must see this
         values = os.environ if env is None else env
-        skip = values.get(WHEN_MISSING_ENV, "refuse").strip().lower() == "skip"
-        impact = "Eligible unscoped searches continue without the rescue" if skip else "Unscoped searches refuse"
+        try:
+            skip = atomic_rescue_when_missing(values) == "skip"
+        except AtomicRescueArtifactError as policy_error:
+            impact = f"Search configuration is invalid ({policy_error})."
+        else:
+            impact = (
+                "Eligible unscoped searches continue without the rescue"
+                if skip
+                else "Unscoped searches refuse"
+            )
+            impact += " until the artifact is available."
         return (
             f"WARNING: the atomic rescue is active for tenant {tenant!r} and its artifact for "
             f"{generation_id} could not be rebuilt for the new calibration ({exc}). {impact} "
-            f"until the artifact is available. Retry with `recall --tenant {tenant} generation rescue {generation_id}`"
+            f"Retry with `recall --tenant {tenant} generation rescue {generation_id}`"
         )
     return f"atomic rescue: {built}" if built else ""
 

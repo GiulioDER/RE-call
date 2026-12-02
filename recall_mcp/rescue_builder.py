@@ -95,7 +95,8 @@ class RescueBuilder:
         """
         from recall._env import tenant_retrieval_environment
         from recall.generation_store import GenerationStore
-        from recall.lite.atomic import WHEN_MISSING_ENV, configured_root
+        from recall.atomic_rescue import atomic_rescue_when_missing
+        from recall.lite.atomic import configured_root
 
         if not isinstance(store, GenerationStore):
             return None
@@ -105,7 +106,7 @@ class RescueBuilder:
         if (
             root is None
             or not root.is_absolute()
-            or tenant_retrieval_environment(env, store.tenant).get(WHEN_MISSING_ENV, "refuse").strip().lower() != "skip"
+            or atomic_rescue_when_missing(tenant_retrieval_environment(env, store.tenant)) != "skip"
         ):
             return None
         return cls(store, embedder, root, prune=prune_superseded)  # a desktop install runs no gc
