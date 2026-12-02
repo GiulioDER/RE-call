@@ -152,10 +152,10 @@ def test_an_expired_preflight_keeps_its_flight_slot_while_its_thread_holds_the_b
     stage: str, monkeypatch
 ) -> None:
     """An Add whose preflight expires in a worker thread answers pending at once, but its flight
-    slot is the bound on decoded bodies (up to 44 MiB each) and that thread still holds one. It
-    must keep the slot until the thread returns, so with add_concurrency 1 a third Add answers
-    pending unread while two such threads are stalled, and the slots come back once they end.
-    Red proof: ``red_proofs.toml#aml-expired-preflight-keeps-flight-slot-<stage>``.
+    slot bounds the number of decoded bodies, and that thread still holds one. It must keep the
+    slot until the thread returns, so with add_concurrency 1 a third Add answers pending unread
+    while two such threads are stalled, and the slots come back once they end.
+    Red proof: ``red_proofs.toml#aml-expired-preflight-keeps-flight-slot``.
     """
     import gc
     import weakref

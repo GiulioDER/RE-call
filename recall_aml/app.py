@@ -13,7 +13,7 @@ import os
 import re
 import time
 from collections.abc import AsyncIterator
-from typing import Any, Awaitable, Callable, TypeVar
+from typing import Any, Awaitable, Callable, ParamSpec, TypeVar
 
 from PIL import UnidentifiedImageError
 from PIL.Image import DecompressionBombError
@@ -79,15 +79,16 @@ EXECUTOR_MARGIN_THREADS = 8
 AML_ADD_ATTEMPTS = 32
 #: Attempts a queued Add may spend waiting for its turn; the rest stay for its own compile.
 TENANT_QUEUE_ATTEMPTS = 24
-#: How many Add flights may exist at once, per Add slot: each holds its decoded request (up to
-#: ``MAX_BODY_BYTES``) until it runs. Past it a request waits with its body unread, as every
-#: queued Add did before the response budget. ``recall_aml.add_flight``.
+#: How many Add flights may exist at once, per Add slot. Each holds its decoded request until
+#: it runs. Past the cap a request waits with its body unread, as every queued Add did before
+#: the response budget. ``recall_aml.add_flight``.
 FLIGHTS_PER_ADD_SLOT = 2
 #: How long shutdown waits for running Add flights before closing the pool: under the unit's
 #: ``TimeoutStopSec=30`` (``infra/systemd/recall-aml.service``).
 SHUTDOWN_DRAIN_SECONDS = 25.0
 ModelT = TypeVar("ModelT", bound=BaseModel)
 ResultT = TypeVar("ResultT")
+WorkerArgs = ParamSpec("WorkerArgs")
 #: The worker threads an Add's preflight started. One may outlive the preflight, holding the
 #: decoded body, when the budget runs out first; unset outside a preflight.
 _preflight_threads: ContextVar[list[asyncio.Future[Any]] | None] = ContextVar(
@@ -244,12 +245,14 @@ def _decode_model(body: bytes, model: type[ModelT]) -> ModelT:
     return model.model_validate_json(json.dumps(_decode_json(body)))
 
 
-async def _off_loop(fn: Callable[..., ResultT], *args: object) -> ResultT:
-    """Run ``fn(*args)`` off-loop and track work that holds an Add flight slot."""
+async def _off_loop(
+    fn: Callable[WorkerArgs, ResultT], /, *args: WorkerArgs.args, **kwargs: WorkerArgs.kwargs
+) -> ResultT:
+    """Run a callable off-loop and track work that holds an Add flight slot."""
     threads = _preflight_threads.get()
     if threads is None:
-        return await asyncio.to_thread(fn, *args)
-    work = asyncio.ensure_future(asyncio.to_thread(fn, *args))
+        return await asyncio.to_thread(fn, *args, **kwargs)
+    work = asyncio.ensure_future(asyncio.to_thread(fn, *args, **kwargs))
     threads.append(work)
     try:
         await asyncio.wait((work,))

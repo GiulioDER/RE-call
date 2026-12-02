@@ -439,7 +439,7 @@ def test_shutdown_reports_the_adds_it_could_not_wait_for(monkeypatch, caplog) ->
 
 
 def test_adds_beyond_the_flight_cap_wait_without_reading_their_body(monkeypatch) -> None:
-    """FIX-B: every queued Add held its decoded body (up to 44 MiB) while it waited for a slot,
+    """FIX-B: every queued Add held its decoded body while it waited for a slot,
     where the old path had not read it yet; 40 pending Adds held 40 bodies. At most twice the Add
     concurrency are now decoded and held; the rest wait unread and are answered pending."""
     import recall_aml.app as app_module

@@ -2314,8 +2314,8 @@ id = "aml-untracked-decode-cancellation"
 label = "a cancelled request leaves queued decode work running outside budgeted Add preflight"
 target = "recall_aml/app.py"
 symbol = "_off_loop"
-find = "if threads is None:\n        return await asyncio.to_thread(fn, *args)"
-replace = "if threads is None:\n        return await asyncio.shield(asyncio.to_thread(fn, *args))"
+find = "if threads is None:\n        return await asyncio.to_thread(fn, *args, **kwargs)"
+replace = "if threads is None:\n        return await asyncio.shield(asyncio.to_thread(fn, *args, **kwargs))"
 tests = ["tests/test_aml_pr800_810_regressions.py::test_decode_worker_cancellation_respects_flight_ownership[unbudgeted]"]
 recorded = "2026-12-02"
 
