@@ -2298,3 +2298,13 @@ find = "[(hit.chunk.id, hit.confidence, hit.verdict) for hit in top])"
 replace = "[])"
 tests = ["tests/test_answerability.py::test_a34_a_not_stated_verdict_on_passed_evidence_is_logged_without_text"]
 recorded = "2026-12-02"
+
+[[proof]]
+id = "aml-expired-preflight-keeps-flight-slot"
+label = "an expired Add preflight gives its flight slot back while its worker thread still holds the decoded body"
+target = "recall_aml/app.py"
+symbol = "create_app"
+find = "if owned and unfinished:"
+replace = "if False:"
+tests = ["tests/test_aml_pr800_810_regressions.py::test_an_expired_preflight_keeps_its_flight_slot_while_its_thread_holds_the_body[decode]", "tests/test_aml_pr800_810_regressions.py::test_an_expired_preflight_keeps_its_flight_slot_while_its_thread_holds_the_body[identity]"]
+recorded = "2026-12-02"

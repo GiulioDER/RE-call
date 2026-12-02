@@ -31,7 +31,7 @@ from recall_aml.forget import drop_hits, ledger_entries
 from recall_aml.identity import tenant_for
 from recall_aml.models import AddRequest
 from tests.test_aml_add_response_budget import (
-    BUDGET, GatedCompiler, ReceiptRepository, _add, _app, _client_for,
+    BUDGET, GatedCompiler, ReceiptRepository, _add, _add_payload, _app, _client_for,
     _pending, _service, _until,
 )
 from tests.test_aml_forget import _hit, _messages, _service as _forget_service
@@ -145,6 +145,72 @@ def test_add_preflight_respects_the_response_budget(stage: str, monkeypatch) -> 
                 await asyncio.gather(task, return_exceptions=True)
 
     asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("stage", ["decode", "identity"])
+def test_an_expired_preflight_keeps_its_flight_slot_while_its_thread_holds_the_body(
+    stage: str, monkeypatch
+) -> None:
+    """An Add whose preflight expires in a worker thread answers pending at once, but its flight
+    slot is the bound on decoded bodies (up to 44 MiB each) and that thread still holds one. It
+    must keep the slot until the thread returns, so with add_concurrency 1 a third Add answers
+    pending unread while two such threads are stalled, and the slots come back once they end.
+    Red proof: ``red_proofs.toml#aml-expired-preflight-keeps-flight-slot-<stage>``.
+    """
+    import gc
+    import weakref
+
+    import recall_aml.app as app_module
+
+    release = threading.Event()
+    decoded: list[weakref.ref[Any]] = []
+
+    def stall(model: AddRequest) -> None:
+        decoded.append(weakref.ref(model))
+        release.wait(timeout=10)
+
+    if stage == "decode":
+        real_decode = app_module._decode_model
+
+        def held_decode(body: bytes, model: Any) -> Any:
+            result = real_decode(body, model)
+            stall(result)
+            return result
+
+        monkeypatch.setattr(app_module, "_decode_model", held_decode)
+    else:
+        real_identity = app_module.add_identity
+
+        def held_identity(model: AddRequest) -> Any:
+            stall(model)
+            return real_identity(model)
+
+        monkeypatch.setattr(app_module, "add_identity", held_identity)
+    # Above INLINE_DECODE_MAX_BYTES, so the decode runs in a worker thread.
+    text = "we chose postgres " * 4_000
+    compiler = GatedCompiler()
+    compiler.gate.set()
+    service = _service(ReceiptRepository(), compiler)
+    alive: list[int] = []
+
+    async def scenario() -> None:
+        async with _client_for(_app(service, slots=1)) as client:
+            try:
+                for index in range(3):
+                    response = await _add_payload(client, f"r{index}", "u", text)
+                    assert _pending(response), response.status_code
+                    gc.collect()
+                    alive.append(sum(ref() is not None for ref in decoded))
+                release.set()
+                monkeypatch.undo()
+                assert (await _recovered(client)).status_code == 200
+            finally:
+                release.set()
+
+    asyncio.run(scenario())
+
+    assert len(decoded) >= 2, "the stalled threads never held a body"
+    assert max(alive) <= app_module.FLIGHTS_PER_ADD_SLOT, alive
 
 
 def test_add_waiting_for_a_parse_slot_respects_its_budget() -> None:
