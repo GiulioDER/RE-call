@@ -82,9 +82,25 @@ def test_startup_names_an_unserved_shadow_tenant() -> None:
         "RECALL_REPAIR_RULES_TENANT names 'Test-Tenant', which this server does not serve, "
         "so repair rule shadow selection never runs"
     ]
-    served = env | {"RECALL_REPAIR_RULES_TENANT": "test-tenant"}
-    assert repair_rule_shadow_warnings(served, ("test-tenant",)) == []
+    matching = env | {"RECALL_REPAIR_RULES_TENANT": "test-tenant"}
+    assert repair_rule_shadow_warnings(matching, ("test-tenant",)) == []
     assert repair_rule_shadow_warnings({"RECALL_REPAIR_RULES": "off"}, ()) == []
+
+
+def test_startup_names_federation_that_disables_shadow_selection() -> None:
+    """Red proof in red_proofs.toml#repair-rule-startup-misses-federation."""
+    env = {
+        "RECALL_REPAIR_RULES": "shadow",
+        "RECALL_REPAIR_RULES_TENANT": "test-tenant",
+        "RECALL_FEDERATION_MODE": "shadow",
+    }
+    assert repair_rule_shadow_warnings(env, ("test-tenant",)) == [
+        "RECALL_FEDERATION_MODE is 'shadow', so repair rule shadow selection never runs; "
+        "it runs only with federation off"
+    ]
+    assert repair_rule_shadow_warnings(env | {"RECALL_FEDERATION_MODE": "off"}, ("test-tenant",)) == []
+    off = {"RECALL_REPAIR_RULES": "off", "RECALL_FEDERATION_MODE": "shadow"}
+    assert repair_rule_shadow_warnings(off, ()) == []
 
 
 def test_search_observes_prepacking_rule_without_changing_client_evidence(monkeypatch, caplog) -> None:
