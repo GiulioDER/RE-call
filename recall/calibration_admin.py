@@ -1,9 +1,8 @@
 """Calibration admin on either store behind one seam: list, show, export and status.
 
-Callers never ask which store they hold. `open_calibration_admin` reads a DSN without writing it,
-for the CLI; `calibration_admin_for` wraps a store that is already open, for the MCP server. Two
-adapters satisfy `CalibrationAdmin`: `PostgresCalibrationAdmin` below, and
-`recall.lite.calibration_admin.LiteCalibrationAdmin`.
+`open_calibration_admin` selects an adapter from a DSN for the CLI. `calibration_admin_for`
+wraps an open store for the MCP server. `PostgresCalibrationAdmin` and
+`recall.lite.calibration_admin.LiteCalibrationAdmin` satisfy `CalibrationAdmin`.
 
 Where the adapters differ they differ on purpose (`docs/CALIBRATION.md`, "Inspect and transfer"):
 PostgreSQL shows its `recall_calibrations` row and exports the labelled query set with the
@@ -24,6 +23,7 @@ from recall.observability import get_logger
 
 if TYPE_CHECKING:
     from recall.calibration_v2 import CalibrationRepository
+    from recall.lite import LiteStore
     from recall.runtime_route import RuntimeRoute
     from recall.store import PgVectorStore
 
@@ -31,7 +31,7 @@ _log = get_logger("calibration_admin")
 
 
 class CalibrationAdminRefused(CalibrationError):
-    """The store a DSN names cannot be read for calibration admin. Nothing was read or written."""
+    """The store selection was refused before reading any calibration records."""
 
 
 @dataclass(frozen=True)
@@ -141,7 +141,7 @@ def _near_miss_status(repository: CalibrationRepository, calibration_id: str) ->
     }
 
 
-def calibration_admin_for(store: PgVectorStore, *, actor: str) -> CalibrationAdmin:
+def calibration_admin_for(store: PgVectorStore | LiteStore, *, actor: str) -> CalibrationAdmin:
     """The adapter for a store that is already open: the one place that asks which store it is."""
     from recall.lite import LiteStore
 
@@ -156,11 +156,12 @@ def calibration_admin_for(store: PgVectorStore, *, actor: str) -> CalibrationAdm
 def open_calibration_admin(
     dsn: str, tenant: str, *, table: str | None, route: RuntimeRoute | None = None
 ) -> Iterator[CalibrationAdmin]:
-    """The adapter for `dsn`, opened only to read; raises `CalibrationAdminRefused` before reading.
+    """Open the calibration adapter selected by `dsn`.
 
-    A lite DSN honours `table` and refuses the generation `route`; a missing lite file lists
-    nothing and is not created. PostgreSQL keeps calibrations per tenant, not per table, so it
-    refuses a `table` it would otherwise ignore (#1421).
+    Lite honours `table` and refuses the generation `route`. The metadata probe is read-only,
+    and opening an existing store can initialize its SQLite schema. A missing Lite file lists
+    nothing and stays absent. PostgreSQL keeps calibrations per tenant and refuses a non-default
+    `table` (#1421).
     """
     from recall.lite import is_lite_dsn
 

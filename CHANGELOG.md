@@ -70,7 +70,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version
   store it holds. Their output on both stores is unchanged. Carry-forward on both stores now builds
   its provenance record and checks its stored labelled questions with one shared function each,
   so a key or a check added to one store can no longer be missed by the other; each store keeps its
-  own drift rule and its own refusal messages.
+  own drift rule and its own refusal messages. The adapter factory type accepts both store types.
+  The adapter docs describe the SQLite schema initialization that can occur when inspecting an
+  existing Lite store.
 
 * `recall/generation_lifecycle.py` centralizes generation states, input state guards and the
   retention rules for garbage collection and atomic rescue pruning. The SQL writes apply the

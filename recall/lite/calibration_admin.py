@@ -119,7 +119,7 @@ class _AbsentLiteCalibrations:
 def open_lite_calibration_admin(
     dsn: str, tenant: str, *, table: str | None, route: RuntimeRoute | None = None
 ) -> Iterator[LiteCalibrationAdmin | _AbsentLiteCalibrations]:
-    """The lite adapter for `dsn`, read without writing; see `recall.calibration_admin.open_calibration_admin`."""
+    """Open the Lite calibration adapter for inspection, with the normal Lite store initialization."""
     from recall.backends import lite_route_refusal, open_legacy_store
     from recall.lite import lite_dsn_path
     from recall.runtime_route import resolve_runtime_route
