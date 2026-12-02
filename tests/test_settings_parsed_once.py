@@ -137,9 +137,10 @@ def test_when_missing_startup_and_the_publish_report_agree(
     raw: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """`RECALL_ATOMIC_RESCUE_WHEN_MISSING`: after a calibration is published and the rescue
-    rebuild fails, the report states the `skip` impact exactly for a value startup reads as
-    `skip`, and a value startup refuses is refused, not reported as `refuse`.
-    red_proofs.toml#when-missing-publish-report-parses-itself.
+    rebuild fails, the warning retains the rebuild error and retry command. It states the
+    effect of a valid policy or includes the same configuration error startup reports.
+    red_proofs.toml#when-missing-publish-report-parses-itself and
+    red_proofs.toml#publish-warning-retains-invalid-policy.
     """
 
     def failed_build(*_args: object, **_kwargs: object) -> str:
@@ -150,14 +151,22 @@ def test_when_missing_startup_and_the_publish_report_agree(
 
     monkeypatch.setattr(generation_rescue, "ensure_for_promotion", failed_build)
     env = {"RECALL_ATOMIC_RESCUE_WHEN_MISSING": raw}
-    reader = _outcome(
-        lambda: "continue without the rescue"
-        in generation_rescue.after_publish("dsn", "acme", "gen_1", no_embedder, env=env)
+    status, warning = _outcome(
+        lambda: generation_rescue.after_publish("dsn", "acme", "gen_1", no_embedder, env=env)
     )
-    startup = _startup("RECALL_ATOMIC_RESCUE_WHEN_MISSING", raw)
-    assert _refusal(reader) == startup
-    if startup[0] == "accepted":
-        assert reader[1] is (raw.strip().lower() == "skip")
+    assert status == "accepted", warning
+    assert isinstance(warning, str)
+    assert warning.startswith("WARNING:")
+    assert "build failed" in warning
+    assert "recall --tenant acme generation rescue gen_1" in warning
+    startup_status, error = _startup("RECALL_ATOMIC_RESCUE_WHEN_MISSING", raw)
+    if startup_status == "refused":
+        assert str(error) in warning
+        assert "until the artifact is available" not in warning
+    elif raw.strip().lower() == "skip":
+        assert "Eligible unscoped searches continue without the rescue" in warning
+    else:
+        assert "Unscoped searches refuse until the artifact is available" in warning
 
 
 def _string_constants(tree: ast.Module, value: str) -> set[str]:

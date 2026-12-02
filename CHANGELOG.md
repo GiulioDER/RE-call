@@ -133,9 +133,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version
   each have one parser, which MCP startup validation and every reader call, so a value is read the
   same way by the server, the library, the CLI and the setup wizard. Before, each reader parsed the
   value itself, and they disagreed:
-  - `recall calibration publish`, after a failed rescue rebuild, read a misspelled
-    `RECALL_ATOMIC_RESCUE_WHEN_MISSING` as `refuse` and printed a warning that searches refuse,
-    while every search raised on the misspelling. The report now raises the same error.
+  - When the CLI publishes a calibration and the rescue rebuild fails, the warning includes the
+    rebuild error and retry command. If `RECALL_ATOMIC_RESCUE_WHEN_MISSING` is invalid, the warning
+    also includes the configuration error.
   - A library caller with a bad `RECALL_ROUTING_MODE` got "routing mode must be shadow or active";
     it now gets the server's "RECALL_ROUTING_MODE must be shadow or active". Startup now
     case-folds the value as the search path always did.
