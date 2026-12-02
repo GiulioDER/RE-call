@@ -61,7 +61,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version
   call, `recall.generation_promotion`, which builds the compiled graph and the artifact before the
   transaction. A development-mode promotion now builds the artifact only for a generation with a
   certified calibration: from the CLI, one without is promoted instead of refused, and a
-  development upload of one with a certified calibration now builds it.
+  development upload of one with a certified calibration now builds it. The transaction verifies
+  the manifest's binding without loading vectors. Direct provisional rollback and certified
+  corpora of at most five chunks retain their existing recovery and serving behavior. The wizard
+  uses the same missing artifact policy for promotion and server registration.
 
 ### Fixed
 

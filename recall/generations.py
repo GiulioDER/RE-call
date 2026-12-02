@@ -1914,42 +1914,61 @@ class GenerationManager:
             )
 
     def _require_rescue_artifact(self, conn: psycopg.Connection, generation_id: str) -> None:
-        """Refuse to make `generation_id` serve without the atomic rescue artifact it needs.
-
-        Under an active rescue with RECALL_ATOMIC_RESCUE_WHEN_MISSING=refuse, every unscoped search
-        on a generation without its artifact refuses (`recall.trust`). The artifact is built
-        outside this transaction (`recall.generation_promotion`); here its manifest is only looked for. Under
-        `skip` a missing artifact answers without the rescue, so none is required.
-        """
-        from recall.atomic_rescue import AtomicRescueArtifactError, atomic_rescue_when_missing
+        """Check the manifest binding for a certified generation that needs rescue to serve."""
+        from recall.atomic_rescue import (
+            RESCUE_PROTECTED_TOP,
+            AtomicRescueArtifactError,
+            atomic_rescue_when_missing,
+            read_atomic_rescue_manifest,
+        )
         from recall.calibration_v2 import CalibrationRepository, CalibrationStatus
-        from recall.generation_rescue import artifact_manifest
-        from recall.lite.atomic import ROOT_ENV, configured_root, rescue_active
+        from recall.generation_rescue import active_rescue_root, artifact_manifest
+        from recall.lite.atomic import rescue_active
 
         env = self.rescue_env
         if not rescue_active(self.tenant_id, env) or atomic_rescue_when_missing(env) == "skip":
             return
+        inventory = conn.execute(
+            "SELECT count(*) FROM (SELECT 1 FROM recall_chunks_v1 "
+            "WHERE tenant_id = %s AND generation_id = %s LIMIT %s) AS bounded",
+            (self.tenant_id, generation_id, RESCUE_PROTECTED_TOP + 1),
+        ).fetchone()
+        if inventory is not None and inventory[0] <= RESCUE_PROTECTED_TOP:
+            return
+
         refused = f"generation {generation_id} cannot serve tenant {self.tenant_id!r} under its active atomic rescue"
-        root = configured_root(self.tenant_id, env)
-        if root is None:
-            raise UnsafePromotion(f"{refused}: {ROOT_ENV} is not set, so it has no artifact")
         resolution = CalibrationRepository(self._dsn, self.tenant_id, actor=self.actor).resolve_within(
             conn, generation_id
         )
-        if resolution.status is not CalibrationStatus.CERTIFIED or resolution.artifact is None:
+        calibration = resolution.artifact
+        if resolution.status is not CalibrationStatus.CERTIFIED or calibration is None:
             raise UnsafePromotion(
                 f"{refused}: its calibration is {resolution.status.value}, so no artifact can serve it"
             )
+        retry = (
+            f"Build it with `recall --tenant {self.tenant_id} generation rescue {generation_id}`, "
+            "or promote through `recall.generation_promotion`, which builds it first"
+        )
         try:
-            manifest = artifact_manifest(root, generation_id, resolution.artifact.calibration_id)
+            root = active_rescue_root(self.tenant_id, env)
+            if root is None:
+                raise AtomicRescueArtifactError("atomic rescue artifact root is unavailable")
+            manifest = artifact_manifest(root, generation_id, calibration.calibration_id)
+            if manifest.is_file():
+                header = read_atomic_rescue_manifest(manifest)
+                binding = {
+                    "generation_id": generation_id,
+                    "calibration_id": calibration.calibration_id,
+                    "pipeline_fingerprint": calibration.pipeline_fingerprint,
+                    "corpus_fingerprint": calibration.corpus_fingerprint,
+                }
+                if all(header.get(key) == value for key, value in binding.items()):
+                    return
         except AtomicRescueArtifactError as exc:
-            raise UnsafePromotion(f"{refused}: {exc}") from exc
-        if not manifest.is_file():
-            raise UnsafePromotion(
-                f"{refused}: its artifact {manifest} is missing. Build it with "
-                f"`recall --tenant {self.tenant_id} generation rescue {generation_id}`, or promote "
-                "through `recall.generation_promotion`, which builds it first"
-            )
+            raise UnsafePromotion(f"{refused}: {exc}. {retry}") from exc
+        raise UnsafePromotion(
+            f"{refused}: its artifact is missing or does not match the current calibration. {retry}"
+        )
 
     def _validate(self, generation_id: str) -> ValidationResult:
         with self._connect() as conn, conn.transaction():
@@ -2251,9 +2270,9 @@ class GenerationManager:
                 raise InvalidGenerationTransition(
                     f"rollback target is {target.state.value}, expected retired or ready"
                 )
-            if self.certification_required:
-                self._require_rescue_artifact(conn, previous)
             status = self.calibration_status_for(previous, conn=conn)
+            if self.certification_required and status == "certified":
+                self._require_rescue_artifact(conn, previous)
             if active:
                 conn.execute(
                     "UPDATE recall_generations SET state = 'ready', retired_at = NULL "

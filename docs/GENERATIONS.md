@@ -102,9 +102,10 @@ instead of refusing (`docs/UNCALIBRATED_FIRST_RUN_DESIGN.md`, section 6):
 recall --tenant acme generation rollback
 ```
 
-The one exception is an active atomic rescue: rollback then builds the target's artifact first and
-refuses when it cannot, and a certified rollback refuses a target whose artifact is missing, since
-the target would refuse every unscoped search without one ([below](#atomic-rescue)).
+With an active atomic rescue, the CLI prepares the rollback target's artifact and refuses if the
+build fails. A direct Python rollback can still restore a provisional target. For a certified
+target that needs rescue to serve, the transaction checks the artifact under the refuse policy
+([below](#atomic-rescue)).
 
 Strict refusal at **read** time has landed too: under the default strict policy, a search against
 an active generation whose calibration is absent, stale or uncertified raises `TrustRefusal`
@@ -126,9 +127,10 @@ generation's artifact first when the rescue is active and the generation has a p
 calibration, and refuses when it cannot: the CLI says how to turn the rescue off, and an upload
 fails instead of activating. The embedder must be the one that built the generation. A
 development-mode promotion of a generation without a certified calibration builds no artifact.
-Under `RECALL_ATOMIC_RESCUE_WHEN_MISSING=refuse`, a certified promotion or rollback whose artifact
-is missing is refused by the promotion transaction itself, so code that calls
-`GenerationManager.promote` directly cannot make such a generation serve. Publishing a calibration (`recall calibration calibrate --publish`,
+Under `RECALL_ATOMIC_RESCUE_WHEN_MISSING=refuse`, the transaction requires an absolute artifact
+root and a manifest matching the generation and calibration when the certified target has more
+than five chunks. This applies to direct calls to `GenerationManager.promote` and `rollback`.
+Publishing a calibration (`recall calibration calibrate --publish`,
 `carry-forward --publish`, `auto` unless `--no-publish`, the MCP publish tool) rebuilds the artifact for it,
 since the artifact names its calibration; a rebuild that fails is reported with the command that
 retries it, and the publication stands. The mode is read from the environment of the process doing

@@ -340,6 +340,19 @@ def _integer(payload: Mapping[str, object], name: str, *, minimum: int = 1) -> i
     return value
 
 
+def read_atomic_rescue_manifest(path: Path) -> dict[str, object]:
+    """Read the manifest without loading the matrix or view metadata."""
+    try:
+        decoded = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+        raise AtomicRescueArtifactError("atomic rescue manifest is unreadable") from exc
+    if not isinstance(decoded, dict):
+        raise AtomicRescueArtifactError("atomic rescue manifest must be a JSON object")
+    if decoded.get("schema_version") != ATOMIC_RESCUE_SCHEMA_VERSION:
+        raise AtomicRescueArtifactError("atomic rescue manifest schema is unsupported")
+    return decoded
+
+
 def _load_atomic_rescue_artifact(path: Path) -> AtomicRescueArtifact:
     started = time.perf_counter()
     resident_before = _resident_bytes()
@@ -358,14 +371,7 @@ def _load_atomic_rescue_artifact(path: Path) -> AtomicRescueArtifact:
             "atomic rescue requires the recall-rag[atomic] optional dependency"
         ) from exc
 
-    try:
-        decoded = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
-        raise AtomicRescueArtifactError("atomic rescue manifest is unreadable") from exc
-    if not isinstance(decoded, dict):
-        raise AtomicRescueArtifactError("atomic rescue manifest must be a JSON object")
-    if decoded.get("schema_version") != ATOMIC_RESCUE_SCHEMA_VERSION:
-        raise AtomicRescueArtifactError("atomic rescue manifest schema is unsupported")
+    decoded = read_atomic_rescue_manifest(path)
     # Every manifest scalar is checked before the matrix is hashed: a refused artifact is never
     # cached, so a late refusal would cost every query the whole cold load.
     manifest_strings = {
@@ -1288,6 +1294,7 @@ __all__ = [
     "load_atomic_rescue_artifact",
     "place_atomic_selection_dense",
     "place_atomic_selection_fused",
+    "read_atomic_rescue_manifest",
     "remove_artifact_directories",
     "require_atomic_dependency",
     "rescue_parents",

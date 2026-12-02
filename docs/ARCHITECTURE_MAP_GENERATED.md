@@ -74,9 +74,9 @@ Cross package edges: 499
 | 23 | `recall_mcp.reasoning_engine` |
 | 21 | `recall` |
 | 21 | `recall.rewrite` |
+| 21 | `recall.wizard.headless` |
 | 21 | `recall_mcp.server_ingest` |
 | 20 | `recall.cli_commands.setup_wizard` |
-| 20 | `recall.wizard.headless` |
 | 19 | `recall.lite.store` |
 | 19 | `recall_mcp.provenance` |
 | 18 | `recall.cli_commands.calibration_cmd` |
@@ -915,7 +915,7 @@ They are observations, not automatic failures.
 | `recall.wizard.config_lock` | 0 | 0 |
 | `recall.wizard.corpora` | 4 | 152 |
 | `recall.wizard.database` | 2 | 40 |
-| `recall.wizard.headless` | 20 | 200 |
+| `recall.wizard.headless` | 21 | 200 |
 | `recall.wizard.identity` | 1 | 1 |
 | `recall.wizard.interactive` | 5 | 155 |
 | `recall.wizard.inventory` | 2 | 151 |

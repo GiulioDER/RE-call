@@ -55,13 +55,13 @@ if TYPE_CHECKING:
 _log = get_logger("generation_rescue")
 
 __all__ = [
-    "after_publish", "artifact_manifest", "artifact_serves", "build_artifact", "build_backoff", "build_lock",
+    "active_rescue_root", "after_publish", "artifact_manifest", "artifact_serves", "build_artifact", "build_backoff", "build_lock",
     "ensure_for_promotion", "erase_forgotten", "forget_roots", "generation_artifact_dirs", "prune_superseded",
     "remove_artifacts", "set_build_backoff",
 ]
 
 
-def _active_root(tenant: str, env: Mapping[str, str] | None) -> Path | None:
+def active_rescue_root(tenant: str, env: Mapping[str, str] | None) -> Path | None:
     """The artifact root when the rescue is active for `tenant`, else None; refuses a relative one,
     and an active rescue with no root, under which the promoted generation would refuse every
     unscoped search (CCA DOC-007)."""
@@ -74,7 +74,7 @@ def _active_root(tenant: str, env: Mapping[str, str] | None) -> Path | None:
     if root is not None and not root.is_absolute():
         # Each process resolves it against its own working directory, so the build and the server
         # would write and read different roots.
-        raise AtomicRescueArtifactError(f"{ROOT_ENV} must be an absolute path, not {str(root)!r}")
+        raise AtomicRescueArtifactError(f"{ROOT_ENV} must be an absolute path")
     return root
 
 
@@ -105,7 +105,7 @@ def ensure_for_promotion(
     )
     if compiled:
         _log.info(compiled)
-    root = _active_root(tenant, env)
+    root = active_rescue_root(tenant, env)
     if root is None:
         return None
     return build_artifact(dsn, tenant, generation_id, make_embedder(), root)

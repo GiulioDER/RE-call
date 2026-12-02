@@ -212,6 +212,24 @@ def test_host_registration_overrides_an_inherited_rescue_skip(tmp_path: Path, mo
     assert _cli_rescue_env((block,))[policy] == "refuse"
 
 
+def test_the_wizard_uses_the_registered_rescue_policy_for_promotion(monkeypatch):
+    """Red proof: red_proofs.toml#wizard-promotion-inherits-the-rescue-policy."""
+    from recall.lite.atomic import WHEN_MISSING_ENV
+    from recall.wizard.headless import _rescue_env, _with_rescue
+    from recall.wizard.pipeline import CorpusOutcome
+    from recall.wizard.wiring import ServerBlock
+
+    monkeypatch.setenv(WHEN_MISSING_ENV, "skip")
+    atomic_env = {"RECALL_ATOMIC_RESCUE_MODE": "active"}
+    block = ServerBlock(name="p-docs", tenant="p-docs", env={}, rationale="test")
+    outcomes = [CorpusOutcome(
+        tenant="p-docs", generation_id="gen_docs", certified=True, promoted=True, atomic="built",
+    )]
+    _with_rescue((block,), outcomes, atomic_env)
+
+    assert _rescue_env(atomic_env)[WHEN_MISSING_ENV] == block.env[WHEN_MISSING_ENV] == "refuse"
+
+
 def test_a_shell_mode_off_still_wins_beside_the_docker_stack(tmp_path: Path, monkeypatch) -> None:
     """A control: a mode the shell sets is registered as it is, and `off` adds no `skip`."""
     from recall.wizard.headless import _atomic_rescue_env
@@ -666,6 +684,146 @@ def _serving_manager(tenant: str, env: dict[str, str]):
     return GenerationManager(
         TEST_DSN, tenant, actor="pytest", environment="test", serving_environment="production", rescue_env=env
     )
+
+
+@pytest.fixture
+def direct_transition(monkeypatch, tmp_path: Path):
+    from contextlib import nullcontext
+
+    from recall.calibration_v2 import CalibrationRepository, CalibrationStatus
+    from recall.generation_types import GenerationState, UnsafePromotion
+
+    def transition(
+        operation: str,
+        *,
+        root: Path = tmp_path,
+        chunks: int = 6,
+        status: CalibrationStatus = CalibrationStatus.CERTIFIED,
+    ) -> tuple[list[str], str]:
+        tenant = "test-tenant"
+        target = "gen_target"
+        manager = _serving_manager(tenant, {"RECALL_ATOMIC_RESCUE_MODE": "active", ROOT_ENV: str(root)})
+        activated: list[str] = []
+
+        def execute(query: str, params: tuple):
+            if query.startswith("SELECT count(*)"):
+                assert params == (tenant, target, 6)
+                return SimpleNamespace(fetchone=lambda: (chunks,))
+            if query.startswith("UPDATE recall_tenant_state"):
+                activated.append(params[0])
+            return None
+
+        connection = SimpleNamespace(transaction=nullcontext, execute=execute)
+        calibration = SimpleNamespace(
+            status=status,
+            artifact=SimpleNamespace(calibration_id="cal_current", pipeline_fingerprint="p", corpus_fingerprint="c"),
+        )
+        monkeypatch.setattr(manager, "_connect", lambda: nullcontext(connection))
+        monkeypatch.setattr(manager, "_lock_tenant_state", lambda conn: (None, target))
+        monkeypatch.setattr(
+            manager, "_require_generation",
+            lambda *args, **kwargs: SimpleNamespace(
+                state=GenerationState.READY if operation == "promote" else GenerationState.RETIRED
+            ),
+        )
+        monkeypatch.setattr(CalibrationRepository, "resolve_within", lambda *args: calibration)
+        monkeypatch.setattr(manager, "_audit", lambda *args, **kwargs: None)
+        monkeypatch.setattr(manager, "_record_stated_facts_after_activation", lambda _: 0)
+        try:
+            if operation == "promote":
+                manager.promote(target)
+            else:
+                manager.rollback(provisional_reason="test recovery")
+        except UnsafePromotion as exc:
+            return activated, str(exc)
+        return activated, ""
+
+    return transition
+
+
+def _write_transition_manifest(root: Path, layout: str, calibration_id: str) -> None:
+    import json
+
+    from recall.atomic_rescue import ATOMIC_RESCUE_SCHEMA_VERSION
+
+    directory = root / ("gen_target" if layout == "legacy" else "gen_target.cal_current")
+    directory.mkdir(parents=True)
+    (directory / "manifest.json").write_text(
+        json.dumps({
+            "schema_version": ATOMIC_RESCUE_SCHEMA_VERSION,
+            "generation_id": "gen_target",
+            "calibration_id": calibration_id,
+            "pipeline_fingerprint": "p",
+            "corpus_fingerprint": "c",
+        }),
+        encoding="utf-8",
+    )
+
+
+@pytest.mark.parametrize("operation", ["promote", "rollback"])
+@pytest.mark.parametrize("layout", ["legacy", "keyed"])
+def test_a_direct_transition_checks_rescue_manifest_binding(direct_transition, tmp_path: Path, operation, layout):
+    """Red proof: red_proofs.toml#transition-accepts-a-mismatched-rescue-manifest."""
+    _write_transition_manifest(tmp_path, layout, "cal_previous")
+
+    activated, refusal = direct_transition(operation)
+
+    assert activated == []
+    assert "current calibration" in refusal
+
+
+@pytest.mark.parametrize("operation", ["promote", "rollback"])
+@pytest.mark.parametrize("layout", ["legacy", "keyed"])
+def test_a_direct_transition_accepts_its_rescue_manifest(direct_transition, tmp_path: Path, operation, layout):
+    """Red proof: red_proofs.toml#transition-ignores-a-matching-rescue-manifest."""
+    _write_transition_manifest(tmp_path, layout, "cal_current")
+
+    assert direct_transition(operation) == (["gen_target"], "")
+
+
+def test_a_direct_transition_refuses_unreadable_rescue_manifest(direct_transition, tmp_path: Path):
+    """Red proof: red_proofs.toml#transition-accepts-an-unreadable-rescue-manifest."""
+    _write_transition_manifest(tmp_path, "keyed", "cal_current")
+    (tmp_path / "gen_target.cal_current" / "manifest.json").write_text("{", encoding="utf-8")
+
+    activated, refusal = direct_transition("promote")
+
+    assert activated == []
+    assert "manifest is unreadable" in refusal
+
+
+def test_a_direct_transition_refuses_relative_rescue_root(direct_transition, tmp_path: Path, monkeypatch):
+    """Red proof: red_proofs.toml#transition-accepts-a-relative-rescue-root."""
+    monkeypatch.chdir(tmp_path)
+    root = Path("rescue")
+    _write_transition_manifest(root, "keyed", "cal_current")
+
+    activated, refusal = direct_transition("promote", root=root)
+
+    assert activated == []
+    assert "absolute path" in refusal
+
+
+def test_a_direct_transition_does_not_disclose_the_rescue_path(direct_transition, tmp_path: Path):
+    """Red proof: red_proofs.toml#transition-discloses-the-rescue-path."""
+    activated, refusal = direct_transition("promote")
+
+    assert activated == []
+    assert "is missing" in refusal and str(tmp_path) not in refusal
+
+
+def test_provisional_rollback_survives_active_rescue(direct_transition):
+    """Red proof: red_proofs.toml#rescue-gates-provisional-rollback."""
+    from recall.calibration_v2 import CalibrationStatus
+
+    assert direct_transition("rollback", status=CalibrationStatus.STALE) == (["gen_target"], "")
+
+
+@pytest.mark.parametrize("operation", ["promote", "rollback"])
+def test_small_certified_transitions_do_not_need_a_rescue_artifact(direct_transition, operation):
+    """Red proof: red_proofs.toml#transition-gates-small-certified-corpora."""
+    assert direct_transition(operation, chunks=5) == (["gen_target"], "")
+    assert direct_transition(operation, chunks=6)[0] == []
 
 
 @requires_db

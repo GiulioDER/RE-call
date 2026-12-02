@@ -2411,3 +2411,83 @@ find = "reclaimed = _release_superseded(manager, generation.generation_id)"
 replace = "reclaimed = 0"
 tests = ["tests/test_mcp_ingest_routing.py::test_the_reclaim_call_sites_are_both_reachable"]
 recorded = "2026-12-02"
+
+[[proof]]
+id = "transition-accepts-a-mismatched-rescue-manifest"
+label = "presence alone admits a manifest bound to another calibration"
+target = "recall/generations.py"
+symbol = "GenerationManager._require_rescue_artifact"
+find = "if all(header.get(key) == value for key, value in binding.items()):"
+replace = "if True:"
+tests = ["tests/test_generation_rescue.py::test_a_direct_transition_checks_rescue_manifest_binding[legacy-promote]","tests/test_generation_rescue.py::test_a_direct_transition_checks_rescue_manifest_binding[legacy-rollback]","tests/test_generation_rescue.py::test_a_direct_transition_checks_rescue_manifest_binding[keyed-promote]","tests/test_generation_rescue.py::test_a_direct_transition_checks_rescue_manifest_binding[keyed-rollback]"]
+recorded = "2026-12-02"
+
+[[proof]]
+id = "transition-ignores-a-matching-rescue-manifest"
+label = "a matching manifest in either supported layout does not satisfy the transition guard"
+target = "recall/generations.py"
+symbol = "GenerationManager._require_rescue_artifact"
+find = "if all(header.get(key) == value for key, value in binding.items()):"
+replace = "if False:"
+tests = ["tests/test_generation_rescue.py::test_a_direct_transition_accepts_its_rescue_manifest[legacy-promote]","tests/test_generation_rescue.py::test_a_direct_transition_accepts_its_rescue_manifest[legacy-rollback]","tests/test_generation_rescue.py::test_a_direct_transition_accepts_its_rescue_manifest[keyed-promote]","tests/test_generation_rescue.py::test_a_direct_transition_accepts_its_rescue_manifest[keyed-rollback]"]
+recorded = "2026-12-02"
+
+[[proof]]
+id = "transition-accepts-a-relative-rescue-root"
+label = "a relative artifact root is accepted during certified promotion"
+target = "recall/generation_rescue.py"
+symbol = "active_rescue_root"
+find = "if root is not None and not root.is_absolute():"
+replace = "if False:"
+tests = ["tests/test_generation_rescue.py::test_a_direct_transition_refuses_relative_rescue_root"]
+recorded = "2026-12-02"
+
+[[proof]]
+id = "transition-discloses-the-rescue-path"
+label = "the refusal exposes the host's resolved manifest path"
+target = "recall/generations.py"
+symbol = "GenerationManager._require_rescue_artifact"
+find = "its artifact is missing or does not match the current calibration"
+replace = "its artifact {manifest} is missing or does not match the current calibration"
+tests = ["tests/test_generation_rescue.py::test_a_direct_transition_does_not_disclose_the_rescue_path"]
+recorded = "2026-12-02"
+
+[[proof]]
+id = "rescue-gates-provisional-rollback"
+label = "an uncertified target is refused during incident recovery"
+target = "recall/generations.py"
+symbol = "GenerationManager.rollback"
+find = "if self.certification_required and status == \"certified\":"
+replace = "if self.certification_required:"
+tests = ["tests/test_generation_rescue.py::test_provisional_rollback_survives_active_rescue"]
+recorded = "2026-12-02"
+
+[[proof]]
+id = "wizard-promotion-inherits-the-rescue-policy"
+label = "wizard promotion inherits an ambient policy different from server registration"
+target = "recall/wizard/headless.py"
+symbol = "_rescue_env"
+find = "        WHEN_MISSING_ENV: atomic_rescue_when_missing(atomic_env),\n"
+replace = ""
+tests = ["tests/test_generation_rescue.py::test_the_wizard_uses_the_registered_rescue_policy_for_promotion"]
+recorded = "2026-12-02"
+
+[[proof]]
+id = "transition-gates-small-certified-corpora"
+label = "certified targets with five chunks require a rescue artifact that serving never reads"
+target = "recall/generations.py"
+symbol = "GenerationManager._require_rescue_artifact"
+find = "if inventory is not None and inventory[0] <= RESCUE_PROTECTED_TOP:"
+replace = "if False:"
+tests = ["tests/test_generation_rescue.py::test_small_certified_transitions_do_not_need_a_rescue_artifact[promote]","tests/test_generation_rescue.py::test_small_certified_transitions_do_not_need_a_rescue_artifact[rollback]"]
+recorded = "2026-12-02"
+
+[[proof]]
+id = "transition-accepts-an-unreadable-rescue-manifest"
+label = "the transition accepts a manifest that cannot be parsed"
+target = "recall/generations.py"
+symbol = "GenerationManager._require_rescue_artifact"
+find = "header = read_atomic_rescue_manifest(manifest)"
+replace = "return"
+tests = ["tests/test_generation_rescue.py::test_a_direct_transition_refuses_unreadable_rescue_manifest"]
+recorded = "2026-12-02"

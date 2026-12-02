@@ -891,9 +891,15 @@ def _rescue_env(atomic_env: Mapping[str, str]) -> dict[str, str]:
     """The environment a generation's atomic rescue and compiled graph are built under: the
     settings its server gets. The rescue mode is this run's alone, so one this process carries
     cannot turn on a rescue that `atomic_env` left off, which would refuse for want of a root."""
-    from recall.lite.atomic import MODE_ENV
+    from recall.atomic_rescue import atomic_rescue_when_missing
+    from recall.lite.atomic import MODE_ENV, WHEN_MISSING_ENV
 
-    return {**_rescue_base_env(), **atomic_env, MODE_ENV: atomic_env.get(MODE_ENV, "off")}
+    return {
+        **_rescue_base_env(),
+        **atomic_env,
+        MODE_ENV: atomic_env.get(MODE_ENV, "off"),
+        WHEN_MISSING_ENV: atomic_rescue_when_missing(atomic_env),
+    }
 
 
 def _rescue_base_env() -> dict[str, str]:
@@ -1519,11 +1525,12 @@ def _with_rescue(
     on all of them, so a forget through any server erases what the rescue keeps. Pin the missing
     policy even outside the desktop stack so the launcher cannot inherit a different setting.
     """
+    from recall.atomic_rescue import atomic_rescue_when_missing
     from recall.lite.atomic import MODE_ENV, ROOT_ENV, WHEN_MISSING_ENV
 
     built = {outcome.tenant for outcome in outcomes if outcome.atomic}
-    skip = atomic_env.get(WHEN_MISSING_ENV, "refuse").lower() == "skip"
-    if skip:
+    when_missing = atomic_rescue_when_missing(atomic_env)
+    if when_missing == "skip":
         # A missing artifact no longer refuses, so only a tenant with no generation (the memory
         # tenant) is pinned off: active with no generation identity raises before any artifact.
         built = {outcome.tenant for outcome in outcomes}
@@ -1533,7 +1540,7 @@ def _with_rescue(
         block.env[MODE_ENV] = "off" if active and block.tenant not in built else configured
         if ROOT_ENV in atomic_env:
             block.env[ROOT_ENV] = atomic_env[ROOT_ENV]
-        block.env[WHEN_MISSING_ENV] = atomic_env.get(WHEN_MISSING_ENV, "refuse")
+        block.env[WHEN_MISSING_ENV] = when_missing
 
 
 def _cli_rescue_env(blocks: tuple[ServerBlock, ...]) -> dict[str, str]:
