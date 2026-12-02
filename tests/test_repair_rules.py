@@ -9,7 +9,7 @@ from types import SimpleNamespace
 
 from recall.types import Chunk, Provenance, StalenessReport, TrustedHit, TrustedResult, Validity
 from recall_mcp import retrieval
-from recall_mcp.repair_rules import select_repair_rule
+from recall_mcp.repair_rules import repair_rule_shadow_warnings, select_repair_rule
 
 
 _QUERY = "Fix export manifest ordering"
@@ -73,6 +73,18 @@ def test_rule_marker_scan_stays_linear_after_a_padded_sentence_end() -> None:
     assert status == "selected"
     assert reference is not None
     assert current.chunk.text[reference.start:reference.end] == _RULE
+
+
+def test_startup_names_an_unserved_shadow_tenant() -> None:
+    """Red proof in red_proofs.toml#repair-rule-startup-misses-unserved-tenant."""
+    env = {"RECALL_REPAIR_RULES": "shadow", "RECALL_REPAIR_RULES_TENANT": "Test-Tenant"}
+    assert repair_rule_shadow_warnings(env, ("test-tenant",)) == [
+        "RECALL_REPAIR_RULES_TENANT names 'Test-Tenant', which this server does not serve, "
+        "so repair rule shadow selection never runs"
+    ]
+    served = env | {"RECALL_REPAIR_RULES_TENANT": "test-tenant"}
+    assert repair_rule_shadow_warnings(served, ("test-tenant",)) == []
+    assert repair_rule_shadow_warnings({"RECALL_REPAIR_RULES": "off"}, ()) == []
 
 
 def test_search_observes_prepacking_rule_without_changing_client_evidence(monkeypatch, caplog) -> None:
