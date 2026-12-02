@@ -801,10 +801,10 @@ def _forget_memory_unlocked(
             "folders under its root; delete them there, which costs only a rebuild."
         )
     if chunks_removed:
-        for names, recorded in ((unreachable_names, True), (unchecked_names, False)):
-            if not names:
+        for root_names, recorded in ((unreachable_names, True), (unchecked_names, False)):
+            if not root_names:
                 continue
-            where = ", ".join(names) if name_rescue_roots else f"{len(names)} root(s) the server log names"
+            where = ", ".join(root_names) if name_rescue_roots else f"{len(root_names)} root(s) the server log names"
             if recorded:
                 message += f" NOTE: an atomic rescue may have been built under {where}, which this process cannot reach. "
             else:
