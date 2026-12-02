@@ -63,7 +63,50 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version
   8,000-token evidence budget. It presents selected turns in retrieval order and falls back to
   the same packing rule in original rank order if the provider is unavailable.
 
+### Changed
+
+* `recall_search` and `recall_evidence` call the same retrieval pipeline. Each request runs it with
+  the tool's settings for routing, related expansion, compact packing and response-time judging.
+  Their response schemas are unchanged. Python callers can pass `retrieve` to
+  `recall_mcp.retrieval.search_memory` or `evidence_memory` to replace the built-in retriever.
+  The previous callable hooks were removed.
+
+* `recall/generation_lifecycle.py` centralizes generation states, input state guards and the
+  retention rules for garbage collection and atomic rescue pruning. The SQL writes apply the
+  transitions described in `docs/GENERATIONS.md`, which now includes rollback and abandon.
+  `GenerationState` is importable from `recall/generation_lifecycle`, `recall` and `recall.lineage`.
+  The lifecycle tests compare declared destinations with the SQL in each original method body,
+  including during mutation testing.
+
+* Atomic rescue pruning updates its deletion set in place when applying collected and protected
+  generation IDs.
+
+* Promotion owns its atomic rescue precondition. Under an active rescue with
+  `RECALL_ATOMIC_RESCUE_WHEN_MISSING=refuse`, a certified `GenerationManager.promote` or `rollback`
+  refuses a generation whose artifact is missing, checked inside the promotion transaction, so
+  code that promotes directly can no longer make a generation serve that refuses every unscoped
+  search. `recall generation promote` and `rollback`, the wizard and an MCP upload now make one
+  call, `recall.generation_promotion`, which builds the compiled graph and the artifact before the
+  transaction. A development-mode promotion now builds the artifact only for a generation with a
+  certified calibration: from the CLI, one without is promoted instead of refused, and a
+  development upload of one with a certified calibration now builds it. The transaction verifies
+  the manifest's binding without loading vectors. Direct provisional rollback and certified
+  corpora of at most five chunks retain their existing recovery and serving behavior. The wizard
+  uses the same missing artifact policy for promotion and server registration. Certified transitions
+  reuse their calibration resolution, and development preparation skips the rescue calibration lookup
+  when the tenant's rescue is off.
+
 ### Fixed
+
+* The Python retrieval helpers honor an explicit `retrieve` callable even if it evaluates to
+  false. Evidence requests reject an invalid query-aware setting before starting retrieval.
+
+* Garbage collection and atomic rescue pruning rank retirements by absolute time across daylight
+  saving time changes.
+
+* On Lite stores, `recall index` prints calibration and stated-facts results before building the
+  atomic rescue artifact, so those results are visible if the build is interrupted. An unchanged
+  refresh resolves the rescue root once, and forced refreshes skip the preflight state read.
 
 * The general knowledge hook's hourly state cleanup runs once per hour on Windows too. Its
   throttle compared `time.time()` with the stamp file's mtime, which with Python 3.12 on Windows
@@ -269,6 +312,10 @@ memo surface on PostgreSQL.
 
 ### Changed
 
+* For Lite stores, `recall lite refresh`, `recall setup`, `recall index` and `recall_index` share
+  calibration, stated-facts reconciliation and atomic rescue upkeep through `recall.lite.upkeep`.
+  Refresh also checks and rebuilds the semantic graph as needed. CLI indexing and refresh can ask
+  upkeep to save the embedder spec. Setup saves its embedder spec after its refresh succeeds.
 * `query_support` gains `method` and `model` and the statuses `stated`, `not_stated`, `failed`
   and `unparsed`. With the answerability judge off it is `not_checked` with `method` and `model`
   null, as before. A judged verdict is kept only on the exact passages it judged: a result or

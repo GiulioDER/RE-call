@@ -53,12 +53,25 @@ one.
 
 ## Lifecycle
 
-The enforced lifecycle is:
+The lifecycle states and step declarations live in `recall/generation_lifecycle.py`.
+`tests/test_generation_lifecycle.py` compares the state pairs below with those declarations and
+checks the declared destinations against the production SQL writes.
+`recall/generations.py` uses the step guards to check input states and applies the transitions in SQL.
 
 ```text
-building -> validating -> ready -> active -> retired
-                  \-> failed
+building   -> validating   build (the chunks are written)
+validating -> ready        validate
+building   -> failed       fail
+validating -> failed       fail
+failed     -> failed       fail again (the newer reason replaces the older)
+ready      -> failed       abandon (refused for the active or previous generation)
+ready      -> active       promote, or rollback to a previous generation left ready
+active     -> retired      promote (the generation it replaces)
+retired    -> active       rollback (to the previous generation)
+active     -> ready        rollback (the generation it replaces)
 ```
+
+A `legacy_unverified` generation, registered by migration 0008 for a v0.8 table, takes no step.
 
 Build, validate, and inspect with:
 
@@ -102,8 +115,9 @@ instead of refusing (`docs/UNCALIBRATED_FIRST_RUN_DESIGN.md`, section 6):
 recall --tenant acme generation rollback
 ```
 
-The one exception is an active atomic rescue: rollback then builds the target's artifact first and
-refuses when it cannot, since the target would refuse every unscoped search without one
+With an active atomic rescue, the CLI prepares the rollback target's artifact and refuses if the
+build fails. A direct Python rollback can still restore a provisional target. For a certified
+target that needs rescue to serve, the transaction checks the artifact under the refuse policy
 ([below](#atomic-rescue)).
 
 Strict refusal at **read** time has landed too: under the default strict policy, a search against
@@ -120,11 +134,18 @@ artifact built before 2026-11-17, `<generation_id>/manifest.json`) and refuses w
 was built for another calibration, unless `RECALL_ATOMIC_RESCUE_WHEN_MISSING=skip` (a desktop install,
 [WIZARD.md](WIZARD.md#atomic-rescue)) lets it answer without the rescue. A certified generation
 with five or fewer chunks has no sixth candidate and serves ordinary trusted results without an
-artifact. With the rescue active, `recall generation promote` and
-`recall generation rollback` build the target generation's artifact first, and refuse, saying how
-to turn the rescue off, when they cannot: the generation needs a published certified calibration,
-and the embedder must be the one that built it. A certified upload through an MCP server does the
-same and fails instead of activating; a development-mode upload promotes without building one. Publishing a calibration (`recall calibration calibrate --publish`,
+artifact. Every promotion and rollback (`recall generation promote` and `rollback`, the wizard, an
+upload through an MCP server) goes through `recall.generation_promotion`, which builds the target
+generation's artifact first when the rescue is active and the generation has a published certified
+calibration, and refuses when it cannot: the CLI says how to turn the rescue off, and an upload
+fails instead of activating. The embedder must be the one that built the generation. A
+development-mode promotion of a generation without a certified calibration builds no artifact.
+When rescue is inactive for the tenant, development preparation skips the rescue calibration lookup.
+Under `RECALL_ATOMIC_RESCUE_WHEN_MISSING=refuse`, the transaction requires an absolute artifact
+root and a manifest matching the generation and calibration when the certified target has more
+than five chunks. The rescue check uses the calibration already resolved by the transaction.
+This applies to direct calls to `GenerationManager.promote` and `rollback`.
+Publishing a calibration (`recall calibration calibrate --publish`,
 `carry-forward --publish`, `auto` unless `--no-publish`, the MCP publish tool) rebuilds the artifact for it,
 since the artifact names its calibration; a rebuild that fails is reported with the command that
 retries it, and the publication stands. The mode is read from the environment of the process doing
@@ -163,6 +184,9 @@ retention only through an explicit administrative command:
 ```bash
 recall --tenant acme generation gc --retention-days 7 --retain-previous 2
 ```
+
+The `--retain-previous` order is by absolute retirement time, falling back to creation time
+when no retirement time is recorded.
 
 To keep one generation past both limits, for an experiment pinned to it, hold it. A held
 generation is never collected and takes none of the `--retain-previous` places; the hold is an

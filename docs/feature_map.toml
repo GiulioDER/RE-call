@@ -241,9 +241,10 @@ verify = ".claude/skills/verify-recall/references/features/generations.md"
 scripts = ["recall-enterprise"]
 cli = ["generation"]
 modules = [
-    "recall/generations.py", "recall/generation_build.py", "recall/generation_store.py",
+    "recall/generations.py", "recall/generation_build.py", "recall/generation_lifecycle.py",
+    "recall/generation_store.py",
     "recall/generation_types.py", "recall/control_plane.py", "recall/lineage.py", "recall/migration.py",
-    "recall/promotion.py", "recall/build_progress.py", "recall/runtime_route.py",
+    "recall/promotion.py", "recall/generation_promotion.py", "recall/build_progress.py", "recall/runtime_route.py",
     "recall/enterprise_cli.py", "recall/source_conditioning.py",
     "recall/cli_commands/generation_cmd.py", "recall_mcp/generation_admin.py",
 ]

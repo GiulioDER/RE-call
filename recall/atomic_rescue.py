@@ -19,7 +19,7 @@ import secrets
 import shutil
 import threading
 import time
-from typing import Any, Callable, Iterable, Mapping, Sequence
+from typing import Any, Callable, Iterable, Literal, Mapping, Sequence
 
 from recall.atomic_write import _flush_directory
 from recall.embeddings import Embedder, embedding_profile, embedding_profile_id
@@ -33,6 +33,24 @@ ATOMIC_RESCUE_SCHEMA_VERSION = 1
 
 class AtomicRescueArtifactError(ValueError, RecallError):
     """The configured atomic rescue artifact is absent, malformed, or stale."""
+
+
+AtomicRescueWhenMissing = Literal["refuse", "skip"]
+
+
+def atomic_rescue_when_missing(source: Mapping[str, str]) -> AtomicRescueWhenMissing:
+    """Parse `RECALL_ATOMIC_RESCUE_WHEN_MISSING`; unset means refuse, else refuse or skip.
+
+    The one parser: MCP startup validation (`recall_mcp.settings`), the search path, the startup
+    warning and the CLI's publish report all call it, so a value the server starts with is read
+    the same way everywhere and a misspelling is refused wherever it is read.
+    """
+    selected = source.get("RECALL_ATOMIC_RESCUE_WHEN_MISSING", "refuse").strip().lower()
+    if selected == "refuse":
+        return "refuse"
+    if selected == "skip":
+        return "skip"
+    raise AtomicRescueArtifactError("RECALL_ATOMIC_RESCUE_WHEN_MISSING must be refuse or skip")
 
 
 class AtomicRescueLineageError(AtomicRescueArtifactError):
@@ -322,6 +340,19 @@ def _integer(payload: Mapping[str, object], name: str, *, minimum: int = 1) -> i
     return value
 
 
+def read_atomic_rescue_manifest(path: Path) -> dict[str, object]:
+    """Read the manifest without loading the matrix or view metadata."""
+    try:
+        decoded = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+        raise AtomicRescueArtifactError("atomic rescue manifest is unreadable") from exc
+    if not isinstance(decoded, dict):
+        raise AtomicRescueArtifactError("atomic rescue manifest must be a JSON object")
+    if decoded.get("schema_version") != ATOMIC_RESCUE_SCHEMA_VERSION:
+        raise AtomicRescueArtifactError("atomic rescue manifest schema is unsupported")
+    return decoded
+
+
 def _load_atomic_rescue_artifact(path: Path) -> AtomicRescueArtifact:
     started = time.perf_counter()
     resident_before = _resident_bytes()
@@ -340,14 +371,7 @@ def _load_atomic_rescue_artifact(path: Path) -> AtomicRescueArtifact:
             "atomic rescue requires the recall-rag[atomic] optional dependency"
         ) from exc
 
-    try:
-        decoded = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
-        raise AtomicRescueArtifactError("atomic rescue manifest is unreadable") from exc
-    if not isinstance(decoded, dict):
-        raise AtomicRescueArtifactError("atomic rescue manifest must be a JSON object")
-    if decoded.get("schema_version") != ATOMIC_RESCUE_SCHEMA_VERSION:
-        raise AtomicRescueArtifactError("atomic rescue manifest schema is unsupported")
+    decoded = read_atomic_rescue_manifest(path)
     # Every manifest scalar is checked before the matrix is hashed: a refused artifact is never
     # cached, so a late refusal would cost every query the whole cold load.
     manifest_strings = {
@@ -1255,8 +1279,10 @@ __all__ = [
     "AtomicRescueSelection",
     "AtomicRescueSelectionError",
     "AtomicRescueView",
+    "AtomicRescueWhenMissing",
     "GatedAtomicRescueSelection",
     "artifact_names_any",
+    "atomic_rescue_when_missing",
     "clear_atomic_rescue_artifact_cache",
     "evict_atomic_rescue_artifacts",
     "atomic_rescue_expectation_parity",
@@ -1268,6 +1294,7 @@ __all__ = [
     "load_atomic_rescue_artifact",
     "place_atomic_selection_dense",
     "place_atomic_selection_fused",
+    "read_atomic_rescue_manifest",
     "remove_artifact_directories",
     "require_atomic_dependency",
     "rescue_parents",

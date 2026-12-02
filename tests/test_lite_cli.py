@@ -17,10 +17,13 @@ Red proof, 2026-10-07, each failing in its intended assertion (JUnit XML), then 
 
 from __future__ import annotations
 
+from contextlib import suppress
+from io import StringIO
 from pathlib import Path
 
 import pytest
 
+from recall.cli import main as cli_main
 from recall.lite import LiteStore
 from tests.lite_cli_support import _offline, run_cli  # noqa: F401  # _offline: autouse fixture
 from tests.test_lite_calibration import _write_memos
@@ -66,6 +69,87 @@ def test_indexing_a_lite_store_calibrates_it(tmp_path: Path) -> None:
     assert "calibration: " in out, f"indexing did not calibrate: {out}"
     with LiteStore(tmp_path / "store" / "memory.db", dim=64) as store:
         assert store.latest_calibration_json() is not None, "indexing did not calibrate"
+
+
+def test_lite_index_reports_progress_before_an_interrupted_rescue(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """red_proofs.toml#lite-index-progress-before-rescue"""
+    from recall.lite import atomic
+
+    before_rescue = ""
+
+    def interrupt_rescue(*args: object, **kwargs: object) -> None:
+        nonlocal before_rescue
+        before_rescue = capsys.readouterr().out
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(atomic, "ensure_rescue_artifact", interrupt_rescue)
+    folder = _memos(tmp_path / "mem", _MEMOS)
+
+    with pytest.raises(KeyboardInterrupt):
+        cli_main(["--embedder", "hashing", "--dsn", _dsn(tmp_path), "index", str(folder)])
+
+    assert "calibration: " in before_rescue and "stated facts " in before_rescue, before_rescue
+
+
+def test_lite_index_does_not_force_a_stdout_flush_before_rescue(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """red_proofs.toml#lite-index-preserves-stdout-buffering"""
+    from recall.lite import atomic
+
+    flushed = False
+
+    class ClosedReader(StringIO):
+        def flush(self) -> None:
+            nonlocal flushed
+            flushed = True
+            raise BrokenPipeError("the pipe reader has exited")
+
+    rescue_started = False
+
+    def rescue(*args: object, **kwargs: object) -> None:
+        nonlocal rescue_started
+        rescue_started = True
+
+    monkeypatch.setattr(atomic, "ensure_rescue_artifact", rescue)
+    folder = _memos(tmp_path / "mem", _MEMOS)
+
+    with monkeypatch.context() as output:
+        output.setattr("sys.stdout", ClosedReader())
+        with suppress(BrokenPipeError):
+            cli_main(["--embedder", "hashing", "--dsn", _dsn(tmp_path), "index", str(folder)])
+
+    assert rescue_started, "an explicit stdout flush stopped upkeep before rescue"
+    assert not flushed, "Lite index forced a flush on buffered stdout"
+
+
+def test_lite_index_finishes_upkeep_before_raising_a_stdout_write_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """red_proofs.toml#lite-index-finishes-upkeep-after-stdout-error"""
+    from recall.lite import atomic
+
+    error = BrokenPipeError("the pipe reader has exited")
+
+    class ClosedReader(StringIO):
+        def write(self, text: str) -> int:
+            if text.startswith("calibration: "):
+                raise error
+            return super().write(text)
+
+    rescue_started: list[bool] = []
+    monkeypatch.setattr(atomic, "ensure_rescue_artifact", lambda *args, **kwargs: rescue_started.append(True))
+    folder = _memos(tmp_path / "mem", _MEMOS)
+
+    with monkeypatch.context() as output:
+        output.setattr("sys.stdout", ClosedReader())
+        with pytest.raises(BrokenPipeError) as caught:
+            cli_main(["--embedder", "hashing", "--dsn", _dsn(tmp_path), "index", str(folder)])
+
+    assert rescue_started, "a stdout write error stopped upkeep before rescue"
+    assert caught.value is error
 
 
 def test_the_generation_route_is_refused_on_a_lite_dsn(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

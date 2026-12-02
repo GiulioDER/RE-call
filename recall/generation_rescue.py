@@ -7,11 +7,12 @@ before artifacts were keyed by calibration at `<generation_id>/` (`artifact_mani
 unless its lineage is the serving one, and refuses the search when it is missing. So in active mode
 a generation must have its artifact before it serves. Under RECALL_ATOMIC_RESCUE_WHEN_MISSING=skip
 (a desktop install) a missing artifact makes the search answer without the rescue instead, and the
-host server builds it (`recall_mcp.rescue_builder`). `ensure_for_promotion` is called before every certified
-promotion in this package (the wizard, `recall generation promote` and `rollback`, a certified
-desktop upload; a development-mode upload promotes without one) and raises when it cannot build,
-which refuses the promotion; `recall generation rescue` builds one by hand, which a recalibrated
-generation needs, since an artifact names the calibration it serves beside.
+host server builds it (`recall_mcp.rescue_builder`). `recall.generation_promotion` calls
+`ensure_for_promotion` before every promotion and rollback that can have an artifact, and it raises
+when it cannot build, which refuses the promotion; under `refuse` a certified promotion of a
+generation without its artifact is refused by `GenerationManager.promote` itself. `recall generation
+rescue` builds one by hand, which a recalibrated generation needs, since an artifact names the
+calibration it serves beside.
 
 The artifact is assembled as a lite store's is (`recall.lite.atomic`): the micro views of each chunk
 text are embedded once and kept in `<root>/micro-views.sqlite` (`recall.atomic_view_store`), keyed
@@ -27,7 +28,6 @@ import os
 import re
 import shutil
 from contextlib import contextmanager, nullcontext
-from datetime import UTC, datetime
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -43,6 +43,7 @@ from recall.atomic_rescue import (
     resolve_atomic_rescue_manifest,
     write_atomic_rescue_artifact,
 )
+from recall.generation_lifecycle import rescue_prunable
 from recall.lite.atomic import ROOT_ENV, VIEW_STORE_NAME, WHEN_MISSING_ENV, artifact_root, configured_root, rescue_active
 from recall.lite.writer_lock import try_lock, unlock
 from recall.observability import get_logger
@@ -54,13 +55,13 @@ if TYPE_CHECKING:
 _log = get_logger("generation_rescue")
 
 __all__ = [
-    "after_publish", "artifact_manifest", "artifact_serves", "build_artifact", "build_backoff", "build_lock",
+    "active_rescue_root", "after_publish", "artifact_manifest", "artifact_serves", "build_artifact", "build_backoff", "build_lock",
     "ensure_for_promotion", "erase_forgotten", "forget_roots", "generation_artifact_dirs", "prune_superseded",
     "remove_artifacts", "set_build_backoff",
 ]
 
 
-def _active_root(tenant: str, env: Mapping[str, str] | None) -> Path | None:
+def active_rescue_root(tenant: str, env: Mapping[str, str] | None) -> Path | None:
     """The artifact root when the rescue is active for `tenant`, else None; refuses a relative one,
     and an active rescue with no root, under which the promoted generation would refuse every
     unscoped search (CCA DOC-007)."""
@@ -73,7 +74,7 @@ def _active_root(tenant: str, env: Mapping[str, str] | None) -> Path | None:
     if root is not None and not root.is_absolute():
         # Each process resolves it against its own working directory, so the build and the server
         # would write and read different roots.
-        raise AtomicRescueArtifactError(f"{ROOT_ENV} must be an absolute path, not {str(root)!r}")
+        raise AtomicRescueArtifactError(f"{ROOT_ENV} must be an absolute path")
     return root
 
 
@@ -96,15 +97,15 @@ def ensure_for_promotion(
     """
     from recall.compiled_graph.service import ensure_for_generation
 
-    # The CLI promotion and rollback, the wizard and desktop uploads pass here (an upload without
-    # required certification calls `ensure_for_generation` itself), so the compiled graph is built
-    # before the generation serves, whether or not the rescue is on.
+    # Every promotion that can have an artifact passes here (`recall.generation_promotion`; one
+    # that cannot calls `ensure_for_generation` itself), so the compiled graph is built before the
+    # generation serves, whether or not the rescue is on.
     compiled = ensure_for_generation(
         dsn, tenant, generation_id, make_embedder, os.environ if env is None else env
     )
     if compiled:
         _log.info(compiled)
-    root = _active_root(tenant, env)
+    root = active_rescue_root(tenant, env)
     if root is None:
         return None
     return build_artifact(dsn, tenant, generation_id, make_embedder(), root)
@@ -640,19 +641,10 @@ def prune_superseded(dsn: str, tenant: str, root: Path) -> int:
     Only this tenant's generation ids are considered, though tenants share a root.
     """
     from recall.generations import GenerationManager
-    from recall.lineage import GenerationState
 
     manager = GenerationManager(dsn, tenant, actor="recall-atomic-rescue")
     records, protected, collected = manager.rescue_prune_snapshot()
-    retired = sorted(
-        (record for record in records if record.state is GenerationState.RETIRED),
-        key=lambda record: record.retired_at or datetime.min.replace(tzinfo=UTC),
-    )
-    doomed = {record.generation_id for record in retired[:-1]}
-    doomed |= {record.generation_id for record in records if record.state is GenerationState.FAILED}
-    doomed |= collected
-    # Only a ready generation or the previous pointer can be made active after this snapshot.
-    doomed -= protected
+    doomed = rescue_prunable(records, protected=protected, collected=collected)
     if not doomed or not root.is_dir():
         return 0
     generations = {record.generation_id for record in records} | collected | protected
