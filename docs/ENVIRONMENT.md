@@ -240,8 +240,8 @@ OPENROUTER_API_KEY=
 # RECALL_ANSWERABILITY_JUDGE_MAX_CALLS_PER_MIN=30      # ceiling on PAID judge calls, per PROCESS,
 #                                                      # in any 60 second span; over it a search
 #                                                      # reports failed. `off` removes it, never 0.
-# RECALL_ANSWERABILITY_JUDGE_MODE=annotate             # or admit; admit needs the judge on, and a
-#                                                      # server or CLI refuses it otherwise.
+# RECALL_ANSWERABILITY_JUDGE_MODE=annotate             # or admit, or gate; both need the judge on,
+#                                                      # and a server or CLI refuses them otherwise.
 # With admit, every retrieval of the MCP server (recall_search, recall_evidence, the reasoning query)
 # and of `recall search` whose top k hits include one the calibrated threshold alone refused (verdict
 # low_confidence) SENDS THOSE TOP HITS to the judge, and when it answers stated each such hit among
@@ -253,6 +253,13 @@ OPENROUTER_API_KEY=
 # (recall-lab research/preregistrations/2026-12-01-answerability-judge-code-band.md and
 # 2026-12-01-answerability-judge-code-near-miss.md): of the queries the threshold refused, it admitted
 # 51 of 66 whose gold was in the top 5, 0 of 103 off-topic and 2 of 32 in-codebase unanswerable ones.
+# With gate, the judge admits as with admit and ALSO reads top hits the threshold passed (verdict ok),
+# so it SENDS THE TOP HITS of every trusted retrieval with an ok or low_confidence top hit. When it
+# answers not_stated, each ok hit among them becomes not_stated, and a result left with no ok hit
+# abstains with the judge's reason; failed and unparsed withhold nothing. Measured 2026-12-01 on one
+# code tenant (recall-lab research/preregistrations/2026-12-01-veto-loss-blind-audit.md): of 86
+# in-codebase unanswerable queries the stock gate answered, the judge said not stated on 79; of 105
+# gold queries answered with a gold hit it said not stated on 13, all 13 unstated on blind audit.
 #
 # Optional answer provider for `recall_reasoning_query`. Disabled unless
 # RECALL_REASONING_ANSWER_ENABLED=1; with it unset the tool abstains with
@@ -564,6 +571,9 @@ RECALL_MULTIMODAL_OBJECT_ROOT=
 # fast    = 20 candidates/leg, no reranker,       returns 5,   250 ms budget, 8 concurrent + 32 queued
 # quality = 20 candidates/leg, pinned reranker,   returns 5,  1500 ms budget, 2 concurrent +  8 queued
 # code    = 20 candidates/leg, CoREB code rerank, returns 5, 10000 ms budget, 1 concurrent  +  2 queued
+#
+# Set RECALL_REPAIR_RULES=shadow and RECALL_REPAIR_RULES_TENANT to one tenant to observe
+# repair rules before evidence packing. The default RECALL_REPAIR_RULES=off disables it.
 #
 # Search evidence (RECALL_SEARCH_EVIDENCE, default on). recall_search carries `evidence`: the
 # decision, reason code and the chunk ids of its own hits an answer may cite, built by the same
