@@ -2321,145 +2321,81 @@ tests = ["tests/test_general_knowledge_cca_regressions.py::test_cleanup_throttle
 recorded = "2026-12-01"
 
 [[proof]]
-id = "routing-mode-startup-parses-itself"
-label = "startup validation parses RECALL_ROUTING_MODE with its own lower() check instead of the search path's parser"
-target = "recall_mcp/settings.py"
-symbol = "_validate_runtime_options"
-find = '    configured_routing_mode(source)'
-replace = '    if source.get("RECALL_ROUTING_MODE", "shadow").strip().lower() not in {"shadow", "active"}: raise ValueError("RECALL_ROUTING_MODE must be shadow or active")'
+id = "upkeep-calibration-failure-runs-later-steps"
+label = "a failed calibration no longer stops the steps after it"
+target = "recall/lite/upkeep.py"
+symbol = "after_write"
+find = '''        done.failure = (CALIBRATION, exc)
+        return done'''
+replace = '''        done.failure = (CALIBRATION, exc)'''
+tests = ["tests/test_lite_upkeep.py::test_the_steps_run_in_order_and_the_first_failure_stops_the_rest[calibration]"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "upkeep-rescue-failure-runs-the-graph"
+label = "a failed rescue build no longer stops the semantic graph after it"
+target = "recall/lite/upkeep.py"
+symbol = "after_write"
+find = '''        done.failure = (ATOMIC_RESCUE, exc)
+        return done'''
+replace = '''        done.failure = (ATOMIC_RESCUE, exc)'''
+tests = ["tests/test_lite_upkeep.py::test_the_steps_run_in_order_and_the_first_failure_stops_the_rest[atomic rescue]"]
+recorded = "2026-12-01"
+
+[[proof]]
+id = "upkeep-stated-facts-before-embedder-spec"
+label = "the stated facts run before the embedder record, and again after it"
+target = "recall/lite/upkeep.py"
+symbol = "after_write"
+find = "    if record_spec is not None:"
+replace = '''    done.stated = reconcile_stated_facts(store, roots=roots, write_env=write_env)
+    if record_spec is not None:'''
 tests = [
-    "tests/test_settings_parsed_once.py::test_routing_mode_startup_and_the_search_path_agree[long-s]",
-    "tests/test_settings_parsed_once.py::test_only_the_parser_reads_the_variable[RECALL_ROUTING_MODE]",
+    "tests/test_lite_upkeep.py::test_the_steps_run_in_order_and_the_first_failure_stops_the_rest[None]",
+    "tests/test_lite_upkeep.py::test_the_steps_run_in_order_and_the_first_failure_stops_the_rest[embedder spec]",
+    "tests/test_lite_upkeep.py::test_the_steps_run_in_order_and_the_first_failure_stops_the_rest[atomic rescue]",
+    "tests/test_lite_upkeep.py::test_the_steps_run_in_order_and_the_first_failure_stops_the_rest[semantic graph]",
 ]
 recorded = "2026-12-01"
 
 [[proof]]
-id = "routing-mode-search-path-parses-itself"
-label = "the search path reads RECALL_ROUTING_MODE itself and accepts a value startup refuses"
-target = "recall_mcp/retrieval.py"
-symbol = "startup_retrieval_profile"
-find = '    selected_routing_mode = configured_routing_mode(values)'
-replace = '    selected_routing_mode = values.get("RECALL_ROUTING_MODE", "shadow").strip().casefold()'
-tests = [
-    "tests/test_settings_parsed_once.py::test_routing_mode_startup_and_the_search_path_agree[empty]",
-    "tests/test_settings_parsed_once.py::test_routing_mode_startup_and_the_search_path_agree[bogus]",
-    "tests/test_settings_parsed_once.py::test_only_the_parser_reads_the_variable[RECALL_ROUTING_MODE]",
-]
+id = "upkeep-graph-built-unasked"
+label = "the semantic graph is rebuilt for a writer that did not ask for it"
+target = "recall/lite/upkeep.py"
+symbol = "after_write"
+find = "    if not graph:"
+replace = "    if False:"
+tests = ["tests/test_lite_upkeep.py::test_without_the_graph_the_steps_stop_at_the_rescue"]
 recorded = "2026-12-01"
 
 [[proof]]
-id = "source-conditioning-startup-parses-itself"
-label = "startup validation parses RECALL_SOURCE_CONDITIONING_MODE with its own check"
-target = "recall_mcp/settings.py"
-symbol = "_validate_runtime_options"
-find = '    source_conditioning_mode(source)'
-replace = '    if source.get("RECALL_SOURCE_CONDITIONING_MODE", "off").strip().lower() not in {"off", "shadow"}: raise ValueError("RECALL_SOURCE_CONDITIONING_MODE must be off or shadow")'
-tests = [
-    "tests/test_settings_parsed_once.py::test_only_the_parser_reads_the_variable[RECALL_SOURCE_CONDITIONING_MODE]",
-]
+id = "upkeep-current-ignores-the-stated-marker"
+label = "a changed stating rule no longer makes an unchanged folder refresh"
+target = "recall/lite/upkeep.py"
+symbol = "is_current"
+find = "    if marker is None or marker != stated:"
+replace = "    if marker is None:"
+tests = ["tests/test_lite_upkeep.py::test_is_current_turns_false_for_each_item_left_stale_alone[stated facts]"]
 recorded = "2026-12-01"
 
 [[proof]]
-id = "source-conditioning-sampler-parses-itself"
-label = "the shadow sampler reads RECALL_SOURCE_CONDITIONING_MODE itself and samples on a value startup refuses"
-target = "recall_mcp/reasoning_diagnostics.py"
-symbol = "_source_conditioning_shadow_sampled"
-find = '    if source_conditioning_mode(values) == "off":'
-replace = '    if values.get("RECALL_SOURCE_CONDITIONING_MODE", "off").strip() == "off":'
-tests = [
-    "tests/test_settings_parsed_once.py::test_source_conditioning_mode_startup_and_the_shadow_sampler_agree[empty]",
-    "tests/test_settings_parsed_once.py::test_source_conditioning_mode_startup_and_the_shadow_sampler_agree[active]",
-    "tests/test_settings_parsed_once.py::test_source_conditioning_mode_startup_and_the_shadow_sampler_agree[long-s]",
-    "tests/test_settings_parsed_once.py::test_only_the_parser_reads_the_variable[RECALL_SOURCE_CONDITIONING_MODE]",
-]
+id = "upkeep-current-ignores-the-graph"
+label = "a missing semantic graph no longer makes an unchanged folder refresh"
+target = "recall/lite/upkeep.py"
+symbol = "is_current"
+find = "    if not store.graph_current():"
+replace = "    if False:"
+tests = ["tests/test_lite_upkeep.py::test_is_current_turns_false_for_each_item_left_stale_alone[semantic graph]"]
 recorded = "2026-12-01"
 
 [[proof]]
-id = "source-conditioning-engine-parses-itself"
-label = "the reasoning engine reads RECALL_SOURCE_CONDITIONING_MODE itself"
-target = "recall_mcp/reasoning_engine.py"
-symbol = "_execute_reasoning_query"
-find = '                shadow_requested = source_conditioning_mode(shadow_values) == "shadow"'
-replace = '                shadow_requested = shadow_values.get("RECALL_SOURCE_CONDITIONING_MODE", "off").strip().lower() != "off"'
-tests = [
-    "tests/test_settings_parsed_once.py::test_only_the_parser_reads_the_variable[RECALL_SOURCE_CONDITIONING_MODE]",
-]
-recorded = "2026-12-01"
-
-[[proof]]
-id = "when-missing-startup-parses-itself"
-label = "startup validation parses RECALL_ATOMIC_RESCUE_WHEN_MISSING with its own check"
-target = "recall_mcp/settings.py"
-symbol = "_validate_runtime_options"
-find = '    atomic_rescue_when_missing(source)'
-replace = '    if source.get("RECALL_ATOMIC_RESCUE_WHEN_MISSING", "refuse").strip().lower() not in {"refuse", "skip"}: raise ValueError("RECALL_ATOMIC_RESCUE_WHEN_MISSING must be refuse or skip")'
-tests = [
-    "tests/test_settings_parsed_once.py::test_only_the_parser_reads_the_variable[RECALL_ATOMIC_RESCUE_WHEN_MISSING]",
-]
-recorded = "2026-12-01"
-
-[[proof]]
-id = "when-missing-search-gate-parses-itself"
-label = "the search gate reads RECALL_ATOMIC_RESCUE_WHEN_MISSING itself"
-target = "recall/trust.py"
-symbol = "_trusted_search"
-find = '    when_missing = atomic_rescue_when_missing(environment_source)'
-replace = '    when_missing = environment_source.get("RECALL_ATOMIC_RESCUE_WHEN_MISSING", "refuse").strip().lower()'
-tests = [
-    "tests/test_settings_parsed_once.py::test_only_the_parser_reads_the_variable[RECALL_ATOMIC_RESCUE_WHEN_MISSING]",
-]
-recorded = "2026-12-01"
-
-[[proof]]
-id = "when-missing-warning-parses-itself"
-label = "the multi-tenant startup warning reads RECALL_ATOMIC_RESCUE_WHEN_MISSING itself and passes a misspelling silently"
-target = "recall_mcp/server_lifespan.py"
-symbol = "_rescue_skip_warning"
-find = 'atomic_rescue_when_missing(env) != "skip"'
-replace = 'str(env.get("RECALL_ATOMIC_RESCUE_WHEN_MISSING", "")).strip().lower() != "skip"'
-tests = [
-    "tests/test_settings_parsed_once.py::test_when_missing_startup_and_the_startup_warning_agree[empty]",
-    "tests/test_settings_parsed_once.py::test_when_missing_startup_and_the_startup_warning_agree[skp]",
-    "tests/test_settings_parsed_once.py::test_only_the_parser_reads_the_variable[RECALL_ATOMIC_RESCUE_WHEN_MISSING]",
-]
-recorded = "2026-12-01"
-
-[[proof]]
-id = "when-missing-publish-report-parses-itself"
-label = "the publish report reads a misspelled RECALL_ATOMIC_RESCUE_WHEN_MISSING as refuse"
-target = "recall/generation_rescue.py"
-symbol = "after_publish"
-find = '        skip = atomic_rescue_when_missing(values) == "skip"'
-replace = '        skip = values.get("RECALL_ATOMIC_RESCUE_WHEN_MISSING", "refuse").strip().lower() == "skip"'
-tests = [
-    "tests/test_settings_parsed_once.py::test_when_missing_startup_and_the_publish_report_agree[empty]",
-    "tests/test_settings_parsed_once.py::test_when_missing_startup_and_the_publish_report_agree[skp]",
-    "tests/test_settings_parsed_once.py::test_only_the_parser_reads_the_variable[RECALL_ATOMIC_RESCUE_WHEN_MISSING]",
-]
-recorded = "2026-12-01"
-
-[[proof]]
-id = "when-missing-rescue-builder-parses-itself"
-label = "the server's rescue builder reads RECALL_ATOMIC_RESCUE_WHEN_MISSING itself"
-target = "recall_mcp/rescue_builder.py"
-symbol = "RescueBuilder.from_env"
-find = 'atomic_rescue_when_missing(tenant_retrieval_environment(env, store.tenant)) != "skip"'
-replace = 'tenant_retrieval_environment(env, store.tenant).get("RECALL_ATOMIC_RESCUE_WHEN_MISSING", "refuse").strip().lower() != "skip"'
-tests = [
-    "tests/test_settings_parsed_once.py::test_only_the_parser_reads_the_variable[RECALL_ATOMIC_RESCUE_WHEN_MISSING]",
-]
-recorded = "2026-12-01"
-
-[[proof]]
-id = "when-missing-wizard-parses-itself"
-label = "the setup wizard reads RECALL_ATOMIC_RESCUE_WHEN_MISSING itself when registering servers"
-target = "recall/wizard/headless.py"
-symbol = "_with_rescue"
-find = '    skip = atomic_rescue_when_missing(atomic_env) == "skip"'
-replace = '    skip = atomic_env.get(WHEN_MISSING_ENV, "refuse").lower() == "skip"'
-tests = [
-    "tests/test_settings_parsed_once.py::test_only_the_parser_reads_the_variable[RECALL_ATOMIC_RESCUE_WHEN_MISSING]",
-]
+id = "upkeep-current-ignores-the-rescue-artifact"
+label = "a missing rescue artifact no longer makes an unchanged folder refresh"
+target = "recall/lite/upkeep.py"
+symbol = "is_current"
+find = "    return root is None or artifact_in_force(store, root)"
+replace = "    return True"
+tests = ["tests/test_lite_upkeep.py::test_is_current_turns_false_for_each_item_left_stale_alone[atomic rescue]"]
 recorded = "2026-12-01"
 
 [[proof]]
@@ -2503,6 +2439,62 @@ tests = ["tests/test_answerability.py::test_a34_a_not_stated_verdict_on_passed_e
 recorded = "2026-12-02"
 
 [[proof]]
+id = "lite-refresh-resolves-rescue-root-once"
+label = "the unchanged refresh resolves its rescue root a second time"
+target = "recall/lite/refresh.py"
+symbol = "refresh"
+find = "root=rescue_root)"
+replace = "root=configured_root(store.tenant, upkeep_env))"
+tests = ["tests/test_lite_refresh.py::test_an_unchanged_folder_resolves_rescue_root_once"]
+recorded = "2026-12-02"
+
+[[proof]]
+id = "lite-setup-skips-preflight-state-read"
+label = "forced setup refresh reads state before recording its result"
+target = "recall/lite/refresh.py"
+symbol = "refresh"
+find = 'last = {} if force else (read_state(db).get("last_success") or {})'
+replace = 'last = read_state(db).get("last_success") or {}'
+tests = ["tests/test_lite_refresh.py::test_setup_reads_refresh_state_only_when_recording_the_result"]
+recorded = "2026-12-02"
+
+[[proof]]
+id = "lite-index-progress-before-rescue"
+label = "the CLI does not receive upkeep results before an interrupted rescue"
+target = "recall/cli_commands/index_search.py"
+symbol = "_cmd_index"
+find = "progress=show_progress,"
+replace = "progress=None,"
+tests = ["tests/test_lite_cli.py::test_lite_index_reports_progress_before_an_interrupted_rescue"]
+recorded = "2026-12-02"
+
+[[proof]]
+id = "lite-index-preserves-stdout-buffering"
+label = "explicit stdout flushing can stop Lite upkeep before rescue"
+target = "recall/cli_commands/index_search.py"
+symbol = "_cmd_index"
+find = '''                            print(results.stated.render())
+                        elif results.calibration is not None:
+                            calibration = results.calibration
+                            print(f"calibration: {calibration.status.value}: {calibration.reason}")'''
+replace = '''                            print(results.stated.render(), flush=True)
+                        elif results.calibration is not None:
+                            calibration = results.calibration
+                            print(f"calibration: {calibration.status.value}: {calibration.reason}", flush=True)'''
+tests = ["tests/test_lite_cli.py::test_lite_index_does_not_force_a_stdout_flush_before_rescue"]
+recorded = "2026-12-02"
+
+[[proof]]
+id = "lite-index-finishes-upkeep-after-stdout-error"
+label = "a progress write error can stop Lite upkeep before rescue"
+target = "recall/cli_commands/index_search.py"
+symbol = "_cmd_index"
+find = "progress_error = exc"
+replace = "raise"
+tests = ["tests/test_lite_cli.py::test_lite_index_finishes_upkeep_before_raising_a_stdout_write_error"]
+recorded = "2026-12-02"
+
+[[proof]]
 id = "repair-rule-includes-the-full-source-paragraph"
 label = "repair rule selection drops conditions after the first sentence"
 target = "recall_mcp/repair_rules.py"
@@ -2541,3 +2533,134 @@ find = "if not anchors and len(query_terms & _terms(text)) < 2:"
 replace = "if len(query_terms & _terms(text)) < 2:"
 tests = ["tests/test_repair_rules.py::test_source_filename_anchors_a_rule_when_the_query_omits_its_conditions"]
 recorded = "2026-12-02"
+[[proof]]
+id = "routing-mode-startup-parses-itself"
+label = "startup validation parses RECALL_ROUTING_MODE with its own lower() check instead of the search path's parser"
+target = "recall_mcp/settings.py"
+symbol = "_validate_runtime_options"
+find = '    configured_routing_mode(source)'
+replace = '    if source.get("RECALL_ROUTING_MODE", "shadow").strip().lower() not in {"shadow", "active"}: raise ValueError("RECALL_ROUTING_MODE must be shadow or active")'
+tests = [
+    "tests/test_settings_parsed_once.py::test_routing_mode_startup_and_the_search_path_agree[long-s]",
+    "tests/test_settings_parsed_once.py::test_only_the_parser_reads_the_variable[RECALL_ROUTING_MODE]",
+]
+recorded = "2026-12-01"
+[[proof]]
+id = "routing-mode-search-path-parses-itself"
+label = "the search path reads RECALL_ROUTING_MODE itself and accepts a value startup refuses"
+target = "recall_mcp/retrieval.py"
+symbol = "startup_retrieval_profile"
+find = '    selected_routing_mode = configured_routing_mode(values)'
+replace = '    selected_routing_mode = values.get("RECALL_ROUTING_MODE", "shadow").strip().casefold()'
+tests = [
+    "tests/test_settings_parsed_once.py::test_routing_mode_startup_and_the_search_path_agree[empty]",
+    "tests/test_settings_parsed_once.py::test_routing_mode_startup_and_the_search_path_agree[bogus]",
+    "tests/test_settings_parsed_once.py::test_only_the_parser_reads_the_variable[RECALL_ROUTING_MODE]",
+]
+recorded = "2026-12-01"
+[[proof]]
+id = "source-conditioning-startup-parses-itself"
+label = "startup validation parses RECALL_SOURCE_CONDITIONING_MODE with its own check"
+target = "recall_mcp/settings.py"
+symbol = "_validate_runtime_options"
+find = '    source_conditioning_mode(source)'
+replace = '    if source.get("RECALL_SOURCE_CONDITIONING_MODE", "off").strip().lower() not in {"off", "shadow"}: raise ValueError("RECALL_SOURCE_CONDITIONING_MODE must be off or shadow")'
+tests = [
+    "tests/test_settings_parsed_once.py::test_only_the_parser_reads_the_variable[RECALL_SOURCE_CONDITIONING_MODE]",
+]
+recorded = "2026-12-01"
+[[proof]]
+id = "source-conditioning-sampler-parses-itself"
+label = "the shadow sampler reads RECALL_SOURCE_CONDITIONING_MODE itself and samples on a value startup refuses"
+target = "recall_mcp/reasoning_diagnostics.py"
+symbol = "_source_conditioning_shadow_sampled"
+find = '    if source_conditioning_mode(values) == "off":'
+replace = '    if values.get("RECALL_SOURCE_CONDITIONING_MODE", "off").strip() == "off":'
+tests = [
+    "tests/test_settings_parsed_once.py::test_source_conditioning_mode_startup_and_the_shadow_sampler_agree[empty]",
+    "tests/test_settings_parsed_once.py::test_source_conditioning_mode_startup_and_the_shadow_sampler_agree[active]",
+    "tests/test_settings_parsed_once.py::test_source_conditioning_mode_startup_and_the_shadow_sampler_agree[long-s]",
+    "tests/test_settings_parsed_once.py::test_only_the_parser_reads_the_variable[RECALL_SOURCE_CONDITIONING_MODE]",
+]
+recorded = "2026-12-01"
+[[proof]]
+id = "source-conditioning-engine-parses-itself"
+label = "the reasoning engine reads RECALL_SOURCE_CONDITIONING_MODE itself"
+target = "recall_mcp/reasoning_engine.py"
+symbol = "_execute_reasoning_query"
+find = '                shadow_requested = source_conditioning_mode(shadow_values) == "shadow"'
+replace = '                shadow_requested = shadow_values.get("RECALL_SOURCE_CONDITIONING_MODE", "off").strip().lower() != "off"'
+tests = [
+    "tests/test_settings_parsed_once.py::test_only_the_parser_reads_the_variable[RECALL_SOURCE_CONDITIONING_MODE]",
+]
+recorded = "2026-12-01"
+[[proof]]
+id = "when-missing-startup-parses-itself"
+label = "startup validation parses RECALL_ATOMIC_RESCUE_WHEN_MISSING with its own check"
+target = "recall_mcp/settings.py"
+symbol = "_validate_runtime_options"
+find = '    atomic_rescue_when_missing(source)'
+replace = '    if source.get("RECALL_ATOMIC_RESCUE_WHEN_MISSING", "refuse").strip().lower() not in {"refuse", "skip"}: raise ValueError("RECALL_ATOMIC_RESCUE_WHEN_MISSING must be refuse or skip")'
+tests = [
+    "tests/test_settings_parsed_once.py::test_only_the_parser_reads_the_variable[RECALL_ATOMIC_RESCUE_WHEN_MISSING]",
+]
+recorded = "2026-12-01"
+[[proof]]
+id = "when-missing-search-gate-parses-itself"
+label = "the search gate reads RECALL_ATOMIC_RESCUE_WHEN_MISSING itself"
+target = "recall/trust.py"
+symbol = "_trusted_search"
+find = '    when_missing = atomic_rescue_when_missing(environment_source)'
+replace = '    when_missing = environment_source.get("RECALL_ATOMIC_RESCUE_WHEN_MISSING", "refuse").strip().lower()'
+tests = [
+    "tests/test_settings_parsed_once.py::test_only_the_parser_reads_the_variable[RECALL_ATOMIC_RESCUE_WHEN_MISSING]",
+]
+recorded = "2026-12-01"
+[[proof]]
+id = "when-missing-warning-parses-itself"
+label = "the multi-tenant startup warning reads RECALL_ATOMIC_RESCUE_WHEN_MISSING itself and passes a misspelling silently"
+target = "recall_mcp/server_lifespan.py"
+symbol = "_rescue_skip_warning"
+find = 'atomic_rescue_when_missing(env) != "skip"'
+replace = 'str(env.get("RECALL_ATOMIC_RESCUE_WHEN_MISSING", "")).strip().lower() != "skip"'
+tests = [
+    "tests/test_settings_parsed_once.py::test_when_missing_startup_and_the_startup_warning_agree[empty]",
+    "tests/test_settings_parsed_once.py::test_when_missing_startup_and_the_startup_warning_agree[skp]",
+    "tests/test_settings_parsed_once.py::test_only_the_parser_reads_the_variable[RECALL_ATOMIC_RESCUE_WHEN_MISSING]",
+]
+recorded = "2026-12-01"
+[[proof]]
+id = "when-missing-publish-report-parses-itself"
+label = "the publish report reads a misspelled RECALL_ATOMIC_RESCUE_WHEN_MISSING as refuse"
+target = "recall/generation_rescue.py"
+symbol = "after_publish"
+find = '        skip = atomic_rescue_when_missing(values) == "skip"'
+replace = '        skip = values.get("RECALL_ATOMIC_RESCUE_WHEN_MISSING", "refuse").strip().lower() == "skip"'
+tests = [
+    "tests/test_settings_parsed_once.py::test_when_missing_startup_and_the_publish_report_agree[empty]",
+    "tests/test_settings_parsed_once.py::test_when_missing_startup_and_the_publish_report_agree[skp]",
+    "tests/test_settings_parsed_once.py::test_only_the_parser_reads_the_variable[RECALL_ATOMIC_RESCUE_WHEN_MISSING]",
+]
+recorded = "2026-12-01"
+[[proof]]
+id = "when-missing-rescue-builder-parses-itself"
+label = "the server's rescue builder reads RECALL_ATOMIC_RESCUE_WHEN_MISSING itself"
+target = "recall_mcp/rescue_builder.py"
+symbol = "RescueBuilder.from_env"
+find = 'atomic_rescue_when_missing(tenant_retrieval_environment(env, store.tenant)) != "skip"'
+replace = 'tenant_retrieval_environment(env, store.tenant).get("RECALL_ATOMIC_RESCUE_WHEN_MISSING", "refuse").strip().lower() != "skip"'
+tests = [
+    "tests/test_settings_parsed_once.py::test_only_the_parser_reads_the_variable[RECALL_ATOMIC_RESCUE_WHEN_MISSING]",
+]
+recorded = "2026-12-01"
+[[proof]]
+id = "when-missing-wizard-parses-itself"
+label = "the setup wizard reads RECALL_ATOMIC_RESCUE_WHEN_MISSING itself when registering servers"
+target = "recall/wizard/headless.py"
+symbol = "_with_rescue"
+find = '    skip = atomic_rescue_when_missing(atomic_env) == "skip"'
+replace = '    skip = atomic_env.get(WHEN_MISSING_ENV, "refuse").lower() == "skip"'
+tests = [
+    "tests/test_settings_parsed_once.py::test_only_the_parser_reads_the_variable[RECALL_ATOMIC_RESCUE_WHEN_MISSING]",
+]
+recorded = "2026-12-01"
