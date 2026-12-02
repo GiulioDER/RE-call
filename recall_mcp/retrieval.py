@@ -696,11 +696,6 @@ def search_evidence_enabled(env: Mapping[str, str]) -> bool:
     return env.get("RECALL_SEARCH_EVIDENCE", "on").strip().lower() not in {"off", "0", "false", "no"}
 
 
-def _search_evidence_limit(effective_k: int) -> int:
-    """How many items `recall_search` cites, and so how many the answerability judge reads."""
-    return max(1, min(effective_k, MAX_SEARCH_K))
-
-
 def _packed_evidence(
     retrieval: _Retrieval,
     limit: int,
@@ -720,7 +715,7 @@ def _packed_evidence(
     )
 
 
-def _search_evidence(result: TrustedResult, effective_k: int) -> SearchEvidence:
+def _search_evidence(result: TrustedResult, limit: int) -> SearchEvidence:
     """The citable part of `recall_evidence`'s bundle, from the trusted result search already has.
 
     Same projection and same cap as the evidence tool (`build_evidence_bundle`, `max_items` bounded
@@ -729,7 +724,7 @@ def _search_evidence(result: TrustedResult, effective_k: int) -> SearchEvidence:
     and no explicit `k`, retrieves deeper into paged documents. No cards are registered here:
     that is a write, and search is read only.
     """
-    policy = EvidencePolicy(max_items=_search_evidence_limit(effective_k))
+    policy = EvidencePolicy(max_items=limit)
     bundle = build_evidence_bundle(result, policy)
     return SearchEvidence(decision=bundle.decision, reason_code=bundle.reason_code,
                           citable=[item.chunk_id for item in bundle.items])
@@ -861,7 +856,8 @@ class _Pipeline:
     """
 
     retrieval: _Retrieval
-    values: dict[str, str]
+    evidence_enabled: bool
+    query_aware: bool
     route: RoutingDecision
     active_routing: bool
     #: The one related expansion decision: the client asked for it, or active routing chose it.
@@ -920,7 +916,7 @@ def _run_pipeline(
     retrieve: Callable[..., _Retrieval] | None,
     *,
     max_items: int | None,
-    evidence: bool,
+    evidence_tool: bool,
 ) -> _Pipeline:
     """Run the steps both tools share, so neither can skip one or decide it differently.
 
@@ -930,15 +926,17 @@ def _run_pipeline(
     retrieves `DEFAULT_EVIDENCE_K`, and under `RECALL_PAGED_EVIDENCE=on` the profile's paged depth
     when the results come from paged documents (`recall.paged_evidence`).
 
-    `evidence` is False only for a search whose response cites nothing (`RECALL_SEARCH_EVIDENCE`
-    off): then nothing is packed and no judge is sent the passages.
+    Search evidence settings control compact packing and response-time judging for search.
+    Base retrieval can consult the judge independently according to the answerability judge mode.
     """
     values = dict(runtime_environment() if env is None else env)
     paged = k is None and paged_evidence_enabled(values)
+    query_aware = evidence_tool and query_aware_evidence_enabled(values)
+    evidence = evidence_tool or search_evidence_enabled(values)
     # The keyword is passed only when it is on, so a supplied `retrieve` sees exactly the call it
     # saw before this switch existed. Paged depth is single tenant: `recall_evidence` turns
     # federation off, and the federation adapter would drop it.
-    run_retrieval: Callable[..., _Retrieval] = retrieve or _retrieve_trusted
+    run_retrieval: Callable[..., _Retrieval] = _retrieve_trusted if retrieve is None else retrieve
     retrieval = run_retrieval(
         store,
         embedder,
@@ -995,14 +993,13 @@ def _run_pipeline(
         )
     return _Pipeline(
         retrieval=retrieval,
-        values=values,
+        evidence_enabled=evidence,
+        query_aware=query_aware,
         route=route,
         active_routing=active_routing,
         expand_related=expand_related,
         assembly_started=assembly_started,
         limit=limit,
-        # The verdict describes the passages the response cites; a search that cites none sends
-        # nothing. A bad judge setting is still refused at startup (`settings.py`).
         judge=resolve_answerability_judge(values) if evidence else None,
         read_related=read_related,
         related=related,
@@ -1050,12 +1047,12 @@ def search_memory(
     `retrieve` runs the retrieval in place of `_retrieve_trusted`, with its arguments; the server
     passes the federation adapter's.
     """
-    evidence_enabled = search_evidence_enabled(runtime_environment() if env is None else env)
     run = _run_pipeline(
         store, embedder, query, source, k, calibration, policy, include_related,
         related_relation, related_max_items, security_policy, access_context, env, retrieve,
-        max_items=None, evidence=evidence_enabled,
+        max_items=None, evidence_tool=False,
     )
+    evidence_enabled = run.evidence_enabled
     retrieval, compact, judge = run.retrieval, run.compact, run.judge
     result, timed = retrieval.result, retrieval.timed
     judge_started = time.perf_counter()
@@ -1072,7 +1069,7 @@ def search_memory(
     related_items = [_search_hit_model(hit, include_scores=False) for hit in run.related_hits]
     advice = _search_advice(result, hits, reasoning_available) + ELIGIBILITY_NOTE
     evidence = (
-        _search_evidence(result, retrieval.effective_k)
+        _search_evidence(result, run.limit)
         if evidence_enabled and compact is None else None
     )
     if compact is not None:
@@ -1191,10 +1188,10 @@ def evidence_memory(
     run = _run_pipeline(
         store, embedder, query, source, k, calibration, policy, include_related,
         related_relation, related_max_items, security_policy, access_context, env, retrieve,
-        max_items=max_items, evidence=True,
+        max_items=max_items, evidence_tool=True,
     )
     retrieval, limit, read_related = run.retrieval, run.limit, run.read_related
-    query_aware = query_aware_evidence_enabled(run.values)
+    query_aware = run.query_aware
     result = retrieval.result
     ranked_result = result
     related_result = run.related

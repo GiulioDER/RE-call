@@ -2860,3 +2860,66 @@ tests = [
     "tests/test_search_evidence.py::test_both_tools_take_the_same_related_expansion_decision[client-asked]",
 ]
 recorded = "2026-12-01"
+
+[[proof]]
+id = "explicit-falsey-retriever"
+label = "an explicitly supplied falsey callable is replaced by the built-in retriever"
+target = "recall_mcp/retrieval.py"
+symbol = "_run_pipeline"
+find = "_retrieve_trusted if retrieve is None else retrieve"
+replace = "retrieve or _retrieve_trusted"
+tests = [
+    "tests/test_search_evidence.py::test_explicit_retriever_can_be_falsey[search]",
+    "tests/test_search_evidence.py::test_explicit_retriever_can_be_falsey[evidence]",
+]
+recorded = "2026-12-02"
+
+[[proof]]
+id = "query-aware-retrieval-before-validation"
+label = "evidence retrieval is invoked before rejecting malformed query-aware configuration"
+target = "recall_mcp/retrieval.py"
+symbol = "_run_pipeline"
+find = '''    query_aware = evidence_tool and query_aware_evidence_enabled(values)
+    evidence = evidence_tool or search_evidence_enabled(values)
+    # The keyword is passed only when it is on, so a supplied `retrieve` sees exactly the call it
+    # saw before this switch existed. Paged depth is single tenant: `recall_evidence` turns
+    # federation off, and the federation adapter would drop it.
+    run_retrieval: Callable[..., _Retrieval] = _retrieve_trusted if retrieve is None else retrieve
+    retrieval = run_retrieval(
+        store,
+        embedder,
+        query,
+        source,
+        DEFAULT_EVIDENCE_K if k is None else k,
+        calibration,
+        policy,
+        security_policy,
+        access_context,
+        env,
+        **({"paged_depth": True} if paged else {}),
+        **_native_jira_request(env),
+    )'''
+replace = '''    evidence = evidence_tool or search_evidence_enabled(values)
+    # The keyword is passed only when it is on, so a supplied `retrieve` sees exactly the call it
+    # saw before this switch existed. Paged depth is single tenant: `recall_evidence` turns
+    # federation off, and the federation adapter would drop it.
+    run_retrieval: Callable[..., _Retrieval] = _retrieve_trusted if retrieve is None else retrieve
+    retrieval = run_retrieval(
+        store,
+        embedder,
+        query,
+        source,
+        DEFAULT_EVIDENCE_K if k is None else k,
+        calibration,
+        policy,
+        security_policy,
+        access_context,
+        env,
+        **({"paged_depth": True} if paged else {}),
+        **_native_jira_request(env),
+    )
+    query_aware = evidence_tool and query_aware_evidence_enabled(values)'''
+tests = [
+    "tests/test_search_evidence.py::test_invalid_query_aware_setting_refuses_before_retrieval",
+]
+recorded = "2026-12-02"

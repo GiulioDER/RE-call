@@ -28,6 +28,7 @@ from collections.abc import Callable
 from typing import Any
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from unittest.mock import MagicMock, Mock
 
 import pytest
 
@@ -118,6 +119,48 @@ def test_search_cites_exactly_what_the_evidence_tool_would() -> None:
     assert search.evidence.citable == [item.chunk_id for item in evidence.items]
     assert search.evidence.citable == ["c0", "c2"]
     assert search.advice.endswith(retrieval.SEARCH_EVIDENCE_NOTE), "the advice does not say what to cite"
+
+
+@pytest.mark.parametrize(
+    "tool", (retrieval.search_memory, retrieval.evidence_memory), ids=("search", "evidence"),
+)
+def test_explicit_retriever_can_be_falsey(
+    monkeypatch: pytest.MonkeyPatch, tool: Callable[..., object],
+) -> None:
+    """red_proofs.toml#explicit-falsey-retriever"""
+    builtin = functools.partial(
+        retrieval._retrieve_trusted,
+        reranker_builder=lambda *_a, **_k: None,
+        admission_factory=lambda _profile: contextlib.nullcontext(),
+        trusted_search_fn=_FakeSearch(["ok"]),
+    )
+    retrieve = MagicMock(wraps=builtin)
+    retrieve.__bool__.return_value = False
+    monkeypatch.setattr(retrieval, "_retrieve_trusted", builtin)
+    monkeypatch.setattr(retrieval, "register_evidence_cards", lambda *_a, **_k: None)
+
+    tool(_Store(), _Embedder(), "q", k=5, env={}, retrieve=retrieve)
+
+    retrieve.assert_called_once()
+
+
+def test_invalid_query_aware_setting_refuses_before_retrieval() -> None:
+    """red_proofs.toml#query-aware-retrieval-before-validation"""
+    retrieve = Mock(wraps=functools.partial(
+        retrieval._retrieve_trusted,
+        reranker_builder=lambda *_a, **_k: None,
+        admission_factory=lambda _profile: contextlib.nullcontext(),
+        trusted_search_fn=_FakeSearch(["ok"]),
+    ))
+    store: Any = _Store()
+    embedder: Any = _Embedder()
+
+    with pytest.raises(ValueError, match="RECALL_QUERY_AWARE_EVIDENCE must be off or on"):
+        retrieval.evidence_memory(
+            store, embedder, "q", env={"RECALL_QUERY_AWARE_EVIDENCE": "yes"}, retrieve=retrieve,
+        )
+
+    retrieve.assert_not_called()
 
 
 def test_an_abstaining_search_cites_nothing() -> None:
