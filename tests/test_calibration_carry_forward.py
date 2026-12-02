@@ -25,6 +25,7 @@ from recall.calibration_v2 import (
     CalibrationRepository,
     CalibrationStatus,
     CalibrationUncertified,
+    QuerySetChanged,
     _require_carry_forward,
     canonical_sha256,
     corpus_delta,
@@ -34,6 +35,35 @@ from recall.lineage import IndexManifestV1, ManifestObjectV1
 from recall.manifest import S3Allowlist, S3ObjectReader
 from tests.conftest import TEST_DSN, requires_db
 from tests.test_generations import _S3, _pipeline
+
+#: The provenance every carried artifact records, whichever store carried it
+#: (`recall.calibration_v2.carried_provenance`). Spelled out rather than imported, so a key dropped
+#: from the shared record fails here and in `tests/test_lite_carry_forward.py`.
+SHARED_PROVENANCE_KEYS = frozenset(
+    {
+        "parent_calibration_id",
+        "parent_generation_id",
+        "parent_corpus_fingerprint",
+        "parent_separability",
+        "inherited_threshold",
+        "inherited_scale",
+        "refit_threshold",
+        "max_corpus_delta",
+        "max_carry_forward_error",
+        "false_abstain_rate",
+        "false_confirm_rate",
+        "false_abstain_count",
+        "false_confirm_count",
+        "sources_parent",
+        "sources_child",
+        "sources_added",
+        "sources_removed",
+        "sources_modified",
+        "sources_union",
+        "corpus_delta",
+        "cumulative_corpus_delta",
+    }
+)
 
 #: Enough sources that one file changing is a small delta rather than the whole corpus. With the
 #: single-object manifest the other calibration tests use, every delta is 0.0 or 1.0 and the bound
@@ -223,6 +253,54 @@ def test_carry_forward_rebinds_a_certified_threshold_to_a_rebuilt_generation(car
     published = repository.publish(carried.calibration_id)
     assert repository.resolve(child_generation).artifact == published
     assert repository.resolve(child_generation).status == CalibrationStatus.CERTIFIED
+
+
+@requires_db
+def test_carry_forward_records_the_shared_provenance(carry_tenant) -> None:
+    """PostgreSQL records the shared provenance and nothing else: its drift policy needs no key of its own.
+
+    Red proof: `red_proofs.toml#carry-provenance-drops-parent-separability`.
+    """
+    tenant, manager = carry_tenant
+    embedder = _CarryEmbedder()
+    repository = CalibrationRepository(TEST_DSN, tenant, actor="pytest")
+    parent_generation = _ready(manager, embedder, _bodies(), "v1")
+    parent = repository.publish(
+        repository.calibrate(parent_generation, _labels(), embedder).calibration_id
+    )
+    child_generation = _ready(manager, embedder, _bodies(added=2), "v2")
+
+    provenance = dict(repository.carry_forward(child_generation, embedder).carry_forward or {})
+
+    assert set(provenance) == SHARED_PROVENANCE_KEYS, sorted(set(provenance) ^ SHARED_PROVENANCE_KEYS)
+    assert (provenance["inherited_threshold"], provenance["inherited_scale"]) == (parent.threshold, parent.scale)
+    assert provenance["parent_corpus_fingerprint"] == parent.corpus_fingerprint
+    # The first step of a chain: the chain total is this step's delta.
+    assert provenance["cumulative_corpus_delta"] == pytest.approx(provenance["corpus_delta"])
+
+
+@requires_db
+def test_carry_forward_refuses_edited_labelled_questions(carry_tenant, monkeypatch) -> None:
+    """Labels edited between the fit and the re-verification are refused before anything is scored.
+
+    Red proof: `red_proofs.toml#carry-query-set-digest-unchecked-postgres`.
+    """
+    tenant, manager = carry_tenant
+    embedder = _CarryEmbedder()
+    repository = CalibrationRepository(TEST_DSN, tenant, actor="pytest")
+    parent_generation = _ready(manager, embedder, _bodies(), "v1")
+    repository.publish(repository.calibrate(parent_generation, _labels(), embedder).calibration_id)
+    child_generation = _ready(manager, embedder, _bodies(added=2), "v2")
+    stored = CalibrationRepository._query_set_rows
+
+    def edited(self, conn, digest):
+        rows = [dict(row) for row in stored(self, conn, digest) or []]
+        rows[0]["answerable"] = not rows[0]["answerable"]
+        return rows
+
+    monkeypatch.setattr(CalibrationRepository, "_query_set_rows", edited)
+    with pytest.raises(QuerySetChanged, match="stored labelled query set no longer matches its digest"):
+        repository.carry_forward(child_generation, embedder)
 
 
 @requires_db
