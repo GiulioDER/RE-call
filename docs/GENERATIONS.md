@@ -147,10 +147,11 @@ than five chunks. The rescue check uses the calibration already resolved by the 
 This applies to direct calls to `GenerationManager.promote` and `rollback`.
 Publishing a calibration (`recall calibration calibrate --publish`,
 `carry-forward --publish`, `auto` unless `--no-publish`, the MCP publish tool) rebuilds the artifact for it,
-since the artifact names its calibration; a rebuild that fails is reported with the command that
-retries it, and the publication stands. The mode is read from the environment of the process doing
-this, so the CLI must see the same settings as the server (the wizard writes them into the
-project's `.env`). `recall wizard` does it between publish and promote ([WIZARD.md](WIZARD.md#atomic-rescue)).
+since the artifact names its calibration. If the rebuild fails, the publication stands and the
+warning includes the rebuild error and the command to retry. An invalid
+`RECALL_ATOMIC_RESCUE_WHEN_MISSING` setting also appears as a configuration error in the warning.
+The mode is read from the environment of the process doing this, so the CLI must see the same
+settings as the server (the wizard writes them into the project's `.env`). `recall wizard` does it between publish and promote ([WIZARD.md](WIZARD.md#atomic-rescue)).
 
 ```bash
 recall --tenant acme generation rescue                  # the active generation

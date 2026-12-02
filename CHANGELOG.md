@@ -138,6 +138,23 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version
   refuses startup at once with an error naming `TIKTOKEN_CACHE_DIR`; prewarm that directory as
   `docs/PRODUCTION.md` describes.
 
+* `RECALL_ROUTING_MODE`, `RECALL_SOURCE_CONDITIONING_MODE` and `RECALL_ATOMIC_RESCUE_WHEN_MISSING`
+  each have one parser, which MCP startup validation and every reader call, so a value is read the
+  same way by the server, the library, the CLI and the setup wizard. Before, each reader parsed the
+  value itself, and they disagreed:
+  - When the CLI publishes a calibration and the rescue rebuild fails, the warning includes the
+    rebuild error and retry command. If `RECALL_ATOMIC_RESCUE_WHEN_MISSING` is invalid, the warning
+    also includes the configuration error.
+  - A library caller with a bad `RECALL_ROUTING_MODE` got "routing mode must be shadow or active";
+    it now gets the server's "RECALL_ROUTING_MODE must be shadow or active". Startup now
+    case-folds the value as the search path always did.
+  - The setup wizard refuses a bad `RECALL_ATOMIC_RESCUE_WHEN_MISSING` with the server's message,
+    which no longer quotes the value.
+  - For a bad `RECALL_SOURCE_CONDITIONING_MODE` or `RECALL_ATOMIC_RESCUE_WHEN_MISSING`, the
+    dashboard's configuration report (`python -m recall_mcp.config_report`) names the refusal's
+    type as `SourceConditioningArtifactError` or
+    `AtomicRescueArtifactError` (both still `ValueError`s), the type the request path raised.
+
 ## [0.17.0] (2026-11-29)
 
 RE-call 0.17.0 brings language models into RE-call in several places. Each is off by default and

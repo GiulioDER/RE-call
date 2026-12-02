@@ -269,6 +269,25 @@ def test_under_skip_every_tenant_with_a_generation_is_active(tmp_path: Path) -> 
     assert _cli_rescue_env(blocks)["RECALL_ATOMIC_RESCUE_WHEN_MISSING"] == "skip"
 
 
+def test_wizard_writes_the_shared_rescue_policy_default(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The wizard registers the same default it uses for activation.
+    red_proofs.toml#wizard-shares-the-rescue-policy-default.
+    """
+    from recall import atomic_rescue
+    from recall.lite.atomic import MODE_ENV, WHEN_MISSING_ENV
+    from recall.wizard.headless import _with_rescue
+    from recall.wizard.pipeline import CorpusOutcome
+    from recall.wizard.wiring import ServerBlock
+
+    monkeypatch.setattr(atomic_rescue, "atomic_rescue_when_missing", lambda _env: "skip")
+    block = ServerBlock(name="docs", tenant="docs", env={}, rationale="docs")
+    outcome = CorpusOutcome(tenant="docs", generation_id="gen_1", certified=True, promoted=True)
+
+    _with_rescue((block,), [outcome], {MODE_ENV: "active"})
+
+    assert (block.env[MODE_ENV], block.env[WHEN_MISSING_ENV]) == ("active", "skip")
+
+
 def test_a_shell_mode_is_kept_and_a_mistyped_one_is_refused(tmp_path: Path, monkeypatch) -> None:
     from recall.wizard.headless import ConfigRefusal, _atomic_rescue_env
 
