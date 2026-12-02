@@ -5,7 +5,8 @@ from __future__ import annotations
 import argparse
 import functools
 import sys
-from typing import TYPE_CHECKING, get_args
+from collections.abc import Callable
+from typing import TYPE_CHECKING, TypeVar, get_args
 
 from recall.build_progress import BuildProgressReporter
 from recall.embeddings import Embedder
@@ -20,6 +21,8 @@ from recall.security_policy import access_context_from_environment, load_source_
 
 if TYPE_CHECKING:
     from recall.generations import GenerationManager
+
+T = TypeVar("T")
 
 
 def _verify_local_manifest(
@@ -268,24 +271,28 @@ def _report_stated_facts(count: int) -> None:
         )
 
 
-def _rescue_before_serving(args: argparse.Namespace, generation_id: str, action: str) -> None:
-    """Build `generation_id`'s atomic rescue when it is active for the tenant, or refuse `action`.
+def _serve(args: argparse.Namespace, action: str, call: Callable[[Callable[[str, str], None]], T]) -> T:
+    """Run a promotion or rollback of `recall.generation_promotion`, refusing `action` when its rescue fails.
 
-    Under an active rescue with RECALL_ATOMIC_RESCUE_WHEN_MISSING=refuse (the default) a generation
-    without its artifact refuses every unscoped search, so promoting or rolling back to one is
-    refused rather than done (`recall.generation_rescue`).
+    `call` receives the `on_step` it passes to `recall.generation_promotion`. Under an active rescue with
+    RECALL_ATOMIC_RESCUE_WHEN_MISSING=refuse (the default) a generation without its artifact refuses
+    every unscoped search, so a build that fails refuses `action` rather than doing it.
     """
     from recall.atomic_rescue import AtomicRescueArtifactError
-    from recall.generation_rescue import ensure_for_promotion
+
+    building: list[str] = []
+
+    def on_step(step: str, generation_id: str) -> None:
+        building[:] = [generation_id] if step == "rescue" else []
 
     try:
-        built = ensure_for_promotion(
-            args.dsn, args.tenant, generation_id, _rescue_embedder(args.embedder)
-        )
+        return call(on_step)
     except (AtomicRescueArtifactError, RuntimeError, OSError) as exc:
+        if not building:
+            raise
         raise SystemExit(
             f"not {action}: the atomic rescue is active for tenant {args.tenant!r} and generation "
-            f"{generation_id}'s artifact could not be built: {exc}. Fix that and run this again. To "
+            f"{building[0]}'s artifact could not be built: {exc}. Fix that and run this again. To "
             "serve it without the rescue, turn the rescue off for this tenant in its MCP server's "
             "configuration AND here, with tenant:off in RECALL_ATOMIC_RESCUE_MODE_BY_TENANT (an "
             "entry there, which the setup wizard writes to the project .env, overrides "
@@ -293,8 +300,6 @@ def _rescue_before_serving(args: argparse.Namespace, generation_id: str, action:
             "RECALL_ATOMIC_RESCUE_WHEN_MISSING=refuse (the default) would refuse every unscoped "
             "search on it."
         ) from exc
-    if built:
-        print(f"atomic rescue: {built}")
 
 
 def _cmd_rescue(args: argparse.Namespace, manager: GenerationManager) -> None:
@@ -371,16 +376,18 @@ def _cmd_generation(args: argparse.Namespace) -> None:
     if args.generation_cmd == "rollback":
         from recall.generation_types import InvalidGenerationTransition
 
-        target = manager.previous_generation_id()
-        if target is None:
-            # `rollback(expected_target=None)` checks no target, so a promote landing meanwhile
-            # would be undone and its predecessor served without its rescue (CCA BUG-004).
-            raise SystemExit("not rolled back: this tenant has no previous generation to roll back to")
-        _rescue_before_serving(args, target, "rolled back")
+        from recall import generation_promotion as promotion
+        from recall.generation_types import NoActiveGeneration
+
         try:
-            restored = manager.rollback(expected_target=target)
-        except InvalidGenerationTransition as exc:
+            restored, built = _serve(
+                args, "rolled back",
+                lambda on_step: promotion.rollback(manager, _rescue_embedder(args.embedder), on_step=on_step),
+            )
+        except (InvalidGenerationTransition, NoActiveGeneration) as exc:
             raise SystemExit(f"not rolled back: {exc}") from exc
+        if built:
+            print(f"atomic rescue: {built}")
         print(f"active generation: {restored}")
         _report_stated_facts(manager.last_stated_facts)
         return
@@ -429,11 +436,17 @@ def _cmd_generation(args: argparse.Namespace) -> None:
         )
         return
     if args.generation_cmd == "promote":
-        _rescue_before_serving(args, args.generation_id, "promoted")
-        manager.promote(
-            args.generation_id,
-            unsafe_development=args.unsafe_development_promotion,
+        from recall import generation_promotion as promotion
+
+        built = _serve(
+            args, "promoted",
+            lambda on_step: promotion.promote(
+                manager, args.generation_id, _rescue_embedder(args.embedder),
+                unsafe_development=args.unsafe_development_promotion, on_step=on_step,
+            ),
         )
+        if built:
+            print(f"atomic rescue: {built}")
         print(f"active generation: {args.generation_id}")
         _report_stated_facts(manager.last_stated_facts)
         return

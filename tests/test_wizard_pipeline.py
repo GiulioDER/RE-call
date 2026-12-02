@@ -73,6 +73,9 @@ class _FakeManager:
         #: exercise a combination the pipeline cannot produce while leaving the real one untested.
         self.serving_environment = serving_environment or "production"
         self.tenant_id = tenant_id
+        self.dsn = "postgresql://fake"
+        #: Empty, so `recall.generation_promotion` builds no rescue and no compiled graph.
+        self.rescue_env: dict[str, str] = {}
         #: What this tenant is serving before the run. `None` is a FIRST INSTALL, which is the
         #: default because it is the state a wizard actually meets, and the one whose degraded
         #: outcome used to be described with the upgrade's wording.
