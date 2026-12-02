@@ -2294,7 +2294,9 @@ id = "lifecycle-gc-trusts-row-order"
 label = "gc keeps the first rows it is given rather than the newest"
 target = "recall/generation_lifecycle.py"
 symbol = "collectable"
-find = "sorted(candidates, key=lambda row: row[2], reverse=True)"
+find = """sorted(
+        candidates, key=lambda row: _utc_instant(row[2]), reverse=True
+    )"""
 replace = "candidates"
 tests = ["tests/test_generation_lifecycle.py::test_gc_ranks_by_age_whatever_order_the_rows_arrive_in"]
 recorded = "2026-12-01"
@@ -2308,6 +2310,19 @@ find = "for record in retired[:-1]}"
 replace = "for record in retired}"
 tests = ["tests/test_generation_lifecycle.py::test_rescue_prune_keeps_the_latest_retirement_pointers_and_unfinished_generations"]
 recorded = "2026-12-01"
+
+[[proof]]
+id = "lifecycle-retention-sorts-by-local-wall-time"
+label = "retention can select the newer retirement for removal across a daylight saving time fold"
+target = "recall/generation_lifecycle.py"
+symbol = "_utc_instant"
+find = "return timestamp.astimezone(UTC)"
+replace = "return timestamp"
+tests = [
+    "tests/test_generation_lifecycle.py::test_gc_keeps_the_newest_retirement_across_a_daylight_saving_fold",
+    "tests/test_generation_lifecycle.py::test_rescue_prune_keeps_the_newest_retirement_across_a_daylight_saving_fold",
+]
+recorded = "2026-12-02"
 
 [[proof]]
 id = "answerability-logs-a-disagreement"

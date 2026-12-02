@@ -53,9 +53,9 @@ one.
 
 ## Lifecycle
 
-The enforced lifecycle, one move per line, with the step that makes it. The states and steps live in
-`recall/generation_lifecycle.py`, and `tests/test_generation_lifecycle.py` fails when this list and
-the steps disagree.
+The lifecycle states and step declarations live in `recall/generation_lifecycle.py`.
+`tests/test_generation_lifecycle.py` compares the state pairs below with those declarations.
+`recall/generations.py` uses the step guards to check input states and applies the transitions in SQL.
 
 ```text
 building   -> validating   build (the chunks are written)
@@ -175,6 +175,9 @@ retention only through an explicit administrative command:
 ```bash
 recall --tenant acme generation gc --retention-days 7 --retain-previous 2
 ```
+
+The `--retain-previous` order is by absolute retirement time, falling back to creation time
+when no retirement time is recorded.
 
 To keep one generation past both limits, for an experiment pinned to it, hold it. A held
 generation is never collected and takes none of the `--retain-previous` places; the hold is an

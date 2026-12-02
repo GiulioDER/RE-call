@@ -53,14 +53,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version
 
 ### Changed
 
-* A generation's states, the steps between them and the two retention rules now live in one module,
-  `recall/generation_lifecycle.py`, which every state change in `recall/generations.py`, `gc` and
-  the atomic rescue prune ask. Behaviour and the SQL each step issues are unchanged; the rules are
-  now tested without a database. `docs/GENERATIONS.md` lists every move the code allows, including
-  rollback and abandon, which its diagram left out. `GenerationState` is importable from
-  `recall.generation_lifecycle`, and still from `recall` and `recall.lineage`.
+* `recall/generation_lifecycle.py` centralizes generation states, input state guards and the
+  retention rules for garbage collection and atomic rescue pruning. The SQL writes apply the
+  transitions described in `docs/GENERATIONS.md`, which now includes rollback and abandon.
+  `GenerationState` is importable from `recall/generation_lifecycle`, `recall` and `recall.lineage`.
 
 ### Fixed
+
+* Garbage collection and atomic rescue pruning rank retirements by absolute time across daylight
+  saving time changes.
 
 * The general knowledge hook's hourly state cleanup runs once per hour on Windows too. Its
   throttle compared `time.time()` with the stamp file's mtime, which with Python 3.12 on Windows

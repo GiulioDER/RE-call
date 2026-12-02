@@ -1,11 +1,11 @@
 """The lifecycle of a v1 Generation: its states, the steps between them, and which ones are kept.
 
-Every write path in `recall.generations` asks a `Step` here before it changes a generation's
-state, and `GenerationManager.gc` and `recall.generation_rescue.prune_superseded` ask the two
-retention functions which generations to delete. Nothing here touches a database, so the rules are
-tested as plain values (`tests/test_generation_lifecycle.py`). The states are the CHECK constraint
-on `recall_generations.state` (migration 0008); `recall.control_plane` routes a different table,
-`recall_index_generations`, whose five states are its own.
+`recall.generations` uses the step guards to check input states. The declared destinations
+describe the transitions applied by its SQL. `GenerationManager.gc` and
+`recall.generation_rescue.prune_superseded` use the retention functions to choose what to delete.
+The guards and retention rules are tested as plain values in `tests/test_generation_lifecycle.py`.
+Migration 0008 defines the states in the CHECK constraint on `recall_generations.state`.
+`recall.control_plane` routes `recall_index_generations`, which has its own five states.
 """
 
 from __future__ import annotations
@@ -140,6 +140,10 @@ DEFAULT_RETENTION_DAYS = 7
 DEFAULT_RETAIN_PREVIOUS = 2
 
 
+def _utc_instant(timestamp: datetime) -> datetime:
+    return timestamp.astimezone(UTC)
+
+
 def collectable(
     candidates: Iterable[tuple[str, GenerationState, datetime]],
     *,
@@ -157,7 +161,9 @@ def collectable(
     """
     kept_retired = 1 if previous else 0
     delete: list[str] = []
-    for generation_id, state, age in sorted(candidates, key=lambda row: row[2], reverse=True):
+    for generation_id, state, age in sorted(
+        candidates, key=lambda row: _utc_instant(row[2]), reverse=True
+    ):
         if generation_id in protected or state not in COLLECTABLE_STATES:
             continue
         if state is _S.RETIRED and kept_retired < retain_previous:
@@ -184,7 +190,7 @@ def rescue_prunable(
     oldest = datetime.min.replace(tzinfo=UTC)
     retired = sorted(
         (record for record in records if record.state is _S.RETIRED),
-        key=lambda record: record.retired_at or oldest,
+        key=lambda record: _utc_instant(record.retired_at or oldest),
     )
     doomed = {record.generation_id for record in retired[:-1]}
     doomed |= {record.generation_id for record in records if record.state is _S.FAILED}

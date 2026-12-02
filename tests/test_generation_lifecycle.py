@@ -16,6 +16,7 @@ import random
 import re
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 from recall.generation_lifecycle import (
     FAIL,
@@ -115,6 +116,24 @@ def test_gc_ranks_by_age_whatever_order_the_rows_arrive_in() -> None:
     assert deleted == ["retired-3", "retired-2", "retired-1", "retired-0"]
 
 
+def test_gc_keeps_the_newest_retirement_across_a_daylight_saving_fold() -> None:
+    """red_proofs.toml#lifecycle-retention-sorts-by-local-wall-time"""
+    zone = ZoneInfo("Europe/Rome")
+    older = datetime(2026, 10, 25, 2, 45, tzinfo=zone, fold=0)
+    newer = datetime(2026, 10, 25, 2, 15, tzinfo=zone, fold=1)
+    candidates = [
+        ("newer", GenerationState.RETIRED, newer),
+        ("older", GenerationState.RETIRED, older),
+    ]
+    assert collectable(
+        candidates,
+        protected={"active", "previous"},
+        previous="previous",
+        retain_previous=2,
+        cutoff=CUTOFF,
+    ) == ["older"]
+
+
 def test_rescue_prune_keeps_the_latest_retirement_pointers_and_unfinished_generations() -> None:
     """red_proofs.toml#lifecycle-prune-dooms-the-latest-retirement"""
     records = [
@@ -130,3 +149,20 @@ def test_rescue_prune_keeps_the_latest_retirement_pointers_and_unfinished_genera
         records, protected={"active", "retired-previous"}, collected={"collected"}
     )
     assert doomed == {"retired-old", "failed", "collected"}
+
+
+def test_rescue_prune_keeps_the_newest_retirement_across_a_daylight_saving_fold() -> None:
+    """red_proofs.toml#lifecycle-retention-sorts-by-local-wall-time"""
+    zone = ZoneInfo("Europe/Rome")
+    older = datetime(2026, 10, 25, 2, 45, tzinfo=zone, fold=0)
+    newer = datetime(2026, 10, 25, 2, 15, tzinfo=zone, fold=1)
+    records = [
+        _record("active", GenerationState.ACTIVE),
+        _record("previous", GenerationState.READY),
+        _record("newer", GenerationState.RETIRED, newer),
+        _record("older", GenerationState.RETIRED, older),
+    ]
+
+    assert rescue_prunable(
+        records, protected={"active", "previous"}, collected=set()
+    ) == {"older"}
