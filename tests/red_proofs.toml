@@ -2671,8 +2671,8 @@ id = "repair-rule-exact-filename-anchor"
 label = "the selector ignores an exact filename when the task omits the rule's other terms"
 target = "recall_mcp/repair_rules.py"
 symbol = "_select_eligible_rule"
-find = "if not anchors and len(query_terms & _terms(text)) < 2:"
-replace = "if len(query_terms & _terms(text)) < 2:"
+find = "if not anchors and len(query_terms & _terms(text)) < _MIN_SHARED_TERMS:"
+replace = "if len(query_terms & _terms(text)) < _MIN_SHARED_TERMS:"
 tests = ["tests/test_repair_rules.py::test_source_filename_anchors_a_rule_when_the_query_omits_its_conditions"]
 recorded = "2026-12-02"
 
@@ -2989,4 +2989,24 @@ replace = '''    evidence = evidence_tool or search_evidence_enabled(values)
 tests = [
     "tests/test_search_evidence.py::test_invalid_query_aware_setting_refuses_before_retrieval",
 ]
+recorded = "2026-12-02"
+
+[[proof]]
+id = "repair-rule-marker-scan-is-linear-in-whitespace"
+label = "the rule marker scan backtracks quadratically over spaces after a sentence end"
+target = "recall_mcp/repair_rules.py"
+symbol = "_select_eligible_rule"
+find = "markers = list(_RULE.finditer(body))"
+replace = 'markers = list(re.compile(_RULE.pattern.replace(r"(?:^[ \t]*|(?<=[.!?])[ \t]+)", r"(?:^|(?<=[.!?])[ \t]+)[ \t]*"), _RULE.flags).finditer(body))'
+tests = ["tests/test_repair_rules.py::test_rule_marker_scan_stays_linear_after_a_padded_sentence_end"]
+recorded = "2026-12-02"
+
+[[proof]]
+id = "repair-rule-startup-misses-unserved-tenant"
+label = "startup accepts a repair rule shadow tenant this server does not serve without a warning"
+target = "recall_mcp/repair_rules.py"
+symbol = "repair_rule_shadow_warnings"
+find = "    if tenant is None or tenant in set(served):"
+replace = "    if True:"
+tests = ["tests/test_repair_rules.py::test_startup_names_an_unserved_shadow_tenant"]
 recorded = "2026-12-02"

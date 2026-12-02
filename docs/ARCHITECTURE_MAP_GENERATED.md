@@ -61,7 +61,7 @@ Cross package edges: 494
 | Direct imports | Module |
 |---:|---|
 | 59 | `recall_mcp.service` |
-| 32 | `recall_mcp.server_lifespan` |
+| 33 | `recall_mcp.server_lifespan` |
 | 31 | `recall.cli_commands.index_search` |
 | 31 | `recall.generations` |
 | 28 | `recall_mcp.retrieval` |
@@ -997,7 +997,7 @@ They are observations, not automatic failures.
 | `recall_mcp.server_common` | 11 | 178 |
 | `recall_mcp.server_facts` | 6 | 181 |
 | `recall_mcp.server_ingest` | 21 | 220 |
-| `recall_mcp.server_lifespan` | 32 | 190 |
+| `recall_mcp.server_lifespan` | 33 | 190 |
 | `recall_mcp.server_memory_admin` | 17 | 181 |
 | `recall_mcp.server_reasoning` | 25 | 220 |
 | `recall_mcp.server_search` | 18 | 185 |
