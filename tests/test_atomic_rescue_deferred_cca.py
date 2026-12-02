@@ -287,9 +287,7 @@ def test_a_wizard_rerun_builds_under_the_mode_it_registers(tmp_path: Path, monke
     services = _RealServices(config=SimpleNamespace(resolved_dsn="postgresql://x"))  # type: ignore[arg-type]
     services.atomic_env = {MODE_ENV: "active", ROOT_ENV: str(tmp_path)}
 
-    builder = services._rescue_builder("t")
-    assert builder is not None
-    builder("gen_1")
+    services._rescue_builder("t")("gen_1")
 
     assert rescue_active("t", seen[0]), "the previous run's per-tenant mode overrode this run's"
 

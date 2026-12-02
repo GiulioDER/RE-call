@@ -116,7 +116,10 @@ def test_a_rollback_with_no_previous_generation_refuses(monkeypatch) -> None:
 
 
 class _Promote:
+    certification_required = True
+
     def __init__(self, dsn: str, tenant: str, **_: object) -> None:
+        self.dsn, self.tenant_id, self.rescue_env = dsn, tenant, {}
         self.last_stated_facts = 0
 
     def promote(self, generation_id: str, **_: object) -> None:

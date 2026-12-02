@@ -1,10 +1,10 @@
 """Drive one corpus from a directory to a calibrated, promoted generation.
 
-The sequence is build, validate, calibrate, publish, rescue, promote. `rescue` builds the
-generation's atomic rescue artifact when the caller passes a builder (`recall.generation_rescue`),
-because a generation promoted without one refuses every unscoped search under an active rescue
-with RECALL_ATOMIC_RESCUE_WHEN_MISSING=refuse (the default); a build that fails therefore refuses
-the promotion, exactly as a failed publish does.
+The sequence is build, validate, calibrate, publish, rescue, promote. The last two are one call to
+`recall.generation_promotion.promote`, which builds the generation's atomic rescue artifact under the
+settings in `manager.rescue_env`, because a generation promoted without one refuses every unscoped
+search under an active rescue with RECALL_ATOMIC_RESCUE_WHEN_MISSING=refuse (the default); a build
+that fails therefore refuses the promotion, exactly as a failed publish does.
 
 **Promote is last because it is the irreversible step**, and because it retires whatever the tenant
 was serving. Between promotion and a published calibration the tenant is live with no calibration
@@ -131,7 +131,7 @@ class CorpusOutcome:
     answerable: int = 0
     unanswerable: int = 0
     steps: tuple[str, ...] = field(default_factory=tuple)
-    #: What the atomic rescue build reported, or "" when no builder was passed or it was not needed.
+    #: What the atomic rescue build reported, or "" when it was off or the generation was not promoted.
     atomic: str = ""
 
     def __post_init__(self) -> None:
@@ -298,17 +298,12 @@ def run_corpus(
     per_class: int = DEFAULT_PER_CLASS,
     seed: int = 0,
     progress: Callable[[str], None] | None = None,
-    rescue: Callable[[str], str | None] | None = None,
 ) -> CorpusOutcome:
     """Take one calibrated corpus from a directory to a calibrated generation.
 
     `progress` is called with each step name as it starts. Without it the wizard is silent through a
     build measured in minutes, three times over, and a user cannot tell a running install from a
     hung one.
-
-    `rescue` is called with the generation id of a certified build before it is promoted, and
-    returns what it built (None when the rescue is off for the tenant); it raises to refuse the
-    promotion.
     """
     announce = progress or (lambda _step: None)
 
@@ -449,35 +444,24 @@ def run_corpus(
         raise
 
     atomic = ""
-    if certified and rescue is not None:
+    if certified:
+        from recall import generation_promotion
+
+        failed_at = ["rescue"]
+
+        def on_step(step: str, _generation_id: str) -> None:
+            failed_at[0] = step
+            announce(step)
+
         try:
-            announce("rescue")
-            atomic = rescue(generation_id) or ""
+            atomic = generation_promotion.promote(
+                manager, generation_id, lambda: embedder, on_step=on_step
+            )
         except BaseException as exc:
-            _fail("rescue", exc)
+            _fail(failed_at[0], exc)
             raise
         if atomic:
             steps.append("rescue")
-
-    if certified:
-        try:
-            announce("promote")
-            # ⚠️ The flag is a DEVELOPMENT requirement and a refusal wherever certification is
-            # required, so it cannot be passed unconditionally. `certification_required` is the one
-            # switch both sides read, so this cannot disagree with what `promote` will do.
-            #
-            # It reads the SERVING environment, which for every wizard corpus is production while
-            # the build runs under development. Before that distinction existed this expression was
-            # `manager.environment != "production"` and was therefore ALWAYS true here, so the gate
-            # never ran on an install and the `certified` check below was the only thing enforcing
-            # it. Two implementations of one rule, one of them untested.
-            manager.promote(
-                generation_id,
-                unsafe_development=not manager.certification_required,
-            )
-        except BaseException as exc:
-            _fail("promote", exc)
-            raise
         steps.append("promote")
 
     return CorpusOutcome(
