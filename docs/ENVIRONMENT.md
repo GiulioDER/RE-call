@@ -572,6 +572,9 @@ RECALL_MULTIMODAL_OBJECT_ROOT=
 # quality = 20 candidates/leg, pinned reranker,   returns 5,  1500 ms budget, 2 concurrent +  8 queued
 # code    = 20 candidates/leg, CoREB code rerank, returns 5, 10000 ms budget, 1 concurrent  +  2 queued
 #
+# Set RECALL_REPAIR_RULES=shadow and RECALL_REPAIR_RULES_TENANT to one tenant to observe
+# repair rules before evidence packing. The default RECALL_REPAIR_RULES=off disables it.
+#
 # Search evidence (RECALL_SEARCH_EVIDENCE, default on). recall_search carries `evidence`: the
 # decision, reason code and the chunk ids of its own hits an answer may cite, built by the same
 # rule as recall_evidence, plus the optional `historical` candidates. off, 0, false or no

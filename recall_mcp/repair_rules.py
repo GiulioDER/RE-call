@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from hashlib import sha256
 import re
 from typing import Literal
 
 from recall.observability import METRICS, get_logger
-from recall.types import TrustedResult
+from recall.types import TrustedHit, TrustedResult
 
 _LOG = get_logger("mcp.repair_rules")
 _REPAIR_QUERY = re.compile(r"\b(?:bug|fail(?:ed|ing|ure)?|fix(?:ed|ing)?|patch|regression|repair|retry)\b", re.I)
@@ -67,13 +67,17 @@ def _terms(text: str) -> set[str]:
 def select_repair_rule(candidates: TrustedResult) -> tuple[_Status, RuleReference | None]:
     if candidates.abstained or not candidates.calibrated or candidates.staleness.stale:
         return "ineligible", None
-    query_terms = _terms(candidates.query)
-    query_anchors = set(_CODE_ANCHOR.findall(candidates.query.casefold()))
+    return _select_eligible_rule(candidates.query, candidates.hits)
+
+
+def _select_eligible_rule(query: str, hits: Sequence[TrustedHit]) -> tuple[_Status, RuleReference | None]:
+    query_terms = _terms(query)
+    query_anchors = set(_CODE_ANCHOR.findall(query.casefold()))
     if len(query_terms) < 2 and not query_anchors:
         return "no_rule", None
     chosen: RuleReference | None = None
     canonical = ""
-    for rank, hit in enumerate(candidates.hits[:_MAX_CANDIDATES], start=1):
+    for rank, hit in enumerate(hits[:_MAX_CANDIDATES], start=1):
         body = hit.chunk.text
         if hit.verdict != "ok" or len(body) > _MAX_CHUNK_CHARS:
             continue
