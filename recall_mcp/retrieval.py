@@ -59,6 +59,7 @@ from recall_mcp.models import (
 )
 from recall_mcp.evidence_cards import register_evidence_cards
 from recall_mcp.jira_native import ISSUE_REFERENCE, native_jira_related
+from recall_mcp.repair_rules import is_repair_query, observe_repair_rule, repair_rule_shadow_tenant
 from recall_mcp.textual_evidence import compact_textual_evidence
 from recall.decision_ledger import DecisionLedger
 from recall.observability import METRICS, get_logger
@@ -303,6 +304,12 @@ def _retrieve_trusted(
     values = tenant_retrieval_environment(
         runtime_environment() if env is None else env, getattr(store, "tenant", None)
     )
+    rule_tenant = repair_rule_shadow_tenant(values)
+    repair_rule_shadow = (
+        rule_tenant is not None and rule_tenant == getattr(store, "tenant", None)
+        and values.get("RECALL_FEDERATION_MODE", "off").strip().casefold() in {"", "off"}
+        and pool_k is None and pre_trust_transform is None and is_repair_query(query)
+    )
     profile = resolve_retrieval_profile(values)
     selected_mode = routing_mode(values.get("RECALL_ROUTING_MODE", "shadow"))
     if selected_mode == "active" and profile.name == "legacy":
@@ -400,7 +407,9 @@ def _retrieve_trusted(
                         ledger=ledger,
                         env=values,
                         pre_trust_transform=effective_pre_trust_transform,
-                        candidate_trace_callback=capture_trace if capture_candidate_trace else None,
+                        candidate_trace_callback=(
+                            capture_trace if capture_candidate_trace or repair_rule_shadow else None
+                        ),
                     )
 
                 # Both Jira routes apply only to a plain, unscoped, authorized retrieval. Holding the
@@ -430,6 +439,8 @@ def _retrieve_trusted(
                     or not any(hit.verdict == "ok" for hit in result.hits)
                     or any(hit.chunk.source != jira_source for hit in result.hits)
                 ):
+                    if repair_rule_shadow:
+                        candidate_traces.clear()
                     result = retrieve(source)
                     exact_id_served = False
                 if (
@@ -464,6 +475,10 @@ def _retrieve_trusted(
         admit_started = time.perf_counter()
         result = admitted(result, effective_k, resolve_answerability_judge(values), veto=mode == "gate")
         admit_judge_ms = (time.perf_counter() - admit_started) * 1000.0
+    if repair_rule_shadow:
+        # A scoped lookup can fall back to the original source. Only its final pool belongs
+        # to the served result. Keep the shadow trace out of the retrieval response.
+        observe_repair_rule(result, candidate_traces[-1][1] if candidate_traces else None)
     return _Retrieval(
         result,
         timed,
@@ -472,7 +487,7 @@ def _retrieve_trusted(
         admission_wait_ms,
         effective_k,
         query_vector=timed.last_query_vector,
-        candidate_trace=candidate_traces[0] if candidate_traces else None,
+        candidate_trace=candidate_traces[0] if capture_candidate_trace else None,
         paged_depth=depth_decision,
         native_jira_items=native_jira_items,
         admit_judge_ms=admit_judge_ms,
