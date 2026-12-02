@@ -22,6 +22,28 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version
   105 gold questions answered with a gold hit, where two blind auditors found the answer unstated in
   all 13. It needs `RECALL_ANSWERABILITY_JUDGE=1` and sends the top hits to OpenRouter on every
   trusted retrieval with an `ok` or `low_confidence` top hit.
+* With the answerability judge on, a `not_stated` verdict on evidence the calibrated threshold
+  passed is logged at INFO on the `recall.answerability` logger: the generation, a SHA-256 of the
+  query, and each judged hit's chunk id, confidence and verdict, never the query or chunk text.
+  These are the searches where retrieval is confident and the judge disagrees. Nothing else
+  changes.
+
+### Added
+
+* `python scripts/check` checks the feature map, documentation, escape comments and red proof
+  ledger. It also checks the import graph when `grimp` is installed, rewrites the generated maps
+  for the checks it runs, and reports what to fix.
+  `scripts/new <kind> <id>` starts a feature from its kind's starting example: it prints the example
+  and the full recipe, and writes the stub map entry, `verify` file and index line, which
+  `scripts/check` refuses until every placeholder is filled. Scaffolding preserves valid TOML
+  formatting and refuses conflicting output paths before writing. `AGENTS.md` opens with these two
+  commands, and no agent-facing document tells an agent to run the checkers one by one.
+* `GLOSSARY.md` names the project's concepts (tenant, generation, verdict, abstain, refusal and
+  the rest) and the one word to use for each, and `docs/adr/` records the first two decisions
+  with the options they rejected: strict trust by default, and the pipeline fingerprint as an
+  index's identity. Agents and contributors read the same vocabulary, and a rejected option is
+  not proposed again without a new record.
+
 * `RECALL_ANSWERABILITY_JUDGE_MODE=admit`, off by default, lets the answerability judge admit what
   the calibrated threshold alone refused. When a retrieval's top hits include a `low_confidence`
   one, they go to the judge, and a `stated` verdict turns each such hit `ok`, so search, evidence
@@ -39,6 +61,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version
   the same packing rule in original rank order if the provider is unavailable.
 
 ### Fixed
+
+* The general knowledge hook's hourly state cleanup runs once per hour on Windows too. Its
+  throttle compared `time.time()` with the stamp file's mtime, which with Python 3.12 on Windows
+  can run ahead of `time.time()`, so a claim made just after a cleanup could run the cleanup
+  again. The stamp now stores the time of the last cleanup, and the throttle compares against it.
 
 * The semantic graph reads headings only from Markdown files (`.md`, `.markdown`, `.mdx`). It
   read every line starting with `#` as a heading, so each top-level `# comment` in a Python file

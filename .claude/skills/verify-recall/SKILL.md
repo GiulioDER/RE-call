@@ -27,7 +27,7 @@ and adapted to this repository.
 - **With every recipe change:** change its check in `walk.py` in the same commit; the workflow
   walks a pull request that touches this directory.
 - **Structure:** every feature in `docs/feature_map.toml` names its file here as `verify`, and
-  `tools/feature_map.py --check` refuses one that is missing or has no `verify` block.
+  `scripts/check` refuses one that is missing or has no `verify` block.
   `tests/test_verify_recall.py` refuses a feature file whose name is not a feature id, one without
   the four sections (Reach it, Drive it, Evidence, Gotchas), or one the index does not link.
 - **Weekly, by an agent:** the maintainer's cloud routine "verify-recall weekly maintenance"

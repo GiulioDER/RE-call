@@ -51,6 +51,14 @@ def test_a_write_the_dead_server_never_got_is_applied_once_it_is_back(harness, m
     `_apply` and `_call` as they were (no NotSent, the write left in `submitted`), the test failed at
     `assert False` where `False = wait_for(...)`: the replay was refused and no recall_remember arrived.
     Restored, green.
+
+    The test waits on mirror.json, not on the server having received the second recall_remember: the
+    provider records the memo id only after the answer returns (`_settle`), so a read taken on receipt
+    can come first (CI run 46701551763, windows-latest, Python 3.14). Red proof (2026-12-01, Linux):
+    with `time.sleep(1.0)` at the top of `_settle`, the version that waited on the call count failed at
+    `assert ['m1.md'] == ['m1.md', 'm2.md']`, as on CI; this version passed under the same delay. With
+    `except (NotSent, LiteWriterBusy):` in `_apply` narrowed to `except LiteWriterBusy:`, this version
+    failed at `assert False` where `False = wait_for(...)` on mirror.json. Restored, green.
     """
     harness.scenario({"recall_search": [SEARCH_OK], "recall_remember": [{"memo_id": "m1.md"}, {"memo_id": "m2.md"}]},
                      exit_on="recall_evidence")
@@ -65,10 +73,10 @@ def test_a_write_the_dead_server_never_got_is_applied_once_it_is_back(harness, m
     provider.prefetch("where do I work?")  # notices the dead child and starts a new one
     assert wait_for(lambda: provider._ready.is_set() and provider._client.alive)
     provider.on_memory_write("add", "user", "Has a cat")
-    assert wait_for(lambda: len(_calls(harness, "recall_remember")) == 2, timeout=10)
+    mirror = harness.data / "mirror.json"
+    assert wait_for(lambda: sorted(_read(mirror).get("memos", {}).values()) == ["m1.md", "m2.md"], timeout=10)
+    assert _read(mirror)["submitted"] == []
     assert [a["text"] for a in _calls(harness, "recall_remember")] == ["Lives in Rome", "Has a cat"]
-    state = _read(harness.data / "mirror.json")
-    assert sorted(state["memos"].values()) == ["m1.md", "m2.md"] and state["submitted"] == []
 
 
 def test_a_write_taken_while_the_server_restarts_is_journaled_and_replayed(harness, monkeypatch):

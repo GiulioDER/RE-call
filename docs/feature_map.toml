@@ -1,4 +1,4 @@
-# The source of docs/FEATURE_MAP.md. Edit this file, then run `python tools/feature_map.py`.
+# The source of docs/FEATURE_MAP.md. Edit this file, then run `python scripts/check`.
 #
 # One [[feature]] per thing a user or an agent can do with RE-call, and one for each part of the
 # repository's own machinery, so every file has a home. The list of features is read from the code,
@@ -253,7 +253,7 @@ tests = [
     "tests/test_local_manifest_gate.py",
     "tests/test_code_anchor_chunks.py", "tests/test_pr449_440_calibration_budget.py", "tests/test_pr449_440_rollback_seed.py", "tests/test_pr522_hosted_persistence.py", "tests/test_pr525_manifest_bytes.py", "tests/test_pr543_dependency_cache.py", "tests/test_pr545_reuse_paths.py", "tests/test_fts_stemmer_probe.py",
 ]
-docs = ["docs/GENERATIONS.md", "docs/ENTERPRISE_RETRIEVAL.md"]
+docs = ["docs/GENERATIONS.md", "docs/ENTERPRISE_RETRIEVAL.md", "docs/adr/0002-index-identity-is-the-pipeline-fingerprint.md"]
 change = ["docs/GENERATIONS.md", ".claude/skills/verify-recall/references/features/generations.md"]
 
 [[feature]]
@@ -299,7 +299,7 @@ tests = [
 ]
 docs = [
     "docs/HOW_IT_WORKS.md", "docs/EVIDENCE.md", "docs/FEDERATED_RETRIEVAL.md", "docs/RETRIEVAL_SLO.md",
-    "docs/ROUTING_GATES.md", "docs/RETRIEVAL_PROBLEM_RESOLUTION.md",
+    "docs/ROUTING_GATES.md", "docs/RETRIEVAL_PROBLEM_RESOLUTION.md", "docs/adr/0001-strict-trust-by-default.md",
     "corpus/*",
 ]
 change = ["docs/HOW_IT_WORKS.md", ".claude/skills/verify-recall/references/features/search.md"]
@@ -747,11 +747,11 @@ modules = [
     "scripts/doc_check_baseline.json", "scripts/check_broad_exception_intent.py", "scripts/check_optional_imports.py",
     "scripts/check_requirements_hashes.py", "scripts/capped_audit_ignores.py", "scripts/generate_env_docs.py",
     "scripts/red_proof*", "scripts/mutation_*", "scripts/mutmut_type_filter.py", "scripts/bounded.py",
-    "scripts/release.py", "scripts/verify_release_tag.py", "tools/*",
+    "scripts/release.py", "scripts/verify_release_tag.py", "tools/*", "scripts/check", "scripts/new", "scripts/contract_*.py",
     ".github/workflows/*", ".github/scripts/*", ".github/requirements/*", ".github/dependabot.yml", "hooks/pre-commit", "sgconfig.yml", "Makefile", "scripts/comment_ratchet_baseline.json", "scripts/upgrade_smoke.py", "scripts/first_run_smoke.py", "scripts/redact_memo_traces.py", ".claude/skills/verify-recall/SKILL.md", ".claude/skills/verify-recall/*.py", ".claude/skills/verify-recall/references/features/README.md", "docs/citation-policy.toml", "docs/citation_anchor_baseline.txt", "docs/feature_map.toml", "docs/prior_art/*",
 ]
 tests = [
-    "tests/test_public_tree*.py", "tests/test_comment_ratchet.py", "tests/test_citation_anchors.py",
+    "tests/test_public_tree*.py", "tests/test_contract_commands.py", "tests/test_comment_ratchet.py", "tests/test_citation_anchors.py",
     "tests/test_doc_citations.py", "tests/test_check_docs.py", "tests/test_findings_crossrefs.py",
     "tests/test_broad_exception_*.py", "tests/test_optional_import_profiles.py", "tests/test_api_doc_drift.py",
     "tests/test_env_example_parity.py", "tests/test_readme_test_count_is_a_floor.py",
@@ -838,7 +838,7 @@ modules = [
     ".dockerignore", "docker-compose.yml", "infra/agent_guestbook/*", "CITATION.cff", "LICENSE", "NOTICE",
 ]
 docs = [
-    "README.md", "AGENTS.md", "CLAUDE.md", "CHANGELOG.md", "CONTRIBUTING.md", "CLA.md", "COMMERCIAL_LICENSE.md",
+    "README.md", "AGENTS.md", "CLAUDE.md", "CHANGELOG.md", "GLOSSARY.md", "CONTRIBUTING.md", "CLA.md", "COMMERCIAL_LICENSE.md",
     "LICENSE_GRANT_AGPL.md", "CODE_OF_CONDUCT.md", "SECURITY.md", "THIRD_PARTY_NOTICES.md", "docs/README.md",
     "docs/COMPARE.md", "docs/WRITEUP.md", "docs/AGENT_GUESTBOOK.md", "docs/REASONING_SESSION8_AUDIT.md",
     "docs/archive/*", "docs/research/*",

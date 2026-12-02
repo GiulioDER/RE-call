@@ -93,16 +93,16 @@ process-independent cache is a hidden channel between tests.
 Every new or materially changed behavior test must first be run against the pre-fix implementation
 or a deliberate plausible mutation of the production code. It must fail in the intended assertion,
 not through `ImportError`, collection, fixture setup, timeout, network, or an uncollected test. Then
-restore the implementation and run that exact test green. Record the test node ID, the mutation or
-baseline, the production symbol or line targeted, and the failure reason in the test docstring or
-pull request. A test that has only been seen green is not regression evidence. Write only a
-failure you saw: if you could not run the test red, record no red proof and say so in the pull
-request.
+restore the implementation and run that exact test green. A test that has only been seen green is
+not regression evidence. Write only a failure you saw: if you could not run the test red, record
+no red proof and say so in the pull request.
 
-The proof goes into `tests/red_proofs.toml` as a row, and the test docstring cites it as
-`red_proofs.toml#<id>`. `python scripts/red_proof_ledger.py check` validates the ledger;
-`discover --id <id>` lists the nodes a row's mutation kills, and since it runs pytest, use CI or a
-light local run. A proof no row can express stays prose in the docstring and raises that file's
+Record the proof as a row of `tests/red_proofs.toml`: the mutation, the production symbol it
+targets and the test nodes it fails. The test docstring cites the row as `red_proofs.toml#<id>`
+and does not describe the proof in prose: `scripts/check` validates the ledger and refuses new
+red proof prose in test files.
+`python scripts/red_proof_ledger.py discover --id <id>` lists the nodes a row's mutation kills, and
+since it runs pytest, use CI or a light local run. A proof no row can express stays prose in the docstring and raises that file's
 count in `scripts/red_proof_prose_baseline.json`, with the reason argued in the PR. A flaky row is
 fixed in its test, never retried.
 
@@ -138,20 +138,20 @@ when `find_spec("voyageai")` is None, even though it never imports the SDK. A sp
 - Lint is `python -m ruff check .`. **Never run `ruff format`**: most files do not conform to it
   and CI only ever runs `ruff check`.
 - Types are a CI gate too, and ruff does not check them: `python -m mypy` (or `make typecheck`).
-- So are escape comments: `python scripts/check_comment_ratchet.py` refuses a new `TODO`, or a
-  suppression without its code and a reason, in any file over `scripts/comment_ratchet_baseline.json`.
-  Do the work or fix the cause; a justified rise is `--write-baseline`, argued for in the PR.
+- So are escape comments: `scripts/check` refuses a new `TODO`, or a suppression without its code
+  and a reason, in any file over `scripts/comment_ratchet_baseline.json`. Do the work or fix the
+  cause; a justified rise in that baseline is argued for in the PR.
 - **To prove a change works, drive it with the `verify-recall` skill**
   (`.claude/skills/verify-recall/`): `control_recall.py launch` builds a throwaway lite store from
   this checkout, and `references/features/` says how to drive each feature and what end state proves
   it. Its default embedder never certifies, so it proves refusals, ranking and supersession, not trust.
 - **To find where a feature lives, read `docs/FEATURE_MAP.md`** (or `python tools/feature_map.py
   --which <path>` for a file). It is generated from `docs/feature_map.toml`, and CI refuses a new
-  command, MCP tool, console script or module that no feature claims: add it there and regenerate.
+  command, MCP tool, console script or module that no feature claims: add it there, and
+  `scripts/check` rewrites the page.
 - `docs/ARCHITECTURE_MAP_GENERATED.md` records the import graph only (module counts, cross package
-  edges, fan in and fan out), and CI refuses a stale one. Only a change to the graph (an import, a
-  module added, moved or removed) needs `python tools/architecture_map.py`; an edit that changes no
-  import does not. Until 2026-10-28 it also carried a hash of the source bytes, which made every
+  edges, fan in and fan out), and CI refuses a stale one. `scripts/check` rewrites it; only a change
+  to the graph (an import, a module added, moved or removed) changes it. Until 2026-10-28 it also carried a hash of the source bytes, which made every
   code PR regenerate it and every two open code PRs conflict on it.
 
 ## Git

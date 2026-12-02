@@ -109,6 +109,7 @@ mutation applied alone, the named test run, the file restored; each failed in it
 from __future__ import annotations
 
 import ast
+import hashlib
 import http.client
 import io
 import json
@@ -792,6 +793,54 @@ def test_a33_admit_mode_reaches_search_and_evidence_once_each(opener) -> None:
     assert len(fake.bodies) == 2, f"{len(fake.bodies)} judge calls for two retrievals"
 
 
+def _disagreements(caplog) -> list:
+    return [record for record in caplog.records
+            if record.name == "recall.answerability" and hasattr(record, "judged")]
+
+
+def _one_disagreement(caplog):
+    records = _disagreements(caplog)
+    assert len(records) == 1, f"{len(records)} disagreement records, expected one"
+    return records[0]
+
+
+def test_a34_a_not_stated_verdict_on_passed_evidence_is_logged_without_text(opener, caplog) -> None:
+    """A34: when the judge says `not_stated` about evidence the confidence threshold passed, one
+    record names the generation, a hash of the query and each judged hit's id, confidence and
+    verdict, and carries no query or chunk text. A `stated` verdict, or `not_stated` on hits the
+    threshold refused, records nothing. Every judging path logs: `judged`, `judged_bundle` and
+    `admitted`. red_proofs.toml#answerability-logs-a-disagreement"""
+    caplog.set_level("INFO", logger="recall.answerability")
+    transport = answerability.resolve_answerability_judge(ON)
+    assert transport is not None
+    opener('{"stated": false, "confidence": 2}')
+    answerability.judged(_result(["ok", "superseded", "ok"]), 5, transport)
+    record = _one_disagreement(caplog)
+    assert record.generation == "gen-7"
+    assert record.query_sha256 == hashlib.sha256(b"q?").hexdigest()
+    assert record.judged == [{"chunk_id": "c0", "confidence": 0.9, "verdict": "ok"},
+                             {"chunk_id": "c2", "confidence": 0.9, "verdict": "ok"}]
+    assert "q?" not in record.getMessage() and "text " not in str(record.__dict__)
+
+    caplog.clear()
+    opener('{"stated": true, "confidence": 90}', '{"stated": false, "confidence": 4}')
+    answerability.judged(_result(["ok"]), 5, transport)
+    answerability.admitted(_result(["low_confidence"]), 5, transport)
+    assert _disagreements(caplog) == [], "a verdict that agrees with the threshold was logged"
+
+    opener('{"stated": false, "confidence": 4}')
+    answerability.admitted(_result(["ok", "low_confidence"]), 5, transport)
+    record = _one_disagreement(caplog)
+    assert [row["verdict"] for row in record.judged] == ["ok", "low_confidence"]
+
+    caplog.clear()
+    opener('{"stated": false, "confidence": 4}')
+    bundle = build_evidence_bundle(_result(["ok"]), EvidencePolicy(max_items=5))
+    answerability.judged_bundle(bundle, "q?", transport)
+    record = _one_disagreement(caplog)
+    assert record.judged == [{"chunk_id": "c0", "confidence": 0.9, "verdict": "ok"}]
+
+
 GATE = {**ON, "RECALL_ANSWERABILITY_JUDGE_MODE": "gate"}
 
 
@@ -801,8 +850,8 @@ def _gated(verdicts, max_items=5):
     return answerability.admitted(_result(verdicts), max_items, transport, veto=True)
 
 
-def test_a34_gate_mode_needs_the_judge() -> None:
-    """A34: `gate` is a mode, and like `admit` it refuses to start with the judge off.
+def test_a35_gate_mode_needs_the_judge() -> None:
+    """A35: `gate` is a mode, and like `admit` it refuses to start with the judge off.
     red_proofs.toml#answerability-gate-needs-the-judge"""
     assert answerability.answerability_mode(GATE) == "gate"
     gate_alone = {"RECALL_ANSWERABILITY_JUDGE_MODE": "gate"}
@@ -816,8 +865,8 @@ def test_a34_gate_mode_needs_the_judge() -> None:
             f"{check.__name__} accepted gate mode with the judge off"
 
 
-def test_a35_not_stated_withholds_the_ok_hits_it_read(opener) -> None:
-    """A35: in `gate` mode a `not_stated` verdict on top hits that the threshold passed turns each
+def test_a36_not_stated_withholds_the_ok_hits_it_read(opener) -> None:
+    """A36: in `gate` mode a `not_stated` verdict on top hits that the threshold passed turns each
     `ok` among them `not_stated`, leaves the other refusals alone, and abstains with the judge's
     reason; the judge read every top hit. red_proofs.toml#answerability-gate-vetoes-not-stated"""
     fake = opener('{"stated": false, "confidence": 95}')
@@ -833,8 +882,8 @@ def test_a35_not_stated_withholds_the_ok_hits_it_read(opener) -> None:
         "c0", "c2", "c1"], "the judge did not read every top hit"
 
 
-def test_a36_a_fault_or_an_unjudged_hit_never_withholds(opener) -> None:
-    """A36: `failed` and `unparsed` withhold nothing (a judge fault leaves the threshold's decision
+def test_a37_a_fault_or_an_unjudged_hit_never_withholds(opener) -> None:
+    """A37: `failed` and `unparsed` withhold nothing (a judge fault leaves the threshold's decision
     standing), and an `ok` hit past `max_items`, which the judge did not read, keeps the result
     answering. red_proofs.toml#answerability-gate-only-on-not-stated and
     red_proofs.toml#answerability-gate-keeps-unjudged-ok"""
@@ -851,8 +900,8 @@ def test_a36_a_fault_or_an_unjudged_hit_never_withholds(opener) -> None:
     assert not result.abstained and result.reason == "", "an unjudged ok hit stopped answering"
 
 
-def test_a37_stated_on_answering_hits_changes_only_query_support(opener) -> None:
-    """A37: in `gate` mode a `stated` verdict on top hits the threshold passed changes no verdict;
+def test_a38_stated_on_answering_hits_changes_only_query_support(opener) -> None:
+    """A38: in `gate` mode a `stated` verdict on top hits the threshold passed changes no verdict;
     in `admit` mode the same hits are never judged, so admit mode never withholds."""
     opener('{"stated": true, "confidence": 95}')
     result = _gated(["ok", "superseded"])
@@ -863,8 +912,8 @@ def test_a37_stated_on_answering_hits_changes_only_query_support(opener) -> None
     assert _admitted(["ok", "ok"]) == plain and fake.bodies == []
 
 
-def test_a38_gate_mode_reaches_search_and_evidence_once_each(opener) -> None:
-    """A38: with `RECALL_ANSWERABILITY_JUDGE_MODE=gate`, `recall_search` and `recall_evidence`
+def test_a39_gate_mode_reaches_search_and_evidence_once_each(opener) -> None:
+    """A39: with `RECALL_ANSWERABILITY_JUDGE_MODE=gate`, `recall_search` and `recall_evidence`
     abstain on hits the judge says do not state the answer, each with ONE judge call; in `admit`
     mode the same retrieval answers. red_proofs.toml#answerability-gate-reaches-retrieval"""
     opener('{"stated": false, "confidence": 90}', '{"stated": false, "confidence": 90}')
@@ -879,8 +928,8 @@ def test_a38_gate_mode_reaches_search_and_evidence_once_each(opener) -> None:
     assert len(fake.bodies) == 2, f"{len(fake.bodies)} judge calls for two retrievals"
 
 
-def test_a39_recall_search_applies_gate_mode(opener, monkeypatch, capsys) -> None:
-    """A39: `recall search` with `RECALL_ANSWERABILITY_JUDGE_MODE=gate` withholds hits the judge
+def test_a40_recall_search_applies_gate_mode(opener, monkeypatch, capsys) -> None:
+    """A40: `recall search` with `RECALL_ANSWERABILITY_JUDGE_MODE=gate` withholds hits the judge
     says do not state the answer and prints the judge's reason, after ONE judge call.
     red_proofs.toml#answerability-gate-reaches-cli"""
     _quiet_environment(monkeypatch)

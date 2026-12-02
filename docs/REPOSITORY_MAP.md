@@ -7,14 +7,13 @@ retained for reproducibility.
 ## Machine checked map
 
 `ARCHITECTURE_MAP_GENERATED.md` is the repeatable static import map for the maintained Python
-packages. Regenerate it with `make architecture-map`, or verify that it is current with
-`make architecture-check`. The import contracts run with
+packages. `scripts/check` rewrites it, and CI refuses a stale one. The import contracts run with
 `make architecture-lint`; dead code and dependency checks run with `make dead-code` and
 `make deps-audit`.
 
 `FEATURE_MAP.md` answers a different question: where each feature lives (its commands, MCP tools,
-modules, tests and docs). It is generated from `feature_map.toml` by `python tools/feature_map.py`,
-and `--check` refuses a command, tool, console script or module that no feature claims.
+modules, tests and docs). It is generated from `feature_map.toml` by `scripts/check`, which refuses
+a command, tool, console script or file that no feature claims.
 
 The generated map is evidence for refactoring decisions, not a replacement for runtime tracing.
 Dynamic imports, plugin loading, and environment selected providers still require focused tests.
