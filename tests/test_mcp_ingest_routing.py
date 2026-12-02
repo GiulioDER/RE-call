@@ -286,23 +286,26 @@ def test_a_production_upload_calibrates_before_it_promotes() -> None:
     stayed READY — the corpus reason, not the gate's generic refusal.
 
     Asserted on the source so it runs offline; the live proof is quoted above.
+
+    Red proof: red_proofs.toml#desktop-upload-promotes-past-a-corpus-refusal
     """
     import inspect
 
     import recall_mcp.service as service
 
     source = inspect.getsource(service.generation_ingest)
-    assert "if manager.certification_required:" in source, (
+    assert "if manager.certification_required" in source, (
         "the calibration must run exactly when the gate will demand it, on the same switch"
     )
     assert "_certify_upload(" in source
-    assert source.index("_certify_upload(") < source.index("manager.promote("), (
+    assert source.index("_certify_upload(") < source.index("generation_promotion.promote("), (
         "calibrating after promoting certifies nothing that was promoted"
     )
-    assert "{uncertified or exc}" in source, (
-        "the refusal message must carry the CORPUS reason when there is one: `promote` can only say "
-        "the calibration is missing, which is true and useless"
+    assert 0 <= source.find("if refused is None:") < source.find("generation_promotion.promote("), (
+        "a corpus reason must stop the promotion, whose own refusal would only say the "
+        "calibration is missing, which is true and useless"
     )
+    assert '+ f". {refused}"' in source, "the refusal message must carry the reason"
 
 
 def test_the_upload_uses_the_installers_query_set_generator() -> None:
@@ -543,8 +546,11 @@ def test_the_reclaim_call_sites_are_both_reachable() -> None:
 
     An auditor wrapped the success-path call in `if False:` and the previous `len(sites) >= 2`
     assertion stayed green — the leak reopened with the suite passing. This asserts PLACEMENT: one
-    call inside the `except UnsafePromotion` handler, and one that is a direct statement of the
-    function body, not nested in any conditional or handler.
+    call in the `if refused is not None:` branch, which a corpus reason and the `UnsafePromotion`
+    that `promote` raises both reach, and one that is a direct statement of the function body, not
+    nested in any conditional or handler.
+
+    Red proof: red_proofs.toml#desktop-refusal-reclaims-nothing
     """
     import ast
     import inspect
@@ -584,15 +590,19 @@ def test_the_reclaim_call_sites_are_both_reachable() -> None:
         "code that a call-site count cannot see"
     )
 
-    handlers = [
-        handler
-        for handler in ast.walk(function)
-        if isinstance(handler, ast.ExceptHandler)
-        and isinstance(handler.type, ast.Name)
-        and handler.type.id == "UnsafePromotion"
+    # The refusal path: a corpus reason, or the `UnsafePromotion` that `promote` raised, both
+    # recorded as `refused`, and the branch that answers it must reclaim.
+    refusals = [
+        branch
+        for branch in ast.walk(function)
+        if isinstance(branch, ast.If)
+        and isinstance(branch.test, ast.Compare)
+        and isinstance(branch.test.left, ast.Name)
+        and branch.test.left.id == "refused"
+        and isinstance(branch.test.ops[0], ast.IsNot)
     ]
-    assert handlers, "the refusal path must still be an UnsafePromotion handler"
-    assert any(calls_reclaim(handler) for handler in handlers), (
+    assert refusals, "the refusal path must still be the `if refused is not None:` branch"
+    assert any(calls_reclaim(ast.Module(body=branch.body, type_ignores=[])) for branch in refusals), (
         "the refusal path must reclaim too: one call site puts us back where we started"
     )
 

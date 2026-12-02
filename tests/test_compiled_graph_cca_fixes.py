@@ -513,16 +513,26 @@ def test_the_dry_run_prices_refusals_when_they_will_be_retried(tmp_path: Path) -
 
 
 def test_the_wizard_promotion_builds_the_compiled_graph_with_the_rescue_off(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The compiled graph build is the one that loads the embedder here; it fails on purpose, which
+    the build reports and never raises, so no database is reached."""
     from recall.wizard.headless import _RealServices
+
+    loaded: list[str] = []
+
+    def embedder() -> None:
+        loaded.append("embedder")
+        raise RuntimeError("no model in this test")
 
     monkeypatch.setenv("RECALL_COMPILED_GRAPH_MODE", "active")
     monkeypatch.delenv("RECALL_ATOMIC_RESCUE_MODE", raising=False)
     services = SimpleNamespace(
-        atomic_env={}, config=SimpleNamespace(resolved_dsn="postgresql://x"), embedder=lambda: None
+        atomic_env={}, config=SimpleNamespace(resolved_dsn="postgresql://x"), embedder=embedder
     )
-    assert _RealServices._rescue_builder(services, "t1") is not None  # type: ignore[arg-type]  # only the attributes it reads
+    assert _RealServices._rescue_builder(services, "t1")("gen_1") is None  # type: ignore[arg-type]  # only the attributes it reads
+    assert loaded == ["embedder"]
     monkeypatch.setenv("RECALL_COMPILED_GRAPH_MODE", "off")
-    assert _RealServices._rescue_builder(services, "t1") is None, "negative control: both off builds nothing"
+    _RealServices._rescue_builder(services, "t1")("gen_1")  # type: ignore[arg-type]  # only the attributes it reads
+    assert loaded == ["embedder"], "negative control: both off loads no model and builds nothing"
 
 
 def test_the_wizard_compiled_graph_builder_never_builds_a_rescue_the_wizard_turned_off(
@@ -545,6 +555,5 @@ def test_the_wizard_compiled_graph_builder_never_builds_a_rescue_the_wizard_turn
         atomic_env={}, config=SimpleNamespace(resolved_dsn="postgresql://x"), embedder=lambda: None
     )
     builder = _RealServices._rescue_builder(services, "t1")  # type: ignore[arg-type]  # only the attributes it reads
-    assert builder is not None
     assert builder("gen_1") is None
     assert built == ["gen_1"]
