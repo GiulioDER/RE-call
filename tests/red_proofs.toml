@@ -2709,8 +2709,8 @@ id = "when-missing-publish-report-parses-itself"
 label = "the publish report reads a misspelled RECALL_ATOMIC_RESCUE_WHEN_MISSING as refuse"
 target = "recall/generation_rescue.py"
 symbol = "after_publish"
-find = '        skip = atomic_rescue_when_missing(values) == "skip"'
-replace = '        skip = values.get("RECALL_ATOMIC_RESCUE_WHEN_MISSING", "refuse").strip().lower() == "skip"'
+find = '            skip = atomic_rescue_when_missing(values) == "skip"'
+replace = '            skip = values.get("RECALL_ATOMIC_RESCUE_WHEN_MISSING", "refuse").strip().lower() == "skip"'
 tests = [
     "tests/test_settings_parsed_once.py::test_when_missing_startup_and_the_publish_report_agree[empty]",
     "tests/test_settings_parsed_once.py::test_when_missing_startup_and_the_publish_report_agree[skp]",
@@ -2733,9 +2733,29 @@ id = "when-missing-wizard-parses-itself"
 label = "the setup wizard reads RECALL_ATOMIC_RESCUE_WHEN_MISSING itself when registering servers"
 target = "recall/wizard/headless.py"
 symbol = "_with_rescue"
-find = '    skip = atomic_rescue_when_missing(atomic_env) == "skip"'
-replace = '    skip = atomic_env.get(WHEN_MISSING_ENV, "refuse").lower() == "skip"'
+find = '    when_missing = atomic_rescue_when_missing(atomic_env)'
+replace = '    when_missing = atomic_env.get(WHEN_MISSING_ENV, "refuse").lower()'
 tests = [
     "tests/test_settings_parsed_once.py::test_only_the_parser_reads_the_variable[RECALL_ATOMIC_RESCUE_WHEN_MISSING]",
 ]
 recorded = "2026-12-01"
+
+[[proof]]
+id = "publish-warning-retains-invalid-policy"
+label = "an invalid rescue policy escapes the post-publication rebuild warning"
+target = "recall/generation_rescue.py"
+symbol = "after_publish"
+find = '        except AtomicRescueArtifactError as policy_error:'
+replace = '        except KeyError as policy_error:'
+tests = ["tests/test_settings_parsed_once.py::test_when_missing_startup_and_the_publish_report_agree[skp]"]
+recorded = "2026-12-02"
+
+[[proof]]
+id = "wizard-shares-the-rescue-policy-default"
+label = "the wizard writes an independent fallback for the launcher"
+target = "recall/wizard/headless.py"
+symbol = "_with_rescue"
+find = '        block.env[WHEN_MISSING_ENV] = atomic_env.get(WHEN_MISSING_ENV, when_missing)'
+replace = '        block.env[WHEN_MISSING_ENV] = atomic_env.get(WHEN_MISSING_ENV, "refuse")'
+tests = ["tests/test_generation_rescue.py::test_wizard_writes_the_shared_rescue_policy_default"]
+recorded = "2026-12-02"
