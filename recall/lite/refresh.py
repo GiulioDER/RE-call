@@ -480,9 +480,10 @@ def refresh(
     environment. `rescue_env`, when given, replaces `refusal_env` for that build and for nothing
     else (setup's, which registers settings its own shell does not hold).
 
-    Everything that follows the write (calibration, embedder spec, stated facts, the rescue
-    artifact, the semantic graph) is `recall.lite.upkeep.after_write`; its first failure is a
-    FAILED refresh, except a failure to record the embedder spec, which raises.
+    `recall.lite.upkeep.after_write` handles calibration, an optional embedder spec, stated facts,
+    the rescue artifact and the semantic graph. Errors in calibration, rescue or graph upkeep
+    produce a FAILED refresh. Errors saving the embedder spec propagate. Stated-facts
+    reconciliation reports errors in the facts result and the refresh can still succeed.
     """
     if security_policy is not None and security_context is None:
         raise ValueError("security_context is required when security_policy is configured")
@@ -515,7 +516,6 @@ def refresh(
         # on every run (CCA PERF-005).
         and last.get("corpus_version") == store.corpus_revision()
         and last.get("policy") == key
-        # Everything a write keeps current besides the corpus (`recall.lite.upkeep`).
         and is_current(store, resolved, stated=last.get("stated"), env=upkeep_env)
     ):
         # Nothing is written: this path holds no lane, and rewriting the file here could put back

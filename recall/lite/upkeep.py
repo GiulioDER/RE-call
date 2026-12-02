@@ -1,4 +1,4 @@
-"""What follows every write to a lite store: one order, one failure rule, one list of what it keeps.
+"""Shared upkeep after Lite indexing and refresh.
 
 A write changes a lite store's corpus, and what is derived from the corpus has to follow it before a
 search can rely on the store again. `after_write` brings it all along, in this order:
@@ -15,13 +15,13 @@ The rescue artifact names the calibration in force and describes the write's boo
 follows both, and a failed build cannot skip either. The graph is last, so a failed build skips
 none of the others (CCA STAKES-001, the owner's decision of 2026-11-15).
 
-`after_write` never raises for a step. The first step that fails stops the steps after it, nothing
-done is undone, and `Upkeep.failure` names the stage. Each writer reports it its own way: a refresh
-writes a FAILED report (`recall.lite.refresh`), `recall index` exits non-zero, and `recall_index`
-keeps the committed write and says what failed in its reply.
+`after_write` puts exceptions from calibration, embedder recording, rescue and graph upkeep in
+`Upkeep.failure` and stops at that stage. Stated-facts reconciliation reports its errors in
+`Upkeep.stated` and upkeep continues. Callers decide how to report those outcomes. Setup records
+its embedder spec after its refresh succeeds.
 
-`is_current` is the same list as checks, for a refresh of a folder with nothing new to index: a
-step added above needs its check there, or an unchanged folder would never run it.
+`is_current` checks the stated-facts marker, semantic graph and any configured atomic rescue
+artifact when refresh considers skipping an unchanged folder.
 
 A calibration fit that is not a write (`recall.lite.calibration.run_report`, the background refit)
 builds the rescue artifact itself.
@@ -150,12 +150,10 @@ def stated_marker(store: LiteStore, roots: Sequence[Path]) -> str | None:
 def is_current(
     store: LiteStore, roots: Sequence[Path], *, stated: str | None, env: Mapping[str, str] | None = None
 ) -> bool:
-    """Whether `after_write(..., graph=True)` would leave everything as it is, for a corpus that has
-    not changed since it last ran: the caller checks the corpus.
+    """Whether the stated-facts marker, semantic graph and configured rescue artifact are current.
 
-    `stated` is the marker (`stated_marker`) recorded when it last ran; `env` is the rescue's
-    environment, as `after_write` takes it. The calibration and the embedder spec follow the
-    corpus alone, so an unchanged corpus has them current.
+    The caller checks the folder, corpus and policy. `stated` is the marker recorded at the last
+    successful refresh. `env` supplies the rescue settings.
     """
     from recall.lite.atomic import artifact_in_force, configured_root
 
