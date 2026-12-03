@@ -3524,3 +3524,17 @@ find = "            if not any(queued.covers(request) for queued in job.pending)
 replace = "            if False:"
 tests = ["tests/test_lite_forget_recalibrates.py::test_an_erasure_queued_behind_an_ordinary_refit_builds_its_own_rescue_root"]
 recorded = "2026-12-04"
+
+[[proof]]
+id = "assistant-erasure-refreshes-under-the-receipt-lane"
+label = "recall_forget refreshes an assistant memo's folder under the write lane, before its receipt, so it waits on the provider"
+target = "recall_mcp/server_memory_admin.py"
+symbol = "_register_memory_admin_tools"
+find = """                if result is None:
+                    rest.append(str(assistant.path_of(memo)))"""
+replace = """                if result is not None:
+                    assistant.refresh(store, state["embedder"])
+                if result is None:
+                    rest.append(str(assistant.path_of(memo)))"""
+tests = ["tests/test_lite_forget_recalibrates.py::test_a_keyed_forget_of_an_assistant_memo_answers_before_its_upkeep_waits_on_the_provider"]
+recorded = "2026-12-04"

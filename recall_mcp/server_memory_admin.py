@@ -21,7 +21,7 @@ from recall.errors import IdempotencyConflict
 from recall.generation_store import GenerationStore
 from recall.idempotency_receipts import check_result_size
 from recall.lite import LiteStore, LiteWriterBusy
-from recall.lite.refresh import client_reason, refresh_access_context
+from recall.lite.refresh import client_reason
 from recall.lite.refresh import read_state as read_refresh_state
 from recall.observability import METRICS
 from recall_mcp.assistant import WITHDRAW_DESCRIPTION, memo_ref
@@ -144,15 +144,12 @@ def _register_memory_admin_tools(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
             done = []
             parts = []
             erase_memo = assistant.forget_result if operation == "recall_forget" else assistant.withdraw
-            refresh_context = refresh_access_context(store.tenant) if policy is not None else None
             for source, memo in memos.items():
                 result = erase_memo(
                     store,
-                    state["embedder"],
                     memo,
                     security_policy=policy,
                     security_context=security_context,
-                    refresh_context=refresh_context,
                 )
                 if result is None:
                     rest.append(str(assistant.path_of(memo)))

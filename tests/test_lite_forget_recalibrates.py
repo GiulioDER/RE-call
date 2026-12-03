@@ -22,6 +22,9 @@ Invariants:
 - F7 an erasure's upkeep queued behind a running ordinary refit keeps its own environment, and is
   not folded into a waiting upkeep with the rescue off: the active rescue root it names is built
   and serves a search once all of them land (#1617).
+- F8 F6 for a memo of the assistant folder, which `recall_forget` erases through
+  `AssistantMemos.forget_result`: its refresh, and the upkeep in it, no longer run under the lane
+  and before the receipt (#1617).
 """
 
 from __future__ import annotations
@@ -43,6 +46,7 @@ from recall_mcp.lifecycle import forget_memory, withdraw_memory
 from tests.lite_cli_support import _offline, run_cli  # noqa: F401  # _offline: autouse fixture
 from tests.test_lite_calibration import ContentWordEmbedder, _store, _strict, _write_memos
 from tests.test_lite_mcp import QUESTION, _serve, lite_env  # noqa: F401  # lite_env: fixture
+from tests.test_assistant_surface import _serve_both, envs  # noqa: F401  # envs: fixture
 
 
 def _certified(tmp_path: Path, memos: int) -> LiteStore:
@@ -213,3 +217,46 @@ def test_an_erasure_queued_behind_an_ordinary_refit_builds_its_own_rescue_root(
     assert _in_force(store, root).is_file(), "the erasure's upkeep was folded into a refit with other rescue settings"
     served = trusted_search(store, embedder, QUERY, k=8, candidate_k=20, env=_env(root))
     assert served.hits, "the active rescue root did not serve a search"
+
+
+def test_a_keyed_forget_of_an_assistant_memo_answers_before_its_upkeep_waits_on_the_provider(
+    envs: tuple[dict[str, str], dict[str, str]], monkeypatch: pytest.MonkeyPatch  # noqa: F811  # pytest fixture
+) -> None:
+    """F8. Red: red_proofs.toml#assistant-erasure-refreshes-under-the-receipt-lane."""
+    from recall.backends import write_session
+    from recall.lite import calibration
+
+    entered, release = threading.Event(), threading.Event()
+    real = calibration.ensure_calibrated
+
+    def pending_provider(*args: Any, **kwargs: Any) -> Any:
+        entered.set()
+        release.wait(60)
+        return real(*args, **kwargs)
+
+    async def body(a: Callable[..., Any], _plain: Callable[..., Any], state: dict[str, Any]) -> None:
+        await a("recall_remember", text="My bike lock combination is 8153.", kind="note")
+        monkeypatch.setattr(calibration, "ensure_calibrated", pending_provider)
+        args = {"sources": ["note-0001"], "idempotency_key": "k-1617-memo"}
+        forget = asyncio.ensure_future(a("recall_forget", **args))
+        try:
+            assert await asyncio.to_thread(entered.wait, 30), "the erasure's upkeep never started"
+            done, _ = await asyncio.wait({forget}, timeout=10)
+            assert forget in done, "the memo erasure waited for the provider before answering"
+            first = json.loads(forget.result())
+            assert first["sources_removed"] == ["note-0001"], first
+            replay = await asyncio.wait_for(a("recall_forget", **args), timeout=10)
+            assert json.loads(replay) == first, f"a replay did not return the stored receipt: {replay}"
+
+            def other_writer() -> bool:
+                with write_session(state["store"], "probe", wait_s=0):
+                    return True
+
+            assert await asyncio.to_thread(other_writer), "the memo erasure held the write lane while the provider was pending"
+        finally:
+            release.set()
+            await forget
+        wait_for_refit(state["store"], timeout=60)
+        assert state["store"].resolve_calibration().status is CalibrationStatus.CERTIFIED
+
+    _serve_both(envs, body)
