@@ -2,7 +2,7 @@
 
 ## Decision status
 
-The Voyage Context 4 production path is implemented and has passed the isolated production path benchmark. An isolated VPS2 shadow candidate was built, validated, calibrated, and queried side by side, then promoted to the memory production route on 2026-09-13. The previous Voyage 4 generation remains retained for rollback. No generation was manually deleted.
+The Voyage Context 4 production path is implemented and has passed the isolated production path benchmark. An isolated shadow candidate on the private benchmark host was built, validated, calibrated, and queried side by side, then promoted to the memory production route on 2026-09-13. The previous Voyage 4 generation remains retained for rollback. No generation was manually deleted.
 
 The benchmark supported a staged rollout recommendation. The production-manifest candidate passed fresh calibration, shadow retrieval, and route-integrity checks, so promotion was completed with the prior generation retained for rollback. A long canary measurement remains open.
 
@@ -10,7 +10,7 @@ The benchmark supported a staged rollout recommendation. The production-manifest
 
 The measurement protocol was committed before the benchmark at `83926389` in `docs/preregistrations/2026-09-13-voyage-context4-production-path.md`. The final benchmark runner revision was `f7b6a21b`.
 
-The benchmark used the frozen 10 conversation LOCOMO dataset on VPS2, with SHA256 `79fa87e90f04081343b8c8debecb80a9a6842b76a7aa537dc9fdf651ea698ff4`, 1,536 paired answerable questions, candidate k 20, retrieval depths 1, 3, 5, 10, and 20, and hit at 5 as the primary metric. The benchmark database was the isolated throwaway database `recall_context4_bench_20260913b`. No serving database writes occurred.
+The benchmark used the frozen 10 conversation LOCOMO dataset on the private benchmark host, with SHA256 `79fa87e90f04081343b8c8debecb80a9a6842b76a7aa537dc9fdf651ea698ff4`, 1,536 paired answerable questions, candidate k 20, retrieval depths 1, 3, 5, 10, and 20, and hit at 5 as the primary metric. The benchmark database was the isolated throwaway database `recall_context4_bench_20260913b`. No serving database writes occurred.
 
 The result artifact is `docs/results/2026-09-13-voyage-context4-production-path.json`, SHA256 `95b8e6fcb15e59368566b85fb688f488bb07a216cd0dd227f42e192e3993f70f`.
 
@@ -68,7 +68,7 @@ The production route now has active generation `gen_18d5edd2e5e847c0af1ee37e40d2
 
 The serving symlink now points to `/home/<user>/recall-repos/context4-prod-058819bd`, deployment snapshot commit `8c544d7` (including the required `recall_hooks` runtime package). Schema verification reported current and required migration `0025`; the MCP handshake exposed 22 tools. The former serving checkout `/home/<user>/recall-repos/serving-master/master-live` at `fe3a3bad7390197f35e91c6ed944fbb6a99c3574` remains available as a code rollback target.
 
-## VPS2 shadow candidate evidence
+## Shadow candidate evidence
 
 The candidate was built in `/home/<user>/context4-stage-20260913` under the single embedding-process lock. It contained 1,555 sources and 11,202 chunks. Every vector was dimension 1024, every row carried profile `voyage-context-4-v1`, and every row carried a contextual group identifier. The candidate pipeline fingerprint was `4d679bc671e970bc82cf26d7cd5f958348134145db67a00ce10ce34103b45533`; its corpus fingerprint was `cfaba80a76195de28ddc6585f67a3967bcd0df373d7415be33bf918e96a4eebc`.
 
