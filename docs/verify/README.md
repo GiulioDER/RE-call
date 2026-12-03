@@ -8,7 +8,7 @@ Each file has four sections: **Reach it** (how a user gets to the feature), **Dr
 commands, with every step a machine can run safely in a fenced `verify` block that exits 0 when the
 feature works), **Evidence** (what to keep as proof) and **Gotchas** (what broke before, and what
 looks broken but is not). A step that needs a person, a desktop, a login or live data is prose under
-a warning line, never in a `verify` block. `walk.py` runs every block nightly on Linux, Windows and
+a warning line, never in a `verify` block. `.claude/skills/verify-recall/walk.py` runs every block nightly on Linux, Windows and
 macOS.
 
 ## Baseline preconditions
@@ -30,7 +30,7 @@ macOS.
 ## Features
 
 One file per feature id. The seven marked *walked* are also driven step by step through
-`control_recall.py` by the scenario in `walk.py`.
+`.claude/skills/verify-recall/control_recall.py` by the scenario in the walk.
 
 - [install](install.md): Install, setup wizard and uninstall.
 - [doctor](doctor.md): Doctor and capability diagnostics (walked).

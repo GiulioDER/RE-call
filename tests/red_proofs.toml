@@ -1,5 +1,5 @@
 # The red proof ledger: each row is a mutation of one symbol and the test nodes that must fail
-# under it. `python scripts/red_proof_ledger.py check` validates it; `run` re-runs the rows.
+# under it. `python scripts/check` validates it; CI's red-proofs job re-runs the rows.
 # Schema and rules: docs/RED_PROOF_LEDGER_DESIGN.md.
 
 [[proof]]
@@ -2067,3 +2067,13 @@ find = "value.startswith(PLACEHOLDER_PREFIX)"
 replace = "PLACEHOLDER_PREFIX in value"
 tests = ["tests/test_contract_commands.py::test_map_check_accepts_a_completed_scaffold"]
 recorded = "2026-12-01"
+
+[[proof]]
+id = "contract-new-scaffolds-outside-claude"
+label = "scripts/new writes the stub verify file and index line under .claude, where an agent cannot edit them"
+target = "tools/feature_map.py"
+symbol = "verify_dir"
+find = "return Path(walker.FEATURES).resolve().relative_to(root.resolve()).as_posix()"
+replace = "return \".claude/skills/verify-recall/references/features\""
+tests = ["tests/test_contract_commands.py::test_new_writes_nothing_an_agent_cannot_edit"]
+recorded = "2026-12-03"

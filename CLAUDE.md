@@ -100,9 +100,9 @@ failure you saw: if you could not run the test red, record no red proof and say 
 request.
 
 The proof goes into `tests/red_proofs.toml` as a row, and the test docstring cites it as
-`red_proofs.toml#<id>`. `scripts/check` validates the ledger.
-`python scripts/red_proof_ledger.py discover --id <id>` lists the nodes a row's mutation kills, and
-since it runs pytest, use CI or a light local run. A proof no row can express stays prose in the docstring and raises that file's
+`red_proofs.toml#<id>`. `scripts/check` validates the row, and CI's `red-proofs` job applies its
+mutation on the pull request and requires every test it names to fail; run nothing else against the
+ledger. A proof no row can express stays prose in the docstring and raises that file's
 count in `scripts/red_proof_prose_baseline.json`, with the reason argued in the PR. A flaky row is
 fixed in its test, never retried.
 
@@ -143,7 +143,7 @@ when `find_spec("voyageai")` is None, even though it never imports the SDK. A sp
   cause; a justified rise in that baseline is argued for in the PR.
 - **To prove a change works, drive it with the `verify-recall` skill**
   (`.claude/skills/verify-recall/`): `control_recall.py launch` builds a throwaway lite store from
-  this checkout, and `references/features/` says how to drive each feature and what end state proves
+  this checkout, and `docs/verify/` says how to drive each feature and what end state proves
   it. Its default embedder never certifies, so it proves refusals, ranking and supersession, not trust.
 - **To find where a feature lives, read `docs/FEATURE_MAP.md`** (or `python tools/feature_map.py
   --which <path>` for a file). It is generated from `docs/feature_map.toml`, and CI refuses a new

@@ -1,4 +1,4 @@
-"""Walk every recipe in references/features/: run each `verify` block, then the lite scenario.
+"""Walk every recipe in docs/verify/: run each `verify` block, then the lite scenario.
 
 The mechanical half of keeping this skill honest: if RE-call's behavior drifts from what a feature
 file says, a block or a check here fails and names the feature. Two parts:
@@ -33,7 +33,9 @@ from pathlib import Path
 from typing import Any
 
 CHECKOUT = Path(__file__).resolve().parents[3]
-FEATURES = Path(__file__).with_name("references") / "features"
+#: The verify files live outside `.claude/`, where Claude Code asks before every agent edit, so an
+#: agent that adds a feature can write its own; `tools/feature_map.verify_dir` reads this.
+FEATURES = CHECKOUT / "docs" / "verify"
 BLOCK = re.compile(r"^```verify\n(.*?)^```", re.M | re.S)
 BLOCK_TIMEOUT_S = 1800
 # GitHub cancels a job after six hours and the report is written only at the end, so the blocks

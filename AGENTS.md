@@ -26,7 +26,7 @@ database, paid tests, the public tree) that the standard below relies on.
 | `benchmarks/`, `results/` | Benchmark harnesses, and the committed results that published numbers cite. |
 | `plugin/`, `codex-plugin/`, `integrations/` | Agent plugins and framework integrations. |
 | `docs/` | Product documentation; [docs/README.md](docs/README.md) maps it. |
-| `.claude/skills/verify-recall/` | How to prove each feature works: one `verify` file per feature, and the walk that runs them. |
+| `docs/verify/`, `.claude/skills/verify-recall/` | How to prove each feature works: one `verify` file per feature, and the walk that runs them. |
 
 To find where a feature lives, read [docs/FEATURE_MAP.md](docs/FEATURE_MAP.md), or run
 `python tools/feature_map.py --which <path>` for a file. Every feature in its source,
@@ -84,7 +84,7 @@ The documentation check in `scripts/check` sorts every tracked Markdown file int
 7. **Change only what the task needs**, and stage by pathspec, never `git add -A`, as the `## Git`
    section of `CLAUDE.md` says.
 8. **Prove the change where it is used.** Run the `verify` blocks in the changed feature's file
-   under `.claude/skills/verify-recall/references/features/`, as `forget.md` there shows, and keep
+   under `docs/verify/`, as `forget.md` there shows, and keep
    their output as the evidence.
 
 ## Building and fixing features
@@ -126,7 +126,7 @@ failure's `fix:` instruction. Lint, types and tests have their own commands.
 | Citations | `citations`, `citation-anchors` | CI only: they guard records and evidence an ordinary change does not touch |
 
 Outside the merge gate, the `verify-recall walk` workflow runs `python .claude/skills/verify-recall/walk.py`
-nightly on Linux, Windows and macOS, and on every pull request that changes the skill or the map:
+nightly on Linux, Windows and macOS, and on every pull request that changes the skill, its verify files or the map:
 it runs every feature's `verify` blocks, then a lite store scenario. Per feature, the commands differ;
 each feature's `verify` file holds its own. Its database tests skip there, because the walk starts
 no PostgreSQL: run those against your checkout's own database (`CLAUDE.md`).

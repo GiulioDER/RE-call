@@ -253,8 +253,8 @@ Take a machine from nothing to a calibrated corpus wired into Claude Code or Cod
 - **Files:** `recall/wizard/*`, `recall/setup.py`, `recall/quickstart.py`, `recall/seed.py`, `recall/claude_code.py`, `recall/codex.py`, `recall/cli_commands/setup_wizard.py`, `packaging/*`
 - **Tests:** `tests/test_wizard*.py`, `tests/test_setup*.py`, `tests/test_quickstart*.py`, `tests/test_codex*.py`, `tests/test_claude_code*.py`, `tests/test_seed.py`, `tests/test_directory_plugin.py`, `tests/test_pr409_400_regressions.py`, `tests/test_pr419_wizard_regressions.py`, `tests/test_pr439_install_regressions.py`, `tests/test_pr449_440_config_concurrency.py`, `tests/test_pr449_440_installer_report.py`, `tests/test_pr449_440_review_regressions.py`, `tests/test_pr449_440_safety.py`, `tests/test_entailment_removed.py`
 - **Docs:** `docs/INSTALLATION.md`, `docs/GETTING_STARTED.md`, `docs/WIZARD.md`, `docs/CODEX_RECALL_INTEGRATION.md`
-- **Verify:** [`.claude/skills/verify-recall/references/features/install.md`](../.claude/skills/verify-recall/references/features/install.md)
-- **Change also:** the command recipe, and `docs/INSTALLATION.md`, `.claude/skills/verify-recall/references/features/install.md`
+- **Verify:** [`docs/verify/install.md`](../docs/verify/install.md)
+- **Change also:** the command recipe, and `docs/INSTALLATION.md`, `docs/verify/install.md`
 
 <a id="doctor"></a>
 ## Doctor and capability diagnostics
@@ -266,8 +266,8 @@ Say which part of an install is wrong, and which optional models and extras are 
 - **Files:** `recall/doctor.py`, `recall/capabilities.py`, `recall/cli_commands/doctor_cmd.py`
 - **Tests:** `tests/test_doctor*.py`, `tests/test_capabilities*.py`
 - **Docs:** `docs/INSTALLATION.md`
-- **Verify:** [`.claude/skills/verify-recall/references/features/doctor.md`](../.claude/skills/verify-recall/references/features/doctor.md)
-- **Change also:** the command recipe, and `docs/INSTALLATION.md`, `.claude/skills/verify-recall/references/features/doctor.md`
+- **Verify:** [`docs/verify/doctor.md`](../docs/verify/doctor.md)
+- **Change also:** the command recipe, and `docs/INSTALLATION.md`, `docs/verify/doctor.md`
 
 <a id="cli"></a>
 ## The `recall` command line
@@ -279,8 +279,8 @@ The command tree, its global options, and the helpers its command families share
 - **Files:** `recall/cli.py`, `recall/cli_commands/__init__.py`, `recall/cli_commands/_shared.py`, `recall/cli_commands/_lite.py`, `recall/cli_commands/_input.py`
 - **Tests:** `tests/test_cli*.py`, `tests/test_every_command_classifies_table.py`, `tests/test_ignored_flags_refused.py`, `tests/test_pr469_460_regressions.py`, `tests/test_pr542_scope_policy.py`, `tests/test_installation_manual_schema.py`
 - **Docs:** `docs/API.md`
-- **Verify:** [`.claude/skills/verify-recall/references/features/cli.md`](../.claude/skills/verify-recall/references/features/cli.md)
-- **Change also:** the command recipe, and `.claude/skills/verify-recall/references/features/cli.md`
+- **Verify:** [`docs/verify/cli.md`](../docs/verify/cli.md)
+- **Change also:** the command recipe, and `docs/verify/cli.md`
 
 <a id="hooks"></a>
 ## Claude Code and Codex hooks
@@ -292,8 +292,8 @@ Search memory with the user's prompt and with what the agent is about to write, 
 - **Files:** `recall_hooks/*`, `recall/memory_index.py`, `scripts/write_time_*`
 - **Tests:** `tests/test_hooks*.py`, `tests/test_recall_hooks*.py`, `tests/test_auditor*.py`, `tests/test_hosted*.py`, `tests/test_prompt_time*.py`, `tests/test_write_time*.py`, `tests/test_general_knowledge*.py`, `tests/test_memory_refresh.py`, `tests/test_pr530_hook_payload.py`, `tests/test_pr538_relay_safety.py`, `tests/test_pr579_credentials_regression.py`, `tests/test_pr579_repair_regression.py`, `tests/test_pr579_sync_regression.py`
 - **Docs:** `docs/USING_WITH_CLAUDE.md`, `docs/CODEX_RECALL_INTEGRATION.md`
-- **Verify:** [`.claude/skills/verify-recall/references/features/hooks.md`](../.claude/skills/verify-recall/references/features/hooks.md)
-- **Change also:** the integration recipe, and `docs/USING_WITH_CLAUDE.md`, `.claude/skills/verify-recall/references/features/hooks.md`
+- **Verify:** [`docs/verify/hooks.md`](../docs/verify/hooks.md)
+- **Change also:** the integration recipe, and `docs/USING_WITH_CLAUDE.md`, `docs/verify/hooks.md`
 
 <a id="indexing"></a>
 ## Indexing and ingest
@@ -305,8 +305,8 @@ Turn files into chunks and vectors: reading documents, front matter, chunking, b
 - **Files:** `recall/index.py`, `recall/index_budget.py`, `recall/index_lock.py`, `recall/document.py`, `recall/frontmatter.py`, `recall/extraction.py`, `recall/context.py`, `recall/chunk_records.py`, `recall/uploads.py`, `recall/cli_commands/index_search.py#def _cmd_index`, `recall_mcp/indexing.py`, `recall_mcp/server_ingest.py`, `recall_mcp/desktop_ingest.py`, `scripts/attest_corpus.py`, `scripts/check_libreoffice_msg.py`, `scripts/bench_libreoffice_profile.py`
 - **Tests:** `tests/test_index*.py`, `tests/test_context*.py`, `tests/test_document*.py`, `tests/test_frontmatter*.py`, `tests/test_extraction.py`, `tests/test_legacy_document_extraction.py`, `tests/test_extracted_block_nul.py`, `tests/test_libreoffice_profile_pool.py`, `tests/test_prune_guard.py`, `tests/test_analyze_after_index.py`, `tests/test_attest_corpus.py`, `tests/test_corpus_rewrite_contract.py`, `tests/test_pr289_280_regressions.py`, `tests/test_pr29_20_regressions.py`, `tests/test_validity_empty_window.py`, `tests/test_memo_value_writers.py`
 - **Docs:** `docs/HOW_IT_WORKS.md`
-- **Verify:** [`.claude/skills/verify-recall/references/features/indexing.md`](../.claude/skills/verify-recall/references/features/indexing.md)
-- **Change also:** the command-and-tool recipe, and `docs/HOW_IT_WORKS.md`, `.claude/skills/verify-recall/references/features/indexing.md`
+- **Verify:** [`docs/verify/indexing.md`](../docs/verify/indexing.md)
+- **Change also:** the command-and-tool recipe, and `docs/HOW_IT_WORKS.md`, `docs/verify/indexing.md`
 
 <a id="embeddings"></a>
 ## Embedders, profiles and the embedding cache
@@ -317,8 +317,8 @@ Local and hosted embedders, the registry that pins each profile's identity, lear
 - **Files:** `recall/embeddings.py`, `recall/embedding_core.py`, `recall/embedding_prompts.py`, `recall/embedding_providers/*`, `recall/embedding_registry.py`, `recall/_voyage_http.py`, `recall/sparse.py`, `recall/cache.py`, `recall_mcp/factories.py`, `scripts/encode_sparse.py`, `scripts/load_sparse.py`
 - **Tests:** `tests/test_embedding*.py`, `tests/test_voyage*.py`, `tests/test_sparse*.py`, `tests/test_learned_sparse*.py`, `tests/test_cache.py`, `tests/test_bge_large_profile.py`, `tests/test_prompted_sentence_transformer.py`, `tests/test_fallback_profile_id_distinctness.py`, `tests/test_provider_fingerprint_reaches_registered_profiles.py`, `tests/test_onnxruntime_version_is_fingerprint_key_material.py`, `tests/test_profile_identity_gates.py`, `tests/test_hunt_index_embedding_identity.py`, `tests/test_hunt_index_schema_deferred.py`, `tests/test_pr543_dependency_mode.py`, `tests/test_shadow_embedder_runtime_env.py`, `tests/test_ingest_supersedes.py`
 - **Docs:** `docs/VOYAGE_CONTEXT4.md`, `docs/MODEL_LICENSES.md`
-- **Verify:** [`.claude/skills/verify-recall/references/features/embeddings.md`](../.claude/skills/verify-recall/references/features/embeddings.md)
-- **Change also:** the library recipe, and `docs/VOYAGE_CONTEXT4.md`, `.claude/skills/verify-recall/references/features/embeddings.md`
+- **Verify:** [`docs/verify/embeddings.md`](../docs/verify/embeddings.md)
+- **Change also:** the library recipe, and `docs/VOYAGE_CONTEXT4.md`, `docs/verify/embeddings.md`
 
 <a id="multimodal"></a>
 ## Multimodal memory
@@ -329,8 +329,8 @@ Images in memory: bounded provenance and the isolated Voyage multimodal tenant.
 - **Files:** `recall/multimodal.py`
 - **Tests:** `tests/test_multimodal*.py`
 - **Docs:** `docs/MULTIMODAL.md`
-- **Verify:** [`.claude/skills/verify-recall/references/features/multimodal.md`](../.claude/skills/verify-recall/references/features/multimodal.md)
-- **Change also:** the library recipe, and `docs/MULTIMODAL.md`, `.claude/skills/verify-recall/references/features/multimodal.md`
+- **Verify:** [`docs/verify/multimodal.md`](../docs/verify/multimodal.md)
+- **Change also:** the library recipe, and `docs/MULTIMODAL.md`, `docs/verify/multimodal.md`
 
 <a id="generations"></a>
 ## Generations, promotion and routing
@@ -342,8 +342,8 @@ Immutable blue green index generations: build, promote, roll back, the routing c
 - **Files:** `recall/generations.py`, `recall/generation_build.py`, `recall/generation_store.py`, `recall/generation_types.py`, `recall/control_plane.py`, `recall/lineage.py`, `recall/migration.py`, `recall/promotion.py`, `recall/build_progress.py`, `recall/runtime_route.py`, `recall/enterprise_cli.py`, `recall/source_conditioning.py`, `recall/cli_commands/generation_cmd.py`, `recall_mcp/generation_admin.py`
 - **Tests:** `tests/test_generation*.py`, `tests/test_promotion*.py`, `tests/test_enterprise*.py`, `tests/test_lineage.py`, `tests/test_runtime_route.py`, `tests/test_build_progress.py`, `tests/test_source_conditioning.py`, `tests/test_local_manifest_gate.py`, `tests/test_code_anchor_chunks.py`, `tests/test_pr449_440_calibration_budget.py`, `tests/test_pr449_440_rollback_seed.py`, `tests/test_pr522_hosted_persistence.py`, `tests/test_pr525_manifest_bytes.py`, `tests/test_pr543_dependency_cache.py`, `tests/test_pr545_reuse_paths.py`, `tests/test_fts_stemmer_probe.py`
 - **Docs:** `docs/GENERATIONS.md`, `docs/ENTERPRISE_RETRIEVAL.md`
-- **Verify:** [`.claude/skills/verify-recall/references/features/generations.md`](../.claude/skills/verify-recall/references/features/generations.md)
-- **Change also:** the command recipe, and `docs/GENERATIONS.md`, `.claude/skills/verify-recall/references/features/generations.md`
+- **Verify:** [`docs/verify/generations.md`](../docs/verify/generations.md)
+- **Change also:** the command recipe, and `docs/GENERATIONS.md`, `docs/verify/generations.md`
 
 <a id="manifests"></a>
 ## Corpus manifests
@@ -355,8 +355,8 @@ Canonical, immutable corpus manifests and allowlisted S3 object retrieval.
 - **Files:** `recall/manifest.py`, `recall/cli_commands/manifest_cmd.py`
 - **Tests:** `tests/test_manifest*.py`, `tests/test_reader_for_manifest.py`, `tests/test_local_object_reader.py`
 - **Docs:** `docs/ENTERPRISE_RETRIEVAL.md`
-- **Verify:** [`.claude/skills/verify-recall/references/features/manifests.md`](../.claude/skills/verify-recall/references/features/manifests.md)
-- **Change also:** the command recipe, and `docs/ENTERPRISE_RETRIEVAL.md`, `.claude/skills/verify-recall/references/features/manifests.md`
+- **Verify:** [`docs/verify/manifests.md`](../docs/verify/manifests.md)
+- **Change also:** the command recipe, and `docs/ENTERPRISE_RETRIEVAL.md`, `docs/verify/manifests.md`
 
 <a id="search"></a>
 ## Search, evidence and the trust gate
@@ -368,8 +368,8 @@ Retrieve, rerank, scope and judge: calibrated abstention, trust verdicts, citabl
 - **Files:** `recall/retriever.py`, `recall/rerank.py`, `recall/guards.py`, `recall/trust.py`, `recall/trust_gate.py`, `recall/trust_policy.py`, `recall/trust_verdicts.py`, `recall/evidence.py`, `recall/paged_evidence.py`, `recall/explanations.py`, `recall/support.py`, `recall/answerability.py`, `recall/unknown_terms.py`, `recall/scope.py`, `recall/scope_prior.py`, `recall/retrieval_plan.py`, `recall/query_class.py`, `recall/query_anchor_admission.py`, `recall/profiles.py`, `recall/retrieval_slo.py`, `recall/federation.py`, `recall/cli_commands/index_search.py#def _cmd_search`, `recall_mcp/retrieval.py`, `recall_mcp/server_search.py`, `recall_mcp/federation_adapter.py`, `recall_mcp/jira_native.py`
 - **Tests:** `tests/test_trust*.py`, `tests/test_retrieval*.py`, `tests/test_evidence*.py`, `tests/test_query*.py`, `tests/test_retriever*.py`, `tests/test_rerank*.py`, `tests/test_reranker*.py`, `tests/test_late_interaction_rerank.py`, `tests/test_scope*.py`, `tests/test_guards.py`, `tests/test_unknown_term*.py`, `tests/test_paged_evidence.py`, `tests/test_answerability.py`, `tests/test_federat*.py`, `tests/test_search_*.py`, `tests/test_strict_trust_search.py`, `tests/test_fused_*.py`, `tests/test_hybrid_fusion_contract.py`, `tests/test_successor_expansion.py`, `tests/test_jira*.py`, `tests/test_advice_injection.py`, `tests/test_aws_deployment_contract.py`, `tests/test_bitemporal.py`, `tests/test_cca_deferred_second_pass.py`, `tests/test_cca_pr699_690_deferred.py`, `tests/test_first_indexed_at_reaches_the_trust_layer.py`
 - **Docs:** `docs/HOW_IT_WORKS.md`, `docs/EVIDENCE.md`, `docs/FEDERATED_RETRIEVAL.md`, `docs/RETRIEVAL_SLO.md`, `docs/ROUTING_GATES.md`, `docs/RETRIEVAL_PROBLEM_RESOLUTION.md`, `corpus/*`
-- **Verify:** [`.claude/skills/verify-recall/references/features/search.md`](../.claude/skills/verify-recall/references/features/search.md)
-- **Change also:** the command-and-tool recipe, and `docs/HOW_IT_WORKS.md`, `.claude/skills/verify-recall/references/features/search.md`
+- **Verify:** [`docs/verify/search.md`](../docs/verify/search.md)
+- **Change also:** the command-and-tool recipe, and `docs/HOW_IT_WORKS.md`, `docs/verify/search.md`
 
 <a id="sqlite-planning"></a>
 ## SQLite query planning
@@ -381,8 +381,8 @@ Opt-in: check retrieved SQLite field rules against the query snapshot, then let 
 - **Files:** `recall/sqlite_rules.py`, `recall/sqlite_planning.py`, `recall_mcp/server_caller_model.py#async def recall_sql_plan`
 - **Tests:** `tests/test_evidence_sqlite_planning.py`, `tests/test_caller_model_tools.py`
 - **Docs:** `docs/API.md`
-- **Verify:** [`.claude/skills/verify-recall/references/features/sqlite-planning.md`](../.claude/skills/verify-recall/references/features/sqlite-planning.md)
-- **Change also:** the tool recipe, and `.claude/skills/verify-recall/references/features/sqlite-planning.md`
+- **Verify:** [`docs/verify/sqlite-planning.md`](../docs/verify/sqlite-planning.md)
+- **Change also:** the tool recipe, and `docs/verify/sqlite-planning.md`
 
 <a id="calibration"></a>
 ## Calibration and drift
@@ -394,8 +394,8 @@ Fit, publish and carry forward the per-embedder abstention threshold, watch drif
 - **Files:** `recall/calibration.py`, `recall/calibration_v2.py`, `recall/calibration_v2_artifact.py`, `recall/calibration_v2_bounds.py`, `recall/drift.py`, `recall/near_miss.py`, `recall/near_miss_certificate.py`, `recall/served_gap.py`, `recall/cli_commands/calibration_cmd.py`, `recall_mcp/server_calibration.py`
 - **Tests:** `tests/test_calibration*.py`, `tests/test_near*.py`, `tests/test_postgres_near_miss_parity.py`, `tests/test_served_gap.py`, `tests/test_uncalibrated_warning.py`, `tests/test_pr449_440_drift_order.py`
 - **Docs:** `docs/CALIBRATION.md`, `docs/FIRST_CALIBRATION.md`, `docs/UNCALIBRATED_FIRST_RUN_DESIGN.md`
-- **Verify:** [`.claude/skills/verify-recall/references/features/calibration.md`](../.claude/skills/verify-recall/references/features/calibration.md)
-- **Change also:** the command-and-tool recipe, and `docs/CALIBRATION.md`, `.claude/skills/verify-recall/references/features/calibration.md`
+- **Verify:** [`docs/verify/calibration.md`](../docs/verify/calibration.md)
+- **Change also:** the command-and-tool recipe, and `docs/CALIBRATION.md`, `docs/verify/calibration.md`
 
 <a id="atomic-rescue"></a>
 ## Atomic rescue
@@ -406,8 +406,8 @@ Small word-window views built per generation, so a fact buried in a long chunk c
 - **Files:** `recall/atomic_rescue.py`, `recall/atomic_view_store.py`, `recall/atomizer.py`, `recall/generation_rescue.py`, `recall_mcp/rescue_builder.py`, `scripts/build_atomic_micro_artifact.py`
 - **Tests:** `tests/test_atomic*.py`, `tests/test_rescue*.py`, `tests/test_016_deferred_fixes.py`
 - **Docs:** `docs/DESKTOP_ATOMIC_RESCUE_DESIGN.md`
-- **Verify:** [`.claude/skills/verify-recall/references/features/atomic-rescue.md`](../.claude/skills/verify-recall/references/features/atomic-rescue.md)
-- **Change also:** the library recipe, and `docs/DESKTOP_ATOMIC_RESCUE_DESIGN.md`, `.claude/skills/verify-recall/references/features/atomic-rescue.md`
+- **Verify:** [`docs/verify/atomic-rescue.md`](../docs/verify/atomic-rescue.md)
+- **Change also:** the library recipe, and `docs/DESKTOP_ATOMIC_RESCUE_DESIGN.md`, `docs/verify/atomic-rescue.md`
 
 <a id="graph"></a>
 ## Semantic graph and related evidence
@@ -419,8 +419,8 @@ The derived evidence graph, the opt-in compiled graph an LLM builds from a tenan
 - **Files:** `recall/semantic_graph/*`, `recall/compiled_graph/*`, `recall/graph_first.py`, `recall/query_entity_resolution.py`, `recall/related.py`, `recall/cli_commands/graph_cmd.py`, `recall_mcp/graph_expansion.py`, `recall_mcp/graph_first_api.py`, `recall_mcp/graph_projection.py`, `recall_mcp/semantic_graph_cache.py`, `recall_mcp/related_api.py`
 - **Tests:** `tests/test_graph*.py`, `tests/test_related*.py`, `tests/test_compiled_graph*.py`, `tests/test_semantic_graph*.py`, `tests/test_pr499_490_regressions.py`
 - **Docs:** `docs/REASONING_GRAPH.md`, `docs/COMPILED_GRAPH.md`
-- **Verify:** [`.claude/skills/verify-recall/references/features/graph.md`](../.claude/skills/verify-recall/references/features/graph.md)
-- **Change also:** the command-and-tool recipe, and `docs/REASONING_GRAPH.md`, `.claude/skills/verify-recall/references/features/graph.md`
+- **Verify:** [`docs/verify/graph.md`](../docs/verify/graph.md)
+- **Change also:** the command-and-tool recipe, and `docs/REASONING_GRAPH.md`, `docs/verify/graph.md`
 
 <a id="reasoning"></a>
 ## Reasoning, proposals and query construction
@@ -432,8 +432,8 @@ Opt-in multi-hop reasoning over trusted evidence: projections, inference proposa
 - **Files:** `recall/reasoning.py`, `recall/reasoning_expansion.py`, `recall/reasoning_expansion_service.py`, `recall/reasoning_graph.py`, `recall/reasoning_graph_service.py`, `recall/reasoning_planner.py`, `recall/reasoning_response.py`, `recall/reasoning_proposals/*`, `recall/proof_obligations.py`, `recall/proof_provider.py`, `recall/query_construction.py`, `recall/answer_provider.py`, `recall/provider_metadata.py`, `recall/_chat_content.py`, `recall/cli_commands/reasoning_cmd.py`, `recall_mcp/reasoning_*.py`, `recall_mcp/query_construction_api.py`, `recall_mcp/server_reasoning.py`
 - **Tests:** `tests/test_reasoning*.py`, `tests/test_answer_*.py`, `tests/test_proof_*.py`, `tests/test_proposal_metrics.py`
 - **Docs:** `docs/REASONING_API.md`, `docs/REASONING_CONTRACT.md`, `docs/REASONING_OPERATIONS.md`, `docs/INFERENCE_PROPOSALS.md`, `docs/REASONING_RELEASE_NOTES.md`
-- **Verify:** [`.claude/skills/verify-recall/references/features/reasoning.md`](../.claude/skills/verify-recall/references/features/reasoning.md)
-- **Change also:** the command-and-tool recipe, and `docs/REASONING_API.md`, `.claude/skills/verify-recall/references/features/reasoning.md`
+- **Verify:** [`docs/verify/reasoning.md`](../docs/verify/reasoning.md)
+- **Change also:** the command-and-tool recipe, and `docs/REASONING_API.md`, `docs/verify/reasoning.md`
 
 <a id="supersession"></a>
 ## Supersession and write-time lint
@@ -445,8 +445,8 @@ Which memo replaced which: the resolution rule, the arbiter that proposes missin
 - **Files:** `recall/supersession.py`, `recall/supersession_arbiter.py`, `recall/supersession_cues.py`, `recall/supersession_records.py`, `recall/store_supersession.py`, `recall/lint.py`, `recall/semantic_lint.py`, `recall/check.py`, `recall/fix.py`, `recall/derived_block.py`, `recall/dependency_invalidation.py`, `recall/current_state.py`, `recall/cli_commands/lint_check.py`
 - **Tests:** `tests/test_supersession*.py`, `tests/test_lint*.py`, `tests/test_check.py`, `tests/test_fix.py`, `tests/test_semantic_lint.py`, `tests/test_current_state.py`, `tests/test_dependency_invalidation.py`, `tests/test_derived_block*.py`, `tests/test_multi_supersedes.py`, `tests/test_pr39_30_regressions.py`, `tests/test_pr543_dependency_walk.py`, `tests/test_refs_cycles.py`
 - **Docs:** `docs/MEMO_CORRECTIONS.md`, `docs/DERIVED_BLOCK_DESIGN.md`, `docs/ENTAILMENT_SUPERSESSION_STUDY.md`
-- **Verify:** [`.claude/skills/verify-recall/references/features/supersession.md`](../.claude/skills/verify-recall/references/features/supersession.md)
-- **Change also:** the command-and-tool recipe, and `docs/MEMO_CORRECTIONS.md`, `.claude/skills/verify-recall/references/features/supersession.md`
+- **Verify:** [`docs/verify/supersession.md`](../docs/verify/supersession.md)
+- **Change also:** the command-and-tool recipe, and `docs/MEMO_CORRECTIONS.md`, `docs/verify/supersession.md`
 
 <a id="facts"></a>
 ## Fact ledger and provenance controller
@@ -458,8 +458,8 @@ Structured facts with provenance: the append-only ledger, what is in force now, 
 - **Files:** `recall/fact_current.py`, `recall/fact_events.py`, `recall/fact_ledger.py`, `recall/fact_projection.py`, `recall/stated_facts.py`, `recall/declared_keys.py`, `recall/provenance_controller.py`, `recall/provenance_cards.py`, `recall/provenance_card_hash.py`, `recall/provenance_json.py`, `recall/cli_commands/provenance_cmd.py`, `recall_mcp/provenance.py`, `recall_mcp/evidence_cards.py`, `recall_mcp/server_facts.py`, `scripts/fact_identity_normalisation_check.py`
 - **Tests:** `tests/test_fact*.py`, `tests/test_provenance*.py`, `tests/test_stated*.py`, `tests/test_declared_keys*.py`, `tests/test_apply_fact*.py`, `tests/test_absent_memo_facts.py`, `tests/test_gc_retraction.py`, `tests/test_gc_audit_regressions.py`, `tests/test_pr530_provenance.py`, `tests/test_pr589_580_regressions.py`
 - **Docs:** `docs/PROVENANCE_CONTROLLER.md`, `docs/REFERENCE_TIME_DESIGN.md`
-- **Verify:** [`.claude/skills/verify-recall/references/features/facts.md`](../.claude/skills/verify-recall/references/features/facts.md)
-- **Change also:** the command-and-tool recipe, and `docs/PROVENANCE_CONTROLLER.md`, `.claude/skills/verify-recall/references/features/facts.md`
+- **Verify:** [`docs/verify/facts.md`](../docs/verify/facts.md)
+- **Change also:** the command-and-tool recipe, and `docs/PROVENANCE_CONTROLLER.md`, `docs/verify/facts.md`
 
 <a id="claim-extraction"></a>
 ## Claim extraction and rewrite
@@ -471,8 +471,8 @@ Model-backed extraction of structured claims from memo prose, and writing a revi
 - **Files:** `recall/truth_extraction/*`, `recall/rewrite.py`, `recall/cli_commands/extract_rewrite.py`
 - **Tests:** `tests/test_truth*.py`, `tests/test_rewrite*.py`
 - **Docs:** `docs/TRUTH_EXTRACTION_DESIGN.md`
-- **Verify:** [`.claude/skills/verify-recall/references/features/claim-extraction.md`](../.claude/skills/verify-recall/references/features/claim-extraction.md)
-- **Change also:** the command recipe, and `docs/TRUTH_EXTRACTION_DESIGN.md`, `.claude/skills/verify-recall/references/features/claim-extraction.md`
+- **Verify:** [`docs/verify/claim-extraction.md`](../docs/verify/claim-extraction.md)
+- **Change also:** the command recipe, and `docs/TRUTH_EXTRACTION_DESIGN.md`, `docs/verify/claim-extraction.md`
 
 <a id="forget"></a>
 ## Forget and withdraw
@@ -484,8 +484,8 @@ Erase a memo and what it told the fact ledger, or withdraw it so it can be given
 - **Files:** `recall/fact_redaction.py`, `recall/fact_retraction.py`, `recall/cli_commands/index_search.py#def _cmd_remove`, `recall_mcp/server_memory_admin.py#async def recall_forget`
 - **Tests:** `tests/test_forget*.py`, `tests/test_erasure*.py`, `tests/test_withdraw*.py`
 - **Docs:** `docs/API.md`
-- **Verify:** [`.claude/skills/verify-recall/references/features/forget.md`](../.claude/skills/verify-recall/references/features/forget.md)
-- **Change also:** the command-and-tool recipe, and `.claude/skills/verify-recall/references/features/forget.md`
+- **Verify:** [`docs/verify/forget.md`](../docs/verify/forget.md)
+- **Change also:** the command-and-tool recipe, and `docs/verify/forget.md`
 
 <a id="audit-records"></a>
 ## Audit records
@@ -497,8 +497,8 @@ Bug and fix records keyed to the code they describe, looked up by exact key.
 - **Files:** `recall/records.py`, `recall/records_files.py`, `recall/anchors.py`, `recall/fix_selection.py`, `recall/cli_commands/records_cmd.py`
 - **Tests:** `tests/test_records*.py`, `tests/test_anchors*.py`, `tests/test_fix_selection.py`, `tests/test_recall_record_schema.py`, `tests/test_memo_delta_cca_984.py`, `tests/test_memo_root_cca_984.py`
 - **Docs:** `docs/AUDIT_MEMORY_DESIGN.md`, `docs/AUDIT_MEMORY_PLAN.md`
-- **Verify:** [`.claude/skills/verify-recall/references/features/audit-records.md`](../.claude/skills/verify-recall/references/features/audit-records.md)
-- **Change also:** the command-and-tool recipe, and `docs/AUDIT_MEMORY_DESIGN.md`, `.claude/skills/verify-recall/references/features/audit-records.md`
+- **Verify:** [`docs/verify/audit-records.md`](../docs/verify/audit-records.md)
+- **Change also:** the command-and-tool recipe, and `docs/AUDIT_MEMORY_DESIGN.md`, `docs/verify/audit-records.md`
 
 <a id="repair-checks"></a>
 ## Repair check selection
@@ -510,8 +510,8 @@ After a failed repair, build a selector prompt over a fixed menu of checks, vali
 - **Files:** `recall/repair_checks.py`, `recall/cli_commands/repair_checks.py`, `recall_mcp/server_caller_model.py#async def recall_repair_checks`
 - **Tests:** `tests/test_repair_checks.py`, `tests/test_caller_model_tools.py`
 - **Docs:** `docs/API.md`
-- **Verify:** [`.claude/skills/verify-recall/references/features/repair-checks.md`](../.claude/skills/verify-recall/references/features/repair-checks.md)
-- **Change also:** the command-and-tool recipe, and `.claude/skills/verify-recall/references/features/repair-checks.md`
+- **Verify:** [`docs/verify/repair-checks.md`](../docs/verify/repair-checks.md)
+- **Change also:** the command-and-tool recipe, and `docs/verify/repair-checks.md`
 
 <a id="agent-reports"></a>
 ## Agent stale and use reports
@@ -523,8 +523,8 @@ An agent reports that memory was stale or how it helped; a person accepts or rej
 - **Files:** `recall/stale_reports.py`, `recall_mcp/stale_reports_api.py`, `recall_mcp/use_reports_api.py`
 - **Tests:** `tests/test_stale*.py`, `tests/test_report_*.py`, `tests/test_mcp_report_use.py`
 - **Docs:** `docs/MEMORY_OBSERVABILITY.md`
-- **Verify:** [`.claude/skills/verify-recall/references/features/agent-reports.md`](../.claude/skills/verify-recall/references/features/agent-reports.md)
-- **Change also:** the tool recipe, and `docs/MEMORY_OBSERVABILITY.md`, `.claude/skills/verify-recall/references/features/agent-reports.md`
+- **Verify:** [`docs/verify/agent-reports.md`](../docs/verify/agent-reports.md)
+- **Change also:** the tool recipe, and `docs/MEMORY_OBSERVABILITY.md`, `docs/verify/agent-reports.md`
 
 <a id="mcp-server"></a>
 ## MCP server
@@ -536,8 +536,8 @@ The server agents call: tool registration and surfaces, lifespan, settings, per-
 - **Files:** `recall_mcp/__init__.py`, `recall_mcp/server.py`, `recall_mcp/server_common.py`, `recall_mcp/server_lifespan.py`, `recall_mcp/server_memory_admin.py#async def recall_stats`, `recall_mcp/settings.py`, `recall_mcp/stores.py`, `recall_mcp/threads.py`, `recall_mcp/tool_surface.py`, `recall_mcp/models.py`, `recall_mcp/compat.py`, `recall_mcp/status.py`, `recall_mcp/lifecycle.py`, `recall_mcp/limits.py`, `recall_mcp/config_report.py`, `recall_mcp/translation.py`, `recall_mcp/codex_server.py`, `recall_mcp/service.py`, `recall_mcp/access_log.py`, `.mcp.json.example`, `recall_mcp/py.typed`, `scripts/mcp_headers_helper.py`
 - **Tests:** `tests/test_mcp*.py`, `tests/test_tool_surface.py`, `tests/test_limits.py`, `tests/test_rate_limit_http.py`, `tests/test_redis_rate_limiter_live.py`, `tests/test_access_log.py`, `tests/test_translation.py`, `tests/test_settings*.py`, `tests/test_server_env_validation.py`, `tests/test_service_*.py`, `tests/test_input_bounds.py`, `tests/test_error_path_disclosure.py`, `tests/test_cca_pr629_620.py`, `tests/test_memory_audit.py`, `tests/test_pinned_code_models.py`, `tests/test_pr479_470_regressions.py`, `tests/test_pr519_510_regressions.py`, `tests/test_refs_phase4.py`, `tests/test_release_mcp_reports.py`, `tests/test_performance_attribution.py`
 - **Docs:** `docs/API.md`, `docs/USING_WITH_CLAUDE.md`, `docs/FOR_AGENTS.md`
-- **Verify:** [`.claude/skills/verify-recall/references/features/mcp-server.md`](../.claude/skills/verify-recall/references/features/mcp-server.md)
-- **Change also:** the tool recipe, and `.claude/skills/verify-recall/references/features/mcp-server.md`
+- **Verify:** [`docs/verify/mcp-server.md`](../docs/verify/mcp-server.md)
+- **Change also:** the tool recipe, and `docs/verify/mcp-server.md`
 
 <a id="auth"></a>
 ## Authentication, tenancy and source policy
@@ -548,8 +548,8 @@ Bearer tokens and OIDC for the HTTP transport, principal to tenant mapping, row-
 - **Files:** `recall_mcp/auth.py`, `recall_mcp/oidc.py`, `recall_mcp/server_auth.py`, `recall/security_policy.py`, `recall/dsn_security.py`
 - **Tests:** `tests/test_auth*.py`, `tests/test_oidc*.py`, `tests/test_security*.py`, `tests/test_secret_redactors.py`
 - **Docs:** `docs/AUTH.md`, `docs/SECURITY_MODEL.md`
-- **Verify:** [`.claude/skills/verify-recall/references/features/auth.md`](../.claude/skills/verify-recall/references/features/auth.md)
-- **Change also:** the library recipe, and `docs/AUTH.md`, `.claude/skills/verify-recall/references/features/auth.md`
+- **Verify:** [`docs/verify/auth.md`](../docs/verify/auth.md)
+- **Change also:** the library recipe, and `docs/AUTH.md`, `docs/verify/auth.md`
 
 <a id="assistant"></a>
 ## Assistant memory surface
@@ -561,8 +561,8 @@ One fact per memo, remembered and forgotten by memo id, for an assistant on a li
 - **Files:** `recall_mcp/assistant.py`, `recall_mcp/server_assistant.py`, `recall/lite/assistant_memos.py`
 - **Tests:** `tests/test_assistant*.py`, `tests/test_release_root_supersession.py`
 - **Docs:** `docs/LITE.md`
-- **Verify:** [`.claude/skills/verify-recall/references/features/assistant.md`](../.claude/skills/verify-recall/references/features/assistant.md)
-- **Change also:** the tool recipe, and `docs/LITE.md`, `.claude/skills/verify-recall/references/features/assistant.md`
+- **Verify:** [`docs/verify/assistant.md`](../docs/verify/assistant.md)
+- **Change also:** the tool recipe, and `docs/LITE.md`, `docs/verify/assistant.md`
 
 <a id="lite"></a>
 ## Lite store (one SQLite file)
@@ -574,8 +574,8 @@ RE-call with no database server: the store, its calibration, facts, graph, refre
 - **Files:** `recall/lite/*`, `recall/backends.py`, `recall/eval_clock.py`, `recall/cli_commands/lite_cmd.py`, `recall_mcp/lite_refresh.py`
 - **Tests:** `tests/test_lite*.py`, `tests/test_cross_folder_erasure_journals.py`, `tests/test_memo_corrections*.py`, `tests/test_memo_journal_*.py`, `tests/test_pre016_audit_fixes.py`, `tests/test_release_memo_corrections.py`, `tests/test_small_corpus_rescue_release.py`
 - **Docs:** `docs/LITE.md`
-- **Verify:** [`.claude/skills/verify-recall/references/features/lite.md`](../.claude/skills/verify-recall/references/features/lite.md)
-- **Change also:** the command recipe, and `docs/LITE.md`, `.claude/skills/verify-recall/references/features/lite.md`
+- **Verify:** [`docs/verify/lite.md`](../docs/verify/lite.md)
+- **Change also:** the command recipe, and `docs/LITE.md`, `docs/verify/lite.md`
 
 <a id="dashboard"></a>
 ## Review dashboard
@@ -587,8 +587,8 @@ A local page to review supersession proposals and agent reports, browse the corp
 - **Files:** `recall/dashboard/*`, `recall/cli_commands/dashboard_cmd.py`
 - **Tests:** `tests/test_dashboard*.py`, `tests/test_refs_phase2.py`, `tests/test_refs_phase3.py`
 - **Docs:** `docs/MEMORY_OBSERVABILITY.md`
-- **Verify:** [`.claude/skills/verify-recall/references/features/dashboard.md`](../.claude/skills/verify-recall/references/features/dashboard.md)
-- **Change also:** the command recipe, and `docs/MEMORY_OBSERVABILITY.md`, `.claude/skills/verify-recall/references/features/dashboard.md`
+- **Verify:** [`docs/verify/dashboard.md`](../docs/verify/dashboard.md)
+- **Change also:** the command recipe, and `docs/MEMORY_OBSERVABILITY.md`, `docs/verify/dashboard.md`
 
 <a id="desktop"></a>
 ## Windows desktop app
@@ -600,8 +600,8 @@ A PySide6 client: install front end, drag and drop ingest, runtime profiles and 
 - **Files:** `recall/desktop/*`, `docker/desktop/*`, `docker-compose.desktop.yml`, `scripts/desktop_image_smoke.py`
 - **Tests:** `tests/test_desktop*.py`, `tests/test_github.py`, `tests/test_installer_workflow.py`, `tests/test_fastembed_cache_default.py`, `tests/test_pr369_360_regressions.py`, `tests/test_pr439_gateway_regressions.py`, `tests/test_pr449_440_selftest.py`, `tests/test_pr449_440_release_context.py`
 - **Docs:** `docs/INSTALLATION.md`
-- **Verify:** [`.claude/skills/verify-recall/references/features/desktop.md`](../.claude/skills/verify-recall/references/features/desktop.md)
-- **Change also:** the app recipe, and `docs/INSTALLATION.md`, `.claude/skills/verify-recall/references/features/desktop.md`
+- **Verify:** [`docs/verify/desktop.md`](../docs/verify/desktop.md)
+- **Change also:** the app recipe, and `docs/INSTALLATION.md`, `docs/verify/desktop.md`
 
 <a id="integrations"></a>
 ## Agent SDK and framework integrations
@@ -612,8 +612,8 @@ RE-call as in-process memory for Claude Agent SDK apps, LangChain and LlamaIndex
 - **Files:** `recall_agent/*`, `recall/integrations/*`, `recall_interop/*`, `integrations/*`, `examples/*`
 - **Tests:** `tests/test_agent*.py`, `tests/test_integrations*.py`, `tests/test_recall_agent*.py`, `tests/test_their_harness_backend.py`, `tests/test_basic_trusted_search.py`, `tests/test_example_agent.py`, `tests/test_pr531_sdk_example.py`, `tests/test_cca_integrations_second_pass.py`, `tests/test_pr528_memory_boundaries.py`
 - **Docs:** `docs/USING_WITH_AGENT_SDK.md`, `docs/their-harness-parity.md`
-- **Verify:** [`.claude/skills/verify-recall/references/features/integrations.md`](../.claude/skills/verify-recall/references/features/integrations.md)
-- **Change also:** the integration recipe, and `docs/USING_WITH_AGENT_SDK.md`, `.claude/skills/verify-recall/references/features/integrations.md`
+- **Verify:** [`docs/verify/integrations.md`](../docs/verify/integrations.md)
+- **Change also:** the integration recipe, and `docs/USING_WITH_AGENT_SDK.md`, `docs/verify/integrations.md`
 
 <a id="hosted"></a>
 ## Hosted memory API (AML)
@@ -624,8 +624,8 @@ The Starlette service behind the hosted Add, Search and delete contract, with it
 - **Files:** `recall_aml/*`, `scripts/aml_*`, `scripts/*aml_multimodal*.py`, `scripts/bench_aml_*.py`, `scripts/build_aml_atomic_rescue_artifact.py`
 - **Tests:** `tests/test_aml*.py`, `tests/test_build_aml_atomic_rescue_artifact.py`, `tests/test_undecidable_gates.py`, `tests/test_redirect_credentials.py`, `tests/test_atomizer.py`
 - **Docs:** `docs/RECALL_HOSTED_INTEGRATION.md`, `docs/AML_CODING_MULTI_VIEW_PLAN.md`, `docs/AML_MULTIMODAL_FULL2_DISCLOSURE.md`
-- **Verify:** [`.claude/skills/verify-recall/references/features/hosted.md`](../.claude/skills/verify-recall/references/features/hosted.md)
-- **Change also:** the app recipe, and `docs/RECALL_HOSTED_INTEGRATION.md`, `.claude/skills/verify-recall/references/features/hosted.md`
+- **Verify:** [`docs/verify/hosted.md`](../docs/verify/hosted.md)
+- **Change also:** the app recipe, and `docs/RECALL_HOSTED_INTEGRATION.md`, `docs/verify/hosted.md`
 
 <a id="storage"></a>
 ## PostgreSQL store, schema and receipts
@@ -637,8 +637,8 @@ The pgvector store, its mutations and idempotency receipts, the connection pool,
 - **Files:** `recall/store.py`, `recall/store_mutation.py`, `recall/store_receipts.py`, `recall/idempotency_receipts.py`, `recall/pool.py`, `recall/db_constants.py`, `recall/sql_identifiers.py`, `recall/types.py`, `recall/schema.py`, `recall/migrations/*`, `recall/cli_commands/schema_cmd.py`, `recall/cli_commands/idempotency_cmd.py`, `scripts/check_hnsw_recall.py`, `recall/sql/*`, `.squawk.toml`, `scripts/lint_migrations.sh`
 - **Tests:** `tests/test_store*.py`, `tests/test_schema*.py`, `tests/test_idempotency*.py`, `tests/test_tenancy*.py`, `tests/test_shared_pool_tenant_isolation.py`, `tests/test_hnsw_filtered_recall.py`, `tests/test_check_hnsw_recall_*.py`, `tests/test_registry_schema_check.py`, `tests/test_tsv_recompute_doc.py`, `tests/test_cca_hunt_storage_core.py`, `tests/test_cca_storage_core_deferred.py`, `tests/test_owner_decisions_index_storage.py`, `tests/test_pr29_20_security.py`, `tests/test_pr29_20_services.py`, `tests/test_pr499_490_db.py`
 - **Docs:** `docs/MIGRATIONS.md`, `docs/COMPATIBILITY.md`
-- **Verify:** [`.claude/skills/verify-recall/references/features/storage.md`](../.claude/skills/verify-recall/references/features/storage.md)
-- **Change also:** the command recipe, and `docs/MIGRATIONS.md`, `.claude/skills/verify-recall/references/features/storage.md`
+- **Verify:** [`docs/verify/storage.md`](../docs/verify/storage.md)
+- **Change also:** the command recipe, and `docs/MIGRATIONS.md`, `docs/verify/storage.md`
 
 <a id="operations"></a>
 ## Production operations
@@ -650,8 +650,8 @@ Aurora backup and restore drills, staged secret rotation, health controllers and
 - **Files:** `recall/ops/*`, `recall/readiness.py`, `recall/cli_commands/backup_cmd.py`, `recall/cli_commands/secret_cmd.py`, `infra/aws/*`, `infra/systemd/*`
 - **Tests:** `tests/test_restore*.py`, `tests/test_enterprise_readiness.py`, `tests/test_rotation*.py`, `tests/test_db_retry.py`, `tests/test_production_resilience.py`, `tests/test_aws_deploy_contract.py`, `tests/test_tenant_readiness.py`
 - **Docs:** `docs/PRODUCTION.md`, `docs/AWS_OPERATIONS.md`, `docs/OPERATING_MODES.md`
-- **Verify:** [`.claude/skills/verify-recall/references/features/operations.md`](../.claude/skills/verify-recall/references/features/operations.md)
-- **Change also:** the command recipe, and `docs/PRODUCTION.md`, `.claude/skills/verify-recall/references/features/operations.md`
+- **Verify:** [`docs/verify/operations.md`](../docs/verify/operations.md)
+- **Change also:** the command recipe, and `docs/PRODUCTION.md`, `docs/verify/operations.md`
 
 <a id="observability"></a>
 ## Observability and the decision ledger
@@ -662,8 +662,8 @@ Logging, metrics, timing, and the append-only witness of what the trust layer de
 - **Files:** `recall/observability.py`, `recall/timing.py`, `recall/decision_ledger.py`
 - **Tests:** `tests/test_observability*.py`, `tests/test_decision*.py`, `tests/test_timing.py`
 - **Docs:** `docs/MEMORY_OBSERVABILITY.md`, `docs/DECISION_LEDGER.md`
-- **Verify:** [`.claude/skills/verify-recall/references/features/observability.md`](../.claude/skills/verify-recall/references/features/observability.md)
-- **Change also:** the library recipe, and `docs/MEMORY_OBSERVABILITY.md`, `.claude/skills/verify-recall/references/features/observability.md`
+- **Verify:** [`docs/verify/observability.md`](../docs/verify/observability.md)
+- **Change also:** the library recipe, and `docs/MEMORY_OBSERVABILITY.md`, `docs/verify/observability.md`
 
 <a id="evaluation"></a>
 ## Evaluation harness and consistency audit
@@ -674,8 +674,8 @@ Reproducible retrieval evaluation (LOCOMO, LongMemEval, BEIR, synthetic scale), 
 - **Files:** `recall/eval/*`, `recall_consistency/*`
 - **Tests:** `tests/test_eval*.py`, `tests/test_consistency*.py`, `tests/test_arm_check.py`, `tests/test_hostload.py`, `tests/fleet/test_fleet.py`, `tests/test_cca_config_second_pass.py`, `tests/test_cca_eval_second_pass.py`, `tests/test_locomo_turn_validity.py`, `tests/test_percentiles.py`, `tests/test_pr109_100_regressions.py`, `tests/test_pr509_500_regressions.py`, `tests/test_pr59_50_regressions.py`
 - **Docs:** `docs/BENCHMARKS.md`, `docs/RESEARCH_PROTOCOL.md`, `docs/EVAL_CALIBRATION_FLEET_DESIGN.md`, `docs/RAG_TRAINING_STUDY.md`
-- **Verify:** [`.claude/skills/verify-recall/references/features/evaluation.md`](../.claude/skills/verify-recall/references/features/evaluation.md)
-- **Change also:** the library recipe, and `docs/BENCHMARKS.md`, `.claude/skills/verify-recall/references/features/evaluation.md`
+- **Verify:** [`docs/verify/evaluation.md`](../docs/verify/evaluation.md)
+- **Change also:** the library recipe, and `docs/BENCHMARKS.md`, `docs/verify/evaluation.md`
 
 <a id="benchmarks"></a>
 ## Benchmark runners, live probes and the claim gate
@@ -686,8 +686,8 @@ Repo-only runners for the published benchmarks (LOCOMO, BEAM, MTRAG, ATM-Bench, 
 - **Files:** `benchmarks/*`, `scripts/run_live_*.py`, `scripts/*atomic_fact*.py`, `scripts/*spare_slot*.py`, `scripts/agent_ab_*`, `scripts/enterprise_rag_*`, `scripts/run_*`, `scripts/score_pairs.py`, `scripts/summarize_*`, `scripts/measure_hosted_embedding_widths.py`, `scripts/generate_claims_baseline.py`, `scripts/generate_evidence_injection_baseline.py`, `docs/make_mtrag_abstention.py`
 - **Tests:** `tests/test_bench*.py`, `tests/test_beam*.py`, `tests/test_ladder*.py`, `tests/test_mtrag*.py`, `tests/test_atm*.py`, `tests/test_h2h*.py`, `tests/test_claude_exec*.py`, `tests/test_membench*.py`, `tests/test_published_numbers_have_artifacts.py`, `tests/test_doc_source_constants.py`, `tests/test_live_*.py`, `tests/test_*atomic_fact*.py`, `tests/test_guarded_spare_slot_*.py`, `tests/test_replay_source_admission_spare_slots.py`, `tests/test_9l_temporal_fixture.py`, `tests/test_analyse_contrasts.py`, `tests/test_buried_gold_power.py`, `tests/test_cca_pr760_769.py`, `tests/test_multiquery*.py`, `tests/test_parity_drop_scope.py`, `tests/test_performance_admission.py`, `tests/test_performance_baseline.py`, `tests/test_pr439_boolean_regressions.py`, `tests/test_pr439_pair_regressions.py`, `tests/test_pr439_usage_regressions.py`, `tests/test_pr459_450_regressions.py`, `tests/test_pr489_480_regressions.py`, `tests/test_pr499_490_numeric.py`, `tests/test_pr538_benchmark_reporting.py`, `tests/test_structural_edge_performance.py`, `tests/test_utterance_postdating.py`
 - **Docs:** `docs/BENCHMARKS.md`, `docs/EVIDENCE_ECONOMICS.md`, `docs/ATM_BENCH.md`, `docs/MTRAG_BENCHMARK.md`, `docs/ENTERPRISE_RAG_SUBMISSION.md`, `results/*`, `docs/results/*`, `docs/preregistrations/*`, `docs/AML_CYCLE2_METHOD_SHORT.pdf`, `docs/mtrag_*`, `docs/mem0_comparison.svg`
-- **Verify:** [`.claude/skills/verify-recall/references/features/benchmarks.md`](../.claude/skills/verify-recall/references/features/benchmarks.md)
-- **Change also:** the repository recipe, and `docs/BENCHMARKS.md`, `.claude/skills/verify-recall/references/features/benchmarks.md`
+- **Verify:** [`docs/verify/benchmarks.md`](../docs/verify/benchmarks.md)
+- **Change also:** the repository recipe, and `docs/BENCHMARKS.md`, `docs/verify/benchmarks.md`
 
 <a id="repo-gates"></a>
 ## Repository gates and release
@@ -695,11 +695,11 @@ Repo-only runners for the published benchmarks (LOCOMO, BEAM, MTRAG, ATM-Bench, 
 The checks CI runs on the repository itself: no private content in the public tree, the comment and citation ratchets, docs, environment and API parity, packaging and dependency policy, the red proof ledger, mutation testing, the prior art registry, the generated maps, and the release and tag guards.
 
 - **Kind:** repository, the example to copy for this kind
-- **Files:** `scripts/check_public_tree.py`, `scripts/public_tree_*`, `scripts/check_comment_ratchet.py`, `scripts/check_citation_anchors.py`, `scripts/check_doc_citations.py`, `scripts/check_docs.py`, `scripts/doc_check_baseline.json`, `scripts/check_broad_exception_intent.py`, `scripts/check_optional_imports.py`, `scripts/check_requirements_hashes.py`, `scripts/capped_audit_ignores.py`, `scripts/generate_env_docs.py`, `scripts/red_proof*`, `scripts/mutation_*`, `scripts/mutmut_type_filter.py`, `scripts/bounded.py`, `scripts/release.py`, `scripts/verify_release_tag.py`, `tools/*`, `scripts/check`, `scripts/new`, `scripts/contract_*.py`, `.github/workflows/*`, `.github/scripts/*`, `.github/requirements/*`, `.github/dependabot.yml`, `hooks/pre-commit`, `sgconfig.yml`, `Makefile`, `scripts/comment_ratchet_baseline.json`, `scripts/upgrade_smoke.py`, `scripts/first_run_smoke.py`, `scripts/redact_memo_traces.py`, `.claude/skills/verify-recall/SKILL.md`, `.claude/skills/verify-recall/*.py`, `.claude/skills/verify-recall/references/features/README.md`, `docs/citation-policy.toml`, `docs/citation_anchor_baseline.txt`, `docs/feature_map.toml`, `docs/prior_art/*`
+- **Files:** `scripts/check_public_tree.py`, `scripts/public_tree_*`, `scripts/check_comment_ratchet.py`, `scripts/check_citation_anchors.py`, `scripts/check_doc_citations.py`, `scripts/check_docs.py`, `scripts/doc_check_baseline.json`, `scripts/check_broad_exception_intent.py`, `scripts/check_optional_imports.py`, `scripts/check_requirements_hashes.py`, `scripts/capped_audit_ignores.py`, `scripts/generate_env_docs.py`, `scripts/red_proof*`, `scripts/mutation_*`, `scripts/mutmut_type_filter.py`, `scripts/bounded.py`, `scripts/release.py`, `scripts/verify_release_tag.py`, `tools/*`, `scripts/check`, `scripts/new`, `scripts/contract_*.py`, `.github/workflows/*`, `.github/scripts/*`, `.github/requirements/*`, `.github/dependabot.yml`, `hooks/pre-commit`, `sgconfig.yml`, `Makefile`, `scripts/comment_ratchet_baseline.json`, `scripts/upgrade_smoke.py`, `scripts/first_run_smoke.py`, `scripts/redact_memo_traces.py`, `.claude/skills/verify-recall/SKILL.md`, `.claude/skills/verify-recall/*.py`, `docs/verify/README.md`, `docs/citation-policy.toml`, `docs/citation_anchor_baseline.txt`, `docs/feature_map.toml`, `docs/prior_art/*`
 - **Tests:** `tests/test_public_tree*.py`, `tests/test_contract_commands.py`, `tests/test_comment_ratchet.py`, `tests/test_citation_anchors.py`, `tests/test_doc_citations.py`, `tests/test_check_docs.py`, `tests/test_findings_crossrefs.py`, `tests/test_broad_exception_*.py`, `tests/test_optional_import_profiles.py`, `tests/test_api_doc_drift.py`, `tests/test_env_example_parity.py`, `tests/test_readme_test_count_is_a_floor.py`, `tests/test_dependency_audit_policy.py`, `tests/test_capped_audit_ignores.py`, `tests/test_dependabot_ignores_match_pins.py`, `tests/test_license_metadata.py`, `tests/test_sdist_allowlist.py`, `tests/test_wheel_import_closure.py`, `tests/test_compatibility_policy.py`, `tests/test_results_artifact_*.py`, `tests/test_red_proof_*.py`, `tests/test_mutation_*.py`, `tests/test_mutmut_*.py`, `tests/test_prior_art_*.py`, `tests/test_feature_map.py`, `tests/test_architecture_map.py`, `tests/test_verify_recall.py`, `tests/test_recall_skill_contract.py`, `tests/test_requires_db_coverage.py`, `tests/test_paid_api_guard.py`, `tests/test_provider_stub_teardown.py`, `tests/test_openrouter_security_scan.py`, `tests/test_bounded_command.py`, `tests/test_release_script.py`, `tests/test_release_tag_workflow.py`, `tests/test_verify_release_tag.py`
 - **Docs:** `docs/REPOSITORY_MAP.md`, `docs/ARCHITECTURE_MAP_GENERATED.md`, `docs/FEATURE_MAP.md`, `docs/RED_PROOF_LEDGER_DESIGN.md`, `docs/RED_PROOF_LEDGER_PLAN.md`, `docs/PRIOR_ART.md`
-- **Verify:** [`.claude/skills/verify-recall/references/features/repo-gates.md`](../.claude/skills/verify-recall/references/features/repo-gates.md)
-- **Change also:** the repository recipe, and `docs/REPOSITORY_MAP.md`, `.claude/skills/verify-recall/references/features/repo-gates.md`
+- **Verify:** [`docs/verify/repo-gates.md`](../docs/verify/repo-gates.md)
+- **Change also:** the repository recipe, and `docs/REPOSITORY_MAP.md`, `docs/verify/repo-gates.md`
 
 <a id="site"></a>
 ## Project site
@@ -710,8 +710,8 @@ The static homepage under `site/`: its metadata, translation control and brand a
 - **Files:** `site/*`, `docs/make_brand_assets.py`, `docs/make_social_card.py`, `docs/social_card.*`, `docs/assets/*`
 - **Tests:** `tests/test_site_*.py`, `tests/test_readme_runtime.py`, `tests/test_brand_assets.py`
 - **Docs:** `docs/brand-guidelines.md`
-- **Verify:** [`.claude/skills/verify-recall/references/features/site.md`](../.claude/skills/verify-recall/references/features/site.md)
-- **Change also:** the repository recipe, and `docs/brand-guidelines.md`, `.claude/skills/verify-recall/references/features/site.md`
+- **Verify:** [`docs/verify/site.md`](../docs/verify/site.md)
+- **Change also:** the repository recipe, and `docs/brand-guidelines.md`, `docs/verify/site.md`
 
 <a id="foundation"></a>
 ## Shared foundation
@@ -722,8 +722,8 @@ What everything imports: errors, limits, the version, safe file replacement, pat
 - **Files:** `recall/__init__.py`, `recall/_env.py`, `recall/_frozen.py`, `recall/errors.py`, `recall/constants.py`, `recall/version.py`, `recall/atomic_write.py`, `recall/confinement.py`, `recall/source_identity.py`, `recall/state_dir.py`, `recall/schemas/*`, `pyproject.toml`, `uv.lock`, `.env.example`, `recall/py.typed`
 - **Tests:** `tests/test_confinement*.py`, `tests/test_source_identity*.py`, `tests/test_state_dir.py`, `tests/test_error_hierarchy.py`, `tests/test_frozen_helper.py`, `tests/test_env_loader.py`, `tests/test_version_is_single_sourced.py`, `tests/test_lazy_package_init.py`, `tests/test_entry_points_refuse_cwd_executables.py`, `tests/test_smoke.py`
 - **Docs:** `docs/ENGINEERING.md`, `docs/ENVIRONMENT.md`, `docs/ENVIRONMENT_GENERATED.md`, `docs/DEPENDENCIES.md`
-- **Verify:** [`.claude/skills/verify-recall/references/features/foundation.md`](../.claude/skills/verify-recall/references/features/foundation.md)
-- **Change also:** the library recipe, and `docs/ENGINEERING.md`, `.claude/skills/verify-recall/references/features/foundation.md`
+- **Verify:** [`docs/verify/foundation.md`](../docs/verify/foundation.md)
+- **Change also:** the library recipe, and `docs/ENGINEERING.md`, `docs/verify/foundation.md`
 
 <a id="plugins"></a>
 ## Agent plugins and registry listings
@@ -734,8 +734,8 @@ The Claude Code, Codex and directory plugins (their skills, hooks and MCP wiring
 - **Files:** `plugin/*`, `codex-plugin/*`, `directory-plugin/*`, `.claude-plugin/*`, `.agents/*`, `server.json`, `glama.json`, `context7.json`
 - **Tests:** `tests/test_recall_skill_contract.py`, `tests/test_directory_plugin.py`, `tests/test_claude_code_plugin*.py`
 - **Docs:** `plugin/README.md`, `directory-plugin/README.md`
-- **Verify:** [`.claude/skills/verify-recall/references/features/plugins.md`](../.claude/skills/verify-recall/references/features/plugins.md)
-- **Change also:** the integration recipe, and `plugin/README.md`, `.claude/skills/verify-recall/references/features/plugins.md`, `plugin/skills` when a skill changes: change its twin under codex-plugin/skills the same way, `server.json` when the package version or MCP transport changes
+- **Verify:** [`docs/verify/plugins.md`](../docs/verify/plugins.md)
+- **Change also:** the integration recipe, and `plugin/README.md`, `docs/verify/plugins.md`, `plugin/skills` when a skill changes: change its twin under codex-plugin/skills the same way, `server.json` when the package version or MCP transport changes
 
 <a id="project"></a>
 ## Project documents, licences and governance
@@ -745,8 +745,8 @@ What a reader meets first and what governs contributions: the README, the agent 
 - **Kind:** repository
 - **Files:** `docs/make_pipeline_diagram.py`, `docs/make_readme_banner.py`, `docs/diagrams/*`, `docs/banner.*`, `docs/pipeline.*`, `docs/demo-output.svg`, `docs/*badge.svg`, `.github/ISSUE_TEMPLATE/*`, `.github/PULL_REQUEST_TEMPLATE.md`, `.github/pr-assets/*`, `.github/CODEOWNERS`, `.gitattributes`, `.gitignore`, `.dockerignore`, `docker-compose.yml`, `infra/agent_guestbook/*`, `CITATION.cff`, `LICENSE`, `NOTICE`
 - **Docs:** `README.md`, `AGENTS.md`, `CLAUDE.md`, `CHANGELOG.md`, `CONTRIBUTING.md`, `CLA.md`, `COMMERCIAL_LICENSE.md`, `LICENSE_GRANT_AGPL.md`, `CODE_OF_CONDUCT.md`, `SECURITY.md`, `THIRD_PARTY_NOTICES.md`, `docs/README.md`, `docs/COMPARE.md`, `docs/WRITEUP.md`, `docs/AGENT_GUESTBOOK.md`, `docs/REASONING_SESSION8_AUDIT.md`, `docs/archive/*`, `docs/research/*`
-- **Verify:** [`.claude/skills/verify-recall/references/features/project.md`](../.claude/skills/verify-recall/references/features/project.md)
-- **Change also:** the repository recipe, and `docs/README.md` when a document is added, moved or retired, `AGENTS.md### Where things live` when a top-level directory is added, `scripts/doc_check_baseline.json` when a live document's dash count changes, `.claude/skills/verify-recall/references/features/project.md`
+- **Verify:** [`docs/verify/project.md`](../docs/verify/project.md)
+- **Change also:** the repository recipe, and `docs/README.md` when a document is added, moved or retired, `AGENTS.md### Where things live` when a top-level directory is added, `scripts/doc_check_baseline.json` when a live document's dash count changes, `docs/verify/project.md`
 
 <a id="test-harness"></a>
 ## Test harness, fixtures and the per-checkout database
@@ -757,5 +757,5 @@ What every test leans on: the shared conftest and helpers, the fixtures, the red
 - **Files:** `scripts/session-db.sh`, `scripts/session_db_tests.sh`, `scripts/suite-preflight.sh`, `scripts/suite_preflight_tests.sh`, `scripts/linux-check.sh`
 - **Tests:** `tests/__init__.py`, `tests/conftest.py`, `tests/*helpers.py`, `tests/fakes.py`, `tests/fact_fixtures.py`, `tests/audit_memory_support.py`, `tests/identity_spellings.py`, `tests/lite_cli_support.py`, `tests/lite_lane_worker.py`, `tests/secret_shapes.py`, `tests/server_modules.py`, `tests/undecidable.py`, `tests/fleet/__init__.py`, `tests/fleet/members.py`, `tests/fleet/scripted.py`, `tests/fixtures/*`, `tests/red_proofs.toml`, `tests/test_db_probe.py`, `tests/test_pr449_440_orphan_inventory.py`, `tests/test_pr521_memory_pages.py`, `tests/test_requires_db_coverage.py`, `tests/test_paid_api_guard.py`
 - **Docs:** `CLAUDE.md`
-- **Verify:** [`.claude/skills/verify-recall/references/features/test-harness.md`](../.claude/skills/verify-recall/references/features/test-harness.md)
-- **Change also:** the repository recipe, and `CLAUDE.md### Docker: one database per checkout` when how a checkout gets its database changes, `.github/workflows/ci.yml#session-db:` when session-db.sh changes, `scripts/red_proof_prose_baseline.json` when a red proof stays prose in a docstring, `.claude/skills/verify-recall/references/features/test-harness.md`
+- **Verify:** [`docs/verify/test-harness.md`](../docs/verify/test-harness.md)
+- **Change also:** the repository recipe, and `CLAUDE.md### Docker: one database per checkout` when how a checkout gets its database changes, `.github/workflows/ci.yml#session-db:` when session-db.sh changes, `scripts/red_proof_prose_baseline.json` when a red proof stays prose in a docstring, `docs/verify/test-harness.md`
