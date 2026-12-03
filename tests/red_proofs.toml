@@ -174,7 +174,7 @@ expect = "did-not-raise"
 tests = ["tests/test_query_aware_evidence.py::test_startup_refuses_query_aware_packing_without_its_extra"]
 recorded = "2026-12-01"
 
-# recall_aml/textual_compact.py
+# compact Textual evidence
 
 [[proof]]
 id = "core-voyage-admission"
@@ -210,32 +210,6 @@ tests = ["tests/test_evidence_textual_compact.py::test_compact_evidence_uses_sam
 recorded = "2026-12-01"
 
 [[proof]]
-id = "textual-admission"
-label = "original rank overrides Voyage admission priority"
-target = "recall_aml/textual_compact.py"
-symbol = "TextualCompactor.pack"
-find = "order = voyage_admission_order(results, len(unique))"
-replace = "order = range(len(unique))"
-tests = [
-    "tests/test_aml_textual_compact.py::test_textual_http_admission_and_fallback[provider]",
-    "tests/test_aml_textual_compact.py::test_textual_http_admission_and_fallback[permutation]",
-    "tests/test_aml_textual_compact.py::test_textual_http_admission_and_fallback[deadline]",
-]
-recorded = "2026-12-01"
-
-[[proof]]
-id = "textual-pack-prices-whole-body-per-item"
-label = "hosted packing prices the whole evidence body for every candidate"
-target = "recall_aml/textual_compact.py"
-symbol = "TextualCompactor.pack"
-find = "item_tokens=lambda index: self._count_tokens(evidence_body([rendered[index]])),"
-replace = "item_tokens=lambda index: self._count_tokens(evidence_body(rendered)),"
-tests = [
-    "tests/test_aml_textual_compact.py::test_pack_counts_each_item_once_when_the_cap_binds",
-]
-recorded = "2026-12-01"
-
-[[proof]]
 id = "evidence-admission-prices-whole-message-per-item"
 label = "MCP admission prices the whole reader message for every candidate"
 target = "recall/evidence.py"
@@ -255,8 +229,6 @@ symbol = "admit_whole_items"
 find = "    while kept and exact_tokens(sorted(kept)) > max_tokens:\n        kept.pop()\n"
 replace = ""
 tests = [
-    "tests/test_aml_textual_compact.py::test_pack_holds_the_cap_when_joined_counts_exceed_the_estimate",
-    "tests/test_aml_textual_compact.py::test_pack_trim_drops_the_lowest_priority_item_first",
     "tests/test_evidence_textual_compact.py::test_admission_holds_the_cap_when_joined_counts_exceed_the_estimate",
     "tests/test_evidence_textual_compact.py::test_admission_trim_drops_the_lowest_priority_item_first",
 ]
@@ -270,7 +242,6 @@ symbol = "admit_whole_items"
 find = "        kept.pop()\n    return sorted(kept)"
 replace = "        kept.pop(0)\n    return sorted(kept)"
 tests = [
-    "tests/test_aml_textual_compact.py::test_pack_trim_drops_the_lowest_priority_item_first",
     "tests/test_evidence_textual_compact.py::test_admission_trim_drops_the_lowest_priority_item_first",
 ]
 recorded = "2026-12-01"
@@ -283,7 +254,7 @@ symbol = "voyage_admission_client"
 find = "timeout=VOYAGE_ADMISSION_SECONDS, connection_retries=0"
 replace = "timeout=VOYAGE_ADMISSION_SECONDS * 10, connection_retries=0"
 tests = [
-    "tests/test_aml_textual_compact.py::test_admission_timeout_falls_back_to_original_rank",
+    "tests/test_evidence_textual_compact.py::test_the_admission_client_bounds_one_attempt_by_the_admission_wait",
 ]
 recorded = "2026-12-01"
 
@@ -295,7 +266,7 @@ symbol = "voyage_admission_client"
 find = "timeout=VOYAGE_ADMISSION_SECONDS, connection_retries=0"
 replace = "timeout=VOYAGE_ADMISSION_SECONDS, connection_retries=2"
 tests = [
-    "tests/test_aml_textual_compact.py::test_admission_timeout_falls_back_to_original_rank",
+    "tests/test_evidence_textual_compact.py::test_the_admission_client_bounds_one_attempt_by_the_admission_wait",
 ]
 recorded = "2026-12-01"
 
@@ -2323,26 +2294,6 @@ tests = ["tests/test_contract_commands.py::test_map_check_accepts_a_completed_sc
 recorded = "2026-12-01"
 
 [[proof]]
-id = "aml-add-flight-cap-holds-every-queued-body"
-label = "a flight cap three times the bound lets every queued Add decode and hold its body"
-target = "recall_aml/app.py"
-symbol = "create_app"
-find = "flight_slots = asyncio.Semaphore(FLIGHTS_PER_ADD_SLOT * settings.add_concurrency)"
-replace = "flight_slots = asyncio.Semaphore(3 * FLIGHTS_PER_ADD_SLOT * settings.add_concurrency)"
-tests = ["tests/test_aml_add_response_budget.py::test_adds_beyond_the_flight_cap_wait_without_reading_their_body"]
-recorded = "2026-12-02"
-
-[[proof]]
-id = "aml-add-flight-cap-admits-two-live-flights"
-label = "one flight per Add slot leaves the second permitted Add waiting"
-target = "recall_aml/app.py"
-symbol = "create_app"
-find = "flight_slots = asyncio.Semaphore(FLIGHTS_PER_ADD_SLOT * settings.add_concurrency)"
-replace = "flight_slots = asyncio.Semaphore(settings.add_concurrency)"
-tests = ["tests/test_aml_add_response_budget.py::test_adds_beyond_the_flight_cap_wait_without_reading_their_body"]
-recorded = "2026-12-02"
-
-[[proof]]
 id = "prune-throttle-reads-stamp-mtime"
 label = "the cleanup throttle trusts a stamp mtime that runs ahead of time.time() and reruns the cleanup"
 target = "recall_hooks/general_knowledge.py"
@@ -3398,36 +3349,6 @@ symbol = "repair_rule_shadow_warnings"
 find = "    if federation != \"off\":"
 replace = "    if False:"
 tests = ["tests/test_repair_rules.py::test_startup_names_federation_that_disables_shadow_selection"]
-recorded = "2026-12-02"
-
-[[proof]]
-id = "aml-expired-preflight-keeps-flight-slot"
-label = "an expired Add preflight gives its flight slot back while its worker thread still holds the decoded body"
-target = "recall_aml/app.py"
-symbol = "create_app"
-find = "if owned and unfinished:"
-replace = "if False:"
-tests = ["tests/test_aml_pr800_810_regressions.py::test_an_expired_preflight_keeps_its_flight_slot_while_its_thread_holds_the_body[decode]", "tests/test_aml_pr800_810_regressions.py::test_an_expired_preflight_keeps_its_flight_slot_while_its_thread_holds_the_body[identity]"]
-recorded = "2026-12-02"
-
-[[proof]]
-id = "aml-untracked-decode-cancellation"
-label = "a cancelled request leaves queued decode work running outside budgeted Add preflight"
-target = "recall_aml/app.py"
-symbol = "_off_loop"
-find = "if threads is None:\n        return await asyncio.to_thread(fn, *args, **kwargs)"
-replace = "if threads is None:\n        return await asyncio.shield(asyncio.to_thread(fn, *args, **kwargs))"
-tests = ["tests/test_aml_pr800_810_regressions.py::test_decode_worker_cancellation_respects_flight_ownership[unbudgeted]"]
-recorded = "2026-12-02"
-
-[[proof]]
-id = "aml-abandoned-decode-completes"
-label = "a budgeted Add cancels its tracked decoder when its response budget expires"
-target = "recall_aml/app.py"
-symbol = "_off_loop"
-find = "await asyncio.wait((work,))"
-replace = "await work"
-tests = ["tests/test_aml_pr800_810_regressions.py::test_decode_worker_cancellation_respects_flight_ownership[tracked]"]
 recorded = "2026-12-02"
 
 [[proof]]

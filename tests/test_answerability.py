@@ -536,8 +536,7 @@ def test_a18_the_openrouter_base_url_has_one_definition() -> None:
     """FA-1-1 (CCA deferred run 20261128T130601Z, fix audit pass 1), widened for FA-2-2:
     `OPENROUTER_BASE_URL` is assigned, plainly or with an annotation, in
     `recall/answer_provider.py` and in no other module of the `recall` package; the setup wizard
-    and the judge import it, so they cannot drift to different endpoints. `recall_aml` keeps its
-    own pinned copy and is outside this check.
+    and the judge import it, so they cannot drift to different endpoints.
     """
     defining = [path for path, tree in _package_trees("recall/**/*.py")
                 if any(_assigns(node, "OPENROUTER_BASE_URL") for node in ast.walk(tree))]

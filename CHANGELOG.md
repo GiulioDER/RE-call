@@ -68,6 +68,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version
 
 ### Changed
 
+* **Repository:** the AML benchmark service left the repository: `recall_aml`, its scripts, tests,
+  service unit and the experiment records that only it cites now live in the maintainer's private
+  research archive. Nothing shipped changes, since the wheel and the sdist have not carried it
+  since 0.15.0. The Cycle 2 method description and the Full 2 disclosure stay public.
+
 * The atomic rescue builds and erases through one module, `recall.rescue_build`, on both stores.
   A lite store and a PostgreSQL generation ran the same build steps in two copies, and a fix to
   one had to be repeated in the other; each store now supplies only what differs (where its

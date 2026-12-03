@@ -48,8 +48,6 @@ from recall.types import (
     TrustedResult,
     Validity,
 )
-from recall_aml.config import HostedSettings
-from recall_aml.storage import PgHostedRepository
 from recall_mcp.federation_adapter import prepare_federated_execution
 from recall_mcp.retrieval import _Retrieval
 from tests.server_modules import server_source
@@ -63,17 +61,6 @@ class _NeverWrites:
 
     def _with_retry(self, op: Any) -> int:
         return 0
-
-
-def test_multimodal_bundle_refuses_a_repository_with_a_sparse_encoder() -> None:
-    """BUG-005 ``PgHostedRepository.persist_multimodal_bundle``: it must not skip the sidecar."""
-    repository = object.__new__(PgHostedRepository)
-    repository._sparse_encoder = object()  # type: ignore[attr-defined]
-    repository._embedder = HashingEmbedder(dim=8)  # type: ignore[attr-defined]
-    repository._specialist_embedders = {}  # type: ignore[attr-defined]
-    repository._base_store = _NeverWrites()  # type: ignore[attr-defined]
-    with pytest.raises(RuntimeError, match="learned sparse sidecar"):
-        repository.persist_multimodal_bundle("tenant", [], None, [], [], [])
 
 
 def _bundle(*items: EvidenceItem) -> EvidenceBundle:
@@ -167,16 +154,6 @@ def test_an_approved_spelling_finds_its_provider_key(
         pytest.fail(f"an approved base_url spelling was refused: {exc}")
     assert built["api_key"] == "test-key"
     assert embedder.dim == 3, "the width probe must be answered by the fake, not the provider"
-
-
-def test_hosted_user_binding_is_stored_stripped(monkeypatch: pytest.MonkeyPatch) -> None:
-    """BUG-009 ``HostedSettings.from_env``: a padded binding must still match its user."""
-    monkeypatch.setenv("RECALL_AML_DATABASE_URL", "postgresql://unused")
-    monkeypatch.setenv("RECALL_AML_API_KEY", "k")
-    monkeypatch.setenv("RECALL_AML_GIT_COMMIT", "c")
-    monkeypatch.setenv("RECALL_AML_EMBED_LOCK_PATH", "lock")
-    monkeypatch.setenv("RECALL_AML_AUTHORIZED_USER_ID", " alice\r")
-    assert HostedSettings.from_env().authorized_user_id == "alice"
 
 
 def test_a_bad_proof_value_is_reported_under_its_own_name() -> None:

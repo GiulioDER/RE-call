@@ -36,7 +36,7 @@ import pytest
 from tests.secret_shapes import SHAPES, Shape, leaked
 
 PACKAGES = (
-    "recall", "recall_mcp", "recall_hooks", "recall_aml", "recall_agent", "recall_interop",
+    "recall", "recall_mcp", "recall_hooks", "recall_agent", "recall_interop",
     "recall_consistency",
 )
 REPO = Path(__file__).resolve().parents[1]
@@ -153,7 +153,6 @@ NOT_CREDENTIAL: dict[str, str] = {
     ),
     "recall_mcp.indexing:_scrub_paths": "hides filesystem paths, not credentials",
     "recall_hooks.general_knowledge:_redact_emails": "hides mailboxes; credentials are `_redact`'s",
-    "recall_aml.app:_scrub_surrogates": "replaces lone surrogates so text can be encoded",
 }
 
 

@@ -108,12 +108,6 @@
  "docs/AGENT_GUESTBOOK.md": {
   "private-term": 2
  },
- "docs/AML_CODING_MULTI_VIEW_PLAN.md": {
-  "private-term": 1
- },
- "docs/RECALL_HOSTED_INTEGRATION.md": {
-  "private-term": 1
- },
  "docs/archive/EXTRACTION_CACHE_DESIGN.md": {
   "home-user": 1,
   "private-term": 1
@@ -136,111 +130,20 @@
  "docs/preregistrations/2026-09-13-voyage-context4-production-path.md": {
   "private-term": 1
  },
- "docs/preregistrations/2026-09-20-aml-multimodal-memeye-brand-pilot.md": {
-  "private-term": 5
- },
- "docs/preregistrations/2026-09-20-aml-routed-specialist-corpus.md": {
-  "private-term": 2
- },
- "docs/preregistrations/2026-09-21-aml-c8-routed-specialists-grounded-graph.md": {
-  "private-term": 1
- },
- "docs/preregistrations/2026-09-23-aml-c9-add-time-atomizer.md": {
-  "private-term": 7
- },
- "docs/preregistrations/2026-09-23-aml-c9-locomo-route-comparison.md": {
-  "private-term": 2
- },
  "docs/preregistrations/2026-09-23-atomizer-production-rollout.md": {
   "private-term": 6
  },
  "docs/preregistrations/2026-09-23-memory-atomizer-check.md": {
   "private-term": 8
  },
- "docs/preregistrations/2026-09-24-aml-c9-add-speed.md": {
-  "private-term": 13
- },
- "docs/preregistrations/2026-09-24-aml-c9-coding-window-check.md": {
-  "private-term": 3
- },
- "docs/preregistrations/2026-09-24-aml-c9-locomo-loss-diagnosis.md": {
-  "private-term": 4
- },
- "docs/preregistrations/2026-09-24-aml-c9-reader-dates.md": {
-  "private-term": 6
- },
- "docs/preregistrations/2026-09-24-aml-c9-same-user-add-concurrency.md": {
-  "private-term": 6
- },
- "docs/preregistrations/2026-09-24-c9-beam-ability-probe.md": {
-  "private-term": 3
- },
- "docs/preregistrations/2026-09-25-aml-c9-gated-chronological-order.md": {
-  "private-term": 6
- },
- "docs/preregistrations/2026-09-25-aml-c9-image-text-sidecar.md": {
-  "private-term": 1
- },
- "docs/preregistrations/2026-09-25-aml-c9-multimodal-scope-and-dates.md": {
-  "private-term": 10
- },
- "docs/preregistrations/2026-09-25-aml-c9-query-time-leg.md": {
-  "private-term": 3
- },
- "docs/preregistrations/2026-09-25-aml-c9-relative-dates-and-conflict-adjacency.md": {
-  "private-term": 12
- },
- "docs/preregistrations/2026-09-25-aml-c9-revised-ordering-gate.md": {
-  "private-term": 3
- },
- "docs/preregistrations/2026-09-25-aml-c9-same-subject-adjacency-v2.md": {
-  "private-term": 6
- },
- "docs/preregistrations/2026-09-25-aml-c9-same-subject-adjacency-v3.md": {
-  "private-term": 5
- },
- "docs/preregistrations/2026-09-25-aml-c9-source-coverage-baseline.md": {
-  "private-term": 6
- },
- "docs/preregistrations/2026-09-25-aml-c9-window-format.md": {
-  "private-term": 5
- },
- "docs/preregistrations/2026-09-25-c9-beam-session-summaries.md": {
-  "private-term": 2
- },
- "docs/preregistrations/2026-09-25-c9-compile-citation-diagnosis.md": {
-  "private-term": 2
- },
- "docs/preregistrations/2026-09-25-c9-prior-record-ids.md": {
-  "private-term": 2
- },
- "docs/preregistrations/2026-09-25-f1-storyline-replay.md": {
-  "private-term": 1
- },
- "docs/preregistrations/2026-09-26-aml-c9-speaker-at-render-time.md": {
-  "private-term": 1
- },
  "docs/results/REDACTION-2026-09-26.md": {
   "private-term": 1
- },
- "docs/results/aml-graph-v1/RED_PROOF_RECEIPTS.md": {
-  "private-term": 4
  },
  "infra/agent_guestbook/README.md": {
   "private-term": 1
  },
  "infra/agent_guestbook/cloudflared.yml": {
   "private-term": 1
- },
- "infra/systemd/hosted.env.example": {
-  "home-user": 1,
-  "private-term": 1
- },
- "recall_aml/embedding_lock.py": {
-  "private-term": 2
- },
- "results/ARTIFACTS.md": {
-  "private-term": 2
  },
  "results/FINDINGS.md": {
   "private-term": 1
@@ -268,45 +171,6 @@
   "private-term": 1
  },
  "scripts/agent_ab_run.py": {
-  "private-term": 1
- },
- "scripts/aml_add_speed_vps3.sh": {
-  "private-term": 5,
-  "home-user": 1
- },
- "scripts/aml_c9_compile_citation_diagnosis.py": {
-  "private-term": 1
- },
- "scripts/aml_c9_mechanism_bench_vps2.sh": {
-  "private-term": 8
- },
- "scripts/aml_c9_reader_dates_report.py": {
-  "private-term": 1
- },
- "scripts/aml_c9_window_format_recover_labels.py": {
-  "private-term": 1
- },
- "scripts/aml_c9_window_format_report.py": {
-  "private-term": 1
- },
- "scripts/aml_experience_vps2_setup.sh": {
-  "private-term": 18,
-  "home-user": 12
- },
- "scripts/aml_locomo_loss_diagnosis.py": {
-  "private-term": 2
- },
- "scripts/aml_mm_scope_stage1.py": {
-  "private-term": 2
- },
- "scripts/aml_mm_scope_vps3.sh": {
-  "private-term": 4
- },
- "scripts/aml_multimodal_memeye_vps2.sh": {
-  "private-term": 6,
-  "home-user": 3
- },
- "scripts/build_aml_atomic_rescue_artifact.py": {
   "private-term": 1
  },
  "scripts/build_atomic_fact_production_artifact.py": {
@@ -386,34 +250,10 @@
   "private-term": 4,
   "home-user": 1
  },
- "tests/test_aml_c8_graph_openrouter_smoke.py": {
-  "private-term": 1
- },
- "tests/test_aml_embedding_lock.py": {
-  "private-term": 4,
-  "home-user": 2
- },
- "tests/test_aml_hosted.py": {
-  "private-term": 12,
-  "home-user": 1
- },
- "tests/test_aml_multimodal_memeye.py": {
-  "private-term": 3
- },
- "tests/test_aml_specialist_fusion.py": {
-  "private-term": 3,
-  "home-user": 1
- },
- "tests/test_aml_vps2_setup.py": {
-  "private-term": 3
- },
  "tests/test_atomic_rescue_production_shadow.py": {
   "private-term": 2
  },
  "tests/test_bge_large_profile.py": {
-  "private-term": 1
- },
- "tests/test_build_aml_atomic_rescue_artifact.py": {
   "private-term": 1
  },
  "tests/test_build_progress.py": {

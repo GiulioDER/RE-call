@@ -1,6 +1,6 @@
 """The compile prompt, and validation that keeps only what the cited anchors say verbatim.
 
-Ported from the AML anchored v3 compile (``recall_aml/compiler.py``). The model's reply is untrusted:
+Ported from the AML anchored v3 compile (the AML service's ``recall_aml/compiler.py``). The model's reply is untrusted:
 it names anchor ids and copies text, and the server rebuilds every span from its own anchors. Session
 ids, event times, prior records and supersession belong to the AML unit (a session receiving Adds
 one at a time) and are not ported; the product compiles a whole source each time it changes.

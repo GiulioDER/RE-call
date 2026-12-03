@@ -638,12 +638,6 @@ RECALL_SHADOW_QWEN_MODEL_PATH=
 RECALL_ENTERPRISE_CONTROL_PLANE=0
 ```
 
-## Hosted Textual packing
-
-`RECALL_AML_TEXTUAL_VOYAGE_RERANKER=0` disables the Voyage admission step of
-`RECALL_AML_VARIANT=C10_textual_voyage_compact`. The selected variant normally enables that step and
-uses original-rank packing as a fallback. See [hosted Textual Search](RECALL_HOSTED_INTEGRATION.md#compact-textual-search).
-
 ## MCP compact evidence
 
 Set `RECALL_TEXTUAL_EVIDENCE_PACKING=voyage` and `RECALL_TEXTUAL_EVIDENCE_TENANT` to the exact
