@@ -35,6 +35,7 @@ from recall.types import (
     TrustedHit,
     TrustedResult,
     Validity,
+    Verdict,
 )
 
 _AT = datetime(2026, 1, 1, tzinfo=UTC)
@@ -58,12 +59,12 @@ STATED = QuerySupport(status="stated", method="llm_judge", model="judge")
 NOT_STATED = QuerySupport(status="not_stated", method="llm_judge", model="judge")
 
 
-def _hit(verdict: str = "ok") -> TrustedHit:
+def _hit(verdict: Verdict = "ok") -> TrustedHit:
     return TrustedHit(
         chunk=Chunk(id="alerts.md#0", source="memory", text="alerts page at 2 percent", metadata={}),
         cosine=0.71,
         confidence=0.88,
-        verdict=verdict,  # type: ignore[arg-type]
+        verdict=verdict,
         provenance=Provenance(source="memory", file="alerts.md", ord=0, indexed_at=_AT),
         validity=Validity(valid_from=None, valid_until=None, superseded_by=None),
     )
@@ -196,7 +197,7 @@ class _Embedder:
     dim = 2
     name = "outcome-fixture"
 
-    def embed(self, texts):  # type: ignore[no-untyped-def]
+    def embed(self, texts: list[str]) -> list[list[float]]:
         return [[1.0, 0.0] for _ in texts]
 
 
