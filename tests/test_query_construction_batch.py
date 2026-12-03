@@ -21,7 +21,8 @@ def test_pinned_generation_rejects_missing_or_different_binding():
         _assert_generation({"status": "complete"}, PINNED)
 
 
-def test_server_command_only_sets_a_pin_when_requested():
+def test_server_command_only_sets_a_pin_when_requested(monkeypatch):
+    monkeypatch.setenv("RECALL_BENCHMARK_SSH_HOST", "bench-host")
     _, unpinned = _server_command("memory", "voyage:voyage-4", "/srv/memory", "fast", None)
     _, pinned = _server_command("memory", "voyage:voyage-4", "/srv/memory", "fast", PINNED)
 

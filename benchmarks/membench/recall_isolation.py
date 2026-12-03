@@ -2,7 +2,7 @@
 
 Prior-work status for this package is recorded once in `__init__.py`: relocation of an existing
 adapter that has already produced a published figure, not a new experiment, and `docs_search` was
-unavailable (VPS2 down).
+unavailable (its host down).
 
 SUBMITTER-SIDE CODE. It imports `recall`, so it deliberately does NOT live in `membench/` -- that
 package is stdlib-only and the whole $0 claim rests on it staying that way. mem-bench's runner takes

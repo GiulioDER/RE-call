@@ -1,6 +1,6 @@
 """The progress reporter `recall generation build` writes to stderr.
 
-Why these exist: on 2026-09-24 a VPS2 project refresh embedded for 45 minutes and printed nothing,
+Why these exist: on 2026-09-24 a hosted project refresh embedded for 45 minutes and printed nothing,
 which was indistinguishable from a hang. Each test below names the silence it prevents, and each
 was watched to fail against a mutation of the line that implements it (recorded per test).
 No database, no model: the reporter is pure formatting plus one thread.

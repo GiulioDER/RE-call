@@ -1,7 +1,4 @@
 {
- ".gitignore": {
-  "private-term": 1
- },
  "benchmarks/PREREGISTRATION-evidence-graph-precision-tuning-v1.md": {
   "private-term": 1
  },
@@ -63,46 +60,16 @@
  "benchmarks/artifacts/enterprise_rag/re_call_voyage_splade_gpt4o.answers.manifest.json": {
   "private-term": 1
  },
- "benchmarks/beam/embed_parity.py": {
-  "private-term": 1
- },
- "benchmarks/beam/transfer_index.py": {
-  "private-term": 3
- },
- "benchmarks/benchd/README.md": {
-  "private-term": 3
- },
- "benchmarks/benchd/recall_adapter.py": {
-  "private-term": 1
- },
  "benchmarks/build_9l_temporal_fixture.py": {
-  "private-term": 4
+  "private-term": 1
  },
  "benchmarks/check_anchor_direction.py": {
-  "private-term": 2
- },
- "benchmarks/check_profile_encoder_distinctness.py": {
   "private-term": 1
  },
  "benchmarks/check_utterance_postdating.py": {
-  "private-term": 2
+  "private-term": 1
  },
  "benchmarks/evidence_injection.py": {
-  "private-term": 1
- },
- "benchmarks/membench/README.md": {
-  "private-term": 2
- },
- "benchmarks/membench/__init__.py": {
-  "private-term": 4
- },
- "benchmarks/membench/_env.py": {
-  "private-term": 1
- },
- "benchmarks/membench/recall_isolation.py": {
-  "private-term": 1
- },
- "benchmarks/membench/recall_temporal.py": {
   "private-term": 1
  },
  "docs/AGENT_GUESTBOOK.md": {
@@ -293,8 +260,8 @@
   "private-term": 2
  },
  "scripts/agent_ab_build_corpus.py": {
-  "private-term": 2,
-  "home-user": 1
+  "home-user": 1,
+  "private-term": 1
  },
  "scripts/agent_ab_build_workspaces.py": {
   "home-user": 6,
@@ -302,9 +269,6 @@
  },
  "scripts/agent_ab_isolation_tests.py": {
   "home-user": 1,
-  "private-term": 1
- },
- "scripts/agent_ab_run.py": {
   "private-term": 1
  },
  "scripts/aml_add_speed_vps3.sh": {
@@ -347,10 +311,6 @@
   "private-term": 1
  },
  "scripts/build_atomic_fact_production_artifact.py": {
-  "private-term": 3
- },
- "scripts/capture_guarded_spare_slot_dev_features.py": {
-  "home-user": 1,
   "private-term": 1
  },
  "scripts/check_public_tree.py": {
@@ -363,65 +323,17 @@
  "scripts/redact_memo_traces.py": {
   "private-term": 4
  },
- "scripts/run_atomic_fact_active_live.py": {
-  "home-user": 1,
+ "scripts/run_atomic_fact_context4_pilot.py": {
   "private-term": 1
  },
- "scripts/run_atomic_fact_context4_pilot.py": {
-  "private-term": 3
- },
  "scripts/run_atomic_fact_current_generation_shadow.py": {
-  "private-term": 3
+  "private-term": 1
  },
  "scripts/run_atomic_fact_exact_rescue_shortlist.py": {
-  "private-term": 3
- },
- "scripts/run_atomic_fact_production_shadow.py": {
-  "home-user": 1,
   "private-term": 1
  },
  "scripts/run_atomic_fact_release_confirmation.py": {
-  "private-term": 3
- },
- "scripts/run_live_document_expansion_audit.py": {
-  "home-user": 1,
   "private-term": 1
- },
- "scripts/run_live_graph_performance_attribution.py": {
-  "private-term": 2,
-  "home-user": 1
- },
- "scripts/run_live_retrieval_leg_audit.py": {
-  "private-term": 2,
-  "home-user": 1
- },
- "scripts/run_live_source_conditioned_admission.py": {
-  "home-user": 1,
-  "private-term": 1
- },
- "scripts/run_live_source_conditioning_alpha_screen.py": {
-  "home-user": 1,
-  "private-term": 1
- },
- "scripts/run_live_source_conditioning_holdout.py": {
-  "home-user": 1,
-  "private-term": 1
- },
- "scripts/run_live_source_conditioning_same_vector.py": {
-  "home-user": 1,
-  "private-term": 1
- },
- "scripts/run_live_source_conditioning_shadow.py": {
-  "home-user": 1,
-  "private-term": 1
- },
- "scripts/run_live_tty_graph_precision.py": {
-  "private-term": 6,
-  "home-user": 4
- },
- "scripts/run_query_construction_batch.py": {
-  "private-term": 4,
-  "home-user": 1
  },
  "tests/test_aml_c8_graph_openrouter_smoke.py": {
   "private-term": 1
@@ -445,73 +357,28 @@
   "private-term": 3
  },
  "tests/test_atomic_rescue_production_shadow.py": {
-  "private-term": 2
- },
- "tests/test_bge_large_profile.py": {
   "private-term": 1
  },
  "tests/test_build_aml_atomic_rescue_artifact.py": {
   "private-term": 1
  },
- "tests/test_build_progress.py": {
-  "private-term": 1
- },
- "tests/test_codex_integration.py": {
-  "private-term": 1
- },
- "tests/test_embedding_asymmetric_semantics.py": {
-  "private-term": 1
- },
- "tests/test_embedding_offline_enforcement.py": {
-  "private-term": 2
- },
- "tests/test_embedding_profile_registry.py": {
-  "private-term": 2
- },
  "tests/test_embeddings_cloud.py": {
   "private-term": 1
  },
  "tests/test_first_indexed_at_reaches_the_trust_layer.py": {
-  "private-term": 2
+  "private-term": 1
  },
  "tests/test_generations.py": {
-  "private-term": 6
- },
- "tests/test_hostload.py": {
-  "private-term": 1
+  "private-term": 4
  },
  "tests/test_index_incremental.py": {
   "private-term": 1
  },
- "tests/test_live_document_expansion_audit.py": {
-  "home-user": 1,
-  "private-term": 1
- },
- "tests/test_live_retrieval_leg_audit.py": {
-  "home-user": 1,
-  "private-term": 1
- },
- "tests/test_live_source_conditioned_admission.py": {
-  "home-user": 2,
-  "private-term": 2
- },
  "tests/test_mcp_tool_forget.py": {
   "private-term": 1
  },
- "tests/test_prompt_time_hook.py": {
-  "private-term": 11
- },
  "tests/test_public_tree.py": {
   "private-term": 2
- },
- "tests/test_published_numbers_have_artifacts.py": {
-  "private-term": 1
- },
- "tests/test_rate_limit_http.py": {
-  "private-term": 1
- },
- "tests/test_retrieval_profiles.py": {
-  "private-term": 1
  },
  "tests/test_semantic_graph_db.py": {
   "private-term": 1
@@ -523,12 +390,6 @@
   "private-term": 1
  },
  "tests/test_supersession_edge_dating.py": {
-  "private-term": 2
- },
- "tests/test_trust_embedder_lineage.py": {
-  "private-term": 2
- },
- "tests/test_voyage_http_client.py": {
   "private-term": 1
  }
 }

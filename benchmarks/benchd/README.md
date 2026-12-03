@@ -170,7 +170,7 @@ The real budget is **wall time and embedding**, both on the ingest side, both ze
 - LoCoMo full: ~30,600 estimated ingest tokens per item times 1,540 items is ~47M tokens
   embedded naively; the ingest cache reduces it to 10 conversations (~310k tokens) plus
   1,530 cache hits.
-- Embedding location is governed by the standing rule: **embedding runs on VPS2, one process,
+- Embedding location is governed by the standing rule: **embedding runs on one host, one process,
   bounded** (flock plus the systemd-run caps), or a hosted embedder so no local model runs at
   all. The workstation is not an option for the full run.
 
@@ -192,9 +192,9 @@ Each is an env knob on the draft adapter, so the discussion maps one-to-one onto
    guarantees every retrieved chunk carries its session date; session granularity gives the
    retriever more context per chunk but a chunk split can strand the date header.
 4. **Embedder** (`RECALL_BENCHD_EMBEDDER`). fastembed bge-small is $0 and matches every
-   published RE-call number; voyage-4 is the hosted route that sidesteps the VPS2 local-model
+   published RE-call number; voyage-4 is the hosted route that sidesteps the host's local-model
    caps entirely.
-5. **Where it runs.** VPS2 under the embedding caps (enterprise-rag-run precedent, own Postgres
+5. **Where it runs.** The host under the embedding caps (enterprise-rag-run precedent, own Postgres
    in `~/enterprise-rag-run/pgdata`), or workstation with a hosted embedder, or a session
    container for the smoke test only.
 6. **LoCoMo cell**: full 1,540, or their n=49 sample, or both.

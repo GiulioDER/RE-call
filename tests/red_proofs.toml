@@ -3439,3 +3439,14 @@ find = "return Path(walker.FEATURES).resolve().relative_to(root.resolve()).as_po
 replace = "return \".claude/skills/verify-recall/references/features\""
 tests = ["tests/test_contract_commands.py::test_new_writes_nothing_an_agent_cannot_edit"]
 recorded = "2026-12-03"
+
+[[proof]]
+id = "benchmark-index-root-accepts-a-rewritten-path"
+label = "an index root Git Bash rewrote into a Windows path is passed to the remote server"
+target = "scripts/run_live_tty_graph_precision.py"
+symbol = "remote_path"
+find = 'if re.match(r"[A-Za-z]:[\\/]", value):'
+replace = "if False:"
+expect = "did-not-raise"
+tests = ["tests/test_live_retrieval_leg_audit.py::test_index_root_refuses_a_path_git_bash_rewrote"]
+recorded = "2026-12-03"

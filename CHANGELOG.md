@@ -68,6 +68,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version
 
 ### Changed
 
+* The live benchmark runners no longer carry a private host name or account path. They read the
+  ssh alias from `RECALL_BENCHMARK_SSH_HOST` and the served memory folder from
+  `RECALL_BENCHMARK_INDEX_ROOT` (or `--index-root`), and refuse a path that Git Bash rewrote into
+  a Windows one. The atomic fact embedding scripts expect their host variable to be
+  `embedding-host`.
+
 * The atomic rescue builds and erases through one module, `recall.rescue_build`, on both stores.
   A lite store and a PostgreSQL generation ran the same build steps in two copies, and a fix to
   one had to be repeated in the other; each store now supplies only what differs (where its

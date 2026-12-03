@@ -195,7 +195,8 @@ def test_document_expansion_command_is_private_and_uses_committed_checkout(monke
     Red proof node ``document-expansion-command-01`` omits the treatment environment assignment.
     The audited command assertion then fails while the ordinary command remains unchanged.
     """
-    code_root = "/home/sentiment/recall-repos/document-expansion-audit"
+    code_root = "/srv/recall-repos/document-expansion-audit"
+    monkeypatch.setenv("RECALL_BENCHMARK_SSH_HOST", "bench-host")
     monkeypatch.setenv("RECALL_BENCHMARK_REMOTE_CODE_ROOT", code_root)
     ordinary = _command(
         "memory", "voyage:voyage-4", "/srv/memory", "fast", "combined", "none", 1, 32, 0.10

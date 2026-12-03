@@ -28,7 +28,10 @@ from recall.source_conditioning import (  # noqa: E402
 from scripts.run_live_graph_performance_attribution import _initialize  # noqa: E402
 from scripts.run_live_source_conditioned_admission import _audit  # noqa: E402
 from scripts.run_live_source_conditioning_shadow import _call_query  # noqa: E402
-from scripts.run_live_tty_graph_precision import TTYMCP, _command  # noqa: E402
+from scripts.run_live_tty_graph_precision import (  # noqa: E402
+    TTYMCP, _command,
+    add_index_root_argument,
+)
 
 
 def _sha256(path: Path) -> str:
@@ -146,7 +149,7 @@ def main() -> None:
     parser.add_argument("--corpus-fingerprint", required=True)
     parser.add_argument("--tenant", default="memory")
     parser.add_argument("--embedder", default="voyage-context:voyage-context-4")
-    parser.add_argument("--index-root", default="/home/sentiment/recall-repos/memory")
+    add_index_root_argument(parser)
     parser.add_argument("--profile", default="fast")
     parser.add_argument("--timeout", type=float, default=240)
     args = parser.parse_args()

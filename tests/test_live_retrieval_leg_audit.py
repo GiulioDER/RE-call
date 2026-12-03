@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+import argparse
+
+import pytest
 
 from recall.types import Chunk, ScoredChunk
 from recall_mcp import service
 from scripts.run_live_retrieval_leg_audit import _summarize
-from scripts.run_live_tty_graph_precision import _command
+from scripts.run_live_tty_graph_precision import INDEX_ROOT_ENV, _command, benchmark_index_root
 
 
 def _hit(chunk_id: str, source: str, ordinal: int, score: float = 0.8) -> ScoredChunk:
@@ -172,7 +175,8 @@ def test_tty_command_enables_leg_audit_only_when_requested(monkeypatch) -> None:
     Red proof node ``retrieval-leg-command-01`` omits the audit environment assignment. The
     audited command assertion then fails while the ordinary command remains valid.
     """
-    code_root = "/home/sentiment/recall-repos/source-gold-audit"
+    code_root = "/srv/recall-repos/source-gold-audit"
+    monkeypatch.setenv("RECALL_BENCHMARK_SSH_HOST", "bench-host")
     monkeypatch.setenv("RECALL_BENCHMARK_REMOTE_CODE_ROOT", code_root)
     ordinary = _command(
         "memory", "voyage:voyage-4", "/srv/memory", "fast", "combined", "none", 1, 32, 0.10
@@ -195,3 +199,16 @@ def test_tty_command_enables_leg_audit_only_when_requested(monkeypatch) -> None:
     assert "RECALL_BENCHMARK_RETRIEVAL_LEG_AUDIT=1" in audited
     assert f"cd {code_root}" in audited
     assert f"PYTHONPATH={code_root}" in audited
+
+
+def test_index_root_refuses_a_path_git_bash_rewrote(monkeypatch) -> None:
+    """A POSIX path that Git Bash rewrote into a Windows one must not reach the remote server.
+
+    Red proof: ``red_proofs.toml#benchmark-index-root-accepts-a-rewritten-path``.
+    """
+    monkeypatch.setenv(INDEX_ROOT_ENV, "/srv/recall-repos/memory")
+    assert benchmark_index_root() == "/srv/recall-repos/memory"
+
+    monkeypatch.setenv(INDEX_ROOT_ENV, "C:/Program Files/Git/srv/recall-repos/memory")
+    with pytest.raises(argparse.ArgumentTypeError, match="MSYS_NO_PATHCONV"):
+        benchmark_index_root()

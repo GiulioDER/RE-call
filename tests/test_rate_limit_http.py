@@ -312,7 +312,7 @@ def test_a_write_without_an_idempotency_key_is_told_why_it_was_refused(tmp_path_
     reached, and the limiter opens no connection at construction. So this runs without a Redis
     service, and a regression that moved the check behind the network would fail here too.
 
-    Red proof (2026-09-24, VPS2, base `385c6074`), node
+    Red proof (2026-09-24, base `385c6074`), node
     `tests/test_rate_limit_http.py::test_a_write_without_an_idempotency_key_is_told_why_it_was_refused`:
     against the unmodified guard in `recall_mcp.server` (`raise ValueError("idempotency_key is
     required ...")`), it fails `assert "idempotency_key is required" in refused`, the reply
