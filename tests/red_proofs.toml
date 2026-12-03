@@ -3459,3 +3459,17 @@ find = "refuse_ambiguous_names(resolved, targets)"
 replace = "pass"
 tests = ["tests/test_lite_cli_forget.py::test_k10_a_name_two_memos_share_is_refused_by_preview_and_delete"]
 recorded = "2026-12-03"
+
+[[proof]]
+id = "withdraw-rerun-drops-unseen-names"
+label = "a withdraw re-run by the name a search shows, whose chunks the first attempt erased, skips the unfinished fact cleanup"
+target = "recall/cli_commands/index_search.py"
+symbol = "_cmd_remove"
+find = "names = [*targets, *unseen]"
+replace = "names = targets if withdraw else [*targets, *unseen]"
+tests = [
+    "tests/test_withdraw_retry_by_name.py::test_w1_a_rerun_by_relative_name_finishes_the_withdrawal",
+    "tests/test_withdraw_retry_by_name.py::test_w2_a_rerun_by_relative_name_erases_a_receipt_naming_the_source",
+    "tests/test_withdraw_retry_by_name.py::test_w3_a_rerun_by_relative_name_finishes_the_withdrawal_on_postgres",
+]
+recorded = "2026-12-04"

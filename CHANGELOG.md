@@ -131,6 +131,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version
   erasure itself uses, and only a name that matches nothing is reported as not found. A name two
   memos share is refused by the dry run too, naming both sources; with `--yes` it ended in a
   traceback.
+* `recall withdraw --yes` re-run after a withdrawal whose fact cleanup failed now finishes that
+  cleanup. The re-run finds no rows under the name, and the CLI passed a withdrawal only the names
+  it could still resolve, so it reported the name as not found and left the facts current and their
+  values and receipts in place. It now passes every authorized name to the erasure, as
+  `recall forget` already did (issue 1616).
 * `write_sql_prompt` and `validate_sql_reply` (and the `recall_sql_plan` MCP tool) return
   `snapshot_changed` for a write committed to the SQLite snapshot since `plan_sql_prompt` even when
   the database and its `-wal` file keep their size and modification time. The snapshot fingerprint
