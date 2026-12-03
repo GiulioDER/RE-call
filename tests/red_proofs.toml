@@ -3471,5 +3471,8 @@ tests = [
     "tests/test_withdraw_retry_by_name.py::test_w1_a_rerun_by_relative_name_finishes_the_withdrawal",
     "tests/test_withdraw_retry_by_name.py::test_w2_a_rerun_by_relative_name_erases_a_receipt_naming_the_source",
     "tests/test_withdraw_retry_by_name.py::test_w3_a_rerun_by_relative_name_finishes_the_withdrawal_on_postgres",
+    "tests/test_withdraw_retry_by_name.py::test_w4_a_rerun_as_the_serving_role_finishes_the_withdrawal",
+    "tests/test_withdraw_retry_by_name.py::test_w5_a_rerun_with_a_mixed_case_table_finishes_the_withdrawal",
+    "tests/test_withdraw_retry_by_name.py::test_w6_a_reused_chunk_id_keeps_its_new_evidence",
 ]
 recorded = "2026-12-04"
