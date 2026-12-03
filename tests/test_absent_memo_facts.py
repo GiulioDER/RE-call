@@ -64,7 +64,7 @@ def store(tmp_path: Path) -> Iterator[LiteStore]:
 
 
 def _refresh(store: LiteStore, folder: Path) -> None:
-    report = refresh(store, [folder], ContentWordEmbedder())  # type: ignore[arg-type]
+    report = refresh(store, [folder], ContentWordEmbedder())
     assert report.outcome is Outcome.REFRESHED, report.to_dict()
 
 

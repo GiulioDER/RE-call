@@ -486,7 +486,7 @@
   "bare-suppression": 5
  },
  "tests/test_absent_memo_facts.py": {
-  "bare-suppression": 17
+  "bare-suppression": 16
  },
  "tests/test_advice_injection.py": {
   "bare-suppression": 1
