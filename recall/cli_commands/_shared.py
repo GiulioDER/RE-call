@@ -25,6 +25,12 @@ from recall.types import TrustedResult
 #: The published calibration guide. The wheel ships no `docs/`, so a pip user can open only this.
 CALIBRATION_DOC_URL = "https://github.com/GiulioDER/RE-call/blob/master/docs/CALIBRATION.md"
 
+#: Exit codes shared by the commands that report an outcome rather than only fail. 2 is argparse's
+#: usage error; 3 is the embedding queue's "busy", so a script can treat both alike. 4 and 5 are
+#: `recall search`'s abstention and strict trust refusal, kept apart from 1 so a script can tell
+#: "the gate ran and nothing is citable" from "no trustworthy decision was possible" from a fault.
+EXIT_OK, EXIT_FAILED, EXIT_BUSY, EXIT_ABSTAINED, EXIT_REFUSED = 0, 1, 3, 4, 5
+
 
 def _make_embedder(name: str) -> Embedder:
     """Resolve any spelling `resolve_embedder` accepts, not just the two built-ins.
@@ -228,6 +234,9 @@ def _print_result(result: TrustedResult) -> None:
         # Without this flag a degraded run and a trusted one differed by one boolean buried in
         # the evidence JSON, and the human-readable listing did not differ at all.
         flags.append(f"DEGRADED:{result.failure_code or 'unknown'}")
+    unconfirmed = result.answer_check == "unconfirmed"
+    if unconfirmed:
+        flags.append("UNCONFIRMED")
     print(f"[{' '.join(flags) if flags else 'ok'}] query={result.query!r}")
     # Additive identity line. The same three fields the MCP result and both framework adapters
     # already carry; the CLI was the one surface where an operator could not tell WHICH embedding
@@ -249,6 +258,11 @@ def _print_result(result: TrustedResult) -> None:
         from recall.near_miss import describe
 
         print("  " + terminal_safe(describe(coverage.report)))
+    if unconfirmed:
+        print("  answer check: unconfirmed: this calibration does not reject questions near the "
+              "corpus that it cannot answer, so an ok? hit may be about a neighbouring topic; "
+              "read it before relying on it. RECALL_ANSWERABILITY_JUDGE=1 checks each answer "
+              "(it sends the top hits to OpenRouter)")
     if result.reason:
         print(f"  reason: {result.reason}")
     for h in result.hits:
@@ -261,8 +275,9 @@ def _print_result(result: TrustedResult) -> None:
         redirect = (
             f" -> use {terminal_safe(h.validity.superseded_by)}" if h.validity.superseded_by else ""
         )
+        verdict = "ok?" if unconfirmed and h.verdict == "ok" else h.verdict
         print(
-            f"  {h.verdict:<14} conf={h.confidence:.2f} cos={h.cosine:.3f}  "
+            f"  {verdict:<14} conf={h.confidence:.2f} cos={h.cosine:.3f}  "
             f"{name}{redirect}  {preview!r}"
         )
         # `chunk_id` is the identifier a citation resolves to, so an operator debugging an

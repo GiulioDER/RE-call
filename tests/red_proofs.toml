@@ -3439,3 +3439,53 @@ find = "return Path(walker.FEATURES).resolve().relative_to(root.resolve()).as_po
 replace = "return \".claude/skills/verify-recall/references/features\""
 tests = ["tests/test_contract_commands.py::test_new_writes_nothing_an_agent_cannot_edit"]
 recorded = "2026-12-03"
+
+[[proof]]
+id = "answer-check-unconfirmed"
+label = "any measured near-miss report counts as covered, so a provisional calibration confirms an ok hit"
+target = "recall/support.py"
+symbol = "answer_check"
+find = 'if report is not None and report.get("provisional_in_vocabulary") is False:'
+replace = "if report is not None:"
+tests = ["tests/test_search_outcome.py::TestAnswerCheck::test_provisional_coverage_leaves_an_answer_unconfirmed"]
+recorded = "2026-12-03"
+
+[[proof]]
+id = "cli-unconfirmed-listing"
+label = "the CLI listing prints an unconfirmed ok hit as a plain ok"
+target = "recall/cli_commands/_shared.py"
+symbol = "_print_result"
+find = 'verdict = "ok?" if unconfirmed and h.verdict == "ok" else h.verdict'
+replace = "verdict = h.verdict"
+tests = ["tests/test_search_outcome.py::TestCliListing::test_an_unconfirmed_answer_is_flagged_and_its_ok_hits_marked"]
+recorded = "2026-12-03"
+
+[[proof]]
+id = "cli-search-exit-abstained"
+label = "recall search exits 0 when it abstained"
+target = "recall/cli_commands/index_search.py"
+symbol = "_exit_for"
+find = "raise SystemExit(EXIT_ABSTAINED)"
+replace = "return"
+tests = ["tests/test_search_outcome.py::TestCliExitCodes::test_an_abstention_exits_with_its_own_code[extra0]", "tests/test_search_outcome.py::TestCliExitCodes::test_an_abstention_exits_with_its_own_code[extra1]"]
+recorded = "2026-12-03"
+
+[[proof]]
+id = "cli-search-exit-refused"
+label = "a strict trust refusal exits 1 with its message, like every other error"
+target = "recall/cli_commands/index_search.py"
+symbol = "_cmd_search"
+find = "print(refusal_message(exc), file=sys.stderr)\n            raise SystemExit(EXIT_REFUSED) from exc"
+replace = "raise SystemExit(refusal_message(exc)) from exc"
+tests = ["tests/test_search_outcome.py::TestCliExitCodes::test_a_trust_refusal_exits_with_its_own_code_and_names_it_first[CALIBRATION_MISSING]", "tests/test_search_outcome.py::TestCliExitCodes::test_a_trust_refusal_exits_with_its_own_code_and_names_it_first[CALIBRATION_STALE]"]
+recorded = "2026-12-03"
+
+[[proof]]
+id = "mcp-answer-check"
+label = "recall_search leaves answer_check at its default, so an unconfirmed answer reads not_applicable"
+target = "recall_mcp/retrieval.py"
+symbol = "search_memory"
+find = "answer_check=result.answer_check,"
+replace = ""
+tests = ["tests/test_search_outcome.py::TestMcp::test_search_and_evidence_carry_the_check_and_say_so_in_advice"]
+recorded = "2026-12-03"

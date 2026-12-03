@@ -37,6 +37,7 @@ from recall.backends import lite_route_refusal, open_legacy_store, write_session
 from recall.lite import LiteStore, LiteStoreError, LiteWriterBusy, is_lite_dsn, lite_dsn_path
 from recall.lite.writer_lock import queued_notice
 from recall.store import DEFAULT_TABLE, PgVectorStore
+from recall.support import answer_check
 from recall.trust import terminal_safe, trusted_search
 from recall.trust_policy import TrustRefusal
 from recall.types import TrustedResult
@@ -45,6 +46,8 @@ from recall.security_policy import access_context_from_environment, load_source_
 from recall.control_plane import ControlPlane
 
 from recall.cli_commands._shared import (
+    EXIT_ABSTAINED,
+    EXIT_REFUSED,
     CALIBRATION_DOC_URL,
     _cli_trust,
     _lite_embedder_spec,
@@ -235,7 +238,12 @@ def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
             "cosine and provenance for every hit rather than a ranked list. A hit whose memo was "
             "retracted comes back marked `superseded`, and a query nothing answers well enough is "
             "ABSTAINed on with a reason. DEGRADED:INDEX_NOT_READY means this corpus has no "
-            "calibration fitted to it, which is a statement about the corpus and not an error."
+            "calibration fitted to it, which is a statement about the corpus and not an error. "
+            "UNCONFIRMED, with ok hits printed as ok?, means the calibration does not reject "
+            "questions near the corpus that it cannot answer, so read the hit before relying on "
+            "it. Exit 0 when a hit is citable; 4 when the search abstained; 5 when strict trust "
+            "refused (the code, such as CALIBRATION_MISSING, is the first line on stderr); 1 for "
+            "any other error and 2 for a usage error."
         ),
     )
 
@@ -405,7 +413,13 @@ def _print_evidence(
     bundle = judged_bundle(bundle, result.query, judge)
     render = render_evidence_prompt if sqlite_snapshot is None else render_snapshot_evidence_prompt
     system, user = render(bundle)
-    payload.update(bundle=asdict(bundle), prompt={"system": system, "user": user})
+    payload.update(
+        bundle=asdict(bundle),
+        answer_check=answer_check(
+            bundle.decision == "answer", bundle.query_support, bundle.calibration_coverage
+        ),
+        prompt={"system": system, "user": user},
+    )
     print(json.dumps(payload, indent=2, default=str))
 
 
@@ -1005,7 +1019,8 @@ def _cmd_search(args: argparse.Namespace) -> None:
                 env=_lite_search_environment(store),
             )
         except TrustRefusal as exc:
-            raise SystemExit(refusal_message(exc)) from exc
+            print(refusal_message(exc), file=sys.stderr)
+            raise SystemExit(EXIT_REFUSED) from exc
         if mode != "annotate":
             result = admitted(result, max(1, args.k), judge, veto=mode == "gate")
         if sqlite_snapshot is not None:
@@ -1013,6 +1028,7 @@ def _cmd_search(args: argparse.Namespace) -> None:
                 result, max_items=args.k, document_mode=args.expand_documents,
                 sqlite_snapshot=sqlite_snapshot, judge=judge,
             )
+            _exit_for(result)
             return
         # The listing's verdict covers what a retrieval bundle of `-k` cites; `--evidence` prints
         # that same bundle, except in document mode, which selects other passages and is judged
@@ -1029,6 +1045,13 @@ def _cmd_search(args: argparse.Namespace) -> None:
                 document_mode=args.expand_documents,
                 judge=judge if args.expand_documents else None,
             )
+        _exit_for(result)
+
+
+def _exit_for(result: TrustedResult) -> None:
+    """Exit `EXIT_ABSTAINED` when nothing is citable, so a script can tell it from an answer."""
+    if result.abstained:
+        raise SystemExit(EXIT_ABSTAINED)
 
 
 def _cmd_demo(args: argparse.Namespace) -> None:

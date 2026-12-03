@@ -123,6 +123,7 @@ import pytest
 from recall import answerability
 from recall.answer_provider import OPENROUTER_BASE_URL, CallRateGate
 from recall.cli_commands import index_search
+from recall.cli_commands._shared import EXIT_ABSTAINED
 from recall.evidence import AnswerSlot, EvidencePolicy, EvidenceValidationError, build_evidence_bundle
 from recall.reasoning_expansion import merge_trusted_results
 from recall.reasoning_response import reasoning_response_from_dict
@@ -944,6 +945,9 @@ def test_a40_recall_search_applies_gate_mode(opener, monkeypatch, capsys) -> Non
     monkeypatch.setattr(index_search, "trusted_search",
                         lambda *_a, **_k: _result(["ok", "ok"]))
     fake = opener('{"stated": false, "confidence": 90}')
-    index_search._cmd_search(_cli_args())
+    try:
+        index_search._cmd_search(_cli_args())
+    except SystemExit as exc:
+        assert exc.code == EXIT_ABSTAINED, "a search the gate left with no ok hit must exit as an abstention"
     assert len(fake.bodies) == 1, f"{len(fake.bodies)} judge calls"
     assert NOT_STATED_REASON in capsys.readouterr().out, "recall search answered from withheld hits"

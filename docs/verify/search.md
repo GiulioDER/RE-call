@@ -5,10 +5,10 @@ be served: certified answer, abstention, or a refusal with a code.
 
 **Sub-features:**
 
-- `search-strict`: the default; an uncertified store is refused with a code on stderr, exit 1.
+- `search-strict`: the default; an uncertified store is refused with a code on stderr, exit 5.
 - `search-development`: `RECALL_TRUST_MODE=development` retrieves anyway and marks every result
   `[DEGRADED:<code>]`, exit 0.
-- `search-certified`: a confident answer or an abstention. Needs a certified calibration.
+- `search-certified`: an answer (exit 0) or an abstention (exit 4). Needs a certified calibration.
 
 ## Reach it
 
@@ -23,10 +23,11 @@ python -m pytest -q tests/test_guards.py tests/test_evidence.py tests/test_evide
 ```
 
 - **Strict refusal.** Run `search --run <run> "how long do pricing snapshot cache entries live"`.
-  `exit` is 1, `code` is `CALIBRATION_UNCERTIFIED` on a fresh run (`CALIBRATION_STALE` after a
+  `exit` is 5, `code` is `CALIBRATION_UNCERTIFIED` on a fresh run (`CALIBRATION_STALE` after a
   refresh changed the corpus), `rows` is empty.
 - **Development ranking.** Add `--development`. `exit` is 0, `code` is the degradation code, and
-  `rows` lists up to five results with `state`, `conf`, `cos` and `source`.
+  `rows` lists up to five results with `state`, `conf`, `cos` and `source`. An `ok` row printed as
+  `ok?` keeps the state `ok` and adds `unconfirmed`: no near-miss coverage stands behind it.
 - **Certified answer and abstention.** Unreachable with `hashing`. Prerequisite: a run launched with
   a real embedder where embedding is allowed. The vetted queries for that run are in
   `recall/quickstart.py` `DEMO_QUERIES`; the third must abstain.

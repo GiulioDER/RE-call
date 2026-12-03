@@ -36,7 +36,7 @@ from recall.answerability import (
     judged_bundle,
     resolve_answerability_judge,
 )
-from recall.support import ELIGIBILITY_NOTE
+from recall.support import ELIGIBILITY_NOTE, UNCONFIRMED_ADVICE, answer_check
 from recall.trust import decision_state_for, trusted_search
 from recall.trust_policy import TrustPolicy, TrustRefusal
 from recall.types import EvidenceCard, RetrievalResult, TrustedHit, TrustedResult
@@ -1068,6 +1068,8 @@ def search_memory(
     hits = [_search_hit_model(hit, include_scores=True) for hit in result.hits]
     related_items = [_search_hit_model(hit, include_scores=False) for hit in run.related_hits]
     advice = _search_advice(result, hits, reasoning_available) + ELIGIBILITY_NOTE
+    if result.answer_check == "unconfirmed":
+        advice += UNCONFIRMED_ADVICE
     evidence = (
         _search_evidence(result, run.limit)
         if evidence_enabled and compact is None else None
@@ -1109,6 +1111,7 @@ def search_memory(
         calibrated=result.calibrated,
         query_support=result.query_support,
         calibration_coverage=result.calibration_coverage,
+        answer_check=result.answer_check,
         calibration_id=result.calibration_id,
         calibration_status=result.calibration_status,
         trust_state=result.trust_state,
@@ -1247,6 +1250,9 @@ def evidence_memory(
     system, user = render_evidence_prompt(bundle)
     items = [_evidence_item_model(item, related_ids) for item in bundle.items]
     advice = _evidence_advice(bundle) + ELIGIBILITY_NOTE
+    check = answer_check(bundle.decision == "answer", bundle.query_support, bundle.calibration_coverage)
+    if check == "unconfirmed":
+        advice += UNCONFIRMED_ADVICE
     stage_ms, total_ms, budget_exceeded = run.cost(judge_ms)
     explanation = None
     if explain:
@@ -1286,6 +1292,7 @@ def evidence_memory(
         calibrated=bundle.calibrated,
         query_support=bundle.query_support,
         calibration_coverage=bundle.calibration_coverage,
+        answer_check=check,
         stale=bundle.stale,
         # From the BUNDLE, not from `result`: one object is the answer to "what may be cited and
         # under what warrant", and reading half of it from a second object is how the two come to

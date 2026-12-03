@@ -62,7 +62,7 @@ Cross package edges: 498
 |---:|---|
 | 59 | `recall_mcp.service` |
 | 34 | `recall_mcp.server_lifespan` |
-| 31 | `recall.cli_commands.index_search` |
+| 32 | `recall.cli_commands.index_search` |
 | 31 | `recall.generations` |
 | 28 | `recall_mcp.retrieval` |
 | 28 | `recall_mcp.server` |
@@ -648,7 +648,7 @@ They are observations, not automatic failures.
 | `recall.cli_commands.generation_cmd` | 17 | 161 |
 | `recall.cli_commands.graph_cmd` | 16 | 158 |
 | `recall.cli_commands.idempotency_cmd` | 2 | 42 |
-| `recall.cli_commands.index_search` | 31 | 176 |
+| `recall.cli_commands.index_search` | 32 | 176 |
 | `recall.cli_commands.lint_check` | 8 | 160 |
 | `recall.cli_commands.lite_cmd` | 10 | 210 |
 | `recall.cli_commands.manifest_cmd` | 5 | 162 |

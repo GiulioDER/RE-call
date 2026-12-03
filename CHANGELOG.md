@@ -13,6 +13,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version
 
 ### Added
 
+* Search and evidence responses carry `answer_check`. An answer is `unconfirmed` when the served
+  calibration does not reject questions near the corpus that it cannot answer (near-miss coverage
+  provisional, unmeasured or unavailable) and no judge said `stated`. A new user's certified store
+  answered "what is the Kafka consumer group lag alert threshold?" with an `ok` hit from the wrong
+  memo, and nothing said that answer was less sure than any other. The MCP `advice` now says so, and
+  `recall search` prints `UNCONFIRMED` and each `ok` hit as `ok?`. Verdicts and citable hits are
+  unchanged.
+
 * An optional repair-rule shadow observer finds explicit rules in trusted candidates
   before evidence packing and records source offsets for one configured tenant.
 
@@ -67,6 +75,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version
   the same packing rule in original rank order if the provider is unavailable.
 
 ### Changed
+
+* `recall search` exits 4 when it abstains and 5 when strict trust refuses, with the failure code as
+  the first line on stderr; an answer still exits 0. An abstention used to exit 0 and a refusal 1,
+  the code of every other error, so a script could not tell either from an answer or a fault.
 
 * The atomic rescue builds and erases through one module, `recall.rescue_build`, on both stores.
   A lite store and a PostgreSQL generation ran the same build steps in two copies, and a fix to

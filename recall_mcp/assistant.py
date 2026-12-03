@@ -148,10 +148,12 @@ STATED_FACT_SCHEMA: dict[str, Any] = {
 SEARCH_FIELDS = (
     "decision_state", "abstained", "reason", "advice", "evidence", "refresh_warning",
     "unknown_term_check", "unknown_terms", "historical", "query_support", "calibration_coverage",
+    "answer_check",
 )
 EVIDENCE_FIELDS = (
     "decision_state", "decision", "reason_code", "trust_state", "advice", "refresh_warning",
     "unknown_term_check", "unknown_terms", "query_support", "calibration_coverage",
+    "answer_check",
 )
 
 APPLY_FACT_FIELDS = (
