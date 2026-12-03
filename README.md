@@ -47,15 +47,17 @@ python -m pip install "recall-rag[fastembed,mcp]>=0.17.0"
 recall setup --lite --memory ./notes
 ```
 
-Point it at a folder of Markdown notes. Setup indexes them into `.recall/memory.db`, tries to
-calibrate on them, and registers Claude Code for this project. Restart Claude Code and ask about
-something your notes answer.
+Point setup at an existing folder of Markdown notes. It indexes them into `.recall/memory.db`,
+attempts calibration, and reports what it registered for Claude Code and Codex. Check the
+reported calibration and run the printed doctor command. Restart your client. On Codex, review the
+project trust and hook prompts as applicable.
 
 No Docker, no database server, no API key. The default embedder runs on your machine after a
-one-time model download. A folder too small to calibrate refuses trusted answers until it grows.
+one-time model download. If the store cannot certify, strict search refuses to serve trusted evidence.
 
-[Getting started](docs/GETTING_STARTED.md) covers Codex, other MCP clients, PostgreSQL, the Agent
-SDK and LangChain.
+[Try Lite across two sessions](docs/GETTING_STARTED.md#try-lite-across-two-sessions) with an
+existing decision, a correction and a question your notes leave open.
+[Getting started](docs/GETTING_STARTED.md) covers the other integrations.
 
 ## What changes for your agent
 

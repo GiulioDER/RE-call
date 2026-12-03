@@ -46,11 +46,12 @@ This is not training. It is continuity: capability informed by a trustworthy pas
 
 ## Start using it
 
-1. Choose [Lite for local memory](LITE.md) or the [PostgreSQL demo](GETTING_STARTED.md#try-the-postgresql-demo).
+1. For a single project, [try Lite across two sessions](GETTING_STARTED.md#try-lite-across-two-sessions).
+   For a shared service, start with the [PostgreSQL demo](GETTING_STARTED.md#try-the-postgresql-demo).
 2. Choose an agent integration in [Install and integrate](GETTING_STARTED.md#install-and-integrate).
-3. Read the [API reference](API.md) for the full tool and result contracts.
-4. Read [Evidence and limits](EVIDENCE.md) before making claims about what persistent memory
-   improves.
+3. Use the [API reference](API.md) for the tool and result contracts.
+4. For a benchmark claim, check its [scope and configuration](EVIDENCE.md#reading-the-evidence)
+   before applying it to the store or workflow under review.
 
 ## One optional message
 

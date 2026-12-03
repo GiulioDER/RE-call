@@ -19,7 +19,7 @@ used below are defined under [Who ran it matters](#who-ran-it-matters).
 | [BEAM](#beam) | Long-context memory and abstention, historical 1M-token probes | Partial results only | Unranked | Self-tested, historical |
 | [BEIR / CQADupStack](#beir--cqadupstack) | Cross-corpus retrieval study, 17 corpora | 16 / 17 corpora improved by cloud embeddings | No system ranking | Self-tested |
 | [FinanceBench](#financebench) | Financial-document retrieval, 150 questions | 0.393 → 0.527 Hit@5 as the candidate pool grew | No system ranking | Self-tested, historical |
-| [agent-memory-bench](#agent-memory-bench) | Coding-agent task execution, official-003, 317 paired cells | 65.93% task success | Tied 2nd, owner-run board | Self-tested |
+| [agent-memory-bench](#agent-memory-bench) | Historical coding-task execution with a fixed, preloaded corpus. The write lifecycle was outside the harness. | 65.93% task success, tied with bare | Tied 2nd, owner-run board | Self-tested |
 | [mem-bench](#mem-bench) | Isolation and temporal axes | Historical runs | Unavailable | Self-tested, historical |
 
 ## ATM-Bench
@@ -203,7 +203,10 @@ Source: [published measurement and scope](../results/FINDINGS.md).
 
 ## agent-memory-bench
 
-Coding-agent task execution. official-003, 317 paired cells.
+Coding-agent task execution. Run official-003, published 2026-09-02, with 317 paired cells.
+The scope was Claude Code with DeepSeek V4 Flash and a fixed corpus loaded before the run.
+The harness measured task execution with that corpus. Recording, correcting and accumulating
+memory across sessions were outside the run.
 
 - **Result:** 65.93% task success. Bare: 65.93%, placebo: 67.19%.
 - **Position:** tied 2nd on the owner-run board, among displayed arms by success. Null versus the
