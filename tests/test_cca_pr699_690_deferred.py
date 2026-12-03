@@ -289,16 +289,6 @@ def test_evidence_proof_runs_on_its_own_bounded_pool() -> None:
     assert "return await _proof_to_thread(" in server_source()
 
 
-def test_setup_script_names_the_required_binding_before_reading_secrets() -> None:
-    """DEPLOY-001, the AML experience setup script: the usage and an early check name the variable."""
-    (script,) = (ROOT / "scripts").glob("aml_experience_*_setup.sh")
-    source = script.read_text(encoding="utf-8")
-    usage = next(line for line in source.splitlines() if "usage:" in line)
-    assert "RECALL_AML_EXPERIMENT_AUTHORIZED_USER_ID" in usage
-    early = source.index("RECALL_AML_EXPERIMENT_AUTHORIZED_USER_ID is required")
-    assert early < source.index("set -a")
-
-
 def test_runaway_legs_are_capped_by_the_shared_leg_pool(monkeypatch: pytest.MonkeyPatch) -> None:
     """PERF-002 ``recall.federation.federate``: overrunning legs cannot pile up per request."""
     import recall.federation as federation

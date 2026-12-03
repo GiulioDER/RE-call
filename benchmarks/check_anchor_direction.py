@@ -1,7 +1,7 @@
 """Do question anchors fall BEFORE or AFTER the utterance date of their own gold evidence?
 
 Prior work searched 2026-08-01. `docs_search(source_type="memory")` was UNAVAILABLE: the memory
-corpus is served from VPS2, which is down, and the VPS3 mirror has no `docs_chunks` relation. Fell
+corpus is served from a host which is down, and the VPS3 mirror has no `docs_chunks` relation. Fell
 back to grep and Read over `~/.claude/.../memory` and this repo's docs, which found the two
 load-bearing items below. Recorded because an unavailable index is not the same as an empty one,
 and a later reader must not mistake this for a search that came back clean.

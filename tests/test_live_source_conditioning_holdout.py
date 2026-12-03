@@ -170,6 +170,7 @@ def test_archived_prior_inputs_reach_validation_without_bypassing_the_contract(
         "prior_query_sets": [str(tmp_path / f"missing-prior-{i}") for i in range(count)],
         "prior_query_sha256": [hashlib.sha256(path.read_bytes()).hexdigest() for path in paths],
     }
+    monkeypatch.setenv("RECALL_BENCHMARK_INDEX_ROOT", "/srv/recall-repos/memory")
     monkeypatch.setattr(holdout, "_challenge_config", lambda _: config)
     monkeypatch.setattr(
         holdout, "EXPECTED_ARTIFACT_SHA256", hashlib.sha256(artifact_path.read_bytes()).hexdigest()

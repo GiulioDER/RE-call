@@ -14,8 +14,8 @@ line.
 mem-bench's runners take `--system module:Factory`. That seam exists precisely so a vendor's adapter
 lives in the vendor's repo, versioned alongside the system it wraps. This is the vendor's repo.
 
-They were homeless until 2026-07-31: they existed only on VPS2 and in a session scratchpad, and when
-VPS2's root volume failed one of the two copies went with it. Code that is the only way to reproduce
+They were homeless until 2026-07-31: they existed only on one host and in a session scratchpad, and when
+that host's root volume failed one of the two copies went with it. Code that is the only way to reproduce
 a published figure belongs under version control.
 
 ## Running them

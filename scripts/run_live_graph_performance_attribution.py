@@ -1,4 +1,4 @@
-"""Run the preregistered graph off versus one hop attribution benchmark on VPS2."""
+"""Run the preregistered graph off versus one hop attribution benchmark on the benchmark host."""
 
 from __future__ import annotations
 
@@ -15,7 +15,10 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
-from run_live_tty_graph_precision import TTYMCP, _command, _extract_payload  # noqa: E402
+from run_live_tty_graph_precision import (  # noqa: E402
+    TTYMCP, _command, _extract_payload,
+    add_index_root_argument,
+)
 
 
 def _initialize(client: TTYMCP) -> int:
@@ -107,7 +110,7 @@ def main() -> None:
     parser.add_argument("--generation-id", required=True)
     parser.add_argument("--tenant", default="memory")
     parser.add_argument("--embedder", default="voyage:voyage-4")
-    parser.add_argument("--index-root", default="/home/sentiment/recall-repos/memory")
+    add_index_root_argument(parser)
     parser.add_argument("--profile", default="fast")
     parser.add_argument("--timeout", type=float, default=240)
     parser.add_argument("--passes", type=int, default=5)

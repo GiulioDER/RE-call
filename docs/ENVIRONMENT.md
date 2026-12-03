@@ -48,6 +48,23 @@ and [WIZARD.md](WIZARD.md).
 | `RECALL_ATOMIC_RESCUE_MODE_BY_TENANT` | Unset | `tenant:mode,...` for a server that serves several tenants; a tenant it does not name keeps `RECALL_ATOMIC_RESCUE_MODE`. |
 | `RECALL_ATOMIC_RESCUE_WHEN_MISSING` | `refuse`; the wizard writes `skip` beside the desktop app's Docker services | `skip` answers as with the rescue off when the artifact is missing, for another calibration or damaged, reports why in `atomic_rescue_skipped`, and lets a PostgreSQL server of one tenant build it in the background (a server of several tenants builds nothing, warns at startup, and needs `recall generation rescue`). |
 
+## Live benchmark runners
+
+Export the launcher variables in the shell that starts a live benchmark runner.
+
+| Variable | Purpose |
+|---|---|
+| `RECALL_BENCHMARK_SSH_HOST` | Required SSH alias for the benchmark host. Query construction checkpoints bind to the alias without storing its literal value. Resume requires the same alias and a checkpoint with that binding. |
+| `RECALL_BENCHMARK_INDEX_ROOT` | The served index directory on the benchmark host. Where supported, `--index-root` overrides this setting and is required when the variable is unset. The atomic fact active and production shadow live runners require the variable. |
+
+Use the POSIX spelling of the index directory. In Git Bash, set `MSYS_NO_PATHCONV=1` when passing a
+remote path to a Windows Python process.
+
+On the embedding host, set the variable checked by the atomic fact script to `embedding-host`.
+The variables are `RECALL_ATOMIC_PILOT_HOST`, `RECALL_ATOMIC_SHADOW_HOST`,
+`RECALL_ATOMIC_SHORTLIST_HOST`, and `RECALL_ATOMIC_RELEASE_HOST`. The scripts also enforce their
+existing lock and resource settings.
+
 ## Claude Code and Codex hooks
 
 The `recall-hooks` and `recall-codex-hooks` entry points (package `recall_hooks`) read these from

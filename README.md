@@ -59,6 +59,13 @@ one-time model download. If the store cannot certify, strict search refuses to s
 existing decision, a correction and a question your notes leave open.
 [Getting started](docs/GETTING_STARTED.md) covers the other integrations.
 
+**Personal use, research and teaching.** Running RE-call on your own machine with your own agent,
+including academic research at a university, places no obligation on you under the AGPL. The
+license's conditions apply when you distribute RE-call, or a modified version, to others, or let
+other people use a modified version over a network: then you must offer them its source under the
+AGPL. A closed source product or a proprietary hosted service needs the
+[commercial license](COMMERCIAL_LICENSE.md).
+
 ## What changes for your agent
 
 - Every search comes back trusted, degraded or abstained, with the reason.

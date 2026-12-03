@@ -1,6 +1,6 @@
 """`first_indexed_at` must survive the retriever, or the point-in-time fix is inert.
 
-Prior work searched 2026-08-01: `docs_search` unavailable (VPS2 down, no `docs_chunks` on the
+Prior work searched 2026-08-01: `docs_search` unavailable (its host down, no `docs_chunks` on the
 VPS3 mirror), so grep/Read over the repo. `docs/REFERENCE_TIME_DESIGN.md` carries the design.
 
 This file exists because of a specific failure. `first_indexed_at` was added to the schema, to

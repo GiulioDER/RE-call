@@ -13,6 +13,7 @@ import hashlib
 import json
 import os
 import shlex
+import sys
 import tempfile
 import time
 from contextlib import asynccontextmanager
@@ -24,6 +25,15 @@ import anyio
 import mcp_types as types
 from mcp import ClientSession
 from mcp.shared.message import SessionMessage
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from scripts.run_live_tty_graph_precision import (  # noqa: E402 (needs ROOT on sys.path first)
+    add_index_root_argument,
+    benchmark_ssh_host,
+)
 
 
 MODEL = "deepseek/deepseek-v4-pro"
@@ -150,6 +160,8 @@ def _server_command(
     index_root: str,
     profile: str,
     pinned_generation_id: str | None,
+    *,
+    ssh_host: str,
 ) -> tuple[str, list[str]]:
     ssh = os.environ.get(
         "RECALL_SSH_EXECUTABLE",
@@ -171,7 +183,7 @@ def _server_command(
         f"{pin}"
         "exec .venv/bin/python -m recall_mcp.server"
     )
-    return ssh, ["-T", "-o", "BatchMode=yes", "-F", ssh_config, "vps2", remote]
+    return ssh, ["-T", "-o", "BatchMode=yes", "-F", ssh_config, ssh_host, remote]
 
 
 @asynccontextmanager
@@ -420,9 +432,12 @@ def _item_digest(item: dict[str, object]) -> str:
     return hashlib.sha256(encoded).hexdigest()
 
 
-def _checkpoint_settings(args: argparse.Namespace, input_sha256: str) -> dict[str, object]:
+def _checkpoint_settings(
+    args: argparse.Namespace, input_sha256: str, ssh_host: str
+) -> dict[str, object]:
     return {
         "input_sha256": input_sha256,
+        "ssh_host_sha256": hashlib.sha256(ssh_host.encode("utf-8")).hexdigest(),
         "model": args.model,
         "base_url": args.base_url,
         "reasoning_effort": args.reasoning_effort,
@@ -496,7 +511,8 @@ async def main_async(args: argparse.Namespace) -> None:
     args.output.parent.mkdir(parents=True, exist_ok=True)
     checkpoint_path = args.checkpoint or args.output.with_name(args.output.name + ".checkpoint.jsonl")
     checkpoint_exists = checkpoint_path.exists()
-    settings = _checkpoint_settings(args, input_sha256)
+    ssh_host = benchmark_ssh_host()
+    settings = _checkpoint_settings(args, input_sha256, ssh_host)
     completed = _load_checkpoint(path=checkpoint_path, expected_settings=settings, resume=args.resume)
     api_key = os.environ.get(args.api_key_env, "").strip()
     if not api_key:
@@ -508,6 +524,7 @@ async def main_async(args: argparse.Namespace) -> None:
         args.index_root,
         args.profile,
         args.pinned_generation_id,
+        ssh_host=ssh_host,
     )
     diagnostics_file = tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", delete=False)
     diagnostics_path = Path(diagnostics_file.name)
@@ -597,7 +614,7 @@ async def main_async(args: argparse.Namespace) -> None:
                     listed = await asyncio.wait_for(session.list_tools(), timeout=30)
                     names = {tool.name for tool in listed.tools}
                     if "recall_query_construction_challenge" not in names:
-                        raise RuntimeError("VPS2 MCP does not expose recall_query_construction_challenge")
+                        raise RuntimeError("the benchmark host MCP does not expose recall_query_construction_challenge")
                     semaphore = asyncio.Semaphore(args.workers)
                     for arm in ("baseline", "original_loop", "pyramid"):
                         tasks = [
@@ -661,11 +678,11 @@ def main() -> None:
     parser.add_argument("--api-key-env", default="OPENROUTER_API_KEY")
     parser.add_argument("--limit", type=int, default=0)
     parser.add_argument("--gold-class", choices=("miss", "control"), help="run only one frozen population class")
-    parser.add_argument("--pinned-generation-id", help="read one immutable VPS2 generation snapshot")
+    parser.add_argument("--pinned-generation-id", help="read one immutable generation snapshot on the benchmark host")
     parser.add_argument("--challenge-marker", help="require this literal marker in every challenge prompt")
     parser.add_argument("--tenant", default="memory")
     parser.add_argument("--embedder", default="voyage:voyage-4")
-    parser.add_argument("--index-root", default="/home/sentiment/recall-repos/memory")
+    add_index_root_argument(parser)
     parser.add_argument("--profile", default="fast")
     parser.add_argument("--graph-expansion", choices=("off", "one_hop"), default="one_hop")
     parser.add_argument("--workers", type=int, default=1, help="maximum concurrent benchmark cases")

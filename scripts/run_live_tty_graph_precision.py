@@ -1,4 +1,4 @@
-"""Collect one graph precision evaluation arm through the VPS2 TTY MCP transport."""
+"""Collect one graph precision evaluation arm through the benchmark host's TTY MCP transport."""
 
 from __future__ import annotations
 
@@ -16,6 +16,56 @@ from typing import Any
 
 
 ANSI_RE = re.compile(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07]*(?:\x07|\x1b\\)|[@-_])")
+
+#: The ssh alias of the benchmark host. This repository is public, so the alias is never a default.
+SSH_HOST_ENV = "RECALL_BENCHMARK_SSH_HOST"
+#: The served memory folder on that host. The server records it in source identities, so it is
+#: passed through exactly as the operator gives it and never derived.
+INDEX_ROOT_ENV = "RECALL_BENCHMARK_INDEX_ROOT"
+#: The checkout the server runs from, under the remote account's home. It stays unquoted in the
+#: remote command so that the remote shell expands the tilde.
+REMOTE_REPOS = "~/recall-repos"
+
+
+def benchmark_ssh_host() -> str:
+    host = os.environ.get(SSH_HOST_ENV, "").strip()
+    if not host:
+        raise RuntimeError(f"set {SSH_HOST_ENV} to the ssh alias of the benchmark host")
+    return host
+
+
+def remote_path(value: str) -> str:
+    # Git Bash rewrites a POSIX path it hands to a Windows program (`/srv/x` arrives as
+    # `C:/Program Files/Git/srv/x`), so a drive letter means the path was rewritten, not given.
+    if re.match(r"[A-Za-z]:[\\/]", value):
+        raise argparse.ArgumentTypeError(
+            f"{value!r} is a Windows path, not one on the benchmark host; "
+            "Git Bash rewrote it: set MSYS_NO_PATHCONV=1"
+        )
+    return value
+
+
+def _configured_index_root() -> str | None:
+    root = os.environ.get(INDEX_ROOT_ENV, "")
+    return root if root.strip() else None
+
+
+def benchmark_index_root() -> str:
+    root = _configured_index_root()
+    if not root:
+        raise RuntimeError(f"set {INDEX_ROOT_ENV} to the served memory folder on the benchmark host")
+    return remote_path(root)
+
+
+def add_index_root_argument(parser: argparse.ArgumentParser) -> None:
+    default = _configured_index_root()
+    parser.add_argument(
+        "--index-root",
+        type=remote_path,
+        default=default,
+        required=default is None,
+        help=f"the served memory folder on the benchmark host (default: ${INDEX_ROOT_ENV})",
+    )
 
 
 def _command(
@@ -50,8 +100,8 @@ def _command(
         str(Path(os.environ.get("WINDIR", r"C:\Windows")) / "System32" / "OpenSSH" / "ssh.exe"),
     )
     ssh_config = str(Path.home() / ".ssh" / "config").replace("\\", "/")
-    code_root = os.environ.get("RECALL_BENCHMARK_REMOTE_CODE_ROOT", "/home/sentiment/recall-repos")
-    quoted_code_root = shlex.quote(code_root)
+    code_root = os.environ.get("RECALL_BENCHMARK_REMOTE_CODE_ROOT", "").strip()
+    quoted_code_root = shlex.quote(code_root) if code_root else REMOTE_REPOS
     pin = "RECALL_BENCHMARK_PIN=1 " if pinned_generation_id or benchmark_pin else ""
     if pinned_generation_id:
         pin += f"RECALL_PINNED_GENERATION_ID={pinned_generation_id} "
@@ -112,11 +162,11 @@ def _command(
     remote = (
         "stty -echo; stty -onlcr -ocrnl 2>/dev/null || true; "
         "stty rows 1000 cols 10000 2>/dev/null || true; "
-        f"cd {quoted_code_root} && set -a && . /home/sentiment/recall-repos/.env && set +a && "
+        f"cd {quoted_code_root} && set -a && . {REMOTE_REPOS}/.env && set +a && "
         f"PYTHONPATH={quoted_code_root} "
         "RECALL_ENV=production RECALL_TRUST_MODE=production "
         f"RECALL_TENANT={tenant} RECALL_EMBEDDER={embedder} "
-        f"RECALL_INDEX_ROOT={index_root} RECALL_RETRIEVAL_PROFILE={profile} "
+        f"RECALL_INDEX_ROOT={shlex.quote(index_root)} RECALL_RETRIEVAL_PROFILE={profile} "
         f"RECALL_GRAPH_PRECISION_VARIANT={variant} "
         f"RECALL_GRAPH_RELATION_CONTROL={control} "
         f"RECALL_GRAPH_RELATION_CONTROL_SEED={control_seed} "
@@ -130,9 +180,9 @@ def _command(
         + atomic_rescue
         + source_policy
         + pin
-        + "exec /home/sentiment/recall-repos/.venv/bin/python -m recall_mcp.server"
+        + f"exec {REMOTE_REPOS}/.venv/bin/python -m recall_mcp.server"
     )
-    return [ssh, "-tt", "-o", "BatchMode=yes", "-F", ssh_config, "vps2", remote]
+    return [ssh, "-tt", "-o", "BatchMode=yes", "-F", ssh_config, benchmark_ssh_host(), remote]
 
 
 class TTYMCP:
@@ -242,7 +292,7 @@ def main() -> None:
     parser.add_argument("--limit", type=int, default=0)
     parser.add_argument("--tenant", default="memory")
     parser.add_argument("--embedder", default="voyage:voyage-4")
-    parser.add_argument("--index-root", default="/home/sentiment/recall-repos/memory")
+    add_index_root_argument(parser)
     parser.add_argument("--profile", default="fast")
     parser.add_argument("--timeout", type=float, default=240)
     parser.add_argument("--max-steps", type=int, default=12)
