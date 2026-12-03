@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
+from contextvars import ContextVar
 import hmac
 import json
 import logging
@@ -12,7 +13,7 @@ import os
 import re
 import time
 from collections.abc import AsyncIterator
-from typing import Any, Awaitable, Callable, TypeVar
+from typing import Any, Awaitable, Callable, ParamSpec, TypeVar
 
 from PIL import UnidentifiedImageError
 from PIL.Image import DecompressionBombError
@@ -78,14 +79,21 @@ EXECUTOR_MARGIN_THREADS = 8
 AML_ADD_ATTEMPTS = 32
 #: Attempts a queued Add may spend waiting for its turn; the rest stay for its own compile.
 TENANT_QUEUE_ATTEMPTS = 24
-#: How many Add flights may exist at once, per Add slot: each holds its decoded request (up to
-#: ``MAX_BODY_BYTES``) until it runs. Past it a request waits with its body unread, as every
-#: queued Add did before the response budget. ``recall_aml.add_flight``.
+#: How many Add flights may exist at once, per Add slot. Each holds its decoded request until
+#: it runs. Past the cap a request waits with its body unread, as every queued Add did before
+#: the response budget. ``recall_aml.add_flight``.
 FLIGHTS_PER_ADD_SLOT = 2
 #: How long shutdown waits for running Add flights before closing the pool: under the unit's
 #: ``TimeoutStopSec=30`` (``infra/systemd/recall-aml.service``).
 SHUTDOWN_DRAIN_SECONDS = 25.0
 ModelT = TypeVar("ModelT", bound=BaseModel)
+ResultT = TypeVar("ResultT")
+WorkerArgs = ParamSpec("WorkerArgs")
+#: The worker threads an Add's preflight started. One may outlive the preflight, holding the
+#: decoded body, when the budget runs out first; unset outside a preflight.
+_preflight_threads: ContextVar[list[asyncio.Future[Any]] | None] = ContextVar(
+    "_preflight_threads", default=None
+)
 
 
 def _authenticated(request: Request, expected: str) -> bool:
@@ -237,11 +245,29 @@ def _decode_model(body: bytes, model: type[ModelT]) -> ModelT:
     return model.model_validate_json(json.dumps(_decode_json(body)))
 
 
+async def _off_loop(
+    fn: Callable[WorkerArgs, ResultT], /, *args: WorkerArgs.args, **kwargs: WorkerArgs.kwargs
+) -> ResultT:
+    """Run a callable off-loop and track work that holds an Add flight slot."""
+    threads = _preflight_threads.get()
+    if threads is None:
+        return await asyncio.to_thread(fn, *args, **kwargs)
+    work = asyncio.ensure_future(asyncio.to_thread(fn, *args, **kwargs))
+    threads.append(work)
+    try:
+        await asyncio.wait((work,))
+    except asyncio.CancelledError:
+        if work.done() and not work.cancelled():
+            work.exception()
+        raise
+    return work.result()
+
+
 async def _parse(request: Request, model: type[ModelT]) -> ModelT:
     try:
         body = await _body(request)
         if len(body) > INLINE_DECODE_MAX_BYTES:
-            return await asyncio.to_thread(_decode_model, body, model)
+            return await _off_loop(_decode_model, body, model)
         return _decode_model(body, model)
     except (ValidationError, ValueError) as exc:
         raise InvalidRequest(str(exc)) from exc
@@ -360,15 +386,17 @@ def create_app(
             except TimeoutError:
                 return pending({"queued": True})
             owned = True
+            threads: list[asyncio.Future[Any]] = []
             try:
                 preflight = asyncio.timeout(max(remaining(), 0.0))
+                scope = _preflight_threads.set(threads)
                 try:
                     async with preflight:
                         async with parse_slots:
                             model = await _parse(request, AddRequest)
                             if not _authorized_user(settings.authorized_user_id, model.user_id):
                                 return JSONResponse({"error": "forbidden"}, status_code=403)
-                            identity = await asyncio.to_thread(add_identity, model)
+                            identity = await _off_loop(add_identity, model)
                             flight = flights.running(identity)
                             if flight is None:
                                 stored = await service.stored_add(model, identity.fingerprint)
@@ -385,6 +413,8 @@ def create_app(
                     if not preflight.expired():
                         raise
                     return pending({"queued": True})
+                finally:
+                    _preflight_threads.reset(scope)
                 if flight is None:
 
                     async def admitted() -> AddResponse:
@@ -411,7 +441,15 @@ def create_app(
                 if joined:
                     del model  # only the flight's copy is ever used
             finally:
-                if owned:
+                # The slot bounds decoded bodies, and a thread the expired preflight stopped
+                # waiting for may still hold one: the slot is given back when that thread ends.
+                unfinished = [work for work in threads if not work.done()]
+                threads.clear()  # a finished one keeps its result, the decoded body
+                if owned and unfinished:
+                    asyncio.gather(*unfinished, return_exceptions=True).add_done_callback(
+                        lambda _: flight_slots.release()
+                    )
+                elif owned:
                     flight_slots.release()
             result = await within(flight, remaining())
             if result is None:

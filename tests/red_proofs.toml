@@ -3356,3 +3356,33 @@ find = "    if federation != \"off\":"
 replace = "    if False:"
 tests = ["tests/test_repair_rules.py::test_startup_names_federation_that_disables_shadow_selection"]
 recorded = "2026-12-02"
+
+[[proof]]
+id = "aml-expired-preflight-keeps-flight-slot"
+label = "an expired Add preflight gives its flight slot back while its worker thread still holds the decoded body"
+target = "recall_aml/app.py"
+symbol = "create_app"
+find = "if owned and unfinished:"
+replace = "if False:"
+tests = ["tests/test_aml_pr800_810_regressions.py::test_an_expired_preflight_keeps_its_flight_slot_while_its_thread_holds_the_body[decode]", "tests/test_aml_pr800_810_regressions.py::test_an_expired_preflight_keeps_its_flight_slot_while_its_thread_holds_the_body[identity]"]
+recorded = "2026-12-02"
+
+[[proof]]
+id = "aml-untracked-decode-cancellation"
+label = "a cancelled request leaves queued decode work running outside budgeted Add preflight"
+target = "recall_aml/app.py"
+symbol = "_off_loop"
+find = "if threads is None:\n        return await asyncio.to_thread(fn, *args, **kwargs)"
+replace = "if threads is None:\n        return await asyncio.shield(asyncio.to_thread(fn, *args, **kwargs))"
+tests = ["tests/test_aml_pr800_810_regressions.py::test_decode_worker_cancellation_respects_flight_ownership[unbudgeted]"]
+recorded = "2026-12-02"
+
+[[proof]]
+id = "aml-abandoned-decode-completes"
+label = "a budgeted Add cancels its tracked decoder when its response budget expires"
+target = "recall_aml/app.py"
+symbol = "_off_loop"
+find = "await asyncio.wait((work,))"
+replace = "await work"
+tests = ["tests/test_aml_pr800_810_regressions.py::test_decode_worker_cancellation_respects_flight_ownership[tracked]"]
+recorded = "2026-12-02"
