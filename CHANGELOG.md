@@ -123,6 +123,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version
 
 ### Fixed
 
+* `recall forget` and `recall withdraw` on the legacy route (a Lite store, or the PostgreSQL v0.8
+  table) find a memo by the name a search hit shows, its root-relative file, in the dry run as well
+  as with `--yes`. The dry run matched a name against the stored absolute source only, so
+  `recall forget logging.md` previewed `would forget 0 source(s)` and called the name a typo, while
+  `--yes` erased the memo and printed the same false `not found`. Both now ask the resolution the
+  erasure itself uses, and only a name that matches nothing is reported as not found.
 * `write_sql_prompt` and `validate_sql_reply` (and the `recall_sql_plan` MCP tool) return
   `snapshot_changed` for a write committed to the SQLite snapshot since `plan_sql_prompt` even when
   the database and its `-wal` file keep their size and modification time. The snapshot fingerprint

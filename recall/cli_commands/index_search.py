@@ -581,7 +581,6 @@ def _cmd_withdraw(args: argparse.Namespace) -> None:
 def _cmd_remove(args: argparse.Namespace, *, withdraw: bool) -> None:
     """`recall forget`, or with `withdraw`, `recall withdraw`: one preview-then-erase flow."""
     from recall.generation_store import GenerationStore
-    from recall.generations import NoActiveGeneration
 
     command = "withdraw" if withdraw else "forget"
     route = _runtime_route(args)
@@ -659,36 +658,32 @@ def _cmd_remove(args: argparse.Namespace, *, withdraw: bool) -> None:
                 # withdrawable by the name its record keeps.
                 known |= set(gen_store.recorded_sources_for_identifiers(list(requested)))
             targets = [s for s in requested if s in known]
+            resolved = {s: [s] for s in targets}
             unseen = [s for s in requested if s not in known]
             unseen_note = (
                 "not present in any generation, manifest, or the adopted v0.8 table, so "
                 f"NOT erased and NOT tombstoned (check for typos): {', '.join(unseen)}"
             )
         else:
-            # The v0.8 table has no generations, so the probe covers everything the
-            # tenant owns and an absent source really is a typo. Computed here rather than
-            # above because the generation branch never reads it, and on a GenerationStore
-            # it costs an active-generation lookup plus a DISTINCT scan.
-            present = getattr(store, "sources_present", None)
-            try:
-                # Lite and PostgreSQL stores both look up the named sources only.
-                visible_now = present(requested) if present is not None else set(store.source_content_hashes())
-            except NoActiveGeneration:
-                visible_now = set()
-            if withdraw:
-                visible_now = set(visible_now) | set(store.recorded_sources_for_identifiers(requested))
-            targets = [s for s in requested if s in visible_now]
-            unseen = [s for s in requested if s not in visible_now]
+            # The v0.8 table has no generations, so the probe covers everything the tenant owns
+            # and an absent name really is a typo. The preview asks the resolution the erasure
+            # below acts on, so a name a search hit shows (its `file`) is found by both.
+            from recall_mcp.lifecycle import resolve_erasure_sources
+
+            resolved = resolve_erasure_sources(store, requested, withdraw=withdraw)
+            targets = [s for s in requested if s in resolved]
+            unseen = [s for s in requested if s not in resolved]
             unseen_note = f"not found (check for typos): {', '.join(unseen)}"
         if security_policy is not None and targets:
-            # The names checked above are the sources' own; their rows are authorized by their
-            # `file` (`PgVectorStore.erasure_subjects`), which the policy may deny.
+            # The names checked above are the ones typed; the rows they resolve to are authorized
+            # by their `file` (`PgVectorStore.erasure_subjects`), which the policy may deny.
             assert security_context is not None
-            subjects = store.erasure_subjects(targets, recorded=withdraw)
+            erasable = list(dict.fromkeys(source for name in targets for source in resolved[name]))
+            subjects = store.erasure_subjects(erasable, recorded=withdraw)
             denied = sorted(
                 {
                     name
-                    for source in targets
+                    for source in erasable
                     for name in subjects.get(source, ())
                     if not security_policy.decide(name, security_context).allowed
                 }

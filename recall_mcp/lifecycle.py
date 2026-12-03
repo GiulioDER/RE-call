@@ -448,22 +448,19 @@ def _erase_compiled_graph(store: PgVectorStore, sources: list[str]) -> tuple[int
     return removed, [*unreached, *unread]
 
 
-def _forget_memory_unlocked(
+def resolve_erasure_sources(
     store: PgVectorStore,
-    sources: list[str],
+    requested: list[str],
     shadow_store: PgVectorStore | None = None,
-    scrub_pending: Callable[[list[str]], int] | None = None,
-    security_policy: SourceSecurityPolicy | None = None,
-    security_context: AccessContext | None = None,
     *,
     withdraw: bool = False,
-    erase_memo_requests: bool = True,
-    name_rescue_roots: bool = True,
-) -> ForgetResult:
-    """`forget_memory` (or with `withdraw`, `withdraw_memory`) without the lite store's write
-    lane; call one of those."""
-    verb, did = ("withdrawal", "Withdrew") if withdraw else ("deletion", "Forgot")
-    requested = _preflight_erasure(store, sources, security_policy, security_context, verb=verb)
+) -> dict[str, list[str]]:
+    """`{name: [source, ...]}` for each of `requested` an erasure would act on; a name it would
+    report not found is absent.
+
+    The one resolution `recall forget` previews and `forget_memory` and `withdraw_memory` erase by:
+    a name matches a row's `source` or its root-relative `file`, which is what a search hit shows.
+    """
     resolved = store.sources_for_identifiers(requested)
     if shadow_store is not None:
         shadow_resolved = shadow_store.sources_for_identifiers(requested)
@@ -480,7 +477,27 @@ def _forget_memory_unlocked(
             for identifier, values in recorded(requested).items():
                 bucket = resolved.setdefault(identifier, [])
                 bucket.extend(value for value in values if value not in bucket)
-    found = [source for source in requested if source in resolved]
+    return resolved
+
+
+def _forget_memory_unlocked(
+    store: PgVectorStore,
+    sources: list[str],
+    shadow_store: PgVectorStore | None = None,
+    scrub_pending: Callable[[list[str]], int] | None = None,
+    security_policy: SourceSecurityPolicy | None = None,
+    security_context: AccessContext | None = None,
+    *,
+    withdraw: bool = False,
+    erase_memo_requests: bool = True,
+    name_rescue_roots: bool = True,
+) -> ForgetResult:
+    """`forget_memory` (or with `withdraw`, `withdraw_memory`) without the lite store's write
+    lane; call one of those."""
+    verb, did = ("withdrawal", "Withdrew") if withdraw else ("deletion", "Forgot")
+    requested = _preflight_erasure(store, sources, security_policy, security_context, verb=verb)
+    resolved = resolve_erasure_sources(store, requested, shadow_store, withdraw=withdraw)
+    found =[source for source in requested if source in resolved]
     not_found = [source for source in requested if source not in resolved]
     to_delete = sorted({source for identifier in found for source in resolved[identifier]})
     if security_policy is not None:

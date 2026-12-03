@@ -3439,3 +3439,13 @@ find = "return Path(walker.FEATURES).resolve().relative_to(root.resolve()).as_po
 replace = "return \".claude/skills/verify-recall/references/features\""
 tests = ["tests/test_contract_commands.py::test_new_writes_nothing_an_agent_cannot_edit"]
 recorded = "2026-12-03"
+
+[[proof]]
+id = "forget-preview-matches-source-only"
+label = "the forget preview matches a name against the absolute source only, so the name a search shows previews as a typo"
+target = "recall/cli_commands/index_search.py"
+symbol = "_cmd_remove"
+find = "resolved = resolve_erasure_sources(store, requested, withdraw=withdraw)"
+replace = "resolved = {s: [s] for s in store.sources_present(requested)}"
+tests = ["tests/test_lite_cli_forget.py::test_k9_forget_by_the_name_a_search_shows"]
+recorded = "2026-12-03"

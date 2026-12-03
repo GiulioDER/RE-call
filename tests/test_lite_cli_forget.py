@@ -68,6 +68,26 @@ def test_k1_forget_on_a_lite_dsn(tmp_path: Path) -> None:
     assert _sources(tmp_path) == {str((folder / "deploy.md").resolve())}, "forget left the memo or took another"
 
 
+def test_k9_forget_by_the_name_a_search_shows(tmp_path: Path) -> None:
+    """The preview and the delete find a memo by its root-relative `file`, the name a search hit
+    shows, and only an unmatched name is called a typo. Red proof: red_proofs.toml#forget-preview-matches-source-only."""
+    folder = _memos(tmp_path / "mem", _MEMOS)
+    base = ["--embedder", "hashing", "--dsn", _dsn(tmp_path)]
+    _run([*base, "index", str(folder)])
+    rate = str((folder / "rate.md").resolve())
+    assert rate in _sources(tmp_path)
+
+    dry = _run([*base, "forget", "rate.md", "typo-source"])
+    assert "DRY RUN: would forget 1 source(s): rate.md" in dry, dry
+    assert "not found (check for typos): typo-source" in dry, dry
+    assert rate in _sources(tmp_path), "the dry run deleted a memo"
+
+    done = _run([*base, "forget", "rate.md", "--yes"])
+    assert "forgot 1 chunk(s) from 1 source(s)" in done, done
+    assert "not found" not in done, f"a forget that erased the memo called it a typo: {done}"
+    assert rate not in _sources(tmp_path), "forget by the shown name left the memo"
+
+
 def test_k2_the_generation_route_is_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Red: the `lite_route_refusal` check removed from `_cmd_forget`; the command no longer names
     the missing generations (it fails inside the generation store instead)."""
