@@ -1,6 +1,6 @@
 """A query embedded by one model must never be scored against another model's vectors.
 
-⛔ The case these tests exist for, measured on VPS2 2026-08-20 before the check existed: a server
+⛔ The case these tests exist for, measured on the host 2026-08-20 before the check existed: a server
 running `voyage:voyage-4` against a `bge-large` generation returned `trust_state: trusted`,
 `failure_code: null`, and bound a certified calibration. Both models emit 1024 dimensions, so the
 only comparison that ran was the dimension one, and it passed.
@@ -119,7 +119,7 @@ def test_the_matching_embedder_is_still_trusted(lineage_tenant) -> None:
 
 @requires_db
 def test_same_dimension_different_model_is_refused(lineage_tenant) -> None:
-    """THE VPS2 CASE. Same dimension, different model, strict policy: refuse before retrieval."""
+    """THE HOSTED CASE. Same dimension, different model, strict policy: refuse before retrieval."""
     tenant, manager = lineage_tenant
     built_with = _CarryEmbedder()
     _serving_generation(manager, built_with)

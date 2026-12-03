@@ -202,6 +202,7 @@ def test_guarded_shadow_command_sets_the_registered_policy_only_when_enabled(mon
     omitting the policy assignment makes the guarded command assertion fail while the ordinary
     command remains unchanged.
     """
+    monkeypatch.setenv("RECALL_BENCHMARK_SSH_HOST", "bench-host")
     monkeypatch.setenv("RECALL_BENCHMARK_REMOTE_CODE_ROOT", "/srv/recall")
     ordinary = _command(
         "memory", "voyage-context:voyage-context-4", "/srv/memory", "fast",
