@@ -729,6 +729,8 @@ def _cmd_remove(args: argparse.Namespace, *, withdraw: bool) -> None:
                 message = remove(
                     store, names, control_plane=control_plane,
                     security_policy=security_policy, security_context=security_context,
+                    # A lite store refits inline, so the next `recall search` is served.
+                    embedder=embedder,
                 ).message
                 print(message[:1].lower() + message[1:])
             if unseen:

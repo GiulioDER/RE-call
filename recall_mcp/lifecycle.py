@@ -37,6 +37,7 @@ from recall.supersession import ReferenceIndex, reference_stem_key, stored_super
 if TYPE_CHECKING:
     from recall.control_plane import ControlPlane
     from recall.current_state import CurrentStateProjection
+    from recall.embeddings import Embedder
     from recall.store import PgVectorStore
 
 _log = get_logger("mcp.service")
@@ -192,6 +193,8 @@ def forget_memory(
     *,
     erase_memo_requests: bool = True,
     name_rescue_roots: bool = True,
+    embedder: Embedder | None = None,
+    background_upkeep: bool = False,
 ) -> ForgetResult:
     """Permanently delete every indexed chunk for the given sources, and erase the fact values
     they supplied.
@@ -213,6 +216,9 @@ def forget_memory(
 
     `name_rescue_roots=False` (an authenticated server) puts the atomic rescue roots the erasure
     could not reach in the server log and only their number in the message.
+
+    With `embedder`, a lite store gets the upkeep every other write gives it once the erasure has
+    committed (`_after_lite_erasure`), so strict search does not refuse until somebody refreshes.
     """
     from recall.backends import write_session
     from recall.lite import LiteStore
@@ -229,7 +235,55 @@ def forget_memory(
             store, sources, shadow_store, scrub_pending, security_policy, security_context,
             erase_memo_requests=erase_memo_requests, name_rescue_roots=name_rescue_roots,
         )
-    return result.model_copy(update={"message": _with_checkpoint_note(store, result.message)})
+    message = _with_checkpoint_note(store, result.message)
+    if result.chunks_removed:
+        message = _after_lite_erasure(store, embedder, message, background=background_upkeep)
+    return result.model_copy(update={"message": message})
+
+
+def _after_lite_erasure(
+    store: PgVectorStore, embedder: Embedder | None, message: str, *, background: bool
+) -> str:
+    """`message`, after the upkeep `recall.lite.upkeep.after_write` gives a lite store whose
+    memory an erasure changed, with the calibration it left in force.
+
+    The erasure deletes the evidence of every fit measured on an erased source
+    (`LiteStore.delete_sources`: its test questions quote that source's text), so the threshold
+    cannot be carried forward and only a refit restores trust. Index and refresh run this upkeep
+    after every write; without it here, strict search refused (`CALIBRATION_STALE`) until a
+    person ran `recall lite refresh`. `background` refits in a thread, as the server's other
+    writes do. Nothing runs for another store, without an embedder, or with an embedder other
+    than the model the store is bound to, whose threshold would not be the store's. The erasure has
+    committed, so a failed upkeep is reported in the message and not raised: raising would lose
+    the receipt of an erasure that happened. Only the exception's type is reported, since a
+    provider error may quote input.
+    """
+    from recall.lite import LiteStore
+
+    if not isinstance(store, LiteStore) or embedder is None:
+        return message
+    from recall.lite.upkeep import ATOMIC_RESCUE, after_write
+    from recall_mcp.settings import runtime_environment
+
+    bound = store.bound_embedder()
+    if bound is not None and bound != (str(embedder.name), int(embedder.dim)):
+        return (
+            f"{message} Calibration was not refreshed: the store is bound to the model {bound[0]!r}, "
+            f"not {embedder.name!r}; run `recall lite refresh`."
+        )
+    env = runtime_environment()
+    upkeep = after_write(store, embedder, env=env, write_env=env, background_calibration=background)
+    if upkeep.calibration is not None:
+        message += f" Calibration: {upkeep.calibration.status.value}. {upkeep.calibration.reason}"
+    if upkeep.failure is not None:
+        stage, error = upkeep.failure
+        consequence = (
+            "active searches refuse until a refresh builds it"
+            if stage == ATOMIC_RESCUE
+            else "run `recall lite refresh`"
+        )
+        message += f" The {stage} upkeep after the erasure failed ({type(error).__name__}); {consequence}."
+    return message
 
 
 def _with_checkpoint_note(store: object, message: str) -> str:
@@ -251,6 +305,8 @@ def withdraw_memory(
     *,
     erase_memo_requests: bool = True,
     name_rescue_roots: bool = True,
+    embedder: Embedder | None = None,
+    background_upkeep: bool = False,
 ) -> WithdrawResult:
     """Withdraw memos that were a mistake: erase them as `forget_memory` does, and give back what
     they superseded (owner decision, 2026-10-22).
@@ -265,6 +321,7 @@ def withdraw_memory(
 
     `erase_memo_requests=False` is for an assistant memo withdrawn by its id
     (`recall_mcp.assistant.AssistantMemos.withdraw`), as `forget_memory`'s is for one forgotten.
+    `embedder` and `background_upkeep` are `forget_memory`'s.
     """
     from recall.backends import write_session
     from recall.lite import LiteStore
@@ -277,11 +334,14 @@ def withdraw_memory(
             store, sources, shadow_store, scrub_pending, security_policy, security_context,
             withdraw=True, erase_memo_requests=erase_memo_requests, name_rescue_roots=name_rescue_roots,
         )
+    message = _with_checkpoint_note(store, result.message)
+    if result.chunks_removed:
+        message = _after_lite_erasure(store, embedder, message, background=background_upkeep)
     return WithdrawResult(
         chunks_removed=result.chunks_removed,
         sources_withdrawn=result.sources_removed,
         sources_not_found=result.sources_not_found,
-        message=_with_checkpoint_note(store, result.message),
+        message=message,
         outbox_events_scrubbed=result.outbox_events_scrubbed,
         staged_files_removed=result.staged_files_removed,
         facts_withdrawn=result.facts_retracted,

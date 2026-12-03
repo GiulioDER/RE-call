@@ -121,6 +121,9 @@ def _register_memory_admin_tools(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
                 security_context=security_context,
                 # An authenticated server (a store registry) keeps host paths in its log.
                 name_rescue_roots=registry is None,
+                # A lite store refits in the background, as the server's index path does.
+                embedder=state.get("embedder"),
+                background_upkeep=True,
             )
 
         def folder_memos() -> dict[str, str]:

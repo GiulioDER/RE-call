@@ -3439,3 +3439,53 @@ find = "return Path(walker.FEATURES).resolve().relative_to(root.resolve()).as_po
 replace = "return \".claude/skills/verify-recall/references/features\""
 tests = ["tests/test_contract_commands.py::test_new_writes_nothing_an_agent_cannot_edit"]
 recorded = "2026-12-03"
+
+[[proof]]
+id = "lite-forget-skips-upkeep"
+label = "a lite forget or withdraw runs no upkeep, so strict search refuses until a refresh by hand"
+target = "recall_mcp/lifecycle.py"
+symbol = "_after_lite_erasure"
+find = "if not isinstance(store, LiteStore) or embedder is None:"
+replace = "if True:"
+tests = [
+    "tests/test_lite_forget_recalibrates.py::test_forget_leaves_strict_search_answering",
+    "tests/test_lite_forget_recalibrates.py::test_withdraw_leaves_strict_search_answering",
+    "tests/test_lite_forget_recalibrates.py::test_the_cli_forget_keeps_search_answering",
+    "tests/test_lite_forget_recalibrates.py::test_the_mcp_forget_keeps_search_answering",
+]
+recorded = "2026-12-03"
+
+[[proof]]
+id = "cli-forget-passes-no-embedder"
+label = "recall forget hands no embedder to the erasure, so a lite store is not refitted"
+target = "recall/cli_commands/index_search.py"
+symbol = "_cmd_remove"
+find = """                    embedder=embedder,
+"""
+replace = """                    embedder=None,
+"""
+tests = ["tests/test_lite_forget_recalibrates.py::test_the_cli_forget_keeps_search_answering"]
+recorded = "2026-12-03"
+
+[[proof]]
+id = "mcp-forget-passes-no-embedder"
+label = "the MCP recall_forget hands no embedder to the erasure, so a lite store is not refitted"
+target = "recall_mcp/server_memory_admin.py"
+symbol = "_register_memory_admin_tools"
+find = 'embedder=state.get("embedder"),'
+replace = "embedder=None,"
+tests = ["tests/test_lite_forget_recalibrates.py::test_the_mcp_forget_keeps_search_answering"]
+recorded = "2026-12-03"
+
+[[proof]]
+id = "lite-resolve-serves-uncarried-fit"
+label = "a fit whose carry fails is served, so a store too small to certify answers after a forget"
+target = "recall/lite/calibration.py"
+symbol = "resolve"
+find = """        if carried.artifact is None:
+            return CalibrationResolution(CalibrationStatus.STALE)"""
+replace = """        if carried.artifact is None:
+            return CalibrationResolution(CalibrationStatus.CERTIFIED, artifact)"""
+expect = "did-not-raise"
+tests = ["tests/test_lite_forget_recalibrates.py::test_forget_below_the_floor_still_refuses"]
+recorded = "2026-12-03"
