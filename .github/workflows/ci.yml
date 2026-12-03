@@ -507,6 +507,8 @@ jobs:
   clean-install:
     name: Clean install (wizard)
     runs-on: ubuntu-latest
+    env:
+      FASTEMBED_CACHE_PATH: ~/.cache/recall-ci-fastembed
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
         with:
@@ -571,6 +573,18 @@ jobs:
       # that nothing was registered and this job would test the refusal rather than the install.
       - name: A client config the wizard can register into
         run: echo '{}' > "$HOME/.claude.json"
+
+      # Hugging Face rate-limits anonymous model downloads per IP, and a hosted runner shares its
+      # IP: on 2026-12-03 a macOS leg failed with `429 Too Many Requests` (run 47190990086).
+      # fastembed reads a populated cache before contacting the Hub, so a restored cache makes
+      # no request at all. A missed key still downloads, as a new user's first run does.
+      - name: Restore the fastembed model cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ~/.cache/recall-ci-fastembed
+          key: ${{ runner.os }}-fastembed-${{ hashFiles('uv.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-fastembed-
 
       - name: Install recall
         run: |
@@ -663,8 +677,8 @@ jobs:
   # config pointed at a temporary directory, and starts the server from the entry setup wrote.
   #
   # The wheel goes into a venv outside the checkout and the script runs from `$RUNNER_TEMP`
-  # with `-I`, so no import can resolve to the source tree. fastembed downloads its model on
-  # each run, as it does for a new user. Required by merge-gate: one red leg fails the gate.
+  # with `-I`, so no import can resolve to the source tree. fastembed downloads its model only
+  # when the model cache below misses. Required by merge-gate: one red leg fails the gate.
   first-run-lite:
     name: First run, Lite from the wheel (${{ matrix.os }}, Python ${{ matrix.python }})
     runs-on: ${{ matrix.os }}
@@ -677,6 +691,8 @@ jobs:
     defaults:
       run:
         shell: bash
+    env:
+      FASTEMBED_CACHE_PATH: ~/.cache/recall-ci-fastembed
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
         with:
@@ -701,6 +717,18 @@ jobs:
           "$py" -m pip install --quiet "${wheel}[fastembed,mcp]"
           echo "PY=$py" >> "$GITHUB_ENV"
           cp scripts/first_run_smoke.py "$RUNNER_TEMP/"
+
+      # Hugging Face rate-limits anonymous model downloads per IP, and a hosted runner shares its
+      # IP: on 2026-12-03 a macOS leg failed with `429 Too Many Requests` (run 47190990086).
+      # fastembed reads a populated cache before contacting the Hub, so a restored cache makes
+      # no request at all. A missed key still downloads, as a new user's first run does.
+      - name: Restore the fastembed model cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ~/.cache/recall-ci-fastembed
+          key: ${{ runner.os }}-fastembed-${{ hashFiles('uv.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-fastembed-
 
       - name: Walk the first run
         working-directory: ${{ runner.temp }}
