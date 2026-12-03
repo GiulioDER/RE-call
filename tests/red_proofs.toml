@@ -3459,3 +3459,49 @@ find = "refuse_ambiguous_names(resolved, targets)"
 replace = "pass"
 tests = ["tests/test_lite_cli_forget.py::test_k10_a_name_two_memos_share_is_refused_by_preview_and_delete"]
 recorded = "2026-12-03"
+
+[[proof]]
+id = "cli-preview-skips-erasure-authorization"
+label = "preview offers a source whose identity has not been verified"
+target = "recall/cli_commands/index_search.py"
+symbol = "_cmd_remove"
+find = '''authorize_erasure_sources(
+                        store, None, erasable, security_policy, security_context,
+                        withdraw=withdraw, requested=requested,
+                    )'''
+replace = "pass"
+tests = [
+    "tests/test_erasure_authorization.py::test_cli_preview_requires_verified_source_identity[forget]",
+    "tests/test_erasure_authorization.py::test_cli_preview_requires_verified_source_identity[withdraw]",
+]
+recorded = "2026-12-03"
+
+[[proof]]
+id = "forget-preview-counts-aliases"
+label = "preview counts both spellings of one source"
+target = "recall/cli_commands/index_search.py"
+symbol = "_cmd_remove"
+find = "preview.setdefault(resolved[name][0], name)"
+replace = "preview.setdefault(name, name)"
+tests = ["tests/test_lite_cli_forget.py::test_k11_two_names_count_as_one_source[preview]"]
+recorded = "2026-12-03"
+
+[[proof]]
+id = "forget-receipt-counts-aliases"
+label = "the apply receipt counts spellings of the same source twice"
+target = "recall_mcp/lifecycle.py"
+symbol = "_forget_memory_unlocked"
+find = "source_count = len(to_delete)"
+replace = "source_count = len(found)"
+tests = ["tests/test_lite_cli_forget.py::test_k11_two_names_count_as_one_source[apply]"]
+recorded = "2026-12-03"
+
+[[proof]]
+id = "cli-preview-discloses-unverified-fallback-name"
+label = "a preview denial exposes a stored name absent from the policy labels"
+target = "recall_mcp/lifecycle.py"
+symbol = "authorize_erasure_sources"
+find = "reportable = tuple(name for name in denied if name in known_names)"
+replace = "reportable = tuple(denied)"
+tests = ["tests/test_erasure_authorization.py::test_cli_preview_does_not_name_a_source_without_authorization_labels"]
+recorded = "2026-12-04"
