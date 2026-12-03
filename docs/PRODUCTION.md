@@ -56,19 +56,13 @@ more. Those choices are explicit profiles and startup checks, not silent per-req
 
 Stated plainly, because the failure mode this library exists to prevent is confident overreach.
 
-- **Abstention catches *far gaps*, not *near-misses*.** Where the unanswerable questions are
-  genuinely off-topic it works — accuracy **1.00** on the PEPs, **0.89** on the real corpus. Where
-  they are near-misses *by construction* (the haystack is the user's own history and the question
-  asks about something never mentioned but topically adjacent) it fails: on LongMemEval it wrongly
-  refused **48%** of questions retrieval had answered correctly. **Six** candidate signals were
-  measured on the same 500 questions and all six failed — the best carries a 95% interval of
-  **[0.680, 0.826]** and the ~0.90 bar sits *outside* it, so this is a measured **exclusion**, not
-  a small-sample shrug. Relevance is not answerability. Independently corroborated on LOCOMO, where
-  no threshold or judge configuration — including a stronger judge — crosses into usable territory.
-  Nothing was retuned, because every alternative measured worse; instead `recall calibrate` reports
-  your calibration set's separability with its interval, judges the bar against that interval's
-  **lower bound**, and **exits non-zero rather than certify a threshold the data cannot support**.
-  → [FINDINGS §9–§10](../results/FINDINGS.md)
+- **Calibrated relevance has limits.** The trust gate can abstain when no candidate clears its
+  threshold. A close passage can clear that threshold and still leave a detail unanswered.
+  A relevant passage can also fall below it. Verify that every passage you cite supports the claim.
+  The historical LongMemEval and LoCoMo runs measured these failure modes on specific corpora and
+  configurations. Their rates belong to the [study record](../results/FINDINGS.md#10-longmemeval-the-retrieval-result-and-the-abstention-failure-underneath-it).
+  The [calibration guide](CALIBRATION.md#lite-near-miss-coverage) explains the separate near-miss
+  diagnostics and when they are available.
 - **Validity is authored, not inferred.** On the reference corpus, **2** of 792 memos declared
   `supersedes:` while **60** closed a decision only in prose. `recall lint --fix` was built to close
   that gap and, after review, could safely declare **zero** of them — narrating vs declaring, part
