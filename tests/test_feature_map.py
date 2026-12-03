@@ -41,7 +41,7 @@ assert SPEC and SPEC.loader
 fmap = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(fmap)
 
-VERIFY = ".claude/skills/verify-recall/references/features/search.md"
+VERIFY = "docs/verify/search.md"
 
 KINDS = """
 [kinds.command]
@@ -57,7 +57,7 @@ name = "Search"
 summary = "Find things."
 kind = "command"
 exemplar = true
-verify = ".claude/skills/verify-recall/references/features/search.md"
+verify = "docs/verify/search.md"
 scripts = ["recall"]
 cli = ["search", "index"]
 mcp = ["recall_search", "recall_index"]
@@ -75,7 +75,7 @@ area = "Read path"
 name = "Other"
 summary = "Other things."
 kind = "command"
-verify = ".claude/skills/verify-recall/references/features/search.md"
+verify = "docs/verify/search.md"
 modules = ["other/thing.py"]
 change = ["docs/SEARCH.md"]
 """
@@ -104,6 +104,7 @@ def _repo(tmp_path: Path, toml: str = FEATURE, extra: dict[str, str] | None = No
         (tmp_path / name).write_text(text, encoding="utf-8")
     (tmp_path / "scripts").mkdir(exist_ok=True)
     shutil.copy(REPO / "scripts" / "check_comment_ratchet.py", tmp_path / "scripts" / "check_comment_ratchet.py")
+    (tmp_path / fmap.WALKER).parent.mkdir(parents=True, exist_ok=True)
     shutil.copy(REPO / fmap.WALKER, tmp_path / fmap.WALKER)
     subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
     subprocess.run(["git", "add", "-A"], cwd=tmp_path, check=True)

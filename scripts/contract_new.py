@@ -3,7 +3,7 @@
 Prints the example's map entry, where the map check finds a feature of the kind in the code, and
 the recipe (the kind's ``change`` list, then the example's own); then writes a stub ``[[feature]]``
 into ``docs/feature_map.toml``, a stub verify file beside the
-others, and its line in their index (``tests/test_verify_recall.py`` refuses a file the index does
+others (in ``tools/feature_map.verify_dir``, outside ``.claude/`` so the agent can fill it), and its line in their index (``tests/test_verify_recall.py`` refuses a file the index does
 not link, and only CI runs it). Every stub field holds ``tools/feature_map.PLACEHOLDER``, which ``scripts/check``
 refuses until it is replaced.
 """
@@ -123,7 +123,7 @@ def _scaffold(argv: list[str], root: Path) -> int:
     if kind not in kinds:
         print(f"no kind {kind!r}; the kinds are: {', '.join(kinds)}")
         return 2
-    verify = f"{fmap.WALKER.rsplit('/', 1)[0]}/references/features/{fid}.md"
+    verify = f"{fmap.verify_dir(root)}/{fid}.md"
     verify_path = root / verify
     if any(f["id"] == fid for f in features) or any(
         path.name.casefold() == verify_path.name for path in verify_path.parent.iterdir()

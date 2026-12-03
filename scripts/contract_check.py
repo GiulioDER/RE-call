@@ -43,7 +43,7 @@ INDEPENDENT = {
 DOCS = ["scripts/check_docs.py"]
 FIX = "; fix: "
 #: Changes under these paths are what CI's checker tests and the verify walk guard.
-TESTED_ELSEWHERE = ("tools/", "scripts/check", "scripts/contract_", ".claude/skills/verify-recall/")
+TESTED_ELSEWHERE = ("tools/", "scripts/check", "scripts/contract_", ".claude/skills/verify-recall/", "docs/verify/")
 
 
 def _start(args: list[str], root: Path) -> subprocess.Popen[str]:

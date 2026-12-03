@@ -2,7 +2,7 @@
 feature ids CI already checks, and its control CLI can only touch runs it owns, keeps every piece
 of evidence through cleanup, and reports a strict refusal by its code.
 
-Invariants: every ``references/features/*.md`` but the index is named after a feature id in
+Invariants: every ``docs/verify/*.md`` but the index is named after a feature id in
 ``docs/feature_map.toml``, has the four sections the map's readers rely on, and is linked from the
 index; ``control_recall`` refuses a run outside its root or launched by another checkout, a
 cleanup leaves every evidence file, and a strict search's code is read from stderr. Failure modes
@@ -41,7 +41,7 @@ import pytest
 
 ROOT = Path(__file__).parents[1]
 SKILL = ROOT / ".claude" / "skills" / "verify-recall"
-FEATURES = SKILL / "references" / "features"
+FEATURES = ROOT / "docs" / "verify"
 SECTIONS = ["Reach it", "Drive it", "Evidence", "Gotchas"]
 
 SPEC = importlib.util.spec_from_file_location("control_recall", SKILL / "control_recall.py")

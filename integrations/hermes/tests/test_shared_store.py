@@ -11,7 +11,7 @@ import sys
 from pathlib import Path
 
 import pytest
-from conftest import wait_for
+from conftest import read_journal, wait_for
 
 from re_call_hermes.config import load_settings, save_settings
 from re_call_hermes.provider import _digest
@@ -278,7 +278,7 @@ def _bound_on_the_old_store(harness) -> None:
     path.write_text(json.dumps(journal), encoding="utf-8")
     harness.scenario({})
     provider = harness.start(dsn="")
-    wait_for(lambda: "store" in json.loads(path.read_text(encoding="utf-8")), timeout=5)
+    wait_for(lambda: "store" in read_journal(path), timeout=5)
     provider.shutdown()
     harness.scenario({"recall_forget_memo": [{"deleted": True}]})
 
@@ -406,8 +406,8 @@ def test_recording_the_identity_keeps_the_journal_as_read(harness):
                                 "memos": {}, "pending": [["malformed"]], "submitted": []}), encoding="utf-8")
     harness.scenario({})
     harness.start()
-    assert wait_for(lambda: "store" in json.loads(path.read_text(encoding="utf-8")), timeout=5)
-    assert json.loads(path.read_text(encoding="utf-8"))["pending"] == [["malformed"]]
+    assert wait_for(lambda: "store" in read_journal(path), timeout=5)
+    assert read_journal(path)["pending"] == [["malformed"]]
 
 
 def test_a_move_needs_no_earlier_start_on_the_old_store(harness, private_shared_store):
@@ -483,7 +483,7 @@ def test_a_rebound_journal_drops_mappings_whose_memo_is_absent(harness, private_
     path, cat = _journal_with_an_absent_memo(harness, private_shared_store)
     harness.scenario({"recall_forget_memo": [{"deleted": True}]})
     provider = harness.start(dsn="")
-    wait_for(lambda: cat not in json.loads(path.read_text(encoding="utf-8"))["memos"], timeout=5)
+    wait_for(lambda: cat not in read_journal(path)["memos"], timeout=5)
     _memo(private_shared_store / "memos" / "hermes", "note-0002", "Has a dog")  # the next memo written
     provider.on_memory_write("remove", "memory", "", {"previous_content": "Has a cat"})
     provider.shutdown()
@@ -535,7 +535,7 @@ def test_a_memo_in_place_after_the_rebind_is_still_managed(harness, private_shar
     shutil.move(harness.data / "memos", private_shared_store / "memos")
     harness.scenario({"recall_forget_memo": [{"deleted": True}]})
     provider = harness.start(dsn="")
-    wait_for(lambda: cat in json.loads(path.read_text(encoding="utf-8")).get("unconfirmed", {}), timeout=5)
+    wait_for(lambda: cat in read_journal(path).get("unconfirmed", {}), timeout=5)
     shutil.move(tmp_path / "note-0002.md", private_shared_store / "memos" / "hermes" / "note-0002.md")
     provider.on_memory_write("remove", "memory", "", {"previous_content": "Has a cat"})
     assert wait_for(lambda: harness.events("call"), timeout=8)

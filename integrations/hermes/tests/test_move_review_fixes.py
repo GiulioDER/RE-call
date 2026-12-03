@@ -9,7 +9,7 @@ import shutil
 from pathlib import Path
 from types import SimpleNamespace
 
-from conftest import wait_for
+from conftest import read_journal, wait_for
 from test_shared_store import NOTE, _bound_on_the_old_store, _memo, _shared
 
 from re_call_hermes import provider as provider_module
@@ -224,7 +224,7 @@ def test_a_memo_the_journal_maps_now_is_never_retired(harness, private_shared_st
     _memo(private_shared_store / "memos" / "hermes", "note-0002", "Has a cat")
     harness.scenario({"recall_forget_memo": [{"deleted": True}]})
     provider = harness.start(dsn="")
-    assert wait_for(lambda: not json.loads(path.read_text(encoding="utf-8")).get("retire_when_read"), timeout=8)
+    assert wait_for(lambda: not read_journal(path).get("retire_when_read"), timeout=8)
     provider.shutdown()
     assert [c for c in harness.events("call") if c["tool"] == "recall_forget_memo"] == []
 
