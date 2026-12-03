@@ -63,7 +63,7 @@ def store(memory: Path) -> Iterator[LiteStore]:
 
 
 def _refresh(store: LiteStore, memory: Path) -> RefreshReport:
-    return refresh(store, [memory], ContentWordEmbedder(), key_root=memory)  # type: ignore[arg-type]
+    return refresh(store, [memory], ContentWordEmbedder(), key_root=memory)
 
 
 def test_a_memo_restating_an_older_subject_is_proposed(store: LiteStore, memory: Path) -> None:
