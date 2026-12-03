@@ -1611,7 +1611,8 @@ jobs:
   red-proofs:
     name: Red proof ledger
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # Runner changes execute the complete ledger, as in the nightly workflow.
+    timeout-minutes: 60
 
     services:
       db:

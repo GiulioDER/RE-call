@@ -163,6 +163,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version
   can run ahead of `time.time()`, so a claim made just after a cleanup could run the cleanup
   again. The stamp now stores the time of the last cleanup, and the throttle compares against it.
 
+* The red proof runner uses repository-relative test IDs for standalone pytest projects such as
+  Hermes.
+
 * The semantic graph reads headings only from Markdown files (`.md`, `.markdown`, `.mdx`). It
   read every line starting with `#` as a heading, so each top-level `# comment` in a Python file
   became a `concept` entity, inflating the entity and mention counts of a code tenant and seeding
