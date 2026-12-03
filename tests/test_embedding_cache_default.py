@@ -250,8 +250,8 @@ def test_writing_past_the_cap_triggers_the_sweep_without_being_asked(tmp_path: P
 def test_the_cap_binds_when_every_write_comes_through_a_fresh_instance(tmp_path: Path) -> None:
     """The bound belongs to the FILE, not to whichever object happens to be writing it.
 
-    `recall_aml.embedding_lock.CachedEmbedder` opens a new `EmbeddingCache` per call, so each
-    instance writes one small batch and is closed. When the bytes-since-sweep counter lived on the
+    `recall_aml.embedding_lock.CachedEmbedder` opened a new `EmbeddingCache` per call, so each
+    instance wrote one small batch and was closed. When the bytes-since-sweep counter lived on the
     instance it restarted at zero every time, never reached the sweep interval, and the cap never
     ran: AML harness caches on the testbench reached 7.7 GB and 11 GB against a 512 MB cap.
 

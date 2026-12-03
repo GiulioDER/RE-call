@@ -21,7 +21,7 @@ Properties, one test each:
 9. (Postgres) The store's scan yields one row per listed reference, keeps a file with no or an
    empty list, and gives a compiled AML record one NULL row, whatever its list holds.
 10. (Postgres) `PgVectorStore.supersession_all` resolves both edges of a memo declaring two.
-11. (Postgres) A compiled AML record, built by `recall_aml.service.build_chunks` itself, adds
+11. (Postgres) A compiled AML record, as the hosted AML service wrote it, adds
     nothing to `PgVectorStore.supersession_all`: no dangling claim on ``[]`` or ``["mem_…"]``,
     and no live edge from a record id resolving against the ``{chunk_id}.md`` file it names. The
     store's scan and the reasoning graph's Python fallback agree on that table.
@@ -275,33 +275,21 @@ def test_a_compiled_aml_record_adds_nothing_to_the_store_scan() -> None:
     from recall.embeddings import HashingEmbedder
     from recall.reasoning_graph import _supersession_rows
     from recall.supersession import resolve_supersession_candidates
-    from recall_aml.models import AddRequest, CodingMemoryRecord, Message
-    from recall_aml.service import build_chunks
-
-    request = AddRequest(
-        request_id="compiled-supersedes",
-        user_id="u",
-        session_id="s",
-        messages=[Message(role="user", content="the build failed, then the pin fixed it")],
-    )
-
-    def record(action: str, supersedes: list[str]) -> CodingMemoryRecord:
-        return CodingMemoryRecord(
-            kind="successful repair",
-            action=action,
-            source_session_id="s",
-            supersedes=supersedes,
-        )
-
-    older = record("pin the dependency", [])
-    (older_chunk,) = build_chunks(request, [older], include_raw=False)
-    newer = record("pin the dependency to 2.1", [older_chunk.id])
-    aml_chunks = build_chunks(request, [older, newer], include_raw=True)
-    compiled = [c for c in aml_chunks if c.metadata["record_type"] == "compiled"]
-    # The fixture must hold what the service writes, or the assertions below observe nothing.
-    assert [c.metadata["supersedes"] for c in compiled] == [[], [older_chunk.id]]
-    assert {c.metadata["file"] for c in compiled} == {f"{c.id}.md" for c in compiled}
-    assert any(c.metadata["record_type"] == "raw" for c in aml_chunks)
+    # The rows `recall_aml.service.build_chunks` wrote for an older record and a newer one that
+    # supersedes it, reduced to the keys the scan reads. The service left this repository on
+    # 2026-12-03, and these rows stay in stores it wrote.
+    older_id = "mem_0f8ba6fd171b52b46d71e3589d848fdec62c200e522112e5440b210e7b4c5d11"
+    newer_id = "mem_8cd900f22927ac13916c40475b030e9112c3f8b450c57dffa24798524cb7ccc8"
+    raw_id = "raw_a129372756b914f1612a9e4466de3b05fafa5ee25c6e89f12007a53bf1981bb5"
+    aml_chunks = [
+        Chunk(raw_id, "aml://session/s", "raw", {"file": f"{raw_id}.md", "record_type": "raw"}),
+        *(
+            Chunk(chunk_id, "aml://session/s", "compiled", {
+                "file": f"{chunk_id}.md", "record_type": "compiled", "supersedes": supersedes,
+            })
+            for chunk_id, supersedes in ((older_id, []), (newer_id, [older_id]))
+        ),
+    ]
 
     chunks = [
         *aml_chunks,

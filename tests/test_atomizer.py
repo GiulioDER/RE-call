@@ -28,7 +28,20 @@ from __future__ import annotations
 import pytest
 
 from recall.atomizer import parent_window, window_bounds, window_views
-from recall_aml.code4 import word_windows
+
+
+def word_windows(text: str, *, size: int, stride: int) -> list[str]:
+    """`recall_aml.code4.word_windows` as it stood when the AML service left this repository
+    (2026-12-03). Stores it wrote hold these windows, so `window_bounds` must keep matching them."""
+    words = text.split()
+    if not words:
+        return [""]
+    windows: list[str] = []
+    for start in range(0, len(words), stride):
+        windows.append(" ".join(words[start : start + size]))
+        if start + size >= len(words):
+            break
+    return windows
 
 
 def _session(sentences: int, words_per_sentence: int = 9) -> str:

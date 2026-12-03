@@ -68,6 +68,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version
 
 ### Changed
 
+* **Repository:** the AML benchmark service left the repository: `recall_aml`, its scripts, tests,
+  service unit and the experiment records that only it cites now live in the maintainer's private
+  research archive. Nothing shipped changes, since the wheel and the sdist have not carried it
+  since 0.15.0. The Cycle 2 method description and the Full 2 disclosure stay public.
+
 * The live benchmark runners read the SSH alias from `RECALL_BENCHMARK_SSH_HOST` and the served
   memory folder from `RECALL_BENCHMARK_INDEX_ROOT`. Runners with `--index-root` let the flag
   override the environment. The runners refuse a path that Git Bash rewrote into a Windows one.

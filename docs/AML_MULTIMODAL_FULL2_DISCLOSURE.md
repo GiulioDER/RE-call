@@ -68,7 +68,7 @@ The same endpoint as registered on the platform for Coding Full 1 (`POST /v1/add
 `POST /v1/search`, `POST /v1/delete`; `GET /health`, `GET /version`), self-hosted behind a
 Cloudflare Tunnel. Authentication: `Authorization: Bearer <key>`. Capacity: one service process with
 a 12 GB memory limit; declared concurrency Add 16 and Search 16. The full API contract is in
-[RECALL_HOSTED_INTEGRATION.md](RECALL_HOSTED_INTEGRATION.md).
+[RECALL_HOSTED_INTEGRATION.md](https://github.com/GiulioDER/RE-call/blob/625b71381c2f5c7de6d34c8dc5b9f45e08370b58/docs/RECALL_HOSTED_INTEGRATION.md), at the registered commit.
 
 ## Attribution
 
