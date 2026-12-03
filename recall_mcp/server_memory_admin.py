@@ -27,6 +27,7 @@ from recall.observability import METRICS
 from recall_mcp.assistant import WITHDRAW_DESCRIPTION, memo_ref
 from recall_mcp.auth import SCOPE_FORGET, SCOPE_READ
 from recall_mcp.lifecycle import (
+    defer_lite_erasure_upkeep,
     ErasurePreflightRefused,
     forget_memory,
     withdraw_memory,
@@ -39,6 +40,12 @@ from recall_mcp.stores import StoreRegistry
 from recall_mcp.threads import _to_thread
 from recall_mcp.tool_surface import ToolRegistrar
 from recall_mcp.server_common import _ToolDeps, _mutation_fingerprint, _release_mutation_reservation
+
+
+def _rows_erased(payload: str) -> bool:
+    """Whether an erasure's response says it removed rows, or cannot say (a reconciliation
+    receipt), so the memory changed and its upkeep is owed."""
+    return json.loads(payload).get("chunks_removed", -1) != 0
 
 
 def _register_memory_admin_tools(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
@@ -121,9 +128,6 @@ def _register_memory_admin_tools(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
                 security_context=security_context,
                 # An authenticated server (a store registry) keeps host paths in its log.
                 name_rescue_roots=registry is None,
-                # A lite store refits in the background, as the server's index path does.
-                embedder=state.get("embedder"),
-                background_upkeep=True,
             )
 
         def folder_memos() -> dict[str, str]:
@@ -179,7 +183,7 @@ def _register_memory_admin_tools(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
             }
             return parts[0].model_copy(update=values).model_dump_json(indent=2)
 
-        def keyed_lite_erasure(lite_store: LiteStore, key: str) -> str:
+        def keyed_lite_erasure(lite_store: LiteStore, key: str) -> tuple[str, bool]:
             # Cover separate clients/processes sharing this file, not just callers on one server.
             # The initial authorizer could have looked up the receipt before another call won
             # the lane. Check again and store the response before releasing it.
@@ -193,7 +197,7 @@ def _register_memory_admin_tools(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
                         json.dumps({"error": "idempotency_conflict", "message": str(conflict)}, sort_keys=True)
                     ) from conflict
                 if existing is not None:
-                    return existing
+                    return existing, False
                 memos = folder_memos()
                 result = erase_request(memos)
                 if memos:
@@ -220,14 +224,19 @@ def _register_memory_admin_tools(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
                         if not memos and "assistant_folder" in arguments else None
                     ),
                 )
-                return result
+                return result, True
 
         try:
             with METRICS.timer("recall_tool_latency_ms", tool=tool):
                 if registry is None and isinstance(store, LiteStore) and idempotency_key:
                     lite_store = store
                     key = idempotency_key
-                    return await _to_thread(lambda: keyed_lite_erasure(lite_store, key))
+                    payload, erased = await _to_thread(lambda: keyed_lite_erasure(lite_store, key))
+                    if erased and _rows_erased(payload):
+                        # The receipt is stored and the lane released: the upkeep, which can wait
+                        # on the provider, holds neither (#1617).
+                        defer_lite_erasure_upkeep(store, state.get("embedder"))
+                    return payload
                 payload = await _to_thread(lambda: erase_request(folder_memos()))
         except (ErasurePreflightRefused, LiteWriterBusy):
             # Refused before the first write (a malformed, ambiguous or unauthorized request, or
@@ -242,6 +251,8 @@ def _register_memory_admin_tools(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
             idempotency_operation=operation,
             idempotency_fingerprint=fingerprint,
         )
+        if _rows_erased(payload):
+            defer_lite_erasure_upkeep(store, state.get("embedder"))
         return payload
 
     @mcp.tool(

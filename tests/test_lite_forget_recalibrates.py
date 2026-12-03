@@ -16,11 +16,19 @@ Invariants:
 - F4 `recall forget --yes` hands the store's embedder to that upkeep, so the next `recall search`
   is served.
 - F5 the MCP `recall_forget` does too, refitting in the background as its index path does.
+- F6 a keyed MCP `recall_forget` stores its receipt and releases the write lane before its upkeep
+  waits on the provider: the call returns, a replay of its key returns the same receipt, and
+  another writer takes the lane, all while the provider is still pending (#1617).
+- F7 an erasure's upkeep queued behind a running ordinary refit keeps its own environment, and is
+  not folded into a waiting upkeep with the rescue off: the active rescue root it names is built
+  and serves a search once all of them land (#1617).
 """
 
 from __future__ import annotations
 
+import asyncio
 import json
+import threading
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -114,3 +122,94 @@ def test_the_mcp_forget_keeps_search_answering(lite_env: dict[str, str], tmp_pat
         assert result["calibrated"] is True and result["abstained"] is False, result
 
     _serve(lite_env, body)
+
+
+def test_a_keyed_mcp_forget_answers_before_its_upkeep_waits_on_the_provider(
+    lite_env: dict[str, str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch  # noqa: F811  # pytest fixture
+) -> None:
+    """F6. Red: red_proofs.toml#mcp-erasure-upkeep-under-the-receipt-lane."""
+    from recall.backends import write_session
+    from recall.lite import calibration
+
+    _write_memos(tmp_path / "mem", 48)
+    entered, release = threading.Event(), threading.Event()
+    real = calibration.ensure_calibrated
+
+    def pending_provider(*args: Any, **kwargs: Any) -> Any:
+        entered.set()
+        release.wait(60)
+        return real(*args, **kwargs)
+
+    async def body(state: dict[str, Any], call: Callable[..., Any]) -> None:
+        indexed = json.loads(await call("recall_index", path=str(tmp_path / "mem")))
+        assert "Calibration: certified" in indexed["message"], indexed
+        monkeypatch.setattr(calibration, "ensure_calibrated", pending_provider)
+        forget = asyncio.ensure_future(call("recall_forget", sources=["mem/memo-003.md"], idempotency_key="k-1617"))
+        try:
+            assert await asyncio.to_thread(entered.wait, 30), "the erasure's upkeep never started"
+            done, _ = await asyncio.wait({forget}, timeout=10)
+            assert forget in done, "the erasure waited for the provider before answering"
+            first = json.loads(forget.result())
+            assert first["chunks_removed"] == 1, first
+            replay = await asyncio.wait_for(
+                call("recall_forget", sources=["mem/memo-003.md"], idempotency_key="k-1617"), timeout=10
+            )
+            assert json.loads(replay) == first, f"a replay did not return the stored receipt: {replay}"
+
+            def other_writer() -> bool:
+                with write_session(state["store"], "probe", wait_s=0):
+                    return True
+
+            assert await asyncio.to_thread(other_writer), "the erasure held the write lane while the provider was pending"
+        finally:
+            release.set()
+            await forget
+        wait_for_refit(state["store"], timeout=60)
+        assert state["store"].resolve_calibration().status is CalibrationStatus.CERTIFIED
+
+    _serve(lite_env, body)
+
+
+def test_an_erasure_queued_behind_an_ordinary_refit_builds_its_own_rescue_root(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """F7. Red: red_proofs.toml#lite-upkeep-coalesces-other-settings."""
+    from recall.lite import calibration
+    from recall.lite.calibration import schedule_refit, schedule_upkeep
+    from recall.trust import trusted_search
+    from recall_mcp.lifecycle import defer_lite_erasure_upkeep
+    from tests.test_lite_atomic_rescue import QUERY, _certified as _rescue_store, _env, _in_force
+
+    for name in ("RECALL_ATOMIC_RESCUE_MODE", "RECALL_ATOMIC_RESCUE_ARTIFACT_ROOT", "RECALL_ATOMIC_RESCUE_MODE_BY_TENANT"):
+        monkeypatch.delenv(name, raising=False)
+    store, embedder = _rescue_store(tmp_path)
+    root = tmp_path / "atomic"
+    started, release = threading.Event(), threading.Event()
+    real, real_wanted = calibration._fit_and_build, calibration._refit_wanted
+
+    def held_fit(*args: Any, **kwargs: Any) -> Any:
+        started.set()
+        release.wait(60)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(calibration, "_refit_wanted", lambda _store: True)
+    monkeypatch.setattr(calibration, "_fit_and_build", held_fit)
+    try:
+        assert schedule_refit(store, embedder, env={}), "the ordinary refit did not start"
+        assert started.wait(30), "the ordinary refit never reached its fit"
+        monkeypatch.setattr(calibration, "_refit_wanted", real_wanted)
+        result = forget_memory(store, ["memo-003.md"])
+        assert result.chunks_removed == 1, result.message
+        # Another erasure's upkeep, waiting with the rescue off, cannot stand in for this one.
+        assert not schedule_upkeep(store, embedder, env={})
+        # The server's environment turns the rescue on, with its own artifact root.
+        for name, value in _env(root).items():
+            monkeypatch.setenv(name, value)
+        defer_lite_erasure_upkeep(store, embedder)
+    finally:
+        release.set()
+    wait_for_refit(store, timeout=120)
+    assert store.resolve_calibration().status is CalibrationStatus.CERTIFIED
+    assert _in_force(store, root).is_file(), "the erasure's upkeep was folded into a refit with other rescue settings"
+    served = trusted_search(store, embedder, QUERY, k=8, candidate_k=20, env=_env(root))
+    assert served.hits, "the active rescue root did not serve a search"

@@ -194,7 +194,6 @@ def forget_memory(
     erase_memo_requests: bool = True,
     name_rescue_roots: bool = True,
     embedder: Embedder | None = None,
-    background_upkeep: bool = False,
 ) -> ForgetResult:
     """Permanently delete every indexed chunk for the given sources, and erase the fact values
     they supplied.
@@ -219,6 +218,8 @@ def forget_memory(
 
     With `embedder`, a lite store gets the upkeep every other write gives it once the erasure has
     committed (`_after_lite_erasure`), so strict search does not refuse until somebody refreshes.
+    It runs here, after this call's own lane: a caller that holds a lane around this call, or still
+    owes a receipt, passes no embedder and calls `defer_lite_erasure_upkeep` once it is done.
     """
     from recall.backends import write_session
     from recall.lite import LiteStore
@@ -237,13 +238,42 @@ def forget_memory(
         )
     message = _with_checkpoint_note(store, result.message)
     if result.chunks_removed:
-        message = _after_lite_erasure(store, embedder, message, background=background_upkeep)
+        message = _after_lite_erasure(store, embedder, message)
     return result.model_copy(update={"message": message})
 
 
-def _after_lite_erasure(
-    store: PgVectorStore, embedder: Embedder | None, message: str, *, background: bool
-) -> str:
+def _other_model(store: PgVectorStore, embedder: Embedder) -> str | None:
+    """The model a lite store is bound to, when it is not `embedder`'s: its threshold would not be
+    the store's."""
+    from recall.lite import LiteStore
+
+    assert isinstance(store, LiteStore)
+    bound = store.bound_embedder()
+    return bound[0] if bound is not None and bound != (str(embedder.name), int(embedder.dim)) else None
+
+
+def defer_lite_erasure_upkeep(store: PgVectorStore, embedder: Embedder | None) -> None:
+    """Queue `_after_lite_erasure`'s upkeep in the background (`recall.lite.calibration.schedule_upkeep`).
+
+    For the server, which calls it after storing the erasure's receipt and releasing the write
+    lane: the upkeep can wait on the provider (a first or replacement fit, the compiled graph), and
+    under the lane it held every writer of the file, and a replay of the request, behind it. Under
+    the server's environment, so the rescue artifact is built for its mode and root.
+    """
+    from recall.lite import LiteStore
+
+    if not isinstance(store, LiteStore) or embedder is None:
+        return
+    if (other := _other_model(store, embedder)) is not None:
+        _log.warning("calibration not refreshed after an erasure: the store is bound to the model %r", other)
+        return
+    from recall.lite.calibration import schedule_upkeep
+    from recall_mcp.settings import runtime_environment
+
+    schedule_upkeep(store, embedder, env=runtime_environment())
+
+
+def _after_lite_erasure(store: PgVectorStore, embedder: Embedder | None, message: str) -> str:
     """`message`, after the upkeep `recall.lite.upkeep.after_write` gives a lite store whose
     memory an erasure changed, with the calibration it left in force.
 
@@ -251,8 +281,7 @@ def _after_lite_erasure(
     (`LiteStore.delete_sources`: its test questions quote that source's text), so the threshold
     cannot be carried forward and only a refit restores trust. Index and refresh run this upkeep
     after every write; without it here, strict search refused (`CALIBRATION_STALE`) until a
-    person ran `recall lite refresh`. `background` refits in a thread, as the server's other
-    writes do. Nothing runs for another store, without an embedder, or with an embedder other
+    person ran `recall lite refresh`. Nothing runs for another store, without an embedder, or with an embedder other
     than the model the store is bound to, whose threshold would not be the store's. The erasure has
     committed, so a failed upkeep is reported in the message and not raised: raising would lose
     the receipt of an erasure that happened. Only the exception's type is reported, since a
@@ -265,14 +294,13 @@ def _after_lite_erasure(
     from recall.lite.upkeep import ATOMIC_RESCUE, after_write
     from recall_mcp.settings import runtime_environment
 
-    bound = store.bound_embedder()
-    if bound is not None and bound != (str(embedder.name), int(embedder.dim)):
+    if (other := _other_model(store, embedder)) is not None:
         return (
-            f"{message} Calibration was not refreshed: the store is bound to the model {bound[0]!r}, "
+            f"{message} Calibration was not refreshed: the store is bound to the model {other!r}, "
             f"not {embedder.name!r}; run `recall lite refresh`."
         )
     env = runtime_environment()
-    upkeep = after_write(store, embedder, env=env, write_env=env, background_calibration=background)
+    upkeep = after_write(store, embedder, env=env, write_env=env)
     if upkeep.calibration is not None:
         message += f" Calibration: {upkeep.calibration.status.value}. {upkeep.calibration.reason}"
     if upkeep.failure is not None:
@@ -306,7 +334,6 @@ def withdraw_memory(
     erase_memo_requests: bool = True,
     name_rescue_roots: bool = True,
     embedder: Embedder | None = None,
-    background_upkeep: bool = False,
 ) -> WithdrawResult:
     """Withdraw memos that were a mistake: erase them as `forget_memory` does, and give back what
     they superseded (owner decision, 2026-10-22).
@@ -321,7 +348,7 @@ def withdraw_memory(
 
     `erase_memo_requests=False` is for an assistant memo withdrawn by its id
     (`recall_mcp.assistant.AssistantMemos.withdraw`), as `forget_memory`'s is for one forgotten.
-    `embedder` and `background_upkeep` are `forget_memory`'s.
+    `embedder` is `forget_memory`'s.
     """
     from recall.backends import write_session
     from recall.lite import LiteStore
@@ -336,7 +363,7 @@ def withdraw_memory(
         )
     message = _with_checkpoint_note(store, result.message)
     if result.chunks_removed:
-        message = _after_lite_erasure(store, embedder, message, background=background_upkeep)
+        message = _after_lite_erasure(store, embedder, message)
     return WithdrawResult(
         chunks_removed=result.chunks_removed,
         sources_withdrawn=result.sources_removed,
