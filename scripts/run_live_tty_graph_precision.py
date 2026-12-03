@@ -45,15 +45,20 @@ def remote_path(value: str) -> str:
     return value
 
 
+def _configured_index_root() -> str | None:
+    root = os.environ.get(INDEX_ROOT_ENV, "")
+    return root if root.strip() else None
+
+
 def benchmark_index_root() -> str:
-    root = os.environ.get(INDEX_ROOT_ENV, "").strip()
+    root = _configured_index_root()
     if not root:
         raise RuntimeError(f"set {INDEX_ROOT_ENV} to the served memory folder on the benchmark host")
     return remote_path(root)
 
 
 def add_index_root_argument(parser: argparse.ArgumentParser) -> None:
-    default = os.environ.get(INDEX_ROOT_ENV, "").strip() or None
+    default = _configured_index_root()
     parser.add_argument(
         "--index-root",
         type=remote_path,
@@ -161,7 +166,7 @@ def _command(
         f"PYTHONPATH={quoted_code_root} "
         "RECALL_ENV=production RECALL_TRUST_MODE=production "
         f"RECALL_TENANT={tenant} RECALL_EMBEDDER={embedder} "
-        f"RECALL_INDEX_ROOT={index_root} RECALL_RETRIEVAL_PROFILE={profile} "
+        f"RECALL_INDEX_ROOT={shlex.quote(index_root)} RECALL_RETRIEVAL_PROFILE={profile} "
         f"RECALL_GRAPH_PRECISION_VARIANT={variant} "
         f"RECALL_GRAPH_RELATION_CONTROL={control} "
         f"RECALL_GRAPH_RELATION_CONTROL_SEED={control_seed} "

@@ -160,6 +160,8 @@ def _server_command(
     index_root: str,
     profile: str,
     pinned_generation_id: str | None,
+    *,
+    ssh_host: str,
 ) -> tuple[str, list[str]]:
     ssh = os.environ.get(
         "RECALL_SSH_EXECUTABLE",
@@ -181,7 +183,7 @@ def _server_command(
         f"{pin}"
         "exec .venv/bin/python -m recall_mcp.server"
     )
-    return ssh, ["-T", "-o", "BatchMode=yes", "-F", ssh_config, benchmark_ssh_host(), remote]
+    return ssh, ["-T", "-o", "BatchMode=yes", "-F", ssh_config, ssh_host, remote]
 
 
 @asynccontextmanager
@@ -430,9 +432,12 @@ def _item_digest(item: dict[str, object]) -> str:
     return hashlib.sha256(encoded).hexdigest()
 
 
-def _checkpoint_settings(args: argparse.Namespace, input_sha256: str) -> dict[str, object]:
+def _checkpoint_settings(
+    args: argparse.Namespace, input_sha256: str, ssh_host: str
+) -> dict[str, object]:
     return {
         "input_sha256": input_sha256,
+        "ssh_host_sha256": hashlib.sha256(ssh_host.encode("utf-8")).hexdigest(),
         "model": args.model,
         "base_url": args.base_url,
         "reasoning_effort": args.reasoning_effort,
@@ -506,7 +511,8 @@ async def main_async(args: argparse.Namespace) -> None:
     args.output.parent.mkdir(parents=True, exist_ok=True)
     checkpoint_path = args.checkpoint or args.output.with_name(args.output.name + ".checkpoint.jsonl")
     checkpoint_exists = checkpoint_path.exists()
-    settings = _checkpoint_settings(args, input_sha256)
+    ssh_host = benchmark_ssh_host()
+    settings = _checkpoint_settings(args, input_sha256, ssh_host)
     completed = _load_checkpoint(path=checkpoint_path, expected_settings=settings, resume=args.resume)
     api_key = os.environ.get(args.api_key_env, "").strip()
     if not api_key:
@@ -518,6 +524,7 @@ async def main_async(args: argparse.Namespace) -> None:
         args.index_root,
         args.profile,
         args.pinned_generation_id,
+        ssh_host=ssh_host,
     )
     diagnostics_file = tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", delete=False)
     diagnostics_path = Path(diagnostics_file.name)
