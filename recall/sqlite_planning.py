@@ -9,7 +9,7 @@ import sqlite3
 from collections.abc import Callable, Collection
 from contextlib import ExitStack
 from dataclasses import dataclass, replace
-from hashlib import sha256
+from hashlib import file_digest, sha256
 from pathlib import Path
 from time import monotonic
 from typing import TypedDict, TypeVar, cast
@@ -29,6 +29,9 @@ _MAX_NOTES = 3
 _MAX_FIELDS_WITH_CANDIDATES = 3
 _MAX_CANDIDATES_PER_FIELD = 3
 _MAX_DOMAIN = 64
+#: The SQLite database header; its file change counter is at offset 24
+#: (https://www.sqlite.org/fileformat2.html#file_change_counter).
+_DATABASE_HEADER_BYTES = 100
 _EQUALITY_OPS = ("eq", "in")
 _FILTER_OPS = (*_EQUALITY_OPS, "range", "gt", "gte", "lt", "lte", "nonnull")
 
@@ -435,21 +438,32 @@ def _evidence_digest(bundle: EvidenceBundle, data: dict[str, object]) -> str:
 
 
 def _snapshot_fingerprint(snapshot: Path, schema: object) -> str | None:
-    """Detects a change to the file between phases; it does not prove that two reads saw one state.
+    """Detects a committed write between phases; it does not prove that two reads saw one state.
 
-    None when the file cannot be examined.
+    A commit in rollback journal mode increments the file change counter in the database header,
+    and a commit in WAL mode changes the bytes of the `-wal` file, so both are read: a size and a
+    modification time can stay as they were, since a write may fit in an existing page and some
+    filesystems do not move a timestamp within one tick. The write this can miss is a WAL commit
+    that is checkpointed into the database, with the `-wal` file emptied or removed, entirely
+    between two phases: SQLite need not change the header for it, and only the database's size
+    and modification time can show it.
+
+    None when either file cannot be examined.
     """
     digest = sha256(json.dumps(schema).encode())
     path = snapshot.resolve()
-    for part in (path, path.with_name(path.name + "-wal")):
+    wal = path.with_name(path.name + "-wal")
+    for part in (path, wal):
         try:
             stat = part.stat()
+            with part.open("rb") as file:
+                content = file_digest(file, "sha256").digest() if part == wal else file.read(_DATABASE_HEADER_BYTES)
         except FileNotFoundError:
             digest.update(b"absent;")
             continue
         except OSError:
             return None
-        digest.update(f"{stat.st_size}:{stat.st_mtime_ns};".encode())
+        digest.update(f"{stat.st_size}:{stat.st_mtime_ns}:".encode() + content + b";")
     return digest.hexdigest()
 
 

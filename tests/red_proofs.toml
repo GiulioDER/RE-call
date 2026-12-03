@@ -3030,6 +3030,27 @@ find = "    if tenant not in set(served):"
 replace = "    if False:"
 tests = ["tests/test_repair_rules.py::test_startup_names_an_unserved_shadow_tenant"]
 recorded = "2026-12-02"
+
+[[proof]]
+id = "snapshot-fingerprint-ignores-change-counter"
+label = "a rollback journal commit that keeps the file's size and modification time is not seen"
+target = "recall/sqlite_planning.py"
+symbol = "_snapshot_fingerprint"
+find = "else file.read(_DATABASE_HEADER_BYTES)"
+replace = 'else b""'
+tests = ["tests/test_caller_model_tools.py::test_a_write_that_keeps_size_and_mtime_is_refused[delete]"]
+recorded = "2026-12-02"
+
+[[proof]]
+id = "snapshot-fingerprint-ignores-wal-content"
+label = "a WAL commit after a restart that keeps the files' sizes and modification times is not seen"
+target = "recall/sqlite_planning.py"
+symbol = "_snapshot_fingerprint"
+find = 'file_digest(file, "sha256").digest() if part == wal'
+replace = 'b"" if part == wal'
+tests = ["tests/test_caller_model_tools.py::test_a_write_that_keeps_size_and_mtime_is_refused[wal]"]
+recorded = "2026-12-02"
+
 [[proof]]
 id = "routing-mode-startup-parses-itself"
 label = "startup validation parses RECALL_ROUTING_MODE with its own lower() check instead of the search path's parser"

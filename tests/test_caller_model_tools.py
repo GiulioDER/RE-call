@@ -35,6 +35,9 @@ Invariants, and the failure each catches:
 - C19 the repair tool parses its documents off the event loop (PERF-003).
 - C20 `recall/sqlite_planning.py` passes mypy on its own: a digest built of a type `_encode` does
   not accept, which only the type checker catches (CCA fix audit FA-1-1).
+- C21 a committed write that leaves the database's and the `-wal` file's size and modification
+  time as they were is refused, in rollback and in WAL mode: a write missed on a filesystem whose
+  timestamps do not move within one tick.
 
 Red proof, 2026-11-28, on a Linux test host: each mutation applied alone, its test run alone,
 failing in the intended assertion, then the file restored byte for byte (sha256 checked).
@@ -230,6 +233,38 @@ def test_a_snapshot_changed_after_planning_is_refused(snapshot: Path) -> None:
     )
     assert second == planning.SQLiteQueryResult(reason_code="snapshot_changed")
     validated = planning.validate_sql_reply(snapshot, SQL, snapshot_fingerprint=first.snapshot_fingerprint)
+    assert validated.reason_code == "snapshot_changed" and validated.sql is None
+
+
+@pytest.mark.parametrize("journal_mode", ["delete", "wal"])
+def test_a_write_that_keeps_size_and_mtime_is_refused(snapshot: Path, journal_mode: str) -> None:
+    """C21. See red_proofs.toml#snapshot-fingerprint-ignores-change-counter and
+    red_proofs.toml#snapshot-fingerprint-ignores-wal-content."""
+    files = (snapshot, snapshot.with_name(snapshot.name + "-wal"))
+    with closing(sqlite3.connect(snapshot)) as writer:
+        writer.execute(f"PRAGMA journal_mode={journal_mode}")
+        writer.execute("INSERT INTO account VALUES (2, 'POPLATEK MESICNE', '1996-01-04')")
+        writer.commit()
+        first = planning.plan_sql_prompt(_bundle(*NOTES), snapshot)
+        assert isinstance(first, planning.SQLitePlanningPrompt), first
+        unchanged = planning.write_sql_prompt(
+            _bundle(*NOTES), snapshot, json.dumps(PLAN),
+            evidence_digest=first.evidence_digest, snapshot_fingerprint=first.snapshot_fingerprint,
+        )
+        assert isinstance(unchanged, planning.SQLitePlanningPrompt), "an unwritten snapshot read as changed"
+        before = {path: path.stat() for path in files if path.exists()}
+        writer.execute("PRAGMA wal_checkpoint")
+        writer.execute("INSERT INTO account VALUES (3, 'POPLATEK MESICNE', '1996-01-05')")
+        writer.commit()
+        for path, stat in before.items():
+            assert path.stat().st_size == stat.st_size, f"{path.name} changed size, so no collision was forced"
+            os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+        second = planning.write_sql_prompt(
+            _bundle(*NOTES), snapshot, json.dumps(PLAN),
+            evidence_digest=first.evidence_digest, snapshot_fingerprint=first.snapshot_fingerprint,
+        )
+        validated = planning.validate_sql_reply(snapshot, SQL, snapshot_fingerprint=first.snapshot_fingerprint)
+    assert second == planning.SQLiteQueryResult(reason_code="snapshot_changed")
     assert validated.reason_code == "snapshot_changed" and validated.sql is None
 
 
