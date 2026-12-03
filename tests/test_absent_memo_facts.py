@@ -209,6 +209,7 @@ def _corpus(tenant: str, memos: dict[str, bytes], corpus_version: str) -> tuple[
 @pytest.fixture
 def manager() -> Iterator[object]:
     import psycopg
+    from psycopg import sql
 
     from recall.generations import GenerationManager
     from tests.conftest import TEST_DSN, _db_available, db_unreachable_reason
@@ -221,7 +222,7 @@ def manager() -> Iterator[object]:
         conn.execute("SELECT set_config('recall.tenant_id', %s, false)", (tenant,))
         for table in ("recall_source_tombstones", "recall_audit_events", "recall_ingest_jobs",
                       "recall_tenant_state", "recall_generations"):
-            conn.execute(f"DELETE FROM {table} WHERE tenant_id = %s", (tenant,))  # noqa: S608
+            conn.execute(sql.SQL("DELETE FROM {} WHERE tenant_id = %s").format(sql.Identifier(table)), (tenant,))
 
 
 def test_z5_a_generation_without_the_memo_hides_its_fact_and_a_rollback_shows_it(manager: object) -> None:
