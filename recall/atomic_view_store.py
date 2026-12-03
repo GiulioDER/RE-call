@@ -134,9 +134,18 @@ class AtomicViewStore:
         `secure_delete` zeroes the freed cells and a TRUNCATE checkpoint empties the write-ahead
         log, as `LiteStore.erasing` does for the store, since a plain DELETE leaves the vectors'
         bytes in a free page. Raises on failure: the caller is a forget, which must report it.
+
+        Erasures of one file take turns across objects and processes: a TRUNCATE checkpoint that
+        starts while another one runs is refused at once by SQLite, with no busy wait.
         """
         if not digests:
             return 0
+        from recall.lite.writer_lock import _mutex
+
+        with _mutex(self.path.parent, f"{self.path.name}.erase"):
+            return self._erase(digests)
+
+    def _erase(self, digests: set[str]) -> int:
         prior = int(self._conn.execute("PRAGMA secure_delete").fetchone()[0])
         self._conn.execute("PRAGMA secure_delete = ON")
         try:

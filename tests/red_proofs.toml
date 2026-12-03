@@ -3439,3 +3439,13 @@ find = "return Path(walker.FEATURES).resolve().relative_to(root.resolve()).as_po
 replace = "return \".claude/skills/verify-recall/references/features\""
 tests = ["tests/test_contract_commands.py::test_new_writes_nothing_an_agent_cannot_edit"]
 recorded = "2026-12-03"
+
+[[proof]]
+id = "view-store-erasures-collide-at-the-checkpoint"
+label = "two erasures of one view store overlap, and the second TRUNCATE checkpoint is refused while the first runs"
+target = "recall/atomic_view_store.py"
+symbol = "AtomicViewStore.erase_digests"
+find = "        with _mutex(self.path.parent, f\"{self.path.name}.erase\"):\n            return self._erase(digests)"
+replace = "        return self._erase(digests)"
+tests = ["tests/test_atomic_micro_incremental.py::test_two_erasures_of_one_view_store_take_turns"]
+recorded = "2026-12-03"

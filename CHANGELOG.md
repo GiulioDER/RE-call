@@ -123,6 +123,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version
 
 ### Fixed
 
+* An atomic rescue build that a forget overtakes, and the forget itself, no longer fail now and
+  then with "a reader of
+  .../micro-views.sqlite blocked the checkpoint". The build and the forget each erase views from
+  that file and end with a TRUNCATE checkpoint, and SQLite refuses a checkpoint at once, without
+  waiting, while another one runs. Erasures of one view store now take turns under a file lock
+  beside it, across processes, on Lite and PostgreSQL alike.
+
 * `write_sql_prompt` and `validate_sql_reply` (and the `recall_sql_plan` MCP tool) return
   `snapshot_changed` for a write committed to the SQLite snapshot since `plan_sql_prompt` even when
   the database and its `-wal` file keep their size and modification time. The snapshot fingerprint

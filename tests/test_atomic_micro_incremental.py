@@ -19,7 +19,9 @@ Red proofs (2026-09-23, each mutation applied and reverted):
 from __future__ import annotations
 
 import sqlite3
+from collections.abc import Callable
 from pathlib import Path
+from time import sleep
 
 import numpy as np
 import pytest
@@ -189,3 +191,72 @@ def test_artifacts_load_memory_mapped(tmp_path: Path) -> None:
     assert isinstance(base, np.memmap)
     assert not artifact.matrix.flags.writeable
     clear_atomic_rescue_artifact_cache()
+
+
+class _PausingConnection:
+    """A view store connection that runs `before` just ahead of its TRUNCATE checkpoint."""
+
+    def __init__(self, conn: sqlite3.Connection, before: Callable[[], None]) -> None:
+        self._conn, self._before = conn, before
+
+    def execute(self, sql: str, *args: object) -> sqlite3.Cursor:
+        if sql == "PRAGMA wal_checkpoint(TRUNCATE)":
+            self._before()
+        return self._conn.execute(sql, *args)
+
+    def __getattr__(self, name: str) -> object:
+        return getattr(self._conn, name)
+
+
+def test_two_erasures_of_one_view_store_take_turns(tmp_path: Path) -> None:
+    """An erasure that commits while another one checkpoints must wait, not fail on its checkpoint.
+    See red_proofs.toml#view-store-erasures-collide-at-the-checkpoint."""
+    from threading import Event, Thread
+
+    path = tmp_path / "micro-views.sqlite"
+    with AtomicViewStore(path) as seed:
+        seed.put(PROFILE, "first", np.ones((1, DIM)))
+        seed.put(PROFILE, "second", np.ones((1, DIM)))
+        seed.commit()
+    # A reader on the old snapshot keeps the first checkpoint running, as a slow one would.
+    reader = sqlite3.connect(path, check_same_thread=False)
+    reader.execute("BEGIN")
+    reader.execute("SELECT COUNT(*) FROM micro_views").fetchone()
+    second_committed, first_checkpointing = Event(), Event()
+    errors: list[sqlite3.OperationalError] = []
+
+    def first_checkpoint() -> None:
+        second_committed.wait(2)
+        first_checkpointing.set()
+
+    def second_checkpoint() -> None:
+        second_committed.set()
+        first_checkpointing.wait(2)
+        sleep(0.3)  # the first erasure is inside its checkpoint, holding the checkpoint lock
+
+    def release_reader() -> None:
+        first_checkpointing.wait(10)
+        sleep(1)
+        reader.rollback()
+        reader.close()
+
+    def erase(digest: str, before_checkpoint: Callable[[], None]) -> None:
+        with AtomicViewStore(path) as views:
+            views._conn = _PausingConnection(views._conn, before_checkpoint)  # type: ignore[assignment]  # a proxy stands in
+            try:
+                views.erase_digests({digest})
+            except sqlite3.OperationalError as exc:
+                errors.append(exc)
+
+    threads = [
+        Thread(target=release_reader),
+        Thread(target=erase, args=("first", first_checkpoint)),
+        Thread(target=erase, args=("second", second_checkpoint)),
+    ]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(30)
+    assert not errors, errors
+    with AtomicViewStore(path) as views:
+        assert views.count() == 0

@@ -620,7 +620,7 @@ They are observations, not automatic failures.
 | `recall.answer_provider` | 3 | 8 |
 | `recall.answerability` | 8 | 50 |
 | `recall.atomic_rescue` | 5 | 20 |
-| `recall.atomic_view_store` | 1 | 1 |
+| `recall.atomic_view_store` | 2 | 154 |
 | `recall.atomic_write` | 0 | 0 |
 | `recall.atomizer` | 0 | 0 |
 | `recall.backends` | 4 | 154 |
