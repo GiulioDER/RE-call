@@ -262,7 +262,7 @@ def test_active_insertion_moves_winner_to_rank_six_and_deduplicates(tmp_path) ->
 def test_active_manifest_resolution_is_generation_bound(tmp_path) -> None:
     """Both platform separator forms are rejected.
 
-    Red proof receipt ``vps2-linux-preflight-2026-09-16`` failed on ``a\\b`` before the
+    Red proof receipt ``linux-preflight-2026-09-16`` failed on ``a\\b`` before the
     resolver rejected separators explicitly instead of relying on host ``Path`` semantics.
     """
 
@@ -728,6 +728,8 @@ def test_tty_command_enables_atomic_shadow_only_when_requested(monkeypatch) -> N
     Red proof receipt ``atomic-active-control-off-01`` targets the explicit off arm. Before the
     fix it inherited an active production environment, so the new off assertion failed.
     """
+
+    monkeypatch.setenv("RECALL_BENCHMARK_SSH_HOST", "bench-host")
 
     monkeypatch.setenv("RECALL_BENCHMARK_REMOTE_CODE_ROOT", "/srv/recall")
     ordinary = _command(

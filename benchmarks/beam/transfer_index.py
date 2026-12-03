@@ -31,7 +31,7 @@ Why `COPY` through psycopg and not the `pg_dump` binary
 -------------------------------------------------------
 A rented GPU image is not guaranteed to ship postgres client binaries, and matching `pg_dump`'s
 version to the server's is one more thing to get wrong across two hosts running different pgvector
-builds (0.8.4 here, 0.8.2 on VPS2). `COPY ... TO STDOUT` needs only the driver that is already a
+builds (0.8.4 here, 0.8.2 on the host). `COPY ... TO STDOUT` needs only the driver that is already a
 dependency.
 
 The generated column
@@ -192,7 +192,7 @@ def checksum(dsn: str, table: str, tenants: list[str] | None = None) -> dict[str
 
     `tenants` scopes the read per tenant, which is REQUIRED for a role without RLS bypass. These
     tables carry `FORCE ROW LEVEL SECURITY` with a policy keyed on `current_setting`, so such a
-    role reads **zero rows and no error** — measured on VPS2, where `recall_beam` saw 0 rows in a
+    role reads **zero rows and no error** — measured on the host, where `recall_beam` saw 0 rows in a
     table holding 108,015. A per-tenant digest map is also strictly more useful than one global
     digest: a mismatch names the tenant instead of just existing.
     """
@@ -461,7 +461,7 @@ def restore(dsn: str, table: str, src: Path, *, truncate: bool = False) -> dict[
             raise SystemExit(
                 f"restore needs a role that bypasses row-level security; {user[0]!r} does not. "
                 f"Postgres does not allow COPY FROM under RLS at all. Re-run the restore as a "
-                f"superuser or a BYPASSRLS role (on VPS2: the local `postgres` role over the unix "
+                f"superuser or a BYPASSRLS role (on the host: the local `postgres` role over the unix "
                 f"socket). The DUMP side does not need this — it can be scoped with --tenant."
             )
         cols = transferable_columns(conn, table)

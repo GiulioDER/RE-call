@@ -3441,6 +3441,77 @@ tests = ["tests/test_contract_commands.py::test_new_writes_nothing_an_agent_cann
 recorded = "2026-12-03"
 
 [[proof]]
+id = "benchmark-index-root-accepts-a-rewritten-path"
+label = "an index root Git Bash rewrote into a Windows path is passed to the remote server"
+target = "scripts/run_live_tty_graph_precision.py"
+symbol = "remote_path"
+find = 'if re.match(r"[A-Za-z]:[\\/]", value):'
+replace = "if False:"
+expect = "did-not-raise"
+tests = ["tests/test_live_retrieval_leg_audit.py::test_index_root_refuses_a_path_git_bash_rewrote"]
+recorded = "2026-12-03"
+
+[[proof]]
+id = "benchmark-index-root-trims-path"
+label = "stripping the configured value changes the index directory identity"
+target = "scripts/run_live_tty_graph_precision.py"
+symbol = "_configured_index_root"
+find = "return root if root.strip() else None"
+replace = "return root.strip() or None"
+tests = ["tests/test_live_retrieval_leg_audit.py::test_index_root_environment_keeps_path_identity"]
+recorded = "2026-12-03"
+
+[[proof]]
+id = "benchmark-tty-index-root-splits"
+label = "an unquoted index root splits into multiple remote shell words"
+target = "scripts/run_live_tty_graph_precision.py"
+symbol = "_command"
+find = "RECALL_INDEX_ROOT={shlex.quote(index_root)}"
+replace = "RECALL_INDEX_ROOT={index_root}"
+tests = ["tests/test_live_retrieval_leg_audit.py::test_tty_command_preserves_index_root_as_one_shell_word"]
+recorded = "2026-12-03"
+
+[[proof]]
+id = "benchmark-tty-host-ignores-config"
+label = "the TTY command ignores the configured SSH destination"
+target = "scripts/run_live_tty_graph_precision.py"
+symbol = "_command"
+find = "ssh_config, benchmark_ssh_host(), remote]"
+replace = "ssh_config, \"benchmark-other\", remote]"
+tests = ["tests/test_live_retrieval_leg_audit.py::test_tty_command_targets_configured_benchmark_host"]
+recorded = "2026-12-03"
+
+[[proof]]
+id = "benchmark-query-host-ignores-config"
+label = "the query runner command ignores the supplied SSH destination"
+target = "scripts/run_query_construction_batch.py"
+symbol = "_server_command"
+find = "ssh_config, ssh_host, remote]"
+replace = "ssh_config, \"benchmark-other\", remote]"
+tests = ["tests/test_query_construction_batch.py::test_server_command_only_sets_a_pin_when_requested"]
+recorded = "2026-12-03"
+
+[[proof]]
+id = "benchmark-resume-ignores-destination"
+label = "a checkpoint accepts rows from another benchmark host"
+target = "scripts/run_query_construction_batch.py"
+symbol = "_checkpoint_settings"
+find = "hashlib.sha256(ssh_host.encode(\"utf-8\")).hexdigest()"
+replace = "\"\""
+tests = ["tests/test_query_construction_batch.py::test_resume_rejects_checkpoint_from_another_benchmark_host"]
+recorded = "2026-12-03"
+
+[[proof]]
+id = "benchmark-query-launch-drifts-from-checkpoint"
+label = "the query launcher uses a different alias than its checkpoint fingerprint"
+target = "scripts/run_query_construction_batch.py"
+symbol = "main_async"
+find = "ssh_host=ssh_host,"
+replace = "ssh_host=\"benchmark-other\","
+tests = ["tests/test_query_construction_batch.py::test_query_launch_and_checkpoint_share_configured_alias"]
+recorded = "2026-12-03"
+
+[[proof]]
 id = "view-store-erasures-collide-at-the-checkpoint"
 label = "two erasures of one view store overlap, and the second TRUNCATE checkpoint is refused while the first runs"
 target = "recall/atomic_view_store.py"

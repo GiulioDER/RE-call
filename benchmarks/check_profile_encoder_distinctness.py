@@ -3,7 +3,7 @@
 Prior work: [[project-recall-embedding-profile-registry-2026-08-05]]. SEARCHED before writing
 this, `docs_search(source_type="memory", "bge-small asymmetric symmetric embedding profile
 query_embed passage_embed identical vectors RE-call")`, no gap_warning, top-3 cosine
-0.809/0.689/0.672. Session 8 already measured this on VPS2 and recorded "the asymmetric profiles
+0.809/0.689/0.672. Session 8 already measured this on the host and recorded "the asymmetric profiles
 are asymmetric in name only". This is not a re-measurement for its own sake: that finding is now
 load-bearing for a whole campaign's design, and a fact that decides whether an experiment is worth
 running is one to confirm rather than inherit. The two runs use different probe texts, and this

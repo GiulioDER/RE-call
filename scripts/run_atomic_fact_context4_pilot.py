@@ -513,8 +513,8 @@ def _validate_pool(path: Path) -> dict[str, Any]:
 
 
 def _validate_runtime() -> None:
-    if os.environ.get("RECALL_ATOMIC_PILOT_HOST") != "vps2":
-        raise RuntimeError("atomic fact embeddings are allowed only on VPS2")
+    if os.environ.get("RECALL_ATOMIC_PILOT_HOST") != "embedding-host":
+        raise RuntimeError("atomic fact embeddings are allowed only on the embedding host")
     if os.environ.get("RECALL_ATOMIC_PILOT_LOCK_HELD") != "1":
         raise RuntimeError("atomic fact embeddings require the shared embed.lock flock")
     if os.environ.get("RECALL_ATOMIC_PILOT_RESOURCE_POLICY") != EXPECTED_RESOURCE_POLICY:

@@ -68,6 +68,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version
 
 ### Changed
 
+* The live benchmark runners read the SSH alias from `RECALL_BENCHMARK_SSH_HOST` and the served
+  memory folder from `RECALL_BENCHMARK_INDEX_ROOT`. Runners with `--index-root` let the flag
+  override the environment. The runners refuse a path that Git Bash rewrote into a Windows one.
+  The atomic fact embedding scripts expect their host variable to be `embedding-host`.
+
 * The atomic rescue builds and erases through one module, `recall.rescue_build`, on both stores.
   A lite store and a PostgreSQL generation ran the same build steps in two copies, and a fix to
   one had to be repeated in the other; each store now supplies only what differs (where its
@@ -122,6 +127,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version
   when the tenant's rescue is off.
 
 ### Fixed
+
+* Live benchmarks preserve index paths with spaces. Query construction refuses to resume a
+  checkpoint from a different SSH destination or a checkpoint without a destination binding.
 
 * An atomic rescue build that a forget overtakes, and the forget itself, no longer fail now and
   then with "a reader of

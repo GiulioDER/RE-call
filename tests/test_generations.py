@@ -2312,7 +2312,7 @@ def test_iter_chunks_wraps_its_server_side_cursor_in_a_transaction(manager) -> N
     override kept the cursor and lost the transaction, so on the autocommit connections this store
     uses, `DECLARE CURSOR` fails outright.
 
-    Measured on VPS2 before this test existed: **five of the ten MCP tools** were unusable under
+    Measured on the host before this test existed: **five of the ten MCP tools** were unusable under
     `RECALL_ENV=production` — `recall_reasoning_query`, `_projection`, `_proposals`, `_audit` and
     `recall_rewrite_plan` — every one of them reporting `DECLARE CURSOR can only be used in
     transaction blocks`. The same tools worked under `development`, because that path builds a
@@ -2804,7 +2804,7 @@ def test_a_finished_build_leaves_the_planner_able_to_see_the_new_generation(mana
 
     Invariant: after `GenerationManager.build`, the planner's estimate for the new generation is
     within a factor of two of its real size, even though the generation is too small to trigger
-    autovacuum's analyze (50 rows plus 10% of the table). Measured on VPS2 on 2026-09-23 without
+    autovacuum's analyze (50 rows plus 10% of the table). Measured on the host on 2026-09-23 without
     this: 11,825 rows estimated at 41.
 
     Red proof, 2026-09-23, VPS3 testbench: against the pre-fix `recall/generations.py` from

@@ -180,6 +180,7 @@ The reproducible remote runner is
 OpenRouter settings used by the earlier replay and records challenge prompts, frames, provider
 metadata, tool responses, generation identities, graph diagnostics, and scoring inputs. The runner
 does not send gold labels to either model or MCP.
+Set the SSH alias and served index directory using the [live benchmark runner settings](ENVIRONMENT.md#live-benchmark-runners).
 
 ## Compatibility Matrix
 

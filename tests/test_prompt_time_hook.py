@@ -52,10 +52,10 @@ def write_config(root: Path, **prompt_time_block) -> None:
 
 
 CORPUS = {
-    "embedding-runs-on-vps2": "Embedding runs on VPS2 only, never on this workstation, and never two at once.",
+    "embedding-runs-on-benchhost": "Embedding runs on benchhost only, never on this workstation, and never two at once.",
     "pyarrow-blocked-by-application-control": "Smart App Control blocked the pyarrow parquet DLL for three hours and then cleared itself.",
     "suite-runs-in-parallel": "The pytest suite takes fifty minutes serial and fourteen minutes under four xdist workers.",
-    "MEMORY": "hub index pointing at embedding pyarrow parquet suite xdist workstation vps2",
+    "MEMORY": "hub index pointing at embedding pyarrow parquet suite xdist workstation benchhost",
 }
 
 
@@ -122,7 +122,7 @@ def test_the_injected_json_survives_a_cp1252_stdout(hook_env):
     that a future edit could pass explicitly as False without any test noticing.
     """
 
-    store = make_store(hook_env, {"blocked": "⛔ never rebuild the corpus 🔑 embedding workstation vps2"})
+    store = make_store(hook_env, {"blocked": "⛔ never rebuild the corpus 🔑 embedding workstation benchhost"})
     write_config(hook_env, store=str(store))
 
     payload = json.dumps(
@@ -262,7 +262,7 @@ def test_it_finds_the_memo_that_governs_the_prompt(hook_env):
     hits = prompt_time.rank(prompt_time.load_memos(store), "should we run the embedding on this workstation")
 
     assert hits, "the governing memo did not come back at all"
-    assert hits[0][0] == "embedding-runs-on-vps2"
+    assert hits[0][0] == "embedding-runs-on-benchhost"
 
 
 def test_the_hub_and_sub_indexes_are_not_rankable(hook_env):
@@ -284,10 +284,10 @@ def test_it_names_at_most_k_memos(hook_env):
 
 def test_the_rendered_block_carries_a_readable_path(hook_env):
     store = make_store(hook_env, CORPUS)
-    text = prompt_time.render([("embedding-runs-on-vps2", "runs on VPS2", 9.1)], store)
+    text = prompt_time.render([("embedding-runs-on-benchhost", "runs on benchhost", 9.1)], store)
 
-    assert "embedding-runs-on-vps2" in text
-    assert str(store / "embedding-runs-on-vps2.md") in text
+    assert "embedding-runs-on-benchhost" in text
+    assert str(store / "embedding-runs-on-benchhost.md") in text
     assert "Do not re-derive" in text
 
 
@@ -394,14 +394,14 @@ def test_an_unreadable_memo_does_not_cost_the_others(hook_env, monkeypatch):
     real = Path.read_text
 
     def refuse(self, *args, **kwargs):
-        if self.stem == "embedding-runs-on-vps2":
+        if self.stem == "embedding-runs-on-benchhost":
             raise OSError("locked by another process")
         return real(self, *args, **kwargs)
 
     monkeypatch.setattr(Path, "read_text", refuse)
     stems = {stem for stem, _, _ in prompt_time.load_memos(store)}
 
-    assert "embedding-runs-on-vps2" not in stems
+    assert "embedding-runs-on-benchhost" not in stems
     assert "pyarrow-blocked-by-application-control" in stems
 
 
