@@ -9,7 +9,7 @@ Six steps, each of which failed the first time in a way worth recording:
    sessions are served from. It also uses a database *inside* the session container rather than
    the container's default one, because the test suite DROPs tables and would take the corpus with
    it. (🔁 2026-08-25: the corpus named here was `recall-dogfood`, which no longer exists; this
-   project's corpora are on VPS2 now. The rule is unchanged, the example was retired.)
+   project's corpora are on the indexing host now. The rule is unchanged, the example was retired.)
 2. **Schema.** `schema apply` refuses the serving DSN for DDL and wants `RECALL_MIGRATION_DSN`.
 3. **Manifest.** `manifest inventory` produces an object list; `generation build` wants the
    canonical manifest object that `manifest create` makes from it. `file://` access also requires

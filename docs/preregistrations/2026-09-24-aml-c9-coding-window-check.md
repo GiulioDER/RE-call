@@ -107,7 +107,7 @@ N is the noise floor, |K0b minus K0| on MRR.
 - **Script:** `scripts/aml_c9_coding_window_check.py`, committed with this record:
   `collect --amb-root <corpus root> --arm K0|K0b|K1 --out <arm>.json.gz [--timestamped-windows]`,
   then `report --arms K0.json.gz K0b.json.gz K1.json.gz`.
-- **Where:** VPS3, `/home/sentiment/reader-dates`, the same venv and code checkout as the
+- **Where:** VPS3, `/home/<user>/reader-dates`, the same venv and code checkout as the
   reader-dates run, moved to this record's commit. The three arms run at the same time, each in its
   own database (`codingcheck_k0_20260924`, `codingcheck_k0b_20260924`, `codingcheck_k1_20260924`)
   with its own embedding cache and lock. The service runs at the served limits (Add 8, Search 3).
@@ -154,7 +154,7 @@ N is the noise floor, |K0b minus K0| on MRR.
 
 **Status:** measured
 
-**Run facts.** VPS3, `/home/sentiment/reader-dates`, code `d33f8f81` (`recall_aml` identical to
+**Run facts.** VPS3, `/home/<user>/reader-dates`, code `d33f8f81` (`recall_aml` identical to
 `385c6074`), the three arms at the same time, 20:59 to 21:47 UTC. Per arm: 196 Adds and 34 Searches,
 0 failures, 2,281 messages; Add p50 12.2 to 12.4 s; 2,495 to 2,557 s in total. Compiler fallbacks:
 K0 1, K0b 2, K1 0. The per-task rows (ids, session paths, kinds and ranks, no transcript text) and

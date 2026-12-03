@@ -4,6 +4,24 @@ What RE-call claims, what was measured to support it, where each claim stops, an
 withdrawn. Companion to [results/RESULTS.md](../results/RESULTS.md) (every number and its command)
 and [results/FINDINGS.md](../results/FINDINGS.md) (what each one means).
 
+## Reading the evidence
+
+For one project on one machine, the current [Lite trial](GETTING_STARTED.md#try-lite-across-two-sessions)
+tests three things on your own memos. Can a fresh session recover a decision and cite its source?
+Can it prefer a declared correction? What does it do when the notes leave a question open?
+[Lite](LITE.md) describes the shipped setup, and [the trust limits](PRODUCTION.md#what-this-does-not-do)
+describe the boundaries that matter in use.
+
+The [benchmark scorecard](BENCHMARKS.md) records each setup and metric. In particular,
+[agent-memory-bench `official-003`](BENCHMARKS.md#agent-memory-bench) measured coding-task execution
+with Claude Code, one model and a fixed, bulk-ingested corpus. It observed a tie with bare.
+Writing or correcting memory between sessions was outside the harness. A product trial measures
+that workflow, and the coding-task result remains the result of that run.
+
+The experiments below use different releases, corpora and settings. Treat their values as
+measurements of the configurations described in their linked records. For current near-miss
+coverage, see the [calibration guide](CALIBRATION.md#lite-near-miss-coverage).
+
 ## The problem, precisely
 
 **Most RAG hands back the closest vector match. That's the wrong answer more often than you'd think.**
@@ -42,9 +60,8 @@ has no answer, it says so. **That ordering decision is the whole thesis.**
 
 ## What is actually verified
 
-Every headline number below was measured, and every one carries its limit. Where a claim could not be
-supported, it was withdrawn rather than softened — the withdrawals are listed too, because a claims
-table without them is marketing.
+These are results from individual experiments. The measurement and its limits apply to the build,
+corpus, and settings used in each linked study. Withdrawn claims are listed below the table.
 
 | Claim | Measurement | Limit |
 |---|---|---|
@@ -53,9 +70,9 @@ table without them is marketing.
 | **Timestamps cannot replace declared supersession** | "Trust the newest relevant hit", steelmanned, still trusts the stale memory **83–100%** of the time | — |
 | **Reranking rescues a weak embedder** | Hybrid + cross-encoder lifts MRR **0.63 → 1.00** offline | Situational: a strong embedder already saturates this corpus |
 | **Fine-tuning pays only for a vocabulary gap** | **+0.00** on a rich corpus; **0.31 → 0.55** held-out MRR on opaque jargon → [study](RAG_TRAINING_STUDY.md) | Measure your gap first |
-| **Near-misses need a judge, not a threshold** | QNLI stage cuts near-miss false-confidence **0.70 → 0.30** (hashing) and **1.00 → 0.50** (bge-small), same judge across embedders, no per-embedder retuning → [RESULTS §3](../results/RESULTS.md) | Judge-alone *degrades* far-gap detection — the two stack, neither replaces the other. Costs ~0.1–1.0 s per query |
+| **Historical QNLI stage** (removed 2026-10-01, [study](ENTAILMENT_SUPERSESSION_STUDY.md)) | The experimental QNLI stage cut near-miss false-confidence **0.70 → 0.30** (hashing) and **1.00 → 0.50** (bge-small), same judge across embedders, no per-embedder retuning → [RESULTS §3](../results/RESULTS.md) | Judge-alone *degrades* far-gap detection — the two stack, neither replaces the other. Costs ~0.1–1.0 s per query |
 | **Retrieval, on a second public benchmark** | **knowledge-update 1.000** (36/36) — the category this library exists for, and the most robust one under haystack pressure (retains 74% of hit@5 across a 20× larger corpus where the overall figure retains 51%). Overall **hit@5 0.970** [0.94, 0.99] on LongMemEval's own per-question haystacks with the *free local* embedder → [FINDINGS §10](../results/FINDINGS.md) | A *retrieval* figure — evidence session in the top 5 — **not** the benchmark's LLM-judged answer accuracy. It does not belong in a column with one. **And 0.970 is the benchmark's ~49-session haystack, not a memory store: on one merged 19,195-session index the same questions score 0.366.** Both arms are published because the second is the one that looks like production |
-| **Abstention has a bounded domain** | Far gaps: accuracy **1.00** (PEPs), **0.89** (real corpus). Near-misses: **it fails** — false-abstain **0.481** on LongMemEval, and **six** candidate signals all score AUC ≤ 0.753 — the best one's 95% interval tops out at **0.826**, below the ~0.90 a usable gate needs, so the bar is *excluded* rather than merely unproven. Independently corroborated on LOCOMO, where no judge configuration crosses into usable territory either → [FINDINGS §9–§10](../results/FINDINGS.md) | Nothing was retuned, because every alternative measured *worse*. `recall calibrate` reports separability **with its interval**, certifies on the interval's lower bound, and exits non-zero rather than certify a threshold the data cannot support |
+| **Historical calibration studies on far gaps and near-misses** | In those studies, far-gap accuracy **1.00** (PEPs), **0.89** (real corpus). Near-misses: **it fails** — false-abstain **0.481** on LongMemEval, and **six** candidate signals all score AUC ≤ 0.753 — the best one's 95% interval tops out at **0.826**, below the ~0.90 a usable gate needs, so the bar is *excluded* rather than merely unproven. Independently corroborated on LOCOMO, where no judge configuration crosses into usable territory either → [FINDINGS §9–§10](../results/FINDINGS.md) | Nothing was retuned, because every alternative measured *worse*. `recall calibrate` reports separability **with its interval**, certifies on the interval's lower bound, and exits non-zero rather than certify a threshold the data cannot support |
 | **Abstention holds up under an external judge — and retrieval was not the cap** | On **MTRAG**, IBM's 842-task multi-turn RAG benchmark scored by *its own* `gpt-4o-mini` judge: **16/55 = 29.1%** of unanswerable tasks correctly refused, **second of ten**, tied with `llama-3.1-70b`, where three systems outscore us end to end and refuse less often; for example, `gpt-4o` and `llama-3.1-405b` refuse 12.7% and 5.5%. RE-call's contexts beat the benchmark's own retrieval **+0.0011**, consistently signed across two prompts → [MTRAG_BENCHMARK.md](MTRAG_BENCHMARK.md) | ⛔ **We do not top this benchmark**: end-to-end **−0.0064** against the published `gpt-4o`. The harness is not the excuse — on gold contexts we score 0.6195 against their 0.6208, gap **0.0013**. Baselines are **recomputed**, so every comparison is an anchored lift and none may be quoted against the public leaderboard. **And the abstention rate is a property of the generator prompt, not of retrieval**: one prompt change moved correct abstentions 89% → 64% while still lifting the aggregate |
 | **Retrieval ranks second on a third-party personal-memory board, scored by its own evaluator** | On **ATM-Bench**, 1,013 <!--@ atm/atm_bench_full_20260821.json # question_count --> personal-memory QA questions over 11,034 <!--@ atm/atm_bench_full_20260821.json # corpus_items --> email, image and video items: **Recall@10 90.0995** <!--@ atm/atm_recall_rescore_20261004.json # official_evaluator.recall_at_10_percent -->, against 79.09 <!--@ citation-pending: the board's published Memexa row, reproduced in docs/ATM_BENCH.md, not a RE-call measurement --> for the best published row, and **QS 68.4264** <!--@ atm/atm_bench_full_20260821.json # official_score.qs_percent --> from the benchmark's own evaluator → [ATM_BENCH.md](ATM_BENCH.md) | ✅ **Accepted onto the board 2026-08-23**, under `RAG`. 🔁 **Corrected 2026-10-04:** this row and the board said Recall@10 92.8924 <!--@ atm/atm_bench_full_20260821.json # retrieval.recall_at_10_percent -->, which is Hit@10 (at least one gold item in the top 10 <!--@ atm/atm_bench_full_20260821.json # config.retrieval_k -->); the benchmark's own evaluator gives 90.0995 <!--@ atm/atm_recall_rescore_20261004.json # official_evaluator.recall_at_10_percent --> on the same frozen run, and the board row is being corrected. A submission under review (atmbench#3) reports 92.32 <!--@ citation-pending: a figure in a submission to the ATM-Bench leaderboard (atmbench/atmbench.github.io#3), not a RE-call measurement; no artifact in this repository retains it -->, which would place this run second. The QS column is still **not answer-model-matched**: the baselines answer with `Qwen3-VL-8B-Instruct` and this run answers with `DeepSeek V4 Pro`, so part of the QS lead is bought by a stronger reader. Recall is judge- and answerer-independent and is the like-for-like column. The judge kept the official prompt and model identity over a **non-official transport**, disclosed and accepted by the maintainers on 2026-08-23. The harness that produced the run is committed here byte for byte since 2026-08-23 and pinned by a test, so the code is checkable; `recall/` itself has moved since, so a re-execution reproduces the method rather than the last decimal |
 | **Free to write — and faster** | No LLM at ingest (Mem0 runs one extraction call per session): **0 LLM calls / $0** to build memory, measured **~4.3× faster to build** and **~26% faster per query** vs Mem0 on LOCOMO, same local embedder → [benchmarks/REVIEW.md](../benchmarks/REVIEW.md) | One head-to-head (2 conversations, single run); the retrieve CI is optimistic (repeated queries) and the backends differ (Postgres vs in-process Qdrant), so treat retrieval speed as directional — ingest speed and the $0/0-calls cost are the robust part |

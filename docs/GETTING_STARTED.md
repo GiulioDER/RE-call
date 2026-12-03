@@ -8,24 +8,34 @@ Install RE-call, connect it to your agent, or try the PostgreSQL demo. The short
 For one project's memory on your machine, start with **RE-call Lite**. It stores memory in
 `.recall/memory.db`, refreshes changed memos automatically, and needs no Docker or database server.
 
-**Install 0.16.0 or later:** Lite ships in the PyPI wheel from `0.15.0`; earlier wheels do not
-contain it. Follow the [Lite installation guide](LITE.md#install-a-build-that-contains-lite)
-to create an environment and install the package, then run this from your own project with an
-existing folder of notes:
+Create an environment with the [Lite installation guide](LITE.md#install-a-build-that-contains-lite).
+Then run this from your project with an existing folder of notes:
 
 ```bash
 recall setup --lite --memory ./notes
 ```
 
-Setup indexes the notes, attempts automatic calibration, and registers Claude Code for this project.
-Inspect the calibration and registration results, use the printed doctor command, and restart the
-client. Strict trust stays enabled; a corpus that cannot certify will refuse trusted answers.
-For other MCP clients, use [manual Lite wiring](LITE.md#connect-another-client).
+Setup indexes the notes, attempts calibration, and reports the Claude Code and Codex integrations
+it can register. Use the printed doctor command, check calibration and restart your client.
+A store that cannot certify refuses trusted searches. See [client registration](LITE.md#connect-another-client)
+for Codex project trust and hook approval, or for manual wiring.
 
 | Choose | Best fit | Maintenance |
 |---|---|---|
 | **Lite** | One project on one machine, using a local SQLite file | Automatic memo refresh and calibration; back up notes and the store. |
 | **PostgreSQL** | Shared serving, immutable generations, multiple tenants, or authentication | Manage the database, schema migrations, generations, calibration, and backups. |
+
+### Try Lite across two sessions
+
+1. Ask your agent to recover a project decision from your notes and cite the source passage.
+2. Record a revised decision in a new memo with `supersedes:` pointing to the old one.
+3. In a fresh session, ask the same question. Check that the agent cites the replacement
+   and that RE-call marks the old memo as superseded when it appears.
+4. Ask a question the notes cannot answer. Check whether the search abstains and whether
+   the agent verifies that any returned passage actually supports its answer.
+
+[Calibration](CALIBRATION.md#lite-near-miss-coverage) explains what the trust threshold measures.
+If calibration is unavailable, the refusal is a different result from an abstention on a working store.
 
 ### Try the PostgreSQL demo
 
@@ -61,10 +71,10 @@ from the project whose notes you want to index:
 recall setup --lite --memory ./notes
 ```
 
-Setup creates `.recall/memory.db`, attempts automatic calibration, and registers Claude Code for
-this project. Use the printed doctor and dashboard commands (the dashboard reads the store
-read-only; accepting a review or saving an edit there writes the memo file), and add `.recall/` to
-`.gitignore`. For CLI or manual client wiring, add `--no-register`.
+Setup tries to calibrate `.recall/memory.db` and reports the client registrations found above.
+Use the printed doctor and dashboard commands and add `.recall/` to `.gitignore`.
+The dashboard reads the store. Accepting a review or saving an edit writes the memo file.
+For CLI or manual client wiring, add `--no-register`.
 
 The MCP server refreshes changed memos automatically. To check or refresh explicitly:
 

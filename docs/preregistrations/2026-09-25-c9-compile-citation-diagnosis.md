@@ -86,7 +86,7 @@ and in order, so they should survive better than hashes.
 
 ## Result R1, measured 2026-09-25 08:25 UTC (appended; nothing above edited)
 
-Run of `6a50c6cb` on VPS3, `/home/sentiment/c9-cite-diag/out`: 71 calls (31 LoCoMo, 40 BEAM),
+Run of `6a50c6cb` on VPS3, `/home/<user>/c9-cite-diag/out`: 71 calls (31 LoCoMo, 40 BEAM),
 USD 0.0995. Apparatus checks 1 to 3 pass: every successful call had sent ids, per-call
 `accepted_records` equals the diagnostics line on all 71, and 71 calls completed.
 
@@ -133,7 +133,7 @@ decide with the user.
 
 ## Result R2, measured 2026-09-25 08:44 UTC (appended; nothing above edited)
 
-Run of `f2c43c2b` on VPS3, `/home/sentiment/c9-cite-diag/out-r2`: the same 71 calls, prior records
+Run of `f2c43c2b` on VPS3, `/home/<user>/c9-cite-diag/out-r2`: the same 71 calls, prior records
 named as C9 names them, USD 0.0946. Apparatus checks 1 to 3 pass (no call without sent ids,
 diagnostics agree on all 71, 71 completed).
 

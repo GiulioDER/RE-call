@@ -60,7 +60,7 @@ Three additional isolated probes are used:
 3. One text plus PNG memory and one screenshot query.
 
 All provider calls on VPS2 run under
-`/home/sentiment/recall-repos/.locks/embed.lock`. Before the first call, the lock and process list
+`/home/<user>/recall-repos/.locks/embed.lock`. Before the first call, the lock and process list
 must show no competing embedding run. Add concurrency is three workers. The hard document budget
 is 500,000 input tokens per text model. The visual probe contains one image.
 

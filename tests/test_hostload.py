@@ -14,7 +14,7 @@ from recall.eval.hostload import HostTooBusyError, assert_host_quiet, read_load_
 def test_a_busy_host_is_refused(monkeypatch) -> None:
     """Shown FIRING, not shown running.
 
-    VPS2 sat at load 33.7 on 12 cores while this was being designed. That is 2.8 per core, and
+    The host sat at load 33.7 on 12 cores while this was being designed. That is 2.8 per core, and
     every leg of a latency split measured there would carry queueing delay nobody can attribute.
     """
     monkeypatch.setattr(hostload, "read_load_per_core", lambda: 2.81)

@@ -300,8 +300,9 @@ def test_tty_command_enables_source_admission_audit_only_when_requested(monkeypa
     Red proof node ``source-admission-command-01`` omits the environment assignment. The audited
     command assertion then fails while the ordinary command stays unchanged.
     """
+    monkeypatch.setenv("RECALL_BENCHMARK_SSH_HOST", "bench-host")
     monkeypatch.setenv(
-        "RECALL_BENCHMARK_REMOTE_CODE_ROOT", "/home/sentiment/recall-repos/source-admission"
+        "RECALL_BENCHMARK_REMOTE_CODE_ROOT", "/srv/recall-repos/source-admission"
     )
     ordinary = _command(
         "memory", "voyage:voyage-4", "/srv/memory", "fast", "combined", "none", 1, 32, 0.10
@@ -330,8 +331,9 @@ def test_tty_command_enables_trace_reuse_audit_only_when_requested(monkeypatch) 
     Red proof on 2026-09-13: the new command argument was accepted but deliberately discarded.
     The audited command assertion failed because the reuse audit environment flag was absent.
     """
+    monkeypatch.setenv("RECALL_BENCHMARK_SSH_HOST", "bench-host")
     monkeypatch.setenv(
-        "RECALL_BENCHMARK_REMOTE_CODE_ROOT", "/home/sentiment/recall-repos/source-reuse"
+        "RECALL_BENCHMARK_REMOTE_CODE_ROOT", "/srv/recall-repos/source-reuse"
     )
     ordinary = _command(
         "memory", "voyage:voyage-4", "/srv/memory", "fast", "combined", "none", 1, 32, 0.10

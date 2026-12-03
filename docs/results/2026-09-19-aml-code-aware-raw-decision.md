@@ -164,5 +164,5 @@ wrappers must also preflight receipt signing and account for the mandatory Searc
 paid cells begin.
 
 Compact evidence and full-file checksum manifests are stored under
-`results/aml-code-aware-raw-v1/`. Raw session streams remain on VPS2 and are intentionally not
+`results/aml-code-aware-raw-v1/`. Raw session streams remain on the private benchmark host and are intentionally not
 vendored into the repository.
