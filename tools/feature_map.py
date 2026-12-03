@@ -14,8 +14,8 @@ being true, so this tool checks it against the code rather than trusting it:
 * no file is claimed whole by the ``modules`` of two features (a path written exactly wins over
   another feature's glob, and ``path#text`` claims only a part);
 * every name exists, every glob matches a file, every ``path#text`` finds its text, every
-  ``verify`` file is one the walker (``.claude/skills/verify-recall/walk.py``) reads and holds a
-  block its rule matches;
+  ``verify`` file is one the walker (``.claude/skills/verify-recall/walk.py``) reads, in
+  ``verify_dir``, and holds a block its rule matches;
 * every kind has exactly one ``exemplar``, and that example has tests, docs, a recipe, a verify
   block, and no escape note or reason-less suppression in its files.
 
@@ -146,6 +146,12 @@ def _change_path(item: object) -> str | None:
     return None
 
 
+def verify_dir(root: Path) -> str:
+    """The folder of verify files the walker reads, relative to ``root``; ``scripts/new`` writes there."""
+    walker = _load(root, "walk", WALKER)
+    return Path(walker.FEATURES).resolve().relative_to(root.resolve()).as_posix()
+
+
 def _load(root: Path, name: str, rel: str) -> ModuleType:
     """A repository script, loaded by path so this tool needs nothing on sys.path.
 
@@ -188,7 +194,8 @@ def problems(features: list[dict[str, Any]], kinds: dict[str, dict[str, Any]], r
     owned: dict[str, set[str]] = {}
     seen: set[str] = set()
     walker = _load(root, "walk", WALKER)
-    walked = {p.resolve().relative_to(root.resolve()).as_posix() for p in Path(walker.FEATURES).glob("*.md")}
+    folder = verify_dir(root)
+    walked = {f"{folder}/{p.name}" for p in (root / folder).glob("*.md")}
 
     def anchored(fid: str, key: str, entry: str) -> str | None:
         path, anchor = split(entry)
@@ -258,7 +265,7 @@ def problems(features: list[dict[str, Any]], kinds: dict[str, dict[str, Any]], r
                 covered.add(verify)
                 if verify not in walked:
                     out.append(f"{fid}: verify `{verify}` is not a file {WALKER} reads; "
-                               f"fix: move it to {Path(walker.FEATURES).resolve().relative_to(root.resolve()).as_posix()}/{fid}.md")
+                               f"fix: move it to {folder}/{fid}.md")
                 else:
                     try:
                         text = (root / verify).read_text(encoding="utf-8")
@@ -276,10 +283,10 @@ def problems(features: list[dict[str, Any]], kinds: dict[str, dict[str, Any]], r
             for item in feature.get("change", []):
                 out += _check_change(fid, item, fileset, dirs, anchored)
 
-    index = Path(walker.FEATURES) / "README.md"
+    index = root / folder / "README.md"
     if index.is_file() and (lines := [str(n) for n, line in enumerate(index.read_text(encoding="utf-8").splitlines(), 1)
                                       if INDEX_PLACEHOLDER.match(line)]):
-        out.append(f"{index.resolve().relative_to(root.resolve()).as_posix()} still holds the placeholder {PLACEHOLDER} on line "
+        out.append(f"{folder}/README.md still holds the placeholder {PLACEHOLDER} on line "
                    f"{', '.join(lines)}; fix: replace each with the feature's name, as the other lines of its list have it")
 
     for kind, table in kinds.items():

@@ -109,7 +109,7 @@ area = "Install and connect"
 name = "Install, setup wizard and uninstall"
 summary = "Take a machine from nothing to a calibrated corpus wired into Claude Code or Codex, and take it apart again."
 kind = "command"
-verify = ".claude/skills/verify-recall/references/features/install.md"
+verify = "docs/verify/install.md"
 scripts = ["recall-install", "recall-uninstall"]
 cli = ["setup", "wizard", "uninstall", "quickstart"]
 modules = [
@@ -123,7 +123,7 @@ tests = [
     "tests/test_pr409_400_regressions.py", "tests/test_pr419_wizard_regressions.py", "tests/test_pr439_install_regressions.py", "tests/test_pr449_440_config_concurrency.py", "tests/test_pr449_440_installer_report.py", "tests/test_pr449_440_review_regressions.py", "tests/test_pr449_440_safety.py", "tests/test_entailment_removed.py",
 ]
 docs = ["docs/INSTALLATION.md", "docs/GETTING_STARTED.md", "docs/WIZARD.md", "docs/CODEX_RECALL_INTEGRATION.md"]
-change = ["docs/INSTALLATION.md", ".claude/skills/verify-recall/references/features/install.md"]
+change = ["docs/INSTALLATION.md", "docs/verify/install.md"]
 
 [[feature]]
 id = "doctor"
@@ -132,12 +132,12 @@ name = "Doctor and capability diagnostics"
 summary = "Say which part of an install is wrong, and which optional models and extras are present, writing nothing."
 kind = "command"
 exemplar = true
-verify = ".claude/skills/verify-recall/references/features/doctor.md"
+verify = "docs/verify/doctor.md"
 cli = ["doctor"]
 modules = ["recall/doctor.py", "recall/capabilities.py", "recall/cli_commands/doctor_cmd.py"]
 tests = ["tests/test_doctor*.py", "tests/test_capabilities*.py"]
 docs = ["docs/INSTALLATION.md"]
-change = ["docs/INSTALLATION.md", ".claude/skills/verify-recall/references/features/doctor.md"]
+change = ["docs/INSTALLATION.md", "docs/verify/doctor.md"]
 
 [[feature]]
 id = "cli"
@@ -145,12 +145,12 @@ area = "Install and connect"
 name = "The `recall` command line"
 summary = "The command tree, its global options, and the helpers its command families share."
 kind = "command"
-verify = ".claude/skills/verify-recall/references/features/cli.md"
+verify = "docs/verify/cli.md"
 scripts = ["recall"]
 modules = ["recall/cli.py", "recall/cli_commands/__init__.py", "recall/cli_commands/_shared.py", "recall/cli_commands/_lite.py", "recall/cli_commands/_input.py"]
 tests = ["tests/test_cli*.py", "tests/test_every_command_classifies_table.py", "tests/test_ignored_flags_refused.py", "tests/test_pr469_460_regressions.py", "tests/test_pr542_scope_policy.py", "tests/test_installation_manual_schema.py"]
 docs = ["docs/API.md"]
-change = [".claude/skills/verify-recall/references/features/cli.md"]
+change = ["docs/verify/cli.md"]
 
 [[feature]]
 id = "hooks"
@@ -159,7 +159,7 @@ name = "Claude Code and Codex hooks"
 summary = "Search memory with the user's prompt and with what the agent is about to write, brief auditor subagents with prior bugs, inject owner-curated general knowledge, screen what leaves the machine, sync to a hosted store, keep the memo folder indexed, and close this session's MCP transports."
 kind = "integration"
 exemplar = true
-verify = ".claude/skills/verify-recall/references/features/hooks.md"
+verify = "docs/verify/hooks.md"
 scripts = ["recall-hooks", "recall-codex-hooks"]
 modules = ["recall_hooks/*", "recall/memory_index.py", "scripts/write_time_*"]
 tests = [
@@ -169,7 +169,7 @@ tests = [
     "tests/test_pr530_hook_payload.py", "tests/test_pr538_relay_safety.py", "tests/test_pr579_credentials_regression.py", "tests/test_pr579_repair_regression.py", "tests/test_pr579_sync_regression.py",
 ]
 docs = ["docs/USING_WITH_CLAUDE.md", "docs/CODEX_RECALL_INTEGRATION.md"]
-change = ["docs/USING_WITH_CLAUDE.md", ".claude/skills/verify-recall/references/features/hooks.md"]
+change = ["docs/USING_WITH_CLAUDE.md", "docs/verify/hooks.md"]
 
 [[feature]]
 id = "indexing"
@@ -177,7 +177,7 @@ area = "Write path"
 name = "Indexing and ingest"
 summary = "Turn files into chunks and vectors: reading documents, front matter, chunking, budgets, the one-writer lock, and the MCP ingest jobs."
 kind = "command-and-tool"
-verify = ".claude/skills/verify-recall/references/features/indexing.md"
+verify = "docs/verify/indexing.md"
 cli = ["index"]
 mcp = ["recall_index", "recall_ingest", "recall_job_status"]
 modules = [
@@ -194,7 +194,7 @@ tests = [
     "tests/test_analyze_after_index.py", "tests/test_attest_corpus.py", "tests/test_corpus_rewrite_contract.py", "tests/test_pr289_280_regressions.py", "tests/test_pr29_20_regressions.py", "tests/test_validity_empty_window.py", "tests/test_memo_value_writers.py",
 ]
 docs = ["docs/HOW_IT_WORKS.md"]
-change = ["docs/HOW_IT_WORKS.md", ".claude/skills/verify-recall/references/features/indexing.md"]
+change = ["docs/HOW_IT_WORKS.md", "docs/verify/indexing.md"]
 
 [[feature]]
 id = "embeddings"
@@ -202,7 +202,7 @@ area = "Write path"
 name = "Embedders, profiles and the embedding cache"
 summary = "Local and hosted embedders, the registry that pins each profile's identity, learned sparse retrieval, and the content-addressed cache."
 kind = "library"
-verify = ".claude/skills/verify-recall/references/features/embeddings.md"
+verify = "docs/verify/embeddings.md"
 modules = [
     "recall/embeddings.py", "recall/embedding_core.py", "recall/embedding_prompts.py",
     "recall/embedding_providers/*", "recall/embedding_registry.py", "recall/_voyage_http.py",
@@ -217,7 +217,7 @@ tests = [
     "tests/test_hunt_index_embedding_identity.py", "tests/test_hunt_index_schema_deferred.py", "tests/test_pr543_dependency_mode.py", "tests/test_shadow_embedder_runtime_env.py", "tests/test_ingest_supersedes.py",
 ]
 docs = ["docs/VOYAGE_CONTEXT4.md", "docs/MODEL_LICENSES.md"]
-change = ["docs/VOYAGE_CONTEXT4.md", ".claude/skills/verify-recall/references/features/embeddings.md"]
+change = ["docs/VOYAGE_CONTEXT4.md", "docs/verify/embeddings.md"]
 
 [[feature]]
 id = "multimodal"
@@ -225,11 +225,11 @@ area = "Write path"
 name = "Multimodal memory"
 summary = "Images in memory: bounded provenance and the isolated Voyage multimodal tenant."
 kind = "library"
-verify = ".claude/skills/verify-recall/references/features/multimodal.md"
+verify = "docs/verify/multimodal.md"
 modules = ["recall/multimodal.py"]
 tests = ["tests/test_multimodal*.py"]
 docs = ["docs/MULTIMODAL.md"]
-change = ["docs/MULTIMODAL.md", ".claude/skills/verify-recall/references/features/multimodal.md"]
+change = ["docs/MULTIMODAL.md", "docs/verify/multimodal.md"]
 
 [[feature]]
 id = "generations"
@@ -237,7 +237,7 @@ area = "Write path"
 name = "Generations, promotion and routing"
 summary = "Immutable blue green index generations: build, promote, roll back, the routing control plane, and the enterprise operator CLI."
 kind = "command"
-verify = ".claude/skills/verify-recall/references/features/generations.md"
+verify = "docs/verify/generations.md"
 scripts = ["recall-enterprise"]
 cli = ["generation"]
 modules = [
@@ -255,7 +255,7 @@ tests = [
     "tests/test_code_anchor_chunks.py", "tests/test_pr449_440_calibration_budget.py", "tests/test_pr449_440_rollback_seed.py", "tests/test_pr522_hosted_persistence.py", "tests/test_pr525_manifest_bytes.py", "tests/test_pr543_dependency_cache.py", "tests/test_pr545_reuse_paths.py", "tests/test_fts_stemmer_probe.py",
 ]
 docs = ["docs/GENERATIONS.md", "docs/ENTERPRISE_RETRIEVAL.md", "docs/adr/0002-index-identity-is-the-pipeline-fingerprint.md"]
-change = ["docs/GENERATIONS.md", ".claude/skills/verify-recall/references/features/generations.md"]
+change = ["docs/GENERATIONS.md", "docs/verify/generations.md"]
 
 [[feature]]
 id = "manifests"
@@ -263,12 +263,12 @@ area = "Write path"
 name = "Corpus manifests"
 summary = "Canonical, immutable corpus manifests and allowlisted S3 object retrieval."
 kind = "command"
-verify = ".claude/skills/verify-recall/references/features/manifests.md"
+verify = "docs/verify/manifests.md"
 cli = ["manifest"]
 modules = ["recall/manifest.py", "recall/cli_commands/manifest_cmd.py"]
 tests = ["tests/test_manifest*.py", "tests/test_reader_for_manifest.py", "tests/test_local_object_reader.py"]
 docs = ["docs/ENTERPRISE_RETRIEVAL.md"]
-change = ["docs/ENTERPRISE_RETRIEVAL.md", ".claude/skills/verify-recall/references/features/manifests.md"]
+change = ["docs/ENTERPRISE_RETRIEVAL.md", "docs/verify/manifests.md"]
 
 [[feature]]
 id = "search"
@@ -276,7 +276,7 @@ area = "Read path"
 name = "Search, evidence and the trust gate"
 summary = "Retrieve, rerank, scope and judge: calibrated abstention, trust verdicts, citable evidence bundles, federation across tenants, an optional hosted answerability judge, and opt-in one-hop Jira links."
 kind = "command-and-tool"
-verify = ".claude/skills/verify-recall/references/features/search.md"
+verify = "docs/verify/search.md"
 cli = ["search", "scopes", "demo", "code"]
 mcp = ["recall_search", "recall_evidence"]
 modules = [
@@ -303,7 +303,7 @@ docs = [
     "docs/ROUTING_GATES.md", "docs/RETRIEVAL_PROBLEM_RESOLUTION.md", "docs/adr/0001-strict-trust-by-default.md",
     "corpus/*",
 ]
-change = ["docs/HOW_IT_WORKS.md", ".claude/skills/verify-recall/references/features/search.md"]
+change = ["docs/HOW_IT_WORKS.md", "docs/verify/search.md"]
 
 [[feature]]
 id = "sqlite-planning"
@@ -312,12 +312,12 @@ name = "SQLite query planning"
 summary = "Opt-in: check retrieved SQLite field rules against the query snapshot, then let the calling agent write read-only SQL through a snapshot-checked plan."
 kind = "tool"
 exemplar = true
-verify = ".claude/skills/verify-recall/references/features/sqlite-planning.md"
+verify = "docs/verify/sqlite-planning.md"
 mcp = ["recall_sql_plan"]
 modules = ["recall/sqlite_rules.py", "recall/sqlite_planning.py", "recall_mcp/server_caller_model.py#async def recall_sql_plan"]
 tests = ["tests/test_evidence_sqlite_planning.py", "tests/test_caller_model_tools.py"]
 docs = ["docs/API.md"]
-change = [".claude/skills/verify-recall/references/features/sqlite-planning.md"]
+change = ["docs/verify/sqlite-planning.md"]
 
 [[feature]]
 id = "calibration"
@@ -325,7 +325,7 @@ area = "Read path"
 name = "Calibration and drift"
 summary = "Fit, publish and carry forward the per-embedder abstention threshold, watch drift, and report near-miss coverage."
 kind = "command-and-tool"
-verify = ".claude/skills/verify-recall/references/features/calibration.md"
+verify = "docs/verify/calibration.md"
 cli = ["calibration"]
 mcp = ["recall_calibration_status", "recall_calibration_run", "recall_calibration_publish"]
 modules = [
@@ -341,7 +341,7 @@ tests = [
     "tests/test_pr449_440_drift_order.py",
 ]
 docs = ["docs/CALIBRATION.md", "docs/FIRST_CALIBRATION.md", "docs/UNCALIBRATED_FIRST_RUN_DESIGN.md"]
-change = ["docs/CALIBRATION.md", ".claude/skills/verify-recall/references/features/calibration.md"]
+change = ["docs/CALIBRATION.md", "docs/verify/calibration.md"]
 
 [[feature]]
 id = "atomic-rescue"
@@ -349,7 +349,7 @@ area = "Read path"
 name = "Atomic rescue"
 summary = "Small word-window views built per generation, so a fact buried in a long chunk can still pass the trust gate."
 kind = "library"
-verify = ".claude/skills/verify-recall/references/features/atomic-rescue.md"
+verify = "docs/verify/atomic-rescue.md"
 modules = [
     "recall/atomic_rescue.py", "recall/atomic_view_store.py", "recall/atomizer.py",
     "recall/generation_rescue.py", "recall/rescue_build.py", "recall_mcp/rescue_builder.py",
@@ -357,7 +357,7 @@ modules = [
 ]
 tests = ["tests/test_atomic*.py", "tests/test_rescue*.py", "tests/test_016_deferred_fixes.py"]
 docs = ["docs/DESKTOP_ATOMIC_RESCUE_DESIGN.md"]
-change = ["docs/DESKTOP_ATOMIC_RESCUE_DESIGN.md", ".claude/skills/verify-recall/references/features/atomic-rescue.md"]
+change = ["docs/DESKTOP_ATOMIC_RESCUE_DESIGN.md", "docs/verify/atomic-rescue.md"]
 
 [[feature]]
 id = "graph"
@@ -365,7 +365,7 @@ area = "Read path"
 name = "Semantic graph and related evidence"
 summary = "The derived evidence graph, the opt-in compiled graph an LLM builds from a tenant's sources, graph-first candidate construction, and trusted evidence related to one chunk."
 kind = "command-and-tool"
-verify = ".claude/skills/verify-recall/references/features/graph.md"
+verify = "docs/verify/graph.md"
 cli = ["graph"]
 mcp = ["recall_related"]
 modules = [
@@ -377,7 +377,7 @@ modules = [
 ]
 tests = ["tests/test_graph*.py", "tests/test_related*.py", "tests/test_compiled_graph*.py", "tests/test_semantic_graph*.py", "tests/test_pr499_490_regressions.py"]
 docs = ["docs/REASONING_GRAPH.md", "docs/COMPILED_GRAPH.md"]
-change = ["docs/REASONING_GRAPH.md", ".claude/skills/verify-recall/references/features/graph.md"]
+change = ["docs/REASONING_GRAPH.md", "docs/verify/graph.md"]
 
 [[feature]]
 id = "reasoning"
@@ -385,7 +385,7 @@ area = "Read path"
 name = "Reasoning, proposals and query construction"
 summary = "Opt-in multi-hop reasoning over trusted evidence: projections, inference proposals, proof obligations, query construction and rewrite plans."
 kind = "command-and-tool"
-verify = ".claude/skills/verify-recall/references/features/reasoning.md"
+verify = "docs/verify/reasoning.md"
 cli = ["reasoning"]
 mcp = [
     "recall_reasoning_query", "recall_reasoning_projection", "recall_reasoning_proposals",
@@ -404,7 +404,7 @@ docs = [
     "docs/REASONING_API.md", "docs/REASONING_CONTRACT.md", "docs/REASONING_OPERATIONS.md", "docs/INFERENCE_PROPOSALS.md",
     "docs/REASONING_RELEASE_NOTES.md",
 ]
-change = ["docs/REASONING_API.md", ".claude/skills/verify-recall/references/features/reasoning.md"]
+change = ["docs/REASONING_API.md", "docs/verify/reasoning.md"]
 
 [[feature]]
 id = "supersession"
@@ -412,7 +412,7 @@ area = "Memory truth"
 name = "Supersession and write-time lint"
 summary = "Which memo replaced which: the resolution rule, the arbiter that proposes missing edges, and the lint and check that ask for an edge at write time."
 kind = "command-and-tool"
-verify = ".claude/skills/verify-recall/references/features/supersession.md"
+verify = "docs/verify/supersession.md"
 cli = ["lint", "check"]
 mcp = ["recall_current_state"]
 modules = [
@@ -428,7 +428,7 @@ tests = [
     "tests/test_pr39_30_regressions.py", "tests/test_pr543_dependency_walk.py", "tests/test_refs_cycles.py",
 ]
 docs = ["docs/MEMO_CORRECTIONS.md", "docs/DERIVED_BLOCK_DESIGN.md", "docs/ENTAILMENT_SUPERSESSION_STUDY.md"]
-change = ["docs/MEMO_CORRECTIONS.md", ".claude/skills/verify-recall/references/features/supersession.md"]
+change = ["docs/MEMO_CORRECTIONS.md", "docs/verify/supersession.md"]
 
 [[feature]]
 id = "facts"
@@ -436,7 +436,7 @@ area = "Memory truth"
 name = "Fact ledger and provenance controller"
 summary = "Structured facts with provenance: the append-only ledger, what is in force now, stated and declared keys, and write authorization."
 kind = "command-and-tool"
-verify = ".claude/skills/verify-recall/references/features/facts.md"
+verify = "docs/verify/facts.md"
 cli = ["provenance"]
 mcp = ["recall_current_facts", "recall_apply_fact"]
 modules = [
@@ -453,7 +453,7 @@ tests = [
     "tests/test_gc_audit_regressions.py", "tests/test_pr530_provenance.py", "tests/test_pr589_580_regressions.py",
 ]
 docs = ["docs/PROVENANCE_CONTROLLER.md", "docs/REFERENCE_TIME_DESIGN.md"]
-change = ["docs/PROVENANCE_CONTROLLER.md", ".claude/skills/verify-recall/references/features/facts.md"]
+change = ["docs/PROVENANCE_CONTROLLER.md", "docs/verify/facts.md"]
 
 [[feature]]
 id = "claim-extraction"
@@ -461,12 +461,12 @@ area = "Memory truth"
 name = "Claim extraction and rewrite"
 summary = "Model-backed extraction of structured claims from memo prose, and writing a reviewed promotion back to its file."
 kind = "command"
-verify = ".claude/skills/verify-recall/references/features/claim-extraction.md"
+verify = "docs/verify/claim-extraction.md"
 cli = ["extract", "rewrite"]
 modules = ["recall/truth_extraction/*", "recall/rewrite.py", "recall/cli_commands/extract_rewrite.py"]
 tests = ["tests/test_truth*.py", "tests/test_rewrite*.py"]
 docs = ["docs/TRUTH_EXTRACTION_DESIGN.md"]
-change = ["docs/TRUTH_EXTRACTION_DESIGN.md", ".claude/skills/verify-recall/references/features/claim-extraction.md"]
+change = ["docs/TRUTH_EXTRACTION_DESIGN.md", "docs/verify/claim-extraction.md"]
 
 [[feature]]
 id = "forget"
@@ -475,13 +475,13 @@ name = "Forget and withdraw"
 summary = "Erase a memo and what it told the fact ledger, or withdraw it so it can be given back."
 kind = "command-and-tool"
 exemplar = true
-verify = ".claude/skills/verify-recall/references/features/forget.md"
+verify = "docs/verify/forget.md"
 cli = ["forget", "withdraw"]
 mcp = ["recall_forget", "recall_withdraw"]
 modules = ["recall/fact_redaction.py", "recall/fact_retraction.py", "recall/cli_commands/index_search.py#def _cmd_remove", "recall_mcp/server_memory_admin.py#async def recall_forget"]
 tests = ["tests/test_forget*.py", "tests/test_erasure*.py", "tests/test_withdraw*.py"]
 docs = ["docs/API.md"]
-change = [".claude/skills/verify-recall/references/features/forget.md"]
+change = ["docs/verify/forget.md"]
 
 [[feature]]
 id = "audit-records"
@@ -489,13 +489,13 @@ area = "Memory truth"
 name = "Audit records"
 summary = "Bug and fix records keyed to the code they describe, looked up by exact key."
 kind = "command-and-tool"
-verify = ".claude/skills/verify-recall/references/features/audit-records.md"
+verify = "docs/verify/audit-records.md"
 cli = ["records"]
 mcp = ["recall_records"]
 modules = ["recall/records.py", "recall/records_files.py", "recall/anchors.py", "recall/fix_selection.py", "recall/cli_commands/records_cmd.py"]
 tests = ["tests/test_records*.py", "tests/test_anchors*.py", "tests/test_fix_selection.py", "tests/test_recall_record_schema.py", "tests/test_memo_delta_cca_984.py", "tests/test_memo_root_cca_984.py"]
 docs = ["docs/AUDIT_MEMORY_DESIGN.md", "docs/AUDIT_MEMORY_PLAN.md"]
-change = ["docs/AUDIT_MEMORY_DESIGN.md", ".claude/skills/verify-recall/references/features/audit-records.md"]
+change = ["docs/AUDIT_MEMORY_DESIGN.md", "docs/verify/audit-records.md"]
 
 [[feature]]
 id = "repair-checks"
@@ -503,13 +503,13 @@ area = "Memory truth"
 name = "Repair check selection"
 summary = "After a failed repair, build a selector prompt over a fixed menu of checks, validate the chosen pair, and package the observed results for the retry."
 kind = "command-and-tool"
-verify = ".claude/skills/verify-recall/references/features/repair-checks.md"
+verify = "docs/verify/repair-checks.md"
 cli = ["repair-checks"]
 mcp = ["recall_repair_checks"]
 modules = ["recall/repair_checks.py", "recall/cli_commands/repair_checks.py", "recall_mcp/server_caller_model.py#async def recall_repair_checks"]
 tests = ["tests/test_repair_checks.py", "tests/test_caller_model_tools.py"]
 docs = ["docs/API.md"]
-change = [".claude/skills/verify-recall/references/features/repair-checks.md"]
+change = ["docs/verify/repair-checks.md"]
 
 [[feature]]
 id = "agent-reports"
@@ -517,12 +517,12 @@ area = "Memory truth"
 name = "Agent stale and use reports"
 summary = "An agent reports that memory was stale or how it helped; a person accepts or rejects it."
 kind = "tool"
-verify = ".claude/skills/verify-recall/references/features/agent-reports.md"
+verify = "docs/verify/agent-reports.md"
 mcp = ["recall_report_stale", "recall_report_use"]
 modules = ["recall/stale_reports.py", "recall_mcp/stale_reports_api.py", "recall_mcp/use_reports_api.py"]
 tests = ["tests/test_stale*.py", "tests/test_report_*.py", "tests/test_mcp_report_use.py"]
 docs = ["docs/MEMORY_OBSERVABILITY.md"]
-change = ["docs/MEMORY_OBSERVABILITY.md", ".claude/skills/verify-recall/references/features/agent-reports.md"]
+change = ["docs/MEMORY_OBSERVABILITY.md", "docs/verify/agent-reports.md"]
 
 [[feature]]
 id = "mcp-server"
@@ -530,7 +530,7 @@ area = "Surfaces"
 name = "MCP server"
 summary = "The server agents call: tool registration and surfaces, lifespan, settings, per-tenant stores, limits, status and inventory."
 kind = "tool"
-verify = ".claude/skills/verify-recall/references/features/mcp-server.md"
+verify = "docs/verify/mcp-server.md"
 scripts = ["recall-mcp", "recall-codex-mcp"]
 mcp = ["recall_stats", "recall_tenants", "recall_inventory", "recall_resolve_reference"]
 modules = [
@@ -550,7 +550,7 @@ tests = [
     "tests/test_cca_pr629_620.py", "tests/test_memory_audit.py", "tests/test_pinned_code_models.py", "tests/test_pr479_470_regressions.py", "tests/test_pr519_510_regressions.py", "tests/test_refs_phase4.py", "tests/test_release_mcp_reports.py", "tests/test_performance_attribution.py",
 ]
 docs = ["docs/API.md", "docs/USING_WITH_CLAUDE.md", "docs/FOR_AGENTS.md"]
-change = [".claude/skills/verify-recall/references/features/mcp-server.md"]
+change = ["docs/verify/mcp-server.md"]
 
 [[feature]]
 id = "auth"
@@ -559,14 +559,14 @@ name = "Authentication, tenancy and source policy"
 summary = "Bearer tokens and OIDC for the HTTP transport, principal to tenant mapping, row-level security, source authorization and DSN safety."
 kind = "library"
 exemplar = true
-verify = ".claude/skills/verify-recall/references/features/auth.md"
+verify = "docs/verify/auth.md"
 modules = [
     "recall_mcp/auth.py", "recall_mcp/oidc.py", "recall_mcp/server_auth.py",
     "recall/security_policy.py", "recall/dsn_security.py",
 ]
 tests = ["tests/test_auth*.py", "tests/test_oidc*.py", "tests/test_security*.py", "tests/test_secret_redactors.py"]
 docs = ["docs/AUTH.md", "docs/SECURITY_MODEL.md"]
-change = ["docs/AUTH.md", ".claude/skills/verify-recall/references/features/auth.md"]
+change = ["docs/AUTH.md", "docs/verify/auth.md"]
 
 [[feature]]
 id = "assistant"
@@ -574,12 +574,12 @@ area = "Surfaces"
 name = "Assistant memory surface"
 summary = "One fact per memo, remembered and forgotten by memo id, for an assistant on a lite store."
 kind = "tool"
-verify = ".claude/skills/verify-recall/references/features/assistant.md"
+verify = "docs/verify/assistant.md"
 mcp = ["recall_remember", "recall_forget_memo"]
 modules = ["recall_mcp/assistant.py", "recall_mcp/server_assistant.py", "recall/lite/assistant_memos.py"]
 tests = ["tests/test_assistant*.py", "tests/test_release_root_supersession.py"]
 docs = ["docs/LITE.md"]
-change = ["docs/LITE.md", ".claude/skills/verify-recall/references/features/assistant.md"]
+change = ["docs/LITE.md", "docs/verify/assistant.md"]
 
 [[feature]]
 id = "lite"
@@ -587,7 +587,7 @@ area = "Surfaces"
 name = "Lite store (one SQLite file)"
 summary = "RE-call with no database server: the store, its calibration, facts, graph, refresh from memo folders and the writer lock."
 kind = "command"
-verify = ".claude/skills/verify-recall/references/features/lite.md"
+verify = "docs/verify/lite.md"
 cli = ["lite"]
 modules = [
     "recall/lite/*", "recall/backends.py", "recall/eval_clock.py", "recall/file_lock.py",
@@ -595,7 +595,7 @@ modules = [
 ]
 tests = ["tests/test_lite*.py", "tests/test_cross_folder_erasure_journals.py", "tests/test_memo_corrections*.py", "tests/test_memo_journal_*.py", "tests/test_pre016_audit_fixes.py", "tests/test_release_memo_corrections.py", "tests/test_small_corpus_rescue_release.py"]
 docs = ["docs/LITE.md"]
-change = ["docs/LITE.md", ".claude/skills/verify-recall/references/features/lite.md"]
+change = ["docs/LITE.md", "docs/verify/lite.md"]
 
 [[feature]]
 id = "dashboard"
@@ -603,12 +603,12 @@ area = "Surfaces"
 name = "Review dashboard"
 summary = "A local page to review supersession proposals and agent reports, browse the corpus and its graph, and edit declared values."
 kind = "command"
-verify = ".claude/skills/verify-recall/references/features/dashboard.md"
+verify = "docs/verify/dashboard.md"
 cli = ["dashboard"]
 modules = ["recall/dashboard/*", "recall/cli_commands/dashboard_cmd.py"]
 tests = ["tests/test_dashboard*.py", "tests/test_refs_phase2.py", "tests/test_refs_phase3.py"]
 docs = ["docs/MEMORY_OBSERVABILITY.md"]
-change = ["docs/MEMORY_OBSERVABILITY.md", ".claude/skills/verify-recall/references/features/dashboard.md"]
+change = ["docs/MEMORY_OBSERVABILITY.md", "docs/verify/dashboard.md"]
 
 [[feature]]
 id = "desktop"
@@ -617,12 +617,12 @@ name = "Windows desktop app"
 summary = "A PySide6 client: install front end, drag and drop ingest, runtime profiles and release updates."
 kind = "app"
 exemplar = true
-verify = ".claude/skills/verify-recall/references/features/desktop.md"
+verify = "docs/verify/desktop.md"
 scripts = ["recall-desktop"]
 modules = ["recall/desktop/*", "docker/desktop/*", "docker-compose.desktop.yml", "scripts/desktop_image_smoke.py"]
 tests = ["tests/test_desktop*.py", "tests/test_github.py", "tests/test_installer_workflow.py", "tests/test_fastembed_cache_default.py", "tests/test_pr369_360_regressions.py", "tests/test_pr439_gateway_regressions.py", "tests/test_pr449_440_selftest.py", "tests/test_pr449_440_release_context.py"]
 docs = ["docs/INSTALLATION.md"]
-change = ["docs/INSTALLATION.md", ".claude/skills/verify-recall/references/features/desktop.md"]
+change = ["docs/INSTALLATION.md", "docs/verify/desktop.md"]
 
 [[feature]]
 id = "integrations"
@@ -630,11 +630,11 @@ area = "Surfaces"
 name = "Agent SDK and framework integrations"
 summary = "RE-call as in-process memory for Claude Agent SDK apps, LangChain and LlamaIndex retrievers, and a façade for other benchmark harnesses."
 kind = "integration"
-verify = ".claude/skills/verify-recall/references/features/integrations.md"
+verify = "docs/verify/integrations.md"
 modules = ["recall_agent/*", "recall/integrations/*", "recall_interop/*", "integrations/*", "examples/*"]
 tests = ["tests/test_agent*.py", "tests/test_integrations*.py", "tests/test_recall_agent*.py", "tests/test_their_harness_backend.py", "tests/test_basic_trusted_search.py", "tests/test_example_agent.py", "tests/test_pr531_sdk_example.py", "tests/test_cca_integrations_second_pass.py", "tests/test_pr528_memory_boundaries.py"]
 docs = ["docs/USING_WITH_AGENT_SDK.md", "docs/their-harness-parity.md"]
-change = ["docs/USING_WITH_AGENT_SDK.md", ".claude/skills/verify-recall/references/features/integrations.md"]
+change = ["docs/USING_WITH_AGENT_SDK.md", "docs/verify/integrations.md"]
 
 [[feature]]
 id = "hosted"
@@ -642,11 +642,11 @@ area = "Surfaces"
 name = "Hosted memory API (AML)"
 summary = "The Starlette service behind the hosted Add, Search and delete contract, with its retrieval and rendering stages."
 kind = "app"
-verify = ".claude/skills/verify-recall/references/features/hosted.md"
+verify = "docs/verify/hosted.md"
 modules = ["recall_aml/*", "scripts/aml_*", "scripts/*aml_multimodal*.py", "scripts/bench_aml_*.py", "scripts/build_aml_atomic_rescue_artifact.py"]
 tests = ["tests/test_aml*.py", "tests/test_build_aml_atomic_rescue_artifact.py", "tests/test_undecidable_gates.py", "tests/test_redirect_credentials.py", "tests/test_atomizer.py"]
 docs = ["docs/RECALL_HOSTED_INTEGRATION.md", "docs/AML_CODING_MULTI_VIEW_PLAN.md", "docs/AML_MULTIMODAL_FULL2_DISCLOSURE.md"]
-change = ["docs/RECALL_HOSTED_INTEGRATION.md", ".claude/skills/verify-recall/references/features/hosted.md"]
+change = ["docs/RECALL_HOSTED_INTEGRATION.md", "docs/verify/hosted.md"]
 
 [[feature]]
 id = "storage"
@@ -654,7 +654,7 @@ area = "Operations"
 name = "PostgreSQL store, schema and receipts"
 summary = "The pgvector store, its mutations and idempotency receipts, the connection pool, and versioned, checksum-verified migrations."
 kind = "command"
-verify = ".claude/skills/verify-recall/references/features/storage.md"
+verify = "docs/verify/storage.md"
 cli = ["schema", "idempotency"]
 modules = [
     "recall/store.py", "recall/store_mutation.py", "recall/store_receipts.py", "recall/idempotency_receipts.py",
@@ -670,7 +670,7 @@ tests = [
     "tests/test_cca_hunt_storage_core.py", "tests/test_cca_storage_core_deferred.py", "tests/test_owner_decisions_index_storage.py", "tests/test_pr29_20_security.py", "tests/test_pr29_20_services.py", "tests/test_pr499_490_db.py",
 ]
 docs = ["docs/MIGRATIONS.md", "docs/COMPATIBILITY.md"]
-change = ["docs/MIGRATIONS.md", ".claude/skills/verify-recall/references/features/storage.md"]
+change = ["docs/MIGRATIONS.md", "docs/verify/storage.md"]
 
 [[feature]]
 id = "operations"
@@ -678,7 +678,7 @@ area = "Operations"
 name = "Production operations"
 summary = "Aurora backup and restore drills, staged secret rotation, health controllers and fail-closed enterprise readiness."
 kind = "command"
-verify = ".claude/skills/verify-recall/references/features/operations.md"
+verify = "docs/verify/operations.md"
 cli = ["backup", "secret"]
 modules = [
     "recall/ops/*", "recall/readiness.py", "recall/cli_commands/backup_cmd.py",
@@ -687,7 +687,7 @@ modules = [
 ]
 tests = ["tests/test_restore*.py", "tests/test_enterprise_readiness.py", "tests/test_rotation*.py", "tests/test_db_retry.py", "tests/test_production_resilience.py", "tests/test_aws_deploy_contract.py", "tests/test_tenant_readiness.py"]
 docs = ["docs/PRODUCTION.md", "docs/AWS_OPERATIONS.md", "docs/OPERATING_MODES.md"]
-change = ["docs/PRODUCTION.md", ".claude/skills/verify-recall/references/features/operations.md"]
+change = ["docs/PRODUCTION.md", "docs/verify/operations.md"]
 
 [[feature]]
 id = "observability"
@@ -695,11 +695,11 @@ area = "Operations"
 name = "Observability and the decision ledger"
 summary = "Logging, metrics, timing, and the append-only witness of what the trust layer decided and why."
 kind = "library"
-verify = ".claude/skills/verify-recall/references/features/observability.md"
+verify = "docs/verify/observability.md"
 modules = ["recall/observability.py", "recall/timing.py", "recall/decision_ledger.py"]
 tests = ["tests/test_observability*.py", "tests/test_decision*.py", "tests/test_timing.py"]
 docs = ["docs/MEMORY_OBSERVABILITY.md", "docs/DECISION_LEDGER.md"]
-change = ["docs/MEMORY_OBSERVABILITY.md", ".claude/skills/verify-recall/references/features/observability.md"]
+change = ["docs/MEMORY_OBSERVABILITY.md", "docs/verify/observability.md"]
 
 [[feature]]
 id = "evaluation"
@@ -707,11 +707,11 @@ area = "Research"
 name = "Evaluation harness and consistency audit"
 summary = "Reproducible retrieval evaluation (LOCOMO, LongMemEval, BEIR, synthetic scale), promotion evidence, and the corpus consistency report."
 kind = "library"
-verify = ".claude/skills/verify-recall/references/features/evaluation.md"
+verify = "docs/verify/evaluation.md"
 modules = ["recall/eval/*", "recall_consistency/*"]
 tests = ["tests/test_eval*.py", "tests/test_consistency*.py", "tests/test_arm_check.py", "tests/test_hostload.py", "tests/fleet/test_fleet.py", "tests/test_cca_config_second_pass.py", "tests/test_cca_eval_second_pass.py", "tests/test_locomo_turn_validity.py", "tests/test_percentiles.py", "tests/test_pr109_100_regressions.py", "tests/test_pr509_500_regressions.py", "tests/test_pr59_50_regressions.py"]
 docs = ["docs/BENCHMARKS.md", "docs/RESEARCH_PROTOCOL.md", "docs/EVAL_CALIBRATION_FLEET_DESIGN.md", "docs/RAG_TRAINING_STUDY.md"]
-change = ["docs/BENCHMARKS.md", ".claude/skills/verify-recall/references/features/evaluation.md"]
+change = ["docs/BENCHMARKS.md", "docs/verify/evaluation.md"]
 
 [[feature]]
 id = "benchmarks"
@@ -719,7 +719,7 @@ area = "Research"
 name = "Benchmark runners, live probes and the claim gate"
 summary = "Repo-only runners for the published benchmarks (LOCOMO, BEAM, MTRAG, ATM-Bench, EnterpriseRAG, the ladder), their judges and LLM clients, the live retrieval and atomic fact experiment scripts, and the gate that ties every published number to a committed artifact."
 kind = "repository"
-verify = ".claude/skills/verify-recall/references/features/benchmarks.md"
+verify = "docs/verify/benchmarks.md"
 modules = ["benchmarks/*", "scripts/run_live_*.py", "scripts/*atomic_fact*.py", "scripts/*spare_slot*.py", "scripts/agent_ab_*", "scripts/enterprise_rag_*", "scripts/run_*", "scripts/score_pairs.py", "scripts/summarize_*", "scripts/measure_hosted_embedding_widths.py", "scripts/generate_claims_baseline.py", "scripts/generate_evidence_injection_baseline.py", "docs/make_mtrag_abstention.py"]
 tests = [
     "tests/test_bench*.py", "tests/test_beam*.py", "tests/test_ladder*.py", "tests/test_mtrag*.py",
@@ -733,7 +733,7 @@ docs = [
     "docs/ENTERPRISE_RAG_SUBMISSION.md",
     "results/*", "docs/results/*", "docs/preregistrations/*", "docs/AML_CYCLE2_METHOD_SHORT.pdf", "docs/mtrag_*", "docs/mem0_comparison.svg",
 ]
-change = ["docs/BENCHMARKS.md", ".claude/skills/verify-recall/references/features/benchmarks.md"]
+change = ["docs/BENCHMARKS.md", "docs/verify/benchmarks.md"]
 
 [[feature]]
 id = "repo-gates"
@@ -742,7 +742,7 @@ name = "Repository gates and release"
 summary = "The checks CI runs on the repository itself: no private content in the public tree, the comment and citation ratchets, docs, environment and API parity, packaging and dependency policy, the red proof ledger, mutation testing, the prior art registry, the generated maps, and the release and tag guards."
 kind = "repository"
 exemplar = true
-verify = ".claude/skills/verify-recall/references/features/repo-gates.md"
+verify = "docs/verify/repo-gates.md"
 modules = [
     "scripts/check_public_tree.py", "scripts/public_tree_*", "scripts/check_comment_ratchet.py",
     "scripts/check_citation_anchors.py", "scripts/check_doc_citations.py", "scripts/check_docs.py",
@@ -750,7 +750,7 @@ modules = [
     "scripts/check_requirements_hashes.py", "scripts/capped_audit_ignores.py", "scripts/generate_env_docs.py",
     "scripts/red_proof*", "scripts/mutation_*", "scripts/mutmut_type_filter.py", "scripts/bounded.py",
     "scripts/release.py", "scripts/verify_release_tag.py", "tools/*", "scripts/check", "scripts/new", "scripts/contract_*.py",
-    ".github/workflows/*", ".github/scripts/*", ".github/requirements/*", ".github/dependabot.yml", "hooks/pre-commit", "sgconfig.yml", "Makefile", "scripts/comment_ratchet_baseline.json", "scripts/upgrade_smoke.py", "scripts/first_run_smoke.py", "scripts/redact_memo_traces.py", ".claude/skills/verify-recall/SKILL.md", ".claude/skills/verify-recall/*.py", ".claude/skills/verify-recall/references/features/README.md", "docs/citation-policy.toml", "docs/citation_anchor_baseline.txt", "docs/feature_map.toml", "docs/prior_art/*",
+    ".github/workflows/*", ".github/scripts/*", ".github/requirements/*", ".github/dependabot.yml", "hooks/pre-commit", "sgconfig.yml", "Makefile", "scripts/comment_ratchet_baseline.json", "scripts/upgrade_smoke.py", "scripts/first_run_smoke.py", "scripts/redact_memo_traces.py", ".claude/skills/verify-recall/SKILL.md", ".claude/skills/verify-recall/*.py", "docs/verify/README.md", "docs/citation-policy.toml", "docs/citation_anchor_baseline.txt", "docs/feature_map.toml", "docs/prior_art/*",
 ]
 tests = [
     "tests/test_public_tree*.py", "tests/test_contract_commands.py", "tests/test_comment_ratchet.py", "tests/test_citation_anchors.py",
@@ -770,7 +770,7 @@ docs = [
     "docs/REPOSITORY_MAP.md", "docs/ARCHITECTURE_MAP_GENERATED.md", "docs/FEATURE_MAP.md",
     "docs/RED_PROOF_LEDGER_DESIGN.md", "docs/RED_PROOF_LEDGER_PLAN.md", "docs/PRIOR_ART.md",
 ]
-change = ["docs/REPOSITORY_MAP.md", ".claude/skills/verify-recall/references/features/repo-gates.md"]
+change = ["docs/REPOSITORY_MAP.md", "docs/verify/repo-gates.md"]
 
 [[feature]]
 id = "site"
@@ -778,11 +778,11 @@ area = "Repository"
 name = "Project site"
 summary = "The static homepage under `site/`: its metadata, translation control and brand assets."
 kind = "repository"
-verify = ".claude/skills/verify-recall/references/features/site.md"
+verify = "docs/verify/site.md"
 modules = ["site/*", "docs/make_brand_assets.py", "docs/make_social_card.py", "docs/social_card.*", "docs/assets/*"]
 tests = ["tests/test_site_*.py", "tests/test_readme_runtime.py", "tests/test_brand_assets.py"]
 docs = ["docs/brand-guidelines.md"]
-change = ["docs/brand-guidelines.md", ".claude/skills/verify-recall/references/features/site.md"]
+change = ["docs/brand-guidelines.md", "docs/verify/site.md"]
 
 [[feature]]
 id = "foundation"
@@ -790,7 +790,7 @@ area = "Operations"
 name = "Shared foundation"
 summary = "What everything imports: errors, limits, the version, safe file replacement, path containment, document identity and the `.recall` state directory."
 kind = "library"
-verify = ".claude/skills/verify-recall/references/features/foundation.md"
+verify = "docs/verify/foundation.md"
 modules = [
     "recall/__init__.py", "recall/_env.py", "recall/_frozen.py", "recall/errors.py", "recall/constants.py",
     "recall/version.py", "recall/atomic_write.py", "recall/confinement.py", "recall/source_identity.py",
@@ -805,7 +805,7 @@ tests = [
     "tests/test_smoke.py",
 ]
 docs = ["docs/ENGINEERING.md", "docs/ENVIRONMENT.md", "docs/ENVIRONMENT_GENERATED.md", "docs/DEPENDENCIES.md"]
-change = ["docs/ENGINEERING.md", ".claude/skills/verify-recall/references/features/foundation.md"]
+change = ["docs/ENGINEERING.md", "docs/verify/foundation.md"]
 
 [[feature]]
 id = "plugins"
@@ -813,7 +813,7 @@ area = "Install and connect"
 name = "Agent plugins and registry listings"
 summary = "The Claude Code, Codex and directory plugins (their skills, hooks and MCP wiring), the marketplace entry, and the MCP registry listings."
 kind = "integration"
-verify = ".claude/skills/verify-recall/references/features/plugins.md"
+verify = "docs/verify/plugins.md"
 modules = [
     "plugin/*", "codex-plugin/*", "directory-plugin/*", ".claude-plugin/*", ".agents/*",
     "server.json", "glama.json", "context7.json",
@@ -821,7 +821,7 @@ modules = [
 tests = ["tests/test_recall_skill_contract.py", "tests/test_directory_plugin.py", "tests/test_claude_code_plugin*.py"]
 docs = ["plugin/README.md", "directory-plugin/README.md"]
 change = [
-    "plugin/README.md", ".claude/skills/verify-recall/references/features/plugins.md",
+    "plugin/README.md", "docs/verify/plugins.md",
     { path = "plugin/skills", when = "a skill changes: change its twin under codex-plugin/skills the same way" },
     { path = "server.json", when = "the package version or MCP transport changes" },
 ]
@@ -832,7 +832,7 @@ area = "Repository"
 name = "Project documents, licences and governance"
 summary = "What a reader meets first and what governs contributions: the README, the agent contract, the changelog, the licences and CLA, the security and conduct policies, the documentation index, its archive and its figures."
 kind = "repository"
-verify = ".claude/skills/verify-recall/references/features/project.md"
+verify = "docs/verify/project.md"
 modules = [
     "docs/make_pipeline_diagram.py", "docs/make_readme_banner.py", "docs/diagrams/*", "docs/banner.*",
     "docs/pipeline.*", "docs/demo-output.svg", "docs/*badge.svg", ".github/ISSUE_TEMPLATE/*",
@@ -849,7 +849,7 @@ change = [
     { path = "docs/README.md", when = "a document is added, moved or retired" },
     { path = "AGENTS.md### Where things live", when = "a top-level directory is added" },
     { path = "scripts/doc_check_baseline.json", when = "a live document's dash count changes" },
-    ".claude/skills/verify-recall/references/features/project.md",
+    "docs/verify/project.md",
 ]
 
 [[feature]]
@@ -858,7 +858,7 @@ area = "Repository"
 name = "Test harness, fixtures and the per-checkout database"
 summary = "What every test leans on: the shared conftest and helpers, the fixtures, the red proof ledger, the per-checkout PostgreSQL container and the suite preflight."
 kind = "repository"
-verify = ".claude/skills/verify-recall/references/features/test-harness.md"
+verify = "docs/verify/test-harness.md"
 modules = [
     "scripts/session-db.sh", "scripts/session_db_tests.sh", "scripts/suite-preflight.sh",
     "scripts/suite_preflight_tests.sh", "scripts/linux-check.sh",
@@ -876,7 +876,7 @@ change = [
     { path = "CLAUDE.md### Docker: one database per checkout", when = "how a checkout gets its database changes" },
     { path = ".github/workflows/ci.yml#session-db:", when = "session-db.sh changes" },
     { path = "scripts/red_proof_prose_baseline.json", when = "a red proof stays prose in a docstring" },
-    ".claude/skills/verify-recall/references/features/test-harness.md",
+    "docs/verify/test-harness.md",
 ]
 
 [[feature]]
@@ -885,12 +885,12 @@ area = "Read path"
 name = "Repair rule shadow selection"
 summary = "Observe source-backed repair rules in trusted candidates before evidence packing."
 kind = "library"
-verify = ".claude/skills/verify-recall/references/features/repair-rule-shadow.md"
+verify = "docs/verify/repair-rule-shadow.md"
 modules = ["recall_mcp/repair_rules.py"]
 tests = ["tests/test_repair_rules.py"]
 docs = ["docs/PRODUCTION.md", "docs/ENVIRONMENT.md"]
 change = [
-    ".claude/skills/verify-recall/references/features/repair-rule-shadow.md",
+    "docs/verify/repair-rule-shadow.md",
     "docs/PRODUCTION.md",
     { path = "pyproject.toml#mcp-modules-do-not-reach-the-service-facade", when = "the MCP module inventory changes" },
 ]

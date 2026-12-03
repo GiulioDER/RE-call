@@ -79,7 +79,7 @@ is registered with no client on purpose.
 | `mcp --run R [--development] tool --args '{json}'` | starts `recall_mcp.server` over stdio on the run's store, lists tools, calls one; `structured` is the decoded answer |
 | `list` | every run under the verify root, which are this checkout's |
 
-Pick the feature file under [`references/features/`](references/features/README.md) for the change,
+Pick the feature file under [`docs/verify/`](../../../docs/verify/README.md) for the change,
 and drive every entry point it lists.
 
 ## Evidence

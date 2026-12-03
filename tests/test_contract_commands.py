@@ -42,20 +42,28 @@ new = _module("contract_new")
 check = _module("contract_check")
 
 
-INDEX = ".claude/skills/verify-recall/references/features/README.md"
+INDEX = "docs/verify/README.md"
 
 
 def _tooled(tmp_path: Path, toml: str = FEATURE) -> Path:
     """The fixture repository, under ``tmp_path/repo``, with the map tool, the check it loads and
-    an index of verify files."""
+    an index of verify files where the walker reads them."""
     toml = toml.replace('"scripts/*"', f'"scripts/*", "tools/*", "{INDEX}"')
-    root = _repo(tmp_path / "repo", toml, {INDEX: "# Verify\n\n## Features\n\n- [search](search.md): Search.\n"})
+    root = _repo(tmp_path / "repo", toml)
     with (root / ".git/info/exclude").open("a", encoding="utf-8") as exclude:
         exclude.write("\n.recall/\n")
     (root / "tools").mkdir(exist_ok=True)
     shutil.copy(REPO / "tools" / "feature_map.py", root / "tools" / "feature_map.py")
     shutil.copy(REPO / "scripts" / "check_docs.py", root / "scripts" / "check_docs.py")
+    index = root / fmap.verify_dir(root) / "README.md"
+    index.parent.mkdir(parents=True, exist_ok=True)
+    index.write_text("# Verify\n\n## Features\n\n- [search](search.md): Search.\n", encoding="utf-8")
     return root
+
+
+def _files(root: Path) -> dict[str, bytes]:
+    return {path.relative_to(root).as_posix(): path.read_bytes() for path in root.rglob("*")
+            if path.is_file() and not {".git", ".recall"} & set(path.relative_to(root).parts)}
 
 
 def _checker(tmp_path: Path, name: str, code: int, text: str) -> list[str]:
@@ -71,7 +79,7 @@ def test_new_writes_stubs_the_map_check_refuses_until_filled(tmp_path: Path, cap
     assert new.main(["command", "ping"], root) == 0
     out = capsys.readouterr().out
     assert "Starting example of kind command: search" in out and "  - CHANGELOG.md" in out
-    verify = ".claude/skills/verify-recall/references/features/ping.md"
+    verify = "docs/verify/ping.md"
     ids = [f["id"] for f in tomllib.loads((root / fmap.SOURCE).read_text(encoding="utf-8"))["feature"]]
     assert ids == ["search", "ping"]
     found = _problems(root)
@@ -81,6 +89,18 @@ def test_new_writes_stubs_the_map_check_refuses_until_filled(tmp_path: Path, cap
     assert f"{INDEX} still holds the placeholder {fmap.PLACEHOLDER} on line 6" in found
     assert "- [ping](ping.md): " in (root / INDEX).read_text(encoding="utf-8")
     assert all(line.startswith(("ping", INDEX)) for line in found), found
+
+
+def test_new_writes_nothing_an_agent_cannot_edit(tmp_path: Path) -> None:
+    """Claude Code asks before every agent edit under ``.claude/``, so a stub written there is one
+    the agent cannot fill, and ``scripts/check`` stays red.
+    red_proofs.toml#contract-new-scaffolds-outside-claude"""
+    root = _tooled(tmp_path)
+    before = _files(root)
+    assert new.main(["command", "ping"], root) == 0
+    after = _files(root)
+    changed = sorted(path for path in after if before.get(path) != after[path])
+    assert changed and [path for path in changed if path.startswith(".claude/")] == [], changed
 
 
 def test_map_check_accepts_a_completed_scaffold(tmp_path: Path) -> None:

@@ -1,6 +1,6 @@
 name: verify-recall walk
 
-# Runs every `verify` block in `.claude/skills/verify-recall/references/features/`, then drives the
+# Runs every `verify` block in `docs/verify/`, then drives the
 # lite scenario in `walk.py`, against master, nightly, on every platform RE-call supports (the
 # first-run-lite matrix in ci.yml), with the offline `hashing` embedder: no model, no paid API, no
 # database server, so database-backed tests in a block skip.
@@ -9,7 +9,7 @@ name: verify-recall walk
 # feature file (doc drift) or the code (a regression), never by weakening the check.
 #
 # NOT REQUIRED and outside ci.yml's merge-gate: it watches master for drift. On a pull request
-# that changes the skill or this file it runs too, so a recipe change is walked before it lands,
+# that changes the skill, its verify files or this file it runs too, so a recipe change is walked before it lands,
 # and there it files nothing.
 on:
   schedule:
@@ -18,6 +18,7 @@ on:
   pull_request:
     paths:
       - .claude/skills/verify-recall/**
+      - docs/verify/**
       - .github/workflows/verify-recall.yml
       - docs/feature_map.toml
 
