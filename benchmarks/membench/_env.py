@@ -1,6 +1,6 @@
 """Retrieval configuration for both mem-bench adapters, built from environment variables.
 
-Prior-work status for this whole package is recorded once in `__init__.py`: relocation of existing
+Prior work: status for this whole package is recorded once in `__init__.py`: relocation of existing
 adapters, not a new experiment, and `docs_search` was unavailable (its host down).
 
 Shared rather than copied. Each adapter used to construct its own embedder, reranker and k values

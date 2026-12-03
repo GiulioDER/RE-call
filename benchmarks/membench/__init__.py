@@ -1,6 +1,6 @@
 """RE-call's submitter-side adapters for the mem-bench benchmark.
 
-**Prior work: this is a RELOCATION, not a new experiment.** These adapters already exist and have
+Prior work: **this is a RELOCATION, not a new experiment.** These adapters already exist and have
 already produced published figures — the RE-call rows on mem-bench's isolation and temporal axes.
 Nothing here is measured for the first time. Context:
 [[project-mem-bench-submission-pipe-2026-07-30]] (the submission pipeline),
