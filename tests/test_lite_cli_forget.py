@@ -88,6 +88,24 @@ def test_k9_forget_by_the_name_a_search_shows(tmp_path: Path) -> None:
     assert rate not in _sources(tmp_path), "forget by the shown name left the memo"
 
 
+def test_k10_a_name_two_memos_share_is_refused_by_preview_and_delete(tmp_path: Path) -> None:
+    """A name that resolves to two sources is refused, by name, before anything is deleted, in
+    the dry run as with `--yes`, and as a clean exit. Red proof: red_proofs.toml#forget-preview-skips-ambiguity."""
+    first = _memos(tmp_path / "a", _MEMOS)
+    second = _memos(tmp_path / "b", _MEMOS)
+    base = ["--embedder", "hashing", "--dsn", _dsn(tmp_path)]
+    _run([*base, "index", str(first)])
+    _run([*base, "index", str(second)])
+    both = {str((first / "rate.md").resolve()), str((second / "rate.md").resolve())}
+    assert both <= _sources(tmp_path)
+
+    for extra in ([], ["--yes"]):
+        out = _run([*base, "forget", "rate.md", *extra])
+        assert "is ambiguous" in out and "EXIT:" in out and "RAISED" not in out, f"{extra}: {out}"
+        assert "would forget" not in out, f"the dry run offered to forget an ambiguous name: {out}"
+        assert both <= _sources(tmp_path), f"{extra}: an ambiguous forget deleted a memo"
+
+
 def test_k2_the_generation_route_is_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Red: the `lite_route_refusal` check removed from `_cmd_forget`; the command no longer names
     the missing generations (it fails inside the generation store instead)."""

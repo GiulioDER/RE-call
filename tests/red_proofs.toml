@@ -3449,3 +3449,13 @@ find = "resolved = resolve_erasure_sources(store, requested, withdraw=withdraw)"
 replace = "resolved = {s: [s] for s in store.sources_present(requested)}"
 tests = ["tests/test_lite_cli_forget.py::test_k9_forget_by_the_name_a_search_shows"]
 recorded = "2026-12-03"
+
+[[proof]]
+id = "forget-preview-skips-ambiguity"
+label = "the forget preview offers a name two memos share, and --yes then fails on it with a traceback"
+target = "recall/cli_commands/index_search.py"
+symbol = "_cmd_remove"
+find = "refuse_ambiguous_names(resolved, targets)"
+replace = "pass"
+tests = ["tests/test_lite_cli_forget.py::test_k10_a_name_two_memos_share_is_refused_by_preview_and_delete"]
+recorded = "2026-12-03"

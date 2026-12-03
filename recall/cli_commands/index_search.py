@@ -581,6 +581,7 @@ def _cmd_withdraw(args: argparse.Namespace) -> None:
 def _cmd_remove(args: argparse.Namespace, *, withdraw: bool) -> None:
     """`recall forget`, or with `withdraw`, `recall withdraw`: one preview-then-erase flow."""
     from recall.generation_store import GenerationStore
+    from recall_mcp.lifecycle import ErasureRequestInvalid, refuse_ambiguous_names, resolve_erasure_sources
 
     command = "withdraw" if withdraw else "forget"
     route = _runtime_route(args)
@@ -668,8 +669,6 @@ def _cmd_remove(args: argparse.Namespace, *, withdraw: bool) -> None:
             # The v0.8 table has no generations, so the probe covers everything the tenant owns
             # and an absent name really is a typo. The preview asks the resolution the erasure
             # below acts on, so a name a search hit shows (its `file`) is found by both.
-            from recall_mcp.lifecycle import resolve_erasure_sources
-
             resolved = resolve_erasure_sources(store, requested, withdraw=withdraw)
             targets = [s for s in requested if s in resolved]
             unseen = [s for s in requested if s not in resolved]
@@ -690,6 +689,10 @@ def _cmd_remove(args: argparse.Namespace, *, withdraw: bool) -> None:
             )
             if denied:
                 raise SystemExit(f"{command}: source authorization denied for " + ", ".join(denied))
+        try:
+            refuse_ambiguous_names(resolved, targets)
+        except ErasureRequestInvalid as exc:
+            raise SystemExit(f"{command}: {exc}; nothing deleted") from None
         if not args.yes:
             print(
                 f"DRY RUN: would {command} {len(targets)} source(s): "

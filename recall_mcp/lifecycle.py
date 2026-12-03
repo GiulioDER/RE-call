@@ -480,6 +480,18 @@ def resolve_erasure_sources(
     return resolved
 
 
+def refuse_ambiguous_names(resolved: dict[str, list[str]], names: list[str]) -> None:
+    """Raise `ErasureRequestInvalid` for the first of `names` that `resolved` maps to more than one
+    source. Called after authorization, so the sources it names are ones the caller may erase."""
+    for identifier in names:
+        matches = sorted(set(resolved[identifier]))
+        if len(matches) > 1:
+            raise ErasureRequestInvalid(
+                f"source {identifier!r} is ambiguous; use an exact canonical source identifier "
+                f"from {matches!r}"
+            )
+
+
 def _forget_memory_unlocked(
     store: PgVectorStore,
     sources: list[str],
@@ -497,7 +509,7 @@ def _forget_memory_unlocked(
     verb, did = ("withdrawal", "Withdrew") if withdraw else ("deletion", "Forgot")
     requested = _preflight_erasure(store, sources, security_policy, security_context, verb=verb)
     resolved = resolve_erasure_sources(store, requested, shadow_store, withdraw=withdraw)
-    found =[source for source in requested if source in resolved]
+    found = [source for source in requested if source in resolved]
     not_found = [source for source in requested if source not in resolved]
     to_delete = sorted({source for identifier in found for source in resolved[identifier]})
     if security_policy is not None:
@@ -506,13 +518,7 @@ def _forget_memory_unlocked(
             store, shadow_store, to_delete, security_policy, security_context,
             withdraw=withdraw, requested=requested
         )
-    for identifier in found:
-        matches = sorted(set(resolved[identifier]))
-        if len(matches) > 1:
-            raise ErasureRequestInvalid(
-                f"source {identifier!r} is ambiguous; use an exact canonical source identifier "
-                f"from {matches!r}"
-            )
+    refuse_ambiguous_names(resolved, found)
     facts_retracted = 0
     facts_redacted = 0
     erasure: FactErasure | None = None
