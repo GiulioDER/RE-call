@@ -19,6 +19,15 @@ sys.path.insert(0, HERMES_SRC or str(HERE / "fakes"))
 sys.path.insert(0, str(ROOT))
 
 
+def read_journal(path: Path) -> dict:
+    """mirror.json, read under the provider's own lock. Windows refuses to open the file while the
+    provider's start thread replaces it, so an unlocked read can fail with PermissionError."""
+    from re_call_hermes.provider import _locked
+
+    with _locked(path):
+        return json.loads(path.read_text(encoding="utf-8"))
+
+
 def wait_for(predicate, timeout=20.0):
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
