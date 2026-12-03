@@ -106,10 +106,10 @@ The run is **invalid** if any pinned call reports a served provider other than t
 ## How it will be measured
 
 - **Where:** the VPS3 testbench only. Nothing runs on VPS2, and the official C9 is not touched.
-- **Code:** the commit carrying this record, checked out in `/home/sentiment/locomo-route/code`
+- **Code:** the commit carrying this record, checked out in `/home/<user>/locomo-route/code`
   (editable install, same venv as the same-user test).
 - **Runner:** `bash scripts/aml_add_speed_vps3.sh <run-id>` as root on VPS3. It runs both
-  measurements and writes everything to `/home/sentiment/c9-speed/<run-id>/`.
+  measurements and writes everything to `/home/<user>/c9-speed/<run-id>/`.
 - **Server for 1:** one transient systemd unit per arm, `python -m recall_aml` on
   127.0.0.1:18121, variant `C9_routed_specialists_grounded_graph_atomic`, Search concurrency 3,
   `MemoryMax=4G` as on the official C9, database `locomo_route_20260923`, table
@@ -167,7 +167,7 @@ Run facts: VPS3, runner and harnesses at `3fb00ac1`, 19:35 to about 20:25 UTC. A
 | `throughput-k8b.json` | `61248e120bbfd90300c13952b41100eb813331b2c19779520869db59944d210b` |
 | `providers.json` | `e5d2f9bd2021af36455cd0d3c04927562675cd88ad8f75b778f7f4f4d7e36071` |
 
-The four arm journals (about 330 KB each) stayed on VPS3 in `/home/sentiment/c9-speed/c9speed1/`.
+The four arm journals (about 330 KB each) stayed on VPS3 in `/home/<user>/c9-speed/c9speed1/`.
 Spend: OpenRouter 700,298 input and 202,425 output tokens, **USD 0.23**; Voyage not read from a
 bill, a few cents at most for 192 Adds of about 3,000 characters.
 

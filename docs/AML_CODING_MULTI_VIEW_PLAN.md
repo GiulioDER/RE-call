@@ -355,7 +355,7 @@ The measured compiler artifacts are on branch `codex/aml-experience-compiler` at
 
 The validated coding matrix recovery is recorded by selection hash
 `19e75d615fa991752d9234bf6ccffeec17ac3c4039df4fd3907f8f9a34ce74fc` in
-`/home/sentiment/agent-memory-bench-coding-4826a7b0/results/aml-coding-memory-matrix-v1/714d4a81-a0abe03e-4826a7b0-retrieval-repair` on VPS2.
+`/home/<user>/agent-memory-bench-coding-4826a7b0/results/aml-coding-memory-matrix-v1/714d4a81-a0abe03e-4826a7b0-retrieval-repair` on the private benchmark host.
 
 The M0-versus-M1 retrieval and executable evidence is recorded under
 `results/aml-code-aware-raw-v1/`, with full checksum manifests and the narrative decision in

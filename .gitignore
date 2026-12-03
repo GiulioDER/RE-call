@@ -133,7 +133,7 @@ CLAUDE.local.md
 # docs/SECURITY_MODEL.md.
 uploads/
 
-.deploy-vps2/
+.deploy-*/
 
 # mutmut working copy (scripts/mutation_changed.sh)
 mutants/

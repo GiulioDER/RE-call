@@ -61,8 +61,8 @@ EXPECTED_ROOTS = frozenset(
 
 
 def _validate_runtime() -> None:
-    if os.environ.get("RECALL_ATOMIC_SHADOW_HOST") != "vps2":
-        raise RuntimeError("atomic production artifact embeddings are allowed only on VPS2")
+    if os.environ.get("RECALL_ATOMIC_SHADOW_HOST") != "embedding-host":
+        raise RuntimeError("atomic production artifact embeddings are allowed only on the embedding host")
     if os.environ.get("RECALL_ATOMIC_SHADOW_LOCK_HELD") != "1":
         raise RuntimeError("atomic production artifact requires the shared embed.lock flock")
     if os.environ.get("RECALL_ATOMIC_SHADOW_RESOURCE_POLICY") != EXPECTED_RESOURCE_POLICY:

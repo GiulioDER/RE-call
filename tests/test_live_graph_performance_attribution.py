@@ -51,6 +51,7 @@ def test_attribution_runner_persists_warmup_rows(tmp_path: Path, monkeypatch) ->
     output_path = tmp_path / "result.json"
     generation_id = "gen-test"
 
+    monkeypatch.setenv("RECALL_BENCHMARK_INDEX_ROOT", "/srv/recall-repos/memory")
     monkeypatch.setattr(runner, "TTYMCP", _FakeClient)
     monkeypatch.setattr(runner, "_command", lambda *_args: [])
     monkeypatch.setattr(runner, "_initialize", lambda _client: 2)

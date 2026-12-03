@@ -277,6 +277,7 @@ def test_tty_command_adds_source_shadow_only_when_requested(monkeypatch) -> None
     Red proof node ``source-shadow-command-01`` omits the shadow environment block. The
     audited command assertion then fails while the ordinary command remains unchanged.
     """
+    monkeypatch.setenv("RECALL_BENCHMARK_SSH_HOST", "bench-host")
     monkeypatch.setenv("RECALL_BENCHMARK_REMOTE_CODE_ROOT", "/srv/recall")
     ordinary = _command(
         "memory", "voyage-context:voyage-context-4", "/srv/memory", "fast",

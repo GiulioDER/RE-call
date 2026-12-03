@@ -2,7 +2,7 @@
 
 Before this profile existed the MCP server could not serve a bge-large corpus: `make_embedder`
 accepts only `hashing` and `fastembed`, and `fastembed` alone builds bge-small. Measured against
-a live 8,671-chunk bge-large corpus on VPS2, `RECALL_EMBEDDER=fastembed:BAAI/bge-large-en-v1.5`
+a live 8,671-chunk bge-large corpus on the host, `RECALL_EMBEDDER=fastembed:BAAI/bge-large-en-v1.5`
 raised `unknown embedder` before any search ran, so every one of the ten tools was unreachable.
 
 ⚠️ The obvious fix — letting `make_embedder` fall through to `resolve_embedder` — was tried and

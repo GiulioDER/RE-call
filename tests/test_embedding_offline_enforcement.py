@@ -10,7 +10,7 @@ What the socket test proves and what it does not: sockets are blocked at the sta
 points and our whole startup path runs to completion, so nothing WE do reaches the network. The
 model loader itself is stubbed here, because `fastembed` is an optional extra that CI's `test` job
 deliberately does not install, and a test that skipped in CI would prove nothing at all. The real
-loader was exercised against the provisioned artifact on VPS2; see
+loader was exercised against the provisioned artifact on the host; see
 `docs/archive/ENTERPRISE_PROGRAM_STATUS.md` for that measurement.
 """
 from __future__ import annotations
@@ -73,7 +73,7 @@ class _NoNetworkSocket(socket.socket):
     `class SSLSocket(socket)` at import time, so the swap turns any later `import ssl` into a
     `TypeError` and the test then proves that imports break, not that nothing dialled out.
     That is not hypothetical, it is what happened when this check was first run against the
-    real fastembed on VPS2, whose import chain reaches `requests` and therefore `ssl`.
+    real fastembed on the host, whose import chain reaches `requests` and therefore `ssl`.
     """
 
     def connect(self, *args: object, **kwargs: object):  # type: ignore[override]

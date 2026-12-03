@@ -212,8 +212,8 @@ def _validate_pool(path: Path) -> list[dict[str, Any]]:
 
 
 def _validate_runtime() -> None:
-    if os.environ.get("RECALL_ATOMIC_SHORTLIST_HOST") != "vps2":
-        raise RuntimeError("atomic shortlist embeddings are allowed only on VPS2")
+    if os.environ.get("RECALL_ATOMIC_SHORTLIST_HOST") != "embedding-host":
+        raise RuntimeError("atomic shortlist embeddings are allowed only on the embedding host")
     if os.environ.get("RECALL_ATOMIC_SHORTLIST_LOCK_HELD") != "1":
         raise RuntimeError("atomic shortlist embeddings require the shared embed.lock flock")
     if os.environ.get("RECALL_ATOMIC_SHORTLIST_RESOURCE_POLICY") != EXPECTED_RESOURCE_POLICY:

@@ -24,7 +24,7 @@ Profile selection is shared by the CLI, MCP server, and immutable generation bui
 `RECALL_EMBED_PROFILE`. It must name a registered profile and is valid only with `fastembed`.
 When it is unset, the legacy resolver and raw passage mode remain unchanged. The section profile is
 `bge-small-context-section-v1` on a 384-dimensional <!--@ citation-pending: schema compatibility dimension, not a measured result --> schema and `bge-large-context-section-v1` on
-VPS2 deployment <!--@ citation-pending: deployment identifier, not a measured result --> uses a 1024-dimensional <!--@ citation-pending: schema compatibility dimension, not a measured result --> schema. Either requires a fresh generation, a full reindex, and a new
+the hosted deployment <!--@ citation-pending: deployment identifier, not a measured result --> uses a 1024-dimensional <!--@ citation-pending: schema compatibility dimension, not a measured result --> schema. Either requires a fresh generation, a full reindex, and a new
 generation bound calibration. An existing calibration must not be reused because the pipeline
 identity and passage representation differ.
 
@@ -691,11 +691,11 @@ Measured offline on the provisioned artifact at a four thread budget:
 
 | Measurement | Value |
 |---|---|
-| Query p50 | 4638.83 ms <!--@ citation-pending: measured 2026-08-03 on the VPS2 provisioned artifact at a four-thread budget; the run predates this repository's artifact convention and no committed results/*.json retains it --> |
-| Query p95 | 5816.34 ms <!--@ citation-pending: measured 2026-08-03 on the VPS2 provisioned artifact at a four-thread budget; the run predates this repository's artifact convention and no committed results/*.json retains it --> |
-| Passage batch of 20, p50 | 41016.64 ms <!--@ citation-pending: measured 2026-08-03 on the VPS2 provisioned artifact at a four-thread budget; the run predates this repository's artifact convention and no committed results/*.json retains it --> |
-| Model load | 24558.4 ms <!--@ citation-pending: measured 2026-08-03 on the VPS2 provisioned artifact at a four-thread budget; the run predates this repository's artifact convention and no committed results/*.json retains it --> |
-| Peak RSS | 1739.47 MB <!--@ citation-pending: measured 2026-08-03 on the VPS2 provisioned artifact at a four-thread budget; the run predates this repository's artifact convention and no committed results/*.json retains it --> |
+| Query p50 | 4638.83 ms <!--@ citation-pending: measured 2026-08-03 on the provisioned artifact on the private benchmark host at a four-thread budget; the run predates this repository's artifact convention and no committed results/*.json retains it --> |
+| Query p95 | 5816.34 ms <!--@ citation-pending: measured 2026-08-03 on the provisioned artifact on the private benchmark host at a four-thread budget; the run predates this repository's artifact convention and no committed results/*.json retains it --> |
+| Passage batch of 20, p50 | 41016.64 ms <!--@ citation-pending: measured 2026-08-03 on the provisioned artifact on the private benchmark host at a four-thread budget; the run predates this repository's artifact convention and no committed results/*.json retains it --> |
+| Model load | 24558.4 ms <!--@ citation-pending: measured 2026-08-03 on the provisioned artifact on the private benchmark host at a four-thread budget; the run predates this repository's artifact convention and no committed results/*.json retains it --> |
+| Peak RSS | 1739.47 MB <!--@ citation-pending: measured 2026-08-03 on the provisioned artifact on the private benchmark host at a four-thread budget; the run predates this repository's artifact convention and no committed results/*.json retains it --> |
 
 The fast retrieval profile budgets 250 ms and the quality profile 1500 ms. A query p95 of 5.8 seconds is more than three times the quality budget for the embedding step alone, before any store or reranker cost, and a 41 second batch of twenty passages makes bulk indexing impractical on the same hardware.
 
