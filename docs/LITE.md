@@ -216,6 +216,29 @@ Apply setup's printed environment to CLI searches as well:
 recall search "what did I decide about caching?"
 ```
 
+## Supersession proposals
+
+When a refresh (the MCP server's, `recall_remember`'s or `recall lite refresh`) indexes a memo that
+is new to the store, RE-call looks for the one older memo it most likely replaces: one that states
+the same single-valued fact key in `recall_graph` frontmatter, else the closest memo by meaning
+that shares its subject words (its `name`, `description` and first heading). It queues that claim
+for you, with one verbatim line of each memo, and writes nothing into either memo. The store's
+first build proposes nothing, a memo that already declares `supersedes:` is left alone, and a claim
+you rejected is never proposed again. How often the subject rule proposes a pair that does not
+replace anything has not been measured.
+
+The claim reaches you three ways: `recall lite refresh` prints it under `supersedes?`, the agent
+sees it in `pending_supersessions` of its next search, and the prompt hook adds it to the agent's
+context. Accepting writes `supersedes:` into the newer memo, so search marks the older one
+superseded from the next refresh on. Decide it in one of these:
+
+- the agent calls `recall_decide_supersession`, and your client shows you a dialog where you accept
+  or reject; the tool takes the decision only from that dialog, never from the agent's call;
+- `recall lite review list`, then `recall lite review accept <claim>` or `reject <claim>`;
+- the review page of `recall dashboard`, which lists the same queue.
+
+Set `RECALL_SUPERSESSION_PROPOSALS=off` to stop proposing.
+
 ## See how memos link
 
 Lite keeps the same semantic graph as the PostgreSQL install, inside the store file. It is built

@@ -52,6 +52,9 @@ ALL_TOOL_NAMES: frozenset[str] = frozenset(
         "recall_rewrite_plan",
         # Writes one row to the `.recall` report queue for a person to review; never a memo.
         "recall_report_stale",
+        # Asks the PERSON, in the client's dialog, to accept or reject one queued supersession;
+        # the model names the claim and never answers. Lite only (`LITE_ONLY_TOOLS`).
+        "recall_decide_supersession",
         # Appends one agent-reported `use_report` row to the audit ledger; never a memo.
         "recall_report_use",
         "recall_reasoning_audit",
@@ -114,6 +117,10 @@ TOOL_PRESETS: Mapping[str, frozenset[str]] = {
 #: unregistered keeps a client from offering a call that can only fail. The fact-ledger tools are
 #: served: `recall.lite.facts` keeps the ledger and the evidence cards in the same file.
 LITE_UNSERVED_TOOLS: frozenset[str] = frozenset({"recall_calibration_publish"})
+
+#: Tools only a lite server registers. The write-time supersession queue lives beside a lite
+#: store's memo folder, and a PostgreSQL deployment reviews it in `recall dashboard` instead.
+LITE_ONLY_TOOLS: frozenset[str] = frozenset({"recall_decide_supersession"})
 
 #: The variable a deployment sets. Unset means every tool, so this cannot change an existing
 #: install's behaviour by being introduced.

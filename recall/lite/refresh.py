@@ -340,6 +340,10 @@ class RefreshReport:
     #: The type of the exception `reason` was built from (with its stage); empty when the code
     #: wrote `reason` itself. An MCP client is told this instead of `reason` (`client_reason`).
     error_type: str = ""
+    #: The supersession claims this run queued for a person (`recall.supersession_proposals`).
+    proposals: list[dict[str, str]] = field(default_factory=list)
+    #: Why this run made no proposals although it indexed new memos: the error's type.
+    proposal_error: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         values = asdict(self)
@@ -366,6 +370,16 @@ class RefreshReport:
             lines.append(f"atomic       {self.atomic}")
         if self.stated:
             lines.append(self.stated)
+        if self.proposals:
+            from recall.supersession_proposals import SupersessionProposal, render
+
+            lines.append(
+                f"supersedes?  {len(self.proposals)} new memo(s) may replace an older one; "
+                "decide with `recall lite review accept|reject <claim>`"
+            )
+            lines.extend("  " + line for line in render([SupersessionProposal(**p) for p in self.proposals]))
+        if self.proposal_error:
+            lines.append(f"supersedes?  not checked: {self.proposal_error}")
         return "\n".join(lines)
 
 
@@ -620,6 +634,9 @@ def _refresh_locked(
             )
             return _finish(db, roots, report)
     started = time.monotonic()
+    # The sources held before this run: a memo outside them is new. A first build has no older memo
+    # to propose, so it skips the proposal's scan of every chunk.
+    known = set(store.source_manifest())
     try:
         with default_cache() as cache:
             # Typed as the Postgres store, as everywhere the shared Indexer takes a lite one.
@@ -691,6 +708,8 @@ def _refresh_locked(
         # the success under a fingerprint no snapshot produces, so the next check refreshes again;
         # the indexer then skips unchanged files by their content hash (CCA BUG-007).
         report.fingerprint = current.fingerprint + ":racy"
+    if known:
+        _propose(store, embedder, report, set(store.source_manifest()) - known, key_root or roots[0], rescue_env)
     return _finish(
         db,
         roots,
@@ -701,6 +720,34 @@ def _refresh_locked(
         key_root=key_root,
         stated=stated_marker(store, roots) if report.facts_stated >= 0 else None,
     )
+
+
+def _propose(
+    store: LiteStore,
+    embedder: Embedder,
+    report: RefreshReport,
+    added: set[str],
+    root: Path,
+    env: Mapping[str, str] | None,
+) -> None:
+    """Queue supersession proposals for the memos this run added, under the write lane it holds.
+
+    A proposal is advice about memory already indexed, so its failure is recorded in the report
+    and never fails the refresh.
+    """
+    import os
+
+    from recall.supersession_proposals import proposals_enabled, propose
+
+    if not added:
+        return
+    try:
+        if not proposals_enabled(os.environ if env is None else env):
+            return
+        report.proposals = [p.to_dict() for p in propose(store, embedder, root, added)]
+    except Exception as exc:  # BROAD-CATCH: fail-open  # recorded in the report; the memos are indexed
+        _log.warning("supersession proposals for %s failed: %s", store.path, exc)
+        report.proposal_error = type(exc).__name__
 
 
 def _failed(

@@ -249,11 +249,16 @@ def _register_search_tools(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
                 if refresher is not None and (warning := refresher.warning()) is not None:
                     # A failing refresh is otherwise silent: the agent would answer from stale memory.
                     update["refresh_warning"] = warning
+                if refresher is not None:
+                    update["pending_supersessions"] = refresher.pending_supersessions()
                 result = result.model_copy(update=update)
             except TrustRefusal as exc:
                 refresher = state.get("lite_refresher")
                 warning = refresher.warning() if refresher is not None else None
-                raise _tool_error_for_trust_refusal(exc, refresh_warning=warning) from exc
+                proposals = refresher.pending_supersessions() if refresher is not None else None
+                raise _tool_error_for_trust_refusal(
+                    exc, refresh_warning=warning, pending_supersessions=proposals
+                ) from exc
             except RetrievalOverloaded as exc:
                 raise _tool_error_for_overload(exc) from exc
             if locale is None:

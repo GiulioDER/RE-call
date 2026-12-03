@@ -244,6 +244,22 @@ class LiteAutoRefresher:
             self._retry_at = -math.inf  # see `_run`'s success
         return True
 
+    def pending_supersessions(self) -> list[dict[str, str]]:
+        """The write-time supersession proposals waiting for the person, for a retrieval to carry.
+
+        Read from the review queue beside the memo folder. A search must not fail on a queue it
+        cannot read, and an answer without the list only delays the proposal to the next one.
+        """
+        from recall.supersession_proposals import pending, proposals_enabled
+
+        try:
+            if not proposals_enabled(self._env):
+                return []
+            return [proposal.to_dict() for proposal in pending(self._roots[0])]
+        except Exception as exc:  # BROAD-CATCH: fail-open  # logged; the next search lists them again
+            _log.warning("pending supersession proposals unreadable: %s", exc)
+            return []
+
     def warning(self) -> str | None:
         """What a retrieval should tell the agent while refreshing fails, or None."""
         with self._lock:

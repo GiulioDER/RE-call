@@ -384,6 +384,11 @@ def _structured_facts(chunk: Chunk) -> tuple[AtomicFact, ...]:
     return tuple(facts)
 
 
+def structured_facts_of(chunk: Chunk) -> tuple[AtomicFact, ...]:
+    """The facts a chunk's memo states in `recall_graph`, as this projection reads them."""
+    return _structured_facts(chunk)
+
+
 def _authored_refs(chunk: Chunk, key: str) -> tuple[str, ...]:
     graph = _graph_metadata(chunk)
     raw = graph.get(key, ())

@@ -76,6 +76,56 @@ def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     p_refresh.add_argument("--check", action="store_true", help="report what a refresh would find; change nothing")
     p_refresh.add_argument("--json", action="store_true", help="print the report as JSON")
 
+    p_review = lite_sub.add_parser(
+        "review",
+        help="decide the supersession proposals a refresh queued: list, accept or reject",
+        description=(
+            "A refresh that indexes a new memo proposes the older memo it most likely replaces. "
+            "`list` shows what waits; `accept <claim>` writes `supersedes:` into the newer memo; "
+            "`reject <claim>` records the claim so it is never proposed again. Exit 0 done, 1 refused."
+        ),
+    )
+    p_review.set_defaults(func=_cmd_review)
+    p_review.add_argument("action", choices=("list", "accept", "reject"))
+    p_review.add_argument("claim", nargs="?", default=None, help="the claim to decide (accept, reject)")
+    p_review.add_argument("--store", type=Path, default=None,
+                          help="the SQLite file, as for `recall lite refresh`")
+    p_review.add_argument("--memory", type=Path, default=None,
+                          help="the memo folder the proposals name memos in (default: the folder the "
+                               "store's refreshes file names under, as `recall lite refresh` records it)")
+    p_review.add_argument("--note", default="",
+                          help="why, in your words (default: that you decided at the command line)")
+
+
+def _cmd_review(args: argparse.Namespace) -> None:
+    from recall.lite import is_lite_dsn, lite_dsn_path
+    from recall.lite.setup import default_store_path
+    from recall.supersession_proposals import DecisionRefused, decide, pending, render
+
+    db = (
+        args.store
+        or (lite_dsn_path(args.dsn) if is_lite_dsn(args.dsn) else default_store_path(Path.cwd()))
+    ).resolve()
+    root = args.memory or _key_root(db) or _roots(args, db)[0]
+    if args.action == "list":
+        found = pending(root, None)
+        print("\n".join(render(found)) if found else "no supersession proposal waits for a decision")
+        return
+    if not args.claim:
+        raise SystemExit(f"recall lite review {args.action}: name the claim; `recall lite review list` shows them")
+    import getpass
+
+    accept = args.action == "accept"
+    note = args.note.strip() or f"{args.action}ed at the command line"
+    try:
+        result = decide(root, args.claim, accept=accept, decided_by=getpass.getuser(), note=note)
+    except DecisionRefused as exc:
+        raise SystemExit(f"recall lite review {args.action}: {exc}") from exc
+    if accept:
+        print(f"accepted: {result['edited']} now declares supersedes: {result['supersedes']}")
+    else:
+        print(f"rejected: {args.claim} will not be proposed again")
+
 
 def _finite_seconds(value: str) -> float:
     """`--wait` as a number of seconds, refusing nan and inf as `writer_lock._wait_default` refuses

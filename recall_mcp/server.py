@@ -55,6 +55,7 @@ from recall_mcp.settings import (
 )
 from recall_mcp.stores import StoreRegistry
 from recall_mcp.tool_surface import (
+    LITE_ONLY_TOOLS,
     LITE_UNSERVED_TOOLS,
     TOOL_SURFACE_ENV,
     FilteredToolRegistrar,
@@ -549,6 +550,8 @@ def build_server(settings: Settings | None = None) -> MCPServer:
     surface = resolve_tool_surface(runtime_env)
     if is_lite_dsn(runtime_settings.serving_dsn):
         surface = surface - LITE_UNSERVED_TOOLS
+    else:
+        surface = surface - LITE_ONLY_TOOLS
     if assistant is None:
         surface = surface - ASSISTANT_TOOLS
     surface = surface - caller_model_off

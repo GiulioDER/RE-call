@@ -709,6 +709,45 @@ def render(
     return "\n".join(lines)
 
 
+#: `recall.supersession_proposals.CLIENT`, spelled here because importing that module loads about
+#: 400 modules, which this hook pays on every prompt; `tests/test_supersession_proposals.py` pins
+#: the two together.
+PROPOSAL_CLIENT = "write-time proposal"
+PROPOSALS_LISTED = 3
+
+
+def pending_proposals(store: Path) -> str:
+    """The write-time supersession proposals waiting in the memo folder's review queue, as text.
+
+    Read-only, from `<store>/.recall/reports.sqlite3`, with no RE-call import: a refresh queued
+    them, and the agent shows them to the person and calls `recall_decide_supersession`. Empty
+    when the queue is absent, holds none, or `RECALL_SUPERSESSION_PROPOSALS` reads false.
+    """
+    import sqlite3
+    from contextlib import closing
+
+    if os.environ.get("RECALL_SUPERSESSION_PROPOSALS", "").strip().lower() in {"0", "false", "no", "off"}:
+        return ""
+    queue = store / ".recall" / "reports.sqlite3"
+    if not queue.is_file():
+        return ""
+    with closing(sqlite3.connect(f"{queue.as_uri()}?mode=ro", uri=True)) as conn:
+        rows = conn.execute(
+            "SELECT claim_key, stale_source, replacing_source, stale_quote, current_quote FROM stale_reports "
+            "WHERE status = 'pending' AND client = ? ORDER BY first_reported_at LIMIT ?",
+            (PROPOSAL_CLIENT, PROPOSALS_LISTED),
+        ).fetchall()
+    if not rows:
+        return ""
+    lines = [
+        "RE-call proposes that a newer memo replaces an older one. Show the person both lines and "
+        "call `recall_decide_supersession` with the claim: the person decides in a dialog, never you."
+    ]
+    for claim, stale, replacing, old, new in rows:
+        lines.append(f"- {claim}: {replacing} may replace {stale}\n  older: {old}\n  newer: {new}")
+    return "\n".join(lines)
+
+
 def user_prompt_submit(payload: dict[str, Any]) -> int:
     """Entry point. Returns 0 always: this hook may decline to speak, never to pass the prompt on."""
 
@@ -744,14 +783,17 @@ def user_prompt_submit(payload: dict[str, Any]) -> int:
             # exactly as it would without this hook.
             return 0
         hits = rank(load_memos(store), prompt, options["k"])
-        if not hits:
+        proposals = pending_proposals(store)
+        if not hits and not proposals:
             return 0
         # `ensure_ascii` left at its default on purpose; see the module docstring's third property.
         document = json.dumps(
             {
                 "hookSpecificOutput": {
                     "hookEventName": "UserPromptSubmit",
-                    "additionalContext": render(hits, store),
+                    "additionalContext": "\n\n".join(
+                        part for part in (render(hits, store) if hits else "", proposals) if part
+                    ),
                 }
             }
         )

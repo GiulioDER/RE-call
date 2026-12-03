@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import threading
+from pathlib import Path
 from collections.abc import Callable, Sequence
 from contextlib import AbstractContextManager, ExitStack, nullcontext
 from dataclasses import asdict
@@ -22,6 +23,7 @@ from anyio import CapacityLimiter
 from mcp.server.mcpserver import Context
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
+from pydantic import BaseModel, Field
 
 from recall.proof_obligations import ProofProvider, ProofRun, RepairRequest, run_proof_obligations
 from recall.reasoning import ReasoningResponse
@@ -72,6 +74,13 @@ from recall_mcp.server_common import (
 # translation, it gets its own bounded pool so it cannot hold the general workers that
 # authentication and the write tools need.
 PROOF_THREAD_LIMITER = CapacityLimiter(4)
+
+
+class SupersessionDecision(BaseModel):
+    """What the person answers in `recall_decide_supersession`'s dialog."""
+
+    accept: bool = Field(description="Yes: the newer memo replaces the older one. No: it does not.")
+    note: str = Field(default="", description="Why, in your words (optional).")
 
 
 async def _proof_to_thread(fn: Callable[[], _T]) -> _T:
@@ -737,6 +746,56 @@ def _register_reasoning_tools(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
             idempotency_fingerprint=fingerprint,
         )
         return payload
+
+    @mcp.tool(
+        name="recall_decide_supersession",
+        annotations=ToolAnnotations(
+            title="Ask the person whether a newer memo replaces an older one",
+            read_only_hint=False,
+            destructive_hint=False,
+            idempotent_hint=False,
+            open_world_hint=False,
+        ),
+    )
+    async def recall_decide_supersession(ctx: Context[dict, object], claim: str) -> str:
+        """Put one supersession proposal to the person, who accepts or rejects it in a dialog.
+
+        Call it with a `claim` from `pending_supersessions` in a search answer (or `recall lite
+        refresh`), after showing the person both quoted lines. The server asks the person directly
+        through the client; you never answer for them. Accept writes `supersedes:` into the newer
+        memo, so search marks the older one superseded; reject records the claim so it is never
+        proposed again. A client without dialogs gets the `recall review` command to give the person.
+        """
+        from recall.supersession_proposals import DecisionRefused, decide, pending
+
+        state = _state(ctx)
+        store, _replay = await _require_mutation(SCOPE_WRITE, ctx)
+        assert store is not None
+        root = Path(_runtime_env_for(state).get("RECALL_INDEX_ROOT", "."))
+        found = next((p for p in await _to_thread(lambda: pending(root, None)) if p.claim == claim), None)
+        if found is None:
+            raise ToolError(json.dumps({"error": "no_such_claim", "claim": claim}, sort_keys=True))
+        command = f"recall lite review accept {claim}  (or: recall lite review reject {claim})"
+        capabilities = ctx.client_capabilities
+        if capabilities is None or capabilities.elicitation is None:
+            return json.dumps({"decision": "not_asked", "reason": "this client shows no dialogs", "person_runs": command})
+        answer = await ctx.elicit(
+            f"Does {found.replacing} replace {found.stale}?\n\nolder: {found.stale_quote}\n"
+            f"newer: {found.current_quote}\n\nAccept writes `supersedes: {found.stale}` into {found.replacing}.",
+            SupersessionDecision,
+        )
+        if answer.action != "accept":
+            return json.dumps({"decision": "not_decided", "action": answer.action, "person_runs": command})
+        client = getattr(getattr(ctx.session, "client_params", None), "client_info", None)
+        decided_by = f"person via {getattr(client, 'name', None) or 'MCP client'} dialog"
+        note = answer.data.note.strip() or ("accepted" if answer.data.accept else "rejected") + " in the client dialog"
+        try:
+            result = await _to_thread(
+                lambda: decide(root, claim, accept=answer.data.accept, decided_by=decided_by, note=note)
+            )
+        except DecisionRefused as exc:
+            raise ToolError(json.dumps({"error": "decision_refused", "reason": str(exc)}, sort_keys=True)) from exc
+        return json.dumps(result)
 
     @mcp.tool(
         name="recall_report_use",

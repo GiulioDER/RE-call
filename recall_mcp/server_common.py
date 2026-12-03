@@ -250,15 +250,24 @@ def _runtime_env_for(state: Mapping[str, object]) -> Mapping[str, str]:
     return _runtime_settings_for(state).env
 
 
-def _tool_error_for_trust_refusal(refusal: TrustRefusal, *, refresh_warning: str | None = None) -> ToolError:
+def _tool_error_for_trust_refusal(
+    refusal: TrustRefusal,
+    *,
+    refresh_warning: str | None = None,
+    pending_supersessions: list[dict[str, str]] | None = None,
+) -> ToolError:
     """Keep the stable trust refusal payload visible through MCP's error channel.
 
     `refresh_warning` rides along when the lite store's refresh is failing: an empty or
     uncalibrated store is the usual reason for the refusal then, and the warning is the cause.
+    `pending_supersessions` rides along too, since a small store that has not certified yet refuses
+    every search and is where a new user's first proposals wait.
     """
     payload: dict[str, object] = {"error": "trust_refusal", **refusal.to_dict()}
     if refresh_warning is not None:
         payload["refresh_warning"] = refresh_warning
+    if pending_supersessions:
+        payload["pending_supersessions"] = pending_supersessions
     return ToolError(json.dumps(payload, sort_keys=True))
 
 

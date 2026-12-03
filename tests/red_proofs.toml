@@ -3439,3 +3439,136 @@ find = "return Path(walker.FEATURES).resolve().relative_to(root.resolve()).as_po
 replace = "return \".claude/skills/verify-recall/references/features\""
 tests = ["tests/test_contract_commands.py::test_new_writes_nothing_an_agent_cannot_edit"]
 recorded = "2026-12-03"
+
+[[proof]]
+id = "supersession-proposal-subject-rule-never-matches"
+label = "a memo restating an older memo's subject is proposed nothing"
+target = "recall/supersession_proposals.py"
+symbol = "same_subject"
+find = "return shared >= MIN_SHARED_TERMS and 2 * shared >= min(len(new), len(old))"
+replace = "return False"
+tests = ["tests/test_supersession_proposals.py::test_a_memo_restating_an_older_subject_is_proposed"]
+recorded = "2026-12-03"
+
+[[proof]]
+id = "supersession-proposal-subject-rule-always-matches"
+label = "a memo on another subject is proposed as replacing its nearest neighbour"
+target = "recall/supersession_proposals.py"
+symbol = "same_subject"
+find = "return shared >= MIN_SHARED_TERMS and 2 * shared >= min(len(new), len(old))"
+replace = "return True"
+tests = ["tests/test_supersession_proposals.py::test_a_memo_on_another_subject_is_proposed_nothing"]
+recorded = "2026-12-03"
+
+[[proof]]
+id = "supersession-proposal-switch-ignored"
+label = "RECALL_SUPERSESSION_PROPOSALS=off still proposes"
+target = "recall/supersession_proposals.py"
+symbol = "proposals_enabled"
+find = "return strict_bool(raw, name=ENV)"
+replace = "return True"
+tests = ["tests/test_supersession_proposals.py::test_the_switch_turns_proposals_off"]
+recorded = "2026-12-03"
+
+[[proof]]
+id = "supersession-proposal-ignores-declared-supersedes"
+label = "a memo whose writer declared supersedes is proposed another predecessor"
+target = "recall/supersession_proposals.py"
+symbol = "propose"
+find = "if new_text is None or parse_document(new_text).meta.get(\"supersedes\"):"
+replace = "if new_text is None:"
+tests = ["tests/test_supersession_proposals.py::test_a_memo_that_declares_supersedes_is_left_alone"]
+recorded = "2026-12-03"
+
+[[proof]]
+id = "supersession-decision-inverted"
+label = "an accept rejects the claim and a reject accepts it"
+target = "recall/supersession_proposals.py"
+symbol = "decide"
+find = "        if accept:"
+replace = "        if not accept:"
+tests = [
+    "tests/test_supersession_proposals.py::test_an_accepted_claim_supersedes_the_older_memo",
+    "tests/test_supersession_proposals.py::test_a_rejected_claim_is_never_proposed_again",
+]
+recorded = "2026-12-03"
+
+[[proof]]
+id = "supersession-reject-records-nothing"
+label = "a rejected claim is not recorded, so it is proposed again"
+target = "recall/supersession_proposals.py"
+symbol = "decide"
+find = "reject_item(root, item, reviewer=decided_by, note=note, now=now)"
+replace = "pass"
+tests = ["tests/test_supersession_proposals.py::test_a_rejected_claim_is_never_proposed_again"]
+recorded = "2026-12-03"
+
+[[proof]]
+id = "supersession-proposal-stated-key-rule-off"
+label = "two memos stating one single-valued key are not paired"
+target = "recall/supersession_proposals.py"
+symbol = "propose"
+find = "rule, stale = \"stated_key\", _fact_predecessor(stated, new_file, candidates)"
+replace = "rule, stale = \"stated_key\", None"
+tests = ["tests/test_supersession_proposals.py::test_a_stated_fact_key_pairs_memos_without_shared_words"]
+recorded = "2026-12-03"
+
+[[proof]]
+id = "supersession-hook-reads-decided-claims"
+label = "the prompt hook lists decided claims instead of pending ones"
+target = "recall_hooks/prompt_time.py"
+symbol = "pending_proposals"
+find = "\"WHERE status = 'pending' AND client = ? ORDER BY first_reported_at LIMIT ?\","
+replace = "\"WHERE status = 'accepted' AND client = ? ORDER BY first_reported_at LIMIT ?\","
+tests = ["tests/test_supersession_proposals.py::test_the_prompt_hook_lists_pending_proposals"]
+recorded = "2026-12-03"
+
+[[proof]]
+id = "supersession-review-list-empty"
+label = "recall lite review list shows nothing while a proposal waits"
+target = "recall/cli_commands/lite_cmd.py"
+symbol = "_cmd_review"
+find = "found = pending(root, None)"
+replace = "found = []"
+tests = ["tests/test_supersession_proposals.py::test_the_review_command"]
+recorded = "2026-12-03"
+
+[[proof]]
+id = "supersession-dialog-answer-inverted"
+label = "the decide tool records the opposite of what the person answered"
+target = "recall_mcp/server_reasoning.py"
+symbol = "_register_reasoning_tools"
+find = "accept=answer.data.accept,"
+replace = "accept=not answer.data.accept,"
+tests = ["tests/test_supersession_proposals.py::test_the_decide_tool_writes_only_what_the_person_answers"]
+recorded = "2026-12-03"
+
+[[proof]]
+id = "supersession-decide-tool-offered-on-postgres"
+label = "a PostgreSQL server offers the lite-only decide tool"
+target = "recall_mcp/server.py"
+symbol = "build_server"
+find = "surface = surface - LITE_ONLY_TOOLS"
+replace = "surface = surface"
+tests = ["tests/test_supersession_proposals.py::test_a_postgres_server_does_not_offer_the_decide_tool"]
+recorded = "2026-12-03"
+
+[[proof]]
+id = "supersession-refusal-drops-pending"
+label = "a trust refusal on a store too small to certify carries no pending proposal"
+target = "recall_mcp/server_search.py"
+symbol = "_register_search_tools"
+find = "exc, refresh_warning=warning, pending_supersessions=proposals"
+replace = "exc, refresh_warning=warning, pending_supersessions=None"
+tests = ["tests/test_supersession_proposals.py::test_a_refused_search_carries_the_pending_proposal"]
+recorded = "2026-12-03"
+
+[[proof]]
+id = "supersession-answer-drops-pending"
+label = "a search answer lists no pending proposal while one waits"
+target = "recall_mcp/server_search.py"
+symbol = "_register_search_tools"
+find = "update[\"pending_supersessions\"] = refresher.pending_supersessions()"
+replace = "update[\"pending_supersessions\"] = []"
+tests = ["tests/test_supersession_proposals.py::test_an_answered_search_carries_the_pending_proposal"]
+recorded = "2026-12-03"
