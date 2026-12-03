@@ -582,10 +582,10 @@
   "bare-suppression": 2
  },
  "tests/test_atomic_rescue_default_on_cca.py": {
-  "bare-suppression": 13
+  "bare-suppression": 12
  },
  "tests/test_atomic_rescue_deferred_cca.py": {
-  "bare-suppression": 18
+  "bare-suppression": 17
  },
  "tests/test_atomic_rescue_gate.py": {
   "bare-suppression": 2
