@@ -569,7 +569,7 @@ dates. Releases are tagged `vMAJOR.MINOR.PATCH`; pushing the tag is what publish
   the same way.
 - **`RetrievalGateInput.latency_p95_ms` accepts `None`, meaning PENDING, and PENDING is a
   FAILURE.** A non-finite or non-positive value is also a failure: `nan > budget` is False, so a
-  NaN would otherwise pass the budget check and be reported as MEASURED. The program has no idle reference environment (VPS2 carries a permanent load average
+  NaN would otherwise pass the budget check and be reported as MEASURED. The program has no idle reference environment (the benchmark host carries a permanent load average
   near 8 from unrelated production), so every promotion decision it can produce today is PENDING on
   latency. The two alternative encodings were both worse: a default of `0.0` makes an unmeasured
   latency the fastest possible one, and omitting the check makes a missing measurement

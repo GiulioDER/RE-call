@@ -56,7 +56,7 @@ depends on its neighboring chunks and group membership. Query vectors use the or
 
 ## Build and rollout
 
-Use one embedding process on VPS2 under `.locks/embed.lock`. Build a candidate from a verified
+Use one embedding process on the indexing host under `.locks/embed.lock`. Build a candidate from a verified
 manifest, validate it, and keep it ready but unpromoted while the evidence gates run:
 
 ```bash

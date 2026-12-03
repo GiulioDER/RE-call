@@ -155,7 +155,7 @@ Nothing here changes the first official Full run, which stays on C9 as decided.
 **Run facts.**
 - Collect `full1` on VPS3: C9 at `337f2537`, 272 Adds, 1,535 Searches, 0 failures, 0 retries,
   3,090 s in total.
-- Collect artifact kept on VPS3 at `/home/sentiment/loss-diag-20260924/full1.json.gz`: SHA256
+- Collect artifact kept on VPS3 at `/home/<user>/loss-diag-20260924/full1.json.gz`: SHA256
   `c677e89e…`, decompressed `84bb28b5…`. It is not committed, since it holds 40 MB of LoCoMo text.
 - Answers, judge labels, classifier labels and the report are in
   `docs/results/2026-09-24-aml-c9-locomo-loss-diagnosis/`.
@@ -245,7 +245,7 @@ In the audit I disagreed on #17, #21 and #26:
 
 ## Note (2026-09-24, after the result)
 
-At the user's request, the VPS3 run directory `/home/sentiment/loss-diag-20260924` and database
+At the user's request, the VPS3 run directory `/home/<user>/loss-diag-20260924` and database
 `lossdiag_20260924` were deleted. With them went the 40 MB collect artifact `full1.json.gz` (SHA256
 `c677e89e…`) that the result above names. What remains: its hashes, the committed answers, judge
 labels, classifier labels and report, and a regenerable path through `scripts/aml_locomo_loss_diagnosis.py

@@ -141,7 +141,7 @@ N is the Coding noise floor, |K0b minus K0| on MRR (0 on 2026-09-24).
 
 ## Cost and where
 
-VPS3, `/home/sentiment/reader-dates`. OpenRouter: H and B′ answers plus judges at about 4.5 USD
+VPS3, `/home/<user>/reader-dates`. OpenRouter: H and B′ answers plus judges at about 4.5 USD
 each, and K3's Add-time compile at about 0.5 USD; cap 15 USD. Voyage for K3 is small. The offline
 P check costs nothing.
 
@@ -197,7 +197,7 @@ compile, against a balance of 10.53 USD read before launch.
 
 **Status:** measured
 
-**Run facts.** VPS3, `/home/sentiment/reader-dates`.
+**Run facts.** VPS3, `/home/<user>/reader-dates`.
 - **Arm P**, offline, at `cb35b4ca`, 2 seconds, no model.
 - **Arm H**, at `96155776`, 05:13 to 08:38 UTC. The answer and judge model was
   `deepseek/deepseek-v4-flash-0731` on every one of the 3 x 1,535 answer rows and judge rows

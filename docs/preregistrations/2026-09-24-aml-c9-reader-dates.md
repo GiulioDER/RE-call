@@ -212,7 +212,7 @@ No prediction, band or decision rule above is changed.
 **Status:** measured
 
 **Run facts.**
-- VPS3, `/home/sentiment/reader-dates`, code `56aed6f5`, 6 workers, both collects at the same time.
+- VPS3, `/home/<user>/reader-dates`, code `56aed6f5`, 6 workers, both collects at the same time.
 - Collect S: 272 Adds, 1,535 Searches, 0 failures, 0 retries, 3 compiler fallbacks, 1,221.6 s.
   Kept on VPS3 as `collected-S.json.gz`, SHA256 `243f48eb…`, decompressed `e7a3eafe…`.
 - Collect T: 272 Adds, 1,535 Searches, 0 failures, 0 retries, 2 compiler fallbacks, 1,379.0 s.

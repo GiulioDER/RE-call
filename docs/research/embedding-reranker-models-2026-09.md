@@ -28,7 +28,7 @@ The local project evidence gives a useful baseline. Voyage 4 Large has won 16 of
 
 The project has also observed a conversational failure mode in which 71 percent of category 1 failures had no gold item in context. Isolated turns such as a short pronoun or a date fragment are semantically weak. A model with better general benchmark scores may still lose if it is asked to embed an ambiguous turn without the surrounding conversation.
 
-The current operating constraints matter. Embedding runs belong on VPS2, only one embedding process may run at a time, and the indexing path is bounded because VPS2 also runs live services. The current Voyage reranker project limit observed by the benchmark was 2,000,000 rerank tokens per minute, which caused a candidate pool of 200 to be rejected in one run. Any cloud comparison must therefore report token volume and the exact candidate pool, not only quality.
+The current operating constraints matter. Embedding runs belong on one dedicated indexing host, only one embedding process may run at a time, and the indexing path is bounded because that host also runs other services. The current Voyage reranker project limit observed by the benchmark was 2,000,000 rerank tokens per minute, which caused a candidate pool of 200 to be rejected in one run. Any cloud comparison must therefore report token volume and the exact candidate pool, not only quality.
 
 Internal references: [VOYAGE_REFERENCE.md](../../benchmarks/VOYAGE_REFERENCE.md), [EVIDENCE.md](../EVIDENCE.md), and the prior [rerank pool results](../../results/peps_rerank_pool/README.md).
 
@@ -40,7 +40,7 @@ Internal references: [VOYAGE_REFERENCE.md](../../benchmarks/VOYAGE_REFERENCE.md)
 | 2 | `jina-embeddings-v5-text-small` | Embedding | Local or Jina API | 677M parameters, 32K context, 1024 dimensions, retrieval adapter, Matryoshka and binary quantization | Best new practical local candidate under 1B parameters by the vendor reported MTEB results | CC BY NC 4.0 licensing requires a commercial use review |
 | 3 | `jina-reranker-v3.5` | Reranker | Local or Jina API | 0.6B listwise reranker, 131K context, hybrid attention, self distillation | New listwise architecture can use relationships among the candidate documents instead of scoring every pair in isolation | CC BY NC 4.0 licensing and a different listwise integration shape |
 | 4 | `rerank-v4.0-pro` | Reranker | Cloud or private deployment | Multilingual, structured data support, 32K context | The cleanest cloud comparison against Voyage Rerank 2.5 | Hosted cost, latency, and no public project specific evidence |
-| 5 | `Qwen3-Embedding-0.6B` | Embedding | Local | 0.6B parameters, 32K context, 1024 dimensions, instruction aware, Apache 2.0 | Strong local control that should fit the bounded VPS2 lane | Prompt formatting is mandatory and results may differ sharply with or without instructions |
+| 5 | `Qwen3-Embedding-0.6B` | Embedding | Local | 0.6B parameters, 32K context, 1024 dimensions, instruction aware, Apache 2.0 | Strong local control that should fit the bounded indexing lane | Prompt formatting is mandatory and results may differ sharply with or without instructions |
 | 6 | `Qwen3-Reranker-0.6B` | Reranker | Local | 0.6B parameters, 32K context, instruction aware, Apache 2.0 | Low resource reranker baseline with the same model family as the embedder | Smaller than the likely quality ceiling |
 | 7 | `Qwen3-Reranker-4B` | Reranker | Local or dedicated GPU | 4B parameters, 32K context, Apache 2.0 | Stronger open reranker with a model card score of 69.76 on MTEB retrieval subsets | Likely outside the current 8 GB bounded inference envelope without quantization or another host |
 | 8 | `zeroentropy/zerank-2-reranker` | Reranker | Local or self managed provider | 4B parameters, 32K context, zELO calibrated relevance training, Apache 2.0 on the current model card | High upside model with vendor reported gains on conversational, finance, legal, code, and STEM data | The hosted API was scheduled for sunset; public comparisons are vendor supplied |
@@ -95,7 +95,7 @@ Jina Embeddings v5 Text Nano is a 239M parameter model with 8K context and 768 d
 
 Nomic Embed v2 MoE is a fully open Apache 2.0 model with 475M total parameters and 305M active parameters, trained for roughly 100 languages. Its unusual feature is sparse mixture of experts routing combined with Matryoshka dimensions. The model card reports a 512 token maximum, so it is a compact short passage control rather than a contextual conversation encoder. It is worth including if the benchmark has short, atomic memory chunks and local inference efficiency matters.
 
-KaLM Embedding Gemma3 12B is a quality ceiling candidate. Its model card reports 72.32 mean task score on its MMTEB table and 75.66 on retrieval, above the reported Qwen3 Embedding 8B score in that table. The model is too large for the current VPS2 bounded lane, but it can answer an important infrastructure question on a dedicated GPU: whether the project still has meaningful quality headroom above Voyage 4 Large. Treat the figures as publisher reported and verify the license before any production use.
+KaLM Embedding Gemma3 12B is a quality ceiling candidate. Its model card reports 72.32 mean task score on its MMTEB table and 75.66 on retrieval, above the reported Qwen3 Embedding 8B score in that table. The model is too large for the current bounded indexing lane, but it can answer an important infrastructure question on a dedicated GPU: whether the project still has meaningful quality headroom above Voyage 4 Large. Treat the figures as publisher reported and verify the license before any production use.
 
 NVIDIA Llama Embed Nemotron 8B is another ceiling candidate with a released training dataset and recipe. The model card identifies multilingual retrieval as a target and marks the license as a customized NVIDIA and Llama license. The model artifact is approximately 15 GB in the current repository listing and is marked for noncommercial or research use, so it is not an immediate production option. It is useful only if a separate GPU comparison is already planned.
 
@@ -179,7 +179,7 @@ Use candidate pools of 25, 50, and 100. Keep final k fixed. The primary measure 
 
 ### Phase 3, local quality ceiling
 
-Run Qwen3 Embedding 4B, Qwen3 Reranker 4B, zembed 1, and zerank 2 only on a dedicated GPU or a separately bounded host. Do not relax the current VPS2 production guard merely to fit a benchmark. The purpose of this phase is to determine whether the quality frontier justifies future infrastructure.
+Run Qwen3 Embedding 4B, Qwen3 Reranker 4B, zembed 1, and zerank 2 only on a dedicated GPU or a separately bounded host. Do not relax the current indexing host guard merely to fit a benchmark. The purpose of this phase is to determine whether the quality frontier justifies future infrastructure.
 
 ## Decision rules
 

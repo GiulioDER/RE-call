@@ -109,22 +109,9 @@
   "private-term": 2
  },
  "docs/AML_CODING_MULTI_VIEW_PLAN.md": {
-  "private-term": 3,
-  "home-user": 1
- },
- "docs/ENTERPRISE_RETRIEVAL.md": {
-  "private-term": 6
- },
- "docs/MODEL_LICENSES.md": {
   "private-term": 1
  },
  "docs/RECALL_HOSTED_INTEGRATION.md": {
-  "private-term": 1
- },
- "docs/VOYAGE_CONTEXT4.md": {
-  "private-term": 1
- },
- "docs/archive/CHANGELOG_FULL.md": {
   "private-term": 1
  },
  "docs/archive/EXTRACTION_CACHE_DESIGN.md": {
@@ -153,8 +140,7 @@
   "private-term": 5
  },
  "docs/preregistrations/2026-09-20-aml-routed-specialist-corpus.md": {
-  "private-term": 3,
-  "home-user": 1
+  "private-term": 2
  },
  "docs/preregistrations/2026-09-21-aml-c8-routed-specialists-grounded-graph.md": {
   "private-term": 1
@@ -172,20 +158,16 @@
   "private-term": 8
  },
  "docs/preregistrations/2026-09-24-aml-c9-add-speed.md": {
-  "private-term": 16,
-  "home-user": 3
+  "private-term": 13
  },
  "docs/preregistrations/2026-09-24-aml-c9-coding-window-check.md": {
-  "home-user": 2,
-  "private-term": 5
+  "private-term": 3
  },
  "docs/preregistrations/2026-09-24-aml-c9-locomo-loss-diagnosis.md": {
-  "private-term": 6,
-  "home-user": 2
+  "private-term": 4
  },
  "docs/preregistrations/2026-09-24-aml-c9-reader-dates.md": {
-  "private-term": 7,
-  "home-user": 1
+  "private-term": 6
  },
  "docs/preregistrations/2026-09-24-aml-c9-same-user-add-concurrency.md": {
   "private-term": 6
@@ -206,8 +188,7 @@
   "private-term": 3
  },
  "docs/preregistrations/2026-09-25-aml-c9-relative-dates-and-conflict-adjacency.md": {
-  "private-term": 13,
-  "home-user": 1
+  "private-term": 12
  },
  "docs/preregistrations/2026-09-25-aml-c9-revised-ordering-gate.md": {
   "private-term": 3
@@ -222,39 +203,21 @@
   "private-term": 6
  },
  "docs/preregistrations/2026-09-25-aml-c9-window-format.md": {
-  "private-term": 7,
-  "home-user": 2
+  "private-term": 5
  },
  "docs/preregistrations/2026-09-25-c9-beam-session-summaries.md": {
   "private-term": 2
  },
  "docs/preregistrations/2026-09-25-c9-compile-citation-diagnosis.md": {
-  "home-user": 2,
-  "private-term": 4
+  "private-term": 2
  },
  "docs/preregistrations/2026-09-25-c9-prior-record-ids.md": {
-  "private-term": 3,
-  "home-user": 1
+  "private-term": 2
  },
  "docs/preregistrations/2026-09-25-f1-storyline-replay.md": {
   "private-term": 1
  },
  "docs/preregistrations/2026-09-26-aml-c9-speaker-at-render-time.md": {
-  "private-term": 1
- },
- "docs/research/embedding-reranker-models-2026-09.md": {
-  "private-term": 5
- },
- "docs/results/2026-09-13-voyage-context4-production-path.md": {
-  "private-term": 3
- },
- "docs/results/2026-09-18-aml-clean-reranker-ablation-decision.md": {
-  "private-term": 2
- },
- "docs/results/2026-09-19-aml-clean-reranker-result.md": {
-  "private-term": 2
- },
- "docs/results/2026-09-19-aml-code-aware-raw-decision.md": {
   "private-term": 1
  },
  "docs/results/REDACTION-2026-09-26.md": {
