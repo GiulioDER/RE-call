@@ -3499,6 +3499,63 @@ tests = ["tests/test_erasure_authorization.py::test_cli_preview_does_not_name_a_
 recorded = "2026-12-04"
 
 [[proof]]
+id = "withdraw-rerun-drops-unseen-names"
+label = "a withdraw re-run by the name a search shows, whose chunks the first attempt erased, skips the unfinished fact cleanup"
+target = "recall/cli_commands/index_search.py"
+symbol = "_cmd_remove"
+find = "names = [*targets, *unseen]"
+replace = "names = targets if withdraw else [*targets, *unseen]"
+tests = [
+    "tests/test_withdraw_retry_by_name.py::test_w1_a_rerun_by_relative_name_finishes_the_withdrawal",
+    "tests/test_withdraw_retry_by_name.py::test_w2_a_rerun_by_relative_name_erases_a_receipt_naming_the_source",
+    "tests/test_withdraw_retry_by_name.py::test_w3_a_rerun_by_relative_name_finishes_the_withdrawal_on_postgres",
+    "tests/test_withdraw_retry_by_name.py::test_w4_a_rerun_as_the_serving_role_finishes_the_withdrawal",
+    "tests/test_withdraw_retry_by_name.py::test_w5_a_rerun_with_a_mixed_case_table_finishes_the_withdrawal",
+    "tests/test_withdraw_retry_by_name.py::test_w6_a_reused_chunk_id_keeps_its_new_evidence",
+]
+recorded = "2026-12-04"
+
+[[proof]]
+id = "rerun-skips-recorded-sources"
+label = "a re-run by the name a search shows recovers nothing the first attempt recorded, so a card naming the stored source keeps its fact"
+target = "recall/fact_retraction.py"
+symbol = "prepare_fact_erasure"
+find = "recalled = sorted(set(named) | recorded_sources(named))"
+replace = "recalled = sorted(named)"
+tests = ["tests/test_withdraw_retry_by_name.py::test_w7_a_rerun_by_relative_name_reaches_a_card_naming_the_stored_source"]
+recorded = "2026-12-04"
+
+[[proof]]
+id = "erasure-records-only-cited-aliases"
+label = "an erasure records only cited card names as aliases, so a re-run by the name typed cannot find its source"
+target = "recall/fact_retraction.py"
+symbol = "prepare_fact_erasure"
+find = "asked = sorted(cited | set(named))"
+replace = "asked = names"
+tests = ["tests/test_withdraw_retry_by_name.py::test_w7_a_rerun_by_relative_name_reaches_a_card_naming_the_stored_source"]
+recorded = "2026-12-04"
+
+[[proof]]
+id = "rerun-chunk-ignores-reindex"
+label = "an erased chunk id served again counts as gone, so the fact a reused chunk supports is withdrawn"
+target = "recall/fact_retraction.py"
+symbol = "prepare_fact_erasure"
+find = "return chunk_id in erased_chunks and chunk_id not in present()"
+replace = "return chunk_id in erased_chunks"
+tests = ["tests/test_withdraw_retry_by_name.py::test_w6_a_reused_chunk_id_keeps_its_new_evidence"]
+recorded = "2026-12-04"
+
+[[proof]]
+id = "recorded-sources-keep-pruned-ones"
+label = "a bare name reads an earlier forget of a namesake pruned since as this erasure's evidence and withdraws its fact"
+target = "recall/fact_retraction.py"
+symbol = "prepare_fact_erasure"
+find = "found = {s for s in found if s not in latest or latest[s].kind != PRUNE_SOURCE_CHUNKS}"
+replace = "found = found"
+tests = ["tests/test_withdraw_retry_by_name.py::test_w8_a_bare_name_never_revives_the_forget_of_a_pruned_namesake"]
+recorded = "2026-12-04"
+
+[[proof]]
 id = "lite-forget-skips-upkeep"
 label = "a lite forget or withdraw runs no upkeep, so strict search refuses until a refresh by hand"
 target = "recall_mcp/lifecycle.py"

@@ -728,11 +728,11 @@ def _cmd_remove(args: argparse.Namespace, *, withdraw: bool) -> None:
             # One source per call: `delete_sources` commits a separate transaction each,
             # so a failure part way through leaves the earlier ones erased. Reporting from
             # a finally means a partial erasure is never silent.
-            # A forget passes an unseen name on too: nothing of it is deleted or tombstoned (it
-            # resolves to no rows), but the facts its memo supplied are retracted and erased,
-            # which is how a forget whose fact erasure failed after its chunks went is completed.
-            # A withdraw does not: an unseen name has no record to withdraw.
-            names = targets if withdraw else [*targets, *unseen]
+            # An unseen name is passed on too: nothing of it is deleted or tombstoned (it
+            # resolves to no rows), but the facts its memo supplied are retracted (or withdrawn)
+            # and erased, which is how an erasure whose fact cleanup failed after its chunks went
+            # is completed (issue 1616: a withdraw re-run by the name a search hit shows).
+            names = [*targets, *unseen]
             if names:
                 # Imported here, not at module top: it pulls in pydantic, which every `recall
                 # index` and `recall search` otherwise paid for at startup without using it.

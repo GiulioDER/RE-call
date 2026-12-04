@@ -145,6 +145,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version
   memos share is refused by the dry run too, naming both sources; with `--yes` it ended in a
   traceback. The preview verifies source identity under the same policy as erasure. Receipts count
   each source once when given both spellings.
+* `recall withdraw --yes` re-run after a withdrawal whose fact cleanup failed now finishes that
+  cleanup. The re-run finds no rows under the name, and the CLI passed a withdrawal only the names
+  it could still resolve, so it reported the name as not found and left the facts current and their
+  values and receipts in place. It now passes every authorized name to the erasure, as
+  `recall forget` already did (issue 1616). An erasure also records the names it was given as
+  aliases of the sources they resolved to, so a re-run by such a name recovers that erasure's
+  chunks and other names exactly: a card naming the memo by its stored source is reached, a chunk
+  id served again keeps its fact, and an earlier forget of a namesake pruned since is not revived.
 
 * `recall forget` and `recall withdraw` on a lite store, and the MCP `recall_forget` and
   `recall_withdraw`, refit the calibration after the erasure, as index and refresh do. A forget
