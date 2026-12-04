@@ -813,6 +813,8 @@ module = [
     # this import must either be installed by dev or explicitly skipped here.
     "dotenv.*",
     "boto3.*",
+    "redis",
+    "redis.*",
     "onnxruntime.*",
     "transformers.*",
     "membench.*",

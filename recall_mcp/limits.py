@@ -435,7 +435,7 @@ class RedisRateLimiter:
         if self._redis is not None:
             return self._redis
         try:
-            from redis.asyncio import Redis  # type: ignore[import-not-found]
+            from redis.asyncio import Redis
         except ImportError as exc:  # pragma: no cover, depends on optional production extra
             raise RateLimiterUnavailable("redis package is not installed") from exc
         self._redis = Redis.from_url(
