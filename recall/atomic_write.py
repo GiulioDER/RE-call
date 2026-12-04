@@ -23,6 +23,8 @@ from __future__ import annotations
 import os
 import shutil
 import tempfile
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 
@@ -47,6 +49,32 @@ def atomic_write_bytes(path: Path, data: bytes, *, private: bool = False) -> Non
     # leaves a regular file shadowing the memo, which then silently diverges from the file the
     # user is actually editing. Vaults that link notes in from another tree are common enough.
     path = Path(os.path.realpath(path))
+    with _staged_bytes(path, data) as tmp_name:
+        if not private and path.exists():
+            if os.name == "posix":
+                owner = path.stat()
+                # chown can clear special mode bits, so preserve ownership before copymode.
+                chown = getattr(os, "chown")
+                chown(tmp_name, owner.st_uid, owner.st_gid)
+            # The temp file is created 0600 by mkstemp; carry the original's permission bits over
+            # so the atomic swap does not silently tighten the user's memo.
+            shutil.copymode(path, tmp_name)
+        os.replace(tmp_name, path)  # atomic on POSIX and on Windows for a same-directory target
+    _flush_directory(path.parent)
+
+
+def atomic_create_bytes(path: Path, data: bytes) -> None:
+    """Publish complete bytes at an unoccupied path without resolving or replacing the leaf."""
+    with _staged_bytes(path, data) as staged:
+        if os.name == "nt":
+            os.rename(staged, path)
+        else:
+            os.link(staged, path)
+    _flush_directory(path.parent)
+
+
+@contextmanager
+def _staged_bytes(path: Path, data: bytes) -> Iterator[str]:
     tmp_fd, tmp_name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
     try:
         try:
@@ -62,23 +90,12 @@ def atomic_write_bytes(path: Path, data: bytes, *, private: bool = False) -> Non
             fh.write(data)
             fh.flush()
             os.fsync(fh.fileno())
-        if not private and path.exists():
-            if os.name == "posix":
-                owner = path.stat()
-                # chown can clear special mode bits, so preserve ownership before copymode.
-                chown = getattr(os, "chown")
-                chown(tmp_name, owner.st_uid, owner.st_gid)
-            # The temp file is created 0600 by mkstemp; carry the original's permission bits over
-            # so the atomic swap does not silently tighten the user's memo.
-            shutil.copymode(path, tmp_name)
-        os.replace(tmp_name, path)  # atomic on POSIX and on Windows for a same-directory target
-    except BaseException:
+        yield tmp_name
+    finally:
         try:
             os.unlink(tmp_name)
         except OSError:
             pass
-        raise
-    _flush_directory(path.parent)
 
 
 def _flush_directory(directory: Path) -> None:
@@ -104,4 +121,4 @@ def _flush_directory(directory: Path) -> None:
         os.close(dir_fd)
 
 
-__all__ = ["atomic_write_bytes"]
+__all__ = ["atomic_create_bytes", "atomic_write_bytes"]

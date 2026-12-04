@@ -8,7 +8,9 @@ Images in memory: bounded provenance and the isolated Voyage multimodal tenant.
 
 ## Drive it
 
-Run from the checkout root; the block exits 0 when the feature works.
+Run from the checkout root. The recipe exercises image admission, local object publication,
+and an enabled CLI ingest with a fake Voyage provider. Run with the checkout's disposable
+PostgreSQL database to check that retained image rows stay out of the directory prune inventory.
 
 ```verify
 python -m pytest -q tests/test_multimodal_image_measurements.py tests/test_multimodal_request_bound.py tests/test_image_memory.py

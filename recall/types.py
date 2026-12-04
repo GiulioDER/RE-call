@@ -9,6 +9,8 @@ from typing import Any, Literal, get_args
 
 from recall.support import AnswerCheck, CalibrationCoverage, QuerySupport, answer_check
 
+IMAGE_RECORD_TYPE = "image"
+
 Authority = Literal[
     "policy",
     "user_confirmed_decision",

@@ -10,30 +10,35 @@ text legs search. The vector is the multimodal embedder's of the image and that 
 from __future__ import annotations
 
 import base64
+import io
+import os
+import stat
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Protocol
 from urllib.parse import urlsplit
-from urllib.request import url2pathname
 
-from recall.atomic_write import atomic_write_bytes
+from recall.atomic_write import atomic_create_bytes
+from recall.index_lock import single_writer
+from recall.manifest import ObjectNotAllowed, local_path_for
 from recall.multimodal import (
+    DEFAULT_MAX_MEDIA_BYTES,
     MULTIMODAL_TENANT,
+    MediaBudgetExceeded,
     MediaObjectRef,
     MediaValidationError,
     build_media_ref,
-    fit_voyage_image,
     media_digest,
 )
 from recall.types import Chunk
+from recall.types import IMAGE_RECORD_TYPE as IMAGE_RECORD_TYPE
 
 #: The file extension each supported media type is written with, and read from.
 _EXTENSIONS = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp"}
 _TYPES_BY_SUFFIX = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp"}
 
-#: The `record_type` of an image memory's row, which the search path reads to know it holds media.
-IMAGE_RECORD_TYPE = "image"
+MAX_IMAGE_BATCH_BYTES = 4 * DEFAULT_MAX_MEDIA_BYTES
 
 
 class _ImageStore(Protocol):
@@ -92,16 +97,7 @@ def _admit(memory: ImageMemory, object_root: str) -> MediaObjectRef:
     """Validate one image without writing anything, and return its reference."""
     if memory.media_type not in _EXTENSIONS:
         raise MediaValidationError(f"unsupported media type: {memory.media_type!r}")
-    from PIL import Image
-
-    # Strict: bytes that do not decode as their declared type are refused, never sent.
-    try:
-        fit_voyage_image(_data_url(memory), strict=True)
-    except (OSError, Image.DecompressionBombError) as exc:
-        raise MediaValidationError(
-            f"{memory.source}: not a readable {memory.media_type} image ({exc})"
-        ) from exc
-    return build_media_ref(
+    ref = build_media_ref(
         memory.payload,
         media_type=memory.media_type,
         object_uri=_object_uri(memory, object_root),
@@ -110,15 +106,46 @@ def _admit(memory: ImageMemory, object_root: str) -> MediaObjectRef:
         ocr_text=memory.ocr_text,
         authoritative_timestamp=memory.timestamp,
     )
+    from PIL import Image
+
+    try:
+        with Image.open(io.BytesIO(memory.payload), formats=[memory.media_type[6:].upper()]) as image:
+            ceiling = Image.MAX_IMAGE_PIXELS
+            if ceiling is not None and image.width * image.height > ceiling:
+                raise MediaValidationError(f"{memory.source}: image exceeds the {ceiling} pixel decode budget")
+            image.load()
+    except (OSError, Image.DecompressionBombError) as exc:
+        raise MediaValidationError(
+            f"{memory.source}: not a readable {memory.media_type} image ({exc})"
+        ) from exc
+    return ref
 
 
-def _write_original(memory: ImageMemory, ref: MediaObjectRef) -> None:
-    """Write the original to its local path; a digest already present is the same bytes."""
-    path = Path(url2pathname(urlsplit(ref.object_uri).path))
-    if path.exists():
-        return
-    path.parent.mkdir(parents=True, exist_ok=True)
-    atomic_write_bytes(path, memory.payload)
+def _open_original(name: str, flags: int) -> int:
+    return os.open(name, flags | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0))
+
+
+def _write_original(memory: ImageMemory, ref: MediaObjectRef, root: Path) -> None:
+    """Publish an original or confirm that its digest already names a matching regular file."""
+    path = root / (ref.content_digest + _EXTENSIONS[ref.media_type])
+    try:
+        entry = path.lstat()
+    except FileNotFoundError:
+        try:
+            atomic_create_bytes(path, memory.payload)
+            return
+        except FileExistsError:
+            entry = path.lstat()
+    if stat.S_ISREG(entry.st_mode):
+        with io.open(path, "rb", opener=_open_original) as stored:
+            opened = os.fstat(stored.fileno())
+            if (
+                stat.S_ISREG(opened.st_mode)
+                and os.path.samestat(entry, opened)
+                and stored.read(len(memory.payload) + 1) == memory.payload
+            ):
+                return
+    raise MediaValidationError(f"existing original {path.name} is not a matching regular file")
 
 
 def image_chunk(memory: ImageMemory, ref: MediaObjectRef) -> Chunk:
@@ -155,9 +182,21 @@ def remember_images(
             f"RE-call writes originals only to a file:// object root; upload to {scheme}:// "
             "yourself and record each object with build_media_ref"
         )
+    sources = [memory.source for memory in memories]
+    if len(set(sources)) != len(sources):
+        raise MediaValidationError("each image in a batch must have a distinct source")
+    if sum(len(memory.payload) for memory in memories) > MAX_IMAGE_BATCH_BYTES:
+        raise MediaBudgetExceeded(f"image batch exceeds the {MAX_IMAGE_BATCH_BYTES} byte budget")
     refs = [_admit(memory, object_root) for memory in memories]
+    if not refs:
+        return 0
+    try:
+        root = local_path_for(object_root.strip())
+    except ObjectNotAllowed as exc:
+        raise MediaValidationError(str(exc)) from exc
+    root.mkdir(parents=True, exist_ok=True)
     for memory, ref in zip(memories, refs, strict=True):
-        _write_original(memory, ref)
+        _write_original(memory, ref, root)
     vectors = embedder.embed_multimodal(
         [
             {
@@ -174,5 +213,5 @@ def remember_images(
         ]
     )
     chunks = [image_chunk(memory, ref) for memory, ref in zip(memories, refs, strict=True)]
-    sources = list(dict.fromkeys(memory.source for memory in memories))
-    return store.replace_sources(sources, chunks, vectors)
+    with single_writer(store):
+        return store.replace_sources(sources, chunks, vectors)

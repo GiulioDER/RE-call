@@ -799,9 +799,8 @@ _HOSTED_PROFILES: tuple[RegisteredProfile, ...] = (
         backend="voyage-multimodal",
         api_key_env="VOYAGE_API_KEY",
     ),
-    # The same model with every image fitted to Voyage's pixel and byte limits before it is sent
-    # (`recall.multimodal.fit_voyage_image`, PR 830), which changes the vectors of large images.
-    # The tenant's fixed profile; a generation built under -v1 predates the fitting.
+    # This profile identifies the tenant's fitted image input contract. Releases after PR 830
+    # already fitted large images under the older profile ID.
     RegisteredProfile(
         profile_id="voyage-multimodal-3.5-v2",
         model_name="voyage-multimodal-3.5",

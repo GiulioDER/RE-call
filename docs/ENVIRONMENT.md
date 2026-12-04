@@ -542,7 +542,8 @@ OPENROUTER_API_KEY=
 #     a corpus built under one is served under that same id. A `voyage:<model>` spelling with no
 #     RECALL_EMBED_PROFILE stays untyped.
 #   voyage-multimodal-3.5-v1                            RECALL_EMBEDDER=voyage-multimodal, VOYAGE_API_KEY
-#   voyage-multimodal-3.5-v2                            the same, images fitted first; the multimodal tenant's profile
+#   voyage-multimodal-3.5-v2                            fixed tenant profile for fitted image inputs
+#     Some releases already fitted images under v1. A v1 generation must be rebuilt for v2.
 #   openai-text-embedding-3-small-v1                   RECALL_EMBEDDER=openai      OPENROUTER_API_KEY
 #   openai-text-embedding-3-large-v1                     or =openrouter
 #   gemini-embedding-001-v1

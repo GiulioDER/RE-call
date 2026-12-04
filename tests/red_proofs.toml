@@ -1984,16 +1984,66 @@ timeout_seconds = 60
 recorded = "2026-11-29"
 
 [[proof]]
+id = "image-admission-budget-after-decode"
+label = "the image is decoded before applying the admission byte budget"
+target = "recall/images.py"
+symbol = "_admit"
+find = "    ref = build_media_ref(\n        memory.payload,\n        media_type=memory.media_type,\n        object_uri=_object_uri(memory, object_root),\n        object_root=object_root,\n        caption=memory.caption,\n        ocr_text=memory.ocr_text,\n        authoritative_timestamp=memory.timestamp,\n    )\n    from PIL import Image\n\n    try:\n        with Image.open(io.BytesIO(memory.payload), formats=[memory.media_type[6:].upper()]) as image:\n            ceiling = Image.MAX_IMAGE_PIXELS\n            if ceiling is not None and image.width * image.height > ceiling:\n                raise MediaValidationError(f\"{memory.source}: image exceeds the {ceiling} pixel decode budget\")\n            image.load()\n    except (OSError, Image.DecompressionBombError) as exc:\n        raise MediaValidationError(\n            f\"{memory.source}: not a readable {memory.media_type} image ({exc})\"\n        ) from exc\n"
+replace = "    from PIL import Image\n\n    try:\n        with Image.open(io.BytesIO(memory.payload), formats=[memory.media_type[6:].upper()]) as image:\n            ceiling = Image.MAX_IMAGE_PIXELS\n            if ceiling is not None and image.width * image.height > ceiling:\n                raise MediaValidationError(f\"{memory.source}: image exceeds the {ceiling} pixel decode budget\")\n            image.load()\n    except (OSError, Image.DecompressionBombError) as exc:\n        raise MediaValidationError(\n            f\"{memory.source}: not a readable {memory.media_type} image ({exc})\"\n        ) from exc\n    ref = build_media_ref(\n        memory.payload,\n        media_type=memory.media_type,\n        object_uri=_object_uri(memory, object_root),\n        object_root=object_root,\n        caption=memory.caption,\n        ocr_text=memory.ocr_text,\n        authoritative_timestamp=memory.timestamp,\n    )\n"
+tests = [
+    "tests/test_image_memory.py::test_image_admission_checks_file_and_batch_budgets",
+]
+recorded = "2026-12-04"
+
+[[proof]]
+id = "image-admission-ignores-batch-budget"
+label = "the combined image payload bypasses the staging budget"
+target = "recall/images.py"
+symbol = "remember_images"
+find = "    if sum(len(memory.payload) for memory in memories) > MAX_IMAGE_BATCH_BYTES:\n"
+replace = "    if False:\n"
+tests = [
+    "tests/test_image_memory.py::test_image_admission_checks_file_and_batch_budgets",
+]
+expect = "did-not-raise"
+recorded = "2026-12-04"
+
+[[proof]]
 id = "image-admission-not-strict"
 label = "image admission lets bytes that do not decode through to the embedder"
 target = "recall/images.py"
 symbol = "_admit"
-find = "fit_voyage_image(_data_url(memory), strict=True)"
-replace = "fit_voyage_image(_data_url(memory), strict=False)"
+find = "    from PIL import Image\n"
+replace = "    return ref\n    from PIL import Image\n"
 tests = [
     "tests/test_image_memory.py::test_bytes_that_are_not_their_declared_image_are_refused_before_anything_is_written",
 ]
 expect = "did-not-raise"
+recorded = "2026-12-04"
+
+[[proof]]
+id = "image-admission-only-reads-header"
+label = "a readable image header hides incomplete pixel data"
+target = "recall/images.py"
+symbol = "_admit"
+find = "            image.load()\n"
+replace = "            pass\n"
+tests = [
+    "tests/test_image_memory.py::test_image_admission_decodes_pixels_before_side_effects",
+]
+expect = "did-not-raise"
+recorded = "2026-12-04"
+
+[[proof]]
+id = "image-command-constructs-text-backend"
+label = "an unsupported text embedder is instantiated before refusal"
+target = "recall/cli_commands/image_cmd.py"
+symbol = "_cmd_image_add"
+find = "        raise SystemExit(\"recall image add: images are embedded with --embedder voyage-multimodal\")"
+replace = "        _make_embedder(args.embedder)\n        raise SystemExit(\"recall image add: images are embedded with --embedder voyage-multimodal\")"
+tests = [
+    "tests/test_image_memory.py::test_image_command_rejects_text_backend_before_construction",
+]
 recorded = "2026-12-04"
 
 [[proof]]
@@ -2009,6 +2059,76 @@ tests = [
 recorded = "2026-12-04"
 
 [[proof]]
+id = "image-command-leaks-path-resolution-error"
+label = "a path-resolution failure escapes the CLI diagnostic"
+target = "recall/cli_commands/image_cmd.py"
+symbol = "_cmd_image_add"
+find = "                raise MediaValidationError(f\"{path.name} cannot be resolved\") from exc"
+replace = "                raise"
+tests = [
+    "tests/test_image_memory.py::test_image_command_reports_an_unresolvable_path",
+]
+recorded = "2026-12-04"
+
+[[proof]]
+id = "image-command-misses-db-guard"
+label = "image add is dispatched without the shared database checks"
+target = "recall/cli_commands/image_cmd.py"
+symbol = "register"
+find = "    add.set_defaults(func=_cmd_image_add, _opens_db=True)"
+replace = "    add.set_defaults(func=_cmd_image_add)"
+tests = [
+    "tests/test_image_memory.py::test_image_command_refuses_rejected_dotenv",
+]
+recorded = "2026-12-04"
+
+[[proof]]
+id = "image-command-misses-source-policy"
+label = "image add proceeds without checking a configured source policy"
+target = "recall/cli_commands/image_cmd.py"
+symbol = "_cmd_image_add"
+find = "    _refuse_under_source_policy(\"recall image add\", \"image ingest cannot enforce source authorization\")\n"
+replace = ""
+tests = [
+    "tests/test_image_memory.py::test_image_command_refuses_source_policy_before_creating_a_provider",
+]
+recorded = "2026-12-04"
+
+[[proof]]
+id = "image-command-reads-unbounded"
+label = "the CLI reads the whole image file during admission"
+target = "recall/cli_commands/image_cmd.py"
+symbol = "_cmd_image_add"
+find = "            payload = read_input_bytes(source, limit)"
+replace = "            payload = Path(source).read_bytes()"
+tests = [
+    "tests/test_image_memory.py::test_image_command_uses_the_fixed_profile_and_reads_a_bounded_payload",
+]
+recorded = "2026-12-04"
+
+[[proof]]
+id = "image-command-uses-generic-profile"
+label = "image add accepts the generic process embedding profile"
+target = "recall/cli_commands/image_cmd.py"
+symbol = "_cmd_image_add"
+find = "    embedder = _make_embedder(\n        \"voyage-multimodal\", env={**os.environ, \"RECALL_EMBED_PROFILE\": config.embedding_profile}\n    )"
+replace = "    embedder = _make_embedder(\"voyage-multimodal\")"
+tests = [
+    "tests/test_image_memory.py::test_image_command_uses_the_fixed_profile_and_reads_a_bounded_payload",
+]
+recorded = "2026-12-04"
+
+[[proof]]
+id = "image-directory-prune-ignores-subclasses"
+label = "directory indexing uses the unrestricted inventory for a writable PostgreSQL subtype"
+target = "recall/index.py"
+symbol = "Indexer._known_hashes"
+find = "elif root_is_dir and isinstance(self._store, PgVectorStore):"
+replace = "elif root_is_dir and type(self._store) is PgVectorStore:"
+tests = ["tests/test_image_memory.py::test_remembered_image_is_outside_the_directory_indexers_prune_inventory[subclass]"]
+recorded = "2026-12-04"
+
+[[proof]]
 id = "image-empty-text-part-sent"
 label = "an image without text is embedded with an empty text part"
 target = "recall/images.py"
@@ -2017,6 +2137,31 @@ find = "if (text := _supplied_text(memory))"
 replace = "if (text := _supplied_text(memory)) or True"
 tests = [
     "tests/test_image_memory.py::test_the_text_part_is_sent_only_with_supplied_text",
+]
+recorded = "2026-12-04"
+
+[[proof]]
+id = "image-ingest-accepts-duplicate-sources"
+label = "a batch can submit the same stored source more than once"
+target = "recall/images.py"
+symbol = "remember_images"
+find = "    if len(set(sources)) != len(sources):"
+replace = "    if False:"
+tests = [
+    "tests/test_image_memory.py::test_image_ingest_rejects_duplicate_sources_before_side_effects",
+]
+expect = "did-not-raise"
+recorded = "2026-12-04"
+
+[[proof]]
+id = "image-original-discards-root-authority"
+label = "local object publication loses the URI authority"
+target = "recall/images.py"
+symbol = "remember_images"
+find = "        root = local_path_for(object_root.strip())"
+replace = "        root = local_path_for(urlsplit(object_root.strip())._replace(netloc=\"\").geturl())"
+tests = [
+    "tests/test_image_memory.py::test_file_uri_authority_is_preserved_in_object_root_conversion",
 ]
 recorded = "2026-12-04"
 
@@ -2033,6 +2178,56 @@ tests = [
 recorded = "2026-12-04"
 
 [[proof]]
+id = "image-original-publish-overwrites-entry"
+label = "publishing an image can replace an entry created before publication"
+target = "recall/images.py"
+symbol = "_write_original"
+find = "            atomic_create_bytes(path, memory.payload)"
+replace = "            from recall.atomic_write import atomic_write_bytes\n            atomic_write_bytes(path, memory.payload)"
+tests = ["tests/test_image_memory.py::test_original_publish_keeps_an_entry_created_before_publication"]
+expect = "did-not-raise"
+recorded = "2026-12-04"
+
+[[proof]]
+id = "image-original-read-ignores-file-identity"
+label = "original reuse reads a file other than the checked pathname entry"
+target = "recall/images.py"
+symbol = "_write_original"
+find = "                and os.path.samestat(entry, opened)\n"
+replace = ""
+tests = [
+    "tests/test_image_memory.py::test_original_reuse_checks_opened_file_identity",
+]
+expect = "did-not-raise"
+recorded = "2026-12-04"
+
+[[proof]]
+id = "image-original-reuses-unchecked-entry"
+label = "an occupied digest path is accepted without verifying the regular file and bytes"
+target = "recall/images.py"
+symbol = "_write_original"
+find = "    if stat.S_ISREG(entry.st_mode):\n"
+replace = "    if entry.st_mode:\n        return\n    if stat.S_ISREG(entry.st_mode):\n"
+tests = [
+    "tests/test_image_memory.py::test_original_reuse_requires_a_regular_file_with_the_same_bytes[False]",
+    "tests/test_image_memory.py::test_original_reuse_requires_a_regular_file_with_the_same_bytes[True]",
+]
+expect = "did-not-raise"
+recorded = "2026-12-04"
+
+[[proof]]
+id = "image-replacement-misses-writer-guard"
+label = "replacing an image source bypasses corpus writer serialization"
+target = "recall/images.py"
+symbol = "remember_images"
+find = "    with single_writer(store):"
+replace = "    if True:"
+tests = [
+    "tests/test_image_memory.py::test_image_replacement_uses_the_corpus_writer_guard",
+]
+recorded = "2026-12-04"
+
+[[proof]]
 id = "image-root-scheme-unchecked"
 label = "image ingest accepts an object root it cannot write to"
 target = "recall/images.py"
@@ -2043,6 +2238,30 @@ tests = [
     "tests/test_image_memory.py::test_an_object_root_that_is_not_a_local_directory_is_refused",
 ]
 expect = "did-not-raise"
+recorded = "2026-12-04"
+
+[[proof]]
+id = "image-source-enters-directory-prune-inventory"
+label = "directory prune inventory treats retained images as ordinary indexed files"
+target = "recall/index.py"
+symbol = "Indexer._known_hashes"
+find = "self._store.directory_source_content_hashes()"
+replace = "self._store.source_content_hashes()"
+tests = [
+    "tests/test_image_memory.py::test_remembered_image_is_outside_the_directory_indexers_prune_inventory[base]",
+]
+recorded = "2026-12-04"
+
+[[proof]]
+id = "image-source-vanishes-from-general-inventory"
+label = "general source inventory hides retained images"
+target = "recall/store.py"
+symbol = "PgVectorStore._source_content_hashes"
+find = "        if for_directory_index:\n"
+replace = "        if True:\n"
+tests = [
+    "tests/test_image_memory.py::test_remembered_image_is_outside_the_directory_indexers_prune_inventory[base]",
+]
 recorded = "2026-12-04"
 
 [[proof]]
