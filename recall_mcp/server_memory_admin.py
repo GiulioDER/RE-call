@@ -45,7 +45,8 @@ from recall_mcp.server_common import _ToolDeps, _mutation_fingerprint, _release_
 def _rows_erased(payload: str) -> bool:
     """Whether an erasure's response says it removed rows, or cannot say (a reconciliation
     receipt), so the memory changed and its upkeep is owed."""
-    return json.loads(payload).get("chunks_removed", -1) != 0
+    receipt: dict[str, object] = json.loads(payload)
+    return receipt.get("chunks_removed", -1) != 0
 
 
 def _register_memory_admin_tools(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
