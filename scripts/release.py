@@ -266,9 +266,6 @@ def plan(version: str) -> list[tuple[Site, str, int]]:
 def apply(version: str) -> list[str]:
     """Rewrite every site and fold changelog.d/ into the version's section. Returns the paths changed."""
     changed: list[str] = []
-    if changelog_fragments.paths(REPO):
-        heading = f"## [{version}] ({datetime.date.today().isoformat()})"
-        changed += changelog_fragments.fold(REPO, heading)
     for site, _found, _count in plan(version):
         path = REPO / site.path
         text = path.read_text(encoding="utf-8")
@@ -283,6 +280,10 @@ def apply(version: str) -> list[str]:
             # writes with LF everywhere, and a platform newline here rewrites every line.
             path.write_text(updated, encoding="utf-8", newline="\n")
             changed.append(site.path)
+    # Last, because it deletes the fragments: a site that refuses must leave them in place.
+    if changelog_fragments.paths(REPO):
+        heading = f"## [{version}] ({datetime.date.today().isoformat()})"
+        changed += changelog_fragments.fold(REPO, heading)
     return changed
 
 

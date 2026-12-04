@@ -109,8 +109,11 @@ def test_an_entry_under_unreleased_is_a_finding() -> None:
 
 
 def test_a_fragment_is_named_for_its_section_and_written_as_bullets() -> None:
-    """red_proofs.toml#check-docs-fragment-name-unchecked"""
+    """red_proofs.toml#check-docs-fragment-name-unchecked and red_proofs.toml#check-docs-fragment-in-subfolder-ignored"""
     assert check.kind("changelog.d/x.added.md") == "fragment"
+    assert _what(check.findings("changelog.d/sub/x.added.md", "* new\n", TREE)) == [
+        "changelog.d/sub/x.added.md: not named <kebab-name>.<section>.md"
+    ]
     assert check.kind("changelog.d/README.md") == "live"
     assert _what(check.findings("changelog.d/x.added.md", "* new\n", TREE)) == []
     assert _what(check.findings("changelog.d/x.new.md", "* new\n", TREE)) == [

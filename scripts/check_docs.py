@@ -113,9 +113,14 @@ def kind(path: str) -> str:
     return "live"
 
 
+def _fragment_name(path: str) -> str | None:
+    """The path below ``changelog.d/`` (a subfolder included, which the release never reads), or None."""
+    folder, _, name = path.partition("/")
+    return name if folder == changelog_fragments.FOLDER and name != changelog_fragments.README else None
+
+
 def _is_fragment(path: str) -> bool:
-    folder, name = posixpath.split(path)
-    return folder == changelog_fragments.FOLDER and name != changelog_fragments.README
+    return _fragment_name(path) is not None
 
 
 def known_paths(files: list[str]) -> set[str]:
@@ -163,7 +168,7 @@ def findings(path: str, text: str, known: set[str]) -> list[str]:
         return out
     if which == "fragment":
         # A fragment's text is moved into CHANGELOG.md at release, so its links are read from there.
-        name = posixpath.basename(path)
+        name = _fragment_name(path) or ""
         return changelog_fragments.problems(name, text) + _references(path, "CHANGELOG.md", text, known)
     return _references(path, path, text, known)
 
@@ -212,7 +217,7 @@ def scan(root: Path) -> tuple[list[str], dict[str, int], list[str]]:
     named: set[str] = set()
     # A file in changelog.d/ that is not Markdown would never be folded into a release; name it.
     out += [line for f in files if _is_fragment(f) and not f.endswith(".md")
-            for line in changelog_fragments.problems(posixpath.basename(f), "")]
+            for line in changelog_fragments.problems(_fragment_name(f) or "", "")]
     for path in sorted(f for f in files if f.endswith(".md")):
         try:
             text = (root / path).read_text(encoding="utf-8")

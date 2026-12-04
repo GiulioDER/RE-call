@@ -574,6 +574,16 @@ tests = ["tests/test_check_docs.py::test_a_fragment_is_named_for_its_section_and
 recorded = "2026-12-04"
 
 [[proof]]
+id = "check-docs-fragment-in-subfolder-ignored"
+label = "a fragment in a subfolder of changelog.d/ is read as a live document and never folded"
+target = "scripts/check_docs.py"
+symbol = "_fragment_name"
+find = "folder, _, name = path.partition(\"/\")"
+replace = "folder, name = posixpath.split(path)"
+tests = ["tests/test_check_docs.py::test_a_fragment_is_named_for_its_section_and_written_as_bullets"]
+recorded = "2026-12-04"
+
+[[proof]]
 id = "check-docs-fragment-link-from-own-folder"
 label = "a fragment's links are read from changelog.d/ instead of from CHANGELOG.md"
 target = "scripts/check_docs.py"
@@ -2492,6 +2502,16 @@ find = "if fragments and _changelog_section(version):"
 replace = "if False:"
 tests = ["tests/test_release_script.py::test_fragments_and_a_written_section_together_are_refused"]
 expect = "did-not-raise"
+recorded = "2026-12-04"
+
+[[proof]]
+id = "release-fragments-folded-before-the-bump"
+label = "the fragments are folded and deleted before a version site can refuse"
+target = "scripts/release.py"
+symbol = "apply"
+find = "    changed: list[str] = []\n    for site, _found, _count in plan(version):"
+replace = "    changed: list[str] = []\n    if changelog_fragments.paths(REPO):\n        changed += changelog_fragments.fold(REPO, \"## [x]\")\n    for site, _found, _count in plan(version):"
+tests = ["tests/test_release_script.py::test_a_site_that_refuses_leaves_the_fragments_in_place"]
 recorded = "2026-12-04"
 
 [[proof]]

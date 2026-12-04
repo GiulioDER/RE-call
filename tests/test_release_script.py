@@ -254,6 +254,22 @@ def test_apply_folds_the_fragments_into_the_version_section(sandbox) -> None:
     assert "CHANGELOG.md" in changed and "changelog.d/a.added.md" in changed
 
 
+def test_a_site_that_refuses_leaves_the_fragments_in_place(sandbox) -> None:
+    """red_proofs.toml#release-fragments-folded-before-the-bump"""
+    _fragments(sandbox, a_added_md="* a added\n")
+    changelog = (sandbox / "CHANGELOG.md").read_text(encoding="utf-8")
+    server = sandbox / "server.json"
+    document = json.loads(server.read_text(encoding="utf-8"))
+    del document["version"]
+    server.write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8", newline="\n")
+
+    with pytest.raises(release.Refusal, match="matched"):
+        release.apply("999.0.0")
+
+    assert (sandbox / "changelog.d" / "a.added.md").is_file()
+    assert (sandbox / "CHANGELOG.md").read_text(encoding="utf-8") == changelog
+
+
 def test_a_breaking_fragment_refuses_a_patch_bump(sandbox) -> None:
     """red_proofs.toml#release-breaking-fragment-ignored"""
     major, minor, patch = (int(p) for p in release.current_version().split("."))
