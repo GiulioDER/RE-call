@@ -224,8 +224,9 @@ is not your own work, say so in the pull request and name its source and license
   mutation on the pull request and requires every test it names to fail. A proof that no row can express stays prose in the docstring and raises that file's count in
   `scripts/red_proof_prose_baseline.json`; argue the reason in the PR. A flaky row is fixed in its
   test, never retried.
-- `CHANGELOG.md` has an entry under `## [Unreleased]`, and the live document that describes the
-  changed behavior is updated in the same PR; `AGENTS.md` lists the standard and the gates.
+- `changelog.d/` has a new file holding the changelog entry (its README gives the format), and the
+  live document that describes the changed behavior is updated in the same PR; `AGENTS.md` lists
+  the standard and the gates.
 - If a published claim changes because of your PR — a number moves, a caveat needs updating —
   update it in the same PR. A stale published number is the failure mode this project exists to
   catch; don't reintroduce it in its own docs. The claims live in `README.md`,

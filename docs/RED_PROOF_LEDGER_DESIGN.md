@@ -113,7 +113,8 @@ The symbol name above is illustrative; the real one comes from the migrated muta
 
 Rules the loader enforces before any mutation runs, each a refusal naming the row:
 
-- `id` is unique and kebab case. `find` occurs exactly once in `target`, and that occurrence lies
+- `id` is unique and kebab case, and rows are sorted by `id`, so a new row goes at its own place
+  in the file and two pull requests that add rows rarely touch the same lines. `find` occurs exactly once in `target`, and that occurrence lies
   inside the line span of `symbol` as `ast` reports it. `replace` differs from `find`.
 - `tests` lists node IDs, never whole files, so a row cannot be killed by an unrelated test in the
   same file. `check --collect` confirms each listed node is collected (`pytest --collect-only

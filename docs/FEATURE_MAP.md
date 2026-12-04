@@ -27,7 +27,7 @@ every place in the kind's recipe and in the example's own.
 
 **Recipe for every command-and-tool feature:**
 
-- `CHANGELOG.md`
+- `changelog.d`
 - `docs/API.md`
 - `recall/cli.py#_COMMAND_REGISTRATIONS` when a command is added
 - `tests/test_every_command_classifies_table.py#TABLE_AWARE` when a command is added
@@ -43,7 +43,7 @@ every place in the kind's recipe and in the example's own.
 
 **Recipe for every command feature:**
 
-- `CHANGELOG.md`
+- `changelog.d`
 - `docs/API.md`
 - `recall/cli.py#_COMMAND_REGISTRATIONS` when a command is added
 - `tests/test_every_command_classifies_table.py#TABLE_AWARE` when a command is added
@@ -53,7 +53,7 @@ every place in the kind's recipe and in the example's own.
 
 **Recipe for every tool feature:**
 
-- `CHANGELOG.md`
+- `changelog.d`
 - `docs/API.md`
 - `recall_mcp/tool_surface.py#ALL_TOOL_NAMES` when a tool is added
 - `tests/server_modules.py` when a recall_mcp/server_*.py module is added
@@ -67,7 +67,7 @@ every place in the kind's recipe and in the example's own.
 
 **Recipe for every library feature:**
 
-- `CHANGELOG.md`
+- `changelog.d`
 - `docs/ARCHITECTURE_MAP_GENERATED.md` when an import between modules changes
 - `docs/ENVIRONMENT.md` when a setting is added
 - `.env.example` when a setting is added
@@ -75,7 +75,7 @@ every place in the kind's recipe and in the example's own.
 
 **Recipe for every app feature:**
 
-- `CHANGELOG.md`
+- `changelog.d`
 - `pyproject.toml#[project.scripts]` when a console script is added
 - `docs/ENVIRONMENT.md` when a setting is added
 - `.env.example` when a setting is added
@@ -83,7 +83,7 @@ every place in the kind's recipe and in the example's own.
 
 **Recipe for every integration feature:**
 
-- `CHANGELOG.md`
+- `changelog.d`
 - `pyproject.toml#[project.scripts]` when a console script is added
 - `docs/ENVIRONMENT.md` when a setting is added
 - `.env.example` when a setting is added
@@ -686,7 +686,7 @@ Repo-only runners for the published benchmarks (LOCOMO, BEAM, MTRAG, ATM-Bench, 
 The checks CI runs on the repository itself: no private content in the public tree, the comment and citation ratchets, docs, environment and API parity, packaging and dependency policy, the red proof ledger, mutation testing, the prior art registry, the generated maps, and the release and tag guards.
 
 - **Kind:** repository, the example to copy for this kind
-- **Files:** `scripts/check_public_tree.py`, `scripts/public_tree_*`, `scripts/check_comment_ratchet.py`, `scripts/check_citation_anchors.py`, `scripts/check_doc_citations.py`, `scripts/check_docs.py`, `scripts/doc_check_baseline.json`, `scripts/check_broad_exception_intent.py`, `scripts/check_optional_imports.py`, `scripts/check_requirements_hashes.py`, `scripts/capped_audit_ignores.py`, `scripts/generate_env_docs.py`, `scripts/red_proof*`, `scripts/mutation_*`, `scripts/mutmut_type_filter.py`, `scripts/bounded.py`, `scripts/release.py`, `scripts/verify_release_tag.py`, `tools/*`, `scripts/check`, `scripts/new`, `scripts/contract_*.py`, `.github/workflows/*`, `.github/scripts/*`, `.github/requirements/*`, `.github/dependabot.yml`, `hooks/pre-commit`, `sgconfig.yml`, `Makefile`, `scripts/comment_ratchet_baseline.json`, `scripts/upgrade_smoke.py`, `scripts/first_run_smoke.py`, `scripts/redact_memo_traces.py`, `.claude/skills/verify-recall/SKILL.md`, `.claude/skills/verify-recall/*.py`, `docs/verify/README.md`, `docs/citation-policy.toml`, `docs/citation_anchor_baseline.txt`, `docs/feature_map.toml`, `docs/prior_art/*`
+- **Files:** `scripts/check_public_tree.py`, `scripts/public_tree_*`, `scripts/check_comment_ratchet.py`, `scripts/check_citation_anchors.py`, `scripts/check_doc_citations.py`, `scripts/check_docs.py`, `scripts/doc_check_baseline.json`, `scripts/check_broad_exception_intent.py`, `scripts/check_optional_imports.py`, `scripts/check_requirements_hashes.py`, `scripts/capped_audit_ignores.py`, `scripts/generate_env_docs.py`, `scripts/red_proof*`, `scripts/mutation_*`, `scripts/mutmut_type_filter.py`, `scripts/bounded.py`, `scripts/release.py`, `scripts/changelog_fragments.py`, `scripts/verify_release_tag.py`, `tools/*`, `scripts/check`, `scripts/new`, `scripts/contract_*.py`, `.github/workflows/*`, `.github/scripts/*`, `.github/requirements/*`, `.github/dependabot.yml`, `hooks/pre-commit`, `sgconfig.yml`, `Makefile`, `scripts/comment_ratchet_baseline.json`, `scripts/upgrade_smoke.py`, `scripts/first_run_smoke.py`, `scripts/redact_memo_traces.py`, `.claude/skills/verify-recall/SKILL.md`, `.claude/skills/verify-recall/*.py`, `docs/verify/README.md`, `docs/citation-policy.toml`, `docs/citation_anchor_baseline.txt`, `docs/feature_map.toml`, `docs/prior_art/*`
 - **Tests:** `tests/test_public_tree*.py`, `tests/test_redirect_credentials.py`, `tests/test_contract_commands.py`, `tests/test_comment_ratchet.py`, `tests/test_citation_anchors.py`, `tests/test_doc_citations.py`, `tests/test_check_docs.py`, `tests/test_findings_crossrefs.py`, `tests/test_broad_exception_*.py`, `tests/test_optional_import_profiles.py`, `tests/test_api_doc_drift.py`, `tests/test_env_example_parity.py`, `tests/test_readme_test_count_is_a_floor.py`, `tests/test_dependency_audit_policy.py`, `tests/test_capped_audit_ignores.py`, `tests/test_dependabot_ignores_match_pins.py`, `tests/test_license_metadata.py`, `tests/test_sdist_allowlist.py`, `tests/test_wheel_import_closure.py`, `tests/test_compatibility_policy.py`, `tests/test_results_artifact_*.py`, `tests/test_red_proof_*.py`, `tests/test_mutation_*.py`, `tests/test_mutmut_*.py`, `tests/test_prior_art_*.py`, `tests/test_feature_map.py`, `tests/test_architecture_map.py`, `tests/test_verify_recall.py`, `tests/test_recall_skill_contract.py`, `tests/test_requires_db_coverage.py`, `tests/test_paid_api_guard.py`, `tests/test_provider_stub_teardown.py`, `tests/test_openrouter_security_scan.py`, `tests/test_bounded_command.py`, `tests/test_release_script.py`, `tests/test_release_tag_workflow.py`, `tests/test_verify_release_tag.py`
 - **Docs:** `docs/REPOSITORY_MAP.md`, `docs/ARCHITECTURE_MAP_GENERATED.md`, `docs/FEATURE_MAP.md`, `docs/RED_PROOF_LEDGER_DESIGN.md`, `docs/RED_PROOF_LEDGER_PLAN.md`, `docs/PRIOR_ART.md`
 - **Verify:** [`docs/verify/repo-gates.md`](../docs/verify/repo-gates.md)
@@ -735,7 +735,7 @@ What a reader meets first and what governs contributions: the README, the agent 
 
 - **Kind:** repository
 - **Files:** `docs/make_pipeline_diagram.py`, `docs/make_readme_banner.py`, `docs/diagrams/*`, `docs/banner.*`, `docs/pipeline.*`, `docs/demo-output.svg`, `docs/*badge.svg`, `.github/ISSUE_TEMPLATE/*`, `.github/PULL_REQUEST_TEMPLATE.md`, `.github/pr-assets/*`, `.github/CODEOWNERS`, `.gitattributes`, `.gitignore`, `.dockerignore`, `docker-compose.yml`, `infra/agent_guestbook/*`, `CITATION.cff`, `LICENSE`, `NOTICE`
-- **Docs:** `README.md`, `AGENTS.md`, `CLAUDE.md`, `CHANGELOG.md`, `GLOSSARY.md`, `CONTRIBUTING.md`, `CLA.md`, `COMMERCIAL_LICENSE.md`, `LICENSE_GRANT_AGPL.md`, `CODE_OF_CONDUCT.md`, `SECURITY.md`, `THIRD_PARTY_NOTICES.md`, `docs/README.md`, `docs/COMPARE.md`, `docs/WRITEUP.md`, `docs/AGENT_GUESTBOOK.md`, `docs/REASONING_SESSION8_AUDIT.md`, `docs/archive/*`, `docs/research/*`
+- **Docs:** `README.md`, `AGENTS.md`, `CLAUDE.md`, `CHANGELOG.md`, `changelog.d/*`, `GLOSSARY.md`, `CONTRIBUTING.md`, `CLA.md`, `COMMERCIAL_LICENSE.md`, `LICENSE_GRANT_AGPL.md`, `CODE_OF_CONDUCT.md`, `SECURITY.md`, `THIRD_PARTY_NOTICES.md`, `docs/README.md`, `docs/COMPARE.md`, `docs/WRITEUP.md`, `docs/AGENT_GUESTBOOK.md`, `docs/REASONING_SESSION8_AUDIT.md`, `docs/archive/*`, `docs/research/*`
 - **Verify:** [`docs/verify/project.md`](../docs/verify/project.md)
 - **Change also:** the repository recipe, and `docs/README.md` when a document is added, moved or retired, `AGENTS.md### Where things live` when a top-level directory is added, `scripts/doc_check_baseline.json` when a live document's dash count changes, `docs/verify/project.md`
 

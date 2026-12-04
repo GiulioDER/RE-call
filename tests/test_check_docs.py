@@ -97,6 +97,70 @@ def test_a_record_needs_its_banner_within_ten_lines() -> None:
     ]
 
 
+def test_an_entry_under_unreleased_is_a_finding() -> None:
+    """red_proofs.toml#check-docs-changelog-unreleased-entry-accepted"""
+    pointer = check.changelog_fragments.POINTER
+    changelog = f"{BANNER}\n## [Unreleased]\n\n{pointer}\n\n## [0.1.0] (2026-01-01)\n\n* old\n"
+    assert _what(check.findings("CHANGELOG.md", changelog, TREE)) == []
+    entry = changelog.replace(f"{pointer}\n", f"{pointer}\n\n### Added\n\n* new\n")
+    assert _what(check.findings("CHANGELOG.md", entry, TREE)) == [
+        "CHANGELOG.md: '## [Unreleased]' holds more than its pointer line"
+    ]
+
+
+def test_a_changelog_without_unreleased_is_told_to_restore_the_heading() -> None:
+    """red_proofs.toml#check-docs-missing-unreleased-misreported"""
+    changelog = f"{BANNER}\n## [0.1.0] (2026-01-01)\n\n* old\n"
+    assert _what(check.findings("CHANGELOG.md", changelog, TREE)) == [
+        "CHANGELOG.md: has no '## [Unreleased]' heading"
+    ]
+
+
+def test_the_readme_lists_the_sections_the_release_uses() -> None:
+    readme = (Path(__file__).parents[1] / "changelog.d" / "README.md").read_text(encoding="utf-8")
+    rows = [line.split("|")[1:3] for line in readme.splitlines() if line.startswith("| `")]
+    assert [(suffix.strip().strip("`"), heading.strip()) for suffix, heading in rows] == list(
+        check.changelog_fragments.SECTIONS.items()
+    )
+
+
+def test_a_fragment_is_named_for_its_section_and_written_as_bullets() -> None:
+    """red_proofs.toml#check-docs-fragment-name-unchecked and red_proofs.toml#check-docs-fragment-in-subfolder-ignored"""
+    assert check.kind("changelog.d/x.added.md") == "fragment"
+    assert _what(check.findings("changelog.d/sub/x.added.md", "* new\n", TREE)) == [
+        "changelog.d/sub/x.added.md: not named <kebab-name>.<section>.md"
+    ]
+    assert check.kind("changelog.d/README.md") == "live"
+    assert _what(check.findings("changelog.d/x.added.md", "* new\n", TREE)) == []
+    assert _what(check.findings("changelog.d/x.new.md", "* new\n", TREE)) == [
+        "changelog.d/x.new.md: not named <kebab-name>.<section>.md"
+    ]
+    assert _what(check.findings("changelog.d/x.added.md", "### Added\n\n* new\n", TREE)) == [
+        "changelog.d/x.added.md: does not start with '* '"
+    ]
+    assert _what(check.findings("changelog.d/x.added.md", "* new\n\n### Fixed\n", TREE)) == [
+        "changelog.d/x.added.md: holds a heading"
+    ]
+
+
+def test_a_fragment_link_is_read_from_the_changelog() -> None:
+    """red_proofs.toml#check-docs-fragment-link-from-own-folder"""
+    assert _what(check.findings("changelog.d/x.fixed.md", "* see [api](docs/API.md)\n", TREE)) == []
+    assert _what(check.findings("changelog.d/x.fixed.md", "* see [api](../docs/API.md)\n", TREE)) == [
+        "changelog.d/x.fixed.md: broken link (../docs/API.md)"
+    ]
+
+
+def test_a_file_in_changelog_d_that_is_not_markdown_is_a_finding(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """red_proofs.toml#check-docs-fragment-not-markdown-ignored"""
+    monkeypatch.setattr(check, "ALLOWED_MISSING", {})
+    _git(tmp_path, "init", "-q")
+    (tmp_path / "changelog.d").mkdir()
+    (tmp_path / "changelog.d" / "x.added.txt").write_text("* new\n", encoding="utf-8")
+    found, _, _ = check.scan(tmp_path)
+    assert _what(found) == ["changelog.d/x.added.txt: not named <kebab-name>.<section>.md"]
+
+
 def test_evidence_is_never_read() -> None:
     """red_proofs.toml#check-docs-evidence-never-read"""
     assert _what(check.findings("results/FINDINGS.md", "[gone](GONE.md) `recall/gone.py`\n", TREE)) == []

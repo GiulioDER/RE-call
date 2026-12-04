@@ -23,6 +23,7 @@ database, paid tests, the public tree) that the standard below relies on.
 | `recall/migrations/` | Schema migrations; their roles and operation are in `docs/MIGRATIONS.md`. |
 | `tests/` | The test suite; DB tests need the checkout's own container (see `CLAUDE.md`). |
 | `scripts/`, `tools/` | Repository checks and generators run by CI. |
+| `changelog.d/` | Changelog entries not yet released, one file per change; a release folds them into `CHANGELOG.md`. |
 | `benchmarks/`, `results/` | Benchmark harnesses, and the committed results that published numbers cite. |
 | `plugin/`, `codex-plugin/`, `integrations/` | Agent plugins and framework integrations. |
 | `docs/` | Product documentation; [docs/README.md](docs/README.md) maps it. |
@@ -61,14 +62,17 @@ The documentation check in `scripts/check` sorts every tracked Markdown file int
 
 1. **A behavior change comes with a test proven red first.** Run it against the code before your
    fix, or with your fix reverted by hand, and see it fail in its own assertion; then run it green.
-   Record the mutation and the test nodes it fails as a row of `tests/red_proofs.toml`, and cite it
+   Record the mutation and the test nodes it fails as a row of `tests/red_proofs.toml`, placed in
+   `id` order (`check` names a row out of place), and cite it
    from the test's docstring as `red_proofs.toml#<id>`, as `tests/test_check_docs.py` does; CI
    re-runs a row whenever the code it covers changes. **Write only a failure you saw.** If you
    could not run the test red, write no red proof and say so in the pull request. Never take the
    red run with `git stash`: every worktree of this clone shares one stash.
-2. **Add a `CHANGELOG.md` entry** under `## [Unreleased]`, in the section that fits (`### Added`,
-   `### Changed`, `### Fixed`), saying what changed for a user and why, as the entries already in
-   `CHANGELOG.md` do.
+2. **Add a changelog entry as a file of its own in `changelog.d/`**, named
+   `<kebab-name>.<section>.md` (`added`, `changed`, `fixed` and the others its README lists),
+   saying what changed for a user and why, as the entries in `CHANGELOG.md` do. Never write under
+   `## [Unreleased]`: the release builds that section from the files, and `scripts/check` refuses
+   an entry there.
 3. **Update the live document that describes the behavior, in the same change:** `docs/API.md` for
    a Python, CLI or MCP surface; `docs/ENVIRONMENT.md` for an environment variable;
    `docs/feature_map.toml` for a new command, MCP tool or file (`scripts/check` rewrites
