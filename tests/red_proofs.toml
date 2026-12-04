@@ -2229,7 +2229,7 @@ recorded = "2026-12-04"
 
 [[proof]]
 id = "image-root-scheme-unchecked"
-label = "image ingest accepts an object root it cannot write to"
+label = "a non-local image root reaches image admission"
 target = "recall/images.py"
 symbol = "remember_images"
 find = "    if scheme != \"file\":\n"
@@ -2237,8 +2237,7 @@ replace = "    if False:\n"
 tests = [
     "tests/test_image_memory.py::test_an_object_root_that_is_not_a_local_directory_is_refused",
 ]
-expect = "did-not-raise"
-recorded = "2026-12-04"
+recorded = "2026-12-05"
 
 [[proof]]
 id = "image-source-enters-directory-prune-inventory"

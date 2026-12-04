@@ -843,7 +843,8 @@ class GenerationStore(PgVectorStore):
         self._newest_indexed_at_cache = (identity, newest)
         return newest
 
-    def source_content_hashes(self) -> dict[str, str]:
+    def _source_content_hashes(self, *, for_directory_index: bool) -> dict[str, str]:
+        """Both inventory modes read the selected generation's source hashes."""
         generation_id = self._generation_id()
         rows = self._with_retry(
             lambda conn: conn.execute(

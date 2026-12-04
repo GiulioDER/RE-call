@@ -15,6 +15,7 @@ from contextlib import contextmanager, nullcontext
 from io import BytesIO
 from pathlib import Path
 from typing import cast
+from unittest.mock import Mock
 
 import pytest
 from PIL import Image
@@ -134,12 +135,14 @@ def test_a_store_of_another_tenant_is_refused(tmp_path: Path) -> None:
 
 
 def test_an_object_root_that_is_not_a_local_directory_is_refused(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """RE-call writes originals only below a file:// root; it never uploads.
 
     Red proof: red_proofs.toml#image-root-scheme-unchecked.
     """
+    admit = Mock(wraps=images._admit)
+    monkeypatch.setattr(images, "_admit", admit)
     attempted: list[object] = []
     monkeypatch.setattr("recall.images._write_original", lambda *a: attempted.append(a))
     store = _Store()
@@ -148,6 +151,7 @@ def test_an_object_root_that_is_not_a_local_directory_is_refused(
     with pytest.raises(MediaValidationError, match="file://"):
         remember_images(store, _Embedder(), [memory], object_root="s3://bucket/media")
 
+    admit.assert_not_called()
     assert attempted == [] and store.writes == []
 
 
