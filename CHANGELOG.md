@@ -145,6 +145,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version
   memos share is refused by the dry run too, naming both sources; with `--yes` it ended in a
   traceback. The preview verifies source identity under the same policy as erasure. Receipts count
   each source once when given both spellings.
+* `recall withdraw --yes` re-run after a withdrawal whose fact cleanup failed now finishes that
+  cleanup. The re-run finds no rows under the name, and the CLI passed a withdrawal only the names
+  it could still resolve, so it reported the name as not found and left the facts current and their
+  values and receipts in place. It now passes every authorized name to the erasure, as
+  `recall forget` already did (issue 1616).
 
 * An atomic rescue build that a forget overtakes, and the forget itself, no longer fail now and
   then with "a reader of
