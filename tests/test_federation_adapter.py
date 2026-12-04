@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from typing import Literal, cast
 
@@ -9,6 +10,7 @@ from recall.embeddings import HashingEmbedder, embedding_profile_id
 from recall.federation import FederationConfig
 from recall.retrieval_plan import RetrievalLeg, RetrievalPlan, TenantIdentity
 from recall.retrieval_plan import RetrievalPlanError
+from recall.support import CalibrationCoverage
 from recall.types import (
     Chunk,
     Provenance,
@@ -23,7 +25,7 @@ from recall_mcp.federation_adapter import (
     federation_diagnostics,
     prepare_federated_execution,
 )
-from recall_mcp.retrieval import _Retrieval
+from recall_mcp.retrieval import _Retrieval, search_memory
 from recall_mcp.stores import StoreRegistry
 from recall.profiles import resolve_retrieval_profile
 
@@ -112,6 +114,7 @@ def test_plan_adapter_binds_each_leg_and_returns_federation_diagnostics(
 
     The targeted production symbol is ``prepare_federated_execution``. The assertion observes the
     actual per tenant callback calls and the bounded serving diagnostics, not only a plan object.
+    See also red_proofs.toml#federated-answer-check-mixed-coverage.
     """
     registry = _Registry()
     embedder = HashingEmbedder(dim=64)
@@ -119,9 +122,15 @@ def test_plan_adapter_binds_each_leg_and_returns_federation_diagnostics(
 
     def retrieve(store: object, _embedder: object, query: str, *_args: object) -> _Retrieval:
         tenant = str(store).split(":", 1)[1]
+        trusted = _result(tenant, f"{tenant}-chunk")
+        if tenant == "memory":
+            trusted = replace(trusted, calibration_coverage=CalibrationCoverage(
+                calibration_id=trusted.calibration_id, status="measured",
+                report={"provisional_in_vocabulary": False},
+            ))
         return _Retrieval(
-            result=_result(tenant, f"{tenant}-chunk"),
-            timed=cast(TimedEmbedder, object()),
+            result=trusted,
+            timed=TimedEmbedder(embedder),
             profile=profile,
             request_started=0.0,
             admission_wait_ms=0.0,
@@ -141,20 +150,13 @@ def test_plan_adapter_binds_each_leg_and_returns_federation_diagnostics(
     )
     assert execution.retrieve_trusted is not None
 
-    merged = execution.retrieve_trusted(
-        execution.store,
-        execution.embedder,
-        "q",
-        None,
-        5,
-        None,
-        None,
-        None,
-        None,
-        {},
+    searched = search_memory(
+        execution.store, execution.embedder, "q", k=5, env={}, retrieve=execution.retrieve_trusted,
     )
 
-    assert tuple(hit.chunk.id for hit in merged.result.hits) == expected_chunks
+    assert tuple(hit.chunk_id for hit in searched.hits) == expected_chunks
+    assert searched.evidence is not None and tuple(searched.evidence.citable) == expected_chunks
+    assert searched.answer_check == ("unconfirmed" if expected_active else "calibration_covered")
     assert registry.calls == [("memory", "hashing-64"), ("code", "hashing-64")]
     diagnostics = federation_diagnostics(execution)
     assert diagnostics is not None

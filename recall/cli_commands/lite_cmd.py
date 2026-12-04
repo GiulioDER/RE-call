@@ -14,6 +14,7 @@ import os
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from recall.cli_commands import EXIT_BUSY, EXIT_FAILED, EXIT_OK
 from recall.lite.writer_lock import DEFAULT_WAIT_S, WAIT_ENV
 
 if TYPE_CHECKING:
@@ -21,8 +22,6 @@ if TYPE_CHECKING:
     from recall.lite.refresh import Snapshot
     from recall.security_policy import AccessContext, SourceSecurityPolicy
 
-#: Exit codes. 3 is the embedding queue's "busy", so a script can treat both alike.
-EXIT_OK, EXIT_FAILED, EXIT_BUSY = 0, 1, 3
 
 
 def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:

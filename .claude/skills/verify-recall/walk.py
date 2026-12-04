@@ -164,7 +164,7 @@ def run(walk: Walk, run_id: str, launched: dict[str, Any]) -> None:
     w.check("doctor", "the run's own embedder is checked", checks.get("embedder") == "ok", checks)
 
     d, _ = w.ctl("search", "--run", run_id, QUESTION)
-    w.check("search", "strict search refuses with CALIBRATION_UNCERTIFIED", (d.get("exit"), d.get("code"), d.get("rows")) == (1, "CALIBRATION_UNCERTIFIED", []), d)
+    w.check("search", "strict search refuses with CALIBRATION_UNCERTIFIED", (d.get("exit"), d.get("code"), d.get("rows")) == (5, "CALIBRATION_UNCERTIFIED", []), d)
     d, _ = w.ctl("search", "--run", run_id, "--development", QUESTION)
     rows = {r["source"]: r for r in d.get("rows", [])}
     w.check("search", "development search returns up to five rows", d.get("exit") == 0 and 1 <= len(rows) <= 5, d)

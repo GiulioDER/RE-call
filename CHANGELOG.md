@@ -13,6 +13,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version
 
 ### Added
 
+* Search and evidence responses carry `answer_check`. An answer is `unconfirmed` when its
+  in-vocabulary near-miss coverage is provisional or unavailable and no judge said `stated`.
+  A new user's certified store answered "what is the Kafka consumer group lag alert threshold?"
+  with an `ok` hit from the wrong
+  memo, and nothing said that answer was less sure than any other. The MCP `advice` now says so, and
+  `recall search` prints `UNCONFIRMED` and each `ok` hit as `ok?`. Verdicts and citable hits are
+  unchanged.
+
 * An optional repair-rule shadow observer finds explicit rules in trusted candidates
   before evidence packing and records source offsets for one configured tenant.
 
@@ -67,6 +75,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version
   the same packing rule in original rank order if the provider is unavailable.
 
 ### Changed
+
+* `recall search` exits 4 when it abstains and 5 when the trust gate refuses. The refusal diagnostic
+  starts with the failure code on stderr. Answers exit 0. Scripts can distinguish a refusal or
+  abstention from an answer or a fault.
 
 * **Repository:** the AML benchmark service left the repository: `recall_aml`, its scripts, tests,
   service unit and the experiment records that only it cites now live in the maintainer's private
@@ -132,6 +144,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version
   when the tenant's rescue is off.
 
 ### Fixed
+
+* `recall lite --help` opens without loading the search stack.
+
+* `recall search --sqlite-snapshot` exits 4 when verification removes every citable note.
+  MCP search reports `answer_check: not_applicable` when the response cites no passages, and uses
+  a coverage report only when the served candidates share it.
 
 * Live benchmarks preserve index paths with spaces. Query construction refuses to resume a
   checkpoint from a different SSH destination or a checkpoint without a destination binding.

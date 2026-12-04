@@ -37,6 +37,7 @@ from recall.backends import lite_route_refusal, open_legacy_store, write_session
 from recall.lite import LiteStore, LiteStoreError, LiteWriterBusy, is_lite_dsn, lite_dsn_path
 from recall.lite.writer_lock import queued_notice
 from recall.store import DEFAULT_TABLE, PgVectorStore
+from recall.support import answer_check
 from recall.trust import terminal_safe, trusted_search
 from recall.trust_policy import TrustRefusal
 from recall.types import TrustedResult
@@ -45,6 +46,8 @@ from recall.security_policy import access_context_from_environment, load_source_
 from recall.control_plane import ControlPlane
 
 from recall.cli_commands._shared import (
+    EXIT_ABSTAINED,
+    EXIT_REFUSED,
     CALIBRATION_DOC_URL,
     _cli_trust,
     _lite_embedder_spec,
@@ -235,7 +238,12 @@ def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
             "cosine and provenance for every hit rather than a ranked list. A hit whose memo was "
             "retracted comes back marked `superseded`, and a query nothing answers well enough is "
             "ABSTAINed on with a reason. DEGRADED:INDEX_NOT_READY means this corpus has no "
-            "calibration fitted to it, which is a statement about the corpus and not an error."
+            "calibration fitted to it, which is a statement about the corpus and not an error. "
+            "UNCONFIRMED, with ok hits printed as ok?, means no positive judge verdict or qualifying "
+            "near-miss coverage applies. Read the hit before relying on it. "
+            "Exit 0 for an answer or a development diagnostic without abstention, 4 for abstention, "
+            "5 for a trust refusal (including dependency failures in development mode), 1 for other errors, "
+            "and 2 for usage. The refusal diagnostic starts with its code on stderr."
         ),
     )
 
@@ -356,8 +364,8 @@ def _print_localized_result(result: TrustedResult, locale: str) -> None:
 def _print_evidence(
     result: TrustedResult, max_items: int, *, document_mode: bool = False,
     sqlite_snapshot: Path | None = None, judge: Transport | None = None,
-) -> None:
-    """Print the generator-neutral evidence bundle and the exact prompt it renders to.
+) -> bool:
+    """Print the evidence bundle and its exact prompt, then report CLI abstention.
 
     JSON, not prose, and that is a safety property rather than a formatting preference. Every
     string here is corpus-controlled, and `json.dumps` escapes control characters — so the ANSI
@@ -389,6 +397,7 @@ def _print_evidence(
             bundle_mode="document" if document_mode else "retrieval",
         ),
     )
+    initial_decision = bundle.decision
     payload: dict[str, object] = {}
     if sqlite_snapshot is not None:
         from sqlite3 import Error as SQLiteError
@@ -405,8 +414,15 @@ def _print_evidence(
     bundle = judged_bundle(bundle, result.query, judge)
     render = render_evidence_prompt if sqlite_snapshot is None else render_snapshot_evidence_prompt
     system, user = render(bundle)
-    payload.update(bundle=asdict(bundle), prompt={"system": system, "user": user})
+    payload.update(
+        bundle=asdict(bundle),
+        answer_check=answer_check(
+            bundle.decision == "answer", bundle.query_support, bundle.calibration_coverage
+        ),
+        prompt={"system": system, "user": user},
+    )
     print(json.dumps(payload, indent=2, default=str))
+    return result.abstained or (initial_decision == "answer" and bundle.decision == "abstain")
 
 
 def _cmd_index(args: argparse.Namespace) -> None:
@@ -1024,14 +1040,16 @@ def _cmd_search(args: argparse.Namespace) -> None:
                 env=_lite_search_environment(store),
             )
         except TrustRefusal as exc:
-            raise SystemExit(refusal_message(exc)) from exc
+            print(refusal_message(exc), file=sys.stderr)
+            raise SystemExit(EXIT_REFUSED) from exc
         if mode != "annotate":
             result = admitted(result, max(1, args.k), judge, veto=mode == "gate")
         if sqlite_snapshot is not None:
-            _print_evidence(
+            snapshot_abstained = _print_evidence(
                 result, max_items=args.k, document_mode=args.expand_documents,
                 sqlite_snapshot=sqlite_snapshot, judge=judge,
             )
+            _exit_for(snapshot_abstained)
             return
         # The listing's verdict covers what a retrieval bundle of `-k` cites; `--evidence` prints
         # that same bundle, except in document mode, which selects other passages and is judged
@@ -1048,6 +1066,13 @@ def _cmd_search(args: argparse.Namespace) -> None:
                 document_mode=args.expand_documents,
                 judge=judge if args.expand_documents else None,
             )
+        _exit_for(result.abstained)
+
+
+def _exit_for(abstained: bool) -> None:
+    """Map an actual search abstention to its distinct CLI exit status."""
+    if abstained:
+        raise SystemExit(EXIT_ABSTAINED)
 
 
 def _cmd_demo(args: argparse.Namespace) -> None:

@@ -35,8 +35,8 @@ from typing import Any
 CHECKOUT = Path(__file__).resolve().parents[3]
 ROOT = Path(tempfile.gettempdir()) / "recall-verify"
 SEED = CHECKOUT / "recall" / "eval" / "corpus"
-ROW = re.compile(r"^  (?P<state>\w+)\s+conf=(?P<conf>[\d.]+) cos=(?P<cos>[\d.]+)\s+(?P<source>\S+)(?: -> use (?P<use>\S+))?")
-CODE = re.compile(r"^(?:\[DEGRADED:)?(?P<code>[A-Z][A-Z_]+)[\]:]")
+ROW = re.compile(r"^  (?P<state>\w+)(?P<unconfirmed>\?)?\s+conf=(?P<conf>[\d.]+) cos=(?P<cos>[\d.]+)\s+(?P<source>\S+)(?: -> use (?P<use>\S+))?")
+CODE = re.compile(r"^(?:\[(?:\w+ )*DEGRADED:(?P<degraded>[A-Z][A-Z_]+)[\] ]|(?P<refused>[A-Z][A-Z_]+):)")
 
 
 class Usage(Exception):
@@ -122,7 +122,7 @@ def search(args: argparse.Namespace) -> int:
     done = _recall(run, "search", ["search", args.query], development=args.development)
     lines = done["stdout"].splitlines()
     # A strict refusal is written to stderr and a degraded answer to stdout; either names the code.
-    code = next((m["code"] for line in lines + done["stderr"].splitlines() if (m := CODE.match(line))), None)
+    code = next((m["degraded"] or m["refused"] for line in lines + done["stderr"].splitlines() if (m := CODE.match(line))), None)
     rows = [{k: v for k, v in m.groupdict().items() if v is not None} for line in lines if (m := ROW.match(line))]
     return _emit({"run": args.run, "query": args.query, "exit": done["exit"], "code": code, "rows": rows,
                   "development": args.development, "evidence": done["evidence"]}, 0)

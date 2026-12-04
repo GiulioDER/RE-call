@@ -1,8 +1,12 @@
 
+import subprocess
+import sys
+
 import pytest
 
 from recall.cli import main
 from recall.cli_commands import index_search
+from recall.cli_commands._shared import EXIT_ABSTAINED
 
 from tests.conftest import TEST_DSN, requires_db
 
@@ -36,6 +40,16 @@ def test_command_specific_parser_imports_only_its_registration_module(monkeypatc
 
     assert imported == ["recall.cli_commands.index_search"]
     assert parser.parse_args(["search", "query"]).cmd == "search"
+
+
+def test_lite_parser_does_not_import_search_stack() -> None:
+    """red_proofs.toml#lite-parser-keeps-search-lazy"""
+    probe = (
+        "import sys; from recall.cli import build_parser; "
+        "build_parser('lite'); print('recall.trust' in sys.modules)"
+    )
+    result = subprocess.run([sys.executable, "-c", probe], capture_output=True, text=True, check=True)
+    assert result.stdout.strip() == "False"
 
 
 def test_scopes_does_not_resolve_an_optional_embedder(monkeypatch, capsys):
@@ -77,6 +91,15 @@ def test_cli_rejects_an_oversized_batch_before_opening_the_database(tmp_path):
     assert excinfo.value.code == 2
 
 
+
+def _search(argv: list[str]) -> None:
+    """Run `recall search`, which exits `EXIT_ABSTAINED` when it abstains, as these tiny tables can."""
+    try:
+        main(argv)
+    except SystemExit as exc:
+        assert exc.code == EXIT_ABSTAINED, exc.code
+
+
 @requires_db
 def test_cli_index_then_search(tmp_path, capsys, cli_table):
     # Runs against a uuid-named throwaway table via --table, NOT the default `chunks`.
@@ -89,7 +112,7 @@ def test_cli_index_then_search(tmp_path, capsys, cli_table):
     out = capsys.readouterr().out
     assert "indexed 1 chunks" in out
 
-    main(["--embedder", "hashing", "--dsn", TEST_DSN, "--table", cli_table, "search", "caching"])
+    _search(["--embedder", "hashing", "--dsn", TEST_DSN, "--table", cli_table, "search", "caching"])
     out = capsys.readouterr().out
     assert "caching" in out.lower()
 
@@ -107,7 +130,7 @@ def test_cli_forget_without_yes_is_a_dry_run_that_deletes_nothing(tmp_path, caps
     assert "DRY RUN" in out
     assert "nothing deleted" in out
 
-    main(["--embedder", "hashing", "--dsn", TEST_DSN, "--table", cli_table, "search", "caching"])
+    _search(["--embedder", "hashing", "--dsn", TEST_DSN, "--table", cli_table, "search", "caching"])
     out = capsys.readouterr().out
     assert "caching" in out.lower()  # the dry run must not have removed it
 
@@ -125,8 +148,10 @@ def test_cli_forget_with_yes_deletes_and_reports_not_found_separately(tmp_path, 
     assert "forgot 1 chunk(s) from 1 source(s)" in out
     assert "not found" in out and "typo-source" in out
 
-    main(["--embedder", "hashing", "--dsn", TEST_DSN, "--table", cli_table,
-          "search", "caching", "-k", "5"])
+    with pytest.raises(SystemExit) as excinfo:
+        main(["--embedder", "hashing", "--dsn", TEST_DSN, "--table", cli_table,
+              "search", "caching", "-k", "5"])
+    assert excinfo.value.code == EXIT_ABSTAINED
     out = capsys.readouterr().out
     assert "ABSTAIN" in out  # actually gone this time — no hit survives, not even the query echo
 
@@ -196,7 +221,7 @@ def test_cli_tenant_flag_scopes_forget_to_that_tenant(tmp_path, capsys, cli_tabl
     assert "not found" in capsys.readouterr().out
 
     # ...and the memory is still there under its own tenant.
-    main([*base, "--tenant", "acme", "search", "caching"])
+    _search([*base, "--tenant", "acme", "search", "caching"])
     assert "caching" in capsys.readouterr().out.lower()
 
     # With the flag it is actually erased.

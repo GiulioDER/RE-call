@@ -114,10 +114,15 @@ def test_the_package_surface_does_not_lose_what_it_already_exported() -> None:
 
 
 def test_the_cli_search_listing_keeps_every_field_it_already_printed(capsys) -> None:
-    """Backward compatibility: the existing line format is unchanged."""
-    from recall.cli_commands._shared import _print_result
+    """Backward compatibility: the existing line format is unchanged for a covered answer.
 
-    _print_result(_result([_hit(text="the limit is 120 per minute")]))
+    An answer whose calibration does not cover near-misses is marked `UNCONFIRMED` and `ok?`
+    instead (`tests/test_search_outcome.py`).
+    """
+    from recall.cli_commands._shared import _print_result
+    from tests.test_search_outcome import COVERED
+
+    _print_result(replace(_result([_hit(text="the limit is 120 per minute")]), calibration_coverage=COVERED))
 
     out = capsys.readouterr().out
     assert "query='how many requests per second?'" in out
