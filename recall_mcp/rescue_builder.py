@@ -41,6 +41,7 @@ from recall.generation_rescue import (
 if TYPE_CHECKING:
     from recall.embeddings import Embedder
     from recall.generation_store import GenerationStore
+    from recall.rescue_build import Lineage
 
 __all__ = ["RescueBuilder"]
 
@@ -55,7 +56,7 @@ _BUILD_UNDER_LOCK = partial(build_artifact, _build_lock_held=True)
 def _artifact_serves(root: Path, binding: Mapping[str, str], calibration_id: str, embedder: Embedder) -> bool:
     """Whether an artifact under `root` serves this generation beside `calibration_id`, verified by
     the serving loader (its cache makes a repeated check cheap)."""
-    lineage = {
+    lineage: Lineage = {
         "generation_id": binding.get("generation_id"),
         "calibration_id": calibration_id,
         "pipeline_fingerprint": binding.get("pipeline_fingerprint"),

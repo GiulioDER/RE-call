@@ -213,3 +213,38 @@ def test_recalibration_detaches_the_sibling_matrix(
         assert build_artifact("postgresql://x", "t", "gen_1", embedder, tmp_path).startswith("built for gen_1")
     finally:
         clear_atomic_rescue_artifact_cache()
+
+
+def test_parent_scan_reuses_the_bound_store(
+    corpus,  # noqa: F811  # pytest injects the imported corpus fixture
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    """See red_proofs.toml#rescue-parent-scan-reopens-the-store."""
+    from recall import atomic_view_store, generation_rescue, generation_store
+
+    opened = []
+    closed = []
+    open_store = generation_rescue._GenerationTarget._store
+    close_store = generation_store.GenerationStore.__exit__
+    assemble = atomic_view_store.assemble
+
+    def track_open(target):
+        store = open_store(target)
+        opened.append(store)
+        return store
+
+    def track_close(store, *exc):
+        close_store(store, *exc)
+        closed.append(store)
+
+    def verify_before_assembly(*args, **kwargs):
+        assert len(opened) == 1, "the parent scan reopened the pinned store"
+        assert closed == opened, "the initial store remained open during view assembly"
+        return assemble(*args, **kwargs)
+
+    monkeypatch.setattr(generation_rescue._GenerationTarget, "_store", track_open)
+    monkeypatch.setattr(generation_store.GenerationStore, "__exit__", track_close)
+    monkeypatch.setattr(atomic_view_store, "assemble", verify_before_assembly)
+
+    assert build_artifact("postgresql://x", "t", "gen_1", _CarryEmbedder(), tmp_path).startswith("built for gen_1")

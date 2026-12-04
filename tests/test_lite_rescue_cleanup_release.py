@@ -148,3 +148,35 @@ def test_builder_takes_store_lock_before_file_mutex(tmp_path: Path, monkeypatch)
         assert store_lock_was_free == [False, False], "the file mutex was requested before the store lock"
     finally:
         store.close()
+
+
+def test_legacy_report_scans_after_releasing_the_publication_mutex(tmp_path: Path, monkeypatch) -> None:
+    """See red_proofs.toml#lite-legacy-report-under-publication-lock."""
+    from recall.lite import atomic
+    from recall.lite.writer_lock import _open, _try_lock, _unlock
+    from tests.test_lite_atomic_rescue import _in_force
+
+    store, embedder = _certified(tmp_path)
+    root = tmp_path / "atomic"
+    manifest = _in_force(store, root)
+    (root / ("lite-" + "0" * 16 + ".cal_1")).mkdir(parents=True)
+    observed = []
+    iterdir = Path.iterdir
+
+    def track_scan(path):
+        if path == root:
+            with _open(manifest.parent.parent / "publish.mutex") as handle:
+                acquired = _try_lock(handle)
+                if acquired:
+                    _unlock(handle)
+                observed.append(acquired)
+        return iterdir(path)
+
+    monkeypatch.setattr(Path, "iterdir", track_scan)
+    try:
+        report = atomic.ensure_rescue_artifact(store, embedder, env=_env(root))
+        assert report is not None and report.manifest == manifest
+        assert "1 artifact folder(s) from before per-store folders" in report.reason
+        assert observed == [True], "the legacy report scanned while holding the publication mutex"
+    finally:
+        store.close()

@@ -42,7 +42,7 @@ import os
 import re
 import shutil
 import sqlite3
-from collections.abc import Container, Iterator, Mapping, Sequence
+from collections.abc import Callable, Container, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -205,11 +205,12 @@ class _LiteTarget:
         folder.mkdir(parents=True, exist_ok=True)
         return _publication_lock(self.store, folder)
 
-    def bind(self, embedder: Embedder) -> Lineage:
+    @contextmanager
+    def bind(self, embedder: Embedder) -> Iterator[tuple[Lineage, Callable[[], Parents]]]:
         if str(self.root) not in self.store.rescue_roots():
             # Before anything is written there, so a forget from any process finds it (CCA SEC-001).
             self.store.record_rescue_root(self.root)
-        return self.lineage
+        yield self.lineage, self.parents
 
     def serves(self, lineage: Lineage, embedder: Embedder) -> bool:
         # Checked on disk first, because the loader answers a key it has cached without reading the
@@ -246,8 +247,10 @@ class _LiteTarget:
             return Built(None, "not built: the memory changed during publication", counts)
         return Built(None, "not built: the memory or its calibration changed during the build", counts)
 
-    def published(self) -> str:
+    def published(self) -> None:
         _remove_others(self.manifest.parent.parent, keep={self.manifest.parent.name, _key_in_force(self.store)})
+
+    def publication_note(self) -> str:
         # Their owner is unknown, so they are reported rather than removed (docs/LITE.md).
         flat = sum(1 for entry in self.root.iterdir() if entry.is_dir() and _ARTIFACT_NAME.fullmatch(entry.name))
         return f"; {flat} artifact folder(s) from before per-store folders remain in {self.root}" if flat else ""
