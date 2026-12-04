@@ -7,7 +7,8 @@ be served: certified answer, abstention, or a refusal with a code.
 
 - `search-strict`: the default; an uncertified store is refused with a code on stderr, exit 5.
 - `search-development`: `RECALL_TRUST_MODE=development` retrieves anyway and marks every result
-  `[DEGRADED:<code>]`, exit 0.
+  `[DEGRADED:<code>]`. Exit 0 means the command served results without abstaining. Exit 4 means
+  the search abstained. A dependency failure can still refuse with exit 5.
 - `search-certified`: an answer (exit 0) or an abstention (exit 4). Needs a certified calibration.
 
 ## Reach it

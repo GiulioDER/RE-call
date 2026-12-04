@@ -511,7 +511,7 @@ class TrustedResult:
 
     @property
     def answer_check(self) -> AnswerCheck:
-        """Whether anything established that the `ok` hits state the answer (`recall.support`).
+        """Advisory answerability signal for the citable hits (`recall.support`).
 
         Derived, not carried, because both inputs (`query_support`, `calibration_coverage`) are
         already carried in band by every adapter that rebuilds a result.

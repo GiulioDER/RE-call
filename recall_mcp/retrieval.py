@@ -1068,8 +1068,6 @@ def search_memory(
     hits = [_search_hit_model(hit, include_scores=True) for hit in result.hits]
     related_items = [_search_hit_model(hit, include_scores=False) for hit in run.related_hits]
     advice = _search_advice(result, hits, reasoning_available) + ELIGIBILITY_NOTE
-    if result.answer_check == "unconfirmed":
-        advice += UNCONFIRMED_ADVICE
     evidence = (
         _search_evidence(result, run.limit)
         if evidence_enabled and compact is None else None
@@ -1079,6 +1077,12 @@ def search_memory(
             decision=compact.decision, reason_code=compact.reason_code,
             citable=[item.chunk_id for item in compact.items],
         )
+    check = answer_check(
+        evidence is not None and bool(evidence.citable),
+        result.query_support, result.calibration_coverage,
+    )
+    if check == "unconfirmed":
+        advice += UNCONFIRMED_ADVICE
     historical = _historical_evidence(result, retrieval.effective_k) if evidence_enabled else None
     if evidence is not None and evidence.decision == "answer":
         advice += SEARCH_EVIDENCE_NOTE
@@ -1111,7 +1115,7 @@ def search_memory(
         calibrated=result.calibrated,
         query_support=result.query_support,
         calibration_coverage=result.calibration_coverage,
-        answer_check=result.answer_check,
+        answer_check=check,
         calibration_id=result.calibration_id,
         calibration_status=result.calibration_status,
         trust_state=result.trust_state,

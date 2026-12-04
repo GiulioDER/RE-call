@@ -2,10 +2,8 @@
 
 Invariants:
 
-* the exit code is 0 when a hit is citable, `EXIT_ABSTAINED` (4) when the search abstained and
-  `EXIT_REFUSED` (5) when strict trust refused, with the failure code first on stderr; a script
-  that read only the exit code used to see 0 for an abstention and 1 (every other error) for a
-  refusal;
+* the exit code is 0 when a hit is citable, 4 when the search abstained and 5 when strict trust
+  refused. The refusal diagnostic starts with its failure code on stderr;
 * an `ok` hit is marked unconfirmed, in the CLI listing and in the MCP `answer_check` field and
   advice, when the served calibration does not reject in-vocabulary near-misses and no judge said
   `stated`; verdicts and citable hits stay as they were.
@@ -16,6 +14,7 @@ The CLI cases run `recall.cli.main` against a real lite store built with the has
 from __future__ import annotations
 
 import json
+import sqlite3
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -24,7 +23,7 @@ import pytest
 
 from recall.cli import main
 from recall.cli_commands import index_search
-from recall.cli_commands._shared import EXIT_ABSTAINED, EXIT_REFUSED, _print_result
+from recall.cli_commands._shared import EXIT_REFUSED, _print_result
 from recall.support import CalibrationCoverage, QuerySupport, answer_check
 from recall.trust_policy import TrustFailureCode, TrustRefusal
 from recall.types import (
@@ -171,10 +170,49 @@ class TestCliExitCodes:
 
     @pytest.mark.parametrize("extra", [(), ("--evidence",)])
     def test_an_abstention_exits_with_its_own_code(self, outcome, extra) -> None:
-        """red_proofs.toml#cli-search-exit-abstained"""
+        """red_proofs.toml#cli-search-exit-abstained and red_proofs.toml#cli-abstention-code-value"""
         dsn, holder = outcome
         holder["value"] = _result(abstained=True)
-        assert _search(dsn, *extra) == EXIT_ABSTAINED
+        assert _search(dsn, *extra) == 4
+
+    def test_snapshot_without_verified_notes_exits_four(self, outcome, tmp_path, capsys) -> None:
+        """red_proofs.toml#cli-snapshot-exit-matches-bundle"""
+        dsn, holder = outcome
+        holder["value"] = _result()
+        snapshot = tmp_path / "snapshot.sqlite"
+        sqlite3.connect(snapshot).close()
+
+        status = _search(dsn, "--sqlite-snapshot", str(snapshot))
+        bundle = json.loads(capsys.readouterr().out)["bundle"]
+        assert bundle["decision"] == "abstain"
+        assert bundle["reason_code"] == "no_verified_database_rules"
+        assert status == 4
+
+    def test_snapshot_unavailable_gate_preserves_degraded_status(
+        self, outcome, tmp_path, capsys, monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """red_proofs.toml#cli-snapshot-preserves-unavailable-gate"""
+        dsn, holder = outcome
+        monkeypatch.setenv("RECALL_TRUST_MODE", "development")
+        holder["value"] = replace(
+            _result(), hits=[_hit("unverified")], trust_state="degraded",
+            failure_code=TrustFailureCode.LINEAGE_MISMATCH.value,
+        )
+
+        status = _search(dsn, "--sqlite-snapshot", str(tmp_path / "unused.sqlite"))
+        output = capsys.readouterr().out
+        bundle = json.loads(output[output.index("\n{") + 1:])["bundle"]
+        assert bundle["items"] == []
+        assert bundle["trust_state"] == "degraded"
+        assert status == 0
+
+    def test_help_names_dependency_refusal_in_development(self, capsys) -> None:
+        """red_proofs.toml#cli-help-documents-development-refusal"""
+        with pytest.raises(SystemExit) as exc:
+            main(["search", "--help"])
+        assert exc.value.code == 0
+        help_text = " ".join(capsys.readouterr().out.split())
+        assert "5 for a trust refusal (including dependency failures in development mode)" in help_text
 
     @pytest.mark.parametrize("code", [TrustFailureCode.CALIBRATION_MISSING, TrustFailureCode.CALIBRATION_STALE])
     def test_a_trust_refusal_exits_with_its_own_code_and_names_it_first(self, outcome, capsys, code) -> None:
@@ -234,4 +272,17 @@ class TestMcp:
         served["result"] = replace(_result(), calibration_coverage=COVERED)
         searched = search_memory(_Store(), _Embedder(), "kafka lag threshold")
         assert searched.answer_check == "calibration_covered"
+        assert "UNCONFIRMED" not in searched.advice
+
+    def test_search_with_evidence_off_has_no_answer_check(self, served) -> None:
+        """red_proofs.toml#mcp-answer-check-requires-citations"""
+        from recall_mcp.service import search_memory
+
+        served["result"] = _result()
+        searched = search_memory(
+            _Store(), _Embedder(), "kafka lag threshold", env={"RECALL_SEARCH_EVIDENCE": "off"},
+        )
+        assert searched.hits[0].verdict == "ok"
+        assert searched.evidence is None
+        assert searched.answer_check == "not_applicable"
         assert "UNCONFIRMED" not in searched.advice

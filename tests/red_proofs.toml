@@ -3485,7 +3485,67 @@ id = "mcp-answer-check"
 label = "recall_search leaves answer_check at its default, so an unconfirmed answer reads not_applicable"
 target = "recall_mcp/retrieval.py"
 symbol = "search_memory"
-find = "answer_check=result.answer_check,"
-replace = ""
+find = "calibration_coverage=result.calibration_coverage,\n        answer_check=check,"
+replace = "calibration_coverage=result.calibration_coverage,"
 tests = ["tests/test_search_outcome.py::TestMcp::test_search_and_evidence_carry_the_check_and_say_so_in_advice"]
 recorded = "2026-12-03"
+
+[[proof]]
+id = "cli-snapshot-exit-matches-bundle"
+label = "snapshot search exits 0 when verification removed every retrieved note"
+target = "recall/cli_commands/index_search.py"
+symbol = "_cmd_search"
+find = "_exit_for(snapshot_abstained)"
+replace = "_exit_for(result.abstained)"
+tests = ["tests/test_search_outcome.py::TestCliExitCodes::test_snapshot_without_verified_notes_exits_four"]
+recorded = "2026-12-04"
+
+[[proof]]
+id = "mcp-answer-check-requires-citations"
+label = "raw ok hits make the answer check applicable even when the response cites nothing"
+target = "recall_mcp/retrieval.py"
+symbol = "search_memory"
+find = "evidence is not None and bool(evidence.citable),"
+replace = 'not result.abstained and any(hit.verdict == "ok" for hit in result.hits),'
+tests = ["tests/test_evidence_textual_compact.py::test_compact_search_without_citations_has_no_answer_check", "tests/test_search_outcome.py::TestMcp::test_search_with_evidence_off_has_no_answer_check"]
+recorded = "2026-12-04"
+
+[[proof]]
+id = "federated-answer-check-mixed-coverage"
+label = "federated search labels a mixed-fit answer covered using only the primary fit"
+target = "recall_mcp/federation_adapter.py"
+symbol = "prepare_federated_execution"
+find = "calibration_coverage=coverage,"
+replace = ""
+tests = ["tests/test_federation_adapter.py::test_plan_adapter_binds_each_leg_and_returns_federation_diagnostics[active-expected_chunks0-True]"]
+recorded = "2026-12-04"
+
+[[proof]]
+id = "cli-abstention-code-value"
+label = "recall search reports abstention with the same exit code as an error"
+target = "recall/cli_commands/index_search.py"
+symbol = "_exit_for"
+find = "raise SystemExit(EXIT_ABSTAINED)"
+replace = "raise SystemExit(1)"
+tests = ["tests/test_search_outcome.py::TestCliExitCodes::test_an_abstention_exits_with_its_own_code[extra0]", "tests/test_search_outcome.py::TestCliExitCodes::test_an_abstention_exits_with_its_own_code[extra1]"]
+recorded = "2026-12-04"
+
+[[proof]]
+id = "cli-snapshot-preserves-unavailable-gate"
+label = "snapshot search reports an unavailable development trust gate as an abstention"
+target = "recall/cli_commands/index_search.py"
+symbol = "_print_evidence"
+find = 'return result.abstained or (initial_decision == "answer" and bundle.decision == "abstain")'
+replace = 'return bundle.decision == "abstain"'
+tests = ["tests/test_search_outcome.py::TestCliExitCodes::test_snapshot_unavailable_gate_preserves_degraded_status"]
+recorded = "2026-12-04"
+
+[[proof]]
+id = "cli-help-documents-development-refusal"
+label = "search help reserves exit 5 for strict trust refusal"
+target = "recall/cli_commands/index_search.py"
+symbol = "register"
+find = "5 for a trust refusal (including dependency failures in development mode)"
+replace = "5 when strict trust refused"
+tests = ["tests/test_search_outcome.py::TestCliExitCodes::test_help_names_dependency_refusal_in_development"]
+recorded = "2026-12-04"

@@ -259,10 +259,9 @@ def _print_result(result: TrustedResult) -> None:
 
         print("  " + terminal_safe(describe(coverage.report)))
     if unconfirmed:
-        print("  answer check: unconfirmed: this calibration does not reject questions near the "
-              "corpus that it cannot answer, so an ok? hit may be about a neighbouring topic; "
-              "read it before relying on it. RECALL_ANSWERABILITY_JUDGE=1 checks each answer "
-              "(it sends the top hits to OpenRouter)")
+        print("  answer check: unconfirmed. An ok? hit may be about a neighbouring topic. "
+              "Read it before relying on it. The optional RECALL_ANSWERABILITY_JUDGE=1 check "
+              "requires OPENROUTER_API_KEY and sends the query and passage text to OpenRouter.")
     if result.reason:
         print(f"  reason: {result.reason}")
     for h in result.hits:

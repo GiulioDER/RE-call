@@ -100,25 +100,25 @@ class CalibrationCoverage:
     report: dict[str, Any] | None = field(default=None, hash=False)
 
 
-#: Whether anything established that the `ok` hits STATE the answer, not merely sit near it.
-#: `unconfirmed`: the served calibration does not reject in-vocabulary near-misses (its coverage is
-#: provisional, unmeasured or unavailable) and no judge said `stated`, so an `ok` hit may be about a
-#: neighbouring topic. `judge_stated`: the answerability judge said the cited evidence states it.
+#: Advisory answerability signal for the citable passages.
+#: `unconfirmed`: in-vocabulary near-miss coverage is provisional or unavailable and no judge
+#: said `stated`. An `ok` hit may be about a neighbouring topic.
+#: `judge_stated`: the answerability judge said the cited evidence states the answer.
 #: `calibration_covered`: the fit rejected at least `PROVISIONAL_BAR` of its in-vocabulary probes.
 #: `not_applicable`: nothing is citable, so there is no answer to check.
 AnswerCheck = Literal["unconfirmed", "judge_stated", "calibration_covered", "not_applicable"]
 
 UNCONFIRMED_ADVICE = (
-    " UNCONFIRMED: this memory's calibration cannot tell a question it answers from a nearby one "
-    "it does not (calibration_coverage), so an ok hit may be about a neighbouring topic. Read the "
-    "cited passages: if none states the answer, say you don't know."
+    " UNCONFIRMED: the cited passages have no positive judge verdict or qualifying near-miss "
+    "coverage. An ok hit may be about a neighbouring topic. Read the cited passages and say you "
+    "don't know if none states the answer."
 )
 
 
 def answer_check(
     has_answer: bool, query_support: QuerySupport, coverage: CalibrationCoverage,
 ) -> AnswerCheck:
-    """Classify a result's answer as checked or not; a description, never a gate.
+    """Report the advisory answerability signal for a result's citable passages.
 
     `has_answer` is whether anything is citable for the present state. A judge's `stated` wins
     over the calibration, because it judged this query's own evidence; any other judge status

@@ -29,6 +29,12 @@ _UNKNOWN_TERM_CHECK_DESCRIPTION = (
     "the backend or constrained scope cannot safely check vocabulary, not that a term "
     "was absent. This optional check does not replace calibration or trust state."
 )
+_ANSWER_CHECK_DESCRIPTION = (
+    "Advisory signal for the cited passages. judge_stated means the judge said the passages "
+    "state the answer. calibration_covered describes synthetic in-vocabulary probes. "
+    "unconfirmed means neither signal applies. not_applicable means there are no cited passages. "
+    "Establish support for each claim from the cited passages."
+)
 
 class SearchHit(BaseModel):
     revision: str | None = Field(default=None, description="SHA-256 of the indexed source representation, when known (Markdown normalizes BOM, NUL and newlines); a correction precondition, not a trust verdict.")
@@ -132,11 +138,7 @@ class SearchResult(BaseModel):
     )
     answer_check: AnswerCheck = Field(
         default="not_applicable",
-        description="Whether anything established that the citable hits STATE the answer: "
-        "unconfirmed (the calibration does not reject questions near the corpus that it cannot "
-        "answer, and no judge said stated: an ok hit may be about a neighbouring topic, so read "
-        "it before answering) | judge_stated | calibration_covered | not_applicable (nothing "
-        "citable). Additive: verdicts and citable hits are unchanged.",
+        description=_ANSWER_CHECK_DESCRIPTION,
     )
 
     query: str
@@ -342,11 +344,7 @@ class EvidenceResult(BaseModel):
     )
     answer_check: AnswerCheck = Field(
         default="not_applicable",
-        description="Whether anything established that the citable hits STATE the answer: "
-        "unconfirmed (the calibration does not reject questions near the corpus that it cannot "
-        "answer, and no judge said stated: an ok hit may be about a neighbouring topic, so read "
-        "it before answering) | judge_stated | calibration_covered | not_applicable (nothing "
-        "citable). Additive: verdicts and citable hits are unchanged.",
+        description=_ANSWER_CHECK_DESCRIPTION,
     )
 
     query: str

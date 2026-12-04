@@ -78,7 +78,7 @@ removal.
 | `recall index` | Index a folder of supported documents or code. For a Lite store, prints calibration and stated-facts results as they become available before building the atomic rescue artifact. |
 | `recall forget` | Permanently erase indexed sources; the right-to-erasure path. Facts whose only evidence they were are retracted, and the values the sources supplied are erased from the fact ledger and the evidence cards (rewritten in place under fresh ids); the replay receipts naming them are deleted. `--vacuum` also compacts a lite file. |
 | `recall withdraw` | Erase indexed sources that were a mistake, as `recall forget` does (fact values included), and give back what they superseded: their `supersedes:` claims become void and the chain is spliced; facts whose only evidence they were are withdrawn, which also undoes the supersessions those facts made. Previews by default, `--yes` to act; served on a lite DSN. |
-| `recall search` | Query an indexed corpus through the trust layer. Exit codes: 0 when a hit is citable (including an `UNCONFIRMED` answer); 4 when the search abstained; 5 when strict trust refused, with the failure code (such as `CALIBRATION_MISSING`) as the first line on stderr; 1 for any other error; 2 for a usage error. See [Search outcomes](#search-outcomes). |
+| `recall search` | Query an indexed corpus through the trust layer. Exit 0 for an answer or a development diagnostic without abstention. Exit 4 for abstention, 5 for a trust refusal, 1 for any other error, and 2 for a usage error. The refusal diagnostic starts with the failure code on stderr. See [Search outcomes](#search-outcomes). |
 | `recall scopes` | List the folders or facets a search can be filtered by, with their sizes. |
 | `recall reasoning` | Inspect projections (`projection`), proposals (`proposals`), queries (`query`), traces (`trace`), audits (`audit`), and opt-in reasoning without changing ordinary retrieval behavior. Query and trace accept `--graph-expansion auto|off|one-hop`; `auto` uses bounded global one-hop expansion for nonempty queries. |
 | `recall extract` | Extract structured truth claims from memo prose (`run`, `show`). Reads only; writes nothing. Off unless `RECALL_TRUTH_EXTRACTION=1`. |
@@ -658,36 +658,41 @@ these additive fields remain readable, defaulting to not checked support and unm
 
 ### Search outcomes
 
-One search has one of three outcomes, and every surface reports the same one:
+| Outcome | `recall search` exit | MCP `recall_search` | MCP `recall_evidence` |
+|---|---|---|---|
+| Answer | 0 | `abstained: false`, `decision_state: supported` | `decision: answer` |
+| Abstention | 4 | `abstained: true`, `decision_state` is `corpus_gap` or `no_supporting_evidence` | `decision: abstain` |
+| Trust refusal | 5 | Tool error with the failure code | Tool error with the failure code |
 
-| Outcome | `recall search` exit | MCP `recall_search` and `recall_evidence` |
-|---|---|---|
-| answer: at least one hit is citable | 0 | `abstained: false`, `decision_state: supported`, `decision: answer` |
-| abstention: the gate ran and nothing is citable | 4 | `abstained: true`, `decision_state` `corpus_gap` or `no_supporting_evidence`, `decision: abstain` |
-| strict trust refusal: no trustworthy decision was possible | 5, the failure code first on stderr | a tool error carrying the same failure code |
+The refusal diagnostic starts with its failure code on stderr. Other warnings can precede it.
+Dependency failures can cause a trust refusal in development mode too.
+CLI errors use exit 1 and usage errors use exit 2. `recall lite refresh` uses 3 for a busy store.
+`--evidence` prints a bundle alongside the listing. The exit code follows the listing.
+With `--sqlite-snapshot`, exit 4 also covers the case where verification removes every citable note.
+Development results are marked `DEGRADED`. When the gate cannot assess the query and development
+mode returns a diagnostic without abstaining, the CLI exits 0 even if the bundle is empty.
 
-Any other CLI error exits 1, and a usage error 2; `recall lite refresh` uses 3 for a busy store.
+MCP `recall_search` also reports `evidence.decision` when search evidence is enabled. That field
+describes the citation set. Compact packing can leave it empty even when retrieval found `ok` hits.
 
-An answer also carries `answer_check`, which says whether anything established that the citable
-hits state the answer rather than sit near it. The near-miss abstention this would need is not
-achievable with the current signals ([EVIDENCE.md](EVIDENCE.md)), so an answer is reported, never
-withheld, and its uncertainty is made visible:
+`answer_check` reports which answerability signal applies to the citable passages. The judge gives
+an opinion on this query, while calibration coverage summarizes synthetic probes. Callers must
+still establish support for each claim from the cited passages. See [EVIDENCE.md](EVIDENCE.md).
 
 | `answer_check` | Meaning |
 |---|---|
-| `unconfirmed` | the calibration's `report` has `provisional_in_vocabulary` true, or coverage is unmeasured or unavailable, and no judge said `stated`: an `ok` hit may be about a neighbouring topic |
+| `unconfirmed` | no judge said `stated`, and either there is no coverage report or the report has `provisional_in_vocabulary` true. An `ok` hit may be about a neighbouring topic |
 | `judge_stated` | the answerability judge said the cited passages state the answer |
 | `calibration_covered` | the fit rejected at least 90% of its in-vocabulary near-miss probes |
-| `not_applicable` | nothing is citable |
+| `not_applicable` | the response cites no passages, including with search evidence disabled |
 
 On `unconfirmed`, MCP `advice` gains a sentence telling the agent to read the cited passages and
 say it does not know if none states the answer, and the CLI listing prints the flag `UNCONFIRMED`,
 an `answer check:` line and each `ok` hit as `ok?`. Verdicts, `evidence.citable`, the bundle's
 items and the rendered prompt do not change, so a client that ignores the field reads the response
 as before; one that omitted it reads `not_applicable`. `recall search --evidence` adds the same
-`answer_check` to its JSON. The opt-in answerability judge (`RECALL_ANSWERABILITY_JUDGE=1`) is the
-one way to confirm a single answer; it sends the top hits to OpenRouter, so it is never on by
-default.
+`answer_check` to its JSON. The optional answerability judge requires `RECALL_ANSWERABILITY_JUDGE=1`
+and `OPENROUTER_API_KEY`. It sends the query and passage text to OpenRouter.
 
 ## Assistant memo corrections
 

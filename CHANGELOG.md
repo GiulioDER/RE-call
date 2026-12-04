@@ -13,10 +13,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version
 
 ### Added
 
-* Search and evidence responses carry `answer_check`. An answer is `unconfirmed` when the served
-  calibration does not reject questions near the corpus that it cannot answer (near-miss coverage
-  provisional, unmeasured or unavailable) and no judge said `stated`. A new user's certified store
-  answered "what is the Kafka consumer group lag alert threshold?" with an `ok` hit from the wrong
+* Search and evidence responses carry `answer_check`. An answer is `unconfirmed` when its
+  in-vocabulary near-miss coverage is provisional or unavailable and no judge said `stated`.
+  A new user's certified store answered "what is the Kafka consumer group lag alert threshold?"
+  with an `ok` hit from the wrong
   memo, and nothing said that answer was less sure than any other. The MCP `advice` now says so, and
   `recall search` prints `UNCONFIRMED` and each `ok` hit as `ok?`. Verdicts and citable hits are
   unchanged.
@@ -76,9 +76,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version
 
 ### Changed
 
-* `recall search` exits 4 when it abstains and 5 when strict trust refuses, with the failure code as
-  the first line on stderr; an answer still exits 0. An abstention used to exit 0 and a refusal 1,
-  the code of every other error, so a script could not tell either from an answer or a fault.
+* `recall search` exits 4 when it abstains and 5 when the trust gate refuses. The refusal diagnostic
+  starts with the failure code on stderr. Answers exit 0. Scripts can distinguish a refusal or
+  abstention from an answer or a fault.
 
 * The atomic rescue builds and erases through one module, `recall.rescue_build`, on both stores.
   A lite store and a PostgreSQL generation ran the same build steps in two copies, and a fix to
@@ -134,6 +134,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version
   when the tenant's rescue is off.
 
 ### Fixed
+
+* `recall search --sqlite-snapshot` exits 4 when verification removes every citable note.
+  MCP search reports `answer_check: not_applicable` when the response cites no passages, and uses
+  a coverage report only when the served candidates share it.
 
 * `write_sql_prompt` and `validate_sql_reply` (and the `recall_sql_plan` MCP tool) return
   `snapshot_changed` for a write committed to the SQLite snapshot since `plan_sql_prompt` even when
