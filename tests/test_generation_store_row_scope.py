@@ -132,15 +132,18 @@ CALLS: dict[str, Callable[[GenerationStore], object]] = {
     "top_cosine": lambda s: s.top_cosine(VEC),
 }
 
-#: `_query_dense` is overridden, but only to choose a path; both paths are base statements.
+#: Extra paths through the dense query and overridden public generation inventories.
 EXTRA_CALLS: dict[str, Callable[[GenerationStore], object]] = {
     "_query_dense[hnsw]": lambda s: s._query_dense(VEC, 5, "a.md"),
+    "directory_source_content_hashes": lambda s: s.directory_source_content_hashes(),
     "iter_chunks_with_times": lambda s: list(s.iter_chunks_with_times(10)),
+    "source_content_hashes": lambda s: s.source_content_hashes(),
 }
 
 #: Inherited methods that touch the chunk table and are NOT confined, each with why.
 EXEMPT: dict[str, str] = {
     "_dense_exact_fallback": "runs the statement its caller built; checked through _query_dense",
+    "_source_content_hashes": "uses legacy columns; GenerationStore overrides both public entry points",
     "_upsert_in": "a write; GenerationStore refuses every write before reaching it",
     "analyze": "ANALYZE is table maintenance, not a read of rows",
     "analyze_if_stale": "ANALYZE is table maintenance, not a read of rows",

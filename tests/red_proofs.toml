@@ -2525,15 +2525,14 @@ recorded = "2026-12-04"
 
 [[proof]]
 id = "image-root-scheme-unchecked"
-label = "image ingest accepts an object root it cannot write to"
+label = "image ingest drops the local-root and upload guidance for an unsupported object root"
 target = "recall/images.py"
 symbol = "remember_images"
-find = "    if scheme != \"file\":\n"
-replace = "    if False:\n"
+find = 'f"RE-call writes originals only to a file:// object root; upload to {scheme}:// "'
+replace = 'f"RE-call cannot use an object root with scheme {scheme}; "'
 tests = [
     "tests/test_image_memory.py::test_an_object_root_that_is_not_a_local_directory_is_refused",
 ]
-expect = "did-not-raise"
 recorded = "2026-12-04"
 
 [[proof]]

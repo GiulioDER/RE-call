@@ -145,7 +145,7 @@ def test_an_object_root_that_is_not_a_local_directory_is_refused(
     store = _Store()
     memory = ImageMemory(payload=_png(), media_type="image/png", source="a.png")
 
-    with pytest.raises(MediaValidationError, match="file://"):
+    with pytest.raises(MediaValidationError, match="writes originals only to a file:// object root; upload to s3://"):
         remember_images(store, _Embedder(), [memory], object_root="s3://bucket/media")
 
     assert attempted == [] and store.writes == []
