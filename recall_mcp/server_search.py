@@ -20,7 +20,8 @@ from mcp.types import ToolAnnotations
 
 from recall.embeddings import Embedder
 from recall.observability import METRICS
-from recall.images import IMAGE_RECORD_TYPE
+from recall.images import IMAGE_RECORD_TYPE, image_query
+from recall.multimodal import MultimodalError, MultimodalQuery
 from recall.retrieval_plan import RetrievalPlan, RetrievalPlanError, RetrievalPlanResolver
 from recall.federation import FederationConfig
 from recall.store import PgVectorStore
@@ -31,7 +32,11 @@ from recall_mcp.compat import serving_json as _serving_json
 from recall_mcp.lite_refresh import pending_supersessions, proposal_review_root
 from recall_mcp.models import EvidenceResult, SearchResult
 from recall_mcp.retrieval import evidence_memory, search_memory
-from recall_mcp.federation_adapter import federation_diagnostics, prepare_federated_execution
+from recall_mcp.federation_adapter import (
+    ImageQueryUnserved,
+    federation_diagnostics,
+    prepare_federated_execution,
+)
 from recall.profiles import RetrievalOverloaded
 from recall_mcp.stores import StoreRegistry
 from recall_mcp.translation import (
@@ -225,6 +230,7 @@ def _register_search_tools(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
         federation_config: Callable[[dict], FederationConfig],
         run: Callable[[Any, dict], _RetrievalResultT],
         render: Callable[[_RetrievalResultT, str, Any], str],
+        image: MultimodalQuery | None = None,
     ) -> str:
         """The body `recall_search` and `recall_evidence` share: authorise, plan, time, execute
         through federation, attach the plan, map a trust refusal, and render.
@@ -272,6 +278,7 @@ def _register_search_tools(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
                         multimodal_enabled=_runtime_settings_for(state).multimodal.enabled,
                         embedder_cache=state.get("federation_embedders"),
                         embedder_cache_lock=state.get("federation_embedder_lock"),
+                        image=image,
                     )
                     outcome = run(execution, state)
                     builder = state.get("rescue_builder")
@@ -309,6 +316,8 @@ def _register_search_tools(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
                 ) from exc
             except RetrievalOverloaded as exc:
                 raise _tool_error_for_overload(exc) from exc
+            except ImageQueryUnserved as exc:
+                raise ToolError(str(exc)) from exc
             if locale is None:
                 return _serving_json(result)
             return await _translation_to_thread(
@@ -343,6 +352,7 @@ def _register_search_tools(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
         include_related: bool = False,
         related_relation: str = "source",
         related_max_items: int = 3,
+        image: str | None = None,
     ) -> str:
         """Search the agent's OWN memory before acting, and get actionable guidance.
 
@@ -391,6 +401,11 @@ def _register_search_tools(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
                 source and ordinal relations also limit candidates. A server running with
                 `RECALL_JIRA_LINK_FOLLOW=on` also appends up to four native Jira destinations
                 to `related_items`, whatever `include_related` and this limit say.
+            image: optional image to search with, as a base64 data URL of a JPEG, PNG or WebP
+                (`data:image/png;base64,...`). Tenants that hold images embed it together with
+                `query`; the other tenants and the keyword search use `query` alone. A search
+                that reaches no tenant holding images is refused rather than answered from the
+                text alone.
 
         Returns:
             JSON with abstention, calibration status and ID, tenant/generation/pipeline/corpus/
@@ -405,6 +420,13 @@ def _register_search_tools(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
                 latency budget. Retryable and free: nothing was embedded and no state changed.
                 Carries `reason` (`queue_full` | `budget_exhausted`) and `retry_after_seconds`.
         """
+        asked_with: MultimodalQuery | None = None
+        if image is not None:
+            try:
+                asked_with = await _to_thread(lambda: image_query(image))
+            except MultimodalError as exc:
+                raise ToolError(f"image: {exc}") from exc
+
         def run(execution: Any, state: dict) -> SearchResult:
             return search_memory(
                 store=execution.store,
@@ -437,6 +459,7 @@ def _register_search_tools(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
             federation_config=_federation_config_for,
             run=run,
             render=render_search_response,
+            image=asked_with,
         )
 
     @mcp.tool(

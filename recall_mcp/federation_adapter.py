@@ -15,6 +15,8 @@ from recall.federation import (
     FederationResult,
     federate,
 )
+from recall.images import ImageQueryEmbedder
+from recall.multimodal import MultimodalQuery, VoyageMultimodalEmbedder
 from recall.retrieval_plan import (
     DEFAULT_RETRIEVAL_ROUTE_ID,
     RetrievalPlan,
@@ -31,6 +33,10 @@ from recall_mcp.stores import StoreRegistry
 
 
 RetrieveTrusted = Callable[..., _Retrieval]
+
+
+class ImageQueryUnserved(RetrievalPlanError):
+    """A search asked with an image, and no tenant it serves from can embed one."""
 
 
 @dataclass
@@ -85,6 +91,23 @@ def _identity_for(tenant: str, identity: TenantIdentity | None) -> _ResolvedIden
     )
 
 
+def _asking_with(embedders: Mapping[str, Embedder], served: frozenset[str], image: MultimodalQuery | None) -> dict[str, Embedder]:
+    """Each leg's embedder, with the image a search asks with given to every multimodal one.
+
+    An image no served leg can embed is refused rather than dropped: the search would otherwise
+    answer the query's text alone as though it had looked at the image.
+    """
+    if image is None:
+        return dict(embedders)
+    asking = {
+        tenant: ImageQueryEmbedder(embedder, image) if isinstance(embedder, VoyageMultimodalEmbedder) else embedder
+        for tenant, embedder in embedders.items()
+    }
+    if not any(isinstance(asking[tenant], ImageQueryEmbedder) for tenant in served):
+        raise ImageQueryUnserved("an image query needs a served tenant that embeds images; this search has none")
+    return asking
+
+
 def prepare_federated_execution(
     plan: RetrievalPlan,
     *,
@@ -98,18 +121,22 @@ def prepare_federated_execution(
     embedder_cache_lock: Lock | None = None,
     make_embedder_fn: Callable[..., Embedder] | None = None,
     retrieve_trusted_fn: RetrieveTrusted = _retrieve_trusted,
+    image: MultimodalQuery | None = None,
 ) -> FederationExecution:
     """Bind a validated route plan to isolated stores and profile specific embedders.
 
     The compatibility route remains the existing single tenant path. Configured specialist routes
     require complete generation, profile, calibration, and trust identities before a request can
     execute. This prevents a plan from becoming an implicit cross tenant fallback when one leg is
-    not independently servable.
+    not independently servable. ``image``, when a search asks with one, goes to every leg whose
+    embedder is multimodal, and is refused when no served leg has one.
     """
 
     empty: dict[str, object] = {}
     if config.mode == "off" or plan.route_id == DEFAULT_RETRIEVAL_ROUTE_ID:
-        return FederationExecution(current_store, current_embedder, None, empty)
+        only = frozenset({plan.primary_tenant})
+        current = _asking_with({plan.primary_tenant: current_embedder}, only, image)[plan.primary_tenant]
+        return FederationExecution(current_store, current, None, empty)
     if registry is None:
         raise RetrievalPlanError("configured federation requires an authenticated store registry")
     if len(plan.selected_legs) > config.max_legs:
@@ -146,6 +173,8 @@ def prepare_federated_execution(
         embedders[leg.tenant] = embedder
 
     primary_tenant = plan.primary_tenant
+    served = frozenset(plan.selected_tenants) if config.mode == "active" else frozenset({primary_tenant})
+    embedders = _asking_with(embedders, served, image)
     primary_store = stores[primary_tenant]
     primary_embedder = embedders[primary_tenant]
     if len(plan.selected_legs) == 1:

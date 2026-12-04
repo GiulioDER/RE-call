@@ -2033,6 +2033,82 @@ tests = [
 recorded = "2026-12-04"
 
 [[proof]]
+id = "image-query-admission-not-strict"
+label = "an image query whose bytes do not decode is sent to the provider"
+target = "recall/images.py"
+symbol = "image_query"
+find = "fit_voyage_image(data_url, strict=True)"
+replace = "fit_voyage_image(data_url, strict=False)"
+tests = [
+    "tests/test_image_query.py::test_recall_search_refuses_an_image_it_cannot_read[unreadable-png]",
+]
+expect = "did-not-raise"
+recorded = "2026-12-04"
+
+[[proof]]
+id = "image-query-image-dropped"
+label = "an image query reaches the provider as its text alone"
+target = "recall/images.py"
+symbol = "ImageQueryEmbedder.embed_query"
+find = "return self._inner.embed_query(replace(self._image, text=text or None))"
+replace = "return self._inner.embed_query(text)"
+tests = [
+    "tests/test_image_query.py::test_an_image_query_is_embedded_with_its_text_on_the_image_leg_only",
+]
+recorded = "2026-12-04"
+
+[[proof]]
+id = "image-query-not-forwarded"
+label = "recall_search drops the image before the legs are bound"
+target = "recall_mcp/server_search.py"
+symbol = "_register_search_tools"
+find = "                        image=image,\n"
+replace = ""
+tests = [
+    "tests/test_image_query.py::test_recall_search_hands_the_image_it_was_asked_with_to_the_execution",
+]
+recorded = "2026-12-04"
+
+[[proof]]
+id = "image-query-refusal-unreported"
+label = "the unserved image refusal leaves the tool as a bare error"
+target = "recall_mcp/server_search.py"
+symbol = "_register_search_tools"
+find = "            except ImageQueryUnserved as exc:\n                raise ToolError(str(exc)) from exc\n"
+replace = ""
+tests = [
+    "tests/test_image_query.py::test_recall_search_reports_an_image_no_served_tenant_can_embed",
+]
+recorded = "2026-12-04"
+
+[[proof]]
+id = "image-query-shadow-leg-counts"
+label = "an image leg that is only shadowed counts as serving the image"
+target = "recall_mcp/federation_adapter.py"
+symbol = "prepare_federated_execution"
+find = "    served = frozenset(plan.selected_tenants) if config.mode == \"active\" else frozenset({primary_tenant})\n"
+replace = "    served = frozenset(plan.selected_tenants)\n"
+tests = [
+    "tests/test_image_query.py::test_an_image_query_whose_image_leg_is_only_shadowed_is_refused",
+]
+expect = "did-not-raise"
+recorded = "2026-12-04"
+
+[[proof]]
+id = "image-query-unserved-answered"
+label = "a search no served tenant can embed an image for answers from text alone"
+target = "recall_mcp/federation_adapter.py"
+symbol = "_asking_with"
+find = "        raise ImageQueryUnserved("
+replace = "        ImageQueryUnserved("
+tests = [
+    "tests/test_image_query.py::test_an_image_query_whose_image_leg_is_only_shadowed_is_refused",
+    "tests/test_image_query.py::test_an_image_query_on_a_text_only_search_is_refused",
+]
+expect = "did-not-raise"
+recorded = "2026-12-04"
+
+[[proof]]
 id = "image-reference-budget-not-charged"
 label = "delivered originals are not charged to the response byte budget"
 target = "recall_mcp/retrieval.py"

@@ -4,14 +4,14 @@ Images in memory: bounded provenance and the isolated Voyage multimodal tenant.
 
 ## Reach it
 
-`recall image add` writes image memories (needs `RECALL_MULTIMODAL_ENABLED=1` and PostgreSQL); search over the tenant calls `recall.multimodal`.
+`recall image add` writes image memories (needs `RECALL_MULTIMODAL_ENABLED=1` and PostgreSQL); `recall_search` reaches the tenant when it holds images, serves each image hit with the reference to its original, and accepts an `image` to search with.
 
 ## Drive it
 
 Run from the checkout root; the block exits 0 when the feature works.
 
 ```verify
-python -m pytest -q tests/test_multimodal_image_measurements.py tests/test_multimodal_request_bound.py tests/test_image_memory.py
+python -m pytest -q tests/test_multimodal_image_measurements.py tests/test_multimodal_request_bound.py tests/test_image_memory.py tests/test_image_tenant_routing.py tests/test_image_delivery.py tests/test_image_query.py
 ```
 
 ## Evidence

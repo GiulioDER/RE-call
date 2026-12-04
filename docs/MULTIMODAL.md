@@ -60,6 +60,32 @@ embedded alone. RE-call builds no captions and runs no OCR of its own. Adding th
 again replaces its row, as `recall index` replaces a file's. Ingest needs PostgreSQL: a lite store
 refuses it.
 
+## Searching image memories
+
+On an authenticated multi tenant server, `recall_search` reaches the image tenant when that tenant
+holds an image row, whatever words the question uses. The tenant joins as a second leg only when
+all of these hold, and otherwise the search runs as it would without images:
+
+- the feature is enabled and the request's `modality` is not `text`;
+- the tenant is on the server's allowlist, and the caller holds `recall:federate` and, when its
+  token binds tenants, is bound to it;
+- the tenant's calibration is certified, so the joined plan validates.
+
+Its hits are fused with the text hits by reciprocal rank fusion (k = 60 by default), and they are served only
+when `RECALL_FEDERATION_MODE=active`: the served list is the primary leg's hits plus
+`RECALL_FEDERATION_RESCUE_SLOTS` (default 1) from the other legs. `recall_evidence` never
+federates, so its bundle holds no image hits, and a single tenant stdio server never adds one.
+
+A served image hit carries `image`: the `object_uri`, `content_digest`, `media_type` and
+`byte_size` of its original, beside its text. The reference is given only for a row of a tenant
+this search read, and only while the originals given so far fit the 30 MiB response budget; past
+it, or for a row of another tenant, the hit goes out as text alone.
+
+`recall_search` also accepts `image`, a base64 data URL of a JPEG, PNG or WebP, to search with.
+It is admitted as an ingested image is, and the tenants that hold images embed it together with
+the query text; other tenants and the keyword legs use the text alone. A search with an image
+that reaches no served tenant holding images is refused, never answered from the text alone.
+
 ## Activation
 
 The feature is off unless all of the following are explicit:
