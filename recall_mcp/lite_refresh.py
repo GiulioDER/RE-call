@@ -24,6 +24,7 @@ seeing one change cause one refresh. `RECALL_LITE_AUTO_REFRESH=0` turns both tri
 from __future__ import annotations
 
 import logging
+import sqlite3
 import math
 import threading
 import time
@@ -35,7 +36,16 @@ from recall.calibration_v2 import CalibrationStatus
 from recall.index_budget import IndexBudget, budget_from_env
 from recall.lite import LiteStore
 from recall.lite.atomic import artifact_in_force, configured_root
-from recall.lite.refresh import Outcome, Snapshot, client_reason, embedder_refusal, read_state, refresh, snapshot
+from recall.lite.refresh import (
+    Outcome,
+    Snapshot,
+    client_reason,
+    embedder_refusal,
+    proposal_upgrade_ready,
+    read_state,
+    refresh,
+    snapshot,
+)
 
 if TYPE_CHECKING:
     from recall.embeddings import Embedder
@@ -86,6 +96,36 @@ def _seconds(env: Mapping[str, str], name: str, default: float) -> float:
         _log.warning("%s=%r is not a finite number of seconds; using %s", name, raw, default)
         return default
     return min(max(0.0, value), threading.TIMEOUT_MAX)
+
+
+def proposal_review_root(store: object, env: Mapping[str, str], policy: object) -> Path | None:
+    """The local queue is available only for the ordinary Lite filesystem review surface."""
+    from recall.supersession_proposals import proposals_enabled
+
+    root = env.get("RECALL_INDEX_ROOT", "").strip()
+    if not isinstance(store, LiteStore) or policy is not None or not root:
+        return None
+    try:
+        return Path(root).resolve() if proposals_enabled(env) else None
+    except (OSError, ValueError) as exc:
+        _log.warning("local supersession review refused: %s", exc)
+        return None
+
+
+def pending_supersessions(store: object, env: Mapping[str, str], policy: object) -> list[dict[str, str]]:
+    """Project currently indexed local proposals independently of automatic refresh."""
+    from recall.supersession_proposals import pending
+
+    if not isinstance(store, LiteStore):
+        return []
+    root = proposal_review_root(store, env, policy)
+    if root is None:
+        return []
+    try:
+        return [proposal.to_dict() for proposal in pending(root, store=store)]
+    except (OSError, sqlite3.Error) as exc:
+        _log.warning("pending supersession proposals unreadable: %s", exc)
+        return []
 
 
 class LiteAutoRefresher:
@@ -189,9 +229,11 @@ class LiteAutoRefresher:
                 # The memory changed without its folder (a forget, or a person's `recall index`)
                 # and no artifact was built for it, so every unscoped search refuses until a
                 # refresh builds one. While that refresh is failing, its failure is kept.
-                stale = refusal is None and self._rescue_stale()
+                needs_refresh = refusal is None and (
+                    self._rescue_stale() or proposal_upgrade_ready(read_state(self._store.path))
+                )
                 with self._lock:
-                    if not stale:
+                    if not needs_refresh:
                         self._failure = refusal
                         return
                     if now < self._retry_at:
@@ -236,29 +278,16 @@ class LiteAutoRefresher:
 
     def _refreshed_elsewhere(self, fingerprint: str) -> bool:
         """Did another refresher (a person's CLI run) bring this failing snapshot current? Then adopt it."""
-        last = read_state(self._store.path).get("last_success") or {}
+        state = read_state(self._store.path)
+        if proposal_upgrade_ready(state):
+            return False
+        last = state.get("last_success") or {}
         if last.get("fingerprint") != fingerprint or last.get("stated") is None:
             return False
         with self._lock:
             self._refreshed, self._failed, self._failure, self._backoff_s = fingerprint, None, None, 0.0
             self._retry_at = -math.inf  # see `_run`'s success
         return True
-
-    def pending_supersessions(self) -> list[dict[str, str]]:
-        """The write-time supersession proposals waiting for the person, for a retrieval to carry.
-
-        Read from the review queue beside the memo folder. A search must not fail on a queue it
-        cannot read, and an answer without the list only delays the proposal to the next one.
-        """
-        from recall.supersession_proposals import pending, proposals_enabled
-
-        try:
-            if not proposals_enabled(self._env):
-                return []
-            return [proposal.to_dict() for proposal in pending(self._roots[0])]
-        except Exception as exc:  # BROAD-CATCH: fail-open  # logged; the next search lists them again
-            _log.warning("pending supersession proposals unreadable: %s", exc)
-            return []
 
     def warning(self) -> str | None:
         """What a retrieval should tell the agent while refreshing fails, or None."""

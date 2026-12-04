@@ -13,18 +13,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version
 
 ### Added
 
-* Write-time supersession proposals on a lite store, on by default. Supersession hides a fact a
-  later memo changed only when the newer memo declares `supersedes:`, and writers rarely declare it.
-  Now the refresh that indexes a memo new to the store proposes the one older memo it most likely
-  replaces (the same single-valued fact key in `recall_graph`, else the closest memo sharing its
-  subject words) and queues the claim with one verbatim line of each memo; nothing is written until
-  the person decides. The claim reaches the person through `recall lite refresh`, the new
-  `pending_supersessions` field of `recall_search` and `recall_evidence`, and the prompt hook.
-  The new lite-only tool `recall_decide_supersession` asks the person in the client's dialog (MCP
-  elicitation), so the agent never supplies the decision, and `recall lite review list`,
-  `accept <claim>` and `reject <claim>` decide it at a terminal. Accept writes `supersedes:` into the
-  newer memo through the dashboard's review chain; reject is recorded and never proposed again.
-  `RECALL_SUPERSESSION_PROPOSALS=off` turns it off. The subject rule's precision is not measured.
+* Write-time supersession proposals are on by default for local Lite stores without a source
+  policy. A refresh suggests an older memo with the same single-valued fact key or a matching
+  subject among the eight closest eligible older memos. Automatic queue rows keep excerpt
+  fingerprints, with review evidence recovered from current memos. A person reviews and accepts or
+  rejects the claim through `recall_decide_supersession`, the dashboard, or `recall lite review`.
+  An MCP decision applies to the versions shown in the dialog. `RECALL_SUPERSESSION_PROPOSALS=off`
+  disables proposal generation and display.
 
 * An optional repair-rule shadow observer finds explicit rules in trusted candidates
   before evidence packing and records source offsets for one configured tenant.
@@ -145,6 +140,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version
   when the tenant's rescue is off.
 
 ### Fixed
+
+* Lite supersession review follows the effective source and store settings across refresh,
+  retrieval and review. Approval checks both reviewed memo versions, and automatic proposal
+  diagnostics keep counts without retaining the excerpts. A legacy queue remains scheduled for
+  migration while its volume is unavailable. Automatic refresh picks it up when the queue returns.
+  Preparing a decision and closing its queue entry
+  leave the Lite writer lane available to refresh and erasure.
 
 * Live benchmarks preserve index paths with spaces. Query construction refuses to resume a
   checkpoint from a different SSH destination or a checkpoint without a destination binding.

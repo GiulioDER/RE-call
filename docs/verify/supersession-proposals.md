@@ -4,7 +4,7 @@ A lite refresh that indexes a new memo proposes the older memo it most likely re
 
 ## Reach it
 
-Write a memo into a lite store's memo folder and let it be refreshed (the MCP server before a search, or `recall lite refresh`). The proposal appears in the refresh report, in `pending_supersessions` of the next `recall_search` or `recall_evidence` answer, and in the prompt hook's context. An agent calls `recall_decide_supersession` with the claim, and the person answers in the client's dialog; a person at a terminal runs `recall lite review list`, `accept <claim>` or `reject <claim>`. See `docs/API.md` and `docs/LITE.md`.
+Write a memo into a lite store's memo folder and let it be refreshed (the MCP server before a search, or `recall lite refresh`). Look for the proposal in the refresh report, a claim reference or a terminal review hint in the prompt hook's context, or `pending_supersessions` in the next `recall_search` or `recall_evidence` reply. A successful reply carries the field in its result. When retrieval is refused, look for it in the `trust_refusal` error payload. Retrieval remains refused. The prompt hook checks claim references against a configured local Lite store. It can show a terminal review hint when it cannot check the current evidence. The proposal asks the person to review evidence from both memos. Run this recipe on a local Lite store without a source policy. An agent calls `recall_decide_supersession` with the claim, and the person answers in the client's dialog. A person at a terminal runs `recall lite review list`, `accept <claim>` or `reject <claim>`. See `docs/API.md` and `docs/LITE.md`.
 
 ## Drive it
 

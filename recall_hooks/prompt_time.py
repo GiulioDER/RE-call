@@ -709,42 +709,57 @@ def render(
     return "\n".join(lines)
 
 
-#: `recall.supersession_proposals.CLIENT`, spelled here because importing that module loads about
-#: 400 modules, which this hook pays on every prompt; `tests/test_supersession_proposals.py` pins
-#: the two together.
+#: The stand-alone probe avoids importing RE-call when this root has no queued proposals.
 PROPOSAL_CLIENT = "write-time proposal"
 PROPOSALS_LISTED = 3
+PROPOSAL_PREVIEW_ROWS = 16
+PROPOSAL_REVIEW_HINT = "To check supersession claims, ask the person to run recall lite review list for this store."
 
 
-def pending_proposals(store: Path) -> str:
-    """The write-time supersession proposals waiting in the memo folder's review queue, as text.
-
-    Read-only, from `<store>/.recall/reports.sqlite3`, with no RE-call import: a refresh queued
-    them, and the agent shows them to the person and calls `recall_decide_supersession`. Empty
-    when the queue is absent, holds none, or `RECALL_SUPERSESSION_PROPOSALS` reads false.
-    """
+def pending_proposals(store: Path, env: dict[str, str] | None = None) -> str:
+    """Claim references for local review. The review route resolves current evidence."""
     import sqlite3
     from contextlib import closing
 
-    if os.environ.get("RECALL_SUPERSESSION_PROPOSALS", "").strip().lower() in {"0", "false", "no", "off"}:
+    settings_env = os.environ if env is None else env
+    flag = settings_env.get("RECALL_SUPERSESSION_PROPOSALS", "").strip().lower()
+    if flag not in {"", "1", "true", "yes", "on"} or settings_env.get("RECALL_SOURCE_POLICY_FILE", "").strip():
         return ""
     queue = store / ".recall" / "reports.sqlite3"
-    if not queue.is_file():
+    try:
+        if not queue.is_file():
+            return ""
+        with closing(sqlite3.connect(f"{queue.as_uri()}?mode=ro", uri=True, timeout=0)) as conn:
+            rows = conn.execute(
+                "SELECT claim_key FROM stale_reports "
+                "WHERE status = 'pending' AND client = ? ORDER BY first_reported_at LIMIT ?",
+                (PROPOSAL_CLIENT, PROPOSAL_PREVIEW_ROWS + 1),
+            ).fetchall()
+    except (OSError, sqlite3.Error):
         return ""
-    with closing(sqlite3.connect(f"{queue.as_uri()}?mode=ro", uri=True)) as conn:
-        rows = conn.execute(
-            "SELECT claim_key, stale_source, replacing_source, stale_quote, current_quote FROM stale_reports "
-            "WHERE status = 'pending' AND client = ? ORDER BY first_reported_at LIMIT ?",
-            (PROPOSAL_CLIENT, PROPOSALS_LISTED),
-        ).fetchall()
     if not rows:
         return ""
+    try:
+        from recall.lite import is_lite_dsn, lite_dsn_path
+        from recall.supersession_proposals import pending
+    except ImportError:
+        return PROPOSAL_REVIEW_HINT
+    dsn = settings_env.get("RECALL_SERVING_DSN") or settings_env.get("RECALL_DSN")
+    if dsn is None or not is_lite_dsn(dsn):
+        return PROPOSAL_REVIEW_HINT
+    try:
+        db = lite_dsn_path(dsn)
+        with closing(sqlite3.connect(db.as_uri() + "?mode=ro", uri=True, timeout=0.0)) as indexed:
+            proposals = pending(store, PROPOSALS_LISTED, store=indexed, candidate_limit=PROPOSAL_PREVIEW_ROWS)
+    except (sqlite3.Error, OSError, ValueError):
+        return PROPOSAL_REVIEW_HINT
+    if not proposals:
+        return PROPOSAL_REVIEW_HINT if len(rows) > PROPOSAL_PREVIEW_ROWS else ""
     lines = [
-        "RE-call proposes that a newer memo replaces an older one. Show the person both lines and "
-        "call `recall_decide_supersession` with the claim: the person decides in a dialog, never you."
+        "RE-call has supersession claims waiting for review. Call recall_decide_supersession "
+        "with the claim if available, or ask the person to run recall lite review list for this store."
     ]
-    for claim, stale, replacing, old, new in rows:
-        lines.append(f"- {claim}: {replacing} may replace {stale}\n  older: {old}\n  newer: {new}")
+    lines.extend(json.dumps(proposal.claim) for proposal in proposals)
     return "\n".join(lines)
 
 
@@ -783,7 +798,11 @@ def user_prompt_submit(payload: dict[str, Any]) -> int:
             # exactly as it would without this hook.
             return 0
         hits = rank(load_memos(store), prompt, options["k"])
-        proposals = pending_proposals(store)
+        extra = config.get("server_env") if override else None
+        queue_env = {**os.environ, **extra} if isinstance(extra, dict) and all(
+            isinstance(value, str) for value in extra.values()
+        ) else None
+        proposals = pending_proposals(store, queue_env)
         if not hits and not proposals:
             return 0
         # `ensure_ascii` left at its default on purpose; see the module docstring's third property.

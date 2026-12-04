@@ -33,7 +33,7 @@ from recall_mcp.auth import SCOPE_FORGET, SCOPE_READ, SCOPE_WRITE, authorize
 from recall_mcp.provenance import current_facts_memory
 from recall_mcp.threads import _to_thread
 from recall_mcp.tool_surface import ToolRegistrar
-from recall_mcp.server_common import _ToolDeps, _parse_as_of
+from recall_mcp.server_common import _ToolDeps, _parse_as_of, _runtime_env_for
 
 
 class _HeldTools:
@@ -156,6 +156,7 @@ def _register_assistant_tools(mcp: ToolRegistrar, deps: _ToolDeps, held: _HeldTo
                     access_context=_access_context(state, store),
                     read_facts=_caller_may_read(state),
                     settle=settle,
+                    proposal_env=_runtime_env_for(state),
                     **_policy(state, store),
                 )
             )

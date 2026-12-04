@@ -9,7 +9,7 @@ design violation.
 
 Packages: `recall`, `recall_mcp`, `recall_agent`, `recall_hooks`, `recall_interop`, `recall_consistency`
 Modules: 407
-Cross package edges: 500
+Cross package edges: 502
 
 ## Highest fan in modules
 
@@ -28,13 +28,13 @@ Cross package edges: 500
 | 233 | `recall.cli_commands.lite_cmd` |
 | 233 | `recall.dashboard.server` |
 | 233 | `recall.doctor` |
+| 231 | `recall_mcp.server_reasoning` |
 | 230 | `recall.dashboard.config` |
 | 230 | `recall.wizard.llm` |
 | 230 | `recall.wizard.projects` |
 | 230 | `recall_hooks.__main__` |
 | 230 | `recall_hooks.codex` |
 | 230 | `recall_mcp.server_ingest` |
-| 230 | `recall_mcp.server_reasoning` |
 | 229 | `recall.claude_code` |
 | 229 | `recall.codex` |
 | 229 | `recall.lite.setup` |
@@ -66,7 +66,7 @@ Cross package edges: 500
 | 30 | `recall.cli_commands.index_search` |
 | 28 | `recall_mcp.retrieval` |
 | 28 | `recall_mcp.server` |
-| 26 | `recall_mcp.server_reasoning` |
+| 27 | `recall_mcp.server_reasoning` |
 | 25 | `recall_mcp.lifecycle` |
 | 23 | `recall.index` |
 | 23 | `recall.trust` |
@@ -80,9 +80,9 @@ Cross package edges: 500
 | 20 | `recall.lite.store` |
 | 19 | `recall.generation_store` |
 | 19 | `recall_mcp.provenance` |
+| 19 | `recall_mcp.server_search` |
 | 19 | `recall_mcp.settings` |
 | 18 | `recall_mcp.assistant` |
-| 18 | `recall_mcp.server_search` |
 | 17 | `recall.cli_commands.calibration_cmd` |
 | 17 | `recall.cli_commands.generation_cmd` |
 | 17 | `recall.compiled_graph.service` |
@@ -92,14 +92,14 @@ Cross package edges: 500
 | 17 | `recall_mcp.server_memory_admin` |
 | 16 | `recall.cli_commands.graph_cmd` |
 | 16 | `recall.cli_commands.provenance_cmd` |
+| 16 | `recall.supersession_proposals` |
 | 16 | `recall_mcp.desktop_ingest` |
 | 16 | `recall_mcp.server_caller_model` |
+| 15 | `recall.lite.refresh` |
 | 15 | `recall.setup` |
 | 15 | `recall_mcp.graph_first_api` |
 | 15 | `recall_mcp.query_construction_api` |
 | 15 | `recall_mcp.reasoning_diagnostics` |
-| 14 | `recall.calibration_v2` |
-| 14 | `recall.desktop.main` |
 
 ## Cross package edges
 
@@ -154,6 +154,8 @@ They are observations, not automatic failures.
 | `recall_hooks.memory_refresh` | `recall` |
 | `recall_hooks.memory_refresh` | `recall.atomic_write` |
 | `recall_hooks.memory_refresh` | `recall.memory_index` |
+| `recall_hooks.prompt_time` | `recall.lite` |
+| `recall_hooks.prompt_time` | `recall.supersession_proposals` |
 | `recall_interop.memory_benchmarks` | `recall.calibration` |
 | `recall_interop.memory_benchmarks` | `recall.embeddings` |
 | `recall_interop.memory_benchmarks` | `recall.eval._research_trust` |
@@ -652,7 +654,7 @@ They are observations, not automatic failures.
 | `recall.cli_commands.idempotency_cmd` | 2 | 42 |
 | `recall.cli_commands.index_search` | 30 | 199 |
 | `recall.cli_commands.lint_check` | 8 | 183 |
-| `recall.cli_commands.lite_cmd` | 11 | 233 |
+| `recall.cli_commands.lite_cmd` | 12 | 233 |
 | `recall.cli_commands.manifest_cmd` | 5 | 185 |
 | `recall.cli_commands.provenance_cmd` | 16 | 201 |
 | `recall.cli_commands.reasoning_cmd` | 11 | 205 |
@@ -802,7 +804,7 @@ They are observations, not automatic failures.
 | `recall.lite.inspect` | 3 | 177 |
 | `recall.lite.memo_requests` | 6 | 177 |
 | `recall.lite.receipts` | 3 | 177 |
-| `recall.lite.refresh` | 14 | 177 |
+| `recall.lite.refresh` | 15 | 177 |
 | `recall.lite.setup` | 8 | 229 |
 | `recall.lite.store` | 20 | 177 |
 | `recall.lite.upkeep` | 5 | 177 |
@@ -897,7 +899,7 @@ They are observations, not automatic failures.
 | `recall.supersession` | 3 | 21 |
 | `recall.supersession_arbiter` | 5 | 28 |
 | `recall.supersession_cues` | 0 | 0 |
-| `recall.supersession_proposals` | 10 | 177 |
+| `recall.supersession_proposals` | 16 | 177 |
 | `recall.supersession_records` | 1 | 22 |
 | `recall.support` | 1 | 1 |
 | `recall.timing` | 3 | 20 |
@@ -958,7 +960,7 @@ They are observations, not automatic failures.
 | `recall_hooks.hosted` | 4 | 229 |
 | `recall_hooks.mcp_cleanup` | 0 | 0 |
 | `recall_hooks.memory_refresh` | 4 | 229 |
-| `recall_hooks.prompt_time` | 2 | 229 |
+| `recall_hooks.prompt_time` | 4 | 229 |
 | `recall_hooks.relay` | 2 | 229 |
 | `recall_hooks.screening` | 0 | 0 |
 | `recall_hooks.write_time` | 2 | 229 |
@@ -1002,14 +1004,14 @@ They are observations, not automatic failures.
 | `recall_mcp.server_assistant` | 11 | 207 |
 | `recall_mcp.server_auth` | 5 | 195 |
 | `recall_mcp.server_calibration` | 6 | 216 |
-| `recall_mcp.server_caller_model` | 16 | 215 |
+| `recall_mcp.server_caller_model` | 16 | 216 |
 | `recall_mcp.server_common` | 11 | 204 |
 | `recall_mcp.server_facts` | 6 | 207 |
 | `recall_mcp.server_ingest` | 21 | 230 |
 | `recall_mcp.server_lifespan` | 34 | 216 |
 | `recall_mcp.server_memory_admin` | 17 | 207 |
-| `recall_mcp.server_reasoning` | 26 | 230 |
-| `recall_mcp.server_search` | 18 | 211 |
+| `recall_mcp.server_reasoning` | 27 | 231 |
+| `recall_mcp.server_search` | 19 | 212 |
 | `recall_mcp.service` | 59 | 221 |
 | `recall_mcp.settings` | 19 | 191 |
 | `recall_mcp.stale_reports_api` | 5 | 179 |

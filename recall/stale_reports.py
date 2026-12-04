@@ -33,7 +33,9 @@ from __future__ import annotations
 
 import hashlib
 import sqlite3
-from dataclasses import dataclass
+from collections.abc import Generator, Set
+from contextlib import closing
+from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path
 
@@ -50,6 +52,13 @@ MAX_QUOTE_CHARS = 1000
 #: person, not something an agent should be able to grow without limit.
 DEFAULT_MAX_PENDING = 500
 STATUSES = ("pending", "accepted", "rejected")
+PROPOSAL_CLIENT = "write-time proposal"
+_QUOTE_REF = "sha256:"
+_QUOTE_FORMAT_VERSION = 1
+_REPORT_COLUMNS = (
+    "claim_key, stale_source, replacing_source, stale_quote, current_quote, client, task, "
+    "first_reported_at, last_reported_at, report_count, status, reviewer_id, review_note, reviewed_at"
+)
 
 #: The `event_type` of an agent stale report in `recall_audit_events`.
 STALE_REPORT_EVENT = "stale_report"
@@ -92,6 +101,7 @@ class StaleReport:
     reviewer_id: str | None
     review_note: str | None
     reviewed_at: str | None
+    quotes_hashed: bool = False
 
 
 def default_queue_path(root: Path) -> Path:
@@ -116,6 +126,92 @@ def quote_fingerprint(quote: str) -> tuple[str, int]:
     wanted = normalise(quote)
     return hashlib.sha256(wanted.encode("utf-8")).hexdigest(), len(wanted)
 
+
+def _quote_reference(quote: str) -> str:
+    digest, length = quote_fingerprint(quote)
+    return f"{_QUOTE_REF}{digest}:{length}"
+
+
+def resolve_quote(text: str, reference: str, *, hashed: bool) -> str | None:
+    """Recover a proposal excerpt from the current memo, including pre-upgrade rows."""
+    if not hashed:
+        return reference if grounded(reference, text) else None
+    if not reference.startswith(_QUOTE_REF):
+        return None
+    digest, _, count = reference.removeprefix(_QUOTE_REF).partition(":")
+    if len(digest) != 64 or not count.isascii() or not count.isdecimal() or len(count) > 4:
+        return None
+    length = int(count)
+    if not MIN_QUOTE_CHARS <= length <= MAX_QUOTE_CHARS:
+        return None
+    for line in text.splitlines():
+        candidate = normalise(line)[:length]
+        if len(candidate) == length and quote_fingerprint(candidate)[0] == digest:
+            return candidate
+    return find_quote(text, digest, length)
+
+
+def resolve_proposal_report(root: Path, report: StaleReport) -> StaleReport | None:
+    """Recover excerpts for a local dashboard review from the two confined current files."""
+    try:
+        _, stale = resolve_memo(root, report.stale_source)
+        _, replacing = resolve_memo(root, report.replacing_source)
+        older = resolve_quote(stale.read_text(encoding="utf-8-sig"), report.stale_quote, hashed=report.quotes_hashed)
+        newer = resolve_quote(replacing.read_text(encoding="utf-8-sig"), report.current_quote, hashed=report.quotes_hashed)
+    except (OSError, UnicodeError, StaleReportRefused):
+        return None
+    if older is None or newer is None:
+        return None
+    return replace(report, stale_quote=older, current_quote=newer, quotes_hashed=False)
+
+
+def pending_proposal_reports(
+    path: Path, *, claim: str | None = None, limit: int = DEFAULT_MAX_PENDING,
+) -> Generator[StaleReport, None, None]:
+    """Take a bounded queue snapshot and release SQLite before reviewing memo files."""
+    if not path.is_file():
+        return
+    uri = path.resolve().as_uri() + "?mode=ro"
+    with closing(sqlite3.connect(uri, uri=True, timeout=0.1)) as conn:
+        # Read the format marker in the same snapshot as the rows during migration.
+        conn.execute("BEGIN")
+        hashed = _uses_quote_hashes(conn)
+        if claim is None:
+            rows = conn.execute(
+                f"SELECT {_REPORT_COLUMNS} FROM stale_reports "  # noqa: S608  # fixed columns
+                "WHERE client = ? AND status = 'pending' ORDER BY first_reported_at, claim_key LIMIT ?",
+                (PROPOSAL_CLIENT, limit),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                f"SELECT {_REPORT_COLUMNS} FROM stale_reports "  # noqa: S608  # fixed columns
+                "WHERE claim_key = ? AND client = ? AND status = 'pending'",
+                (claim, PROPOSAL_CLIENT),
+            ).fetchall()
+    for row in rows:
+        yield replace(StaleReport(*row), quotes_hashed=hashed)
+
+def _uses_quote_hashes(connection: sqlite3.Connection) -> bool:
+    return int(connection.execute("PRAGMA user_version").fetchone()[0]) >= _QUOTE_FORMAT_VERSION
+
+
+def _upgrade_proposal_quotes(connection: sqlite3.Connection) -> None:
+    if _uses_quote_hashes(connection):
+        return
+    connection.execute("BEGIN IMMEDIATE")
+    # A second writer may have upgraded the queue while this one waited.
+    if _uses_quote_hashes(connection):
+        return
+    previous = connection.execute(
+        "SELECT claim_key, stale_quote, current_quote FROM stale_reports WHERE client = ?", (PROPOSAL_CLIENT,)
+    ).fetchall()
+    if previous:
+        connection.execute("PRAGMA secure_delete = ON")
+        connection.executemany(
+            "UPDATE stale_reports SET stale_quote = ?, current_quote = ? WHERE claim_key = ?",
+            [(_quote_reference(stale), _quote_reference(current), key) for key, stale, current in previous],
+        )
+    connection.execute(f"PRAGMA user_version = {_QUOTE_FORMAT_VERSION}")
 
 def find_quote(text: str, sha256: object, chars: object) -> str | None:
     """The normalised quote in `text` that has this fingerprint, or None when the text holds none.
@@ -161,14 +257,16 @@ def resolve_memo(root: Path, name: str) -> tuple[str, Path]:
 class StaleReportQueue:
     """The durable queue of agent reports for one corpus."""
 
-    def __init__(self, path: str | Path) -> None:
+    def __init__(self, path: str | Path, *, timeout: float = 30.0, create: bool = True) -> None:
         self._path = Path(path)
+        if create:
+            try:
+                make_parent(self._path)
+            except OSError as exc:
+                raise StaleReportRefused(f"report queue directory for {self._path} could not be created: {exc}") from exc
+        target = str(self._path) if create else self._path.resolve().as_uri() + "?mode=rw"
         try:
-            make_parent(self._path)
-        except OSError as exc:
-            raise StaleReportRefused(f"report queue directory for {self._path} could not be created: {exc}") from exc
-        try:
-            connection = sqlite3.connect(str(self._path), timeout=30.0)
+            connection = sqlite3.connect(target, timeout=timeout, uri=not create)
         except sqlite3.Error as exc:
             raise StaleReportRefused(f"report queue at {self._path} could not be opened: {exc}") from exc
         try:
@@ -181,6 +279,11 @@ class StaleReportQueue:
                 "report_count INTEGER NOT NULL, status TEXT NOT NULL, reviewer_id TEXT, "
                 "review_note TEXT, reviewed_at TEXT)"
             )
+            connection.execute(
+                "CREATE INDEX IF NOT EXISTS stale_reports_pending_by_client "
+                "ON stale_reports(client, status, first_reported_at, claim_key)"
+            )
+            _upgrade_proposal_quotes(connection)
             connection.commit()
         except BaseException:
             connection.close()
@@ -209,6 +312,7 @@ class StaleReportQueue:
         reported_at: datetime,
         max_pending: int = DEFAULT_MAX_PENDING,
         ledger_path: Path | None = None,
+        shared_names: Set[str] | None = None,
     ) -> StaleReport:
         """Queue one report after checking it, or refuse it with the reason."""
         stale_name, stale_path = resolve_memo(root, stale_source)
@@ -224,7 +328,8 @@ class StaleReportQueue:
                 f"current_quote is not verbatim in {replacing_name} (at least {MIN_QUOTE_CHARS} characters, copied exactly)"
             )
         # A name another memo shares keeps its folder in the key (`rewrite.claim_key`).
-        keys = claim_keys("supersedes", stale_name, replacing_name, shared_stems(root.resolve()))
+        shared = shared_stems(root.resolve()) if shared_names is None else shared_names
+        keys = claim_keys("supersedes", stale_name, replacing_name, shared)
         key = keys[0]
         ledger = default_ledger_path(root.resolve()) if ledger_path is None else ledger_path
         if ledger.exists():
@@ -236,6 +341,8 @@ class StaleReportQueue:
                         )
             except RewriteRefused as exc:
                 raise StaleReportRefused(str(exc)) from exc
+        if client == PROPOSAL_CLIENT:
+            stale_quote, current_quote = _quote_reference(stale_quote), _quote_reference(current_quote)
         stamp = reported_at.isoformat()
         # A row stored before folders counted keeps its key: the same claim reported again
         # counts on it rather than opening a second pending row beside it.
@@ -268,23 +375,19 @@ class StaleReportQueue:
 
     def get(self, key: str) -> StaleReport | None:
         row = self._conn.execute(
-            "SELECT claim_key, stale_source, replacing_source, stale_quote, current_quote, client, task, "
-            "first_reported_at, last_reported_at, report_count, status, reviewer_id, review_note, reviewed_at "
-            "FROM stale_reports WHERE claim_key = ?",
+            f"SELECT {_REPORT_COLUMNS} FROM stale_reports WHERE claim_key = ?",  # noqa: S608  # fixed columns
             (key,),
         ).fetchone()
-        return StaleReport(*row) if row else None
+        return replace(StaleReport(*row), quotes_hashed=row[5] == PROPOSAL_CLIENT) if row else None
 
     def list(self, status: str = "pending") -> list[StaleReport]:
         if status not in STATUSES:
             raise StaleReportRefused(f"unknown status {status!r}")
         rows = self._conn.execute(
-            "SELECT claim_key, stale_source, replacing_source, stale_quote, current_quote, client, task, "
-            "first_reported_at, last_reported_at, report_count, status, reviewer_id, review_note, reviewed_at "
-            "FROM stale_reports WHERE status = ? ORDER BY first_reported_at",
+            f"SELECT {_REPORT_COLUMNS} FROM stale_reports WHERE status = ? ORDER BY first_reported_at",  # noqa: S608  # fixed columns
             (status,),
         ).fetchall()
-        return [StaleReport(*row) for row in rows]
+        return [replace(StaleReport(*row), quotes_hashed=row[5] == PROPOSAL_CLIENT) for row in rows]
 
     def count(self, status: str) -> int:
         return int(self._conn.execute("SELECT COUNT(*) FROM stale_reports WHERE status = ?", (status,)).fetchone()[0])

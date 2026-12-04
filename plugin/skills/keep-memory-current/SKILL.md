@@ -83,10 +83,10 @@ outside and is the failure this whole step exists to prevent.
 
 If you know which memo the new one replaces, declare it: `supersedes: <older memo>` in the new
 memo's frontmatter. Otherwise RE-call may propose one: the search after you write lists it under
-`pending_supersessions`, with one line of each memo. Show the person both lines and call
-`recall_decide_supersession` with its claim; the person accepts or rejects it in a dialog. Never
-decide it for them. A client without dialogs answers with the `recall lite review` command to give
-the person instead.
+`pending_supersessions` with evidence from both memos, and the prompt hook can supply the claim
+reference. Call `recall_decide_supersession` if the tool is available. The person sees the evidence
+and decides in a form dialog. If that path is unavailable, ask the person to run
+`recall lite review list` against the same Lite store.
 
 ## Three failure modes worth knowing before you meet them
 

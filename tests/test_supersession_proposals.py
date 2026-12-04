@@ -9,7 +9,7 @@
 - P6 an accepted claim writes `supersedes:` into the newer memo and the next refresh serves the edge.
 - P7 a rejected claim is never proposed again.
 - P8 two memos stating one single-valued fact key are paired by rule R(a') with no subject words shared.
-- P9 the prompt hook lists pending proposals without importing RE-call, under the same client name.
+- P9 the prompt hook lists claim IDs for proposals whose memo evidence is current.
 - P10 `recall lite review` lists, accepts and refuses an unknown claim.
 - P11 `recall_decide_supersession` writes only what the person answers in the dialog, and a client
   without dialogs gets the command instead; a PostgreSQL server does not register it.
@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import asyncio
 import json
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -154,14 +154,20 @@ def test_a_stated_fact_key_pairs_memos_without_shared_words(store: LiteStore, me
 
 def test_the_prompt_hook_lists_pending_proposals(store: LiteStore, memory: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """P9. red_proofs.toml#supersession-hook-reads-decided-claims"""
+    from recall.lite.setup import lite_dsn
+
     assert PROPOSAL_CLIENT == CLIENT
+    monkeypatch.setenv("RECALL_SERVING_DSN", lite_dsn(store.path))
     assert pending_proposals(memory) == ""
     (memory / "raised.md").write_text(RAISED, encoding="utf-8")
     claim = _refresh(store, memory).proposals[0]["claim"]
     text = pending_proposals(memory)
-    assert claim in text and "older: The database connection pool size is 20." in text
+    assert claim in text
+    assert "The database connection pool size is 20." not in text
     assert "recall_decide_supersession" in text
     monkeypatch.setenv("RECALL_SUPERSESSION_PROPOSALS", "off")
+    assert pending_proposals(memory) == ""
+    monkeypatch.setenv("RECALL_SUPERSESSION_PROPOSALS", "unexpected")
     assert pending_proposals(memory) == ""
 
 
@@ -180,7 +186,10 @@ def test_the_review_command(store: LiteStore, memory: Path, capsys: pytest.Captu
     assert "supersedes: pool.md" in (memory / "raised.md").read_text(encoding="utf-8")
 
 
-def _decide_tool(memory: Path, monkeypatch: pytest.MonkeyPatch, answer: Any, *, dialogs: bool = True) -> tuple[str, list[str]]:
+def _decide_tool(
+    memory: Path, monkeypatch: pytest.MonkeyPatch, answer: Any, *, dialogs: bool = True,
+    during_dialog: Callable[[], None] | None = None,
+) -> tuple[str, list[str]]:
     """Call `recall_decide_supersession` on a lite server whose client answers the dialog with `answer`."""
     from recall_mcp import server as srv
     from recall_mcp.settings import bootstrap_settings
@@ -201,6 +210,8 @@ def _decide_tool(memory: Path, monkeypatch: pytest.MonkeyPatch, answer: Any, *, 
 
     async def elicit(message: str, schema: Any) -> Any:
         asked.append(message)
+        if during_dialog is not None:
+            during_dialog()
         return answer
 
     async def run() -> str:
@@ -231,11 +242,24 @@ def test_the_decide_tool_writes_only_what_the_person_answers(
     assert "The database connection pool size is 20." in asked[0]
     assert "supersedes" not in (memory / "raised.md").read_text(encoding="utf-8")
     out, asked = _decide_tool(memory, monkeypatch, None, dialogs=False)
-    assert json.loads(out)["person_runs"].startswith("recall lite review accept ") and asked == []
+    fallback = json.loads(out)
+    assert fallback["person_runs"].startswith("recall lite review accept ") and asked == []
+    assert "--store" in fallback["store_selection"] and "--memory" in fallback["store_selection"]
     accepted = SimpleNamespace(action="accept", data=SupersessionDecision(accept=True, note=""))
     out, _ = _decide_tool(memory, monkeypatch, accepted)
     assert json.loads(out)["decision"] == "accepted", out
     assert "supersedes: pool.md" in (memory / "raised.md").read_text(encoding="utf-8")
+
+
+def test_the_decide_tool_explains_that_the_dialog_shows_evidence() -> None:
+    from recall_mcp import server as srv
+    from recall_mcp.settings import bootstrap_settings
+
+    settings = bootstrap_settings({"RECALL_DSN": "sqlite:///memory.db", "RECALL_ENV": "development"})
+    mcp = srv.build_server(settings)
+    tool = next(t for t in mcp._tool_manager.list_tools() if t.name == "recall_decide_supersession")
+    assert "prompt hook" in tool.description
+    assert "form shows both evidence excerpts" in tool.description
 
 
 def test_a_postgres_server_does_not_offer_the_decide_tool() -> None:
@@ -284,3 +308,598 @@ def test_an_answered_search_carries_the_pending_proposal(lite_env: dict[str, str
     answer = _serve_with_new_memo(lite_env, RECALL_TRUST_MODE="development")
     assert not answer["refused"], answer
     assert [(p["stale"], p["replacing"]) for p in answer["pending_supersessions"]] == [("pool.md", "raised.md")]
+
+
+def test_policy_refresh_skips_local_proposal_generation(
+    store: LiteStore, memory: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """red_proofs.toml#supersession-policy-refresh-runs-local-proposals"""
+    from recall import supersession_proposals
+    from recall.lite.refresh import Outcome, refresh_access_context
+    from recall.security_policy import SourceRule, SourceSecurityPolicy
+
+    seen: list[object] = []
+
+    def observe(*args: object) -> list[object]:
+        seen.append(args)
+        return []
+
+    monkeypatch.setattr(supersession_proposals, "propose", observe)
+    (memory / "raised.md").write_text(RAISED, encoding="utf-8")
+    policy = SourceSecurityPolicy((SourceRule("raised.md"), SourceRule("pool.md"), SourceRule("lunch.md")))
+    report = refresh(
+        store, [memory], ContentWordEmbedder(), key_root=memory, security_policy=policy,
+        security_context=refresh_access_context(store.tenant),
+    )
+    assert report.outcome is Outcome.REFRESHED
+    assert not seen
+
+
+def test_policy_search_skips_local_proposal_projection(
+    lite_env: dict[str, str],  # noqa: F811 (pytest injects the imported fixture by this name)
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """red_proofs.toml#supersession-policy-search-reads-local-proposals"""
+    from recall import supersession_proposals
+
+    seen: list[object] = []
+
+    def observe(*args: object, **kwargs: object) -> list[object]:
+        seen.append((args, kwargs))
+        return []
+
+    monkeypatch.setattr(supersession_proposals, "pending", observe)
+    policy = tmp_path / "policy.json"
+    rules = [
+        {"prefix": name, "principals": [], "purposes": ["retrieval"], "redactions": []}
+        for name in ("pool.md", "lunch.md", "raised.md")
+    ]
+    policy.write_text(json.dumps({"rules": rules}), encoding="utf-8")
+    result = _serve_with_new_memo(lite_env, RECALL_SOURCE_POLICY_FILE=str(policy))
+    assert result["error"] == "trust_refusal", result
+    assert not seen
+
+
+@pytest.mark.parametrize("filename", ["pool.md", "raised.md"])
+def test_dialog_refuses_a_memo_edited_while_reviewing(
+    store: LiteStore, memory: Path, monkeypatch: pytest.MonkeyPatch, filename: str
+) -> None:
+    """red_proofs.toml#supersession-dialog-uses-fresh-digests-after-approval"""
+    from mcp.server.mcpserver.exceptions import ToolError
+
+    from recall_mcp.server_reasoning import SupersessionDecision
+
+    (memory / "raised.md").write_text(RAISED, encoding="utf-8")
+    assert _refresh(store, memory).proposals
+    store.close()
+    changed = memory / filename
+    answer = SimpleNamespace(action="accept", data=SupersessionDecision(accept=True, note="Reviewed the displayed proposal"))
+
+    def edit() -> None:
+        changed.write_text(changed.read_text(encoding="utf-8") + "\nAdded a section.\n", encoding="utf-8")
+
+    refused = False
+    try:
+        _decide_tool(memory, monkeypatch, answer, during_dialog=edit)
+    except ToolError as exc:
+        refused = json.loads(str(exc))["error"] == "decision_refused"
+    assert refused, "approval should be specific to the displayed memo versions"
+    assert "supersedes:" not in (memory / "raised.md").read_text(encoding="utf-8")
+
+
+def test_proposal_render_uses_the_terminal_filter(monkeypatch: pytest.MonkeyPatch) -> None:
+    """red_proofs.toml#supersession-render-skips-terminal-filter"""
+    from recall import trust_verdicts
+    from recall.supersession_proposals import SupersessionProposal, render
+
+    monkeypatch.setattr(trust_verdicts, "terminal_safe", lambda value: f"[{value}]")
+    proposal = SupersessionProposal("claim", "older.md", "newer.md", "Older text", "Newer text", "same_subject")
+    (line,) = render([proposal])
+    assert "[older.md]" in line and "[newer.md]" in line
+    assert "[Older text]" in line and "[Newer text]" in line
+
+
+@pytest.mark.parametrize("location", ["queue", "refresh_state"])
+def test_automatic_proposal_persistence_excludes_verbatim_excerpts(
+    store: LiteStore, memory: Path, location: str,
+) -> None:
+    """red_proofs.toml#supersession-persists-automatic-excerpts-queue and red_proofs.toml#supersession-persists-automatic-excerpts-state"""
+    import sqlite3
+    from contextlib import closing
+
+    from recall.lite.refresh import state_path
+    from recall.stale_reports import default_queue_path
+
+    (memory / "raised.md").write_text(RAISED, encoding="utf-8")
+    (shown,) = _refresh(store, memory).proposals
+    if location == "queue":
+        path = default_queue_path(memory)
+        with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as connection:
+            row = connection.execute(
+                "SELECT stale_quote, current_quote FROM stale_reports WHERE claim_key = ?",
+                (shown["claim"],),
+            ).fetchone()
+        assert row is not None
+        saved = "".join(row)
+    else:
+        saved = state_path(store.path).read_text(encoding="utf-8")
+    assert shown["stale_quote"] not in saved
+    assert shown["current_quote"] not in saved
+
+
+def test_explicit_empty_declaration_is_not_proposed(store: LiteStore, memory: Path) -> None:
+    """red_proofs.toml#supersession-proposes-explicit-empty"""
+    (memory / "raised.md").write_text("---\nsupersedes: []\n---\n" + RAISED, encoding="utf-8")
+    assert _refresh(store, memory).proposals == []
+    assert pending(memory) == []
+
+
+def test_manual_proposals_are_visible_without_auto_refresh(
+    lite_env: dict[str, str],  # noqa: F811 (pytest injects the imported fixture by this name)
+) -> None:
+    """red_proofs.toml#supersession-search-depends-on-auto-refresh"""
+    from recall.lite import lite_dsn_path
+    from tests.test_lite_mcp import _serve
+
+    root = Path(lite_env["RECALL_INDEX_ROOT"])
+    (root / "pool.md").write_text(POOL, encoding="utf-8")
+    with LiteStore(lite_dsn_path(lite_env["RECALL_DSN"]), dim=DIM) as opened:
+        _refresh(opened, root)
+        (root / "raised.md").write_text(RAISED, encoding="utf-8")
+        (queued,) = _refresh(opened, root).proposals
+
+    async def body(state: dict[str, Any], call: Any) -> None:
+        assert state["lite_refresher"] is None
+        raw = await call("recall_search", query="database connection pool")
+        result = json.loads(raw)
+        assert [p["claim"] for p in result["pending_supersessions"]] == [queued["claim"]]
+
+    _serve(lite_env | {"RECALL_TRUST_MODE": "development"}, body)
+
+
+def test_refresh_queue_uses_the_second_memo_root(memory: Path) -> None:
+    """red_proofs.toml#supersession-refresh-ignores-second-root"""
+    second = memory.parent / "other"
+    second.mkdir()
+    (second / "pool.md").write_text(POOL, encoding="utf-8")
+    with LiteStore(memory.parent / "two-roots.db", dim=DIM) as opened:
+        assert refresh(opened, [memory, second], ContentWordEmbedder()).proposals == []
+        (second / "raised.md").write_text(RAISED, encoding="utf-8")
+        report = refresh(opened, [memory, second], ContentWordEmbedder())
+        assert [(p["stale"], p["replacing"]) for p in report.proposals] == [("pool.md", "raised.md")]
+    assert pending(memory) == []
+    assert pending(second)[0].replacing == "raised.md"
+
+
+def test_upkeep_failure_preserves_the_committed_proposal(
+    store: LiteStore, memory: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """red_proofs.toml#supersession-upkeep-failure-drops-proposal"""
+    from recall.lite import upkeep
+    from recall.lite.refresh import Outcome
+
+    monkeypatch.setattr(upkeep, "after_write", lambda *_args, **_kwargs: upkeep.Upkeep(
+        failure=(upkeep.CALIBRATION, RuntimeError("calibration unavailable")),
+    ))
+    (memory / "raised.md").write_text(RAISED, encoding="utf-8")
+    report = _refresh(store, memory)
+    assert report.outcome is Outcome.FAILED
+    assert [proposal.replacing for proposal in pending(memory)] == ["raised.md"]
+
+
+@pytest.mark.parametrize("reader", ["hook", "mcp"])
+def test_locked_proposal_sidecar_is_optional(
+    store: LiteStore, memory: Path, monkeypatch: pytest.MonkeyPatch, reader: str,
+) -> None:
+    """red_proofs.toml#supersession-hook-unbounded-sqlite-wait and red_proofs.toml#supersession-mcp-unbounded-sqlite-wait"""
+    import sqlite3
+    from contextlib import closing
+
+    from recall.stale_reports import default_queue_path
+    from recall_mcp.lite_refresh import pending_supersessions
+
+    (memory / "raised.md").write_text(RAISED, encoding="utf-8")
+    assert _refresh(store, memory).proposals
+    path = default_queue_path(memory)
+    connect = sqlite3.connect
+    seen: list[float] = []
+
+    def observe(*args: Any, **kwargs: Any) -> sqlite3.Connection:
+        if args[0] == path.as_uri() + "?mode=ro":
+            seen.append(kwargs["timeout"])
+            assert 0 <= kwargs["timeout"] <= 0.1
+        return connect(*args, **kwargs)
+
+    with closing(connect(path)) as writer:
+        writer.execute("BEGIN EXCLUSIVE")
+        monkeypatch.setattr(sqlite3, "connect", observe)
+        if reader == "hook":
+            assert pending_proposals(memory) == ""
+        else:
+            assert pending_supersessions(store, {"RECALL_INDEX_ROOT": str(memory)}, None) == []
+        assert len(seen) == 1
+
+
+@pytest.mark.parametrize("interruption", ["busy", "offline", "mountpoint", "scheduler"])
+def test_legacy_queue_migration_retries_after_busy(
+    store: LiteStore, memory: Path, monkeypatch: pytest.MonkeyPatch, interruption: str,
+) -> None:
+    """red_proofs.toml#supersession-upgrade-drops-unavailable-mount and red_proofs.toml#supersession-retrieval-ignores-ready-upgrade"""
+    import sqlite3
+    from contextlib import closing
+
+    from recall.lite.refresh import state_path
+    from recall.stale_reports import StaleReportQueue, default_queue_path
+
+    if interruption == "mountpoint":
+        for number in range(4):
+            (memory / f"calendar-{number}.md").write_text(f"Calendar entry {number} was filed.\n", encoding="utf-8")
+        refresh(store, [memory], ContentWordEmbedder(), key_root=memory,
+                proposal_env={"RECALL_SUPERSESSION_PROPOSALS": "off"})
+
+    (memory / "raised.md").write_text(RAISED, encoding="utf-8")
+    (proposal,) = _refresh(store, memory).proposals
+    path = default_queue_path(memory)
+    state_file = state_path(store.path)
+    state = json.loads(state_file.read_text(encoding="utf-8"))
+    state["last"]["proposals"] = [proposal]
+    state_file.write_text(json.dumps(state), encoding="utf-8")
+    with closing(sqlite3.connect(path)) as connection, connection:
+        connection.execute("PRAGMA user_version = 0")
+        connection.execute("UPDATE stale_reports SET stale_quote = ?, current_quote = ?",
+                           (proposal["stale_quote"], proposal["current_quote"]))
+
+    def busy(*args: object, **kwargs: object) -> None:
+        raise sqlite3.OperationalError("database is locked")
+
+    if interruption == "busy":
+        with monkeypatch.context() as locked:
+            locked.setattr(StaleReportQueue, "__init__", busy)
+            assert _refresh(store, memory).proposal_error == "OperationalError"
+    elif interruption == "scheduler":
+        from recall_mcp.lite_refresh import LiteAutoRefresher
+
+        refresher = LiteAutoRefresher(store, ContentWordEmbedder(), [memory], interval_s=0, wait_s=15, env={})
+        monkeypatch.setattr(refresher, "_rescue_stale", lambda: False)
+        unavailable = path.with_suffix(".offline")
+        path.rename(unavailable)
+        try:
+            refresher.before_retrieval()
+        finally:
+            unavailable.rename(path)
+        try:
+            refresher.before_retrieval()
+        finally:
+            refresher.stop()
+    else:
+        offline = memory.with_name("offline-memory")
+        memory.rename(offline)
+        if interruption == "mountpoint":
+            memory.mkdir()
+        try:
+            report = _refresh(store, memory)
+            assert report.outcome.value == "failed"
+        finally:
+            if interruption == "mountpoint":
+                memory.rmdir()
+            offline.rename(memory)
+    assert proposal["current_quote"] not in state_file.read_text(encoding="utf-8")
+    if interruption != "scheduler":
+        _refresh(store, memory)
+    with closing(sqlite3.connect(path)) as connection:
+        (saved,) = connection.execute("SELECT current_quote FROM stale_reports").fetchone()
+    assert saved != proposal["current_quote"]
+    assert [item.to_dict() for item in pending(memory)] == [proposal]
+
+
+def test_queue_hashes_every_automatic_excerpt(memory: Path) -> None:
+    from datetime import UTC, datetime
+
+    from recall.stale_reports import StaleReportQueue, default_queue_path
+
+    older = "sha256: a written description of the previous revision"
+    newer = "sha256: a written description of the current revision"
+    (memory / "pool.md").write_text(older, encoding="utf-8")
+    (memory / "raised.md").write_text(newer, encoding="utf-8")
+    with StaleReportQueue(default_queue_path(memory)) as queue:
+        report = queue.submit(memory, stale_source="pool.md", replacing_source="raised.md",
+                              stale_quote=older, current_quote=newer, client=CLIENT, task=None,
+                              reported_at=datetime.now(UTC))
+    assert report.stale_quote != older
+    assert report.current_quote != newer
+    assert pending(memory)[0].current_quote == newer
+
+
+def test_stated_proposal_omits_unrelated_header(store: LiteStore, memory: Path) -> None:
+    extra = "annotation: this unrelated header is outside the graph declaration"
+    older = _stating("Lyon", "2026-01-01", "Reach me on the landline at home.")
+    newer = _stating("Paris", "2026-03-01", "New mobile carrier contract signed.")
+    (memory / "call.md").write_text(older.replace("valid_from:", extra + "\nvalid_from:"), encoding="utf-8")
+    _refresh(store, memory)
+    (memory / "mobile.md").write_text(newer.replace("valid_from:", extra + "\nvalid_from:"), encoding="utf-8")
+    (shown,) = _refresh(store, memory).proposals
+    assert all(quote.startswith("recall_graph:") and extra not in quote
+               for quote in (shown["stale_quote"], shown["current_quote"]))
+    assert [item.to_dict() for item in pending(memory)] == [shown]
+
+
+def test_cli_hides_proposals_for_memos_removed_from_index(
+    store: LiteStore, memory: Path, capsys: pytest.CaptureFixture[str],
+) -> None:
+    (memory / "raised.md").write_text(RAISED, encoding="utf-8")
+    (proposal,) = _refresh(store, memory).proposals
+    store.delete_sources([str(memory / "pool.md")])
+    args = ["--store", str(store.path), "--memory", str(memory)]
+    cli_main(["lite", "review", "list", *args])
+    assert proposal["claim"] not in capsys.readouterr().out
+    with pytest.raises(SystemExit, match="no pending supersession claim"):
+        cli_main(["lite", "review", "accept", proposal["claim"], *args])
+
+
+def test_review_hides_a_recorded_rejection_even_if_the_queue_did_not_close(
+    store: LiteStore, memory: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import sqlite3
+
+    from recall.stale_reports import StaleReportQueue
+    from recall.supersession_proposals import prepare
+
+    (memory / "raised.md").write_text(RAISED, encoding="utf-8")
+    (proposal,) = _refresh(store, memory).proposals
+
+    def unavailable(*args: object, **kwargs: object) -> None:
+        raise sqlite3.OperationalError("database is busy")
+
+    monkeypatch.setattr(StaleReportQueue, "mark_reviewed", unavailable)
+    response = decide(memory, proposal["claim"], accept=False, decided_by="reviewer", note="Keep both.")
+    assert response["decision"] == "rejected" and "warning" in response
+    assert pending(memory) == []
+    assert prepare(memory, proposal["claim"]) is None
+
+
+def test_hook_does_not_list_a_proposal_with_missing_evidence(store: LiteStore, memory: Path) -> None:
+    memo = memory / "raised.md"
+    memo.write_text(RAISED, encoding="utf-8")
+    assert _refresh(store, memory).proposals
+    from recall.lite.setup import lite_dsn
+
+    memo.write_text("The evidence was revised after the previous refresh.\n", encoding="utf-8")
+    assert pending_proposals(memory, {"RECALL_SERVING_DSN": lite_dsn(store.path)}) == ""
+
+
+def test_pending_proposal_iterator_releases_reader_before_yielding(memory: Path) -> None:
+    import sqlite3
+    from contextlib import closing
+    from datetime import UTC, datetime
+
+    from recall.stale_reports import StaleReportQueue, default_queue_path, pending_proposal_reports
+
+    (memory / "raised.md").write_text(RAISED, encoding="utf-8")
+    (memory / "later.md").write_text(RAISED, encoding="utf-8")
+    path = default_queue_path(memory)
+    with StaleReportQueue(path) as queue:
+        for name in ("raised.md", "later.md"):
+            queue.submit(memory, stale_source="pool.md", replacing_source=name,
+                         stale_quote="The database connection pool size is 20.",
+                         current_quote="The database connection pool size was raised to 50.",
+                         client=CLIENT, task=None, reported_at=datetime.now(UTC))
+    with closing(pending_proposal_reports(path)) as reports:
+        assert next(reports) is not None
+        with closing(sqlite3.connect(path, timeout=0)) as writer:
+            writer.execute("BEGIN EXCLUSIVE")
+            writer.rollback()
+        assert next(reports) is not None
+
+
+def test_pending_checks_index_before_resolving_quotes(
+    store: LiteStore, memory: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from recall import supersession_proposals
+
+    memo = memory / "raised.md"
+    memo.write_text(RAISED, encoding="utf-8")
+    assert _refresh(store, memory).proposals
+    memo.write_text(RAISED + "An unindexed follow-up was added.\n", encoding="utf-8")
+
+    def unexpected(*args: object, **kwargs: object) -> None:
+        pytest.fail("attempted to reconstruct a quote from unindexed evidence")
+
+    monkeypatch.setattr(supersession_proposals, "resolve_quote", unexpected)
+    assert pending(memory, store=store) == []
+
+
+def test_refresh_reads_proposal_inventory_only_for_a_changed_root(
+    memory: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from recall import supersession_proposals
+
+    second = memory.parent / "second"
+    second.mkdir()
+    (second / "lunch.md").write_text(LUNCH, encoding="utf-8")
+    other = supersession_proposals._root_memos
+    visited: list[Path] = []
+
+    def track(store: LiteStore, root: Path) -> dict[str, Any]:
+        visited.append(root)
+        return other(store, root)
+
+    monkeypatch.setattr(supersession_proposals, "_root_memos", track)
+    with LiteStore(memory.parent / ".recall" / "memory.db", dim=DIM) as opened:
+        refresh(opened, [memory, second], ContentWordEmbedder())
+        (memory / "raised.md").write_text(RAISED, encoding="utf-8")
+        (proposal,) = refresh(opened, [memory, second], ContentWordEmbedder()).proposals
+    assert proposal["replacing"] == "raised.md"
+    assert visited == [memory]
+
+
+
+def test_hook_checks_selected_store_before_listing_a_claim(store: LiteStore, memory: Path) -> None:
+    from recall.lite.setup import lite_dsn
+
+    (memory / "raised.md").write_text(RAISED, encoding="utf-8")
+    (proposal,) = _refresh(store, memory).proposals
+    env = {"RECALL_SERVING_DSN": lite_dsn(store.path)}
+    assert proposal["claim"] in pending_proposals(memory, env)
+    assert proposal["claim"] not in pending_proposals(memory, {})
+    assert "recall lite review list" in pending_proposals(memory, {})
+    store.delete_sources([str(memory / "pool.md")])
+    assert pending_proposals(memory, env) == ""
+
+
+def test_unrelated_rejection_does_not_scan_memo_names(
+    store: LiteStore, memory: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from datetime import UTC, datetime
+
+    from recall import supersession_proposals
+    from recall.rewrite import RejectionLedger, default_ledger_path
+
+    (memory / "raised.md").write_text(RAISED, encoding="utf-8")
+    (proposal,) = _refresh(store, memory).proposals
+    with RejectionLedger(default_ledger_path(memory)) as ledger:
+        ledger.reject("unrelated", reviewer_id="reviewer", reason="Keep both", rejected_at=datetime.now(UTC))
+
+    def unexpected(*args: object) -> None:
+        pytest.fail("walked every memo for a rejection unrelated to the report")
+
+    monkeypatch.setattr(supersession_proposals, "shared_stems", unexpected)
+    assert [item.to_dict() for item in pending(memory)] == [proposal]
+    assert supersession_proposals.prepare(memory, proposal["claim"]) is not None
+
+
+def test_pending_iterator_reads_one_snapshot_with_legacy_queue(memory: Path) -> None:
+    import sqlite3
+    from contextlib import closing
+
+    from recall.stale_reports import StaleReportQueue, default_queue_path, pending_proposal_reports
+
+    path = default_queue_path(memory)
+    with StaleReportQueue(path):
+        pass
+
+    def insert(connection: sqlite3.Connection, number: int) -> None:
+        connection.execute(
+            "INSERT INTO stale_reports (claim_key, stale_source, replacing_source, stale_quote, current_quote, "
+            "client, first_reported_at, last_reported_at, report_count, status) "
+            "VALUES (?, 'old.md', 'current.md', 'Previous edition quote', 'Current edition quote', "
+            "?, '2026-01-01', '2026-01-01', 1, 'pending')", (f"claim_{number:02}", CLIENT),
+        )
+
+    with closing(sqlite3.connect(path)) as writer:
+        with writer:
+            writer.execute("DROP INDEX stale_reports_pending_by_client")
+            writer.execute("PRAGMA user_version = 0")
+            for i in range(16):
+                insert(writer, i)
+        with closing(pending_proposal_reports(path)) as reports:
+            assert next(reports).claim_key == "claim_00"
+            with writer:
+                insert(writer, 16)
+            assert [report.claim_key for report in reports] == [f"claim_{i:02}" for i in range(1, 16)]
+
+
+def test_review_refuses_while_an_index_write_holds_the_lane(store: LiteStore, memory: Path) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+
+    from recall.lite.writer_lock import lite_lane
+
+    memo = memory / "raised.md"
+    memo.write_text(RAISED, encoding="utf-8")
+    (proposal,) = _refresh(store, memory).proposals
+    acquired, release = Event(), Event()
+
+    def writer() -> None:
+        with lite_lane(store.path, purpose="test index maintenance", wait_s=0):
+            acquired.set()
+            assert release.wait(5)
+
+    with ThreadPoolExecutor(max_workers=1) as threads:
+        future = threads.submit(writer)
+        try:
+            assert acquired.wait(5)
+            with pytest.raises(SystemExit, match="busy"):
+                cli_main(["lite", "review", "accept", proposal["claim"], "--store", str(store.path),
+                          "--memory", str(memory)])
+            assert memo.read_text(encoding="utf-8") == RAISED
+        finally:
+            release.set()
+        future.result(timeout=5)
+
+
+@pytest.mark.parametrize("phase", ["projection", "queue_close"])
+def test_proposal_decision_leaves_lite_lane_free_during_sidecar_work(
+    store: LiteStore, memory: Path, monkeypatch: pytest.MonkeyPatch, phase: str,
+) -> None:
+    """red_proofs.toml#supersession-projection-holds-lite-lane and red_proofs.toml#supersession-queue-close-holds-lite-lane"""
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+
+    from recall.dashboard import review
+    from recall.lite.writer_lock import lite_lane
+    from recall.stale_reports import StaleReportQueue
+
+    memo = memory / "raised.md"
+    memo.write_text(RAISED, encoding="utf-8")
+    (proposal,) = _refresh(store, memory).proposals
+    reached, release = Event(), Event()
+    owner, method = (review, "build_queue") if phase == "projection" else (StaleReportQueue, "mark_reviewed")
+    original = getattr(owner, method)
+
+    def pause(*args: Any, **kwargs: Any) -> Any:
+        reached.set()
+        assert release.wait(5)
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(owner, method, pause)
+    with ThreadPoolExecutor(max_workers=1) as threads:
+        result = threads.submit(decide, memory, proposal["claim"], accept=True, decided_by="reviewer",
+                                note="Review confirmed", store=store)
+        try:
+            assert reached.wait(5)
+            with lite_lane(store.path, purpose="test refresh", wait_s=0, on_busy="skip") as ticket:
+                assert ticket is not None, f"the decision held the writer lane during {phase}"
+        finally:
+            release.set()
+        assert result.result(timeout=5)["decision"] == "accepted"
+    assert "supersedes: pool.md" in memo.read_text(encoding="utf-8")
+
+
+def test_proposal_upgrade_readiness_checks_past_an_inaccessible_root(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """red_proofs.toml#supersession-upgrade-probe-stops-at-inaccessible-root"""
+    import os
+
+    from recall.lite.refresh import proposal_upgrade_ready
+    from recall.stale_reports import default_queue_path
+
+    unavailable = tmp_path / "offline"
+    ready = tmp_path / "ready"
+    path = default_queue_path(ready)
+    path.parent.mkdir(parents=True)
+    path.touch()
+    blocked = default_queue_path(unavailable)
+    original_stat = os.stat
+    original_is_file = Path.is_file
+
+    def guarded_stat(candidate: Any, *args: Any, **kwargs: Any) -> Any:
+        if candidate == blocked:
+            raise PermissionError("sidecar access is unavailable")
+        return original_stat(candidate, *args, **kwargs)
+
+    def is_file_on_older_python(candidate: Path) -> bool:
+        if candidate == blocked:
+            guarded_stat(candidate)
+        return original_is_file(candidate)
+
+    monkeypatch.setattr(os, "stat", guarded_stat)
+    monkeypatch.setattr(Path, "is_file", is_file_on_older_python)
+    try:
+        readiness: tuple[bool | None, bool | None] = (
+            proposal_upgrade_ready({"proposal_upgrade_roots": [str(unavailable)]}),
+            proposal_upgrade_ready({"proposal_upgrade_roots": [str(unavailable), str(ready)]}),
+        )
+    except PermissionError:
+        readiness = (None, None)
+    assert readiness == (False, True), "an inaccessible queue prevented checking the next root"

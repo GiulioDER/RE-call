@@ -436,6 +436,7 @@ def _register_memory_admin_tools(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
                 last = read_refresh_state(store.path).get("last")
                 if isinstance(last, dict):
                     last = {**last, "reason": client_reason(str(last.get("reason", "")), str(last.get("error_type") or ""))}
+                    last.pop("proposals", None)
                 result.refresh = last
             return result.model_dump_json(indent=2)
 

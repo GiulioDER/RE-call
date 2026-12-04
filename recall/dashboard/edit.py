@@ -361,7 +361,7 @@ def _history_rows(conn: sqlite3.Connection, name: str | None, limit: int) -> lis
 class EditLedger:
     """Every edit made from the dashboard, with the bytes needed to undo it."""
 
-    def __init__(self, root: Path) -> None:
+    def __init__(self, root: Path, *, write_timeout: float = 30.0) -> None:
         path = root / _LEDGER
         make_parent(path)
         # Recovery must distinguish a dead writer from one between its durable prepare
@@ -375,7 +375,7 @@ class EditLedger:
         self._stuck: dict[str, str] = {}
         try:
             self._lock_conn.execute("BEGIN IMMEDIATE")
-            connection = sqlite3.connect(str(path), timeout=30.0)
+            connection = sqlite3.connect(str(path), timeout=write_timeout)
             self._conn = connection
             self._conn.execute("PRAGMA synchronous = FULL")
             self._conn.execute(

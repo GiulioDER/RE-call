@@ -255,9 +255,9 @@ class SearchResult(BaseModel):
     pending_supersessions: list[dict[str, str]] = Field(
         default_factory=list,
         description="Lite store only: memos written since the store was built that may replace an "
-        "older memo, each with its `claim`, both memo names and one verbatim line of each. Show the "
-        "person both lines and call `recall_decide_supersession` with the claim; the person "
-        "decides in a dialog. Empty when nothing waits.",
+        "older memo, with its claim, both memo names and evidence excerpts. Ask the person "
+        "to decide using recall_decide_supersession if offered. Otherwise, give them "
+        "recall lite review list for the same store. Empty when nothing waits.",
     )
 
 
@@ -417,9 +417,9 @@ class EvidenceResult(BaseModel):
     pending_supersessions: list[dict[str, str]] = Field(
         default_factory=list,
         description="Lite store only: memos written since the store was built that may replace an "
-        "older memo, each with its `claim`, both memo names and one verbatim line of each. Show the "
-        "person both lines and call `recall_decide_supersession` with the claim; the person "
-        "decides in a dialog. Empty when nothing waits.",
+        "older memo, with its claim, both memo names and evidence excerpts. Ask the person "
+        "to decide using recall_decide_supersession if offered. Otherwise, give them "
+        "recall lite review list for the same store. Empty when nothing waits.",
     )
 
 

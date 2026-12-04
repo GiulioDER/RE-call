@@ -2588,8 +2588,8 @@ id = "lite-setup-skips-preflight-state-read"
 label = "forced setup refresh reads state before recording its result"
 target = "recall/lite/refresh.py"
 symbol = "refresh"
-find = 'last = {} if force else (read_state(db).get("last_success") or {})'
-replace = 'last = read_state(db).get("last_success") or {}'
+find = "state = {} if force else read_state(db)"
+replace = "state = read_state(db)"
 tests = ["tests/test_lite_refresh.py::test_setup_reads_refresh_state_only_when_recording_the_result"]
 recorded = "2026-12-02"
 
@@ -3396,7 +3396,7 @@ id = "supersession-proposal-ignores-declared-supersedes"
 label = "a memo whose writer declared supersedes is proposed another predecessor"
 target = "recall/supersession_proposals.py"
 symbol = "propose"
-find = "if new_text is None or parse_document(new_text).meta.get(\"supersedes\"):"
+find = "if new_text is None or \"supersedes\" in parse_document(new_text).meta:"
 replace = "if new_text is None:"
 tests = ["tests/test_supersession_proposals.py::test_a_memo_that_declares_supersedes_is_left_alone"]
 recorded = "2026-12-03"
@@ -3405,7 +3405,7 @@ recorded = "2026-12-03"
 id = "supersession-decision-inverted"
 label = "an accept rejects the claim and a reject accepts it"
 target = "recall/supersession_proposals.py"
-symbol = "decide"
+symbol = "_apply_decision"
 find = "        if accept:"
 replace = "        if not accept:"
 tests = [
@@ -3418,8 +3418,8 @@ recorded = "2026-12-03"
 id = "supersession-reject-records-nothing"
 label = "a rejected claim is not recorded, so it is proposed again"
 target = "recall/supersession_proposals.py"
-symbol = "decide"
-find = "reject_item(root, item, reviewer=decided_by, note=note, now=now)"
+symbol = "_apply_decision"
+find = "reject_item(root, item, reviewer=decided_by, note=note, now=now, commit_guard=guard, **versions)"
 replace = "pass"
 tests = ["tests/test_supersession_proposals.py::test_a_rejected_claim_is_never_proposed_again"]
 recorded = "2026-12-03"
@@ -3449,7 +3449,7 @@ id = "supersession-review-list-empty"
 label = "recall lite review list shows nothing while a proposal waits"
 target = "recall/cli_commands/lite_cmd.py"
 symbol = "_cmd_review"
-find = "found = pending(root, None)"
+find = "found = [proposal for root in roots for proposal in pending(root, None, store=store)]"
 replace = "found = []"
 tests = ["tests/test_supersession_proposals.py::test_the_review_command"]
 recorded = "2026-12-03"
@@ -3489,7 +3489,7 @@ id = "supersession-answer-drops-pending"
 label = "a search answer lists no pending proposal while one waits"
 target = "recall_mcp/server_search.py"
 symbol = "_register_search_tools"
-find = "update[\"pending_supersessions\"] = refresher.pending_supersessions()"
+find = "update[\"pending_supersessions\"] = await _to_thread(\n                    lambda: pending_supersessions(store, _runtime_env_for(state), state.get(\"source_security_policy\"))\n                )"
 replace = "update[\"pending_supersessions\"] = []"
 tests = ["tests/test_supersession_proposals.py::test_an_answered_search_carries_the_pending_proposal"]
 recorded = "2026-12-03"
@@ -3629,4 +3629,197 @@ symbol = "authorize_erasure_sources"
 find = "reportable = tuple(name for name in denied if name in known_names)"
 replace = "reportable = tuple(denied)"
 tests = ["tests/test_erasure_authorization.py::test_cli_preview_does_not_name_a_source_without_authorization_labels"]
+recorded = "2026-12-04"
+
+[[proof]]
+id = "supersession-policy-refresh-runs-local-proposals"
+label = "a policy-backed refresh enters local proposal generation"
+target = "recall/lite/refresh.py"
+symbol = "_refresh_locked"
+find = "if security_policy is None and _proposals_enabled(report, proposal_env):"
+replace = "if _proposals_enabled(report, proposal_env):"
+tests = ["tests/test_supersession_proposals.py::test_policy_refresh_skips_local_proposal_generation"]
+recorded = "2026-12-04"
+
+[[proof]]
+id = "supersession-policy-search-reads-local-proposals"
+label = "a policy-backed search enters local proposal projection"
+target = "recall_mcp/lite_refresh.py"
+symbol = "proposal_review_root"
+find = "if not isinstance(store, LiteStore) or policy is not None or not root:"
+replace = "if not isinstance(store, LiteStore) or not root:"
+tests = ["tests/test_supersession_proposals.py::test_policy_search_skips_local_proposal_projection"]
+recorded = "2026-12-04"
+
+[[proof]]
+id = "supersession-dialog-uses-fresh-digests-after-approval"
+label = "the dialog accepts freshly read versions rather than the reviewed versions"
+target = "recall/supersession_proposals.py"
+symbol = "_apply_decision"
+find = "    latest = prepare(root, claim, store=store)\n    if latest is None:\n        raise DecisionRefused(f\"no pending supersession claim {claim!r}; review the current queue\")\n    if reviewed is not None and latest != reviewed:\n        raise DecisionRefused(\"a memo changed since you reviewed it; review the new version\")\n    reviewed = latest if reviewed is None else reviewed"
+replace = "    latest = prepare(root, claim)\n    if latest is None:\n        raise DecisionRefused(f\"no pending supersession claim {claim!r}; review the current queue\")\n    reviewed = latest"
+tests = ["tests/test_supersession_proposals.py::test_dialog_refuses_a_memo_edited_while_reviewing[pool.md]", "tests/test_supersession_proposals.py::test_dialog_refuses_a_memo_edited_while_reviewing[raised.md]"]
+recorded = "2026-12-04"
+
+[[proof]]
+id = "supersession-render-skips-terminal-filter"
+label = "proposal rendering bypasses the terminal filter"
+target = "recall/supersession_proposals.py"
+symbol = "render"
+find = "from recall.trust_verdicts import terminal_safe"
+replace = "terminal_safe = str"
+tests = ["tests/test_supersession_proposals.py::test_proposal_render_uses_the_terminal_filter"]
+recorded = "2026-12-04"
+
+[[proof]]
+id = "supersession-persists-automatic-excerpts-queue"
+label = "automatic report rows retain verbatim excerpts"
+target = "recall/stale_reports.py"
+symbol = "StaleReportQueue.submit"
+find = "if client == PROPOSAL_CLIENT:"
+replace = "if False:"
+tests = ["tests/test_supersession_proposals.py::test_automatic_proposal_persistence_excludes_verbatim_excerpts[queue]"]
+recorded = "2026-12-04"
+
+[[proof]]
+id = "supersession-persists-automatic-excerpts-state"
+label = "refresh state retains verbatim excerpts"
+target = "recall/lite/refresh.py"
+symbol = "_finish"
+find = "last_report[\"proposal_count\"] = len(last_report.pop(\"proposals\"))"
+replace = "last_report[\"proposal_count\"] = len(last_report[\"proposals\"])"
+tests = ["tests/test_supersession_proposals.py::test_automatic_proposal_persistence_excludes_verbatim_excerpts[refresh_state]"]
+recorded = "2026-12-04"
+
+[[proof]]
+id = "supersession-hook-unreadable-queue"
+label = "an unreadable proposal sidecar drops ranked prompt context"
+target = "recall_hooks/prompt_time.py"
+symbol = "pending_proposals"
+find = "except (OSError, sqlite3.Error):"
+replace = "except OSError:"
+tests = ["tests/test_prompt_time_hook.py::test_broken_proposal_queue_preserves_ranked_context"]
+recorded = "2026-12-04"
+
+[[proof]]
+id = "lite-setup-omits-proposal-switch"
+label = "setup omits the proposal switch from the registered environment"
+target = "recall/lite/setup.py"
+symbol = "run_lite_setup"
+find = "for key in (\"RECALL_EMBED_CACHE\", \"RECALL_EMBED_CACHE_MAX_MB\", \"RECALL_SUPERSESSION_PROPOSALS\"):"
+replace = "for key in (\"RECALL_EMBED_CACHE\", \"RECALL_EMBED_CACHE_MAX_MB\"):"
+tests = ["tests/test_lite_refresh.py::test_setup_persists_the_proposal_switch_in_client_registration"]
+recorded = "2026-12-04"
+
+[[proof]]
+id = "supersession-proposes-explicit-empty"
+label = "explicit empty supersedes is treated as an absent declaration"
+target = "recall/supersession_proposals.py"
+symbol = "propose"
+find = "if new_text is None or \"supersedes\" in parse_document(new_text).meta:"
+replace = "if new_text is None or parse_document(new_text).meta.get(\"supersedes\"):"
+tests = ["tests/test_supersession_proposals.py::test_explicit_empty_declaration_is_not_proposed"]
+recorded = "2026-12-04"
+
+[[proof]]
+id = "supersession-search-depends-on-auto-refresh"
+label = "manual proposals are missing when automatic refresh is disabled"
+target = "recall_mcp/server_search.py"
+symbol = "_register_search_tools"
+find = "update[\"pending_supersessions\"] = await _to_thread(\n                    lambda: pending_supersessions(store, _runtime_env_for(state), state.get(\"source_security_policy\"))\n                )"
+replace = "update[\"pending_supersessions\"] = await _to_thread(\n                    lambda: pending_supersessions(store, _runtime_env_for(state), state.get(\"source_security_policy\"))\n                ) if refresher is not None else []"
+tests = ["tests/test_supersession_proposals.py::test_manual_proposals_are_visible_without_auto_refresh"]
+recorded = "2026-12-04"
+
+[[proof]]
+id = "supersession-refresh-ignores-second-root"
+label = "proposal generation skips the changed memo folder"
+target = "recall/lite/refresh.py"
+symbol = "_refresh_locked"
+find = "for proposal_root in sorted(by_root):"
+replace = "for proposal_root in sorted(by_root)[:0]:"
+tests = ["tests/test_supersession_proposals.py::test_refresh_queue_uses_the_second_memo_root"]
+recorded = "2026-12-04"
+
+[[proof]]
+id = "supersession-upkeep-failure-drops-proposal"
+label = "proposals do not follow committed indexing"
+target = "recall/lite/refresh.py"
+symbol = "_refresh_locked"
+find = "    if known:\n        added = set(store.source_content_hashes()) - known"
+replace = "    if False and known:\n        added = set(store.source_content_hashes()) - known"
+tests = ["tests/test_supersession_proposals.py::test_upkeep_failure_preserves_the_committed_proposal"]
+recorded = "2026-12-04"
+
+[[proof]]
+id = "supersession-hook-unbounded-sqlite-wait"
+label = "optional proposal read requests the writer's long busy timeout"
+target = "recall_hooks/prompt_time.py"
+symbol = "pending_proposals"
+find = "uri=True, timeout=0))"
+replace = "uri=True, timeout=30.0))"
+tests = ["tests/test_supersession_proposals.py::test_locked_proposal_sidecar_is_optional[hook]"]
+recorded = "2026-12-04"
+
+[[proof]]
+id = "supersession-mcp-unbounded-sqlite-wait"
+label = "optional proposal read requests the writer's long busy timeout"
+target = "recall/stale_reports.py"
+symbol = "pending_proposal_reports"
+find = "uri=True, timeout=0.1))"
+replace = "uri=True, timeout=30.0))"
+tests = ["tests/test_supersession_proposals.py::test_locked_proposal_sidecar_is_optional[mcp]"]
+recorded = "2026-12-04"
+
+
+[[proof]]
+id = "supersession-upgrade-drops-unavailable-mount"
+label = "a visible mount directory causes its pending proposal migration to be discarded"
+target = "recall/lite/refresh.py"
+symbol = "_upgrade_proposal_sidecars"
+find = "        except FileNotFoundError:\n            retry.append(str(root))"
+replace = "        except FileNotFoundError:\n            if not root.is_dir():\n                retry.append(str(root))"
+tests = ["tests/test_supersession_proposals.py::test_legacy_queue_migration_retries_after_busy[mountpoint]"]
+recorded = "2026-12-04"
+
+[[proof]]
+id = "supersession-projection-holds-lite-lane"
+label = "building the review queue holds the Lite writer lane"
+target = "recall/supersession_proposals.py"
+symbol = "_apply_decision"
+find = '    items = build_queue(root, arbiter_proposals=lambda _root: ()).items'
+replace = "    with _decision_guard(root, store, reviewed):\n        items = build_queue(root, arbiter_proposals=lambda _root: ()).items"
+tests = ["tests/test_supersession_proposals.py::test_proposal_decision_leaves_lite_lane_free_during_sidecar_work[projection]"]
+recorded = "2026-12-04"
+
+[[proof]]
+id = "supersession-queue-close-holds-lite-lane"
+label = "closing the advisory queue holds the Lite writer lane after an accepted decision"
+target = "recall/dashboard/review.py"
+symbol = "accept"
+find = '        _close_report(root, item, "accepted", reviewer, note, now, plan=plan)'
+replace = '            _close_report(root, item, "accepted", reviewer, note, now, plan=plan)'
+tests = ["tests/test_supersession_proposals.py::test_proposal_decision_leaves_lite_lane_free_during_sidecar_work[queue_close]"]
+recorded = "2026-12-04"
+
+
+[[proof]]
+id = "supersession-retrieval-ignores-ready-upgrade"
+label = "retrieval ignores a ready proposal migration when the memo fingerprint matches"
+target = "recall_mcp/lite_refresh.py"
+symbol = "LiteAutoRefresher.before_retrieval"
+find = "self._rescue_stale() or proposal_upgrade_ready(read_state(self._store.path))"
+replace = "self._rescue_stale()"
+tests = ["tests/test_supersession_proposals.py::test_legacy_queue_migration_retries_after_busy[scheduler]"]
+recorded = "2026-12-04"
+
+
+[[proof]]
+id = "supersession-upgrade-probe-stops-at-inaccessible-root"
+label = "a readiness probe fails before considering an accessible proposal queue"
+target = "recall/lite/refresh.py"
+symbol = "proposal_upgrade_ready"
+find = "os.path.isfile(default_queue_path(root))"
+replace = "default_queue_path(root).is_file()"
+tests = ["tests/test_supersession_proposals.py::test_proposal_upgrade_readiness_checks_past_an_inaccessible_root"]
 recorded = "2026-12-04"

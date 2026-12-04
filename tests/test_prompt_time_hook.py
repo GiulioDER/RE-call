@@ -83,6 +83,23 @@ def test_it_can_never_block_the_prompt(hook_env, capsys):
     assert "continue" not in document
 
 
+def test_broken_proposal_queue_preserves_ranked_context(hook_env, monkeypatch, capsys):
+    """red_proofs.toml#supersession-hook-unreadable-queue"""
+    monkeypatch.delenv("RECALL_SUPERSESSION_PROPOSALS", raising=False)
+    store = make_store(hook_env, CORPUS)
+    write_config(hook_env, store=str(store))
+    queue = store / ".recall" / "reports.sqlite3"
+    queue.parent.mkdir()
+    queue.write_bytes(b"not a SQLite database")
+
+    assert prompt_time.user_prompt_submit({"prompt": "should we run embedding on this workstation"}) == 0
+    output = capsys.readouterr().out
+    assert output, "the unreadable proposal queue discarded ranked memory context"
+    context = json.loads(output)["hookSpecificOutput"]["additionalContext"]
+    assert CORPUS["embedding-runs-on-benchhost"] in context
+    assert "RE-call proposes" not in context
+
+
 @pytest.mark.parametrize(
     "breakage",
     ["load_memos", "rank", "render", "find_store", "settings"],

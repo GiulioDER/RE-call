@@ -289,7 +289,7 @@ def default_ledger_path(root: Path) -> Path:
 class RejectionLedger:
     """Durable record of the claims a human has declined, so they stay declined."""
 
-    def __init__(self, path: str | Path) -> None:
+    def __init__(self, path: str | Path, *, timeout: float = 30.0) -> None:
         self._path = Path(path)
         try:
             make_parent(self._path)
@@ -304,7 +304,7 @@ class RejectionLedger:
         # raises after connecting leaves a handle no `__exit__` can ever close, because
         # `with RejectionLedger(p) as l:` never reaches `__enter__` when `__init__` raises.
         try:
-            connection = sqlite3.connect(str(self._path), timeout=30.0)
+            connection = sqlite3.connect(str(self._path), timeout=timeout)
         except sqlite3.Error as exc:
             raise RewriteRefused(
                 f"rejection ledger at {self._path} could not be opened: {exc}"

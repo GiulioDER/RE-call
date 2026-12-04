@@ -98,33 +98,57 @@ def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
 
 
 def _cmd_review(args: argparse.Namespace) -> None:
+    import getpass
+    import sqlite3
+    from contextlib import closing
+
     from recall.lite import is_lite_dsn, lite_dsn_path
     from recall.lite.setup import default_store_path
-    from recall.supersession_proposals import DecisionRefused, decide, pending, render
+    from recall.supersession_proposals import DecisionRefused, decide, pending, prepare, render
+    from recall.trust_verdicts import terminal_safe
+
+    if os.environ.get("RECALL_SOURCE_POLICY_FILE", "").strip():
+        raise SystemExit("recall lite review is unavailable while a source policy is configured")
 
     db = (
         args.store
         or (lite_dsn_path(args.dsn) if is_lite_dsn(args.dsn) else default_store_path(Path.cwd()))
     ).resolve()
-    root = args.memory or _key_root(db) or _roots(args, db)[0]
-    if args.action == "list":
-        found = pending(root, None)
-        print("\n".join(render(found)) if found else "no supersession proposal waits for a decision")
-        return
-    if not args.claim:
-        raise SystemExit(f"recall lite review {args.action}: name the claim; `recall lite review list` shows them")
-    import getpass
-
-    accept = args.action == "accept"
-    note = args.note.strip() or f"{args.action}ed at the command line"
-    try:
-        result = decide(root, args.claim, accept=accept, decided_by=getpass.getuser(), note=note)
-    except DecisionRefused as exc:
-        raise SystemExit(f"recall lite review {args.action}: {exc}") from exc
-    if accept:
-        print(f"accepted: {result['edited']} now declares supersedes: {result['supersedes']}")
+    key_root = _key_root(db)
+    if args.memory is not None:
+        roots = [args.memory.resolve()]
     else:
-        print(f"rejected: {args.claim} will not be proposed again")
+        from recall.lite.refresh import _key_base
+
+        key_root = None if key_root is None else key_root.resolve()
+        roots = sorted({_key_base(folder.resolve(), key_root) for folder in _roots(args, db)})
+    try:
+        with closing(sqlite3.connect(db.as_uri() + "?mode=ro", uri=True, timeout=0.1)) as store:
+            if args.action == "list":
+                found = [proposal for root in roots for proposal in pending(root, None, store=store)]
+                print("\n".join(render(found)) if found else "no supersession proposal waits for a decision")
+                return
+            if not args.claim:
+                raise DecisionRefused("name the claim; recall lite review list shows them")
+            located = [(root, review) for root in roots if (review := prepare(root, args.claim, store=store)) is not None]
+            if len(located) > 1:
+                raise DecisionRefused("more than one memo folder has this claim; select one with --memory")
+            if not located:
+                raise DecisionRefused(f"no pending supersession claim {args.claim!r}; review the current queue")
+            root, reviewed = located[0]
+            note = args.note.strip() or f"{args.action}ed at the command line"
+            result = decide(
+                root, args.claim, accept=args.action == "accept", decided_by=getpass.getuser(),
+                note=note, reviewed=reviewed, store=store,
+            )
+    except (DecisionRefused, OSError, sqlite3.Error) as exc:
+        raise SystemExit(f"recall lite review {args.action}: {terminal_safe(str(exc))}") from exc
+    if result["decision"] == "accepted":
+        print(f"accepted: {terminal_safe(result['edited'])} now declares supersedes: {terminal_safe(result['supersedes'])}")
+    elif result["decision"] == "rejected":
+        print(f"rejected: {terminal_safe(args.claim)} will not be proposed again")
+    if result.get("warning"):
+        print(terminal_safe(result["warning"]))
 
 
 def _finite_seconds(value: str) -> float:
