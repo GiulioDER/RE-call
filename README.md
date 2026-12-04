@@ -19,7 +19,7 @@ Claude Code, Codex, OpenCode and Hermes can share, on a local SQLite file or you
 with pgvector, with Python retrievers for LangChain.
 
 Your agent forgets everything when the session ends, and Claude Code loads only the first
-200 <!--@ claude_code/claude_code_auto_memory_limit_20261204.json # auto_memory_load_lines --> lines of its memory index. RE-call searches every memo, hands your agent the one that
+200 <!--@ claude_code/claude_code_auto_memory_limit_20261204.json # auto_memory_load_lines --> lines or 25KB <!--@ claude_code/claude_code_auto_memory_limit_20261204.json # auto_memory_load_kb --> of its memory index, whichever comes first. RE-call searches every memo, hands your agent the one that
 answers, and when nothing in memory matches, it says so instead of returning the nearest note.
 
 Two commands. One SQLite database. No Docker, no account, no API key.
@@ -79,7 +79,7 @@ AGPL. A closed source product or a proprietary hosted service needs the
 - Storing a memory makes no LLM call.
 - Claude Code and Codex read and write the same store.
 
-Claude Code loads the first 200 <!--@ claude_code/claude_code_auto_memory_limit_20261204.json # auto_memory_load_lines --> lines of its own memory index. RE-call searches every memo.
+Claude Code loads the first 200 <!--@ claude_code/claude_code_auto_memory_limit_20261204.json # auto_memory_load_lines --> lines or 25KB <!--@ claude_code/claude_code_auto_memory_limit_20261204.json # auto_memory_load_kb --> of its own memory index, whichever comes first. RE-call searches every memo.
 
 ## Use it for
 

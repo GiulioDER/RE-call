@@ -151,7 +151,7 @@ itself a reproduction pointer.
 
 | artifact | backs |
 |---|---|
-| `claude_code/claude_code_auto_memory_limit_20261204.json` | the README's two statements that Claude Code loads only the first **200** lines of its memory index. Copied from the Claude Code memory documentation as read on 2026-12-04, which also gives a 25KB cap, whichever comes first. A documented product limit, not a RE-call measurement; a reader re-checks it at the URL in the file. |
+| `claude_code/claude_code_auto_memory_limit_20261204.json` | the README's two statements that Claude Code loads only the first **200** lines or **25KB** of its memory index, whichever comes first. Copied from the Claude Code memory documentation as read on 2026-12-04. A documented product limit, not a RE-call measurement; a reader re-checks it at the URL in the file. |
 
 ### The Mem0 head-to-head — the table that had no artifact until 2026-08-06
 
