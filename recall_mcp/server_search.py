@@ -446,6 +446,11 @@ def _register_search_tools(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
             timings, `total_ms`, `latency_budget_ms` (null when no budget is enforced) and
             `budget_exceeded`.
 
+            In the full response, a hit's `image` can reference its original image with
+            `object_uri`, `content_digest`, `media_type`, and `byte_size`. A null or absent
+            `image` means this response supplies no original reference. The hit still carries
+            its `text`.
+
         Raises:
             RetrievalOverloaded: the process has no capacity to begin this retrieval within its
                 latency budget. Retryable and free: nothing was embedded and no state changed.
