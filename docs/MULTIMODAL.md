@@ -85,7 +85,9 @@ An image whose type is not JPEG, PNG or WebP is never opened locally and goes to
 The object root must be an `s3://` or `file://` URI with an absolute path prefix; an enabled
 tenant with any other root refuses to start.
 
-The fixed tenant and profile cannot be renamed through environment configuration.
+The fixed tenant and profile cannot be renamed through environment configuration: a
+`RECALL_MULTIMODAL_EMBED_PROFILE` other than `voyage-multimodal-3.5-v2`, including the earlier
+`-v1`, is refused at startup, and a generation built under `-v1` is rebuilt under `-v2`.
 The media and response byte bounds are not configurable: `build_media_ref` and
 `project_media_evidence` enforce the budget a caller passes, defaulting to the 30 MiB module
 constants. The `RECALL_MULTIMODAL_MAX_MEDIA_BYTES`, `RECALL_MULTIMODAL_MAX_RESPONSE_BYTES` and

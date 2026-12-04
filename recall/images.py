@@ -17,8 +17,6 @@ from typing import Protocol
 from urllib.parse import urlsplit
 from urllib.request import url2pathname
 
-from PIL import Image
-
 from recall.atomic_write import atomic_write_bytes
 from recall.multimodal import (
     MULTIMODAL_TENANT,
@@ -93,6 +91,8 @@ def _admit(memory: ImageMemory, object_root: str) -> MediaObjectRef:
     """Validate one image without writing anything, and return its reference."""
     if memory.media_type not in _EXTENSIONS:
         raise MediaValidationError(f"unsupported media type: {memory.media_type!r}")
+    from PIL import Image
+
     # Strict: bytes that do not decode as their declared type are refused, never sent.
     try:
         fit_voyage_image(_data_url(memory), strict=True)
