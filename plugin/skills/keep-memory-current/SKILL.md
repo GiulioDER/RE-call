@@ -79,6 +79,15 @@ Search for a distinctive phrase from a memo you just wrote. If it comes back, th
 If it does not, you have files on disk and nothing in memory, which looks identical from the
 outside and is the failure this whole step exists to prevent.
 
+### When a new memo changes an older one
+
+If you know which memo the new one replaces, declare it: `supersedes: <older memo>` in the new
+memo's frontmatter. Otherwise RE-call may propose one: the search after you write lists it under
+`pending_supersessions` with evidence from both memos, and the prompt hook can supply the claim
+reference. Call `recall_decide_supersession` if the tool is available. The person sees the evidence
+and decides in a form dialog. If that path is unavailable, ask the person to run
+`recall lite review list` against the same Lite store.
+
 ## Three failure modes worth knowing before you meet them
 
 **Renaming a project directory can fork its memory store.** Where the store is keyed by the

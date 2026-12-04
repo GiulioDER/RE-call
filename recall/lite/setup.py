@@ -197,9 +197,9 @@ def run_lite_setup(
         "RECALL_TRANSPORT": "stdio", "RECALL_TRUST_MODE": "strict",
         MODE_BY_TENANT_ENV: "",
     }
-    # Setup indexes under the embedding cache settings of this shell; the server's refreshes must
-    # too, or a cache the user switched off or moved here comes back at the default there.
-    local_env.update({key: os.environ[key] for key in ("RECALL_EMBED_CACHE", "RECALL_EMBED_CACHE_MAX_MB") if key in os.environ})
+    for key in ("RECALL_EMBED_CACHE", "RECALL_EMBED_CACHE_MAX_MB", "RECALL_SUPERSESSION_PROPOSALS"):
+        if key in os.environ:
+            local_env[key] = os.environ[key]
     # Its artifacts beside the store (`<store>.atomic`, which the store's own .gitignore advice covers).
     atomic_env, atomic_note = rescue_settings(store_default_root(path))
     local_env.update(atomic_env)

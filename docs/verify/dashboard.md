@@ -21,4 +21,5 @@ The walk's report lists each block it ran with its exit code, and prints a faili
 
 ## Gotchas
 
+- If either memo changes while a claim is open, reload the page and review both versions before accepting or rejecting.
 - The page itself needs a person and a browser; the block drives the server's responses only.

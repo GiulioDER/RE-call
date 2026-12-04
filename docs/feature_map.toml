@@ -882,3 +882,16 @@ change = [
     "docs/PRODUCTION.md",
     { path = "pyproject.toml#mcp-modules-do-not-reach-the-service-facade", when = "the MCP module inventory changes" },
 ]
+
+[[feature]]
+id = "supersession-proposals"
+area = "Memory truth"
+name = "Write-time supersession proposals"
+summary = "A lite refresh that indexes a new memo proposes the older memo it likely replaces; the person accepts or rejects it in a dialog or with recall lite review."
+kind = "tool"
+verify = "docs/verify/supersession-proposals.md"
+mcp = ["recall_decide_supersession"]
+modules = ["recall/supersession_proposals.py"]
+tests = ["tests/test_supersession_proposals.py"]
+docs = ["docs/API.md"]
+change = ["docs/verify/supersession-proposals.md", "docs/LITE.md"]

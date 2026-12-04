@@ -24,6 +24,7 @@ seeing one change cause one refresh. `RECALL_LITE_AUTO_REFRESH=0` turns both tri
 from __future__ import annotations
 
 import logging
+import sqlite3
 import math
 import threading
 import time
@@ -35,7 +36,17 @@ from recall.calibration_v2 import CalibrationStatus
 from recall.index_budget import IndexBudget, budget_from_env
 from recall.lite import LiteStore
 from recall.lite.atomic import artifact_in_force, configured_root
-from recall.lite.refresh import Outcome, Snapshot, client_reason, embedder_refusal, read_state, refresh, snapshot
+from recall.lite.refresh import (
+    Outcome,
+    Snapshot,
+    client_reason,
+    embedder_refusal,
+    proposal_upgrade_ready,
+    proposals_enabled,
+    read_state,
+    refresh,
+    snapshot,
+)
 
 if TYPE_CHECKING:
     from recall.embeddings import Embedder
@@ -86,6 +97,33 @@ def _seconds(env: Mapping[str, str], name: str, default: float) -> float:
         _log.warning("%s=%r is not a finite number of seconds; using %s", name, raw, default)
         return default
     return min(max(0.0, value), threading.TIMEOUT_MAX)
+
+
+def proposal_review_root(store: object, env: Mapping[str, str], policy: object) -> Path | None:
+    """Return an eligible local root without resolving it on the event loop."""
+    root = env.get("RECALL_INDEX_ROOT", "").strip()
+    if not isinstance(store, LiteStore) or policy is not None or not root:
+        return None
+    if "\0" in root:
+        return None
+    try:
+        return Path(root) if proposals_enabled(env) else None
+    except ValueError as exc:
+        _log.warning("local supersession review refused: %s", exc)
+        return None
+
+
+def pending_supersessions(store: object, root: Path) -> list[dict[str, str]]:
+    """Project currently indexed local proposals independently of automatic refresh."""
+    from recall.supersession_proposals import pending
+
+    if not isinstance(store, LiteStore):
+        return []
+    try:
+        return [proposal.to_dict() for proposal in pending(root, store=store)]
+    except (OSError, sqlite3.Error) as exc:
+        _log.warning("pending supersession proposals unreadable: %s", exc)
+        return []
 
 
 class LiteAutoRefresher:
@@ -189,9 +227,11 @@ class LiteAutoRefresher:
                 # The memory changed without its folder (a forget, or a person's `recall index`)
                 # and no artifact was built for it, so every unscoped search refuses until a
                 # refresh builds one. While that refresh is failing, its failure is kept.
-                stale = refusal is None and self._rescue_stale()
+                needs_refresh = refusal is None and (
+                    self._rescue_stale() or proposal_upgrade_ready(read_state(self._store.path))
+                )
                 with self._lock:
-                    if not stale:
+                    if not needs_refresh:
                         self._failure = refusal
                         return
                     if now < self._retry_at:
@@ -236,7 +276,10 @@ class LiteAutoRefresher:
 
     def _refreshed_elsewhere(self, fingerprint: str) -> bool:
         """Did another refresher (a person's CLI run) bring this failing snapshot current? Then adopt it."""
-        last = read_state(self._store.path).get("last_success") or {}
+        state = read_state(self._store.path)
+        if proposal_upgrade_ready(state):
+            return False
+        last = state.get("last_success") or {}
         if last.get("fingerprint") != fingerprint or last.get("stated") is None:
             return False
         with self._lock:

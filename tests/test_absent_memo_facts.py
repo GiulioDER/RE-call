@@ -64,7 +64,7 @@ def store(tmp_path: Path) -> Iterator[LiteStore]:
 
 
 def _refresh(store: LiteStore, folder: Path) -> None:
-    report = refresh(store, [folder], ContentWordEmbedder())  # type: ignore[arg-type]
+    report = refresh(store, [folder], ContentWordEmbedder())
     assert report.outcome is Outcome.REFRESHED, report.to_dict()
 
 
@@ -74,7 +74,7 @@ def _apply(store: LiteStore, fact: AtomicFact, memo: str, request_id: str) -> Co
     try:
         from recall.fact_retraction import served_sources
     except ImportError:  # the pre-fix tree, which red proof runs against, has no served lookup
-        served_sources = None  # type: ignore[assignment]
+        served_sources = None
 
     chunk = next(c for c in store.iter_chunks() if c.source.endswith(memo))
     name = str(chunk.metadata.get("file") or chunk.source)
@@ -91,7 +91,7 @@ def _apply(store: LiteStore, fact: AtomicFact, memo: str, request_id: str) -> Co
 
 def _listed(store: object) -> list[object]:
     """What `recall_current_facts` lists: each fact's object."""
-    return [item["fact"]["object"] for item in current_facts_memory(store, as_of=NOW)["facts"]]  # type: ignore[arg-type, index]
+    return [item["fact"]["object"] for item in current_facts_memory(store, as_of=NOW)["facts"]]
 
 
 def test_z1_a_pruned_memo_hides_its_fact_and_a_restored_one_shows_it(
@@ -209,6 +209,7 @@ def _corpus(tenant: str, memos: dict[str, bytes], corpus_version: str) -> tuple[
 @pytest.fixture
 def manager() -> Iterator[object]:
     import psycopg
+    from psycopg import sql
 
     from recall.generations import GenerationManager
     from tests.conftest import TEST_DSN, _db_available, db_unreachable_reason
@@ -221,7 +222,7 @@ def manager() -> Iterator[object]:
         conn.execute("SELECT set_config('recall.tenant_id', %s, false)", (tenant,))
         for table in ("recall_source_tombstones", "recall_audit_events", "recall_ingest_jobs",
                       "recall_tenant_state", "recall_generations"):
-            conn.execute(f"DELETE FROM {table} WHERE tenant_id = %s", (tenant,))  # noqa: S608
+            conn.execute(sql.SQL("DELETE FROM {} WHERE tenant_id = %s").format(sql.Identifier(table)), (tenant,))
 
 
 def test_z5_a_generation_without_the_memo_hides_its_fact_and_a_rollback_shows_it(manager: object) -> None:
@@ -238,18 +239,18 @@ def test_z5_a_generation_without_the_memo_hides_its_fact_and_a_rollback_shows_it
     from tests.conftest import TEST_DSN
     from tests.test_generations import _Embedder, _pipeline
 
-    tenant = manager.tenant_id  # type: ignore[attr-defined]
+    tenant = manager.tenant_id
     door, other = b"alpha door memo", b"beta other memo"
 
     def ready(memos: dict[str, bytes], version: str) -> str:
         manifest, reader = _corpus(tenant, memos, version)
-        generation = manager.create(manifest, _pipeline("model-a"))  # type: ignore[attr-defined]
-        manager.build(generation.generation_id, reader, _Embedder(1), lambda text: [text])  # type: ignore[attr-defined]
-        manager.validate(generation.generation_id)  # type: ignore[attr-defined]
+        generation = manager.create(manifest, _pipeline("model-a"))
+        manager.build(generation.generation_id, reader, _Embedder(1), lambda text: [text])
+        manager.validate(generation.generation_id)
         return str(generation.generation_id)
 
     first = ready({"door.md": door, "other.md": other}, "corpus-v1")
-    manager.promote(first, unsafe_development=True)  # type: ignore[attr-defined]
+    manager.promote(first, unsafe_development=True)
     with GenerationStore(TEST_DSN, 64, tenant=tenant) as store:
         chunk = next(hit.chunk for hit in store.query_sparse("alpha", 5) if hit.chunk.text == door.decode())
         name = str(chunk.metadata.get("file") or chunk.source)
@@ -265,11 +266,11 @@ def test_z5_a_generation_without_the_memo_hides_its_fact_and_a_rollback_shows_it
         assert _listed(store) == ["4512"]
 
     second = ready({"other.md": other}, "corpus-v2")
-    manager.promote(second, unsafe_development=True)  # type: ignore[attr-defined]
+    manager.promote(second, unsafe_development=True)
     with GenerationStore(TEST_DSN, 64, tenant=tenant) as store:
         assert _listed(store) == [], "a memo left out of the promoted generation still lists its fact"
 
-    assert manager.rollback() == first  # type: ignore[attr-defined]
+    assert manager.rollback() == first
     with GenerationStore(TEST_DSN, 64, tenant=tenant) as store:
         assert _listed(store) == ["4512"], "the rollback did not bring the fact back"
 
@@ -290,13 +291,13 @@ def test_z6_the_listing_cites_the_cards_of_every_live_memo(store: LiteStore, fol
     assert (first.code, second.code) == (DecisionCode.APPLIED, DecisionCode.DUPLICATE)
     old, new = first.cards[0], second.cards[0]
 
-    listed = current_facts_memory(store, as_of=NOW)["facts"]  # type: ignore[arg-type]
+    listed = current_facts_memory(store, as_of=NOW)["facts"]
     assert [item["evidence_card_ids"] for item in listed] == [[old.card_id, new.card_id]], (
         f"the listing does not cite the DUPLICATE memo's card: {listed}"
     )
     (folder / "memo-001.md").unlink()
     _refresh(store, folder)
-    listed = current_facts_memory(store, as_of=NOW)["facts"]  # type: ignore[arg-type]
+    listed = current_facts_memory(store, as_of=NOW)["facts"]
     assert len(listed) == 1, f"the fact is not listed once: {listed}"
     assert listed[0]["evidence_card_ids"] == [new.card_id], (
         f"the listing cites a card of a memo no longer served: {listed[0]['evidence_card_ids']}"
@@ -317,13 +318,13 @@ def test_perf001_sources_in_generation_reads_one_generation(manager: object) -> 
     from tests.conftest import TEST_DSN
     from tests.test_generations import _Embedder, _pipeline
 
-    tenant = manager.tenant_id  # type: ignore[attr-defined]
+    tenant = manager.tenant_id
 
     def ready(memos: dict[str, bytes], version: str) -> str:
         manifest, reader = _corpus(tenant, memos, version)
-        generation = manager.create(manifest, _pipeline("model-a"))  # type: ignore[attr-defined]
-        manager.build(generation.generation_id, reader, _Embedder(1), lambda text: [text])  # type: ignore[attr-defined]
-        manager.validate(generation.generation_id)  # type: ignore[attr-defined]
+        generation = manager.create(manifest, _pipeline("model-a"))
+        manager.build(generation.generation_id, reader, _Embedder(1), lambda text: [text])
+        manager.validate(generation.generation_id)
         return str(generation.generation_id)
 
     first = ready({"door.md": b"alpha door memo", "other.md": b"beta other memo"}, "corpus-v1")

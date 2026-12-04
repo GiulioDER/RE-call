@@ -131,6 +131,7 @@ flowchart LR
     f_audit_records["Audit records"]
     f_repair_checks["Repair check selection"]
     f_agent_reports["Agent stale and use reports"]
+    f_supersession_proposals["Write-time supersession proposals"]
   end
   subgraph a_5["Surfaces"]
     f_mcp_server["MCP server"]
@@ -195,6 +196,7 @@ flowchart LR
   s_scripts --> f_desktop
   s_cli --> f_storage
   s_cli --> f_operations
+  s_mcp --> f_supersession_proposals
 ```
 
 ## Index
@@ -242,6 +244,7 @@ flowchart LR
 | [Project documents, licences and governance](#project) | repository | Repository | library only |
 | [Test harness, fixtures and the per-checkout database](#test-harness) | repository | Repository | library only |
 | [Repair rule shadow selection](#repair-rule-shadow) | library | Read path | library only |
+| [Write-time supersession proposals](#supersession-proposals) | tool | Memory truth | `recall_decide_supersession` |
 
 <a id="install"></a>
 ## Install, setup wizard and uninstall
@@ -759,3 +762,16 @@ Observe source-backed repair rules in trusted candidates before evidence packing
 - **Docs:** `docs/PRODUCTION.md`, `docs/ENVIRONMENT.md`
 - **Verify:** [`docs/verify/repair-rule-shadow.md`](../docs/verify/repair-rule-shadow.md)
 - **Change also:** the library recipe, and `docs/verify/repair-rule-shadow.md`, `docs/PRODUCTION.md`, `pyproject.toml#mcp-modules-do-not-reach-the-service-facade` when the MCP module inventory changes
+
+<a id="supersession-proposals"></a>
+## Write-time supersession proposals
+
+A lite refresh that indexes a new memo proposes the older memo it likely replaces; the person accepts or rejects it in a dialog or with recall lite review.
+
+- **Kind:** tool
+- **Entry points:** `recall_decide_supersession`
+- **Files:** `recall/supersession_proposals.py`
+- **Tests:** `tests/test_supersession_proposals.py`
+- **Docs:** `docs/API.md`
+- **Verify:** [`docs/verify/supersession-proposals.md`](../docs/verify/supersession-proposals.md)
+- **Change also:** the tool recipe, and `docs/verify/supersession-proposals.md`, `docs/LITE.md`

@@ -81,7 +81,8 @@ def _stick(root: Path, name: str) -> None:
 def _accept_form(app: DashboardApp, root: Path) -> bytes:
     (item,) = app._queue().items
     shown = review.memo_digest(root, review.preview(root, item, NOW).edit_file)
-    return urlencode({"csrf": _secret(app), "claim": item.claim, "reviewer": "p", "note": "n", "digest": shown}).encode()
+    stale = review.memo_digest(root, item.stale)
+    return urlencode({"csrf": _secret(app), "claim": item.claim, "reviewer": "p", "note": "n", "digest": shown, "stale_digest": stale}).encode()
 
 
 def _app(root: Path, **kwargs: Any) -> DashboardApp:
@@ -401,8 +402,8 @@ def test_num001_the_control_page_never_shows_reports_as_a_share_of_searches(root
 
 def test_num002_the_review_card_marks_evidence_past_the_display_cut(root: Path) -> None:
     """NUM-002: the card cut the memo at 20,000 characters before looking for the quote."""
-    (root / "long.md").write_text("x " * 15_000 + "\nthe evidence sentence\n", encoding="utf-8")
-    card = _app(root)._memo_card("older", "long.md", "the evidence sentence")
+    raw = b"x " * 15_000 + b"\nthe evidence sentence\n"
+    card = _app(root)._memo_card("older", "long.md", "the evidence sentence", raw)
     assert "<mark>the evidence sentence</mark>" in card
 
 

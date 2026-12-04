@@ -703,6 +703,39 @@ def test_setup_and_refresh_index_alike(project: Path, monkeypatch: pytest.Monkey
     assert again.indexed_files == 0, f"the first refresh after setup re-embedded {again.indexed_files} memo(s)"
 
 
+def test_setup_persists_the_proposal_switch_in_client_registration(
+    project: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """red_proofs.toml#lite-setup-omits-proposal-switch"""
+    from recall.embedding_core import HashingEmbedder
+    from recall.lite.setup import SERVER_NAME, run_lite_setup
+    from recall.wizard import wiring
+
+    monkeypatch.setenv("RECALL_SUPERSESSION_PROPOSALS", "off")
+    monkeypatch.setenv("RECALL_ATOMIC_RESCUE_MODE", "off")
+    hook_env: dict[str, str] = {}
+
+    def install_client_extras(
+        _blocks: tuple[wiring.ServerBlock, ...], *, hook_block: wiring.ServerBlock, **_kwargs: object,
+    ) -> tuple[tuple[str, str], ...]:
+        hook_env.update(hook_block.env)
+        return ()
+
+    monkeypatch.setattr(wiring, "install_client_extras", install_client_extras)
+    config = project / "claude.json"
+    config.write_text('{"projects": {}}', encoding="utf-8")
+    run_lite_setup(
+        project_root=project, memory=project / "memory", embedder=HashingEmbedder(),
+        embedder_name="hashing", config_path=config,
+    )
+
+    projects = json.loads(config.read_text(encoding="utf-8"))["projects"]
+    registered, = projects.values()
+    server_env = registered["mcpServers"][SERVER_NAME]["env"]
+    assert server_env.get("RECALL_SUPERSESSION_PROPOSALS") == "off"
+    assert hook_env.get("RECALL_SUPERSESSION_PROPOSALS") == "off"
+
+
 def test_setup_reads_refresh_state_only_when_recording_the_result(
     project: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

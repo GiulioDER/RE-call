@@ -23,6 +23,7 @@ read the MCP registration, so apply those settings when running CLI searches or 
 | `RECALL_LITE_REFIT_WAIT` | `120` seconds | Maximum wait in the separate calibration queue. |
 | `RECALL_ASSISTANT_MEMOS` | Unset (off) | A folder inside `RECALL_INDEX_ROOT` where the assistant tools write memo files. On PostgreSQL a memo is indexed by the next build of the corpus, so `RECALL_INDEX_ROOT` must be the folder the manifest is built from, and `RECALL_STATED_FACT_SOURCES` must name the memo folder for its facts to be recorded. |
 | `RECALL_ASSISTANT_SETTLE_SUCCESSORS` | `0` (off) | Lets `recall_remember(settle=true)` write the `supersedes` rule `deterministic.stated_key_successor` proposes (see [API](API.md)); read only with `RECALL_ASSISTANT_MEMOS` set. Accepts 1/true/yes/on, and 0/false/no/off or empty for off; any other value stops the server at startup. |
+| `RECALL_SUPERSESSION_PROPOSALS` | On | Controls local Lite proposal generation, MCP responses, and the prompt hook. `0`, `false`, `no` and `off` disable it. The refresh reports malformed values in `proposal_error` and skips proposals. Lite setup carries the explicit setting into the registered server and its project hook. A configured source policy disables local proposals. See [LITE](LITE.md). |
 | `RECALL_SQLITE_SNAPSHOT_ROOT` | Unset (off) | An existing directory whose `<tenant>/` subdirectories hold the SQLite snapshots `recall_sql_plan` may read; unset, the tool is not registered. A directory that does not exist stops the server at startup. Only the operator should place files there: the server reads them as given. Place unwritten copies: a database a process still writes to can have its `-wal` and `-shm` files recreated by a read. |
 | `RECALL_MCP_REPAIR_CHECKS` | `0` (off) | Registers `recall_repair_checks`. Accepts 1/true/yes/on, and 0/false/no/off or empty for off; any other value stops the server at startup. |
 | `RECALL_STATED_FACT_SOURCES` | Unset: the folders refresh follows | Prefixes of the stored memo names whose stated facts are recorded, comma or space separated; `none` records none. On PostgreSQL it names URIs, absolute paths or paths under `RECALL_INDEX_ROOT`, and unset records none. An absolute path is matched after its symlinks are resolved, so name the folder the memos are stored under; a prefix that resolves elsewhere is logged as a warning. |
@@ -359,8 +360,8 @@ OPENROUTER_API_KEY=
 # local OpenAI-compatible gateway is reached.
 
 # --- Which tools the MCP server serves ---
-# Unset serves every tool (`ALL_TOOL_NAMES` in `recall_mcp/tool_surface.py`, 31 tools) that this
-# server serves, which is the historical behaviour. Under any preset, `recall_sql_plan` and
+# Unset serves the tools in `ALL_TOOL_NAMES` in `recall_mcp/tool_surface.py` that are available
+# for this server's backend and configuration. `recall_decide_supersession` is available only on Lite. Under any preset, `recall_sql_plan` and
 # `recall_repair_checks` also need RECALL_SQLITE_SNAPSHOT_ROOT and RECALL_MCP_REPAIR_CHECKS, the
 # assistant tools need RECALL_ASSISTANT_MEMOS, and a lite store never serves recall_calibration_publish. Every tool definition is re-sent on every turn whether or not it is
 # ever called: measured 2026-08-27 on claude-haiku-4.5, when the server had 18 tools, about

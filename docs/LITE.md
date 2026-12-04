@@ -220,6 +220,38 @@ Apply setup's printed environment to CLI searches as well:
 recall search "what did I decide about caching?"
 ```
 
+## Supersession proposals
+
+Automatic proposals are available on a local Lite store without a source policy. When a refresh
+(the MCP server's, `recall_remember`'s or `recall lite refresh`) indexes a memo new to the store,
+RE-call first looks for an eligible older memo that states the same single-valued fact key in
+`recall_graph` frontmatter. For this match, the proposed evidence consists of bounded excerpts of
+the authored frontmatter that include the stated facts. Otherwise RE-call uses a stored passage
+from the new memo to rank up to eight distinct eligible older sources. It checks subject word
+overlap in that order and proposes the first match, with a verbatim line from each memo. Subject
+words come from `name`, `description`, `title` and the first heading. A memo with no heading
+uses its first nonempty body line. How often a subject match identifies a true replacement has
+not been measured.
+
+The first build proposes nothing. Memos that already declare `supersedes:` are left alone, and a
+rejected claim is never proposed again. `recall lite refresh` prints proposals under `supersedes?`.
+The agent can also find them in `pending_supersessions` in search and evidence replies. The prompt
+hook adds the claim reference to the agent's context.
+
+Only a person can accept or reject a claim. Accepting writes `supersedes:` into the newer memo, so
+search marks the older one superseded from the next refresh on. Review the claim in one of these
+ways.
+
+- The agent calls `recall_decide_supersession` and the client shows you a dialog with the evidence.
+  MCP checks that both memos are in the store and that their versions still match what you reviewed.
+  The tool takes the decision from your answer in the dialog.
+- At a terminal, run `recall lite review list`, then `recall lite review accept <claim>` or
+  `recall lite review reject <claim>`. Use the same Lite store, passing `--store <file>` if needed.
+  This is also the fallback when the client cannot show a form dialog.
+- The review page of `recall dashboard` lists the same queue.
+
+Set `RECALL_SUPERSESSION_PROPOSALS=off` to stop proposing.
+
 ## See how memos link
 
 Lite keeps the same semantic graph as the PostgreSQL install, inside the store file. It is built

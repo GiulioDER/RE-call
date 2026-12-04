@@ -145,5 +145,7 @@ completed or cancelled request is kept for at least 30 days while it is among th
 once a later write prunes it, its request id is treated as new. Retry within that window.
 
 Old memos are retained for historical inspection. This workflow does not infer supersession from
-prose or rewrite imported notes. For those corrections, use the existing `recall_report_stale`
+prose or rewrite imported notes. On a lite store, the refresh that indexes a new memo may propose a
+predecessor for a person to accept ([LITE.md](LITE.md#supersession-proposals)); it never writes the
+edge itself. For those corrections, use the existing `recall_report_stale`
 review queue and the dashboard or reviewed rewrite commands. No migration or model call is added.

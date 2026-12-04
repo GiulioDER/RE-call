@@ -374,9 +374,6 @@
  "tests/test_016_deferred_fixes.py": {
   "bare-suppression": 5
  },
- "tests/test_absent_memo_facts.py": {
-  "bare-suppression": 17
- },
  "tests/test_advice_injection.py": {
   "bare-suppression": 1
  },
@@ -408,10 +405,10 @@
   "bare-suppression": 2
  },
  "tests/test_atomic_rescue_default_on_cca.py": {
-  "bare-suppression": 13
+  "bare-suppression": 12
  },
  "tests/test_atomic_rescue_deferred_cca.py": {
-  "bare-suppression": 18
+  "bare-suppression": 17
  },
  "tests/test_atomic_rescue_gate.py": {
   "bare-suppression": 2

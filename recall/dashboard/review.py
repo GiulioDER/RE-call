@@ -27,8 +27,8 @@ or one the newer memo already declares, is not shown.
 
 Accepting runs the same chain as `recall rewrite apply`: `review_proposal`,
 `accept_reviewed_proposal`, `promote_accepted_proposal`, then `apply_rewrite`, which writes
-`supersedes:` into the newer memo. The page shows the planned edit first and sends back a hash of
-the memo it showed; if the file changed in between, the accept is refused with a 409 page, and
+`supersedes:` into the newer memo. The page shows the planned edit first and sends back hashes of
+both memos it showed. If either memo changed in between, the decision is refused with a 409 page, and
 reopening the claim shows the new plan. Rejecting records the claim in the rejection ledger, which
 every source honours.
 """
@@ -38,10 +38,11 @@ from __future__ import annotations
 import dataclasses
 import functools
 import hashlib
+import os
 import sqlite3
 import threading
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager, nullcontext
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -87,6 +88,7 @@ AGENT_PROVIDER_REVISION = "stale_reports.v1"
 #: last writer wins; across processes the edit ledger's reservation (`_edit_reservation`) serializes
 #: an accept with every dashboard edit, and the memo hash below catches a writer that is not a dashboard.
 DECISION_LOCK = threading.Lock()
+_LITE_DECISION_WRITE_TIMEOUT = 0.1
 
 
 class ReviewRefused(ValueError, RecallError):
@@ -97,8 +99,16 @@ class DecisionRecorded(RecallError):
     """The decision was written, and a step after it failed: never shown as "nothing was written"."""
 
 
+class ReportCloseFailed(DecisionRecorded):
+    """The decision committed before updating the report queue failed."""
+
+    def __init__(self, message: str, plan: RewritePlan | None = None) -> None:
+        super().__init__(message)
+        self.plan = plan
+
+
 @contextmanager
-def _edit_reservation(root: Path) -> Iterator[Any]:
+def _edit_reservation(root: Path, *, write_timeout: float = 30.0) -> Iterator[Any]:
     """The edit ledger, open: its cross-process reservation, and interrupted edits reconciled.
 
     The same reservation every dashboard edit and undo holds, taken by opening the ledger itself so
@@ -108,7 +118,7 @@ def _edit_reservation(root: Path) -> Iterator[Any]:
     from recall.dashboard.edit import EditLedger, EditRefused
 
     try:
-        ledger = EditLedger(root)
+        ledger = EditLedger(root, write_timeout=write_timeout)
     except (sqlite3.Error, OSError) as exc:
         raise ReviewRefused(f"the memo write lock cannot be taken; try again: {exc}") from exc
     except EditRefused as exc:
@@ -134,6 +144,7 @@ class QueueItem:
     proposal: InferenceProposal
     origins: tuple[str, ...]
     details: tuple[str, ...] = field(default_factory=tuple)
+    report_key: str | None = None
 
 
 @dataclass(frozen=True)
@@ -411,8 +422,19 @@ def pending_reports(root: Path) -> list[StaleReport]:
     path = default_queue_path(root)
     if not path.exists():
         return []
+    from recall.stale_reports import PROPOSAL_CLIENT, resolve_proposal_report
+
     with StaleReportQueue(path) as queue:
-        return queue.list("pending")
+        reports = queue.list("pending")
+    allow_automatic = not os.environ.get("RECALL_SOURCE_POLICY_FILE", "").strip()
+    result = []
+    for report in reports:
+        if report.client != PROPOSAL_CLIENT:
+            result.append(report)
+        elif allow_automatic and memo_path(root, report.stale_source) and memo_path(root, report.replacing_source):
+            if (resolved := resolve_proposal_report(root, report)) is not None:
+                result.append(resolved)
+    return result
 
 
 def build_queue(
@@ -449,6 +471,7 @@ def build_queue(
             current_quote=report.current_quote,
             proposal=agent_proposal(report),
             origins=("agent",),
+            report_key=report.claim_key,
             details=(f"reported {report.report_count} time(s) by {report.client}",)
             + ((f"task: {report.task}",) if report.task else ()),
         )
@@ -533,15 +556,20 @@ def _with_shared_name(item: QueueItem, by_stem: Mapping[str, list[str]]) -> Queu
     return dataclasses.replace(item, details=item.details + (line,))
 
 
-def memo_digest(root: Path, name: str) -> str:
-    """The hash of the memo a decision would edit, as the page showed it."""
+def memo_bytes(root: Path, name: str) -> bytes:
+    """Read a reviewable memo inside the corpus."""
     path = memo_path(root, name)
     if path is None:
         raise ReviewRefused(f"{name!r} is not a memo in the corpus")
     try:
-        return hashlib.sha256(path.read_bytes()).hexdigest()
+        return path.read_bytes()
     except OSError as exc:
         raise ReviewRefused(f"{name!r} cannot be read: {exc}") from exc
+
+
+def memo_digest(root: Path, name: str) -> str:
+    """The hash of the memo bytes used to check a reviewed version."""
+    return hashlib.sha256(memo_bytes(root, name)).hexdigest()
 
 
 def _promoted(item: QueueItem, reviewer: str, note: str, now: datetime) -> PromotedFact:
@@ -562,11 +590,20 @@ def preview(root: Path, item: QueueItem, now: datetime) -> RewritePlan:
         raise ReviewRefused(str(exc)) from exc
 
 
-def accept(root: Path, item: QueueItem, *, reviewer: str, note: str, shown_digest: str, now: datetime) -> RewritePlan:
+def _verify_reviewed_version(root: Path, name: str, shown_digest: str | None) -> None:
+    if shown_digest is not None and memo_digest(root, name) != shown_digest:
+        raise ReviewRefused(f"{name} changed since you reviewed it; review the new version")
+
+
+def accept(
+    root: Path, item: QueueItem, *, reviewer: str, note: str, shown_digest: str, now: datetime,
+    shown_stale_digest: str | None = None, commit_guard: AbstractContextManager[None] | None = None,
+) -> RewritePlan:
     """Write the declaration, if the memo is still the one the reviewer saw."""
     root = root.resolve()
     fact = _promoted(item, reviewer, note, now)
-    with DECISION_LOCK, _edit_reservation(root) as edits:
+    write_timeout = _LITE_DECISION_WRITE_TIMEOUT if commit_guard is not None else 30.0
+    with DECISION_LOCK, _edit_reservation(root, write_timeout=write_timeout) as edits:
         # Planned once, for the fact being written, and handed to `apply_rewrite`: planning reads
         # the whole corpus, and this lock holds every other decision while it does.
         try:
@@ -589,8 +626,10 @@ def accept(root: Path, item: QueueItem, *, reviewer: str, note: str, shown_diges
             raise ReviewRefused(str(exc)) from exc
         if result.refusal is not None:
             raise ReviewRefused(f"not written: {result.refusal}")
-        _record_accept(root, edits, plan, reviewer=reviewer, note=note, now=now, shown_digest=shown_digest)
-        _close_report(root, item, "accepted", reviewer, note, now)
+        with commit_guard or nullcontext():
+            _verify_reviewed_version(root, item.stale, shown_stale_digest)
+            _record_accept(root, edits, plan, reviewer=reviewer, note=note, now=now, shown_digest=shown_digest)
+        _close_report(root, item, "accepted", reviewer, note, now, plan=plan)
         return plan
 
 
@@ -631,7 +670,11 @@ def _record_accept(
         raise ReviewRefused(str(exc)) from exc
 
 
-def reject(root: Path, item: QueueItem, *, reviewer: str, note: str, now: datetime) -> None:
+def reject(
+    root: Path, item: QueueItem, *, reviewer: str, note: str, now: datetime,
+    shown_digest: str | None = None, shown_stale_digest: str | None = None,
+    commit_guard: AbstractContextManager[None] | None = None,
+) -> None:
     """Record the claim as declined, so no source shows it again."""
     root = root.resolve()
     _require_person(reviewer, note)
@@ -641,24 +684,31 @@ def reject(root: Path, item: QueueItem, *, reviewer: str, note: str, now: dateti
         if _rejected(rejected_claims(root), item.claim, item.stale, item.replacing) or already_declared(root, item.stale, item.replacing):
             raise ReviewRefused("that claim was decided meanwhile; reload the queue")
         try:
-            with RejectionLedger(default_ledger_path(root)) as ledger:
-                ledger.reject(item.claim, reviewer_id=reviewer, reason=note, rejected_at=now)
+            write_timeout = _LITE_DECISION_WRITE_TIMEOUT if commit_guard is not None else 30.0
+            with RejectionLedger(default_ledger_path(root), timeout=write_timeout) as ledger:
+                with commit_guard or nullcontext():
+                    _verify_reviewed_version(root, item.stale, shown_stale_digest)
+                    _verify_reviewed_version(root, item.replacing, shown_digest)
+                    ledger.reject(item.claim, reviewer_id=reviewer, reason=note, rejected_at=now)
         except RewriteRefused as exc:
             raise ReviewRefused(str(exc)) from exc
         _close_report(root, item, "rejected", reviewer, note, now)
 
 
-def _close_report(root: Path, item: QueueItem, status: str, reviewer: str, note: str, now: datetime) -> None:
+def _close_report(
+    root: Path, item: QueueItem, status: str, reviewer: str, note: str, now: datetime,
+    *, plan: RewritePlan | None = None,
+) -> None:
     """Close the item's sidecar row, under its current key or the one it had before folders counted."""
     path = default_queue_path(root)
     if not path.exists():
         return
     try:
         with StaleReportQueue(path) as queue:
-            for claim in dict.fromkeys((item.claim, claim_key("supersedes", item.stale, item.replacing))):
+            for claim in dict.fromkeys((item.report_key or item.claim, item.claim, claim_key("supersedes", item.stale, item.replacing))):
                 report = queue.get(claim)
                 if report is not None and report.status == "pending":
                     queue.mark_reviewed(claim, status=status, reviewer_id=reviewer, note=note, reviewed_at=now)
     except (sqlite3.Error, StaleReportRefused) as exc:
         # The memo or the rejection ledger is already written, so this is not a refusal.
-        raise DecisionRecorded(f"the decision was recorded but the report queue could not be updated: {exc}") from exc
+        raise ReportCloseFailed(f"the decision was recorded but the report queue could not be updated: {exc}", plan) from exc

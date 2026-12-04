@@ -40,7 +40,7 @@ import re
 import sqlite3
 import threading
 import uuid
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence, Set
 from contextlib import contextmanager
 from copy import deepcopy
 from dataclasses import dataclass, field
@@ -510,6 +510,16 @@ def _chunk_identity(chunks: Sequence[Chunk]) -> tuple[str | None, list[str]]:
         if isinstance(name, str) and name:
             names.setdefault(name, None)
     return projects.pop(), list(names)
+
+
+def source_review_hash(connection: sqlite3.Connection, source: str) -> str | None:
+    """The current hash only when this source was indexed without a source policy."""
+    row = connection.execute(
+        "SELECT json_extract(metadata, '$.content_hash') FROM chunks "
+        "WHERE source = ? AND json_extract(metadata, '$.security_policy_digest') IS NULL LIMIT 1",
+        (source,),
+    ).fetchone()
+    return str(row[0]) if row is not None and row[0] is not None else None
 
 
 class LiteStore:
@@ -1033,6 +1043,10 @@ class LiteStore:
             (source,),
         )
         return next((str(row[0]) for row in rows), None)
+
+    def source_review_hash(self, source: str) -> str | None:
+        with self._lock:
+            return source_review_hash(self._conn, source)
 
     def project_file_hashes(self, project: str) -> dict[str, str]:
         rows = self._metadata_values(
@@ -1604,6 +1618,23 @@ class LiteStore:
             head = np.arange(positions.size)
         order = sorted(head.tolist(), key=lambda i: (-float(scores[i]), matrix.rows[int(positions[i])].id))[:k]
         return [self._hit(matrix.rows[int(positions[i])], float(scores[i])) for i in order]
+
+    def similar_sources(self, chunk_id: str, eligible: Set[str], limit: int) -> list[str]:
+        """Rank distinct eligible sources by their best cosine against an indexed passage."""
+        from heapq import nsmallest
+
+        matrix = self._load()
+        position = matrix.by_id.get(chunk_id)
+        if position is None or not eligible:
+            return []
+        best: dict[str, float] = {}
+        scores = matrix.vectors @ matrix.vectors[position]
+        for row, score in zip(matrix.rows, scores, strict=True):
+            if row.source in eligible:
+                best[row.source] = max(best.get(row.source, -1.0), float(score))
+        if limit < 0:
+            limit += len(best)
+        return nsmallest(limit, best, key=lambda source: (-best[source], source))
 
     def top_cosine(self, vector: list[float]) -> float:
         """The best cosine any chunk has with `vector`, exactly; 0.0 for an empty store."""

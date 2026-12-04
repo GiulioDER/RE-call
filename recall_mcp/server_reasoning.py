@@ -11,10 +11,12 @@ Moved out of `recall_mcp.server` (server split). `recall_mcp.server` re-imports 
 from __future__ import annotations
 
 import json
+import sqlite3
 import threading
 from collections.abc import Callable, Sequence
 from contextlib import AbstractContextManager, ExitStack, nullcontext
 from dataclasses import asdict
+from pathlib import Path
 from typing import Any, cast
 
 import anyio.to_thread
@@ -22,6 +24,7 @@ from anyio import CapacityLimiter
 from mcp.server.mcpserver import Context
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
+from pydantic import BaseModel, Field
 
 from recall.proof_obligations import ProofProvider, ProofRun, RepairRequest, run_proof_obligations
 from recall.reasoning import ReasoningResponse
@@ -72,6 +75,13 @@ from recall_mcp.server_common import (
 # translation, it gets its own bounded pool so it cannot hold the general workers that
 # authentication and the write tools need.
 PROOF_THREAD_LIMITER = CapacityLimiter(4)
+
+
+class SupersessionDecision(BaseModel):
+    """What the person answers in `recall_decide_supersession`'s dialog."""
+
+    accept: bool = Field(description="Yes: the newer memo replaces the older one. No: it does not.")
+    note: str = Field(default="", description="Why, in your words (optional).")
 
 
 async def _proof_to_thread(fn: Callable[[], _T]) -> _T:
@@ -737,6 +747,83 @@ def _register_reasoning_tools(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
             idempotency_fingerprint=fingerprint,
         )
         return payload
+
+    @mcp.tool(
+        name="recall_decide_supersession",
+        annotations=ToolAnnotations(
+            title="Ask the person whether a newer memo replaces an older one",
+            read_only_hint=False,
+            destructive_hint=False,
+            idempotent_hint=False,
+            open_world_hint=False,
+        ),
+    )
+    async def recall_decide_supersession(ctx: Context[dict, object], claim: str) -> str:
+        """Put one supersession proposal to the person, who accepts or rejects it in a dialog.
+
+        Call it with a `claim` from `pending_supersessions`, the prompt hook or `recall lite refresh`.
+        The client form shows both evidence excerpts and asks the person directly. Accept writes
+        `supersedes:` into the newer memo; reject records the claim so it is never proposed again.
+        If the client has no form, pass the `recall lite review` commands and store-selection guidance
+        to the person.
+        """
+        from recall.supersession_proposals import DecisionRefused, ReviewedSupersession, decide, prepare
+        from recall_mcp.lite_refresh import proposal_review_root
+
+        state = _state(ctx)
+        store, _replay = await _require_mutation(SCOPE_WRITE, ctx)
+        await _require(SCOPE_READ, ctx)
+        root = proposal_review_root(store, _runtime_env_for(state), state.get("source_security_policy"))
+        if root is None or not isinstance(store, LiteStore):
+            raise ToolError(json.dumps({"error": "local_supersession_review_unavailable"}))
+
+        def prepare_review() -> tuple[Path, ReviewedSupersession | None]:
+            review_root = root.resolve()
+            return review_root, prepare(review_root, claim, store=store)
+
+        try:
+            review_root, reviewed = await _to_thread(prepare_review)
+        except (OSError, sqlite3.Error) as exc:
+            raise ToolError(json.dumps({"error": "local_supersession_review_unavailable"})) from exc
+        if reviewed is None:
+            raise ToolError(json.dumps({"error": "no_such_claim", "claim": claim}, sort_keys=True))
+        found = reviewed.proposal
+        commands = {
+            "person_runs": f"recall lite review accept {claim}",
+            "person_rejects": f"recall lite review reject {claim}",
+            "store_selection": (
+                "Run the command against the Lite store this MCP server uses. "
+                "Append --store <database-file> and --memory <memo-root> if your terminal uses different defaults."
+            ),
+        }
+        capabilities = ctx.client_capabilities
+        elicitation = capabilities.elicitation if capabilities is not None else None
+        if elicitation is None or (
+            getattr(elicitation, "form", None) is None and getattr(elicitation, "url", None) is not None
+        ):
+            return json.dumps({"decision": "not_asked", "reason": "this client shows no form dialog", **commands})
+        answer = await ctx.elicit(
+            f"Does {found.replacing} replace {found.stale}?\n\nolder: {found.stale_quote}\n"
+            f"newer: {found.current_quote}\n\nAccept writes `supersedes: {found.stale}` into {found.replacing}.",
+            SupersessionDecision,
+        )
+        if answer.action != "accept":
+            return json.dumps({"decision": "not_decided", "action": answer.action, **commands})
+        client = getattr(getattr(ctx.session, "client_params", None), "client_info", None)
+        decided_by = f"person via {getattr(client, 'name', None) or 'MCP client'} dialog"
+        note = answer.data.note.strip() or ("accepted" if answer.data.accept else "rejected") + " in the client dialog"
+        try:
+            result = await _to_thread(
+                lambda: decide(
+                    review_root, claim, accept=answer.data.accept, decided_by=decided_by, note=note,
+                    reviewed=reviewed, store=store,
+                )
+            )
+        except DecisionRefused as exc:
+            raise ToolError(json.dumps({"error": "decision_refused", "reason": str(exc)}, sort_keys=True)) from exc
+        except (OSError, sqlite3.Error) as exc:
+            raise ToolError(json.dumps({"error": "local_supersession_review_unavailable"})) from exc
+        return json.dumps(result)
 
     @mcp.tool(
         name="recall_report_use",

@@ -32,6 +32,7 @@ import enum
 import hashlib
 import json
 import logging
+import os
 import time
 from collections.abc import Mapping, Sequence
 from contextlib import suppress
@@ -40,6 +41,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
+from recall._env import strict_bool
 from recall.atomic_write import atomic_write_bytes
 from recall.index_budget import IndexBudget, budget_refusal
 from recall.lite.writer_lock import LiteWriterBusy, LiteWriterCoalesced, lite_lane, lite_lane_status
@@ -49,6 +51,7 @@ if TYPE_CHECKING:
     from recall.lite.store import LiteStore
     from recall.security_policy import AccessContext, SourceSecurityPolicy
     from recall.store import PgVectorStore
+    from recall.supersession_proposals import SupersessionProposal
 
 __all__ = [
     "CheckReport",
@@ -340,10 +343,19 @@ class RefreshReport:
     #: The type of the exception `reason` was built from (with its stage); empty when the code
     #: wrote `reason` itself. An MCP client is told this instead of `reason` (`client_reason`).
     error_type: str = ""
+    #: The supersession claims this run queued for a person (`recall.supersession_proposals`).
+    _proposals: list[SupersessionProposal] = field(default_factory=list)
+    #: Why this run made no proposals although it indexed new memos: the error's type.
+    proposal_error: str = ""
+
+    @property
+    def proposals(self) -> list[dict[str, str]]:
+        return [proposal.to_dict() for proposal in self._proposals]
 
     def to_dict(self) -> dict[str, Any]:
         values = asdict(self)
         values["outcome"] = self.outcome.value
+        values["proposals"] = values.pop("_proposals")
         return values
 
     def render(self) -> str:
@@ -366,6 +378,16 @@ class RefreshReport:
             lines.append(f"atomic       {self.atomic}")
         if self.stated:
             lines.append(self.stated)
+        if self._proposals:
+            from recall.supersession_proposals import render
+
+            lines.append(
+                f"supersedes?  {len(self._proposals)} new memo(s) may replace an older one; "
+                "decide with `recall lite review accept|reject <claim>`"
+            )
+            lines.extend("  " + line for line in render(self._proposals))
+        if self.proposal_error:
+            lines.append(f"supersedes?  not checked: {self.proposal_error}")
         return "\n".join(lines)
 
 
@@ -404,15 +426,26 @@ def _finish(
     `stated` is the stating rule the run's reconcile used (`recall.stated_facts.stated_marker`).
     """
     report.finished_utc = _utc()
+    state = read_state(db)
+    recorded_root = state.get("key_root")
+    effective = key_root
+    if effective is None and isinstance(recorded_root, str) and recorded_root:
+        effective = Path(recorded_root)
+    proposal_roots = sorted({_key_base(root, effective) for root in roots})
+    retry_roots = _upgrade_proposal_sidecars(_sidecar_upgrades(state, proposal_roots), report)
+    last_report = report.to_dict()
+    last_report["proposal_count"] = len(last_report.pop("proposals"))
     document: dict[str, Any] = {
         "schema": STATE_SCHEMA,
         "store": str(db),
         "roots": [str(r) for r in roots],
-        "key_root": str(key_root) if key_root is not None else read_state(db).get("key_root"),
+        "key_root": str(effective) if effective is not None else None,
         "last_check_utc": report.finished_utc,
-        "last": report.to_dict(),
-        "last_success": read_state(db).get("last_success"),
+        "last": last_report,
+        "last_success": state.get("last_success"),
     }
+    if retry_roots:
+        document["proposal_upgrade_roots"] = retry_roots
     if success_generation is not None:
         document["last_success"] = {
             "fingerprint": report.fingerprint,
@@ -444,6 +477,7 @@ def refresh(
     record_profile: str | None = None,
     refusal_env: Mapping[str, str] | None = None,
     rescue_env: Mapping[str, str] | None = None,
+    proposal_env: Mapping[str, str] | None = None,
     indexed_via: str = "folder_refresh",
 ) -> RefreshReport:
     """Bring `store` up to date with `roots`. See the module docstring; never raises on a busy lane.
@@ -478,7 +512,9 @@ def refresh(
     atomic rescue artifact is built from it too, by this refresh and by a refit it schedules, so
     a server builds under the settings its search reads; without it, from the process
     environment. `rescue_env`, when given, replaces `refusal_env` for that build and for nothing
-    else (setup's, which registers settings its own shell does not hold).
+    else (setup's, which registers settings its own shell does not hold). The proposal switch
+    uses the server environment, or the process environment for a direct refresh. A caller can
+    supply its own runtime settings with proposal_env.
 
     `recall.lite.upkeep.after_write` handles calibration, an optional embedder spec, stated facts,
     the rescue artifact and the semantic graph. Errors in calibration, rescue or graph upkeep
@@ -505,9 +541,14 @@ def refresh(
     upkeep_env = refusal_env if rescue_env is None else rescue_env
     # A malformed rescue setting refuses the refresh here, forced or not, before anything is indexed.
     rescue_root = configured_root(store.tenant, upkeep_env)
-    last = {} if force else (read_state(db).get("last_success") or {})
+    state = {} if force else read_state(db)
+    last = state.get("last_success") or {}
+    previous_report = state.get("last")
+    legacy_proposals = isinstance(previous_report, dict) and "proposals" in previous_report
     if (
         not force
+        and not legacy_proposals
+        and not proposal_upgrade_ready(state)
         and before is not None
         and not before.missing
         and last.get("fingerprint") == before.fingerprint
@@ -542,6 +583,7 @@ def refresh(
                 record_profile=record_profile,
                 refusal_env=refusal_env,
                 rescue_env=upkeep_env,
+                proposal_env=refusal_env if proposal_env is None else proposal_env,
                 indexed_via=indexed_via,
             )
     except LiteWriterCoalesced:
@@ -572,6 +614,7 @@ def _refresh_locked(
     record_profile: str | None = None,
     refusal_env: Mapping[str, str] | None = None,
     rescue_env: Mapping[str, str] | None = None,
+    proposal_env: Mapping[str, str] | None = None,
     indexed_via: str = "folder_refresh",
 ) -> RefreshReport:
     from recall.cache import default_cache
@@ -620,6 +663,9 @@ def _refresh_locked(
             )
             return _finish(db, roots, report)
     started = time.monotonic()
+    known: set[str] = set()
+    if security_policy is None and _proposals_enabled(report, proposal_env):
+        known = set(store.source_content_hashes())
     try:
         with default_cache() as cache:
             # Typed as the Postgres store, as everywhere the shared Indexer takes a lite one.
@@ -651,6 +697,15 @@ def _refresh_locked(
             # The guard's own advice names `recall index`; a lite user runs this command.
             report.reason += " To accept the deletions, run `recall lite refresh --allow-prune`."
         return _failed(db, roots, report, store, key_root)
+    if known:
+        added = set(store.source_content_hashes()) - known
+        by_root: dict[Path, set[str]] = {}
+        for root, files in allowed.items():
+            additions = added.intersection(str(path) for path in files)
+            if additions:
+                by_root.setdefault(_key_base(root, key_root), set()).update(additions)
+        for proposal_root in sorted(by_root):
+            _propose(store, report, by_root[proposal_root], proposal_root)
     from recall.lite.upkeep import CALIBRATION, EMBEDDER_SPEC, after_write, stated_marker
 
     # Under the write lane, so the embedder spec is recorded with the re-embed it describes and no
@@ -701,6 +756,81 @@ def _refresh_locked(
         key_root=key_root,
         stated=stated_marker(store, roots) if report.facts_stated >= 0 else None,
     )
+
+
+def proposals_enabled(env: Mapping[str, str]) -> bool:
+    """Read the proposal switch without loading proposal generation or review."""
+    name = "RECALL_SUPERSESSION_PROPOSALS"
+    raw = env.get(name)
+    if raw is None or not raw.strip():
+        return True
+    return strict_bool(raw, name=name)
+
+
+def _proposals_enabled(report: RefreshReport, env: Mapping[str, str] | None) -> bool:
+    try:
+        return proposals_enabled(os.environ if env is None else env)
+    except ValueError as exc:
+        _log.warning("supersession proposal setting refused: %s", exc)
+        report.proposal_error = type(exc).__name__
+        return False
+
+
+def _sidecar_upgrades(state: dict[str, Any], roots: Sequence[Path]) -> set[Path]:
+    queued = state.get("proposal_upgrade_roots")
+    retry = {Path(root) for root in queued if isinstance(root, str)} if isinstance(queued, list) else set()
+    previous = state.get("last")
+    if isinstance(previous, dict) and "proposals" in previous:
+        recorded = state.get("roots")
+        if isinstance(recorded, list):
+            key = state.get("key_root")
+            base = Path(key) if isinstance(key, str) and key else None
+            retry.update(_key_base(Path(root), base) for root in recorded if isinstance(root, str))
+        retry.update(roots)
+    return retry
+
+
+def proposal_upgrade_ready(state: dict[str, Any]) -> bool:
+    """Whether a retained proposal queue can now be opened for migration."""
+    from recall.stale_reports import default_queue_path
+
+    return any(os.path.isfile(default_queue_path(root)) for root in _sidecar_upgrades(state, ()))
+
+
+def _upgrade_proposal_sidecars(roots: set[Path], report: RefreshReport) -> list[str]:
+    if not roots:
+        return []
+    import sqlite3
+
+    from recall.stale_reports import StaleReportQueue, StaleReportRefused, default_queue_path
+
+    retry = []
+    for root in sorted(roots):
+        path = default_queue_path(root)
+        try:
+            path.stat()
+            with StaleReportQueue(path, timeout=0.1, create=False):
+                pass
+        except FileNotFoundError:
+            retry.append(str(root))
+        except (OSError, sqlite3.Error, StaleReportRefused) as exc:
+            _log.warning("could not update the supersession queue format: %s", exc)
+            report.proposal_error = type(exc).__name__
+            retry.append(str(root))
+    return retry
+
+
+def _propose(store: LiteStore, report: RefreshReport, added: set[str], root: Path) -> None:
+    """Queue proposals for the sources committed by this refresh, before optional upkeep."""
+    from recall.supersession_proposals import propose
+
+    if not added:
+        return
+    try:
+        report._proposals.extend(propose(store, root, added))
+    except Exception as exc:  # BROAD-CATCH: fail-open  # optional proposals cannot undo committed indexing
+        _log.warning("supersession proposals for %s failed: %s", store.path, exc)
+        report.proposal_error = type(exc).__name__
 
 
 def _failed(

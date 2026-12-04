@@ -52,6 +52,15 @@ An unindexed memo is a file, not memory. Re-index it as part of stopping, then v
 for a distinctive phrase from the memo. A row count only says something was written; a search says
 the next session can find it.
 
+### When a new memo changes an older one
+
+If you know which memo the new one replaces, declare it: `supersedes: <older memo>` in the new
+memo's frontmatter. Otherwise RE-call may propose one: the search after you write lists it under
+`pending_supersessions` with evidence from both memos, and the prompt hook can supply the claim
+reference. Call `recall_decide_supersession` if the tool is available. The person sees the evidence
+and decides in a form dialog. If that path is unavailable, ask the person to run
+`recall lite review list` against the same Lite store.
+
 ## What good looks like
 
 At the end of a session, answer:

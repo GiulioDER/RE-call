@@ -262,6 +262,13 @@ class SearchResult(BaseModel):
         "changed since the last successful refresh are not searchable until it is fixed; tell "
         "the user, and see `recall lite refresh --check`. Null when refreshes succeed.",
     )
+    pending_supersessions: list[dict[str, str]] = Field(
+        default_factory=list,
+        description="Lite store only: memos written since the store was built that may replace an "
+        "older memo, with its claim, both memo names and evidence excerpts. Ask the person "
+        "to decide using recall_decide_supersession if offered. Otherwise, give them "
+        "recall lite review list for the same store. Empty when nothing waits.",
+    )
 
 
 class EvidenceItemModel(BaseModel):
@@ -420,6 +427,13 @@ class EvidenceResult(BaseModel):
         "failing (over the index budget, denied by the source policy, the embedder down). Memos "
         "changed since the last successful refresh are not searchable until it is fixed; tell "
         "the user, and see `recall lite refresh --check`. Null when refreshes succeed.",
+    )
+    pending_supersessions: list[dict[str, str]] = Field(
+        default_factory=list,
+        description="Lite store only: memos written since the store was built that may replace an "
+        "older memo, with its claim, both memo names and evidence excerpts. Ask the person "
+        "to decide using recall_decide_supersession if offered. Otherwise, give them "
+        "recall lite review list for the same store. Empty when nothing waits.",
     )
 
 

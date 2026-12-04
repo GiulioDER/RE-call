@@ -257,3 +257,27 @@ def test_apply_rewrite_refuses_the_plan_of_another_fact(corpus: Path) -> None:
     with pytest.raises(RewriteRefused, match="plan given is for fact"):
         apply_rewrite(corpus, reviewed, apply=True, plan=plan_rewrite(corpus, previewed))
     assert _supersedes(corpus / "new.md") == []
+
+
+@pytest.mark.parametrize("memo", ["old.md", "new.md"])
+def test_reject_checks_both_versions_after_the_queue_checks(corpus: Path, monkeypatch: pytest.MonkeyPatch, memo: str) -> None:
+    """red_proofs.toml#dashboard-reject-skips-final-memo-checks"""
+    (item,) = review.build_queue(corpus, arbiter_proposals=lambda _: ()).items
+    shown = review.memo_digest(corpus, item.replacing)
+    shown_stale = review.memo_digest(corpus, item.stale)
+    ledger = review.rejected_claims
+
+    def change_during_queue_checks(root: Path) -> frozenset[str]:
+        path = root / memo
+        path.write_text(path.read_text(encoding="utf-8") + "A subsequent edit.\n", encoding="utf-8")
+        return ledger(root)
+
+    monkeypatch.setattr(review, "rejected_claims", change_during_queue_checks)
+    try:
+        review.reject(corpus, item, reviewer="reviewer", note="changed", now=NOW,
+                      shown_digest=shown, shown_stale_digest=shown_stale)
+    except review.ReviewRefused as exc:
+        assert f"{memo} changed since you reviewed it" in str(exc)
+    assert item.claim not in ledger(corpus)
+    with StaleReportQueue(default_queue_path(corpus)) as queue:
+        assert queue.count("pending") == 1

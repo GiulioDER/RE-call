@@ -20,6 +20,7 @@ Safety, each enforced in `DashboardApp.handle` and each covered by a test:
 
 from __future__ import annotations
 
+import hashlib
 import html
 import json
 import os
@@ -893,49 +894,44 @@ class DashboardApp:
     def _find(self, claim: str) -> review.QueueItem | None:
         return next((i for i in self._queue().items if i.claim == claim), None)
 
-    def _memo(self, name: str) -> str:
-        """The whole memo, so the evidence is found wherever it is; the full view is cut for display."""
-        path = review.memo_path(self.root, name)
-        if path is None:
-            return ""
-        try:
-            return path.read_text(encoding="utf-8", errors="replace")
-        except OSError:
-            return ""
-
     def _review_page(self, claim: str, cookies: Mapping[str, str]) -> Response:
         item = self._find(claim)
         if item is None:
             return self._error(HTTPStatus.NOT_FOUND, "That claim is no longer pending.")
-        now = datetime.now(UTC)
         try:
-            plan = review.preview(self.root, item, now)
-            digest = review.memo_digest(self.root, plan.edit_file)
+            older = review.memo_bytes(self.root, item.stale)
+            newer = review.memo_bytes(self.root, item.replacing)
+        except review.ReviewRefused as exc:
+            return self._error(HTTPStatus.CONFLICT, str(exc))
+        try:
+            plan = review.preview(self.root, item, datetime.now(UTC))
+            can_accept = True
             planned = f"<div class='diff'>{_e(plan.edit_file)} <ins>+ {_e(plan.key)}: {_e(plan.value)}</ins></div>"
         except review.ReviewRefused as exc:
-            digest, planned = "", f"<div class='card error'>Cannot be applied: {_e(exc)}</div>"
+            can_accept, planned = False, f"<div class='card error'>Cannot be applied: {_e(exc)}</div>"
         reviewer = self._reviewer(cookies)
         details = "".join(f"<div class='muted'>{_e(d)}</div>" for d in item.details)
         tags = "".join(f"<span class='tag'>{_e(o)}</span>" for o in item.origins)
         common = (
             f"<input type='hidden' name='csrf' value='{_e(self.csrf)}'>"
             f"<input type='hidden' name='claim' value='{_e(item.claim)}'>"
+            f"<input type='hidden' name='digest' value='{hashlib.sha256(newer).hexdigest()}'>"
+            f"<input type='hidden' name='stale_digest' value='{hashlib.sha256(older).hexdigest()}'>"
             f"<label>Your name</label><input name='reviewer' value='{_e(reviewer)}' required>"
             "<label>Note (why)</label><textarea name='note' rows='2' required></textarea>"
         )
         accept = (
             f"<form method='post' action='/accept'>{common}"
-            f"<input type='hidden' name='digest' value='{_e(digest)}'>"
             "<button class='accept' type='submit'>Accept and write the declaration</button></form>"
-            if digest
+            if can_accept
             else "<p class='muted'>This claim cannot be applied as it stands.</p>"
         )
         reject = f"<form method='post' action='/reject'>{common}<button class='reject' type='submit'>Reject</button></form>"
         body = (
             f"<div class='tags'>{tags}</div>{details}"
             "<div class='pair'>"
-            + self._memo_card("older", item.stale, item.stale_quote)
-            + self._memo_card("newer", item.replacing, item.current_quote)
+            + self._memo_card("older", item.stale, item.stale_quote, older)
+            + self._memo_card("newer", item.replacing, item.current_quote, newer)
             + "</div>"
             f"<h2 class='sec'>What accepting writes</h2>{planned}"
             "<p class='muted'>Search serves the change after the next index build.</p>"
@@ -950,8 +946,8 @@ class DashboardApp:
             )
         )
 
-    def _memo_card(self, side: str, name: str, evidence: str) -> str:
-        text = self._memo(name)
+    def _memo_card(self, side: str, name: str, evidence: str, raw: bytes) -> str:
+        text = raw.decode("utf-8", errors="replace").replace("\r\n", "\n").replace("\r", "\n")
         full = text[:MAX_MEMO_CHARS]
         cut = f"<p class='muted'>Shown up to {MAX_MEMO_CHARS} characters of {len(text)}.</p>" if len(text) > MAX_MEMO_CHARS else ""
         return (
@@ -1862,15 +1858,22 @@ class DashboardApp:
         item = self._find(form.get("claim", ""))
         if item is None:
             return self._error(HTTPStatus.CONFLICT, "That claim is no longer pending.")
+        digest, stale_digest = form.get("digest", ""), form.get("stale_digest", "")
+        if not digest or not stale_digest:
+            return self._error(HTTPStatus.CONFLICT, "Reload the review page to review both current memos.")
         reviewer, note, now = form.get("reviewer", ""), form.get("note", ""), datetime.now(UTC)
         try:
             if action == "accept":
                 plan = review.accept(
-                    self.root, item, reviewer=reviewer, note=note, shown_digest=form.get("digest", ""), now=now
+                    self.root, item, reviewer=reviewer, note=note, now=now,
+                    shown_digest=digest, shown_stale_digest=stale_digest,
                 )
                 done = f"Declared: {plan.edit_file} now supersedes {plan.value}."
             else:
-                review.reject(self.root, item, reviewer=reviewer, note=note, now=now)
+                review.reject(
+                    self.root, item, reviewer=reviewer, note=note, now=now,
+                    shown_digest=digest, shown_stale_digest=stale_digest,
+                )
                 done = f"Rejected: {item.replacing} does not replace {item.stale}."
         except review.ReviewRefused as exc:
             return self._error(HTTPStatus.CONFLICT, f"Nothing was written: {exc}")
