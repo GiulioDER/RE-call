@@ -811,7 +811,7 @@ They are observations, not automatic failures.
 | `recall.lite.refresh` | 16 | 177 |
 | `recall.lite.setup` | 8 | 229 |
 | `recall.lite.store` | 20 | 177 |
-| `recall.lite.upkeep` | 5 | 177 |
+| `recall.lite.upkeep` | 8 | 177 |
 | `recall.lite.writer_lock` | 2 | 177 |
 | `recall.manifest` | 3 | 17 |
 | `recall.memory_index` | 6 | 178 |
