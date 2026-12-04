@@ -31,7 +31,7 @@ import pytest
 from recall.embeddings import resolve_embedder
 from recall.lite import LiteStore
 from tests.conftest import TEST_DSN, requires_db
-from tests.lite_cli_support import _offline, run_cli  # noqa: F401  # _offline: autouse fixture
+from tests.lite_cli_support import _offline, run_cli, without_lite_calibration  # noqa: F401  # _offline: autouse fixture
 from tests.test_lite_cli import _MEMOS, _dsn, _memos
 
 _run = run_cli
@@ -206,7 +206,7 @@ def test_k4_forget_prints_the_same_on_postgres_and_lite(tmp_path: Path, cli_tabl
             ("again", _run([*base, "forget", rate, "--yes"])),
         ]
     for (step, want), (_, got) in zip(transcripts["postgres"], transcripts["lite"], strict=True):
-        assert got == want, f"step {step}: postgres {want!r} != lite {got!r}"
+        assert without_lite_calibration(got) == want, f"step {step}: postgres {want!r} != lite {got!r}"
     assert "forgot 1 chunk(s) from 1 source(s)" in dict(transcripts["lite"])["delete"]
 
 

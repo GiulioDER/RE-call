@@ -18,7 +18,7 @@ from pathlib import Path
 from recall.embeddings import resolve_embedder
 from recall.lite import LiteStore
 from tests.conftest import TEST_DSN, requires_db
-from tests.lite_cli_support import _offline, run_cli  # noqa: F401  # _offline: autouse fixture
+from tests.lite_cli_support import _offline, run_cli, without_lite_calibration  # noqa: F401  # _offline: autouse fixture
 from tests.test_lite_cli import _dsn, _memos
 
 HASHING_DIM = resolve_embedder("hashing", env={}).dim
@@ -83,5 +83,5 @@ def test_c2_withdraw_prints_the_same_on_postgres_and_lite(tmp_path: Path, cli_ta
             ("withdraw", run_cli([*base, "withdraw", rome, "--yes"])),
         ]
     for (step, want), (_, got) in zip(transcripts["postgres"], transcripts["lite"], strict=True):
-        assert got == want, f"step {step}: postgres {want!r} != lite {got!r}"
+        assert without_lite_calibration(got) == want, f"step {step}: postgres {want!r} != lite {got!r}"
     assert "would withdraw 1 source(s)" in dict(transcripts["lite"])["withdraw dry run"]

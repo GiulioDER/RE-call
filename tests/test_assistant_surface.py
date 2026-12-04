@@ -389,7 +389,7 @@ def test_keyed_assistant_erasure_replays_without_repeating_the_effect(
     effects: list[str] = []
     model = ForgetResult if method == "forget_result" else WithdrawResult
 
-    def fake_erasure(_assistant, _store, _embedder, memo, **_policy):
+    def fake_erasure(_assistant, _store, memo, **_policy):
         effects.append(memo)
         return model(chunks_removed=1, message="fixture result", **{result_field: [memo]})
 
@@ -452,7 +452,7 @@ def test_keyed_assistant_erasure_receipt_is_bound_to_its_folder(
 
     effects: list[Path] = []
 
-    def fake_erasure(assistant, _store, _embedder, memo, **_policy):
+    def fake_erasure(assistant, _store, memo, **_policy):
         effects.append(assistant.folder)
         return ForgetResult(chunks_removed=1, sources_removed=[memo], message="fixture result")
 
@@ -477,7 +477,7 @@ def test_oversized_keyed_assistant_result_is_replay_safe(
 
     effects: list[str] = []
 
-    def fake_erasure(_assistant, _store, _embedder, memo, **_policy):
+    def fake_erasure(_assistant, _store, memo, **_policy):
         effects.append(memo)
         return ForgetResult(
             chunks_removed=1, sources_removed=[memo], message="x" * (MAX_IDEMPOTENCY_RESULT_BYTES + 1)
@@ -503,7 +503,7 @@ def test_keyed_assistant_relative_aliases_bind_the_index_root(
 
     effects: list[str] = []
 
-    def fake_memo(_assistant, _store, _embedder, memo, **_policy):
+    def fake_memo(_assistant, _store, memo, **_policy):
         effects.append(memo)
         return ForgetResult(chunks_removed=1, sources_removed=[memo], message="fixture memo")
 
@@ -534,7 +534,7 @@ def test_keyed_assistant_replay_skips_filesystem_alias_resolution(
 ) -> None:
     from recall_mcp.models import ForgetResult
 
-    def fake_erasure(_assistant, _store, _embedder, memo, **_policy):
+    def fake_erasure(_assistant, _store, memo, **_policy):
         return ForgetResult(chunks_removed=1, sources_removed=[memo], message="fixture result")
 
     def unexpected_lookup(*_args):

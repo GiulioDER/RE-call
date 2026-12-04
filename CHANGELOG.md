@@ -154,6 +154,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version
   chunks and other names exactly: a card naming the memo by its stored source is reached, a chunk
   id served again keeps its fact, and an earlier forget of a namesake pruned since is not revived.
 
+* `recall forget` and `recall withdraw` on a lite store, and the MCP `recall_forget` and
+  `recall_withdraw`, refit the calibration after the erasure, as index and refresh do. A forget
+  deletes the calibration test questions built from the memo, so the calibration cannot be carried
+  forward, and the next strict search refused with `CALIBRATION_STALE` until a person ran
+  `recall lite refresh`, even after forgetting one memo of 32. The CLI refits before it returns and
+  the server in the background; strict search still refuses when the memory left is too small to
+  certify. With the atomic rescue on, the erasure also builds the rescue artifact again.
+
 * `write_sql_prompt` and `validate_sql_reply` (and the `recall_sql_plan` MCP tool) return
   `snapshot_changed` for a write committed to the SQLite snapshot since `plan_sql_prompt` even when
   the database and its `-wal` file keep their size and modification time. The snapshot fingerprint
