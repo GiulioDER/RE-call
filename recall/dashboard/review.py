@@ -27,8 +27,8 @@ or one the newer memo already declares, is not shown.
 
 Accepting runs the same chain as `recall rewrite apply`: `review_proposal`,
 `accept_reviewed_proposal`, `promote_accepted_proposal`, then `apply_rewrite`, which writes
-`supersedes:` into the newer memo. The page shows the planned edit first and sends back a hash of
-the memo it showed; if the file changed in between, the accept is refused with a 409 page, and
+`supersedes:` into the newer memo. The page shows the planned edit first and sends back hashes of
+both memos it showed. If either memo changed in between, the decision is refused with a 409 page, and
 reopening the claim shows the new plan. Rejecting records the claim in the rejection ledger, which
 every source honours.
 """
@@ -556,15 +556,20 @@ def _with_shared_name(item: QueueItem, by_stem: Mapping[str, list[str]]) -> Queu
     return dataclasses.replace(item, details=item.details + (line,))
 
 
-def memo_digest(root: Path, name: str) -> str:
-    """The hash of the memo a decision would edit, as the page showed it."""
+def memo_bytes(root: Path, name: str) -> bytes:
+    """Read a reviewable memo inside the corpus."""
     path = memo_path(root, name)
     if path is None:
         raise ReviewRefused(f"{name!r} is not a memo in the corpus")
     try:
-        return hashlib.sha256(path.read_bytes()).hexdigest()
+        return path.read_bytes()
     except OSError as exc:
         raise ReviewRefused(f"{name!r} cannot be read: {exc}") from exc
+
+
+def memo_digest(root: Path, name: str) -> str:
+    """The hash of the memo bytes used to check a reviewed version."""
+    return hashlib.sha256(memo_bytes(root, name)).hexdigest()
 
 
 def _promoted(item: QueueItem, reviewer: str, note: str, now: datetime) -> PromotedFact:
@@ -674,8 +679,6 @@ def reject(
     root = root.resolve()
     _require_person(reviewer, note)
     with DECISION_LOCK, _edit_reservation(root):
-        _verify_reviewed_version(root, item.stale, shown_stale_digest)
-        _verify_reviewed_version(root, item.replacing, shown_digest)
         # Checked again under the reservation an accept holds, so a reject racing an accept of the
         # same claim (two tabs, two dashboards) cannot record a decline beside a written declaration.
         if _rejected(rejected_claims(root), item.claim, item.stale, item.replacing) or already_declared(root, item.stale, item.replacing):
@@ -684,9 +687,8 @@ def reject(
             write_timeout = _LITE_DECISION_WRITE_TIMEOUT if commit_guard is not None else 30.0
             with RejectionLedger(default_ledger_path(root), timeout=write_timeout) as ledger:
                 with commit_guard or nullcontext():
-                    if commit_guard is not None:
-                        _verify_reviewed_version(root, item.stale, shown_stale_digest)
-                        _verify_reviewed_version(root, item.replacing, shown_digest)
+                    _verify_reviewed_version(root, item.stale, shown_stale_digest)
+                    _verify_reviewed_version(root, item.replacing, shown_digest)
                     ledger.reject(item.claim, reviewer_id=reviewer, reason=note, rejected_at=now)
         except RewriteRefused as exc:
             raise ReviewRefused(str(exc)) from exc

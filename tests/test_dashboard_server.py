@@ -18,6 +18,7 @@ reason (JUnit XML), then restored; all six green after:
 
 from __future__ import annotations
 
+import re
 from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import urlencode
@@ -67,6 +68,13 @@ def _signed(**extra: str) -> dict[str, str]:
 def _claim(corpus: Path) -> str:
     (item,) = review.build_queue(corpus).items
     return item.claim
+
+
+def _decision_fields(app: DashboardApp, corpus: Path, action: str) -> dict[str, str]:
+    page = app.handle("GET", "/review?" + urlencode({"claim": _claim(corpus)}), _signed())
+    assert page.status == 200
+    form = page.body.decode().split(f"action='/{action}'>", 1)[1].split("</form>", 1)[0]
+    return dict(re.findall(r"<input type='hidden' name='([^']+)' value='([^']*)'>", form))
 
 
 def test_a_request_for_another_host_is_refused(app: DashboardApp) -> None:
@@ -120,13 +128,63 @@ def test_memo_and_report_text_is_escaped_never_rendered(app: DashboardApp, corpu
 
 
 def test_accept_through_the_page_declares_the_edge(app: DashboardApp, corpus: Path) -> None:
-    claim = _claim(corpus)
-    digest = review.memo_digest(corpus, "new.md")
-    form = urlencode({"csrf": app.csrf, "claim": claim, "reviewer": "giulio", "note": "confirmed", "digest": digest}).encode()
+    fields = _decision_fields(app, corpus, "accept")
+    form = urlencode({**fields, "reviewer": "giulio", "note": "confirmed"}).encode()
     response = app.handle("POST", "/accept", _signed(), form)
     assert response.status == 303
     meta = parse_document((corpus / "new.md").read_text(encoding="utf-8")).meta
     assert list(supersedes_targets(meta.get("supersedes"))) == ["old.md"]
+
+
+@pytest.mark.parametrize("action", ["accept", "reject"])
+@pytest.mark.parametrize("memo", ["old.md", "new.md"])
+def test_dashboard_refuses_a_decision_after_either_memo_changes(
+    app: DashboardApp, corpus: Path, action: str, memo: str,
+) -> None:
+    """red_proofs.toml#dashboard-accept-omits-older-version and red_proofs.toml#dashboard-reject-omits-reviewed-versions"""
+    fields = _decision_fields(app, corpus, action)
+    path = corpus / memo
+    path.write_text(path.read_text(encoding="utf-8") + "A subsequent edit.\n", encoding="utf-8")
+    form = urlencode({**fields, "reviewer": "reviewer", "note": "decided after reading"}).encode()
+    response = app.handle("POST", f"/{action}", _signed(), form)
+    assert response.status == 409
+    assert f"{memo} changed since you reviewed it".encode() in response.body
+    assert _claim(corpus) == fields["claim"]
+    assert not review.rejected_claims(corpus)
+    assert b"supersedes:" not in (corpus / "new.md").read_bytes()
+
+
+@pytest.mark.parametrize("action", ["accept", "reject"])
+@pytest.mark.parametrize("missing", ["digest", "stale_digest"])
+def test_dashboard_requires_both_review_digests(app: DashboardApp, corpus: Path, action: str, missing: str) -> None:
+    """red_proofs.toml#dashboard-allows-an-incomplete-review-form"""
+    fields = _decision_fields(app, corpus, action)
+    fields.pop(missing, None)
+    form = urlencode({**fields, "reviewer": "reviewer", "note": "decided after reading"}).encode()
+    response = app.handle("POST", f"/{action}", _signed(), form)
+    assert (response.status, b"Reload the review page" in response.body) == (409, True)
+    assert _claim(corpus) == fields["claim"]
+
+
+def test_dashboard_renders_the_snapshot_it_hashes(app: DashboardApp, corpus: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """red_proofs.toml#dashboard-renders-a-reread-memo"""
+    path = corpus / "new.md"
+    path.write_bytes(path.read_bytes() + b"First edition context.\n")
+    original_read = Path.read_bytes
+    changed = False
+
+    def read_then_edit(file: Path) -> bytes:
+        nonlocal changed
+        raw = original_read(file)
+        if file == path and not changed:
+            changed = True
+            file.write_bytes(raw.replace(b"First edition context.", b"Second edition context."))
+        return raw
+
+    monkeypatch.setattr(Path, "read_bytes", read_then_edit)
+    page = app.handle("GET", "/review?" + urlencode({"claim": _claim(corpus)}), _signed())
+    assert changed
+    assert b"First edition context." in page.body and b"Second edition context." not in page.body
 
 
 def test_highlight_escapes_around_the_mark() -> None:

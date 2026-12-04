@@ -141,6 +141,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version
 
 ### Fixed
 
+* Dashboard approval and rejection check both memo versions shown on the review page.
+  If either memo changed, reopen the claim before deciding.
+
 * Lite supersession review follows the effective source and store settings across refresh,
   retrieval and review. Approval checks both reviewed memo versions, and automatic proposal
   diagnostics keep counts without retaining the excerpts. A legacy queue remains scheduled for
