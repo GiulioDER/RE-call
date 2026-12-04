@@ -14,6 +14,10 @@
 
 # RE-call gives your agent a real brain.
 
+RE-call is open-source persistent memory for AI coding agents: an MCP memory server that
+Claude Code, Codex, OpenCode and Hermes can share, on a local SQLite file or your own PostgreSQL
+with pgvector, with Python retrievers for LangChain.
+
 Your agent forgets everything when the session ends, and Claude Code loads only the first
 200 <!--@ citation-pending: Claude Code's documented auto memory load limit (code.claude.com/docs/en/memory, read 2026-11-14), not a RE-call measurement --> lines of its memory index. RE-call searches every memo, hands your agent the one that
 answers, and when nothing in memory matches, it says so instead of returning the nearest note.
@@ -76,6 +80,17 @@ AGPL. A closed source product or a proprietary hosted service needs the
 - Claude Code and Codex read and write the same store.
 
 Claude Code loads the first 200 <!--@ citation-pending: Claude Code's documented auto memory load limit (code.claude.com/docs/en/memory, read 2026-11-14), not a RE-call measurement --> lines of its own memory index. RE-call searches every memo.
+
+## Use it for
+
+- **Persistent memory for Claude Code across sessions.** Claude Code loads only the start of its
+  memory index; RE-call searches every memo and returns the one that answers.
+- **One memory shared by several agents.** Claude Code, Codex, OpenCode and Hermes read and write
+  the same store, so a decision one agent records is there for the others.
+- **A local memory MCP server with no Docker.** RE-call Lite keeps memory in a SQLite file on your
+  machine, installs with pip and needs no account or API key.
+- **Self-hosted agent memory on PostgreSQL and pgvector** for a team, served over HTTPS with an
+  access token per teammate.
 
 ## What a search returns
 

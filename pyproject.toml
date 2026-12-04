@@ -6,7 +6,7 @@ build-backend = "hatchling.build"
 # Distribution name is `recall-rag`; import name is `recall`. See docs/DEPENDENCIES.md.
 name = "recall-rag"
 version = "0.17.0"
-description = "Trustworthy retrieval for an AI agent's own memory — verdict, confidence and provenance per hit, or an explicit abstention"
+description = "Persistent memory for AI agents: an MCP memory server for Claude Code, Codex and OpenCode on local SQLite or PostgreSQL, with a verdict, confidence and source on every hit, and an abstention when nothing clears a calibrated threshold."
 readme = "README.md"
 requires-python = ">=3.11.5"
 license = "AGPL-3.0-only"
@@ -16,7 +16,8 @@ keywords = [
     "rag", "retrieval-augmented-generation", "agent-memory", "memory", "long-term-memory",
     "ai-agents", "semantic-search", "claude", "pgvector", "postgresql",
     "hybrid-search", "vector-search", "reranking", "mcp", "model-context-protocol",
-    "abstention", "calibration", "llm-agents",
+    "abstention", "calibration", "llm-agents", "claude-code", "codex", "opencode",
+    "mcp-server", "persistent-memory", "sqlite", "local-first",
 ]
 classifiers = [
     "Development Status :: 4 - Beta",
