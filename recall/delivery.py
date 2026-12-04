@@ -60,7 +60,7 @@ def delivered_hit(
     """An image memory with its original is `image`; without it, its `caption`; any other row, `text`."""
     if original_digest is not None:
         return Delivered(hit.chunk.id, "image", (original_digest,), tenant, hit.confidence)
-    mode = "caption" if hit.chunk.metadata.get("record_type") == IMAGE_RECORD_TYPE else "text"
+    mode: DeliveryMode = "caption" if hit.chunk.metadata.get("record_type") == IMAGE_RECORD_TYPE else "text"
     return Delivered(hit.chunk.id, mode, tenant=tenant, score=hit.confidence)
 
 
@@ -96,9 +96,9 @@ def record_delivery(
     sent = {(item.tenant or tenant, item.chunk_id) for item in delivered}
     for item in delivered:
         scores.setdefault((item.tenant or tenant, item.chunk_id), item.score)
-    upstream_reasons = {(item.tenant, item.chunk_id): item.reason for item in omitted}
-    for item in omitted:
-        scores.setdefault((item.tenant, item.chunk_id), item.score)
+    upstream_reasons: dict[DeliveryKey, str] = {(item.tenant, item.chunk_id): item.reason for item in omitted}
+    for omission in omitted:
+        scores.setdefault((omission.tenant, omission.chunk_id), omission.score)
     for chunk_id in rank_cut:
         key = (tenant, chunk_id)
         if key not in scores:
