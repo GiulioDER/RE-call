@@ -2089,6 +2089,76 @@ tests = ["tests/test_generation_lifecycle.py::test_lifecycle_destinations_match_
 recorded = "2026-12-02"
 
 [[proof]]
+id = "lite-background-refit-rebuild-uses-overtaken-binding"
+label = "an overtaken background fit builds rescue with an obsolete embedder"
+target = "recall/lite/calibration.py"
+symbol = "_fit_and_build"
+find = "    ensure_rescue_artifact(store, embedder, env=env, snapshot=snapshot)\n    return outcome"
+replace = "    ensure_rescue_artifact(store, embedder, env=env)\n    return outcome"
+tests = ["tests/test_lite_forget_recalibrates.py::test_calibration_report_and_refit_pin_the_rescue_binding[background]"]
+recorded = "2026-12-04"
+
+[[proof]]
+id = "lite-erasure-binding-read-outside-receipt"
+label = "a binding read failure discards the committed result"
+target = "recall_mcp/lifecycle.py"
+symbol = "_after_lite_erasure"
+find = "    try:\n        env = runtime_environment()"
+replace = "    store.bound_embedder()\n    try:\n        env = runtime_environment()"
+tests = ["tests/test_lite_forget_recalibrates.py::test_binding_read_failure_preserves_erasure_receipt"]
+recorded = "2026-12-03"
+
+[[proof]]
+id = "lite-erasure-calibrates-other-profile"
+label = "Lite erasure refits without checking the recorded embedding profile"
+target = "recall/lite/upkeep.py"
+symbol = "after_write"
+find = "            bound, recorded_profile = snapshot.binding"
+replace = "            bound, _ = snapshot.binding\n            recorded_profile = None"
+tests = ["tests/test_lite_forget_recalibrates.py::test_erasure_preserves_stored_profile"]
+recorded = "2026-12-03"
+
+[[proof]]
+id = "lite-erasure-publishes-overtaken-fit"
+label = "an overtaken fit becomes latest and clears the valid fit's evidence"
+target = "recall/lite/store.py"
+symbol = "LiteStore.save_calibration"
+find = "            if snapshot is not None:\n                deleted = self._metadata_values(\"SELECT value FROM meta WHERE key = ?\", (_LAST_SOURCE_DELETION,))\n                if deleted and snapshot.revision < int(deleted[0][0]):\n                    return False\n                if not self.calibration_binding_matches(snapshot, model, dimension):\n                    return False\n            if evidence is not None and self._conn.execute(\n                \"SELECT 1 FROM json_each(?) AS fitted WHERE fitted.key NOT IN (SELECT source FROM chunks) LIMIT 1\",\n                (evidence[3],),\n            ).fetchone():\n                return False"
+replace = "            if evidence is not None and self._conn.execute(\n                \"SELECT 1 FROM json_each(?) AS fitted WHERE fitted.key NOT IN (SELECT source FROM chunks) LIMIT 1\",\n                (evidence[3],),\n            ).fetchone():\n                evidence = None"
+tests = ["tests/test_lite_forget_recalibrates.py::test_overtaken_erasure_refit_keeps_current_fit"]
+recorded = "2026-12-03"
+
+[[proof]]
+id = "lite-erasure-rescue-uses-overtaken-binding"
+label = "an obsolete embedder can reach a rescue manifest after its binding changes"
+target = "recall/lite/atomic.py"
+symbol = "_LiteTarget.bind"
+find = "        if not self.embedding_current():\n            raise _EmbeddingBindingChanged()"
+replace = "        if False:\n            raise _EmbeddingBindingChanged()"
+tests = ["tests/test_lite_forget_recalibrates.py::test_erasure_rescue_checks_binding_at_publication"]
+recorded = "2026-12-03"
+
+[[proof]]
+id = "lite-erasure-skips-ordinary-receipt-limit"
+label = "an ordinary keyed erasure bypasses the reconciliation receipt fallback"
+target = "recall_mcp/server_memory_admin.py"
+symbol = "_register_memory_admin_tools"
+find = "                    check_result_size(result)"
+replace = "                    if memos:\n                        check_result_size(result)"
+tests = ["tests/test_lite_forget_recalibrates.py::test_keyed_mcp_erasure_records_bounded_receipt"]
+recorded = "2026-12-03"
+
+[[proof]]
+id = "lite-erasure-upkeep-logs-provider-error"
+label = "a failed background erasure upkeep logs provider exception text"
+target = "recall/lite/calibration.py"
+symbol = "_upkeep"
+find = "        job.error = f\"{stage}: {type(error).__name__}\""
+replace = "        job.error = f\"{stage}: {type(error).__name__}: {error}\""
+tests = ["tests/test_lite_forget_recalibrates.py::test_refit_failure_logs_only_exception_type[upkeep]"]
+recorded = "2026-12-05"
+
+[[proof]]
 id = "lite-forget-skips-upkeep"
 label = "a lite forget or withdraw runs no upkeep, so strict search refuses until a refresh by hand"
 target = "recall_mcp/lifecycle.py"
@@ -2141,6 +2211,26 @@ tests = ["tests/test_lite_cli.py::test_lite_index_reports_progress_before_an_int
 recorded = "2026-12-02"
 
 [[proof]]
+id = "lite-manual-refit-rebuild-uses-overtaken-binding"
+label = "an overtaken manual fit builds rescue with an obsolete embedder"
+target = "recall/lite/calibration.py"
+symbol = "run_report"
+find = "    try:\n        ensure_rescue_artifact(store, embedder, env=env, snapshot=snapshot)"
+replace = "    try:\n        ensure_rescue_artifact(store, embedder, env=env)"
+tests = ["tests/test_lite_forget_recalibrates.py::test_calibration_report_and_refit_pin_the_rescue_binding[manual]"]
+recorded = "2026-12-04"
+
+[[proof]]
+id = "lite-missing-source-delete-overtakes-fit"
+label = "an ordinary zero-row deletion rejects a valid incoming fit"
+target = "recall/lite/store.py"
+symbol = "LiteStore.delete_sources"
+find = "            if mark_forgotten or removed or evidence_removed:"
+replace = "            if True:"
+tests = ["tests/test_lite_forget_recalibrates.py::test_missing_source_only_fences_a_fit_when_forgotten[False]"]
+recorded = "2026-12-04"
+
+[[proof]]
 id = "lite-parser-keeps-search-lazy"
 label = "building the Lite parser eagerly loads the trust and search modules"
 target = "recall/cli_commands/lite_cmd.py"
@@ -2149,6 +2239,16 @@ find = "p_lite = sub.add_parser("
 replace = "import recall.cli_commands._shared\n    p_lite = sub.add_parser("
 tests = ["tests/test_cli.py::test_lite_parser_does_not_import_search_stack"]
 recorded = "2026-12-04"
+
+[[proof]]
+id = "lite-refit-logs-provider-error"
+label = "a failed Lite refit logs provider exception text"
+target = "recall/lite/calibration.py"
+symbol = "_run_requests"
+find = "                job.error = type(exc).__name__"
+replace = "                job.error = f\"{type(exc).__name__}: {exc}\""
+tests = ["tests/test_lite_forget_recalibrates.py::test_refit_failure_logs_only_exception_type[refit]"]
+recorded = "2026-12-03"
 
 [[proof]]
 id = "lite-refresh-resolves-rescue-root-once"

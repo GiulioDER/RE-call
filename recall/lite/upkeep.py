@@ -30,6 +30,7 @@ builds the rescue artifact itself.
 from __future__ import annotations
 
 import logging
+import os
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -82,6 +83,7 @@ def after_write(
     record_profile: str | None = None,
     graph: bool = False,
     progress: Callable[[Upkeep], None] | None = None,
+    erasure: bool = False,
 ) -> Upkeep:
     """Bring everything derived from `store`'s corpus up to its last write. See the module docstring.
 
@@ -91,16 +93,39 @@ def after_write(
     `record_spec` and `record_profile` are recorded as the store's embedder, with `embedder`'s
     model and width. `graph` also rebuilds the semantic graph, and verifies it for the corpus as it
     is when the build ends. `progress` receives the partial result after calibration and
-    after stated-facts reconciliation.
+    after stated-facts reconciliation. Erasure upkeep uses the store's existing embedding binding,
+    captured with the calibration snapshot, before it embeds anything.
     """
     # Looked up at each call, from their modules, so a test that replaces one replaces it here.
     from recall.lite.atomic import ensure_rescue_artifact
-    from recall.lite.calibration import ensure_calibrated
+    from recall.calibration_v2 import CalibrationStatus
+    from recall.embedding_core import profile_lineage_mismatch
+    from recall.lite.calibration import CalibrationOutcome, ensure_calibrated
+    from recall.lite.refresh import profile_mismatch
     from recall.stated_facts import reconcile_stated_facts
 
     done = Upkeep()
     try:
-        done.calibration = ensure_calibrated(store, embedder, background=background_calibration, env=env)
+        snapshot = store.calibration_snapshot() if erasure else None
+        if snapshot is not None:
+            bound, recorded_profile = snapshot.binding
+            settings = os.environ if env is None else env
+            restore = profile_mismatch(recorded_profile, settings.get("RECALL_EMBED_PROFILE", "").strip())
+            if restore is not None:
+                done.calibration = CalibrationOutcome(
+                    CalibrationStatus.STALE, f"The stored embedding profile differs. {restore}, then run `recall lite refresh`.",
+                )
+                return done
+            if mismatch := profile_lineage_mismatch(embedder, recorded_profile):
+                done.calibration = CalibrationOutcome(CalibrationStatus.STALE, mismatch)
+                return done
+            if bound is not None and bound != (str(embedder.name), int(embedder.dim)):
+                done.calibration = CalibrationOutcome(
+                    CalibrationStatus.STALE,
+                    f"The store is bound to the model {bound[0]!r}, not {embedder.name!r}. Run `recall lite refresh`.",
+                )
+                return done
+        done.calibration = ensure_calibrated(store, embedder, background=background_calibration, env=env, snapshot=snapshot)
     except Exception as exc:  # BROAD-CATCH: fail-closed  # returned as the failure; the caller reports or raises it
         done.failure = (CALIBRATION, exc)
         return done
@@ -118,7 +143,10 @@ def after_write(
     if progress is not None:
         progress(done)
     try:
-        done.atomic = ensure_rescue_artifact(store, embedder, env=env)
+        if snapshot is None:
+            done.atomic = ensure_rescue_artifact(store, embedder, env=env)
+        else:
+            done.atomic = ensure_rescue_artifact(store, embedder, env=env, snapshot=snapshot)
     except Exception as exc:  # BROAD-CATCH: fail-closed  # returned as the failure; the caller reports or raises it
         done.failure = (ATOMIC_RESCUE, exc)
         return done

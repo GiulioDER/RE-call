@@ -42,7 +42,7 @@ import os
 import re
 import shutil
 import sqlite3
-from collections.abc import Container, Iterator, Mapping, Sequence
+from collections.abc import Callable, Container, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -83,7 +83,7 @@ from recall.rescue_build import (
 
 if TYPE_CHECKING:
     from recall.embeddings import Embedder
-    from recall.lite.store import LiteStore
+    from recall.lite.store import CorpusSnapshot, LiteStore
 
 _log = get_logger(__name__)
 
@@ -146,8 +146,16 @@ def store_default_root(store_path: Path) -> Path:
     return store_path.with_name(store_path.name + ".atomic")
 
 
+class _EmbeddingBindingChanged(AtomicRescueArtifactError):
+    """The embedding binding changed while an erasure was rebuilding rescue."""
+
+
 def ensure_rescue_artifact(
-    store: LiteStore, embedder: Embedder, *, env: Mapping[str, str] | None = None
+    store: LiteStore,
+    embedder: Embedder,
+    *,
+    env: Mapping[str, str] | None = None,
+    snapshot: CorpusSnapshot | None = None,
 ) -> BuildReport | None:
     """Build the artifact for the corpus and calibration in force now; None when the rescue is off.
 
@@ -159,6 +167,13 @@ def ensure_rescue_artifact(
     builds again.
     """
     from recall.compiled_graph.service import ensure_for_store
+
+    def embedding_current() -> bool:
+        return snapshot is None or store.calibration_binding_matches(snapshot, str(embedder.name), int(embedder.dim))
+
+    moved = BuildReport(None, "not built: the embedding binding changed during upkeep")
+    if not embedding_current():
+        return moved
 
     # Every Lite write that keeps a calibration in force passes here, so the compiled graph is built
     # beside the rescue whether or not the rescue is on. It never raises into the write.
@@ -174,7 +189,10 @@ def ensure_rescue_artifact(
     calibration_id = _certified_calibration_id(resolution)
     if calibration_id is None:
         return BuildReport(None, f"not built: the calibration is {resolution.status.value}")
-    built = build(_LiteTarget(store, root, calibration_id), embedder)
+    try:
+        built = build(_LiteTarget(store, root, calibration_id, embedding_current), embedder)
+    except _EmbeddingBindingChanged:
+        return moved
     return BuildReport(built.manifest, built.reason, built.counts)
 
 
@@ -188,8 +206,11 @@ class _LiteTarget:
         "in flight here) has its matrix open; the next write builds it once that mapping is released"
     )
 
-    def __init__(self, store: LiteStore, root: Path, calibration_id: str) -> None:
+    def __init__(
+        self, store: LiteStore, root: Path, calibration_id: str, embedding_current: Callable[[], bool],
+    ) -> None:
         binding = store.generation_binding()
+        self.embedding_current = embedding_current
         self.store, self.root, self.calibration_id = store, root, calibration_id
         self.generation_id = binding["generation_id"]
         self.manifest = manifest_path(root, store, self.generation_id, calibration_id)  # refuses a relative root
@@ -206,6 +227,8 @@ class _LiteTarget:
         return _publication_lock(self.store, folder)
 
     def bind(self, embedder: Embedder) -> Lineage:
+        if not self.embedding_current():
+            raise _EmbeddingBindingChanged()
         if str(self.root) not in self.store.rescue_roots():
             # Before anything is written there, so a forget from any process finds it (CCA SEC-001).
             self.store.record_rescue_root(self.root)
@@ -230,7 +253,10 @@ class _LiteTarget:
 
     def moved(self, parents: Parents, *, written: Path | None = None) -> bool:
         if self.store.corpus_fingerprint() == self.lineage["corpus_fingerprint"]:
-            return False
+            if written is None or self.embedding_current():
+                return False
+            remove_artifact_directories([written], self.root)
+            return True
         try:
             _erase_stale_views(self.store, self.root, parents)
         finally:
@@ -239,7 +265,7 @@ class _LiteTarget:
         return True
 
     def calibration_current(self) -> bool:
-        return _key_in_force(self.store) == self.manifest.parent.name
+        return self.embedding_current() and _key_in_force(self.store) == self.manifest.parent.name
 
     def overtaken(self, why: Overtaken, counts: dict[str, int]) -> Built:
         if why == "publication":
