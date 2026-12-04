@@ -25,12 +25,14 @@ so do a Lite edit (`recall.lite.atomic.erase_replaced`) and a build a concurrent
 from __future__ import annotations
 
 import hashlib
+import os
 from pathlib import Path
 import sqlite3
 import time
 from typing import Any, Callable, Sequence
 
 from recall.atomizer import MICRO_VIEW_SIZE, MICRO_VIEW_STRIDE, chunk_micro_views
+from recall.file_lock import wait_for_lock
 
 
 VIEW_STORE_SCHEMA_VERSION = 1
@@ -66,9 +68,22 @@ class AtomicViewStore:
     """One SQLite file of per-chunk view matrices, keyed by embedder profile and content."""
 
     def __init__(self, path: str | Path) -> None:
-        self.path = Path(path)
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        self._conn = sqlite3.connect(self.path)
+        requested_path = Path(path)
+        uri_name = str(path)
+        has_uri_prefix = uri_name.startswith("file:")
+        in_memory = str(requested_path) == ":memory:"
+        self.path = requested_path if in_memory or has_uri_prefix else requested_path.resolve()
+        # POSIX can have literal file:-prefixed paths when SQLite URI handling is disabled.
+        if not has_uri_prefix or os.name != "nt":
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+        self._conn = sqlite3.connect(uri_name if has_uri_prefix else self.path)
+        database_file = None if in_memory else self.path
+        if has_uri_prefix:
+            _, _, opened_filename = self._conn.execute("PRAGMA database_list").fetchone()
+            database_file = Path(opened_filename).resolve() if opened_filename else None
+        self._erase_lock_path = (
+            database_file.with_name(f"{database_file.name}.erase.mutex") if database_file is not None else None
+        )
         self._conn.execute("PRAGMA journal_mode=WAL")
         self._conn.executescript(_SCHEMA)
         row = self._conn.execute(
@@ -134,9 +149,20 @@ class AtomicViewStore:
         `secure_delete` zeroes the freed cells and a TRUNCATE checkpoint empties the write-ahead
         log, as `LiteStore.erasing` does for the store, since a plain DELETE leaves the vectors'
         bytes in a free page. Raises on failure: the caller is a forget, which must report it.
+
+        Erasures of one file take turns across objects and processes: a TRUNCATE checkpoint that
+        starts while another one runs is refused at once by SQLite, with no busy wait.
         """
         if not digests:
             return 0
+        if self._erase_lock_path is None:
+            return self._erase(digests)
+        with self._erase_lock_path.open("a+b") as lock, wait_for_lock(lock) as held:
+            if not held:
+                raise sqlite3.OperationalError(f"timed out waiting to erase views in {self.path}")
+            return self._erase(digests)
+
+    def _erase(self, digests: set[str]) -> int:
         prior = int(self._conn.execute("PRAGMA secure_delete").fetchone()[0])
         self._conn.execute("PRAGMA secure_delete = ON")
         try:

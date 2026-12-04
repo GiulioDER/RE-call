@@ -180,6 +180,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version
   the server in the background; strict search still refuses when the memory left is too small to
   certify. With the atomic rescue on, the erasure also builds the rescue artifact again.
 
+* Atomic rescue now serializes erasures of the same view store across processes on Lite and
+  PostgreSQL, including when a forget overtakes a build. The lock follows the database's resolved
+  path so alternate paths share it. A reader that holds a SQLite snapshot can still block the
+  truncating checkpoint, and cleanup reports that failure. SQLite URI names retain the
+  connection's configured interpretation.
+
 * `write_sql_prompt` and `validate_sql_reply` (and the `recall_sql_plan` MCP tool) return
   `snapshot_changed` for a write committed to the SQLite snapshot since `plan_sql_prompt` even when
   the database and its `-wal` file keep their size and modification time. The snapshot fingerprint

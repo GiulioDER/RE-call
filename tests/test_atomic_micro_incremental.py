@@ -19,11 +19,15 @@ Red proofs (2026-09-23, each mutation applied and reverted):
 from __future__ import annotations
 
 import sqlite3
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from threading import Event
+from typing import IO
 
 import numpy as np
 import pytest
 
+from recall import file_lock
 from recall.atomic_rescue import (
     clear_atomic_rescue_artifact_cache,
     load_atomic_rescue_artifact,
@@ -189,3 +193,159 @@ def test_artifacts_load_memory_mapped(tmp_path: Path) -> None:
     assert isinstance(base, np.memmap)
     assert not artifact.matrix.flags.writeable
     clear_atomic_rescue_artifact_cache()
+
+
+def test_two_erasures_of_one_view_store_take_turns(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The second erasure waits for the first to finish its checkpoint.
+
+    See red_proofs.toml#view-store-erasures-collide-at-the-checkpoint.
+    """
+    path = tmp_path / "micro-views.sqlite"
+    with AtomicViewStore(path) as seed:
+        seed.put(PROFILE, "first", np.ones((1, DIM)))
+        seed.put(PROFILE, "second", np.ones((1, DIM)))
+        seed.commit()
+
+    first_checkpoint = Event()
+    release_first = Event()
+    second_progress = Event()
+    second_checkpoint = Event()
+    try_lock = file_lock.try_lock
+
+    def observe_lock(handle: IO[bytes]) -> bool:
+        acquired = try_lock(handle)
+        if not acquired:
+            second_progress.set()
+        return acquired
+
+    monkeypatch.setattr(file_lock, "try_lock", observe_lock)
+
+    def erase(digest: str) -> int:
+        def before_sql(sql: str) -> None:
+            if sql != "PRAGMA wal_checkpoint(TRUNCATE)":
+                return
+            if digest == "first":
+                first_checkpoint.set()
+                release_first.wait()
+            else:
+                second_checkpoint.set()
+                second_progress.set()
+
+        with AtomicViewStore(path) as views:
+            views._conn.set_trace_callback(before_sql)
+            return views.erase_digests({digest})
+
+    with ThreadPoolExecutor(max_workers=2) as workers:
+        first = workers.submit(erase, "first")
+        try:
+            assert first_checkpoint.wait(10), "the first erasure never reached its checkpoint"
+            second = workers.submit(erase, "second")
+            assert second_progress.wait(10), "the second erasure never reached the mutex or checkpoint"
+            assert not second_checkpoint.is_set(), "the second checkpoint entered while the first was held"
+        finally:
+            release_first.set()
+        assert first.result() == second.result() == 1
+
+    with AtomicViewStore(path) as views:
+        assert views.count() == 0
+
+
+def test_erase_mutex_stays_beside_the_open_store(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Changing directory cannot move the mutex away from the open database.
+
+    See red_proofs.toml#view-store-erase-lock-follows-open-database.
+    """
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    monkeypatch.chdir(tmp_path)
+    with AtomicViewStore("micro-views.sqlite") as views:
+        views.put(PROFILE, "first", np.ones((1, DIM)))
+        views.commit()
+        monkeypatch.chdir(elsewhere)
+        assert views.erase_digests({"first"}) == 1
+
+    assert (tmp_path / "micro-views.sqlite.erase.mutex").is_file()
+
+
+def test_erase_leaves_views_intact_when_the_mutex_cannot_open(tmp_path: Path) -> None:
+    """Erasure requires an open mutex file before deleting a view.
+
+    See red_proofs.toml#view-store-erasures-collide-at-the-checkpoint.
+    """
+    path = tmp_path / "micro-views.sqlite"
+    mutex_path = path.with_name("micro-views.sqlite.erase.mutex")
+    mutex_path.mkdir()
+    with AtomicViewStore(path) as views:
+        views.put(PROFILE, "first", np.ones((1, DIM)))
+        views.commit()
+
+        error = None
+        try:
+            views.erase_digests({"first"})
+        except OSError as exc:
+            error = exc
+
+        assert error is not None, "erasure must fail if the required mutex cannot open"
+        assert error.filename == str(mutex_path.resolve())
+        assert views.count() == 1
+
+
+def test_in_memory_view_store_does_not_open_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """SQLite's in-memory filename can be opened and erased without a disk file.
+
+    See red_proofs.toml#view-store-keeps-sqlite-memory-filename.
+    """
+    monkeypatch.chdir(tmp_path)
+    resolve = Path.resolve
+
+    def resolve_disk_path(path: Path, *, strict: bool = False) -> Path:
+        assert path != Path(":memory:"), "the SQLite memory filename reached filesystem resolution"
+        return resolve(path, strict=strict)
+
+    monkeypatch.setattr(Path, "resolve", resolve_disk_path)
+    with AtomicViewStore(":memory:") as views:
+        views.put(PROFILE, "first", np.ones((1, DIM)))
+        views.commit()
+        assert views.erase_digests({"first"}) == 1
+        assert views.count() == 0
+
+    assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize(
+    ("uri", "expected_files"),
+    [
+        ("file::memory:?cache=shared", set()),
+        ("file:views/micro-views.sqlite?mode=rwc", {"views/micro-views.sqlite", "views/micro-views.sqlite.erase.mutex"}),
+    ],
+    ids=["memory", "disk"],
+)
+def test_view_store_uses_sqlite_uri_filename(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, uri: str, expected_files: set[str],
+) -> None:
+    """With SQLite URI handling enabled, only a file-backed URI has an erase sidecar.
+
+    See red_proofs.toml#view-store-keeps-sqlite-uri-filename.
+    """
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "views").mkdir()
+    connect = sqlite3.connect
+
+    def connect_with_uris(filename: str | Path) -> sqlite3.Connection:
+        assert str(filename) == uri, "the URI must reach SQLite intact"
+        return connect(filename, uri=True)
+
+    monkeypatch.setattr(sqlite3, "connect", connect_with_uris)
+    with AtomicViewStore(uri) as views:
+        views.put(PROFILE, "first", np.ones((1, DIM)))
+        views.commit()
+        assert views.erase_digests({"first"}) == 1
+        assert views.count() == 0
+
+    assert {path.relative_to(tmp_path).as_posix() for path in tmp_path.rglob("*") if path.is_file()} == expected_files
