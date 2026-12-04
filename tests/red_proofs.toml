@@ -3556,6 +3556,105 @@ tests = ["tests/test_withdraw_retry_by_name.py::test_w8_a_bare_name_never_revive
 recorded = "2026-12-04"
 
 [[proof]]
+id = "lite-forget-skips-upkeep"
+label = "a lite forget or withdraw runs no upkeep, so strict search refuses until a refresh by hand"
+target = "recall_mcp/lifecycle.py"
+symbol = "_after_lite_erasure"
+find = """if not isinstance(store, LiteStore) or embedder is None:
+        return message"""
+replace = """if True:
+        return message"""
+tests = [
+    "tests/test_lite_forget_recalibrates.py::test_forget_leaves_strict_search_answering",
+    "tests/test_lite_forget_recalibrates.py::test_withdraw_leaves_strict_search_answering",
+    "tests/test_lite_forget_recalibrates.py::test_the_cli_forget_keeps_search_answering",
+]
+recorded = "2026-12-03"
+
+[[proof]]
+id = "cli-forget-passes-no-embedder"
+label = "recall forget hands no embedder to the erasure, so a lite store is not refitted"
+target = "recall/cli_commands/index_search.py"
+symbol = "_cmd_remove"
+find = """                    embedder=embedder,
+"""
+replace = """                    embedder=None,
+"""
+tests = ["tests/test_lite_forget_recalibrates.py::test_the_cli_forget_keeps_search_answering"]
+recorded = "2026-12-03"
+
+[[proof]]
+id = "mcp-forget-passes-no-embedder"
+label = "the MCP recall_forget queues no upkeep after the erasure, so a lite store is not refitted"
+target = "recall_mcp/lifecycle.py"
+symbol = "defer_lite_erasure_upkeep"
+find = "schedule_upkeep(store, embedder, env=runtime_environment())"
+replace = "None"
+tests = ["tests/test_lite_forget_recalibrates.py::test_the_mcp_forget_keeps_search_answering"]
+recorded = "2026-12-03"
+
+[[proof]]
+id = "lite-resolve-serves-uncarried-fit"
+label = "a fit whose carry fails is served, so a store too small to certify answers after a forget"
+target = "recall/lite/calibration.py"
+symbol = "resolve"
+find = """        if carried.artifact is None:
+            return CalibrationResolution(CalibrationStatus.STALE)"""
+replace = """        if carried.artifact is None:
+            return CalibrationResolution(CalibrationStatus.CERTIFIED, artifact)"""
+expect = "did-not-raise"
+tests = ["tests/test_lite_forget_recalibrates.py::test_forget_below_the_floor_still_refuses"]
+recorded = "2026-12-03"
+
+[[proof]]
+id = "mcp-erasure-upkeep-under-the-receipt-lane"
+label = "the keyed MCP erasure runs its upkeep under the write lane, before its receipt, so it waits on the provider"
+target = "recall_mcp/server_memory_admin.py"
+symbol = "_register_memory_admin_tools"
+find = """                name_rescue_roots=registry is None,
+            )"""
+replace = """                name_rescue_roots=registry is None,
+                embedder=state.get("embedder"),
+            )"""
+tests = ["tests/test_lite_forget_recalibrates.py::test_a_keyed_mcp_forget_answers_before_its_upkeep_waits_on_the_provider"]
+recorded = "2026-12-04"
+
+[[proof]]
+id = "lite-upkeep-coalesces-other-settings"
+label = "a waiting upkeep with other rescue settings stands in for an erasure's, so its rescue root is never built"
+target = "recall/lite/calibration.py"
+symbol = "_UpkeepRequest.covers"
+find = """            env = None if request.env is None else sorted(request.env.items())
+            return str(request.embedder.name), int(request.embedder.dim), env"""
+replace = """            return str(request.embedder.name), int(request.embedder.dim)"""
+tests = ["tests/test_lite_forget_recalibrates.py::test_an_erasure_queued_behind_an_ordinary_refit_builds_its_own_rescue_root"]
+recorded = "2026-12-04"
+
+[[proof]]
+id = "lite-upkeep-dropped-behind-a-running-job"
+label = "a request landing while a background job runs is dropped, so an erasure's rescue root is never built"
+target = "recall/lite/calibration.py"
+symbol = "_schedule"
+find = "            if not any(queued.covers(request) for queued in job.pending):"
+replace = "            if False:"
+tests = ["tests/test_lite_forget_recalibrates.py::test_an_erasure_queued_behind_an_ordinary_refit_builds_its_own_rescue_root"]
+recorded = "2026-12-04"
+
+[[proof]]
+id = "assistant-erasure-refreshes-under-the-receipt-lane"
+label = "recall_forget refreshes an assistant memo's folder under the write lane, before its receipt, so it waits on the provider"
+target = "recall_mcp/server_memory_admin.py"
+symbol = "_register_memory_admin_tools"
+find = """                if result is None:
+                    rest.append(str(assistant.path_of(memo)))"""
+replace = """                if result is not None:
+                    assistant.refresh(store, state["embedder"])
+                if result is None:
+                    rest.append(str(assistant.path_of(memo)))"""
+tests = ["tests/test_lite_forget_recalibrates.py::test_a_keyed_forget_of_an_assistant_memo_answers_before_its_upkeep_waits_on_the_provider"]
+recorded = "2026-12-04"
+
+[[proof]]
 id = "view-store-erasures-collide-at-the-checkpoint"
 label = "an erasure enters its checkpoint while another holds the mutex, or deletes views without opening the required mutex"
 target = "recall/atomic_view_store.py"
