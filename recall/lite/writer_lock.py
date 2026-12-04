@@ -46,8 +46,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import IO, Literal, get_args
 
+from recall.file_lock import DEFAULT_LOCK_WAIT_S as MUTEX_WAIT_S
 from recall.file_lock import try_lock as _try_lock
 from recall.file_lock import unlock as _unlock
+from recall.file_lock import wait_for_lock
 from recall.lite.store import LiteStoreError
 
 __all__ = [
@@ -74,7 +76,6 @@ WAIT_ENV = {"write": "RECALL_LITE_WRITE_WAIT", "refit": "RECALL_LITE_REFIT_WAIT"
 POLL_HEAD_S = 0.01
 POLL_START_S = 0.02
 POLL_MAX_S = 0.1
-MUTEX_WAIT_S = 30.0
 
 
 class LiteWriterBusy(LiteStoreError):
@@ -179,19 +180,10 @@ def _remove(path: Path) -> None:
 
 @contextmanager
 def _mutex(root: Path, lane: str) -> Iterator[None]:
-    fh = _open(root / f"{lane}.mutex")
-    try:
-        deadline = time.monotonic() + MUTEX_WAIT_S
-        while not _try_lock(fh):
-            if time.monotonic() > deadline:
-                raise LiteStoreError(f"the {lane} queue mutex in {root} was not free for {MUTEX_WAIT_S:.0f}s")
-            time.sleep(0.002)
-        try:
-            yield
-        finally:
-            _unlock(fh)
-    finally:
-        fh.close()
+    with _open(root / f"{lane}.mutex") as fh, wait_for_lock(fh, MUTEX_WAIT_S) as held:
+        if not held:
+            raise LiteStoreError(f"the {lane} queue mutex in {root} was not free for {MUTEX_WAIT_S:.0f}s")
+        yield
 
 
 def _read_json(path: Path) -> dict[str, object] | None:

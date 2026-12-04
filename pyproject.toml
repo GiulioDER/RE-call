@@ -550,7 +550,7 @@ id = "postgres-rescue-does-not-import-lite"
 name = "The atomic rescue's shared build and its PostgreSQL target do not import the lite store"
 type = "forbidden"
 source_modules = [
-    "recall.rescue_build", "recall.file_lock", "recall.generation_rescue",
+    "recall.rescue_build", "recall.atomic_view_store", "recall.file_lock", "recall.generation_rescue",
     "recall.generation_promotion", "recall.generations",
 ]
 forbidden_modules = ["recall.lite"]

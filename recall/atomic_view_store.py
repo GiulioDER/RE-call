@@ -31,6 +31,7 @@ import time
 from typing import Any, Callable, Sequence
 
 from recall.atomizer import MICRO_VIEW_SIZE, MICRO_VIEW_STRIDE, chunk_micro_views
+from recall.file_lock import wait_for_lock
 
 
 VIEW_STORE_SCHEMA_VERSION = 1
@@ -66,7 +67,10 @@ class AtomicViewStore:
     """One SQLite file of per-chunk view matrices, keyed by embedder profile and content."""
 
     def __init__(self, path: str | Path) -> None:
-        self.path = Path(path)
+        requested_path = Path(path)
+        in_memory = str(requested_path) == ":memory:"
+        self.path = requested_path if in_memory else requested_path.resolve()
+        self._erase_lock_path = None if in_memory else self.path.with_name(f"{self.path.name}.erase.mutex")
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self._conn = sqlite3.connect(self.path)
         self._conn.execute("PRAGMA journal_mode=WAL")
@@ -140,9 +144,11 @@ class AtomicViewStore:
         """
         if not digests:
             return 0
-        from recall.lite.writer_lock import _mutex
-
-        with _mutex(self.path.parent, f"{self.path.name}.erase"):
+        if self._erase_lock_path is None:
+            return self._erase(digests)
+        with self._erase_lock_path.open("a+b") as lock, wait_for_lock(lock) as held:
+            if not held:
+                raise sqlite3.OperationalError(f"timed out waiting to erase views in {self.path}")
             return self._erase(digests)
 
     def _erase(self, digests: set[str]) -> int:

@@ -1,4 +1,4 @@
-"""The exclusive OS lock on an open file, taken without waiting, on Windows and on POSIX.
+"""Exclusive OS locks on open files on Windows and POSIX.
 
 Shared by the lite store's write lanes (`recall.lite.writer_lock`) and the PostgreSQL atomic
 rescue's build lock (`recall.generation_rescue.build_lock`), so neither backend imports the other
@@ -11,9 +11,14 @@ lock sits at `_WIN_LOCK_OFFSET`, past any content.
 from __future__ import annotations
 
 import sys
+import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import IO
 
-__all__ = ["try_lock", "unlock"]
+__all__ = ["DEFAULT_LOCK_WAIT_S", "try_lock", "unlock", "wait_for_lock"]
+
+DEFAULT_LOCK_WAIT_S = 30.0
 
 _WIN_LOCK_OFFSET = 1 << 30
 
@@ -48,3 +53,18 @@ else:
     def unlock(fh: IO[bytes]) -> None:
         """Release the lock `try_lock` took on `fh`."""
         fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+
+
+@contextmanager
+def wait_for_lock(fh: IO[bytes], timeout_s: float = DEFAULT_LOCK_WAIT_S) -> Iterator[bool]:
+    """Wait for the exclusive lock, yield whether it was acquired, and release it on exit."""
+    deadline = time.monotonic() + timeout_s
+    while not try_lock(fh):
+        if time.monotonic() > deadline:
+            yield False
+            return
+        time.sleep(0.002)
+    try:
+        yield True
+    finally:
+        unlock(fh)

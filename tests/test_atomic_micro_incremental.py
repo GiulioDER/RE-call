@@ -19,13 +19,15 @@ Red proofs (2026-09-23, each mutation applied and reverted):
 from __future__ import annotations
 
 import sqlite3
-from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from time import sleep
+from threading import Event
+from typing import IO
 
 import numpy as np
 import pytest
 
+from recall import file_lock
 from recall.atomic_rescue import (
     clear_atomic_rescue_artifact_cache,
     load_atomic_rescue_artifact,
@@ -193,72 +195,117 @@ def test_artifacts_load_memory_mapped(tmp_path: Path) -> None:
     clear_atomic_rescue_artifact_cache()
 
 
-class _PausingConnection:
-    """A view store connection that runs `before` just ahead of its TRUNCATE checkpoint."""
+def test_two_erasures_of_one_view_store_take_turns(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The second erasure waits for the first to finish its checkpoint.
 
-    def __init__(self, conn: sqlite3.Connection, before: Callable[[], None]) -> None:
-        self._conn, self._before = conn, before
-
-    def execute(self, sql: str, *args: object) -> sqlite3.Cursor:
-        if sql == "PRAGMA wal_checkpoint(TRUNCATE)":
-            self._before()
-        return self._conn.execute(sql, *args)
-
-    def __getattr__(self, name: str) -> object:
-        return getattr(self._conn, name)
-
-
-def test_two_erasures_of_one_view_store_take_turns(tmp_path: Path) -> None:
-    """An erasure that commits while another one checkpoints must wait, not fail on its checkpoint.
-    See red_proofs.toml#view-store-erasures-collide-at-the-checkpoint."""
-    from threading import Event, Lock, Thread
-
+    See red_proofs.toml#view-store-erasures-collide-at-the-checkpoint.
+    """
     path = tmp_path / "micro-views.sqlite"
     with AtomicViewStore(path) as seed:
         seed.put(PROFILE, "first", np.ones((1, DIM)))
         seed.put(PROFILE, "second", np.ones((1, DIM)))
         seed.commit()
-    # A reader on the old snapshot keeps the earlier checkpoint running, as a slow one would.
-    reader = sqlite3.connect(path, check_same_thread=False)
-    reader.execute("BEGIN")
-    reader.execute("SELECT COUNT(*) FROM micro_views").fetchone()
-    # Roles go by arrival at the checkpoint, not by name: either erasure may take the lock first.
-    arrivals: list[str] = []
-    arriving = Lock()
-    later_committed, earlier_checkpointing = Event(), Event()
-    errors: list[sqlite3.OperationalError] = []
 
-    def before_checkpoint(digest: str) -> None:
-        with arriving:
-            arrivals.append(digest)
-            earlier = len(arrivals) == 1
-        if earlier:
-            later_committed.wait(2)
-            earlier_checkpointing.set()
-            return
-        later_committed.set()
-        earlier_checkpointing.wait(2)
-        sleep(0.3)  # the earlier erasure is inside its checkpoint, holding the checkpoint lock
+    first_checkpoint = Event()
+    release_first = Event()
+    second_progress = Event()
+    second_checkpoint = Event()
+    try_lock = file_lock.try_lock
 
-    def release_reader() -> None:
-        earlier_checkpointing.wait(10)
-        sleep(1)
-        reader.rollback()
-        reader.close()
+    def observe_lock(handle: IO[bytes]) -> bool:
+        acquired = try_lock(handle)
+        if not acquired:
+            second_progress.set()
+        return acquired
 
-    def erase(digest: str) -> None:
+    monkeypatch.setattr(file_lock, "try_lock", observe_lock)
+
+    def erase(digest: str) -> int:
+        def before_sql(sql: str) -> None:
+            if sql != "PRAGMA wal_checkpoint(TRUNCATE)":
+                return
+            if digest == "first":
+                first_checkpoint.set()
+                release_first.wait()
+            else:
+                second_checkpoint.set()
+                second_progress.set()
+
         with AtomicViewStore(path) as views:
-            views._conn = _PausingConnection(views._conn, lambda: before_checkpoint(digest))  # type: ignore[assignment]  # a proxy stands in
-            try:
-                views.erase_digests({digest})
-            except sqlite3.OperationalError as exc:
-                errors.append(exc)
+            views._conn.set_trace_callback(before_sql)
+            return views.erase_digests({digest})
 
-    threads = [Thread(target=release_reader), Thread(target=erase, args=("first",)), Thread(target=erase, args=("second",))]
-    for thread in threads:
-        thread.start()
-    for thread in threads:
-        thread.join(30)
-    assert not errors, errors
+    with ThreadPoolExecutor(max_workers=2) as workers:
+        first = workers.submit(erase, "first")
+        try:
+            assert first_checkpoint.wait(10), "the first erasure never reached its checkpoint"
+            second = workers.submit(erase, "second")
+            assert second_progress.wait(10), "the second erasure never reached the mutex or checkpoint"
+            assert not second_checkpoint.is_set(), "the second checkpoint entered while the first was held"
+        finally:
+            release_first.set()
+        assert first.result() == second.result() == 1
+
     with AtomicViewStore(path) as views:
         assert views.count() == 0
+
+
+def test_erase_mutex_stays_beside_the_open_store(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Changing directory cannot move the mutex away from the open database.
+
+    See red_proofs.toml#view-store-erase-lock-follows-open-database.
+    """
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    monkeypatch.chdir(tmp_path)
+    with AtomicViewStore("micro-views.sqlite") as views:
+        views.put(PROFILE, "first", np.ones((1, DIM)))
+        views.commit()
+        monkeypatch.chdir(elsewhere)
+        assert views.erase_digests({"first"}) == 1
+
+    assert (tmp_path / "micro-views.sqlite.erase.mutex").is_file()
+
+
+def test_erase_leaves_views_intact_when_the_mutex_cannot_open(tmp_path: Path) -> None:
+    """Erasure requires an open mutex file before deleting a view.
+
+    See red_proofs.toml#view-store-erasures-collide-at-the-checkpoint.
+    """
+    path = tmp_path / "micro-views.sqlite"
+    path.with_name("micro-views.sqlite.erase.mutex").mkdir()
+    with AtomicViewStore(path) as views:
+        views.put(PROFILE, "first", np.ones((1, DIM)))
+        views.commit()
+
+        with pytest.raises(OSError):
+            views.erase_digests({"first"})
+        assert views.count() == 1
+
+
+def test_in_memory_view_store_does_not_open_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """SQLite's in-memory filename can be opened and erased without a disk file.
+
+    See red_proofs.toml#view-store-keeps-sqlite-memory-filename.
+    """
+    monkeypatch.chdir(tmp_path)
+    resolve = Path.resolve
+
+    def resolve_disk_path(path: Path, *, strict: bool = False) -> Path:
+        assert path != Path(":memory:"), "the SQLite memory filename reached filesystem resolution"
+        return resolve(path, strict=strict)
+
+    monkeypatch.setattr(Path, "resolve", resolve_disk_path)
+    with AtomicViewStore(":memory:") as views:
+        views.put(PROFILE, "first", np.ones((1, DIM)))
+        views.commit()
+        assert views.erase_digests({"first"}) == 1
+        assert views.count() == 0
+
+    assert not list(tmp_path.iterdir())

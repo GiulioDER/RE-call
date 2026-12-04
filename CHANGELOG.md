@@ -154,12 +154,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version
   chunks and other names exactly: a card naming the memo by its stored source is reached, a chunk
   id served again keeps its fact, and an earlier forget of a namesake pruned since is not revived.
 
-* An atomic rescue build that a forget overtakes, and the forget itself, no longer fail now and
-  then with "a reader of
-  .../micro-views.sqlite blocked the checkpoint". The build and the forget each erase views from
-  that file and end with a TRUNCATE checkpoint, and SQLite refuses a checkpoint at once, without
-  waiting, while another one runs. Erasures of one view store now take turns under a file lock
-  beside it, across processes, on Lite and PostgreSQL alike.
+* Atomic rescue now serializes erasures of the same view store across processes on Lite and
+  PostgreSQL, including when a forget overtakes a build. The lock follows the database's resolved
+  path so alternate paths share it. A reader that holds a SQLite snapshot can still block the
+  truncating checkpoint, and cleanup reports that failure.
 
 * `write_sql_prompt` and `validate_sql_reply` (and the `recall_sql_plan` MCP tool) return
   `snapshot_changed` for a write committed to the SQLite snapshot since `plan_sql_prompt` even when
