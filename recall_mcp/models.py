@@ -10,7 +10,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from recall.support import CalibrationCoverage, QuerySupport
+from recall.support import AnswerCheck, CalibrationCoverage, QuerySupport
 from recall.types import DecisionState
 
 _COMPILED_GRAPH_DESCRIPTION = (
@@ -28,6 +28,12 @@ _UNKNOWN_TERM_CHECK_DESCRIPTION = (
     "Vocabulary check: checked | unavailable | disabled | not_run. Unavailable means "
     "the backend or constrained scope cannot safely check vocabulary, not that a term "
     "was absent. This optional check does not replace calibration or trust state."
+)
+_ANSWER_CHECK_DESCRIPTION = (
+    "Advisory signal for the cited passages. judge_stated means the judge said the passages "
+    "state the answer. calibration_covered describes synthetic in-vocabulary probes. "
+    "unconfirmed means neither signal applies. not_applicable means there are no cited passages. "
+    "Establish support for each claim from the cited passages."
 )
 
 class SearchHit(BaseModel):
@@ -129,6 +135,10 @@ class SearchResult(BaseModel):
         default_factory=CalibrationCoverage,
         description="Synthetic near-miss diagnostics of the calibration this search used: never a "
         "certification of this query's answerability, and never a gate.",
+    )
+    answer_check: AnswerCheck = Field(
+        default="not_applicable",
+        description=_ANSWER_CHECK_DESCRIPTION,
     )
 
     query: str
@@ -338,6 +348,10 @@ class EvidenceResult(BaseModel):
         default_factory=CalibrationCoverage,
         description="Synthetic near-miss diagnostics of the calibration this search used: never a "
         "certification of this query's answerability, and never a gate.",
+    )
+    answer_check: AnswerCheck = Field(
+        default="not_applicable",
+        description=_ANSWER_CHECK_DESCRIPTION,
     )
 
     query: str

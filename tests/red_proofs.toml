@@ -3938,3 +3938,335 @@ find = "review_root, claim, accept=answer.data.accept, decided_by=decided_by, no
 replace = "root, claim, accept=answer.data.accept, decided_by=decided_by, note=note,"
 tests = ["tests/test_supersession_proposals.py::test_the_decide_tool_keeps_the_reviewed_directory_through_the_dialog"]
 recorded = "2026-12-04"
+
+[[proof]]
+id = "withdraw-rerun-drops-unseen-names"
+label = "a withdraw re-run by the name a search shows, whose chunks the first attempt erased, skips the unfinished fact cleanup"
+target = "recall/cli_commands/index_search.py"
+symbol = "_cmd_remove"
+find = "names = [*targets, *unseen]"
+replace = "names = targets if withdraw else [*targets, *unseen]"
+tests = [
+    "tests/test_withdraw_retry_by_name.py::test_w1_a_rerun_by_relative_name_finishes_the_withdrawal",
+    "tests/test_withdraw_retry_by_name.py::test_w2_a_rerun_by_relative_name_erases_a_receipt_naming_the_source",
+    "tests/test_withdraw_retry_by_name.py::test_w3_a_rerun_by_relative_name_finishes_the_withdrawal_on_postgres",
+    "tests/test_withdraw_retry_by_name.py::test_w4_a_rerun_as_the_serving_role_finishes_the_withdrawal",
+    "tests/test_withdraw_retry_by_name.py::test_w5_a_rerun_with_a_mixed_case_table_finishes_the_withdrawal",
+    "tests/test_withdraw_retry_by_name.py::test_w6_a_reused_chunk_id_keeps_its_new_evidence",
+]
+recorded = "2026-12-04"
+
+[[proof]]
+id = "rerun-skips-recorded-sources"
+label = "a re-run by the name a search shows recovers nothing the first attempt recorded, so a card naming the stored source keeps its fact"
+target = "recall/fact_retraction.py"
+symbol = "prepare_fact_erasure"
+find = "recalled = sorted(set(named) | recorded_sources(named))"
+replace = "recalled = sorted(named)"
+tests = ["tests/test_withdraw_retry_by_name.py::test_w7_a_rerun_by_relative_name_reaches_a_card_naming_the_stored_source"]
+recorded = "2026-12-04"
+
+[[proof]]
+id = "erasure-records-only-cited-aliases"
+label = "an erasure records only cited card names as aliases, so a re-run by the name typed cannot find its source"
+target = "recall/fact_retraction.py"
+symbol = "prepare_fact_erasure"
+find = "asked = sorted(cited | set(named))"
+replace = "asked = names"
+tests = ["tests/test_withdraw_retry_by_name.py::test_w7_a_rerun_by_relative_name_reaches_a_card_naming_the_stored_source"]
+recorded = "2026-12-04"
+
+[[proof]]
+id = "rerun-chunk-ignores-reindex"
+label = "an erased chunk id served again counts as gone, so the fact a reused chunk supports is withdrawn"
+target = "recall/fact_retraction.py"
+symbol = "prepare_fact_erasure"
+find = "return chunk_id in erased_chunks and chunk_id not in present()"
+replace = "return chunk_id in erased_chunks"
+tests = ["tests/test_withdraw_retry_by_name.py::test_w6_a_reused_chunk_id_keeps_its_new_evidence"]
+recorded = "2026-12-04"
+
+[[proof]]
+id = "recorded-sources-keep-pruned-ones"
+label = "a bare name reads an earlier forget of a namesake pruned since as this erasure's evidence and withdraws its fact"
+target = "recall/fact_retraction.py"
+symbol = "prepare_fact_erasure"
+find = "found = {s for s in found if s not in latest or latest[s].kind != PRUNE_SOURCE_CHUNKS}"
+replace = "found = found"
+tests = ["tests/test_withdraw_retry_by_name.py::test_w8_a_bare_name_never_revives_the_forget_of_a_pruned_namesake"]
+recorded = "2026-12-04"
+
+[[proof]]
+id = "lite-forget-skips-upkeep"
+label = "a lite forget or withdraw runs no upkeep, so strict search refuses until a refresh by hand"
+target = "recall_mcp/lifecycle.py"
+symbol = "_after_lite_erasure"
+find = """if not isinstance(store, LiteStore) or embedder is None:
+        return message"""
+replace = """if True:
+        return message"""
+tests = [
+    "tests/test_lite_forget_recalibrates.py::test_forget_leaves_strict_search_answering",
+    "tests/test_lite_forget_recalibrates.py::test_withdraw_leaves_strict_search_answering",
+    "tests/test_lite_forget_recalibrates.py::test_the_cli_forget_keeps_search_answering",
+]
+recorded = "2026-12-03"
+
+[[proof]]
+id = "cli-forget-passes-no-embedder"
+label = "recall forget hands no embedder to the erasure, so a lite store is not refitted"
+target = "recall/cli_commands/index_search.py"
+symbol = "_cmd_remove"
+find = """                    embedder=embedder,
+"""
+replace = """                    embedder=None,
+"""
+tests = ["tests/test_lite_forget_recalibrates.py::test_the_cli_forget_keeps_search_answering"]
+recorded = "2026-12-03"
+
+[[proof]]
+id = "mcp-forget-passes-no-embedder"
+label = "the MCP recall_forget queues no upkeep after the erasure, so a lite store is not refitted"
+target = "recall_mcp/lifecycle.py"
+symbol = "defer_lite_erasure_upkeep"
+find = "schedule_upkeep(store, embedder, env=runtime_environment())"
+replace = "None"
+tests = ["tests/test_lite_forget_recalibrates.py::test_the_mcp_forget_keeps_search_answering"]
+recorded = "2026-12-03"
+
+[[proof]]
+id = "lite-resolve-serves-uncarried-fit"
+label = "a fit whose carry fails is served, so a store too small to certify answers after a forget"
+target = "recall/lite/calibration.py"
+symbol = "resolve"
+find = """        if carried.artifact is None:
+            return CalibrationResolution(CalibrationStatus.STALE)"""
+replace = """        if carried.artifact is None:
+            return CalibrationResolution(CalibrationStatus.CERTIFIED, artifact)"""
+expect = "did-not-raise"
+tests = ["tests/test_lite_forget_recalibrates.py::test_forget_below_the_floor_still_refuses"]
+recorded = "2026-12-03"
+
+[[proof]]
+id = "mcp-erasure-upkeep-under-the-receipt-lane"
+label = "the keyed MCP erasure runs its upkeep under the write lane, before its receipt, so it waits on the provider"
+target = "recall_mcp/server_memory_admin.py"
+symbol = "_register_memory_admin_tools"
+find = """                name_rescue_roots=registry is None,
+            )"""
+replace = """                name_rescue_roots=registry is None,
+                embedder=state.get("embedder"),
+            )"""
+tests = ["tests/test_lite_forget_recalibrates.py::test_a_keyed_mcp_forget_answers_before_its_upkeep_waits_on_the_provider"]
+recorded = "2026-12-04"
+
+[[proof]]
+id = "lite-upkeep-coalesces-other-settings"
+label = "a waiting upkeep with other rescue settings stands in for an erasure's, so its rescue root is never built"
+target = "recall/lite/calibration.py"
+symbol = "_UpkeepRequest.covers"
+find = """            env = None if request.env is None else sorted(request.env.items())
+            return str(request.embedder.name), int(request.embedder.dim), env"""
+replace = """            return str(request.embedder.name), int(request.embedder.dim)"""
+tests = ["tests/test_lite_forget_recalibrates.py::test_an_erasure_queued_behind_an_ordinary_refit_builds_its_own_rescue_root"]
+recorded = "2026-12-04"
+
+[[proof]]
+id = "lite-upkeep-dropped-behind-a-running-job"
+label = "a request landing while a background job runs is dropped, so an erasure's rescue root is never built"
+target = "recall/lite/calibration.py"
+symbol = "_schedule"
+find = "            if not any(queued.covers(request) for queued in job.pending):"
+replace = "            if False:"
+tests = ["tests/test_lite_forget_recalibrates.py::test_an_erasure_queued_behind_an_ordinary_refit_builds_its_own_rescue_root"]
+recorded = "2026-12-04"
+
+[[proof]]
+id = "assistant-erasure-refreshes-under-the-receipt-lane"
+label = "recall_forget refreshes an assistant memo's folder under the write lane, before its receipt, so it waits on the provider"
+target = "recall_mcp/server_memory_admin.py"
+symbol = "_register_memory_admin_tools"
+find = """                if result is None:
+                    rest.append(str(assistant.path_of(memo)))"""
+replace = """                if result is not None:
+                    assistant.refresh(store, state["embedder"])
+                if result is None:
+                    rest.append(str(assistant.path_of(memo)))"""
+tests = ["tests/test_lite_forget_recalibrates.py::test_a_keyed_forget_of_an_assistant_memo_answers_before_its_upkeep_waits_on_the_provider"]
+recorded = "2026-12-04"
+
+[[proof]]
+id = "view-store-erasures-collide-at-the-checkpoint"
+label = "an erasure enters its checkpoint while another holds the mutex, or deletes views without opening the required mutex"
+target = "recall/atomic_view_store.py"
+symbol = "AtomicViewStore.erase_digests"
+find = "        with self._erase_lock_path.open(\"a+b\") as lock, wait_for_lock(lock) as held:\n            if not held:\n                raise sqlite3.OperationalError(f\"timed out waiting to erase views in {self.path}\")\n            return self._erase(digests)"
+replace = "        return self._erase(digests)"
+tests = [
+  "tests/test_atomic_micro_incremental.py::test_two_erasures_of_one_view_store_take_turns",
+  "tests/test_atomic_micro_incremental.py::test_erase_leaves_views_intact_when_the_mutex_cannot_open",
+]
+recorded = "2026-12-03"
+
+[[proof]]
+id = "view-store-erase-lock-follows-open-database"
+label = "changing the working directory moves the erase lock away from the open database"
+target = "recall/atomic_view_store.py"
+symbol = "AtomicViewStore.__init__"
+find = "        self.path = requested_path if in_memory or has_uri_prefix else requested_path.resolve()"
+replace = "        self.path = requested_path"
+tests = ["tests/test_atomic_micro_incremental.py::test_erase_mutex_stays_beside_the_open_store"]
+recorded = "2026-12-04"
+
+[[proof]]
+id = "view-store-keeps-sqlite-memory-filename"
+label = "the SQLite memory filename is treated as an on-disk path"
+target = "recall/atomic_view_store.py"
+symbol = "AtomicViewStore.__init__"
+find = "        self.path = requested_path if in_memory or has_uri_prefix else requested_path.resolve()"
+replace = "        self.path = requested_path if has_uri_prefix else requested_path.resolve()"
+tests = ["tests/test_atomic_micro_incremental.py::test_in_memory_view_store_does_not_open_files"]
+recorded = "2026-12-04"
+
+[[proof]]
+id = "view-store-keeps-sqlite-uri-filename"
+label = "the SQLite URI loses its interpretation before the connection opens"
+target = "recall/atomic_view_store.py"
+symbol = "AtomicViewStore.__init__"
+find = "        self._conn = sqlite3.connect(uri_name if has_uri_prefix else self.path)"
+replace = "        self._conn = sqlite3.connect(requested_path.resolve() if has_uri_prefix else self.path)"
+tests = [
+  "tests/test_atomic_micro_incremental.py::test_view_store_uses_sqlite_uri_filename[memory]",
+  "tests/test_atomic_micro_incremental.py::test_view_store_uses_sqlite_uri_filename[disk]",
+]
+recorded = "2026-12-04"
+
+[[proof]]
+id = "answer-check-unconfirmed"
+label = "any measured near-miss report counts as covered, so a provisional calibration confirms an ok hit"
+target = "recall/support.py"
+symbol = "answer_check"
+find = 'if report is not None and report.get("provisional_in_vocabulary") is False:'
+replace = "if report is not None:"
+tests = ["tests/test_search_outcome.py::TestAnswerCheck::test_provisional_coverage_leaves_an_answer_unconfirmed"]
+recorded = "2026-12-03"
+
+[[proof]]
+id = "cli-unconfirmed-listing"
+label = "the CLI listing prints an unconfirmed ok hit as a plain ok"
+target = "recall/cli_commands/_shared.py"
+symbol = "_print_result"
+find = 'verdict = "ok?" if unconfirmed and h.verdict == "ok" else h.verdict'
+replace = "verdict = h.verdict"
+tests = ["tests/test_search_outcome.py::TestCliListing::test_an_unconfirmed_answer_is_flagged_and_its_ok_hits_marked"]
+recorded = "2026-12-03"
+
+[[proof]]
+id = "cli-search-exit-abstained"
+label = "recall search exits 0 when it abstained"
+target = "recall/cli_commands/index_search.py"
+symbol = "_exit_for"
+find = "raise SystemExit(EXIT_ABSTAINED)"
+replace = "return"
+tests = ["tests/test_search_outcome.py::TestCliExitCodes::test_an_abstention_exits_with_its_own_code[extra0]", "tests/test_search_outcome.py::TestCliExitCodes::test_an_abstention_exits_with_its_own_code[extra1]"]
+recorded = "2026-12-03"
+
+[[proof]]
+id = "cli-search-exit-refused"
+label = "a strict trust refusal exits 1 with its message, like every other error"
+target = "recall/cli_commands/index_search.py"
+symbol = "_cmd_search"
+find = "print(refusal_message(exc), file=sys.stderr)\n            raise SystemExit(EXIT_REFUSED) from exc"
+replace = "raise SystemExit(refusal_message(exc)) from exc"
+tests = ["tests/test_search_outcome.py::TestCliExitCodes::test_a_trust_refusal_exits_with_its_own_code_and_names_it_first[CALIBRATION_MISSING]", "tests/test_search_outcome.py::TestCliExitCodes::test_a_trust_refusal_exits_with_its_own_code_and_names_it_first[CALIBRATION_STALE]"]
+recorded = "2026-12-03"
+
+[[proof]]
+id = "mcp-answer-check"
+label = "recall_search leaves answer_check at its default, so an unconfirmed answer reads not_applicable"
+target = "recall_mcp/retrieval.py"
+symbol = "search_memory"
+find = "calibration_coverage=result.calibration_coverage,\n        answer_check=check,"
+replace = "calibration_coverage=result.calibration_coverage,"
+tests = ["tests/test_search_outcome.py::TestMcp::test_search_and_evidence_carry_the_check_and_say_so_in_advice"]
+recorded = "2026-12-03"
+
+[[proof]]
+id = "cli-snapshot-exit-matches-bundle"
+label = "snapshot search exits 0 when verification removed every retrieved note"
+target = "recall/cli_commands/index_search.py"
+symbol = "_cmd_search"
+find = "_exit_for(snapshot_abstained)"
+replace = "_exit_for(result.abstained)"
+tests = ["tests/test_search_outcome.py::TestCliExitCodes::test_snapshot_without_verified_notes_exits_four"]
+recorded = "2026-12-04"
+
+[[proof]]
+id = "mcp-answer-check-requires-citations"
+label = "raw ok hits make the answer check applicable even when the response cites nothing"
+target = "recall_mcp/retrieval.py"
+symbol = "search_memory"
+find = "evidence is not None and bool(evidence.citable),"
+replace = 'not result.abstained and any(hit.verdict == "ok" for hit in result.hits),'
+tests = ["tests/test_evidence_textual_compact.py::test_compact_search_without_citations_has_no_answer_check", "tests/test_search_outcome.py::TestMcp::test_search_with_evidence_off_has_no_answer_check"]
+recorded = "2026-12-04"
+
+[[proof]]
+id = "federated-answer-check-mixed-coverage"
+label = "federated search labels a mixed-fit answer covered using only the primary fit"
+target = "recall_mcp/federation_adapter.py"
+symbol = "prepare_federated_execution"
+find = "calibration_coverage=coverage,"
+replace = ""
+tests = ["tests/test_federation_adapter.py::test_plan_adapter_binds_each_leg_and_returns_federation_diagnostics[active-expected_chunks0-True]"]
+recorded = "2026-12-04"
+
+[[proof]]
+id = "cli-abstention-code-value"
+label = "recall search reports abstention with the same exit code as an error"
+target = "recall/cli_commands/index_search.py"
+symbol = "_exit_for"
+find = "raise SystemExit(EXIT_ABSTAINED)"
+replace = "raise SystemExit(1)"
+tests = ["tests/test_search_outcome.py::TestCliExitCodes::test_an_abstention_exits_with_its_own_code[extra0]", "tests/test_search_outcome.py::TestCliExitCodes::test_an_abstention_exits_with_its_own_code[extra1]"]
+recorded = "2026-12-04"
+
+[[proof]]
+id = "cli-snapshot-preserves-unavailable-gate"
+label = "snapshot search reports an unavailable development trust gate as an abstention"
+target = "recall/cli_commands/index_search.py"
+symbol = "_print_evidence"
+find = 'return result.abstained or (initial_decision == "answer" and bundle.decision == "abstain")'
+replace = 'return bundle.decision == "abstain"'
+tests = ["tests/test_search_outcome.py::TestCliExitCodes::test_snapshot_unavailable_gate_preserves_degraded_status"]
+recorded = "2026-12-04"
+
+[[proof]]
+id = "cli-help-documents-development-refusal"
+label = "search help reserves exit 5 for strict trust refusal"
+target = "recall/cli_commands/index_search.py"
+symbol = "register"
+find = "5 for a trust refusal (including dependency failures in development mode)"
+replace = "5 when strict trust refused"
+tests = ["tests/test_search_outcome.py::TestCliExitCodes::test_help_names_dependency_refusal_in_development"]
+recorded = "2026-12-04"
+
+[[proof]]
+id = "lite-parser-keeps-search-lazy"
+label = "building the Lite parser eagerly loads the trust and search modules"
+target = "recall/cli_commands/lite_cmd.py"
+symbol = "register"
+find = "p_lite = sub.add_parser("
+replace = "import recall.cli_commands._shared\n    p_lite = sub.add_parser("
+tests = ["tests/test_cli.py::test_lite_parser_does_not_import_search_stack"]
+recorded = "2026-12-04"
+
+[[proof]]
+id = "answer-check-validates-exact-coverage-boundary"
+label = "coverage validation rejects a report exactly at the inclusive 90 percent threshold"
+target = "recall/support.py"
+symbol = "validated_coverage_report"
+find = "< PROVISIONAL_BAR"
+replace = "<= PROVISIONAL_BAR"
+tests = ["tests/test_search_outcome.py::TestAnswerCheck::test_measured_coverage_at_the_bar_confirms_by_calibration"]
+recorded = "2026-12-04"

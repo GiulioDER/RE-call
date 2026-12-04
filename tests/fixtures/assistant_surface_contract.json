@@ -275,7 +275,8 @@
         "unknown_terms",
         "historical",
         "query_support",
-        "calibration_coverage"
+        "calibration_coverage",
+        "answer_check"
       ],
       "hit": [
         "memo_id",
@@ -300,7 +301,8 @@
         "unknown_term_check",
         "unknown_terms",
         "query_support",
-        "calibration_coverage"
+        "calibration_coverage",
+        "answer_check"
       ],
       "item": [
         "chunk_id",

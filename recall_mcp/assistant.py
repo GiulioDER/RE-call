@@ -148,10 +148,12 @@ STATED_FACT_SCHEMA: dict[str, Any] = {
 SEARCH_FIELDS = (
     "decision_state", "abstained", "reason", "advice", "evidence", "refresh_warning", "pending_supersessions",
     "unknown_term_check", "unknown_terms", "historical", "query_support", "calibration_coverage",
+    "answer_check",
 )
 EVIDENCE_FIELDS = (
     "decision_state", "decision", "reason_code", "trust_state", "advice", "refresh_warning", "pending_supersessions",
     "unknown_term_check", "unknown_terms", "query_support", "calibration_coverage",
+    "answer_check",
 )
 
 APPLY_FACT_FIELDS = (
@@ -493,10 +495,18 @@ class AssistantMemos(MemoFolder):
         erasure elsewhere (the embedding cache, the atomic rescue) was incomplete adds `warning`,
         `forget_memory`'s message, which says what is left.
         """
-        result = self._erase_memo(
-            store, embedder, memo_id, withdraw=False, security_policy=security_policy,
-            security_context=security_context, refresh_context=refresh_context, **refresh_kwargs,
-        )
+        with self._lane(store, "forget"):
+            result = self._erase_memo(
+                store, memo_id, withdraw=False, security_policy=security_policy, security_context=security_context,
+            )
+            if result is not None and isinstance(store, LiteStore):
+                self.refresh(
+                    store,
+                    embedder,
+                    security_policy=security_policy,
+                    security_context=refresh_context if refresh_context is not None else security_context,
+                    **refresh_kwargs,
+                )
         if result is None:
             return {"deleted": 0}
         assert isinstance(result, ForgetResult)
@@ -511,20 +521,21 @@ class AssistantMemos(MemoFolder):
     def forget_result(
         self,
         store: LiteStore | PgVectorStore,
-        embedder: Embedder,
         memo_id: str,
         *,
         security_policy: Any = None,
         security_context: Any = None,
-        refresh_context: Any = None,
-        **refresh_kwargs: Any,
     ) -> ForgetResult | None:
         """Forget one memo of the folder as `forget` does, its file included, answering in
         `recall_forget`'s form. None for an id that names no memo file here, which the caller
-        forgets by the name it had."""
+        forgets by the name it had.
+
+        Unlike `forget` it does not refresh the folder: `recall_forget` stores its receipt and
+        releases the write lane first, then queues the upkeep a refresh would have run
+        (`recall_mcp.lifecycle.defer_lite_erasure_upkeep`), so none of it waits on the provider
+        under the lane (#1617). The server's automatic refresh records the folder later."""
         result = self._erase_memo(
-            store, embedder, memo_id, withdraw=False, security_policy=security_policy,
-            security_context=security_context, refresh_context=refresh_context, **refresh_kwargs,
+            store, memo_id, withdraw=False, security_policy=security_policy, security_context=security_context,
         )
         assert result is None or isinstance(result, ForgetResult)
         return result
@@ -532,20 +543,17 @@ class AssistantMemos(MemoFolder):
     def withdraw(
         self,
         store: LiteStore | PgVectorStore,
-        embedder: Embedder,
         memo_id: str,
         *,
         security_policy: Any = None,
         security_context: Any = None,
-        refresh_context: Any = None,
-        **refresh_kwargs: Any,
     ) -> WithdrawResult | None:
         """Withdraw one memo of the folder (`withdraw_memory`) as `forget` forgets one, its file
         included, so the next refresh does not index it again. None for an id that names no memo
-        file here, which the caller withdraws by the name it had."""
+        file here, which the caller withdraws by the name it had. It does not refresh the folder,
+        for `forget_result`'s reason."""
         result = self._erase_memo(
-            store, embedder, memo_id, withdraw=True, security_policy=security_policy,
-            security_context=security_context, refresh_context=refresh_context, **refresh_kwargs,
+            store, memo_id, withdraw=True, security_policy=security_policy, security_context=security_context,
         )
         assert result is None or isinstance(result, WithdrawResult)
         return result
@@ -553,16 +561,13 @@ class AssistantMemos(MemoFolder):
     def _erase_memo(
         self,
         store: LiteStore | PgVectorStore,
-        embedder: Embedder,
         memo_id: str,
         *,
         withdraw: bool,
         security_policy: Any,
         security_context: Any,
-        refresh_context: Any,
-        **refresh_kwargs: Any,
     ) -> ForgetResult | WithdrawResult | None:
-        """The body `forget` and `withdraw` share: the journal, the rows, the file, the refresh."""
+        """The body `forget`, `forget_result` and `withdraw` share: the journal, the rows, the file."""
         from recall_mcp.lifecycle import forget_memory, withdraw_memory
 
         path = self.path_of(memo_id)
@@ -595,15 +600,6 @@ class AssistantMemos(MemoFolder):
                 self.restore_requests(previous)
                 raise
             self.unlink_cancelled(path, previous)
-            if not isinstance(store, LiteStore):
-                return result  # the next build of the corpus leaves the deleted file out
-            self.refresh(
-                store,
-                embedder,
-                security_policy=security_policy,
-                security_context=refresh_context if refresh_context is not None else security_context,
-                **refresh_kwargs,
-            )
         return result
 
     def folder_memo(self, value: object) -> str | None:

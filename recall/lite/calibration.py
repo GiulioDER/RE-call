@@ -687,16 +687,36 @@ def ensure_calibrated(
     return auto_calibrate(store, embedder)
 
 
+@dataclass(frozen=True)
+class _UpkeepRequest:
+    """One write's background upkeep, with the store, embedder and environment it was asked with."""
+
+    store: LiteStore
+    embedder: Embedder
+    #: The environment of the write, which the atomic rescue build reads (`recall.lite.atomic`).
+    env: Mapping[str, str] | None
+    #: The whole `recall.lite.upkeep.after_write` an erasure owes, not only a due refit.
+    full: bool = False
+
+    def covers(self, other: _UpkeepRequest) -> bool:
+        """True when running this request does everything `other` asks: the same model and
+        environment (so the same rescue mode and artifact root), and a refit asks less than a full
+        upkeep."""
+        def settings(request: _UpkeepRequest) -> tuple[object, ...]:
+            env = None if request.env is None else sorted(request.env.items())
+            return str(request.embedder.name), int(request.embedder.dim), env
+
+        return (self.full or not other.full) and settings(self) == settings(other)
+
+
 @dataclass
 class _RefitJob:
     thread: threading.Thread | None = None
-    #: Set by `schedule_refit` while this job runs: a write landed and may want another fit.
-    again: bool = False
+    #: Requests that landed while this job ran, run in order after it, none covering another.
+    pending: list[_UpkeepRequest] = field(default_factory=list)
     finished: bool = False
     outcome: CalibrationOutcome | None = None
     error: str | None = None
-    #: The environment of the write that scheduled the job, which its artifact build reads.
-    env: Mapping[str, str] | None = None
 
 
 _REFIT_LOCK = threading.Lock()
@@ -725,61 +745,89 @@ def _refit_wanted(store: LiteStore) -> bool:
     return carried.artifact is None or carried.refit_due
 
 
-def _run_refit(store: LiteStore, embedder: Embedder, job: _RefitJob) -> None:
+def _refit(request: _UpkeepRequest, job: _RefitJob) -> None:
     from recall.lite.writer_lock import lite_lane
 
+    for _attempt in range(_MAX_REFIT_ATTEMPTS):
+        # `_REFIT_LOCK` dedupes refits inside one process; the file's `refit` lane does it
+        # across processes (two MCP servers writing one store). It is coalescing and skips
+        # rather than raises: a refit already QUEUED will see this write when it starts, and a
+        # lane that cannot be had leaves the store carried or stale until the next write, never
+        # wrong. The re-check inside the lane is what stops a refit that waited behind another
+        # process's fit from fitting the same corpus again.
+        with lite_lane(request.store.path, lane="refit", purpose="calibrate", coalesce=True, on_busy="skip") as ticket:
+            if ticket is None or not _refit_wanted(request.store):
+                return
+            job.outcome = _fit_and_build(request.store, request.embedder, env=request.env)
+
+
+def _upkeep(request: _UpkeepRequest, job: _RefitJob) -> None:
+    from recall.lite.upkeep import after_write
+
+    done = after_write(request.store, request.embedder, env=request.env, write_env=request.env)
+    if done.calibration is not None:
+        job.outcome = done.calibration
+    if done.failure is not None:
+        stage, error = done.failure
+        job.error = f"{stage}: {type(error).__name__}: {error}"
+        _log.warning("background upkeep of %s failed: %s", request.store.path, job.error)
+
+
+def _run_requests(job: _RefitJob, request: _UpkeepRequest | None) -> None:
     try:
-        for _attempt in range(_MAX_REFIT_ATTEMPTS):
-            # `_REFIT_LOCK` dedupes refits inside one process; the file's `refit` lane does it
-            # across processes (two MCP servers writing one store). It is coalescing and skips
-            # rather than raises: a refit already QUEUED will see this write when it starts, and a
-            # lane that cannot be had leaves the store carried or stale until the next write, never
-            # wrong. The re-check inside the lane is what stops a refit that waited behind another
-            # process's fit from fitting the same corpus again.
-            with lite_lane(store.path, lane="refit", purpose="calibrate", coalesce=True, on_busy="skip") as ticket:
-                if ticket is None or not _refit_wanted(store):
-                    return
-                job.outcome = _fit_and_build(store, embedder, env=job.env)
+        while request is not None:
+            try:
+                (_upkeep if request.full else _refit)(request, job)
+            except Exception as exc:  # BROAD-CATCH: fail-closed  # a failed refit leaves the store stale, never wrong
+                job.error = f"{type(exc).__name__}: {exc}"
+                _log.warning("background calibration refit of %s failed: %s", request.store.path, job.error)
             with _REFIT_LOCK:
-                job.again = False
-            if not _refit_wanted(store):
-                # Checked again under the lock, so a write that asks between the two checks is
-                # never lost: either it sees this job unfinished and sets `again`, or it starts a
-                # new job.
-                with _REFIT_LOCK:
-                    if not job.again:
-                        job.finished = True
-                        return
-    except Exception as exc:  # BROAD-CATCH: fail-closed  # a failed refit leaves the store stale, never wrong
-        job.error = f"{type(exc).__name__}: {exc}"
-        _log.warning("background calibration refit of %s failed: %s", store.path, job.error)
+                # Taken under the lock that `_schedule` queues under, so a request is either seen
+                # here or starts a new job: never lost between the two.
+                request = job.pending.pop(0) if job.pending else None
+                job.finished = request is None
     finally:
         with _REFIT_LOCK:
             job.finished = True
 
 
-def schedule_refit(store: LiteStore, embedder: Embedder, *, env: Mapping[str, str] | None = None) -> bool:
-    """Refit `store` in a background thread; False when one is already running for its file.
-
-    A running refit is not doubled: it re-checks the corpus after each fit and fits again (up to
-    `_MAX_REFIT_ATTEMPTS` in a row) while the newest fit no longer covers it. The thread is a
-    daemon, so a process that exits mid-fit stores nothing, and the next write schedules again.
-    `env` is the environment of the write that scheduled it: the refit's atomic rescue build
-    reads it (`recall.lite.atomic`), as the write's own build did.
-    """
-    key = _refit_key(store)
+def _schedule(request: _UpkeepRequest) -> bool:
+    key = _refit_key(request.store)
     with _REFIT_LOCK:
         job = _REFITS.get(key)
         if job is not None and not job.finished:
-            job.again = True
+            if not any(queued.covers(request) for queued in job.pending):
+                job.pending[:] = [queued for queued in job.pending if not request.covers(queued)]
+                job.pending.append(request)
             return False
-        job = _RefitJob(env=env)
+        job = _RefitJob()
         job.thread = threading.Thread(
-            target=_run_refit, args=(store, embedder, job), name="recall-lite-refit", daemon=True
+            target=_run_requests, args=(job, request), name="recall-lite-refit", daemon=True
         )
         _REFITS[key] = job
         job.thread.start()
     return True
+
+
+def schedule_refit(store: LiteStore, embedder: Embedder, *, env: Mapping[str, str] | None = None) -> bool:
+    """Refit `store` in a background thread; False when one is already running for its file.
+
+    A running job is not doubled: the request waits behind it, with its own embedder and `env`,
+    and runs unless a request already waiting does everything it asks (`_UpkeepRequest.covers`).
+    A refit fits again (up to `_MAX_REFIT_ATTEMPTS` in a row) while the newest fit no longer covers
+    the corpus. The thread is a daemon, so a process that exits mid-fit stores nothing, and the next
+    write schedules again. `env` is the environment of the write that scheduled it: the refit's
+    atomic rescue build reads it (`recall.lite.atomic`), as the write's own build did.
+    """
+    return _schedule(_UpkeepRequest(store, embedder, env))
+
+
+def schedule_upkeep(store: LiteStore, embedder: Embedder, *, env: Mapping[str, str] | None = None) -> bool:
+    """Run the whole `recall.lite.upkeep.after_write` for `store` in the background thread
+    `schedule_refit` uses, for a write that must not wait for the provider (an MCP erasure, which
+    stores its receipt and releases its lane first). A refit already waiting with the same embedder
+    and `env` is folded into it; one with other settings still runs after it."""
+    return _schedule(_UpkeepRequest(store, embedder, env, full=True))
 
 
 def wait_for_refit(store: LiteStore, timeout: float | None = None) -> CalibrationOutcome | None:
