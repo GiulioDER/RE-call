@@ -1984,6 +1984,81 @@ timeout_seconds = 60
 recorded = "2026-11-29"
 
 [[proof]]
+id = "image-admission-not-strict"
+label = "image admission lets bytes that do not decode through to the embedder"
+target = "recall/images.py"
+symbol = "_admit"
+find = "fit_voyage_image(_data_url(memory), strict=True)"
+replace = "fit_voyage_image(_data_url(memory), strict=False)"
+tests = [
+    "tests/test_image_memory.py::test_bytes_that_are_not_their_declared_image_are_refused_before_anything_is_written",
+]
+expect = "did-not-raise"
+recorded = "2026-12-04"
+
+[[proof]]
+id = "image-command-ignores-switch"
+label = "recall image add runs without RECALL_MULTIMODAL_ENABLED"
+target = "recall/cli_commands/image_cmd.py"
+symbol = "_cmd_image_add"
+find = "    if not config.enabled:\n"
+replace = "    if False:\n"
+tests = [
+    "tests/test_image_memory.py::test_the_command_refuses_without_the_multimodal_switch",
+]
+recorded = "2026-12-04"
+
+[[proof]]
+id = "image-empty-text-part-sent"
+label = "an image without text is embedded with an empty text part"
+target = "recall/images.py"
+symbol = "remember_images"
+find = "if (text := _supplied_text(memory))"
+replace = "if (text := _supplied_text(memory)) or True"
+tests = [
+    "tests/test_image_memory.py::test_the_text_part_is_sent_only_with_supplied_text",
+]
+recorded = "2026-12-04"
+
+[[proof]]
+id = "image-original-keyed-by-source"
+label = "an original is stored under its source rather than its content digest"
+target = "recall/images.py"
+symbol = "_object_uri"
+find = "\"/\" + media_digest(memory.payload) +"
+replace = "\"/\" + media_digest(memory.source.encode()) +"
+tests = [
+    "tests/test_image_memory.py::test_an_original_is_kept_once_under_its_digest_and_the_row_holds_no_bytes",
+]
+recorded = "2026-12-04"
+
+[[proof]]
+id = "image-root-scheme-unchecked"
+label = "image ingest accepts an object root it cannot write to"
+target = "recall/images.py"
+symbol = "remember_images"
+find = "    if scheme != \"file\":\n"
+replace = "    if False:\n"
+tests = [
+    "tests/test_image_memory.py::test_an_object_root_that_is_not_a_local_directory_is_refused",
+]
+expect = "did-not-raise"
+recorded = "2026-12-04"
+
+[[proof]]
+id = "image-tenant-unchecked"
+label = "image rows are written into any tenant's store"
+target = "recall/images.py"
+symbol = "remember_images"
+find = "    if store.tenant != MULTIMODAL_TENANT:\n"
+replace = "    if False:\n"
+tests = [
+    "tests/test_image_memory.py::test_a_store_of_another_tenant_is_refused",
+]
+expect = "did-not-raise"
+recorded = "2026-12-04"
+
+[[proof]]
 id = "inactive-rescue-preparation-drops-graph-diagnostics"
 label = "inactive rescue preparation drops the compiled graph diagnostic"
 target = "recall/generation_promotion.py"

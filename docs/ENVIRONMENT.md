@@ -542,6 +542,7 @@ OPENROUTER_API_KEY=
 #     a corpus built under one is served under that same id. A `voyage:<model>` spelling with no
 #     RECALL_EMBED_PROFILE stays untyped.
 #   voyage-multimodal-3.5-v1                            RECALL_EMBEDDER=voyage-multimodal, VOYAGE_API_KEY
+#   voyage-multimodal-3.5-v2                            the same, images fitted first; the multimodal tenant's profile
 #   openai-text-embedding-3-small-v1                   RECALL_EMBEDDER=openai      OPENROUTER_API_KEY
 #   openai-text-embedding-3-large-v1                     or =openrouter
 #   gemini-embedding-001-v1
@@ -566,7 +567,7 @@ RECALL_QWEN_MODEL_PATH=
 # is addressed by s3:// or file:// references and is never written into vector metadata.
 RECALL_MULTIMODAL_ENABLED=0
 RECALL_MULTIMODAL_TENANT=re-call-multimodal
-RECALL_MULTIMODAL_EMBED_PROFILE=voyage-multimodal-3.5-v1
+RECALL_MULTIMODAL_EMBED_PROFILE=voyage-multimodal-3.5-v2
 RECALL_MULTIMODAL_OBJECT_ROOT=
 
 # `RECALL_EMBED_PROFILE` is consumed consistently by the CLI, MCP service, setup, calibration,

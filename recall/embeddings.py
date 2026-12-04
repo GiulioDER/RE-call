@@ -94,7 +94,7 @@ from recall.embedding_providers.openai_compat import (  # re-exported: this modu
 # The registered multimodal identity lives here rather than in `recall.multimodal`, which imports
 # this module, so every gate below and `recall.multimodal` share one spelling.
 MULTIMODAL_EMBEDDING_MODEL = "voyage-multimodal-3.5"
-MULTIMODAL_EMBEDDING_PROFILE = "voyage-multimodal-3.5-v1"
+MULTIMODAL_EMBEDDING_PROFILE = "voyage-multimodal-3.5-v2"
 # Every spelling `resolve_embedder` accepts for the hashing embedder, so the wizard's managed image
 # allowlist cannot fall behind it.
 HASHING_ALIASES = ("hashing", "hashing-64", "hashing:64")

@@ -164,6 +164,7 @@ flowchart LR
   s_scripts --> f_hooks
   s_cli --> f_indexing
   s_mcp --> f_indexing
+  s_cli --> f_multimodal
   s_cli --> f_generations
   s_scripts --> f_generations
   s_cli --> f_manifests
@@ -209,7 +210,7 @@ flowchart LR
 | [Claude Code and Codex hooks](#hooks) | integration (example) | Install and connect | `recall-hooks` (script), `recall-codex-hooks` (script) |
 | [Indexing and ingest](#indexing) | command-and-tool | Write path | `recall index`, `recall_index`, `recall_ingest`, `recall_job_status` |
 | [Embedders, profiles and the embedding cache](#embeddings) | library | Write path | library only |
-| [Multimodal memory](#multimodal) | library | Write path | library only |
+| [Multimodal memory](#multimodal) | library | Write path | `recall image` |
 | [Generations, promotion and routing](#generations) | command | Write path | `recall-enterprise` (script), `recall generation` |
 | [Corpus manifests](#manifests) | command | Write path | `recall manifest` |
 | [Search, evidence and the trust gate](#search) | command-and-tool | Read path | `recall search`, `recall scopes`, `recall demo`, `recall code`, `recall_search`, `recall_evidence` |
@@ -329,8 +330,9 @@ Local and hosted embedders, the registry that pins each profile's identity, lear
 Images in memory: bounded provenance and the isolated Voyage multimodal tenant.
 
 - **Kind:** library
-- **Files:** `recall/multimodal.py`
-- **Tests:** `tests/test_multimodal*.py`
+- **Entry points:** `recall image`
+- **Files:** `recall/multimodal.py`, `recall/images.py`, `recall/cli_commands/image_cmd.py`
+- **Tests:** `tests/test_multimodal*.py`, `tests/test_image_memory.py`
 - **Docs:** `docs/MULTIMODAL.md`
 - **Verify:** [`docs/verify/multimodal.md`](../docs/verify/multimodal.md)
 - **Change also:** the library recipe, and `docs/MULTIMODAL.md`, `docs/verify/multimodal.md`

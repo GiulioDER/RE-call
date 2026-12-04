@@ -1,0 +1,177 @@
+"""Image memories: the original kept in the object root, one vector of image and text in the store.
+
+An image memory lives in the isolated multimodal tenant (`recall.multimodal.MULTIMODAL_TENANT`).
+Its original bytes are written once, under its SHA256 digest, below the configured object root;
+the store row holds only the bounded reference `recall.multimodal.build_media_ref` validates,
+and the text a caller supplied with the image (its text, caption and OCR), which is also what the
+text legs search. The vector is the multimodal embedder's of the image and that text together.
+"""
+
+from __future__ import annotations
+
+import base64
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
+from typing import Protocol
+from urllib.parse import urlsplit
+from urllib.request import url2pathname
+
+from PIL import Image
+
+from recall.atomic_write import atomic_write_bytes
+from recall.multimodal import (
+    MULTIMODAL_TENANT,
+    MediaObjectRef,
+    MediaValidationError,
+    build_media_ref,
+    fit_voyage_image,
+    media_digest,
+)
+from recall.types import Chunk
+
+#: The file extension each supported media type is written with, and read from.
+_EXTENSIONS = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp"}
+_TYPES_BY_SUFFIX = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp"}
+
+#: The `record_type` of an image memory's row, which the search path reads to know it holds media.
+IMAGE_RECORD_TYPE = "image"
+
+
+class _ImageStore(Protocol):
+    tenant: str
+
+    def replace_sources(
+        self, sources: list[str], chunks: list[Chunk], embeddings: list[list[float]]
+    ) -> int: ...
+
+
+class _MultimodalEmbedder(Protocol):
+    def embed_multimodal(self, inputs: list[dict[str, object]]) -> list[list[float]]: ...
+
+
+@dataclass(frozen=True)
+class ImageMemory:
+    """One image to remember, with the text that travels with it."""
+
+    payload: bytes
+    media_type: str
+    source: str
+    text: str = ""
+    caption: str = ""
+    ocr_text: str = ""
+    timestamp: datetime | None = None
+
+
+def media_type_for(path: Path) -> str:
+    """The media type of an image file, named by its extension; anything else is refused."""
+    media_type = _TYPES_BY_SUFFIX.get(path.suffix.lower())
+    if media_type is None:
+        raise MediaValidationError(
+            f"{path.name}: only .png, .jpg, .jpeg and .webp images can be remembered"
+        )
+    return media_type
+
+
+def _supplied_text(memory: ImageMemory) -> str:
+    parts = [part.strip() for part in (memory.text, memory.caption, memory.ocr_text)]
+    return "\n".join(part for part in parts if part)
+
+
+def _data_url(memory: ImageMemory) -> str:
+    encoded = base64.b64encode(memory.payload).decode("ascii")
+    return f"data:{memory.media_type};base64,{encoded}"
+
+
+def _object_uri(memory: ImageMemory, object_root: str) -> str:
+    return object_root.strip().rstrip("/") + "/" + media_digest(memory.payload) + _EXTENSIONS[
+        memory.media_type
+    ]
+
+
+def _admit(memory: ImageMemory, object_root: str) -> MediaObjectRef:
+    """Validate one image without writing anything, and return its reference."""
+    if memory.media_type not in _EXTENSIONS:
+        raise MediaValidationError(f"unsupported media type: {memory.media_type!r}")
+    # Strict: bytes that do not decode as their declared type are refused, never sent.
+    try:
+        fit_voyage_image(_data_url(memory), strict=True)
+    except (OSError, Image.DecompressionBombError) as exc:
+        raise MediaValidationError(
+            f"{memory.source}: not a readable {memory.media_type} image ({exc})"
+        ) from exc
+    return build_media_ref(
+        memory.payload,
+        media_type=memory.media_type,
+        object_uri=_object_uri(memory, object_root),
+        object_root=object_root,
+        caption=memory.caption,
+        ocr_text=memory.ocr_text,
+        authoritative_timestamp=memory.timestamp,
+    )
+
+
+def _write_original(memory: ImageMemory, ref: MediaObjectRef) -> None:
+    """Write the original to its local path; a digest already present is the same bytes."""
+    path = Path(url2pathname(urlsplit(ref.object_uri).path))
+    if path.exists():
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    atomic_write_bytes(path, memory.payload)
+
+
+def image_chunk(memory: ImageMemory, ref: MediaObjectRef) -> Chunk:
+    """The store row of an image memory: its text and the reference, never its bytes."""
+    return Chunk(
+        id=f"image:{media_digest((memory.source + ref.content_digest).encode())}",
+        source=memory.source,
+        text=_supplied_text(memory) or f"[image {memory.media_type}]",
+        metadata={**ref.metadata(), "record_type": IMAGE_RECORD_TYPE, "modality": "image"},
+    )
+
+
+def remember_images(
+    store: _ImageStore,
+    embedder: _MultimodalEmbedder,
+    memories: list[ImageMemory],
+    *,
+    object_root: str,
+) -> int:
+    """Store each image's original, embed it with its text, and write its row; return rows written.
+
+    Every image is checked before anything is written: a type outside JPEG, PNG and WebP, bytes
+    that do not decode as the declared type, an image over the media budget, or a root other than
+    a ``file://`` one refuses the whole call. Each source's rows are replaced, as `recall index`
+    replaces a file's.
+    """
+    if store.tenant != MULTIMODAL_TENANT:
+        raise MediaValidationError(
+            f"image memories belong to the {MULTIMODAL_TENANT!r} tenant, not {store.tenant!r}"
+        )
+    scheme = urlsplit(object_root.strip()).scheme
+    if scheme != "file":
+        raise MediaValidationError(
+            f"RE-call writes originals only to a file:// object root; upload to {scheme}:// "
+            "yourself and record each object with build_media_ref"
+        )
+    refs = [_admit(memory, object_root) for memory in memories]
+    for memory, ref in zip(memories, refs, strict=True):
+        _write_original(memory, ref)
+    vectors = embedder.embed_multimodal(
+        [
+            {
+                "content": [
+                    *(
+                        [{"type": "text", "text": text}]
+                        if (text := _supplied_text(memory))
+                        else []
+                    ),
+                    {"type": "image_base64", "image_base64": _data_url(memory)},
+                ]
+            }
+            for memory in memories
+        ]
+    )
+    chunks = [image_chunk(memory, ref) for memory, ref in zip(memories, refs, strict=True)]
+    sources = list(dict.fromkeys(memory.source for memory in memories))
+    return store.replace_sources(sources, chunks, vectors)

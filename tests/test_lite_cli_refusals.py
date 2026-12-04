@@ -62,6 +62,7 @@ def _ns(cmd: str, **extra: object) -> argparse.Namespace:
         _ns("calibrate"),
         _ns("demo"),
         _ns("code"),
+        _ns("image", image_cmd="add"),
         _ns("lint", semantic=True),
         _ns("setup", lite=False),
         argparse.Namespace(cmd="quickstart", dsn=None, existing_dsn=LITE),

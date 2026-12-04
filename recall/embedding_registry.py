@@ -799,6 +799,19 @@ _HOSTED_PROFILES: tuple[RegisteredProfile, ...] = (
         backend="voyage-multimodal",
         api_key_env="VOYAGE_API_KEY",
     ),
+    # The same model with every image fitted to Voyage's pixel and byte limits before it is sent
+    # (`recall.multimodal.fit_voyage_image`, PR 830), which changes the vectors of large images.
+    # The tenant's fixed profile; a generation built under -v1 predates the fitting.
+    RegisteredProfile(
+        profile_id="voyage-multimodal-3.5-v2",
+        model_name="voyage-multimodal-3.5",
+        dimension=1024,
+        query_mode="query",
+        passage_mode="document",
+        context_mode="none",
+        backend="voyage-multimodal",
+        api_key_env="VOYAGE_API_KEY",
+    ),
     # --- OpenAI, via OpenRouter ---------------------------------------------------------------
     # The id carries its provider prefix. Measured 2026-08-18, the BARE `text-embedding-3-small`
     # also answers on OpenRouter at the same 1536 width, so the prefix is not required by the

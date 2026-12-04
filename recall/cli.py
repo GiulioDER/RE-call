@@ -105,6 +105,7 @@ _COMMAND_REGISTRATIONS: tuple[tuple[frozenset[str], str, str], ...] = (
     (frozenset({"lite"}), "recall.cli_commands.lite_cmd", "register"),
     (frozenset({"records"}), "recall.cli_commands.records_cmd", "register"),
     (frozenset({"repair-checks"}), "recall.cli_commands.repair_checks", "register"),
+    (frozenset({"image"}), "recall.cli_commands.image_cmd", "register"),
 )
 
 

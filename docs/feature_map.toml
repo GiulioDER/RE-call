@@ -226,8 +226,9 @@ name = "Multimodal memory"
 summary = "Images in memory: bounded provenance and the isolated Voyage multimodal tenant."
 kind = "library"
 verify = "docs/verify/multimodal.md"
-modules = ["recall/multimodal.py"]
-tests = ["tests/test_multimodal*.py"]
+cli = ["image"]
+modules = ["recall/multimodal.py", "recall/images.py", "recall/cli_commands/image_cmd.py"]
+tests = ["tests/test_multimodal*.py", "tests/test_image_memory.py"]
 docs = ["docs/MULTIMODAL.md"]
 change = ["docs/MULTIMODAL.md", "docs/verify/multimodal.md"]
 

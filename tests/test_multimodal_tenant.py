@@ -166,7 +166,7 @@ def test_multimodal_is_disabled_without_explicit_configuration() -> None:
     assert settings.multimodal.tenant_id == "re-call-multimodal"
     assert settings.embedder == "fastembed"
     assert Settings.from_env({}).multimodal.physical_identity()["embedding_profile"] == (
-        "voyage-multimodal-3.5-v1"
+        "voyage-multimodal-3.5-v2"
     )
     with pytest.raises(ValueError, match="disabled"):
         resolve_embedder("voyage-multimodal", {})

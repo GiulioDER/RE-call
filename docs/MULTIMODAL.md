@@ -6,7 +6,7 @@ the text tenants. Its fixed identity is:
 | Boundary | Value |
 |---|---|
 | Tenant | `re-call-multimodal` |
-| Embedding profile | `voyage-multimodal-3.5-v1` |
+| Embedding profile | `voyage-multimodal-3.5-v2` |
 | Provider model | `voyage-multimodal-3.5` |
 | Declared dimension | 1,024 |
 | Default state | Disabled |
@@ -39,6 +39,27 @@ without adding the input bytes to persisted metadata. Original media must be ret
 deployment owned object store according to its retention and erasure policy, with the digest kept
 as the linkage key.
 
+## Remembering images
+
+`recall image add` (or `recall.images.remember_images`) writes image memories into the tenant:
+
+```text
+recall --tenant re-call-multimodal --embedder voyage-multimodal image add photo.jpg --caption "the whiteboard after the review"
+```
+
+Every image is checked before anything is written. A type other than JPEG, PNG or WebP, bytes that
+do not decode as the declared type, or an image over the 30 MiB admission budget refuses the whole
+call. Each original is then written once, as `<sha256>.<ext>`, below the object root; a digest
+already there is the same bytes and is not rewritten. RE-call writes originals only to a `file://`
+root: with an `s3://` root, upload the object yourself and record it with `build_media_ref`.
+
+Each image becomes one row whose metadata is its `MediaObjectRef` with `record_type` `image`, and
+whose text is the text, caption and OCR supplied with it (`[image <type>]` when none was). Its
+vector is the multimodal embedding of the image and that text together; an image with no text is
+embedded alone. RE-call builds no captions and runs no OCR of its own. Adding the same source
+again replaces its row, as `recall index` replaces a file's. Ingest needs PostgreSQL: a lite store
+refuses it.
+
 ## Activation
 
 The feature is off unless all of the following are explicit:
@@ -47,7 +68,7 @@ The feature is off unless all of the following are explicit:
 RECALL_MULTIMODAL_ENABLED=1
 RECALL_MULTIMODAL_OBJECT_ROOT=s3://approved-bucket/multimodal/
 RECALL_MULTIMODAL_TENANT=re-call-multimodal
-RECALL_MULTIMODAL_EMBED_PROFILE=voyage-multimodal-3.5-v1
+RECALL_MULTIMODAL_EMBED_PROFILE=voyage-multimodal-3.5-v2
 VOYAGE_API_KEY=...
 ```
 
