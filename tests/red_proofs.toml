@@ -3516,6 +3516,46 @@ tests = [
 recorded = "2026-12-04"
 
 [[proof]]
+id = "rerun-skips-recorded-sources"
+label = "a re-run by the name a search shows recovers nothing the first attempt recorded, so a card naming the stored source keeps its fact"
+target = "recall/fact_retraction.py"
+symbol = "prepare_fact_erasure"
+find = "recalled = sorted(set(named) | recorded_sources(named))"
+replace = "recalled = sorted(named)"
+tests = ["tests/test_withdraw_retry_by_name.py::test_w7_a_rerun_by_relative_name_reaches_a_card_naming_the_stored_source"]
+recorded = "2026-12-04"
+
+[[proof]]
+id = "erasure-records-only-cited-aliases"
+label = "an erasure records only cited card names as aliases, so a re-run by the name typed cannot find its source"
+target = "recall/fact_retraction.py"
+symbol = "prepare_fact_erasure"
+find = "asked = sorted(cited | set(named))"
+replace = "asked = names"
+tests = ["tests/test_withdraw_retry_by_name.py::test_w7_a_rerun_by_relative_name_reaches_a_card_naming_the_stored_source"]
+recorded = "2026-12-04"
+
+[[proof]]
+id = "rerun-chunk-ignores-reindex"
+label = "an erased chunk id served again counts as gone, so the fact a reused chunk supports is withdrawn"
+target = "recall/fact_retraction.py"
+symbol = "prepare_fact_erasure"
+find = "return chunk_id in erased_chunks and chunk_id not in present()"
+replace = "return chunk_id in erased_chunks"
+tests = ["tests/test_withdraw_retry_by_name.py::test_w6_a_reused_chunk_id_keeps_its_new_evidence"]
+recorded = "2026-12-04"
+
+[[proof]]
+id = "recorded-sources-keep-pruned-ones"
+label = "a bare name reads an earlier forget of a namesake pruned since as this erasure's evidence and withdraws its fact"
+target = "recall/fact_retraction.py"
+symbol = "prepare_fact_erasure"
+find = "found = {s for s in found if s not in latest or latest[s].kind != PRUNE_SOURCE_CHUNKS}"
+replace = "found = found"
+tests = ["tests/test_withdraw_retry_by_name.py::test_w8_a_bare_name_never_revives_the_forget_of_a_pruned_namesake"]
+recorded = "2026-12-04"
+
+[[proof]]
 id = "view-store-erasures-collide-at-the-checkpoint"
 label = "two erasures of one view store overlap, and the second TRUNCATE checkpoint is refused while the first runs"
 target = "recall/atomic_view_store.py"
