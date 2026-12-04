@@ -522,8 +522,8 @@ id = "check-docs-changelog-unreleased-entry-accepted"
 label = "an entry written under ## [Unreleased] passes the docs check"
 target = "scripts/check_docs.py"
 symbol = "findings"
-find = "if path == \"CHANGELOG.md\" and"
-replace = "if False and"
+find = "elif path == changelog_fragments.CHANGELOG and body"
+replace = "elif False and body"
 tests = ["tests/test_check_docs.py::test_an_entry_under_unreleased_is_a_finding"]
 recorded = "2026-12-04"
 
@@ -602,8 +602,8 @@ id = "check-docs-fragment-link-from-own-folder"
 label = "a fragment's links are read from changelog.d/ instead of from CHANGELOG.md"
 target = "scripts/check_docs.py"
 symbol = "findings"
-find = "_references(path, \"CHANGELOG.md\", text, known)"
-replace = "_references(path, path, text, known)"
+find = "path, changelog_fragments.CHANGELOG, text, known)"
+replace = "path, path, text, known)"
 tests = ["tests/test_check_docs.py::test_a_fragment_link_is_read_from_the_changelog"]
 recorded = "2026-12-04"
 
@@ -622,7 +622,7 @@ id = "check-docs-fragment-not-markdown-ignored"
 label = "a file in changelog.d/ that is not Markdown is never checked"
 target = "scripts/check_docs.py"
 symbol = "scan"
-find = "if _is_fragment(f) and not f.endswith(\".md\")"
+find = "if not f.endswith(\".md\") and (name := _fragment_name(f)) is not None"
 replace = "if False"
 tests = ["tests/test_check_docs.py::test_a_file_in_changelog_d_that_is_not_markdown_is_a_finding"]
 recorded = "2026-12-04"
@@ -656,6 +656,16 @@ find = "        if not _from_document(base, target, known):"
 replace = "        if not _exists(base, target, known):"
 tests = ["tests/test_check_docs.py::test_a_link_resolves_from_its_document_not_from_the_root"]
 recorded = "2026-11-29"
+
+[[proof]]
+id = "check-docs-missing-unreleased-misreported"
+label = "a CHANGELOG.md without ## [Unreleased] is told to move entries out of it"
+target = "scripts/check_docs.py"
+symbol = "findings"
+find = "        if body is None:\n"
+replace = "        if False:\n"
+tests = ["tests/test_check_docs.py::test_a_changelog_without_unreleased_is_told_to_restore_the_heading"]
+recorded = "2026-12-04"
 
 [[proof]]
 id = "check-docs-path-outside-tracked-names"
@@ -2593,6 +2603,16 @@ expect = "did-not-raise"
 recorded = "2026-12-04"
 
 [[proof]]
+id = "release-fold-writes-before-deleting"
+label = "the fold writes CHANGELOG.md before deleting the fragments, so a failed delete leaves both"
+target = "scripts/changelog_fragments.py"
+symbol = "fold"
+find = "    for path in removed:\n        path.unlink()\n    changelog.write_text(updated, encoding=\"utf-8\", newline=\"\\n\")\n"
+replace = "    changelog.write_text(updated, encoding=\"utf-8\", newline=\"\\n\")\n    for path in removed:\n        path.unlink()\n"
+tests = ["tests/test_release_script.py::test_a_fragment_that_cannot_be_deleted_leaves_the_changelog_unwritten"]
+recorded = "2026-12-04"
+
+[[proof]]
 id = "release-fragments-beside-a-section-accepted"
 label = "fragments and a hand written section for the same version both pass"
 target = "scripts/release.py"
@@ -2652,6 +2672,17 @@ symbol = "check_preconditions"
 find = "    if fragments and unsaved:\n"
 replace = "    if False:\n"
 tests = ["tests/test_release_script.py::test_a_fragment_git_cannot_restore_refuses_the_release_even_when_dirty"]
+expect = "did-not-raise"
+recorded = "2026-12-04"
+
+[[proof]]
+id = "release-unreleased-entry-left-out"
+label = "an entry under ## [Unreleased], or no such heading, is not refused before the fold"
+target = "scripts/release.py"
+symbol = "check_preconditions"
+find = "    if fragments and changelog_fragments.unreleased_body(changelog) != changelog_fragments.POINTER:\n"
+replace = "    if False:\n"
+tests = ["tests/test_release_script.py::test_an_entry_or_no_heading_under_unreleased_refuses_the_release"]
 expect = "did-not-raise"
 recorded = "2026-12-04"
 

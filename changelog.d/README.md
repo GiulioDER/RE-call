@@ -29,5 +29,6 @@ why, as the entries in `CHANGELOG.md` do. No heading: the file name gives the se
 as they will read from `CHANGELOG.md` at the repository root, for example `[the guide](docs/LITE.md)`.
 A change that breaks schema or API says `BREAKING`; the release script then refuses a patch bump.
 
-`python scripts/check_docs.py` refuses a file here that breaks these rules, a broken link in one,
-and any entry written under `## [Unreleased]` in `CHANGELOG.md`.
+`python scripts/check_docs.py` refuses a misnamed file here, one that does not start with `* ` or
+holds a heading, a broken link in one, and any entry written under `## [Unreleased]` in
+`CHANGELOG.md`. The wrapping, the wording and the `BREAKING` marker are for review to check.

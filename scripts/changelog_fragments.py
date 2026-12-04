@@ -12,6 +12,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+CHANGELOG = "CHANGELOG.md"
 FOLDER = "changelog.d"
 README = "README.md"
 
@@ -90,16 +91,18 @@ def fold(root: Path, heading: str) -> list[str]:
     Returns the repository paths changed. Raises ValueError when CHANGELOG.md has no
     `## [Unreleased]` heading, since there is then no agreed place for the section.
     """
-    changelog = root / "CHANGELOG.md"
+    changelog = root / CHANGELOG
     text = changelog.read_text(encoding="utf-8")
     span = _unreleased_span(text)
     if span is None:
-        raise ValueError(f"CHANGELOG.md has no '{UNRELEASED}' heading to put the release under")
+        raise ValueError(f"{CHANGELOG} has no '{UNRELEASED}' heading to put the release under")
     cut = span[1]
     built = section(root, heading)
     updated = text[:cut].rstrip("\n") + "\n\n" + built + ("\n" + text[cut:] if cut < len(text) else "")
-    changelog.write_text(updated, encoding="utf-8", newline="\n")
+    # Deleted before the write: a failure part way then leaves fragments git restores and no folded
+    # copy of them, never folded text beside surviving fragments that the next release folds again.
     removed = paths(root)
     for path in removed:
         path.unlink()
-    return ["CHANGELOG.md", *(f"{FOLDER}/{path.name}" for path in removed)]
+    changelog.write_text(updated, encoding="utf-8", newline="\n")
+    return [CHANGELOG, *(f"{FOLDER}/{path.name}" for path in removed)]

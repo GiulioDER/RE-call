@@ -46,11 +46,11 @@ import sys
 import tomllib
 from dataclasses import dataclass
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+REPO = pathlib.Path(__file__).resolve().parent.parent
+
+sys.path.insert(0, str(REPO))
 
 from scripts import changelog_fragments  # noqa: E402 (the repository root must be on sys.path first)
-
-REPO = pathlib.Path(__file__).resolve().parent.parent
 
 #: Files that are NOT bumped even though they carry the version string.
 #:
@@ -191,6 +191,15 @@ def check_preconditions(version: str, *, allow_dirty: bool) -> list[str]:
             f"changelog.d/ holds changes git has not committed ({unsaved.replace(chr(10), '; ')}). "
             "--apply deletes the fragments it folds, so commit them first."
         )
+    # The release section is built below `## [Unreleased]`, so an entry written there would be left
+    # out of the release, and a missing heading would fail only after every site was rewritten.
+    changelog = (REPO / changelog_fragments.CHANGELOG).read_text(encoding="utf-8")
+    if fragments and changelog_fragments.unreleased_body(changelog) != changelog_fragments.POINTER:
+        raise Refusal(
+            f"`{changelog_fragments.UNRELEASED}` in CHANGELOG.md is missing or holds more than its "
+            "pointer line. --apply builds the release below it, so restore the heading with only "
+            "the pointer line and move each entry into its own file in changelog.d/."
+        )
     if fragments and _changelog_section(version):
         raise Refusal(
             f"CHANGELOG.md already has a `## [{version}]` section and changelog.d/ holds "
@@ -229,14 +238,14 @@ def _compare(left: str, right: str) -> int:
 
 
 def _changelog_section(version: str) -> bool:
-    text = (REPO / "CHANGELOG.md").read_text(encoding="utf-8")
+    text = (REPO / changelog_fragments.CHANGELOG).read_text(encoding="utf-8")
     return f"## [{version}]" in text
 
 
 def _unreleased_has_breaking() -> bool:
     """True when a fragment in changelog.d/ or the `## [Unreleased]` section says BREAKING."""
-    text = (REPO / "CHANGELOG.md").read_text(encoding="utf-8")
-    staged = [changelog_fragments.unreleased_body(text) or ""]
+    text = (REPO / changelog_fragments.CHANGELOG).read_text(encoding="utf-8")
+    staged =[changelog_fragments.unreleased_body(text) or ""]
     staged += [path.read_text(encoding="utf-8") for path in changelog_fragments.paths(REPO)]
     return any("BREAKING" in entry for entry in staged)
 

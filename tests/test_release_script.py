@@ -250,6 +250,38 @@ def test_a_fragment_git_cannot_restore_refuses_the_release_even_when_dirty(sandb
         release.check_preconditions("999.0.0", allow_dirty=True)
 
 
+def test_an_entry_or_no_heading_under_unreleased_refuses_the_release(sandbox) -> None:
+    """red_proofs.toml#release-unreleased-entry-left-out"""
+    _fragments(sandbox, a_added_md="* a added\n")
+    changelog = sandbox / "CHANGELOG.md"
+    pointer = release.changelog_fragments.POINTER
+    text = changelog.read_text(encoding="utf-8")
+    changelog.write_text(text.replace(pointer, f"{pointer}\n\n* written by hand"), encoding="utf-8")
+    with pytest.raises(release.Refusal, match="pointer line"):
+        release.check_preconditions("999.0.0", allow_dirty=True)
+
+    changelog.write_text(text.replace("## [Unreleased]", "## Unreleased"), encoding="utf-8")
+    with pytest.raises(release.Refusal, match="missing"):
+        release.check_preconditions("999.0.0", allow_dirty=True)
+
+
+def test_a_fragment_that_cannot_be_deleted_leaves_the_changelog_unwritten(sandbox, monkeypatch) -> None:
+    """red_proofs.toml#release-fold-writes-before-deleting"""
+    _fragments(sandbox, a_added_md="* a added\n", b_fixed_md="* b fixed\n")
+    before = (sandbox / "CHANGELOG.md").read_text(encoding="utf-8")
+    unlink = pathlib.Path.unlink
+
+    def locked(path: pathlib.Path, missing_ok: bool = False) -> None:
+        if path.name == "b.fixed.md":
+            raise PermissionError(f"{path.name} is open elsewhere")
+        unlink(path, missing_ok=missing_ok)
+
+    monkeypatch.setattr(pathlib.Path, "unlink", locked)
+    with pytest.raises(PermissionError):
+        release.changelog_fragments.fold(sandbox, "## [999.0.0] (2026-01-02)")
+    assert (sandbox / "CHANGELOG.md").read_text(encoding="utf-8") == before
+
+
 def test_apply_folds_the_fragments_into_the_version_section(sandbox) -> None:
     """red_proofs.toml#release-fragments-section-order and red_proofs.toml#release-fragments-kept-after-fold"""
     _fragments(

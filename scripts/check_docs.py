@@ -42,11 +42,11 @@ import sys
 from pathlib import Path
 from urllib.parse import unquote
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+ROOT = Path(__file__).resolve().parents[1]
+
+sys.path.insert(0, str(ROOT))
 
 from scripts import changelog_fragments  # noqa: E402 (the repository root must be on sys.path first)
-
-ROOT = Path(__file__).resolve().parents[1]
 BASELINE = Path(__file__).with_name("doc_check_baseline.json")
 BANNER = "This is a record"
 BANNER_LINES = 10
@@ -100,7 +100,7 @@ SCHEME = re.compile(r"^[a-z][a-z0-9+.-]*:")
 
 def kind(path: str) -> str:
     """``evidence``, ``record``, ``fragment`` or ``live`` for one tracked Markdown path."""
-    if _is_fragment(path):
+    if _fragment_name(path) is not None:
         return "fragment"
     if path.startswith(EVIDENCE_PREFIXES) or path in EVIDENCE_FILES:
         return "evidence"
@@ -118,9 +118,6 @@ def _fragment_name(path: str) -> str | None:
     folder, _, name = path.partition("/")
     return name if folder == changelog_fragments.FOLDER and name != changelog_fragments.README else None
 
-
-def _is_fragment(path: str) -> bool:
-    return _fragment_name(path) is not None
 
 
 def known_paths(files: list[str]) -> set[str]:
@@ -153,6 +150,11 @@ def findings(path: str, text: str, known: set[str]) -> list[str]:
     ``known`` is ``known_paths`` of the tracked files; its top-level names decide which backticked
     paths are claims about this repository.
     """
+    name = _fragment_name(path)
+    if name is not None:
+        # A fragment's text is moved into CHANGELOG.md at release, so its links are read from there.
+        return changelog_fragments.problems(name, text) + _references(
+            path, changelog_fragments.CHANGELOG, text, known)
     which = kind(path)
     if which == "evidence":
         return []
@@ -162,14 +164,14 @@ def findings(path: str, text: str, known: set[str]) -> list[str]:
             f"{path}: a record without '{BANNER}' in its first {BANNER_LINES} lines; "
             f"fix: add a line such as '> {BANNER}, true as of <date>.' near its top"
         ]
-        if path == "CHANGELOG.md" and changelog_fragments.unreleased_body(text) != changelog_fragments.POINTER:
+        body = changelog_fragments.unreleased_body(text) if path == changelog_fragments.CHANGELOG else ""
+        if body is None:
+            out.append(f"{path}: has no '{changelog_fragments.UNRELEASED}' heading; fix: restore it, holding "
+                       f"only the line: {changelog_fragments.POINTER}")
+        elif path == changelog_fragments.CHANGELOG and body != changelog_fragments.POINTER:
             out.append(f"{path}: '{changelog_fragments.UNRELEASED}' holds more than its pointer line; fix: move "
                        f"each entry into its own file in {changelog_fragments.FOLDER}/, as its README says")
         return out
-    if which == "fragment":
-        # A fragment's text is moved into CHANGELOG.md at release, so its links are read from there.
-        name = _fragment_name(path) or ""
-        return changelog_fragments.problems(name, text) + _references(path, "CHANGELOG.md", text, known)
     return _references(path, path, text, known)
 
 
@@ -216,8 +218,8 @@ def scan(root: Path) -> tuple[list[str], dict[str, int], list[str]]:
     unread: list[str] = []
     named: set[str] = set()
     # A file in changelog.d/ that is not Markdown would never be folded into a release; name it.
-    out += [line for f in files if _is_fragment(f) and not f.endswith(".md")
-            for line in changelog_fragments.problems(_fragment_name(f) or "", "")]
+    out += [line for f in files if not f.endswith(".md") and (name := _fragment_name(f)) is not None
+            for line in changelog_fragments.problems(name, "")]
     for path in sorted(f for f in files if f.endswith(".md")):
         try:
             text = (root / path).read_text(encoding="utf-8")

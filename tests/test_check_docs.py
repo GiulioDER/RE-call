@@ -108,6 +108,22 @@ def test_an_entry_under_unreleased_is_a_finding() -> None:
     ]
 
 
+def test_a_changelog_without_unreleased_is_told_to_restore_the_heading() -> None:
+    """red_proofs.toml#check-docs-missing-unreleased-misreported"""
+    changelog = f"{BANNER}\n## [0.1.0] (2026-01-01)\n\n* old\n"
+    assert _what(check.findings("CHANGELOG.md", changelog, TREE)) == [
+        "CHANGELOG.md: has no '## [Unreleased]' heading"
+    ]
+
+
+def test_the_readme_lists_the_sections_the_release_uses() -> None:
+    readme = (Path(__file__).parents[1] / "changelog.d" / "README.md").read_text(encoding="utf-8")
+    rows = [line.split("|")[1:3] for line in readme.splitlines() if line.startswith("| `")]
+    assert [(suffix.strip().strip("`"), heading.strip()) for suffix, heading in rows] == list(
+        check.changelog_fragments.SECTIONS.items()
+    )
+
+
 def test_a_fragment_is_named_for_its_section_and_written_as_bullets() -> None:
     """red_proofs.toml#check-docs-fragment-name-unchecked and red_proofs.toml#check-docs-fragment-in-subfolder-ignored"""
     assert check.kind("changelog.d/x.added.md") == "fragment"
