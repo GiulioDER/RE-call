@@ -1,0 +1,28 @@
+{
+  "_source": {
+    "kind": "third-party leaderboard, copied without edit; not a RE-call measurement",
+    "publisher": "Agent Memory Leaderboard (AML)",
+    "results_page": "https://agentmemoryleaderboard.ai/results/cycle-2/",
+    "data_file": "https://huggingface.co/spaces/agent-memory-leaderboard/leaderboard/resolve/main/data/cycle2-public.js",
+    "data_file_sha256": "e78d4476c9a806967bbf886a0dadefd293769def49612059beea588aacebe712",
+    "retrieved": "2026-12-04",
+    "release_date": "2026-11-19",
+    "note": "Each block below copies one RE-call row of the data file: its board id, row id, rank and the Overall column (D). tied_rows_at_rank counts the rows on that board that share the rank. The data file names the open-source methods division `academic`; the README calls that board open-source."
+  },
+  "cycle": 2,
+  "multimodal_closed": {
+    "board_id": "closed-multimodal",
+    "row_id": "closed-multimodal-4",
+    "rank": 4,
+    "overall": 41.76,
+    "tied_rows_at_rank": 1
+  },
+  "coding_open_source": {
+    "board_id": "academic-coding",
+    "row_id": "academic-coding-5",
+    "version": "v0.14.0",
+    "rank": 5,
+    "overall": 59.67,
+    "tied_rows_at_rank": 3
+  }
+}
