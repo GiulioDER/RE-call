@@ -10,16 +10,18 @@ text legs search. The vector is the multimodal embedder's of the image and that 
 from __future__ import annotations
 
 import base64
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Protocol
+from typing import Protocol, cast
 from urllib.parse import urlsplit
 from urllib.request import url2pathname
 
 from recall.atomic_write import atomic_write_bytes
 from recall.multimodal import (
     MULTIMODAL_TENANT,
+    AccessPolicy,
     MediaObjectRef,
     MediaValidationError,
     build_media_ref,
@@ -128,6 +130,29 @@ def image_chunk(memory: ImageMemory, ref: MediaObjectRef) -> Chunk:
         source=memory.source,
         text=_supplied_text(memory) or f"[image {memory.media_type}]",
         metadata={**ref.metadata(), "record_type": IMAGE_RECORD_TYPE, "modality": "image"},
+    )
+
+
+def image_ref(metadata: Mapping[str, object]) -> MediaObjectRef | None:
+    """The reference an image memory's row holds, or None for a row that is not an image.
+
+    A row whose metadata says it is an image but no longer validates as a reference raises
+    `MediaValidationError`, as `MediaObjectRef` itself does.
+    """
+    if metadata.get("record_type") != IMAGE_RECORD_TYPE:
+        return None
+    timestamp = metadata.get("authoritative_timestamp")
+    return MediaObjectRef(
+        content_digest=str(metadata.get("content_digest", "")),
+        media_type=str(metadata.get("media_type", "")),
+        byte_size=int(cast(int, metadata.get("media_byte_size", 0))),
+        object_uri=str(metadata.get("object_uri", "")),
+        tenant_id=str(metadata.get("tenant_id", "")),
+        source_uri=cast("str | None", metadata.get("source_uri")),
+        authoritative_timestamp=datetime.fromisoformat(timestamp) if isinstance(timestamp, str) else None,
+        access_policy=cast(AccessPolicy, metadata.get("access_policy", "tenant")),
+        caption=str(metadata.get("caption") or ""),
+        ocr_text=str(metadata.get("ocr_text") or ""),
     )
 
 

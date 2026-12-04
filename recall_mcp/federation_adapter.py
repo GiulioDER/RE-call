@@ -41,6 +41,8 @@ class FederationExecution:
     embedder: Embedder
     retrieve_trusted: RetrieveTrusted | None
     diagnostics: dict[str, object]
+    #: The tenants an active merge may serve hits from; empty when only the primary is served.
+    tenants: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -294,6 +296,7 @@ def prepare_federated_execution(
         primary_embedder,
         retrieve_trusted,
         holder,
+        frozenset(plan.selected_tenants) if config.mode == "active" else frozenset(),
     )
 
 

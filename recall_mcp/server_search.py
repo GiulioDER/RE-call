@@ -422,6 +422,7 @@ def _register_search_tools(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
                 access_context=_access_context(state, execution.store),
                 env=_runtime_env_for(state),
                 retrieve=execution.retrieve_trusted,
+                media_tenants=execution.tenants,
             )
 
         return await _run_retrieval_tool(

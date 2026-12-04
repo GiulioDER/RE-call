@@ -2033,6 +2033,42 @@ tests = [
 recorded = "2026-12-04"
 
 [[proof]]
+id = "image-reference-budget-not-charged"
+label = "delivered originals are not charged to the response byte budget"
+target = "recall_mcp/retrieval.py"
+symbol = "_ImageDelivery.reference"
+find = "        self._used_bytes += media.byte_size\n"
+replace = ""
+tests = [
+    "tests/test_image_delivery.py::test_originals_stop_at_the_response_byte_budget_and_their_text_still_goes_out",
+]
+recorded = "2026-12-04"
+
+[[proof]]
+id = "image-reference-ignores-search-tenants"
+label = "an image row's own tenant claim opens that tenant's originals"
+target = "recall_mcp/retrieval.py"
+symbol = "_ImageDelivery.reference"
+find = "if media is None or media.tenant_id not in self._tenants:"
+replace = "if media is None:"
+tests = [
+    "tests/test_image_delivery.py::test_an_image_row_naming_a_tenant_this_search_did_not_read_goes_out_as_text",
+]
+recorded = "2026-12-04"
+
+[[proof]]
+id = "image-reference-never-delivered"
+label = "a served image memory goes out without the reference to its original"
+target = "recall_mcp/retrieval.py"
+symbol = "_search_hit_model"
+find = "        image=image,\n"
+replace = ""
+tests = [
+    "tests/test_image_delivery.py::test_a_served_image_memory_carries_its_original_and_its_text",
+]
+recorded = "2026-12-04"
+
+[[proof]]
 id = "image-root-scheme-unchecked"
 label = "image ingest accepts an object root it cannot write to"
 target = "recall/images.py"
