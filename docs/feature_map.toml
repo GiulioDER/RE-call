@@ -76,7 +76,7 @@ change = [
 ]
 
 [kinds.app]
-summary = "A separately launched application: the desktop client, the hosted service."
+summary = "A separately launched application: the desktop client."
 change = [
     "CHANGELOG.md",
     { path = "pyproject.toml#[project.scripts]", when = "a console script is added" },
@@ -296,7 +296,7 @@ tests = [
     "tests/test_answerability.py", "tests/test_federat*.py", "tests/test_search_*.py", "tests/test_strict_trust_search.py",
     "tests/test_fused_*.py", "tests/test_hybrid_fusion_contract.py", "tests/test_successor_expansion.py",
     "tests/test_jira*.py",
-    "tests/test_advice_injection.py", "tests/test_aws_deployment_contract.py", "tests/test_bitemporal.py", "tests/test_cca_deferred_second_pass.py", "tests/test_cca_pr699_690_deferred.py", "tests/test_first_indexed_at_reaches_the_trust_layer.py",
+    "tests/test_advice_injection.py", "tests/test_aws_deployment_contract.py", "tests/test_bitemporal.py", "tests/test_cca_deferred_second_pass.py", "tests/test_cca_pr699_690_deferred.py", "tests/test_undecidable_gates.py", "tests/test_first_indexed_at_reaches_the_trust_layer.py",
 ]
 docs = [
     "docs/HOW_IT_WORKS.md", "docs/EVIDENCE.md", "docs/FEDERATED_RETRIEVAL.md", "docs/RETRIEVAL_SLO.md",
@@ -355,7 +355,7 @@ modules = [
     "recall/generation_rescue.py", "recall/rescue_build.py", "recall_mcp/rescue_builder.py",
     "scripts/build_atomic_micro_artifact.py",
 ]
-tests = ["tests/test_atomic*.py", "tests/test_rescue*.py", "tests/test_016_deferred_fixes.py"]
+tests = ["tests/test_atomic*.py", "tests/test_atomizer.py", "tests/test_rescue*.py", "tests/test_016_deferred_fixes.py"]
 docs = ["docs/DESKTOP_ATOMIC_RESCUE_DESIGN.md"]
 change = ["docs/DESKTOP_ATOMIC_RESCUE_DESIGN.md", "docs/verify/atomic-rescue.md"]
 
@@ -637,18 +637,6 @@ docs = ["docs/USING_WITH_AGENT_SDK.md", "docs/their-harness-parity.md"]
 change = ["docs/USING_WITH_AGENT_SDK.md", "docs/verify/integrations.md"]
 
 [[feature]]
-id = "hosted"
-area = "Surfaces"
-name = "Hosted memory API (AML)"
-summary = "The Starlette service behind the hosted Add, Search and delete contract, with its retrieval and rendering stages."
-kind = "app"
-verify = "docs/verify/hosted.md"
-modules = ["recall_aml/*", "scripts/aml_*", "scripts/*aml_multimodal*.py", "scripts/bench_aml_*.py", "scripts/build_aml_atomic_rescue_artifact.py"]
-tests = ["tests/test_aml*.py", "tests/test_build_aml_atomic_rescue_artifact.py", "tests/test_undecidable_gates.py", "tests/test_redirect_credentials.py", "tests/test_atomizer.py"]
-docs = ["docs/RECALL_HOSTED_INTEGRATION.md", "docs/AML_CODING_MULTI_VIEW_PLAN.md", "docs/AML_MULTIMODAL_FULL2_DISCLOSURE.md"]
-change = ["docs/RECALL_HOSTED_INTEGRATION.md", "docs/verify/hosted.md"]
-
-[[feature]]
 id = "storage"
 area = "Operations"
 name = "PostgreSQL store, schema and receipts"
@@ -683,7 +671,7 @@ cli = ["backup", "secret"]
 modules = [
     "recall/ops/*", "recall/readiness.py", "recall/cli_commands/backup_cmd.py",
     "recall/cli_commands/secret_cmd.py",
-    "infra/aws/*", "infra/systemd/*",
+    "infra/aws/*",
 ]
 tests = ["tests/test_restore*.py", "tests/test_enterprise_readiness.py", "tests/test_rotation*.py", "tests/test_db_retry.py", "tests/test_production_resilience.py", "tests/test_aws_deploy_contract.py", "tests/test_tenant_readiness.py"]
 docs = ["docs/PRODUCTION.md", "docs/AWS_OPERATIONS.md", "docs/OPERATING_MODES.md"]
@@ -726,12 +714,12 @@ tests = [
     "tests/test_atm*.py", "tests/test_h2h*.py", "tests/test_claude_exec*.py", "tests/test_membench*.py",
     "tests/test_published_numbers_have_artifacts.py", "tests/test_doc_source_constants.py", "tests/test_live_*.py", "tests/test_*atomic_fact*.py",
     "tests/test_guarded_spare_slot_*.py", "tests/test_replay_source_admission_spare_slots.py",
-    "tests/test_9l_temporal_fixture.py", "tests/test_analyse_contrasts.py", "tests/test_buried_gold_power.py", "tests/test_cca_pr760_769.py", "tests/test_multiquery*.py", "tests/test_parity_drop_scope.py", "tests/test_performance_admission.py", "tests/test_performance_baseline.py", "tests/test_pr439_boolean_regressions.py", "tests/test_pr439_pair_regressions.py", "tests/test_pr439_usage_regressions.py", "tests/test_pr459_450_regressions.py", "tests/test_pr489_480_regressions.py", "tests/test_pr499_490_numeric.py", "tests/test_pr538_benchmark_reporting.py", "tests/test_structural_edge_performance.py", "tests/test_utterance_postdating.py",
+    "tests/test_9l_temporal_fixture.py", "tests/test_analyse_contrasts.py", "tests/test_buried_gold_power.py", "tests/test_multiquery*.py", "tests/test_parity_drop_scope.py", "tests/test_performance_admission.py", "tests/test_performance_baseline.py", "tests/test_pr439_boolean_regressions.py", "tests/test_pr439_pair_regressions.py", "tests/test_pr439_usage_regressions.py", "tests/test_pr459_450_regressions.py", "tests/test_pr489_480_regressions.py", "tests/test_pr499_490_numeric.py", "tests/test_pr538_benchmark_reporting.py", "tests/test_structural_edge_performance.py", "tests/test_utterance_postdating.py",
 ]
 docs = [
     "docs/BENCHMARKS.md", "docs/EVIDENCE_ECONOMICS.md", "docs/ATM_BENCH.md", "docs/MTRAG_BENCHMARK.md",
     "docs/ENTERPRISE_RAG_SUBMISSION.md",
-    "results/*", "docs/results/*", "docs/preregistrations/*", "docs/AML_CYCLE2_METHOD_SHORT.pdf", "docs/mtrag_*", "docs/mem0_comparison.svg",
+    "results/*", "docs/results/*", "docs/preregistrations/*", "docs/AML_CYCLE2_METHOD_SHORT.pdf", "docs/AML_MULTIMODAL_FULL2_DISCLOSURE.md", "docs/mtrag_*", "docs/mem0_comparison.svg",
 ]
 change = ["docs/BENCHMARKS.md", "docs/verify/benchmarks.md"]
 
@@ -753,7 +741,7 @@ modules = [
     ".github/workflows/*", ".github/scripts/*", ".github/requirements/*", ".github/dependabot.yml", "hooks/pre-commit", "sgconfig.yml", "Makefile", "scripts/comment_ratchet_baseline.json", "scripts/upgrade_smoke.py", "scripts/first_run_smoke.py", "scripts/redact_memo_traces.py", ".claude/skills/verify-recall/SKILL.md", ".claude/skills/verify-recall/*.py", "docs/verify/README.md", "docs/citation-policy.toml", "docs/citation_anchor_baseline.txt", "docs/feature_map.toml", "docs/prior_art/*",
 ]
 tests = [
-    "tests/test_public_tree*.py", "tests/test_contract_commands.py", "tests/test_comment_ratchet.py", "tests/test_citation_anchors.py",
+    "tests/test_public_tree*.py", "tests/test_redirect_credentials.py", "tests/test_contract_commands.py", "tests/test_comment_ratchet.py", "tests/test_citation_anchors.py",
     "tests/test_doc_citations.py", "tests/test_check_docs.py", "tests/test_findings_crossrefs.py",
     "tests/test_broad_exception_*.py", "tests/test_optional_import_profiles.py", "tests/test_api_doc_drift.py",
     "tests/test_env_example_parity.py", "tests/test_readme_test_count_is_a_floor.py",

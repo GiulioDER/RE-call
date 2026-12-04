@@ -66,7 +66,7 @@ def test_every_wheel_package_is_in_the_sdist() -> None:
 
 
 def test_the_aml_benchmark_service_is_not_distributed() -> None:
-    """`recall_aml` stays in the repository but leaves both distributions in 0.15.0.
+    """`recall_aml` left both distributions in 0.15.0 and the repository on 2026-12-03.
 
     Invariant: no wheel package, no sdist entry, no optional dependency set and no console script
     names the AML benchmark service. Failure mode caught: any one of them comes back, which puts

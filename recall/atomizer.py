@@ -41,7 +41,7 @@ class WindowView:
 
 
 def window_bounds(word_count: int, *, size: int, stride: int) -> list[tuple[int, int]]:
-    """Return the ``[start, end)`` word range of every window ``word_windows`` would emit."""
+    """Return the ``[start, end)`` word range of every window the AML service's ``word_windows`` emitted."""
 
     if size < 1 or stride < 1:
         raise ValueError("window size and stride must be positive")

@@ -61,7 +61,6 @@ One file per feature id. The seven marked *walked* are also driven step by step 
 - [dashboard](dashboard.md): Review dashboard.
 - [desktop](desktop.md): Windows desktop app.
 - [integrations](integrations.md): Agent SDK and framework integrations.
-- [hosted](hosted.md): Hosted memory API (AML).
 - [storage](storage.md): PostgreSQL store, schema and receipts.
 - [operations](operations.md): Production operations.
 - [observability](observability.md): Observability and the decision ledger.

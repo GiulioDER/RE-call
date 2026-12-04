@@ -21,7 +21,7 @@ every place in the kind's recipe and in the example's own.
 | command | A `recall` command (or a console script) with no MCP tool of its own. | [Doctor and capability diagnostics](#doctor) |
 | tool | An MCP tool with no `recall` command. | [SQLite query planning](#sqlite-planning) |
 | library | Library code other features call, with no entry point of its own. | [Authentication, tenancy and source policy](#auth) |
-| app | A separately launched application: the desktop client, the hosted service. | [Windows desktop app](#desktop) |
+| app | A separately launched application: the desktop client. | [Windows desktop app](#desktop) |
 | integration | RE-call wired into another agent or framework: hooks, plugins, SDK adapters. | [Claude Code and Codex hooks](#hooks) |
 | repository | The repository's own tooling, fixtures, evidence and documents. | [Repository gates and release](#repo-gates) |
 
@@ -141,7 +141,6 @@ flowchart LR
     f_dashboard["Review dashboard"]
     f_desktop["Windows desktop app"]
     f_integrations["Agent SDK and framework integrations"]
-    f_hosted["Hosted memory API (AML)"]
   end
   subgraph a_6["Operations"]
     f_storage["PostgreSQL store, schema and receipts"]
@@ -233,7 +232,6 @@ flowchart LR
 | [Review dashboard](#dashboard) | command | Surfaces | `recall dashboard` |
 | [Windows desktop app](#desktop) | app (example) | Surfaces | `recall-desktop` (script) |
 | [Agent SDK and framework integrations](#integrations) | integration | Surfaces | library only |
-| [Hosted memory API (AML)](#hosted) | app | Surfaces | library only |
 | [PostgreSQL store, schema and receipts](#storage) | command | Operations | `recall schema`, `recall idempotency` |
 | [Production operations](#operations) | command | Operations | `recall backup`, `recall secret` |
 | [Observability and the decision ledger](#observability) | library | Operations | library only |
@@ -371,7 +369,7 @@ Retrieve, rerank, scope and judge: calibrated abstention, trust verdicts, citabl
 - **Kind:** command-and-tool
 - **Entry points:** `recall search`, `recall scopes`, `recall demo`, `recall code`, `recall_search`, `recall_evidence`
 - **Files:** `recall/retriever.py`, `recall/rerank.py`, `recall/guards.py`, `recall/trust.py`, `recall/trust_gate.py`, `recall/trust_policy.py`, `recall/trust_verdicts.py`, `recall/evidence.py`, `recall/paged_evidence.py`, `recall/explanations.py`, `recall/support.py`, `recall/answerability.py`, `recall/unknown_terms.py`, `recall/scope.py`, `recall/scope_prior.py`, `recall/retrieval_plan.py`, `recall/query_class.py`, `recall/query_anchor_admission.py`, `recall/profiles.py`, `recall/retrieval_slo.py`, `recall/federation.py`, `recall/cli_commands/index_search.py#def _cmd_search`, `recall_mcp/retrieval.py`, `recall_mcp/server_search.py`, `recall_mcp/federation_adapter.py`, `recall_mcp/jira_native.py`, `recall_mcp/textual_evidence.py`
-- **Tests:** `tests/test_trust*.py`, `tests/test_retrieval*.py`, `tests/test_evidence*.py`, `tests/test_query*.py`, `tests/test_retriever*.py`, `tests/test_rerank*.py`, `tests/test_reranker*.py`, `tests/test_late_interaction_rerank.py`, `tests/test_scope*.py`, `tests/test_guards.py`, `tests/test_unknown_term*.py`, `tests/test_paged_evidence.py`, `tests/test_answerability.py`, `tests/test_federat*.py`, `tests/test_search_*.py`, `tests/test_strict_trust_search.py`, `tests/test_fused_*.py`, `tests/test_hybrid_fusion_contract.py`, `tests/test_successor_expansion.py`, `tests/test_jira*.py`, `tests/test_advice_injection.py`, `tests/test_aws_deployment_contract.py`, `tests/test_bitemporal.py`, `tests/test_cca_deferred_second_pass.py`, `tests/test_cca_pr699_690_deferred.py`, `tests/test_first_indexed_at_reaches_the_trust_layer.py`
+- **Tests:** `tests/test_trust*.py`, `tests/test_retrieval*.py`, `tests/test_evidence*.py`, `tests/test_query*.py`, `tests/test_retriever*.py`, `tests/test_rerank*.py`, `tests/test_reranker*.py`, `tests/test_late_interaction_rerank.py`, `tests/test_scope*.py`, `tests/test_guards.py`, `tests/test_unknown_term*.py`, `tests/test_paged_evidence.py`, `tests/test_answerability.py`, `tests/test_federat*.py`, `tests/test_search_*.py`, `tests/test_strict_trust_search.py`, `tests/test_fused_*.py`, `tests/test_hybrid_fusion_contract.py`, `tests/test_successor_expansion.py`, `tests/test_jira*.py`, `tests/test_advice_injection.py`, `tests/test_aws_deployment_contract.py`, `tests/test_bitemporal.py`, `tests/test_cca_deferred_second_pass.py`, `tests/test_cca_pr699_690_deferred.py`, `tests/test_undecidable_gates.py`, `tests/test_first_indexed_at_reaches_the_trust_layer.py`
 - **Docs:** `docs/HOW_IT_WORKS.md`, `docs/EVIDENCE.md`, `docs/FEDERATED_RETRIEVAL.md`, `docs/RETRIEVAL_SLO.md`, `docs/ROUTING_GATES.md`, `docs/RETRIEVAL_PROBLEM_RESOLUTION.md`, `docs/adr/0001-strict-trust-by-default.md`, `corpus/*`
 - **Verify:** [`docs/verify/search.md`](../docs/verify/search.md)
 - **Change also:** the command-and-tool recipe, and `docs/HOW_IT_WORKS.md`, `docs/verify/search.md`
@@ -409,7 +407,7 @@ Small word-window views built per generation, so a fact buried in a long chunk c
 
 - **Kind:** library
 - **Files:** `recall/atomic_rescue.py`, `recall/atomic_view_store.py`, `recall/atomizer.py`, `recall/generation_rescue.py`, `recall/rescue_build.py`, `recall_mcp/rescue_builder.py`, `scripts/build_atomic_micro_artifact.py`
-- **Tests:** `tests/test_atomic*.py`, `tests/test_rescue*.py`, `tests/test_016_deferred_fixes.py`
+- **Tests:** `tests/test_atomic*.py`, `tests/test_atomizer.py`, `tests/test_rescue*.py`, `tests/test_016_deferred_fixes.py`
 - **Docs:** `docs/DESKTOP_ATOMIC_RESCUE_DESIGN.md`
 - **Verify:** [`docs/verify/atomic-rescue.md`](../docs/verify/atomic-rescue.md)
 - **Change also:** the library recipe, and `docs/DESKTOP_ATOMIC_RESCUE_DESIGN.md`, `docs/verify/atomic-rescue.md`
@@ -620,18 +618,6 @@ RE-call as in-process memory for Claude Agent SDK apps, LangChain and LlamaIndex
 - **Verify:** [`docs/verify/integrations.md`](../docs/verify/integrations.md)
 - **Change also:** the integration recipe, and `docs/USING_WITH_AGENT_SDK.md`, `docs/verify/integrations.md`
 
-<a id="hosted"></a>
-## Hosted memory API (AML)
-
-The Starlette service behind the hosted Add, Search and delete contract, with its retrieval and rendering stages.
-
-- **Kind:** app
-- **Files:** `recall_aml/*`, `scripts/aml_*`, `scripts/*aml_multimodal*.py`, `scripts/bench_aml_*.py`, `scripts/build_aml_atomic_rescue_artifact.py`
-- **Tests:** `tests/test_aml*.py`, `tests/test_build_aml_atomic_rescue_artifact.py`, `tests/test_undecidable_gates.py`, `tests/test_redirect_credentials.py`, `tests/test_atomizer.py`
-- **Docs:** `docs/RECALL_HOSTED_INTEGRATION.md`, `docs/AML_CODING_MULTI_VIEW_PLAN.md`, `docs/AML_MULTIMODAL_FULL2_DISCLOSURE.md`
-- **Verify:** [`docs/verify/hosted.md`](../docs/verify/hosted.md)
-- **Change also:** the app recipe, and `docs/RECALL_HOSTED_INTEGRATION.md`, `docs/verify/hosted.md`
-
 <a id="storage"></a>
 ## PostgreSQL store, schema and receipts
 
@@ -652,7 +638,7 @@ Aurora backup and restore drills, staged secret rotation, health controllers and
 
 - **Kind:** command
 - **Entry points:** `recall backup`, `recall secret`
-- **Files:** `recall/ops/*`, `recall/readiness.py`, `recall/cli_commands/backup_cmd.py`, `recall/cli_commands/secret_cmd.py`, `infra/aws/*`, `infra/systemd/*`
+- **Files:** `recall/ops/*`, `recall/readiness.py`, `recall/cli_commands/backup_cmd.py`, `recall/cli_commands/secret_cmd.py`, `infra/aws/*`
 - **Tests:** `tests/test_restore*.py`, `tests/test_enterprise_readiness.py`, `tests/test_rotation*.py`, `tests/test_db_retry.py`, `tests/test_production_resilience.py`, `tests/test_aws_deploy_contract.py`, `tests/test_tenant_readiness.py`
 - **Docs:** `docs/PRODUCTION.md`, `docs/AWS_OPERATIONS.md`, `docs/OPERATING_MODES.md`
 - **Verify:** [`docs/verify/operations.md`](../docs/verify/operations.md)
@@ -689,8 +675,8 @@ Repo-only runners for the published benchmarks (LOCOMO, BEAM, MTRAG, ATM-Bench, 
 
 - **Kind:** repository
 - **Files:** `benchmarks/*`, `scripts/run_live_*.py`, `scripts/*atomic_fact*.py`, `scripts/*spare_slot*.py`, `scripts/agent_ab_*`, `scripts/enterprise_rag_*`, `scripts/run_*`, `scripts/score_pairs.py`, `scripts/summarize_*`, `scripts/measure_hosted_embedding_widths.py`, `scripts/generate_claims_baseline.py`, `scripts/generate_evidence_injection_baseline.py`, `docs/make_mtrag_abstention.py`
-- **Tests:** `tests/test_bench*.py`, `tests/test_beam*.py`, `tests/test_ladder*.py`, `tests/test_mtrag*.py`, `tests/test_atm*.py`, `tests/test_h2h*.py`, `tests/test_claude_exec*.py`, `tests/test_membench*.py`, `tests/test_published_numbers_have_artifacts.py`, `tests/test_doc_source_constants.py`, `tests/test_live_*.py`, `tests/test_*atomic_fact*.py`, `tests/test_guarded_spare_slot_*.py`, `tests/test_replay_source_admission_spare_slots.py`, `tests/test_9l_temporal_fixture.py`, `tests/test_analyse_contrasts.py`, `tests/test_buried_gold_power.py`, `tests/test_cca_pr760_769.py`, `tests/test_multiquery*.py`, `tests/test_parity_drop_scope.py`, `tests/test_performance_admission.py`, `tests/test_performance_baseline.py`, `tests/test_pr439_boolean_regressions.py`, `tests/test_pr439_pair_regressions.py`, `tests/test_pr439_usage_regressions.py`, `tests/test_pr459_450_regressions.py`, `tests/test_pr489_480_regressions.py`, `tests/test_pr499_490_numeric.py`, `tests/test_pr538_benchmark_reporting.py`, `tests/test_structural_edge_performance.py`, `tests/test_utterance_postdating.py`
-- **Docs:** `docs/BENCHMARKS.md`, `docs/EVIDENCE_ECONOMICS.md`, `docs/ATM_BENCH.md`, `docs/MTRAG_BENCHMARK.md`, `docs/ENTERPRISE_RAG_SUBMISSION.md`, `results/*`, `docs/results/*`, `docs/preregistrations/*`, `docs/AML_CYCLE2_METHOD_SHORT.pdf`, `docs/mtrag_*`, `docs/mem0_comparison.svg`
+- **Tests:** `tests/test_bench*.py`, `tests/test_beam*.py`, `tests/test_ladder*.py`, `tests/test_mtrag*.py`, `tests/test_atm*.py`, `tests/test_h2h*.py`, `tests/test_claude_exec*.py`, `tests/test_membench*.py`, `tests/test_published_numbers_have_artifacts.py`, `tests/test_doc_source_constants.py`, `tests/test_live_*.py`, `tests/test_*atomic_fact*.py`, `tests/test_guarded_spare_slot_*.py`, `tests/test_replay_source_admission_spare_slots.py`, `tests/test_9l_temporal_fixture.py`, `tests/test_analyse_contrasts.py`, `tests/test_buried_gold_power.py`, `tests/test_multiquery*.py`, `tests/test_parity_drop_scope.py`, `tests/test_performance_admission.py`, `tests/test_performance_baseline.py`, `tests/test_pr439_boolean_regressions.py`, `tests/test_pr439_pair_regressions.py`, `tests/test_pr439_usage_regressions.py`, `tests/test_pr459_450_regressions.py`, `tests/test_pr489_480_regressions.py`, `tests/test_pr499_490_numeric.py`, `tests/test_pr538_benchmark_reporting.py`, `tests/test_structural_edge_performance.py`, `tests/test_utterance_postdating.py`
+- **Docs:** `docs/BENCHMARKS.md`, `docs/EVIDENCE_ECONOMICS.md`, `docs/ATM_BENCH.md`, `docs/MTRAG_BENCHMARK.md`, `docs/ENTERPRISE_RAG_SUBMISSION.md`, `results/*`, `docs/results/*`, `docs/preregistrations/*`, `docs/AML_CYCLE2_METHOD_SHORT.pdf`, `docs/AML_MULTIMODAL_FULL2_DISCLOSURE.md`, `docs/mtrag_*`, `docs/mem0_comparison.svg`
 - **Verify:** [`docs/verify/benchmarks.md`](../docs/verify/benchmarks.md)
 - **Change also:** the repository recipe, and `docs/BENCHMARKS.md`, `docs/verify/benchmarks.md`
 
@@ -701,7 +687,7 @@ The checks CI runs on the repository itself: no private content in the public tr
 
 - **Kind:** repository, the example to copy for this kind
 - **Files:** `scripts/check_public_tree.py`, `scripts/public_tree_*`, `scripts/check_comment_ratchet.py`, `scripts/check_citation_anchors.py`, `scripts/check_doc_citations.py`, `scripts/check_docs.py`, `scripts/doc_check_baseline.json`, `scripts/check_broad_exception_intent.py`, `scripts/check_optional_imports.py`, `scripts/check_requirements_hashes.py`, `scripts/capped_audit_ignores.py`, `scripts/generate_env_docs.py`, `scripts/red_proof*`, `scripts/mutation_*`, `scripts/mutmut_type_filter.py`, `scripts/bounded.py`, `scripts/release.py`, `scripts/verify_release_tag.py`, `tools/*`, `scripts/check`, `scripts/new`, `scripts/contract_*.py`, `.github/workflows/*`, `.github/scripts/*`, `.github/requirements/*`, `.github/dependabot.yml`, `hooks/pre-commit`, `sgconfig.yml`, `Makefile`, `scripts/comment_ratchet_baseline.json`, `scripts/upgrade_smoke.py`, `scripts/first_run_smoke.py`, `scripts/redact_memo_traces.py`, `.claude/skills/verify-recall/SKILL.md`, `.claude/skills/verify-recall/*.py`, `docs/verify/README.md`, `docs/citation-policy.toml`, `docs/citation_anchor_baseline.txt`, `docs/feature_map.toml`, `docs/prior_art/*`
-- **Tests:** `tests/test_public_tree*.py`, `tests/test_contract_commands.py`, `tests/test_comment_ratchet.py`, `tests/test_citation_anchors.py`, `tests/test_doc_citations.py`, `tests/test_check_docs.py`, `tests/test_findings_crossrefs.py`, `tests/test_broad_exception_*.py`, `tests/test_optional_import_profiles.py`, `tests/test_api_doc_drift.py`, `tests/test_env_example_parity.py`, `tests/test_readme_test_count_is_a_floor.py`, `tests/test_dependency_audit_policy.py`, `tests/test_capped_audit_ignores.py`, `tests/test_dependabot_ignores_match_pins.py`, `tests/test_license_metadata.py`, `tests/test_sdist_allowlist.py`, `tests/test_wheel_import_closure.py`, `tests/test_compatibility_policy.py`, `tests/test_results_artifact_*.py`, `tests/test_red_proof_*.py`, `tests/test_mutation_*.py`, `tests/test_mutmut_*.py`, `tests/test_prior_art_*.py`, `tests/test_feature_map.py`, `tests/test_architecture_map.py`, `tests/test_verify_recall.py`, `tests/test_recall_skill_contract.py`, `tests/test_requires_db_coverage.py`, `tests/test_paid_api_guard.py`, `tests/test_provider_stub_teardown.py`, `tests/test_openrouter_security_scan.py`, `tests/test_bounded_command.py`, `tests/test_release_script.py`, `tests/test_release_tag_workflow.py`, `tests/test_verify_release_tag.py`
+- **Tests:** `tests/test_public_tree*.py`, `tests/test_redirect_credentials.py`, `tests/test_contract_commands.py`, `tests/test_comment_ratchet.py`, `tests/test_citation_anchors.py`, `tests/test_doc_citations.py`, `tests/test_check_docs.py`, `tests/test_findings_crossrefs.py`, `tests/test_broad_exception_*.py`, `tests/test_optional_import_profiles.py`, `tests/test_api_doc_drift.py`, `tests/test_env_example_parity.py`, `tests/test_readme_test_count_is_a_floor.py`, `tests/test_dependency_audit_policy.py`, `tests/test_capped_audit_ignores.py`, `tests/test_dependabot_ignores_match_pins.py`, `tests/test_license_metadata.py`, `tests/test_sdist_allowlist.py`, `tests/test_wheel_import_closure.py`, `tests/test_compatibility_policy.py`, `tests/test_results_artifact_*.py`, `tests/test_red_proof_*.py`, `tests/test_mutation_*.py`, `tests/test_mutmut_*.py`, `tests/test_prior_art_*.py`, `tests/test_feature_map.py`, `tests/test_architecture_map.py`, `tests/test_verify_recall.py`, `tests/test_recall_skill_contract.py`, `tests/test_requires_db_coverage.py`, `tests/test_paid_api_guard.py`, `tests/test_provider_stub_teardown.py`, `tests/test_openrouter_security_scan.py`, `tests/test_bounded_command.py`, `tests/test_release_script.py`, `tests/test_release_tag_workflow.py`, `tests/test_verify_release_tag.py`
 - **Docs:** `docs/REPOSITORY_MAP.md`, `docs/ARCHITECTURE_MAP_GENERATED.md`, `docs/FEATURE_MAP.md`, `docs/RED_PROOF_LEDGER_DESIGN.md`, `docs/RED_PROOF_LEDGER_PLAN.md`, `docs/PRIOR_ART.md`
 - **Verify:** [`docs/verify/repo-gates.md`](../docs/verify/repo-gates.md)
 - **Change also:** the repository recipe, and `docs/REPOSITORY_MAP.md`, `docs/verify/repo-gates.md`

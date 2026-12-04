@@ -620,7 +620,7 @@ def provenance(path: Path) -> str:
     🔑 **Why a stamp, and why this one.** An undated record reads as current: the model trusts a
     stale fact as readily as a fresh one. RE-call measured the same thing on its own reader: with
     each returned item prefixed by its date, LoCoMo temporal accuracy rose 53.75 points over
-    undated content (`docs/preregistrations/2026-09-25-aml-c9-window-format.md`), and the date had
+    undated content (the C9 window format experiment, 2026-09-25), and the date had
     to be IN the text, because an optional side field is not shown to every reader.
 
     ⛔ **Each date is labelled with the field it came from, and none is guessed.** The AML

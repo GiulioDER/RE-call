@@ -20,9 +20,6 @@
  "benchmarks/atm_answer_diagnosis.py": {
   "bare-suppression": 1
  },
- "benchmarks/beam/aml_c9_probe.py": {
-  "bare-suppression": 1
- },
  "benchmarks/beam/dedup_probe.py": {
   "bare-suppression": 3
  },
@@ -188,24 +185,6 @@
  "recall/wizard/llm.py": {
   "bare-suppression": 1
  },
- "recall_aml/atomic_views.py": {
-  "bare-suppression": 1
- },
- "recall_aml/conflict_order.py": {
-  "bare-suppression": 1
- },
- "recall_aml/feedback_guard.py": {
-  "bare-suppression": 1
- },
- "recall_aml/search_cache.py": {
-  "bare-suppression": 5
- },
- "recall_aml/service.py": {
-  "bare-suppression": 2
- },
- "recall_aml/storage.py": {
-  "bare-suppression": 3
- },
  "recall_mcp/factories.py": {
   "bare-suppression": 1
  },
@@ -305,100 +284,10 @@
  "scripts/agent_ab_validate.py": {
   "bare-suppression": 1
  },
- "scripts/aml_beam_offline_arms.py": {
-  "bare-suppression": 5
- },
- "scripts/aml_c7_qualification.py": {
-  "bare-suppression": 2
- },
- "scripts/aml_c8_graph_openrouter_smoke.py": {
-  "bare-suppression": 1
- },
- "scripts/aml_c9_coding_window_check.py": {
-  "bare-suppression": 5
- },
- "scripts/aml_c9_compile_citation_diagnosis.py": {
-  "bare-suppression": 6
- },
- "scripts/aml_c9_mechanism_bench.py": {
-  "bare-suppression": 1
- },
- "scripts/aml_c9_reader_dates_report.py": {
-  "bare-suppression": 1
- },
- "scripts/aml_c9_window_format_check.py": {
-  "bare-suppression": 7
- },
- "scripts/aml_c9_window_format_recover_labels.py": {
-  "bare-suppression": 1
- },
- "scripts/aml_c9_window_format_report.py": {
-  "bare-suppression": 1
- },
- "scripts/aml_compiler_provider_latency.py": {
-  "bare-suppression": 4
- },
- "scripts/aml_e1_census.py": {
-  "bare-suppression": 2
- },
- "scripts/aml_e2_census.py": {
-  "bare-suppression": 3
- },
- "scripts/aml_hosted_verify.py": {
-  "bare-suppression": 1
- },
- "scripts/aml_k1_census.py": {
-  "bare-suppression": 1
- },
- "scripts/aml_k2v2_calibrate.py": {
-  "bare-suppression": 2
- },
- "scripts/aml_k2v2_vectors.py": {
-  "bare-suppression": 5
- },
- "scripts/aml_k2v3_calibrate.py": {
-  "bare-suppression": 4
- },
- "scripts/aml_locomo_aggregation_view.py": {
-  "bare-suppression": 3
- },
- "scripts/aml_locomo_loss_diagnosis.py": {
-  "bare-suppression": 2
- },
- "scripts/aml_locomo_route_compare.py": {
-  "bare-suppression": 2
- },
- "scripts/aml_mm_scope_score.py": {
-  "bare-suppression": 5
- },
- "scripts/aml_mm_scope_stage2.py": {
-  "bare-suppression": 4
- },
- "scripts/aml_multimodal_memeye.py": {
-  "bare-suppression": 1
- },
- "scripts/aml_t1k2_locomo.py": {
-  "bare-suppression": 7
- },
- "scripts/aml_t2_census.py": {
-  "bare-suppression": 2
- },
- "scripts/aml_text_route_smoke.py": {
-  "bare-suppression": 1
- },
- "scripts/aml_x1_stageb.py": {
-  "bare-suppression": 1
- },
  "scripts/attest_corpus.py": {
   "bare-suppression": 1
  },
- "scripts/bench_aml_search_cache.py": {
-  "bare-suppression": 11
- },
  "scripts/bench_libreoffice_profile.py": {
-  "bare-suppression": 1
- },
- "scripts/build_aml_atomic_rescue_artifact.py": {
   "bare-suppression": 1
  },
  "scripts/build_atomic_fact_blind_source_holdout.py": {
@@ -500,72 +389,6 @@
  "tests/test_agent_ab_stats.py": {
   "bare-suppression": 1
  },
- "tests/test_aml_add_concurrency.py": {
-  "bare-suppression": 5
- },
- "tests/test_aml_add_response_budget.py": {
-  "bare-suppression": 5
- },
- "tests/test_aml_atomic_rescue.py": {
-  "bare-suppression": 1
- },
- "tests/test_aml_atomic_views.py": {
-  "bare-suppression": 24
- },
- "tests/test_aml_c9_coding_window_check.py": {
-  "bare-suppression": 3
- },
- "tests/test_aml_forget.py": {
-  "bare-suppression": 8
- },
- "tests/test_aml_full2_audit_fixes.py": {
-  "bare-suppression": 6
- },
- "tests/test_aml_lenient_requests.py": {
-  "bare-suppression": 1
- },
- "tests/test_aml_locomo_aggregation_view.py": {
-  "bare-suppression": 1
- },
- "tests/test_aml_locomo_loss_diagnosis.py": {
-  "bare-suppression": 2
- },
- "tests/test_aml_order_gate.py": {
-  "bare-suppression": 1
- },
- "tests/test_aml_pr749_740_regressions.py": {
-  "bare-suppression": 1
- },
- "tests/test_aml_prior_record_budget.py": {
-  "bare-suppression": 5
- },
- "tests/test_aml_relative_dates_and_adjacency.py": {
-  "bare-suppression": 2
- },
- "tests/test_aml_rerank_switch.py": {
-  "bare-suppression": 7
- },
- "tests/test_aml_route_gates.py": {
-  "bare-suppression": 1
- },
- "tests/test_aml_search_cache.py": {
-  "bare-suppression": 19
- },
- "tests/test_aml_search_deadline.py": {
-  "bare-suppression": 14
- },
- "tests/test_aml_speed_audit_fixes.py": {
-  "bare-suppression": 13
- },
- "tests/test_aml_speed_review_fixes.py": {
-  "bare-suppression": 2
- },
- "tests/test_aml_text_route_smoke.py": {
-  "bare-suppression": 1
- },
- "tests/test_aml_window_compose.py": {
-  "bare-suppression": 10
- },
  "tests/test_analyze_after_index.py": {
   "bare-suppression": 1
  },
@@ -653,9 +476,6 @@
  "tests/test_bge_large_profile.py": {
   "bare-suppression": 1
  },
- "tests/test_build_aml_atomic_rescue_artifact.py": {
-  "bare-suppression": 4
- },
  "tests/test_build_progress.py": {
   "bare-suppression": 1
  },
@@ -678,7 +498,7 @@
   "bare-suppression": 1
  },
  "tests/test_cca_pr699_690_deferred.py": {
-  "bare-suppression": 6
+  "bare-suppression": 2
  },
  "tests/test_cca_storage_core_deferred.py": {
   "bare-suppression": 3

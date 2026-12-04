@@ -47,7 +47,6 @@ SOURCE = "docs/feature_map.toml"
 OUTPUT = "docs/FEATURE_MAP.md"
 PACKAGES = (
     "recall", "recall_mcp", "recall_agent", "recall_hooks", "recall_interop", "recall_consistency",
-    "recall_aml",
 )
 CLAIMS = ("modules", "tests", "docs")
 KEYS = ("scripts", "cli", "mcp", *CLAIMS, "change", "exemplar")
