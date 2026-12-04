@@ -2645,6 +2645,17 @@ expect = "did-not-raise"
 recorded = "2026-12-04"
 
 [[proof]]
+id = "release-uncommitted-fragment-folded"
+label = "an untracked or edited changelog fragment is folded and deleted under --allow-dirty, where git cannot restore it"
+target = "scripts/release.py"
+symbol = "check_preconditions"
+find = "    if fragments and unsaved:\n"
+replace = "    if False:\n"
+tests = ["tests/test_release_script.py::test_a_fragment_git_cannot_restore_refuses_the_release_even_when_dirty"]
+expect = "did-not-raise"
+recorded = "2026-12-04"
+
+[[proof]]
 id = "repair-rule-abstains-on-current-conflict"
 label = "the selector chooses a rule even though another current rule disagrees"
 target = "recall_mcp/repair_rules.py"

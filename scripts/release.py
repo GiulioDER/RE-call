@@ -10,7 +10,8 @@ pinned to a version that either does not exist on PyPI or is a different recall 
 building the generations.
 
 **What it deliberately does NOT do.** It never commits, never tags, never pushes and never
-publishes. It edits tracked files and prints the remaining commands.
+publishes. It edits tracked files, folds the committed fragments in `changelog.d/` into
+CHANGELOG.md and deletes them, and prints the remaining commands.
 
 Three reasons, and the first is the one that matters:
 
@@ -21,7 +22,7 @@ Three reasons, and the first is the one that matters:
    two commands by construction, and a script that tried to do it in one would be fighting a guard
    that is right.
 3. Everything this script does IS reversible, with `git checkout -- .`, precisely because it stops
-   where it does.
+   where it does, and because it refuses to delete a fragment git does not hold as committed.
 
 **The version sites are defined here and imported by the test that guards them**
 (`tests/test_version_is_single_sourced.py`). One definition, because two lists of the same seven
@@ -181,6 +182,15 @@ def check_preconditions(version: str, *, allow_dirty: bool) -> list[str]:
            for line in changelog_fragments.problems(path.name, path.read_text(encoding="utf-8"))]
     if bad:
         raise Refusal("changelog fragments that cannot be folded: " + "; ".join(bad))
+    # --apply deletes the fragments it folds, and `git checkout -- .` restores only what git holds,
+    # so a fragment that is untracked, ignored or edited is refused even under --allow-dirty.
+    unsaved = _git("status", "--porcelain", "--ignored", "--untracked-files=all", "--",
+                   changelog_fragments.FOLDER)
+    if fragments and unsaved:
+        raise Refusal(
+            f"changelog.d/ holds changes git has not committed ({unsaved.replace(chr(10), '; ')}). "
+            "--apply deletes the fragments it folds, so commit them first."
+        )
     if fragments and _changelog_section(version):
         raise Refusal(
             f"CHANGELOG.md already has a `## [{version}]` section and changelog.d/ holds "

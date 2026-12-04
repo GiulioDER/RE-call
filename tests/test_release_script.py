@@ -229,6 +229,25 @@ def _fragments(sandbox: pathlib.Path, **entries: str) -> None:
         encoding="utf-8",
         newline="\n",
     )
+    subprocess.run(["git", "add", "changelog.d"], cwd=sandbox, check=True, capture_output=True)
+    subprocess.run(
+        ["git", "-c", "user.email=t@t", "-c", "user.name=t", "-c", "commit.gpgsign=false",
+         "commit", "-q", "-m", "fragments"],
+        cwd=sandbox, check=True, capture_output=True,
+    )
+
+
+def test_a_fragment_git_cannot_restore_refuses_the_release_even_when_dirty(sandbox) -> None:
+    """red_proofs.toml#release-uncommitted-fragment-folded"""
+    _fragments(sandbox, a_added_md="* a added\n")
+    (sandbox / "changelog.d" / "b.fixed.md").write_text("* b fixed\n", encoding="utf-8", newline="\n")
+    with pytest.raises(release.Refusal, match="b.fixed.md"):
+        release.check_preconditions("999.0.0", allow_dirty=True)
+
+    (sandbox / "changelog.d" / "b.fixed.md").unlink()
+    (sandbox / "changelog.d" / "a.added.md").write_text("* a added, edited\n", encoding="utf-8", newline="\n")
+    with pytest.raises(release.Refusal, match="a.added.md"):
+        release.check_preconditions("999.0.0", allow_dirty=True)
 
 
 def test_apply_folds_the_fragments_into_the_version_section(sandbox) -> None:

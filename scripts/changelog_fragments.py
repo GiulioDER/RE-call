@@ -53,13 +53,20 @@ def problems(name: str, text: str) -> list[str]:
     return []
 
 
-def unreleased_body(changelog: str) -> str | None:
-    """The text between `## [Unreleased]` and the next `## [` heading, stripped; None if absent."""
+def _unreleased_span(changelog: str) -> tuple[int, int] | None:
+    """Where the `## [Unreleased]` body starts, and where the next `## [` heading's line begins."""
     start = changelog.find(UNRELEASED)
     if start == -1:
         return None
-    end = changelog.find("\n## [", start + len(UNRELEASED))
-    return changelog[start + len(UNRELEASED) : end if end != -1 else len(changelog)].strip()
+    body = start + len(UNRELEASED)
+    end = changelog.find("\n## [", body)
+    return body, end + 1 if end != -1 else len(changelog)
+
+
+def unreleased_body(changelog: str) -> str | None:
+    """The text between `## [Unreleased]` and the next `## [` heading, stripped; None if absent."""
+    span = _unreleased_span(changelog)
+    return None if span is None else changelog[span[0] : span[1]].strip()
 
 
 def section(root: Path, heading: str) -> str:
@@ -85,11 +92,10 @@ def fold(root: Path, heading: str) -> list[str]:
     """
     changelog = root / "CHANGELOG.md"
     text = changelog.read_text(encoding="utf-8")
-    start = text.find(UNRELEASED)
-    if start == -1:
+    span = _unreleased_span(text)
+    if span is None:
         raise ValueError(f"CHANGELOG.md has no '{UNRELEASED}' heading to put the release under")
-    end = text.find("\n## [", start + len(UNRELEASED))
-    cut = end + 1 if end != -1 else len(text)
+    cut = span[1]
     built = section(root, heading)
     updated = text[:cut].rstrip("\n") + "\n\n" + built + ("\n" + text[cut:] if cut < len(text) else "")
     changelog.write_text(updated, encoding="utf-8", newline="\n")
