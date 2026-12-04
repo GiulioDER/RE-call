@@ -828,7 +828,7 @@ def _propose(store: LiteStore, report: RefreshReport, added: set[str], root: Pat
         return
     try:
         report._proposals.extend(propose(store, root, added))
-    except Exception as exc:  # BROAD-CATCH: optional proposals cannot undo committed indexing
+    except Exception as exc:  # BROAD-CATCH: fail-open  # optional proposals cannot undo committed indexing
         _log.warning("supersession proposals for %s failed: %s", store.path, exc)
         report.proposal_error = type(exc).__name__
 
