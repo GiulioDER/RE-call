@@ -9,7 +9,7 @@ design violation.
 
 Packages: `recall`, `recall_mcp`, `recall_agent`, `recall_hooks`, `recall_interop`, `recall_consistency`
 Modules: 410
-Cross package edges: 516
+Cross package edges: 517
 
 ## Highest fan in modules
 
@@ -209,6 +209,7 @@ They are observations, not automatic failures.
 | `recall_mcp.factories` | `recall.observability` |
 | `recall_mcp.factories` | `recall.profiles` |
 | `recall_mcp.factories` | `recall.rerank` |
+| `recall_mcp.federation_adapter` | `recall.delivery` |
 | `recall_mcp.federation_adapter` | `recall.embeddings` |
 | `recall_mcp.federation_adapter` | `recall.federation` |
 | `recall_mcp.federation_adapter` | `recall.images` |
@@ -993,7 +994,7 @@ They are observations, not automatic failures.
 | `recall_mcp.desktop_ingest` | 16 | 197 |
 | `recall_mcp.evidence_cards` | 5 | 178 |
 | `recall_mcp.factories` | 6 | 21 |
-| `recall_mcp.federation_adapter` | 12 | 201 |
+| `recall_mcp.federation_adapter` | 13 | 201 |
 | `recall_mcp.generation_admin` | 8 | 198 |
 | `recall_mcp.graph_expansion` | 12 | 191 |
 | `recall_mcp.graph_first_api` | 15 | 202 |

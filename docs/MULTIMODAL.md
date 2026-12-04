@@ -105,37 +105,41 @@ Automatic federation needs a separately provisioned, certified image generation.
 
 ## The delivery record
 
-Every search answer logs one structured INFO record, `Search delivery`, from the
-`recall.delivery` logger, with the record under the log record's `delivery` attribute. MCP
-`recall_search` writes it as `mcp_search`, `recall_evidence` as `mcp_evidence`, and the CLI's
-`recall search` listing as `cli_search`. It tells three cases apart: an id absent from
-`candidate_ids` was never retrieved; an id in `dropped` was retrieved and left out, with the
-reason; an id in `delivered` went out, and its `mode` says how: `image` (the original's
-reference and its text), `caption` (an image memory's text alone) or `text` (any other row).
+Set `RECALL_LOG_FORMAT=json` and keep INFO logging enabled to read the `delivery` object on
+stderr. The default text format prints the `Search delivery` message. MCP `recall_search`
+records `mcp_search`, `recall_evidence` records `mcp_evidence`, and the CLI's `recall search`
+listing records `cli_search`.
+
+Each record gives the observed candidate pool, the returned items and the reasons that items or
+originals stayed back. Compare `candidate_count` with the length of `candidate_ids` to detect
+truncation. Absence from the list can also mean a stage outside the recorder removed the item.
 
 | Field | Holds |
 |---|---|
 | `surface` | `mcp_search`, `mcp_evidence` or `cli_search` |
-| `query_sha256` | the SHA256 of the query, never the query |
-| `tenant` | the tenant the result came from |
-| `candidate_count`, `candidate_ids` | every verdicted hit, then the ids the retriever ranked below k, each with its confidence (none for a cut id); at most 200 ids listed |
-| `delivered` | `id`, `rank`, `score`, `mode` and `media_ids` (the original's content digest) of each item returned, in order |
-| `dropped` | `id` and `reason` of each candidate not returned, at most 200 |
-| `abstained`, `trust_verdict` | the result's abstention and trust state |
+| `query_sha256` | SHA256 of the UTF-8 encoded query |
+| `tenant` | the primary tenant |
+| `candidate_count`, `candidate_ids` | total observed candidates and the first 200, with tenant, id digest and confidence when available |
+| `delivered` | tenant, id digest, rank, score, mode and original content digests for each returned item, including related items |
+| `dropped` | tenant, id digest and reason for each omitted item or withheld original, up to 200 rows |
+| `abstained`, `trust_verdict` | the surface's abstention decision and trust state |
 
-A reason is one of `rank_cut` (ranked below k by the retriever), `abstained`,
-`verdict:<verdict>` (demoted by the trust gate), `answer_slot_gap`, `answer_slots`,
-`beam_selection`, `document_mode`, `max_items` or `token_budget` (left out of an evidence bundle
-by that step), `packing` or `query_aware_selection` (left out by the compact or query aware
-evidence builder), or `not_selected` and `not_delivered` for anything else. An image delivered as
-its caption is also listed in `dropped`, with the reason its original stayed back:
-`media_budget`, `media_denied` or `media_invalid`.
+The mode is `image` for the original's reference with its text, `caption` for an image
+memory's text alone, or `text` for another row. MCP search can report a withheld original
+as `media_budget`, `media_denied` or `media_invalid`. MCP evidence and the CLI listing
+serve captions directly.
 
-The record holds ids, scores, reasons, content digests and the query's hash, never a passage, a
-caption, OCR text or image bytes. Reasons decided before retrieval (a source the security policy
-filters out never becomes a candidate) or after it on other paths (the depth cut, a non finite
-score, the answerability judge's verdict) are not recorded, and `recall search --sqlite-snapshot`
-writes no record.
+`rank_cut` marks a retriever's cut below k. `federation_cut` marks a candidate left out by
+the federated result limit or merge. Active federation records candidates from accepted
+legs. Shadow federation records the primary path. Other reasons include `abstained`,
+`verdict:<verdict>`, an evidence bundle stage (`answer_slot_gap`, `answer_slots`,
+`beam_selection`, `document_mode`, `max_items` or `token_budget`), a packing stage
+(`packing` or `query_aware_selection`), and the fallbacks `not_selected` and `not_delivered`.
+
+To correlate a log entry with a chunk, use its tenant and the SHA256 of the UTF-8 encoded
+chunk ID. The payload omits raw chunk IDs, query text, passages, captions, OCR text and image
+bytes. Source policy filtering, the pre-trust depth cut and nonfinite scores fall outside
+the observed stages. `recall search --sqlite-snapshot` writes no delivery record.
 
 ## Activation
 

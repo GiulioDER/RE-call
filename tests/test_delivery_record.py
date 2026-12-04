@@ -8,23 +8,34 @@ exit runs `recall search` against this checkout's own database. No provider and 
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 from dataclasses import replace
 from pathlib import Path
+from typing import Literal
 
 import pytest
 
 from recall.cli import main
+from recall.delivery import delivered_hit, record_delivery
 from recall.embeddings import HashingEmbedder
 from recall.evidence import AnswerSlot, EvidencePolicy, build_evidence_bundle
+from recall.federation import FederationConfig
 from recall.multimodal import MULTIMODAL_TENANT
+from recall.related import RelatedEvidenceResult
 from recall.retriever import HybridRetriever
 from recall.types import TrustedHit, TrustedResult
-from recall_mcp.retrieval import evidence_memory, search_memory
+from recall_mcp.federation_adapter import prepare_federated_execution
+from recall_mcp.models import SearchResult
+from recall_mcp.retrieval import _Retrieval, evidence_memory, search_memory
 from tests.conftest import TEST_DSN, requires_db
 from tests.fakes import FakeEmbedder, FakeStore
-from tests.test_image_delivery import MIB, _hit, _image_metadata, _result, _retrieval
+from tests.test_image_delivery import MIB, _Registry, _hit, _image_metadata, _image_plan, _result, _retrieval
+
+
+def _id(value: str) -> str:
+    return hashlib.sha256(value.encode("utf-8")).hexdigest()
 
 
 def _excluded(result: TrustedResult, policy: EvidencePolicy) -> list[tuple[str, str]]:
@@ -145,13 +156,13 @@ def test_recall_search_records_each_delivery_mode_and_why_an_original_stayed_bac
     record = _image_search(deliveries, tmp_path)
 
     assert [(d["id"], d["rank"], d["mode"], d["media_ids"]) for d in record["delivered"]] == [
-        ("first-image", 1, "image", ["c" * 64]),
-        ("second-image", 2, "caption", []),
-        ("note", 3, "text", []),
+        (_id("first-image"), 1, "image", ["c" * 64]),
+        (_id("second-image"), 2, "caption", []),
+        (_id("note"), 3, "text", []),
     ]
     assert record["dropped"] == [
-        {"id": "below-k", "reason": "rank_cut"},
-        {"id": "second-image", "reason": "media_budget"},
+        {"tenant": MULTIMODAL_TENANT, "id": _id("below-k"), "reason": "rank_cut"},
+        {"tenant": MULTIMODAL_TENANT, "id": _id("second-image"), "reason": "media_budget"},
     ]
     assert (record["candidate_count"], record["tenant"], record["abstained"]) == (4, MULTIMODAL_TENANT, False)
 
@@ -177,10 +188,10 @@ def test_recall_evidence_records_the_reason_the_bundle_left_out_each_hit(deliver
     )
     record = _delivery(deliveries, "mcp_evidence")
 
-    assert [(d["id"], d["mode"]) for d in record["delivered"]] == [("image", "caption")]
+    assert [(d["id"], d["mode"]) for d in record["delivered"]] == [(_id("image"), "caption")]
     assert record["dropped"] == [
-        {"id": "note", "reason": "max_items"},
-        {"id": "old", "reason": "verdict:low_confidence"},
+        {"tenant": "memory", "id": _id("note"), "reason": "max_items"},
+        {"tenant": "memory", "id": _id("old"), "reason": "verdict:low_confidence"},
     ]
 
 
@@ -216,3 +227,149 @@ def test_the_retriever_records_the_ids_it_ranked_below_k(fused: bool) -> None:
     kept = {hit.chunk.id for hit in result.hits}
     assert len(kept) == 1
     assert sorted(result.diagnostics.rank_cut_ids) == sorted({"a", "b", "c"} - kept)
+
+
+@pytest.mark.parametrize("surface", ["mcp_search", "mcp_evidence"])
+def test_delivery_includes_separately_returned_related_captions(surface, monkeypatch, deliveries) -> None:
+    """Red proof: red_proofs.toml#delivery-related-items-missing, red_proofs.toml#delivery-related-search-items-missing."""
+    seed = _hit("seed", "the approved plan")
+    related = _hit("related", "a plan sketch", _image_metadata("file:///objects", "a" * 64))
+    monkeypatch.setattr(
+        "recall_mcp.retrieval.trusted_related",
+        lambda *_a, **_kw: RelatedEvidenceResult("seed", "source", (related,), 0, "memory-generation"),
+    )
+    kwargs = {
+        "env": {"RECALL_MULTIMODAL_OBJECT_ROOT": "file:///objects"},
+        "include_related": True,
+        "retrieve": lambda *_a, **_kw: _retrieval(_result("memory", [seed])),
+    }
+    args = ("store:memory", HashingEmbedder(dim=64), "q")
+    if surface == "mcp_evidence":
+        response = evidence_memory(*args, max_items=1, **kwargs)
+        assert [item.chunk_id for item in response.items] == ["seed"]
+    else:
+        response = search_memory(*args, **kwargs)
+    assert [item.chunk_id for item in response.related_items] == ["related"]
+
+    record = _delivery(deliveries, surface)
+    assert record["candidate_count"] == 2
+    assert [(row["mode"], row["score"]) for row in record["delivered"]] == [("text", 0.9), ("caption", 0.9)]
+    expected_drops = ["media_denied"] if surface == "mcp_search" else []
+    assert [row["reason"] for row in record["dropped"]] == expected_drops
+
+
+def test_delivery_uses_the_evidence_response_abstention(deliveries) -> None:
+    """Red proof: red_proofs.toml#delivery-evidence-abstention-from-retrieval."""
+    result = replace(
+        _result("memory", [_demoted(_hit("note", "an unverified fact"), "unverified")]),
+        calibration_status="missing", trust_state="degraded",
+    )
+    assert not result.abstained
+    response = evidence_memory(
+        "store:memory", HashingEmbedder(dim=64), "q", env={},
+        retrieve=lambda *_a, **_kw: _retrieval(result),
+    )
+
+    assert response.decision == "abstain"
+    record = _delivery(deliveries, "mcp_evidence")
+    assert record["abstained"] is True
+    assert record["trust_verdict"] == response.trust_state
+
+
+def test_delivery_hashes_each_custom_chunk_identifier(deliveries) -> None:
+    """Red proof: red_proofs.toml#delivery-raw-custom-identifier."""
+    kept = _hit("custom identifier for the sent row", "approved note")
+    omitted = _hit("custom identifier for the omitted row", "unused note")
+    cut = "custom identifier for the rank cut"
+    record_delivery(
+        surface="test", query="q", tenant="memory", candidates=[kept, omitted], rank_cut=[cut],
+        delivered=[delivered_hit(kept)], reasons={}, otherwise="not_selected",
+        abstained=False, trust_state="trusted",
+    )
+
+    record = _delivery(deliveries, "test")
+    expected = {_id(value) for value in (kept.chunk.id, omitted.chunk.id, cut)}
+    assert {row["id"] for row in record["candidate_ids"]} == expected
+    assert [row["id"] for row in record["delivered"]] == [_id(kept.chunk.id)]
+    assert {row["id"] for row in record["dropped"]} == expected - {_id(kept.chunk.id)}
+
+
+def test_delivered_caption_ignores_bundle_selection_exclusions(deliveries) -> None:
+    """Red proof: red_proofs.toml#delivery-caption-misuses-exclusion."""
+    hit = _hit("caption", "a sketch", _image_metadata("file:///objects", "b" * 64))
+    record_delivery(
+        surface="test", query="q", tenant="memory", candidates=[hit], rank_cut=(),
+        delivered=[delivered_hit(hit)], reasons={hit.chunk.id: "max_items"}, otherwise="not_selected",
+        abstained=False, trust_state="trusted",
+    )
+
+    assert _delivery(deliveries, "test")["dropped"] == []
+
+
+def _federated_search(
+    by_tenant: dict[str, list[TrustedHit]], tmp_path: Path, *, mode: Literal["active", "shadow"] = "active",
+) -> SearchResult:
+    plan = _image_plan()
+    primary, rescue = plan.selected_legs
+    plan = replace(plan, selected_legs=(primary, replace(rescue, limit=2)))
+    env = {"RECALL_MULTIMODAL_OBJECT_ROOT": tmp_path.as_uri()}
+
+    def retrieve(store: object, _embedder: object, _query: str, *_args: object, **_kwargs: object) -> _Retrieval:
+        tenant = str(store).split(":", 1)[1]
+        result = _result(tenant, by_tenant[tenant])
+        rank_cut_ids = ("secondary rank cut",) if tenant == MULTIMODAL_TENANT else ()
+        return _retrieval(replace(result, diagnostics=replace(result.diagnostics, rank_cut_ids=rank_cut_ids)))
+
+    execution = prepare_federated_execution(
+        plan,
+        config=FederationConfig(mode=mode, max_legs=2, result_k=2, primary_prefix=1, rescue_slots=1),
+        registry=_Registry(),  # type: ignore[arg-type]  # the adapter reads only _get_federation_store
+        current_store="store:memory", current_embedder=HashingEmbedder(dim=64), env=env,
+        retrieve_trusted_fn=retrieve,
+    )
+    return search_memory(
+        execution.store, execution.embedder, "q", k=2, env=env,
+        retrieve=execution.retrieve_trusted, media_tenants=execution.tenants,
+    )
+
+
+def test_delivery_records_federation_and_retriever_cuts(deliveries, tmp_path) -> None:
+    """Red proof: red_proofs.toml#delivery-federation-cuts-lost."""
+    root = tmp_path.as_uri()
+    by_tenant = {
+        "memory": [_hit("primary", "the approved plan")],
+        MULTIMODAL_TENANT: [
+            _hit("served", "the chosen sketch", _image_metadata(root, "b" * 64)),
+            _hit("omitted", "another sketch", _image_metadata(root, "c" * 64)),
+        ],
+    }
+    response = _federated_search(by_tenant, tmp_path)
+    assert [item.chunk_id for item in response.hits] == ["primary", "served"]
+    record = _delivery(deliveries, "mcp_search")
+    assert [(row["tenant"], row["reason"]) for row in record["dropped"]] == [
+        (MULTIMODAL_TENANT, "federation_cut"),
+        (MULTIMODAL_TENANT, "rank_cut"),
+    ]
+    assert record["candidate_count"] == 4
+
+    deliveries.clear()
+    response = _federated_search(by_tenant, tmp_path, mode="shadow")
+    assert [item.chunk_id for item in response.hits] == ["primary"]
+    record = _delivery(deliveries, "mcp_search")
+    assert record["candidate_count"] == 1
+    assert record["dropped"] == []
+
+
+def test_delivery_keeps_same_chunk_ids_from_distinct_tenants(deliveries, tmp_path) -> None:
+    """Red proof: red_proofs.toml#delivery-federation-identity-collapsed."""
+    image = _hit("shared", "an independent sketch", _image_metadata(tmp_path.as_uri(), "d" * 64))
+    response = _federated_search({
+        "memory": [replace(_hit("shared", "the approved plan"), confidence=0.8)],
+        MULTIMODAL_TENANT: [image],
+    }, tmp_path)
+    assert [item.chunk_id for item in response.hits] == ["shared", "shared"]
+
+    record = _delivery(deliveries, "mcp_search")
+    assert [row["score"] for row in record["delivered"]] == [0.8, 0.9]
+    assert [row["tenant"] for row in record["delivered"]] == ["memory", MULTIMODAL_TENANT]
+    assert record["candidate_count"] == 3

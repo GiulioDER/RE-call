@@ -24,7 +24,7 @@ from recall.profiles import QUALITY_PROFILE, RetrievalAdmission, RetrievalOverlo
 from recall.query_class import RoutingDecision, configured_routing_mode, route_query
 from recall.explanations import RetrievalExplanation, memory_audit
 from recall.frontmatter import INDEXED_VIA_KEY
-from recall.delivery import Delivered, delivered_hit, record_delivery
+from recall.delivery import DeliveryKey, Delivered, FederatedDelivery, delivered_hit, record_delivery
 from recall.images import image_ref
 from recall.multimodal import (
     MediaAccessDenied,
@@ -187,6 +187,7 @@ class _Retrieval:
     native_jira_items: tuple[TrustedHit, ...] = ()
     #: Milliseconds the answerability judge took in `admit` or `gate` mode, None when it did not run.
     admit_judge_ms: float | None = None
+    federation_delivery: FederatedDelivery | None = None
 
 
 class _ServedDepthLedger(DecisionLedger):
@@ -559,17 +560,18 @@ class _ImageDelivery:
         self._principal = principal
         self._object_root = object_root
         self._used_bytes = 0
-        self.withheld: dict[str, str] = {}
+        self.withheld: dict[DeliveryKey, str] = {}
 
-    def reference(self, hit: TrustedHit) -> ImageReference | None:
+    def reference(self, hit: TrustedHit, tenant: str | None) -> ImageReference | None:
         if self._object_root is None:
             return None
+        key = (tenant, hit.chunk.id)
         try:
             media = image_ref(hit.chunk.metadata)
             if media is None:
                 return None
             if media.tenant_id not in self._tenants:
-                self.withheld[hit.chunk.id] = "media_denied"
+                self.withheld[key] = "media_denied"
                 return None
             project_media_evidence(
                 media,
@@ -585,7 +587,7 @@ class _ImageDelivery:
                 reason = "media_budget"
             else:
                 reason = "media_invalid"
-            self.withheld[hit.chunk.id] = reason
+            self.withheld[key] = reason
             return None
         self._used_bytes += media.byte_size
         return ImageReference(
@@ -1140,22 +1142,27 @@ def search_memory(
         principal,
         media_env.get("RECALL_MULTIMODAL_OBJECT_ROOT", "").strip() or None,
     )
+    federation = retrieval.federation_delivery
+    hit_tenants = federation.hit_tenants if federation else (result.tenant_id,) * len(result.hits)
+    ranked_hits = list(zip(result.hits, hit_tenants, strict=True))
+    related_hits = [(hit, result.tenant_id) for hit in run.related_hits]
     hits = [
-        _search_hit_model(hit, include_scores=True, image=images.reference(hit))
-        for hit in result.hits
+        _search_hit_model(hit, include_scores=True, image=images.reference(hit, tenant))
+        for hit, tenant in ranked_hits
     ]
     related_items = [
-        _search_hit_model(hit, include_scores=False, image=images.reference(hit))
-        for hit in run.related_hits
+        _search_hit_model(hit, include_scores=False, image=images.reference(hit, tenant))
+        for hit, tenant in related_hits
     ]
     record_delivery(
         surface="mcp_search", query=query, tenant=result.tenant_id,
-        candidates=result.hits, rank_cut=result.diagnostics.rank_cut_ids,
+        candidates=(), rank_cut=() if federation else result.diagnostics.rank_cut_ids,
+        omitted=federation.omitted if federation else (),
         delivered=[
-            delivered_hit(hit, model.image.content_digest if model.image is not None else None)
-            for hit, model in zip([*result.hits, *run.related_hits], [*hits, *related_items], strict=True)
+            delivered_hit(hit, model.image.content_digest if model.image is not None else None, tenant=tenant)
+            for (hit, tenant), model in zip([*ranked_hits, *related_hits], [*hits, *related_items], strict=True)
         ],
-        reasons=images.withheld, otherwise="not_delivered",
+        reasons={}, withheld_media=images.withheld, otherwise="not_delivered",
         abstained=result.abstained, trust_state=result.trust_state,
     )
     advice = _search_advice(result, hits, reasoning_available) + ELIGIBILITY_NOTE
@@ -1343,12 +1350,17 @@ def evidence_memory(
     judge_ms = None if judge is None else (time.perf_counter() - judge_started) * 1000.0
     register_evidence_cards(bundle.cards, store=store)
     by_id = {hit.chunk.id: hit for hit in result.hits}
+    related_hits = run.related_hits
     record_delivery(
         surface="mcp_evidence", query=query, tenant=ranked_result.tenant_id,
         candidates=result.hits, rank_cut=ranked_result.diagnostics.rank_cut_ids,
         delivered=[
-            delivered_hit(by_id[item.chunk_id]) if item.chunk_id in by_id else Delivered(item.chunk_id, "text")
-            for item in bundle.items
+            *(
+                delivered_hit(by_id[item.chunk_id])
+                if item.chunk_id in by_id else Delivered(item.chunk_id, "text", score=item.confidence)
+                for item in bundle.items
+            ),
+            *(delivered_hit(hit) for hit in related_hits),
         ],
         reasons={exclusion.chunk_id: exclusion.reason for exclusion in bundle.excluded},
         otherwise=(
@@ -1356,7 +1368,7 @@ def evidence_memory(
             else "query_aware_selection" if query_aware
             else "not_selected"
         ),
-        abstained=ranked_result.abstained, trust_state=bundle.trust_state,
+        abstained=bundle.decision == "abstain", trust_state=bundle.trust_state,
     )
     system, user = render_evidence_prompt(bundle)
     items = [_evidence_item_model(item, related_ids) for item in bundle.items]
@@ -1427,7 +1439,7 @@ def evidence_memory(
         latency_budget_ms=retrieval.profile.enforced_budget_ms,
         budget_exceeded=budget_exceeded,
         explanation=explanation,
-        related_items=[_trusted_evidence_item_model(hit) for hit in run.related_hits],
+        related_items=[_trusted_evidence_item_model(hit) for hit in related_hits],
         related_diagnostics=related_diagnostics,
     )
 

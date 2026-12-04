@@ -1,14 +1,8 @@
-"""One record per search response: what retrieval found, what went out, and why the rest did not.
+"""One record per search response with the candidates observed and the items returned.
 
-Each surface that answers a search calls `record_delivery` once, as it returns: MCP `recall_search`
-and `recall_evidence`, and the CLI's `recall search`. The record tells three cases apart. An id
-missing from `candidate_ids` was never retrieved; an id in `dropped` was retrieved and left out,
-with the reason; an id in `delivered` went out, and its `mode` says whether the original image or
-only text did. What a reader then did with it is outside RE-call's view.
-
-The record holds ids, scores, reasons, content digests and a SHA256 of the query, never the
-query, a passage, a caption, OCR text or image bytes, because all of those come from private
-corpora. It is logged as one structured INFO record by this module's logger.
+MCP search, MCP evidence and the CLI listing call the recorder at their exits. The record
+describes the stages those surfaces observe. Candidate and drop listings are capped.
+IDs are hashed before logging because custom IDs may contain private corpus data.
 """
 
 from __future__ import annotations
@@ -28,6 +22,7 @@ _log = logging.getLogger(__name__)
 MAX_RECORDED_IDS = 200
 
 DeliveryMode = Literal["image", "caption", "text"]
+DeliveryKey = tuple[str | None, str]
 
 
 @dataclass(frozen=True)
@@ -37,15 +32,41 @@ class Delivered:
     chunk_id: str
     mode: DeliveryMode
     media_ids: tuple[str, ...] = ()
+    tenant: str | None = None
+    score: float | None = None
 
 
-def delivered_hit(hit: TrustedHit, original_digest: str | None = None) -> Delivered:
+@dataclass(frozen=True)
+class DeliveryOmission:
+    """A candidate omitted before the federated result reached the response builder."""
+
+    tenant: str
+    chunk_id: str
+    reason: str
+    score: float | None = None
+
+
+@dataclass(frozen=True)
+class FederatedDelivery:
+    """The tenants of the ranked hits in order, and candidates removed before assembly."""
+
+    hit_tenants: tuple[str, ...]
+    omitted: tuple[DeliveryOmission, ...]
+
+
+def delivered_hit(
+    hit: TrustedHit, original_digest: str | None = None, *, tenant: str | None = None,
+) -> Delivered:
     """An image memory with its original is `image`; without it, its `caption`; any other row, `text`."""
     if original_digest is not None:
-        return Delivered(hit.chunk.id, "image", (original_digest,))
-    if hit.chunk.metadata.get("record_type") == IMAGE_RECORD_TYPE:
-        return Delivered(hit.chunk.id, "caption")
-    return Delivered(hit.chunk.id, "text")
+        return Delivered(hit.chunk.id, "image", (original_digest,), tenant, hit.confidence)
+    mode = "caption" if hit.chunk.metadata.get("record_type") == IMAGE_RECORD_TYPE else "text"
+    return Delivered(hit.chunk.id, mode, tenant=tenant, score=hit.confidence)
+
+
+def _log_identity(key: DeliveryKey) -> dict[str, str | None]:
+    tenant, chunk_id = key
+    return {"tenant": tenant, "id": hashlib.sha256(chunk_id.encode("utf-8")).hexdigest()}
 
 
 def record_delivery(
@@ -60,48 +81,62 @@ def record_delivery(
     otherwise: str,
     abstained: bool,
     trust_state: str,
+    omitted: Sequence[DeliveryOmission] = (),
+    withheld_media: Mapping[DeliveryKey, str] | None = None,
 ) -> dict[str, object]:
-    """Log what this response delivered, and return the record.
+    """Log the observed candidates and what the response returned.
 
-    ``candidates`` are the verdicted hits the surface was given, and ``rank_cut`` the ids the
-    retriever ranked below them. Every candidate that was not delivered is dropped with its
-    ``reasons`` entry, a cut id with `rank_cut`, and any other with ``otherwise``. An image
-    delivered as its caption is also listed in ``dropped``, with the reason in ``reasons`` its
-    original was withheld (`media_budget`, `media_denied` or `media_invalid`).
+    ``candidates`` and ``rank_cut`` belong to the response's primary tenant. Delivered items and
+    upstream omissions can carry their own tenant. ``reasons`` describes whole items left out
+    during response assembly. ``withheld_media`` describes originals for captions that went out.
     """
-    scores = {hit.chunk.id: hit.confidence for hit in candidates}
-    sent = {item.chunk_id for item in delivered}
-    cut = [chunk_id for chunk_id in dict.fromkeys(rank_cut) if chunk_id not in scores and chunk_id not in sent]
-    ranked = [*scores, *cut]
+    scores: dict[DeliveryKey, float | None] = {
+        (tenant, hit.chunk.id): hit.confidence for hit in candidates
+    }
+    sent = {(item.tenant or tenant, item.chunk_id) for item in delivered}
+    for item in delivered:
+        scores.setdefault((item.tenant or tenant, item.chunk_id), item.score)
+    upstream_reasons = {(item.tenant, item.chunk_id): item.reason for item in omitted}
+    for item in omitted:
+        scores.setdefault((item.tenant, item.chunk_id), item.score)
+    for chunk_id in rank_cut:
+        key = (tenant, chunk_id)
+        if key not in scores:
+            scores[key] = None
+            upstream_reasons[key] = "rank_cut"
+
     dropped = [
-        {"id": chunk_id, "reason": reasons.get(chunk_id) or ("rank_cut" if chunk_id in cut else otherwise)}
-        for chunk_id in ranked
-        if chunk_id not in sent
+        (key, upstream_reasons.get(key) or reasons.get(key[1]) or otherwise)
+        for key in scores
+        if key not in sent
     ]
+    media = withheld_media or {}
     dropped += [
-        {"id": item.chunk_id, "reason": reasons[item.chunk_id]}
+        (key, media[key])
         for item in delivered
-        if item.mode == "caption" and item.chunk_id in reasons
+        if item.mode == "caption" and (key := (item.tenant or tenant, item.chunk_id)) in media
     ]
     record: dict[str, object] = {
         "surface": surface,
         "query_sha256": hashlib.sha256(query.encode("utf-8")).hexdigest(),
         "tenant": tenant,
-        "candidate_count": len(ranked),
+        "candidate_count": len(scores),
         "candidate_ids": [
-            {"id": chunk_id, "score": scores.get(chunk_id)} for chunk_id in ranked[:MAX_RECORDED_IDS]
+            {**_log_identity(key), "score": scores[key]} for key in list(scores)[:MAX_RECORDED_IDS]
         ],
         "delivered": [
             {
-                "id": item.chunk_id,
+                **_log_identity((item.tenant or tenant, item.chunk_id)),
                 "rank": rank,
-                "score": scores.get(item.chunk_id),
+                "score": item.score if item.score is not None else scores[(item.tenant or tenant, item.chunk_id)],
                 "mode": item.mode,
                 "media_ids": list(item.media_ids),
             }
             for rank, item in enumerate(delivered, start=1)
         ],
-        "dropped": dropped[:MAX_RECORDED_IDS],
+        "dropped": [
+            {**_log_identity(key), "reason": reason} for key, reason in dropped[:MAX_RECORDED_IDS]
+        ],
         "abstained": abstained,
         "trust_verdict": trust_state,
     }

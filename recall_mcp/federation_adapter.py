@@ -16,6 +16,7 @@ from recall.federation import (
     FederationResult,
     federate,
 )
+from recall.delivery import DeliveryOmission, FederatedDelivery
 from recall.images import ImageQueryEmbedder
 from recall.multimodal import MultimodalQuery, VoyageMultimodalEmbedder
 from recall.retrieval_plan import (
@@ -121,6 +122,31 @@ def _asking_with(
 def _check_optional_budget(deadline: float | None) -> None:
     if deadline is not None and perf_counter() >= deadline:
         raise TimeoutError("the optional image leg exhausted its latency budget during setup")
+
+
+def _federated_delivery(
+    result: FederationResult, retrievals: Mapping[str, _Retrieval], primary_tenant: str, limit: int,
+) -> FederatedDelivery:
+    if result.active:
+        served = result.served[:limit]
+        hit_tenants = tuple(candidate.tenant_id for candidate in served)
+        sent = {(candidate.tenant_id, candidate.hit.chunk.id) for candidate in served}
+        tenants = [leg.tenant_id for leg in result.diagnostics.legs if leg.accepted]
+    else:
+        hits = retrievals[primary_tenant].result.hits[:limit]
+        hit_tenants = (primary_tenant,) * len(hits)
+        sent = {(primary_tenant, hit.chunk.id) for hit in hits}
+        tenants = [primary_tenant]
+
+    omitted: list[DeliveryOmission] = []
+    for tenant in tenants:
+        leg = retrievals[tenant].result
+        for hit in leg.hits:
+            if (tenant, hit.chunk.id) not in sent:
+                reason = f"verdict:{hit.verdict}" if result.active and hit.verdict != "ok" else "federation_cut"
+                omitted.append(DeliveryOmission(tenant, hit.chunk.id, reason, hit.confidence))
+        omitted.extend(DeliveryOmission(tenant, chunk_id, "rank_cut") for chunk_id in leg.diagnostics.rank_cut_ids)
+    return FederatedDelivery(hit_tenants, tuple(omitted))
 
 
 def prepare_federated_execution(
@@ -370,6 +396,7 @@ def prepare_federated_execution(
         return replace(
             primary_retrieval,
             result=merged,
+            federation_delivery=_federated_delivery(result, retrievals, primary_tenant, limit),
             related_seed_in_store=not (
                 result.active and candidates and candidates[0].tenant_id != primary_tenant
             ),
