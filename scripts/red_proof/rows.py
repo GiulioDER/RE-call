@@ -146,19 +146,26 @@ def _anchor_problems(row: Row, root: Path) -> list[str]:
     return []
 
 
-def validate(rows: list[Row], root: Path) -> list[str]:
+def order_problems(rows: list[Row]) -> list[str]:
+    """Rows of the ledger file out of id order; a selection of rows to run may be in any order."""
     problems: list[str] = []
-    seen: set[str] = set()
     previous = ""
     for row in rows:
-        if row.id in seen:
-            problems.append(f"{row.id}: duplicate id")
-        seen.add(row.id)
         # Rows sorted by id put each new row at its own place in the file, so two pull requests that
         # add rows rarely touch the same lines; appended rows all collided at the end.
         if row.id < previous:
             problems.append(f"{row.id}: out of id order, after {previous}; move the row to its sorted place")
         previous = max(previous, row.id)
+    return problems
+
+
+def validate(rows: list[Row], root: Path) -> list[str]:
+    problems: list[str] = []
+    seen: set[str] = set()
+    for row in rows:
+        if row.id in seen:
+            problems.append(f"{row.id}: duplicate id")
+        seen.add(row.id)
         if not KEBAB.match(row.id):
             problems.append(f"{row.id}: id is not kebab case")
         if row.replace == row.find:

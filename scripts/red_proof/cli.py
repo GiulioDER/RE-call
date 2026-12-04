@@ -21,7 +21,7 @@ from pathlib import Path
 from scripts.red_proof.base import recheck_on_base
 from scripts.red_proof.classify import MESSAGE_PREFIXES, RESULT_TAGS, Status
 from scripts.red_proof.prose import BASELINE, check_ratchet, prose_counts, update_baseline, write_baseline
-from scripts.red_proof.rows import LedgerError, Row, load_ledger, validate
+from scripts.red_proof.rows import LedgerError, Row, load_ledger, order_problems, validate
 from scripts.red_proof.run import (
     CHILD_ENV, OUTPUT_TAIL_CHARS, RestoreError, RowResult, mutated, run_nodes, run_rows,
 )
@@ -62,7 +62,7 @@ def _valid_rows(ledger: Path, root: Path) -> list[Row] | None:
     rows = _load(ledger)
     if rows is None:
         return None
-    problems = validate(rows, root)
+    problems = validate(rows, root) + order_problems(rows)
     for problem in problems:
         print(problem)
     return None if problems else rows

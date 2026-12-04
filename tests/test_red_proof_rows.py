@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from scripts.red_proof.rows import LedgerError, Row, load_ledger, symbol_span, validate
+from scripts.red_proof.rows import LedgerError, Row, load_ledger, order_problems, symbol_span, validate
 
 MODULE = """\
 import functools
@@ -165,8 +165,8 @@ def test_rows_out_of_id_order_are_refused(root: Path) -> None:
         ledger.write_text("\n".join(texts), encoding="utf-8", newline="\n")
         return ledger
 
-    assert validate(load_ledger(ledger_of("first-adds-one", "first-adds-two")), root) == []
-    problems = validate(load_ledger(ledger_of("first-adds-two", "first-adds-one")), root)
+    assert order_problems(load_ledger(ledger_of("first-adds-one", "first-adds-two"))) == []
+    problems = order_problems(load_ledger(ledger_of("first-adds-two", "first-adds-one")))
     assert problems == ["first-adds-one: out of id order, after first-adds-two; move the row to its sorted place"]
 
 
