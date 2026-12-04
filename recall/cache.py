@@ -283,7 +283,7 @@ class EmbeddingCache:
         out `busy_timeout`, then re-reads the schema and finds nothing to do.
 
         The unlocked first check is what keeps an up-to-date file lock-free: callers that open per
-        call (`recall_aml.embedding_lock.CachedEmbedder`) open on every hit, and a read-only file
+        call (the AML service's cached embedder did) open on every hit, and a read-only file
         must still open to serve its reads.
         """
         if not self._has_column("used_at"):
@@ -320,8 +320,8 @@ class EmbeddingCache:
         """Create the file's bytes-since-sweep counter, which is what makes the cap bind.
 
         The counter lives in the FILE rather than on this object because callers open a fresh
-        instance per call (`recall_aml.embedding_lock.CachedEmbedder` does, so that worker threads
-        never share a connection). A per-instance counter restarted at zero with every one of them,
+        instance per call (the AML service's cached embedder did, so that worker threads never
+        shared a connection). A per-instance counter restarted at zero with every one of them,
         never reached the sweep interval, and so never ran the cap: AML harness caches reached
         7.7 GB and 11 GB against the 512 MB default. In the file, every instance and every process
         adds to one total, updated in the same transaction as the rows it counts.

@@ -146,25 +146,3 @@ def test_source_policy_refuses_a_misspelled_key(where: str, tmp_path: Path) -> N
     path.write_text(json.dumps(payload), encoding="utf-8")
     with pytest.raises(ValueError):
         load_source_policy({"RECALL_SOURCE_POLICY_FILE": str(path)})
-
-
-# -- measurement and spend gates ------------------------------------------------------------------
-PROMOTION = {
-    **{key: True for key in (
-        "contract_passed", "isolation_passed", "persistence_passed", "idempotency_passed",
-        "release_frozen", "external_https_ready", "stable_30_days_committed", "paired_identity_passed",
-    )},
-    "net_successful_cells": 8, "task_count": 34, "paired_cells": 102, "seeds": [0, 1, 2],
-    "invalid_cells": 0, "new_control_failures": 0, "add_concurrency": 16, "add_errors": 0,
-    "search_concurrency": 16, "search_errors": 0, "add_p95_seconds": 1.0,
-    "search_p95_seconds": 1.0, "provider_spend_usd": 1.0,
-}
-
-
-@pytest.mark.parametrize("field", ["add_p95_seconds", "search_p95_seconds", "provider_spend_usd"])
-@pytest.mark.parametrize("name", sorted(NUMBERS))
-def test_promotion_gate_refuses_an_undecidable_measurement(field: str, name: str) -> None:
-    from scripts.aml_promotion_gate import decide
-
-    assert decide(PROMOTION)[0] is True
-    assert decide({**PROMOTION, field: NUMBERS[name]})[0] is False

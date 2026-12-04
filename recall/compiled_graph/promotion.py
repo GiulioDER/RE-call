@@ -1,6 +1,6 @@
 """Server-resolved edges from compiled records to raw chunks, and bounded raw promotion.
 
-Ported from ``recall_aml/graph.py`` (``attach_grounded_relations``, ``promote_grounded_raw``). An
+Ported from the AML service's ``recall_aml/graph.py`` (``attach_grounded_relations``, ``promote_grounded_raw``). An
 edge exists only where a cited anchor window overlaps a chunk's own offsets in the same source;
 promotion never moves ranks 1 to 8, moves at most two, and changes no membership and no score.
 
@@ -22,7 +22,7 @@ from typing import TypeGuard
 from recall.compiled_graph.records import CompiledRecord
 from recall.types import TEXT_SPANS_KEY, Chunk, ScoredChunk
 
-#: The AML grounded graph's constants (``recall_aml/graph.py``), unchanged.
+#: The AML grounded graph's constants (``recall_aml/graph.py`` until 2026-12-03), unchanged.
 SEED_K = 20
 PROTECTED_PREFIX = 8
 MAX_PROMOTIONS = 2

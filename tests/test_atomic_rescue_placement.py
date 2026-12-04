@@ -30,9 +30,6 @@ from recall.calibration import Calibration
 from recall.retriever import HybridRetriever
 from recall.trust import TrustPolicy, trusted_search
 from recall.types import Chunk, ScoredChunk
-from recall_aml.retrieval import AtomicRescueBinding, HostedRetriever
-from tests.test_aml_atomic_rescue import _Embedder as _C8Embedder
-from tests.test_aml_atomic_rescue import _Reranker
 from tests.test_atomic_rescue_production_shadow import _ActiveStore, _Embedder
 
 
@@ -146,76 +143,3 @@ def test_a_retriever_refuses_both_placements_at_once() -> None:
             dense_transform=lambda vector, dense: dense,
             post_fusion_transform=lambda vector, dense, ranked: ranked,
         )
-
-
-class _BoostedStore:
-    """Dense ranks parent-0..6; the lexical leg ranks parent-6 first, so it is near the top."""
-
-    def __init__(self) -> None:
-        self.chunks = {
-            f"parent-{i}": Chunk(f"parent-{i}", "corpus", f"parent {i}", {"segment": 0})
-            for i in range(7)
-        }
-
-    def query_dense(self, _vector, k):
-        return [ScoredChunk(self.chunks[f"parent-{i}"], 1.0 - i / 100) for i in range(min(k, 7))]
-
-    def query_sparse(self, _query, k, vec=None):
-        order = [6, 0, 1, 2, 3, 4, 5]
-        return [ScoredChunk(self.chunks[f"parent-{i}"], 0.5) for i in order[:k]]
-
-    def iter_chunks(self):
-        yield from self.chunks.values()
-
-    def explicit_superseded_chunk_ids(self):
-        return frozenset()
-
-    def chunks_by_ids(self, ids):
-        return {i: self.chunks[i] for i in ids if i in self.chunks}
-
-
-def _c8_top(tmp_path, placement: str | None) -> list[str]:
-    clear_atomic_rescue_artifact_cache()
-    generation, scope, corpus = "gen", "scope", "c" * 64
-    root = tmp_path / "c8"
-    if not (root / scope / generation / corpus / "manifest.json").exists():
-        write_atomic_rescue_artifact(
-            root / scope / generation / corpus,
-            matrix=np.array([[1.0, 0.0, 0.0]], dtype=np.float32),
-            views=[{"chunk_id": "parent-6", "source": "corpus", "parent_ordinal": 6, "view_ordinal": 0}],
-            generation_id=generation,
-            calibration_id="cal",
-            pipeline_fingerprint="pipe",
-            corpus_fingerprint=corpus,
-            embedding_profile="aml-test-code4",
-            embedding_fingerprint=_C8Embedder.profile.fingerprint(),
-            ordinary_chunk_count=7,
-            source_commit="test",
-        )
-    binding = None
-    if placement is not None:
-        binding = AtomicRescueBinding(
-            mode="active",
-            artifact_root=str(root),
-            scope_id=scope,
-            generation_id=generation,
-            calibration_id="cal",
-            pipeline_fingerprint="pipe",
-            corpus_fingerprint=corpus,
-            placement=placement,
-        )
-    run = HostedRetriever(_C8Embedder(), _Reranker()).search(
-        _BoostedStore(), "query", [], rerank=False, atomic_rescue=binding
-    )
-    assert placement is None or run.atomic_rescue_active is True
-    return [hit.chunk.id for hit in run.hits[:5]]
-
-
-def test_c8_fused_placement_keeps_the_fused_top_five(tmp_path) -> None:
-    off = _c8_top(tmp_path, None)
-    dense = _c8_top(tmp_path, "dense")
-    fused = _c8_top(tmp_path, "fused")
-    # The dense placement gives parent-6 a dense-rank-six vote and reorders the fused top five;
-    # the fused placement cannot.
-    assert dense != off
-    assert fused == off

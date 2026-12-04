@@ -42,7 +42,7 @@ def chunk_supersedes_targets(metadata: Mapping[str, object]) -> tuple[str, ...]:
 #:
 #: Compiled AML records (``record_type = 'compiled'``) declare NOTHING here: each yields one
 #: NULL row, exactly as `chunk_supersedes_targets` reads them. They store an array under this
-#: key too, of RECORD ids rather than file references, and `recall_aml` resolves those itself
+#: key too, of RECORD ids rather than file references, and the AML service resolved those itself
 #: (`PgVectorStore.explicit_superseded_chunk_ids`). Two other readings were rejected:
 #:
 #: - ``->>`` text, which they had until this was written, made every compiled row a dangling
@@ -51,7 +51,7 @@ def chunk_supersedes_targets(metadata: Mapping[str, object]) -> tuple[str, ...]:
 #:   the store-backed reasoning graph reported edges its own fallback did not see.
 #: - Expanding the array would make those references LIVE, because a compiled record's file is
 #:   ``{chunk_id}.md`` and the ids name chunks. That changes the trust layer's verdicts for an
-#:   AML table, which is a measured decision about `recall_aml`'s semantics, not a parser fix.
+#:   AML table, which is a measured decision about the AML service's semantics, not a parser fix.
 SUPERSEDES_TARGET_ROWS_SQL = """
     SELECT jsonb_array_elements_text(c.metadata->'supersedes') AS supersedes
     WHERE COALESCE(jsonb_typeof(c.metadata->'supersedes'), '') = 'array'
