@@ -14,7 +14,7 @@ import os
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from recall.cli_commands._shared import EXIT_BUSY, EXIT_FAILED, EXIT_OK
+from recall.cli_commands import EXIT_BUSY, EXIT_FAILED, EXIT_OK
 from recall.lite.writer_lock import DEFAULT_WAIT_S, WAIT_ENV
 
 if TYPE_CHECKING:

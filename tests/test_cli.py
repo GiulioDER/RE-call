@@ -1,4 +1,7 @@
 
+import subprocess
+import sys
+
 import pytest
 
 from recall.cli import main
@@ -37,6 +40,16 @@ def test_command_specific_parser_imports_only_its_registration_module(monkeypatc
 
     assert imported == ["recall.cli_commands.index_search"]
     assert parser.parse_args(["search", "query"]).cmd == "search"
+
+
+def test_lite_parser_does_not_import_search_stack() -> None:
+    """red_proofs.toml#lite-parser-keeps-search-lazy"""
+    probe = (
+        "import sys; from recall.cli import build_parser; "
+        "build_parser('lite'); print('recall.trust' in sys.modules)"
+    )
+    result = subprocess.run([sys.executable, "-c", probe], capture_output=True, text=True, check=True)
+    assert result.stdout.strip() == "False"
 
 
 def test_scopes_does_not_resolve_an_optional_embedder(monkeypatch, capsys):

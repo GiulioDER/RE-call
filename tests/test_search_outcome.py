@@ -18,13 +18,14 @@ import sqlite3
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from recall.cli import main
 from recall.cli_commands import index_search
 from recall.cli_commands._shared import EXIT_REFUSED, _print_result
-from recall.support import CalibrationCoverage, QuerySupport, answer_check
+from recall.support import CalibrationCoverage, QuerySupport, answer_check, calibration_coverage
 from recall.trust_policy import TrustFailureCode, TrustRefusal
 from recall.types import (
     Chunk,
@@ -96,7 +97,10 @@ class TestAnswerCheck:
         assert answer_check(True, NOT_STATED, PROVISIONAL) == "unconfirmed"
 
     def test_measured_coverage_at_the_bar_confirms_by_calibration(self) -> None:
-        assert answer_check(True, QuerySupport(), COVERED) == "calibration_covered"
+        """red_proofs.toml#answer-check-validates-exact-coverage-boundary"""
+        store = SimpleNamespace(near_miss_coverage=lambda _: _report(18))
+        coverage = calibration_coverage(store, "cal-x")
+        assert answer_check(True, QuerySupport(), coverage) == "calibration_covered"
 
     def test_a_judge_that_said_stated_confirms_it(self) -> None:
         assert answer_check(True, STATED, PROVISIONAL) == "judge_stated"

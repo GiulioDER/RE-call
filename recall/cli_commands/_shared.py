@@ -16,6 +16,13 @@ from pathlib import Path
 from recall._env import refuse_removed_entailment
 from recall.calibration import Calibration
 from recall.capabilities import diagnose_exception
+from recall.cli_commands import (
+    EXIT_ABSTAINED as EXIT_ABSTAINED,
+    EXIT_BUSY as EXIT_BUSY,
+    EXIT_FAILED as EXIT_FAILED,
+    EXIT_OK as EXIT_OK,
+    EXIT_REFUSED as EXIT_REFUSED,
+)
 from recall.embeddings import Embedder, resolve_embedder
 from recall.store import PgVectorStore
 from recall.trust import terminal_safe, trusted_search
@@ -24,13 +31,6 @@ from recall.types import TrustedResult
 
 #: The published calibration guide. The wheel ships no `docs/`, so a pip user can open only this.
 CALIBRATION_DOC_URL = "https://github.com/GiulioDER/RE-call/blob/master/docs/CALIBRATION.md"
-
-#: Exit codes shared by the commands that report an outcome rather than only fail. 2 is argparse's
-#: usage error; 3 is the embedding queue's "busy", so a script can treat both alike. 4 and 5 are
-#: `recall search`'s abstention and strict trust refusal, kept apart from 1 so a script can tell
-#: "the gate ran and nothing is citable" from "no trustworthy decision was possible" from a fault.
-EXIT_OK, EXIT_FAILED, EXIT_BUSY, EXIT_ABSTAINED, EXIT_REFUSED = 0, 1, 3, 4, 5
-
 
 def _make_embedder(name: str) -> Embedder:
     """Resolve any spelling `resolve_embedder` accepts, not just the two built-ins.

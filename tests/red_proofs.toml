@@ -3549,3 +3549,23 @@ find = "5 for a trust refusal (including dependency failures in development mode
 replace = "5 when strict trust refused"
 tests = ["tests/test_search_outcome.py::TestCliExitCodes::test_help_names_dependency_refusal_in_development"]
 recorded = "2026-12-04"
+
+[[proof]]
+id = "lite-parser-keeps-search-lazy"
+label = "building the Lite parser eagerly loads the trust and search modules"
+target = "recall/cli_commands/lite_cmd.py"
+symbol = "register"
+find = "p_lite = sub.add_parser("
+replace = "import recall.cli_commands._shared\n    p_lite = sub.add_parser("
+tests = ["tests/test_cli.py::test_lite_parser_does_not_import_search_stack"]
+recorded = "2026-12-04"
+
+[[proof]]
+id = "answer-check-validates-exact-coverage-boundary"
+label = "coverage validation rejects a report exactly at the inclusive 90 percent threshold"
+target = "recall/support.py"
+symbol = "validated_coverage_report"
+find = "< PROVISIONAL_BAR"
+replace = "<= PROVISIONAL_BAR"
+tests = ["tests/test_search_outcome.py::TestAnswerCheck::test_measured_coverage_at_the_bar_confirms_by_calibration"]
+recorded = "2026-12-04"
