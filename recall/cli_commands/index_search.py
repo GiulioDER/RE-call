@@ -581,7 +581,14 @@ def _cmd_withdraw(args: argparse.Namespace) -> None:
 def _cmd_remove(args: argparse.Namespace, *, withdraw: bool) -> None:
     """`recall forget`, or with `withdraw`, `recall withdraw`: one preview-then-erase flow."""
     from recall.generation_store import GenerationStore
-    from recall_mcp.lifecycle import ErasureRequestInvalid, refuse_ambiguous_names, resolve_erasure_sources
+    from recall_mcp.lifecycle import (
+        ErasureNotAuthorized,
+        ErasurePreflightRefused,
+        ErasureRequestInvalid,
+        authorize_erasure_sources,
+        refuse_ambiguous_names,
+        resolve_erasure_sources,
+    )
 
     command = "withdraw" if withdraw else "forget"
     route = _runtime_route(args)
@@ -674,29 +681,38 @@ def _cmd_remove(args: argparse.Namespace, *, withdraw: bool) -> None:
             unseen = [s for s in requested if s not in resolved]
             unseen_note = f"not found (check for typos): {', '.join(unseen)}"
         if security_policy is not None and targets:
-            # The names checked above are the ones typed; the rows they resolve to are authorized
-            # by their `file` (`PgVectorStore.erasure_subjects`), which the policy may deny.
             assert security_context is not None
-            erasable = list(dict.fromkeys(source for name in targets for source in resolved[name]))
-            subjects = store.erasure_subjects(erasable, recorded=withdraw)
-            denied = sorted(
-                {
-                    name
-                    for source in erasable
-                    for name in subjects.get(source, ())
+            if gen_store is None:
+                erasable = sorted({source for name in targets for source in resolved[name]})
+                try:
+                    authorize_erasure_sources(
+                        store, None, erasable, security_policy, security_context,
+                        withdraw=withdraw, requested=requested,
+                    )
+                except ErasureNotAuthorized as exc:
+                    reason = str(exc)
+                    if exc.denied_subjects:
+                        reason = "source authorization denied for " + ", ".join(exc.denied_subjects)
+                    raise SystemExit(f"{command}: {reason}; nothing deleted") from None
+            else:
+                subjects = store.erasure_subjects(targets, recorded=withdraw)
+                denied = sorted({
+                    name for source in targets for name in subjects.get(source, ())
                     if not security_policy.decide(name, security_context).allowed
-                }
-            )
-            if denied:
-                raise SystemExit(f"{command}: source authorization denied for " + ", ".join(denied))
+                })
+                if denied:
+                    raise SystemExit(f"{command}: source authorization denied for " + ", ".join(denied))
         try:
             refuse_ambiguous_names(resolved, targets)
         except ErasureRequestInvalid as exc:
             raise SystemExit(f"{command}: {exc}; nothing deleted") from None
         if not args.yes:
+            preview: dict[str, str] = {}
+            for name in targets:
+                preview.setdefault(resolved[name][0], name)
             print(
-                f"DRY RUN: would {command} {len(targets)} source(s): "
-                f"{', '.join(targets) if targets else '(none)'}"
+                f"DRY RUN: would {command} {len(preview)} source(s): "
+                f"{', '.join(preview.values()) if preview else '(none)'}"
             )
             if unseen:
                 print(unseen_note)
@@ -724,10 +740,13 @@ def _cmd_remove(args: argparse.Namespace, *, withdraw: bool) -> None:
 
                 control_plane = ControlPlane(args.dsn) if gen_store is not None else None
                 remove = withdraw_memory if withdraw else forget_memory
-                message = remove(
-                    store, names, control_plane=control_plane,
-                    security_policy=security_policy, security_context=security_context,
-                ).message
+                try:
+                    message = remove(
+                        store, names, control_plane=control_plane,
+                        security_policy=security_policy, security_context=security_context,
+                    ).message
+                except ErasurePreflightRefused as exc:
+                    raise SystemExit(f"{command}: {exc}; nothing deleted") from None
                 print(message[:1].lower() + message[1:])
             if unseen:
                 print(unseen_note)

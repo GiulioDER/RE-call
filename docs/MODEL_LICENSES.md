@@ -128,7 +128,7 @@ The code-embedding and code-reranking aliases are enforced in their owning loade
 ## Research artifacts
 
 The 2026-08-06 benchmark archive
-(`/var/lib/recall-benchmarks/2026-08-06-mtrag-splade-learned-sparse/` on VPS2) contains
+(`/var/lib/recall-benchmarks/2026-08-06-mtrag-splade-learned-sparse/` on the private benchmark host) contains
 `vectors_v3.tar.gz`: a corpus encoded with `naver/splade-cocondenser-ensembledistil`.
 
 ⛔ **Research only.** Do not build a served index from it. Every number in *that archive* comes

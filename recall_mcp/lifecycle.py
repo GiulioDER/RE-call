@@ -58,6 +58,10 @@ class ErasureRequestInvalid(ErasurePreflightRefused, ValueError):
 class ErasureNotAuthorized(ErasurePreflightRefused, PermissionError):
     """A forget or withdraw refused by the source policy or tenant check before anything was written."""
 
+    def __init__(self, message: str, *, denied_subjects: tuple[str, ...] = ()) -> None:
+        super().__init__(message)
+        self.denied_subjects = denied_subjects
+
 
 def _validate_security_context(
     store: PgVectorStore,
@@ -346,7 +350,7 @@ def _recorded_memo_journals(store: PgVectorStore, names: list[str]) -> set[str]:
     return set(recorded(names)) if callable(recorded) and names else set()
 
 
-def _authorize_erasure(
+def authorize_erasure_sources(
     store: PgVectorStore,
     shadow_store: PgVectorStore | None,
     to_delete: list[str],
@@ -370,10 +374,18 @@ def _authorize_erasure(
             continue
         for source, names in target.erasure_subjects(to_delete, recorded=withdraw).items():
             subjects.setdefault(source, set()).update(names)
-    for source in to_delete:
-        for name in sorted(subjects.get(source) or {source}):
-            if not security_policy.decide(name, security_context).allowed:
-                raise ErasureNotAuthorized(f"source {name!r} is not authorized for erasure")
+    denied = sorted({
+        name for source in to_delete for name in subjects.get(source) or {source}
+        if not security_policy.decide(name, security_context).allowed
+    })
+    if denied:
+        known_names = set(requested).union(*subjects.values())
+        reportable = tuple(name for name in denied if name in known_names)
+        if not reportable:
+            raise ErasureNotAuthorized("source authorization denied for an unverified source identity")
+        raise ErasureNotAuthorized(
+            f"source {reportable[0]!r} is not authorized for erasure", denied_subjects=reportable
+        )
     for target in (store, shadow_store):
         if target is None or not to_delete:
             continue
@@ -396,7 +408,7 @@ def _preflight_erasure(
 ) -> list[str]:
     """The requested names, deduplicated, once the request is valid and every one of them is the
     caller's to erase; raises otherwise. The names a request resolves to are authorized later,
-    under the locks (`_authorize_erasure`)."""
+    under the locks (`authorize_erasure_sources`)."""
     if not sources:
         raise ErasureRequestInvalid("sources must be a non-empty list")
     if len(sources) > MAX_FORGET_SOURCES:
@@ -514,7 +526,7 @@ def _forget_memory_unlocked(
     to_delete = sorted({source for identifier in found for source in resolved[identifier]})
     if security_policy is not None:
         assert security_context is not None
-        _authorize_erasure(
+        authorize_erasure_sources(
             store, shadow_store, to_delete, security_policy, security_context,
             withdraw=withdraw, requested=requested
         )
@@ -693,13 +705,14 @@ def _forget_memory_unlocked(
                 "memo request journal erasure failed after chunk deletion for tenant %r", store.tenant
             )
             memo_requests_erased = -1
+    source_count = len(to_delete)
     if found and not_found:
         message = (
-            f"{did} {chunks_removed} chunk(s) from {len(found)} source(s); "
+            f"{did} {chunks_removed} chunk(s) from {source_count} source(s); "
             f"{len(not_found)} source(s) not found: {', '.join(not_found)}."
         )
     elif found:
-        message = f"{did} {chunks_removed} chunk(s) from {len(found)} source(s)."
+        message = f"{did} {chunks_removed} chunk(s) from {source_count} source(s)."
     else:
         message = f"No matching source(s) found — nothing deleted: {', '.join(not_found)}."
     if outbox_events_scrubbed < 0:

@@ -2,7 +2,7 @@
 
 ::
 
-    # on VPS2 (the CPU reference)
+    # on the CPU host (the reference)
     python -m benchmarks.beam.embed_parity emit --texts sample.json --out cpu.npz
 
     # on the rented GPU box, after installing onnxruntime-gpu

@@ -89,7 +89,7 @@ same model with AML's own judge prompts through the existing harnesses.
 ## Data
 
 - **LoCoMo**: the stored C9 retrieval `collected-S.json.gz` on VPS3
-  (`/home/sentiment/reader-dates`, 1,535 questions, 100 items each, written 2026-09-24 by the
+  (`/home/<user>/reader-dates`, 1,535 questions, 100 items each, written 2026-09-24 by the
   reader-dates collect, content-only windows). Answered through `scripts/aml_locomo_loss_diagnosis.py`
   (`answer`, `judge`) with AML's LoCoMo prompts. To bound cost: all 320 category 2 questions, plus
   400 of the other 1,215 drawn once with `random.Random(20260925)`, stratified by category. The

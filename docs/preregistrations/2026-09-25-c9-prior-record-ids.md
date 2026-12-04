@@ -93,7 +93,7 @@ check, and the Coding check comes before the Coding Full.
 Six runs on VPS3 at `0789f5b9` (P1 relaunched at `d434f023` after the harness crashed at call 0
 with `KeyError: 'id'` reading an id-less prior record; harness only, fixed with a red-proved
 test, `recall_aml` identical), 71 calls each, USD 0.49 in total.
-`/home/sentiment/c9-cite-diag/arms-compare-final.json`.
+`/home/<user>/c9-cite-diag/arms-compare-final.json`.
 
 | run | later fallbacks (of 31) | accepted per later call | near-duplicate share | prompt tokens per later call | prior ids cited |
 |---|---:|---:|---:|---:|---:|

@@ -106,6 +106,25 @@ def test_k10_a_name_two_memos_share_is_refused_by_preview_and_delete(tmp_path: P
         assert both <= _sources(tmp_path), f"{extra}: an ambiguous forget deleted a memo"
 
 
+@pytest.mark.parametrize("apply", [False, True], ids=["preview", "apply"])
+def test_k11_two_names_count_as_one_source(tmp_path: Path, apply: bool) -> None:
+    """Red proofs: red_proofs.toml#forget-preview-counts-aliases and red_proofs.toml#forget-receipt-counts-aliases."""
+    folder = _memos(tmp_path / "mem", _MEMOS)
+    base = ["--embedder", "hashing", "--dsn", _dsn(tmp_path)]
+    _run([*base, "index", str(folder)])
+    rate = str((folder / "rate.md").resolve())
+    names = ["rate.md", rate]
+
+    if apply:
+        out = _run([*base, "forget", *names, "--yes"])
+        assert "forgot 1 chunk(s) from 1 source(s)" in out, out
+        assert rate not in _sources(tmp_path)
+    else:
+        out = _run([*base, "forget", *names])
+        assert "DRY RUN: would forget 1 source(s): rate.md\n" in out, out
+        assert rate in _sources(tmp_path)
+
+
 def test_k2_the_generation_route_is_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Red: the `lite_route_refusal` check removed from `_cmd_forget`; the command no longer names
     the missing generations (it fails inside the generation store instead)."""

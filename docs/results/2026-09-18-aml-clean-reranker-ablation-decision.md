@@ -14,7 +14,7 @@ Search reasoning stage. The official AML run follows the mandatory GPT 4o mini p
 
 ## Why the prior matrix cannot decide this
 
-Measured on VPS2 on 2026-09-18, the completed C0 through C4 retrieval ladder selected C0. The
+Measured on the private benchmark host on 2026-09-18, the completed C0 through C4 retrieval ladder selected C0. The
 later arms were cumulative rather than independent. C3 tested reranking only after SPLADE and
 procedure compilation, both of which had already failed their gates. The cumulative selector also
 made later promotion impossible after the first failure.
@@ -29,7 +29,7 @@ Its SHA-256 is
 Remeasure the recorded values with:
 
 ```bash
-ssh vps2 'cd /home/<user>/agent-memory-bench-coding-4826a7b0 && python -m json.tool results/aml-coding-memory-matrix-v1/714d4a81-a0abe03e-4826a7b0-retrieval-repair/selection.json'
+ssh <bench-host> 'cd /home/<user>/agent-memory-bench-coding-4826a7b0 && python -m json.tool results/aml-coding-memory-matrix-v1/714d4a81-a0abe03e-4826a7b0-retrieval-repair/selection.json'
 ```
 
 ## Exclusions

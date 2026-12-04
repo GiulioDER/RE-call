@@ -22,7 +22,10 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from scripts.run_live_graph_performance_attribution import _initialize  # noqa: E402
-from scripts.run_live_tty_graph_precision import TTYMCP, _command, _extract_payload  # noqa: E402
+from scripts.run_live_tty_graph_precision import (  # noqa: E402
+    TTYMCP, _command, _extract_payload,
+    add_index_root_argument,
+)
 
 
 RRF_K = 60
@@ -396,7 +399,7 @@ def main() -> None:
     parser.add_argument("--generation-id", required=True)
     parser.add_argument("--tenant", default="memory")
     parser.add_argument("--embedder", default="voyage:voyage-4")
-    parser.add_argument("--index-root", default="/home/sentiment/recall-repos/memory")
+    add_index_root_argument(parser)
     parser.add_argument("--profile", default="fast")
     parser.add_argument("--timeout", type=float, default=240)
     args = parser.parse_args()
