@@ -20,8 +20,8 @@ answers, and when nothing in memory matches, it says so instead of returning the
 
 Two commands. One SQLite database. No Docker, no account, no API key.
 
-Ranked #4 <!--@ citation-pending: official AML Cycle 2 closed-source Multimodal board placing, from the organisers' results, not a RE-call measurement --> (closed-source Multimodal) and joint #5 <!--@ citation-pending: official AML Cycle 2 open-source Coding board placing, from the organisers' results, not a RE-call measurement --> (open-source Coding) on the
-Agent Memory Leaderboard, Cycle 2 <!--@ citation-pending: the leaderboard's own round name, not a RE-call measurement -->, with the PostgreSQL service build.
+Ranked 4th <!--@ aml/aml_cycle2_official_20261119.json # multimodal_closed.rank --> (closed-source Multimodal) and joint 5th <!--@ aml/aml_cycle2_official_20261119.json # coding_open_source.rank --> (open-source Coding) on the
+[Agent Memory Leaderboard, Cycle 2](https://agentmemoryleaderboard.ai/results/cycle-2/) <!--@ aml/aml_cycle2_official_20261119.json # cycle -->, with the PostgreSQL service build.
 
 [Benchmarks and limits](docs/EVIDENCE.md) · [Security policy](SECURITY.md) · [For agents](docs/FOR_AGENTS.md)
 
