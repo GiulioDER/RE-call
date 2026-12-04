@@ -277,13 +277,20 @@ def test_erase_leaves_views_intact_when_the_mutex_cannot_open(tmp_path: Path) ->
     See red_proofs.toml#view-store-erasures-collide-at-the-checkpoint.
     """
     path = tmp_path / "micro-views.sqlite"
-    path.with_name("micro-views.sqlite.erase.mutex").mkdir()
+    mutex_path = path.with_name("micro-views.sqlite.erase.mutex")
+    mutex_path.mkdir()
     with AtomicViewStore(path) as views:
         views.put(PROFILE, "first", np.ones((1, DIM)))
         views.commit()
 
-        with pytest.raises(OSError):
+        error = None
+        try:
             views.erase_digests({"first"})
+        except OSError as exc:
+            error = exc
+
+        assert error is not None, "erasure must fail if the required mutex cannot open"
+        assert error.filename == str(mutex_path.resolve())
         assert views.count() == 1
 
 
