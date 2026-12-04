@@ -3497,3 +3497,20 @@ find = "reportable = tuple(name for name in denied if name in known_names)"
 replace = "reportable = tuple(denied)"
 tests = ["tests/test_erasure_authorization.py::test_cli_preview_does_not_name_a_source_without_authorization_labels"]
 recorded = "2026-12-04"
+
+[[proof]]
+id = "withdraw-rerun-drops-unseen-names"
+label = "a withdraw re-run by the name a search shows, whose chunks the first attempt erased, skips the unfinished fact cleanup"
+target = "recall/cli_commands/index_search.py"
+symbol = "_cmd_remove"
+find = "names = [*targets, *unseen]"
+replace = "names = targets if withdraw else [*targets, *unseen]"
+tests = [
+    "tests/test_withdraw_retry_by_name.py::test_w1_a_rerun_by_relative_name_finishes_the_withdrawal",
+    "tests/test_withdraw_retry_by_name.py::test_w2_a_rerun_by_relative_name_erases_a_receipt_naming_the_source",
+    "tests/test_withdraw_retry_by_name.py::test_w3_a_rerun_by_relative_name_finishes_the_withdrawal_on_postgres",
+    "tests/test_withdraw_retry_by_name.py::test_w4_a_rerun_as_the_serving_role_finishes_the_withdrawal",
+    "tests/test_withdraw_retry_by_name.py::test_w5_a_rerun_with_a_mixed_case_table_finishes_the_withdrawal",
+    "tests/test_withdraw_retry_by_name.py::test_w6_a_reused_chunk_id_keeps_its_new_evidence",
+]
+recorded = "2026-12-04"
