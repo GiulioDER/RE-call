@@ -47,6 +47,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from scripts import changelog_fragments  # noqa: E402 (the repository root must be on sys.path first)
+
 BASELINE = Path(__file__).with_name("doc_check_baseline.json")
 BANNER = "This is a record"
 BANNER_LINES = 10
@@ -119,7 +120,6 @@ def _fragment_name(path: str) -> str | None:
     return name if folder == changelog_fragments.FOLDER and name != changelog_fragments.README else None
 
 
-
 def known_paths(files: list[str]) -> set[str]:
     """Every tracked file and every directory that holds one."""
     known = set(files)
@@ -164,11 +164,13 @@ def findings(path: str, text: str, known: set[str]) -> list[str]:
             f"{path}: a record without '{BANNER}' in its first {BANNER_LINES} lines; "
             f"fix: add a line such as '> {BANNER}, true as of <date>.' near its top"
         ]
-        body = changelog_fragments.unreleased_body(text) if path == changelog_fragments.CHANGELOG else ""
+        if path != changelog_fragments.CHANGELOG:
+            return out
+        body = changelog_fragments.unreleased_body(text)
         if body is None:
             out.append(f"{path}: has no '{changelog_fragments.UNRELEASED}' heading; fix: restore it, holding "
                        f"only the line: {changelog_fragments.POINTER}")
-        elif path == changelog_fragments.CHANGELOG and body != changelog_fragments.POINTER:
+        elif body != changelog_fragments.POINTER:
             out.append(f"{path}: '{changelog_fragments.UNRELEASED}' holds more than its pointer line; fix: move "
                        f"each entry into its own file in {changelog_fragments.FOLDER}/, as its README says")
         return out

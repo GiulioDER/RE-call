@@ -3,7 +3,8 @@
 Each change that a user would notice adds one file here instead of editing `CHANGELOG.md`. Two
 pull requests then add two files, where entries written under `## [Unreleased]` made them edit the
 same lines and conflict. `python scripts/release.py X.Y.Z --apply` builds the release's section in
-`CHANGELOG.md` from these files and deletes them.
+`CHANGELOG.md` from these files and deletes them. It refuses while anything here is not committed,
+so git can restore every file it deletes.
 
 ## Name
 

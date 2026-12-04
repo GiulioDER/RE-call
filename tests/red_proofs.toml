@@ -542,8 +542,8 @@ id = "check-docs-changelog-unreleased-entry-accepted"
 label = "an entry written under ## [Unreleased] passes the docs check"
 target = "scripts/check_docs.py"
 symbol = "findings"
-find = "elif path == changelog_fragments.CHANGELOG and body"
-replace = "elif False and body"
+find = "        elif body != changelog_fragments.POINTER:\n"
+replace = "        elif False:\n"
 tests = ["tests/test_check_docs.py::test_an_entry_under_unreleased_is_a_finding"]
 recorded = "2026-12-04"
 
@@ -2730,6 +2730,16 @@ find = "staged += [path.read_text(encoding=\"utf-8\") for path in changelog_frag
 replace = "staged += []"
 tests = ["tests/test_release_script.py::test_a_breaking_fragment_refuses_a_patch_bump"]
 expect = "did-not-raise"
+recorded = "2026-12-04"
+
+[[proof]]
+id = "release-failed-fold-escapes-main"
+label = "a fold that fails after the sites are bumped escapes main as a traceback, without the git checkout recovery"
+target = "scripts/release.py"
+symbol = "main"
+find = "    except (OSError, ValueError) as exc:\n"
+replace = "    except ValueError as exc:\n"
+tests = ["tests/test_release_script.py::test_a_fold_that_fails_part_way_prints_the_recovery_and_exits_1"]
 recorded = "2026-12-04"
 
 [[proof]]

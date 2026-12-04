@@ -67,7 +67,10 @@ def _unreleased_span(changelog: str) -> tuple[int, int] | None:
 def unreleased_body(changelog: str) -> str | None:
     """The text between `## [Unreleased]` and the next `## [` heading, stripped; None if absent."""
     span = _unreleased_span(changelog)
-    return None if span is None else changelog[span[0] : span[1]].strip()
+    if span is None:
+        return None
+    body, end = span
+    return changelog[body:end].strip()
 
 
 def section(root: Path, heading: str) -> str:
@@ -86,7 +89,7 @@ def section(root: Path, heading: str) -> str:
 
 
 def fold(root: Path, heading: str) -> list[str]:
-    """Write the section below `## [Unreleased]` in CHANGELOG.md and delete the fragments.
+    """Delete the fragments, then write their section below `## [Unreleased]` in CHANGELOG.md.
 
     Returns the repository paths changed. Raises ValueError when CHANGELOG.md has no
     `## [Unreleased]` heading, since there is then no agreed place for the section.
@@ -96,7 +99,7 @@ def fold(root: Path, heading: str) -> list[str]:
     span = _unreleased_span(text)
     if span is None:
         raise ValueError(f"{CHANGELOG} has no '{UNRELEASED}' heading to put the release under")
-    cut = span[1]
+    _, cut = span
     built = section(root, heading)
     updated = text[:cut].rstrip("\n") + "\n\n" + built + ("\n" + text[cut:] if cut < len(text) else "")
     # Deleted before the write: a failure part way then leaves fragments git restores and no folded

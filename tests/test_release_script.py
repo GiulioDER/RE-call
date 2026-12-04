@@ -34,6 +34,9 @@ LITE_INSTALL_EXAMPLES = {
     "site/start.html": 3,
 }
 
+#: git with a throwaway identity and no signing, for commits inside the sandbox.
+GIT = ["git", "-c", "user.email=t@t", "-c", "user.name=t", "-c", "commit.gpgsign=false"]
+
 
 @pytest.fixture
 def sandbox(tmp_path, monkeypatch) -> pathlib.Path:
@@ -57,13 +60,10 @@ def sandbox(tmp_path, monkeypatch) -> pathlib.Path:
     )
 
     def _git(*args: str) -> None:
-        subprocess.run(
-            ["git", *args], cwd=tmp_path, check=True, capture_output=True, text=True
-        )
+        subprocess.run([*GIT, *args], cwd=tmp_path, check=True, capture_output=True, text=True)
 
     _git("init", "-q", "-b", "master", ".")
-    _git("-c", "user.email=t@t", "-c", "user.name=t", "-c", "commit.gpgsign=false",
-         "commit", "-q", "--allow-empty", "-m", "base")
+    _git("commit", "-q", "--allow-empty", "-m", "base")
 
     monkeypatch.setattr(release, "REPO", tmp_path)
     return tmp_path
@@ -165,7 +165,7 @@ def test_refuses_the_version_already_declared(sandbox) -> None:
 def test_refuses_when_the_tag_already_exists(sandbox) -> None:
     """Re-cutting an existing tag is how a published version gets re-pointed at different code."""
     subprocess.run(
-        ["git", "-c", "user.email=t@t", "-c", "user.name=t", "tag", "v999.0.0"],
+        [*GIT, "tag", "v999.0.0"],
         cwd=sandbox,
         check=True,
         capture_output=True,
@@ -231,8 +231,7 @@ def _fragments(sandbox: pathlib.Path, **entries: str) -> None:
     )
     subprocess.run(["git", "add", "changelog.d"], cwd=sandbox, check=True, capture_output=True)
     subprocess.run(
-        ["git", "-c", "user.email=t@t", "-c", "user.name=t", "-c", "commit.gpgsign=false",
-         "commit", "-q", "-m", "fragments"],
+        [*GIT, "commit", "-q", "-m", "fragments"],
         cwd=sandbox, check=True, capture_output=True,
     )
 
@@ -253,12 +252,11 @@ def test_a_fragment_git_cannot_restore_refuses_the_release_even_when_dirty(sandb
 def test_a_fragment_committed_as_a_symbolic_link_refuses_the_release(sandbox) -> None:
     """red_proofs.toml#release-linked-fragment-folded"""
     _fragments(sandbox, a_added_md="* a added\n")
-    git = ["git", "-c", "user.email=t@t", "-c", "user.name=t", "-c", "commit.gpgsign=false"]
-    blob = subprocess.run([*git, "rev-parse", "HEAD:changelog.d/a.added.md"], cwd=sandbox,
+    blob = subprocess.run([*GIT, "rev-parse", "HEAD:changelog.d/a.added.md"], cwd=sandbox,
                           check=True, capture_output=True, text=True).stdout.strip()
-    subprocess.run([*git, "update-index", "--cacheinfo", f"120000,{blob},changelog.d/a.added.md"],
+    subprocess.run([*GIT, "update-index", "--cacheinfo", f"120000,{blob},changelog.d/a.added.md"],
                    cwd=sandbox, check=True, capture_output=True)
-    subprocess.run([*git, "commit", "-q", "-m", "link"], cwd=sandbox, check=True, capture_output=True)
+    subprocess.run([*GIT, "commit", "-q", "-m", "link"], cwd=sandbox, check=True, capture_output=True)
     with pytest.raises(release.Refusal, match="symbolic links"):
         release.check_preconditions("999.0.0", allow_dirty=True)
 
@@ -452,6 +450,22 @@ def test_the_cli_prints_its_closing_advice_on_a_cp1252_console(sandbox, tmp_path
     # ...in the sandbox ONLY. This assertion is the one that would have caught the copy running
     # against the real checkout, which is a failure a passing test would otherwise have hidden.
     assert 'version = "999.0.0"' not in (REPO / "pyproject.toml").read_text(encoding="utf-8")
+
+
+def test_a_fold_that_fails_part_way_prints_the_recovery_and_exits_1(sandbox, monkeypatch, capsys) -> None:
+    """red_proofs.toml#release-failed-fold-escapes-main"""
+    _fragments(sandbox, a_added_md="* a added\n")
+
+    def locked(root: pathlib.Path, heading: str) -> list[str]:
+        raise PermissionError("changelog.d/a.added.md is open elsewhere")
+
+    monkeypatch.setattr(release.changelog_fragments, "fold", locked)
+    try:
+        code = release.main(["999.0.0", "--apply", "--allow-dirty"])
+    except PermissionError:
+        code = None
+    assert code == 1
+    assert "git checkout -- ." in capsys.readouterr().err
 
 
 def test_the_dry_run_writes_nothing(sandbox, capsys) -> None:

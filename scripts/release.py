@@ -185,30 +185,33 @@ def check_preconditions(version: str, *, allow_dirty: bool) -> list[str]:
              if line.startswith("120000 ")]
     if links:
         raise Refusal(
-            f"changelog.d/ holds symbolic links ({', '.join(links)}), and --apply would fold whatever "
-            "they point to. Commit each entry as a plain file."
+            f"{changelog_fragments.FOLDER}/ holds symbolic links ({', '.join(links)}), and --apply "
+            "would fold whatever they point to. Commit each entry as a plain file."
         )
-    bad =[line for path in fragments
+    bad = [line for path in fragments
            for line in changelog_fragments.problems(path.name, path.read_text(encoding="utf-8"))]
     if bad:
         raise Refusal("changelog fragments that cannot be folded: " + "; ".join(bad))
     # --apply deletes the fragments it folds, and `git checkout -- .` restores only what git holds,
-    # so a fragment that is untracked, ignored or edited is refused even under --allow-dirty.
+    # so anything in changelog.d/ git has not committed (untracked, ignored or edited, the README
+    # included) is refused even under --allow-dirty.
     unsaved = _git("status", "--porcelain", "--ignored", "--untracked-files=all", "--",
                    changelog_fragments.FOLDER)
     if fragments and unsaved:
         raise Refusal(
-            f"changelog.d/ holds changes git has not committed ({unsaved.replace(chr(10), '; ')}). "
-            "--apply deletes the fragments it folds, so commit them first."
+            f"{changelog_fragments.FOLDER}/ holds changes git has not committed "
+            f"({'; '.join(unsaved.splitlines())}). --apply deletes the fragments it folds, so "
+            f"commit or remove every change in {changelog_fragments.FOLDER}/ first."
         )
     # The release section is built below `## [Unreleased]`, so an entry written there would be left
     # out of the release, and a missing heading would fail only after every site was rewritten.
     changelog = (REPO / changelog_fragments.CHANGELOG).read_text(encoding="utf-8")
     if fragments and changelog_fragments.unreleased_body(changelog) != changelog_fragments.POINTER:
         raise Refusal(
-            f"`{changelog_fragments.UNRELEASED}` in CHANGELOG.md is missing or holds more than its "
-            "pointer line. --apply builds the release below it, so restore the heading with only "
-            "the pointer line and move each entry into its own file in changelog.d/."
+            f"`{changelog_fragments.UNRELEASED}` in {changelog_fragments.CHANGELOG} is missing or "
+            "holds more than its pointer line. --apply builds the release below it, so restore the "
+            "heading with only the pointer line and move each entry into its own file in "
+            f"{changelog_fragments.FOLDER}/."
         )
     if fragments and _changelog_section(version):
         raise Refusal(
@@ -255,7 +258,7 @@ def _changelog_section(version: str) -> bool:
 def _unreleased_has_breaking() -> bool:
     """True when a fragment in changelog.d/ or the `## [Unreleased]` section says BREAKING."""
     text = (REPO / changelog_fragments.CHANGELOG).read_text(encoding="utf-8")
-    staged =[changelog_fragments.unreleased_body(text) or ""]
+    staged = [changelog_fragments.unreleased_body(text) or ""]
     staged += [path.read_text(encoding="utf-8") for path in changelog_fragments.paths(REPO)]
     return any("BREAKING" in entry for entry in staged)
 
@@ -341,7 +344,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--allow-dirty",
         action="store_true",
-        help="proceed with an unclean working tree",
+        help="proceed with an unclean working tree; changelog.d/ must still be committed",
     )
     args = parser.parse_args(argv)
 
@@ -371,7 +374,16 @@ def main(argv: list[str] | None = None) -> int:
         print("\nNothing written. Re-run with --apply to make these changes.")
         return 0
 
-    changed = apply(args.version)
+    try:
+        changed = apply(args.version)
+    except (OSError, ValueError) as exc:
+        print(
+            f"failed part way: {exc}\nSome files may already be rewritten or deleted. Run "
+            "`git checkout -- .` before anything else: it restores every file this run touched, "
+            "and under --allow-dirty it also discards your other uncommitted edits.",
+            file=sys.stderr,
+        )
+        return 1
     print(f"\nwrote {len(changed)} files.\n")
     print("Next, in this order. None of it has happened yet:\n")
     print("  uv lock                                   # the lockfile carries the version too")
