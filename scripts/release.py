@@ -10,7 +10,8 @@ pinned to a version that either does not exist on PyPI or is a different recall 
 building the generations.
 
 **What it deliberately does NOT do.** It never commits, never tags, never pushes and never
-publishes. It edits tracked files and prints the remaining commands.
+publishes. It edits tracked files, folds the committed fragments in `changelog.d/` into
+CHANGELOG.md and deletes them, and prints the remaining commands.
 
 Three reasons, and the first is the one that matters:
 
@@ -21,7 +22,7 @@ Three reasons, and the first is the one that matters:
    two commands by construction, and a script that tried to do it in one would be fighting a guard
    that is right.
 3. Everything this script does IS reversible, with `git checkout -- .`, precisely because it stops
-   where it does.
+   where it does, and because it refuses to delete a fragment git does not hold as committed.
 
 **The version sites are defined here and imported by the test that guards them**
 (`tests/test_version_is_single_sourced.py`). One definition, because two lists of the same seven
@@ -37,6 +38,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import datetime
 import pathlib
 import re
 import subprocess
@@ -45,6 +47,10 @@ import tomllib
 from dataclasses import dataclass
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
+
+sys.path.insert(0, str(REPO))
+
+from scripts import changelog_fragments  # noqa: E402 (the repository root must be on sys.path first)
 
 #: Files that are NOT bumped even though they carry the version string.
 #:
@@ -171,19 +177,62 @@ def check_preconditions(version: str, *, allow_dirty: bool) -> list[str]:
             "else, so commit or stash first, or pass --allow-dirty if you know why."
         )
 
-    if not _changelog_section(version):
+    fragments = changelog_fragments.paths(REPO)
+    # Git records a link as mode 120000 on every platform; on disk it may be a link or a plain file
+    # holding the target path. Reading it would fold the target's text, from anywhere, into the release.
+    links = [line.split("\t", 1)[1] for line in
+             _git("ls-files", "--stage", "--", changelog_fragments.FOLDER).splitlines()
+             if line.startswith("120000 ")]
+    if links:
         raise Refusal(
-            f"CHANGELOG.md has no `## [{version}]` section. `release.yml` builds the GitHub "
-            "Release body from it, and without one the release ships auto-generated notes."
+            f"{changelog_fragments.FOLDER}/ holds symbolic links ({', '.join(links)}), and --apply "
+            "would fold whatever they point to. Commit each entry as a plain file."
+        )
+    bad = [line for path in fragments
+           for line in changelog_fragments.problems(path.name, path.read_text(encoding="utf-8"))]
+    if bad:
+        raise Refusal("changelog fragments that cannot be folded: " + "; ".join(bad))
+    # --apply deletes the fragments it folds, and `git checkout -- .` restores only what git holds,
+    # so anything in changelog.d/ git has not committed (untracked, ignored or edited, the README
+    # included) is refused even under --allow-dirty.
+    unsaved = _git("status", "--porcelain", "--ignored", "--untracked-files=all", "--",
+                   changelog_fragments.FOLDER)
+    if fragments and unsaved:
+        raise Refusal(
+            f"{changelog_fragments.FOLDER}/ holds changes git has not committed "
+            f"({'; '.join(unsaved.splitlines())}). --apply deletes the fragments it folds, so "
+            f"commit or remove every change in {changelog_fragments.FOLDER}/ first."
+        )
+    # The release section is built below `## [Unreleased]`, so an entry written there would be left
+    # out of the release, and a missing heading would fail only after every site was rewritten.
+    changelog = (REPO / changelog_fragments.CHANGELOG).read_text(encoding="utf-8")
+    if fragments and changelog_fragments.unreleased_body(changelog) != changelog_fragments.POINTER:
+        raise Refusal(
+            f"`{changelog_fragments.UNRELEASED}` in {changelog_fragments.CHANGELOG} is missing or "
+            "holds more than its pointer line. --apply builds the release below it, so restore the "
+            "heading with only the pointer line and move each entry into its own file in "
+            f"{changelog_fragments.FOLDER}/."
+        )
+    if fragments and _changelog_section(version):
+        raise Refusal(
+            f"CHANGELOG.md already has a `## [{version}]` section and changelog.d/ holds "
+            f"{len(fragments)} fragment(s). Move them into that section by hand, or delete the "
+            "section and let --apply build it from the fragments."
+        )
+    if not fragments and not _changelog_section(version):
+        raise Refusal(
+            f"CHANGELOG.md has no `## [{version}]` section and changelog.d/ holds no fragments. "
+            "`release.yml` builds the GitHub Release body from that section, and without one the "
+            "release ships auto-generated notes."
         )
 
     # A BREAKING change may not ship as a patch bump. Pre-1.0 SemVer puts breaks in the MINOR,
-    # so if the notes staged under `## [Unreleased]` say BREAKING and this bump moves only the
+    # so if the notes staged in changelog.d/ or under `## [Unreleased]` say BREAKING and this bump moves only the
     # patch component, refuse: an operator upgrading `0.9.8 -> 0.9.9` reads that as safe, and
     # the MCP registry pins the exact version, so the break arrives disguised as a patch.
     if _unreleased_has_breaking() and _is_patch_bump(current, version):
         raise Refusal(
-            f"CHANGELOG's [Unreleased] section is marked BREAKING, but {current} -> {version} is a "
+            f"An unreleased changelog entry is marked BREAKING, but {current} -> {version} is a "
             "patch bump. Pre-1.0, a break goes in the MINOR (e.g. 0.10.0), or the registry pin "
             "ships it to clients as a patch. Bump the minor, or move the BREAKING note if it is "
             "not actually breaking."
@@ -202,19 +251,16 @@ def _compare(left: str, right: str) -> int:
 
 
 def _changelog_section(version: str) -> bool:
-    text = (REPO / "CHANGELOG.md").read_text(encoding="utf-8")
+    text = (REPO / changelog_fragments.CHANGELOG).read_text(encoding="utf-8")
     return f"## [{version}]" in text
 
 
 def _unreleased_has_breaking() -> bool:
-    """True when the CHANGELOG's `## [Unreleased]` section contains a BREAKING marker."""
-    text = (REPO / "CHANGELOG.md").read_text(encoding="utf-8")
-    start = text.find("## [Unreleased]")
-    if start == -1:
-        return False
-    nxt = text.find("\n## [", start + 1)
-    section = text[start : nxt if nxt != -1 else len(text)]
-    return "BREAKING" in section
+    """True when a fragment in changelog.d/ or the `## [Unreleased]` section says BREAKING."""
+    text = (REPO / changelog_fragments.CHANGELOG).read_text(encoding="utf-8")
+    staged = [changelog_fragments.unreleased_body(text) or ""]
+    staged += [path.read_text(encoding="utf-8") for path in changelog_fragments.paths(REPO)]
+    return any("BREAKING" in entry for entry in staged)
 
 
 def _is_patch_bump(current: str, version: str) -> bool:
@@ -250,7 +296,7 @@ def plan(version: str) -> list[tuple[Site, str, int]]:
 
 
 def apply(version: str) -> list[str]:
-    """Rewrite every site. Returns the paths changed."""
+    """Rewrite every site and fold changelog.d/ into the version's section. Returns the paths changed."""
     changed: list[str] = []
     for site, _found, _count in plan(version):
         path = REPO / site.path
@@ -266,6 +312,10 @@ def apply(version: str) -> list[str]:
             # writes with LF everywhere, and a platform newline here rewrites every line.
             path.write_text(updated, encoding="utf-8", newline="\n")
             changed.append(site.path)
+    # Last, because it deletes the fragments: a site that refuses must leave them in place.
+    if changelog_fragments.paths(REPO):
+        heading = f"## [{version}] ({datetime.date.today().isoformat()})"
+        changed += changelog_fragments.fold(REPO, heading)
     return changed
 
 
@@ -294,7 +344,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--allow-dirty",
         action="store_true",
-        help="proceed with an unclean working tree",
+        help="proceed with an unclean working tree; changelog.d/ must still be committed",
     )
     args = parser.parse_args(argv)
 
@@ -317,15 +367,27 @@ def main(argv: list[str] | None = None) -> int:
         print(f"  {site.path:42} {found}{times}")
     for path in REGENERATED:
         print(f"  {path:42} regenerated by `uv lock`")
+    if fragments := changelog_fragments.paths(REPO):
+        print(f"  {'CHANGELOG.md':42} ## [{args.version}] built from {len(fragments)} file(s) in changelog.d/, then deleted")
 
     if not args.apply:
         print("\nNothing written. Re-run with --apply to make these changes.")
         return 0
 
-    changed = apply(args.version)
+    try:
+        changed = apply(args.version)
+    except (OSError, ValueError) as exc:
+        print(
+            f"failed part way: {exc}\nSome files may already be rewritten or deleted. Run "
+            "`git checkout -- .` before anything else: it restores every file this run touched, "
+            "and under --allow-dirty it also discards your other uncommitted edits.",
+            file=sys.stderr,
+        )
+        return 1
     print(f"\nwrote {len(changed)} files.\n")
     print("Next, in this order. None of it has happened yet:\n")
     print("  uv lock                                   # the lockfile carries the version too")
+    print(f"  edit CHANGELOG.md                         # open ## [{args.version}] with what the release is for")
     print("  python -m pytest tests/ -q                # the version guards are in here")
     print(f"  git add -u && git commit -m 'Release {args.version}'")
     print(f"  git tag -s v{args.version} -m '<what this release is for>'")

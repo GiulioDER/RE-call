@@ -34,6 +34,9 @@ LITE_INSTALL_EXAMPLES = {
     "site/start.html": 3,
 }
 
+#: git with a throwaway identity and no signing, for commits inside the sandbox.
+GIT = ["git", "-c", "user.email=t@t", "-c", "user.name=t", "-c", "commit.gpgsign=false"]
+
 
 @pytest.fixture
 def sandbox(tmp_path, monkeypatch) -> pathlib.Path:
@@ -57,13 +60,10 @@ def sandbox(tmp_path, monkeypatch) -> pathlib.Path:
     )
 
     def _git(*args: str) -> None:
-        subprocess.run(
-            ["git", *args], cwd=tmp_path, check=True, capture_output=True, text=True
-        )
+        subprocess.run([*GIT, *args], cwd=tmp_path, check=True, capture_output=True, text=True)
 
     _git("init", "-q", "-b", "master", ".")
-    _git("-c", "user.email=t@t", "-c", "user.name=t", "-c", "commit.gpgsign=false",
-         "commit", "-q", "--allow-empty", "-m", "base")
+    _git("commit", "-q", "--allow-empty", "-m", "base")
 
     monkeypatch.setattr(release, "REPO", tmp_path)
     return tmp_path
@@ -165,7 +165,7 @@ def test_refuses_the_version_already_declared(sandbox) -> None:
 def test_refuses_when_the_tag_already_exists(sandbox) -> None:
     """Re-cutting an existing tag is how a published version gets re-pointed at different code."""
     subprocess.run(
-        ["git", "-c", "user.email=t@t", "-c", "user.name=t", "tag", "v999.0.0"],
+        [*GIT, "tag", "v999.0.0"],
         cwd=sandbox,
         check=True,
         capture_output=True,
@@ -215,6 +215,153 @@ def test_refuses_a_breaking_change_shipped_as_a_patch_bump(sandbox) -> None:
         newline="\n",
     )
     assert release.check_preconditions(minor_bump, allow_dirty=True) is not None
+
+
+def _fragments(sandbox: pathlib.Path, **entries: str) -> None:
+    """Write `changelog.d/<name>` files, and a changelog holding only the pointer under Unreleased."""
+    (sandbox / "changelog.d").mkdir(exist_ok=True)
+    (sandbox / "changelog.d" / "README.md").write_text("# Changelog fragments\n", encoding="utf-8")
+    for name, text in entries.items():
+        (sandbox / "changelog.d" / name.replace("_", ".")).write_text(text, encoding="utf-8", newline="\n")
+    (sandbox / "CHANGELOG.md").write_text(
+        f"# Changelog\n\n## [Unreleased]\n\n{release.changelog_fragments.POINTER}\n\n"
+        "## [0.0.1] (2026-01-01)\n\n### Added\n\n* the first release\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    subprocess.run(["git", "add", "changelog.d"], cwd=sandbox, check=True, capture_output=True)
+    subprocess.run(
+        [*GIT, "commit", "-q", "-m", "fragments"],
+        cwd=sandbox, check=True, capture_output=True,
+    )
+
+
+def test_a_fragment_git_cannot_restore_refuses_the_release_even_when_dirty(sandbox) -> None:
+    """red_proofs.toml#release-uncommitted-fragment-folded"""
+    _fragments(sandbox, a_added_md="* a added\n")
+    (sandbox / "changelog.d" / "b.fixed.md").write_text("* b fixed\n", encoding="utf-8", newline="\n")
+    with pytest.raises(release.Refusal, match="b.fixed.md"):
+        release.check_preconditions("999.0.0", allow_dirty=True)
+
+    (sandbox / "changelog.d" / "b.fixed.md").unlink()
+    (sandbox / "changelog.d" / "a.added.md").write_text("* a added, edited\n", encoding="utf-8", newline="\n")
+    with pytest.raises(release.Refusal, match="a.added.md"):
+        release.check_preconditions("999.0.0", allow_dirty=True)
+
+
+def test_a_fragment_committed_as_a_symbolic_link_refuses_the_release(sandbox) -> None:
+    """red_proofs.toml#release-linked-fragment-folded"""
+    _fragments(sandbox, a_added_md="* a added\n")
+    (sandbox / "outside.md").write_text("* text from outside changelog.d\n", encoding="utf-8", newline="\n")
+    blob = subprocess.run([*GIT, "hash-object", "-w", "--stdin"], cwd=sandbox, input="../outside.md",
+                          check=True, capture_output=True, text=True).stdout.strip()
+    subprocess.run([*GIT, "update-index", "--cacheinfo", f"120000,{blob},changelog.d/a.added.md"],
+                   cwd=sandbox, check=True, capture_output=True)
+    subprocess.run([*GIT, "add", "outside.md"], cwd=sandbox, check=True, capture_output=True)
+    subprocess.run([*GIT, "commit", "-q", "-m", "link"], cwd=sandbox, check=True, capture_output=True)
+    # The tree must hold what a checkout of that commit holds, or the uncommitted-change refusal
+    # answers first: a real link where the platform makes links, the target path where it does not.
+    (sandbox / "changelog.d" / "a.added.md").unlink()
+    subprocess.run([*GIT, "checkout", "--", "changelog.d/a.added.md"], cwd=sandbox, check=True,
+                   capture_output=True)
+    with pytest.raises(release.Refusal, match="symbolic links"):
+        release.check_preconditions("999.0.0", allow_dirty=True)
+
+
+def test_an_entry_or_no_heading_under_unreleased_refuses_the_release(sandbox) -> None:
+    """red_proofs.toml#release-unreleased-entry-left-out"""
+    _fragments(sandbox, a_added_md="* a added\n")
+    changelog = sandbox / "CHANGELOG.md"
+    pointer = release.changelog_fragments.POINTER
+    text = changelog.read_text(encoding="utf-8")
+    changelog.write_text(text.replace(pointer, f"{pointer}\n\n* written by hand"), encoding="utf-8")
+    with pytest.raises(release.Refusal, match="pointer line"):
+        release.check_preconditions("999.0.0", allow_dirty=True)
+
+    changelog.write_text(text.replace("## [Unreleased]", "## Unreleased"), encoding="utf-8")
+    with pytest.raises(release.Refusal, match="missing"):
+        release.check_preconditions("999.0.0", allow_dirty=True)
+
+
+def test_a_fragment_that_cannot_be_deleted_leaves_the_changelog_unwritten(sandbox, monkeypatch) -> None:
+    """red_proofs.toml#release-fold-writes-before-deleting"""
+    _fragments(sandbox, a_added_md="* a added\n", b_fixed_md="* b fixed\n")
+    before = (sandbox / "CHANGELOG.md").read_text(encoding="utf-8")
+    unlink = pathlib.Path.unlink
+
+    def locked(path: pathlib.Path, missing_ok: bool = False) -> None:
+        if path.name == "b.fixed.md":
+            raise PermissionError(f"{path.name} is open elsewhere")
+        unlink(path, missing_ok=missing_ok)
+
+    monkeypatch.setattr(pathlib.Path, "unlink", locked)
+    with pytest.raises(PermissionError):
+        release.changelog_fragments.fold(sandbox, "## [999.0.0] (2026-01-02)")
+    assert (sandbox / "CHANGELOG.md").read_text(encoding="utf-8") == before
+
+
+def test_apply_folds_the_fragments_into_the_version_section(sandbox) -> None:
+    """red_proofs.toml#release-fragments-section-order and red_proofs.toml#release-fragments-kept-after-fold"""
+    _fragments(
+        sandbox,
+        b_fixed_md="* b fixed\n",
+        c_added_md="* c added\n",
+        a_added_md="* a added\n",
+        z_upgrade_md="* z upgrade\n",
+    )
+    assert release.check_preconditions("999.0.0", allow_dirty=True) is not None
+
+    changed = release.apply("999.0.0")
+
+    text = (sandbox / "CHANGELOG.md").read_text(encoding="utf-8")
+    new = text[text.index("## [999.0.0]") : text.index("## [0.0.1]")]
+    assert new.split("\n\n")[1:] == [
+        "### Upgrade notes", "* z upgrade", "### Added", "* a added", "* c added", "### Fixed", "* b fixed", ""
+    ]
+    assert text.index(release.changelog_fragments.POINTER) < text.index("## [999.0.0]")
+    assert sorted(p.name for p in (sandbox / "changelog.d").iterdir()) == ["README.md"]
+    assert "CHANGELOG.md" in changed and "changelog.d/a.added.md" in changed
+
+
+def test_a_site_that_refuses_leaves_the_fragments_in_place(sandbox) -> None:
+    """red_proofs.toml#release-fragments-folded-before-the-bump"""
+    _fragments(sandbox, a_added_md="* a added\n")
+    changelog = (sandbox / "CHANGELOG.md").read_text(encoding="utf-8")
+    server = sandbox / "server.json"
+    document = json.loads(server.read_text(encoding="utf-8"))
+    del document["version"]
+    server.write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8", newline="\n")
+
+    with pytest.raises(release.Refusal, match="matched"):
+        release.apply("999.0.0")
+
+    assert (sandbox / "changelog.d" / "a.added.md").is_file()
+    assert (sandbox / "CHANGELOG.md").read_text(encoding="utf-8") == changelog
+
+
+def test_a_breaking_fragment_refuses_a_patch_bump(sandbox) -> None:
+    """red_proofs.toml#release-breaking-fragment-ignored"""
+    major, minor, patch = (int(p) for p in release.current_version().split("."))
+    _fragments(sandbox, scope_security_md="* **BREAKING: a scope now required.**\n")
+    with pytest.raises(release.Refusal, match="BREAKING"):
+        release.check_preconditions(f"{major}.{minor}.{patch + 1}", allow_dirty=True)
+    assert release.check_preconditions(f"{major}.{minor + 1}.0", allow_dirty=True) is not None
+
+
+def test_a_misnamed_fragment_refuses_the_release(sandbox) -> None:
+    """red_proofs.toml#release-misnamed-fragment-dropped"""
+    _fragments(sandbox, scope_misc_md="* lost\n")
+    with pytest.raises(release.Refusal, match="scope.misc.md: not named"):
+        release.check_preconditions("999.0.0", allow_dirty=True)
+
+
+def test_fragments_and_a_written_section_together_are_refused(sandbox) -> None:
+    """red_proofs.toml#release-fragments-beside-a-section-accepted"""
+    _fragments(sandbox, a_added_md="* a added\n")
+    changelog = sandbox / "CHANGELOG.md"
+    changelog.write_text(changelog.read_text(encoding="utf-8") + "\n## [999.0.0] (2026-01-02)\n\n* x\n", encoding="utf-8")
+    with pytest.raises(release.Refusal, match="already has"):
+        release.check_preconditions("999.0.0", allow_dirty=True)
 
 
 def test_a_non_master_branch_is_a_note_and_not_a_refusal(sandbox) -> None:
@@ -286,6 +433,7 @@ def test_the_cli_prints_its_closing_advice_on_a_cp1252_console(sandbox, tmp_path
 
     (sandbox / "scripts").mkdir(exist_ok=True)
     shutil.copy(REPO / "scripts" / "release.py", sandbox / "scripts" / "release.py")
+    shutil.copy(REPO / "scripts" / "changelog_fragments.py", sandbox / "scripts" / "changelog_fragments.py")
 
     result = subprocess.run(
         [sys.executable, "scripts/release.py", "999.0.0", "--allow-dirty", "--apply"],
@@ -309,6 +457,22 @@ def test_the_cli_prints_its_closing_advice_on_a_cp1252_console(sandbox, tmp_path
     # ...in the sandbox ONLY. This assertion is the one that would have caught the copy running
     # against the real checkout, which is a failure a passing test would otherwise have hidden.
     assert 'version = "999.0.0"' not in (REPO / "pyproject.toml").read_text(encoding="utf-8")
+
+
+def test_a_fold_that_fails_part_way_prints_the_recovery_and_exits_1(sandbox, monkeypatch, capsys) -> None:
+    """red_proofs.toml#release-failed-fold-escapes-main"""
+    _fragments(sandbox, a_added_md="* a added\n")
+
+    def locked(root: pathlib.Path, heading: str) -> list[str]:
+        raise PermissionError("changelog.d/a.added.md is open elsewhere")
+
+    monkeypatch.setattr(release.changelog_fragments, "fold", locked)
+    try:
+        code = release.main(["999.0.0", "--apply", "--allow-dirty"])
+    except PermissionError:
+        code = None
+    assert code == 1
+    assert "git checkout -- ." in capsys.readouterr().err
 
 
 def test_the_dry_run_writes_nothing(sandbox, capsys) -> None:

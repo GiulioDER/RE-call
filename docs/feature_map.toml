@@ -22,7 +22,7 @@
 [kinds.command-and-tool]
 summary = "A `recall` command and an MCP tool over the same library code."
 change = [
-    "CHANGELOG.md",
+    "changelog.d",
     "docs/API.md",
     { path = "recall/cli.py#_COMMAND_REGISTRATIONS", when = "a command is added" },
     { path = "tests/test_every_command_classifies_table.py#TABLE_AWARE", when = "a command is added" },
@@ -40,7 +40,7 @@ change = [
 [kinds.command]
 summary = "A `recall` command (or a console script) with no MCP tool of its own."
 change = [
-    "CHANGELOG.md",
+    "changelog.d",
     "docs/API.md",
     { path = "recall/cli.py#_COMMAND_REGISTRATIONS", when = "a command is added" },
     { path = "tests/test_every_command_classifies_table.py#TABLE_AWARE", when = "a command is added" },
@@ -52,7 +52,7 @@ change = [
 [kinds.tool]
 summary = "An MCP tool with no `recall` command."
 change = [
-    "CHANGELOG.md",
+    "changelog.d",
     "docs/API.md",
     { path = "recall_mcp/tool_surface.py#ALL_TOOL_NAMES", when = "a tool is added" },
     { path = "tests/server_modules.py", when = "a recall_mcp/server_*.py module is added" },
@@ -68,7 +68,7 @@ change = [
 [kinds.library]
 summary = "Library code other features call, with no entry point of its own."
 change = [
-    "CHANGELOG.md",
+    "changelog.d",
     { path = "docs/ARCHITECTURE_MAP_GENERATED.md", when = "an import between modules changes" },
     { path = "docs/ENVIRONMENT.md", when = "a setting is added" },
     { path = ".env.example", when = "a setting is added" },
@@ -78,7 +78,7 @@ change = [
 [kinds.app]
 summary = "A separately launched application: the desktop client."
 change = [
-    "CHANGELOG.md",
+    "changelog.d",
     { path = "pyproject.toml#[project.scripts]", when = "a console script is added" },
     { path = "docs/ENVIRONMENT.md", when = "a setting is added" },
     { path = ".env.example", when = "a setting is added" },
@@ -88,7 +88,7 @@ change = [
 [kinds.integration]
 summary = "RE-call wired into another agent or framework: hooks, plugins, SDK adapters."
 change = [
-    "CHANGELOG.md",
+    "changelog.d",
     { path = "pyproject.toml#[project.scripts]", when = "a console script is added" },
     { path = "docs/ENVIRONMENT.md", when = "a setting is added" },
     { path = ".env.example", when = "a setting is added" },
@@ -737,7 +737,7 @@ modules = [
     "scripts/doc_check_baseline.json", "scripts/check_broad_exception_intent.py", "scripts/check_optional_imports.py",
     "scripts/check_requirements_hashes.py", "scripts/capped_audit_ignores.py", "scripts/generate_env_docs.py",
     "scripts/red_proof*", "scripts/mutation_*", "scripts/mutmut_type_filter.py", "scripts/bounded.py",
-    "scripts/release.py", "scripts/verify_release_tag.py", "tools/*", "scripts/check", "scripts/new", "scripts/contract_*.py",
+    "scripts/release.py", "scripts/changelog_fragments.py", "scripts/verify_release_tag.py", "tools/*", "scripts/check", "scripts/new", "scripts/contract_*.py",
     ".github/workflows/*", ".github/scripts/*", ".github/requirements/*", ".github/dependabot.yml", "hooks/pre-commit", "sgconfig.yml", "Makefile", "scripts/comment_ratchet_baseline.json", "scripts/upgrade_smoke.py", "scripts/first_run_smoke.py", "scripts/redact_memo_traces.py", ".claude/skills/verify-recall/SKILL.md", ".claude/skills/verify-recall/*.py", "docs/verify/README.md", "docs/citation-policy.toml", "docs/citation_anchor_baseline.txt", "docs/feature_map.toml", "docs/prior_art/*",
 ]
 tests = [
@@ -828,7 +828,7 @@ modules = [
     ".dockerignore", "docker-compose.yml", "infra/agent_guestbook/*", "CITATION.cff", "LICENSE", "NOTICE",
 ]
 docs = [
-    "README.md", "AGENTS.md", "CLAUDE.md", "CHANGELOG.md", "GLOSSARY.md", "CONTRIBUTING.md", "CLA.md", "COMMERCIAL_LICENSE.md",
+    "README.md", "AGENTS.md", "CLAUDE.md", "CHANGELOG.md", "changelog.d/*", "GLOSSARY.md", "CONTRIBUTING.md", "CLA.md", "COMMERCIAL_LICENSE.md",
     "LICENSE_GRANT_AGPL.md", "CODE_OF_CONDUCT.md", "SECURITY.md", "THIRD_PARTY_NOTICES.md", "docs/README.md",
     "docs/COMPARE.md", "docs/WRITEUP.md", "docs/AGENT_GUESTBOOK.md", "docs/REASONING_SESSION8_AUDIT.md",
     "docs/archive/*", "docs/research/*",
