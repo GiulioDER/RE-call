@@ -23,7 +23,10 @@ from scripts.run_atomic_fact_release_confirmation import (  # noqa: E402
 )
 from scripts.run_live_graph_performance_attribution import _initialize  # noqa: E402
 from scripts.run_live_source_conditioning_shadow import _public_signature  # noqa: E402
-from scripts.run_live_tty_graph_precision import TTYMCP, _command, _extract_payload  # noqa: E402
+from scripts.run_live_tty_graph_precision import (  # noqa: E402
+    TTYMCP, _command, _extract_payload,
+    benchmark_index_root,
+)
 
 PROTOCOL = "2026-09-16-atomic-fact-active-serving-live"
 EXPECTED_ROWS = 96
@@ -114,7 +117,7 @@ def _command_for(
         _command(
             "memory",
             "voyage-context:voyage-context-4",
-            "/home/sentiment/recall-repos/memory",
+            benchmark_index_root(),
             profile,
             "combined",
             "none",

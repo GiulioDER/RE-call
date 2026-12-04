@@ -295,7 +295,7 @@ class VoyageContextualizedEmbedder:
         count estimates the provider's, and only the provider's answer is authoritative: a chunk
         between the budget and the window may well be accepted, and one over the window is
         refused with HTTP 400, which fails the build loudly (nothing is truncated) and is what
-        `recall_aml.context_overflow.ContextOverflowGuard` re-plans on.
+        the AML service's context overflow guard re-planned on.
         """
         for text in group:
             if not isinstance(text, str):

@@ -316,7 +316,7 @@ def test_building_a_voyage_embedder_imports_neither_the_sdk_nor_torch() -> None:
     reranker's client imports none of `voyageai`, `torch` or `transformers`. The SDK's own
     `__init__` imports `voyageai.chunking`, and through it `langchain_text_splitters`,
     `transformers` and `torch` wherever those are installed; that was the 10 s and 778 MB per
-    MCP server measured on VPS2.
+    MCP server measured on the host.
 
     Red proof, recorded 2026-09-23 against the pre-fix `recall/embeddings.py` and
     `recall/rerank.py` from `22aabd1d` (P1), which built `voyageai.Client`: this test failed at

@@ -500,7 +500,7 @@ def test_the_registry_values_parse_as_floats_matching_their_own_precision() -> N
 #:
 #: SIX OCCURRENCES were MARKED instead of baselined, because freezing them would have been the gate
 #: certifying its own author's unbacked numbers: the five Qwen3 latency measurements the document
-#: uses to justify a rejection verdict (taken on VPS2 on 2026-08-03, before this repository's
+#: uses to justify a rejection verdict (taken on the host on 2026-08-03, before this repository's
 #: artifact convention, with no committed `results/*.json` retaining them) and the `2.2x`
 #: disk-headroom figure the document's own prose calls a policy rule of thumb.
 #:

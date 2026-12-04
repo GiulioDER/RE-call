@@ -21,9 +21,9 @@ Red proof, 2026-11-26, against the pre-fix callers on master `e372aeb6e`:
   `'recall.ops.restore_smoke._http_json'`.
 - `test_no_urllib_caller_sends_a_key_as_an_ordinary_header`: on the master tree it failed at
   `assert offenders == []` with 23 sites, first `.github/scripts/openrouter_security_scan.py:131`.
-  The guard does not trace a header dict passed in by a caller, which is why the three generic
-  helpers it cannot see (`restore_smoke._http_json`, `aml_c9_probe.http_json`,
-  `aml_mm_scope_stage1._get`) are in the loopback list.
+  The guard does not trace a header dict passed in by a caller, which is why the generic helper
+  it cannot see (`restore_smoke._http_json`) is in the loopback list; two AML helpers were too,
+  until the AML service left this repository on 2026-12-03.
 """
 
 from __future__ import annotations
@@ -147,68 +147,14 @@ def _configurable_callers() -> list[tuple[str, Callable[[_Server], object]]]:
 
     Imported here rather than at module level, so collecting this file imports no script.
     """
-    from benchmarks.beam import aml_c9_probe
     from recall.ops import restore_smoke
-    from scripts import (
-        aml_c7_qualification,
-        aml_c8_graph_openrouter_smoke,
-        aml_c9_mechanism_bench,
-        aml_hosted_verify,
-        aml_mm_scope_stage1,
-        aml_multimodal_memeye,
-        aml_text_route_smoke,
-        aml_x1_stageb,
-        run_openrouter_answer_batch,
-        run_query_construction_batch,
-    )
+    from scripts import run_openrouter_answer_batch, run_query_construction_batch
 
     auth = {"Authorization": _BEARER}
     return [
         (
             "recall.ops.restore_smoke._http_json",
             lambda o: restore_smoke._http_json(f"{o.url}/mcp", {}, headers=auth),
-        ),
-        (
-            "benchmarks.beam.aml_c9_probe.http_json",
-            lambda o: aml_c9_probe.http_json(f"{o.url}/v1", {}, auth, 10),
-        ),
-        (
-            "scripts.aml_mm_scope_stage1._get",
-            lambda o: aml_mm_scope_stage1._get(f"{o.url}/credits", headers=auth),
-        ),
-        (
-            "scripts.aml_mm_scope_stage1.call",
-            lambda o: aml_mm_scope_stage1.call(o.port, "/v1", {}, _KEY, attempts=1),
-        ),
-        (
-            "scripts.aml_x1_stageb.call",
-            lambda o: aml_x1_stageb.call(o.port, "/v1", {}, _KEY, attempts=1),
-        ),
-        (
-            "scripts.aml_multimodal_memeye.JsonClient.call",
-            lambda o: aml_multimodal_memeye.JsonClient(
-                o.url, _KEY, timeout=10, max_attempts=1
-            ).call("/v1", {}),
-        ),
-        (
-            "scripts.aml_c7_qualification.HttpClient.call",
-            lambda o: aml_c7_qualification.HttpClient(o.url, _KEY, timeout=10).call("/v1", {}),
-        ),
-        (
-            "scripts.aml_c8_graph_openrouter_smoke.Client.call",
-            lambda o: aml_c8_graph_openrouter_smoke.Client(o.url, _KEY).call("/v1", {}),
-        ),
-        (
-            "scripts.aml_c9_mechanism_bench.Client.call",
-            lambda o: aml_c9_mechanism_bench.Client(o.url, _KEY).call("/v1", {}, timeout=10),
-        ),
-        (
-            "scripts.aml_text_route_smoke.Client.call",
-            lambda o: aml_text_route_smoke.Client(o.url, _KEY).call("/v1", {}),
-        ),
-        (
-            "scripts.aml_hosted_verify.Client.call",
-            lambda o: aml_hosted_verify.Client(o.url, _KEY).call("/v1", {}),
         ),
         (
             "scripts.run_openrouter_answer_batch._post_json",

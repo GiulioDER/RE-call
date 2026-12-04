@@ -581,7 +581,14 @@ def _cmd_withdraw(args: argparse.Namespace) -> None:
 def _cmd_remove(args: argparse.Namespace, *, withdraw: bool) -> None:
     """`recall forget`, or with `withdraw`, `recall withdraw`: one preview-then-erase flow."""
     from recall.generation_store import GenerationStore
-    from recall.generations import NoActiveGeneration
+    from recall_mcp.lifecycle import (
+        ErasureNotAuthorized,
+        ErasurePreflightRefused,
+        ErasureRequestInvalid,
+        authorize_erasure_sources,
+        refuse_ambiguous_names,
+        resolve_erasure_sources,
+    )
 
     command = "withdraw" if withdraw else "forget"
     route = _runtime_route(args)
@@ -659,46 +666,53 @@ def _cmd_remove(args: argparse.Namespace, *, withdraw: bool) -> None:
                 # withdrawable by the name its record keeps.
                 known |= set(gen_store.recorded_sources_for_identifiers(list(requested)))
             targets = [s for s in requested if s in known]
+            resolved = {s: [s] for s in targets}
             unseen = [s for s in requested if s not in known]
             unseen_note = (
                 "not present in any generation, manifest, or the adopted v0.8 table, so "
                 f"NOT erased and NOT tombstoned (check for typos): {', '.join(unseen)}"
             )
         else:
-            # The v0.8 table has no generations, so the probe covers everything the
-            # tenant owns and an absent source really is a typo. Computed here rather than
-            # above because the generation branch never reads it, and on a GenerationStore
-            # it costs an active-generation lookup plus a DISTINCT scan.
-            present = getattr(store, "sources_present", None)
-            try:
-                # Lite and PostgreSQL stores both look up the named sources only.
-                visible_now = present(requested) if present is not None else set(store.source_content_hashes())
-            except NoActiveGeneration:
-                visible_now = set()
-            if withdraw:
-                visible_now = set(visible_now) | set(store.recorded_sources_for_identifiers(requested))
-            targets = [s for s in requested if s in visible_now]
-            unseen = [s for s in requested if s not in visible_now]
+            # The v0.8 table has no generations, so the probe covers everything the tenant owns
+            # and an absent name really is a typo. The preview asks the resolution the erasure
+            # below acts on, so a name a search hit shows (its `file`) is found by both.
+            resolved = resolve_erasure_sources(store, requested, withdraw=withdraw)
+            targets = [s for s in requested if s in resolved]
+            unseen = [s for s in requested if s not in resolved]
             unseen_note = f"not found (check for typos): {', '.join(unseen)}"
         if security_policy is not None and targets:
-            # The names checked above are the sources' own; their rows are authorized by their
-            # `file` (`PgVectorStore.erasure_subjects`), which the policy may deny.
             assert security_context is not None
-            subjects = store.erasure_subjects(targets, recorded=withdraw)
-            denied = sorted(
-                {
-                    name
-                    for source in targets
-                    for name in subjects.get(source, ())
+            if gen_store is None:
+                erasable = sorted({source for name in targets for source in resolved[name]})
+                try:
+                    authorize_erasure_sources(
+                        store, None, erasable, security_policy, security_context,
+                        withdraw=withdraw, requested=requested,
+                    )
+                except ErasureNotAuthorized as exc:
+                    reason = str(exc)
+                    if exc.denied_subjects:
+                        reason = "source authorization denied for " + ", ".join(exc.denied_subjects)
+                    raise SystemExit(f"{command}: {reason}; nothing deleted") from None
+            else:
+                subjects = store.erasure_subjects(targets, recorded=withdraw)
+                denied = sorted({
+                    name for source in targets for name in subjects.get(source, ())
                     if not security_policy.decide(name, security_context).allowed
-                }
-            )
-            if denied:
-                raise SystemExit(f"{command}: source authorization denied for " + ", ".join(denied))
+                })
+                if denied:
+                    raise SystemExit(f"{command}: source authorization denied for " + ", ".join(denied))
+        try:
+            refuse_ambiguous_names(resolved, targets)
+        except ErasureRequestInvalid as exc:
+            raise SystemExit(f"{command}: {exc}; nothing deleted") from None
         if not args.yes:
+            preview: dict[str, str] = {}
+            for name in targets:
+                preview.setdefault(resolved[name][0], name)
             print(
-                f"DRY RUN: would {command} {len(targets)} source(s): "
-                f"{', '.join(targets) if targets else '(none)'}"
+                f"DRY RUN: would {command} {len(preview)} source(s): "
+                f"{', '.join(preview.values()) if preview else '(none)'}"
             )
             if unseen:
                 print(unseen_note)
@@ -726,12 +740,15 @@ def _cmd_remove(args: argparse.Namespace, *, withdraw: bool) -> None:
 
                 control_plane = ControlPlane(args.dsn) if gen_store is not None else None
                 remove = withdraw_memory if withdraw else forget_memory
-                message = remove(
-                    store, names, control_plane=control_plane,
-                    security_policy=security_policy, security_context=security_context,
-                    # A lite store refits inline, so the next `recall search` is served.
-                    embedder=embedder,
-                ).message
+                try:
+                    message = remove(
+                        store, names, control_plane=control_plane,
+                        security_policy=security_policy, security_context=security_context,
+                        # A lite store refits inline, so the next `recall search` is served.
+                        embedder=embedder,
+                    ).message
+                except ErasurePreflightRefused as exc:
+                    raise SystemExit(f"{command}: {exc}; nothing deleted") from None
                 print(message[:1].lower() + message[1:])
             if unseen:
                 print(unseen_note)

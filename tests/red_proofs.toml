@@ -174,7 +174,7 @@ expect = "did-not-raise"
 tests = ["tests/test_query_aware_evidence.py::test_startup_refuses_query_aware_packing_without_its_extra"]
 recorded = "2026-12-01"
 
-# recall_aml/textual_compact.py
+# compact Textual evidence
 
 [[proof]]
 id = "core-voyage-admission"
@@ -210,32 +210,6 @@ tests = ["tests/test_evidence_textual_compact.py::test_compact_evidence_uses_sam
 recorded = "2026-12-01"
 
 [[proof]]
-id = "textual-admission"
-label = "original rank overrides Voyage admission priority"
-target = "recall_aml/textual_compact.py"
-symbol = "TextualCompactor.pack"
-find = "order = voyage_admission_order(results, len(unique))"
-replace = "order = range(len(unique))"
-tests = [
-    "tests/test_aml_textual_compact.py::test_textual_http_admission_and_fallback[provider]",
-    "tests/test_aml_textual_compact.py::test_textual_http_admission_and_fallback[permutation]",
-    "tests/test_aml_textual_compact.py::test_textual_http_admission_and_fallback[deadline]",
-]
-recorded = "2026-12-01"
-
-[[proof]]
-id = "textual-pack-prices-whole-body-per-item"
-label = "hosted packing prices the whole evidence body for every candidate"
-target = "recall_aml/textual_compact.py"
-symbol = "TextualCompactor.pack"
-find = "item_tokens=lambda index: self._count_tokens(evidence_body([rendered[index]])),"
-replace = "item_tokens=lambda index: self._count_tokens(evidence_body(rendered)),"
-tests = [
-    "tests/test_aml_textual_compact.py::test_pack_counts_each_item_once_when_the_cap_binds",
-]
-recorded = "2026-12-01"
-
-[[proof]]
 id = "evidence-admission-prices-whole-message-per-item"
 label = "MCP admission prices the whole reader message for every candidate"
 target = "recall/evidence.py"
@@ -255,8 +229,6 @@ symbol = "admit_whole_items"
 find = "    while kept and exact_tokens(sorted(kept)) > max_tokens:\n        kept.pop()\n"
 replace = ""
 tests = [
-    "tests/test_aml_textual_compact.py::test_pack_holds_the_cap_when_joined_counts_exceed_the_estimate",
-    "tests/test_aml_textual_compact.py::test_pack_trim_drops_the_lowest_priority_item_first",
     "tests/test_evidence_textual_compact.py::test_admission_holds_the_cap_when_joined_counts_exceed_the_estimate",
     "tests/test_evidence_textual_compact.py::test_admission_trim_drops_the_lowest_priority_item_first",
 ]
@@ -270,7 +242,6 @@ symbol = "admit_whole_items"
 find = "        kept.pop()\n    return sorted(kept)"
 replace = "        kept.pop(0)\n    return sorted(kept)"
 tests = [
-    "tests/test_aml_textual_compact.py::test_pack_trim_drops_the_lowest_priority_item_first",
     "tests/test_evidence_textual_compact.py::test_admission_trim_drops_the_lowest_priority_item_first",
 ]
 recorded = "2026-12-01"
@@ -283,7 +254,7 @@ symbol = "voyage_admission_client"
 find = "timeout=VOYAGE_ADMISSION_SECONDS, connection_retries=0"
 replace = "timeout=VOYAGE_ADMISSION_SECONDS * 10, connection_retries=0"
 tests = [
-    "tests/test_aml_textual_compact.py::test_admission_timeout_falls_back_to_original_rank",
+    "tests/test_evidence_textual_compact.py::test_the_admission_client_bounds_one_attempt_by_the_admission_wait",
 ]
 recorded = "2026-12-01"
 
@@ -295,7 +266,7 @@ symbol = "voyage_admission_client"
 find = "timeout=VOYAGE_ADMISSION_SECONDS, connection_retries=0"
 replace = "timeout=VOYAGE_ADMISSION_SECONDS, connection_retries=2"
 tests = [
-    "tests/test_aml_textual_compact.py::test_admission_timeout_falls_back_to_original_rank",
+    "tests/test_evidence_textual_compact.py::test_the_admission_client_bounds_one_attempt_by_the_admission_wait",
 ]
 recorded = "2026-12-01"
 
@@ -2323,26 +2294,6 @@ tests = ["tests/test_contract_commands.py::test_map_check_accepts_a_completed_sc
 recorded = "2026-12-01"
 
 [[proof]]
-id = "aml-add-flight-cap-holds-every-queued-body"
-label = "a flight cap three times the bound lets every queued Add decode and hold its body"
-target = "recall_aml/app.py"
-symbol = "create_app"
-find = "flight_slots = asyncio.Semaphore(FLIGHTS_PER_ADD_SLOT * settings.add_concurrency)"
-replace = "flight_slots = asyncio.Semaphore(3 * FLIGHTS_PER_ADD_SLOT * settings.add_concurrency)"
-tests = ["tests/test_aml_add_response_budget.py::test_adds_beyond_the_flight_cap_wait_without_reading_their_body"]
-recorded = "2026-12-02"
-
-[[proof]]
-id = "aml-add-flight-cap-admits-two-live-flights"
-label = "one flight per Add slot leaves the second permitted Add waiting"
-target = "recall_aml/app.py"
-symbol = "create_app"
-find = "flight_slots = asyncio.Semaphore(FLIGHTS_PER_ADD_SLOT * settings.add_concurrency)"
-replace = "flight_slots = asyncio.Semaphore(settings.add_concurrency)"
-tests = ["tests/test_aml_add_response_budget.py::test_adds_beyond_the_flight_cap_wait_without_reading_their_body"]
-recorded = "2026-12-02"
-
-[[proof]]
 id = "prune-throttle-reads-stamp-mtime"
 label = "the cleanup throttle trusts a stamp mtime that runs ahead of time.time() and reruns the cleanup"
 target = "recall_hooks/general_knowledge.py"
@@ -3401,36 +3352,6 @@ tests = ["tests/test_repair_rules.py::test_startup_names_federation_that_disable
 recorded = "2026-12-02"
 
 [[proof]]
-id = "aml-expired-preflight-keeps-flight-slot"
-label = "an expired Add preflight gives its flight slot back while its worker thread still holds the decoded body"
-target = "recall_aml/app.py"
-symbol = "create_app"
-find = "if owned and unfinished:"
-replace = "if False:"
-tests = ["tests/test_aml_pr800_810_regressions.py::test_an_expired_preflight_keeps_its_flight_slot_while_its_thread_holds_the_body[decode]", "tests/test_aml_pr800_810_regressions.py::test_an_expired_preflight_keeps_its_flight_slot_while_its_thread_holds_the_body[identity]"]
-recorded = "2026-12-02"
-
-[[proof]]
-id = "aml-untracked-decode-cancellation"
-label = "a cancelled request leaves queued decode work running outside budgeted Add preflight"
-target = "recall_aml/app.py"
-symbol = "_off_loop"
-find = "if threads is None:\n        return await asyncio.to_thread(fn, *args, **kwargs)"
-replace = "if threads is None:\n        return await asyncio.shield(asyncio.to_thread(fn, *args, **kwargs))"
-tests = ["tests/test_aml_pr800_810_regressions.py::test_decode_worker_cancellation_respects_flight_ownership[unbudgeted]"]
-recorded = "2026-12-02"
-
-[[proof]]
-id = "aml-abandoned-decode-completes"
-label = "a budgeted Add cancels its tracked decoder when its response budget expires"
-target = "recall_aml/app.py"
-symbol = "_off_loop"
-find = "await asyncio.wait((work,))"
-replace = "await work"
-tests = ["tests/test_aml_pr800_810_regressions.py::test_decode_worker_cancellation_respects_flight_ownership[tracked]"]
-recorded = "2026-12-02"
-
-[[proof]]
 id = "contract-new-scaffolds-outside-claude"
 label = "scripts/new writes the stub verify file and index line under .claude, where an agent cannot edit them"
 target = "tools/feature_map.py"
@@ -3439,6 +3360,143 @@ find = "return Path(walker.FEATURES).resolve().relative_to(root.resolve()).as_po
 replace = "return \".claude/skills/verify-recall/references/features\""
 tests = ["tests/test_contract_commands.py::test_new_writes_nothing_an_agent_cannot_edit"]
 recorded = "2026-12-03"
+
+[[proof]]
+id = "benchmark-index-root-accepts-a-rewritten-path"
+label = "an index root Git Bash rewrote into a Windows path is passed to the remote server"
+target = "scripts/run_live_tty_graph_precision.py"
+symbol = "remote_path"
+find = 'if re.match(r"[A-Za-z]:[\\/]", value):'
+replace = "if False:"
+expect = "did-not-raise"
+tests = ["tests/test_live_retrieval_leg_audit.py::test_index_root_refuses_a_path_git_bash_rewrote"]
+recorded = "2026-12-03"
+
+[[proof]]
+id = "benchmark-index-root-trims-path"
+label = "stripping the configured value changes the index directory identity"
+target = "scripts/run_live_tty_graph_precision.py"
+symbol = "_configured_index_root"
+find = "return root if root.strip() else None"
+replace = "return root.strip() or None"
+tests = ["tests/test_live_retrieval_leg_audit.py::test_index_root_environment_keeps_path_identity"]
+recorded = "2026-12-03"
+
+[[proof]]
+id = "benchmark-tty-index-root-splits"
+label = "an unquoted index root splits into multiple remote shell words"
+target = "scripts/run_live_tty_graph_precision.py"
+symbol = "_command"
+find = "RECALL_INDEX_ROOT={shlex.quote(index_root)}"
+replace = "RECALL_INDEX_ROOT={index_root}"
+tests = ["tests/test_live_retrieval_leg_audit.py::test_tty_command_preserves_index_root_as_one_shell_word"]
+recorded = "2026-12-03"
+
+[[proof]]
+id = "benchmark-tty-host-ignores-config"
+label = "the TTY command ignores the configured SSH destination"
+target = "scripts/run_live_tty_graph_precision.py"
+symbol = "_command"
+find = "ssh_config, benchmark_ssh_host(), remote]"
+replace = "ssh_config, \"benchmark-other\", remote]"
+tests = ["tests/test_live_retrieval_leg_audit.py::test_tty_command_targets_configured_benchmark_host"]
+recorded = "2026-12-03"
+
+[[proof]]
+id = "benchmark-query-host-ignores-config"
+label = "the query runner command ignores the supplied SSH destination"
+target = "scripts/run_query_construction_batch.py"
+symbol = "_server_command"
+find = "ssh_config, ssh_host, remote]"
+replace = "ssh_config, \"benchmark-other\", remote]"
+tests = ["tests/test_query_construction_batch.py::test_server_command_only_sets_a_pin_when_requested"]
+recorded = "2026-12-03"
+
+[[proof]]
+id = "benchmark-resume-ignores-destination"
+label = "a checkpoint accepts rows from another benchmark host"
+target = "scripts/run_query_construction_batch.py"
+symbol = "_checkpoint_settings"
+find = "hashlib.sha256(ssh_host.encode(\"utf-8\")).hexdigest()"
+replace = "\"\""
+tests = ["tests/test_query_construction_batch.py::test_resume_rejects_checkpoint_from_another_benchmark_host"]
+recorded = "2026-12-03"
+
+[[proof]]
+id = "benchmark-query-launch-drifts-from-checkpoint"
+label = "the query launcher uses a different alias than its checkpoint fingerprint"
+target = "scripts/run_query_construction_batch.py"
+symbol = "main_async"
+find = "ssh_host=ssh_host,"
+replace = "ssh_host=\"benchmark-other\","
+tests = ["tests/test_query_construction_batch.py::test_query_launch_and_checkpoint_share_configured_alias"]
+recorded = "2026-12-03"
+
+[[proof]]
+id = "forget-preview-matches-source-only"
+label = "the forget preview matches a name against the absolute source only, so the name a search shows previews as a typo"
+target = "recall/cli_commands/index_search.py"
+symbol = "_cmd_remove"
+find = "resolved = resolve_erasure_sources(store, requested, withdraw=withdraw)"
+replace = "resolved = {s: [s] for s in store.sources_present(requested)}"
+tests = ["tests/test_lite_cli_forget.py::test_k9_forget_by_the_name_a_search_shows"]
+recorded = "2026-12-03"
+
+[[proof]]
+id = "forget-preview-skips-ambiguity"
+label = "the forget preview offers a name two memos share, and --yes then fails on it with a traceback"
+target = "recall/cli_commands/index_search.py"
+symbol = "_cmd_remove"
+find = "refuse_ambiguous_names(resolved, targets)"
+replace = "pass"
+tests = ["tests/test_lite_cli_forget.py::test_k10_a_name_two_memos_share_is_refused_by_preview_and_delete"]
+recorded = "2026-12-03"
+
+[[proof]]
+id = "cli-preview-skips-erasure-authorization"
+label = "preview offers a source whose identity has not been verified"
+target = "recall/cli_commands/index_search.py"
+symbol = "_cmd_remove"
+find = '''authorize_erasure_sources(
+                        store, None, erasable, security_policy, security_context,
+                        withdraw=withdraw, requested=requested,
+                    )'''
+replace = "pass"
+tests = [
+    "tests/test_erasure_authorization.py::test_cli_preview_requires_verified_source_identity[forget]",
+    "tests/test_erasure_authorization.py::test_cli_preview_requires_verified_source_identity[withdraw]",
+]
+recorded = "2026-12-03"
+
+[[proof]]
+id = "forget-preview-counts-aliases"
+label = "preview counts both spellings of one source"
+target = "recall/cli_commands/index_search.py"
+symbol = "_cmd_remove"
+find = "preview.setdefault(resolved[name][0], name)"
+replace = "preview.setdefault(name, name)"
+tests = ["tests/test_lite_cli_forget.py::test_k11_two_names_count_as_one_source[preview]"]
+recorded = "2026-12-03"
+
+[[proof]]
+id = "forget-receipt-counts-aliases"
+label = "the apply receipt counts spellings of the same source twice"
+target = "recall_mcp/lifecycle.py"
+symbol = "_forget_memory_unlocked"
+find = "source_count = len(to_delete)"
+replace = "source_count = len(found)"
+tests = ["tests/test_lite_cli_forget.py::test_k11_two_names_count_as_one_source[apply]"]
+recorded = "2026-12-03"
+
+[[proof]]
+id = "cli-preview-discloses-unverified-fallback-name"
+label = "a preview denial exposes a stored name absent from the policy labels"
+target = "recall_mcp/lifecycle.py"
+symbol = "authorize_erasure_sources"
+find = "reportable = tuple(name for name in denied if name in known_names)"
+replace = "reportable = tuple(denied)"
+tests = ["tests/test_erasure_authorization.py::test_cli_preview_does_not_name_a_source_without_authorization_labels"]
+recorded = "2026-12-04"
 
 [[proof]]
 id = "lite-forget-skips-upkeep"
