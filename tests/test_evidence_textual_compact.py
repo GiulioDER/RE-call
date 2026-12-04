@@ -202,6 +202,32 @@ def test_startup_names_configurations_that_disable_compact_evidence():
     assert textual_evidence.textual_packing_warnings(off, ()) == []
 
 
+def test_the_admission_client_bounds_one_attempt_by_the_admission_wait(monkeypatch):
+    """Invariant: the shared admission client passes the admission wait to the transport and
+    mounts no connection retries, so a slow provider costs one bounded attempt. See
+    red_proofs.toml#admission-client-timeout-unbounded and
+    red_proofs.toml#admission-client-retries-connections."""
+    import requests
+
+    from recall._voyage_http import Timeout
+    from recall.rerank import (
+        VOYAGE_ADMISSION_SECONDS, voyage_admission_client, voyage_admission_scores,
+    )
+
+    seen = []
+
+    def request(self, method, url, timeout=None, **_kwargs):
+        seen.append(timeout)
+        raise requests.exceptions.ReadTimeout("slow")
+
+    monkeypatch.setattr(requests.Session, "request", request)
+    client = voyage_admission_client("test-key")
+    with pytest.raises(Timeout):
+        voyage_admission_scores(client, "q", ["a", "b"])
+    assert seen == [VOYAGE_ADMISSION_SECONDS]
+    assert client._session().get_adapter("https://").max_retries.total == 0
+
+
 def test_admission_trim_drops_the_lowest_priority_item_first():
     """Invariant: when the exact recount trims, it drops the lowest priority admitted items, so
     the survivors are the highest ranked ones, shown in retrieval order. See

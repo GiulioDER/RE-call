@@ -29,7 +29,7 @@ Configuration is via environment variables so a run's config is visible in its c
                                VOYAGE_API_KEY); "fastembed" and "hashing" work for plumbing tests
     RECALL_BENCHD_RERANKER     default "none"; "voyage" is rerank-2.5 (reranker_from_name)
     RECALL_BENCHD_SPARSE       default "lexical"; "splade" replaces the lexical leg with learned
-                               sparse (local model, so it falls under the VPS2 embedding rules),
+                               sparse (local model, so it falls under the host embedding rules),
                                "both" runs both legs, "none" is dense only
     RECALL_BENCHD_SPARSE_MODEL default "prithivida/Splade_PP_en_v1" (MIT; never naver/splade-v3)
     RECALL_BENCHD_TOP_K        default "10"; chunks retrieved per recall

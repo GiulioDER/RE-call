@@ -88,8 +88,8 @@ def _json(path: Path, value: object) -> None:
 
 
 def _validate_runtime() -> None:
-    if os.environ.get("RECALL_ATOMIC_RELEASE_HOST") != "vps2":
-        raise RuntimeError("atomic release embeddings are allowed only on VPS2")
+    if os.environ.get("RECALL_ATOMIC_RELEASE_HOST") != "embedding-host":
+        raise RuntimeError("atomic release embeddings are allowed only on the embedding host")
     if os.environ.get("RECALL_ATOMIC_RELEASE_LOCK_HELD") != "1":
         raise RuntimeError("atomic release embeddings require the shared embed.lock flock")
     if os.environ.get("RECALL_ATOMIC_RELEASE_RESOURCE_POLICY") != EXPECTED_RESOURCE_POLICY:

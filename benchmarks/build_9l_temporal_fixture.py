@@ -6,7 +6,7 @@ nobody could enumerate, and any future temporal selector would have been scored 
 rather than on the cases that motivated it.
 
 PRIOR WORK — searched, but NOT with `docs_search`, which was unavailable. The memory corpus is
-indexed on VPS2 only and VPS2 was down; `qwen-vps3`'s copy of the tool answers `relation
+indexed on one host only and it was down; `qwen-vps3`'s copy of the tool answers `relation
 "docs_chunks" does not exist`. Stated rather than skipped, because "I searched" and "the search
 tool was dead" are different claims and only one of them is true here. Fallback was a grep over
 the memory directory plus the in-repo temporal work, which surfaced:
@@ -14,7 +14,7 @@ the memory directory plus the in-repo temporal work, which surfaced:
   - [[project-recall-entailment-supersession-phase0-done-2026-07-18]] — supersession is already
     shipped and studied; this file does not propose adding it.
   - [[project-recall-beam-benchmark-2026-07-28]] — the BEAM run this reads was ~$45 of OpenRouter
-    on VPS2, and it carries §9l's overclaim verbatim ("a known limit, not an open task").
+    on the host, and it carries §9l's overclaim verbatim ("a known limit, not an open task").
   - `benchmarks/check_temporal_inert.py`, `benchmarks/check_p1_supersession_density.py`,
     `docs/REFERENCE_TIME_DESIGN.md` — the temporal work already on master.
 

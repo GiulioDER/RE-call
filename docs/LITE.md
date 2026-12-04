@@ -82,6 +82,10 @@ After memos change, Lite re-verifies the calibration it already has rather than 
 Up to a quarter of the sources changed since the fit, the carried calibration needs no refit;
 up to three quarters, it keeps serving while it still re-verifies, with a refit due; past that,
 strict search refuses until the store is refitted. A PostgreSQL store stops carrying at a quarter.
+A forget or withdraw is the exception: it erases the test questions built from the memo, so there
+is nothing to re-verify, and it refits the store itself (`recall forget` before it returns, the MCP
+server in the background). Strict search then refuses only when the memory left is too small to
+certify.
 
 For a custom database location, use `--store /absolute/path/memory.db` on setup and refresh. Keep
 the file on a local disk. Multiple clients on the same machine can share it, with writes queued;
@@ -311,8 +315,8 @@ source policy in force every build is paid for and no search uses it.
 
 A search the rescue applies to refuses while the artifact for the memory as it is now is missing:
 a search that lands between a write and the end of its build fails with an artifact error and
-succeeds once the build finishes. `recall forget` and `recall withdraw` build nothing, and neither
-does a `recall index` or `recall lite refresh` run without the two variables. The MCP server
+succeeds once the build finishes. A `recall forget`, `recall withdraw`, `recall index` or
+`recall lite refresh` run without the two variables builds nothing. The MCP server
 notices such a change at its next check (at most every `RECALL_LITE_REFRESH_INTERVAL`, 30 s) and
 refreshes, which builds the artifact again, mostly from views it already holds; until that build
 ends such a search fails on the missing artifact.
@@ -390,7 +394,7 @@ database, and memo paths in client configuration.
 | `--lite` is unrecognized | The environment holds a release older than `0.15.0`, or another environment is active. Activate the one you installed and check `python -m pip show recall-rag` and `recall setup --help`. |
 | Doctor tries PostgreSQL | Apply the environment printed by Lite setup; client configuration is not shell configuration. |
 | No tools after setup | Inspect registration results, restart the client in the configured project, and check its interpreter path. |
-| Store is indexed but searches refuse | Inspect calibration status; add useful memos and refresh while keeping strict trust enabled. After a forget, this is expected: forgetting a memo, or a refresh that prunes one, deletes the calibration test questions built from it, and the next refresh refits the store ([CALIBRATION.md](CALIBRATION.md)). |
+| Store is indexed but searches refuse | Inspect calibration status; add useful memos and refresh while keeping strict trust enabled. After a forget, the forget's message says what it left: forgetting a memo deletes the calibration test questions built from it, and the forget refits the store, which cannot certify when too little memory is left ([CALIBRATION.md](CALIBRATION.md)). |
 | Changed memo is missing | Check `refresh_warning` and run refresh with explicit store and memo paths. |
 | Writer is busy | Let the current writer finish and retry; do not remove live lane files. |
 | Need shared serving or generations | Use the [PostgreSQL installation](INSTALLATION.md#postgresql-database); copying the SQLite file is not a PostgreSQL migration. |

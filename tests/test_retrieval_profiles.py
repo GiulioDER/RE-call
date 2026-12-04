@@ -687,7 +687,7 @@ def test_a_failed_reranker_construction_is_not_retried_on_every_request() -> Non
 def test_the_pinned_reranker_is_the_measured_ms_marco_minilm() -> None:
     """The pin is a fact recorded from a provisioned artifact, not a placeholder.
 
-    Recomputed independently on VPS2 on 2026-08-05 over
+    Recomputed independently on the host on 2026-08-05 over
     `/opt/recall-enterprise/models/ms-marco-MiniLM-L-6-v2`, and equal to the value
     `/opt/recall-enterprise/manifest.json` has carried since 2026-08-03.
     """

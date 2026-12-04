@@ -80,6 +80,16 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version
   starts with the failure code on stderr. Answers exit 0. Scripts can distinguish a refusal or
   abstention from an answer or a fault.
 
+* **Repository:** the AML benchmark service left the repository: `recall_aml`, its scripts, tests,
+  service unit and the experiment records that only it cites now live in the maintainer's private
+  research archive. Nothing shipped changes, since the wheel and the sdist have not carried it
+  since 0.15.0. The Cycle 2 method description and the Full 2 disclosure stay public.
+
+* The live benchmark runners read the SSH alias from `RECALL_BENCHMARK_SSH_HOST` and the served
+  memory folder from `RECALL_BENCHMARK_INDEX_ROOT`. Runners with `--index-root` let the flag
+  override the environment. The runners refuse a path that Git Bash rewrote into a Windows one.
+  The atomic fact embedding scripts expect their host variable to be `embedding-host`.
+
 * The atomic rescue builds and erases through one module, `recall.rescue_build`, on both stores.
   A lite store and a PostgreSQL generation ran the same build steps in two copies, and a fix to
   one had to be repeated in the other; each store now supplies only what differs (where its
@@ -140,6 +150,35 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version
 * `recall search --sqlite-snapshot` exits 4 when verification removes every citable note.
   MCP search reports `answer_check: not_applicable` when the response cites no passages, and uses
   a coverage report only when the served candidates share it.
+
+* Live benchmarks preserve index paths with spaces. Query construction refuses to resume a
+  checkpoint from a different SSH destination or a checkpoint without a destination binding.
+
+* `recall forget` and `recall withdraw` on the legacy route (a Lite store, or the PostgreSQL v0.8
+  table) find a memo by the name a search hit shows, its root-relative file, in the dry run as well
+  as with `--yes`. The dry run matched a name against the stored absolute source only, so
+  `recall forget logging.md` previewed `would forget 0 source(s)` and called the name a typo, while
+  `--yes` erased the memo and printed the same false `not found`. Both now ask the resolution the
+  erasure itself uses, and only a name that matches nothing is reported as not found. A name two
+  memos share is refused by the dry run too, naming both sources; with `--yes` it ended in a
+  traceback. The preview verifies source identity under the same policy as erasure. Receipts count
+  each source once when given both spellings.
+* `recall withdraw --yes` re-run after a withdrawal whose fact cleanup failed now finishes that
+  cleanup. The re-run finds no rows under the name, and the CLI passed a withdrawal only the names
+  it could still resolve, so it reported the name as not found and left the facts current and their
+  values and receipts in place. It now passes every authorized name to the erasure, as
+  `recall forget` already did (issue 1616). An erasure also records the names it was given as
+  aliases of the sources they resolved to, so a re-run by such a name recovers that erasure's
+  chunks and other names exactly: a card naming the memo by its stored source is reached, a chunk
+  id served again keeps its fact, and an earlier forget of a namesake pruned since is not revived.
+
+* `recall forget` and `recall withdraw` on a lite store, and the MCP `recall_forget` and
+  `recall_withdraw`, refit the calibration after the erasure, as index and refresh do. A forget
+  deletes the calibration test questions built from the memo, so the calibration cannot be carried
+  forward, and the next strict search refused with `CALIBRATION_STALE` until a person ran
+  `recall lite refresh`, even after forgetting one memo of 32. The CLI refits before it returns and
+  the server in the background; strict search still refuses when the memory left is too small to
+  certify. With the atomic rescue on, the erasure also builds the rescue artifact again.
 
 * `write_sql_prompt` and `validate_sql_reply` (and the `recall_sql_plan` MCP tool) return
   `snapshot_changed` for a write committed to the SQLite snapshot since `plan_sql_prompt` even when

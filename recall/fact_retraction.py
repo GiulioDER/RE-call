@@ -214,19 +214,43 @@ def prepare_fact_erasure(
     if redactor is not None:
         cited |= set(redactor.card_sources())
     names = sorted(cited)
-    resolved: dict[str, list[str]] = dict(store.sources_for_identifiers(names)) if names else {}
-    if shadow_store is not None and names:
-        for name, values in shadow_store.sources_for_identifiers(names).items():
+    # The names the caller used are resolved too, so each is recorded below as an alias of the
+    # source it erases: a re-run by a root-relative name finds no rows, and only that record leads
+    # it back to the source, its chunks and its other names (issue 1616).
+    asked = sorted(cited | set(named))
+    resolved: dict[str, list[str]] = dict(store.sources_for_identifiers(asked)) if asked else {}
+    if shadow_store is not None and asked:
+        for name, values in shadow_store.sources_for_identifiers(asked).items():
             bucket = resolved.setdefault(name, [])
             bucket.extend(value for value in values if value not in bucket)
     known = set(names)
     gone_sources = set(erased)
     touched_names = set(named) | gone_sources
     touched_names.update(name for name, values in resolved.items() if set(values) & gone_sources)
+    forgotten_as = getattr(store, "sources_forgotten_as", None)
+    latest_of = getattr(store, "latest_source_records", None)
+
+    def recorded_sources(under: Collection[str]) -> set[str]:
+        """The sources an erasure recorded under these names, less any pruned since an index
+        brought it back: that is a state, not a decision (differential review of CCA run
+        20261107T140808Z); its own latest record decides, cited or not."""
+        found: set[str] = set()
+        if callable(forgotten_as) and under:
+            for sources in forgotten_as(sorted(under)).values():
+                found.update(sources)
+        if callable(latest_of) and found:
+            latest = latest_of(sorted(found))
+            found = {s for s in found if s not in latest or latest[s].kind != PRUNE_SOURCE_CHUNKS}
+        return found
+
+    # What an earlier erasure recorded is reached by the names it was recorded under as well as by
+    # its sources, so a re-run by the name a search hit shows recovers that erasure's aliases and
+    # chunks exactly (issue 1616).
+    recalled = sorted(set(named) | recorded_sources(named))
     for target in (store, shadow_store):
         recover = getattr(target, "forgotten_source_aliases", None)
         if callable(recover):
-            touched_names.update(recover(sorted(named)))
+            touched_names.update(recover(recalled))
     # Keep only source names, never memo text. The mapping must commit before the chunks vanish,
     # so a failed append can be retried with the original absolute source.
     append = getattr(store, "append_audit_event", None)
@@ -266,7 +290,7 @@ def prepare_fact_erasure(
     for target in targets:
         recover_chunks = getattr(target, "forgotten_source_chunks", None)
         if callable(recover_chunks):
-            erased_chunks.update(recover_chunks(sorted(named)))
+            erased_chunks.update(recover_chunks(recalled))
     # A memo pruned from disk is a state, not a decision (owner decision 2026-11-06, CCA STAKES-001
     # of run 20261105T225204Z): a card whose chunk's latest record is the indexer's prune survives,
     # so a fact it also states is hidden while the memo is away instead of retracted for good. No
@@ -290,18 +314,7 @@ def prepare_fact_erasure(
     # The absolute sources this erasure removes: a tool's receipt (report_use, report_stale, forget)
     # names a memo by its source, not by its card's root-relative name (CCA BUG-001 of run
     # 20261107T140808Z). A re-run that deletes nothing reads them back from the forget's records.
-    forgotten: set[str] = set()
-    forgotten_as = getattr(store, "sources_forgotten_as", None)
-    if callable(forgotten_as) and touched_names:
-        for sources in forgotten_as(sorted(touched_names)).values():
-            forgotten.update(sources)
-    # A recorded source pruned since, after an index brought it back, is a state, not a decision
-    # (differential review of CCA run 20261107T140808Z): its own latest record decides, cited or not.
-    latest_of = getattr(store, "latest_source_records", None)
-    if callable(latest_of) and forgotten:
-        latest = latest_of(sorted(forgotten))
-        forgotten = {s for s in forgotten if s not in latest or latest[s].kind != PRUNE_SOURCE_CHUNKS}
-    forgotten |= set(gone_sources) | set(decided)
+    forgotten = recorded_sources(touched_names) | set(gone_sources) | set(decided)
     # Look again after deletion, as `remaining` does: a chunk indexed again is evidence again. One
     # ids-only read per target, on the first card asked about (CCA CODE-001 and PERF-002 of run
     # 20261106T121445Z).

@@ -37,6 +37,7 @@ from recall.supersession import ReferenceIndex, reference_stem_key, stored_super
 if TYPE_CHECKING:
     from recall.control_plane import ControlPlane
     from recall.current_state import CurrentStateProjection
+    from recall.embeddings import Embedder
     from recall.store import PgVectorStore
 
 _log = get_logger("mcp.service")
@@ -57,6 +58,10 @@ class ErasureRequestInvalid(ErasurePreflightRefused, ValueError):
 
 class ErasureNotAuthorized(ErasurePreflightRefused, PermissionError):
     """A forget or withdraw refused by the source policy or tenant check before anything was written."""
+
+    def __init__(self, message: str, *, denied_subjects: tuple[str, ...] = ()) -> None:
+        super().__init__(message)
+        self.denied_subjects = denied_subjects
 
 
 def _validate_security_context(
@@ -192,6 +197,7 @@ def forget_memory(
     *,
     erase_memo_requests: bool = True,
     name_rescue_roots: bool = True,
+    embedder: Embedder | None = None,
 ) -> ForgetResult:
     """Permanently delete every indexed chunk for the given sources, and erase the fact values
     they supplied.
@@ -213,6 +219,11 @@ def forget_memory(
 
     `name_rescue_roots=False` (an authenticated server) puts the atomic rescue roots the erasure
     could not reach in the server log and only their number in the message.
+
+    With `embedder`, a lite store gets the upkeep every other write gives it once the erasure has
+    committed (`_after_lite_erasure`), so strict search does not refuse until somebody refreshes.
+    It runs here, after this call's own lane: a caller that holds a lane around this call, or still
+    owes a receipt, passes no embedder and calls `defer_lite_erasure_upkeep` once it is done.
     """
     from recall.backends import write_session
     from recall.lite import LiteStore
@@ -229,7 +240,82 @@ def forget_memory(
             store, sources, shadow_store, scrub_pending, security_policy, security_context,
             erase_memo_requests=erase_memo_requests, name_rescue_roots=name_rescue_roots,
         )
-    return result.model_copy(update={"message": _with_checkpoint_note(store, result.message)})
+    message = _with_checkpoint_note(store, result.message)
+    if result.chunks_removed:
+        message = _after_lite_erasure(store, embedder, message)
+    return result.model_copy(update={"message": message})
+
+
+def _other_model(store: PgVectorStore, embedder: Embedder) -> str | None:
+    """The model a lite store is bound to, when it is not `embedder`'s: its threshold would not be
+    the store's."""
+    from recall.lite import LiteStore
+
+    assert isinstance(store, LiteStore)
+    bound = store.bound_embedder()
+    return bound[0] if bound is not None and bound != (str(embedder.name), int(embedder.dim)) else None
+
+
+def defer_lite_erasure_upkeep(store: PgVectorStore, embedder: Embedder | None) -> None:
+    """Queue `_after_lite_erasure`'s upkeep in the background (`recall.lite.calibration.schedule_upkeep`).
+
+    For the server, which calls it after storing the erasure's receipt and releasing the write
+    lane: the upkeep can wait on the provider (a first or replacement fit, the compiled graph), and
+    under the lane it held every writer of the file, and a replay of the request, behind it. Under
+    the server's environment, so the rescue artifact is built for its mode and root.
+    """
+    from recall.lite import LiteStore
+
+    if not isinstance(store, LiteStore) or embedder is None:
+        return
+    if (other := _other_model(store, embedder)) is not None:
+        _log.warning("calibration not refreshed after an erasure: the store is bound to the model %r", other)
+        return
+    from recall.lite.calibration import schedule_upkeep
+    from recall_mcp.settings import runtime_environment
+
+    schedule_upkeep(store, embedder, env=runtime_environment())
+
+
+def _after_lite_erasure(store: PgVectorStore, embedder: Embedder | None, message: str) -> str:
+    """`message`, after the upkeep `recall.lite.upkeep.after_write` gives a lite store whose
+    memory an erasure changed, with the calibration it left in force.
+
+    The erasure deletes the evidence of every fit measured on an erased source
+    (`LiteStore.delete_sources`: its test questions quote that source's text), so the threshold
+    cannot be carried forward and only a refit restores trust. Index and refresh run this upkeep
+    after every write; without it here, strict search refused (`CALIBRATION_STALE`) until a
+    person ran `recall lite refresh`. Nothing runs for another store, without an embedder, or with an embedder other
+    than the model the store is bound to, whose threshold would not be the store's. The erasure has
+    committed, so a failed upkeep is reported in the message and not raised: raising would lose
+    the receipt of an erasure that happened. Only the exception's type is reported, since a
+    provider error may quote input.
+    """
+    from recall.lite import LiteStore
+
+    if not isinstance(store, LiteStore) or embedder is None:
+        return message
+    from recall.lite.upkeep import ATOMIC_RESCUE, after_write
+    from recall_mcp.settings import runtime_environment
+
+    if (other := _other_model(store, embedder)) is not None:
+        return (
+            f"{message} Calibration was not refreshed: the store is bound to the model {other!r}, "
+            f"not {embedder.name!r}; run `recall lite refresh`."
+        )
+    env = runtime_environment()
+    upkeep = after_write(store, embedder, env=env, write_env=env)
+    if upkeep.calibration is not None:
+        message += f" Calibration: {upkeep.calibration.status.value}. {upkeep.calibration.reason}"
+    if upkeep.failure is not None:
+        stage, error = upkeep.failure
+        consequence = (
+            "active searches refuse until a refresh builds it"
+            if stage == ATOMIC_RESCUE
+            else "run `recall lite refresh`"
+        )
+        message += f" The {stage} upkeep after the erasure failed ({type(error).__name__}); {consequence}."
+    return message
 
 
 def _with_checkpoint_note(store: object, message: str) -> str:
@@ -251,6 +337,7 @@ def withdraw_memory(
     *,
     erase_memo_requests: bool = True,
     name_rescue_roots: bool = True,
+    embedder: Embedder | None = None,
 ) -> WithdrawResult:
     """Withdraw memos that were a mistake: erase them as `forget_memory` does, and give back what
     they superseded (owner decision, 2026-10-22).
@@ -265,6 +352,7 @@ def withdraw_memory(
 
     `erase_memo_requests=False` is for an assistant memo withdrawn by its id
     (`recall_mcp.assistant.AssistantMemos.withdraw`), as `forget_memory`'s is for one forgotten.
+    `embedder` is `forget_memory`'s.
     """
     from recall.backends import write_session
     from recall.lite import LiteStore
@@ -277,11 +365,14 @@ def withdraw_memory(
             store, sources, shadow_store, scrub_pending, security_policy, security_context,
             withdraw=True, erase_memo_requests=erase_memo_requests, name_rescue_roots=name_rescue_roots,
         )
+    message = _with_checkpoint_note(store, result.message)
+    if result.chunks_removed:
+        message = _after_lite_erasure(store, embedder, message)
     return WithdrawResult(
         chunks_removed=result.chunks_removed,
         sources_withdrawn=result.sources_removed,
         sources_not_found=result.sources_not_found,
-        message=_with_checkpoint_note(store, result.message),
+        message=message,
         outbox_events_scrubbed=result.outbox_events_scrubbed,
         staged_files_removed=result.staged_files_removed,
         facts_withdrawn=result.facts_retracted,
@@ -346,7 +437,7 @@ def _recorded_memo_journals(store: PgVectorStore, names: list[str]) -> set[str]:
     return set(recorded(names)) if callable(recorded) and names else set()
 
 
-def _authorize_erasure(
+def authorize_erasure_sources(
     store: PgVectorStore,
     shadow_store: PgVectorStore | None,
     to_delete: list[str],
@@ -370,10 +461,18 @@ def _authorize_erasure(
             continue
         for source, names in target.erasure_subjects(to_delete, recorded=withdraw).items():
             subjects.setdefault(source, set()).update(names)
-    for source in to_delete:
-        for name in sorted(subjects.get(source) or {source}):
-            if not security_policy.decide(name, security_context).allowed:
-                raise ErasureNotAuthorized(f"source {name!r} is not authorized for erasure")
+    denied = sorted({
+        name for source in to_delete for name in subjects.get(source) or {source}
+        if not security_policy.decide(name, security_context).allowed
+    })
+    if denied:
+        known_names = set(requested).union(*subjects.values())
+        reportable = tuple(name for name in denied if name in known_names)
+        if not reportable:
+            raise ErasureNotAuthorized("source authorization denied for an unverified source identity")
+        raise ErasureNotAuthorized(
+            f"source {reportable[0]!r} is not authorized for erasure", denied_subjects=reportable
+        )
     for target in (store, shadow_store):
         if target is None or not to_delete:
             continue
@@ -396,7 +495,7 @@ def _preflight_erasure(
 ) -> list[str]:
     """The requested names, deduplicated, once the request is valid and every one of them is the
     caller's to erase; raises otherwise. The names a request resolves to are authorized later,
-    under the locks (`_authorize_erasure`)."""
+    under the locks (`authorize_erasure_sources`)."""
     if not sources:
         raise ErasureRequestInvalid("sources must be a non-empty list")
     if len(sources) > MAX_FORGET_SOURCES:
@@ -448,22 +547,19 @@ def _erase_compiled_graph(store: PgVectorStore, sources: list[str]) -> tuple[int
     return removed, [*unreached, *unread]
 
 
-def _forget_memory_unlocked(
+def resolve_erasure_sources(
     store: PgVectorStore,
-    sources: list[str],
+    requested: list[str],
     shadow_store: PgVectorStore | None = None,
-    scrub_pending: Callable[[list[str]], int] | None = None,
-    security_policy: SourceSecurityPolicy | None = None,
-    security_context: AccessContext | None = None,
     *,
     withdraw: bool = False,
-    erase_memo_requests: bool = True,
-    name_rescue_roots: bool = True,
-) -> ForgetResult:
-    """`forget_memory` (or with `withdraw`, `withdraw_memory`) without the lite store's write
-    lane; call one of those."""
-    verb, did = ("withdrawal", "Withdrew") if withdraw else ("deletion", "Forgot")
-    requested = _preflight_erasure(store, sources, security_policy, security_context, verb=verb)
+) -> dict[str, list[str]]:
+    """`{name: [source, ...]}` for each of `requested` an erasure would act on; a name it would
+    report not found is absent.
+
+    The one resolution `recall forget` previews and `forget_memory` and `withdraw_memory` erase by:
+    a name matches a row's `source` or its root-relative `file`, which is what a search hit shows.
+    """
     resolved = store.sources_for_identifiers(requested)
     if shadow_store is not None:
         shadow_resolved = shadow_store.sources_for_identifiers(requested)
@@ -480,22 +576,48 @@ def _forget_memory_unlocked(
             for identifier, values in recorded(requested).items():
                 bucket = resolved.setdefault(identifier, [])
                 bucket.extend(value for value in values if value not in bucket)
-    found = [source for source in requested if source in resolved]
-    not_found = [source for source in requested if source not in resolved]
-    to_delete = sorted({source for identifier in found for source in resolved[identifier]})
-    if security_policy is not None:
-        assert security_context is not None
-        _authorize_erasure(
-            store, shadow_store, to_delete, security_policy, security_context,
-            withdraw=withdraw, requested=requested
-        )
-    for identifier in found:
+    return resolved
+
+
+def refuse_ambiguous_names(resolved: dict[str, list[str]], names: list[str]) -> None:
+    """Raise `ErasureRequestInvalid` for the first of `names` that `resolved` maps to more than one
+    source. Called after authorization, so the sources it names are ones the caller may erase."""
+    for identifier in names:
         matches = sorted(set(resolved[identifier]))
         if len(matches) > 1:
             raise ErasureRequestInvalid(
                 f"source {identifier!r} is ambiguous; use an exact canonical source identifier "
                 f"from {matches!r}"
             )
+
+
+def _forget_memory_unlocked(
+    store: PgVectorStore,
+    sources: list[str],
+    shadow_store: PgVectorStore | None = None,
+    scrub_pending: Callable[[list[str]], int] | None = None,
+    security_policy: SourceSecurityPolicy | None = None,
+    security_context: AccessContext | None = None,
+    *,
+    withdraw: bool = False,
+    erase_memo_requests: bool = True,
+    name_rescue_roots: bool = True,
+) -> ForgetResult:
+    """`forget_memory` (or with `withdraw`, `withdraw_memory`) without the lite store's write
+    lane; call one of those."""
+    verb, did = ("withdrawal", "Withdrew") if withdraw else ("deletion", "Forgot")
+    requested = _preflight_erasure(store, sources, security_policy, security_context, verb=verb)
+    resolved = resolve_erasure_sources(store, requested, shadow_store, withdraw=withdraw)
+    found = [source for source in requested if source in resolved]
+    not_found = [source for source in requested if source not in resolved]
+    to_delete = sorted({source for identifier in found for source in resolved[identifier]})
+    if security_policy is not None:
+        assert security_context is not None
+        authorize_erasure_sources(
+            store, shadow_store, to_delete, security_policy, security_context,
+            withdraw=withdraw, requested=requested
+        )
+    refuse_ambiguous_names(resolved, found)
     facts_retracted = 0
     facts_redacted = 0
     erasure: FactErasure | None = None
@@ -670,13 +792,14 @@ def _forget_memory_unlocked(
                 "memo request journal erasure failed after chunk deletion for tenant %r", store.tenant
             )
             memo_requests_erased = -1
+    source_count = len(to_delete)
     if found and not_found:
         message = (
-            f"{did} {chunks_removed} chunk(s) from {len(found)} source(s); "
+            f"{did} {chunks_removed} chunk(s) from {source_count} source(s); "
             f"{len(not_found)} source(s) not found: {', '.join(not_found)}."
         )
     elif found:
-        message = f"{did} {chunks_removed} chunk(s) from {len(found)} source(s)."
+        message = f"{did} {chunks_removed} chunk(s) from {source_count} source(s)."
     else:
         message = f"No matching source(s) found — nothing deleted: {', '.join(not_found)}."
     if outbox_events_scrubbed < 0:

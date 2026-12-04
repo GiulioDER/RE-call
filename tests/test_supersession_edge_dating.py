@@ -1,7 +1,7 @@
 """Dating the supersession edges, so `known_as_of` can rewind supersession as well as hits.
 
 Prior work searched 2026-08-01. `docs_search(source_type="memory")` was UNAVAILABLE (the memory
-corpus is served from VPS2, which is down; the VPS3 mirror has no `docs_chunks` relation), so this
+corpus is served from a host which is down; the VPS3 mirror has no `docs_chunks` relation), so this
 fell back to grep/Read over `~/.claude/.../memory` and the repo docs. Load-bearing:
 `tests/test_bitemporal.py` and `evaluate`'s own docstring, which state the limit this closes:
 

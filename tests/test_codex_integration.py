@@ -224,7 +224,7 @@ def test_codex_session_end_cleanup_uses_the_codex_parent_identity(tmp_path, monk
             [
                 "800 1 codex.exe app-server",
                 "801 800 recall-codex-mcp",
-                "802 799 ssh vps2 RECALL_MCP_CLIENT=other-session exec python -m recall_mcp.server",
+                "802 799 ssh bench-host RECALL_MCP_CLIENT=other-session exec python -m recall_mcp.server",
             ]
         )
         + "\n",

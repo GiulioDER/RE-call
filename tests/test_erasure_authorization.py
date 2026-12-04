@@ -334,3 +334,40 @@ def test_erase_refuses_untrusted_legacy_policy_file_label(tmp_path):
                 security_context=_context("alice", store.tenant),
             )
         assert store.sources_for_identifiers([str(path)])
+
+
+@pytest.mark.parametrize("command", ["forget", "withdraw"])
+def test_cli_preview_requires_verified_source_identity(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, command: str
+) -> None:
+    """Red proof: red_proofs.toml#cli-preview-skips-erasure-authorization."""
+    source = str(tmp_path / "notes" / "a.md")
+    with _open(tmp_path) as store:
+        store.upsert([Chunk("note", source, "A test note", {"file": "notes/a.md"})], [[0.1] * HASHING_DIM])
+    monkeypatch.setenv("RECALL_SOURCE_POLICY_FILE", str(_write_policy(tmp_path, str(tmp_path))))
+    monkeypatch.setenv("RECALL_PRINCIPAL", "alice")
+    dsn = "sqlite:///" + (tmp_path / "store" / "memory.db").as_posix()
+    out = run_cli(["--embedder", "hashing", "--dsn", dsn, command, "notes/a.md"])
+    assert f"EXIT: {command}: source identity must be verified before erasure" in out, out
+    assert "DRY RUN" not in out, out
+    with _open(tmp_path) as store:
+        assert store.count() == 1
+
+
+def test_cli_preview_does_not_name_a_source_without_authorization_labels(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Red proof: red_proofs.toml#cli-preview-discloses-unverified-fallback-name."""
+    source = str(tmp_path / "private" / "a.md")
+    with _open(tmp_path) as store:
+        store.upsert([Chunk("note", source, "A test note", {"file": "notes/a.md"})], [[0.1] * HASHING_DIM])
+    monkeypatch.setenv("RECALL_SOURCE_POLICY_FILE", str(_write_policy(tmp_path, str(tmp_path / "allowed"))))
+    monkeypatch.setenv("RECALL_PRINCIPAL", "alice")
+    # A source can disappear after resolution and before the independent policy-label read.
+    monkeypatch.setattr(LiteStore, "erasure_subjects", lambda *args, **kwargs: {})
+    dsn = "sqlite:///" + (tmp_path / "store" / "memory.db").as_posix()
+    out = run_cli(["--embedder", "hashing", "--dsn", dsn, "forget", "notes/a.md"])
+    assert "EXIT: forget: source authorization denied" in out, out
+    assert source not in out, out
+    with _open(tmp_path) as store:
+        assert store.count() == 1

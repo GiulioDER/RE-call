@@ -134,7 +134,7 @@ def test_the_registry_carries_the_whole_identity_of_a_profile() -> None:
     assert entry.artifact_digest is None
 
 
-def test_bge_large_context_section_profile_matches_vps2_width() -> None:
+def test_bge_large_context_section_profile_matches_host_width() -> None:
     entry = registered_profile("bge-large-context-section-v1")
     assert entry.model_name == "BAAI/bge-large-en-v1.5"
     assert entry.dimension == 1024
@@ -202,7 +202,7 @@ def test_only_the_qwen_profile_is_marked_rejected() -> None:
 def test_the_qwen_rejection_record_carries_the_measurement_that_decided_it() -> None:
     """The negative result, preserved where the code can be asked for it.
 
-    Measured on VPS2 at a four-thread budget against the provisioned artifact; the profile was
+    Measured on the host at a four-thread budget against the provisioned artifact; the profile was
     rejected on CPU latency, not on quality, and the numbers are the record of that.
     """
     record = registered_profile("qwen3-embedding-0.6b-384-v1").rejection
