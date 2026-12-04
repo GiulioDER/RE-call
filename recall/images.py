@@ -37,7 +37,8 @@ IMAGE_RECORD_TYPE = "image"
 
 
 class _ImageStore(Protocol):
-    tenant: str
+    @property
+    def tenant(self) -> str: ...
 
     def replace_sources(
         self, sources: list[str], chunks: list[Chunk], embeddings: list[list[float]]

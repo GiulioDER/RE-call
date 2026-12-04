@@ -28,7 +28,7 @@ from recall.cli import build_parser
 TABLE_AWARE = frozenset(
     {
         "calibrate", "calibration", "demo", "doctor", "forget", "generation", "graph",
-        "idempotency", "index", "lint", "lite", "provenance", "reasoning", "records", "schema", "scopes",
+        "idempotency", "image", "index", "lint", "lite", "provenance", "reasoning", "records", "schema", "scopes",
         "search", "setup", "withdraw", "wizard",
     }
 )
