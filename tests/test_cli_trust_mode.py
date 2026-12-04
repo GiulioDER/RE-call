@@ -10,6 +10,7 @@ from __future__ import annotations
 import pytest
 
 from recall.cli import main
+from recall.cli_commands._shared import EXIT_REFUSED
 from recall.trust_policy import TrustFailureCode, TrustMode, TrustPolicy
 from tests.conftest import TEST_DSN, requires_db
 
@@ -35,7 +36,7 @@ class TestPolicyResolution:
 
 
 @requires_db
-def test_cli_search_refuses_by_default_on_an_uncalibrated_table(tmp_path, cli_table, monkeypatch):
+def test_cli_search_refuses_by_default_on_an_uncalibrated_table(tmp_path, cli_table, monkeypatch, capsys):
     """No env var: the CLI must refuse rather than score against the 0.50 floor.
 
     🔁 The refusal now reaches the operator as a rendered `SystemExit`, not as a `TrustRefusal`
@@ -58,7 +59,8 @@ def test_cli_search_refuses_by_default_on_an_uncalibrated_table(tmp_path, cli_ta
         main(["--embedder", "hashing", "--dsn", TEST_DSN, "--table", cli_table,
               "search", "caching layer"])
 
-    message = str(excinfo.value.code)
+    assert excinfo.value.code == EXIT_REFUSED, "a refusal must exit with its own code"
+    message = capsys.readouterr().err
     assert any(
         code.value in message
         for code in (TrustFailureCode.INDEX_NOT_READY, TrustFailureCode.CALIBRATION_MISSING)

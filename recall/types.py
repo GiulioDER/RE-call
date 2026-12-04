@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal, get_args
 
-from recall.support import CalibrationCoverage, QuerySupport
+from recall.support import AnswerCheck, CalibrationCoverage, QuerySupport, answer_check
 
 Authority = Literal[
     "policy",
@@ -508,6 +508,16 @@ class TrustedResult:
     #: when it cites exactly these (`recall.evidence.build_evidence_bundle`).
     query_support_chunk_ids: tuple[str, ...] = ()
     calibration_coverage: CalibrationCoverage = field(default_factory=CalibrationCoverage)
+
+    @property
+    def answer_check(self) -> AnswerCheck:
+        """Advisory answerability signal for the citable hits (`recall.support`).
+
+        Derived, not carried, because both inputs (`query_support`, `calibration_coverage`) are
+        already carried in band by every adapter that rebuilds a result.
+        """
+        has_answer = not self.abstained and any(hit.verdict == "ok" for hit in self.hits)
+        return answer_check(has_answer, self.query_support, self.calibration_coverage)
 
     @property
     def calibrated(self) -> bool:

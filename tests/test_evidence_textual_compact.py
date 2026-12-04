@@ -97,6 +97,18 @@ def test_compact_evidence_requires_egress_and_public_classification(monkeypatch,
     assert [item.chunk_id for item in evidence.items] == ["a", "b"]
 
 
+def test_compact_search_without_citations_has_no_answer_check(monkeypatch):
+    """red_proofs.toml#mcp-answer-check-requires-citations"""
+    monkeypatch.setattr(textual_evidence, "EVIDENCE_TOKEN_CAP", 1_000)
+    search, evidence, _ = _exercise(monkeypatch, mode="original")
+
+    assert search.hits[0].verdict == "ok"
+    assert search.evidence is not None and search.evidence.citable == []
+    assert search.evidence.reason_code == "evidence_budget_exhausted"
+    assert search.answer_check == evidence.answer_check == "not_applicable"
+    assert "UNCONFIRMED" not in search.advice
+
+
 def _trusted(texts):
     now = datetime.now(UTC)
     hits = [

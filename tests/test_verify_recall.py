@@ -109,7 +109,7 @@ def test_a_strict_search_refuses_by_code_and_cleanup_keeps_the_evidence(
     assert status == 0 and launched["calibration"] == "uncertified"
     run = str(launched["run"])
     searched, _ = _call(capsys, "search", "--run", run, "how long do pricing snapshot cache entries live")
-    assert (searched["exit"], searched["code"], searched["rows"]) == (1, "CALIBRATION_UNCERTIFIED", [])
+    assert (searched["exit"], searched["code"], searched["rows"]) == (5, "CALIBRATION_UNCERTIFIED", [])
     cleaned, _ = _call(capsys, "cleanup", "--run", run)
     assert not (tmp_path / run / "scratch").exists()
     assert all(Path(str(e)).is_file() for e in (launched["evidence"], searched["evidence"]))

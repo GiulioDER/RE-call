@@ -66,6 +66,26 @@ timeout_seconds = 60
 recorded = "2026-11-29"
 
 [[proof]]
+id = "answer-check-unconfirmed"
+label = "any measured near-miss report counts as covered, so a provisional calibration confirms an ok hit"
+target = "recall/support.py"
+symbol = "answer_check"
+find = 'if report is not None and report.get("provisional_in_vocabulary") is False:'
+replace = "if report is not None:"
+tests = ["tests/test_search_outcome.py::TestAnswerCheck::test_provisional_coverage_leaves_an_answer_unconfirmed"]
+recorded = "2026-12-03"
+
+[[proof]]
+id = "answer-check-validates-exact-coverage-boundary"
+label = "coverage validation rejects a report exactly at the inclusive 90 percent threshold"
+target = "recall/support.py"
+symbol = "validated_coverage_report"
+find = "< PROVISIONAL_BAR"
+replace = "<= PROVISIONAL_BAR"
+tests = ["tests/test_search_outcome.py::TestAnswerCheck::test_measured_coverage_at_the_bar_confirms_by_calibration"]
+recorded = "2026-12-04"
+
+[[proof]]
 id = "answerability-admit-bundle-judged-once"
 label = "recall_evidence judges again the passages admit mode judged"
 target = "recall/answerability.py"
@@ -822,6 +842,16 @@ tests = ["tests/test_red_proof_classify.py::test_an_unknown_expect_is_inconclusi
 recorded = "2026-11-28"
 
 [[proof]]
+id = "cli-abstention-code-value"
+label = "recall search reports abstention with the same exit code as an error"
+target = "recall/cli_commands/index_search.py"
+symbol = "_exit_for"
+find = "raise SystemExit(EXIT_ABSTAINED)"
+replace = "raise SystemExit(1)"
+tests = ["tests/test_search_outcome.py::TestCliExitCodes::test_an_abstention_exits_with_its_own_code[extra0]", "tests/test_search_outcome.py::TestCliExitCodes::test_an_abstention_exits_with_its_own_code[extra1]"]
+recorded = "2026-12-04"
+
+[[proof]]
 id = "cli-broken-on-base-passes"
 label = "a row broken on base fails the run"
 target = "scripts/red_proof/cli.py"
@@ -954,6 +984,16 @@ tests = ["tests/test_lite_forget_recalibrates.py::test_the_cli_forget_keeps_sear
 recorded = "2026-12-03"
 
 [[proof]]
+id = "cli-help-documents-development-refusal"
+label = "search help reserves exit 5 for strict trust refusal"
+target = "recall/cli_commands/index_search.py"
+symbol = "register"
+find = "5 for a trust refusal (including dependency failures in development mode)"
+replace = "5 when strict trust refused"
+tests = ["tests/test_search_outcome.py::TestCliExitCodes::test_help_names_dependency_refusal_in_development"]
+recorded = "2026-12-04"
+
+[[proof]]
 id = "cli-json-carries-reason"
 label = "the JSON report drops the reason"
 target = "scripts/red_proof/cli.py"
@@ -1057,6 +1097,46 @@ tests = ["tests/test_red_proof_cli.py::test_a_restore_failure_prints_the_results
 recorded = "2026-11-29"
 
 [[proof]]
+id = "cli-search-exit-abstained"
+label = "recall search exits 0 when it abstained"
+target = "recall/cli_commands/index_search.py"
+symbol = "_exit_for"
+find = "raise SystemExit(EXIT_ABSTAINED)"
+replace = "return"
+tests = ["tests/test_search_outcome.py::TestCliExitCodes::test_an_abstention_exits_with_its_own_code[extra0]", "tests/test_search_outcome.py::TestCliExitCodes::test_an_abstention_exits_with_its_own_code[extra1]"]
+recorded = "2026-12-03"
+
+[[proof]]
+id = "cli-search-exit-refused"
+label = "a strict trust refusal exits 1 with its message, like every other error"
+target = "recall/cli_commands/index_search.py"
+symbol = "_cmd_search"
+find = "print(refusal_message(exc), file=sys.stderr)\n            raise SystemExit(EXIT_REFUSED) from exc"
+replace = "raise SystemExit(refusal_message(exc)) from exc"
+tests = ["tests/test_search_outcome.py::TestCliExitCodes::test_a_trust_refusal_exits_with_its_own_code_and_names_it_first[CALIBRATION_MISSING]", "tests/test_search_outcome.py::TestCliExitCodes::test_a_trust_refusal_exits_with_its_own_code_and_names_it_first[CALIBRATION_STALE]"]
+recorded = "2026-12-03"
+
+[[proof]]
+id = "cli-snapshot-exit-matches-bundle"
+label = "snapshot search exits 0 when verification removed every retrieved note"
+target = "recall/cli_commands/index_search.py"
+symbol = "_cmd_search"
+find = "_exit_for(snapshot_abstained)"
+replace = "_exit_for(result.abstained)"
+tests = ["tests/test_search_outcome.py::TestCliExitCodes::test_snapshot_without_verified_notes_exits_four"]
+recorded = "2026-12-04"
+
+[[proof]]
+id = "cli-snapshot-preserves-unavailable-gate"
+label = "snapshot search reports an unavailable development trust gate as an abstention"
+target = "recall/cli_commands/index_search.py"
+symbol = "_print_evidence"
+find = 'return result.abstained or (initial_decision == "answer" and bundle.decision == "abstain")'
+replace = 'return bundle.decision == "abstain"'
+tests = ["tests/test_search_outcome.py::TestCliExitCodes::test_snapshot_unavailable_gate_preserves_degraded_status"]
+recorded = "2026-12-04"
+
+[[proof]]
 id = "cli-survived-exits-one"
 label = "a survived row exits zero"
 target = "scripts/red_proof/cli.py"
@@ -1065,6 +1145,16 @@ find = "return 0 if all(result.status in PASSING for result in results) else 1"
 replace = "return 0 if all(result.status in PASSING for result in results) else 0"
 tests = ["tests/test_red_proof_cli.py::test_a_survived_row_exits_one"]
 recorded = "2026-11-29"
+
+[[proof]]
+id = "cli-unconfirmed-listing"
+label = "the CLI listing prints an unconfirmed ok hit as a plain ok"
+target = "recall/cli_commands/_shared.py"
+symbol = "_print_result"
+find = 'verdict = "ok?" if unconfirmed and h.verdict == "ok" else h.verdict'
+replace = "verdict = h.verdict"
+tests = ["tests/test_search_outcome.py::TestCliListing::test_an_unconfirmed_answer_is_flagged_and_its_ok_hits_marked"]
+recorded = "2026-12-03"
 
 [[proof]]
 id = "compact-packing-runs-while-expanding"
@@ -1674,6 +1764,16 @@ tests = ["tests/test_feature_map.py::test_a_whole_claim_and_a_part_claim_on_one_
 recorded = "2026-11-30"
 
 [[proof]]
+id = "federated-answer-check-mixed-coverage"
+label = "federated search labels a mixed-fit answer covered using only the primary fit"
+target = "recall_mcp/federation_adapter.py"
+symbol = "prepare_federated_execution"
+find = "calibration_coverage=coverage,"
+replace = ""
+tests = ["tests/test_federation_adapter.py::test_plan_adapter_binds_each_leg_and_returns_federation_diagnostics[active-expected_chunks0-True]"]
+recorded = "2026-12-04"
+
+[[proof]]
 id = "forget-aborts-on-unreadable-rescue-ledger"
 label = "a corrupt Lite rescue ledger stops primary deletion"
 target = "recall/lite/atomic.py"
@@ -1991,6 +2091,16 @@ tests = ["tests/test_lite_cli.py::test_lite_index_reports_progress_before_an_int
 recorded = "2026-12-02"
 
 [[proof]]
+id = "lite-parser-keeps-search-lazy"
+label = "building the Lite parser eagerly loads the trust and search modules"
+target = "recall/cli_commands/lite_cmd.py"
+symbol = "register"
+find = "p_lite = sub.add_parser("
+replace = "import recall.cli_commands._shared\n    p_lite = sub.add_parser("
+tests = ["tests/test_cli.py::test_lite_parser_does_not_import_search_stack"]
+recorded = "2026-12-04"
+
+[[proof]]
 id = "lite-refresh-resolves-rescue-root-once"
 label = "the unchanged refresh resolves its rescue root a second time"
 target = "recall/lite/refresh.py"
@@ -2092,6 +2202,26 @@ tests = [
 ]
 timeout_seconds = 60
 recorded = "2026-11-29"
+
+[[proof]]
+id = "mcp-answer-check"
+label = "recall_search leaves answer_check at its default, so an unconfirmed answer reads not_applicable"
+target = "recall_mcp/retrieval.py"
+symbol = "search_memory"
+find = "calibration_coverage=result.calibration_coverage,\n        answer_check=check,"
+replace = "calibration_coverage=result.calibration_coverage,"
+tests = ["tests/test_search_outcome.py::TestMcp::test_search_and_evidence_carry_the_check_and_say_so_in_advice"]
+recorded = "2026-12-03"
+
+[[proof]]
+id = "mcp-answer-check-requires-citations"
+label = "raw ok hits make the answer check applicable even when the response cites nothing"
+target = "recall_mcp/retrieval.py"
+symbol = "search_memory"
+find = "evidence is not None and bool(evidence.citable),"
+replace = 'not result.abstained and any(hit.verdict == "ok" for hit in result.hits),'
+tests = ["tests/test_evidence_textual_compact.py::test_compact_search_without_citations_has_no_answer_check", "tests/test_search_outcome.py::TestMcp::test_search_with_evidence_off_has_no_answer_check"]
+recorded = "2026-12-04"
 
 [[proof]]
 id = "mcp-erasure-upkeep-under-the-receipt-lane"

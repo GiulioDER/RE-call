@@ -36,7 +36,7 @@ from recall.answerability import (
     judged_bundle,
     resolve_answerability_judge,
 )
-from recall.support import ELIGIBILITY_NOTE
+from recall.support import ELIGIBILITY_NOTE, UNCONFIRMED_ADVICE, answer_check
 from recall.trust import decision_state_for, trusted_search
 from recall.trust_policy import TrustPolicy, TrustRefusal
 from recall.types import EvidenceCard, RetrievalResult, TrustedHit, TrustedResult
@@ -1077,6 +1077,12 @@ def search_memory(
             decision=compact.decision, reason_code=compact.reason_code,
             citable=[item.chunk_id for item in compact.items],
         )
+    check = answer_check(
+        evidence is not None and bool(evidence.citable),
+        result.query_support, result.calibration_coverage,
+    )
+    if check == "unconfirmed":
+        advice += UNCONFIRMED_ADVICE
     historical = _historical_evidence(result, retrieval.effective_k) if evidence_enabled else None
     if evidence is not None and evidence.decision == "answer":
         advice += SEARCH_EVIDENCE_NOTE
@@ -1109,6 +1115,7 @@ def search_memory(
         calibrated=result.calibrated,
         query_support=result.query_support,
         calibration_coverage=result.calibration_coverage,
+        answer_check=check,
         calibration_id=result.calibration_id,
         calibration_status=result.calibration_status,
         trust_state=result.trust_state,
@@ -1247,6 +1254,9 @@ def evidence_memory(
     system, user = render_evidence_prompt(bundle)
     items = [_evidence_item_model(item, related_ids) for item in bundle.items]
     advice = _evidence_advice(bundle) + ELIGIBILITY_NOTE
+    check = answer_check(bundle.decision == "answer", bundle.query_support, bundle.calibration_coverage)
+    if check == "unconfirmed":
+        advice += UNCONFIRMED_ADVICE
     stage_ms, total_ms, budget_exceeded = run.cost(judge_ms)
     explanation = None
     if explain:
@@ -1286,6 +1296,7 @@ def evidence_memory(
         calibrated=bundle.calibrated,
         query_support=bundle.query_support,
         calibration_coverage=bundle.calibration_coverage,
+        answer_check=check,
         stale=bundle.stale,
         # From the BUNDLE, not from `result`: one object is the answer to "what may be cited and
         # under what warrant", and reading half of it from a second object is how the two come to

@@ -126,10 +126,10 @@ step a first-run wizard has to remove". It is not wired into the CLI.
 
 `RECALL_ENV` is one string carrying at least six unrelated policies:
 
-1. **Ingestion source.** Production refuses local filesystem indexing through the resolved route guard (`recall/cli_commands/index_search.py:434-435` <!-- cite-anchor: route.uses_generation -->).
+1. **Ingestion source.** Production refuses local filesystem indexing through the resolved route guard (`recall/cli_commands/index_search.py:450-451` <!-- cite-anchor: route.uses_generation -->).
 2. **Auth.** Production refuses static bearer tokens (`recall_mcp/auth.py:409`).
 3. **Store class.** Production selects `GenerationStore`, at **three** sites, not one:
-    the `if generation_mode:` branch of `_make_lifespan` (`recall_mcp/server_lifespan.py`), `recall/cli_commands/index_search.py:594` <!-- cite-anchor: generation_mode -->, and the `generation_mode` parameter threaded
+    the `if generation_mode:` branch of `_make_lifespan` (`recall_mcp/server_lifespan.py`), `recall/cli_commands/index_search.py:610` <!-- cite-anchor: generation_mode -->, and the `generation_mode` parameter threaded
    into `StoreRegistry` (`StoreRegistry.__init__`, in `recall_mcp/stores.py`), whose value is `generation_mode and not
    enterprise` and therefore also encodes the control plane interaction.
 4. **Retrieval legs.** Production disables the learned sparse leg (`recall/retriever.py:464`). <!-- cite-anchor: wants_learned -->

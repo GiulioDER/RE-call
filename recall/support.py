@@ -100,6 +100,41 @@ class CalibrationCoverage:
     report: dict[str, Any] | None = field(default=None, hash=False)
 
 
+#: Advisory answerability signal for the citable passages.
+#: `unconfirmed`: in-vocabulary near-miss coverage is provisional or unavailable and no judge
+#: said `stated`. An `ok` hit may be about a neighbouring topic.
+#: `judge_stated`: the answerability judge said the cited evidence states the answer.
+#: `calibration_covered`: the fit rejected at least `PROVISIONAL_BAR` of its in-vocabulary probes.
+#: `not_applicable`: nothing is citable, so there is no answer to check.
+AnswerCheck = Literal["unconfirmed", "judge_stated", "calibration_covered", "not_applicable"]
+
+UNCONFIRMED_ADVICE = (
+    " UNCONFIRMED: the cited passages have no positive judge verdict or qualifying near-miss "
+    "coverage. An ok hit may be about a neighbouring topic. Read the cited passages and say you "
+    "don't know if none states the answer."
+)
+
+
+def answer_check(
+    has_answer: bool, query_support: QuerySupport, coverage: CalibrationCoverage,
+) -> AnswerCheck:
+    """Report the advisory answerability signal for a result's citable passages.
+
+    `has_answer` is whether anything is citable for the present state. A judge's `stated` wins
+    over the calibration, because it judged this query's own evidence; any other judge status
+    leaves the calibration to decide, since `failed` and `unparsed` gave no verdict and
+    `not_stated` in annotate mode left the hits standing.
+    """
+    if not has_answer:
+        return "not_applicable"
+    if query_support.status == "stated":
+        return "judge_stated"
+    report = coverage.report
+    if report is not None and report.get("provisional_in_vocabulary") is False:
+        return "calibration_covered"
+    return "unconfirmed"
+
+
 def merge_calibration_coverage(
     initial: CalibrationCoverage, *expanded: CalibrationCoverage,
 ) -> CalibrationCoverage:

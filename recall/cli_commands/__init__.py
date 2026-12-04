@@ -4,3 +4,5 @@ Each module registers one family of subcommands on the root parser (`register(su
 the handlers those parsers dispatch to via `set_defaults(func=...)`. `recall.cli` builds the
 root parser and keeps the DSN security gating; nothing here imports `recall.cli` back.
 """
+
+EXIT_OK, EXIT_FAILED, EXIT_BUSY, EXIT_ABSTAINED, EXIT_REFUSED = 0, 1, 3, 4, 5

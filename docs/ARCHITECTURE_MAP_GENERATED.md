@@ -9,18 +9,18 @@ design violation.
 
 Packages: `recall`, `recall_mcp`, `recall_agent`, `recall_hooks`, `recall_interop`, `recall_consistency`
 Modules: 406
-Cross package edges: 501
+Cross package edges: 502
 
 ## Highest fan in modules
 
 | Upstream modules | Module |
 |---:|---|
-| 247 | `recall.cli_commands.calibration_cmd` |
+| 248 | `recall.cli_commands.calibration_cmd` |
 | 247 | `recall_mcp.codex_server` |
 | 246 | `recall_mcp.server` |
 | 233 | `recall.cli_commands.dashboard_cmd` |
 | 232 | `recall.dashboard.server` |
-| 224 | `recall.cli_commands.setup_wizard` |
+| 225 | `recall.cli_commands.setup_wizard` |
 | 222 | `recall_mcp.server_ingest` |
 | 222 | `recall_mcp.server_reasoning` |
 | 220 | `recall.desktop.main` |
@@ -28,8 +28,8 @@ Cross package edges: 501
 | 218 | `recall.desktop.main_window` |
 | 213 | `recall_mcp.service` |
 | 211 | `recall.cli_commands.doctor_cmd` |
+| 211 | `recall.cli_commands.lite_cmd` |
 | 211 | `recall.desktop.install_ui` |
-| 210 | `recall.cli_commands.lite_cmd` |
 | 210 | `recall.doctor` |
 | 207 | `recall.dashboard.config` |
 | 207 | `recall.wizard.llm` |
@@ -54,7 +54,7 @@ Cross package edges: 501
 | 206 | `recall_hooks.prompt_time` |
 | 206 | `recall_hooks.relay` |
 | 206 | `recall_hooks.write_time` |
-| 196 | `recall.cli_commands.reasoning_cmd` |
+| 197 | `recall.cli_commands.reasoning_cmd` |
 
 ## Modules with the most direct imports
 
@@ -62,8 +62,8 @@ Cross package edges: 501
 |---:|---|
 | 59 | `recall_mcp.service` |
 | 34 | `recall_mcp.server_lifespan` |
+| 31 | `recall.cli_commands.index_search` |
 | 31 | `recall.generations` |
-| 30 | `recall.cli_commands.index_search` |
 | 28 | `recall_mcp.lifecycle` |
 | 28 | `recall_mcp.retrieval` |
 | 28 | `recall_mcp.server` |
@@ -99,7 +99,7 @@ Cross package edges: 501
 | 15 | `recall_mcp.query_construction_api` |
 | 15 | `recall_mcp.reasoning_diagnostics` |
 | 14 | `recall.calibration_v2` |
-| 14 | `recall.desktop.main` |
+| 14 | `recall.cli_commands._shared` |
 
 ## Cross package edges
 
@@ -211,6 +211,7 @@ They are observations, not automatic failures.
 | `recall_mcp.federation_adapter` | `recall.federation` |
 | `recall_mcp.federation_adapter` | `recall.retrieval_plan` |
 | `recall_mcp.federation_adapter` | `recall.security_policy` |
+| `recall_mcp.federation_adapter` | `recall.support` |
 | `recall_mcp.federation_adapter` | `recall.trust` |
 | `recall_mcp.federation_adapter` | `recall.types` |
 | `recall_mcp.generation_admin` | `recall.embeddings` |
@@ -642,26 +643,26 @@ They are observations, not automatic failures.
 | `recall.cli_commands` | 0 | 0 |
 | `recall.cli_commands._input` | 0 | 0 |
 | `recall.cli_commands._lite` | 3 | 155 |
-| `recall.cli_commands._shared` | 13 | 156 |
+| `recall.cli_commands._shared` | 14 | 157 |
 | `recall.cli_commands.backup_cmd` | 1 | 8 |
-| `recall.cli_commands.calibration_cmd` | 17 | 247 |
+| `recall.cli_commands.calibration_cmd` | 17 | 248 |
 | `recall.cli_commands.dashboard_cmd` | 4 | 233 |
 | `recall.cli_commands.doctor_cmd` | 1 | 211 |
-| `recall.cli_commands.extract_rewrite` | 12 | 172 |
-| `recall.cli_commands.generation_cmd` | 17 | 161 |
-| `recall.cli_commands.graph_cmd` | 16 | 158 |
+| `recall.cli_commands.extract_rewrite` | 12 | 173 |
+| `recall.cli_commands.generation_cmd` | 17 | 162 |
+| `recall.cli_commands.graph_cmd` | 16 | 159 |
 | `recall.cli_commands.idempotency_cmd` | 2 | 42 |
-| `recall.cli_commands.index_search` | 30 | 176 |
-| `recall.cli_commands.lint_check` | 8 | 160 |
-| `recall.cli_commands.lite_cmd` | 10 | 210 |
-| `recall.cli_commands.manifest_cmd` | 5 | 162 |
-| `recall.cli_commands.provenance_cmd` | 16 | 178 |
-| `recall.cli_commands.reasoning_cmd` | 11 | 196 |
+| `recall.cli_commands.index_search` | 31 | 177 |
+| `recall.cli_commands.lint_check` | 8 | 161 |
+| `recall.cli_commands.lite_cmd` | 11 | 211 |
+| `recall.cli_commands.manifest_cmd` | 5 | 163 |
+| `recall.cli_commands.provenance_cmd` | 16 | 179 |
+| `recall.cli_commands.reasoning_cmd` | 11 | 197 |
 | `recall.cli_commands.records_cmd` | 11 | 159 |
 | `recall.cli_commands.repair_checks` | 2 | 3 |
-| `recall.cli_commands.schema_cmd` | 2 | 157 |
+| `recall.cli_commands.schema_cmd` | 2 | 158 |
 | `recall.cli_commands.secret_cmd` | 1 | 4 |
-| `recall.cli_commands.setup_wizard` | 20 | 224 |
+| `recall.cli_commands.setup_wizard` | 20 | 225 |
 | `recall.codex` | 4 | 206 |
 | `recall.compiled_graph` | 0 | 0 |
 | `recall.compiled_graph.anchors` | 0 | 0 |
@@ -974,7 +975,7 @@ They are observations, not automatic failures.
 | `recall_mcp.desktop_ingest` | 16 | 174 |
 | `recall_mcp.evidence_cards` | 5 | 155 |
 | `recall_mcp.factories` | 6 | 21 |
-| `recall_mcp.federation_adapter` | 9 | 176 |
+| `recall_mcp.federation_adapter` | 10 | 176 |
 | `recall_mcp.generation_admin` | 8 | 175 |
 | `recall_mcp.graph_expansion` | 12 | 168 |
 | `recall_mcp.graph_first_api` | 15 | 177 |
