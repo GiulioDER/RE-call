@@ -252,11 +252,18 @@ def test_a_fragment_git_cannot_restore_refuses_the_release_even_when_dirty(sandb
 def test_a_fragment_committed_as_a_symbolic_link_refuses_the_release(sandbox) -> None:
     """red_proofs.toml#release-linked-fragment-folded"""
     _fragments(sandbox, a_added_md="* a added\n")
-    blob = subprocess.run([*GIT, "rev-parse", "HEAD:changelog.d/a.added.md"], cwd=sandbox,
+    (sandbox / "outside.md").write_text("* text from outside changelog.d\n", encoding="utf-8", newline="\n")
+    blob = subprocess.run([*GIT, "hash-object", "-w", "--stdin"], cwd=sandbox, input="../outside.md",
                           check=True, capture_output=True, text=True).stdout.strip()
     subprocess.run([*GIT, "update-index", "--cacheinfo", f"120000,{blob},changelog.d/a.added.md"],
                    cwd=sandbox, check=True, capture_output=True)
+    subprocess.run([*GIT, "add", "outside.md"], cwd=sandbox, check=True, capture_output=True)
     subprocess.run([*GIT, "commit", "-q", "-m", "link"], cwd=sandbox, check=True, capture_output=True)
+    # The tree must hold what a checkout of that commit holds, or the uncommitted-change refusal
+    # answers first: a real link where the platform makes links, the target path where it does not.
+    (sandbox / "changelog.d" / "a.added.md").unlink()
+    subprocess.run([*GIT, "checkout", "--", "changelog.d/a.added.md"], cwd=sandbox, check=True,
+                   capture_output=True)
     with pytest.raises(release.Refusal, match="symbolic links"):
         release.check_preconditions("999.0.0", allow_dirty=True)
 
