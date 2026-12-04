@@ -13,7 +13,7 @@ from pathlib import Path
 from time import monotonic
 from typing import Literal
 
-from recall.evidence import EvidenceBundle, EvidenceItem
+from recall.evidence import EvidenceBundle, EvidenceItem, Exclusion
 from recall.support import QuerySupport
 
 _ISO = "YYYY-MM-DD"
@@ -202,15 +202,18 @@ def _verify_rules(
     conn: sqlite3.Connection, bundle: EvidenceBundle
 ) -> tuple[EvidenceBundle, tuple[SnapshotRuleCheck, ...]]:
     items: list[EvidenceItem] = []
+    excluded = list(bundle.excluded)
     checks: list[SnapshotRuleCheck] = []
     observed_formats: dict[tuple[str, str], str | None] = {}
     deadline = monotonic() + _BUDGET_SECONDS
     for item in bundle.items:
         checked, audit = _check(conn, item, deadline, observed_formats)
         checks.append(audit)
-        if checked is not None:
+        if checked is None:
+            excluded.append(Exclusion(item.chunk_id, f"snapshot_rule:{audit.status}"))
+        else:
             items.append(checked)
-    prepared = replace(bundle, items=tuple(items), cards=())
+    prepared = replace(bundle, items=tuple(items), cards=(), excluded=tuple(excluded))
     if prepared.items != bundle.items:
         prepared = replace(prepared, query_support=QuerySupport())
     if not items:

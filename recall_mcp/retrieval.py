@@ -24,7 +24,14 @@ from recall.profiles import QUALITY_PROFILE, RetrievalAdmission, RetrievalOverlo
 from recall.query_class import RoutingDecision, configured_routing_mode, route_query
 from recall.explanations import RetrievalExplanation, memory_audit
 from recall.frontmatter import INDEXED_VIA_KEY
-from recall.delivery import DeliveryKey, Delivered, FederatedDelivery, delivered_hit, record_delivery
+from recall.delivery import (
+    DeliveryKey,
+    Delivered,
+    FederatedDelivery,
+    delivered_hit,
+    delivery_logging_enabled,
+    record_delivery,
+)
 from recall.images import image_ref
 from recall.multimodal import (
     MediaAccessDenied,
@@ -1154,17 +1161,18 @@ def search_memory(
         _search_hit_model(hit, include_scores=False, image=images.reference(hit, tenant))
         for hit, tenant in related_hits
     ]
-    record_delivery(
-        surface="mcp_search", query=query, tenant=result.tenant_id,
-        candidates=(), rank_cut=() if federation else result.diagnostics.rank_cut_ids,
-        omitted=federation.omitted if federation else (),
-        delivered=[
-            delivered_hit(hit, model.image.content_digest if model.image is not None else None, tenant=tenant)
-            for (hit, tenant), model in zip([*ranked_hits, *related_hits], [*hits, *related_items], strict=True)
-        ],
-        reasons={}, withheld_media=images.withheld, otherwise="not_delivered",
-        abstained=result.abstained, trust_state=result.trust_state,
-    )
+    if delivery_logging_enabled():
+        record_delivery(
+            surface="mcp_search", query=query, tenant=result.tenant_id,
+            candidates=(), rank_cut=() if federation else result.diagnostics.rank_cut_ids,
+            omitted=federation.omitted if federation else (),
+            delivered=[
+                delivered_hit(hit, model.image.content_digest if model.image is not None else None, tenant=tenant)
+                for (hit, tenant), model in zip([*ranked_hits, *related_hits], [*hits, *related_items], strict=True)
+            ],
+            reasons={}, withheld_media=images.withheld, otherwise="not_delivered",
+            abstained=result.abstained, trust_state=result.trust_state,
+        )
     advice = _search_advice(result, hits, reasoning_available) + ELIGIBILITY_NOTE
     evidence = (
         _search_evidence(result, run.limit)
@@ -1349,27 +1357,28 @@ def evidence_memory(
     bundle = judged_bundle(bundle, query, judge)
     judge_ms = None if judge is None else (time.perf_counter() - judge_started) * 1000.0
     register_evidence_cards(bundle.cards, store=store)
-    by_id = {hit.chunk.id: hit for hit in result.hits}
     related_hits = run.related_hits
-    record_delivery(
-        surface="mcp_evidence", query=query, tenant=ranked_result.tenant_id,
-        candidates=result.hits, rank_cut=ranked_result.diagnostics.rank_cut_ids,
-        delivered=[
-            *(
-                delivered_hit(by_id[item.chunk_id])
-                if item.chunk_id in by_id else Delivered(item.chunk_id, "text", score=item.confidence)
-                for item in bundle.items
+    if delivery_logging_enabled():
+        by_id = {hit.chunk.id: hit for hit in result.hits}
+        record_delivery(
+            surface="mcp_evidence", query=query, tenant=ranked_result.tenant_id,
+            candidates=result.hits, rank_cut=ranked_result.diagnostics.rank_cut_ids,
+            delivered=[
+                *(
+                    delivered_hit(by_id[item.chunk_id])
+                    if item.chunk_id in by_id else Delivered(item.chunk_id, "text", score=item.confidence)
+                    for item in bundle.items
+                ),
+                *(delivered_hit(hit) for hit in related_hits),
+            ],
+            reasons={exclusion.chunk_id: exclusion.reason for exclusion in bundle.excluded},
+            otherwise=(
+                "packing" if compact is not None
+                else "query_aware_selection" if query_aware
+                else "not_selected"
             ),
-            *(delivered_hit(hit) for hit in related_hits),
-        ],
-        reasons={exclusion.chunk_id: exclusion.reason for exclusion in bundle.excluded},
-        otherwise=(
-            "packing" if compact is not None
-            else "query_aware_selection" if query_aware
-            else "not_selected"
-        ),
-        abstained=bundle.decision == "abstain", trust_state=bundle.trust_state,
-    )
+            abstained=bundle.decision == "abstain", trust_state=bundle.trust_state,
+        )
     system, user = render_evidence_prompt(bundle)
     items = [_evidence_item_model(item, related_ids) for item in bundle.items]
     advice = _evidence_advice(bundle) + ELIGIBILITY_NOTE

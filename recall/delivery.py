@@ -69,6 +69,11 @@ def _log_identity(key: DeliveryKey) -> dict[str, str | None]:
     return {"tenant": tenant, "id": hashlib.sha256(chunk_id.encode("utf-8")).hexdigest()}
 
 
+def delivery_logging_enabled() -> bool:
+    """Whether a surface should build a delivery record for the INFO logger."""
+    return _log.isEnabledFor(logging.INFO)
+
+
 def record_delivery(
     *,
     surface: str,

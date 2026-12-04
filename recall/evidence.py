@@ -93,7 +93,7 @@ class EvidenceItem:
 
 @dataclass(frozen=True)
 class Exclusion:
-    """A hit the bundle was given and left out, and why (`build_evidence_bundle` names each reason)."""
+    """A hit an evidence stage left out, with the reason it did."""
 
     chunk_id: str
     reason: str
@@ -140,9 +140,8 @@ class EvidenceBundle:
     cards: tuple[EvidenceCard, ...] = ()
     query_support: QuerySupport = field(default_factory=QuerySupport)
     calibration_coverage: CalibrationCoverage = field(default_factory=CalibrationCoverage)
-    #: Every hit of the result that is not an item, grouped by the step that left it out, with the reason it was left
-    #: out: `abstained`, `verdict:<verdict>`, `answer_slot_gap`, `answer_slots`, `beam_selection`,
-    #: `document_mode`, `max_items` or `token_budget`. Ids only, never text.
+    #: Exclusions grouped by the step that left each hit out. Snapshot verification
+    #: appends `snapshot_rule:<status>` reasons after the bundle builder's exclusions.
     excluded: tuple[Exclusion, ...] = ()
 
 

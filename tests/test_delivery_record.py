@@ -14,6 +14,7 @@ import logging
 from dataclasses import replace
 from pathlib import Path
 from typing import Literal
+from unittest.mock import Mock
 
 import pytest
 
@@ -373,3 +374,36 @@ def test_delivery_keeps_same_chunk_ids_from_distinct_tenants(deliveries, tmp_pat
     assert [row["score"] for row in record["delivered"]] == [0.8, 0.9]
     assert [row["tenant"] for row in record["delivered"]] == ["memory", MULTIMODAL_TENANT]
     assert record["candidate_count"] == 3
+
+
+@pytest.mark.parametrize("surface", [search_memory, evidence_memory], ids=["mcp-search", "mcp-evidence"])
+def test_mcp_skips_delivery_assembly_when_info_is_disabled(surface, monkeypatch, caplog) -> None:
+    """Red proof: red_proofs.toml#delivery-disabled-mcp-search, red_proofs.toml#delivery-disabled-mcp-evidence."""
+    caplog.set_level(logging.WARNING, logger="recall.delivery")
+    recorder = Mock()
+    monkeypatch.setattr("recall_mcp.retrieval.record_delivery", recorder)
+    result = _result("memory", [_hit("note", "an approved note")])
+
+    surface("store:memory", HashingEmbedder(dim=64), "q", env={}, retrieve=lambda *_a, **_kw: _retrieval(result))
+
+    recorder.assert_not_called()
+
+
+def test_cli_skips_delivery_assembly_when_info_is_disabled(tmp_path, monkeypatch, caplog, capsys) -> None:
+    """Red proof: red_proofs.toml#delivery-disabled-cli."""
+    caplog.set_level(logging.WARNING, logger="recall.delivery")
+    monkeypatch.setenv("RECALL_TRUST_MODE", "development")
+    recorder = Mock()
+    monkeypatch.setattr("recall.cli_commands.index_search.record_delivery", recorder)
+    memos = tmp_path / "memos"
+    memos.mkdir()
+    (memos / "sample.md").write_text("The approved review is every Thursday.", encoding="utf-8")
+    dsn = "sqlite:///" + (tmp_path / "store" / "memory.db").as_posix()
+    args = ["--embedder", "hashing", "--dsn", dsn]
+    main([*args, "index", str(memos)])
+    capsys.readouterr()
+
+    main([*args, "search", "approved review", "-k", "1"])
+
+    assert "sample.md" in capsys.readouterr().out
+    recorder.assert_not_called()
