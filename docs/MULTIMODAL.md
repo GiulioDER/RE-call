@@ -6,7 +6,7 @@ the text tenants. Its fixed identity is:
 | Boundary | Value |
 |---|---|
 | Tenant | `re-call-multimodal` |
-| Embedding profile | `voyage-multimodal-3.5-v1` |
+| Embedding profile | `voyage-multimodal-3.5-v2` |
 | Provider model | `voyage-multimodal-3.5` |
 | Declared dimension | 1,024 |
 | Default state | Disabled |
@@ -39,15 +39,48 @@ without adding the input bytes to persisted metadata. Original media must be ret
 deployment owned object store according to its retention and erasure policy, with the digest kept
 as the linkage key.
 
+## Remembering images
+
+`recall image add` writes to the multimodal PostgreSQL tenant on the legacy development route.
+Configure `RECALL_ENV=development`, `RECALL_INDEX_MODE=legacy`, and the local activation settings
+below. After applying the default table's migrations, use the migration DSN to provision a
+dedicated 1,024 dimension table and apply the generated grants as the database owner.
+Use the role from your serving DSN if it differs from `recall_server`.
+
+```text
+recall --table multimodal_chunks schema --dim 1024 apply
+recall --table multimodal_chunks schema grants --role recall_server
+recall --table multimodal_chunks --tenant re-call-multimodal --embedder voyage-multimodal image add photo.jpg --caption "the whiteboard after the review"
+```
+
+The command uses the tenant's fixed embedding profile. It refuses to open files when a source
+policy is configured because the image path cannot apply that policy. The Python entry point for
+writing image memories is `recall.images.remember_images`.
+
+Every image must decode as JPEG, PNG or WebP within its 30 MiB admission budget. A batch can
+contain up to 120 MiB across distinct sources. RE-call validates the batch before publishing
+originals as `<sha256>.<ext>` under the `file://` root. An existing digest is reused only when
+it names a regular file with identical bytes. To reference an original held in S3, upload it
+separately and call `build_media_ref` to construct the reference metadata.
+
+Each image becomes one row whose metadata is its `MediaObjectRef` with `record_type` `image`, and
+whose text is the text, caption and OCR supplied with it (`[image <type>]` when none was). Its
+vector is the multimodal embedding of the image and that text together; an image with no text is
+embedded alone. RE-call builds no captions and runs no OCR of its own. Adding the same source
+in a later batch replaces its row. Directory re-indexing leaves remembered images in place when
+their input paths are removed. A lite store refuses image ingest.
+
 ## Activation
 
-The feature is off unless all of the following are explicit:
+Local image ingest requires a `file://` object root and a Voyage API key. The tenant and profile
+settings below show the fixed defaults.
+On POSIX, the object root filesystem must support hard links for atomic publication.
 
 ```text
 RECALL_MULTIMODAL_ENABLED=1
-RECALL_MULTIMODAL_OBJECT_ROOT=s3://approved-bucket/multimodal/
+RECALL_MULTIMODAL_OBJECT_ROOT=file:///var/lib/recall/images/
 RECALL_MULTIMODAL_TENANT=re-call-multimodal
-RECALL_MULTIMODAL_EMBED_PROFILE=voyage-multimodal-3.5-v1
+RECALL_MULTIMODAL_EMBED_PROFILE=voyage-multimodal-3.5-v2
 VOYAGE_API_KEY=...
 ```
 
@@ -61,10 +94,12 @@ over Voyage's pixel or byte limit cannot be fitted, so Voyage refuses the whole 
 it; the embedder logs `voyage_multimodal_images_unfitted` at construction when Pillow is missing.
 An image whose type is not JPEG, PNG or WebP is never opened locally and goes to Voyage as given.
 
-The object root must be an `s3://` or `file://` URI with an absolute path prefix; an enabled
-tenant with any other root refuses to start.
+The media reference contract also accepts `s3://` roots for objects created outside local image
+ingest. Both schemes require an absolute path prefix.
 
-The fixed tenant and profile cannot be renamed through environment configuration.
+The fixed tenant and profile cannot be renamed through environment configuration: a
+`RECALL_MULTIMODAL_EMBED_PROFILE` other than `voyage-multimodal-3.5-v2`, including the earlier
+`-v1`, is refused at startup, and a generation built under `-v1` is rebuilt under `-v2`.
 The media and response byte bounds are not configurable: `build_media_ref` and
 `project_media_evidence` enforce the budget a caller passes, defaulting to the 30 MiB module
 constants. The `RECALL_MULTIMODAL_MAX_MEDIA_BYTES`, `RECALL_MULTIMODAL_MAX_RESPONSE_BYTES` and

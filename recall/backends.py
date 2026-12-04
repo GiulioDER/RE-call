@@ -80,6 +80,7 @@ LITE_REFUSED: dict[str, str] = {
     "calibrate": "A lite store calibrates itself when it is indexed (`recall index`).",
     "demo": f"The demo indexes into its own PostgreSQL table; try {_SETUP_LITE} instead.",
     "code": f"Code memory lives in its own table, which a lite file does not have; it needs {_FULL_INSTALL}.",
+    "image": f"Image memories live in the isolated multimodal tenant, which needs {_FULL_INSTALL}.",
 }
 
 
