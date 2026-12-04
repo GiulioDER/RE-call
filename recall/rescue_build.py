@@ -352,7 +352,8 @@ def _sibling(directories: Sequence[Path], lineage: Lineage, embedder: Embedder) 
             artifact = load_atomic_rescue_artifact(directory / "manifest.json")
             if artifact.calibration_id == lineage["calibration_id"]:
                 continue
-            artifact.assert_lineage(**{**lineage, "calibration_id": artifact.calibration_id}, embedder=embedder)
+            sibling_lineage: Lineage = {**lineage, "calibration_id": artifact.calibration_id}
+            artifact.assert_lineage(**sibling_lineage, embedder=embedder)
         except AtomicRescueArtifactError:
             continue
         return artifact
