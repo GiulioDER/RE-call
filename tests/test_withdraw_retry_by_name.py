@@ -15,8 +15,11 @@ Invariants and the failure each one catches:
 - W6 (PostgreSQL) W3 with the erased chunk id reused, between the attempts, by another memo with
   different text: the re-run withdraws the erased memo's fact and keeps the one the reused chunk
   supports.
+- W7 (lite) a re-run by the relative name withdraws a fact whose card names the memo by its stored
+  source, which only the first attempt's records tie to the name typed.
+- W8 (lite) a bare name never revives an earlier forget of a namesake pruned since: its fact stays.
 
-Red proof: `tests/red_proofs.toml#withdraw-rerun-drops-unseen-names`.
+Each test's docstring cites its rows of the ledger, `red_proofs.toml#withdraw-rerun-drops-unseen-names` and others.
 """
 
 from __future__ import annotations
@@ -135,6 +138,58 @@ def test_w2_a_rerun_by_relative_name_erases_a_receipt_naming_the_source(
         kept = {key: store.get_operation_receipt(key, operation="recall_report_use") for key in ("k-rate", "k-deploy")}
     assert kept["k-rate"] is None, f"the withdrawn memo's receipt survived the re-run: {kept}"
     assert kept["k-deploy"] is not None, f"a receipt naming another memo was erased: {kept}"
+
+
+def test_w7_a_rerun_by_relative_name_reaches_a_card_naming_the_stored_source(
+    tmp_path: Path, lite: tuple[list[str], Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """red_proofs.toml#erasure-records-only-cited-aliases, red_proofs.toml#rerun-skips-recorded-sources
+
+    The card names the memo by its stored source, `/…/rate.md`, and the re-run is typed `rate.md`,
+    which resolves to nothing once the chunks are gone.
+    """
+    base, folder = lite
+    rate = str((folder / "rate.md").resolve())
+    with _lite_store(tmp_path) as store:
+        _apply(store, LiteEvidenceCardStore(store), LiteFactLedger(store), rate, rate)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(LiteFactLedger, "withdraw_forgotten", _refuse)
+        failed = run_cli([*base, "withdraw", "rate.md", "--yes"])
+    assert "re-run this withdraw" in failed, failed
+
+    rerun = run_cli([*base, "withdraw", "rate.md", "--yes"])
+    with _lite_store(tmp_path) as store:
+        assert _current(LiteFactLedger(store), store.tenant) == [], (
+            f"the re-run missed the card naming the stored source: {rerun}"
+        )
+
+
+def test_w8_a_bare_name_never_revives_the_forget_of_a_pruned_namesake(tmp_path: Path) -> None:
+    """red_proofs.toml#recorded-sources-keep-pruned-ones
+
+    /A/x.md is forgotten (recorded under `x.md`), indexed again, stated GATE, then pruned from disk:
+    a state, not a decision. Withdrawing `x.md`, which now names /B/x.md alone, must not read /A's
+    old forget record as this erasure's evidence, so GATE stays current.
+    """
+    from recall_mcp.lifecycle import forget_memory, withdraw_memory
+    from tests.test_fact_retraction import DIM, current
+    from tests.test_fact_retraction_hunt_cca import _apply as apply_door
+    from tests.test_fact_retraction_hunt_cca import _prune, _two_roots
+
+    gate = AtomicFact(namespace="memory", subject="user", predicate="gate_code", object="7731")
+    store = _two_roots(tmp_path / "memory.db")
+    apply_door(store, "A", "r1")
+    forget_memory(store, ["/A/x.md"])
+    store.upsert([Chunk("chunk-A", "/A/x.md", "text of A/x.md", {"file": "x.md"})], [[1.0] + [0.0] * (DIM - 1)])
+    _apply(store, LiteEvidenceCardStore(store), LiteFactLedger(store), "/A/x.md", "x.md", fact=gate, request_id="r2")
+    _prune(store, "A")
+    assert current(store) == ["7731"]
+
+    result = withdraw_memory(store, ["x.md"])
+
+    assert result.sources_withdrawn == ["x.md"], result.message
+    assert current(store) == ["7731"], f"a bare name revived the forget of a pruned namesake: {result.message}"
 
 
 class _Postgres:
