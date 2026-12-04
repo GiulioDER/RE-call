@@ -5,9 +5,8 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from recall.backends import open_legacy_store, write_session
+from recall.backends import open_legacy_store
 from recall.cli_commands._shared import _make_embedder
-from recall.lite.writer_lock import queued_notice
 from recall.multimodal import (
     MULTIMODAL_TENANT,
     MultimodalError,
@@ -73,11 +72,8 @@ def _cmd_image_add(args: argparse.Namespace) -> None:
         args.dsn, dim=embedder.dim, table=args.table, tenant=args.tenant
     ) as store:
         store.check_schema()
-        with write_session(store, "image", on_queued=queued_notice("recall image add")):
-            try:
-                written = remember_images(
-                    store, embedder, memories, object_root=config.object_root
-                )
-            except (MultimodalError, OSError) as exc:
-                raise SystemExit(f"recall image add: {exc}") from exc
+        try:
+            written = remember_images(store, embedder, memories, object_root=config.object_root)
+        except (MultimodalError, OSError) as exc:
+            raise SystemExit(f"recall image add: {exc}") from exc
     print(f"remembered {written} image(s) in {MULTIMODAL_TENANT}")
