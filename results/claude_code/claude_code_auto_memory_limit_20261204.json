@@ -1,0 +1,13 @@
+{
+  "_source": {
+    "kind": "third-party documentation, copied without edit; not a RE-call measurement",
+    "publisher": "Anthropic, Claude Code documentation",
+    "page": "https://code.claude.com/docs/en/memory",
+    "section": "How it works (auto memory)",
+    "statement": "the first 200 lines or 25KB of MEMORY.md, whichever comes first, load at session start",
+    "retrieved": "2026-12-04",
+    "note": "The page is rendered HTML that changes with every site build, so no hash of it is kept; a reader re-checks the statement at the URL. The same limit appears in the page's CLAUDE.md vs auto memory table."
+  },
+  "auto_memory_load_lines": 200,
+  "auto_memory_load_kb": 25
+}
