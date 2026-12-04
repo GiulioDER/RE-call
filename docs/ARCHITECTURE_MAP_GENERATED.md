@@ -92,11 +92,11 @@ Cross package edges: 502
 | 17 | `recall_mcp.server_memory_admin` |
 | 16 | `recall.cli_commands.graph_cmd` |
 | 16 | `recall.cli_commands.provenance_cmd` |
-| 16 | `recall.supersession_proposals` |
+| 16 | `recall.lite.refresh` |
 | 16 | `recall_mcp.desktop_ingest` |
 | 16 | `recall_mcp.server_caller_model` |
-| 15 | `recall.lite.refresh` |
 | 15 | `recall.setup` |
+| 15 | `recall.supersession_proposals` |
 | 15 | `recall_mcp.graph_first_api` |
 | 15 | `recall_mcp.query_construction_api` |
 | 15 | `recall_mcp.reasoning_diagnostics` |
@@ -804,7 +804,7 @@ They are observations, not automatic failures.
 | `recall.lite.inspect` | 3 | 177 |
 | `recall.lite.memo_requests` | 6 | 177 |
 | `recall.lite.receipts` | 3 | 177 |
-| `recall.lite.refresh` | 15 | 177 |
+| `recall.lite.refresh` | 16 | 177 |
 | `recall.lite.setup` | 8 | 229 |
 | `recall.lite.store` | 20 | 177 |
 | `recall.lite.upkeep` | 5 | 177 |
@@ -899,7 +899,7 @@ They are observations, not automatic failures.
 | `recall.supersession` | 3 | 21 |
 | `recall.supersession_arbiter` | 5 | 28 |
 | `recall.supersession_cues` | 0 | 0 |
-| `recall.supersession_proposals` | 16 | 177 |
+| `recall.supersession_proposals` | 15 | 177 |
 | `recall.supersession_records` | 1 | 22 |
 | `recall.support` | 1 | 1 |
 | `recall.timing` | 3 | 20 |

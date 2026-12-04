@@ -105,7 +105,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-from . import claude_config_home, load_config, project_config_home
+from . import LITE_DSN_PREFIX, claude_config_home, load_config, project_config_home
 
 #: The four hub and sub-index files. They are pointers to memos rather than memos, they repeat
 #: every memo's hook line, and in the first prototype they out-scored the memos they point at.
@@ -725,6 +725,9 @@ def pending_proposals(store: Path, env: dict[str, str] | None = None) -> str:
     flag = settings_env.get("RECALL_SUPERSESSION_PROPOSALS", "").strip().lower()
     if flag not in {"", "1", "true", "yes", "on"} or settings_env.get("RECALL_SOURCE_POLICY_FILE", "").strip():
         return ""
+    dsn = settings_env.get("RECALL_SERVING_DSN") or settings_env.get("RECALL_DSN")
+    if dsn and not dsn.startswith(LITE_DSN_PREFIX):
+        return ""
     queue = store / ".recall" / "reports.sqlite3"
     try:
         if not queue.is_file():
@@ -740,12 +743,11 @@ def pending_proposals(store: Path, env: dict[str, str] | None = None) -> str:
     if not rows:
         return ""
     try:
-        from recall.lite import is_lite_dsn, lite_dsn_path
+        from recall.lite import lite_dsn_path
         from recall.supersession_proposals import pending
     except ImportError:
         return PROPOSAL_REVIEW_HINT
-    dsn = settings_env.get("RECALL_SERVING_DSN") or settings_env.get("RECALL_DSN")
-    if dsn is None or not is_lite_dsn(dsn):
+    if not dsn:
         return PROPOSAL_REVIEW_HINT
     try:
         db = lite_dsn_path(dsn)

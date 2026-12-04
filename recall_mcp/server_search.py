@@ -27,7 +27,7 @@ from recall.trust_policy import TrustRefusal
 from recall_mcp.access_log import caller_identity, record_access
 from recall_mcp.auth import SCOPE_FEDERATE, SCOPE_READ
 from recall_mcp.compat import serving_json as _serving_json
-from recall_mcp.lite_refresh import pending_supersessions
+from recall_mcp.lite_refresh import pending_supersessions, proposal_review_root
 from recall_mcp.models import EvidenceResult, SearchResult
 from recall_mcp.retrieval import evidence_memory, search_memory
 from recall_mcp.federation_adapter import federation_diagnostics, prepare_federated_execution
@@ -205,6 +205,12 @@ def _register_search_tools(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
                 ctx=ctx,
             )
         )
+        async def collect_proposals() -> list[dict[str, str]]:
+            root = proposal_review_root(store, _runtime_env_for(state), state.get("source_security_policy"))
+            if root is None:
+                return []
+            return await _to_thread(lambda: pending_supersessions(store, root))
+
         with METRICS.timer("recall_tool_latency_ms", tool=tool):
             try:
                 def execute() -> tuple[_RetrievalResultT, dict[str, object] | None]:
@@ -250,16 +256,12 @@ def _register_search_tools(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
                 if refresher is not None and (warning := refresher.warning()) is not None:
                     # A failing refresh is otherwise silent: the agent would answer from stale memory.
                     update["refresh_warning"] = warning
-                update["pending_supersessions"] = await _to_thread(
-                    lambda: pending_supersessions(store, _runtime_env_for(state), state.get("source_security_policy"))
-                )
+                update["pending_supersessions"] = await collect_proposals()
                 result = result.model_copy(update=update)
             except TrustRefusal as exc:
                 refresher = state.get("lite_refresher")
                 warning = refresher.warning() if refresher is not None else None
-                proposals = await _to_thread(
-                    lambda: pending_supersessions(store, _runtime_env_for(state), state.get("source_security_policy"))
-                )
+                proposals = await collect_proposals()
                 raise _tool_error_for_trust_refusal(
                     exc, refresh_warning=warning, pending_supersessions=proposals
                 ) from exc

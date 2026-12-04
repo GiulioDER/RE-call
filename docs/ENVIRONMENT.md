@@ -360,8 +360,8 @@ OPENROUTER_API_KEY=
 # local OpenAI-compatible gateway is reached.
 
 # --- Which tools the MCP server serves ---
-# Unset serves every tool (`ALL_TOOL_NAMES` in `recall_mcp/tool_surface.py`, 31 tools) that this
-# server serves, which is the historical behaviour. Under any preset, `recall_sql_plan` and
+# Unset serves the tools in `ALL_TOOL_NAMES` in `recall_mcp/tool_surface.py` that are available
+# for this server's backend and configuration. `recall_decide_supersession` is available only on Lite. Under any preset, `recall_sql_plan` and
 # `recall_repair_checks` also need RECALL_SQLITE_SNAPSHOT_ROOT and RECALL_MCP_REPAIR_CHECKS, the
 # assistant tools need RECALL_ASSISTANT_MEMOS, and a lite store never serves recall_calibration_publish. Every tool definition is re-sent on every turn whether or not it is
 # ever called: measured 2026-08-27 on claude-haiku-4.5, when the server had 18 tools, about

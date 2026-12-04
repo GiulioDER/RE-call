@@ -42,6 +42,7 @@ from recall.lite.refresh import (
     client_reason,
     embedder_refusal,
     proposal_upgrade_ready,
+    proposals_enabled,
     read_state,
     refresh,
     snapshot,
@@ -99,27 +100,24 @@ def _seconds(env: Mapping[str, str], name: str, default: float) -> float:
 
 
 def proposal_review_root(store: object, env: Mapping[str, str], policy: object) -> Path | None:
-    """The local queue is available only for the ordinary Lite filesystem review surface."""
-    from recall.supersession_proposals import proposals_enabled
-
+    """Return an eligible local root without resolving it on the event loop."""
     root = env.get("RECALL_INDEX_ROOT", "").strip()
     if not isinstance(store, LiteStore) or policy is not None or not root:
         return None
+    if "\0" in root:
+        return None
     try:
-        return Path(root).resolve() if proposals_enabled(env) else None
-    except (OSError, ValueError) as exc:
+        return Path(root) if proposals_enabled(env) else None
+    except ValueError as exc:
         _log.warning("local supersession review refused: %s", exc)
         return None
 
 
-def pending_supersessions(store: object, env: Mapping[str, str], policy: object) -> list[dict[str, str]]:
+def pending_supersessions(store: object, root: Path) -> list[dict[str, str]]:
     """Project currently indexed local proposals independently of automatic refresh."""
     from recall.supersession_proposals import pending
 
     if not isinstance(store, LiteStore):
-        return []
-    root = proposal_review_root(store, env, policy)
-    if root is None:
         return []
     try:
         return [proposal.to_dict() for proposal in pending(root, store=store)]

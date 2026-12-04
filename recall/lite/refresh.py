@@ -41,6 +41,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
+from recall._env import strict_bool
 from recall.atomic_write import atomic_write_bytes
 from recall.index_budget import IndexBudget, budget_refusal
 from recall.lite.writer_lock import LiteWriterBusy, LiteWriterCoalesced, lite_lane, lite_lane_status
@@ -50,6 +51,7 @@ if TYPE_CHECKING:
     from recall.lite.store import LiteStore
     from recall.security_policy import AccessContext, SourceSecurityPolicy
     from recall.store import PgVectorStore
+    from recall.supersession_proposals import SupersessionProposal
 
 __all__ = [
     "CheckReport",
@@ -342,13 +344,18 @@ class RefreshReport:
     #: wrote `reason` itself. An MCP client is told this instead of `reason` (`client_reason`).
     error_type: str = ""
     #: The supersession claims this run queued for a person (`recall.supersession_proposals`).
-    proposals: list[dict[str, str]] = field(default_factory=list)
+    _proposals: list[SupersessionProposal] = field(default_factory=list)
     #: Why this run made no proposals although it indexed new memos: the error's type.
     proposal_error: str = ""
+
+    @property
+    def proposals(self) -> list[dict[str, str]]:
+        return [proposal.to_dict() for proposal in self._proposals]
 
     def to_dict(self) -> dict[str, Any]:
         values = asdict(self)
         values["outcome"] = self.outcome.value
+        values["proposals"] = values.pop("_proposals")
         return values
 
     def render(self) -> str:
@@ -371,14 +378,14 @@ class RefreshReport:
             lines.append(f"atomic       {self.atomic}")
         if self.stated:
             lines.append(self.stated)
-        if self.proposals:
-            from recall.supersession_proposals import SupersessionProposal, render
+        if self._proposals:
+            from recall.supersession_proposals import render
 
             lines.append(
-                f"supersedes?  {len(self.proposals)} new memo(s) may replace an older one; "
+                f"supersedes?  {len(self._proposals)} new memo(s) may replace an older one; "
                 "decide with `recall lite review accept|reject <claim>`"
             )
-            lines.extend("  " + line for line in render([SupersessionProposal(**p) for p in self.proposals]))
+            lines.extend("  " + line for line in render(self._proposals))
         if self.proposal_error:
             lines.append(f"supersedes?  not checked: {self.proposal_error}")
         return "\n".join(lines)
@@ -751,9 +758,16 @@ def _refresh_locked(
     )
 
 
-def _proposals_enabled(report: RefreshReport, env: Mapping[str, str] | None) -> bool:
-    from recall.supersession_proposals import proposals_enabled
+def proposals_enabled(env: Mapping[str, str]) -> bool:
+    """Read the proposal switch without loading proposal generation or review."""
+    name = "RECALL_SUPERSESSION_PROPOSALS"
+    raw = env.get(name)
+    if raw is None or not raw.strip():
+        return True
+    return strict_bool(raw, name=name)
 
+
+def _proposals_enabled(report: RefreshReport, env: Mapping[str, str] | None) -> bool:
     try:
         return proposals_enabled(os.environ if env is None else env)
     except ValueError as exc:
@@ -813,7 +827,7 @@ def _propose(store: LiteStore, report: RefreshReport, added: set[str], root: Pat
     if not added:
         return
     try:
-        report.proposals.extend(p.to_dict() for p in propose(store, root, added))
+        report._proposals.extend(propose(store, root, added))
     except Exception as exc:  # BROAD-CATCH: optional proposals cannot undo committed indexing
         _log.warning("supersession proposals for %s failed: %s", store.path, exc)
         report.proposal_error = type(exc).__name__

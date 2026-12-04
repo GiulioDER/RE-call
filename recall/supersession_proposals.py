@@ -37,7 +37,6 @@ from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from recall._env import strict_bool
 from recall.document import parse_document
 from recall.errors import RecallError
 from recall.frontmatter import GRAPH_KEY, frontmatter_span, supersedes_key
@@ -64,8 +63,6 @@ if TYPE_CHECKING:
 
 _log = logging.getLogger(__name__)
 
-#: The switch: on unless it reads false (`strict_bool`'s false values).
-ENV = "RECALL_SUPERSESSION_PROPOSALS"
 #: The number of distinct eligible older sources considered by the subject rule.
 NEIGHBOURS = 8
 #: The fewest subject words a new memo and its candidate must share.
@@ -90,14 +87,6 @@ class SupersessionProposal:
 
     def to_dict(self) -> dict[str, str]:
         return asdict(self)
-
-
-def proposals_enabled(env: Mapping[str, str]) -> bool:
-    """Whether write-time proposals are on: unset or empty means on; a typo raises `ValueError`."""
-    raw = env.get(ENV)
-    if raw is None or not raw.strip():
-        return True
-    return strict_bool(raw, name=ENV)
 
 
 def subject_terms(text: str) -> frozenset[str]:
@@ -192,7 +181,7 @@ def _stated_excerpt(text: str) -> str | None:
     if span is None:
         return None
     # The parser takes the last authored graph declaration in the frontmatter.
-    for line in reversed(text.splitlines()[1:span]):
+    for line in reversed(text.split("\n")[1:span]):
         key, separator, _ = line.partition(":")
         if separator and key.strip() == GRAPH_KEY:
             excerpt = normalise(line)

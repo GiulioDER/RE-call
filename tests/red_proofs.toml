@@ -3384,9 +3384,9 @@ recorded = "2026-12-03"
 [[proof]]
 id = "supersession-proposal-switch-ignored"
 label = "RECALL_SUPERSESSION_PROPOSALS=off still proposes"
-target = "recall/supersession_proposals.py"
+target = "recall/lite/refresh.py"
 symbol = "proposals_enabled"
-find = "return strict_bool(raw, name=ENV)"
+find = "return strict_bool(raw, name=name)"
 replace = "return True"
 tests = ["tests/test_supersession_proposals.py::test_the_switch_turns_proposals_off"]
 recorded = "2026-12-03"
@@ -3489,7 +3489,7 @@ id = "supersession-answer-drops-pending"
 label = "a search answer lists no pending proposal while one waits"
 target = "recall_mcp/server_search.py"
 symbol = "_register_search_tools"
-find = "update[\"pending_supersessions\"] = await _to_thread(\n                    lambda: pending_supersessions(store, _runtime_env_for(state), state.get(\"source_security_policy\"))\n                )"
+find = "update[\"pending_supersessions\"] = await collect_proposals()"
 replace = "update[\"pending_supersessions\"] = []"
 tests = ["tests/test_supersession_proposals.py::test_an_answered_search_carries_the_pending_proposal"]
 recorded = "2026-12-03"
@@ -3726,8 +3726,8 @@ id = "supersession-search-depends-on-auto-refresh"
 label = "manual proposals are missing when automatic refresh is disabled"
 target = "recall_mcp/server_search.py"
 symbol = "_register_search_tools"
-find = "update[\"pending_supersessions\"] = await _to_thread(\n                    lambda: pending_supersessions(store, _runtime_env_for(state), state.get(\"source_security_policy\"))\n                )"
-replace = "update[\"pending_supersessions\"] = await _to_thread(\n                    lambda: pending_supersessions(store, _runtime_env_for(state), state.get(\"source_security_policy\"))\n                ) if refresher is not None else []"
+find = "update[\"pending_supersessions\"] = await collect_proposals()"
+replace = "update[\"pending_supersessions\"] = await collect_proposals() if refresher is not None else []"
 tests = ["tests/test_supersession_proposals.py::test_manual_proposals_are_visible_without_auto_refresh"]
 recorded = "2026-12-04"
 
@@ -3877,4 +3877,64 @@ symbol = "reject"
 find = "                    _verify_reviewed_version(root, item.stale, shown_stale_digest)\n                    _verify_reviewed_version(root, item.replacing, shown_digest)\n                    ledger.reject"
 replace = "                    ledger.reject"
 tests = ["tests/test_dashboard_review.py::test_reject_checks_both_versions_after_the_queue_checks[old.md]", "tests/test_dashboard_review.py::test_reject_checks_both_versions_after_the_queue_checks[new.md]"]
+recorded = "2026-12-04"
+
+[[proof]]
+id = "supersession-refresh-rebuilds-typed-proposals"
+label = "refresh rendering recreates each proposal"
+target = "recall/lite/refresh.py"
+symbol = "RefreshReport.render"
+find = "render(self._proposals)"
+replace = "render([type(p)(**p.to_dict()) for p in self._proposals])"
+tests = ["tests/test_supersession_proposals.py::test_refresh_renders_the_original_proposal_records"]
+recorded = "2026-12-04"
+
+[[proof]]
+id = "supersession-shortlist-fully-sorts-candidates"
+label = "the subject shortlist fully sorts the eligible sources"
+target = "recall/lite/store.py"
+symbol = "LiteStore.similar_sources"
+find = "return nsmallest(limit, best, key=lambda source: (-best[source], source))"
+replace = "return sorted(best, key=lambda source: (-best[source], source))[:limit]"
+tests = ["tests/test_supersession_proposals.py::test_subject_shortlist_keeps_best_source_scores_and_breaks_ties_without_a_full_sort"]
+recorded = "2026-12-04"
+
+[[proof]]
+id = "supersession-search-dispatches-ineligible-worker"
+label = "search dispatches a proposal worker even with proposals disabled"
+target = "recall_mcp/server_search.py"
+symbol = "_register_search_tools"
+find = "            if root is None:\n                return []\n            return await _to_thread(lambda: pending_supersessions(store, root))"
+replace = "            return await _to_thread(lambda: pending_supersessions(store, root) if root is not None else [])"
+tests = ["tests/test_supersession_proposals.py::test_search_does_not_dispatch_disabled_proposal_projection[strict]", "tests/test_supersession_proposals.py::test_search_does_not_dispatch_disabled_proposal_projection[development]"]
+recorded = "2026-12-04"
+
+[[proof]]
+id = "supersession-excerpt-uses-unicode-line-splitting"
+label = "Unicode separators displace the authored graph field"
+target = "recall/supersession_proposals.py"
+symbol = "_stated_excerpt"
+find = "reversed(text.split(\"\\n\")[1:span])"
+replace = "reversed(text.splitlines()[1:span])"
+tests = ["tests/test_supersession_proposals.py::test_stated_proposal_counts_unicode_separators_as_part_of_a_frontmatter_line"]
+recorded = "2026-12-04"
+
+[[proof]]
+id = "supersession-hook-hints-for-explicit-postgres"
+label = "the prompt offers a Lite review for an explicit PostgreSQL store"
+target = "recall_hooks/prompt_time.py"
+symbol = "pending_proposals"
+find = "    if dsn and not dsn.startswith(LITE_DSN_PREFIX):\n        return \"\""
+replace = "    if dsn and not dsn.startswith(LITE_DSN_PREFIX):\n        return PROPOSAL_REVIEW_HINT"
+tests = ["tests/test_supersession_proposals.py::test_hook_suppresses_lite_review_hints_for_explicit_postgres"]
+recorded = "2026-12-04"
+
+[[proof]]
+id = "supersession-dialog-reopens-configured-root"
+label = "the tool reopens a different proposal directory after the decision dialog"
+target = "recall_mcp/server_reasoning.py"
+symbol = "_register_reasoning_tools"
+find = "review_root, claim, accept=answer.data.accept, decided_by=decided_by, note=note,"
+replace = "root, claim, accept=answer.data.accept, decided_by=decided_by, note=note,"
+tests = ["tests/test_supersession_proposals.py::test_the_decide_tool_keeps_the_reviewed_directory_through_the_dialog"]
 recorded = "2026-12-04"

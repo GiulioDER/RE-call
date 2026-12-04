@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import asyncio
 import json
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -188,7 +188,7 @@ def test_the_review_command(store: LiteStore, memory: Path, capsys: pytest.Captu
 
 def _decide_tool(
     memory: Path, monkeypatch: pytest.MonkeyPatch, answer: Any, *, dialogs: bool = True,
-    during_dialog: Callable[[], None] | None = None,
+    during_dialog: Callable[[], None] | None = None, review_root: Path | None = None,
 ) -> tuple[str, list[str]]:
     """Call `recall_decide_supersession` on a lite server whose client answers the dialog with `answer`."""
     from recall_mcp import server as srv
@@ -197,7 +197,7 @@ def _decide_tool(
     from tests.test_lite_mcp import _env
 
     db = (memory.parent / ".recall" / "memory.db").as_posix()
-    env = _env(memory.parent) | {"RECALL_INDEX_ROOT": str(memory), "RECALL_DSN": f"sqlite:///{db}"}
+    env = _env(memory.parent) | {"RECALL_INDEX_ROOT": str(review_root or memory), "RECALL_DSN": f"sqlite:///{db}"}
     for name in ("RECALL_SERVING_DSN", "RECALL_MCP_TOOLS"):
         monkeypatch.delenv(name, raising=False)
     for name, value in env.items():
@@ -249,6 +249,41 @@ def test_the_decide_tool_writes_only_what_the_person_answers(
     out, _ = _decide_tool(memory, monkeypatch, accepted)
     assert json.loads(out)["decision"] == "accepted", out
     assert "supersedes: pool.md" in (memory / "raised.md").read_text(encoding="utf-8")
+
+
+def test_the_decide_tool_keeps_the_reviewed_directory_through_the_dialog(
+    store: LiteStore, memory: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """red_proofs.toml#supersession-dialog-reopens-configured-root"""
+    from mcp.server.mcpserver.exceptions import ToolError
+
+    from recall_mcp.server_reasoning import SupersessionDecision
+
+    (memory / "raised.md").write_text(RAISED, encoding="utf-8")
+    assert _refresh(store, memory).proposals
+    store.close()
+    alias = memory.parent / "configured-memos"
+    different = memory.parent / "different-memos"
+    different.mkdir()
+    target = memory.resolve()
+    resolve = Path.resolve
+
+    def resolve_alias(path: Path, *args: Any, **kwargs: Any) -> Path:
+        return target if path == alias else resolve(path, *args, **kwargs)
+
+    def switch_directory() -> None:
+        nonlocal target
+        target = different
+
+    monkeypatch.setattr(Path, "resolve", resolve_alias)
+    accepted = SimpleNamespace(action="accept", data=SupersessionDecision(accept=True, note=""))
+    try:
+        out, _ = _decide_tool(memory, monkeypatch, accepted, during_dialog=switch_directory, review_root=alias)
+    except ToolError as exc:
+        out = str(exc)
+    assert json.loads(out).get("decision") == "accepted", out
+    assert "supersedes: pool.md" in (memory / "raised.md").read_text(encoding="utf-8")
+    assert list(different.iterdir()) == []
 
 
 def test_the_decide_tool_explains_that_the_dialog_shows_evidence() -> None:
@@ -516,7 +551,7 @@ def test_locked_proposal_sidecar_is_optional(
         if reader == "hook":
             assert pending_proposals(memory) == ""
         else:
-            assert pending_supersessions(store, {"RECALL_INDEX_ROOT": str(memory)}, None) == []
+            assert pending_supersessions(store, memory) == []
         assert len(seen) == 1
 
 
@@ -903,3 +938,97 @@ def test_proposal_upgrade_readiness_checks_past_an_inaccessible_root(
     except PermissionError:
         readiness = (None, None)
     assert readiness == (False, True), "an inaccessible queue prevented checking the next root"
+
+
+def test_refresh_renders_the_original_proposal_records(
+    store: LiteStore, memory: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """red_proofs.toml#supersession-refresh-rebuilds-typed-proposals"""
+    from recall import supersession_proposals as feature
+
+    generated: list[feature.SupersessionProposal] = []
+    rendered: list[feature.SupersessionProposal] = []
+    original_propose, original_render = feature.propose, feature.render
+
+    def generate(*args: Any, **kwargs: Any) -> list[feature.SupersessionProposal]:
+        found = original_propose(*args, **kwargs)
+        generated.extend(found)
+        return found
+
+    def render(records: Sequence[feature.SupersessionProposal]) -> list[str]:
+        rendered.extend(records)
+        return original_render(records)
+
+    monkeypatch.setattr(feature, "propose", generate)
+    monkeypatch.setattr(feature, "render", render)
+    (memory / "raised.md").write_text(RAISED, encoding="utf-8")
+    report = _refresh(store, memory)
+    assert "supersedes?" in report.render()
+    assert report.proposals == report.to_dict()["proposals"] == [record.to_dict() for record in generated]
+    assert len(rendered) == len(generated) == 1
+    assert rendered[0] is generated[0]
+
+
+def test_subject_shortlist_keeps_best_source_scores_and_breaks_ties_without_a_full_sort(
+    store: LiteStore, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """red_proofs.toml#supersession-shortlist-fully-sorts-candidates"""
+    import numpy as np
+
+    from recall.lite import store as lite_store
+
+    sources = ["query", "zeta", "alpha", "alpha", "overall", "excluded"]
+    vectors = np.array([[1.0, 0.0], [0.8, 0.6], [0.2, 0.98], [0.8, 0.6], [0.9, 0.44], [1.0, 0.0]])
+    matrix = SimpleNamespace(by_id={"query": 0}, rows=[SimpleNamespace(source=s) for s in sources], vectors=vectors)
+    monkeypatch.setattr(store, "_load", lambda: matrix)
+
+    def reject_full_sort(values: Any, **kwargs: Any) -> list[str]:
+        assert not isinstance(values, dict), "sorted every eligible source maximum"
+        return sorted(values, **kwargs)
+
+    monkeypatch.setattr(lite_store, "sorted", reject_full_sort, raising=False)
+    assert store.similar_sources("query", {"alpha", "zeta", "overall"}, 2) == ["overall", "alpha"]
+
+
+@pytest.mark.parametrize("mode", ["strict", "development"])
+def test_search_does_not_dispatch_disabled_proposal_projection(
+    lite_env: dict[str, str], monkeypatch: pytest.MonkeyPatch, mode: str,  # noqa: F811 (pytest injects the imported fixture by this name)
+) -> None:
+    """red_proofs.toml#supersession-search-dispatches-ineligible-worker"""
+    from recall_mcp import server_search
+
+    dispatched: list[Callable[[], object]] = []
+    to_thread = server_search._to_thread
+
+    async def observe(work: Callable[[], object]) -> object:
+        dispatched.append(work)
+        return await to_thread(work)
+
+    monkeypatch.setattr(server_search, "_to_thread", observe)
+    answer = _serve_with_new_memo(lite_env, RECALL_TRUST_MODE=mode, RECALL_SUPERSESSION_PROPOSALS="off")
+    assert answer["refused"] is (mode == "strict"), answer
+    assert not answer.get("pending_supersessions")
+    assert len(dispatched) == 2  # retrieval planning and execution only
+
+
+def test_stated_proposal_counts_unicode_separators_as_part_of_a_frontmatter_line(store: LiteStore, memory: Path) -> None:
+    """red_proofs.toml#supersession-excerpt-uses-unicode-line-splitting"""
+    annotation = "annotation: first part\u2028second part\n"
+    older = _stating("Lyon", "2026-01-01", "Reach me on the landline at home.")
+    newer = _stating("Paris", "2026-03-01", "New mobile carrier contract signed.")
+    (memory / "call.md").write_text(older.replace("recall_graph:", annotation + "recall_graph:"), encoding="utf-8")
+    _refresh(store, memory)
+    (memory / "mobile.md").write_text(newer.replace("recall_graph:", annotation + "recall_graph:"), encoding="utf-8")
+    report = _refresh(store, memory)
+    assert [(p["stale"], p["replacing"], p["rule"]) for p in report.proposals] == [("call.md", "mobile.md", "stated_key")]
+    assert [item.to_dict() for item in pending(memory)] == report.proposals
+
+
+def test_hook_suppresses_lite_review_hints_for_explicit_postgres(store: LiteStore, memory: Path) -> None:
+    """red_proofs.toml#supersession-hook-hints-for-explicit-postgres"""
+    from recall.lite.setup import lite_dsn
+
+    (memory / "raised.md").write_text(RAISED, encoding="utf-8")
+    assert _refresh(store, memory).proposals
+    env = {"RECALL_SERVING_DSN": "postgresql://localhost/memory", "RECALL_DSN": lite_dsn(store.path)}
+    assert pending_proposals(memory, env) == ""

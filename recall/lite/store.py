@@ -1621,6 +1621,8 @@ class LiteStore:
 
     def similar_sources(self, chunk_id: str, eligible: Set[str], limit: int) -> list[str]:
         """Rank distinct eligible sources by their best cosine against an indexed passage."""
+        from heapq import nsmallest
+
         matrix = self._load()
         position = matrix.by_id.get(chunk_id)
         if position is None or not eligible:
@@ -1630,7 +1632,9 @@ class LiteStore:
         for row, score in zip(matrix.rows, scores, strict=True):
             if row.source in eligible:
                 best[row.source] = max(best.get(row.source, -1.0), float(score))
-        return sorted(best, key=lambda source: (-best[source], source))[:limit]
+        if limit < 0:
+            limit += len(best)
+        return nsmallest(limit, best, key=lambda source: (-best[source], source))
 
     def top_cosine(self, vector: list[float]) -> float:
         """The best cosine any chunk has with `vector`, exactly; 0.0 for an empty store."""

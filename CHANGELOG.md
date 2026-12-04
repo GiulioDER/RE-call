@@ -19,7 +19,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version
   fingerprints, with review evidence recovered from current memos. A person reviews and accepts or
   rejects the claim through `recall_decide_supersession`, the dashboard, or `recall lite review`.
   An MCP decision applies to the versions shown in the dialog. `RECALL_SUPERSESSION_PROPOSALS=off`
-  disables proposal generation and display.
+  disables automatic proposal generation and notices in MCP responses and the prompt hook.
+  Existing proposals remain available for review in the terminal and dashboard.
 
 * An optional repair-rule shadow observer finds explicit rules in trusted candidates
   before evidence packing and records source offsets for one configured tenant.
@@ -140,6 +141,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version
   when the tenant's rescue is off.
 
 ### Fixed
+
+* Lite supersession review preserves graph excerpts that contain Unicode line separators.
+  It selects only the needed candidate sources and avoids proposal lookups when MCP review
+  is unavailable. The prompt hook omits Lite review hints for a configured non-Lite store.
 
 * Dashboard approval and rejection check both memo versions shown on the review page.
   If either memo changed, reopen the claim before deciding.

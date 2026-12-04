@@ -16,6 +16,7 @@ import threading
 from collections.abc import Callable, Sequence
 from contextlib import AbstractContextManager, ExitStack, nullcontext
 from dataclasses import asdict
+from pathlib import Path
 from typing import Any, cast
 
 import anyio.to_thread
@@ -766,7 +767,7 @@ def _register_reasoning_tools(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
         If the client has no form, pass the `recall lite review` commands and store-selection guidance
         to the person.
         """
-        from recall.supersession_proposals import DecisionRefused, decide, prepare
+        from recall.supersession_proposals import DecisionRefused, ReviewedSupersession, decide, prepare
         from recall_mcp.lite_refresh import proposal_review_root
 
         state = _state(ctx)
@@ -775,8 +776,13 @@ def _register_reasoning_tools(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
         root = proposal_review_root(store, _runtime_env_for(state), state.get("source_security_policy"))
         if root is None or not isinstance(store, LiteStore):
             raise ToolError(json.dumps({"error": "local_supersession_review_unavailable"}))
+
+        def prepare_review() -> tuple[Path, ReviewedSupersession | None]:
+            review_root = root.resolve()
+            return review_root, prepare(review_root, claim, store=store)
+
         try:
-            reviewed = await _to_thread(lambda: prepare(root, claim, store=store))
+            review_root, reviewed = await _to_thread(prepare_review)
         except (OSError, sqlite3.Error) as exc:
             raise ToolError(json.dumps({"error": "local_supersession_review_unavailable"})) from exc
         if reviewed is None:
@@ -809,7 +815,7 @@ def _register_reasoning_tools(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
         try:
             result = await _to_thread(
                 lambda: decide(
-                    root, claim, accept=answer.data.accept, decided_by=decided_by, note=note,
+                    review_root, claim, accept=answer.data.accept, decided_by=decided_by, note=note,
                     reviewed=reviewed, store=store,
                 )
             )
