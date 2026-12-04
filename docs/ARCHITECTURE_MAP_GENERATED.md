@@ -9,7 +9,7 @@ design violation.
 
 Packages: `recall`, `recall_mcp`, `recall_agent`, `recall_hooks`, `recall_interop`, `recall_consistency`
 Modules: 406
-Cross package edges: 500
+Cross package edges: 501
 
 ## Highest fan in modules
 
@@ -64,9 +64,9 @@ Cross package edges: 500
 | 34 | `recall_mcp.server_lifespan` |
 | 31 | `recall.generations` |
 | 30 | `recall.cli_commands.index_search` |
+| 28 | `recall_mcp.lifecycle` |
 | 28 | `recall_mcp.retrieval` |
 | 28 | `recall_mcp.server` |
-| 27 | `recall_mcp.lifecycle` |
 | 25 | `recall_mcp.server_reasoning` |
 | 23 | `recall.index` |
 | 23 | `recall.trust` |
@@ -287,6 +287,7 @@ They are observations, not automatic failures.
 | `recall_mcp.lifecycle` | `recall.lineage` |
 | `recall_mcp.lifecycle` | `recall.lite` |
 | `recall_mcp.lifecycle` | `recall.lite.assistant_memos` |
+| `recall_mcp.lifecycle` | `recall.lite.calibration` |
 | `recall_mcp.lifecycle` | `recall.lite.store` |
 | `recall_mcp.lifecycle` | `recall.lite.upkeep` |
 | `recall_mcp.lifecycle` | `recall.observability` |
@@ -795,7 +796,7 @@ They are observations, not automatic failures.
 | `recall.lite` | 2 | 154 |
 | `recall.lite.assistant_memos` | 8 | 154 |
 | `recall.lite.atomic` | 10 | 154 |
-| `recall.lite.calibration` | 12 | 154 |
+| `recall.lite.calibration` | 13 | 154 |
 | `recall.lite.calibration_admin` | 7 | 156 |
 | `recall.lite.facts` | 9 | 154 |
 | `recall.lite.graph` | 5 | 154 |
@@ -980,7 +981,7 @@ They are observations, not automatic failures.
 | `recall_mcp.graph_projection` | 6 | 50 |
 | `recall_mcp.indexing` | 22 | 171 |
 | `recall_mcp.jira_native` | 8 | 169 |
-| `recall_mcp.lifecycle` | 27 | 169 |
+| `recall_mcp.lifecycle` | 28 | 169 |
 | `recall_mcp.limits` | 5 | 17 |
 | `recall_mcp.lite_refresh` | 7 | 155 |
 | `recall_mcp.models` | 2 | 5 |
