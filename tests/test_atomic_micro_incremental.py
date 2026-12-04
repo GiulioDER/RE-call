@@ -309,3 +309,36 @@ def test_in_memory_view_store_does_not_open_files(
         assert views.count() == 0
 
     assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize(
+    ("uri", "expected_files"),
+    [
+        ("file::memory:?cache=shared", set()),
+        ("file:views/micro-views.sqlite?mode=rwc", {"views/micro-views.sqlite", "views/micro-views.sqlite.erase.mutex"}),
+    ],
+    ids=["memory", "disk"],
+)
+def test_view_store_uses_sqlite_uri_filename(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, uri: str, expected_files: set[str],
+) -> None:
+    """With SQLite URI handling enabled, only a file-backed URI has an erase sidecar.
+
+    See red_proofs.toml#view-store-keeps-sqlite-uri-filename.
+    """
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "views").mkdir()
+    connect = sqlite3.connect
+
+    def connect_with_uris(filename: str | Path) -> sqlite3.Connection:
+        assert str(filename) == uri, "the URI must reach SQLite intact"
+        return connect(filename, uri=True)
+
+    monkeypatch.setattr(sqlite3, "connect", connect_with_uris)
+    with AtomicViewStore(uri) as views:
+        views.put(PROFILE, "first", np.ones((1, DIM)))
+        views.commit()
+        assert views.erase_digests({"first"}) == 1
+        assert views.count() == 0
+
+    assert {path.relative_to(tmp_path).as_posix() for path in tmp_path.rglob("*") if path.is_file()} == expected_files

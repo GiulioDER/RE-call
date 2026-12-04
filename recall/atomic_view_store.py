@@ -25,6 +25,7 @@ so do a Lite edit (`recall.lite.atomic.erase_replaced`) and a build a concurrent
 from __future__ import annotations
 
 import hashlib
+import os
 from pathlib import Path
 import sqlite3
 import time
@@ -68,11 +69,21 @@ class AtomicViewStore:
 
     def __init__(self, path: str | Path) -> None:
         requested_path = Path(path)
+        uri_name = str(path)
+        has_uri_prefix = uri_name.startswith("file:")
         in_memory = str(requested_path) == ":memory:"
-        self.path = requested_path if in_memory else requested_path.resolve()
-        self._erase_lock_path = None if in_memory else self.path.with_name(f"{self.path.name}.erase.mutex")
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        self._conn = sqlite3.connect(self.path)
+        self.path = requested_path if in_memory or has_uri_prefix else requested_path.resolve()
+        # POSIX can have literal file:-prefixed paths when SQLite URI handling is disabled.
+        if not has_uri_prefix or os.name != "nt":
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+        self._conn = sqlite3.connect(uri_name if has_uri_prefix else self.path)
+        database_file = None if in_memory else self.path
+        if has_uri_prefix:
+            _, _, opened_filename = self._conn.execute("PRAGMA database_list").fetchone()
+            database_file = Path(opened_filename).resolve() if opened_filename else None
+        self._erase_lock_path = (
+            database_file.with_name(f"{database_file.name}.erase.mutex") if database_file is not None else None
+        )
         self._conn.execute("PRAGMA journal_mode=WAL")
         self._conn.executescript(_SCHEMA)
         row = self._conn.execute(
