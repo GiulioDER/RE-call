@@ -10,6 +10,8 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+import pytest
+
 from recall.embeddings import HashingEmbedder
 from recall.federation import FederationConfig
 from recall.multimodal import MULTIMODAL_TENANT, MediaObjectRef
@@ -191,3 +193,53 @@ def test_originals_stop_at_the_response_byte_budget_and_their_text_still_goes_ou
 
     assert sorted(h.text for h in searched.hits) == ["first caption", "second caption"]
     assert sum(h.image is not None for h in searched.hits) == 1
+
+
+@pytest.mark.parametrize(
+    "invalid", [{"media_byte_size": None}, {"media_byte_size": 31 * MIB}, {"authoritative_timestamp": "invalid"}],
+    ids=["invalid-size", "over-budget", "invalid-date"],
+)
+def test_invalid_image_metadata_keeps_the_caption(tmp_path: Path, invalid: dict[str, object]) -> None:
+    """Red proof: red_proofs.toml#image-reference-invalid-metadata."""
+    root = tmp_path.as_uri()
+    hit = _hit("image", "caption", {**_image_metadata(root, "a" * 64), **invalid})
+    outcome = None
+    try:
+        outcome = search_memory(
+            "store:image", HashingEmbedder(dim=64), "q", env={"RECALL_MULTIMODAL_OBJECT_ROOT": root},
+            retrieve=lambda *_a, **_k: _retrieval(_result(MULTIMODAL_TENANT, [hit])),
+        )
+    except (TypeError, ValueError) as exc:
+        outcome = exc
+    assert not isinstance(outcome, Exception)
+    assert [(item.text, item.image) for item in outcome.hits] == [("caption", None)]
+
+
+def test_image_projection_uses_only_the_request_object_root(tmp_path: Path, monkeypatch) -> None:
+    """Red proof: red_proofs.toml#image-reference-missing-request-root."""
+    root = tmp_path.as_uri()
+    monkeypatch.setenv("RECALL_MULTIMODAL_OBJECT_ROOT", root)
+    hit = _hit("image", "caption", _image_metadata(root, "a" * 64))
+    result = search_memory(
+        "store:image", HashingEmbedder(dim=64), "q", env={},
+        retrieve=lambda *_a, **_k: _retrieval(_result(MULTIMODAL_TENANT, [hit])),
+    )
+    assert [(item.text, item.image) for item in result.hits] == [("caption", None)]
+
+
+def test_federated_response_uses_the_minimum_search_depth() -> None:
+    """Red proof: red_proofs.toml#image-federation-unclamped-depth."""
+    def retrieve(store, *_args, **_kwargs):
+        tenant = store.removeprefix("store:")
+        hits = [_hit("primary", "caption")] if tenant == "memory" else []
+        return _retrieval(_result(tenant, hits))
+
+    execution = prepare_federated_execution(
+        _image_plan(), config=FederationConfig(mode="active"), registry=_Registry(),
+        current_store="store:memory", current_embedder=HashingEmbedder(dim=64), env={},
+        retrieve_trusted_fn=retrieve,
+    )
+    result = search_memory(
+        execution.store, execution.embedder, "q", k=0, env={}, retrieve=execution.retrieve_trusted,
+    )
+    assert ([item.chunk_id for item in result.hits], result.abstained) == (["primary"], False)

@@ -8,18 +8,23 @@ refuses a plan whose image leg has no certified calibration, as the real one doe
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from threading import Lock
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
+import recall.generation_store
+import recall.schema
 import recall_mcp.server as server
+from recall.embeddings import HashingEmbedder
 from recall.federation import FederationConfig, FederationLeg, federate
-from recall.multimodal import MULTIMODAL_TENANT
-from recall.retrieval_plan import RetrievalPlan, RetrievalPlanResolver
+from recall.multimodal import MULTIMODAL_DIMENSION, MULTIMODAL_EMBEDDING_PROFILE, MULTIMODAL_TENANT
+from recall.retrieval_plan import RetrievalPlan, RetrievalPlanResolver, TenantIdentity
 from recall.types import (
     Chunk,
     Provenance,
@@ -39,18 +44,45 @@ TEXT_TENANT = "memory"
 
 
 class _Registry(StoreRegistry):
-    def __init__(self, *, holds_images: bool = True, certified: bool = True) -> None:  # noqa: D107 - skips the real pools on purpose
+    def __init__(self, *, holds_images: bool = True, certified: bool = True, deferred: bool = False) -> None:  # noqa: D107 - skips the real pools on purpose
         self._allowed = frozenset({TEXT_TENANT, MULTIMODAL_TENANT})
         self._holds_images = holds_images
         self._certified = certified
+        self._deferred = deferred
+        self.image_reads: list[str | None] = []
+        self.validation_count = 0
 
     def get(self, tenant: str) -> Any:
-        return SimpleNamespace(holds_record_type=lambda record_type: self._holds_images and record_type == "image")
+        if tenant == MULTIMODAL_TENANT:
+            self.image_reads.append(None)
+        return self._store()
+
+    def _get_federation_store(self, tenant: str, expected_profile: str) -> Any:
+        if tenant == MULTIMODAL_TENANT:
+            self.image_reads.append(expected_profile)
+        return self._store()
+
+    def _store(self):
+        return SimpleNamespace(
+            holds_record_type=lambda record_type, **_kwargs: self._holds_images and record_type == "image",
+        )
 
     def validate_retrieval_plan(self, plan: RetrievalPlan) -> RetrievalPlan:
-        if MULTIMODAL_TENANT in plan.selected_tenants and not self._certified:
+        if MULTIMODAL_TENANT not in plan.selected_tenants:
+            return plan
+        self.validation_count += 1
+        if not self._certified:
             raise RuntimeError(f"retrieval plan tenant {MULTIMODAL_TENANT!r} has no certified calibration")
-        return plan
+        if self._deferred:
+            return plan
+        return plan.with_identities({
+            tenant: TenantIdentity(
+                tenant=tenant, generation=f"{tenant}-generation", calibration=f"{tenant}-calibration",
+                embedding_profile=MULTIMODAL_EMBEDDING_PROFILE if tenant == MULTIMODAL_TENANT else "hashing-64",
+                calibration_status="certified", trust_state="trusted",
+            )
+            for tenant in plan.selected_tenants
+        })
 
 
 def _plan(
@@ -61,6 +93,7 @@ def _plan(
     registry: _Registry | None = None,
     scopes: tuple[str, ...] = (SCOPE_READ, SCOPE_FEDERATE),
     claims: dict[str, object] | None = None,
+    federation: FederationConfig | None = None,
 ) -> RetrievalPlan:
     token = SimpleNamespace(scopes=list(scopes), claims=claims or {"tenant": TEXT_TENANT}, client_id="agent-1")
     setattr_on_server(monkeypatch, "get_access_token", lambda: token)
@@ -71,6 +104,7 @@ def _plan(
         "retrieval_plan_resolver": RetrievalPlanResolver.from_env({}),
         "stores": registry or _Registry(),
         "settings": settings,
+        "federation_config": federation or FederationConfig(mode="active"),
     }
     return server._retrieval_plan_for(
         state,
@@ -180,6 +214,159 @@ def test_an_uncertified_image_tenant_leaves_the_search_as_it_was(
     """
     registry = _Registry(certified=False)
     assert _tenants_or_error(lambda: _plan(monkeypatch, tmp_path, registry=registry)) == (TEXT_TENANT,)
+
+
+def test_image_route_uses_the_specialist_profile_and_validates_once(monkeypatch, tmp_path) -> None:
+    """Red proof: red_proofs.toml#image-tenant-specialist-binding,
+    red_proofs.toml#image-tenant-validates-twice.
+    """
+    registry = _Registry()
+    plan = _plan(monkeypatch, tmp_path, registry=registry)
+    assert (registry.image_reads, registry.validation_count) == ([MULTIMODAL_EMBEDDING_PROFILE], 1)
+    assert plan.selected_tenants == (TEXT_TENANT, MULTIMODAL_TENANT)
+
+
+def test_a_deferred_tenant_identity_keeps_the_compatibility_route(monkeypatch, tmp_path) -> None:
+    """Red proof: red_proofs.toml#image-tenant-deferred-identity."""
+    plan = _plan(monkeypatch, tmp_path, registry=_Registry(deferred=True))
+    assert plan.selected_tenants == (TEXT_TENANT,)
+
+
+def test_generation_plan_reads_the_recorded_embedding_profile(monkeypatch) -> None:
+    """Red proof: red_proofs.toml#image-tenant-generation-binding."""
+    registry = object.__new__(StoreRegistry)
+    registry._allowed = frozenset({TEXT_TENANT, MULTIMODAL_TENANT})
+    registry._control_plane = None
+    registry._embedding_profile = "hashing-64"
+    registry._multimodal_enabled = False
+
+    def store_for(tenant):
+        profile = MULTIMODAL_EMBEDDING_PROFILE if tenant == MULTIMODAL_TENANT else "hashing-64"
+        resolution = SimpleNamespace(
+            status=SimpleNamespace(value="certified"), artifact=SimpleNamespace(calibration_id="calibration"),
+        )
+        return SimpleNamespace(
+            generation_binding=lambda: {"generation_id": tenant, "embedder_profile_id": profile},
+            resolve_calibration=lambda: resolution,
+        )
+
+    monkeypatch.setattr(registry, "get", store_for)
+    plan = RetrievalPlan(
+        route_id="single-tenant-compat-v1",
+        primary_tenant=TEXT_TENANT, allowed_tenants=frozenset({TEXT_TENANT}),
+    ).with_data_tenant(MULTIMODAL_TENANT, "tenant_holds_images")
+    resolved = registry.validate_retrieval_plan(plan)
+    assert resolved.selected_legs[1].identity.embedding_profile == MULTIMODAL_EMBEDDING_PROFILE
+
+
+def test_readiness_get_uses_the_configured_image_generation_identity(monkeypatch) -> None:
+    """Red proof: red_proofs.toml#image-tenant-readiness-profile."""
+    registry = object.__new__(StoreRegistry)
+    registry._allowed = frozenset({MULTIMODAL_TENANT})
+    registry._generation_mode = False
+    registry._embedding_profile = "hashing-64"
+    registry._multimodal_enabled = True
+    registry._dim = 64
+    registry._lock = Lock()
+    registry._closed = False
+    image_store = SimpleNamespace(tenant=MULTIMODAL_TENANT)
+    registry._stores = {(MULTIMODAL_TENANT, "image-generation"): image_store}
+    generation = SimpleNamespace(
+        state="active", generation_id="image-generation", physical_table="image_chunks",
+        dimension=MULTIMODAL_DIMENSION, embedding_profile=MULTIMODAL_EMBEDDING_PROFILE,
+    )
+    monkeypatch.setattr(registry, "_route", lambda _tenant: SimpleNamespace(active=generation))
+    outcome = None
+    try:
+        outcome = registry._get_federation_store(MULTIMODAL_TENANT, MULTIMODAL_EMBEDDING_PROFILE)
+    except RuntimeError as exc:
+        outcome = exc
+    assert outcome is image_store
+
+
+def test_shared_generation_store_keeps_the_schema_width(monkeypatch) -> None:
+    """Red proof: red_proofs.toml#image-tenant-shared-generation-width."""
+    registry = object.__new__(StoreRegistry)
+    registry._allowed = frozenset({MULTIMODAL_TENANT})
+    registry._generation_mode = True
+    registry._embedding_profile = "hashing-64"
+    registry._dim = 64
+    registry._lock = Lock()
+    registry._closed = False
+    registry._stores = {}
+    registry._table = None
+    registry._dsn = "postgresql:///unused"
+    registry._shared = None
+    registry._statement_timeout_ms = 100
+    monkeypatch.setattr(registry, "_route", lambda _tenant: None)
+    checked = []
+
+    def store_factory(_dsn, *, dim, **_kwargs):
+        return SimpleNamespace(check_schema=lambda: checked.append(dim))
+
+    monkeypatch.setattr(recall.generation_store, "GenerationStore", store_factory)
+    registry._get_federation_store(MULTIMODAL_TENANT, MULTIMODAL_EMBEDDING_PROFILE)
+    assert checked == [64]
+
+
+def test_enterprise_readiness_uses_a_primary_compatible_probe(monkeypatch, tmp_path) -> None:
+    """Red proof: red_proofs.toml#image-tenant-primary-readiness-probe."""
+    text_tenant = "text"
+    tenants = frozenset({MULTIMODAL_TENANT, text_tenant})
+    settings = Settings.from_env({
+        "RECALL_DSN": "postgresql:///unused",
+        "RECALL_EMBEDDER": "hashing",
+        "RECALL_ENV": "development",
+        "RECALL_INDEX_MODE": "generation",
+        "RECALL_ENTERPRISE_CONTROL_PLANE": "1",
+        "RECALL_MULTIMODAL_ENABLED": "1",
+        "RECALL_MULTIMODAL_OBJECT_ROOT": tmp_path.as_uri(),
+    })
+    reads = []
+    checked = []
+
+    def probe(tenant_id):
+        reads.append(tenant_id)
+        return SimpleNamespace(tenant=tenant_id, check_rls_effective=lambda: True)
+
+    registry = SimpleNamespace(
+        allowed_tenants=tenants, get=probe, _get_federation_store=lambda tenant_id, _profile: probe(tenant_id),
+        max_connections=lambda: 1, connection_budget=1, control_plane=None, close=lambda: None,
+    )
+    setattr_on_server(monkeypatch, "StoreRegistry", lambda **_kwargs: registry)
+    setattr_on_server(monkeypatch, "make_embedder", lambda *_args, **_kwargs: HashingEmbedder(dim=64))
+    setattr_on_server(monkeypatch, "load_source_policy", lambda _env: object())
+    setattr_on_server(monkeypatch, "calibration_load_for", lambda _profile: None)
+    monkeypatch.setattr(recall.schema, "schema_status", lambda *_args, **_kwargs: SimpleNamespace(compatible=True))
+
+    class StopAtReadiness(Exception):
+        pass
+
+    def readiness(store, _embedder, **_kwargs):
+        checked.append(store.tenant)
+        raise StopAtReadiness
+
+    setattr_on_server(monkeypatch, "check_enterprise_readiness", readiness)
+
+    async def drive():
+        async with server._make_lifespan(SimpleNamespace(tenants=tenants), settings=settings)(None):
+            raise AssertionError("startup skipped the enterprise gate")
+
+    with pytest.raises(StopAtReadiness):
+        asyncio.run(drive())
+    assert checked == [text_tenant]
+    assert sorted(reads) == sorted(tenants)
+
+
+@pytest.mark.parametrize("federation", [
+    FederationConfig(mode="off"),
+    FederationConfig(mode="active", max_legs=1, max_concurrency=1),
+], ids=["off", "one-leg"])
+def test_plans_without_federation_capacity_do_not_probe_images(monkeypatch, tmp_path, federation) -> None:
+    """Red proof: red_proofs.toml#image-tenant-effective-fanout."""
+    registry = _Registry()
+    plan = _plan(monkeypatch, tmp_path, registry=registry, federation=federation)
+    assert (plan.selected_tenants, registry.image_reads) == ((TEXT_TENANT,), [])
 
 
 @pytest.mark.parametrize(

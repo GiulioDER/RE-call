@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from threading import Lock
+from time import perf_counter
 from typing import Any
 
 from recall.embeddings import Embedder, embedding_profile_id
@@ -33,6 +34,7 @@ from recall_mcp.stores import StoreRegistry
 
 
 RetrieveTrusted = Callable[..., _Retrieval]
+IMAGE_TENANT_SELECTION_REASON = "tenant_holds_images"
 
 
 class ImageQueryUnserved(RetrievalPlanError):
@@ -91,7 +93,13 @@ def _identity_for(tenant: str, identity: TenantIdentity | None) -> _ResolvedIden
     )
 
 
-def _asking_with(embedders: Mapping[str, Embedder], served: frozenset[str], image: MultimodalQuery | None) -> dict[str, Embedder]:
+def _asking_with(
+    embedders: Mapping[str, Embedder],
+    served: frozenset[str],
+    image: MultimodalQuery | None,
+    *,
+    deferred_image_tenant: str | None = None,
+) -> dict[str, Embedder]:
     """Each leg's embedder, with the image a search asks with given to every multimodal one.
 
     An image no served leg can embed is refused rather than dropped: the search would otherwise
@@ -103,9 +111,16 @@ def _asking_with(embedders: Mapping[str, Embedder], served: frozenset[str], imag
         tenant: ImageQueryEmbedder(embedder, image) if isinstance(embedder, VoyageMultimodalEmbedder) else embedder
         for tenant, embedder in embedders.items()
     }
-    if not any(isinstance(asking[tenant], ImageQueryEmbedder) for tenant in served):
+    if deferred_image_tenant not in served and not any(
+        isinstance(asking[tenant], ImageQueryEmbedder) for tenant in served
+    ):
         raise ImageQueryUnserved("an image query needs a served tenant that embeds images; this search has none")
     return asking
+
+
+def _check_optional_budget(deadline: float | None) -> None:
+    if deadline is not None and perf_counter() >= deadline:
+        raise TimeoutError("the optional image leg exhausted its latency budget during setup")
 
 
 def prepare_federated_execution(
@@ -147,6 +162,25 @@ def prepare_federated_execution(
 
     cache = embedder_cache if embedder_cache is not None else {}
     cache_lock = embedder_cache_lock or Lock()
+    current_profile = embedding_profile_id(current_embedder)
+
+    def bind_embedder(profile: str, *, deadline: float | None = None) -> Embedder:
+        if current_profile == profile:
+            return current_embedder
+        with cache_lock:
+            embedder = cache.get(profile)
+            if embedder is None:
+                _check_optional_budget(deadline)
+                if make_embedder_fn is None:
+                    embedder = make_profile_embedder(profile, env=dict(env))
+                else:
+                    embedder = make_embedder_fn(profile, dict(env))
+                cache[profile] = embedder
+        return embedder
+
+    optional_image_tenant = (
+        plan.rescue_tenant if plan.selection_reason.endswith(f"+{IMAGE_TENANT_SELECTION_REASON}") else None
+    )
     stores: dict[str, Any] = {}
     embedders: dict[str, Embedder] = {}
     identities: dict[str, _ResolvedIdentity] = {}
@@ -155,26 +189,23 @@ def prepare_federated_execution(
         if identity.embedding_profile.startswith("voyage-multimodal") and not multimodal_enabled:
             raise RetrievalPlanError("multimodal federation requires explicit feature enablement")
         identities[leg.tenant] = identity
+        # A discovered specialist can fail to initialize. Bind it under the same deadline and
+        # failure handling as its retrieval, including the provider's cold-cache width probe.
+        if leg.tenant == optional_image_tenant:
+            continue
         stores[leg.tenant] = registry._get_federation_store(
             leg.tenant,
             identity.embedding_profile,
         )
-        if embedding_profile_id(current_embedder) == identity.embedding_profile:
-            embedders[leg.tenant] = current_embedder
-            continue
-        with cache_lock:
-            embedder = cache.get(identity.embedding_profile)
-            if embedder is None:
-                if make_embedder_fn is None:
-                    embedder = make_profile_embedder(identity.embedding_profile, env=dict(env))
-                else:
-                    embedder = make_embedder_fn(identity.embedding_profile, dict(env))
-                cache[identity.embedding_profile] = embedder
-        embedders[leg.tenant] = embedder
+        embedders[leg.tenant] = bind_embedder(identity.embedding_profile)
 
     primary_tenant = plan.primary_tenant
-    served = frozenset(plan.selected_tenants) if config.mode == "active" else frozenset({primary_tenant})
-    embedders = _asking_with(embedders, served, image)
+    served = frozenset(plan.selected_tenants) if config.mode == "active" and config.rescue_slots else frozenset({primary_tenant})
+    embedders = _asking_with(embedders, served, image, deferred_image_tenant=optional_image_tenant)
+    image_tenants = {
+        tenant for tenant in served if isinstance(embedders.get(tenant), ImageQueryEmbedder)
+        or (image is not None and tenant == optional_image_tenant)
+    }
     primary_store = stores[primary_tenant]
     primary_embedder = embedders[primary_tenant]
     if len(plan.selected_legs) == 1:
@@ -231,9 +262,18 @@ def prepare_federated_execution(
                     else access_context
                 )
                 try:
+                    if tenant == optional_image_tenant:
+                        _check_optional_budget(optional_deadline)
+                        profile = identities[tenant].embedding_profile
+                        leg_store = registry._get_federation_store(tenant, profile)
+                        bound = {tenant: bind_embedder(profile, deadline=optional_deadline)}
+                        leg_embedder = _asking_with(bound, frozenset({tenant}), image)[tenant]
+                        _check_optional_budget(optional_deadline)
+                    else:
+                        leg_store, leg_embedder = stores[tenant], embedders[tenant]
                     retrieval = retrieve_trusted_fn(
-                        stores[tenant],
-                        embedders[tenant],
+                        leg_store,
+                        leg_embedder,
                         query_text,
                         source,
                         candidate_k,
@@ -272,6 +312,10 @@ def prepare_federated_execution(
             )
             for leg in plan.selected_legs
         ]
+        # Federation can stop waiting, but it cannot interrupt a worker already in provider setup.
+        optional_deadline = (
+            perf_counter() + plan.latency_budget_ms / 1000.0 if optional_image_tenant is not None else None
+        )
         result = federate(
             query,
             federation_legs,
@@ -289,25 +333,36 @@ def prepare_federated_execution(
                 holder["result"] = result
                 return run_control()
             raise RuntimeError("primary federation leg did not produce a trusted retrieval")
+        limit = min(max(k, 1), primary_retrieval.effective_k)
+        candidates = result.served[:limit]
+        if image is not None:
+            accepted = {leg.tenant_id for leg in result.diagnostics.legs if leg.accepted}
+            if not (accepted & image_tenants):
+                raise ImageQueryUnserved("no served image leg completed a trusted retrieval")
+            if primary_tenant not in image_tenants and (
+                limit <= result.diagnostics.primary_prefix_count
+                or any(candidate.tenant_id in image_tenants for candidate in result.served[limit:])
+            ) and not any(candidate.tenant_id in image_tenants for candidate in candidates):
+                raise ImageQueryUnserved("the requested result window has no room for an image leg")
         served_hits = (
-            [candidate.hit for candidate in result.served]
+            [candidate.hit for candidate in candidates]
             if result.active
-            else list(primary_retrieval.result.hits)
+            else primary_retrieval.result.hits[:limit]
         )
         coverage = primary_retrieval.result.calibration_coverage
         if result.active:
-            secondary_tenants = {candidate.tenant_id for candidate in result.served[:k]} - {primary_tenant}
+            secondary_tenants = {candidate.tenant_id for candidate in candidates} - {primary_tenant}
             coverage = merge_calibration_coverage(
                 coverage, *(retrievals[tenant].result.calibration_coverage for tenant in secondary_tenants),
             )
         merged = replace(
             primary_retrieval.result,
-            hits=served_hits[:k],
+            hits=served_hits,
             calibration_coverage=coverage,
             abstained=not served_hits,
             reason="" if served_hits else "no trustworthy federated memory",
             decision_state=decision_state_for(
-                served_hits[:k],
+                served_hits,
                 gap_warning=primary_retrieval.result.gap_warning,
             ),
         )
@@ -316,7 +371,7 @@ def prepare_federated_execution(
             primary_retrieval,
             result=merged,
             related_seed_in_store=not (
-                result.active and result.served and result.served[0].tenant_id != primary_tenant
+                result.active and candidates and candidates[0].tenant_id != primary_tenant
             ),
         )
 
@@ -325,7 +380,7 @@ def prepare_federated_execution(
         primary_embedder,
         retrieve_trusted,
         holder,
-        frozenset(plan.selected_tenants) if config.mode == "active" else frozenset(),
+        served if config.mode == "active" else frozenset(),
     )
 
 

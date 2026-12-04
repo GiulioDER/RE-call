@@ -26,9 +26,7 @@ from recall.explanations import RetrievalExplanation, memory_audit
 from recall.frontmatter import INDEXED_VIA_KEY
 from recall.images import image_ref
 from recall.multimodal import (
-    MediaAccessDenied,
-    MediaBudgetExceeded,
-    MediaValidationError,
+    MultimodalError,
     project_media_evidence,
 )
 from recall.related import RelatedEvidenceResult, trusted_related
@@ -560,14 +558,12 @@ class _ImageDelivery:
         self._used_bytes = 0
 
     def reference(self, hit: TrustedHit) -> ImageReference | None:
+        if self._object_root is None:
+            return None
         try:
             media = image_ref(hit.chunk.metadata)
-        except MediaValidationError:
-            # A row that no longer validates as a reference still delivers its text.
-            return None
-        if media is None or media.tenant_id not in self._tenants:
-            return None
-        try:
+            if media is None or media.tenant_id not in self._tenants:
+                return None
             project_media_evidence(
                 media,
                 requester_tenant=media.tenant_id,
@@ -575,7 +571,7 @@ class _ImageDelivery:
                 used_bytes=self._used_bytes,
                 object_root=self._object_root,
             )
-        except (MediaAccessDenied, MediaBudgetExceeded, MediaValidationError):
+        except MultimodalError:
             return None
         self._used_bytes += media.byte_size
         return ImageReference(
@@ -1080,6 +1076,7 @@ def search_memory(
     *,
     retrieve: Callable[..., _Retrieval] | None = None,
     media_tenants: frozenset[str] = frozenset(),
+    media_principal: str | None = None,
 ) -> SearchResult:
     """Run a trust-evaluated hybrid search and format it into actionable self-recall guidance.
 
@@ -1120,10 +1117,14 @@ def search_memory(
             query_support_chunk_ids=tuple(item.chunk_id for item in compact.items),
         )
     judge_ms = None if judge is None else (time.perf_counter() - judge_started) * 1000.0
+    media_env = runtime_environment() if env is None else env
+    principal = media_principal if media_principal is not None else (
+        access_context.principal if access_context is not None else ""
+    )
     images = _ImageDelivery(
         media_tenants | ({result.tenant_id} if result.tenant_id else frozenset()),
-        access_context.principal if access_context is not None else "",
-        (env or {}).get("RECALL_MULTIMODAL_OBJECT_ROOT"),
+        principal,
+        media_env.get("RECALL_MULTIMODAL_OBJECT_ROOT", "").strip() or None,
     )
     hits = [
         _search_hit_model(hit, include_scores=True, image=images.reference(hit))

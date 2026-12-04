@@ -18,6 +18,7 @@ from types import SimpleNamespace
 import pytest
 
 import recall_mcp.server as server
+from recall.federation import FederationConfig
 from recall.retrieval_plan import RetrievalPlanResolver
 from recall_mcp.auth import SCOPE_FEDERATE, SCOPE_READ
 from recall_mcp.settings import Settings
@@ -53,10 +54,13 @@ def _resolver() -> RetrievalPlanResolver:
     )
 
 
-def _plan(monkeypatch, route_id: str, claims: dict, scopes=(SCOPE_READ, SCOPE_FEDERATE), tenant="acme"):
+def _plan(monkeypatch, route_id: str, claims: dict, scopes=(SCOPE_READ, SCOPE_FEDERATE), tenant="acme", *,
+          federation: FederationConfig | None = None):
     token = SimpleNamespace(scopes=list(scopes), claims=claims, client_id="agent-1")
     setattr_on_server(monkeypatch, "get_access_token", lambda: token)
     state = {"retrieval_plan_resolver": _resolver(), "stores": _Registry(), "settings": Settings.from_env({})}
+    if federation is not None:
+        state["federation_config"] = federation
     return server._retrieval_plan_for(
         state,
         SimpleNamespace(tenant=tenant),
@@ -76,6 +80,20 @@ def test_a_federate_token_cannot_select_a_route_without_its_own_tenant(monkeypat
     """
     with pytest.raises(PermissionError, match="does not include the caller's tenant"):
         _plan(monkeypatch, "globex-only", {"tenant": "acme"})
+
+
+def test_configured_route_is_authorized_before_optional_discovery(monkeypatch) -> None:
+    """Red proof: red_proofs.toml#image-tenant-original-route-authorization."""
+    discovery = []
+
+    def observe(plan, *_args, **_kwargs):
+        discovery.append(plan.route_id)
+        return plan
+
+    setattr_on_server(monkeypatch, "_with_image_tenant", observe)
+    with pytest.raises(PermissionError, match="does not include the caller's tenant"):
+        _plan(monkeypatch, "globex-only", {"tenant": "acme"}, federation=FederationConfig(mode="active"))
+    assert discovery == []
 
 
 def test_a_bound_subject_cannot_federate_into_a_tenant_it_is_not_bound_to(monkeypatch) -> None:

@@ -9,7 +9,7 @@ design violation.
 
 Packages: `recall`, `recall_mcp`, `recall_agent`, `recall_hooks`, `recall_interop`, `recall_consistency`
 Modules: 409
-Cross package edges: 512
+Cross package edges: 515
 
 ## Highest fan in modules
 
@@ -71,12 +71,12 @@ Cross package edges: 512
 | 23 | `recall.index` |
 | 23 | `recall.trust` |
 | 23 | `recall_mcp.reasoning_engine` |
+| 23 | `recall_mcp.server_search` |
 | 22 | `recall` |
 | 22 | `recall_mcp.indexing` |
 | 21 | `recall.rewrite` |
 | 21 | `recall.wizard.headless` |
 | 21 | `recall_mcp.server_ingest` |
-| 21 | `recall_mcp.server_search` |
 | 20 | `recall.cli_commands.setup_wizard` |
 | 20 | `recall.lite.store` |
 | 19 | `recall.generation_store` |
@@ -541,6 +541,8 @@ They are observations, not automatic failures.
 | `recall_mcp.server_search` | `recall.observability` |
 | `recall_mcp.server_search` | `recall.profiles` |
 | `recall_mcp.server_search` | `recall.retrieval_plan` |
+| `recall_mcp.server_search` | `recall.scope` |
+| `recall_mcp.server_search` | `recall.security_policy` |
 | `recall_mcp.server_search` | `recall.store` |
 | `recall_mcp.server_search` | `recall.trust_policy` |
 | `recall_mcp.service` | `recall.answer_provider` |
@@ -604,6 +606,7 @@ They are observations, not automatic failures.
 | `recall_mcp.stores` | `recall.calibration_v2` |
 | `recall_mcp.stores` | `recall.control_plane` |
 | `recall_mcp.stores` | `recall.generation_store` |
+| `recall_mcp.stores` | `recall.multimodal` |
 | `recall_mcp.stores` | `recall.observability` |
 | `recall_mcp.stores` | `recall.pool` |
 | `recall_mcp.stores` | `recall.retrieval_plan` |
@@ -1023,12 +1026,12 @@ They are observations, not automatic failures.
 | `recall_mcp.server_lifespan` | 34 | 217 |
 | `recall_mcp.server_memory_admin` | 17 | 208 |
 | `recall_mcp.server_reasoning` | 27 | 232 |
-| `recall_mcp.server_search` | 21 | 213 |
+| `recall_mcp.server_search` | 23 | 213 |
 | `recall_mcp.service` | 59 | 222 |
 | `recall_mcp.settings` | 19 | 191 |
 | `recall_mcp.stale_reports_api` | 5 | 179 |
 | `recall_mcp.status` | 2 | 180 |
-| `recall_mcp.stores` | 7 | 178 |
+| `recall_mcp.stores` | 8 | 178 |
 | `recall_mcp.textual_evidence` | 6 | 178 |
 | `recall_mcp.threads` | 0 | 0 |
 | `recall_mcp.tool_surface` | 1 | 1 |

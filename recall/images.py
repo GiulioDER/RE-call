@@ -13,6 +13,7 @@ import base64
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from datetime import datetime
+from io import BytesIO
 from pathlib import Path
 from typing import Protocol, cast
 from urllib.parse import urlsplit
@@ -20,12 +21,15 @@ from urllib.request import url2pathname
 
 from recall.atomic_write import atomic_write_bytes
 from recall.multimodal import (
+    DEFAULT_MAX_MEDIA_BYTES,
     MULTIMODAL_TENANT,
     AccessPolicy,
+    MediaBudgetExceeded,
     MediaObjectRef,
     MediaValidationError,
     MultimodalQuery,
     VoyageMultimodalEmbedder,
+    _IMAGE_FORMATS,
     _split_data_url,
     build_media_ref,
     fit_voyage_image,
@@ -139,21 +143,38 @@ def image_chunk(memory: ImageMemory, ref: MediaObjectRef) -> Chunk:
 def image_ref(metadata: Mapping[str, object]) -> MediaObjectRef | None:
     """The reference an image memory's row holds, or None for a row that is not an image.
 
-    A row whose metadata says it is an image but no longer validates as a reference raises
-    `MediaValidationError`, as `MediaObjectRef` itself does.
+    A row whose metadata no longer validates raises a media validation or budget error.
     """
     if metadata.get("record_type") != IMAGE_RECORD_TYPE:
         return None
+    byte_size = metadata.get("media_byte_size")
     timestamp = metadata.get("authoritative_timestamp")
+    source_uri = metadata.get("source_uri")
+    access_policy = metadata.get("access_policy", "tenant")
+    media_type = metadata.get("media_type")
+    if type(byte_size) is not int:
+        raise MediaValidationError("image metadata byte size must be an integer")
+    if source_uri is not None and not isinstance(source_uri, str):
+        raise MediaValidationError("image metadata source URI must be text")
+    if timestamp is not None and not isinstance(timestamp, str):
+        raise MediaValidationError("image metadata timestamp must be ISO 8601 text")
+    if not isinstance(access_policy, str):
+        raise MediaValidationError("image metadata access policy must be text")
+    if not isinstance(media_type, str) or media_type not in _EXTENSIONS:
+        raise MediaValidationError("image metadata needs a supported image media type")
+    try:
+        parsed_timestamp = datetime.fromisoformat(timestamp) if timestamp is not None else None
+    except ValueError as exc:
+        raise MediaValidationError("image metadata timestamp is invalid") from exc
     return MediaObjectRef(
         content_digest=str(metadata.get("content_digest", "")),
-        media_type=str(metadata.get("media_type", "")),
-        byte_size=int(cast(int, metadata.get("media_byte_size", 0))),
+        media_type=media_type,
+        byte_size=byte_size,
         object_uri=str(metadata.get("object_uri", "")),
         tenant_id=str(metadata.get("tenant_id", "")),
-        source_uri=cast("str | None", metadata.get("source_uri")),
-        authoritative_timestamp=datetime.fromisoformat(timestamp) if isinstance(timestamp, str) else None,
-        access_policy=cast(AccessPolicy, metadata.get("access_policy", "tenant")),
+        source_uri=source_uri,
+        authoritative_timestamp=parsed_timestamp,
+        access_policy=cast(AccessPolicy, access_policy),
         caption=str(metadata.get("caption") or ""),
         ocr_text=str(metadata.get("ocr_text") or ""),
     )
@@ -165,6 +186,10 @@ def image_query(data_url: str) -> MultimodalQuery:
     Raises `MediaValidationError` for anything but a readable JPEG, PNG or WebP data URL, and
     `MediaBudgetExceeded` past the media byte budget; nothing is sent to the provider either way.
     """
+    max_header = max(len(f"data:{media_type};base64,") for media_type in _IMAGE_FORMATS)
+    max_encoded_bytes = 4 * ((DEFAULT_MAX_MEDIA_BYTES + 2) // 3)
+    if len(data_url) > max_header + max_encoded_bytes:
+        raise MediaBudgetExceeded("image query exceeds the media byte budget")
     decoded = _split_data_url(data_url)
     if decoded is None:
         raise MediaValidationError("an image query is a base64 data URL: data:<media type>;base64,<bytes>")
@@ -172,12 +197,22 @@ def image_query(data_url: str) -> MultimodalQuery:
     if media_type not in _EXTENSIONS:
         raise MediaValidationError(f"unsupported media type: {media_type!r}")
     query = MultimodalQuery(image_bytes=payload, media_type=media_type)
-    from PIL import Image
+    try:
+        from PIL import Image
+    except ImportError as exc:
+        raise MediaValidationError("image search requires Pillow from the Voyage extra") from exc
 
     try:
-        fit_voyage_image(data_url, strict=True)
-    except (OSError, Image.DecompressionBombError) as exc:
+        fitted, changed = fit_voyage_image(data_url, strict=True)
+        if not changed:
+            with Image.open(BytesIO(payload), formats=[_IMAGE_FORMATS[media_type]]) as original:
+                original.load()
+    except (OSError, SyntaxError, ValueError, Image.DecompressionBombError) as exc:
         raise MediaValidationError(f"the image query is not a readable {media_type} image ({exc})") from exc
+    if changed:
+        fitted_payload = _split_data_url(fitted)
+        assert fitted_payload is not None
+        query = replace(query, image_bytes=fitted_payload[1])
     return query
 
 

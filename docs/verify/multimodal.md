@@ -4,7 +4,10 @@ Images in memory: bounded provenance and the isolated Voyage multimodal tenant.
 
 ## Reach it
 
-`recall image add` writes image memories (needs `RECALL_MULTIMODAL_ENABLED=1` and PostgreSQL); `recall_search` reaches the tenant when it holds images, serves each image hit with the reference to its original, and accepts an `image` to search with.
+`recall image add` writes image memories to legacy PostgreSQL when `RECALL_MULTIMODAL_ENABLED=1`.
+`recall_search` can federate into a separately provisioned, certified image generation. The local
+CLI does not seed that generation. The fixture tests below check ingestion and serving with a
+test database, a simulated certified route and a substitute embedding provider.
 
 ## Drive it
 

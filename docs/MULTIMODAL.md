@@ -63,28 +63,35 @@ refuses it.
 ## Searching image memories
 
 On an authenticated multi tenant server, `recall_search` reaches the image tenant when that tenant
-holds an image row, whatever words the question uses. The tenant joins as a second leg only when
+holds an image row within the authorized source scope, whatever words the question uses. The tenant joins as a second leg only when
 all of these hold, and otherwise the search runs as it would without images:
 
 - the feature is enabled and the request's `modality` is not `text`;
+- federation is enabled and there is room for a second leg;
 - the tenant is on the server's allowlist, and the caller holds `recall:federate` and, when its
   token binds tenants, is bound to it;
-- the tenant's calibration is certified, so the joined plan validates.
+- both legs have certified calibration and the image generation uses the configured multimodal profile.
 
 Its hits are fused with the text hits by reciprocal rank fusion (k = 60 by default), and they are served only
 when `RECALL_FEDERATION_MODE=active`: the served list is the primary leg's hits plus
-`RECALL_FEDERATION_RESCUE_SLOTS` (default 1) from the other legs. `recall_evidence` never
-federates, so its bundle holds no image hits, and a single tenant stdio server never adds one.
+`RECALL_FEDERATION_RESCUE_SLOTS` (default 1) from the other legs. `recall_evidence` reads only the
+caller's tenant. Its bundle can cite the text of image rows there. Original references are available
+through `recall_search`. A single tenant stdio server searches only its own tenant.
 
 A served image hit carries `image`: the `object_uri`, `content_digest`, `media_type` and
 `byte_size` of its original, beside its text. The reference is given only for a row of a tenant
-this search read, and only while the originals given so far fit the 30 MiB response budget; past
-it, or for a row of another tenant, the hit goes out as text alone.
+this search read and while the originals given so far fit the 30 MiB response budget. The instance
+must have an object root configured. The hit still carries its text when any of these checks
+prevents delivery of the original.
 
 `recall_search` also accepts `image`, a base64 data URL of a JPEG, PNG or WebP, to search with.
-It is admitted as an ingested image is, and the tenants that hold images embed it together with
-the query text; other tenants and the keyword legs use the text alone. A search with an image
-that reaches no served tenant holding images is refused, never answered from the text alone.
+The search validates the image locally and fits it to the provider's limits. The multimodal legs
+embed it together with the query text. Other tenants and the keyword legs use the text alone.
+An image request is refused when it has no eligible image leg, the image leg fails, or the result
+window excludes it.
+
+Automatic federation needs a separately provisioned, certified image generation. The local
+`recall image add` command writes to legacy PostgreSQL and cannot populate that generation.
 
 ## Activation
 

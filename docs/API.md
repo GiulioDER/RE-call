@@ -535,7 +535,9 @@ per leg limits, latency bound, and selected tenant identities. The planner never
 between tenants. When bounded federation is explicitly enabled, the serving adapter executes the
 selected certified legs through isolated stores and adds federation diagnostics to `recall_search`
 without changing the compatibility route. `recall_evidence` always runs single tenant, so it
-returns no federation diagnostics. An unset plan keeps the existing single tenant search behavior. Invalid
+returns no federation diagnostics. An unset plan starts with the single tenant search behavior.
+On servers with federation enabled, `recall_search` can add the authorized image tenant to that
+plan under the [multimodal search conditions](MULTIMODAL.md#searching-image-memories). Invalid
 route configuration, unknown route ids, unallowed tenants,
 retired generations, and runtime embedding-profile mismatches fail closed; calibration and trust
 remain bound to the existing serving trust boundary.

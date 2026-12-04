@@ -2021,6 +2021,18 @@ tests = [
 recorded = "2026-12-04"
 
 [[proof]]
+id = "image-federation-unclamped-depth"
+recorded = "2026-12-04"
+label = "federation truncates the result using the raw requested depth"
+target = "recall_mcp/federation_adapter.py"
+symbol = "prepare_federated_execution"
+find = "limit = min(max(k, 1), primary_retrieval.effective_k)"
+replace = "limit = k"
+tests = [
+    "tests/test_image_delivery.py::test_federated_response_uses_the_minimum_search_depth",
+]
+
+[[proof]]
 id = "image-original-keyed-by-source"
 label = "an original is stored under its source rather than its content digest"
 target = "recall/images.py"
@@ -2037,13 +2049,37 @@ id = "image-query-admission-not-strict"
 label = "an image query whose bytes do not decode is sent to the provider"
 target = "recall/images.py"
 symbol = "image_query"
-find = "fit_voyage_image(data_url, strict=True)"
-replace = "fit_voyage_image(data_url, strict=False)"
+find = "        fitted, changed = fit_voyage_image(data_url, strict=True)\n        if not changed:\n            with Image.open(BytesIO(payload), formats=[_IMAGE_FORMATS[media_type]]) as original:\n                original.load()\n"
+replace = "        fitted, changed = data_url, False\n"
 tests = [
     "tests/test_image_query.py::test_recall_search_refuses_an_image_it_cannot_read[unreadable-png]",
 ]
 expect = "did-not-raise"
 recorded = "2026-12-04"
+
+[[proof]]
+id = "image-query-deadline-before-retrieval"
+label = "late optional image setup can start a fresh retrieval after the deadline"
+target = "recall_mcp/federation_adapter.py"
+symbol = "_check_optional_budget"
+find = "if deadline is not None and perf_counter() >= deadline:"
+replace = "if False:"
+recorded = "2026-12-04"
+tests = [
+    "tests/test_image_query.py::test_optional_image_setup_cannot_start_retrieval_after_the_deadline",
+]
+
+[[proof]]
+id = "image-query-decoder-unavailable"
+recorded = "2026-12-04"
+label = "the missing optional decoder leaves the tool as an import error"
+target = "recall/images.py"
+symbol = "image_query"
+find = "    except ImportError as exc:\n        raise MediaValidationError(\"image search requires Pillow from the Voyage extra\") from exc\n"
+replace = "    except ImportError:\n        raise\n"
+tests = [
+    "tests/test_image_query.py::test_image_search_reports_missing_decoder",
+]
 
 [[proof]]
 id = "image-query-image-dropped"
@@ -2070,6 +2106,42 @@ tests = [
 recorded = "2026-12-04"
 
 [[proof]]
+id = "image-query-pixel-validation"
+label = "admission only identifies a file header without reading the pixels"
+target = "recall/images.py"
+symbol = "image_query"
+find = "                original.load()\n"
+replace = "                pass\n"
+recorded = "2026-12-04"
+tests = [
+    "tests/test_image_query.py::test_image_query_rejects_an_incomplete_jpeg_before_embedding",
+]
+
+[[proof]]
+id = "image-query-predecode-budget"
+recorded = "2026-12-04"
+label = "an oversized encoded image is decoded before its budget check"
+target = "recall/images.py"
+symbol = "image_query"
+find = "    if len(data_url) > max_header + max_encoded_bytes:\n        raise MediaBudgetExceeded(\"image query exceeds the media byte budget\")\n"
+replace = ""
+tests = [
+    "tests/test_image_query.py::test_image_query_bounds_the_input_before_decoding",
+]
+
+[[proof]]
+id = "image-query-read-gate-order"
+recorded = "2026-12-04"
+label = "image decoding takes place before the authorized read"
+target = "recall_mcp/server_search.py"
+symbol = "_register_search_tools"
+find = "        store = await _require(SCOPE_READ, ctx)\n        image: MultimodalQuery | None = None\n        if image_data is not None:\n            try:\n                image = await _to_thread(partial(image_query, image_data))\n            except MultimodalError as exc:\n                raise ToolError(f\"image: {exc}\") from exc\n"
+replace = "        image: MultimodalQuery | None = None\n        if image_data is not None:\n            try:\n                image = await _to_thread(partial(image_query, image_data))\n            except MultimodalError as exc:\n                raise ToolError(f\"image: {exc}\") from exc\n        store = await _require(SCOPE_READ, ctx)\n"
+tests = [
+    "tests/test_image_query.py::test_image_admission_follows_the_authorized_read",
+]
+
+[[proof]]
 id = "image-query-refusal-unreported"
 label = "the unserved image refusal leaves the tool as a bare error"
 target = "recall_mcp/server_search.py"
@@ -2082,12 +2154,86 @@ tests = [
 recorded = "2026-12-04"
 
 [[proof]]
+id = "image-query-repeats-fitting"
+recorded = "2026-12-04"
+label = "admission discards the fitted query image"
+target = "recall/images.py"
+symbol = "image_query"
+find = "        query = replace(query, image_bytes=fitted_payload[1])\n"
+replace = "        query = replace(query, image_bytes=payload)\n"
+tests = [
+    "tests/test_image_query.py::test_image_query_keeps_its_admission_fit",
+]
+
+[[proof]]
+id = "image-query-rescue-setup-isolation"
+label = "optional image setup can abort a healthy primary search"
+target = "recall_mcp/federation_adapter.py"
+symbol = "prepare_federated_execution"
+find = """if leg.tenant == optional_image_tenant:
+            continue"""
+replace = """if leg.tenant == optional_image_tenant and False:
+            continue"""
+recorded = "2026-12-04"
+tests = [
+    "tests/test_image_query.py::test_optional_image_embedder_setup_failure_keeps_the_primary",
+]
+
+[[proof]]
+id = "image-query-retained-image"
+label = "an image query refuses even when the response retains an image hit"
+target = "recall_mcp/federation_adapter.py"
+symbol = "prepare_federated_execution"
+find = ") and not any(candidate.tenant_id in image_tenants for candidate in candidates):"
+replace = "):"
+recorded = "2026-12-04"
+tests = [
+    "tests/test_image_query.py::test_image_queries_keep_the_retained_image_when_the_tail_is_truncated",
+]
+
+[[proof]]
+id = "image-query-serving-failed-leg"
+recorded = "2026-12-04"
+label = "a failed specialist is still counted as eligible to serve an image"
+target = "recall_mcp/federation_adapter.py"
+symbol = "prepare_federated_execution"
+find = "if not (accepted & image_tenants):"
+replace = "if False:"
+tests = [
+    "tests/test_image_query.py::test_image_queries_require_an_eligible_image_result_leg[failed-leg]",
+]
+
+[[proof]]
+id = "image-query-serving-window"
+recorded = "2026-12-04"
+label = "an image candidate outside the delivered window is still taken as served"
+target = "recall_mcp/federation_adapter.py"
+symbol = "prepare_federated_execution"
+find = "if primary_tenant not in image_tenants and ("
+replace = "if False and ("
+tests = [
+    "tests/test_image_query.py::test_image_queries_require_an_eligible_image_result_leg[short-window]",
+]
+
+[[proof]]
+id = "image-query-serving-zero-slots"
+recorded = "2026-12-04"
+label = "zero rescue slots are treated as serving the specialist"
+target = "recall_mcp/federation_adapter.py"
+symbol = "prepare_federated_execution"
+find = "    served = frozenset(plan.selected_tenants) if config.mode == \"active\" and config.rescue_slots else frozenset({primary_tenant})\n"
+replace = "    served = frozenset(plan.selected_tenants) if config.mode == \"active\" else frozenset({primary_tenant})\n"
+tests = [
+    "tests/test_image_query.py::test_image_queries_require_an_eligible_image_result_leg[zero-slots]",
+]
+
+[[proof]]
 id = "image-query-shadow-leg-counts"
 label = "an image leg that is only shadowed counts as serving the image"
 target = "recall_mcp/federation_adapter.py"
 symbol = "prepare_federated_execution"
-find = "    served = frozenset(plan.selected_tenants) if config.mode == \"active\" else frozenset({primary_tenant})\n"
-replace = "    served = frozenset(plan.selected_tenants)\n"
+find = "    served = frozenset(plan.selected_tenants) if config.mode == \"active\" and config.rescue_slots else frozenset({primary_tenant})\n"
+replace = "    served = frozenset(plan.selected_tenants) if config.rescue_slots else frozenset({primary_tenant})\n"
 tests = [
     "tests/test_image_query.py::test_an_image_query_whose_image_leg_is_only_shadowed_is_refused",
 ]
@@ -2099,14 +2245,26 @@ id = "image-query-unserved-answered"
 label = "a search no served tenant can embed an image for answers from text alone"
 target = "recall_mcp/federation_adapter.py"
 symbol = "_asking_with"
-find = "        raise ImageQueryUnserved("
-replace = "        ImageQueryUnserved("
+find = "        raise ImageQueryUnserved(\"an image query needs a served tenant that embeds images; this search has none\")\n"
+replace = "        pass\n"
 tests = [
     "tests/test_image_query.py::test_an_image_query_whose_image_leg_is_only_shadowed_is_refused",
     "tests/test_image_query.py::test_an_image_query_on_a_text_only_search_is_refused",
 ]
 expect = "did-not-raise"
 recorded = "2026-12-04"
+
+[[proof]]
+id = "image-reference-authenticated-principal"
+recorded = "2026-12-04"
+label = "image delivery loses the read principal without a source policy"
+target = "recall_mcp/server_search.py"
+symbol = "_register_search_tools"
+find = "                media_principal=_token_principal(token) if token is not None else None,\n"
+replace = ""
+tests = [
+    "tests/test_image_query.py::test_image_search_passes_the_verified_read_principal",
+]
 
 [[proof]]
 id = "image-reference-budget-not-charged"
@@ -2133,6 +2291,32 @@ tests = [
 recorded = "2026-12-04"
 
 [[proof]]
+id = "image-reference-invalid-metadata"
+recorded = "2026-12-04"
+label = "media validation failure escapes instead of preserving the caption"
+target = "recall_mcp/retrieval.py"
+symbol = "_ImageDelivery.reference"
+find = "        except MultimodalError:\n            return None\n"
+replace = "        except MultimodalError:\n            raise\n"
+tests = [
+    "tests/test_image_delivery.py::test_invalid_image_metadata_keeps_the_caption[invalid-size]",
+    "tests/test_image_delivery.py::test_invalid_image_metadata_keeps_the_caption[over-budget]",
+    "tests/test_image_delivery.py::test_invalid_image_metadata_keeps_the_caption[invalid-date]",
+]
+
+[[proof]]
+id = "image-reference-missing-request-root"
+recorded = "2026-12-04"
+label = "a request with no configured root can still project an original"
+target = "recall_mcp/retrieval.py"
+symbol = "_ImageDelivery.reference"
+find = "        if self._object_root is None:\n            return None\n"
+replace = ""
+tests = [
+    "tests/test_image_delivery.py::test_image_projection_uses_only_the_request_object_root",
+]
+
+[[proof]]
 id = "image-reference-never-delivered"
 label = "a served image memory goes out without the reference to its original"
 target = "recall_mcp/retrieval.py"
@@ -2156,6 +2340,43 @@ tests = [
 ]
 expect = "did-not-raise"
 recorded = "2026-12-04"
+
+[[proof]]
+id = "image-tenant-deferred-identity"
+recorded = "2026-12-04"
+label = "unresolved image identities proceed into federation"
+target = "recall_mcp/server_search.py"
+symbol = "_with_image_tenant"
+find = "        for leg in validated.selected_legs:\n            identity = _identity_for(leg.tenant, leg.identity)\n            if leg.tenant == image_tenant and identity.embedding_profile != multimodal.embedding_profile:\n                return plan\n"
+replace = ""
+tests = [
+    "tests/test_image_tenant_routing.py::test_a_deferred_tenant_identity_keeps_the_compatibility_route",
+]
+
+[[proof]]
+id = "image-tenant-effective-fanout"
+recorded = "2026-12-04"
+label = "automatic image routing ignores effective federation mode and leg capacity"
+target = "recall_mcp/server_search.py"
+symbol = "_retrieval_plan_for"
+find = "        if effective.mode != \"off\" and len(plan.selected_legs) < effective.max_legs:"
+replace = "        if True:"
+tests = [
+    "tests/test_image_tenant_routing.py::test_plans_without_federation_capacity_do_not_probe_images[off]",
+    "tests/test_image_tenant_routing.py::test_plans_without_federation_capacity_do_not_probe_images[one-leg]",
+]
+
+[[proof]]
+id = "image-tenant-generation-binding"
+label = "planning substitutes the primary profile for the specialist generation profile"
+target = "recall_mcp/stores.py"
+symbol = "StoreRegistry.validate_retrieval_plan"
+find = "profile = binding.get(\"embedder_profile_id\") or binding.get(\"embedding_profile\")"
+replace = "profile = binding.get(\"embedding_profile\")"
+recorded = "2026-12-04"
+tests = [
+    "tests/test_image_tenant_routing.py::test_generation_plan_reads_the_recorded_embedding_profile",
+]
 
 [[proof]]
 id = "image-tenant-ignores-federate-scope"
@@ -2198,8 +2419,8 @@ id = "image-tenant-joins-without-images"
 label = "the image tenant joins a search even when it holds no image"
 target = "recall_mcp/server_search.py"
 symbol = "_with_image_tenant"
-find = "if not callable(holds) or not holds(IMAGE_RECORD_TYPE):"
-replace = "if not callable(holds):"
+find = "if image_store.holds_record_type(IMAGE_RECORD_TYPE, scope=image_scope):"
+replace = "if True:"
 tests = [
     "tests/test_image_tenant_routing.py::test_an_image_tenant_without_images_is_not_searched",
 ]
@@ -2210,12 +2431,96 @@ id = "image-tenant-never-joins"
 label = "a search never adds the image tenant, whatever it holds"
 target = "recall_mcp/server_search.py"
 symbol = "_with_image_tenant"
-find = "joined = plan.with_data_tenant(image_tenant, \"tenant_holds_images\")"
+find = "joined = plan.with_data_tenant(image_tenant, IMAGE_TENANT_SELECTION_REASON)"
 replace = "joined = plan"
 tests = [
     "tests/test_image_tenant_routing.py::test_a_query_with_no_modality_hint_finds_an_image_memory",
 ]
 recorded = "2026-12-04"
+
+[[proof]]
+id = "image-tenant-original-route-authorization"
+label = "image discovery runs before the configured route is authorized"
+target = "recall_mcp/server_search.py"
+symbol = "_retrieval_plan_for"
+find = "        try:\n            if plan.selected_tenants != (tenant,):\n"
+replace = "        try:\n            _with_image_tenant(plan, state, registry, token, modality, source=source, access_context=access_context)\n            if plan.selected_tenants != (tenant,):\n"
+recorded = "2026-12-04"
+tests = [
+    "tests/test_federate_subject_binding.py::test_configured_route_is_authorized_before_optional_discovery",
+]
+
+[[proof]]
+id = "image-tenant-primary-readiness-probe"
+label = "readiness compares the first image tenant against the text embedder"
+target = "recall_mcp/server_lifespan.py"
+symbol = "_make_lifespan"
+find = "                if (\n                    config.enterprise and multimodal.enabled and probe_tenants[0] == multimodal.tenant_id\n                    and embedding_profile_id(backend.embedder) != multimodal.embedding_profile\n                ):\n                    primary = min(registry.allowed_tenants - {multimodal.tenant_id}, default=probe_tenants[0])\n                    probe_tenants = (primary, *(tenant for tenant in probe_tenants if tenant != primary))[\n                        :readiness_tenant_probes\n                    ]\n"
+replace = ""
+recorded = "2026-12-04"
+tests = [
+    "tests/test_image_tenant_routing.py::test_enterprise_readiness_uses_a_primary_compatible_probe",
+]
+
+[[proof]]
+id = "image-tenant-readiness-profile"
+label = "the specialist store uses the width of the primary text embedder"
+target = "recall_mcp/stores.py"
+symbol = "StoreRegistry._get_generation"
+find = "MULTIMODAL_DIMENSION\n            if generation is not None and expected_profile == MULTIMODAL_EMBEDDING_PROFILE\n            else self._dim"
+replace = "self._dim"
+recorded = "2026-12-04"
+tests = [
+    "tests/test_image_tenant_routing.py::test_readiness_get_uses_the_configured_image_generation_identity",
+]
+
+[[proof]]
+id = "image-tenant-shared-generation-width"
+label = "opening an image tenant changes the width of a shared generation schema"
+target = "recall_mcp/stores.py"
+symbol = "StoreRegistry._get_generation"
+find = "if generation is not None and expected_profile == MULTIMODAL_EMBEDDING_PROFILE"
+replace = "if (generation is not None or self._generation_mode) and expected_profile == MULTIMODAL_EMBEDDING_PROFILE"
+recorded = "2026-12-04"
+tests = [
+    "tests/test_image_tenant_routing.py::test_shared_generation_store_keeps_the_schema_width",
+]
+
+[[proof]]
+id = "image-tenant-source-policy"
+recorded = "2026-12-04"
+label = "image availability uses the tenant without its authorized source scope"
+target = "recall_mcp/server_search.py"
+symbol = "_with_image_tenant"
+find = "image_store.holds_record_type(IMAGE_RECORD_TYPE, scope=image_scope)"
+replace = "image_store.holds_record_type(IMAGE_RECORD_TYPE)"
+tests = [
+    "tests/test_image_query.py::test_image_availability_uses_the_authorized_source_scope",
+]
+
+[[proof]]
+id = "image-tenant-specialist-binding"
+recorded = "2026-12-04"
+label = "automatic discovery opens the image store with the primary profile"
+target = "recall_mcp/server_search.py"
+symbol = "_with_image_tenant"
+find = "image_store = registry._get_federation_store(image_tenant, multimodal.embedding_profile)"
+replace = "image_store = registry.get(image_tenant)"
+tests = [
+    "tests/test_image_tenant_routing.py::test_image_route_uses_the_specialist_profile_and_validates_once",
+]
+
+[[proof]]
+id = "image-tenant-store-source-scope"
+label = "the image existence query ignores the authorized source predicate"
+target = "recall/store.py"
+symbol = "PgVectorStore.holds_record_type"
+find = "%(record_type)s {where})"
+replace = "%(record_type)s)"
+recorded = "2026-12-04"
+tests = [
+    "tests/test_image_memory.py::test_image_availability_follows_the_store_source_scope",
+]
 
 [[proof]]
 id = "image-tenant-unchecked"
@@ -2235,12 +2540,24 @@ id = "image-tenant-unvalidated-join"
 label = "an image tenant joins without its leg being validated"
 target = "recall_mcp/server_search.py"
 symbol = "_with_image_tenant"
-find = "        registry.validate_retrieval_plan(joined)\n"
-replace = "        pass\n"
+find = "    joined = plan.with_data_tenant(image_tenant, IMAGE_TENANT_SELECTION_REASON)\n"
+replace = "    joined = plan.with_data_tenant(image_tenant, IMAGE_TENANT_SELECTION_REASON)\n    return joined\n"
 tests = [
     "tests/test_image_tenant_routing.py::test_an_uncertified_image_tenant_leaves_the_search_as_it_was",
 ]
 recorded = "2026-12-04"
+
+[[proof]]
+id = "image-tenant-validates-twice"
+recorded = "2026-12-04"
+label = "optional plan validation is repeated outside the fallback"
+target = "recall_mcp/server_search.py"
+symbol = "_retrieval_plan_for"
+find = "validated = registry.validate_retrieval_plan(plan) if plan is original_plan else plan"
+replace = "validated = registry.validate_retrieval_plan(plan)"
+tests = [
+    "tests/test_image_tenant_routing.py::test_image_route_uses_the_specialist_profile_and_validates_once",
+]
 
 [[proof]]
 id = "inactive-rescue-preparation-drops-graph-diagnostics"
@@ -3911,8 +4228,8 @@ id = "store-holds-any-record-type"
 label = "holds_record_type answers for the rows of every other type"
 target = "recall/store.py"
 symbol = "PgVectorStore.holds_record_type"
-find = "\"AND metadata->>'record_type' = %s)\","
-replace = "\"AND metadata->>'record_type' <> %s)\","
+find = "c.metadata->>'record_type' = %(record_type)s"
+replace = "c.metadata->>'record_type' <> %(record_type)s"
 tests = [
     "tests/test_image_memory.py::test_the_store_reports_whether_it_holds_a_record_type",
 ]

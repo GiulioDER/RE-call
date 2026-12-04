@@ -183,3 +183,22 @@ def test_the_store_reports_whether_it_holds_a_record_type(make_store) -> None:
 
     assert store.holds_record_type("image") is True
     assert store.holds_record_type("compiled") is False
+
+
+@requires_db
+def test_image_availability_follows_the_store_source_scope(make_store) -> None:
+    """Red proof: red_proofs.toml#image-tenant-store-source-scope."""
+    from recall.scope import Scope
+
+    store = make_store(4)
+    store.upsert([
+        Chunk(id="i1", source="photos/a.png", text="", metadata={
+            "record_type": "image", "security_policy_digest": "policy",
+        }),
+    ], [[1.0, 0.0, 0.0, 0.0]])
+    assert store.holds_record_type("image", scope=Scope(
+        source_prefixes=("photos",), security_policy_digest="policy",
+    ))
+    assert not store.holds_record_type("image", scope=Scope(
+        source_prefixes=("other",), security_policy_digest="policy",
+    ))

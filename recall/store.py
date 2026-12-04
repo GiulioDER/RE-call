@@ -2644,14 +2644,15 @@ class PgVectorStore(SourceMutationMixin, SupersessionMixin, ReceiptsAuditMixin):
         )
         return int(row[0]) if row else 0
 
-    def holds_record_type(self, record_type: str) -> bool:
-        """Whether the bound tenant and generation hold at least one row of ``record_type``."""
-        scope, scope_args = self._row_scope_args()
+    def holds_record_type(self, record_type: str, *, scope: Scope | None = None) -> bool:
+        """Whether the bound tenant, generation and source scope contain this record type."""
+        where, scope_params = coerce_scope(scope, None).predicate("c", source_column=self._SOURCE_COL)
+        row_scope, row_params = self._row_scope("c.")
         row = self._with_retry(
             lambda conn: conn.execute(
-                f"SELECT EXISTS (SELECT 1 FROM {self._table} WHERE tenant_id = %s{scope} "  # noqa: S608 (the table name is validated at construction; values are bound)
-                "AND metadata->>'record_type' = %s)",
-                (self._tenant, *scope_args, record_type),
+                f"SELECT EXISTS (SELECT 1 FROM {self._table} c WHERE c.tenant_id = %(tenant)s"  # noqa: S608 (identifiers and predicates are validated; values are bound)
+                f"{row_scope} AND c.metadata->>'record_type' = %(record_type)s {where})",
+                {"tenant": self._tenant, "record_type": record_type, **row_params, **scope_params},
             ).fetchone()
         )
         return bool(row[0]) if row else False
