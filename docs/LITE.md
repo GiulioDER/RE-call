@@ -330,6 +330,8 @@ in the store's own folder but one built for the memory as it is after the forget
 `lite-*` folder directly under the shared root has no recorded owner. If it names the memo or
 its source list is unreadable, forget reports incomplete cleanup and leaves the folder for
 ownership review.
+Erasures of the same view store wait for each other under a file lock beside the database.
+A reader holding a SQLite snapshot can still block the checkpoint.
 Views are shared by text, so another store holding the same text re-embeds it at its next build.
 They do so even with the rescue since turned off, and report an erasure that failed (on Windows,
 an artifact a running server still has open). Forget checks the root

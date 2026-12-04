@@ -3676,6 +3676,52 @@ tests = ["tests/test_verify_recall.py::test_a_timed_out_block_leaves_no_process_
 recorded = "2026-11-30"
 
 [[proof]]
+id = "view-store-erase-lock-follows-open-database"
+label = "changing the working directory moves the erase lock away from the open database"
+target = "recall/atomic_view_store.py"
+symbol = "AtomicViewStore.__init__"
+find = "        self.path = requested_path if in_memory or has_uri_prefix else requested_path.resolve()"
+replace = "        self.path = requested_path"
+tests = ["tests/test_atomic_micro_incremental.py::test_erase_mutex_stays_beside_the_open_store"]
+recorded = "2026-12-04"
+
+[[proof]]
+id = "view-store-erasures-collide-at-the-checkpoint"
+label = "an erasure enters its checkpoint while another holds the mutex, or deletes views without opening the required mutex"
+target = "recall/atomic_view_store.py"
+symbol = "AtomicViewStore.erase_digests"
+find = "        with self._erase_lock_path.open(\"a+b\") as lock, wait_for_lock(lock) as held:\n            if not held:\n                raise sqlite3.OperationalError(f\"timed out waiting to erase views in {self.path}\")\n            return self._erase(digests)"
+replace = "        return self._erase(digests)"
+tests = [
+  "tests/test_atomic_micro_incremental.py::test_two_erasures_of_one_view_store_take_turns",
+  "tests/test_atomic_micro_incremental.py::test_erase_leaves_views_intact_when_the_mutex_cannot_open",
+]
+recorded = "2026-12-03"
+
+[[proof]]
+id = "view-store-keeps-sqlite-memory-filename"
+label = "the SQLite memory filename is treated as an on-disk path"
+target = "recall/atomic_view_store.py"
+symbol = "AtomicViewStore.__init__"
+find = "        self.path = requested_path if in_memory or has_uri_prefix else requested_path.resolve()"
+replace = "        self.path = requested_path if has_uri_prefix else requested_path.resolve()"
+tests = ["tests/test_atomic_micro_incremental.py::test_in_memory_view_store_does_not_open_files"]
+recorded = "2026-12-04"
+
+[[proof]]
+id = "view-store-keeps-sqlite-uri-filename"
+label = "the SQLite URI loses its interpretation before the connection opens"
+target = "recall/atomic_view_store.py"
+symbol = "AtomicViewStore.__init__"
+find = "        self._conn = sqlite3.connect(uri_name if has_uri_prefix else self.path)"
+replace = "        self._conn = sqlite3.connect(requested_path.resolve() if has_uri_prefix else self.path)"
+tests = [
+  "tests/test_atomic_micro_incremental.py::test_view_store_uses_sqlite_uri_filename[memory]",
+  "tests/test_atomic_micro_incremental.py::test_view_store_uses_sqlite_uri_filename[disk]",
+]
+recorded = "2026-12-04"
+
+[[proof]]
 id = "when-missing-publish-report-parses-itself"
 label = "the publish report reads a misspelled RECALL_ATOMIC_RESCUE_WHEN_MISSING as refuse"
 target = "recall/generation_rescue.py"
