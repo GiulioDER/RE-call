@@ -250,6 +250,19 @@ def test_a_fragment_git_cannot_restore_refuses_the_release_even_when_dirty(sandb
         release.check_preconditions("999.0.0", allow_dirty=True)
 
 
+def test_a_fragment_committed_as_a_symbolic_link_refuses_the_release(sandbox) -> None:
+    """red_proofs.toml#release-linked-fragment-folded"""
+    _fragments(sandbox, a_added_md="* a added\n")
+    git = ["git", "-c", "user.email=t@t", "-c", "user.name=t", "-c", "commit.gpgsign=false"]
+    blob = subprocess.run([*git, "rev-parse", "HEAD:changelog.d/a.added.md"], cwd=sandbox,
+                          check=True, capture_output=True, text=True).stdout.strip()
+    subprocess.run([*git, "update-index", "--cacheinfo", f"120000,{blob},changelog.d/a.added.md"],
+                   cwd=sandbox, check=True, capture_output=True)
+    subprocess.run([*git, "commit", "-q", "-m", "link"], cwd=sandbox, check=True, capture_output=True)
+    with pytest.raises(release.Refusal, match="symbolic links"):
+        release.check_preconditions("999.0.0", allow_dirty=True)
+
+
 def test_an_entry_or_no_heading_under_unreleased_refuses_the_release(sandbox) -> None:
     """red_proofs.toml#release-unreleased-entry-left-out"""
     _fragments(sandbox, a_added_md="* a added\n")

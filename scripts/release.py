@@ -178,7 +178,17 @@ def check_preconditions(version: str, *, allow_dirty: bool) -> list[str]:
         )
 
     fragments = changelog_fragments.paths(REPO)
-    bad = [line for path in fragments
+    # Git records a link as mode 120000 on every platform; on disk it may be a link or a plain file
+    # holding the target path. Reading it would fold the target's text, from anywhere, into the release.
+    links = [line.split("\t", 1)[1] for line in
+             _git("ls-files", "--stage", "--", changelog_fragments.FOLDER).splitlines()
+             if line.startswith("120000 ")]
+    if links:
+        raise Refusal(
+            f"changelog.d/ holds symbolic links ({', '.join(links)}), and --apply would fold whatever "
+            "they point to. Commit each entry as a plain file."
+        )
+    bad =[line for path in fragments
            for line in changelog_fragments.problems(path.name, path.read_text(encoding="utf-8"))]
     if bad:
         raise Refusal("changelog fragments that cannot be folded: " + "; ".join(bad))

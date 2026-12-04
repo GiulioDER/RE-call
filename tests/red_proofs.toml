@@ -2784,6 +2784,17 @@ tests = ["tests/test_release_script.py::test_apply_folds_the_fragments_into_the_
 recorded = "2026-12-04"
 
 [[proof]]
+id = "release-linked-fragment-folded"
+label = "a fragment committed as a symbolic link is folded, carrying its target's text into the release"
+target = "scripts/release.py"
+symbol = "check_preconditions"
+find = "    if links:\n"
+replace = "    if False:\n"
+tests = ["tests/test_release_script.py::test_a_fragment_committed_as_a_symbolic_link_refuses_the_release"]
+expect = "did-not-raise"
+recorded = "2026-12-04"
+
+[[proof]]
 id = "release-misnamed-fragment-dropped"
 label = "a misnamed changelog fragment is not refused before the release"
 target = "scripts/release.py"
