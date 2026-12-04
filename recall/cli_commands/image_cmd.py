@@ -3,12 +3,19 @@
 from __future__ import annotations
 
 import argparse
+import os
 from pathlib import Path
 
 from recall.backends import open_legacy_store
+from recall.cli_commands._input import read_input_bytes
 from recall.cli_commands._shared import _make_embedder
+from recall.index_lock import ConcurrentIndex
 from recall.multimodal import (
+    DEFAULT_MAX_MEDIA_BYTES,
+    MULTIMODAL_EMBEDDING_MODEL,
     MULTIMODAL_TENANT,
+    MediaBudgetExceeded,
+    MediaValidationError,
     MultimodalError,
     MultimodalTenantConfig,
     VoyageMultimodalEmbedder,
@@ -31,11 +38,12 @@ def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     add.add_argument("--text", default="", help="text that travels with every image given")
     add.add_argument("--caption", default="", help="a caption for every image given")
     add.add_argument("--ocr", default="", help="text read from the images, supplied by you")
-    add.set_defaults(func=_cmd_image_add)
+    add.set_defaults(func=_cmd_image_add, _opens_db=True)
 
 
 def _cmd_image_add(args: argparse.Namespace) -> None:
-    from recall.images import ImageMemory, media_type_for, remember_images
+    from recall.cli_commands.index_search import _refuse_under_source_policy
+    from recall.images import MAX_IMAGE_BATCH_BYTES, ImageMemory, media_type_for, remember_images
 
     try:
         config = MultimodalTenantConfig.from_env()
@@ -51,29 +59,46 @@ def _cmd_image_add(args: argparse.Namespace) -> None:
             f"{route.describe()}: local image ingest is unavailable on the generation route"
         )
     assert config.object_root is not None  # an enabled config refuses to start without one
-    embedder = _make_embedder(args.embedder)
-    if not isinstance(embedder, VoyageMultimodalEmbedder):
+    _refuse_under_source_policy("recall image add", "image ingest cannot enforce source authorization")
+    if args.embedder not in {"voyage-multimodal", f"voyage-multimodal:{MULTIMODAL_EMBEDDING_MODEL}"}:
         raise SystemExit("recall image add: images are embedded with --embedder voyage-multimodal")
+
+    memories: list[ImageMemory] = []
+    remaining = MAX_IMAGE_BATCH_BYTES
     try:
-        memories = [
-            ImageMemory(
-                payload=path.read_bytes(),
-                media_type=media_type_for(path),
-                source=str(path.resolve()),
+        for path in args.paths:
+            media_type = media_type_for(path)
+            try:
+                source = str(path.resolve())
+            except RuntimeError as exc:
+                raise MediaValidationError(f"{path.name} cannot be resolved") from exc
+            limit = min(DEFAULT_MAX_MEDIA_BYTES, remaining)
+            payload = read_input_bytes(source, limit)
+            if len(payload) > limit:
+                budget = "batch" if remaining < DEFAULT_MAX_MEDIA_BYTES else "image"
+                raise MediaBudgetExceeded(f"{path.name}: exceeds the remaining {budget} byte budget")
+            remaining -= len(payload)
+            memories.append(ImageMemory(
+                payload=payload,
+                media_type=media_type,
+                source=source,
                 text=args.text,
                 caption=args.caption,
                 ocr_text=args.ocr,
-            )
-            for path in args.paths
-        ]
+            ))
     except (OSError, MultimodalError) as exc:
         raise SystemExit(f"recall image add: {exc}") from exc
+    embedder = _make_embedder(
+        "voyage-multimodal", env={**os.environ, "RECALL_EMBED_PROFILE": config.embedding_profile}
+    )
+    if not isinstance(embedder, VoyageMultimodalEmbedder):
+        raise SystemExit("recall image add: the fixed profile did not build a multimodal embedder")
     with open_legacy_store(
         args.dsn, dim=embedder.dim, table=args.table, tenant=args.tenant
     ) as store:
         store.check_schema()
         try:
             written = remember_images(store, embedder, memories, object_root=config.object_root)
-        except (MultimodalError, OSError) as exc:
+        except (ConcurrentIndex, MultimodalError, OSError) as exc:
             raise SystemExit(f"recall image add: {exc}") from exc
     print(f"remembered {written} image(s) in {MULTIMODAL_TENANT}")

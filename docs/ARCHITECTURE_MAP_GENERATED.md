@@ -665,7 +665,7 @@ They are observations, not automatic failures.
 | `recall.cli_commands.generation_cmd` | 17 | 185 |
 | `recall.cli_commands.graph_cmd` | 16 | 182 |
 | `recall.cli_commands.idempotency_cmd` | 2 | 42 |
-| `recall.cli_commands.image_cmd` | 5 | 182 |
+| `recall.cli_commands.image_cmd` | 8 | 203 |
 | `recall.cli_commands.index_search` | 31 | 200 |
 | `recall.cli_commands.lint_check` | 8 | 184 |
 | `recall.cli_commands.lite_cmd` | 13 | 235 |
@@ -800,7 +800,7 @@ They are observations, not automatic failures.
 | `recall.graph_first` | 2 | 33 |
 | `recall.guards` | 1 | 5 |
 | `recall.idempotency_receipts` | 3 | 16 |
-| `recall.images` | 3 | 20 |
+| `recall.images` | 5 | 44 |
 | `recall.index` | 23 | 177 |
 | `recall.index_budget` | 0 | 0 |
 | `recall.index_lock` | 3 | 42 |

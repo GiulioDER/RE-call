@@ -854,6 +854,10 @@ class GenerationStore(PgVectorStore):
         )
         return {str(source): str(digest) for source, digest in rows}
 
+    def directory_source_content_hashes(self) -> dict[str, str]:
+        """Keep directory indexing bound to the active generation's source inventory."""
+        return self.source_content_hashes()
+
     def record_compiled_graph_root(self, root: Path) -> None:
         """Keep a root a compiled graph build writes under, so a forget in any process finds it."""
         from recall.generations import GenerationManager
