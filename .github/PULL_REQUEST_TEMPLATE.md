@@ -26,7 +26,7 @@
       and only a failure that was actually observed: a test that could not be run red says so here
       The test asserts the actual invariant, not a value a shortcut fix could also satisfy (see the
       README's "Engineering" section for examples from this repo)
-- [ ] `CHANGELOG.md` has an entry under `## [Unreleased]`, and the live document that describes the
+- [ ] `changelog.d/` has a new file holding the changelog entry, and the live document that describes the
       changed behavior is updated (see the standard in `AGENTS.md`)
 - [ ] If this changes a published number (README claims table, `results/FINDINGS.md`,
       `docs/WRITEUP.md`) — the doc is updated in this PR, not left to drift

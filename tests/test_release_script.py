@@ -217,6 +217,68 @@ def test_refuses_a_breaking_change_shipped_as_a_patch_bump(sandbox) -> None:
     assert release.check_preconditions(minor_bump, allow_dirty=True) is not None
 
 
+def _fragments(sandbox: pathlib.Path, **entries: str) -> None:
+    """Write `changelog.d/<name>` files, and a changelog holding only the pointer under Unreleased."""
+    (sandbox / "changelog.d").mkdir(exist_ok=True)
+    (sandbox / "changelog.d" / "README.md").write_text("# Changelog fragments\n", encoding="utf-8")
+    for name, text in entries.items():
+        (sandbox / "changelog.d" / name.replace("_", ".")).write_text(text, encoding="utf-8", newline="\n")
+    (sandbox / "CHANGELOG.md").write_text(
+        f"# Changelog\n\n## [Unreleased]\n\n{release.changelog_fragments.POINTER}\n\n"
+        "## [0.0.1] (2026-01-01)\n\n### Added\n\n* the first release\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+
+
+def test_apply_folds_the_fragments_into_the_version_section(sandbox) -> None:
+    """red_proofs.toml#release-fragments-section-order and red_proofs.toml#release-fragments-kept-after-fold"""
+    _fragments(
+        sandbox,
+        b_fixed_md="* b fixed\n",
+        c_added_md="* c added\n",
+        a_added_md="* a added\n",
+        z_upgrade_md="* z upgrade\n",
+    )
+    assert release.check_preconditions("999.0.0", allow_dirty=True) is not None
+
+    changed = release.apply("999.0.0")
+
+    text = (sandbox / "CHANGELOG.md").read_text(encoding="utf-8")
+    new = text[text.index("## [999.0.0]") : text.index("## [0.0.1]")]
+    assert new.split("\n\n")[1:] == [
+        "### Upgrade notes", "* z upgrade", "### Added", "* a added", "* c added", "### Fixed", "* b fixed", ""
+    ]
+    assert text.index(release.changelog_fragments.POINTER) < text.index("## [999.0.0]")
+    assert sorted(p.name for p in (sandbox / "changelog.d").iterdir()) == ["README.md"]
+    assert "CHANGELOG.md" in changed and "changelog.d/a.added.md" in changed
+
+
+def test_a_breaking_fragment_refuses_a_patch_bump(sandbox) -> None:
+    """red_proofs.toml#release-breaking-fragment-ignored"""
+    major, minor, patch = (int(p) for p in release.current_version().split("."))
+    _fragments(sandbox, scope_security_md="* **BREAKING: a scope now required.**\n")
+    with pytest.raises(release.Refusal, match="BREAKING"):
+        release.check_preconditions(f"{major}.{minor}.{patch + 1}", allow_dirty=True)
+    assert release.check_preconditions(f"{major}.{minor + 1}.0", allow_dirty=True) is not None
+
+
+def test_a_misnamed_fragment_refuses_the_release(sandbox) -> None:
+    """red_proofs.toml#release-misnamed-fragment-dropped"""
+    _fragments(sandbox, scope_misc_md="* lost\n")
+    with pytest.raises(release.Refusal, match="scope.misc.md: not named"):
+        release.check_preconditions("999.0.0", allow_dirty=True)
+
+
+def test_fragments_and_a_written_section_together_are_refused(sandbox) -> None:
+    """red_proofs.toml#release-fragments-beside-a-section-accepted"""
+    _fragments(sandbox, a_added_md="* a added\n")
+    changelog = sandbox / "CHANGELOG.md"
+    changelog.write_text(changelog.read_text(encoding="utf-8") + "\n## [999.0.0] (2026-01-02)\n\n* x\n", encoding="utf-8")
+    with pytest.raises(release.Refusal, match="already has"):
+        release.check_preconditions("999.0.0", allow_dirty=True)
+
+
 def test_a_non_master_branch_is_a_note_and_not_a_refusal(sandbox) -> None:
     """⚠️ Deliberately advisory. A hotfix cut from a branch is legitimate, and refusing it would
     make the script something you work around rather than something you use."""
@@ -286,6 +348,7 @@ def test_the_cli_prints_its_closing_advice_on_a_cp1252_console(sandbox, tmp_path
 
     (sandbox / "scripts").mkdir(exist_ok=True)
     shutil.copy(REPO / "scripts" / "release.py", sandbox / "scripts" / "release.py")
+    shutil.copy(REPO / "scripts" / "changelog_fragments.py", sandbox / "scripts" / "changelog_fragments.py")
 
     result = subprocess.run(
         [sys.executable, "scripts/release.py", "999.0.0", "--allow-dirty", "--apply"],

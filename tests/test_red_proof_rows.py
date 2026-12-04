@@ -2,7 +2,7 @@
 
 Proofs: red_proofs.toml#rows-anchor-found-twice, red_proofs.toml#rows-anchor-running-past-its-symbol,
 red_proofs.toml#rows-anchor-trailing-newline, red_proofs.toml#rows-backslash-node-accepted,
-red_proofs.toml#rows-unparsable-target-reported-valid.
+red_proofs.toml#rows-unparsable-target-reported-valid, red_proofs.toml#rows-out-of-order-accepted.
 """
 
 from __future__ import annotations
@@ -156,6 +156,18 @@ def test_duplicate_and_non_kebab_ids_are_refused(root: Path) -> None:
     ledger.write_text(text + "\n" + text, encoding="utf-8", newline="\n")
     assert any("duplicate" in p for p in validate(load_ledger(ledger), root))
     assert any("kebab" in p for p in _problems(root, id="Not_Kebab"))
+
+
+def test_rows_out_of_id_order_are_refused(root: Path) -> None:
+    def ledger_of(*ids: str) -> Path:
+        texts = [_write_ledger(root, id=row_id).read_text(encoding="utf-8") for row_id in ids]
+        ledger = root / "red_proofs.toml"
+        ledger.write_text("\n".join(texts), encoding="utf-8", newline="\n")
+        return ledger
+
+    assert validate(load_ledger(ledger_of("first-adds-one", "first-adds-two")), root) == []
+    problems = validate(load_ledger(ledger_of("first-adds-two", "first-adds-one")), root)
+    assert problems == ["first-adds-one: out of id order, after first-adds-two; move the row to its sorted place"]
 
 
 def test_replace_equal_to_find_is_refused(root: Path) -> None:

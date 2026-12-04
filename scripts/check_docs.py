@@ -11,6 +11,11 @@ Every tracked ``.md`` file is one of three kinds (``AGENTS.md`` defines them):
   does not exist (unless its prefix is in ``ALLOWED_MISSING`` with its reason), and no more dashes
   used as punctuation than ``scripts/doc_check_baseline.json`` records for that file.
 
+Changelog fragments (``changelog.d/`` apart from its README) are entries waiting for a release:
+each must be named and written as ``scripts/changelog_fragments.py`` expects, with links read from
+``CHANGELOG.md``, where the release puts them. ``CHANGELOG.md`` must hold nothing under
+``## [Unreleased]`` but the line pointing at them.
+
 A backticked path is taken as a claim about this repository only when its first segment is a
 tracked top-level name (``recall/``, ``docs/``, ``scripts/`` ...). Documents here also quote paths in
 the user's home (``.codex/config.toml``), on a host, and in other projects' trees, and nothing in
@@ -36,6 +41,10 @@ import subprocess
 import sys
 from pathlib import Path
 from urllib.parse import unquote
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from scripts import changelog_fragments  # noqa: E402 (the repository root must be on sys.path first)
 
 ROOT = Path(__file__).resolve().parents[1]
 BASELINE = Path(__file__).with_name("doc_check_baseline.json")
@@ -90,7 +99,9 @@ SCHEME = re.compile(r"^[a-z][a-z0-9+.-]*:")
 
 
 def kind(path: str) -> str:
-    """``evidence``, ``record`` or ``live`` for one tracked Markdown path."""
+    """``evidence``, ``record``, ``fragment`` or ``live`` for one tracked Markdown path."""
+    if _is_fragment(path):
+        return "fragment"
     if path.startswith(EVIDENCE_PREFIXES) or path in EVIDENCE_FILES:
         return "evidence"
     if posixpath.basename(path).startswith("PREREGISTRATION"):
@@ -100,6 +111,11 @@ def kind(path: str) -> str:
     if path.startswith(RECORD_PREFIXES) and posixpath.basename(path) != "README.md":
         return "record"
     return "live"
+
+
+def _is_fragment(path: str) -> bool:
+    folder, name = posixpath.split(path)
+    return folder == changelog_fragments.FOLDER and name != changelog_fragments.README
 
 
 def known_paths(files: list[str]) -> set[str]:
@@ -137,10 +153,23 @@ def findings(path: str, text: str, known: set[str]) -> list[str]:
         return []
     if which == "record":
         head = "\n".join(text.splitlines()[:BANNER_LINES])
-        return [] if BANNER in head else [
+        out = [] if BANNER in head else [
             f"{path}: a record without '{BANNER}' in its first {BANNER_LINES} lines; "
             f"fix: add a line such as '> {BANNER}, true as of <date>.' near its top"
         ]
+        if path == "CHANGELOG.md" and changelog_fragments.unreleased_body(text) != changelog_fragments.POINTER:
+            out.append(f"{path}: '{changelog_fragments.UNRELEASED}' holds more than its pointer line; fix: move "
+                       f"each entry into its own file in {changelog_fragments.FOLDER}/, as its README says")
+        return out
+    if which == "fragment":
+        # A fragment's text is moved into CHANGELOG.md at release, so its links are read from there.
+        name = posixpath.basename(path)
+        return changelog_fragments.problems(name, text) + _references(path, "CHANGELOG.md", text, known)
+    return _references(path, path, text, known)
+
+
+def _references(path: str, base: str, text: str, known: set[str]) -> list[str]:
+    """Broken links and missing backticked paths in ``path``, its links read from ``base``'s folder."""
     out: list[str] = []
     prose = FENCE.sub("", text)
     for match in LINK.finditer(INLINE_CODE.sub("", prose)):
@@ -148,13 +177,13 @@ def findings(path: str, text: str, known: set[str]) -> list[str]:
         if not target or SCHEME.match(target) or target.startswith("/"):
             continue
         # A renderer resolves a relative link from the document's own folder, never the root.
-        if not _from_document(path, target, known):
-            out.append(f"{path}: broken link ({target}); fix: point it at a file that exists, written from {path}'s folder, or remove it")
+        if not _from_document(base, target, known):
+            out.append(f"{path}: broken link ({target}); fix: point it at a file that exists, written from {base}'s folder, or remove it")
     for match in TICKED_PATH.finditer(prose):
         target = match.group(1)
         if target.split("/", 1)[0] not in known or target.startswith(tuple(ALLOWED_MISSING)):
             continue
-        if not _exists(path, target, known):
+        if not _exists(base, target, known):
             out.append(f"{path}: names a path that does not exist (`{target}`); "
                        "fix: correct the path, or write it without backticks if it is not in this repository")
     return out
@@ -181,6 +210,9 @@ def scan(root: Path) -> tuple[list[str], dict[str, int], list[str]]:
     counts: dict[str, int] = {}
     unread: list[str] = []
     named: set[str] = set()
+    # A file in changelog.d/ that is not Markdown would never be folded into a release; name it.
+    out += [line for f in files if _is_fragment(f) and not f.endswith(".md")
+            for line in changelog_fragments.problems(posixpath.basename(f), "")]
     for path in sorted(f for f in files if f.endswith(".md")):
         try:
             text = (root / path).read_text(encoding="utf-8")

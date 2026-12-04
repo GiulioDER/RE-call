@@ -55,6 +55,7 @@ def _tooled(tmp_path: Path, toml: str = FEATURE) -> Path:
     (root / "tools").mkdir(exist_ok=True)
     shutil.copy(REPO / "tools" / "feature_map.py", root / "tools" / "feature_map.py")
     shutil.copy(REPO / "scripts" / "check_docs.py", root / "scripts" / "check_docs.py")
+    shutil.copy(REPO / "scripts" / "changelog_fragments.py", root / "scripts" / "changelog_fragments.py")
     index = root / fmap.verify_dir(root) / "README.md"
     index.parent.mkdir(parents=True, exist_ok=True)
     index.write_text("# Verify\n\n## Features\n\n- [search](search.md): Search.\n", encoding="utf-8")

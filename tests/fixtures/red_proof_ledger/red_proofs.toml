@@ -1,24 +1,4 @@
 [[proof]]
-id = "kills"
-label = "add subtracts"
-target = "pkg/calc.py"
-symbol = "add"
-find = "return a + b"
-replace = "return a - b"
-tests = ["checks/check_calc.py::test_adds"]
-recorded = "2026-11-29"
-
-[[proof]]
-id = "survives"
-label = "describe changes its prefix"
-target = "pkg/calc.py"
-symbol = "describe"
-find = 'return f"n={n}"'
-replace = 'return f"m={n}"'
-tests = ["checks/check_calc.py::test_describes_as_text"]
-recorded = "2026-11-29"
-
-[[proof]]
 id = "breaks-import"
 label = "scale default names an undefined name"
 target = "pkg/calc.py"
@@ -39,6 +19,16 @@ tests = ["checks/check_calc.py::test_uses_resource"]
 recorded = "2026-11-29"
 
 [[proof]]
+id = "kills"
+label = "add subtracts"
+target = "pkg/calc.py"
+symbol = "add"
+find = "return a + b"
+replace = "return a - b"
+tests = ["checks/check_calc.py::test_adds"]
+recorded = "2026-11-29"
+
+[[proof]]
 id = "skips"
 label = "codec module is renamed away"
 target = "pkg/calc.py"
@@ -46,4 +36,14 @@ symbol = "codec_name"
 find = 'return "json"'
 replace = 'return "json_renamed_away"'
 tests = ["checks/check_calc.py::test_codec_round_trips"]
+recorded = "2026-11-29"
+
+[[proof]]
+id = "survives"
+label = "describe changes its prefix"
+target = "pkg/calc.py"
+symbol = "describe"
+find = 'return f"n={n}"'
+replace = 'return f"m={n}"'
+tests = ["checks/check_calc.py::test_describes_as_text"]
 recorded = "2026-11-29"
