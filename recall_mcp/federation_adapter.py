@@ -99,7 +99,7 @@ def _asking_with(embedders: Mapping[str, Embedder], served: frozenset[str], imag
     """
     if image is None:
         return dict(embedders)
-    asking = {
+    asking: dict[str, Embedder] = {
         tenant: ImageQueryEmbedder(embedder, image) if isinstance(embedder, VoyageMultimodalEmbedder) else embedder
         for tenant, embedder in embedders.items()
     }

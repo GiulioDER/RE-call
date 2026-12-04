@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 from collections.abc import Callable, Mapping
 from dataclasses import replace
+from functools import partial
 from typing import Any, Literal, TypeVar, cast
 
 import anyio.to_thread
@@ -423,7 +424,7 @@ def _register_search_tools(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
         asked_with: MultimodalQuery | None = None
         if image is not None:
             try:
-                asked_with = await _to_thread(lambda: image_query(image))
+                asked_with = await _to_thread(partial(image_query, image))
             except MultimodalError as exc:
                 raise ToolError(f"image: {exc}") from exc
 
