@@ -395,23 +395,34 @@ def test_policy_search_skips_local_proposal_projection(
     assert not seen
 
 
-@pytest.mark.parametrize("filename", ["pool.md", "raised.md"])
+@pytest.mark.parametrize(("filename", "reindex"), [
+    pytest.param("pool.md", False, id="pool-unindexed"),
+    pytest.param("raised.md", False, id="raised-unindexed"),
+    pytest.param("pool.md", True, id="pool-reindexed"),
+    pytest.param("raised.md", True, id="raised-reindexed"),
+])
 def test_dialog_refuses_a_memo_edited_while_reviewing(
-    store: LiteStore, memory: Path, monkeypatch: pytest.MonkeyPatch, filename: str
+    store: LiteStore, memory: Path, monkeypatch: pytest.MonkeyPatch, filename: str, reindex: bool,
 ) -> None:
     """red_proofs.toml#supersession-dialog-uses-fresh-digests-after-approval"""
     from mcp.server.mcpserver.exceptions import ToolError
 
+    from recall.supersession_proposals import prepare
     from recall_mcp.server_reasoning import SupersessionDecision
 
     (memory / "raised.md").write_text(RAISED, encoding="utf-8")
-    assert _refresh(store, memory).proposals
+    (proposal,) = _refresh(store, memory).proposals
+    database = store.path
     store.close()
     changed = memory / filename
     answer = SimpleNamespace(action="accept", data=SupersessionDecision(accept=True, note="Reviewed the displayed proposal"))
 
     def edit() -> None:
         changed.write_text(changed.read_text(encoding="utf-8") + "\nAdded a section.\n", encoding="utf-8")
+        if reindex:
+            with LiteStore(database, dim=DIM) as opened:
+                _refresh(opened, memory)
+                assert prepare(memory, proposal["claim"], store=opened) is not None
 
     refused = False
     try:
@@ -446,20 +457,23 @@ def test_automatic_proposal_persistence_excludes_verbatim_excerpts(
     from recall.stale_reports import default_queue_path
 
     (memory / "raised.md").write_text(RAISED, encoding="utf-8")
-    (shown,) = _refresh(store, memory).proposals
+    report = _refresh(store, memory)
     if location == "queue":
         path = default_queue_path(memory)
         with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as connection:
-            row = connection.execute(
-                "SELECT stale_quote, current_quote FROM stale_reports WHERE claim_key = ?",
-                (shown["claim"],),
-            ).fetchone()
-        assert row is not None
-        saved = "".join(row)
+            rows = connection.execute(
+                "SELECT stale_quote, current_quote FROM stale_reports WHERE client = ?",
+                (CLIENT,),
+            ).fetchall()
+        assert len(rows) == 1
+        saved = "".join(rows[0])
+        older, newer = POOL.splitlines()[-1], RAISED.splitlines()[-1]
     else:
+        (shown,) = report.proposals
+        older, newer = shown["stale_quote"], shown["current_quote"]
         saved = state_path(store.path).read_text(encoding="utf-8")
-    assert shown["stale_quote"] not in saved
-    assert shown["current_quote"] not in saved
+    assert older not in saved
+    assert newer not in saved
 
 
 def test_explicit_empty_declaration_is_not_proposed(store: LiteStore, memory: Path) -> None:

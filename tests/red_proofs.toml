@@ -3726,9 +3726,12 @@ id = "supersession-dialog-uses-fresh-digests-after-approval"
 label = "the dialog accepts freshly read versions rather than the reviewed versions"
 target = "recall/supersession_proposals.py"
 symbol = "_apply_decision"
-find = "    latest = prepare(root, claim, store=store)\n    if latest is None:\n        raise DecisionRefused(f\"no pending supersession claim {claim!r}; review the current queue\")\n    if reviewed is not None and latest != reviewed:\n        raise DecisionRefused(\"a memo changed since you reviewed it; review the new version\")\n    reviewed = latest if reviewed is None else reviewed"
-replace = "    latest = prepare(root, claim)\n    if latest is None:\n        raise DecisionRefused(f\"no pending supersession claim {claim!r}; review the current queue\")\n    reviewed = latest"
-tests = ["tests/test_supersession_proposals.py::test_dialog_refuses_a_memo_edited_while_reviewing[pool.md]", "tests/test_supersession_proposals.py::test_dialog_refuses_a_memo_edited_while_reviewing[raised.md]"]
+find = "    if reviewed is not None and latest != reviewed:\n        raise DecisionRefused(\"a memo changed since you reviewed it; review the new version\")\n    reviewed = latest if reviewed is None else reviewed"
+replace = "    reviewed = latest"
+tests = [
+    "tests/test_supersession_proposals.py::test_dialog_refuses_a_memo_edited_while_reviewing[pool-reindexed]",
+    "tests/test_supersession_proposals.py::test_dialog_refuses_a_memo_edited_while_reviewing[raised-reindexed]",
+]
 recorded = "2026-12-04"
 
 [[proof]]
