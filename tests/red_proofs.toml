@@ -2046,6 +2046,66 @@ expect = "did-not-raise"
 recorded = "2026-12-04"
 
 [[proof]]
+id = "image-tenant-ignores-federate-scope"
+label = "the image tenant joins a search whose caller cannot federate"
+target = "recall_mcp/server_search.py"
+symbol = "_with_image_tenant"
+find = "    if token is None or SCOPE_FEDERATE not in (token.scopes or ()):\n        return plan\n"
+replace = ""
+tests = [
+    "tests/test_image_tenant_routing.py::test_a_caller_who_may_not_read_the_image_tenant_keeps_its_own_search[without-federate-scope]",
+]
+recorded = "2026-12-04"
+
+[[proof]]
+id = "image-tenant-ignores-subject-binding"
+label = "the image tenant joins a search of a subject not bound to it"
+target = "recall_mcp/server_search.py"
+symbol = "_with_image_tenant"
+find = "    if bound is not None and image_tenant not in bound:\n        return plan\n"
+replace = ""
+tests = [
+    "tests/test_image_tenant_routing.py::test_a_caller_who_may_not_read_the_image_tenant_keeps_its_own_search[bound-to-its-own-tenant]",
+]
+recorded = "2026-12-04"
+
+[[proof]]
+id = "image-tenant-ignores-text-hint"
+label = "an explicit text modality still reaches the image tenant"
+target = "recall_mcp/server_search.py"
+symbol = "_with_image_tenant"
+find = " or (modality or \"\").strip().casefold() == \"text\""
+replace = ""
+tests = [
+    "tests/test_image_tenant_routing.py::test_a_text_hint_keeps_image_memories_out",
+]
+recorded = "2026-12-04"
+
+[[proof]]
+id = "image-tenant-joins-without-images"
+label = "the image tenant joins a search even when it holds no image"
+target = "recall_mcp/server_search.py"
+symbol = "_with_image_tenant"
+find = "if not callable(holds) or not holds(IMAGE_RECORD_TYPE):"
+replace = "if not callable(holds):"
+tests = [
+    "tests/test_image_tenant_routing.py::test_an_image_tenant_without_images_is_not_searched",
+]
+recorded = "2026-12-04"
+
+[[proof]]
+id = "image-tenant-never-joins"
+label = "a search never adds the image tenant, whatever it holds"
+target = "recall_mcp/server_search.py"
+symbol = "_with_image_tenant"
+find = "joined = plan.with_data_tenant(image_tenant, \"tenant_holds_images\")"
+replace = "joined = plan"
+tests = [
+    "tests/test_image_tenant_routing.py::test_a_query_with_no_modality_hint_finds_an_image_memory",
+]
+recorded = "2026-12-04"
+
+[[proof]]
 id = "image-tenant-unchecked"
 label = "image rows are written into any tenant's store"
 target = "recall/images.py"
@@ -2056,6 +2116,18 @@ tests = [
     "tests/test_image_memory.py::test_a_store_of_another_tenant_is_refused",
 ]
 expect = "did-not-raise"
+recorded = "2026-12-04"
+
+[[proof]]
+id = "image-tenant-unvalidated-join"
+label = "an image tenant joins without its leg being validated"
+target = "recall_mcp/server_search.py"
+symbol = "_with_image_tenant"
+find = "        registry.validate_retrieval_plan(joined)\n"
+replace = "        pass\n"
+tests = [
+    "tests/test_image_tenant_routing.py::test_an_uncertified_image_tenant_leaves_the_search_as_it_was",
+]
 recorded = "2026-12-04"
 
 [[proof]]
@@ -3721,6 +3793,18 @@ tests = [
 ]
 timeout_seconds = 60
 recorded = "2026-11-29"
+
+[[proof]]
+id = "store-holds-any-record-type"
+label = "holds_record_type answers for the rows of every other type"
+target = "recall/store.py"
+symbol = "PgVectorStore.holds_record_type"
+find = "\"AND metadata->>'record_type' = %s)\","
+replace = "\"AND metadata->>'record_type' <> %s)\","
+tests = [
+    "tests/test_image_memory.py::test_the_store_reports_whether_it_holds_a_record_type",
+]
+recorded = "2026-12-04"
 
 [[proof]]
 id = "superseded-hit-is-treated-as-current"

@@ -17,6 +17,7 @@ from PIL import Image
 from recall.images import ImageMemory, remember_images
 from recall.multimodal import MULTIMODAL_TENANT, MediaValidationError
 from recall.types import Chunk
+from tests.conftest import requires_db
 from tests.lite_cli_support import _offline, run_cli  # noqa: F401  # _offline: autouse fixture
 
 
@@ -169,3 +170,16 @@ def test_the_command_refuses_without_the_multimodal_switch(
     )
 
     assert "RECALL_MULTIMODAL_ENABLED=1" in output and "EXIT:" in output, output
+
+
+@requires_db
+def test_the_store_reports_whether_it_holds_a_record_type(make_store) -> None:
+    """`holds_record_type` is true for a type a row carries, and false for one no row carries.
+
+    Red proof: red_proofs.toml#store-holds-any-record-type.
+    """
+    store = make_store(4)
+    store.upsert([Chunk(id="i1", source="a.png", text="", metadata={"record_type": "image"})], [[1.0, 0.0, 0.0, 0.0]])
+
+    assert store.holds_record_type("image") is True
+    assert store.holds_record_type("compiled") is False

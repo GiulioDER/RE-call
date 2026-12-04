@@ -20,7 +20,8 @@ from mcp.types import ToolAnnotations
 
 from recall.embeddings import Embedder
 from recall.observability import METRICS
-from recall.retrieval_plan import RetrievalPlan, RetrievalPlanResolver
+from recall.images import IMAGE_RECORD_TYPE
+from recall.retrieval_plan import RetrievalPlan, RetrievalPlanError, RetrievalPlanResolver
 from recall.federation import FederationConfig
 from recall.store import PgVectorStore
 from recall.trust_policy import TrustRefusal
@@ -101,6 +102,46 @@ def _record_federation(
                   outcome=outcome)
 
 
+def _with_image_tenant(
+    plan: RetrievalPlan,
+    state: Mapping[str, object],
+    registry: StoreRegistry,
+    token: Any,
+    modality: str | None,
+) -> RetrievalPlan:
+    """The plan with the image tenant as a second leg when that tenant holds images.
+
+    The decision is made on the data, never on the question: a search without a modality hint
+    reaches image memories, and only an explicit ``text`` hint keeps them out. The plan is returned
+    unchanged unless multimodal is enabled, the image tenant is provisioned on this server, the
+    caller may federate into it (``recall:federate``, and its subject binding when it has one),
+    it holds at least one image row, and the joined plan validates, which needs a certified
+    calibration for the image tenant.
+    """
+    multimodal = _runtime_settings_for(state).multimodal
+    image_tenant = multimodal.tenant_id
+    if not multimodal.enabled or (modality or "").strip().casefold() == "text":
+        return plan
+    if image_tenant in plan.selected_tenants or image_tenant not in registry.allowed_tenants:
+        return plan
+    if token is None or SCOPE_FEDERATE not in (token.scopes or ()):
+        return plan
+    bound = (token.claims or {}).get("bound_tenants")
+    if bound is not None and image_tenant not in bound:
+        return plan
+    holds = getattr(registry.get(image_tenant), "holds_record_type", None)
+    if not callable(holds) or not holds(IMAGE_RECORD_TYPE):
+        return plan
+    joined = plan.with_data_tenant(image_tenant, "tenant_holds_images")
+    try:
+        registry.validate_retrieval_plan(joined)
+    except (RuntimeError, RetrievalPlanError):
+        # An image tenant without a certified calibration cannot serve a trusted hit, so the
+        # search runs as it would with no images rather than failing.
+        return plan
+    return joined
+
+
 def _retrieval_plan_for(
     state: Mapping[str, object],
     store: PgVectorStore,
@@ -127,6 +168,7 @@ def _retrieval_plan_for(
     registry = state.get("stores")
     if isinstance(registry, StoreRegistry):
         token = get_access_token()
+        plan = _with_image_tenant(plan, state, registry, token, modality)
         if plan.selected_tenants == (tenant,):
             return registry.validate_retrieval_plan(plan)
         # `_require` recorded only the caller's own-tenant read; reaching other tenants is a

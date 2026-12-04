@@ -2644,6 +2644,18 @@ class PgVectorStore(SourceMutationMixin, SupersessionMixin, ReceiptsAuditMixin):
         )
         return int(row[0]) if row else 0
 
+    def holds_record_type(self, record_type: str) -> bool:
+        """Whether the bound tenant and generation hold at least one row of ``record_type``."""
+        scope, scope_args = self._row_scope_args()
+        row = self._with_retry(
+            lambda conn: conn.execute(
+                f"SELECT EXISTS (SELECT 1 FROM {self._table} WHERE tenant_id = %s{scope} "  # noqa: S608 (the table name is validated at construction; values are bound)
+                "AND metadata->>'record_type' = %s)",
+                (self._tenant, *scope_args, record_type),
+            ).fetchone()
+        )
+        return bool(row[0]) if row else False
+
     def authored_graph_relation_count(self) -> int:
         """Count persisted authored semantic relations for this tenant and generation."""
         row = self._with_retry(
