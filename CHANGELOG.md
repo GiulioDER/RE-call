@@ -149,7 +149,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version
   cleanup. The re-run finds no rows under the name, and the CLI passed a withdrawal only the names
   it could still resolve, so it reported the name as not found and left the facts current and their
   values and receipts in place. It now passes every authorized name to the erasure, as
-  `recall forget` already did (issue 1616).
+  `recall forget` already did (issue 1616). An erasure also records the names it was given as
+  aliases of the sources they resolved to, so a re-run by such a name recovers that erasure's
+  chunks and other names exactly: a card naming the memo by its stored source is reached, a chunk
+  id served again keeps its fact, and an earlier forget of a namesake pruned since is not revived.
 
 * `write_sql_prompt` and `validate_sql_reply` (and the `recall_sql_plan` MCP tool) return
   `snapshot_changed` for a write committed to the SQLite snapshot since `plan_sql_prompt` even when
