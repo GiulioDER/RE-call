@@ -724,6 +724,7 @@ class HybridRetriever:
                 reranking_ran=reranking_ran,
                 max_dense_score=max(dense_score.values(), default=None),
                 stage_ms={key: round(value, 3) for key, value in timings.items()},
+                rank_cut_ids=tuple(hit.chunk.id for hit in hits[k:]),
             ),
         )
         if candidate_trace_callback is not None:
@@ -844,6 +845,7 @@ class HybridRetriever:
             raise ValueError("search_fused requires a reranker")
         hits = reranker.rerank(query, hits)
         rerank_ms = (time.perf_counter() - started) * 1000.0
+        rank_cut_ids = tuple(hit.chunk.id for hit in hits[k:])
         hits = hits[:k]
 
         # Put every RETURNED hit on one basis. Only the returned ones: <= k rows on a primary key
@@ -883,5 +885,6 @@ class HybridRetriever:
                 reranking_ran=True,
                 max_dense_score=max(dense_score.values(), default=None),
                 stage_ms={key: round(value, 3) for key, value in timings.items()},
+                rank_cut_ids=rank_cut_ids,
             ),
         )

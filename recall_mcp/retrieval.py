@@ -24,8 +24,11 @@ from recall.profiles import QUALITY_PROFILE, RetrievalAdmission, RetrievalOverlo
 from recall.query_class import RoutingDecision, configured_routing_mode, route_query
 from recall.explanations import RetrievalExplanation, memory_audit
 from recall.frontmatter import INDEXED_VIA_KEY
+from recall.delivery import Delivered, delivered_hit, record_delivery
 from recall.images import image_ref
 from recall.multimodal import (
+    MediaAccessDenied,
+    MediaBudgetExceeded,
     MultimodalError,
     project_media_evidence,
 )
@@ -548,7 +551,7 @@ class _ImageDelivery:
 
     An image memory goes out as the reference to its original plus its text when its row names a
     tenant this search was authorised to read, and `project_media_evidence` admits it; otherwise
-    it goes out as its text alone.
+    it goes out as its text alone, and `withheld` names why its original did not go out.
     """
 
     def __init__(self, tenants: frozenset[str], principal: str, object_root: str | None) -> None:
@@ -556,13 +559,17 @@ class _ImageDelivery:
         self._principal = principal
         self._object_root = object_root
         self._used_bytes = 0
+        self.withheld: dict[str, str] = {}
 
     def reference(self, hit: TrustedHit) -> ImageReference | None:
         if self._object_root is None:
             return None
         try:
             media = image_ref(hit.chunk.metadata)
-            if media is None or media.tenant_id not in self._tenants:
+            if media is None:
+                return None
+            if media.tenant_id not in self._tenants:
+                self.withheld[hit.chunk.id] = "media_denied"
                 return None
             project_media_evidence(
                 media,
@@ -571,7 +578,14 @@ class _ImageDelivery:
                 used_bytes=self._used_bytes,
                 object_root=self._object_root,
             )
-        except MultimodalError:
+        except MultimodalError as exc:
+            if isinstance(exc, MediaAccessDenied):
+                reason = "media_denied"
+            elif isinstance(exc, MediaBudgetExceeded):
+                reason = "media_budget"
+            else:
+                reason = "media_invalid"
+            self.withheld[hit.chunk.id] = reason
             return None
         self._used_bytes += media.byte_size
         return ImageReference(
@@ -1134,6 +1148,16 @@ def search_memory(
         _search_hit_model(hit, include_scores=False, image=images.reference(hit))
         for hit in run.related_hits
     ]
+    record_delivery(
+        surface="mcp_search", query=query, tenant=result.tenant_id,
+        candidates=result.hits, rank_cut=result.diagnostics.rank_cut_ids,
+        delivered=[
+            delivered_hit(hit, model.image.content_digest if model.image is not None else None)
+            for hit, model in zip([*result.hits, *run.related_hits], [*hits, *related_items], strict=True)
+        ],
+        reasons=images.withheld, otherwise="not_delivered",
+        abstained=result.abstained, trust_state=result.trust_state,
+    )
     advice = _search_advice(result, hits, reasoning_available) + ELIGIBILITY_NOTE
     evidence = (
         _search_evidence(result, run.limit)
@@ -1318,6 +1342,22 @@ def evidence_memory(
     bundle = judged_bundle(bundle, query, judge)
     judge_ms = None if judge is None else (time.perf_counter() - judge_started) * 1000.0
     register_evidence_cards(bundle.cards, store=store)
+    by_id = {hit.chunk.id: hit for hit in result.hits}
+    record_delivery(
+        surface="mcp_evidence", query=query, tenant=ranked_result.tenant_id,
+        candidates=result.hits, rank_cut=ranked_result.diagnostics.rank_cut_ids,
+        delivered=[
+            delivered_hit(by_id[item.chunk_id]) if item.chunk_id in by_id else Delivered(item.chunk_id, "text")
+            for item in bundle.items
+        ],
+        reasons={exclusion.chunk_id: exclusion.reason for exclusion in bundle.excluded},
+        otherwise=(
+            "packing" if compact is not None
+            else "query_aware_selection" if query_aware
+            else "not_selected"
+        ),
+        abstained=ranked_result.abstained, trust_state=bundle.trust_state,
+    )
     system, user = render_evidence_prompt(bundle)
     items = [_evidence_item_model(item, related_ids) for item in bundle.items]
     advice = _evidence_advice(bundle) + ELIGIBILITY_NOTE

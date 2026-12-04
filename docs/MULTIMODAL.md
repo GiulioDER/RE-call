@@ -103,6 +103,40 @@ window excludes it.
 Automatic federation needs a separately provisioned, certified image generation. The local
 `recall image add` command writes to legacy PostgreSQL and cannot populate that generation.
 
+## The delivery record
+
+Every search answer logs one structured INFO record, `Search delivery`, from the
+`recall.delivery` logger, with the record under the log record's `delivery` attribute. MCP
+`recall_search` writes it as `mcp_search`, `recall_evidence` as `mcp_evidence`, and the CLI's
+`recall search` listing as `cli_search`. It tells three cases apart: an id absent from
+`candidate_ids` was never retrieved; an id in `dropped` was retrieved and left out, with the
+reason; an id in `delivered` went out, and its `mode` says how: `image` (the original's
+reference and its text), `caption` (an image memory's text alone) or `text` (any other row).
+
+| Field | Holds |
+|---|---|
+| `surface` | `mcp_search`, `mcp_evidence` or `cli_search` |
+| `query_sha256` | the SHA256 of the query, never the query |
+| `tenant` | the tenant the result came from |
+| `candidate_count`, `candidate_ids` | every verdicted hit, then the ids the retriever ranked below k, each with its confidence (none for a cut id); at most 200 ids listed |
+| `delivered` | `id`, `rank`, `score`, `mode` and `media_ids` (the original's content digest) of each item returned, in order |
+| `dropped` | `id` and `reason` of each candidate not returned, at most 200 |
+| `abstained`, `trust_verdict` | the result's abstention and trust state |
+
+A reason is one of `rank_cut` (ranked below k by the retriever), `abstained`,
+`verdict:<verdict>` (demoted by the trust gate), `answer_slot_gap`, `answer_slots`,
+`beam_selection`, `document_mode`, `max_items` or `token_budget` (left out of an evidence bundle
+by that step), `packing` or `query_aware_selection` (left out by the compact or query aware
+evidence builder), or `not_selected` and `not_delivered` for anything else. An image delivered as
+its caption is also listed in `dropped`, with the reason its original stayed back:
+`media_budget`, `media_denied` or `media_invalid`.
+
+The record holds ids, scores, reasons, content digests and the query's hash, never a passage, a
+caption, OCR text or image bytes. Reasons decided before retrieval (a source the security policy
+filters out never becomes a candidate) or after it on other paths (the depth cut, a non finite
+score, the answerability judge's verdict) are not recorded, and `recall search --sqlite-snapshot`
+writes no record.
+
 ## Activation
 
 Local image ingest requires a `file://` object root and a Voyage API key. The tenant and profile

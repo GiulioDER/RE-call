@@ -91,6 +91,19 @@ class EvidenceItem:
     snapshot_format: str | None = None
 
 
+@dataclass(frozen=True)
+class Exclusion:
+    """A hit the bundle was given and left out, and why (`build_evidence_bundle` names each reason)."""
+
+    chunk_id: str
+    reason: str
+
+
+def _left_out(before: Sequence[TrustedHit], after: Sequence[TrustedHit], reason: str) -> list[Exclusion]:
+    kept = {hit.chunk.id for hit in after}
+    return [Exclusion(hit.chunk.id, reason) for hit in before if hit.chunk.id not in kept]
+
+
 #: Whether a bundle may be answered from; the decoder in `recall.reasoning_response` reads it.
 BundleDecision = Literal["answer", "abstain"]
 #: The trust state a bundle and a reasoning response carry.
@@ -127,6 +140,10 @@ class EvidenceBundle:
     cards: tuple[EvidenceCard, ...] = ()
     query_support: QuerySupport = field(default_factory=QuerySupport)
     calibration_coverage: CalibrationCoverage = field(default_factory=CalibrationCoverage)
+    #: Every hit of the result that is not an item, in result order, with the reason it was left
+    #: out: `abstained`, `verdict:<verdict>`, `answer_slot_gap`, `answer_slots`, `beam_selection`,
+    #: `document_mode`, `max_items` or `token_budget`. Ids only, never text.
+    excluded: tuple[Exclusion, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -751,6 +768,8 @@ def build_evidence_bundle(
       would drop a distinct chunk id that a citation may resolve to.
     * **No neighbour retrieval.** The bundle is a projection of the hits it was given; this module
       holds no store and issues no query, so an item that was not retrieved cannot appear.
+
+    Every hit left out is named in ``excluded`` with the step that left it out.
     """
     diagnostics = result.diagnostics
     if result.abstained:
@@ -768,8 +787,11 @@ def build_evidence_bundle(
             trust_state=result.trust_state,
             failure_code=result.failure_code,
             calibration_coverage=result.calibration_coverage,
+            excluded=tuple(_left_out(result.hits, (), "abstained")),
         )
+    excluded = [Exclusion(hit.chunk.id, f"verdict:{hit.verdict}") for hit in result.hits if hit.verdict != "ok"]
     trusted = [hit for hit in result.hits if hit.verdict == "ok"]
+    candidates = trusted
     missing_slots: tuple[str, ...] = ()
     if policy.answer_slots:
         if policy.selection_mode == "beam":
@@ -794,14 +816,20 @@ def build_evidence_bundle(
                 trust_state=result.trust_state,
                 failure_code=result.failure_code,
                 calibration_coverage=result.calibration_coverage,
+                excluded=(*excluded, *_left_out(candidates, (), "answer_slot_gap")),
             )
+        excluded += _left_out(candidates, trusted, "beam_selection" if policy.selection_mode == "beam" else "answer_slots")
     elif policy.selection_mode == "beam":
         trusted = _select_beam_hits(trusted, policy)
+        excluded += _left_out(candidates, trusted, "beam_selection")
     if policy.bundle_mode == "document":
+        candidates = trusted
         trusted = _select_document_hits(trusted, policy.max_items, policy.max_documents)
+        excluded += _left_out(candidates, trusted, "document_mode")
     selected: list[EvidenceItem] = []
-    for hit in trusted:
+    for position, hit in enumerate(trusted):
         if len(selected) >= policy.max_items:
+            excluded += _left_out(trusted[position:], (), "max_items")
             break
         item = _evidence_item(hit)
         if policy.max_tokens is not None:
@@ -818,6 +846,7 @@ def build_evidence_bundle(
                 # `evidence_budget_exhausted` can be returned while smaller trusted passages
                 # existed. Reachable only through a library caller: neither the MCP service nor
                 # the CLI sets a token budget.
+                excluded += _left_out(trusted[position:], (), "token_budget")
                 break
         selected.append(item)
     if policy.answer_slots:
@@ -827,6 +856,7 @@ def build_evidence_bundle(
             slot.name for slot in policy.answer_slots if not _slot_is_covered(slot, retained_hits)
         )
         if missing_slots:
+            excluded += [Exclusion(item.chunk_id, "answer_slot_gap") for item in selected]
             selected = []
     decision: BundleDecision = "answer" if selected else "abstain"
     if missing_slots:
@@ -861,6 +891,7 @@ def build_evidence_bundle(
         query_support=_judged_support(result, selected),
         calibration_coverage=result.calibration_coverage,
         cards=() if missing_slots else cards_from_trusted_result(result),
+        excluded=tuple(excluded),
     )
 
 

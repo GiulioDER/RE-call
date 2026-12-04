@@ -428,6 +428,8 @@ class RetrievalDiagnostics:
     #: The compiled graph step on this search (`recall.compiled_graph.search`): `active:promoted=N`,
     #: `shadow:would_promote=N`, or `skipped:` and the reason; empty when it is off.
     compiled_graph: str = ""
+    #: The ids ranked below the returned k, in rank order: retrieved, then cut (`recall.delivery`).
+    rank_cut_ids: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
