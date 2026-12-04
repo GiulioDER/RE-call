@@ -87,10 +87,7 @@ The retrieval and statistics code implements published methods: Okapi `BM25` (Ro
 Zaragoza), reciprocal rank fusion (Cormack, Clarke and Büttcher), SPLADE (Formal, Piwowarski and
 Clinchant), the Wilson score interval, the percentile bootstrap (Efron) and the Holm correction.
 Each is cited where it is implemented, and the full references are in
-[THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md). The feedback guard of the AML service,
-`recall_aml/feedback_guard.py` (kept in the repository, not shipped since 0.15.0), recognises the record shapes of
-[AgentMemoryBench](https://github.com/solomoon313/AgentMemoryBench) (MIT) and rests on findings
-of StreamBench and Evo-Memory; its module docstring gives the full references.
+[THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md).
 
 ## Where this comes from
 

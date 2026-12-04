@@ -8,7 +8,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-#: Window and overlap of the AML anchored compiler (``recall_aml/compiler.py``), unchanged.
+#: Window and overlap of the AML anchored compiler (``recall_aml/compiler.py`` until 2026-12-03), unchanged.
 ANCHOR_CHARS = 1_600
 ANCHOR_OVERLAP_CHARS = 160
 
