@@ -65,10 +65,10 @@ def test_a_session_the_server_ended_is_replaced_not_served(opened: list[Any]) ->
     with psycopg.connect(TEST_DSN, autocommit=True) as admin:
         admin.execute("SELECT pg_terminate_backend(%s)", (idle.info.backend_pid,))
     try:
-        events = ledger.events
+        events: object = ledger.events
     except psycopg.OperationalError as exc:
-        pytest.fail(f"the ledger served the session the server ended: {exc}")
-    assert events == ()
+        events = exc
+    assert events == (), f"the ledger served the session the server ended: {events}"
     assert len(opened) == 3  # the first, the admin's, and the replacement
 
 
