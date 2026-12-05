@@ -857,6 +857,9 @@ def parse_bound(value: object, key: str, *, end_of_day: bool = False) -> datetim
     date-time without an offset is refused: reading it in UTC would guess the author's zone.
     """
     text = str(value)
+    if has_line_break(text):
+        raise ValueError(f"bad {key} date {value!r} (expected a single line)")
+    text = text.strip()
     try:
         day = datetime.strptime(text, "%Y-%m-%d")
     except ValueError:
@@ -871,7 +874,13 @@ def parse_bound(value: object, key: str, *, end_of_day: bool = False) -> datetim
         ) from exc
     if instant.tzinfo is None:
         raise ValueError(f"bad {key} date {value!r} (a date-time needs its offset, such as Z or +01:00)")
-    return instant.astimezone(timezone.utc)
+    offset = re.search(r"[+-][0-9]{2}:?([0-9]{2})(?::?([0-9]{2}))?(?:[.,][0-9]+)?\Z", text)
+    if offset and any(int(part) >= 60 for part in offset.groups() if part is not None):
+        raise ValueError(f"bad {key} date {value!r} (offset minutes and seconds must be less than 60)")
+    try:
+        return instant.astimezone(timezone.utc)
+    except OverflowError as exc:
+        raise ValueError(f"bad {key} date {value!r} (outside the supported UTC range)") from exc
 
 
 def validity_bounds(meta: dict) -> tuple[datetime | None, datetime | None]:

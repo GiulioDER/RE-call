@@ -664,7 +664,7 @@ def build_semantic_graph(
                 "valid_until": chunk.metadata.get("valid_until"),
             }
             try:
-                effective_at, valid_from, valid_until = _relation_temporal_fields(raw_temporal)
+                effective_at, valid_from, valid_until = _relation_temporal_fields(raw_temporal, inclusive=True)
             except ValueError as exc:
                 diagnostics.append(
                     _diagnostic(

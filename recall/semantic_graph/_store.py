@@ -246,7 +246,9 @@ def _load_relation_rows(
             continue
         relation_metadata = row[10] or {}
         try:
-            effective_at, valid_from, valid_until = _relation_temporal_fields(relation_metadata)
+            effective_at, valid_from, valid_until = _relation_temporal_fields(
+                relation_metadata, inclusive=relation_metadata.get("edge_kind") == "supersession"
+            )
         except ValueError as exc:
             relation_id = str(row[0])
             load_diagnostics.append(

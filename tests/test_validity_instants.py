@@ -10,6 +10,7 @@ its row in `tests/red_proofs.toml`.
 
 from __future__ import annotations
 
+import sqlite3
 from contextlib import closing
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -23,6 +24,7 @@ from recall.index import Indexer
 from recall.lint import lint_corpus
 from recall.lite import LiteStore
 from recall.lite.assistant_memos import MemoFolder
+from recall.lite.graph import load_graph
 from recall.semantic_graph._model import _relation_temporal_fields
 from recall.supersession import store_supersession_graph
 from recall.types import Chunk
@@ -208,3 +210,98 @@ def test_relations_and_graph_expansion_read_dates_as_the_front_matter_does() -> 
     assert "offset" in _refusal(_relation_temporal_fields, {"effective_at": "2026-12-05T00:30"})
     assert temporal_bounds("2026-12-05T00:30:00+01:00", None) == (datetime(2026, 12, 4, 23, 30, tzinfo=UTC), None)
     assert "offset" in _refusal(temporal_bounds, "2026-12-05T00:30", None)
+
+
+def test_an_unrepresentable_utc_instant_uses_the_validity_refusal() -> None:
+    """See `red_proofs.toml#validity-utc-overflow-escapes-refusal`."""
+    try:
+        parse_bound("0001-01-01T00:30:00+01:00", "valid_from")
+    except (ValueError, OverflowError) as exc:
+        assert isinstance(exc, ValueError)
+    else:
+        pytest.fail("the UTC conversion was outside the supported calendar")
+
+
+def test_offset_minutes_must_be_less_than_an_hour() -> None:
+    """See `red_proofs.toml#validity-offset-minutes-normalized`."""
+    assert _refusal(parse_bound, "2026-12-05T00:30:00+00:60", "valid_from") != "accepted"
+    assert parse_bound("2026-12-05T00:30:00+0059", "valid_from") == datetime(2026, 12, 4, 23, 31, tzinfo=UTC)
+
+
+def test_graph_relation_values_keep_horizontal_whitespace_compatibility() -> None:
+    """See `red_proofs.toml#graph-relation-validity-whitespace-rejected`."""
+    assert _refusal(_relation_temporal_fields, {"effective_at": " 2026-12-05T00:30:00+01:00 "}) == "accepted"
+    effective, _, _ = _relation_temporal_fields({"effective_at": " 2026-12-05T00:30:00+01:00 "})
+    assert effective == datetime(2026, 12, 4, 23, 30, tzinfo=UTC)
+
+
+def test_a_memo_supersession_at_one_instant_survives_graph_storage(tmp_path: Path) -> None:
+    """See `red_proofs.toml#graph-point-supersession-dropped`."""
+    at = datetime(2026, 12, 5, 9, tzinfo=UTC)
+    with closing(_indexed(tmp_path, {
+        "a.md": {},
+        "b.md": {
+            "supersedes": "a.md",
+            "valid_from": "2026-12-05T10:00:00+01:00",
+            "valid_until": "2026-12-05T09:00:00Z",
+        },
+    })) as store:
+        store.rebuild_semantic_graph()
+        with closing(sqlite3.connect(store.path)) as conn:
+            graph = load_graph(conn, store.tenant)
+        assert graph is not None
+        bounds = [(r.valid_from, r.valid_until) for r in graph.relations if r.relation == "supersedes"]
+        assert bounds == [(at, at)]
+        assert _successors(store, "a.md", at) == ("b.md",)
+    assert "after valid_from" in _refusal(_relation_temporal_fields, {
+        "valid_from": "2026-12-05T09:00:00Z",
+        "valid_until": "2026-12-05T09:00:00Z",
+    })
+
+
+def test_lite_dashboard_updates_around_an_instant_on_the_same_day(tmp_path: Path, monkeypatch) -> None:
+    """See `red_proofs.toml#dashboard-validity-uses-noon`, `red_proofs.toml#dashboard-timed-state-cached`,
+    and `red_proofs.toml#dashboard-forgotten-window-cached`.
+    """
+    from recall.dashboard import corpus, lite_db
+    from recall.dashboard.db import DashboardDB
+
+    hour = 8
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2026, 12, 5, hour, tzinfo=tz)
+
+    monkeypatch.setattr(corpus, "datetime", Clock)
+    monkeypatch.setattr(lite_db, "datetime", Clock)
+    with closing(_indexed(tmp_path, {
+        "a.md": {},
+        "b.md": {"supersedes": "a.md", "valid_from": "2026-12-05T10:00:00Z"},
+    })) as store:
+        db = DashboardDB("sqlite:///" + store.path.as_posix())
+        before = corpus.corpus_graph(db, store.tenant)
+        assert {n["id"]: n["state"] for n in before["nodes"]} == {"a.md": "current", "b.md": "not_yet_valid"}
+        hour = 11
+        after = corpus.corpus_graph(db, store.tenant)
+        assert {n["id"]: n["state"] for n in after["nodes"]} == {"a.md": "superseded", "b.md": "current"}
+        detail = corpus.source_detail(db, store.tenant, "a.md")
+        assert detail is not None
+        assert (detail["state"], detail["superseded_by"]) == ("superseded", "b.md")
+
+        source = next(chunk.source for chunk in store.iter_chunks() if Path(chunk.source).name == "b.md")
+        assert store.delete_sources([source], mark_forgotten=True) == 1
+        hour = 8
+        before_forget_window = corpus.corpus_graph(db, store.tenant)
+        assert {n["id"]: n["state"] for n in before_forget_window["nodes"]} == {"a.md": "current"}
+        hour = 11
+        after_forget_window = corpus.corpus_graph(db, store.tenant)
+        assert {n["id"]: n["state"] for n in after_forget_window["nodes"]} == {"a.md": "superseded"}
+
+
+def test_validity_uses_the_memo_scalar_guard(monkeypatch) -> None:
+    """See `red_proofs.toml#validity-scalar-guard-skipped`."""
+    from recall import frontmatter
+
+    monkeypatch.setattr(frontmatter, "has_line_break", lambda value: True)
+    assert _refusal(parse_bound, "2026-12-05T00:30:00Z", "valid_from") != "accepted"

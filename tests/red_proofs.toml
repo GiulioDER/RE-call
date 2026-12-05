@@ -1550,6 +1550,16 @@ tests = ["tests/test_dashboard_server.py::test_dashboard_requires_both_review_di
 recorded = "2026-12-04"
 
 [[proof]]
+id = "dashboard-forgotten-window-cached"
+label = "an assembled graph ignores intraday bounds retained by forgotten successors"
+target = "recall/dashboard/corpus.py"
+symbol = "assemble_graph"
+find = "    time_sensitive = any(\n        (start is not None and start.time() != time.min) or (end is not None and end.time() != time.max)\n        for start, end in graph.windows.values()\n    )"
+replace = "    time_sensitive = False"
+tests = ["tests/test_validity_instants.py::test_lite_dashboard_updates_around_an_instant_on_the_same_day"]
+recorded = "2026-12-05"
+
+[[proof]]
 id = "dashboard-reject-omits-reviewed-versions"
 label = "dashboard rejection omits both reviewed versions"
 target = "recall/dashboard/server.py"
@@ -1578,6 +1588,26 @@ find = "            + self._memo_card(\"newer\", item.replacing, item.current_qu
 replace = "            + self._memo_card(\"newer\", item.replacing, item.current_quote, review.memo_bytes(self.root, item.replacing))"
 tests = ["tests/test_dashboard_server.py::test_dashboard_renders_the_snapshot_it_hashes"]
 recorded = "2026-12-04"
+
+[[proof]]
+id = "dashboard-timed-state-cached"
+label = "an assembled Lite dashboard is reused across a same-day validity transition"
+target = "recall/dashboard/lite_db.py"
+symbol = "corpus_graph"
+find = "    if not getattr(payload, \"time_sensitive\", False):"
+replace = "    if True:"
+tests = ["tests/test_validity_instants.py::test_lite_dashboard_updates_around_an_instant_on_the_same_day"]
+recorded = "2026-12-05"
+
+[[proof]]
+id = "dashboard-validity-uses-noon"
+label = "live dashboard validity uses noon instead of the current UTC instant"
+target = "recall/dashboard/corpus.py"
+symbol = "_instant"
+find = "        return datetime.now(UTC)"
+replace = "        return datetime.now(UTC).replace(hour=12, minute=0, second=0, microsecond=0)"
+tests = ["tests/test_validity_instants.py::test_lite_dashboard_updates_around_an_instant_on_the_same_day"]
+recorded = "2026-12-05"
 
 [[proof]]
 id = "delivery-caption-misuses-exclusion"
@@ -2214,6 +2244,36 @@ replace = '''    def utc(v: object) -> object:
 tests = [
     "tests/test_validity_instants.py::test_relations_and_graph_expansion_read_dates_as_the_front_matter_does",
 ]
+recorded = "2026-12-05"
+
+[[proof]]
+id = "graph-old-validity-parser-still-current"
+label = "graphs from the previous validity parser still report current schema"
+target = "recall/semantic_graph/_model.py"
+symbol = "GraphReadiness.stale_schema"
+find = "self.schema_version < SEMANTIC_GRAPH_SCHEMA_VERSION"
+replace = "self.schema_version < SEMANTIC_GRAPH_SCHEMA_VERSION - 1"
+tests = ["tests/test_reasoning_owner_decisions.py::test_graph_from_the_previous_validity_parser_is_stale"]
+recorded = "2026-12-05"
+
+[[proof]]
+id = "graph-point-supersession-dropped"
+label = "a memo-derived supersession loses its inclusive equal bounds"
+target = "recall/semantic_graph/_build.py"
+symbol = "build_semantic_graph"
+find = "_relation_temporal_fields(raw_temporal, inclusive=True)"
+replace = "_relation_temporal_fields(raw_temporal)"
+tests = ["tests/test_validity_instants.py::test_a_memo_supersession_at_one_instant_survives_graph_storage"]
+recorded = "2026-12-05"
+
+[[proof]]
+id = "graph-relation-validity-whitespace-rejected"
+label = "otherwise valid relation timestamps lose outer whitespace compatibility"
+target = "recall/frontmatter.py"
+symbol = "parse_bound"
+find = "    text = text.strip()\n"
+replace = ""
+tests = ["tests/test_validity_instants.py::test_graph_relation_values_keep_horizontal_whitespace_compatibility"]
 recorded = "2026-12-05"
 
 [[proof]]
@@ -3627,11 +3687,21 @@ id = "prompt-time-valid-from-instant-kept-as-written"
 label = "the prompt hook shows an instant valid_from as its written date"
 target = "recall_hooks/prompt_time.py"
 symbol = "provenance"
-find = "valid_day = _record_day(valid_from) if valid_from else None"
-replace = "valid_day = valid_from.group(1) if valid_from else None"
+find = "valid_day = _valid_from_day(valid_from.group(1)) if valid_from else None"
+replace = "valid_day = valid_from.group(1)[:10] if valid_from else None"
 tests = [
     "tests/test_prompt_time_hook.py::test_a_valid_from_instant_is_named_as_the_reader_s_day",
 ]
+recorded = "2026-12-05"
+
+[[proof]]
+id = "prompt-time-validity-prefix-used-as-day"
+label = "the prompt stamp uses only the authored date prefix"
+target = "recall_hooks/prompt_time.py"
+symbol = "provenance"
+find = "_valid_from_day(valid_from.group(1))"
+replace = "valid_from.group(1)[:10]"
+tests = ["tests/test_prompt_time_hook.py::test_validity_stamp_reads_the_entire_timestamp"]
 recorded = "2026-12-05"
 
 [[proof]]
@@ -5486,8 +5556,8 @@ id = "validity-instant-cut-to-its-day"
 label = "a validity date-time is cut to its written calendar day, read as UTC"
 target = "recall/frontmatter.py"
 symbol = "parse_bound"
-find = "    return instant.astimezone(timezone.utc)"
-replace = "    return datetime.combine(instant.date(), time.max if end_of_day else time.min, timezone.utc)"
+find = "        return instant.astimezone(timezone.utc)"
+replace = "        return datetime.combine(instant.date(), time.max if end_of_day else time.min, timezone.utc)"
 tests = [
     "tests/test_validity_instants.py::test_a_decision_superseded_as_it_is_recorded_hides_its_target_at_once[plus-01]",
     "tests/test_validity_instants.py::test_a_decision_superseded_as_it_is_recorded_hides_its_target_at_once[plus-11]",
@@ -5504,8 +5574,8 @@ id = "validity-instant-offset-ignored"
 label = "a validity date-time's offset is dropped and its wall clock read as UTC"
 target = "recall/frontmatter.py"
 symbol = "parse_bound"
-find = "    return instant.astimezone(timezone.utc)"
-replace = "    return instant.replace(tzinfo=timezone.utc)"
+find = "        return instant.astimezone(timezone.utc)"
+replace = "        return instant.replace(tzinfo=timezone.utc)"
 tests = [
     "tests/test_validity_instants.py::test_a_decision_superseded_as_it_is_recorded_hides_its_target_at_once[plus-01]",
     "tests/test_validity_instants.py::test_a_decision_superseded_as_it_is_recorded_hides_its_target_at_once[plus-11]",
@@ -5522,8 +5592,8 @@ id = "validity-instant-until-runs-to-day-end"
 label = "a valid_until date-time runs to the end of its UTC day"
 target = "recall/frontmatter.py"
 symbol = "parse_bound"
-find = "    return instant.astimezone(timezone.utc)"
-replace = "    return datetime.combine(instant.astimezone(timezone.utc).date(), time.max, timezone.utc) if end_of_day else instant.astimezone(timezone.utc)"
+find = "        return instant.astimezone(timezone.utc)"
+replace = "        return datetime.combine(instant.astimezone(timezone.utc).date(), time.max, timezone.utc) if end_of_day else instant.astimezone(timezone.utc)"
 tests = [
     "tests/test_validity_instants.py::test_a_valid_until_instant_ends_at_that_instant",
 ]
@@ -5540,6 +5610,36 @@ tests = [
     "tests/test_validity_instants.py::test_a_date_time_without_an_offset_is_refused_everywhere",
     "tests/test_validity_instants.py::test_relations_and_graph_expansion_read_dates_as_the_front_matter_does",
 ]
+recorded = "2026-12-05"
+
+[[proof]]
+id = "validity-offset-minutes-normalized"
+label = "invalid offset minute components are accepted"
+target = "recall/frontmatter.py"
+symbol = "parse_bound"
+find = "    if offset and any(int(part) >= 60 for part in offset.groups() if part is not None):"
+replace = "    if False:"
+tests = ["tests/test_validity_instants.py::test_offset_minutes_must_be_less_than_an_hour"]
+recorded = "2026-12-05"
+
+[[proof]]
+id = "validity-scalar-guard-skipped"
+label = "validity values bypass the existing scalar guard"
+target = "recall/frontmatter.py"
+symbol = "parse_bound"
+find = "    if has_line_break(text):"
+replace = "    if False:"
+tests = ["tests/test_validity_instants.py::test_validity_uses_the_memo_scalar_guard"]
+recorded = "2026-12-05"
+
+[[proof]]
+id = "validity-utc-overflow-escapes-refusal"
+label = "UTC conversion overflow escapes the validity refusal path"
+target = "recall/frontmatter.py"
+symbol = "parse_bound"
+find = "    except OverflowError as exc:\n        raise ValueError(f\"bad {key} date {value!r} (outside the supported UTC range)\") from exc"
+replace = "    except OverflowError:\n        raise"
+tests = ["tests/test_validity_instants.py::test_an_unrepresentable_utc_instant_uses_the_validity_refusal"]
 recorded = "2026-12-05"
 
 [[proof]]

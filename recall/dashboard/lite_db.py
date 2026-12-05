@@ -21,7 +21,7 @@ import sys
 import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import UTC, date, datetime
+from datetime import date, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple
 
@@ -600,17 +600,18 @@ def _python_imports(chunks: list[_CorpusRow], files: set[str]) -> list[tuple[str
 def corpus_graph(dsn: str, tenant: str, *, today: date | None = None) -> dict[str, Any]:
     """`recall.dashboard.corpus.corpus_graph` for a lite file: the same `assemble_graph`, fed from
     the file's chunks and semantic graph (`recall.lite.graph`) instead of PostgreSQL's tables."""
-    from recall.dashboard.corpus import assemble_graph, empty_graph
+    from recall.dashboard.corpus import _instant, assemble_graph, empty_graph
 
-    now = (today or datetime.now(UTC).date()).isoformat()
+    now = _instant(today.isoformat() if today is not None else None)
     with connect(dsn) as c:
         file_key = _file_key(c, tenant)
         found = _corpus(c, tenant) if tenant == _tenant(c) else None
     if found is None or not found[0]:
         return empty_graph(tenant, f"{tenant} has no corpus in this file")
+    day = now.date().isoformat()
     with _CORPUS_LOCK:
         body = _BODIES.get(file_key)
-    if body is not None and body[0] is found and body[1] == now:
+    if body is not None and body[0] is found and body[1] == day:
         return body[2]
     rows, winner, graph = found
     by_file: dict[tuple[str, str], list[_CorpusRow]] = {}
@@ -641,7 +642,8 @@ def corpus_graph(dsn: str, tenant: str, *, today: date | None = None) -> dict[st
     })
     imports = _corpus_imports(file_key, found).edges
     payload = assemble_graph(files, winner, relations, mentions, imports, today=now, tenant=tenant, generation=graph.generation_id)
-    _keep(_BODIES, file_key, (found, now, payload))
+    if not getattr(payload, "time_sensitive", False):
+        _keep(_BODIES, file_key, (found, day, payload))
     return payload
 
 
@@ -738,7 +740,7 @@ def source_detail(dsn: str, tenant: str, file: str, *, today: date | None = None
     from recall.dashboard.corpus import MAX_CHUNKS, MAX_ENTITIES, MAX_RELATIONS, _instant, assemble_detail
     from recall.related import metadata_ordinal
 
-    now = (today or datetime.now(UTC).date()).isoformat()
+    now = _instant(today.isoformat() if today is not None else None)
     with connect(dsn) as c:
         if tenant != _tenant(c):
             return None
@@ -773,7 +775,7 @@ def source_detail(dsn: str, tenant: str, file: str, *, today: date | None = None
         import_projection = _corpus_imports(file_key, found)
         imports = [pair for pair in _python_imports(mine, import_projection.files) if pair[0] == canonical]
         imported_by = import_projection.by_target.get(canonical, [])
-    successor = graph.successor(key, now=_instant(now))
+    successor = graph.successor(key, now=now)
     replaced = sorted(projection.replaced_by_source.get(key, ()))
     named = {name for name in (successor, *replaced) if name}
     indexed = {graph_key for name in named for graph_key in projection.indexed_keys.get(name, ())}

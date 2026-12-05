@@ -21,7 +21,8 @@ from recall.lineage import canonical_sha256
 #: serving under its own version until `recall graph rebuild`, and `validate` rebuilds it.
 #: 3 (2026-11-06): NUM-001/002 dates, BUG-001 file identity, DOC-002 supersedes, NUM-003 dedup.
 #: 4 (2026-12-01): headings are read only from Markdown files, not from `#` comments in code.
-SEMANTIC_GRAPH_SCHEMA_VERSION = 4
+#: 5 (2026-12-05): relation times use the validity parser and memo edges can span one instant.
+SEMANTIC_GRAPH_SCHEMA_VERSION = 5
 #: The version of a marker written before markers recorded one.
 LEGACY_GRAPH_SCHEMA_VERSION = 2
 
@@ -163,9 +164,9 @@ class SemanticRelation:
             elif value is not None:
                 value = value.astimezone(UTC)
             object.__setattr__(self, name, value)
-        if self.valid_from is not None and self.valid_until is not None:
-            if self.valid_from >= self.valid_until:
-                raise ValueError("semantic relation valid_until must be after valid_from")
+        _validate_relation_window(
+            self.valid_from, self.valid_until, inclusive=self.metadata.get("edge_kind") == "supersession"
+        )
 
 
 @dataclass(frozen=True)
@@ -440,8 +441,13 @@ def _parse_temporal_value(value: Any, field_name: str, *, end_of_day: bool = Fal
     return parse_bound(value, field_name, end_of_day=end_of_day)
 
 
+def _validate_relation_window(start: datetime | None, end: datetime | None, *, inclusive: bool) -> None:
+    if start is not None and end is not None and (start > end or (start == end and not inclusive)):
+        raise ValueError("relation valid_until must be after valid_from")
+
+
 def _relation_temporal_fields(
-    raw: Mapping[str, Any],
+    raw: Mapping[str, Any], *, inclusive: bool = False,
 ) -> tuple[datetime | None, datetime | None, datetime | None]:
     nested = raw.get("metadata")
     values: dict[str, Any] = dict(nested) if isinstance(nested, Mapping) else {}
@@ -452,6 +458,5 @@ def _relation_temporal_fields(
     valid_until = _parse_temporal_value(
         values.get("valid_until"), "valid_until", end_of_day=True
     )
-    if valid_from is not None and valid_until is not None and valid_from >= valid_until:
-        raise ValueError("relation valid_until must be after valid_from")
+    _validate_relation_window(valid_from, valid_until, inclusive=inclusive)
     return effective, valid_from, valid_until

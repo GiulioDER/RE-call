@@ -713,3 +713,23 @@ def test_the_rendered_block_leads_each_hit_with_its_stamp_and_states_today(hook_
 
     assert "- [written 2026-09-24] 2026-09-24-dated (score 3.0)" in text
     assert "Today is 2026-10-14." in text
+
+
+def test_validity_stamp_reads_the_entire_timestamp(hook_env, monkeypatch):
+    """See `red_proofs.toml#prompt-time-validity-prefix-used-as-day`."""
+    monkeypatch.setattr(prompt_time, "_LOCAL_TZ", timezone.utc)
+    path = write_memo(
+        hook_env / "store",
+        "complete-timestamp",
+        "name: n\ndescription: d\nvalid_from: 2026-12-05t00:30:00+01:00",
+        "Body.",
+    )
+    assert prompt_time.provenance(path) == "[valid from 2026-12-04]"
+
+    path = write_memo(
+        hook_env / "store",
+        "naive-timestamp",
+        "name: n\ndescription: d\nvalid_from: 2026-12-05T00:30:00",
+        "Body.",
+    )
+    assert prompt_time.provenance(path) == "[undated]"

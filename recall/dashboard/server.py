@@ -1649,7 +1649,7 @@ class DashboardApp:
             except dbq.DatabaseUnavailable as exc:
                 return Response(HTTPStatus.SERVICE_UNAVAILABLE, json.dumps({"error": str(exc)}).encode("utf-8"), headers)
             body = json.dumps(payload, ensure_ascii=False, default=str).encode("utf-8")
-            if lite:
+            if lite or getattr(payload, "time_sensitive", False):
                 return Response(HTTPStatus.OK, body, headers)
             with self._corpus_graph_lock:
                 now = time.monotonic()
