@@ -103,6 +103,44 @@ window excludes it.
 Automatic federation needs a separately provisioned, certified image generation. The local
 `recall image add` command writes to legacy PostgreSQL and cannot populate that generation.
 
+## The delivery record
+
+Set `RECALL_LOG_FORMAT=json` and keep INFO logging enabled to read the `delivery` object on
+stderr. The default text format prints the `Search delivery` message. MCP `recall_search`
+records `mcp_search`, `recall_evidence` records `mcp_evidence`, and the CLI's `recall search`
+listing records `cli_search`.
+
+Each record gives the observed candidate pool, the returned items and the reasons that items or
+originals stayed back. Compare `candidate_count` with the length of `candidate_ids` to detect
+truncation. Absence from the list can also mean a stage outside the recorder removed the item.
+
+| Field | Holds |
+|---|---|
+| `surface` | `mcp_search`, `mcp_evidence` or `cli_search` |
+| `query_sha256` | SHA256 of the UTF-8 encoded query |
+| `tenant` | the primary tenant |
+| `candidate_count`, `candidate_ids` | total observed candidates and the first 200, with tenant, id digest and confidence when available |
+| `delivered` | tenant, id digest, rank, score, mode and original content digests for each returned item, including related items |
+| `dropped` | tenant, id digest and reason for each omitted item or withheld original, up to 200 rows |
+| `abstained`, `trust_verdict` | the surface's abstention decision and trust state |
+
+The mode is `image` for the original's reference with its text, `caption` for an image
+memory's text alone, or `text` for another row. MCP search can report a withheld original
+as `media_budget`, `media_denied` or `media_invalid`. MCP evidence and the CLI listing
+serve captions directly.
+
+`rank_cut` marks a retriever's cut below k. `federation_cut` marks a candidate left out by
+the federated result limit or merge. Active federation records candidates from accepted
+legs. Shadow federation records the primary path. Other reasons include `abstained`,
+`verdict:<verdict>`, an evidence bundle stage (`answer_slot_gap`, `answer_slots`,
+`beam_selection`, `document_mode`, `max_items` or `token_budget`), a packing stage
+(`packing` or `query_aware_selection`), and the fallbacks `not_selected` and `not_delivered`.
+
+To correlate a log entry with a chunk, use its tenant and the SHA256 of the UTF-8 encoded
+chunk ID. The payload omits raw chunk IDs, query text, passages, captions, OCR text and image
+bytes. Source policy filtering, the pre-trust depth cut and nonfinite scores fall outside
+the observed stages. `recall search --sqlite-snapshot` writes no delivery record.
+
 ## Activation
 
 Local image ingest requires a `file://` object root and a Voyage API key. The tenant and profile

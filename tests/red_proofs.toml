@@ -414,6 +414,80 @@ tests = ["tests/test_live_retrieval_leg_audit.py::test_tty_command_preserves_ind
 recorded = "2026-12-03"
 
 [[proof]]
+id = "bundle-exclusion-abstained-unnamed"
+label = "an abstained bundle names none of the hits it left out"
+target = "recall/evidence.py"
+symbol = "build_evidence_bundle"
+find = "            excluded=tuple(_left_out(result.hits, (), \"abstained\")),\n"
+replace = ""
+tests = [
+    "tests/test_delivery_record.py::test_an_abstained_bundle_leaves_out_every_hit_as_abstained",
+]
+recorded = "2026-12-04"
+
+[[proof]]
+id = "bundle-exclusion-document-unnamed"
+label = "document mode leaves out other documents' hits unnamed"
+target = "recall/evidence.py"
+symbol = "build_evidence_bundle"
+find = "        excluded += _left_out(candidates, trusted, \"document_mode\")\n"
+replace = ""
+tests = [
+    "tests/test_delivery_record.py::test_document_mode_names_the_hits_of_documents_it_did_not_keep",
+]
+recorded = "2026-12-04"
+
+[[proof]]
+id = "bundle-exclusion-max-items-unnamed"
+label = "hits past max_items leave the bundle unnamed"
+target = "recall/evidence.py"
+symbol = "build_evidence_bundle"
+find = "            excluded += _left_out(trusted[position:], (), \"max_items\")\n"
+replace = ""
+tests = [
+    "tests/test_delivery_record.py::test_the_bundle_names_why_it_left_out_each_hit",
+    "tests/test_delivery_record.py::test_recall_evidence_records_the_reason_the_bundle_left_out_each_hit",
+]
+recorded = "2026-12-04"
+
+[[proof]]
+id = "bundle-exclusion-slot-gap-unnamed"
+label = "an answer slot gap leaves out the ok hits unnamed"
+target = "recall/evidence.py"
+symbol = "build_evidence_bundle"
+find = "                excluded=(*excluded, *_left_out(candidates, (), \"answer_slot_gap\")),\n"
+replace = "                excluded=tuple(excluded),\n"
+tests = [
+    "tests/test_delivery_record.py::test_an_uncovered_answer_slot_leaves_out_every_ok_hit",
+]
+recorded = "2026-12-04"
+
+[[proof]]
+id = "bundle-exclusion-token-budget-unnamed"
+label = "passages past the token budget leave the bundle unnamed"
+target = "recall/evidence.py"
+symbol = "build_evidence_bundle"
+find = "                excluded += _left_out(trusted[position:], (), \"token_budget\")\n"
+replace = ""
+tests = [
+    "tests/test_delivery_record.py::test_a_passage_over_the_token_budget_and_those_after_it_are_named",
+]
+recorded = "2026-12-04"
+
+[[proof]]
+id = "bundle-exclusion-verdict-unnamed"
+label = "a demoted hit leaves the bundle without its verdict as the reason"
+target = "recall/evidence.py"
+symbol = "build_evidence_bundle"
+find = "excluded = [Exclusion(hit.chunk.id, f\"verdict:{hit.verdict}\") for hit in result.hits if hit.verdict != \"ok\"]"
+replace = "excluded: list[Exclusion] = []"
+tests = [
+    "tests/test_delivery_record.py::test_the_bundle_names_why_it_left_out_each_hit",
+    "tests/test_delivery_record.py::test_recall_evidence_records_the_reason_the_bundle_left_out_each_hit",
+]
+recorded = "2026-12-04"
+
+[[proof]]
 id = "calibration-admin-lite-export-not-flagged"
 label = "a lite export through the admin seam is not flagged artifact-only"
 target = "recall/lite/calibration_admin.py"
@@ -1506,6 +1580,173 @@ tests = ["tests/test_dashboard_server.py::test_dashboard_renders_the_snapshot_it
 recorded = "2026-12-04"
 
 [[proof]]
+id = "delivery-caption-misuses-exclusion"
+label = "bundle exclusions are interpreted as withheld originals"
+target = "recall/delivery.py"
+symbol = "record_delivery"
+find = "    media = withheld_media or {}"
+replace = "    media = {(tenant, chunk_id): reason for chunk_id, reason in reasons.items()}"
+tests = ["tests/test_delivery_record.py::test_delivered_caption_ignores_bundle_selection_exclusions"]
+recorded = "2026-12-04"
+
+[[proof]]
+id = "delivery-cli-exit-unrecorded"
+label = "recall search returns without a delivery record"
+target = "recall/cli_commands/index_search.py"
+symbol = "_cmd_search"
+find = "        record_delivery(\n            surface=\"cli_search\","
+replace = "        (lambda **_: None)(\n            surface=\"cli_search\","
+tests = [
+    "tests/test_delivery_record.py::test_recall_search_on_the_cli_records_what_it_listed_and_what_the_cut_left_out",
+]
+recorded = "2026-12-04"
+
+[[proof]]
+id = "delivery-evidence-abstention-from-retrieval"
+label = "evidence logs the retrieval flag in place of its own abstention"
+target = "recall_mcp/retrieval.py"
+symbol = "evidence_memory"
+find = "        abstained=bundle.decision == \"abstain\", trust_state=bundle.trust_state,"
+replace = "        abstained=ranked_result.abstained, trust_state=bundle.trust_state,"
+tests = ["tests/test_delivery_record.py::test_delivery_uses_the_evidence_response_abstention"]
+recorded = "2026-12-04"
+
+[[proof]]
+id = "delivery-evidence-exit-unrecorded"
+label = "recall_evidence returns without a delivery record"
+target = "recall_mcp/retrieval.py"
+symbol = "evidence_memory"
+find = "    record_delivery(\n        surface=\"mcp_evidence\","
+replace = "    (lambda **_: None)(\n        surface=\"mcp_evidence\","
+tests = [
+    "tests/test_delivery_record.py::test_recall_evidence_records_the_reason_the_bundle_left_out_each_hit",
+]
+recorded = "2026-12-04"
+
+[[proof]]
+id = "delivery-evidence-reasons-lost"
+label = "recall_evidence records the bundle's exclusions without their reasons"
+target = "recall_mcp/retrieval.py"
+symbol = "evidence_memory"
+find = "        reasons={exclusion.chunk_id: exclusion.reason for exclusion in bundle.excluded},\n"
+replace = "        reasons={},\n"
+tests = [
+    "tests/test_delivery_record.py::test_recall_evidence_records_the_reason_the_bundle_left_out_each_hit",
+]
+recorded = "2026-12-04"
+
+[[proof]]
+id = "delivery-federation-cuts-lost"
+label = "omissions from accepted federation legs are lost before logging"
+target = "recall_mcp/retrieval.py"
+symbol = "search_memory"
+find = "        omitted=federation.omitted if federation else (),"
+replace = "        omitted=(),"
+tests = ["tests/test_delivery_record.py::test_delivery_records_federation_and_retriever_cuts"]
+recorded = "2026-12-04"
+
+[[proof]]
+id = "delivery-federation-identity-collapsed"
+label = "the log attributes all returned federated hits to the primary tenant"
+target = "recall_mcp/retrieval.py"
+symbol = "search_memory"
+find = "    hit_tenants = federation.hit_tenants if federation else (result.tenant_id,) * len(result.hits)"
+replace = "    hit_tenants = (result.tenant_id,) * len(result.hits)"
+tests = ["tests/test_delivery_record.py::test_delivery_keeps_same_chunk_ids_from_distinct_tenants"]
+recorded = "2026-12-04"
+
+[[proof]]
+id = "delivery-image-mode-unrecorded"
+label = "an image delivered with its original is recorded as its caption"
+target = "recall/delivery.py"
+symbol = "delivered_hit"
+find = "return Delivered(hit.chunk.id, \"image\", (original_digest,), tenant, hit.confidence)"
+replace = "return Delivered(hit.chunk.id, \"caption\", tenant=tenant, score=hit.confidence)"
+tests = [
+    "tests/test_delivery_record.py::test_recall_search_records_each_delivery_mode_and_why_an_original_stayed_back",
+]
+recorded = "2026-12-04"
+
+[[proof]]
+id = "delivery-media-budget-unrecorded"
+label = "an original withheld by the response budget is recorded without its reason"
+target = "recall_mcp/retrieval.py"
+symbol = "_ImageDelivery.reference"
+find = "            elif isinstance(exc, MediaBudgetExceeded):\n                reason = \"media_budget\"\n"
+replace = ""
+tests = [
+    "tests/test_delivery_record.py::test_recall_search_records_each_delivery_mode_and_why_an_original_stayed_back",
+]
+recorded = "2026-12-04"
+
+[[proof]]
+id = "delivery-rank-cut-unrecorded"
+label = "ids the retriever cut below k are missing from the record"
+target = "recall/delivery.py"
+symbol = "record_delivery"
+find = "    for chunk_id in rank_cut:"
+replace = "    for chunk_id in ():"
+tests = [
+    "tests/test_delivery_record.py::test_recall_search_records_each_delivery_mode_and_why_an_original_stayed_back",
+    "tests/test_delivery_record.py::test_recall_search_on_the_cli_records_what_it_listed_and_what_the_cut_left_out",
+]
+recorded = "2026-12-04"
+
+[[proof]]
+id = "delivery-raw-custom-identifier"
+label = "raw custom identifiers go into the structured log payload"
+target = "recall/delivery.py"
+symbol = "_log_identity"
+find = "    return {\"tenant\": tenant, \"id\": hashlib.sha256(chunk_id.encode(\"utf-8\")).hexdigest()}"
+replace = "    return {\"tenant\": tenant, \"id\": chunk_id}"
+tests = ["tests/test_delivery_record.py::test_delivery_hashes_each_custom_chunk_identifier"]
+recorded = "2026-12-04"
+
+[[proof]]
+id = "delivery-record-holds-query"
+label = "the delivery record carries the query text"
+target = "recall/delivery.py"
+symbol = "record_delivery"
+find = "\"query_sha256\": hashlib.sha256(query.encode(\"utf-8\")).hexdigest(),"
+replace = "\"query_sha256\": query,"
+tests = [
+    "tests/test_delivery_record.py::test_the_record_holds_no_query_passage_or_caption_text",
+]
+recorded = "2026-12-04"
+
+[[proof]]
+id = "delivery-related-items-missing"
+label = "the evidence log omits separately returned related items"
+target = "recall_mcp/retrieval.py"
+symbol = "evidence_memory"
+find = "            *(delivered_hit(hit) for hit in related_hits),\n"
+replace = ""
+tests = ["tests/test_delivery_record.py::test_delivery_includes_separately_returned_related_captions[mcp_evidence]"]
+recorded = "2026-12-04"
+
+[[proof]]
+id = "delivery-related-search-items-missing"
+label = "the search log omits separately returned related hits"
+target = "recall_mcp/retrieval.py"
+symbol = "search_memory"
+find = "            for (hit, tenant), model in zip([*ranked_hits, *related_hits], [*hits, *related_items], strict=True)"
+replace = "            for (hit, tenant), model in zip(ranked_hits, hits, strict=True)"
+tests = ["tests/test_delivery_record.py::test_delivery_includes_separately_returned_related_captions[mcp_search]"]
+recorded = "2026-12-04"
+
+[[proof]]
+id = "delivery-search-exit-unrecorded"
+label = "recall_search returns without a delivery record"
+target = "recall_mcp/retrieval.py"
+symbol = "search_memory"
+find = "    record_delivery(\n        surface=\"mcp_search\","
+replace = "    (lambda **_: None)(\n        surface=\"mcp_search\","
+tests = [
+    "tests/test_delivery_record.py::test_recall_search_records_each_delivery_mode_and_why_an_original_stayed_back",
+]
+recorded = "2026-12-04"
+
+[[proof]]
 id = "desktop-refusal-reclaims-nothing"
 label = "a refused desktop upload no longer releases the superseded builds"
 target = "recall_mcp/desktop_ingest.py"
@@ -2470,8 +2711,8 @@ id = "image-reference-ignores-search-tenants"
 label = "an image row's own tenant claim opens that tenant's originals"
 target = "recall_mcp/retrieval.py"
 symbol = "_ImageDelivery.reference"
-find = "if media is None or media.tenant_id not in self._tenants:"
-replace = "if media is None:"
+find = "if media.tenant_id not in self._tenants:"
+replace = "if False:"
 tests = [
     "tests/test_image_delivery.py::test_an_image_row_naming_a_tenant_this_search_did_not_read_goes_out_as_text",
 ]
@@ -2483,8 +2724,8 @@ recorded = "2026-12-04"
 label = "media validation failure escapes instead of preserving the caption"
 target = "recall_mcp/retrieval.py"
 symbol = "_ImageDelivery.reference"
-find = "        except MultimodalError:\n            return None\n"
-replace = "        except MultimodalError:\n            raise\n"
+find = "        except MultimodalError as exc:\n"
+replace = "        except MultimodalError as exc:\n            raise\n"
 tests = [
     "tests/test_image_delivery.py::test_invalid_image_metadata_keeps_the_caption[invalid-size]",
     "tests/test_image_delivery.py::test_invalid_image_metadata_keeps_the_caption[over-budget]",
@@ -3981,6 +4222,31 @@ find = "sibling.matrix.copy()"
 replace = "sibling.matrix"
 tests = ["tests/test_generation_rescue_release.py::test_recalibration_detaches_the_sibling_matrix"]
 recorded = "2026-12-02"
+
+[[proof]]
+id = "retriever-fused-rank-cut-unrecorded"
+label = "fused search forgets the ids it ranked below k"
+target = "recall/retriever.py"
+symbol = "HybridRetriever.search_fused"
+find = "        rank_cut_ids = tuple(hit.chunk.id for hit in hits[k:])\n"
+replace = "        rank_cut_ids = ()\n"
+tests = [
+    "tests/test_delivery_record.py::test_the_retriever_records_the_ids_it_ranked_below_k[search_fused]",
+]
+recorded = "2026-12-04"
+
+[[proof]]
+id = "retriever-rank-cut-unrecorded"
+label = "the retriever forgets the ids it ranked below k"
+target = "recall/retriever.py"
+symbol = "HybridRetriever.search"
+find = "                rank_cut_ids=tuple(hit.chunk.id for hit in hits[k:]),\n"
+replace = ""
+tests = [
+    "tests/test_delivery_record.py::test_the_retriever_records_the_ids_it_ranked_below_k[search]",
+    "tests/test_delivery_record.py::test_recall_search_on_the_cli_records_what_it_listed_and_what_the_cut_left_out",
+]
+recorded = "2026-12-04"
 
 [[proof]]
 id = "rollback-restores-without-building"
