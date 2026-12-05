@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import threading
 from dataclasses import replace
 from pathlib import Path
 from typing import Literal
@@ -29,6 +30,7 @@ from recall.related import RelatedEvidenceResult
 from recall.retriever import HybridRetriever
 from recall.types import TrustedHit, TrustedResult
 from recall_mcp.federation_adapter import prepare_federated_execution
+from recall_mcp import retrieval
 from recall_mcp.models import SearchResult
 from recall_mcp.retrieval import _Retrieval, evidence_memory, search_memory
 from tests.conftest import TEST_DSN, requires_db
@@ -243,6 +245,35 @@ def test_unavailable_local_image_keeps_caption_and_other_hits(deliveries, tmp_pa
     assert response.hits[0].image is None
     assert _delivery(deliveries, "mcp_search")["dropped"] == [
         {"tenant": MULTIMODAL_TENANT, "id": _id("photo"), "reason": reason}
+    ]
+
+
+def test_a_stalled_existence_probe_withholds_originals_within_one_deadline(deliveries, tmp_path, monkeypatch) -> None:
+    """Red proof: red_proofs.toml#delivery-media-probe-unbounded."""
+    root = tmp_path.as_uri()
+    photo = _hit("photo", "the lobby sketch", _image_metadata(root, "e" * 64))
+    plan = _hit("plan", "the floor plan", _image_metadata(root, "f" * 64))
+    release = threading.Event()
+    probe = retrieval._probe_original
+
+    def stalled(root_uri, object_uri):
+        release.wait(3)
+        return probe(root_uri, object_uri)
+
+    monkeypatch.setattr(retrieval, "MEDIA_PROBE_SECONDS", 0.05)
+    monkeypatch.setattr(retrieval, "_probe_original", stalled)
+    try:
+        response = search_memory(
+            "store:image", HashingEmbedder(dim=64), "q", k=5, env={"RECALL_MULTIMODAL_OBJECT_ROOT": root},
+            retrieve=lambda *_a, **_k: _retrieval(_result(MULTIMODAL_TENANT, [photo, plan])),
+        )
+    finally:
+        release.set()
+
+    assert [hit.text for hit in response.hits] == ["the lobby sketch", "the floor plan"]
+    assert [hit.image for hit in response.hits] == [None, None]
+    assert _delivery(deliveries, "mcp_search")["dropped"] == [
+        {"tenant": MULTIMODAL_TENANT, "id": _id(name), "reason": "media_unchecked"} for name in ("photo", "plan")
     ]
 
 

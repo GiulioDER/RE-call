@@ -9,10 +9,12 @@ from __future__ import annotations
 
 import re
 import time
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from datetime import datetime
 from dataclasses import dataclass, replace
 from functools import cache, partial
+from threading import BoundedSemaphore
 from urllib.parse import urlsplit
 from collections.abc import Mapping
 from collections.abc import Callable, Iterator, Sequence
@@ -557,13 +559,35 @@ def _cost_surface(
     return stage_ms, total_ms, budget_exceeded
 
 
+#: How long one search response waits, in all, for its originals' existence probes.
+MEDIA_PROBE_SECONDS = 1.0
+_PROBE_SLOTS = BoundedSemaphore(4)
+_PROBE_POOL = ThreadPoolExecutor(max_workers=4, thread_name_prefix="recall-media-probe")
+
+
+def _probe_original(root_uri: str, object_uri: str) -> str:
+    """`present`, `media_denied` or `media_missing` for a `file://` original, never reading it."""
+    try:
+        candidate = local_path_for(object_uri, resolve=False)
+        root = local_path_for(root_uri, resolve=False)
+        path = resolved_within(root, candidate)
+        if path is None:
+            return "media_denied"
+        present = path.is_file()
+    except (OSError, RuntimeError, ValueError):
+        present = False
+    return "present" if present else "media_missing"
+
+
 class _ImageDelivery:
     """Projects image memories' originals into one response, within its media byte budget.
 
     An image memory goes out as the reference to its original plus its text when its row names a
     tenant this search was authorised to read, `project_media_evidence` admits it and a file://
     original is still on disk; otherwise it goes out as its text alone, and `withheld` names why
-    its original did not go out.
+    its original did not go out. The existence probes of one response share one deadline
+    (`MEDIA_PROBE_SECONDS`) and a bounded pool, so a stalled filesystem under the object root
+    withholds originals as `media_unchecked` instead of holding the response or piling up threads.
     """
 
     def __init__(self, tenants: frozenset[str], principal: str, object_root: str | None) -> None:
@@ -571,6 +595,7 @@ class _ImageDelivery:
         self._principal = principal
         self._object_root = object_root
         self._used_bytes = 0
+        self._probe_deadline: float | None = None
         self.withheld: dict[DeliveryKey, str] = {}
 
     def reference(self, hit: TrustedHit, tenant: str | None) -> ImageReference | None:
@@ -601,18 +626,9 @@ class _ImageDelivery:
             self.withheld[key] = reason
             return None
         if urlsplit(media.object_uri).scheme == "file":
-            try:
-                candidate = local_path_for(media.object_uri, resolve=False)
-                root = local_path_for(self._object_root, resolve=False)
-                path = resolved_within(root, candidate)
-                if path is None:
-                    self.withheld[key] = "media_denied"
-                    return None
-                present = path.is_file()
-            except (OSError, RuntimeError, ValueError):
-                present = False
-            if not present:
-                self.withheld[key] = "media_missing"
+            outcome = self._probe(self._object_root, media.object_uri)
+            if outcome != "present":
+                self.withheld[key] = outcome
                 return None
         self._used_bytes += media.byte_size
         return ImageReference(
@@ -621,6 +637,23 @@ class _ImageDelivery:
             media_type=media.media_type,
             byte_size=media.byte_size,
         )
+
+    def _probe(self, root_uri: str, object_uri: str) -> str:
+        if self._probe_deadline is None:
+            self._probe_deadline = time.monotonic() + MEDIA_PROBE_SECONDS
+        remaining = self._probe_deadline - time.monotonic()
+        if remaining <= 0 or not _PROBE_SLOTS.acquire(timeout=remaining):
+            return "media_unchecked"
+        try:
+            future = _PROBE_POOL.submit(_probe_original, root_uri, object_uri)
+        except BaseException:
+            _PROBE_SLOTS.release()
+            raise
+        future.add_done_callback(lambda _: _PROBE_SLOTS.release())
+        try:
+            return future.result(timeout=remaining)
+        except TimeoutError:
+            return "media_unchecked"
 
 
 def _search_hit_model(
