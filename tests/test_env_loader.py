@@ -1,8 +1,46 @@
 import os
+from collections.abc import Iterator
+from contextlib import contextmanager
 
 import pytest
 
 from recall._env import load_dotenv
+
+
+@contextmanager
+def _environ_restored() -> Iterator[None]:
+    """Put `os.environ` back as it was, removing every key added meanwhile.
+
+    `load_dotenv` writes `os.environ` itself, and `monkeypatch.delenv(key, raising=False)` records
+    no undo when the key was absent, so without this a key a test loads outlives it.
+    """
+    saved = dict(os.environ)
+    try:
+        yield
+    finally:
+        for key in os.environ.keys() - saved.keys():
+            del os.environ[key]
+        os.environ.update(saved)
+
+
+@pytest.fixture(autouse=True)
+def _isolated_environ() -> Iterator[None]:
+    with _environ_restored():
+        yield
+
+
+def test_a_key_loaded_here_does_not_outlive_its_test(tmp_path):
+    """A key `load_dotenv` adds is gone once the test's environment is restored.
+
+    A leaked `RECALL_DSN=""` failed `tests/test_cca_config_second_pass.py` in a later test of the
+    same process. red_proofs.toml#env-loader-test-leaks-loaded-key
+    """
+    env = tmp_path / ".env"
+    env.write_text("RECALL_ENV_LOADER_PROBE=loaded\n", encoding="utf-8")
+    with _environ_restored():
+        load_dotenv(env)
+        assert os.environ["RECALL_ENV_LOADER_PROBE"] == "loaded"
+    assert "RECALL_ENV_LOADER_PROBE" not in os.environ
 
 
 def test_load_dotenv_parses_and_does_not_override(tmp_path, monkeypatch):

@@ -193,16 +193,29 @@ def test_a_patch_active_at_first_import_does_not_stick(monkeypatch: pytest.Monke
 
     Red proof: against the pre-fix `benchmarks/_trust.py` (the module-level import), the call
     after the patch is undone returns "stale-fake", failing the assertion.
+
+    The fresh import must not outlive the test either: the earlier module goes back both into
+    `sys.modules` and onto the `benchmarks` package, red_proofs.toml#bench-trust-reimport-package-attribute.
     """
+    import importlib
     import sys
 
+    import benchmarks
     from recall.eval import _research_trust
 
-    monkeypatch.delitem(sys.modules, "benchmarks._trust", raising=False)
-    with monkeypatch.context() as patch:
-        patch.setattr(_research_trust, "research_search", lambda *a, **k: "stale-fake")
-        from benchmarks._trust import bench_search
-    seen = _capture(monkeypatch)
+    original = importlib.import_module("benchmarks._trust")
+    with pytest.MonkeyPatch.context() as fresh:
+        # monkeypatch resolves a dotted target through the package attribute, so a later
+        # `setattr("benchmarks._trust.x", ...)` would patch this copy while code imports the original.
+        fresh.delitem(sys.modules, "benchmarks._trust")
+        fresh.delattr(benchmarks, "_trust")
+        with monkeypatch.context() as patch:
+            patch.setattr(_research_trust, "research_search", lambda *a, **k: "stale-fake")
+            from benchmarks._trust import bench_search
+        seen = _capture(monkeypatch)
 
-    assert bench_search(object(), _FakeEmbedder(), "q") == "sentinel-result"
-    assert seen["query"] == "q"
+        assert bench_search(object(), _FakeEmbedder(), "q") == "sentinel-result"
+        assert seen["query"] == "q"
+
+    assert sys.modules["benchmarks._trust"] is original
+    assert benchmarks._trust is original
