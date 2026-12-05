@@ -312,15 +312,17 @@ def test_code001_view_two_encodes_the_graph_fragment(root: Path, monkeypatch: py
     assert f"#memo={quote('100%.md', safe='')}'" in body, "CODE-001: the graph fragment is not percent-encoded"
 
 
-def test_dat002_a_date_without_zero_padding_is_compared_as_a_date() -> None:
+def test_dat002_a_date_without_zero_padding_is_refused_as_the_gate_refuses_it() -> None:
     """DAT-002: `valid_until: 2026-9-30` sorted after `2026-11-04` as a string, so it was current.
 
-    The trust gate parses it as 30 September. Pre-fix `_state` returns 'current' and this fails.
+    The view reads dates with the trust gate's parser, which since Validity Frontmatter 1.1 refuses
+    an unpadded date, so the view says `invalid_metadata`, as the gate does, rather than current.
+    Row `red_proofs.toml#validity-unpadded-date`.
     """
     graph = SupersessionGraph.from_parts({})
-    assert corpus._state("a.md", graph, None, "2026-9-30", "2026-11-04") == "expired"
-    assert corpus._state("a.md", graph, "2026-9-1", None, "2026-11-04") == "current"
-    assert corpus._state("a.md", graph, "2026-12-1", None, "2026-11-04") == "not_yet_valid"
+    assert corpus._state("a.md", graph, None, "2026-9-30", "2026-11-04") == "invalid_metadata"
+    assert corpus._state("a.md", graph, None, "2026-09-30", "2026-11-04") == "expired"
+    assert corpus._state("a.md", graph, "2026-12-01", None, "2026-11-04") == "not_yet_valid"
 
 
 # ------------------------------------------------------------------ database pages
