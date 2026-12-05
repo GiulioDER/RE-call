@@ -253,6 +253,8 @@ CHANGED_SOURCE = BASE_SOURCE.replace("return 1", "return 10")
 FILE = "pkg/pool.py"
 CHANGED_SHA = symbol_sha(CHANGED_SOURCE, "Pool._lease")
 HEADING = f"## {auditor_brief.HEADING}"
+#: The production cap, kept before `env` lifts it so the cap's own test can put it back.
+PRODUCTION_MAX_BUDGET = auditor_brief.MAX_BUDGET_SECONDS
 
 
 def _git(root: Path, *args: str) -> None:
@@ -349,7 +351,9 @@ def env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setenv("RECALL_HOOK_CONFIG_HOME", str(home))
     memos = _write_memos(tmp_path / "memos", [_bug(1), _lesson(1), _fp()])
     monkeypatch.setenv("RECALL_AUDITOR_MEMOS", str(memos))
-    # Generous: these tests are about behaviour, not cost, and the test host is shared.
+    # Generous: these tests are about behaviour, not cost, and the test host is shared. The cap is
+    # lifted too, or 20 is read as `MAX_BUDGET_SECONDS` (4 s), which a loaded run can exceed.
+    monkeypatch.setattr(auditor_brief, "MAX_BUDGET_SECONDS", 20.0)
     monkeypatch.setenv("RECALL_AUDITOR_BRIEF_BUDGET", "20")
     monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path))
     monkeypatch.delenv("RECALL_AUDITOR_TYPES", raising=False)
@@ -1074,6 +1078,7 @@ def test_budget_rejects_unusable_values(
 ) -> None:
     """D1 (CCA ENV-002): a budget that is not finite, or above `MAX_BUDGET_SECONDS`, is replaced
     and logged: a thread join raises OverflowError past the platform's time limit."""
+    monkeypatch.setattr(auditor_brief, "MAX_BUDGET_SECONDS", PRODUCTION_MAX_BUDGET)
     monkeypatch.setenv("RECALL_AUDITOR_BRIEF_BUDGET", raw)
     assert auditor_brief._budget() == expected
     logged = "RECALL_AUDITOR_BRIEF_BUDGET" in _log_text(env)
