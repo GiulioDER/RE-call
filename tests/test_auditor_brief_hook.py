@@ -611,7 +611,7 @@ def test_budget_enforced_with_slow_source(
             REPO, [{"file": FILE, "symbol": "Pool._lease", "code_sha": CHANGED_SHA}],
         ),
     )
-    monkeypatch.setattr(auditor_brief, "cca_holdout_run", lambda cwd, *, deadline: None)
+    monkeypatch.setattr(auditor_brief, "cca_holdout_run", lambda cwd, *, deadline, session="": None)
     # Isolate the inner diagnostic from the separately tested outer hard stop.
     monkeypatch.setattr(auditor_brief, "INNER_MARGIN", 1.0)
     monkeypatch.setattr(records_files, "load_memo_records", slow)
@@ -2065,7 +2065,7 @@ def test_the_outer_holdout_timeout_names_the_cwd(
     `pre_agent`. The brief is still delivered: a slow check never blocks or alters a launch."""
     release = threading.Event()
 
-    def slow(cwd: str, *, deadline: float) -> str | None:
+    def slow(cwd: str, *, deadline: float, session: str = "") -> str | None:
         release.wait(10.0)
         return None
 
@@ -2131,3 +2131,66 @@ def test_an_empty_prompt_keeps_the_changed_files(
     assert _bug(1)["id"] in _block(_run(_payload(repo, prompt=""), monkeypatch, capsys))
     block = auditor_brief.build_block(str(repo), "", deadline=time.monotonic() + 30)
     assert _bug(1)["id"] in block, "CCA's empty-prompt brief lost the changed files"
+
+
+# The run that launched the auditor decides, not a vote. Codex starts every auditor in the main
+# checkout, so a vote across worktrees let a run abandoned before L1 withhold briefs from other
+# runs, and made a holdout run that overlapped a brief run ambiguous, so its auditors were briefed.
+# cca-audit's `check-dispatch` names the Codex thread in each receipt; SubagentStart carries it as
+# `session_id`.
+
+
+def _dispatched(root: Path, run_id: str, session: str, checked: str = "2026-12-05T10:00:00Z") -> None:
+    """A `check-dispatch` receipt for `run_id` at `root` naming Codex thread `session`."""
+    receipt = {"schema": 1, "run_id": run_id, "role": "bug-auditor", "session": session,
+               "checked_utc": checked}
+    path = root / ".claude" / "audits" / "runs" / run_id / "dispatch-bug-auditor.json"
+    path.write_text(json.dumps(receipt), encoding="utf-8")
+
+
+def _launch(cwd: Path, session: str) -> dict[str, Any]:
+    return {**_payload(cwd, prompt=""), "session_id": session}
+
+
+def test_the_launching_holdout_run_withholds_beside_an_open_brief_run(
+    repo: Path,
+    env: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """red_proofs.toml#auditor-brief-launching-run-decides"""
+    _cca_run(_worktree(repo, "wt-brief"), run_id="r1", arm="brief")
+    holdout = _worktree(repo, "wt-holdout")
+    _cca_run(holdout, run_id="r2", arm="holdout")
+    _dispatched(holdout, "r2", "thread-h")
+    assert _run(_launch(repo, "thread-h"), monkeypatch, capsys) is None, "the launching holdout run's auditor was briefed"
+
+
+def test_a_stale_holdout_run_does_not_vote_against_the_launching_run(
+    repo: Path,
+    env: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """red_proofs.toml#auditor-brief-launching-run-decides"""
+    _cca_run(repo, run_id="r1", arm="holdout")
+    brief = _worktree(repo, "wt-brief")
+    _cca_run(brief, run_id="r2", arm="brief")
+    _dispatched(brief, "r2", "thread-b")
+    assert _bug(1)["id"] in _block(_run(_launch(repo, "thread-b"), monkeypatch, capsys))
+    assert "ambiguous" not in _log_text(env), "the stale run still voted"
+
+
+def test_a_receipt_from_another_thread_does_not_decide(
+    repo: Path,
+    env: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """red_proofs.toml#auditor-brief-session-must-match"""
+    _cca_run(_worktree(repo, "wt-brief"), run_id="r1", arm="brief")
+    holdout = _worktree(repo, "wt-holdout")
+    _cca_run(holdout, run_id="r2", arm="holdout")
+    _dispatched(holdout, "r2", "thread-other")
+    assert _bug(1)["id"] in _block(_run(_launch(repo, "thread-b"), monkeypatch, capsys))
+    assert "ambiguous" in _log_text(env), "a receipt from another thread decided the arm"
