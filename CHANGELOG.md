@@ -150,6 +150,8 @@ the review checks both memo versions it shows. Search also reports less certain 
   8,000-token evidence budget. It presents selected turns in retrieval order and falls back to
   the same packing rule in original rank order if the provider is unavailable.
 
+* Add opt-in redacted query capture and a tenant-scoped CLI for human answerability review.
+
 ### Changed
 
 * The PyPI summary and keywords now name Claude Code, Codex, OpenCode, MCP and local SQLite,
@@ -415,6 +417,12 @@ the review checks both memo versions it shows. Search also reports less certain 
 
 * An ordered memo validity window with no supported UTC instant now raises a `RecallError`
   that also supports `ValueError` handling.
+
+* The PostgreSQL fact ledger, its materialization outbox and the current-facts tables reuse one
+  idle connection per store instead of opening a connection for every operation. Each closed
+  connection held a client port for two minutes, so a burst of fact operations, such as the
+  parallel test suite on Windows, could run out of ports (WinError 10048). A connection the
+  server ended is replaced before reuse, and two operations at once never share one.
 
 ### Security
 

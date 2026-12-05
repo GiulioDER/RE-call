@@ -2065,6 +2065,42 @@ tests = [
 recorded = "2026-12-02"
 
 [[proof]]
+id = "fact-connections-reuse-a-dead-session"
+label = "an idle fact connection is reused without checking the server still holds it"
+target = "recall/fact_ledger.py"
+symbol = "TenantConnections.borrow"
+find = "        if conn is not None and not _alive(conn):"
+replace = "        if False:"
+tests = [
+    "tests/test_fact_connection_reuse.py::test_a_session_the_server_ended_is_replaced_not_served",
+]
+recorded = "2026-12-05"
+
+[[proof]]
+id = "fact-connections-share-a-busy-session"
+label = "a borrowed fact connection stays idle and is handed to the next borrower"
+target = "recall/fact_ledger.py"
+symbol = "TenantConnections.borrow"
+find = "            conn, self._idle = self._idle, None\n        if conn is not None and not _alive(conn):"
+replace = "            conn = self._idle\n        if conn is not None and not _alive(conn):"
+tests = [
+    "tests/test_fact_connection_reuse.py::test_two_operations_at_once_never_share_a_session",
+]
+recorded = "2026-12-05"
+
+[[proof]]
+id = "fact-ledger-connects-per-operation"
+label = "the fact stores open a new connection for every operation"
+target = "recall/fact_ledger.py"
+symbol = "TenantConnections.borrow"
+find = "                self._idle, conn = conn, None"
+replace = "                pass"
+tests = [
+    "tests/test_fact_connection_reuse.py::test_one_ledger_answers_many_operations_on_one_connection",
+]
+recorded = "2026-12-05"
+
+[[proof]]
 id = "failed-generations-are-retained-by-the-garbage-collector"
 label = "failed generations are retained by the garbage collector"
 target = "recall/generation_lifecycle.py"
