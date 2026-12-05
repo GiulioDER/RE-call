@@ -20,7 +20,7 @@ from recall.answerability import (
 )
 from recall.cache import default_cache
 from recall.context import context_policy_for_profile
-from recall.delivery import delivered_hit, record_delivery
+from recall.delivery import delivered_hit, delivery_logging_enabled, record_delivery
 from recall.embeddings import embedding_profile_id
 from recall.index import (
     DEFAULT_INDEX_GLOB,
@@ -1058,12 +1058,13 @@ def _cmd_search(args: argparse.Namespace) -> None:
         result = judged(result, max(1, args.k), judge)
         print(f"  route: {route.describe()}")
         _print_result(result)
-        record_delivery(
-            surface="cli_search", query=result.query, tenant=result.tenant_id or args.tenant,
-            candidates=result.hits, rank_cut=result.diagnostics.rank_cut_ids,
-            delivered=[delivered_hit(hit) for hit in result.hits], reasons={}, otherwise="not_delivered",
-            abstained=result.abstained, trust_state=result.trust_state,
-        )
+        if delivery_logging_enabled():
+            record_delivery(
+                surface="cli_search", query=result.query, tenant=result.tenant_id or args.tenant,
+                candidates=result.hits, rank_cut=result.diagnostics.rank_cut_ids,
+                delivered=[delivered_hit(hit) for hit in result.hits], reasons={}, otherwise="not_delivered",
+                abstained=result.abstained, trust_state=result.trust_state,
+            )
         if args.locale:
             _print_localized_result(result, args.locale)
         if args.evidence:

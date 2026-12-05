@@ -106,7 +106,8 @@ Automatic federation needs a separately provisioned, certified image generation.
 ## The delivery record
 
 Set `RECALL_LOG_FORMAT=json` and keep INFO logging enabled to read the `delivery` object on
-stderr. The default text format prints the `Search delivery` message. MCP `recall_search`
+stderr. The default text format prints the `Search delivery` message. The search surfaces
+build delivery records only when the logger enables INFO. MCP `recall_search`
 records `mcp_search`, `recall_evidence` records `mcp_evidence`, and the CLI's `recall search`
 listing records `cli_search`.
 

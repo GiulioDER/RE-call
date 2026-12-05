@@ -1594,20 +1594,50 @@ id = "delivery-cli-exit-unrecorded"
 label = "recall search returns without a delivery record"
 target = "recall/cli_commands/index_search.py"
 symbol = "_cmd_search"
-find = "        record_delivery(\n            surface=\"cli_search\","
-replace = "        (lambda **_: None)(\n            surface=\"cli_search\","
+find = "            record_delivery(\n                surface=\"cli_search\","
+replace = "            (lambda **_: None)(\n                surface=\"cli_search\","
 tests = [
     "tests/test_delivery_record.py::test_recall_search_on_the_cli_records_what_it_listed_and_what_the_cut_left_out",
 ]
 recorded = "2026-12-04"
 
 [[proof]]
+id = "delivery-disabled-cli"
+label = "CLI assembles delivery payloads even with INFO disabled"
+target = "recall/cli_commands/index_search.py"
+symbol = "_cmd_search"
+find = "        if delivery_logging_enabled():\n            record_delivery(\n                surface=\"cli_search\","
+replace = "        if True:\n            record_delivery(\n                surface=\"cli_search\","
+tests = ["tests/test_delivery_record.py::test_cli_skips_delivery_assembly_when_info_is_disabled"]
+recorded = "2026-12-05"
+
+[[proof]]
+id = "delivery-disabled-mcp-evidence"
+label = "MCP evidence assembles delivery payloads even with INFO disabled"
+target = "recall_mcp/retrieval.py"
+symbol = "evidence_memory"
+find = "    if delivery_logging_enabled():\n        by_id = {hit.chunk.id: hit for hit in result.hits}"
+replace = "    if True:\n        by_id = {hit.chunk.id: hit for hit in result.hits}"
+tests = ["tests/test_delivery_record.py::test_mcp_skips_delivery_assembly_when_info_is_disabled[mcp-evidence]"]
+recorded = "2026-12-05"
+
+[[proof]]
+id = "delivery-disabled-mcp-search"
+label = "MCP search assembles delivery payloads even with INFO disabled"
+target = "recall_mcp/retrieval.py"
+symbol = "search_memory"
+find = "    if delivery_logging_enabled():\n        record_delivery(\n            surface=\"mcp_search\","
+replace = "    if True:\n        record_delivery(\n            surface=\"mcp_search\","
+tests = ["tests/test_delivery_record.py::test_mcp_skips_delivery_assembly_when_info_is_disabled[mcp-search]"]
+recorded = "2026-12-05"
+
+[[proof]]
 id = "delivery-evidence-abstention-from-retrieval"
 label = "evidence logs the retrieval flag in place of its own abstention"
 target = "recall_mcp/retrieval.py"
 symbol = "evidence_memory"
-find = "        abstained=bundle.decision == \"abstain\", trust_state=bundle.trust_state,"
-replace = "        abstained=ranked_result.abstained, trust_state=bundle.trust_state,"
+find = "            abstained=bundle.decision == \"abstain\", trust_state=bundle.trust_state,"
+replace = "            abstained=ranked_result.abstained, trust_state=bundle.trust_state,"
 tests = ["tests/test_delivery_record.py::test_delivery_uses_the_evidence_response_abstention"]
 recorded = "2026-12-04"
 
@@ -1616,8 +1646,8 @@ id = "delivery-evidence-exit-unrecorded"
 label = "recall_evidence returns without a delivery record"
 target = "recall_mcp/retrieval.py"
 symbol = "evidence_memory"
-find = "    record_delivery(\n        surface=\"mcp_evidence\","
-replace = "    (lambda **_: None)(\n        surface=\"mcp_evidence\","
+find = "        record_delivery(\n            surface=\"mcp_evidence\","
+replace = "        (lambda **_: None)(\n            surface=\"mcp_evidence\","
 tests = [
     "tests/test_delivery_record.py::test_recall_evidence_records_the_reason_the_bundle_left_out_each_hit",
 ]
@@ -1628,8 +1658,8 @@ id = "delivery-evidence-reasons-lost"
 label = "recall_evidence records the bundle's exclusions without their reasons"
 target = "recall_mcp/retrieval.py"
 symbol = "evidence_memory"
-find = "        reasons={exclusion.chunk_id: exclusion.reason for exclusion in bundle.excluded},\n"
-replace = "        reasons={},\n"
+find = "            reasons={exclusion.chunk_id: exclusion.reason for exclusion in bundle.excluded},\n"
+replace = "            reasons={},\n"
 tests = [
     "tests/test_delivery_record.py::test_recall_evidence_records_the_reason_the_bundle_left_out_each_hit",
 ]
@@ -1640,8 +1670,8 @@ id = "delivery-federation-cuts-lost"
 label = "omissions from accepted federation legs are lost before logging"
 target = "recall_mcp/retrieval.py"
 symbol = "search_memory"
-find = "        omitted=federation.omitted if federation else (),"
-replace = "        omitted=(),"
+find = "            omitted=federation.omitted if federation else (),"
+replace = "            omitted=(),"
 tests = ["tests/test_delivery_record.py::test_delivery_records_federation_and_retriever_cuts"]
 recorded = "2026-12-04"
 
@@ -1719,7 +1749,7 @@ id = "delivery-related-items-missing"
 label = "the evidence log omits separately returned related items"
 target = "recall_mcp/retrieval.py"
 symbol = "evidence_memory"
-find = "            *(delivered_hit(hit) for hit in related_hits),\n"
+find = "                *(delivered_hit(hit) for hit in related_hits),\n"
 replace = ""
 tests = ["tests/test_delivery_record.py::test_delivery_includes_separately_returned_related_captions[mcp_evidence]"]
 recorded = "2026-12-04"
@@ -1729,8 +1759,8 @@ id = "delivery-related-search-items-missing"
 label = "the search log omits separately returned related hits"
 target = "recall_mcp/retrieval.py"
 symbol = "search_memory"
-find = "            for (hit, tenant), model in zip([*ranked_hits, *related_hits], [*hits, *related_items], strict=True)"
-replace = "            for (hit, tenant), model in zip(ranked_hits, hits, strict=True)"
+find = "                for (hit, tenant), model in zip([*ranked_hits, *related_hits], [*hits, *related_items], strict=True)"
+replace = "                for (hit, tenant), model in zip(ranked_hits, hits, strict=True)"
 tests = ["tests/test_delivery_record.py::test_delivery_includes_separately_returned_related_captions[mcp_search]"]
 recorded = "2026-12-04"
 
@@ -1739,8 +1769,8 @@ id = "delivery-search-exit-unrecorded"
 label = "recall_search returns without a delivery record"
 target = "recall_mcp/retrieval.py"
 symbol = "search_memory"
-find = "    record_delivery(\n        surface=\"mcp_search\","
-replace = "    (lambda **_: None)(\n        surface=\"mcp_search\","
+find = "        record_delivery(\n            surface=\"mcp_search\","
+replace = "        (lambda **_: None)(\n            surface=\"mcp_search\","
 tests = [
     "tests/test_delivery_record.py::test_recall_search_records_each_delivery_mode_and_why_an_original_stayed_back",
 ]
@@ -4830,6 +4860,16 @@ tests = [
 ]
 timeout_seconds = 60
 recorded = "2026-11-29"
+
+[[proof]]
+id = "sqlite-snapshot-exclusions-unrecorded"
+label = "snapshot verification drops items without recording the reasons in the bundle"
+target = "recall/sqlite_rules.py"
+symbol = "_verify_rules"
+find = "    prepared = replace(bundle, items=tuple(items), cards=(), excluded=tuple(excluded))"
+replace = "    prepared = replace(bundle, items=tuple(items), cards=())"
+tests = ["tests/test_evidence_wiring.py::test_sqlite_snapshot_evidence_corrects_format_and_keeps_other_supported_notes"]
+recorded = "2026-12-05"
 
 [[proof]]
 id = "store-holds-any-record-type"

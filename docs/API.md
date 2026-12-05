@@ -134,7 +134,8 @@ whole bundle. Table and column names match without regard to ASCII case, as
 SQLite resolves them. The bundle
 abstains with reason code `no_verified_database_rules` if it has no eligible
 notes. The JSON includes `snapshot_rule_checks` by chunk ID, with the observed
-format when known. Each check has one status:
+format when known. Rejected items also appear in `bundle.excluded` with
+`snapshot_rule:<status>` as their reason. The table lists the check statuses.
 
 | Status | Note |
 |---|---|

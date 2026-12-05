@@ -221,7 +221,10 @@ def test_the_cli_can_print_the_evidence_bundle_and_the_prompt_it_renders_to(caps
 
 
 def test_sqlite_snapshot_evidence_corrects_format_and_keeps_other_supported_notes(tmp_path, capsys) -> None:
-    """Red proof: bypass verification in _print_evidence; the stale date reaches the prompt."""
+    """Red proof: bypass verification in _print_evidence; the stale date reaches the prompt.
+
+    Exclusions: red_proofs.toml#sqlite-snapshot-exclusions-unrecorded.
+    """
     import sqlite3
     from contextlib import closing
 
@@ -267,6 +270,14 @@ def test_sqlite_snapshot_evidence_corrects_format_and_keeps_other_supported_note
         "mixed": "unverified_format", "missing": "field_missing", "view": "field_missing",
         "unsupported": "unsupported_format_claim", "unbound": "not_a_field_note",
     }
+    assert payload["bundle"]["excluded"] == [
+        {"chunk_id": "expired", "reason": "verdict:expired"},
+        {"chunk_id": "mixed", "reason": "snapshot_rule:unverified_format"},
+        {"chunk_id": "missing", "reason": "snapshot_rule:field_missing"},
+        {"chunk_id": "view", "reason": "snapshot_rule:field_missing"},
+        {"chunk_id": "unsupported", "reason": "snapshot_rule:unsupported_format_claim"},
+        {"chunk_id": "unbound", "reason": "snapshot_rule:not_a_field_note"},
+    ]
     assert "in the form YYMMDD" in stale.chunk.text
 
     _print_evidence(_result(misses), max_items=10, sqlite_snapshot=database)
