@@ -292,6 +292,7 @@ ENVIRONMENT_SCHEMA: tuple[EnvironmentSpec, ...] = (
     EnvironmentSpec("RECALL_SERVING_ENV", "Security", "serving environment identity"),
     EnvironmentSpec("RECALL_SCHEMA_LOCK_TIMEOUT_MS", "Operations", "schema lock timeout", "5000"),
     EnvironmentSpec("RECALL_DECISION_LEDGER", "Operations", "decision ledger audit", "0"),
+    EnvironmentSpec("RECALL_QUERY_REVIEW_TENANTS", "Operations", "comma-separated tenant opt-in for redacted query review", ""),
     EnvironmentSpec("RECALL_REASONING_ANSWER_COST_PER_1K_TOKENS", "Answer provider", "answer cost metadata"),
     EnvironmentSpec("RECALL_REASONING_ANSWER_MAX_CALLS_PER_MIN", "Answer provider", "answer call budget", f"{DEFAULT_ANSWER_CALLS_PER_MIN:g}"),
     EnvironmentSpec("RECALL_SHADOW_MODEL_CACHE", "Retrieval", "shadow model cache"),

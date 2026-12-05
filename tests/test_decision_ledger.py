@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import uuid
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -568,3 +569,36 @@ def test_operation_receipt_survives_the_cache_write_boundary(make_store):
             )
     finally:
         _delete_events(store, [event_id])
+
+
+
+def test_query_review_opt_in_records_margin_and_redacts():
+    """red_proofs.toml#query-review-drops-credential-text"""
+    store = _RecordingStore()
+    store.tenant, store.dsn = "review-tenant", "postgresql://test"
+    assert DecisionLedger.from_env(store, env={"RECALL_QUERY_REVIEW_TENANTS": "elsewhere"}) is None
+    ledger = DecisionLedger.from_env(store, env={"RECALL_QUERY_REVIEW_TENANTS": "review-tenant"})
+    assert ledger is not None
+    dense = replace(_hit("low_confidence", "private.md", 0.4999), score_kind="dense_cosine")
+    structural = replace(_hit("ok", "structural.md", 0.95), score_kind="structural")
+    result = replace(
+        _result([dense, structural]), score_threshold=0.5,
+        query="compare my token is fixture-only", reason="fixture-only",
+    )
+    assert ledger.record_decision(result, k=3) == "evt_test"
+    row = store.events[0][1]
+    assert row["query"] is None
+    assert row["query_status"] == "withheld"
+    assert "fixture-only" not in json.dumps(row)
+    assert row["answerability_label"] == "unreviewed"
+    assert row["outcome"] == "answered"
+    assert row["score_margin"] == pytest.approx(-0.0001)
+    assert row["hits"][0]["chunk_id"] == dense.chunk.id
+    assert "file" not in row["hits"][0] and "source" not in row["hits"][0]
+    ledger.record_decision(replace(
+        result, calibration_status="missing", query="Who wrote to fixture@example.invalid?",
+    ))
+    changed = store.events[1][1]
+    assert changed["score_margin"] is None
+    assert changed["query_status"] == "redacted"
+    assert "fixture@example.invalid" not in changed["query"]

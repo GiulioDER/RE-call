@@ -341,7 +341,8 @@ modules = [
     "recall/calibration_v2_artifact.py",
     "recall/calibration_v2_bounds.py", "recall/drift.py", "recall/near_miss.py",
     "recall/near_miss_certificate.py", "recall/served_gap.py",
-    "recall/cli_commands/calibration_cmd.py", "recall_mcp/server_calibration.py",
+    "recall/cli_commands/calibration_cmd.py", "recall/cli_commands/query_review.py",
+    "recall_mcp/server_calibration.py",
 ]
 tests = [
     "tests/test_calibration*.py", "tests/test_near*.py", "tests/test_postgres_near_miss_parity.py",

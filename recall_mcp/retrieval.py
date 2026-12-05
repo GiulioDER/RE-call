@@ -209,8 +209,10 @@ class _ServedDepthLedger(DecisionLedger):
     `k` `trusted_search` hands the ledger is the retrieval depth, not what the request returned.
     """
 
-    def __init__(self, store: Any, *, actor: str, served_k: Callable[[], int]) -> None:
-        super().__init__(store, actor=actor)
+    def __init__(
+        self, store: Any, *, actor: str, served_k: Callable[[], int], query_review: bool = False,
+    ) -> None:
+        super().__init__(store, actor=actor, query_review=query_review)
         self._served_k = served_k
 
     def _k(self, retrieved: int | None) -> int | None:
@@ -395,6 +397,7 @@ def _retrieve_trusted(
             ledger = _ServedDepthLedger(
                 store,
                 actor="mcp-service",
+                query_review=ledger.query_review,
                 served_k=lambda: paged_decisions[-1].depth if paged_decisions else standard_k,
             )
         with admission_factory(profile):
