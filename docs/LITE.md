@@ -82,10 +82,10 @@ After memos change, Lite re-verifies the calibration it already has rather than 
 Up to a quarter of the sources changed since the fit, the carried calibration needs no refit;
 up to three quarters, it keeps serving while it still re-verifies, with a refit due; past that,
 strict search refuses until the store is refitted. A PostgreSQL store stops carrying at a quarter.
-A forget or withdraw is the exception: it erases the test questions built from the memo, so there
-is nothing to re-verify, and it refits the store itself (`recall forget` before it returns, the MCP
-server in the background). Strict search then refuses only when the memory left is too small to
-certify.
+A forget or withdraw erases the test questions built from the memo, so the store needs a new fit.
+The CLI reports the upkeep outcome before returning. An MCP erasure can replace an existing fit
+in the background. Strict search requires a current certified calibration for the store's
+embedding profile.
 
 For a custom database location, use `--store /absolute/path/memory.db` on setup and refresh. Keep
 the file on a local disk. Multiple clients on the same machine can share it, with writes queued;

@@ -351,9 +351,10 @@ On a lite store (a `sqlite:///` DSN), `list`, `show` and `export` work and the r
 name: a lite store calibrates itself when it is indexed, on questions it generates. It keeps those
 questions as evidence for carrying the calibration forward, and a forget, or a re-index that drops
 a memo, deletes them with the sources they came from, so the calibration cannot be carried. The
-forget, withdraw, index or refresh that deleted them refits the store itself; strict search then
-refuses only while the memory left is too small to certify, or on the MCP server until its
-background refit lands. A lite store also carries further than the 0.25 bound above:
+forget, withdraw, index or refresh that deleted them requests a refit. Strict search requires a
+current certified calibration for the store's embedding profile. The CLI completes upkeep before
+returning. An MCP erasure can replace an existing fit in the background. A lite store also carries
+further than the 0.25 bound above:
 up to a corpus delta of 0.25 it carries a fit with no refit due, from 0.25 to 0.75 it keeps
 serving the carried threshold, while it still re-verifies, with a refit due, and above 0.75 it
 refuses until it is refitted. A PostgreSQL store stops carrying at 0.25. A lite store's export is the artifact alone, flagged `artifact_only`, with

@@ -198,18 +198,15 @@ def _register_memory_admin_tools(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
                     return existing, False
                 memos = folder_memos()
                 result = erase_request(memos)
-                if memos:
-                    try:
-                        check_result_size(result)
-                    except ValueError:
-                        # The effects already ran. Keep a bounded response under the same key
-                        # so a client can reconcile instead of applying the erasure again.
-                        result = json.dumps({
-                            "status": "reconciliation_required",
-                            "operation": operation,
-                            "request_fingerprint": fingerprint,
-                            "message": "the erasure result exceeds the replay limit; inspect the requested sources",
-                        }, sort_keys=True)
+                try:
+                    check_result_size(result)
+                except ValueError:
+                    result = json.dumps({
+                        "status": "reconciliation_required",
+                        "operation": operation,
+                        "request_fingerprint": fingerprint,
+                        "message": "the erasure result exceeds the replay limit; inspect the requested sources",
+                    }, sort_keys=True)
                 lite_store.record_operation_receipt(
                     key,
                     result,
