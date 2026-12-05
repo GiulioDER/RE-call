@@ -416,6 +416,11 @@ the review checks both memo versions it shows. Search also reports less certain 
 * An ordered memo validity window with no supported UTC instant now raises a `RecallError`
   that also supports `ValueError` handling.
 
+### Security
+
+* The lock moves `filelock` from 4.2.4 to 4.3.3, the fix for 30 advisories published
+  against 4.2.4. filelock is a transitive dependency, so nothing else changes.
+
 ### Evaluation and limits
 
 * The README's Agent Memory Leaderboard Cycle 2 placings (4th, closed-source Multimodal; joint 5th,
