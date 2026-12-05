@@ -107,7 +107,10 @@ writes to legacy PostgreSQL and cannot populate it; `recall generation build` do
 
 A JPEG, PNG or WebP object in the manifest of the `re-call-multimodal` tenant is built as an image
 memory, beside any text objects in the same manifest. `recall manifest inventory` records each
-image with its media type. The build fetches the verified original, admits it as `image add`
+image with its media type, but only under an explicit glob: its default scan (`**/*`) keeps
+document types and skips images, so pass `--glob '**/*.png'` (one inventory per image type, the
+arrays joined before `recall manifest create`) or a glob that matches every file you mean to
+build, such as `--glob '**/*.*'` over a folder that holds only the corpus. The build fetches the verified original, admits it as `image add`
 does, keeps it once under its digest in the object root and writes one row whose text is
 `[image <type>]`, embedded from the image alone; a manifest carries no caption or OCR. A source
 forgotten before the build is skipped before its bytes reach the provider or the object root.
