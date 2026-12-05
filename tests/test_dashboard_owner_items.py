@@ -111,8 +111,11 @@ def test_time_travel_compares_validity_dates_as_days() -> None:
 
 
 def test_the_corpus_graph_sends_dates_the_page_can_compare() -> None:
-    """`2026-9-30` reaches the page as `2026-09-30`: as text it would sort after `2026-10-01`."""
-    files = [("a.md", 1, None, None, None, "2026-9-30", [], "s3://x/a.md")]
+    """A date-time reaches the page as its UTC day, the form graph.js compares as text.
+
+    red_proofs.toml#dashboard-raw-validity-date-to-page
+    """
+    files = [("a.md", 1, None, None, None, "2026-09-30T10:00:00+02:00", [], "s3://x/a.md")]
     built = corpus.assemble_graph(files, SupersessionGraph.from_parts({}), [], [], [], today="2026-11-04", tenant="t", generation="g")
     (node,) = built["nodes"]
     assert node["valid_until"] == "2026-09-30"
