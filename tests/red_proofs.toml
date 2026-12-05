@@ -1946,6 +1946,31 @@ tests = ["tests/test_env_loader.py::test_a_key_loaded_here_does_not_outlive_its_
 recorded = "2026-12-05"
 
 [[proof]]
+id = "env-loader-test-rewinds-pytest-phase"
+label = "restoring setup-time environment values rewinds the pytest phase during teardown"
+target = "tests/test_env_loader.py"
+symbol = "_isolated_environ"
+find = """
+    existing_keys = set(os.environ)
+    try:
+        yield
+    finally:
+        for key in os.environ.keys() - existing_keys:
+            del os.environ[key]
+"""
+replace = """
+    saved = dict(os.environ)
+    try:
+        yield
+    finally:
+        for key in os.environ.keys() - saved.keys():
+            del os.environ[key]
+        os.environ.update(saved)
+"""
+tests = ["tests/test_env_loader.py::test_a_key_loaded_here_does_not_outlive_its_test"]
+recorded = "2026-12-05"
+
+[[proof]]
 id = "erasure-records-only-cited-aliases"
 label = "an erasure records only cited card names as aliases, so a re-run by the name typed cannot find its source"
 target = "recall/fact_retraction.py"
