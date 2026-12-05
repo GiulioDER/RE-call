@@ -19,7 +19,7 @@ from collections.abc import Callable, Iterator, Sequence
 from typing import TYPE_CHECKING, Any
 
 from recall.calibration import Calibration
-from recall.confinement import within
+from recall.confinement import resolved_within
 from recall.embeddings import Embedder
 from recall.profiles import FAST_PROFILE, RetrievalProfile, resolve_retrieval_profile
 from recall.profiles import QUALITY_PROFILE, RetrievalAdmission, RetrievalOverloaded
@@ -604,7 +604,7 @@ class _ImageDelivery:
             try:
                 candidate = local_path_for(media.object_uri, resolve=False)
                 root = local_path_for(self._object_root, resolve=False)
-                path = within(root, candidate)
+                path = resolved_within(root, candidate)
                 if path is None:
                     self.withheld[key] = "media_denied"
                     return None
