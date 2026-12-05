@@ -13,7 +13,7 @@ from datetime import UTC, datetime
 from typing import Any, Literal, Protocol, get_args
 
 from recall._frozen import freeze_value as _freeze
-from recall.frontmatter import parse_bound
+from recall.frontmatter import parse_bound, parse_validity_window
 from recall.lineage import canonical_sha256
 
 #: Bumped whenever `build_semantic_graph` writes different output for the same chunks. The
@@ -22,7 +22,8 @@ from recall.lineage import canonical_sha256
 #: 3 (2026-11-06): NUM-001/002 dates, BUG-001 file identity, DOC-002 supersedes, NUM-003 dedup.
 #: 4 (2026-12-01): headings are read only from Markdown files, not from `#` comments in code.
 #: 5 (2026-12-05): relation times use the validity parser and memo edges can span one instant.
-SEMANTIC_GRAPH_SCHEMA_VERSION = 5
+#: 6 (2026-12-05): Validity Frontmatter 2.0 and inward rounding of relation bounds.
+SEMANTIC_GRAPH_SCHEMA_VERSION = 6
 #: The version of a marker written before markers recorded one.
 LEGACY_GRAPH_SCHEMA_VERSION = 2
 
@@ -164,9 +165,8 @@ class SemanticRelation:
             elif value is not None:
                 value = value.astimezone(UTC)
             object.__setattr__(self, name, value)
-        _validate_relation_window(
-            self.valid_from, self.valid_until, inclusive=self.metadata.get("edge_kind") == "supersession"
-        )
+        if self.valid_from is not None and self.valid_until is not None and self.valid_from > self.valid_until:
+            raise ValueError("relation valid_until must be after valid_from")
 
 
 @dataclass(frozen=True)
@@ -441,11 +441,6 @@ def _parse_temporal_value(value: Any, field_name: str, *, end_of_day: bool = Fal
     return parse_bound(value, field_name, end_of_day=end_of_day)
 
 
-def _validate_relation_window(start: datetime | None, end: datetime | None, *, inclusive: bool) -> None:
-    if start is not None and end is not None and (start > end or (start == end and not inclusive)):
-        raise ValueError("relation valid_until must be after valid_from")
-
-
 def _relation_temporal_fields(
     raw: Mapping[str, Any], *, inclusive: bool = False,
 ) -> tuple[datetime | None, datetime | None, datetime | None]:
@@ -454,9 +449,7 @@ def _relation_temporal_fields(
     values.update(raw)
     effective_at = values.get("effective_at", values.get("effective_date"))
     effective = _parse_temporal_value(effective_at, "effective_at")
-    valid_from = _parse_temporal_value(values.get("valid_from"), "valid_from")
-    valid_until = _parse_temporal_value(
-        values.get("valid_until"), "valid_until", end_of_day=True
+    valid_from, valid_until = parse_validity_window(
+        values.get("valid_from"), values.get("valid_until"), require_duration=not inclusive
     )
-    _validate_relation_window(valid_from, valid_until, inclusive=inclusive)
     return effective, valid_from, valid_until

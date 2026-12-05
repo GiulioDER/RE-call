@@ -10,6 +10,7 @@ its row in `tests/red_proofs.toml`.
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from contextlib import closing
 from datetime import UTC, datetime, timedelta
@@ -23,8 +24,11 @@ from recall.frontmatter import parse_bound, validity_bounds
 from recall.index import Indexer
 from recall.lint import lint_corpus
 from recall.lite import LiteStore
-from recall.lite.assistant_memos import MemoFolder
+from recall.lite.assistant_memos import ASSISTANT_AUTHOR, MemoFolder
 from recall.lite.graph import load_graph
+from recall.lite.memo_requests import write_memo
+from recall.reasoning_graph import build_reasoning_graph
+from recall.reasoning_planner import _lineage
 from recall.semantic_graph._model import _relation_temporal_fields
 from recall.supersession import store_supersession_graph
 from recall.types import Chunk
@@ -305,3 +309,100 @@ def test_validity_uses_the_memo_scalar_guard(monkeypatch) -> None:
 
     monkeypatch.setattr(frontmatter, "has_line_break", lambda value: True)
     assert _refusal(parse_bound, "2026-12-05T00:30:00Z", "valid_from") != "accepted"
+
+
+@pytest.mark.parametrize("prepared", [False, True], ids=["written", "prepared-with-file"])
+def test_a_legacy_timestamp_can_replay_only_an_already_published_memo(
+    tmp_path: Path, prepared: bool
+) -> None:
+    """See `red_proofs.toml#remember-refuses-a-published-legacy-validity-retry`."""
+    folder = MemoFolder(tmp_path / "assistant")
+    stamp = "2026-12-05/00:30:00Z"
+    text = "FX quotes cache for 5 s."
+    body = f"---\nvalid_from: {stamp}\n---\n{text}\n"
+    original = write_memo(
+        folder.folder, folder.ledger_path, body, kind="note", author=ASSISTANT_AUTHOR,
+        supersedes=None, request_id="first", expected_revision=None, include_receipt=True,
+    )
+    memo = folder.folder / f"{original['memo_id']}.md"
+    before = memo.read_bytes()
+    if prepared:
+        journal = json.loads(folder.ledger_path.read_text(encoding="utf-8"))
+        journal["authors"].pop(original["memo_id"])
+        journal["requests"]["first"]["state"] = "prepared"
+        journal["requests"]["first"].pop("at")
+        folder.ledger_path.write_text(json.dumps(journal), encoding="utf-8")
+    replay = folder.write(text, valid_from=stamp, request_id="first")
+    assert replay.get("memo_id") == original["memo_id"], replay
+    assert replay["receipt"]["revision"] == original["receipt"]["revision"]
+    assert replay["receipt"]["replayed"] is True
+    assert memo.read_bytes() == before
+    assert folder.write(text + " Changed.", valid_from=stamp, request_id="first").get(
+        "conflict"
+    ) == "request_mismatch"
+    assert "refused" in folder.write(text, valid_from=stamp, request_id="fresh")
+    assert list(folder.folder.glob("*.md")) == [memo]
+
+
+def test_an_authored_relation_with_one_representable_instant_round_trips(tmp_path: Path) -> None:
+    """See `red_proofs.toml#graph-authored-point-after-rounding-dropped`."""
+    expected = datetime(2026, 12, 5, 0, 30, 0, 1, tzinfo=UTC)
+    with closing(_indexed(tmp_path, {"a.md": {"recall_graph": json.dumps({
+        "entities": [
+            {"name": "Quote cache", "kind": "concept"},
+            {"name": "Latency policy", "kind": "decision"},
+        ],
+        "relations": [{
+            "relation": "supports", "subject": "Quote cache", "object": "Latency policy",
+            "valid_from": "2026-12-05T01:30:00.0000009+01:00",
+            "valid_until": "2026-12-05T00:30:00.000001Z",
+        }],
+    })}})) as store:
+        store.rebuild_semantic_graph()
+        with closing(sqlite3.connect(store.path)) as conn:
+            graph = load_graph(conn, store.tenant)
+        assert graph is not None
+        bounds = [(r.valid_from, r.valid_until) for r in graph.relations if r.relation == "supports"]
+        assert bounds == [(expected, expected)]
+
+
+def test_a_supersession_between_ticks_never_hides_the_predecessor(tmp_path: Path) -> None:
+    """See `red_proofs.toml#supersession-empty-rounded-window-goes-active` and
+    `red_proofs.toml#planner-forgets-an-empty-validity-window`.
+    """
+    at = datetime(2026, 12, 5, 0, 30, tzinfo=UTC)
+    with closing(_chunks(tmp_path, {
+        "a.md": {},
+        "b.md": {
+            "supersedes": "a.md",
+            "valid_from": "2026-12-05T01:30:00.0000001+01:00",
+            "valid_until": "2026-12-05T00:30:00.0000002Z",
+        },
+        "c.md": {},
+        "d.md": {
+            "supersedes": "c.md",
+            "valid_from": "2026-12-05T00:30:00.0000003Z",
+            "valid_until": "2026-12-05T00:30:00.0000002Z",
+        },
+    })) as store:
+        for clock in (at, at + timedelta(microseconds=1), at + MINUTE):
+            assert _verdict(store, "a.md", clock)[0] == "ok"
+            assert _verdict(store, "c.md", clock)[0] == "superseded"
+
+        projection = build_reasoning_graph(list(store.iter_chunks()), tenant_id="test", generation_id="test")
+        lineage = _lineage(projection)
+        assert tuple(Path(step).name for step in lineage.successor_path("a.md", now=at)) == ()
+        assert tuple(Path(step).name for step in lineage.successor_path("c.md", now=at)) == ("d.md",)
+
+
+@pytest.mark.parametrize("closed", [True, False], ids=["closed", "open"])
+def test_a_supersession_past_the_last_utc_tick_never_hides_the_predecessor(
+    tmp_path: Path, closed: bool
+) -> None:
+    """See `red_proofs.toml#validity-clock-ceiling-becomes-unknown`."""
+    successor = {"supersedes": "a.md", "valid_from": "9999-12-31T23:59:59.9999991Z"}
+    if closed:
+        successor["valid_until"] = "9999-12-31T23:59:59.9999992Z"
+    with closing(_chunks(tmp_path, {"a.md": {}, "b.md": successor})) as store:
+        for clock in (datetime(2026, 12, 5, tzinfo=UTC), datetime.max.replace(tzinfo=UTC)):
+            assert _verdict(store, "a.md", clock)[0] == "ok"

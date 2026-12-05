@@ -363,3 +363,20 @@ def test_validity_frontmatter_section_11_5(tmp_path: Path, file: str, at: str, e
     red_proofs.toml#validity-instant-cut-to-its-utc-day"""
     with _corpus(tmp_path, SECTION_11_5, {}) as store:
         assert _verdict(store, file, at) == expected
+
+@pytest.mark.parametrize(
+    ("value", "key", "expected"),
+    [
+        ("9999-12-31T24:00:00+01:00", "valid_from", "9999-12-31T23:00:00.000000Z"),
+        ("9999-12-31T24:00:00+01:00", "valid_until", "9999-12-31T23:00:00.000000Z"),
+        ("9999-12-31T23:59:59.9999991+00:00:01", "valid_from", "9999-12-31T23:59:59.000000Z"),
+        ("0001-01-01T00:00:00.9999999+00:00:01", "valid_from", "0001-01-01T00:00:00.000000Z"),
+        ("9999-12-31T24:00:00Z", "valid_until", None),
+    ],
+    ids=["24h-start", "24h-end", "rounded-start", "first-utc-tick", "utc-overflow"],
+)
+def test_a_local_clock_rollover_can_normalize_inside_the_utc_range(
+    value: str, key: str, expected: str | None,
+) -> None:
+    """See red_proofs.toml#validity-utc-normalization-overflows-before-offset."""
+    assert _read(value, key) == expected

@@ -33,13 +33,13 @@ import sqlite3
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence, Set
 from contextlib import closing, contextmanager
 from dataclasses import asdict, dataclass
-from datetime import UTC, date, datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from recall.document import parse_document
 from recall.errors import RecallError
-from recall.frontmatter import GRAPH_KEY, frontmatter_span, supersedes_key
+from recall.frontmatter import GRAPH_KEY, frontmatter_span, supersedes_key, validity_bounds
 from recall.rewrite import claim_key, default_ledger_path, shared_stems
 from recall.source_identity import source_identity
 from recall.types import Chunk
@@ -134,19 +134,6 @@ def quote_line(text: str, terms: Iterable[str]) -> str | None:
     return None if best is None else best[2]
 
 
-def _when(value: object) -> datetime | None:
-    if isinstance(value, datetime):
-        return value if value.tzinfo is not None else value.replace(tzinfo=UTC)
-    if isinstance(value, date):
-        return datetime(value.year, value.month, value.day, tzinfo=UTC)
-    if isinstance(value, str) and value.strip():
-        try:
-            return _when(datetime.fromisoformat(value.strip()))
-        except ValueError:
-            return None
-    return None
-
-
 def _file(chunk: Chunk) -> str | None:
     value = chunk.metadata.get("file")
     return value if isinstance(value, str) and value else None
@@ -238,8 +225,11 @@ def propose(
     stated: list[KeyedMemo] = []
     for file in sorted(new_files | older.keys()):
         chunk = memos[file]
-        start = _when(chunk.metadata.get("valid_from"))
-        stated.extend(KeyedMemo(file, fact, _when(fact.valid_from) or start) for fact in structured_facts_of(chunk))
+        try:
+            start, _ = validity_bounds({"valid_from": chunk.metadata.get("valid_from")})
+        except ValueError:
+            start = None
+        stated.extend(KeyedMemo(file, fact, fact.valid_from or start) for fact in structured_facts_of(chunk))
 
     def read(name: str) -> str | None:
         path = memo_path(root, name)

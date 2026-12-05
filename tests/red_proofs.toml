@@ -2286,6 +2286,16 @@ tests = [
 recorded = "2026-11-30"
 
 [[proof]]
+id = "graph-authored-point-after-rounding-dropped"
+label = "an authored relation is rejected when a positive window rounds to one tick"
+target = "recall/semantic_graph/_model.py"
+symbol = "_relation_temporal_fields"
+find = "    return effective, valid_from, valid_until"
+replace = "    if not inclusive and valid_from is not None and valid_from == valid_until:\n        raise ValueError(\"relation valid_until must be after valid_from\")\n    return effective, valid_from, valid_until"
+tests = ["tests/test_validity_instants.py::test_an_authored_relation_with_one_representable_instant_round_trips"]
+recorded = "2026-12-05"
+
+[[proof]]
 id = "graph-expansion-time-without-offset-read-as-utc"
 label = "the graph expansion reads a date-time without an offset as UTC"
 target = "recall_mcp/graph_expansion.py"
@@ -2324,10 +2334,20 @@ recorded = "2026-12-05"
 id = "graph-relation-validity-whitespace-rejected"
 label = "otherwise valid relation timestamps lose outer whitespace compatibility"
 target = "recall/frontmatter.py"
-symbol = "parse_bound"
+symbol = "_parse_bound"
 find = "    text = text.strip()\n"
 replace = ""
 tests = ["tests/test_validity_instants.py::test_graph_relation_values_keep_horizontal_whitespace_compatibility"]
+recorded = "2026-12-05"
+
+[[proof]]
+id = "graph-validity-2-0-uses-old-schema"
+label = "validation refuses to rebuild a graph one builder version behind"
+target = "recall/generations.py"
+symbol = "GenerationManager._validate"
+find = "            if built_version < graph.schema_version:"
+replace = "            if built_version < graph.schema_version - 1:"
+tests = ["tests/test_reasoning_owner_decisions.py::test_validate_rebuilds_a_schema_five_graph_after_validity_2_0_upgrade"]
 recorded = "2026-12-05"
 
 [[proof]]
@@ -3630,6 +3650,16 @@ timeout_seconds = 60
 recorded = "2026-11-29"
 
 [[proof]]
+id = "planner-forgets-an-empty-validity-window"
+label = "the reasoning planner treats a known empty window as unknown"
+target = "recall/reasoning_planner.py"
+symbol = "_lineage"
+find = "            and edge.metadata.get(\"empty_validity_window\") is not True\n"
+replace = ""
+tests = ["tests/test_validity_instants.py::test_a_supersession_between_ticks_never_hides_the_predecessor"]
+recorded = "2026-12-05"
+
+[[proof]]
 id = "production-calibration-gate-is-removed"
 label = "production calibration gate is removed"
 target = "recall/generations.py"
@@ -4225,6 +4255,19 @@ replace = '''        kind = re.sub(r"[^a-z]", "", kind.lower()) or "note"
 '''
 tests = [
     "tests/test_validity_instants.py::test_recall_remember_keeps_the_instant_it_is_given",
+]
+recorded = "2026-12-05"
+
+[[proof]]
+id = "remember-refuses-a-published-legacy-validity-retry"
+label = "validity admission runs before a receipt replay even when the memo already exists"
+target = "recall/lite/assistant_memos.py"
+symbol = "MemoFolder.write"
+find = "            if request_id is None:\n                return {\"refused\": str(exc)}\n            validity_error = str(exc)"
+replace = "            return {\"refused\": str(exc)}"
+tests = [
+    "tests/test_validity_instants.py::test_a_legacy_timestamp_can_replay_only_an_already_published_memo[written]",
+    "tests/test_validity_instants.py::test_a_legacy_timestamp_can_replay_only_an_already_published_memo[prepared-with-file]",
 ]
 recorded = "2026-12-05"
 
@@ -5194,6 +5237,16 @@ tests = [
 recorded = "2026-12-04"
 
 [[proof]]
+id = "supersession-empty-rounded-window-goes-active"
+label = "a known empty supersession window is treated as unknown and always active"
+target = "recall/supersession.py"
+symbol = "parse_window"
+find = "    except NoRepresentableValidityInstant as exc:\n        return exc.bounds"
+replace = "    except NoRepresentableValidityInstant:\n        return None"
+tests = ["tests/test_validity_instants.py::test_a_supersession_between_ticks_never_hides_the_predecessor"]
+recorded = "2026-12-05"
+
+[[proof]]
 id = "supersession-excerpt-uses-unicode-line-splitting"
 label = "Unicode separators displace the authored graph field"
 target = "recall/supersession_proposals.py"
@@ -5352,6 +5405,16 @@ find = "return strict_bool(raw, name=name)"
 replace = "return True"
 tests = ["tests/test_supersession_proposals.py::test_the_switch_turns_proposals_off"]
 recorded = "2026-12-03"
+
+[[proof]]
+id = "supersession-proposal-uses-parallel-date-parser"
+label = "the proposal watcher ignores valid unpadded memo dates"
+target = "recall/supersession_proposals.py"
+symbol = "propose"
+find = "            start, _ = validity_bounds({\"valid_from\": chunk.metadata.get(\"valid_from\")})"
+replace = "            start = datetime.fromisoformat(str(chunk.metadata.get(\"valid_from\")))"
+tests = ["tests/test_supersession_proposals.py::test_a_validity_2_0_start_drives_a_stated_key_proposal"]
+recorded = "2026-12-05"
 
 [[proof]]
 id = "supersession-proposes-explicit-empty"
@@ -5679,7 +5742,7 @@ recorded = "2026-12-01"
 id = "validity-bare-until-loses-its-day"
 label = "a bare valid_until date ends at its midnight instead of running through the day"
 target = "recall/frontmatter.py"
-symbol = "parse_bound"
+symbol = "_parse_bound"
 find = "time.max if end_of_day else time.min"
 replace = "time.min"
 tests = [
@@ -5693,7 +5756,7 @@ recorded = "2026-12-05"
 id = "validity-bound-basic-date-unread"
 label = "a basic date such as 20261205 is refused"
 target = "recall/frontmatter.py"
-symbol = "parse_bound"
+symbol = "_parse_bound"
 find = "|([0-9]{4})([0-9]{2})([0-9]{2})\""
 replace = "|([0-9]{4})-([0-9]{2})-([0-9]{2})\""
 tests = [
@@ -5707,7 +5770,7 @@ recorded = "2026-12-05"
 id = "validity-bound-basic-offset-unread"
 label = "a basic offset such as +0100 is refused"
 target = "recall/frontmatter.py"
-symbol = "parse_bound"
+symbol = "_parse_bound"
 find = "|[0-9]{2}(?:[0-9]{2})?)?)\", rest[1:])"
 replace = ")?)\", rest[1:])"
 tests = [
@@ -5720,7 +5783,7 @@ recorded = "2026-12-05"
 id = "validity-bound-basic-time-unread"
 label = "a basic time such as 003000 is refused"
 target = "recall/frontmatter.py"
-symbol = "parse_bound"
+symbol = "_parse_bound"
 find = "        r\"(?:([0-9]{2})(?::([0-9]{2})(?::([0-9]{2})(?:[.,]([0-9]+))?)?)?\"\n        r\"|([0-9]{2})(?:([0-9]{2})(?:([0-9]{2})(?:[.,]([0-9]+))?)?)?)\"\n"
 replace = "        r\"(?:([0-9]{2})(?::([0-9]{2})(?::([0-9]{2})(?:[.,]([0-9]+))?)?)?\"\n        r\"|([0-9]{2})(?::([0-9]{2})(?::([0-9]{2})(?:[.,]([0-9]+))?)?)?)\"\n"
 tests = [
@@ -5734,7 +5797,7 @@ recorded = "2026-12-05"
 id = "validity-bound-basic-week-unread"
 label = "a basic week date such as 2026W496 is refused"
 target = "recall/frontmatter.py"
-symbol = "parse_bound"
+symbol = "_parse_bound"
 find = "|([0-9]{4})W([0-9]{2})([0-9])\","
 replace = "|([0-9]{4})w([0-9]{2})([0-9])\","
 tests = [
@@ -5747,7 +5810,7 @@ recorded = "2026-12-05"
 id = "validity-bound-calendar-needs-padding"
 label = "an unpadded date such as 2026-2-1 is refused"
 target = "recall/frontmatter.py"
-symbol = "parse_bound"
+symbol = "_parse_bound"
 find = "r\"([0-9]{4})-([0-9]{1,2})-([0-9]{1,2})|"
 replace = "r\"([0-9]{4})-([0-9]{2})-([0-9]{2})|"
 tests = [
@@ -5761,7 +5824,7 @@ recorded = "2026-12-05"
 id = "validity-bound-comma-fraction-unread"
 label = "a fraction after a comma is refused"
 target = "recall/frontmatter.py"
-symbol = "parse_bound"
+symbol = "_parse_bound"
 find = "        r\"(?:([0-9]{2})(?::([0-9]{2})(?::([0-9]{2})(?:[.,]([0-9]+))?)?)?\"\n        r\"|([0-9]{2})(?:([0-9]{2})(?:([0-9]{2})(?:[.,]([0-9]+))?)?)?)\"\n"
 replace = "        r\"(?:([0-9]{2})(?::([0-9]{2})(?::([0-9]{2})(?:[.]([0-9]+))?)?)?\"\n        r\"|([0-9]{2})(?:([0-9]{2})(?:([0-9]{2})(?:[.]([0-9]+))?)?)?)\"\n"
 tests = [
@@ -5773,7 +5836,7 @@ recorded = "2026-12-05"
 id = "validity-bound-date-found-anywhere"
 label = "a date is read wherever it starts in the value"
 target = "recall/frontmatter.py"
-symbol = "parse_bound"
+symbol = "_parse_bound"
 find = "    found = re.match("
 replace = "    found = re.search("
 tests = [
@@ -5802,7 +5865,7 @@ recorded = "2026-12-05"
 id = "validity-bound-empty-fraction-read"
 label = "a decimal sign with no digits is read"
 target = "recall/frontmatter.py"
-symbol = "parse_bound"
+symbol = "_parse_bound"
 find = "        r\"(?:([0-9]{2})(?::([0-9]{2})(?::([0-9]{2})(?:[.,]([0-9]+))?)?)?\"\n        r\"|([0-9]{2})(?:([0-9]{2})(?:([0-9]{2})(?:[.,]([0-9]+))?)?)?)\"\n"
 replace = "        r\"(?:([0-9]{2})(?::([0-9]{2})(?::([0-9]{2})(?:[.,]([0-9]*))?)?)?\"\n        r\"|([0-9]{2})(?:([0-9]{2})(?:([0-9]{2})(?:[.,]([0-9]*))?)?)?)\"\n"
 tests = [
@@ -5814,7 +5877,7 @@ recorded = "2026-12-05"
 id = "validity-bound-end-of-day-refused"
 label = "24:00 is refused as the end of a day"
 target = "recall/frontmatter.py"
-symbol = "parse_bound"
+symbol = "_parse_bound"
 find = "    if hours > 24 or minutes"
 replace = "    if hours > 23 or minutes"
 tests = [
@@ -5827,9 +5890,9 @@ recorded = "2026-12-05"
 id = "validity-bound-fine-end-rounded-up"
 label = "an end finer than a microsecond rounds up and widens the window"
 target = "recall/frontmatter.py"
-symbol = "parse_bound"
-find = "    if not end_of_day and digits[6:].strip(\"0\"):"
-replace = "    if digits[6:].strip(\"0\"):"
+symbol = "_parse_bound"
+find = "    if not end_of_day and remainder:"
+replace = "    if remainder:"
 tests = [
     "tests/test_validity_frontmatter_2_0.py::test_a_fraction_finer_than_a_microsecond_never_widens_the_window[end-rounds-down]",
 ]
@@ -5839,9 +5902,9 @@ recorded = "2026-12-05"
 id = "validity-bound-fine-start-not-rounded-up"
 label = "a start finer than a microsecond rounds down and widens the window"
 target = "recall/frontmatter.py"
-symbol = "parse_bound"
-find = "        micros += 1"
-replace = "        micros += 0"
+symbol = "_parse_bound"
+find = "        projected += _VALIDITY_TICK"
+replace = "        projected += timedelta(0)"
 tests = [
     "tests/test_validity_frontmatter_2_0.py::test_a_fraction_finer_than_a_microsecond_never_widens_the_window[start-rounds-up]",
 ]
@@ -5851,7 +5914,7 @@ recorded = "2026-12-05"
 id = "validity-bound-fraction-on-a-minute"
 label = "a fraction is read after the minutes"
 target = "recall/frontmatter.py"
-symbol = "parse_bound"
+symbol = "_parse_bound"
 find = "        r\"(?:([0-9]{2})(?::([0-9]{2})(?::([0-9]{2})(?:[.,]([0-9]+))?)?)?\"\n        r\"|([0-9]{2})(?:([0-9]{2})(?:([0-9]{2})(?:[.,]([0-9]+))?)?)?)\"\n"
 replace = "        r\"(?:([0-9]{2})(?::([0-9]{2})(?:[.,]([0-9]+))?(?::([0-9]{2}))?)?\"\n        r\"|([0-9]{2})(?:([0-9]{2})(?:([0-9]{2})(?:[.,]([0-9]+))?)?)?)\"\n"
 tests = [
@@ -5872,7 +5935,7 @@ recorded = "2026-12-05"
 id = "validity-bound-from-date-starts-at-day-end"
 label = "a valid_from date starts at the end of its day"
 target = "recall/frontmatter.py"
-symbol = "parse_bound"
+symbol = "_parse_bound"
 find = "time.max if end_of_day else time.min"
 replace = "time.max"
 tests = [
@@ -5892,7 +5955,7 @@ recorded = "2026-12-05"
 id = "validity-bound-lower-case-z-unread"
 label = "a lower case z offset is refused"
 target = "recall/frontmatter.py"
-symbol = "parse_bound"
+symbol = "_parse_bound"
 find = "clock + r\"(Z|z|"
 replace = "clock + r\"(Z|"
 tests = [
@@ -5904,7 +5967,7 @@ recorded = "2026-12-05"
 id = "validity-bound-milliseconds-only"
 label = "a fraction is read only to the millisecond"
 target = "recall/frontmatter.py"
-symbol = "parse_bound"
+symbol = "_parse_bound"
 find = "    micros = int(digits[:6].ljust(6, \"0\"))"
 replace = "    micros = int(digits[:3].ljust(3, \"0\")) * 1000"
 tests = [
@@ -5917,7 +5980,7 @@ recorded = "2026-12-05"
 id = "validity-bound-offset-fraction-read"
 label = "a fraction on the offset is read"
 target = "recall/frontmatter.py"
-symbol = "parse_bound"
+symbol = "_parse_bound"
 find = "[+-][0-9]{2}(?::[0-9]{2}(?::[0-9]{2})?|"
 replace = "[+-][0-9]{2}(?::[0-9]{2}(?::[0-9]{2}(?:[.,][0-9]+)?)?|"
 tests = [
@@ -5929,7 +5992,7 @@ recorded = "2026-12-05"
 id = "validity-bound-offset-hour-24"
 label = "an offset of 24 hours is read"
 target = "recall/frontmatter.py"
-symbol = "parse_bound"
+symbol = "_parse_bound"
 find = "        if shift_hours > 23 or shift_minutes"
 replace = "        if shift_hours > 24 or shift_minutes"
 tests = [
@@ -5941,7 +6004,7 @@ recorded = "2026-12-05"
 id = "validity-bound-offset-hour-only-unread"
 label = "an offset of hours alone such as +01 is refused"
 target = "recall/frontmatter.py"
-symbol = "parse_bound"
+symbol = "_parse_bound"
 find = "(?::[0-9]{2}(?::[0-9]{2})?|[0-9]{2}(?:[0-9]{2})?)?)\", rest[1:])"
 replace = "(?::[0-9]{2}(?::[0-9]{2})?|[0-9]{2}(?:[0-9]{2})?))\", rest[1:])"
 tests = [
@@ -5953,7 +6016,7 @@ recorded = "2026-12-05"
 id = "validity-bound-offset-on-a-date-read"
 label = "an offset after a date alone is read"
 target = "recall/frontmatter.py"
-symbol = "parse_bound"
+symbol = "_parse_bound"
 find = "    if not rest:\n"
 replace = "    if not rest or rest[0] in \"+-Zz\":\n"
 tests = [
@@ -5966,7 +6029,7 @@ recorded = "2026-12-05"
 id = "validity-bound-offset-seconds-unread"
 label = "an offset with seconds is refused"
 target = "recall/frontmatter.py"
-symbol = "parse_bound"
+symbol = "_parse_bound"
 find = "(?::[0-9]{2}(?::[0-9]{2})?|[0-9]{2}(?:[0-9]{2})?)?)\", rest[1:])"
 replace = "(?::[0-9]{2}|[0-9]{2})?)\", rest[1:])"
 tests = [
@@ -5979,7 +6042,7 @@ recorded = "2026-12-05"
 id = "validity-bound-offset-sign-ignored"
 label = "a negative offset is read as positive"
 target = "recall/frontmatter.py"
-symbol = "parse_bound"
+symbol = "_parse_bound"
 find = "            shift = -shift"
 replace = "            shift = shift"
 tests = [
@@ -5994,7 +6057,7 @@ recorded = "2026-12-05"
 id = "validity-bound-one-digit-hour"
 label = "a one digit hour is read"
 target = "recall/frontmatter.py"
-symbol = "parse_bound"
+symbol = "_parse_bound"
 find = "        r\"(?:([0-9]{2})(?::"
 replace = "        r\"(?:([0-9]{1,2})(?::"
 tests = [
@@ -6006,7 +6069,7 @@ recorded = "2026-12-05"
 id = "validity-bound-one-digit-offset-hour"
 label = "a one digit offset hour is read"
 target = "recall/frontmatter.py"
-symbol = "parse_bound"
+symbol = "_parse_bound"
 find = "|[+-][0-9]{2}(?::"
 replace = "|[+-][0-9]{1,2}(?::"
 tests = [
@@ -6018,7 +6081,7 @@ recorded = "2026-12-05"
 id = "validity-bound-past-end-of-day-read"
 label = "a time past 24:00 is read"
 target = "recall/frontmatter.py"
-symbol = "parse_bound"
+symbol = "_parse_bound"
 find = "(hours == 24 and (minutes or seconds or digits.strip(\"0\")))"
 replace = "(hours == 24 and False)"
 tests = [
@@ -6032,7 +6095,7 @@ recorded = "2026-12-05"
 id = "validity-bound-seconds-required"
 label = "a time without its seconds is refused"
 target = "recall/frontmatter.py"
-symbol = "parse_bound"
+symbol = "_parse_bound"
 find = "        r\"(?:([0-9]{2})(?::([0-9]{2})(?::([0-9]{2})(?:[.,]([0-9]+))?)?)?\"\n        r\"|([0-9]{2})(?:([0-9]{2})(?:([0-9]{2})(?:[.,]([0-9]+))?)?)?)\"\n"
 replace = "        r\"(?:([0-9]{2})(?::([0-9]{2})(?::([0-9]{2})(?:[.,]([0-9]+))?))\"\n        r\"|([0-9]{2})(?:([0-9]{2})(?:([0-9]{2})(?:[.,]([0-9]+))?)))\"\n"
 tests = [
@@ -6047,7 +6110,7 @@ recorded = "2026-12-05"
 id = "validity-bound-separator-upper-t-only"
 label = "a lower case t or a space between date and time is refused"
 target = "recall/frontmatter.py"
-symbol = "parse_bound"
+symbol = "_parse_bound"
 find = "    if rest[0] not in \"Tt \":"
 replace = "    if rest[0] not in \"T\":"
 tests = [
@@ -6060,7 +6123,7 @@ recorded = "2026-12-05"
 id = "validity-bound-separator-widened"
 label = "a slash or an underscore between date and time is read"
 target = "recall/frontmatter.py"
-symbol = "parse_bound"
+symbol = "_parse_bound"
 find = "    if rest[0] not in \"Tt \":"
 replace = "    if rest[0] not in \"Tt /_\":"
 tests = [
@@ -6073,7 +6136,7 @@ recorded = "2026-12-05"
 id = "validity-bound-sixty-read"
 label = "a minute or second of 60 is read"
 target = "recall/frontmatter.py"
-symbol = "parse_bound"
+symbol = "_parse_bound"
 find = "minutes > 59 or seconds > 59 or (hours"
 replace = "minutes > 60 or seconds > 60 or (hours"
 tests = [
@@ -6086,7 +6149,7 @@ recorded = "2026-12-05"
 id = "validity-bound-space-before-offset"
 label = "a space before the offset is read"
 target = "recall/frontmatter.py"
-symbol = "parse_bound"
+symbol = "_parse_bound"
 find = "clock + r\"(Z|z|"
 replace = "clock + r\" ?(Z|z|"
 tests = [
@@ -6098,7 +6161,7 @@ recorded = "2026-12-05"
 id = "validity-bound-two-digit-year-read"
 label = "a two digit year is read"
 target = "recall/frontmatter.py"
-symbol = "parse_bound"
+symbol = "_parse_bound"
 find = "r\"([0-9]{4})-([0-9]{1,2})-([0-9]{1,2})|"
 replace = "r\"([0-9]{2,4})-([0-9]{1,2})-([0-9]{1,2})|"
 tests = [
@@ -6110,7 +6173,7 @@ recorded = "2026-12-05"
 id = "validity-bound-typographic-minus-read"
 label = "a typographic minus sign on the offset is read"
 target = "recall/frontmatter.py"
-symbol = "parse_bound"
+symbol = "_parse_bound"
 find = "|[+-][0-9]{2}(?::"
 replace = "|[+\u2212-][0-9]{2}(?::"
 tests = [
@@ -6138,7 +6201,7 @@ recorded = "2026-12-05"
 id = "validity-bound-week-mixed-form-read"
 label = "a week date mixing extended and basic forms is read"
 target = "recall/frontmatter.py"
-symbol = "parse_bound"
+symbol = "_parse_bound"
 find = "|([0-9]{4})-W([0-9]{2})-([0-9])|"
 replace = "|([0-9]{4})-W([0-9]{2})-?([0-9])|"
 tests = [
@@ -6147,12 +6210,22 @@ tests = [
 recorded = "2026-12-05"
 
 [[proof]]
+id = "validity-clock-ceiling-becomes-unknown"
+label = "a window beyond the last UTC tick is treated as unknown"
+target = "recall/frontmatter.py"
+symbol = "parse_validity_window"
+find = "        raise NoRepresentableValidityInstant(_LAST_VALIDITY_TICK, _LAST_VALIDITY_TICK - _VALIDITY_TICK)"
+replace = "        raise ValueError(\"outside the supported UTC range\")"
+tests = ["tests/test_validity_instants.py::test_a_supersession_past_the_last_utc_tick_never_hides_the_predecessor[closed]", "tests/test_validity_instants.py::test_a_supersession_past_the_last_utc_tick_never_hides_the_predecessor[open]"]
+recorded = "2026-12-05"
+
+[[proof]]
 id = "validity-empty-window-read"
 label = "a window whose valid_until is before its valid_from is read"
 target = "recall/frontmatter.py"
-symbol = "validity_bounds"
-find = "    if start is not None and end is not None and start > end:\n"
-replace = "    if False:\n"
+symbol = "parse_validity_window"
+find = "        if exact_start > exact_end:\n            raise ValueError(\n                f\"empty validity window: valid_until {valid_until!s} is before \"\n                f\"valid_from {valid_from!s}\"\n            )\n"
+replace = "        if exact_start > exact_end:\n            return first[0], last[0]\n"
 tests = [
     "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_section_11_1[vector-4]",
     "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_section_11_2[vector-21]",
@@ -6191,9 +6264,9 @@ recorded = "2026-12-05"
 id = "validity-instant-cut-to-its-day"
 label = "a validity date-time is cut to its written calendar day, read as UTC"
 target = "recall/frontmatter.py"
-symbol = "parse_bound"
-find = "        return datetime.combine(day, time.min, timezone.utc) + clock_time - shift\n"
-replace = "        return datetime.combine(day, time.max if end_of_day else time.min, timezone.utc)\n"
+symbol = "_parse_bound"
+find = "        return _FIRST_VALIDITY_TICK + projected, exact\n"
+replace = "        bound = datetime.combine(day, time.max if end_of_day else time.min, timezone.utc)\n        return bound, (bound - _FIRST_VALIDITY_TICK, \"\")\n"
 tests = [
     "tests/test_validity_frontmatter_2_0.py::test_a_fraction_finer_than_a_microsecond_never_widens_the_window[end-rounds-down]",
     "tests/test_validity_frontmatter_2_0.py::test_a_fraction_finer_than_a_microsecond_never_widens_the_window[start-rounds-up]",
@@ -6243,9 +6316,9 @@ recorded = "2026-12-05"
 id = "validity-instant-cut-to-its-utc-day"
 label = "a date-time is cut to the UTC day of its instant"
 target = "recall/frontmatter.py"
-symbol = "parse_bound"
-find = "        return datetime.combine(day, time.min, timezone.utc) + clock_time - shift\n"
-replace = "        return datetime.combine((datetime.combine(day, time.min, timezone.utc) + clock_time - shift).date(), time.min, timezone.utc)\n"
+symbol = "_parse_bound"
+find = "        return _FIRST_VALIDITY_TICK + projected, exact\n"
+replace = "        bound = (_FIRST_VALIDITY_TICK + projected).replace(hour=0, minute=0, second=0, microsecond=0)\n        return bound, (bound - _FIRST_VALIDITY_TICK, \"\")\n"
 tests = [
     "tests/test_validity_frontmatter_2_0.py::test_a_fraction_finer_than_a_microsecond_never_widens_the_window[end-rounds-down]",
     "tests/test_validity_frontmatter_2_0.py::test_a_fraction_finer_than_a_microsecond_never_widens_the_window[start-rounds-up]",
@@ -6295,9 +6368,9 @@ recorded = "2026-12-05"
 id = "validity-instant-offset-ignored"
 label = "a validity date-time's offset is dropped and its wall clock read as UTC"
 target = "recall/frontmatter.py"
-symbol = "parse_bound"
-find = "        return datetime.combine(day, time.min, timezone.utc) + clock_time - shift\n"
-replace = "        return datetime.combine(day, time.min, timezone.utc) + clock_time\n"
+symbol = "_parse_bound"
+find = "        return _FIRST_VALIDITY_TICK + projected, exact\n"
+replace = "        return _FIRST_VALIDITY_TICK + projected + shift, (floor + shift, remainder)\n"
 tests = [
     "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B10]",
     "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B11]",
@@ -6331,9 +6404,9 @@ recorded = "2026-12-05"
 id = "validity-instant-until-runs-to-day-end"
 label = "a valid_until date-time runs to the end of its UTC day"
 target = "recall/frontmatter.py"
-symbol = "parse_bound"
-find = "        return datetime.combine(day, time.min, timezone.utc) + clock_time - shift\n"
-replace = "        return datetime.combine(day, time.max, timezone.utc) if end_of_day else datetime.combine(day, time.min, timezone.utc) + clock_time - shift\n"
+symbol = "_parse_bound"
+find = "        return _FIRST_VALIDITY_TICK + projected, exact\n"
+replace = "        if end_of_day:\n            bound = datetime.combine(day, time.max, timezone.utc)\n            return bound, (bound - _FIRST_VALIDITY_TICK, \"\")\n        return _FIRST_VALIDITY_TICK + projected, exact\n"
 tests = [
     "tests/test_validity_frontmatter_2_0.py::test_a_fraction_finer_than_a_microsecond_never_widens_the_window[end-rounds-down]",
     "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B27]",
@@ -6350,9 +6423,9 @@ recorded = "2026-12-05"
 id = "validity-naive-date-time-read-as-utc"
 label = "a validity date-time without an offset is read as UTC"
 target = "recall/frontmatter.py"
-symbol = "parse_bound"
+symbol = "_parse_bound"
 find = "            raise ValueError(f\"bad {key} date {value!r} (a date-time needs its offset, such as Z or +01:00)\")"
-replace = "            return parse_bound(f\"{text}Z\", key, end_of_day=end_of_day)"
+replace = "            return _parse_bound(f\"{text}Z\", key, end_of_day=end_of_day)"
 tests = [
     "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B32]",
     "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B33]",
@@ -6381,7 +6454,7 @@ recorded = "2026-12-05"
 id = "validity-offset-minutes-normalized"
 label = "invalid offset minute components are accepted"
 target = "recall/frontmatter.py"
-symbol = "parse_bound"
+symbol = "_parse_bound"
 find = "        if shift_hours > 23 or shift_minutes > 59 or shift_seconds > 59:"
 replace = "        if shift_hours > 23:"
 tests = [
@@ -6394,7 +6467,7 @@ recorded = "2026-12-05"
 id = "validity-scalar-guard-skipped"
 label = "validity values bypass the existing scalar guard"
 target = "recall/frontmatter.py"
-symbol = "parse_bound"
+symbol = "_parse_bound"
 find = "    if has_line_break(text):"
 replace = "    if False:"
 tests = ["tests/test_validity_instants.py::test_validity_uses_the_memo_scalar_guard"]
@@ -6414,12 +6487,22 @@ tests = [
 recorded = "2026-12-05"
 
 [[proof]]
+id = "validity-utc-normalization-overflows-before-offset"
+label = "the local clock overflows before its offset is applied"
+target = "recall/frontmatter.py"
+symbol = "_parse_bound"
+find = "        return _FIRST_VALIDITY_TICK + projected, exact\n"
+replace = "        local = datetime.combine(day, time.min, timezone.utc) + clock_time\n        if not end_of_day and remainder:\n            local += _VALIDITY_TICK\n        return local - shift, exact\n"
+tests = ["tests/test_validity_frontmatter_2_0.py::test_a_local_clock_rollover_can_normalize_inside_the_utc_range[24h-start]", "tests/test_validity_frontmatter_2_0.py::test_a_local_clock_rollover_can_normalize_inside_the_utc_range[24h-end]", "tests/test_validity_frontmatter_2_0.py::test_a_local_clock_rollover_can_normalize_inside_the_utc_range[rounded-start]"]
+recorded = "2026-12-05"
+
+[[proof]]
 id = "validity-utc-overflow-escapes-refusal"
 label = "UTC conversion overflow escapes the validity refusal path"
 target = "recall/frontmatter.py"
-symbol = "parse_bound"
-find = "    except OverflowError as exc:\n        raise ValueError(f\"bad {key} date {value!r} (outside the supported UTC range)\") from exc"
-replace = "    except OverflowError:\n        raise"
+symbol = "_parse_bound"
+find = "        raise ValueError(f\"bad {key} date {value!r} (outside the supported UTC range)\") from exc"
+replace = "        raise"
 tests = ["tests/test_validity_instants.py::test_an_unrepresentable_utc_instant_uses_the_validity_refusal"]
 recorded = "2026-12-05"
 

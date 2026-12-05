@@ -225,7 +225,9 @@ recall search "what did I decide about caching?"
 Automatic proposals are available on a local Lite store without a source policy. When a refresh
 (the MCP server's, `recall_remember`'s or `recall lite refresh`) indexes a memo new to the store,
 RE-call first looks for an eligible older memo that states the same single-valued fact key in
-`recall_graph` frontmatter. For this match, the proposed evidence consists of bounded excerpts of
+`recall_graph` frontmatter. A fact's own start takes precedence, with the memo's `valid_from`
+as a fallback using the same validity date parser as indexing. For this match, the proposed
+evidence consists of bounded excerpts of
 the authored frontmatter that include the stated facts. Otherwise RE-call uses a stored passage
 from the new memo to rank up to eight distinct eligible older sources. It checks subject word
 overlap in that order and proposes the first match, with a verbatim line from each memo. Subject

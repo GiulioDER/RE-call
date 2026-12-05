@@ -12,7 +12,10 @@ completed request, or of an interrupted one whose memo is already in place.
   text, fact, kind, dates, supersession target and revision precondition. The memo folder journals
   its reserved memo id and request hash before publication. A retry finishes the original write
   and refreshes that memo instead of allocating another one. Reusing an id for different intent
-  returns `conflict="request_mismatch"`. Request metadata contains hashes and ids, never memo text.
+  returns `conflict="request_mismatch"`. A retry after a validity grammar upgrade can recover
+  the original receipt when the request matches and its published bytes are still on disk.
+  Publishing a memo requires dates the current reader accepts. Request metadata contains
+  hashes and ids, never memo text.
 * `expected_revision`: the lowercase SHA-256 digest of the indexed memo representation. Pass it
   together with `supersedes`. Search hits, including the compact assistant view, carry `revision`
   from the indexed source's content hash, never a fresh filesystem read beside stale search text.

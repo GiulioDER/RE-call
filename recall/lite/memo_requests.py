@@ -413,6 +413,7 @@ def write_memo(
     include_receipt: bool, has_successor: Callable[[str, str | None], bool] | None = None,
     target: tuple[Path, str] | None = None, successor_folders: Sequence[Path] = (),
     settled_by: str | None = None, settle_note: Mapping[str, Any] | None = None,
+    validity_error: str | None = None,
 ) -> dict[str, Any]:
     """Write `body` as a memo. Call while holding the store's write lane.
 
@@ -421,6 +422,7 @@ def write_memo(
     beside the memo's author, so every edge settled at write time can be listed later.
     `settle_note` is the answer's `settle` note of a settling write, journalled with its request, so a
     retry answers what the first call did rather than inferring it from `supersedes`.
+    `validity_error` blocks publication while allowing recovery of a previously published memo.
 
     Replies `{memo_id}` (legacy calls), `{memo_id, receipt}` when a receipt is asked for or a
     `request_id` or `expected_revision` is given, `{refused}` for a malformed `request_id` or
@@ -434,10 +436,13 @@ def write_memo(
     if expected_revision is not None and not _REVISION.fullmatch(expected_revision):
         return {"refused": "expected_revision must be a lowercase SHA-256 digest"}
     ledger = load_ledger(ledger_path)
-    sweep_staged(folder)
+    if validity_error is None:
+        sweep_staged(folder)
     authors = ledger["authors"]
     requests = ledger.setdefault("requests", {})
     entry = requests.get(request_id) if request_id is not None else None
+    if validity_error is not None and entry is None:
+        return {"refused": validity_error}
     bodies = [body]
     if entry is not None and target is not None and target[0].parent == folder:
         # v0.15.0 journalled a local correction with a bare frontmatter target.
@@ -487,6 +492,8 @@ def write_memo(
                 return _conflict("memo_missing", "the request's memo was removed; retry cannot recreate it")
             changed = False  # a pure replay of a completed write rewrites nothing
         elif not ours:
+            if validity_error is not None:
+                return {"refused": validity_error}
             # Never confirmed: the file under the reserved name, if any, is not provably ours, so
             # it is left alone and the reservation moves to the next free id.
             conflict = _target_conflict(

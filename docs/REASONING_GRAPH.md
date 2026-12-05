@@ -132,7 +132,9 @@ bare date in `valid_until` runs to the end of that day, so it is inclusive, whil
 instant means that instant. A `supersedes` edge takes
 `effective_at` from `effective_at`, else `effective_date`, else `valid_from`. A malformed date, or
 a `valid_until` at or before `valid_from` in an authored relation, becomes an `invalid_relation`
-diagnostic. A supersession derived from a memo allows equal bounds, as its window is inclusive.
+diagnostic. The reader checks authored order before rounding. A positive authored interval that
+contains one supported UTC instant is kept with equal UTC bounds. Memo supersession is
+inclusive and stays inactive whenever its ordered window contains no supported UTC instant.
 
 Markdown links and wikilinks are also extracted conservatively as authored `references` relations.
 They are accepted only when the target resolves to exactly one file in the generation. Missing and
@@ -159,6 +161,9 @@ generation whose graph an older builder wrote (an upgrade between `recall genera
 `recall generation validate`) rebuilds the graph in the same transaction instead of failing the
 generation. The other direction is refused: a graph a newer builder wrote is not ready for older
 code, and validating it fails, so after a rollback run `recall graph rebuild` with the older code.
+
+Validity Frontmatter 2.0 advances the graph to schema 6. In Lite, a graph built with an older
+schema reports `GRAPH_NOT_READY` until `recall graph rebuild` rebuilds the local graph.
 
 Graph expansion defaults to `auto` on public reasoning surfaces. It selects bounded `one_hop` for
 every nonempty query. The MCP `one_hop` path now follows the benchmark shaped ordering:

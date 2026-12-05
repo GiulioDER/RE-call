@@ -847,6 +847,11 @@ def set_frontmatter_scalar(raw: bytes, key: str, value: str | None) -> bytes | N
     return bom + b"".join(out)
 
 
+_FIRST_VALIDITY_TICK = datetime.min.replace(tzinfo=timezone.utc)
+_LAST_VALIDITY_TICK = datetime.max.replace(tzinfo=timezone.utc)
+_VALIDITY_TICK = timedelta(microseconds=1)
+
+
 def parse_bound(value: object, key: str, *, end_of_day: bool = False) -> datetime:
     """One validity value as a tz-aware UTC instant: the only reader of a validity date.
 
@@ -861,6 +866,16 @@ def parse_bound(value: object, key: str, *, end_of_day: bool = False) -> datetim
     reading it in UTC would guess the author's zone, and so is every value that names no real day
     or instant, or that another notation uses for something else (``2026-12-05/00:30:00Z``).
     """
+    bound, _ = _parse_bound(value, key, end_of_day=end_of_day)
+    if bound is None:
+        raise ValueError(f"bad {key} date {value!r} (outside the supported UTC range)")
+    return bound
+
+
+def _parse_bound(
+    value: object, key: str, *, end_of_day: bool,
+) -> tuple[datetime | None, tuple[timedelta, str]]:
+    """Return the projected UTC bound and its exact offset and decimal tail from year 1."""
     text = str(value)
     if has_line_break(text):
         raise ValueError(f"bad {key} date {value!r} (expected a single line)")
@@ -877,7 +892,8 @@ def parse_bound(value: object, key: str, *, end_of_day: bool = False) -> datetim
     if not rest:
         if day is None:
             raise ValueError(f"bad {key} date {value!r} (not a real calendar date)")
-        return datetime.combine(day, time.max if end_of_day else time.min, timezone.utc)
+        bound = datetime.combine(day, time.max if end_of_day else time.min, timezone.utc)
+        return bound, (bound - _FIRST_VALIDITY_TICK, "")
     if rest[0] not in "Tt ":
         raise ValueError(f"bad {key} date {value!r} (expected T, t or a space between the date and the time)")
     clock = (
@@ -907,14 +923,20 @@ def parse_bound(value: object, key: str, *, end_of_day: bool = False) -> datetim
         if offset[0] == "-":
             shift = -shift
     micros = int(digits[:6].ljust(6, "0"))
-    if not end_of_day and digits[6:].strip("0"):
-        # Section 5.4: a fraction finer than the reader's resolution rounds so the window never
-        # widens, a start up; an end keeps the truncation, which rounds it down.
-        micros += 1
     clock_time = timedelta(hours=hours, minutes=minutes, seconds=seconds, microseconds=micros)
+    midnight = datetime.combine(day, time.min, timezone.utc) - _FIRST_VALIDITY_TICK
+    floor = midnight + (clock_time - shift)
+    remainder = digits[6:].rstrip("0")
+    exact = (floor, remainder)
+    # Section 5.4 rounds inward. Keep the exact key for ordering before projection.
+    projected = floor
+    if not end_of_day and remainder:
+        projected += _VALIDITY_TICK
     try:
-        return datetime.combine(day, time.min, timezone.utc) + clock_time - shift
+        return _FIRST_VALIDITY_TICK + projected, exact
     except OverflowError as exc:
+        if remainder and floor in (-_VALIDITY_TICK, _LAST_VALIDITY_TICK - _FIRST_VALIDITY_TICK):
+            return None, exact
         raise ValueError(f"bad {key} date {value!r} (outside the supported UTC range)") from exc
 
 
@@ -933,26 +955,50 @@ def _bound_day(found: re.Match[str]) -> date | None:
         return None
 
 
-def validity_bounds(meta: dict) -> tuple[datetime | None, datetime | None]:
-    """Interpret a chunk's validity metadata as tz-aware UTC (start, end) bounds.
+class NoRepresentableValidityInstant(ValueError):
+    """The authored bounds are ordered but their interval contains no supported clock tick."""
 
-    Either bound is None when its key is absent. Raises ValueError on a malformed date, and on an
-    empty window (`valid_from` after `valid_until`), which the validity-frontmatter spec 1.0
-    (section 5.2, test vector 4) makes `invalid_metadata`: such a document can never be valid,
-    and reporting it `expired` or `not_yet_valid` gave the wrong reason (its appendix note D).
-    Compared on the bounds, so a one-day window (both keys the same date) stays valid all day.
-    """
-    start = end = None
-    if v := meta.get("valid_from"):
-        start = parse_bound(v, "valid_from")
-    if v := meta.get("valid_until"):
-        end = parse_bound(v, "valid_until", end_of_day=True)
+    def __init__(self, start: datetime, end: datetime) -> None:
+        super().__init__("validity window contains no representable UTC instant")
+        self.bounds = (start, end)
+
+
+def parse_validity_window(
+    valid_from: object, valid_until: object, *, require_duration: bool = False,
+) -> tuple[datetime | None, datetime | None]:
+    """Order authored bounds exactly, then project onto the supported UTC clock."""
+    first = (
+        _parse_bound(valid_from, "valid_from", end_of_day=False)
+        if valid_from is not None and valid_from != "" else None
+    )
+    last = (
+        _parse_bound(valid_until, "valid_until", end_of_day=True)
+        if valid_until is not None and valid_until != "" else None
+    )
+    if first is not None and last is not None:
+        exact_start = first[1]
+        exact_end = last[1]
+        if require_duration and exact_start >= exact_end:
+            raise ValueError("relation valid_until must be after valid_from")
+        if exact_start > exact_end:
+            raise ValueError(
+                f"empty validity window: valid_until {valid_until!s} is before "
+                f"valid_from {valid_from!s}"
+            )
+    start = first[0] if first is not None else None
+    end = last[0] if last is not None else None
+    if first is not None and start is None:
+        raise NoRepresentableValidityInstant(_LAST_VALIDITY_TICK, _LAST_VALIDITY_TICK - _VALIDITY_TICK)
+    if last is not None and end is None:
+        raise NoRepresentableValidityInstant(_FIRST_VALIDITY_TICK + _VALIDITY_TICK, _FIRST_VALIDITY_TICK)
     if start is not None and end is not None and start > end:
-        raise ValueError(
-            f"empty validity window: valid_until {meta.get('valid_until')!s} is before "
-            f"valid_from {meta.get('valid_from')!s}"
-        )
+        raise NoRepresentableValidityInstant(start, end)
     return start, end
+
+
+def validity_bounds(meta: dict) -> tuple[datetime | None, datetime | None]:
+    """Read the UTC bounds of a memo. An absent key leaves its side open."""
+    return parse_validity_window(meta.get("valid_from") or None, meta.get("valid_until") or None)
 
 
 def supersedes_key(value: str) -> str:

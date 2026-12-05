@@ -8,6 +8,6 @@
   would guess the author's zone. The front matter, the reasoning graph's relations and the graph
   expansion now read these values with one function, so a relation time without an offset, which
   they used to read as UTC, is refused too. `recall_remember` takes the same values, and the
-  prompt hook shows a date-time `valid_from` as the reader's calendar day. The reasoning graph's
-  schema version advances with this change, so a graph built before it keeps serving and asks
-  for `recall graph rebuild`.
+  prompt hook shows a date-time `valid_from` as the reader's calendar day. Graph schema 6 ships
+  with this change. PostgreSQL keeps serving older graphs and asks for `recall graph rebuild`
+  with a generation id. Lite requires `recall graph rebuild` to serve graph results after an upgrade.

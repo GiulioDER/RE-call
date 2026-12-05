@@ -631,6 +631,9 @@ def _authored_edges(
         ):
             authored_reference = refs_by_claim.get((superseding, reference_stem_key(target)), target)
             valid_from, valid_until = temporal_by_file.get(superseding) or (None, None)
+            empty_window = (
+                valid_from is not None and valid_until is not None and valid_from > valid_until
+            )
             edge_id = _edge_id(
                 tenant_id=tenant_id,
                 generation_id=generation_id,
@@ -656,6 +659,7 @@ def _authored_edges(
                         "authored_in_file": files_by_key.get(superseding, superseding),
                         "authored_reference": authored_reference,
                     },
+                    metadata={"empty_validity_window": True} if empty_window else {},
                     effective_at=valid_from,
                     valid_from=valid_from,
                     valid_until=valid_until,
