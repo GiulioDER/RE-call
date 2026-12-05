@@ -13,11 +13,12 @@ import hashlib
 import json
 import sqlite3
 import threading
+import weakref
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from dataclasses import replace
-from typing import Any
+from typing import Any, Protocol
 from uuid import uuid4
 
 import psycopg
@@ -94,6 +95,69 @@ def connect_tenant(dsn: str, tenant_id: str, statement_timeout_ms: int) -> psyco
     conn.execute("SELECT set_config('recall.tenant_id', %s, false)", (tenant_id,))
     conn.execute(f"SET statement_timeout = {int(statement_timeout_ms)}")
     return conn
+
+
+class _Connects(Protocol):
+    def _connect(self) -> psycopg.Connection: ...
+
+
+class TenantConnections:
+    """One idle `connect_tenant` connection, kept for the owner's next operation.
+
+    A connection per operation left each closed one's client port in TIME_WAIT for two minutes,
+    which ran Windows out of ephemeral ports under the parallel suite (WinError 10048,
+    2026-12-05). A borrowed connection is its borrower's alone: a second borrow while one is out
+    opens another. An idle one is checked before reuse, and one that a failed operation used or
+    that is not idle is closed rather than kept. A new connection comes from the owner's
+    `_connect`, read through a weak reference so the finalizer that closes the idle connection
+    does not keep the owner alive.
+    """
+
+    def __init__(self, owner: _Connects) -> None:
+        self._owner = weakref.ref(owner)
+        self._lock = threading.Lock()
+        self._idle: psycopg.Connection | None = None
+        weakref.finalize(owner, self.close)
+
+    @contextmanager
+    def borrow(self) -> Iterator[psycopg.Connection]:
+        with self._lock:
+            conn, self._idle = self._idle, None
+        if conn is not None and not _alive(conn):
+            conn.close()
+            conn = None
+        if conn is None:
+            owner = self._owner()
+            assert owner is not None, "borrow is reached only through its owner, which is alive"
+            conn = owner._connect()
+        try:
+            yield conn
+        except BaseException:
+            conn.close()
+            raise
+        if conn.closed or conn.info.transaction_status != psycopg.pq.TransactionStatus.IDLE:
+            conn.close()
+            return
+        with self._lock:
+            if self._idle is None:
+                self._idle, conn = conn, None
+        if conn is not None:
+            conn.close()
+
+    def close(self) -> None:
+        with self._lock:
+            conn, self._idle = self._idle, None
+        if conn is not None:
+            conn.close()
+
+
+def _alive(conn: psycopg.Connection) -> bool:
+    """Whether an idle connection still reaches its backend; the server may have ended it."""
+    try:
+        conn.execute("SELECT 1")
+    except psycopg.Error:
+        return False
+    return True
 
 
 def lock_fact_keys(conn: psycopg.Connection, tenant_id: str, keys: Sequence[str]) -> None:
@@ -921,6 +985,7 @@ class PostgresFactLedger:
         self.statement_timeout_ms = statement_timeout_ms
         self.materialize = materialize
         self.last_read: str | None = None
+        self._connections = TenantConnections(self)
 
     def _connect(self) -> psycopg.Connection:
         return connect_tenant(self.dsn, self.tenant_id, self.statement_timeout_ms)
@@ -975,7 +1040,7 @@ class PostgresFactLedger:
     @property
     def events(self) -> tuple[FactEvent, ...]:
         """Read the tenant's immutable event stream for recovery reconciliation."""
-        with self._connect() as conn:
+        with self._connections.borrow() as conn:
             return tuple(self._events(conn))
 
     def current(
@@ -997,7 +1062,7 @@ class PostgresFactLedger:
         if tenant_id != self.tenant_id:
             raise ValueError("ledger tenant mismatch")
         events: list[FactEvent] = []
-        with self._connect() as conn:
+        with self._connections.borrow() as conn:
             view = pg_current_view(conn, self.tenant_id, now, served)
             if view is None:
                 events = self._events(conn)
@@ -1016,7 +1081,7 @@ class PostgresFactLedger:
         """
         if tenant_id != self.tenant_id:
             raise ValueError("ledger tenant mismatch")
-        with self._connect() as conn, conn.transaction():
+        with self._connections.borrow() as conn, conn.transaction():
             conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
             return tuple(self._history(conn, fact))
 
@@ -1037,7 +1102,7 @@ class PostgresFactLedger:
     def request_event(self, *, tenant_id: str, request_id: str) -> FactEvent | None:
         if tenant_id != self.tenant_id:
             raise ValueError("ledger tenant mismatch")
-        with self._connect() as conn:
+        with self._connections.borrow() as conn:
             events = self._events(conn, request_id=request_id)
         return events[0] if events else None
 
@@ -1094,7 +1159,7 @@ class PostgresFactLedger:
             raise ValueError("ledger tenant mismatch")
         moment = _as_utc(now or datetime.now(UTC))
         event_id = assertion_event_id(self.tenant_id, fact, request_id)
-        with self._connect() as conn, conn.transaction():
+        with self._connections.borrow() as conn, conn.transaction():
             _consume_permit(
                 permit,
                 tenant_id=tenant_id,
@@ -1189,7 +1254,7 @@ class PostgresFactLedger:
         if decision_code not in RETRACTION_CODES:
             raise ValueError(f"{decision_code!r} is not a retraction code")
         moment = _as_utc(now or datetime.now(UTC))
-        with self._connect() as conn, conn.transaction():
+        with self._connections.borrow() as conn, conn.transaction():
             first = plan_retractions(self._events(conn), touched=touched, gone=gone)
             lock_fact_keys(conn, self.tenant_id, _planned_keys(first))
             written: list[FactEvent] = []
@@ -1220,7 +1285,7 @@ class PostgresFactLedger:
         if tenant_id != self.tenant_id:
             raise ValueError("ledger tenant mismatch")
         moment = _as_utc(now or datetime.now(UTC))
-        with self._connect() as conn, conn.transaction():
+        with self._connections.borrow() as conn, conn.transaction():
             first = plan_withdrawals(self._events(conn), touched=touched, gone=gone)
             lock_fact_keys(conn, self.tenant_id, _planned_keys(first))
             written: list[FactEvent] = []
@@ -1245,7 +1310,7 @@ class PostgresFactLedger:
         moment = _as_utc(now or datetime.now(UTC))
         event_type = decision_event_type(decision_code)
         event_id = decision_event_id(self.tenant_id, request_id, event_type)
-        with self._connect() as conn, conn.transaction():
+        with self._connections.borrow() as conn, conn.transaction():
             prior = self._events(conn, request_id=request_id)
             if prior:
                 return prior[0]
@@ -1273,6 +1338,7 @@ class PostgresMaterializationOutbox:
         self.tenant_id = tenant_id
         self.lease_seconds = lease_seconds
         self.statement_timeout_ms = statement_timeout_ms
+        self._connections = TenantConnections(self)
 
     def _connect(self) -> psycopg.Connection:
         return connect_tenant(self.dsn, self.tenant_id, self.statement_timeout_ms)
@@ -1280,7 +1346,7 @@ class PostgresMaterializationOutbox:
     def enqueue(self, event: FactEvent) -> None:
         if event.tenant_id != self.tenant_id:
             raise ValueError("outbox tenant mismatch")
-        with self._connect() as conn, conn.transaction():
+        with self._connections.borrow() as conn, conn.transaction():
             self._enqueue_in_transaction(conn, event)
 
     def _enqueue_in_transaction(self, conn: psycopg.Connection, event: FactEvent) -> None:
@@ -1311,7 +1377,7 @@ class PostgresMaterializationOutbox:
         if not isinstance(limit, int) or not 1 <= limit <= 1000:
             raise ValueError("limit must be between 1 and 1000")
         moment = _as_utc(now or datetime.now(UTC)).astimezone(UTC)
-        with self._connect() as conn, conn.transaction():
+        with self._connections.borrow() as conn, conn.transaction():
             where = (
                 "tenant_id = %s AND (status IN ('pending', 'failed') "
                 "OR (status = 'processing' AND lease_until IS NOT NULL AND lease_until <= %s))"
@@ -1348,7 +1414,7 @@ class PostgresMaterializationOutbox:
     def mark_applied(self, *, tenant_id: str, event_id: str, lease_token: str | None = None) -> None:
         if tenant_id != self.tenant_id:
             raise ValueError("outbox tenant mismatch")
-        with self._connect() as conn:
+        with self._connections.borrow() as conn:
             params: list[Any] = [event_id, self.tenant_id]
             lease_clause = ""
             if lease_token is not None:
@@ -1365,7 +1431,7 @@ class PostgresMaterializationOutbox:
     def mark_failed(self, *, tenant_id: str, event_id: str, error: str, lease_token: str | None = None) -> None:
         if tenant_id != self.tenant_id:
             raise ValueError("outbox tenant mismatch")
-        with self._connect() as conn:
+        with self._connections.borrow() as conn:
             params: list[Any] = [error[:2000], event_id, self.tenant_id]
             lease_clause = ""
             if lease_token is not None:
@@ -1380,7 +1446,7 @@ class PostgresMaterializationOutbox:
                 raise ValueError("outbox lease lost")
 
     def status(self, event_id: str) -> str | None:
-        with self._connect() as conn:
+        with self._connections.borrow() as conn:
             row = conn.execute(
                 f"SELECT status FROM {self.TABLE} WHERE event_id = %s AND tenant_id = %s",
                 (event_id, self.tenant_id),

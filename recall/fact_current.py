@@ -46,6 +46,7 @@ from recall.fact_ledger import (
     CREATED_AT_COLUMN,
     FACT_LEDGER_TABLE,
     LEDGER_COLUMNS,
+    TenantConnections,
     _event_from_row,
     connect_tenant,
     decode_ledger_row,
@@ -1006,6 +1007,7 @@ class PostgresCurrentFacts:
         self.dsn = dsn
         self.tenant_id = tenant_id
         self.statement_timeout_ms = statement_timeout_ms
+        self._connections = TenantConnections(self)
 
     def _connect(self) -> psycopg.Connection:
         return connect_tenant(self.dsn, self.tenant_id, self.statement_timeout_ms)
@@ -1013,23 +1015,23 @@ class PostgresCurrentFacts:
     def materialize(self, event: FactEvent) -> None:
         if event.tenant_id != self.tenant_id:
             raise ValueError("materializer tenant mismatch")
-        with self._connect() as conn, conn.transaction():
+        with self._connections.borrow() as conn, conn.transaction():
             materialize_events(PostgresTables(conn, self.tenant_id), (event.event_id,))
 
     def unfiled_events(self) -> tuple[FactEvent, ...]:
         """The tenant's ledger events the tables lack, for `MaterializationRecovery.reconcile`."""
-        with self._connect() as conn:
+        with self._connections.borrow() as conn:
             tables = PostgresTables(conn, self.tenant_id)
             return tuple(tables.events(tables.unfiled()))
 
     def reconcile(self, *, limit: int | None = None) -> int:
         """Materialize missing events, at most `limit`, in one transaction; return how many."""
-        with self._connect() as conn, conn.transaction():
+        with self._connections.borrow() as conn, conn.transaction():
             return reconcile_tables(PostgresTables(conn, self.tenant_id), limit=limit)
 
     def rebuild(self) -> CurrentFactsStatus:
         """Replace the tenant's rows with ones derived from its ledger, in one transaction."""
-        with self._connect() as conn:
+        with self._connections.borrow() as conn:
             with conn.transaction():
                 rebuild_tables(PostgresTables(conn, self.tenant_id))
             return self._status(conn)
@@ -1043,7 +1045,7 @@ class PostgresCurrentFacts:
         `rebuild_tables`. `purge_in` and `rebuild_in` take a caller's connection; nothing in the
         erasure path calls them.
         """
-        with self._connect() as conn, conn.transaction():
+        with self._connections.borrow() as conn, conn.transaction():
             self.purge_in(conn)
 
     def purge_in(self, conn: psycopg.Connection) -> None:
@@ -1055,12 +1057,12 @@ class PostgresCurrentFacts:
         rebuild_tables(PostgresTables(conn, self.tenant_id))
 
     def status(self) -> CurrentFactsStatus:
-        with self._connect() as conn:
+        with self._connections.borrow() as conn:
             return self._status(conn)
 
     def verify(self) -> Verification:
         """`verify_tables` in one REPEATABLE READ snapshot."""
-        with self._connect() as conn, conn.transaction():
+        with self._connections.borrow() as conn, conn.transaction():
             conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
             return verify_tables(PostgresTables(conn, self.tenant_id))
 
