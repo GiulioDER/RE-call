@@ -288,9 +288,14 @@ Claude settings is approved.
   instead: `SubagentStart` runs `recall_hooks.codex`, which recovers the auditor type (for an
   agent type of `default`, from the child transcript's parent link), sends the shared
   `pre-agent` path an empty prompt, so the scope is the changed files, and returns the block as
-  `additionalContext`. The holdout-arm check above applies here too, and is the only check that
+  `additionalContext`. The holdout-arm check applies here too, and is the only check that
   can see a holdout run, since the prompt is empty. (Corrected 2026-11-04: this said Codex was
-  out of scope.)
+  out of scope.) Codex starts every auditor in the main checkout, so the check reads the open
+  CCA run in every worktree. The run whose `check-dispatch` receipt names the launching Codex
+  thread (SubagentStart's `session_id`) decides alone; only without such a receipt do the open
+  runs vote, and a vote that disagrees fails open. (Added 2026-12-05: before, the runs always
+  voted, so a run abandoned before L1 withheld briefs from other runs, and a holdout run that
+  overlapped a brief run had its auditors briefed.)
 - **Measurement:** ships unmeasured, as context; no benefit is claimed until a pre-registered
   comparison supports one.
 

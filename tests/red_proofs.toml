@@ -270,6 +270,29 @@ tests = ["tests/test_lite_forget_recalibrates.py::test_a_keyed_forget_of_an_assi
 recorded = "2026-12-04"
 
 [[proof]]
+id = "auditor-brief-launching-run-decides"
+label = "the holdout check ignores the run whose dispatch receipt names this launch's thread and votes instead"
+target = "recall_hooks/auditor_brief.py"
+symbol = "cca_holdout_run"
+find = "        if launched is not None:\n"
+replace = "        if False:\n"
+tests = [
+    "tests/test_auditor_brief_hook.py::test_the_launching_holdout_run_withholds_beside_an_open_brief_run",
+    "tests/test_auditor_brief_hook.py::test_a_stale_holdout_run_does_not_vote_against_the_launching_run",
+]
+recorded = "2026-12-05"
+
+[[proof]]
+id = "auditor-brief-session-must-match"
+label = "any dispatch receipt decides the arm, whichever Codex thread it names"
+target = "recall_hooks/auditor_brief.py"
+symbol = "_session_dispatch"
+find = ' and receipt.get("session") == session:'
+replace = ":"
+tests = ["tests/test_auditor_brief_hook.py::test_a_receipt_from_another_thread_does_not_decide"]
+recorded = "2026-12-05"
+
+[[proof]]
 id = "authorised-tenant-is-replaced-by-the-process-default"
 label = "authorised tenant is replaced by the process default"
 target = "recall_mcp/server.py"

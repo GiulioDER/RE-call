@@ -1119,14 +1119,38 @@ def _may_launch_l1(state: dict[str, Any]) -> bool:
     return not (isinstance(layers, dict) and "L1" in layers)
 
 
-def cca_holdout_run(cwd: str, *, deadline: float) -> str | None:
+def _session_dispatch(root: Path, run_id: str, session: str) -> str | None:
+    """The latest `checked_utc` among run `run_id`'s dispatch receipts at `root` that name
+    `session`, or None. cca-audit's `pipeline check-dispatch` records the Codex thread that ran it
+    as `session` (`CODEX_THREAD_ID`), and Codex hands the same thread to SubagentStart as
+    `session_id`. Raises OSError when the run directory cannot be listed."""
+    run = (*CCA_RUNS, run_id)
+    found = _unlinked_lstat(root, list(run))
+    if not session or found is None or not stat.S_ISDIR(found.st_mode):
+        return None
+    latest: str | None = None
+    for name in sorted(os.listdir(root.joinpath(*run))):
+        if not (name.startswith("dispatch-") and name.endswith(".json")):
+            continue
+        receipt = _read_repo_json(root, (*run, name))
+        if isinstance(receipt, dict) and receipt.get("run_id") == run_id and receipt.get("session") == session:
+            checked = str(receipt.get("checked_utc", ""))
+            latest = checked if latest is None else max(latest, checked)
+    return latest
+
+
+def cca_holdout_run(cwd: str, *, deadline: float, session: str = "") -> str | None:
     """The id of the CCA run open for `cwd` when its `memory-arm.json` names the `holdout` arm,
     else None. Never raises.
 
     CCA withholds its prior-bugs brief from about one DIFF run in three to measure what memory
     adds; briefing that run's auditors here would hand them the records CCA withheld. A run is open
     at a candidate root (`_cca_roots`) when its state names a valid run id and that run's arm file
-    names the same run id. Only a run that can be launching L1 auditors votes (`_may_launch_l1`):
+    names the same run id. A run whose dispatch receipts name this launch's `session`
+    (`_session_dispatch`) launched it, so when one does, the run with the latest such receipt
+    decides alone: its id when it is in the holdout arm and can still be launching L1, else None.
+    Without one (Claude, or a CCA that records no session) the open runs vote. Only a run that can
+    be launching L1 auditors votes (`_may_launch_l1`):
     a HUNT run or one past L1 is open in some worktree for hours and must not outvote the run
     actually dispatching. When every voting run is in the holdout arm, the answer is their ids;
     when voting runs disagree, the arm is ambiguous, which is logged and answers None. Everything
@@ -1135,6 +1159,7 @@ def cca_holdout_run(cwd: str, *, deadline: float) -> str | None:
     """
     try:
         arms: dict[str, str] = {}
+        launched: tuple[str, str, str, bool] | None = None  # checked_utc, run id, arm, before L1
         for root in _cca_roots(cwd, deadline):
             if time.monotonic() > deadline:
                 _log(f"cwd {cwd}: the CCA holdout check reached its deadline before reading every worktree")
@@ -1143,11 +1168,17 @@ def cca_holdout_run(cwd: str, *, deadline: float) -> str | None:
             run_id = state.get("run_id") if isinstance(state, dict) else None
             if not isinstance(run_id, str) or not _CCA_RUN_ID_RE.fullmatch(run_id) or run_id in (".", ".."):
                 continue
-            if not _may_launch_l1(state):
-                continue
             arm = _read_repo_json(root, (*CCA_RUNS, run_id, CCA_ARM_FILE))
-            if isinstance(arm, dict) and arm.get("run_id") == run_id:
+            if not (isinstance(arm, dict) and arm.get("run_id") == run_id):
+                continue
+            checked = _session_dispatch(root, run_id, session)
+            if checked is not None and (launched is None or checked > launched[0]):
+                launched = (checked, run_id, str(arm.get("arm")), _may_launch_l1(state))
+            if _may_launch_l1(state):
                 arms[run_id] = str(arm.get("arm"))
+        if launched is not None:
+            _, run_id, arm_name, before_l1 = launched
+            return run_id if arm_name == CCA_HOLDOUT_ARM and before_l1 else None
         if not arms:
             return None
         if len(set(arms.values())) > 1:
@@ -1200,7 +1231,8 @@ def pre_agent(payload: dict[str, Any]) -> int:
         deadline = started + budget - INNER_MARGIN
         # Beside the block rather than before it, so its git call costs the launch no extra time.
         holdout: _Background[str | None] = _Background(
-            lambda: cca_holdout_run(cwd, deadline=deadline), "recall-auditor-brief-holdout"
+            lambda: cca_holdout_run(cwd, deadline=deadline, session=str(payload.get("session_id") or "")),
+            "recall-auditor-brief-holdout",
         )
         # The inner bounds fire first, so a slow stage is logged by name; the wait below is the
         # backstop for a stage nothing inside bounds.
