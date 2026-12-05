@@ -1325,6 +1325,7 @@ tests = [
     "tests/test_validity_instants.py::test_validity_frontmatter_1_1_vectors[vector-19]",
 ]
 recorded = "2026-12-05"
+
 [[proof]]
 id = "validity-instant-offset-ignored"
 label = "a validity date-time's offset is dropped and its wall clock read as UTC"
@@ -1346,6 +1347,7 @@ tests = [
     "tests/test_validity_instants.py::test_validity_frontmatter_1_1_vectors[vector-21]",
 ]
 recorded = "2026-12-05"
+
 [[proof]]
 id = "validity-instant-until-runs-to-day-end"
 label = "a valid_until date-time runs to the end of its UTC day"
@@ -1360,6 +1362,7 @@ tests = [
     "tests/test_validity_instants.py::test_validity_frontmatter_1_1_vectors[vector-18]",
 ]
 recorded = "2026-12-05"
+
 [[proof]]
 id = "validity-naive-date-time-read-as-utc"
 label = "a validity date-time without an offset is read as UTC"
@@ -1373,6 +1376,7 @@ tests = [
     "tests/test_validity_instants.py::test_validity_frontmatter_1_1_vectors[vector-16]",
 ]
 recorded = "2026-12-05"
+
 # recall/semantic_graph/_model.py
 
 [[proof]]
@@ -1610,5 +1614,51 @@ replace = "            if window is None or claimant in windows:"
 tests = [
     "tests/test_supersession_window_rule.py::test_mixed_successor_windows_lite[equivalent-from]",
     "tests/test_supersession_window_rule.py::test_mixed_successor_windows_lite[equivalent-until]",
+    "tests/test_reasoning_graph.py::test_supersession_fallback_preserves_mixed_windows[equivalent-from]",
+    "tests/test_reasoning_graph.py::test_supersession_fallback_preserves_mixed_windows[equivalent-until]",
+]
+recorded = "2026-12-05"
+
+# recall/frontmatter.py
+
+[[proof]]
+id = "validity-bare-from-ends-its-day"
+label = "a bare valid_from date starts at the end of its day instead of its midnight"
+target = "recall/frontmatter.py"
+symbol = "parse_bound"
+find = "time.max if end_of_day else time.min"
+replace = "time.max"
+tests = [
+    "tests/test_reasoning_hunt_cca.py::test_num001_a_bare_valid_from_starts_at_midnight",
+]
+recorded = "2026-12-05"
+
+# recall/dashboard/corpus.py
+
+[[proof]]
+id = "dashboard-raw-validity-date-to-page"
+label = "the corpus graph sends a validity value to the page as written, not as its UTC day"
+target = "recall/dashboard/corpus.py"
+symbol = "_iso_day"
+find = "    return start.date().isoformat() if start else value"
+replace = "    return value"
+tests = [
+    "tests/test_dashboard_cca_hunt2.py::test_dat003_corpus_nodes_carry_iso_validity_dates",
+    "tests/test_dashboard_owner_items.py::test_the_corpus_graph_sends_dates_the_page_can_compare",
+]
+recorded = "2026-12-05"
+
+# recall/rewrite.py
+
+[[proof]]
+id = "rewrite-validity-value-unchecked"
+label = "the rewrite writer routes a validity value without asking the reader"
+target = "recall/rewrite.py"
+symbol = "route_relation"
+find = "            validity_bounds({key: value})"
+replace = "            validity_bounds({})"
+tests = [
+    "tests/test_rewrite_routing_contract.py::test_the_writer_accepts_exactly_what_the_reader_accepts[2026-7-4]",
+    "tests/test_rewrite_routing_contract.py::test_the_writer_accepts_exactly_what_the_reader_accepts[2026-07-04T09:00:00]",
 ]
 recorded = "2026-12-05"

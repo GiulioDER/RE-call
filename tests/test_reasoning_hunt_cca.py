@@ -575,14 +575,15 @@ def test_stakes001_graph_expansion_cannot_relabel_an_unpinned_request() -> None:
     assert response.diagnostics.graph_readiness == "GRAPH_PROVIDER_ERROR"
 
 
-def test_num001_unpadded_valid_from_starts_at_midnight() -> None:
+def test_num001_a_bare_valid_from_starts_at_midnight() -> None:
     """NUM-001 (P2): an unpadded date moved `valid_from` to the end of its day.
 
     The `strptime` fallback in `_parse_temporal_value` set `end_of_day = True` for every field.
-    Red on the pre-fix tree: `2026-1-5` parsed to 23:59:59.999999.
+    Validity Frontmatter 1.1 refuses an unpadded date, so the day is pinned on a padded one:
+    red_proofs.toml#validity-bare-from-ends-its-day.
     """
-    assert _parse_temporal_value("2026-1-5", "valid_from") == datetime(2026, 1, 5, tzinfo=UTC)
-    assert _parse_temporal_value("2026-1-5", "valid_until", end_of_day=True) == datetime(
+    assert _parse_temporal_value("2026-01-05", "valid_from") == datetime(2026, 1, 5, tzinfo=UTC)
+    assert _parse_temporal_value("2026-01-05", "valid_until", end_of_day=True) == datetime(
         2026, 1, 5, 23, 59, 59, 999999, tzinfo=UTC
     )
 

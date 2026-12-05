@@ -191,9 +191,7 @@ def route_relation(relation: str, subject_id: str, object_id: str) -> Routed:
         # Validated by calling `validity_bounds`, the READER's own function, rather than a
         # private copy of the format. The property is "never write what the reader cannot
         # parse", and the only way to guarantee it is to ask the reader. A second parser here
-        # could drift, and would also make this writer stricter for free: `2026-7-4` is
-        # unpadded but `validity_bounds` accepts it, so refusing it would reject a value a
-        # human is allowed to have authored by hand.
+        # could drift from it in either direction.
         try:
             validity_bounds({key: value})
         except ValueError as exc:
