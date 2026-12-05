@@ -167,8 +167,9 @@ truncation. Absence from the list can also mean a stage outside the recorder rem
 
 The mode is `image` for the original's reference with its text, `caption` for an image
 memory's text alone, or `text` for another row. MCP search can report a withheld original
-as `media_budget`, `media_denied`, `media_invalid` or `media_missing` (a `file://` original
-no longer on disk). MCP evidence and the CLI listing
+as `media_budget`, `media_denied`, `media_invalid` or `media_missing`. `media_missing` is a
+`file://` original no longer on disk, unreadable, or whose path cannot be resolved;
+`media_denied` is one that resolves outside the object root. MCP evidence and the CLI listing
 serve captions directly.
 
 `rank_cut` marks a retriever's cut below k. `federation_cut` marks a candidate left out by

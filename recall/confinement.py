@@ -9,6 +9,9 @@ instead, and the ast-grep rule `containment-via-confined` refuses a hand-written
 
 - `confined(root, name)`: a NAME a caller supplies, joined under the root. Anything that names its
   own root, drive or share is refused before any filesystem call.
+- `resolved_within(root, path)`: `within`, except that a path or root that cannot be resolved
+  raises instead of returning None, for a caller that must tell "outside the root" from "cannot
+  be reached".
 - `within(root, path)`: a path already under the root by construction (a walk, a glob), or an
   absolute path a caller supplies. A drive-relative path, or a UNC share other than the root's, is
   refused before resolving, and the decision is made on the resolved target, so a symlink or
@@ -51,16 +54,25 @@ def remote_elsewhere(root: PurePath | str, path: PurePath | str) -> bool:
     )
 
 
-def within(root: Path, path: PurePath | str) -> Path | None:
-    """`path` resolved, if it lies under `root` resolved; None otherwise or when it cannot resolve."""
+def resolved_within(root: Path, path: PurePath | str) -> Path | None:
+    """`path` resolved, if it lies under `root` resolved; None when it does not.
+
+    Raises `OSError`, `RuntimeError` (a link loop before Python 3.13) or `ValueError` when either
+    cannot be resolved: that is not an answer about containment.
+    """
     if remote_elsewhere(root, path):
         return None
-    try:
-        resolved = Path(path).resolve()
-        boundary = root.resolve()
-    except (OSError, RuntimeError, ValueError):  # RuntimeError: a link loop before Python 3.13
-        return None
+    resolved = Path(path).resolve()
+    boundary = root.resolve()
     return resolved if resolved.is_relative_to(boundary) else None
+
+
+def within(root: Path, path: PurePath | str) -> Path | None:
+    """`path` resolved, if it lies under `root` resolved; None otherwise or when it cannot resolve."""
+    try:
+        return resolved_within(root, path)
+    except (OSError, RuntimeError, ValueError):
+        return None
 
 
 def confined(root: Path, name: PurePath | str) -> Path | None:

@@ -1791,7 +1791,7 @@ id = "delivery-media-probe-outside-root"
 label = "an image outside the resolved object root is delivered"
 target = "recall_mcp/retrieval.py"
 symbol = "_ImageDelivery.reference"
-find = "                path = within(root, candidate)\n"
+find = "                path = resolved_within(root, candidate)\n"
 replace = "                path = candidate.resolve()\n"
 tests = [
     "tests/test_delivery_record.py::test_unavailable_local_image_keeps_caption_and_other_hits[outside-root-media_denied]",
@@ -1807,6 +1807,18 @@ find = "                candidate = local_path_for(media.object_uri, resolve=Fal
 replace = "                candidate = local_path_for(media.object_uri)\n"
 tests = [
     "tests/test_delivery_record.py::test_image_delivery_defers_local_path_resolution_to_confinement",
+]
+recorded = "2026-12-05"
+
+[[proof]]
+id = "delivery-media-unresolvable-denied"
+label = "an image original that cannot be resolved is withheld as media_denied"
+target = "recall/confinement.py"
+symbol = "resolved_within"
+find = "    resolved = Path(path).resolve()\n    boundary = root.resolve()\n"
+replace = "    try:\n        resolved = Path(path).resolve()\n        boundary = root.resolve()\n    except (OSError, RuntimeError, ValueError):\n        return None\n"
+tests = [
+    "tests/test_delivery_record.py::test_unavailable_local_image_keeps_caption_and_other_hits[unresolvable-media_missing]",
 ]
 recorded = "2026-12-05"
 

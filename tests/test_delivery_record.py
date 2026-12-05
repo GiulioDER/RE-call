@@ -197,10 +197,12 @@ def test_an_image_whose_original_is_gone_goes_out_as_its_caption(deliveries, tmp
 
 
 @pytest.mark.parametrize(
-    ("probe", "reason"), [("unreadable", "media_missing"), ("outside-root", "media_denied")],
+    ("probe", "reason"),
+    [("unreadable", "media_missing"), ("outside-root", "media_denied"), ("unresolvable", "media_missing")],
 )
 def test_unavailable_local_image_keeps_caption_and_other_hits(deliveries, tmp_path, monkeypatch, probe, reason) -> None:
-    """Red proof: red_proofs.toml#delivery-media-probe-crashes, red_proofs.toml#delivery-media-probe-outside-root."""
+    """Red proof: red_proofs.toml#delivery-media-probe-crashes, red_proofs.toml#delivery-media-probe-outside-root,
+    red_proofs.toml#delivery-media-unresolvable-denied."""
     root = tmp_path / "objects"
     root.mkdir()
     outside = tmp_path / "separate.png"
@@ -214,8 +216,18 @@ def test_unavailable_local_image_keeps_caption_and_other_hits(deliveries, tmp_pa
             return local_path_for(uri, resolve=resolve)
         if probe == "unreadable":
             raise PermissionError("fixture original is inaccessible")
+        if probe == "unresolvable":
+            return local_path_for(uri, resolve=resolve)
         return outside
 
+    resolve_path = Path.resolve
+
+    def resolve(path, strict=False):
+        if probe == "unresolvable" and path.name == f"{'e' * 64}.png":
+            raise OSError("fixture original cannot be resolved")
+        return resolve_path(path, strict=strict)
+
+    monkeypatch.setattr(Path, "resolve", resolve)
     monkeypatch.setattr("recall_mcp.retrieval.local_path_for", decode)
     response = None
     try:
