@@ -9,12 +9,12 @@ from __future__ import annotations
 
 import re
 import time
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future
 from contextlib import contextmanager
 from datetime import datetime
 from dataclasses import dataclass, replace
 from functools import cache, partial
-from threading import BoundedSemaphore
+from threading import BoundedSemaphore, Thread
 from urllib.parse import urlsplit
 from collections.abc import Mapping
 from collections.abc import Callable, Iterator, Sequence
@@ -562,7 +562,6 @@ def _cost_surface(
 #: How long one search response waits, in all, for its originals' existence probes.
 MEDIA_PROBE_SECONDS = 1.0
 _PROBE_SLOTS = BoundedSemaphore(4)
-_PROBE_POOL = ThreadPoolExecutor(max_workers=4, thread_name_prefix="recall-media-probe")
 
 
 def _probe_original(root_uri: str, object_uri: str) -> str:
@@ -586,7 +585,7 @@ class _ImageDelivery:
     tenant this search was authorised to read, `project_media_evidence` admits it and a file://
     original is still on disk; otherwise it goes out as its text alone, and `withheld` names why
     its original did not go out. The existence probes of one response share one deadline
-    (`MEDIA_PROBE_SECONDS`) and a bounded pool, so a stalled filesystem under the object root
+    (`MEDIA_PROBE_SECONDS`) and a bounded number of workers, so a stalled filesystem under the object root
     withholds originals as `media_unchecked` instead of holding the response or piling up threads.
     """
 
@@ -642,18 +641,36 @@ class _ImageDelivery:
         if self._probe_deadline is None:
             self._probe_deadline = time.monotonic() + MEDIA_PROBE_SECONDS
         remaining = self._probe_deadline - time.monotonic()
-        if remaining <= 0 or not _PROBE_SLOTS.acquire(timeout=remaining):
+        slots = _PROBE_SLOTS
+        if remaining <= 0 or not slots.acquire(timeout=remaining):
+            return "media_unchecked"
+        if time.monotonic() >= self._probe_deadline:
+            slots.release()
+            return "media_unchecked"
+
+        future: Future[str] = Future()
+
+        def run() -> None:
+            try:
+                future.set_result(_probe_original(root_uri, object_uri))
+            except BaseException as exc:
+                future.set_exception(exc)
+            finally:
+                slots.release()
+
+        try:
+            Thread(target=run, name="recall-media-probe", daemon=True).start()
+        except RuntimeError:
+            slots.release()
+            raise
+        remaining = self._probe_deadline - time.monotonic()
+        if remaining <= 0:
             return "media_unchecked"
         try:
-            future = _PROBE_POOL.submit(_probe_original, root_uri, object_uri)
-        except BaseException:
-            _PROBE_SLOTS.release()
-            raise
-        future.add_done_callback(lambda _: _PROBE_SLOTS.release())
-        try:
-            return future.result(timeout=remaining)
+            outcome = future.result(timeout=remaining)
         except TimeoutError:
             return "media_unchecked"
+        return outcome if time.monotonic() < self._probe_deadline else "media_unchecked"
 
 
 def _search_hit_model(

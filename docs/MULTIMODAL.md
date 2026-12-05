@@ -172,8 +172,8 @@ as `media_budget`, `media_denied`, `media_invalid`, `media_missing` or `media_un
 check. `media_missing` means a `file://` original's path could not be resolved or confirmed to
 point to a regular file. The existence checks of one response share a one second deadline and
 at most four run at once in the process; `media_unchecked` is an original whose check did not
-finish within it, so a stalled filesystem under the object root cannot hold the search
-response. MCP evidence and the CLI listing serve captions directly.
+finish within it. A stalled probe holds its worker slot until the check returns. The server
+can still return the search response and exit. MCP evidence and the CLI listing serve captions directly.
 
 `rank_cut` marks a retriever's cut below k. `federation_cut` marks a candidate left out by
 the federated result limit or merge. Active federation records candidates from accepted

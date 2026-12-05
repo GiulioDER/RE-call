@@ -1775,6 +1775,18 @@ tests = [
 recorded = "2026-12-05"
 
 [[proof]]
+id = "delivery-media-probe-admission-budget"
+label = "a media probe waits with the time its slot admission already spent"
+target = "recall_mcp/retrieval.py"
+symbol = "_ImageDelivery._probe"
+find = "        remaining = self._probe_deadline - time.monotonic()\n        if remaining <= 0:\n            return \"media_unchecked\"\n        try:\n            outcome = future.result(timeout=remaining)\n"
+replace = "        try:\n            outcome = future.result(timeout=remaining)\n"
+tests = [
+    "tests/test_delivery_record.py::test_slot_admission_spends_the_same_deadline_as_the_probe",
+]
+recorded = "2026-12-05"
+
+[[proof]]
 id = "delivery-media-probe-crashes"
 label = "an inaccessible local original aborts the search"
 target = "recall_mcp/retrieval.py"
@@ -1799,12 +1811,24 @@ tests = [
 recorded = "2026-12-05"
 
 [[proof]]
+id = "delivery-media-probe-shutdown"
+label = "a stalled media probe prevents the search process from exiting"
+target = "recall_mcp/retrieval.py"
+symbol = "_ImageDelivery._probe"
+find = "            Thread(target=run, name=\"recall-media-probe\", daemon=True).start()\n"
+replace = "            Thread(target=run, name=\"recall-media-probe\", daemon=False).start()\n"
+tests = [
+    "tests/test_delivery_record.py::test_a_stalled_existence_probe_does_not_hold_process_exit",
+]
+recorded = "2026-12-05"
+
+[[proof]]
 id = "delivery-media-probe-unbounded"
 label = "a stalled existence probe holds the search response until it returns"
 target = "recall_mcp/retrieval.py"
 symbol = "_ImageDelivery._probe"
-find = "            return future.result(timeout=remaining)\n"
-replace = "            return future.result()\n"
+find = "            outcome = future.result(timeout=remaining)\n"
+replace = "            outcome = future.result()\n"
 tests = [
     "tests/test_delivery_record.py::test_a_stalled_existence_probe_withholds_originals_within_one_deadline",
 ]
