@@ -92,7 +92,7 @@ removal.
 | `recall lint` | Validate memo frontmatter and corpus shape. |
 | `recall check` | Validate one memo, optionally in strict mode. |
 | `recall calibrate` | Fit an abstention threshold from a labeled query file (legacy single-shot form). |
-| `recall calibration` | Calibration artifact lifecycle (`calibrate`, `carry-forward`, `drift`, `auto`, `list`, `show`, `export`, `import`), the reported near-miss certificate (`near-miss`), and the served versus exact maximum diagnostic (`served-gap`). |
+| `recall calibration` | Calibration artifact lifecycle (`calibrate`, `carry-forward`, `drift`, `auto`, `list`, `show`, `export`, `import`), the reported near-miss certificate (`near-miss`), and the served versus exact maximum diagnostic (`served-gap`). `query-review` samples captured cases and records human reviews. |
 | `recall provenance` | Apply structured facts through the deterministic provenance controller, inspect the current fact projection, rebuild the materialized current facts from the ledger, or erase every fact value of a tenant (`apply`, `current`, `rebuild`, `erase`). |
 | `recall backup` | Inspect, create, verify, and restore encrypted Aurora backups through the explicit `status`, `create`, `verify`, and `restore` workflows. |
 | `recall secret` | `verify`: verify that every running ECS task reports the intended nonsecret secret version identifiers. |
@@ -705,3 +705,9 @@ and `OPENROUTER_API_KEY`. It sends the query and passage text to OpenRouter.
 
 See [Memo corrections](MEMO_CORRECTIONS.md) for optional request identities, revision preconditions,
 write receipts, conflict behavior and legacy compatibility.
+
+## Query answerability review
+
+Use the tenant-scoped operator command `recall --tenant TENANT calibration query-review` to
+sample captured queries, record human labels, and stage private archived requests. See
+[the decision ledger](DECISION_LEDGER.md#reviewing-answerability) for inputs and retention.

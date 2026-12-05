@@ -52,6 +52,8 @@ _log = get_logger("decision_ledger")
 #: a reader can separate read-side decisions from the write-side lifecycle events that share it.
 SEARCH_DECISION_EVENT = "search_decision"
 SEARCH_REFUSAL_EVENT = "search_refusal"
+REVIEW_DECISION_EVENT = "search_review_decision"
+REVIEW_REFUSAL_EVENT = "search_review_refusal"
 
 #: Payload schema version, bumped when a field changes meaning. A ledger is read years after it
 #: is written, by code that no longer remembers this release; the version is what lets that
@@ -74,6 +76,7 @@ MAX_REF_CHARS_RECORDED = 512
 #: The env flag `from_env` reads, and the values it accepts. Same vocabulary as
 #: `recall._env.strict_bool` so operators learn one boolean dialect.
 LEDGER_ENV = "RECALL_DECISION_LEDGER"
+REVIEW_TENANTS_ENV = "RECALL_QUERY_REVIEW_TENANTS"
 _TRUE = frozenset({"1", "true", "yes", "on"})
 _FALSE = frozenset({"", "0", "false", "no", "off"})
 
@@ -89,19 +92,6 @@ def _warn_once(kind: str, message: str, *args: object) -> None:
         return
     _WARNED.add(kind)
     _log.warning(message, *args)
-
-
-def _terse(exc: Exception) -> str:
-    """The exception's first line, bounded — the shape safe to put in a log.
-
-    Driver error text can quote payload fragments: a jsonb parse failure's CONTEXT line carries
-    the JSON data, and a unique-violation DETAIL quotes key values. The payload holds the
-    query, which is the one string this module's own rules keep out of log lines, so the log
-    gets the error's headline and the metric gets the count — nothing an operator needs is in
-    the tail this drops.
-    """
-    lines = str(exc).splitlines() or [""]
-    return lines[0][:200]
 
 
 class _AuditStore(Protocol):
@@ -189,6 +179,56 @@ def _bounded_query(query: str) -> dict[str, Any]:
         # reader will treat the replacement characters as what the caller actually sent.
         fields["query_sanitized"] = True
     return fields
+
+
+_CREDENTIAL = re.compile(
+    r"(?i)(?:-----BEGIN [A-Z ]*PRIVATE KEY-----|"
+    r"\b(?:sk-[a-z0-9_-]{16,}|gh[pousr]_[a-z0-9_]{16,}|github_pat_[a-z0-9_]{16,}|"
+    r"xox[baprs]-[a-z0-9-]{12,}|(?:AKIA|ASIA)[a-z0-9]{16})\b|"
+    r"\beyJ[\w-]{8,}\.eyJ[\w-]{8,}\.[\w-]{12,}\b|"
+    r"\bBearer\s+[\w./+=-]{8,}|"
+    r"\b(?:passw(?:or)?d|secret|token|api[_ -]?key)\s*[:=]\s*\S|"
+    r"\b(?:my|our)\s+(?:password|secret|token|api[_ -]?key)\s+is\s+\S|"
+    r"\b[a-z][\w+.-]*://[^/\s:@]+:[^/\s@]+@)"
+)
+_PERSONAL = re.compile(
+    r"""(?ix)(?:\b[a-z][\w+.-]*://[^\s<>"']+|"""
+    r"""[\w.+%-]+@[\w.-]+\.[a-z]{2,}|"""
+    r"""\b(?:\d{1,3}\.){3}\d{1,3}\b|"""
+    r"""(?<!\w)\+?\(?\d(?:[ .()-]*\d){9,14}(?!\w)|"""
+    r"""(?:\b[a-z]:[/\\]|/(?:home|Users|opt|srv)/|/var/(?:lib|log|tmp)/)[^\s<>"']+)"""
+)
+
+
+def review_query(query: str) -> dict[str, Any]:
+    """Screen the full input before applying the existing ledger length and JSONB limits."""
+    if _CREDENTIAL.search(query):
+        return {"query": None, "query_status": "withheld"}
+    text = _PERSONAL.sub("[redacted]", query)
+    fields = _bounded_query(text)
+    if text != query:
+        status = "redacted"
+    elif fields["query_truncated"] or fields.get("query_sanitized"):
+        status = "incomplete"
+    else:
+        status = "complete" if text.strip() else "withheld"
+    return {**fields, "query": fields["query"] if text.strip() else None, "query_status": status}
+
+
+def _review_fields(result: TrustedResult) -> dict[str, Any]:
+    threshold = _score(result.score_threshold) if result.calibrated else None
+    scores = [
+        score for hit in result.hits
+        if hit.score_kind == "dense_cosine" and hit.verdict in {"ok", "low_confidence"}
+        and (score := _score(hit.cosine)) is not None
+    ]
+    score = max(scores, default=None)
+    return {
+        "score_kind": "dense_cosine" if score is not None else None,
+        "score": score,
+        "score_cutoff": threshold,
+        "score_margin": _score(score - threshold) if score is not None and threshold is not None else None,
+    }
 
 
 def decision_payload(
@@ -314,9 +354,12 @@ class DecisionLedger:
     best-effort write. Construction is free — one per call site is fine.
     """
 
-    def __init__(self, store: _AuditStore, *, actor: str = "trust-layer") -> None:
+    def __init__(
+        self, store: _AuditStore, *, actor: str = "trust-layer", query_review: bool = False,
+    ) -> None:
         self._store = store
         self._actor = actor
+        self.query_review = query_review
 
     @classmethod
     def from_env(
@@ -335,6 +378,10 @@ class DecisionLedger:
         silently missing audit rows, so it names the variable and the accepted values.
         """
         source = env if env is not None else os.environ
+        tenants = {tenant.strip() for tenant in source.get(REVIEW_TENANTS_ENV, "").split(",")}
+        tenant = getattr(store, "tenant", None)
+        if tenant and tenant in tenants and isinstance(getattr(store, "dsn", None), str):
+            return cls(store, actor=actor, query_review=True)
         raw = source.get(LEDGER_ENV, "").strip().lower()
         if raw in _FALSE:
             return None
@@ -387,15 +434,42 @@ class DecisionLedger:
                 METRICS.increment("recall_ledger_write_failures_total", event=event_type)
                 _warn_once(
                     f"write:{type(exc).__name__}",
-                    "decision ledger write failed (%s: %s) — the search still answered; "
-                    "further failures of this kind are counted in "
-                    "recall_ledger_write_failures_total without this warning",
+                    "decision ledger insert failed (%s); further failures of this kind "
+                    "are counted in recall_ledger_write_failures_total",
                     type(exc).__name__,
-                    _terse(exc),
                 )
             except Exception:  # pragma: no cover - bookkeeping must not out-enforce the witness  # BROAD-CATCH: fail-open
                 pass
             return None
+
+    def _review_payload(
+        self, payload: dict[str, Any], query: str, result: TrustedResult | None = None,
+    ) -> dict[str, Any]:
+        if not self.query_review:
+            return payload
+        for key in ("query", "query_chars", "query_truncated", "query_sanitized", "reason"):
+            payload.pop(key, None)
+        replay = payload["known_as_of"] is not None or payload.get("valid_time") is not None
+        payload.update(
+            review_version=1,
+            answerability_label="unreviewed",
+            query_origin="historical_replay" if replay else "serving_call",
+        )
+        payload.update({"query": None, "query_status": "withheld"} if replay else review_query(query))
+        for hit in payload.get("hits", []):
+            for key in ("source", "file", "superseded_by"):
+                del hit[key]
+        fields = (
+            _review_fields(result) if result is not None else
+            dict(score_kind=None, score=None, score_cutoff=None, score_margin=None)
+        )
+        payload.update(fields)
+        if result is None:
+            payload["trust_state"] = "refused"
+        else:
+            payload["decision_state"] = result.decision_state
+            payload["unknown_term_gate_fired"] = bool(result.diagnostics.unknown_terms)
+        return payload
 
     def record_decision(
         self,
@@ -407,9 +481,12 @@ class DecisionLedger:
     ) -> str | None:
         """Witness one completed decision. Returns the event id, or None if the write failed."""
         return self._append(
-            SEARCH_DECISION_EVENT,
+            REVIEW_DECISION_EVENT if self.query_review else SEARCH_DECISION_EVENT,
             lambda: (
-                decision_payload(result, k=k, valid_time=valid_time, known_as_of=known_as_of),
+                self._review_payload(
+                    decision_payload(result, k=k, valid_time=valid_time, known_as_of=known_as_of),
+                    result.query, result,
+                ),
                 result.generation_id,
             ),
         )
@@ -424,9 +501,11 @@ class DecisionLedger:
     ) -> str | None:
         """Witness one refusal (strict gate, or a dependency fault in any mode)."""
         return self._append(
-            SEARCH_REFUSAL_EVENT,
+            REVIEW_REFUSAL_EVENT if self.query_review else SEARCH_REFUSAL_EVENT,
             lambda: (
-                refusal_payload(refusal, query=query, k=k, known_as_of=known_as_of),
+                self._review_payload(
+                    refusal_payload(refusal, query=query, k=k, known_as_of=known_as_of), query,
+                ),
                 refusal.generation_id,
             ),
         )

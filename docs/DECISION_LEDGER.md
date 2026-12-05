@@ -111,6 +111,131 @@ ORDER BY created_at DESC LIMIT 20;
 The table is tenant-isolated by row-level security, so read through a connection whose
 `recall.tenant_id` GUC is set, exactly as for every other table here.
 
+
+## Reviewing answerability
+
+Set `RECALL_QUERY_REVIEW_TENANTS` to a comma-separated list of exact PostgreSQL tenant names
+on the CLI or MCP process serving those tenants. Leave it empty to disable collection. For a
+listed tenant this enables the ledger in review mode, even when RECALL_DECISION_LEDGER is off.
+Enable it only on a tenant whose operators are authorized to retain and review its queries.
+The review commands use the same tenant audit table and database role. They are operator CLI
+commands. Review captures use private event types so the existing search dashboard does not
+list them. Configure retention before enabling collection.
+
+In review mode the ledger screens the full query before bounding it. It withholds recognized
+credentials and redacts common identifiers including email addresses, URLs, IPv4 addresses,
+phone numbers and home paths. Regex screening can miss sensitive wording. The review queue
+admits complete queries only. The ledger keeps chunk IDs, verdicts and scores, and omits hit
+paths, successor names, corpus text and free-form reason prose. The trust outcome, failure code,
+calibration identity, generation, fingerprints and time remain available for provenance.
+
+Every capture starts at unreviewed. A completed retrieval still says answered or abstained,
+and a trust refusal says refused. These are observations at the trust layer. In particular,
+answered can precede later evidence packing or answer generation. The signed score margin is
+the largest finite dense cosine among visible hits with verdict ok or low_confidence, minus
+the exact certified cosine cutoff used for that call. Structural hits and other verdicts do
+not enter that calculation. The margin can disagree with the observed decision. A refusal,
+a missing applicable cutoff, or a call without an eligible dense hit has no measured margin.
+This margin is a sampling signal. It is independent of evidence judgments.
+
+### Sample and label
+
+In a private shell connected to the appropriate database:
+
+```bash
+recall --tenant example calibration query-review sample --band above --calibration CAL_ID --include-query
+recall --tenant example calibration query-review sample --band below --calibration CAL_ID --include-query
+recall --tenant example calibration query-review sample --band unmeasured
+recall --tenant example calibration query-review record --reviewer reviewer-01 --human-reviewed private-reviews.json
+recall --tenant example calibration query-review sample --reviewed --include-query
+```
+
+Each signed band orders by distance from the cutoff. The recent band also includes farther
+examples and cases without margins. Sample both sides within a single calibration and review
+cases outside the cutoff band for controls. Keep the sampling rule with any resulting evaluation.
+The next pending batch omits reviewed cases. Use limit and offset to page through reviewed output
+while the set is stable. Query text is emitted only with include-query. Keep query-bearing output
+and input files private, subject to the source tenant's retention and deletion policy.
+
+A record input is an array of up to 1,000 objects:
+
+```json
+[{
+  "event_id": "evt_example",
+  "label": "in_domain_near_miss",
+  "review_ref": "review-001",
+  "call_ref": "trace-001",
+  "corpus_ref": "snapshot-001",
+  "evidence_refs": ["scope-check-001", "chunk-001"]
+}]
+```
+
+The reviewer verifies the original request was a genuine use of RE-call, the authorized corpus
+and request scope at that time, and the evidence for the label.
+
+* **answerable** means evidence in that corpus and scope supports the requested answer. Record
+  supporting chunk or source references. An abstention can still belong to this class.
+* **in_domain_near_miss** means the question fits that corpus and scope and seeks information the
+  reviewer could not substantiate after checking relevant material. Record the related evidence
+  and the check for the missing fact.
+* **off_topic** means the question falls outside the intended domain. Record the corpus or scope
+  evidence that establishes that boundary.
+* **unreviewed** covers insufficient evidence, uncertain provenance, ambiguous wording, and
+  withdrawals of earlier labels.
+
+The references are opaque IDs pointing to private evidence kept in the same authorization scope.
+Use a new review reference when correcting a label. Repeating an identical batch is idempotent.
+Generated probes, paraphrases and automatic model judgments belong in separately identified
+evaluation data. A real user or agent call can still contain a generated probe. Check the original
+interaction before adjudicating. For paraphrase evaluation, keep each paraphrase with its original
+call ID and split by the original question so variants cannot cross training and evaluation sets.
+
+### Archive intake and expiry
+
+Use the import command on the source side with the original tenant, only for records whose
+original use, scope and retention can be established. Supply a private JSON array of row_ref,
+observed_at, query, and k, with an optional client ID. Use the original timezone-aware call
+time or its calendar date when only the date was recorded. Date-only intake preserves that
+precision and computes expiry from the earliest possible instant for the date. Use null if the
+caller omitted k. The archive reference identifies a private manifest or checksum and the row reference locates
+one record inside it. Intake applies the live redaction rules. It starts at unreviewed and carries no
+original decision or score. A later replay's outcome belongs to that replay only.
+
+```bash
+recall --tenant example calibration query-review import --archive-ref manifest-001 \
+  --genuine-calls --retention-days 30 private-calls.json
+```
+
+Expiry is measured from the original call. Set retention-days to the source policy or 30,
+whichever is shorter. Expired calls are skipped. A repeated archive reference and row reference
+cannot create a second observation. For historical decision-ledger rows with legacy raw text,
+review origin and source policy before any private archive extraction. The Ask RE-call question
+log is an owner-local UI log with its own redaction, expiry and capacity. A question and UI outcome
+alone cannot establish a specific RE-call call and its request scope.
+
+Run deletion as the database retention role, using the existing tenant-scoped operator process.
+The review commands enforce a 30-day maximum visibility window. Storage expiry also needs the
+scheduled deletion below. Run it within each approved tenant scope and shorten the live window
+where the tenant policy requires it. Purge expired observations before deleting their review
+receipts. Apply equivalent expiry to any extracted private review files.
+
+```sql
+DELETE FROM recall_audit_events
+WHERE tenant_id = current_setting('recall.tenant_id')
+  AND payload->>'review_version' = '1'
+  AND event_type IN ('search_review_decision', 'search_review_refusal', 'search_review_archive')
+  AND (created_at < now() - interval '30 days'
+       OR (event_type = 'search_review_archive' AND (payload->>'expires_at')::timestamptz <= now()));
+
+DELETE FROM recall_audit_events r
+WHERE r.tenant_id = current_setting('recall.tenant_id')
+  AND r.event_type = 'search_answerability_review'
+  AND NOT EXISTS (
+    SELECT 1 FROM recall_audit_events d
+    WHERE d.tenant_id = r.tenant_id AND d.event_id = r.payload->>'decision_id'
+  );
+```
+
 ## Limits, stated rather than implied
 
 - **Best-effort means missing rows are possible.** A dead database, a schema predating

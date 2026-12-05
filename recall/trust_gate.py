@@ -295,6 +295,7 @@ def evaluate(
                 authority=authority,
                 dependencies=dependencies,
                 invalidation=invalidation,
+                score_kind=getattr(hit, "score_kind", "dense_cosine"),
             )
         )
     promoted_files = {
@@ -337,6 +338,7 @@ def evaluate(
         pipeline_fingerprint=(generation_binding or {}).get("pipeline_fingerprint"),
         corpus_fingerprint=(generation_binding or {}).get("corpus_fingerprint"),
         query_set_digest=query_set_digest,
+        score_threshold=calibration.threshold if calibration is not None else None,
     )
     if record_metrics:
         _record_metrics(evaluated)

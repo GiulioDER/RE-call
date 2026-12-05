@@ -212,6 +212,10 @@ OPENROUTER_API_KEY=
 # rather than refusing searches. See docs/DECISION_LEDGER.md.
 # RECALL_DECISION_LEDGER=0
 
+# Exact PostgreSQL tenant names for redacted, unreviewed answerability capture.
+# Configure retention before enabling. See docs/DECISION_LEDGER.md.
+# RECALL_QUERY_REVIEW_TENANTS=
+
 # --- Retrieval reasoning (see docs/REASONING_API.md) ---
 # Bounded retrieval expansion through a cheap OpenAI-compatible model. Off unless the flag below
 # is an explicit boolean; a value outside the boolean vocabulary refuses rather than guessing.

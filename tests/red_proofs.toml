@@ -4371,6 +4371,26 @@ tests = ["tests/test_query_aware_evidence.py::test_cold_tokenizer_cache_refuses_
 recorded = "2026-12-01"
 
 [[proof]]
+id = "query-review-drops-credential-text"
+label = "a recognized credential never reaches query review"
+target = "recall/decision_ledger.py"
+symbol = "review_query"
+find = "    if _CREDENTIAL.search(query):"
+replace = "    if False and _CREDENTIAL.search(query):"
+tests = ["tests/test_decision_ledger.py::test_query_review_opt_in_records_margin_and_redacts"]
+recorded = "2026-12-05"
+
+[[proof]]
+id = "query-review-reads-human-label"
+label = "a reviewed retrieval abstention retains its independent human label"
+target = "recall/cli_commands/query_review.py"
+symbol = "_sample"
+find = "COALESCE(r.payload->>'label', 'unreviewed') AS answerability_label"
+replace = "'unreviewed' AS answerability_label"
+tests = ["tests/test_decision_query_review.py::test_query_review_cli_roundtrip"]
+recorded = "2026-12-05"
+
+[[proof]]
 id = "recorded-sources-keep-pruned-ones"
 label = "a bare name reads an earlier forget of a namesake pruned since as this erasure's evidence and withdraws its fact"
 target = "recall/fact_retraction.py"

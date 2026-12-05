@@ -477,6 +477,7 @@ class TrustedHit:
     authority: Authority = "unknown"
     dependencies: tuple[str, ...] = ()
     invalidation: InvalidationReason | None = None
+    score_kind: str | None = None
 
 
 @dataclass(frozen=True)
@@ -512,6 +513,7 @@ class TrustedResult:
     #: when it cites exactly these (`recall.evidence.build_evidence_bundle`).
     query_support_chunk_ids: tuple[str, ...] = ()
     calibration_coverage: CalibrationCoverage = field(default_factory=CalibrationCoverage)
+    score_threshold: float | None = None
 
     @property
     def answer_check(self) -> AnswerCheck:

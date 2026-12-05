@@ -8,14 +8,14 @@ design violation.
 ## Scope
 
 Packages: `recall`, `recall_mcp`, `recall_agent`, `recall_hooks`, `recall_interop`, `recall_consistency`
-Modules: 410
+Modules: 411
 Cross package edges: 520
 
 ## Highest fan in modules
 
 | Upstream modules | Module |
 |---:|---|
-| 258 | `recall.cli_commands.calibration_cmd` |
+| 260 | `recall.cli_commands.calibration_cmd` |
 | 257 | `recall_mcp.codex_server` |
 | 256 | `recall_mcp.server` |
 | 250 | `recall.cli_commands.setup_wizard` |
@@ -82,8 +82,8 @@ Cross package edges: 520
 | 19 | `recall.generation_store` |
 | 19 | `recall_mcp.provenance` |
 | 19 | `recall_mcp.settings` |
+| 18 | `recall.cli_commands.calibration_cmd` |
 | 18 | `recall_mcp.assistant` |
-| 17 | `recall.cli_commands.calibration_cmd` |
 | 17 | `recall.cli_commands.generation_cmd` |
 | 17 | `recall.compiled_graph.service` |
 | 17 | `recall.dashboard.server` |
@@ -663,7 +663,7 @@ They are observations, not automatic failures.
 | `recall.cli_commands._lite` | 3 | 179 |
 | `recall.cli_commands._shared` | 14 | 181 |
 | `recall.cli_commands.backup_cmd` | 1 | 8 |
-| `recall.cli_commands.calibration_cmd` | 17 | 258 |
+| `recall.cli_commands.calibration_cmd` | 18 | 260 |
 | `recall.cli_commands.dashboard_cmd` | 4 | 236 |
 | `recall.cli_commands.doctor_cmd` | 1 | 236 |
 | `recall.cli_commands.extract_rewrite` | 12 | 183 |
@@ -676,6 +676,7 @@ They are observations, not automatic failures.
 | `recall.cli_commands.lite_cmd` | 13 | 236 |
 | `recall.cli_commands.manifest_cmd` | 5 | 187 |
 | `recall.cli_commands.provenance_cmd` | 16 | 204 |
+| `recall.cli_commands.query_review` | 3 | 180 |
 | `recall.cli_commands.reasoning_cmd` | 11 | 208 |
 | `recall.cli_commands.records_cmd` | 11 | 183 |
 | `recall.cli_commands.repair_checks` | 2 | 3 |

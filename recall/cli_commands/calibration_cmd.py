@@ -61,6 +61,9 @@ def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
 
     p_calibration.set_defaults(_opens_db=True, func=_cmd_calibration)
     calibration_sub = p_calibration.add_subparsers(dest="calibration_cmd", required=True)
+    from recall.cli_commands.query_review import register_query_review
+
+    register_query_review(calibration_sub)
     p_cal_measure = calibration_sub.add_parser(
         "calibrate", help="measure a calibration bound to one immutable generation"
     )
