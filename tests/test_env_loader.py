@@ -1,4 +1,6 @@
 import os
+import subprocess
+import sys
 from collections.abc import Iterator
 from contextlib import contextmanager
 
@@ -29,18 +31,28 @@ def _isolated_environ() -> Iterator[None]:
         yield
 
 
-def test_a_key_loaded_here_does_not_outlive_its_test(tmp_path):
-    """A key `load_dotenv` adds is gone once the test's environment is restored.
+def test_a_key_loaded_here_does_not_outlive_its_test():
+    """Pytest teardown removes the dotenv keys. red_proofs.toml#env-loader-test-leaks-loaded-key."""
+    keys = ("RECALL_DSN", "RECALL_TAG")
+    environment = os.environ.copy()
+    for key in (*keys, "PYTEST_ADDOPTS"):
+        environment.pop(key, None)
 
-    A leaked `RECALL_DSN=""` failed `tests/test_cca_config_second_pass.py` in a later test of the
-    same process. red_proofs.toml#env-loader-test-leaks-loaded-key
-    """
-    env = tmp_path / ".env"
-    env.write_text("RECALL_ENV_LOADER_PROBE=loaded\n", encoding="utf-8")
-    with _environ_restored():
-        load_dotenv(env)
-        assert os.environ["RECALL_ENV_LOADER_PROBE"] == "loaded"
-    assert "RECALL_ENV_LOADER_PROBE" not in os.environ
+    probe = (
+        "import os, sys\n"
+        "import pytest\n"
+        "status = pytest.main(sys.argv[1:])\n"
+        "if status:\n    raise SystemExit(status)\n"
+        f"leaked = [key for key in {keys!r} if key in os.environ]\n"
+        "if leaked:\n    raise AssertionError(f'Dotenv keys leaked: {leaked}')\n"
+    )
+    producer = f"{__file__}::test_load_dotenv_reads_a_value_that_is_only_a_comment_as_empty"
+    result = subprocess.run(
+        [sys.executable, "-c", probe, "-q", "--noconftest", "-p", "no:xdist",
+         "-p", "no:randomly", "-p", "no:cacheprovider", "-o", "addopts=", producer],
+        capture_output=True, text=True, env=environment, timeout=60,
+    )
+    assert result.returncode == 0 and "1 passed" in result.stdout, result.stdout + result.stderr
 
 
 def test_load_dotenv_parses_and_does_not_override(tmp_path, monkeypatch):

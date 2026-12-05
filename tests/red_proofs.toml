@@ -1937,11 +1937,11 @@ recorded = "2026-12-01"
 
 [[proof]]
 id = "env-loader-test-leaks-loaded-key"
-label = "a key load_dotenv adds during an env loader test stays in os.environ after it"
+label = "dotenv keys survive pytest teardown when the environment fixture stops running automatically"
 target = "tests/test_env_loader.py"
-symbol = "_environ_restored"
-find = "del os.environ[key]"
-replace = "pass"
+symbol = "_isolated_environ"
+find = "@pytest.fixture(autouse=True)"
+replace = "@pytest.fixture"
 tests = ["tests/test_env_loader.py::test_a_key_loaded_here_does_not_outlive_its_test"]
 recorded = "2026-12-05"
 
