@@ -462,6 +462,29 @@ def test_the_first_prefetch_waits_for_a_starting_server(harness):
     assert time.monotonic() - started < provider_module.PREFETCH_BUDGET_S
 
 
+def test_a_prefetch_before_any_start_starts_the_server_however_long_the_host_has_been_up(harness, monkeypatch):
+    """Invariant: the restart cooldown counts from a start that happened. A prefetch that reaches a
+    provider whose first start is not yet claimed (Hermes's initialize() still on its way to it)
+    starts the server and gets memory, even on a host whose monotonic clock, which counts from boot,
+    reads less than RESTART_INTERVAL_S: a fresh CI runner.
+
+    Red proof: red_proofs.toml#hermes-restart-cooldown-counts-from-boot.
+    """
+    from re_call_hermes.config import load_settings
+    from re_call_hermes.provider import ReCallMemoryProvider
+
+    # A host up for less than the interval: every monotonic reading is below it.
+    monkeypatch.setattr(provider_module, "RESTART_INTERVAL_S", time.monotonic() + 3600)
+    harness.scenario({"recall_search": [SEARCH_OK]}, init_delay=0.5)
+    (harness.data / "config.json").write_text(json.dumps(harness.config), encoding="utf-8")
+    os.environ["FAKE_SCENARIO"] = str(harness.scenario_path)
+    os.environ["FAKE_LOG"] = str(harness.log_path)
+    provider = harness.provider = ReCallMemoryProvider()
+    # The state initialize() is in between binding its settings and claiming the first start.
+    provider._settings = load_settings(str(harness.home))
+    assert "Works at Acme" in provider.prefetch("where do I work?")
+
+
 def test_a_failed_start_is_not_waited_on(harness):
     """Invariant: when the server cannot start, prefetch returns at once instead of spending the
     cold-start wait on a start that will never finish.

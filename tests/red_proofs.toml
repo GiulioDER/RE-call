@@ -2538,6 +2538,18 @@ tests = ["integrations/hermes/tests/test_provider.py::test_a_corrupt_mirror_file
 recorded = "2026-12-02"
 
 [[proof]]
+id = "hermes-restart-cooldown-counts-from-boot"
+label = "a provider that never started reads as started at monotonic time zero"
+target = "integrations/hermes/re_call_hermes/provider.py"
+symbol = "ReCallMemoryProvider.__init__"
+find = "self._last_start: float | None = None"
+replace = "self._last_start: float | None = 0.0"
+tests = [
+    "integrations/hermes/tests/test_provider.py::test_a_prefetch_before_any_start_starts_the_server_however_long_the_host_has_been_up",
+]
+recorded = "2026-12-05"
+
+[[proof]]
 id = "http-server-is-built-without-a-token-verifier"
 label = "HTTP server is built without a token verifier"
 target = "recall_mcp/server.py"

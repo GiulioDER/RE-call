@@ -284,7 +284,7 @@ class ReCallMemoryProvider(MemoryProvider):
         self._ready = threading.Event()
         self._stop_writer = threading.Event()
         self._start_error = ""
-        self._last_start = 0.0
+        self._last_start: float | None = None
         self._client_lock = threading.Lock()
         self._starting = False
         self._start_done = threading.Event()  # set when a start ends, whether it succeeded or failed
@@ -367,7 +367,8 @@ class ReCallMemoryProvider(MemoryProvider):
                 self._client = None
                 self._ready.clear()
             now = time.monotonic()
-            should_start = not restart or now - self._last_start >= RESTART_INTERVAL_S
+            should_start = (not restart or self._last_start is None
+                            or now - self._last_start >= RESTART_INTERVAL_S)
             if not should_start and retired is None:
                 return None
             self._start_done.clear()  # before _starting, so a reader that sees a start sees it unfinished
