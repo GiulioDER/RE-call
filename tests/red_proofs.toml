@@ -1767,10 +1767,46 @@ id = "delivery-media-missing-unchecked"
 label = "an image whose original was deleted is still handed out by reference"
 target = "recall_mcp/retrieval.py"
 symbol = "_ImageDelivery.reference"
-find = "        if urlsplit(media.object_uri).scheme == \"file\" and not local_path_for(media.object_uri).is_file():\n            self.withheld[key] = \"media_missing\"\n            return None\n"
+find = "            if not present:\n                self.withheld[key] = \"media_missing\"\n                return None\n"
 replace = ""
 tests = [
     "tests/test_delivery_record.py::test_an_image_whose_original_is_gone_goes_out_as_its_caption",
+]
+recorded = "2026-12-05"
+
+[[proof]]
+id = "delivery-media-probe-crashes"
+label = "an inaccessible local original aborts the search"
+target = "recall_mcp/retrieval.py"
+symbol = "_ImageDelivery.reference"
+find = "            except (OSError, RuntimeError, ValueError):\n                present = False\n"
+replace = "            except (OSError, RuntimeError, ValueError):\n                raise\n"
+tests = [
+    "tests/test_delivery_record.py::test_unavailable_local_image_keeps_caption_and_other_hits[unreadable-media_missing]",
+]
+recorded = "2026-12-05"
+
+[[proof]]
+id = "delivery-media-probe-outside-root"
+label = "an image outside the resolved object root is delivered"
+target = "recall_mcp/retrieval.py"
+symbol = "_ImageDelivery.reference"
+find = "                path = within(root, candidate)\n"
+replace = "                path = candidate.resolve()\n"
+tests = [
+    "tests/test_delivery_record.py::test_unavailable_local_image_keeps_caption_and_other_hits[outside-root-media_denied]",
+]
+recorded = "2026-12-05"
+
+[[proof]]
+id = "delivery-media-resolves-before-confinement"
+label = "image delivery resolves the candidate before its confinement check"
+target = "recall_mcp/retrieval.py"
+symbol = "_ImageDelivery.reference"
+find = "                candidate = local_path_for(media.object_uri, resolve=False)\n"
+replace = "                candidate = local_path_for(media.object_uri)\n"
+tests = [
+    "tests/test_delivery_record.py::test_image_delivery_defers_local_path_resolution_to_confinement",
 ]
 recorded = "2026-12-05"
 
@@ -2559,6 +2595,54 @@ tests = [
 recorded = "2026-12-05"
 
 [[proof]]
+id = "image-generation-bypasses-source-redaction"
+label = "a generation reads an image requiring source redaction"
+target = "recall/generations.py"
+symbol = "GenerationManager.build"
+find = "                            if decision is not None and decision.redactions:\n                                raise GenerationError(\n                                    f\"image source {relative_source!r} requires redaction\"\n                                )\n"
+replace = ""
+tests = [
+    "tests/test_image_generation.py::test_image_requiring_redaction_is_refused_before_fetch",
+]
+recorded = "2026-12-05"
+
+[[proof]]
+id = "image-generation-calls-disabled-reader-hook"
+label = "generation calls an unset optional reader hook"
+target = "recall/generations.py"
+symbol = "GenerationManager.build"
+find = "                            fetch_image = fetch_original if callable(fetch_original) else reader.fetch\n                            payload = fetch_image(entry).data\n"
+replace = "                            fetch_image = getattr(reader, \"_fetch_original\", reader.fetch)\n                            payload = fetch_image(entry).data\n"
+tests = [
+    "tests/test_image_generation.py::test_image_build_uses_reader_protocol_when_optional_hook_is_disabled",
+]
+recorded = "2026-12-05"
+
+[[proof]]
+id = "image-generation-fetches-forgotten-source"
+label = "generation fetches a forgotten image before checking the tombstone"
+target = "recall/generations.py"
+symbol = "GenerationManager.build"
+find = "                if entry.media_type in IMAGE_MEDIA_TYPES:\n                    with self._connect() as conn, conn.transaction():\n                        self._source_lock(conn, self.tenant_id, entry.uri)\n                        if self._is_tombstoned(conn, entry.uri):\n                            tombstoned += 1\n                            continue\n                        try:\n                            if decision is not None and decision.redactions:\n                                raise GenerationError(\n                                    f\"image source {relative_source!r} requires redaction\"\n                                )\n                            fetch_image = fetch_original if callable(fetch_original) else reader.fetch\n                            payload = fetch_image(entry).data\n"
+replace = "                if entry.media_type in IMAGE_MEDIA_TYPES:\n                    fetch_image = fetch_original if callable(fetch_original) else reader.fetch\n                    payload = fetch_image(entry).data\n                    with self._connect() as conn, conn.transaction():\n                        self._source_lock(conn, self.tenant_id, entry.uri)\n                        if self._is_tombstoned(conn, entry.uri):\n                            tombstoned += 1\n                            continue\n                        try:\n                            if decision is not None and decision.redactions:\n                                raise GenerationError(\n                                    f\"image source {relative_source!r} requires redaction\"\n                                )\n"
+tests = [
+    "tests/test_image_generation.py::test_generation_skips_forgotten_image_with_missing_source",
+]
+recorded = "2026-12-05"
+
+[[proof]]
+id = "image-generation-ignores-caller-config"
+label = "image generation uses the process object root instead of the caller's root"
+target = "recall/images.py"
+symbol = "generation_image"
+find = "    if not config.enabled or not config.object_root:\n"
+replace = "    config = MultimodalTenantConfig.from_env()\n    if not config.enabled or not config.object_root:\n"
+tests = [
+    "tests/test_image_generation.py::test_image_build_honors_caller_object_root",
+]
+recorded = "2026-12-05"
+
+[[proof]]
 id = "image-generation-ignores-switch"
 label = "an image object is built with multimodal disabled"
 target = "recall/images.py"
@@ -2584,6 +2668,18 @@ tests = [
 recorded = "2026-12-05"
 
 [[proof]]
+id = "image-generation-omits-source-identity"
+label = "generated image rows lack the identity needed for scoped retrieval"
+target = "recall/generations.py"
+symbol = "GenerationManager.build"
+find = "                        image_row.metadata.update(\n                            file=relative_source,\n                            ord=0,\n                            content_hash=entry.sha256,\n                            object_version_id=entry.version_id,\n                        )\n                        if security_policy_digest is not None:\n                            image_row.metadata[\"security_policy_digest\"] = security_policy_digest\n"
+replace = "                        image_row.metadata[\"ord\"] = 0\n"
+tests = [
+    "tests/test_image_generation.py::test_policy_and_folder_scope_recognize_generated_image",
+]
+recorded = "2026-12-05"
+
+[[proof]]
 id = "image-ingest-accepts-duplicate-sources"
 label = "a batch can submit the same stored source more than once"
 target = "recall/images.py"
@@ -2595,6 +2691,18 @@ tests = [
 ]
 expect = "did-not-raise"
 recorded = "2026-12-04"
+
+[[proof]]
+id = "image-ingest-adds-generation-ordinal"
+label = "legacy image rows carry a generation ordinal"
+target = "recall/images.py"
+symbol = "image_chunk"
+find = "        metadata={**ref.metadata(), \"record_type\": IMAGE_RECORD_TYPE, \"modality\": \"image\"},\n"
+replace = "        metadata={**ref.metadata(), \"record_type\": IMAGE_RECORD_TYPE, \"modality\": \"image\", \"ord\": 0},\n"
+tests = [
+    "tests/test_image_memory.py::test_an_original_is_kept_once_under_its_digest_and_the_row_holds_no_bytes",
+]
+recorded = "2026-12-05"
 
 [[proof]]
 id = "image-original-discards-root-authority"

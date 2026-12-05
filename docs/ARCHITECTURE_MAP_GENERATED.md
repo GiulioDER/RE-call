@@ -9,7 +9,7 @@ design violation.
 
 Packages: `recall`, `recall_mcp`, `recall_agent`, `recall_hooks`, `recall_interop`, `recall_consistency`
 Modules: 410
-Cross package edges: 519
+Cross package edges: 520
 
 ## Highest fan in modules
 
@@ -63,8 +63,8 @@ Cross package edges: 519
 | 59 | `recall_mcp.service` |
 | 34 | `recall_mcp.server_lifespan` |
 | 33 | `recall.generations` |
+| 33 | `recall_mcp.retrieval` |
 | 32 | `recall.cli_commands.index_search` |
-| 32 | `recall_mcp.retrieval` |
 | 28 | `recall_mcp.lifecycle` |
 | 28 | `recall_mcp.server` |
 | 27 | `recall_mcp.server_reasoning` |
@@ -416,6 +416,7 @@ They are observations, not automatic failures.
 | `recall_mcp.rescue_builder` | `recall.rescue_build` |
 | `recall_mcp.retrieval` | `recall.answerability` |
 | `recall_mcp.retrieval` | `recall.calibration` |
+| `recall_mcp.retrieval` | `recall.confinement` |
 | `recall_mcp.retrieval` | `recall.decision_ledger` |
 | `recall_mcp.retrieval` | `recall.delivery` |
 | `recall_mcp.retrieval` | `recall.embeddings` |
@@ -795,7 +796,7 @@ They are observations, not automatic failures.
 | `recall.fix` | 7 | 32 |
 | `recall.fix_selection` | 3 | 45 |
 | `recall.frontmatter` | 1 | 1 |
-| `recall.generation_build` | 8 | 179 |
+| `recall.generation_build` | 9 | 179 |
 | `recall.generation_lifecycle` | 1 | 14 |
 | `recall.generation_promotion` | 6 | 179 |
 | `recall.generation_rescue` | 14 | 178 |
@@ -1018,7 +1019,7 @@ They are observations, not automatic failures.
 | `recall_mcp.related_api` | 9 | 200 |
 | `recall_mcp.repair_rules` | 3 | 179 |
 | `recall_mcp.rescue_builder` | 6 | 179 |
-| `recall_mcp.retrieval` | 32 | 199 |
+| `recall_mcp.retrieval` | 33 | 199 |
 | `recall_mcp.semantic_graph_cache` | 17 | 192 |
 | `recall_mcp.server` | 28 | 256 |
 | `recall_mcp.server_assistant` | 11 | 209 |

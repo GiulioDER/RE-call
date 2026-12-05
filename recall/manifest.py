@@ -226,7 +226,7 @@ def _unc_supported() -> bool:
     return os.name == "nt"
 
 
-def local_path_for(uri: str) -> Path:
+def local_path_for(uri: str, *, resolve: bool = True) -> Path:
     """The local filesystem path a `file://` URI names, with no allowlist check.
 
     ⛔ **The single implementation of this decision.** `LocalObjectReader._resolve` calls it,
@@ -236,6 +236,8 @@ def local_path_for(uri: str) -> Path:
     deciding which carried-forward files exist gave different answers for a network-share
     corpus and for any percent-literal filename. Two answers to one question is the defect;
     being careful in both places is not a fix for it.
+
+    Pass `resolve=False` when a confinement check must screen the decoded path before resolution.
 
     Raises `ObjectNotAllowed` for anything that is not a readable local `file://` URI. It never
     raises `ValueError`: a malformed URI is an answer (`no`), not a crash. A URI with an
@@ -300,10 +302,10 @@ def local_path_for(uri: str) -> Path:
                 "A UNC share cannot be read on this platform; rewrite the manifest with a "
                 "local path."
             )
-        path = Path(f"//{authority}{local}").resolve()
+        path = Path(f"//{authority}{local}")
     else:
-        path = Path(local).resolve()
-    return path
+        path = Path(local)
+    return path.resolve() if resolve else path
 
 
 class LocalObjectReader:

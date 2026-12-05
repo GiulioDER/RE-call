@@ -115,18 +115,32 @@ arrays joined before `recall manifest create`) or a glob that matches every file
 build, such as `--glob '**/*.*'` over a folder that holds only the corpus. The build fetches the verified original, admits it as `image add`
 does, keeps it once under its digest in the object root and writes one row whose text is
 `[image <type>]`, embedded from the image alone; a manifest carries no caption or OCR. A source
-forgotten before the build is skipped before its bytes reach the provider or the object root.
+forgotten before the build is skipped before its source is read. Image rules that require
+redaction refuse the build before the image is read, retained, or embedded.
 
-```text
-RECALL_EMBED_PROFILE=voyage-multimodal-3.5-v2 recall --tenant re-call-multimodal --embedder voyage-multimodal generation build manifest.json
+For this example, the generation database must have a 1,024-dimensional `recall_chunks_v1`
+table. Text and image generations in that table share its vector width. Set
+`RECALL_LOCAL_ALLOWLIST` to include the local corpus root, and set
+`RECALL_MULTIMODAL_OBJECT_ROOT` to the controlled `file://` directory for retained images.
+Use the `file_sha256=` and `size=` values from `recall manifest create` for the production pins.
+See the [generation guide](GENERATIONS.md) for manifest verification.
+
+```bash
+RECALL_MULTIMODAL_ENABLED=1 RECALL_EMBED_PROFILE=voyage-multimodal-3.5-v2 \
+  recall --tenant re-call-multimodal --embedder voyage-multimodal generation build manifest.json \
+  --manifest-sha256 "$manifest_sha256" --manifest-size "$manifest_size"
 ```
 
 The build refuses an image object, before anything is kept or sent, outside the
 `re-call-multimodal` tenant, without `RECALL_MULTIMODAL_ENABLED=1` and an object root, or with an
-embedder that cannot embed images. The generation then follows the ordinary path: validate,
-promote, and calibrate it with labelled queries before federation will join it. A generation
+embedder that cannot embed images. Validate the generation, calibrate it with labelled queries,
+and publish its certified calibration before promoting it for federated search. A generation
 built under any profile other than the tenant's is not joined. The image tenant's generations are
 not reused from build to build, so every build embeds every image again.
+
+Python callers may supply a resolved `multimodal_config` to `build_generation` or
+`GenerationManager.build`. By default the builder reads the process settings when it first
+needs them and uses those settings for the rest of the build.
 
 ## The delivery record
 

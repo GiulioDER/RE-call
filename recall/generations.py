@@ -55,7 +55,7 @@ from recall.generation_lifecycle import (
 )
 from recall.generation_store import FTS_STEMMER_PROBE, FTS_STEMMER_PROBE_SQL
 from recall.images import IMAGE_MEDIA_TYPES, generation_image
-from recall.multimodal import MultimodalError
+from recall.multimodal import MultimodalError, MultimodalTenantConfig
 from recall.generation_types import (  # noqa: F401  # re-exported: public names of this module
     BuildStats,
     ConcurrentIngest,
@@ -1415,12 +1415,16 @@ class GenerationManager:
         progress: BuildProgressSink | None = None,
         *,
         policy_source_root: Path | None = None,
+        multimodal_config: MultimodalTenantConfig | None = None,
     ) -> BuildStats:
         """Build a BUILDING generation from its manifest.
 
         With `policy_source_root`, all objects must be local and confined to that root.
         Their paths relative to it are the stored file keys and source policy inputs.
         Otherwise the build derives those keys from the manifest's common directory.
+
+        `multimodal_config` supplies the image settings for this build. When omitted, the
+        process settings are resolved once, when an image is first embedded.
 
         `progress`, when given, receives a plan before any embedding, an update at every stage of
         every object, and a final count (see `recall.build_progress`). It observes the build and
@@ -1517,6 +1521,7 @@ class GenerationManager:
                 if progress is not None:
                     progress.update(_counters(done), stage="reading", current=entry.uri)
                 relative_source = relative_paths.get(entry.uri, entry.uri)
+                decision = None
                 if security_policy is not None:
                     assert security_context is not None
                     decision = security_policy.decide(relative_source, security_context)
@@ -1525,19 +1530,36 @@ class GenerationManager:
                             f"source {relative_source!r} denied by source security policy: "
                             f"{decision.reason}"
                         )
+                fetch_original = getattr(reader, "_fetch_original", None)
                 if entry.media_type in IMAGE_MEDIA_TYPES:
-                    payload = getattr(reader, "_fetch_original", reader.fetch)(entry).data
                     with self._connect() as conn, conn.transaction():
                         self._source_lock(conn, self.tenant_id, entry.uri)
                         if self._is_tombstoned(conn, entry.uri):
                             tombstoned += 1
                             continue
                         try:
+                            if decision is not None and decision.redactions:
+                                raise GenerationError(
+                                    f"image source {relative_source!r} requires redaction"
+                                )
+                            fetch_image = fetch_original if callable(fetch_original) else reader.fetch
+                            payload = fetch_image(entry).data
+                            if multimodal_config is None:
+                                multimodal_config = MultimodalTenantConfig.from_env()
                             image_row, image_vector = generation_image(
-                                payload, entry.media_type, entry.uri, embedder, self.tenant_id
+                                payload, entry.media_type, entry.uri, embedder, self.tenant_id,
+                                config=multimodal_config,
                             )
                         except MultimodalError as exc:
                             raise GenerationError(str(exc)) from exc
+                        image_row.metadata.update(
+                            file=relative_source,
+                            ord=0,
+                            content_hash=entry.sha256,
+                            object_version_id=entry.version_id,
+                        )
+                        if security_policy_digest is not None:
+                            image_row.metadata["security_policy_digest"] = security_policy_digest
                         chunks_written += self._write_source(
                             conn,
                             generation_id,
@@ -1555,7 +1577,6 @@ class GenerationManager:
                 # its text first (`_body_rule_changed`). So for any other type, on a reader that
                 # can separate the two, extraction (pdfplumber, for a PDF) waits until the source
                 # is known NOT to be reused. The bytes are verified before reuse either way.
-                fetch_original = getattr(reader, "_fetch_original", None)
                 extract = getattr(reader, "_extract", None)
                 anchored_python = (
                     callable(getattr(chunker, "pieces", None))

@@ -1,3 +1,4 @@
-* `recall_search` no longer hands out the reference to an image original that has been deleted
-  from the `file://` object root. The hit goes out as its caption, and the delivery record
-  names it `media_missing`. The search checks only that the file exists and never reads it.
+* `recall_search` returns the caption alone for unavailable local image originals. The delivery
+  record uses `media_missing` when the file is absent or inaccessible, and `media_denied` when
+  it resolves outside the configured object root. Search checks file metadata before returning
+  an original reference.

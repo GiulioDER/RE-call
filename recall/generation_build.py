@@ -35,6 +35,7 @@ from recall.embeddings import (
 )
 from recall.extraction import STRUCTURED_DOCUMENT_VERSION
 from recall.generations import BuildStats, GenerationManager
+from recall.multimodal import MultimodalTenantConfig
 from recall.index import (
     CODE_CHUNKER_VERSION,
     DEFAULT_MAX_CHARS,
@@ -320,6 +321,8 @@ def build_generation(
     security_policy: SourceSecurityPolicy | None = None,
     security_context: AccessContext | None = None,
     progress: BuildProgressSink | None = None,
+    *,
+    multimodal_config: MultimodalTenantConfig | None = None,
 ) -> BuildStats:
     """Create the generation and build it, leaving it BUILT and awaiting `validate`.
 
@@ -330,6 +333,7 @@ def build_generation(
     `security_context` identifies the indexing principal and is required when a policy is set.
     `progress` observes the build (a plan, per-object updates, a final count) and never steers
     it; see `recall.build_progress`.
+    `multimodal_config` supplies resolved image settings for the build.
 
     🔁 The reason given here was wrong, and this is where the wizard's pipeline copied it from.
     It said promotion gives a generation a fresh corpus fingerprint, so a calibration measured
@@ -360,4 +364,6 @@ def build_generation(
         options["security_context"] = security_context
     if progress is not None:
         options["progress"] = progress
+    if multimodal_config is not None:
+        options["multimodal_config"] = multimodal_config
     return manager.build(generation.generation_id, reader, embedder, chunker, **options)

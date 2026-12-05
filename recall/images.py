@@ -165,7 +165,7 @@ def image_chunk(memory: ImageMemory, ref: MediaObjectRef) -> Chunk:
         id=f"image:{media_digest((memory.source + ref.content_digest).encode())}",
         source=memory.source,
         text=_supplied_text(memory) or f"[image {memory.media_type}]",
-        metadata={**ref.metadata(), "record_type": IMAGE_RECORD_TYPE, "modality": "image", "ord": 0},
+        metadata={**ref.metadata(), "record_type": IMAGE_RECORD_TYPE, "modality": "image"},
     )
 
 
@@ -299,7 +299,8 @@ def remember_images(
 
 
 def generation_image(
-    payload: bytes, media_type: str, source: str, embedder: object, tenant: str
+    payload: bytes, media_type: str, source: str, embedder: object, tenant: str, *,
+    config: MultimodalTenantConfig,
 ) -> tuple[Chunk, list[float]]:
     """One image object of a generation's manifest: its original kept, its row and its vector.
 
@@ -314,7 +315,6 @@ def generation_image(
         raise MediaValidationError(
             f"{source}: an image object needs a multimodal embedder (--embedder voyage-multimodal)"
         )
-    config = MultimodalTenantConfig.from_env()
     if not config.enabled or not config.object_root:
         raise MediaValidationError(
             f"{source}: an image object needs RECALL_MULTIMODAL_ENABLED=1 and "

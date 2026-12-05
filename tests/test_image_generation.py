@@ -11,11 +11,13 @@ import hashlib
 import uuid
 from io import BytesIO
 from pathlib import Path
+from types import SimpleNamespace
 
 import psycopg
 import pytest
 from PIL import Image
 
+from recall.generation_build import BuildRequest, build_generation
 from recall.generation_store import GenerationStore
 from recall.generations import GenerationError, GenerationManager
 from recall.lineage import (
@@ -25,8 +27,10 @@ from recall.lineage import (
     ManifestObjectV1,
     PipelineIdentity,
 )
-from recall.manifest import ExtractingS3ObjectReader, S3Allowlist, S3ObjectReader
-from recall.multimodal import MULTIMODAL_TENANT
+from recall.manifest import ExtractingS3ObjectReader, ManifestVerificationError, S3Allowlist, S3ObjectReader
+from recall.multimodal import MULTIMODAL_TENANT, MultimodalTenantConfig
+from recall.scope import Scope
+from recall.security_policy import AccessContext, SourceRule, SourceSecurityPolicy
 from recall.types import IMAGE_RECORD_TYPE
 from tests.conftest import TEST_DSN, _db_available, db_unreachable_reason, requires_db
 
@@ -143,9 +147,9 @@ def object_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return root
 
 
-def _build(manager: GenerationManager, manifest, reader, embedder):
+def _build(manager: GenerationManager, manifest, reader, embedder, **options):
     generation = manager.create(manifest, _pipeline())
-    stats = manager.build(generation.generation_id, reader, embedder, lambda text: [text])
+    stats = manager.build(generation.generation_id, reader, embedder, lambda text: [text], **options)
     return generation.generation_id, stats
 
 
@@ -211,6 +215,126 @@ def test_a_forgotten_image_is_neither_sent_nor_kept_again(image_manager, object_
     assert not original.exists()
     assert _image_rows(MULTIMODAL_TENANT, second) == []
     assert stats.tombstoned_objects == 1
+
+
+@requires_db
+def test_image_requiring_redaction_is_refused_before_fetch(image_manager, object_root, monkeypatch) -> None:
+    """Red proof: red_proofs.toml#image-generation-bypasses-source-redaction."""
+    manifest, reader = _corpus(MULTIMODAL_TENANT, _png())
+    embedder = _MultimodalEmbedder()
+    allowed_purposes = frozenset({"indexing", "retrieval"})
+    policy = SourceSecurityPolicy((
+        SourceRule("chart.png", purposes=allowed_purposes, redactions=("email",)),
+        SourceRule("note.md", purposes=allowed_purposes),
+    ))
+    context = AccessContext("tester", MULTIMODAL_TENANT, purpose="indexing")
+    fetch_original = reader._fetch_original
+    reads = []
+
+    def track_fetch(entry):
+        if entry.media_type == "image/png":
+            reads.append(entry.uri)
+        return fetch_original(entry)
+
+    monkeypatch.setattr(reader, "_fetch_original", track_fetch)
+    refusal = None
+    try:
+        _build(image_manager, manifest, reader, embedder, security_policy=policy, security_context=context)
+    except GenerationError as exc:
+        refusal = str(exc)
+
+    assert reads == []
+    assert refusal is not None and "requires redaction" in refusal
+    assert embedder.multimodal_inputs == []
+    assert not object_root.exists()
+
+
+@requires_db
+def test_policy_and_folder_scope_recognize_generated_image(image_manager, object_root) -> None:
+    """Red proof: red_proofs.toml#image-generation-omits-source-identity."""
+    manifest, reader = _corpus(MULTIMODAL_TENANT, _png())
+    allowed_purposes = frozenset({"indexing", "retrieval"})
+    policy = SourceSecurityPolicy((
+        SourceRule("chart.png", purposes=allowed_purposes),
+        SourceRule("note.md", purposes=allowed_purposes),
+    ))
+    generation_id, _ = _build(
+        image_manager, manifest, reader, _MultimodalEmbedder(),
+        security_policy=policy, security_context=AccessContext("tester", MULTIMODAL_TENANT, purpose="indexing"),
+    )
+    image_manager.validate(generation_id)
+    image_manager.promote(generation_id, unsafe_development=True)
+
+    with GenerationStore(TEST_DSN, _DIM, tenant=MULTIMODAL_TENANT) as store:
+        scope = Scope(folder="/", security_policy_digest=policy.digest)
+        assert store.holds_record_type(IMAGE_RECORD_TYPE, scope=scope)
+    metadata = _image_rows(MULTIMODAL_TENANT, generation_id)[0][3]
+    assert metadata["file"] == "chart.png"
+    assert metadata["content_hash"] == manifest.objects[0].sha256
+    assert metadata["object_version_id"] == manifest.objects[0].version_id
+
+
+@requires_db
+def test_generation_skips_forgotten_image_with_missing_source(image_manager, object_root, monkeypatch) -> None:
+    """Red proof: red_proofs.toml#image-generation-fetches-forgotten-source."""
+    manifest, reader = _corpus(MULTIMODAL_TENANT, _png())
+    first, _ = _build(image_manager, manifest, reader, _MultimodalEmbedder())
+    image_manager.validate(first)
+    image_manager.promote(first, unsafe_development=True)
+    image_manager.forget(manifest.objects[0].uri)
+    fetch_original = reader._fetch_original
+
+    def missing_image(entry):
+        if entry.media_type == "image/png":
+            raise ManifestVerificationError("fixture image could not be read")
+        return fetch_original(entry)
+
+    monkeypatch.setattr(reader, "_fetch_original", missing_image)
+    embedder = _MultimodalEmbedder()
+    stats = None
+    try:
+        _, stats = _build(image_manager, manifest, reader, embedder)
+    except ManifestVerificationError:
+        stats = None
+
+    assert stats is not None
+    assert stats.tombstoned_objects == 1
+    assert stats.chunks == 1 and embedder.multimodal_inputs == []
+
+
+@requires_db
+def test_image_build_uses_reader_protocol_when_optional_hook_is_disabled(image_manager, object_root) -> None:
+    """Red proof: red_proofs.toml#image-generation-calls-disabled-reader-hook."""
+    manifest, reader = _corpus(MULTIMODAL_TENANT, _png())
+
+    def fetch(entry):
+        return reader._fetch_original(entry) if entry.media_type == "image/png" else reader.fetch(entry)
+
+    protocol_reader = SimpleNamespace(fetch=fetch, verify=reader.verify, _fetch_original=None)
+    stats = None
+    try:
+        _, stats = _build(image_manager, manifest, protocol_reader, _MultimodalEmbedder())
+    except TypeError:
+        stats = None
+
+    assert stats is not None and stats.chunks == 2
+
+
+@requires_db
+def test_image_build_honors_caller_object_root(image_manager, object_root) -> None:
+    """Red proof: red_proofs.toml#image-generation-ignores-caller-config."""
+    manifest, reader = _corpus(MULTIMODAL_TENANT, _png())
+    caller_root = object_root.with_name("caller-objects")
+    config = MultimodalTenantConfig(enabled=True, object_root=caller_root.as_uri())
+
+    build_generation(
+        image_manager, manifest, reader, _MultimodalEmbedder(),
+        BuildRequest(revision="model-a-commit", commit_root=None), multimodal_config=config,
+    )
+
+    original = manifest.objects[0].sha256 + ".png"
+    assert (caller_root / original).is_file()
+    assert not object_root.exists()
 
 
 @requires_db

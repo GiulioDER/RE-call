@@ -19,6 +19,7 @@ from collections.abc import Callable, Iterator, Sequence
 from typing import TYPE_CHECKING, Any
 
 from recall.calibration import Calibration
+from recall.confinement import within
 from recall.embeddings import Embedder
 from recall.profiles import FAST_PROFILE, RetrievalProfile, resolve_retrieval_profile
 from recall.profiles import QUALITY_PROFILE, RetrievalAdmission, RetrievalOverloaded
@@ -599,9 +600,20 @@ class _ImageDelivery:
                 reason = "media_invalid"
             self.withheld[key] = reason
             return None
-        if urlsplit(media.object_uri).scheme == "file" and not local_path_for(media.object_uri).is_file():
-            self.withheld[key] = "media_missing"
-            return None
+        if urlsplit(media.object_uri).scheme == "file":
+            try:
+                candidate = local_path_for(media.object_uri, resolve=False)
+                root = local_path_for(self._object_root, resolve=False)
+                path = within(root, candidate)
+                if path is None:
+                    self.withheld[key] = "media_denied"
+                    return None
+                present = path.is_file()
+            except (OSError, RuntimeError, ValueError):
+                present = False
+            if not present:
+                self.withheld[key] = "media_missing"
+                return None
         self._used_bytes += media.byte_size
         return ImageReference(
             object_uri=media.object_uri,
