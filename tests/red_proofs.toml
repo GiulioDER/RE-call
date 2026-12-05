@@ -2272,7 +2272,8 @@ symbol = "ImageQueryEmbedder.embed_query"
 find = "return self._inner.embed_query(replace(self._image, text=text or None))"
 replace = "return self._inner.embed_query(text)"
 tests = [
-    "tests/test_image_query.py::test_an_image_query_is_embedded_with_its_text_on_the_image_leg_only",
+    "tests/test_image_query.py::test_an_image_query_is_embedded_with_its_text_on_the_image_leg_only[configured]",
+    "tests/test_image_query.py::test_an_image_query_is_embedded_with_its_text_on_the_image_leg_only[discovered]",
 ]
 recorded = "2026-12-04"
 
@@ -2359,7 +2360,10 @@ replace = """if leg.tenant == optional_image_tenant and False:
             continue"""
 recorded = "2026-12-04"
 tests = [
-    "tests/test_image_query.py::test_optional_image_embedder_setup_failure_keeps_the_primary",
+    "tests/test_image_query.py::test_optional_image_embedder_setup_failure_keeps_the_primary[omit-text]",
+    "tests/test_image_query.py::test_optional_image_embedder_setup_failure_keeps_the_primary[omit-image]",
+    "tests/test_image_query.py::test_optional_image_embedder_setup_failure_keeps_the_primary[fail_closed-text]",
+    "tests/test_image_query.py::test_optional_image_embedder_setup_failure_keeps_the_primary[fail_closed-image]",
 ]
 
 [[proof]]

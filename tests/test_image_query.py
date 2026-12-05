@@ -224,7 +224,10 @@ def test_image_queries_keep_the_retained_image_when_the_tail_is_truncated() -> N
 @pytest.mark.parametrize("policy", ["omit", "fail_closed"])
 def test_optional_image_embedder_setup_failure_keeps_the_primary(ask_with_image: bool, policy) -> None:
     """Red proof: red_proofs.toml#image-query-rescue-setup-isolation."""
+    prepared = False
+
     def unavailable(_profile, _env):
+        assert prepared, "optional image setup must run inside federation"
         raise RuntimeError("image provider unavailable during initialization")
 
     def retrieve(store, _embedder, _query, *_args, **_kwargs):
@@ -241,6 +244,7 @@ def test_optional_image_embedder_setup_failure_keeps_the_primary(ask_with_image:
         env={}, multimodal_enabled=True, make_embedder_fn=unavailable, retrieve_trusted_fn=retrieve,
         image=image,
     )
+    prepared = True
 
     if policy == "fail_closed":
         with pytest.raises(FederationLegRejected, match="failed: RuntimeError"):
