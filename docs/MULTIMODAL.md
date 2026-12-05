@@ -167,10 +167,10 @@ truncation. Absence from the list can also mean a stage outside the recorder rem
 
 The mode is `image` for the original's reference with its text, `caption` for an image
 memory's text alone, or `text` for another row. MCP search can report a withheld original
-as `media_budget`, `media_denied`, `media_invalid` or `media_missing`. `media_missing` is a
-`file://` original no longer on disk, unreadable, or whose path cannot be resolved;
-`media_denied` is one that resolves outside the object root. MCP evidence and the CLI listing
-serve captions directly.
+as `media_budget`, `media_denied`, `media_invalid` or `media_missing`. `media_denied` covers a
+tenant or media access refusal, or a failed local path containment check. `media_missing`
+means a `file://` original's path could not be resolved or confirmed to point to a regular file.
+MCP evidence and the CLI listing serve captions directly.
 
 `rank_cut` marks a retriever's cut below k. `federation_cut` marks a candidate left out by
 the federated result limit or merge. Active federation records candidates from accepted
