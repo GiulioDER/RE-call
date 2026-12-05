@@ -6220,6 +6220,16 @@ tests = ["tests/test_validity_instants.py::test_a_supersession_past_the_last_utc
 recorded = "2026-12-05"
 
 [[proof]]
+id = "validity-empty-window-loses-recall-error"
+label = "an ordered window containing no UTC tick raises an error outside the package hierarchy"
+target = "recall/frontmatter.py"
+symbol = "parse_validity_window"
+find = "        raise NoRepresentableValidityInstant(start, end)"
+replace = "        raise ValueError(\"validity window contains no representable UTC instant\")"
+tests = ["tests/test_validity_instants.py::test_a_window_between_utc_ticks_raises_a_package_value_error"]
+recorded = "2026-12-05"
+
+[[proof]]
 id = "validity-empty-window-read"
 label = "a window whose valid_until is before its valid_from is read"
 target = "recall/frontmatter.py"

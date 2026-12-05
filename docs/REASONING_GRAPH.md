@@ -139,6 +139,8 @@ a `valid_until` at or before `valid_from` in an authored relation, becomes an `i
 diagnostic. The reader checks authored order before rounding. A positive authored interval that
 contains one supported UTC instant is kept with equal UTC bounds. Memo supersession is
 inclusive and stays inactive whenever its ordered window contains no supported UTC instant.
+The Python validity reader raises `NoRepresentableValidityInstant` for such a window.
+Callers can catch it as `ValueError` or `RecallError`.
 
 Markdown links and wikilinks are also extracted conservatively as authored `references` relations.
 They are accepted only when the target resolves to exactly one file in the generation. Missing and

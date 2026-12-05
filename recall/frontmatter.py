@@ -956,7 +956,7 @@ def _bound_day(found: re.Match[str]) -> date | None:
         return None
 
 
-class NoRepresentableValidityInstant(ValueError):
+class NoRepresentableValidityInstant(ValueError, RecallError):
     """The authored bounds are ordered but their interval contains no supported clock tick."""
 
     def __init__(self, start: datetime, end: datetime) -> None:

@@ -20,6 +20,7 @@ from typing import Any
 import pytest
 
 from recall.embeddings import HashingEmbedder
+from recall.errors import RecallError
 from recall.frontmatter import parse_bound, validity_bounds
 from recall.index import Indexer
 from recall.lint import lint_corpus
@@ -224,6 +225,16 @@ def test_an_unrepresentable_utc_instant_uses_the_validity_refusal() -> None:
         assert isinstance(exc, ValueError)
     else:
         pytest.fail("the UTC conversion was outside the supported calendar")
+
+
+def test_a_window_between_utc_ticks_raises_a_package_value_error() -> None:
+    """See `red_proofs.toml#validity-empty-window-loses-recall-error`."""
+    with pytest.raises(ValueError, match="no representable UTC instant") as error:
+        validity_bounds({
+            "valid_from": "2026-12-05T00:30:00.0000001Z",
+            "valid_until": "2026-12-05T00:30:00.0000009Z",
+        })
+    assert isinstance(error.value, RecallError)
 
 
 def test_offset_minutes_must_be_less_than_an_hour() -> None:

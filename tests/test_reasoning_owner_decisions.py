@@ -418,7 +418,7 @@ def test_graph_from_the_previous_validity_parser_is_stale() -> None:
         "relation_count": 0,
         "diagnostic_count": 0,
         "ready": True,
-        "schema_version": 4,
+        "schema_version": SEMANTIC_GRAPH_SCHEMA_VERSION - 1,
     }
     readiness = read_graph_readiness(_Conn(({"semantic_graph": marker},)), "t", "g")
     assert readiness.ready
