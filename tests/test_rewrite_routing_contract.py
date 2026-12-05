@@ -159,15 +159,34 @@ def test_a_well_formed_validity_date_is_not_over_refused():
     assert validity_bounds({"valid_from": routed.value})[0] is not None
 
 
-def test_the_writer_is_not_stricter_than_the_reader():
-    """`2026-7-4` is unpadded, and `validity_bounds` accepts it.
+def _reader_accepts(value: str) -> bool:
+    try:
+        validity_bounds({"valid_from": value})
+    except ValueError:
+        return False
+    return True
 
-    Refusing it here would reject a value a human is allowed to have authored by hand. The
-    guard's job is "never write what the reader cannot parse", not "impose a second format".
-    Both sides call `validity_bounds`, so they cannot drift apart.
+
+def _writer_accepts(value: str) -> bool:
+    try:
+        route_relation("declares_validity", "m.md", f"valid_from:{value}")
+    except RewriteRefused:
+        return False
+    return True
+
+
+@pytest.mark.parametrize(
+    "value",
+    ["2026-07-04", "2026-07-04T09:00:00+02:00", "2026-7-4", "2026-07-04T09:00:00"],
+)
+def test_the_writer_accepts_exactly_what_the_reader_accepts(value: str):
+    """The guard's job is "never write what the reader cannot parse", not "impose a second format".
+
+    Both sides call `validity_bounds`, so they cannot drift apart in either direction: the
+    unpadded `2026-7-4` and a date-time without its offset, which Validity Frontmatter 1.1
+    refuses, are refused here too. red_proofs.toml#rewrite-validity-value-unchecked
     """
-    assert validity_bounds({"valid_from": "2026-7-4"})[0] is not None
-    assert route_relation("declares_validity", "m.md", "valid_from:2026-7-4").value == "2026-7-4"
+    assert _writer_accepts(value) == _reader_accepts(value)
 
 
 def test_an_off_vocabulary_status_is_refused():

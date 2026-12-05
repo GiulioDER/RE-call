@@ -126,9 +126,9 @@ def test_perf007_the_home_page_does_not_ask_for_retrieval_counts(root: Path, mon
 def test_bug006_dates_search_cannot_read_are_shown_as_such() -> None:
     """BUG-006: a malformed date or an empty window was drawn current or expired; search says invalid."""
     graph = SupersessionGraph.from_parts({})
-    assert corpus._state("a.md", graph, "soon", "2026-9-30", "2026-11-04") == "invalid_metadata"
+    assert corpus._state("a.md", graph, "soon", "2026-09-30", "2026-11-04") == "invalid_metadata"
     assert corpus._state("a.md", graph, "2026-12-01", "2026-01-01", "2026-11-04") == "invalid_metadata"
-    assert corpus._state("a.md", graph, None, "2026-9-30", "2026-11-04") == "expired"
+    assert corpus._state("a.md", graph, None, "2026-09-30", "2026-11-04") == "expired"
 
 
 def test_code008_a_declaration_is_read_only_inside_the_folder(tmp_path: Path) -> None:
