@@ -13,6 +13,419 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version
 
 Each change not yet released is a file in [changelog.d/](changelog.d/README.md).
 
+## [0.18.0] (2026-12-05)
+
+RE-call 0.18.0 adds image memory, carries 0.17.1's validity instants, and repairs supersession.
+Images are remembered in an isolated tenant behind `RECALL_MULTIMODAL_ENABLED=1`, built into a
+generation, and searched beside text once that tenant's calibration is certified. A validity
+date may carry its time and offset, read as Validity Frontmatter 2.0 spells it. Write-time
+supersession proposals are on by default for local Lite stores, a person decides each one, and
+the review checks both memo versions it shows. Search also reports less certain answers
+(`answer_check`) and exits 4 on an abstention and 5 on a refusal; read the upgrade notes first.
+
+### Upgrade notes
+
+* 0.18.0 carries the validity change of [0.17.1](#0171-2026-12-05): `valid_from` and
+  `valid_until` accept a date-time with its offset, read as Validity Frontmatter 2.0 section 5.4
+  spells them. Here it ships with semantic graph schema 6, where 0.17.1 used 4, so a graph built
+  by 0.17.0 or 0.17.1 asks for a rebuild: PostgreSQL keeps serving it and asks for
+  `recall graph rebuild` with a generation id, and Lite rebuilds it on refresh when graph upkeep
+  runs.
+* BREAKING: a setup that pins `RECALL_MULTIMODAL_EMBED_PROFILE=voyage-multimodal-3.5-v1` is refused
+  at startup. Change the pin to `voyage-multimodal-3.5-v2`, the new default, and rebuild a
+  multimodal generation built under `-v1`.
+* BREAKING: `recall search` exits 4 when it abstains, where it exited 0, and 5 when the trust gate
+  refuses, where it exited 1 as every other error does. A script that read exit 0 as an answer, or
+  exit 1 as a refusal, must read 4 and 5.
+* BREAKING: the callable hooks of `recall_mcp.retrieval.search_memory` and `evidence_memory` are
+  removed. Pass `retrieve` to replace the built-in retriever.
+* Write-time supersession proposals are on by default for local Lite stores without a source
+  policy. `RECALL_SUPERSESSION_PROPOSALS=off` turns off generating them.
+
+### Added
+
+* `recall generation build` now builds the JPEG, PNG and WebP objects of the `re-call-multimodal`
+  tenant's manifest as image memories, so that tenant can have a generation to validate, certify
+  and promote for federated image search. Each image is admitted as `recall image add`
+  admits one, its original is kept once under its digest in the object root, and its row is
+  embedded from the image alone. A source forgotten before the build is skipped before it is read.
+  The build refuses images that require source redaction or belong to another tenant. It requires
+  `RECALL_MULTIMODAL_ENABLED=1`, a local object root, and an embedder that supports images.
+  `recall manifest inventory` lists images only under an explicit glob such as
+  `--glob '**/*.png'`, since its default scan skips them. `recall image add` on the generation
+  route now names this path in its refusal.
+
+* `recall image add` remembers image files in the isolated `re-call-multimodal` tenant, behind
+  `RECALL_MULTIMODAL_ENABLED=1`. Each original is kept once under its SHA256 digest below the
+  `file://` object root, and one row holds its reference and the text supplied with it, never its
+  bytes; its vector is the multimodal embedding of image and text together. Unreadable images are
+  refused before anything is written, and a lite store refuses the command. Each file has a 30 MiB
+  limit and each batch has a 120 MiB limit. Image ingest also refuses when a source policy is
+  configured. The default multimodal
+  profile is now `voyage-multimodal-3.5-v2`, because images are fitted to Voyage's limits before
+  they are sent. `-v1` stays registered, but the tenant accepts only the default profile, so a
+  setup that pins `RECALL_MULTIMODAL_EMBED_PROFILE=voyage-multimodal-3.5-v1` is refused at startup
+  until the pin is changed to `-v2`, and a multimodal generation built under `-v1` must be rebuilt.
+
+* `recall_search` now reaches the isolated `re-call-multimodal` tenant whenever it holds an image,
+  without the question having to mention one: on an authenticated server whose caller may
+  federate into that tenant, and once its calibration is certified, the tenant joins as a second
+  leg fused by reciprocal rank (k = 60), and its hits are served under
+  `RECALL_FEDERATION_MODE=active`. A served image hit carries `image`, the reference to its
+  original, beside its text, within the 30 MiB response budget. `recall_search` also accepts an
+  `image` (a base64 data URL) to search with: the tenants that hold images embed it with the
+  query text, and a search with an image that reaches none of them is refused rather than
+  answered from the text alone.
+
+* Search and evidence responses carry `answer_check`. An answer is `unconfirmed` when its
+  in-vocabulary near-miss coverage is provisional or unavailable and no judge said `stated`.
+  A new user's certified store answered "what is the Kafka consumer group lag alert threshold?"
+  with an `ok` hit from the wrong
+  memo, and nothing said that answer was less sure than any other. The MCP `advice` now says so, and
+  `recall search` prints `UNCONFIRMED` and each `ok` hit as `ok?`. Verdicts and citable hits are
+  unchanged.
+
+* MCP search, MCP evidence and the CLI search listing log which candidates were observed, what
+  the response returned and why items or originals stayed back. Set `RECALL_LOG_FORMAT=json`
+  to read the delivery payload. It uses chunk ID and query hashes, scores, reasons and content
+  digests. `EvidenceBundle.excluded` names the hits the builder excluded and the step responsible.
+
+* Write-time supersession proposals are on by default for local Lite stores without a source
+  policy. A refresh suggests an older memo with the same single-valued fact key or a matching
+  subject among the eight closest eligible older memos. Automatic queue rows keep excerpt
+  fingerprints, with review evidence recovered from current memos. A person reviews and accepts or
+  rejects the claim through `recall_decide_supersession`, the dashboard, or `recall lite review`.
+  An MCP decision applies to the versions shown in the dialog. `RECALL_SUPERSESSION_PROPOSALS=off`
+  disables automatic proposal generation and notices in MCP responses and the prompt hook.
+  Existing proposals remain available for review in the terminal and dashboard.
+
+* An optional repair-rule shadow observer finds explicit rules in trusted candidates
+  before evidence packing and records source offsets for one configured tenant.
+
+* `RECALL_ANSWERABILITY_JUDGE_MODE=gate`, off by default, lets the answerability judge withhold an
+  answer as well as admit one. It admits as `admit` does, and it also judges top hits the calibrated
+  threshold passed: when the judge says they do not state the answer, each of them gets the new
+  verdict `not_stated`, and a result left with no `ok` hit abstains. A judge fault (`failed`,
+  `unparsed`) withholds nothing. On one code tenant the stock gate answered 86 of 118 questions about
+  the codebase whose answer it does not hold; the judge said not stated on 79 of them, and on 13 of
+  105 gold questions answered with a gold hit, where two blind auditors found the answer unstated in
+  all 13. It needs `RECALL_ANSWERABILITY_JUDGE=1` and sends the top hits to OpenRouter on every
+  trusted retrieval with an `ok` or `low_confidence` top hit.
+* With the answerability judge on, a `not_stated` verdict on evidence the calibrated threshold
+  passed is logged at INFO on the `recall.answerability` logger: the generation, a SHA-256 of the
+  query, and each judged hit's chunk id, confidence and verdict, never the query or chunk text.
+  These are the searches where retrieval is confident and the judge disagrees. Nothing else
+  changes.
+
+* `python scripts/check` checks the feature map, documentation, escape comments and red proof
+  ledger. It also checks the import graph when `grimp` is installed, rewrites the generated maps
+  for the checks it runs, and reports what to fix.
+  `scripts/new <kind> <id>` starts a feature from its kind's starting example: it prints the example
+  and the full recipe, and writes the stub map entry, `verify` file and index line, which
+  `scripts/check` refuses until every placeholder is filled. Scaffolding preserves valid TOML
+  formatting and refuses conflicting output paths before writing. The `verify` files moved from
+  `.claude/skills/verify-recall/references/features/` to `docs/verify/`: Claude Code asks before
+  every agent edit under `.claude/`, so an agent could not fill the stubs there and ended with
+  `scripts/check` red. `AGENTS.md` opens with these two commands, and no agent-facing document
+  tells an agent to run the checkers one by one, the red proof ledger's script included.
+* `GLOSSARY.md` names the project's concepts (tenant, generation, verdict, abstain, refusal and
+  the rest) and the one word to use for each, and `docs/adr/` records the first two decisions
+  with the options they rejected: strict trust by default, and the pipeline fingerprint as an
+  index's identity. Agents and contributors read the same vocabulary, and a rejected option is
+  not proposed again without a new record.
+
+* `RECALL_ANSWERABILITY_JUDGE_MODE=admit`, off by default, lets the answerability judge admit what
+  the calibrated threshold alone refused. When a retrieval's top hits include a `low_confidence`
+  one, they go to the judge, and a `stated` verdict turns each such hit `ok`, so search, evidence
+  and the reasoning query answer from it instead of abstaining. Other refusals stand, untrusted
+  results are never judged, and the default `annotate` mode is unchanged. On one code tenant the
+  threshold refused 66 queries whose answer was in the top 5; the judge admitted 51 of them while
+  admitting 0 of 103 off-topic and 2 of 32 in-codebase unanswerable queries. It needs
+  `RECALL_ANSWERABILITY_JUDGE=1` and sends the top hits to OpenRouter on each such retrieval.
+
+* Normal MCP search and evidence can opt into Voyage admission for one approved public tenant.
+  Selection respects an 8,000-token reader message cap and keeps the original citation order.
+
+* The hosted Textual variant uses Voyage `rerank-3-lite` to choose which attributed turns fit an
+  8,000-token evidence budget. It presents selected turns in retrieval order and falls back to
+  the same packing rule in original rank order if the provider is unavailable.
+
+### Changed
+
+* The PyPI summary and keywords now name Claude Code, Codex, OpenCode, MCP and local SQLite,
+  and the README opens with a one-sentence definition and a "Use it for" list, so searches
+  for persistent agent memory can find the package.
+
+* `recall search` exits 4 when it abstains and 5 when the trust gate refuses. The refusal diagnostic
+  starts with the failure code on stderr. Answers exit 0. Scripts can distinguish a refusal or
+  abstention from an answer or a fault.
+
+* **Repository:** the AML benchmark service left the repository: `recall_aml`, its scripts, tests,
+  service unit and the experiment records that only it cites now live in the maintainer's private
+  research archive. Nothing shipped changes, since the wheel and the sdist have not carried it
+  since 0.15.0. The Cycle 2 method description and the Full 2 disclosure stay public.
+
+* The live benchmark runners read the SSH alias from `RECALL_BENCHMARK_SSH_HOST` and the served
+  memory folder from `RECALL_BENCHMARK_INDEX_ROOT`. Runners with `--index-root` let the flag
+  override the environment. The runners refuse a path that Git Bash rewrote into a Windows one.
+  The atomic fact embedding scripts expect their host variable to be `embedding-host`.
+
+* The atomic rescue builds and erases through one module, `recall.rescue_build`, on both stores.
+  A lite store and a PostgreSQL generation ran the same build steps in two copies, and a fix to
+  one had to be repeated in the other; each store now supplies only what differs (where its
+  artifacts live, which lock guards them, and whether a build a forget overtook is reported or
+  raised). A forget reaches the rescue through `atomic_rescue_roots` and `erase_atomic_rescue` on
+  either store instead of checking its type, and each store reports a failed erasure as before.
+  The PostgreSQL commands, the wizard and the host builder read the rescue's settings from
+  `recall.rescue_build` too, and two import contracts (`lint-imports`) keep the PostgreSQL side
+  from importing the lite store.
+  A build rechecks under its final publication lock whether another build published the same
+  artifact. PostgreSQL also rechecks the published calibration before accepting that artifact or
+  writing a new one.
+
+* `recall calibration list`, `show` and `export`, and `recall_calibration_status`, reach either
+  store through one interface (`recall.calibration_admin`) instead of each caller checking which
+  store it holds. Their output on both stores is unchanged. Carry-forward on both stores now builds
+  its provenance record and checks its stored labelled questions with one shared function each,
+  so a key or a check added to one store can no longer be missed by the other; each store keeps its
+  own drift rule and its own refusal messages. The adapter factory type accepts both store types.
+  The adapter docs describe the SQLite schema initialization that can occur when inspecting an
+  existing Lite store.
+
+* `recall_search` and `recall_evidence` call the same retrieval pipeline. Each request runs it with
+  the tool's settings for routing, related expansion, compact packing and response-time judging.
+  Their response schemas are unchanged. Python callers can pass `retrieve` to
+  `recall_mcp.retrieval.search_memory` or `evidence_memory` to replace the built-in retriever.
+  The previous callable hooks were removed.
+
+* `recall/generation_lifecycle.py` centralizes generation states, input state guards and the
+  retention rules for garbage collection and atomic rescue pruning. The SQL writes apply the
+  transitions described in `docs/GENERATIONS.md`, which now includes rollback and abandon.
+  `GenerationState` is importable from `recall/generation_lifecycle`, `recall` and `recall.lineage`.
+  The lifecycle tests compare declared destinations with the SQL in each original method body,
+  including during mutation testing.
+
+* Atomic rescue pruning updates its deletion set in place when applying collected and protected
+  generation IDs.
+
+* Promotion owns its atomic rescue precondition. Under an active rescue with
+  `RECALL_ATOMIC_RESCUE_WHEN_MISSING=refuse`, a certified `GenerationManager.promote` or `rollback`
+  refuses a generation whose artifact is missing, checked inside the promotion transaction, so
+  code that promotes directly can no longer make a generation serve that refuses every unscoped
+  search. `recall generation promote` and `rollback`, the wizard and an MCP upload now make one
+  call, `recall.generation_promotion`, which builds the compiled graph and the artifact before the
+  transaction. A development-mode promotion now builds the artifact only for a generation with a
+  certified calibration: from the CLI, one without is promoted instead of refused, and a
+  development upload of one with a certified calibration now builds it. The transaction verifies
+  the manifest's binding without loading vectors. Direct provisional rollback and certified
+  corpora of at most five chunks retain their existing recovery and serving behavior. The wizard
+  uses the same missing artifact policy for promotion and server registration. Certified transitions
+  reuse their calibration resolution, and development preparation skips the rescue calibration lookup
+  when the tenant's rescue is off.
+
+### Fixed
+
+* Atomic rescue now serializes erasures of the same view store across processes on Lite and
+  PostgreSQL, including when a forget overtakes a build. The lock follows the database's resolved
+  path so alternate paths share it. A reader that holds a SQLite snapshot can still block the
+  truncating checkpoint, and cleanup reports that failure. SQLite URI names retain the
+  connection's configured interpretation.
+
+* The auditor-brief hook applies CCA's memory holdout to the run that launched the auditor. Codex
+  starts every auditor in the main checkout, so the hook read the open CCA run in every worktree
+  and let them vote: a run abandoned before L1 withheld briefs from other runs, and a holdout run
+  that overlapped a brief run made the vote ambiguous, which fails open, so the holdout run's
+  auditors were briefed. A run whose `check-dispatch` receipt names the launching Codex thread
+  (SubagentStart's `session_id`; cca-audit records it as `session`) now decides alone. The open
+  runs still vote when no receipt names the thread: Claude runs, and a cca-audit that records no
+  session.
+
+* `recall_search` returns the caption alone for unavailable local image originals. The delivery
+  record uses `media_missing` when the file is absent or inaccessible, and `media_denied` when
+  it resolves outside the configured object root. Search checks file metadata before returning
+  an original reference.
+
+* `recall_search` no longer waits without limit on the existence check of an image original. The
+  checks of one response share a one second deadline, and an original whose check does not
+  finish in time goes out as its caption, recorded `media_unchecked`. A stalled probe also
+  leaves the server free to exit.
+
+* `recall_search` now records `media_missing` when an image original's local path cannot be
+  resolved.
+
+* Generation builds report the embedding stage when preparing to send an image to its provider.
+
+* Keep image search within the caller's authorized source scope and honor federation limits.
+  With the default federation policy, an unavailable optional image leg leaves ordinary text
+  search usable. Queries that supply an image receive a refusal if that image cannot affect
+  the response. Invalid stored references leave the image caption available.
+
+* A Lite calibration fit that a forget or withdraw overtook is no longer published over the fit
+  that covers the memory left, and cannot bring back test questions the erasure deleted. The
+  upkeep after an erasure refits nothing when the store is bound to another embedder or embedding
+  profile, and checks that binding again before it publishes the rescue artifact. A failure that
+  stops the upkeep from starting is reported beside the erasure instead of hiding its result.
+* A keyed MCP `recall_forget` or `recall_withdraw` whose result is too large to replay stores a
+  bounded reconciliation receipt for ordinary memos too, not only for assistant memos.
+* A failed background refit or erasure upkeep logs only the exception's type, since a provider
+  error may quote memory text.
+
+* `recall forget` and `recall withdraw` on a lite store, and the MCP `recall_forget` and
+  `recall_withdraw`, refit the calibration after the erasure, as index and refresh do. A forget
+  deletes the calibration test questions built from the memo, so the calibration cannot be carried
+  forward, and the next strict search refused with `CALIBRATION_STALE` until a person ran
+  `recall lite refresh`, even after forgetting one memo of 32. The CLI refits before it returns and
+  the server in the background; strict search still refuses when the memory left is too small to
+  certify. With the atomic rescue on, the erasure also builds the rescue artifact again.
+
+* Lite rescue builds count legacy artifact folders after releasing the publication lock.
+  PostgreSQL rescue builds reuse one pinned store for lineage and the initial chunk scan, then
+  close it before embedding views.
+
+* CLI search and MCP search and evidence skip building delivery records when INFO logging is off.
+* SQLite snapshot verification includes rejected hits and the reason for each in
+  `EvidenceBundle.excluded`.
+
+* `recall lite --help` opens without loading the search stack.
+
+* `recall search --sqlite-snapshot` exits 4 when verification removes every citable note.
+  MCP search reports `answer_check: not_applicable` when the response cites no passages, and uses
+  a coverage report only when the served candidates share it.
+
+* Explain which original image reference `recall_search` can return and what an empty `image` field means for a hit's text.
+
+* Lite supersession review preserves graph excerpts that contain Unicode line separators.
+  It selects only the needed candidate sources and avoids proposal lookups when MCP review
+  is unavailable. The prompt hook omits Lite review hints for a configured non-Lite store.
+
+* Dashboard approval and rejection check both memo versions shown on the review page.
+  If either memo changed, reopen the claim before deciding.
+
+* Lite supersession review follows the effective source and store settings across refresh,
+  retrieval and review. Approval checks both reviewed memo versions, and automatic proposal
+  diagnostics keep counts without retaining the excerpts. A legacy queue remains scheduled for
+  migration while its volume is unavailable. Automatic refresh picks it up when the queue returns.
+  Preparing a decision and closing its queue entry
+  leave the Lite writer lane available to refresh and erasure.
+
+* Live benchmarks preserve index paths with spaces. Query construction refuses to resume a
+  checkpoint from a different SSH destination or a checkpoint without a destination binding.
+
+* `recall forget` and `recall withdraw` on the legacy route (a Lite store, or the PostgreSQL v0.8
+  table) find a memo by the name a search hit shows, its root-relative file, in the dry run as well
+  as with `--yes`. The dry run matched a name against the stored absolute source only, so
+  `recall forget logging.md` previewed `would forget 0 source(s)` and called the name a typo, while
+  `--yes` erased the memo and printed the same false `not found`. Both now ask the resolution the
+  erasure itself uses, and only a name that matches nothing is reported as not found. A name two
+  memos share is refused by the dry run too, naming both sources; with `--yes` it ended in a
+  traceback. The preview verifies source identity under the same policy as erasure. Receipts count
+  each source once when given both spellings.
+* `recall withdraw --yes` re-run after a withdrawal whose fact cleanup failed now finishes that
+  cleanup. The re-run finds no rows under the name, and the CLI passed a withdrawal only the names
+  it could still resolve, so it reported the name as not found and left the facts current and their
+  values and receipts in place. It now passes every authorized name to the erasure, as
+  `recall forget` already did (issue 1616). An erasure also records the names it was given as
+  aliases of the sources they resolved to, so a re-run by such a name recovers that erasure's
+  chunks and other names exactly: a card naming the memo by its stored source is reached, a chunk
+  id served again keeps its fact, and an earlier forget of a namesake pruned since is not revived.
+
+* `write_sql_prompt` and `validate_sql_reply` (and the `recall_sql_plan` MCP tool) return
+  `snapshot_changed` for a write committed to the SQLite snapshot since `plan_sql_prompt` even when
+  the database and its `-wal` file keep their size and modification time. The snapshot fingerprint
+  was built from those two values alone, so a row that fit in an existing page went unseen on a
+  filesystem whose timestamps did not move within one tick. It now also reads the database
+  header's file change counter, which every rollback journal commit increments, and the bytes of
+  the `-wal` file, which every WAL commit changes. A WAL commit that is checkpointed into the
+  database, with the `-wal` file emptied, entirely between two phases still shows only in size
+  and modification time.
+
+* Lite forget and withdrawal retain the text keys for rescue roots that become available during
+  deletion, report roots they cannot reach, and keep cleaning usable roots when another root
+  fails. Lite builds take their store and publication locks in the same order as erasure and
+  remove an overtaken artifact even when view cleanup fails. Reusing an artifact after
+  recalibration releases the builder's reference to its old file mapping so it can be removed
+  on Windows.
+
+* The Python retrieval helpers honor an explicit `retrieve` callable even if it evaluates to
+  false. Evidence requests reject an invalid query-aware setting before starting retrieval.
+
+* Garbage collection and atomic rescue pruning rank retirements by absolute time across daylight
+  saving time changes.
+
+* On Lite stores, `recall index` prints calibration and stated-facts results before building the
+  atomic rescue artifact, so those results are visible if the build is interrupted. An unchanged
+  refresh resolves the rescue root once, and forced refreshes skip the preflight state read.
+
+* The hosted AML service collects late Add decoder errors without sending request details to
+  Python 3.14's event loop logger. Cancelling a request outside budgeted Add preflight also
+  cancels queued decoder work.
+
+* The hosted AML service keeps an Add's flight slot until its decoded body is let go. An Add whose
+  response budget ran out while its body was still being decoded or fingerprinted in a worker
+  thread was answered pending and gave its slot back at once, though the thread still held the
+  decoded body. A queued Add could then decode another, so more bodies were alive than the flight
+  cap allows. The slot now comes back when that thread ends. The 44 MiB limit applies to received
+  request bytes.
+
+* The general knowledge hook's hourly state cleanup runs once per hour on Windows too. Its
+  throttle compared `time.time()` with the stamp file's mtime, which with Python 3.12 on Windows
+  can run ahead of `time.time()`, so a claim made just after a cleanup could run the cleanup
+  again. The stamp now stores the time of the last cleanup, and the throttle compares against it.
+
+* The red proof runner uses repository-relative test IDs for standalone pytest projects such as
+  Hermes.
+
+* The semantic graph reads headings only from Markdown files (`.md`, `.markdown`, `.mdx`). It
+  read every line starting with `#` as a heading, so each top-level `# comment` in a Python file
+  became a `concept` entity, inflating the entity and mention counts of a code tenant and seeding
+  graph expansion with noise. The graph schema version moves from 3 to 4: an existing graph keeps
+  serving and logs that it wants a rebuild; run `recall graph rebuild` per generation to drop the
+  comment entities.
+
+* Query-aware `recall_evidence` skips ordinal neighbour lookups when the remaining neighbour
+  allowance cannot fit an evidence item, avoiding extra store reads.
+
+* With `RECALL_QUERY_AWARE_EVIDENCE=on`, MCP startup loads the `o200k_base` tokenizer from
+  tiktoken's cache only. On a cold cache tiktoken downloaded it with no timeout, so a proxy that
+  accepted the connection and never answered blocked startup without bound. A cold cache now
+  refuses startup at once with an error naming `TIKTOKEN_CACHE_DIR`; prewarm that directory as
+  `docs/PRODUCTION.md` describes.
+
+* `RECALL_ROUTING_MODE`, `RECALL_SOURCE_CONDITIONING_MODE` and `RECALL_ATOMIC_RESCUE_WHEN_MISSING`
+  each have one parser, which MCP startup validation and every reader call, so a value is read the
+  same way by the server, the library, the CLI and the setup wizard. Before, each reader parsed the
+  value itself, and they disagreed:
+  - When the CLI publishes a calibration and the rescue rebuild fails, the warning includes the
+    rebuild error and retry command. If `RECALL_ATOMIC_RESCUE_WHEN_MISSING` is invalid, the warning
+    also includes the configuration error.
+  - A library caller with a bad `RECALL_ROUTING_MODE` got "routing mode must be shadow or active";
+    it now gets the server's "RECALL_ROUTING_MODE must be shadow or active". Startup now
+    case-folds the value as the search path always did.
+  - The setup wizard refuses a bad `RECALL_ATOMIC_RESCUE_WHEN_MISSING` with the server's message,
+    which no longer quotes the value.
+  - For a bad `RECALL_SOURCE_CONDITIONING_MODE` or `RECALL_ATOMIC_RESCUE_WHEN_MISSING`, the
+    dashboard's configuration report (`python -m recall_mcp.config_report`) names the refusal's
+    type as `SourceConditioningArtifactError` or
+    `AtomicRescueArtifactError` (both still `ValueError`s), the type the request path raised.
+
+* Validity timestamps normalize their offset before applying the UTC clock limits. Supersession
+  windows with no supported instant stay inactive, and a relation with one supported instant
+  survives a graph rebuild. Lite proposals recognize the same memo dates as indexing. A retry
+  can recover a legacy memo receipt when the request and published bytes still match.
+
+* An ordered memo validity window with no supported UTC instant now raises a `RecallError`
+  that also supports `ValueError` handling.
+
+### Evaluation and limits
+
+* The README's Agent Memory Leaderboard Cycle 2 placings (4th, closed-source Multimodal; joint 5th,
+  open-source Coding) now cite a committed copy of the leaderboard's public data instead of a
+  pending marker, so the claim gate checks them against the official ranks.
+
+* The README's two statements of Claude Code's memory index limit now give both halves of it, the
+  first 200 lines or 25KB, whichever comes first, and cite a committed copy of that limit from the
+  Claude Code memory documentation, read 2026-12-04, instead of a pending marker.
+
 ## [0.17.1] (2026-12-05)
 
 RE-call 0.17.1 is 0.17.0 with one change: a validity date may carry its time and offset, so a
