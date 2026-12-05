@@ -3,8 +3,9 @@
 Each opened and closed TCP connection holds a client port in TIME_WAIT for two minutes, so a
 ledger that connected per call ran Windows out of ephemeral ports under the parallel suite
 (WinError 10048 in `test_postgres_tables_answer_as_the_replay_on_any_ledger[4]`, 2026-12-05).
-Red proof: ledger rows `fact-ledger-connects-per-operation`,
-`fact-connections-reuse-a-dead-session` and `fact-connections-share-a-busy-session`.
+Proved by `red_proofs.toml#fact-ledger-connects-per-operation`,
+`red_proofs.toml#fact-connections-reuse-a-dead-session` and
+`red_proofs.toml#fact-connections-share-a-busy-session`.
 """
 
 from __future__ import annotations
