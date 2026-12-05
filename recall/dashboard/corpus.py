@@ -29,7 +29,7 @@ from __future__ import annotations
 import sys
 from collections import Counter, defaultdict
 from collections.abc import Sequence
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, time
 from pathlib import PurePosixPath
 from typing import Any
 
@@ -209,12 +209,16 @@ def _iso_day(value: Any) -> Any:
     return start.date().isoformat() if start else value
 
 
-def _instant(today: str) -> datetime:
-    """Midday UTC of `today`: inside every window that holds on that date, by either bound."""
-    return datetime.fromisoformat(today[:10]).replace(hour=12, tzinfo=UTC)
+def _instant(today: str | datetime | None) -> datetime:
+    """The live clock or the evaluation instant for an explicitly selected calendar day."""
+    if today is None:
+        return datetime.now(UTC)
+    if isinstance(today, str):
+        return datetime.fromisoformat(today[:10]).replace(hour=12, tzinfo=UTC)
+    return today
 
 
-def _state(file: str, graph: SupersessionGraph, valid_from: str | None, valid_until: str | None, today: str) -> str:
+def _state(file: str, graph: SupersessionGraph, valid_from: str | None, valid_until: str | None, today: str | datetime) -> str:
     """The trust gate's verdict for `file` on `today`, in this view's words: `superseded` only
     while a successor is itself valid (the window rule), `ambiguous` for a file a claim cannot
     pick out, `invalid_metadata` for validity dates the gate cannot read, and `not_yet_valid`
@@ -229,11 +233,12 @@ def _state(file: str, graph: SupersessionGraph, valid_from: str | None, valid_un
         # A malformed date or an empty window: the gate refuses the file as `invalid_metadata`,
         # ahead of supersession (`recall.trust_gate`), so this view says so rather than guessing.
         return "invalid_metadata"
-    if graph.successor(file, now=_instant(today)) is not None:
+    now = _instant(today)
+    if graph.successor(file, now=now) is not None:
         return "superseded"
-    if end is not None and end < _instant(today):
+    if end is not None and end < now:
         return "expired"
-    if start is not None and start > _instant(today):
+    if start is not None and start > now:
         return "not_yet_valid"
     return "current"
 
@@ -251,7 +256,7 @@ def corpus_graph(db: DashboardDB, tenant: str, *, today: date | None = None) -> 
         from recall.dashboard import lite_db
 
         return lite_db.corpus_graph(db.dsn, tenant, today=today)
-    now = (today or datetime.now(UTC).date()).isoformat()
+    now = _instant(today.isoformat() if today is not None else None)
     with db.connect(tenant=tenant) as c:
         generation = _generation(c, tenant)
         if generation is None:
@@ -292,6 +297,10 @@ def corpus_graph(db: DashboardDB, tenant: str, *, today: date | None = None) -> 
     )
 
 
+class _CorpusGraph(dict[str, Any]):
+    time_sensitive: bool = False
+
+
 def assemble_graph(
     files: Any,
     winner: SupersessionGraph | dict[str, str],
@@ -299,7 +308,7 @@ def assemble_graph(
     mentions: Any,
     imports: list[tuple[str, str]],
     *,
-    today: str,
+    today: str | datetime,
     tenant: str,
     generation: str,
 ) -> dict[str, Any]:
@@ -316,17 +325,25 @@ def assemble_graph(
     (`SupersessionGraph.key`), so a relation or import naming only the path picks no copy and draws
     nothing, and a mention, which carries its source, joins the copy that holds it.
     """
-    now = today
+    now = _instant(today)
+    day = now.date().isoformat()
     graph = winner if isinstance(winner, SupersessionGraph) else SupersessionGraph.from_parts(winner)
+    time_sensitive = any(
+        (start is not None and start.time() != time.min) or (end is not None and end.time() != time.max)
+        for start, end in graph.windows.values()
+    )
     replaced_by = graph.edges
     nodes: dict[str, dict[str, Any]] = {}
     path_keys: dict[str, set[str]] = defaultdict(set)
     for file, chunks, first, kind, valid_from, valid_until, hierarchy, *sources in files:
         key = graph.key(file, str(sources[0]) if sources else None)
         path_keys[file].add(key)
+        time_sensitive = time_sensitive or any(
+            value is not None and len(str(value).strip()) > 10 for value in (valid_from, valid_until)
+        )
         nodes[key] = {
             "id": key, "title": _title(file, hierarchy), "description": f"{chunks} chunk(s)", "type": kind or "",
-            "state": _state(key, graph, valid_from, valid_until, now), "born": _day(first) or now,
+            "state": _state(key, graph, valid_from, valid_until, now), "born": _day(first) or day,
             # ISO dates, as the memo graph sends: the page compares them as strings, and an
             # unpadded `2026-9-30` would sort after `2026-10-05`.
             "valid_from": _iso_day(valid_from), "valid_until": _iso_day(valid_until),
@@ -408,7 +425,7 @@ def assemble_graph(
             f"{undrawn} superseded file(s) have no drawn successor, usually a forgotten memo: "
             "forgetting a memo keeps retired what it replaced."
         )
-    return {
+    payload = _CorpusGraph({
         "nodes": sorted(nodes.values(), key=lambda n: n["id"]),
         "edges": edges,
         "counts": {
@@ -421,7 +438,9 @@ def assemble_graph(
         "origin": "database",
         "tenant": tenant,
         "generation": generation,
-    }
+    })
+    payload.time_sensitive = time_sensitive
+    return payload
 
 
 def source_detail(db: DashboardDB, tenant: str, file: str, *, today: date | None = None) -> dict[str, Any] | None:
@@ -435,7 +454,7 @@ def source_detail(db: DashboardDB, tenant: str, file: str, *, today: date | None
         from recall.dashboard import lite_db
 
         return lite_db.source_detail(db.dsn, tenant, file, today=today)
-    now = (today or datetime.now(UTC).date()).isoformat()
+    now = _instant(today.isoformat() if today is not None else None)
     with db.connect(tenant=tenant) as c, c.transaction():
         # A concurrent corpus change must not split the sampled chunks and total across snapshots.
         c.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
@@ -504,7 +523,7 @@ def source_detail(db: DashboardDB, tenant: str, file: str, *, today: date | None
             module = _module_of(canonical)
             if module:
                 imported_by = _import_edges(c, tenant, generation, every, naming=module.rsplit(".", 1)[-1])
-        successor = graph.successor(key, now=_instant(now))
+        successor = graph.successor(key, now=now)
         replaced = sorted(old for old, claims in graph.candidates.items() if any(f == key for f, _when in claims))
         named = [name for name in (successor, *replaced) if name]
         indexed: set[str] = set()
@@ -546,14 +565,13 @@ def assemble_detail(
     collided: bool,
     imports: list[tuple[str, str]],
     imported_by: list[tuple[str, str]],
-    today: str,
+    today: str | datetime,
 ) -> dict[str, Any]:
     """`source_detail`'s answer from its queries' values, pure, so the lite store's reader
     (`recall.dashboard.lite_db.source_detail`) answers in exactly this shape.
 
     `chunks` in order, at most `MAX_CHUNKS + 1` (`DetailChunk`, `DetailEntity`, `DetailRelation`).
     """
-    now = today
     first_meta = chunks[0][4] if isinstance(chunks[0][4], dict) else {}
     valid_from, valid_until = first_meta.get("valid_from"), first_meta.get("valid_until")
     declared_list = list(supersedes_targets(first_meta.get("supersedes")))
@@ -567,7 +585,7 @@ def assemble_detail(
         "type": first_meta.get("type"),
         "valid_from": valid_from,
         "valid_until": valid_until,
-        "state": _state(key, graph, valid_from, valid_until, now),
+        "state": _state(key, graph, valid_from, valid_until, today),
         "superseded_by": successor,
         # A successor or a replaced file that is no longer indexed is a forgotten memo: forgetting
         # keeps retired what it replaced, and it has no page of its own.

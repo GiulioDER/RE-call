@@ -859,6 +859,9 @@ def parse_bound(value: object, key: str, *, end_of_day: bool = False) -> datetim
     author's zone; so is any other spelling, so that every reader accepts the same set.
     """
     text = str(value)
+    if has_line_break(text):
+        raise ValueError(f"bad {key} date {value!r} (expected a single line)")
+    text = text.strip()
     if re.fullmatch(r"\d{4}-\d{2}-\d{2}", text):
         try:
             day = datetime.strptime(text, "%Y-%m-%d")
@@ -871,14 +874,19 @@ def parse_bound(value: object, key: str, *, end_of_day: bool = False) -> datetim
             f"bad {key} date {value!r} (expected YYYY-MM-DD, or a date-time with seconds and its "
             "offset, such as 2026-12-05T00:30:00+01:00)"
         )
+    offset = re.search(r"[+-][0-9]{2}:?([0-9]{2})(?::?([0-9]{2}))?(?:[.,][0-9]+)?\Z", text)
+    if offset and any(int(part) >= 60 for part in offset.groups() if part is not None):
+        raise ValueError(f"bad {key} date {value!r} (offset minutes and seconds must be less than 60)")
     try:
         bound = datetime.fromisoformat(text).astimezone(timezone.utc)
         if not end_of_day and (instant.group(1) or "")[6:].strip("0"):
             # 1.1 section 5.4: a fraction finer than a microsecond rounds so the window never
             # widens, a lower bound up (`fromisoformat` truncates, which is right for an upper one).
             bound += timedelta(microseconds=1)
-    except (ValueError, OverflowError) as exc:
+    except ValueError as exc:
         raise ValueError(f"bad {key} date {value!r} (not a real date and time)") from exc
+    except OverflowError as exc:
+        raise ValueError(f"bad {key} date {value!r} (outside the supported UTC range)") from exc
     return bound
 
 

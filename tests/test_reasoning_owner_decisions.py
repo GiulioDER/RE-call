@@ -406,3 +406,20 @@ def test_bug001_validate_names_a_graph_a_newer_builder_wrote(manager, monkeypatc
 
     with pytest.raises(GenerationError, match="newer builder"):
         manager.validate(generation.generation_id)
+
+
+def test_graph_from_the_previous_validity_parser_is_stale() -> None:
+    """See `red_proofs.toml#graph-old-validity-parser-still-current`."""
+    marker = {
+        "graph_id": "sg_graph_x",
+        "graph_fingerprint": "f" * 64,
+        "entity_count": 1,
+        "mention_count": 1,
+        "relation_count": 0,
+        "diagnostic_count": 0,
+        "ready": True,
+        "schema_version": 3,
+    }
+    readiness = read_graph_readiness(_Conn(({"semantic_graph": marker},)), "t", "g")
+    assert readiness.ready
+    assert readiness.stale_schema
