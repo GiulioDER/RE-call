@@ -416,6 +416,7 @@ def _make_lifespan(
                         if enterprise else None
                     ),
                     embedding_profile=embedding_profile_id(embedder),
+                    multimodal_enabled=config.runtime_settings.multimodal.enabled,
                 )
         except Exception as exc:  # BROAD-CATCH: fail-closed
             if health is not None:
@@ -472,7 +473,21 @@ def _make_lifespan(
                 probe_tenants = bounded_tenant_probe_ids(
                     registry.allowed_tenants, readiness_tenant_probes
                 )
-                health_probes = [registry.get(tenant_id) for tenant_id in probe_tenants]
+                multimodal = config.runtime_settings.multimodal
+                if (
+                    config.enterprise and multimodal.enabled and probe_tenants[0] == multimodal.tenant_id
+                    and embedding_profile_id(backend.embedder) != multimodal.embedding_profile
+                ):
+                    primary = min(registry.allowed_tenants - {multimodal.tenant_id}, default=probe_tenants[0])
+                    probe_tenants = (primary, *(tenant for tenant in probe_tenants if tenant != primary))[
+                        :readiness_tenant_probes
+                    ]
+                health_probes = [
+                    registry._get_federation_store(tenant_id, multimodal.embedding_profile)
+                    if multimodal.enabled and tenant_id == multimodal.tenant_id
+                    else registry.get(tenant_id)
+                    for tenant_id in probe_tenants
+                ]
                 probe = health_probes[0]
                 _log.info(
                     "auth enabled: %d tenant(s) of max %d, probing %d tenant(s), up to %d "

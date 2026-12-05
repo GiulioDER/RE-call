@@ -228,7 +228,13 @@ kind = "library"
 verify = "docs/verify/multimodal.md"
 cli = ["image"]
 modules = ["recall/multimodal.py", "recall/images.py", "recall/cli_commands/image_cmd.py"]
-tests = ["tests/test_multimodal*.py", "tests/test_image_memory.py"]
+tests = [
+    "tests/test_multimodal*.py",
+    "tests/test_image_memory.py",
+    "tests/test_image_tenant_routing.py",
+    "tests/test_image_delivery.py",
+    "tests/test_image_query.py",
+]
 docs = ["docs/MULTIMODAL.md"]
 change = ["docs/MULTIMODAL.md", "docs/verify/multimodal.md"]
 

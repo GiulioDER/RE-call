@@ -146,14 +146,14 @@ def _plan(*, latency_budget_ms: int = 1_000) -> RetrievalPlan:
     )
 
 
-def _retrieval(result: TrustedResult) -> _Retrieval:
+def _retrieval(result: TrustedResult, *, effective_k: int = 5) -> _Retrieval:
     return _Retrieval(
         result=result,
         timed=cast(TimedEmbedder, object()),
         profile=resolve_retrieval_profile({}),
         request_started=0.0,
         admission_wait_ms=0.0,
-        effective_k=5,
+        effective_k=effective_k,
     )
 
 
@@ -223,7 +223,8 @@ def test_shadow_primary_leg_covers_the_requested_k() -> None:
         store: object, _embedder: object, _query: str, _source: object, k: int, *_args: object
     ) -> _Retrieval:
         tenant = str(store).split(":", 1)[1]
-        return _retrieval(_result(tenant, [_hit(tenant, index) for index in range(k)]))
+        # This fixture serves every hit it was asked for, so its effective depth is the same k.
+        return _retrieval(_result(tenant, [_hit(tenant, index) for index in range(k)]), effective_k=k)
 
     merged, _ = _execute(retrieve, mode="shadow", k=10)
     assert len(merged.result.hits) == 10

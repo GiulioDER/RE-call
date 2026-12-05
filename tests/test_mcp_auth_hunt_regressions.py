@@ -169,7 +169,7 @@ def test_search_serializes_only_authorized_route_tenants(monkeypatch):
     setattr_on_server(
         monkeypatch, "prepare_federated_execution",
         lambda *args, **kwargs: SimpleNamespace(
-            store=kwargs["current_store"], embedder=None, retrieve_trusted=None,
+            store=kwargs["current_store"], embedder=None, retrieve_trusted=None, tenants=frozenset(),
         ),
     )
     setattr_on_server(monkeypatch, "federation_diagnostics", lambda _: None)
@@ -221,7 +221,7 @@ def test_search_serializes_no_substitute_tenant_for_a_store_that_names_none(monk
     setattr_on_server(
         monkeypatch, "prepare_federated_execution",
         lambda *args, **kwargs: SimpleNamespace(
-            store=kwargs["current_store"], embedder=None, retrieve_trusted=None,
+            store=kwargs["current_store"], embedder=None, retrieve_trusted=None, tenants=frozenset(),
         ),
     )
     setattr_on_server(monkeypatch, "federation_diagnostics", lambda _: None)
