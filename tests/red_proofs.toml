@@ -5784,8 +5784,8 @@ id = "validity-bound-basic-time-unread"
 label = "a basic time such as 003000 is refused"
 target = "recall/frontmatter.py"
 symbol = "_parse_bound"
-find = "        r\"(?:([0-9]{2})(?::([0-9]{2})(?::([0-9]{2})(?:[.,]([0-9]+))?)?)?\"\n        r\"|([0-9]{2})(?:([0-9]{2})(?:([0-9]{2})(?:[.,]([0-9]+))?)?)?)\"\n"
-replace = "        r\"(?:([0-9]{2})(?::([0-9]{2})(?::([0-9]{2})(?:[.,]([0-9]+))?)?)?\"\n        r\"|([0-9]{2})(?::([0-9]{2})(?::([0-9]{2})(?:[.,]([0-9]+))?)?)?)\"\n"
+find = "        rf\"|([0-9]{{2}})(?:([0-9]{{2}})(?:{second_and_fraction})?)?)\"\n"
+replace = "        rf\"|([0-9]{{2}})(?::([0-9]{{2}})(?::{second_and_fraction})?)?)\"\n"
 tests = [
     "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B20]",
     "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B22]",
@@ -5825,8 +5825,8 @@ id = "validity-bound-comma-fraction-unread"
 label = "a fraction after a comma is refused"
 target = "recall/frontmatter.py"
 symbol = "_parse_bound"
-find = "        r\"(?:([0-9]{2})(?::([0-9]{2})(?::([0-9]{2})(?:[.,]([0-9]+))?)?)?\"\n        r\"|([0-9]{2})(?:([0-9]{2})(?:([0-9]{2})(?:[.,]([0-9]+))?)?)?)\"\n"
-replace = "        r\"(?:([0-9]{2})(?::([0-9]{2})(?::([0-9]{2})(?:[.]([0-9]+))?)?)?\"\n        r\"|([0-9]{2})(?:([0-9]{2})(?:([0-9]{2})(?:[.]([0-9]+))?)?)?)\"\n"
+find = "    second_and_fraction = r\"([0-9]{2})(?:[.,]([0-9]+))?\""
+replace = "    second_and_fraction = r\"([0-9]{2})(?:[.]([0-9]+))?\""
 tests = [
     "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B25]",
 ]
@@ -5866,8 +5866,8 @@ id = "validity-bound-empty-fraction-read"
 label = "a decimal sign with no digits is read"
 target = "recall/frontmatter.py"
 symbol = "_parse_bound"
-find = "        r\"(?:([0-9]{2})(?::([0-9]{2})(?::([0-9]{2})(?:[.,]([0-9]+))?)?)?\"\n        r\"|([0-9]{2})(?:([0-9]{2})(?:([0-9]{2})(?:[.,]([0-9]+))?)?)?)\"\n"
-replace = "        r\"(?:([0-9]{2})(?::([0-9]{2})(?::([0-9]{2})(?:[.,]([0-9]*))?)?)?\"\n        r\"|([0-9]{2})(?:([0-9]{2})(?:([0-9]{2})(?:[.,]([0-9]*))?)?)?)\"\n"
+find = "    second_and_fraction = r\"([0-9]{2})(?:[.,]([0-9]+))?\""
+replace = "    second_and_fraction = r\"([0-9]{2})(?:[.,]([0-9]*))?\""
 tests = [
     "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B45]",
 ]
@@ -5915,8 +5915,8 @@ id = "validity-bound-fraction-on-a-minute"
 label = "a fraction is read after the minutes"
 target = "recall/frontmatter.py"
 symbol = "_parse_bound"
-find = "        r\"(?:([0-9]{2})(?::([0-9]{2})(?::([0-9]{2})(?:[.,]([0-9]+))?)?)?\"\n        r\"|([0-9]{2})(?:([0-9]{2})(?:([0-9]{2})(?:[.,]([0-9]+))?)?)?)\"\n"
-replace = "        r\"(?:([0-9]{2})(?::([0-9]{2})(?:[.,]([0-9]+))?(?::([0-9]{2}))?)?\"\n        r\"|([0-9]{2})(?:([0-9]{2})(?:([0-9]{2})(?:[.,]([0-9]+))?)?)?)\"\n"
+find = "        rf\"(?:([0-9]{{2}})(?::([0-9]{{2}})(?::{second_and_fraction})?)?\"\n"
+replace = "        rf\"(?:([0-9]{{2}})(?::([0-9]{{2}})(?:[.,]([0-9]+))?(?::([0-9]{{2}}))?)?\"\n"
 tests = [
     "tests/test_validity_frontmatter_2_0.py::test_a_fraction_finer_than_a_microsecond_never_widens_the_window[end-rounds-down]",
     "tests/test_validity_frontmatter_2_0.py::test_a_fraction_finer_than_a_microsecond_never_widens_the_window[start-rounds-up]",
@@ -6058,8 +6058,8 @@ id = "validity-bound-one-digit-hour"
 label = "a one digit hour is read"
 target = "recall/frontmatter.py"
 symbol = "_parse_bound"
-find = "        r\"(?:([0-9]{2})(?::"
-replace = "        r\"(?:([0-9]{1,2})(?::"
+find = "        rf\"(?:([0-9]{{2}})(?::"
+replace = "        rf\"(?:([0-9]{{1,2}})(?::"
 tests = [
     "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B52]",
 ]
@@ -6096,8 +6096,8 @@ id = "validity-bound-seconds-required"
 label = "a time without its seconds is refused"
 target = "recall/frontmatter.py"
 symbol = "_parse_bound"
-find = "        r\"(?:([0-9]{2})(?::([0-9]{2})(?::([0-9]{2})(?:[.,]([0-9]+))?)?)?\"\n        r\"|([0-9]{2})(?:([0-9]{2})(?:([0-9]{2})(?:[.,]([0-9]+))?)?)?)\"\n"
-replace = "        r\"(?:([0-9]{2})(?::([0-9]{2})(?::([0-9]{2})(?:[.,]([0-9]+))?))\"\n        r\"|([0-9]{2})(?:([0-9]{2})(?:([0-9]{2})(?:[.,]([0-9]+))?)))\"\n"
+find = "        rf\"(?:([0-9]{{2}})(?::([0-9]{{2}})(?::{second_and_fraction})?)?\"\n        rf\"|([0-9]{{2}})(?:([0-9]{{2}})(?:{second_and_fraction})?)?)\"\n"
+replace = "        rf\"(?:([0-9]{{2}})(?::([0-9]{{2}})(?::{second_and_fraction}))\"\n        rf\"|([0-9]{{2}})(?:([0-9]{{2}})(?:{second_and_fraction})))\"\n"
 tests = [
     "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B18]",
     "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B19]",

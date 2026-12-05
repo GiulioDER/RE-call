@@ -896,9 +896,10 @@ def _parse_bound(
         return bound, (bound - _FIRST_VALIDITY_TICK, "")
     if rest[0] not in "Tt ":
         raise ValueError(f"bad {key} date {value!r} (expected T, t or a space between the date and the time)")
+    second_and_fraction = r"([0-9]{2})(?:[.,]([0-9]+))?"
     clock = (
-        r"(?:([0-9]{2})(?::([0-9]{2})(?::([0-9]{2})(?:[.,]([0-9]+))?)?)?"
-        r"|([0-9]{2})(?:([0-9]{2})(?:([0-9]{2})(?:[.,]([0-9]+))?)?)?)"
+        rf"(?:([0-9]{{2}})(?::([0-9]{{2}})(?::{second_and_fraction})?)?"
+        rf"|([0-9]{{2}})(?:([0-9]{{2}})(?:{second_and_fraction})?)?)"
     )
     instant = re.fullmatch(clock + r"(Z|z|[+-][0-9]{2}(?::[0-9]{2}(?::[0-9]{2})?|[0-9]{2}(?:[0-9]{2})?)?)", rest[1:])
     if instant is None:

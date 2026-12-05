@@ -17,7 +17,7 @@ Run `recall --serving-dsn sqlite:///<absolute path>/memory.db --embedder hashing
 The nightly walk drives the steps below through `control_recall.py` and checks each end state (`walk.py`). This block runs the feature's own tests and exits 0 when it works:
 
 ```verify
-python -m pytest -q tests/test_index_unreadable_files.py tests/test_index_glob_confinement.py tests/test_frontmatter*.py tests/test_validity_instants.py
+python -m pytest -q tests/test_index_unreadable_files.py tests/test_index_glob_confinement.py tests/test_frontmatter*.py tests/test_validity_instants.py tests/test_validity_frontmatter_2_0.py
 ```
 
 - **Index.** Run `launch`. The JSON has `"index_exit": 0`, and its evidence file's stdout reads

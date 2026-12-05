@@ -123,13 +123,17 @@ graph diagnostics and never become trusted relations. `aliases` uses the canonic
 of exact aliases form:
 `{"Rate Limits V2":["rate limits","RL v2"]}`.
 
-A relation may carry `effective_at`, `valid_from` and `valid_until` as dates or instants spelled
-as Validity Frontmatter 2.0 (not yet published) section 5.4 allows, read by the same function as a
-document's front matter (`recall.frontmatter.parse_bound`).
-An instant must carry its offset (`Z` or `+01:00`); one without is refused, because reading it as
-UTC would guess its zone. A bare date in `valid_from` or `effective_at` starts at midnight UTC; a
-bare date in `valid_until` runs to the end of that day, so it is inclusive, while an explicit
-instant means that instant. A `supersedes` edge takes
+A relation reads `effective_at`, `valid_from` and `valid_until` through the same Validity
+Frontmatter 2.0 reader as a memo (`recall.frontmatter.parse_bound`). It accepts calendar dates
+such as `2026-02-01`, `2026-2-1` or `20260201`, and ISO week dates such as
+`2026-W49-6` or `2026W496`. An instant adds `T`, `t` or a space, a clock time and
+an offset. The clock accepts basic and colon-separated forms with optional minutes and seconds.
+A fraction after seconds can use a full stop or comma. `24:00` marks the end of the local day.
+Offsets include `Z`, `z` and signed forms such as `+01`, `+0100`, `-01:00`
+or `+01:00:30`. An instant requires its offset to identify a UTC time. A bare date in
+`valid_from` or `effective_at` starts at midnight UTC. A bare `valid_until` includes the
+whole UTC day. Explicit bounds round inward when finer than a microsecond.
+A `supersedes` edge takes
 `effective_at` from `effective_at`, else `effective_date`, else `valid_from`. A malformed date, or
 a `valid_until` at or before `valid_from` in an authored relation, becomes an `invalid_relation`
 diagnostic. The reader checks authored order before rounding. A positive authored interval that
