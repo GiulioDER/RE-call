@@ -13,7 +13,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version
 
 Each change not yet released is a file in [changelog.d/](changelog.d/README.md).
 
-## [0.18.0] (2026-12-05)
+## [0.18.0] (2026-12-06)
 
 RE-call 0.18.0 adds image memory, carries 0.17.1's validity instants, and repairs supersession.
 Images are remembered in an isolated tenant behind `RECALL_MULTIMODAL_ENABLED=1`, built into a
