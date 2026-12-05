@@ -137,6 +137,7 @@ embedder that cannot embed images. Validate the generation, calibrate it with la
 and publish its certified calibration before promoting it for federated search. A generation
 built under any profile other than the tenant's is not joined. The image tenant's generations are
 not reused from build to build, so every build embeds every image again.
+Build progress reports the `embedding` stage before sending each image to the provider.
 
 Python callers may supply a resolved `multimodal_config` to `build_generation` or
 `GenerationManager.build`. By default the builder reads the process settings when it first

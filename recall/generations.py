@@ -7,7 +7,7 @@ import os
 import time
 import uuid
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
-from contextlib import contextmanager, suppress
+from contextlib import ExitStack, contextmanager, suppress
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path, PurePosixPath
@@ -1532,7 +1532,8 @@ class GenerationManager:
                         )
                 fetch_original = getattr(reader, "_fetch_original", None)
                 if entry.media_type in IMAGE_MEDIA_TYPES:
-                    with self._connect() as conn, conn.transaction():
+                    with self._connect() as conn, ExitStack() as source_transaction:
+                        source_transaction.enter_context(conn.transaction())
                         self._source_lock(conn, self.tenant_id, entry.uri)
                         if self._is_tombstoned(conn, entry.uri):
                             tombstoned += 1
@@ -1546,6 +1547,14 @@ class GenerationManager:
                             payload = fetch_image(entry).data
                             if multimodal_config is None:
                                 multimodal_config = MultimodalTenantConfig.from_env()
+                            if progress is not None:
+                                source_transaction.close()
+                                progress.update(_counters(done), stage="embedding", current=entry.uri)
+                                source_transaction.enter_context(conn.transaction())
+                                self._source_lock(conn, self.tenant_id, entry.uri)
+                                if self._is_tombstoned(conn, entry.uri):
+                                    tombstoned += 1
+                                    continue
                             image_row, image_vector = generation_image(
                                 payload, entry.media_type, entry.uri, embedder, self.tenant_id,
                                 config=multimodal_config,

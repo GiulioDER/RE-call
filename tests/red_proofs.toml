@@ -2623,8 +2623,8 @@ id = "image-generation-fetches-forgotten-source"
 label = "generation fetches a forgotten image before checking the tombstone"
 target = "recall/generations.py"
 symbol = "GenerationManager.build"
-find = "                if entry.media_type in IMAGE_MEDIA_TYPES:\n                    with self._connect() as conn, conn.transaction():\n                        self._source_lock(conn, self.tenant_id, entry.uri)\n                        if self._is_tombstoned(conn, entry.uri):\n                            tombstoned += 1\n                            continue\n                        try:\n                            if decision is not None and decision.redactions:\n                                raise GenerationError(\n                                    f\"image source {relative_source!r} requires redaction\"\n                                )\n                            fetch_image = fetch_original if callable(fetch_original) else reader.fetch\n                            payload = fetch_image(entry).data\n"
-replace = "                if entry.media_type in IMAGE_MEDIA_TYPES:\n                    fetch_image = fetch_original if callable(fetch_original) else reader.fetch\n                    payload = fetch_image(entry).data\n                    with self._connect() as conn, conn.transaction():\n                        self._source_lock(conn, self.tenant_id, entry.uri)\n                        if self._is_tombstoned(conn, entry.uri):\n                            tombstoned += 1\n                            continue\n                        try:\n                            if decision is not None and decision.redactions:\n                                raise GenerationError(\n                                    f\"image source {relative_source!r} requires redaction\"\n                                )\n"
+find = "                if entry.media_type in IMAGE_MEDIA_TYPES:\n                    with self._connect() as conn, ExitStack() as source_transaction:\n                        source_transaction.enter_context(conn.transaction())\n                        self._source_lock(conn, self.tenant_id, entry.uri)\n                        if self._is_tombstoned(conn, entry.uri):\n                            tombstoned += 1\n                            continue\n                        try:\n                            if decision is not None and decision.redactions:\n                                raise GenerationError(\n                                    f\"image source {relative_source!r} requires redaction\"\n                                )\n                            fetch_image = fetch_original if callable(fetch_original) else reader.fetch\n                            payload = fetch_image(entry).data\n"
+replace = "                if entry.media_type in IMAGE_MEDIA_TYPES:\n                    fetch_image = fetch_original if callable(fetch_original) else reader.fetch\n                    payload = fetch_image(entry).data\n                    with self._connect() as conn, ExitStack() as source_transaction:\n                        source_transaction.enter_context(conn.transaction())\n                        self._source_lock(conn, self.tenant_id, entry.uri)\n                        if self._is_tombstoned(conn, entry.uri):\n                            tombstoned += 1\n                            continue\n                        try:\n                            if decision is not None and decision.redactions:\n                                raise GenerationError(\n                                    f\"image source {relative_source!r} requires redaction\"\n                                )\n"
 tests = [
     "tests/test_image_generation.py::test_generation_skips_forgotten_image_with_missing_source",
 ]
@@ -2668,6 +2668,18 @@ tests = [
 recorded = "2026-12-05"
 
 [[proof]]
+id = "image-generation-locks-progress"
+label = "the progress observer runs while holding the image source lock"
+target = "recall/generations.py"
+symbol = "GenerationManager.build"
+find = "                                source_transaction.close()\n                                progress.update(_counters(done), stage=\"embedding\", current=entry.uri)\n"
+replace = "                                progress.update(_counters(done), stage=\"embedding\", current=entry.uri)\n                                source_transaction.close()\n"
+tests = [
+    "tests/test_image_generation.py::test_image_progress_leaves_source_unlocked_and_rechecks_erasure",
+]
+recorded = "2026-12-05"
+
+[[proof]]
 id = "image-generation-omits-source-identity"
 label = "generated image rows lack the identity needed for scoped retrieval"
 target = "recall/generations.py"
@@ -2676,6 +2688,30 @@ find = "                        image_row.metadata.update(\n                    
 replace = "                        image_row.metadata[\"ord\"] = 0\n"
 tests = [
     "tests/test_image_generation.py::test_policy_and_folder_scope_recognize_generated_image",
+]
+recorded = "2026-12-05"
+
+[[proof]]
+id = "image-generation-resurrects-after-progress"
+label = "an image forgotten during progress reporting is sent to the provider"
+target = "recall/generations.py"
+symbol = "GenerationManager.build"
+find = "                                if self._is_tombstoned(conn, entry.uri):\n                                    tombstoned += 1\n                                    continue\n"
+replace = ""
+tests = [
+    "tests/test_image_generation.py::test_image_progress_leaves_source_unlocked_and_rechecks_erasure",
+]
+recorded = "2026-12-05"
+
+[[proof]]
+id = "image-generation-skips-embedding-stage"
+label = "the image provider is called while build progress still says reading"
+target = "recall/generations.py"
+symbol = "GenerationManager.build"
+find = "                                progress.update(_counters(done), stage=\"embedding\", current=entry.uri)\n"
+replace = ""
+tests = [
+    "tests/test_image_generation.py::test_image_build_reports_embedding_before_calling_provider",
 ]
 recorded = "2026-12-05"
 

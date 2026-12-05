@@ -33,6 +33,7 @@ from recall.scope import Scope
 from recall.security_policy import AccessContext, SourceRule, SourceSecurityPolicy
 from recall.types import IMAGE_RECORD_TYPE
 from tests.conftest import TEST_DSN, _db_available, db_unreachable_reason, requires_db
+from tests.test_generations import _RecordingSink
 
 _DIM = 64
 
@@ -191,6 +192,55 @@ def test_generation_build_writes_an_image_object_as_an_image_row(image_manager, 
     image_manager.promote(generation_id, unsafe_development=True)
     with GenerationStore(TEST_DSN, _DIM, tenant=MULTIMODAL_TENANT) as store:
         assert store.holds_record_type(IMAGE_RECORD_TYPE)
+
+
+@requires_db
+def test_image_build_reports_embedding_before_calling_provider(image_manager, object_root, monkeypatch) -> None:
+    """Red proof: red_proofs.toml#image-generation-skips-embedding-stage."""
+    manifest, reader = _corpus(MULTIMODAL_TENANT, _png())
+    embedder = _MultimodalEmbedder()
+    events: list = []
+    progress = _RecordingSink(events)
+    embed_multimodal = embedder.embed_multimodal
+
+    def record_provider_call(inputs):
+        events.append("image provider")
+        return embed_multimodal(inputs)
+
+    monkeypatch.setattr(embedder, "embed_multimodal", record_provider_call)
+    _build(image_manager, manifest, reader, embedder, progress=progress)
+
+    assert events[events.index("image provider") - 1] == ("update", "embedding")
+
+
+@requires_db
+def test_image_progress_leaves_source_unlocked_and_rechecks_erasure(image_manager, object_root) -> None:
+    """Red proof: red_proofs.toml#image-generation-locks-progress, red_proofs.toml#image-generation-resurrects-after-progress."""
+    manifest, reader = _corpus(MULTIMODAL_TENANT, _png())
+    source = manifest.objects[0].uri
+    first, _ = _build(image_manager, manifest, reader, _MultimodalEmbedder())
+    image_manager.validate(first)
+    image_manager.promote(first, unsafe_development=True)
+
+    class ForgettingProgress(_RecordingSink):
+        def update(self, counters, *, stage, current=None) -> None:
+            super().update(counters, stage=stage, current=current)
+            if stage != "embedding" or current != source:
+                return
+            with psycopg.connect(TEST_DSN, autocommit=True) as conn:
+                available = conn.execute(
+                    "SELECT pg_try_advisory_xact_lock(hashtextextended(%s, 0))",
+                    (f"{MULTIMODAL_TENANT}\x1f{source}",),
+                ).fetchone()
+            assert available == (True,)
+            image_manager.forget(source)
+
+    embedder = _MultimodalEmbedder()
+    second, stats = _build(image_manager, manifest, reader, embedder, progress=ForgettingProgress([]))
+
+    assert embedder.multimodal_inputs == []
+    assert stats.tombstoned_objects == 1
+    assert _image_rows(MULTIMODAL_TENANT, second) == []
 
 
 @requires_db
