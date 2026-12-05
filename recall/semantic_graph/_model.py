@@ -130,8 +130,9 @@ class SemanticRelation:
 
     Traversal runs from `subject_id` to `object_id`. For `supersedes` the subject is the
     replaced document and the object its replacement, so a walk moves from a stale hit to its
-    successor. `effective_at`, `valid_from` and `valid_until` are normalised to UTC, and
-    `valid_until` must be after `valid_from`.
+    successor. `effective_at`, `valid_from` and `valid_until` are normalised to UTC.
+    The projected bounds are inclusive and equal bounds describe one supported instant.
+    For an authored relation with both bounds, the reader requires positive duration before rounding.
     """
 
     id: str

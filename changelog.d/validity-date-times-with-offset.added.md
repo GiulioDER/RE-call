@@ -10,4 +10,5 @@
   they used to read as UTC, is refused too. `recall_remember` takes the same values, and the
   prompt hook shows a date-time `valid_from` as the reader's calendar day. Graph schema 6 ships
   with this change. PostgreSQL keeps serving older graphs and asks for `recall graph rebuild`
-  with a generation id. Lite requires `recall graph rebuild` to serve graph results after an upgrade.
+  with a generation id. Lite rebuilds an older graph on refresh when graph upkeep runs.
+  `recall graph rebuild` rebuilds it directly.

@@ -166,8 +166,10 @@ generation whose graph an older builder wrote (an upgrade between `recall genera
 generation. The other direction is refused: a graph a newer builder wrote is not ready for older
 code, and validating it fails, so after a rollback run `recall graph rebuild` with the older code.
 
-Validity Frontmatter 2.0 advances the graph to schema 6. In Lite, a graph built with an older
-schema reports `GRAPH_NOT_READY` until `recall graph rebuild` rebuilds the local graph.
+Validity Frontmatter 2.0 advances the graph to schema 6. A Lite graph built with an older schema
+reports `GRAPH_NOT_READY` until it is rebuilt. A successful Lite refresh with graph upkeep
+rebuilds it automatically, even when the memo files are unchanged. `recall graph rebuild`
+also rebuilds it directly.
 
 Graph expansion defaults to `auto` on public reasoning surfaces. It selects bounded `one_hop` for
 every nonempty query. The MCP `one_hop` path now follows the benchmark shaped ordering:
@@ -248,6 +250,11 @@ calibration metadata, and original metadata.
 the `kind` field. Session 2 builds only `authored_supersedes` edges. `inferred_candidate_edges` is
 present as a separate channel so later inference proposals cannot be confused with authored corpus
 metadata.
+
+An authored supersession with an ordered window that contains no supported UTC instant carries
+`empty_validity_window: true` in its metadata and a descending pair of `valid_from` and
+`valid_until` bounds. The marker means the edge is inactive at every evaluation time. At the
+limits of the UTC clock, the pair can be synthetic.
 
 `ReasoningGraphDiagnostic` represents:
 
