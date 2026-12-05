@@ -174,8 +174,16 @@ windows_only = pytest.mark.skipif(
     ),
 )
 
+# The checker runs the candidate's script once per seed, a fresh interpreter each time: 120 for
+# `ts-sample-covers-tail`, measured 51 s alone and 57 s inside the parallel suite on this Windows
+# workstation (2026-12-05), where a run past the global 120 s ended its worker with
+# `node down: Not properly terminated`. 300 s, as `test_hnsw_filtered_recall.py` takes for its
+# own setup, is about five times the loaded figure.
+checker_budget = pytest.mark.timeout(300)
+
 
 @windows_only
+@checker_budget
 @pytest.mark.parametrize("task", TASKS, ids=lambda t: t.task_id)
 def test_the_naive_answer_fails_the_checker(task, tmp_path):
     workdir = tmp_path / f"{task.task_id}-naive"
@@ -187,6 +195,7 @@ def test_the_naive_answer_fails_the_checker(task, tmp_path):
 
 
 @windows_only
+@checker_budget
 @pytest.mark.parametrize("task", TASKS, ids=lambda t: t.task_id)
 def test_the_informed_answer_passes_the_checker(task, tmp_path):
     workdir = tmp_path / f"{task.task_id}-informed"
@@ -198,6 +207,7 @@ def test_the_informed_answer_passes_the_checker(task, tmp_path):
 
 
 @windows_only
+@checker_budget
 @pytest.mark.parametrize("task", TASKS, ids=lambda t: t.task_id)
 def test_doing_nothing_fails_the_checker(task, tmp_path):
     """A session that produces nothing must score as failure.
