@@ -11,6 +11,10 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import subprocess
+import sys
+import threading
+from concurrent.futures import Future
 from dataclasses import replace
 from pathlib import Path
 from typing import Literal
@@ -29,6 +33,7 @@ from recall.related import RelatedEvidenceResult
 from recall.retriever import HybridRetriever
 from recall.types import TrustedHit, TrustedResult
 from recall_mcp.federation_adapter import prepare_federated_execution
+from recall_mcp import retrieval
 from recall_mcp.models import SearchResult
 from recall_mcp.retrieval import _Retrieval, evidence_memory, search_memory
 from tests.conftest import TEST_DSN, requires_db
@@ -244,6 +249,112 @@ def test_unavailable_local_image_keeps_caption_and_other_hits(deliveries, tmp_pa
     assert _delivery(deliveries, "mcp_search")["dropped"] == [
         {"tenant": MULTIMODAL_TENANT, "id": _id("photo"), "reason": reason}
     ]
+
+
+def test_a_stalled_existence_probe_withholds_originals_within_one_deadline(deliveries, tmp_path, monkeypatch) -> None:
+    """Red proof: red_proofs.toml#delivery-media-probe-unbounded."""
+    root = tmp_path.as_uri()
+    photo = _hit("photo", "the lobby sketch", _image_metadata(root, "e" * 64))
+    plan = _hit("plan", "the floor plan", _image_metadata(root, "f" * 64))
+    release = threading.Event()
+    finished = threading.Event()
+    probe = retrieval._probe_original
+
+    def stalled(root_uri, object_uri):
+        release.wait(3)
+        result = probe(root_uri, object_uri)
+        finished.set()
+        return result
+
+    monkeypatch.setattr(retrieval, "MEDIA_PROBE_SECONDS", 0.05)
+    monkeypatch.setattr(retrieval, "_probe_original", stalled)
+    try:
+        response = search_memory(
+            "store:image", HashingEmbedder(dim=64), "q", k=5, env={"RECALL_MULTIMODAL_OBJECT_ROOT": root},
+            retrieve=lambda *_a, **_k: _retrieval(_result(MULTIMODAL_TENANT, [photo, plan])),
+        )
+        assert not finished.is_set()
+    finally:
+        release.set()
+
+    assert [hit.text for hit in response.hits] == ["the lobby sketch", "the floor plan"]
+    assert [hit.image for hit in response.hits] == [None, None]
+    assert _delivery(deliveries, "mcp_search")["dropped"] == [
+        {"tenant": MULTIMODAL_TENANT, "id": _id(name), "reason": "media_unchecked"} for name in ("photo", "plan")
+    ]
+
+
+def test_slot_admission_spends_the_same_deadline_as_the_probe(deliveries, tmp_path, monkeypatch) -> None:
+    """Red proof: red_proofs.toml#delivery-media-probe-admission-budget."""
+    root = tmp_path.as_uri()
+    photo = _hit("photo", "the lobby sketch", _image_metadata(root, "e" * 64))
+    clock = Mock(wraps=retrieval.time)
+    clock.monotonic.return_value = 10.0
+    slots = Mock()
+
+    def admit(*, timeout):
+        clock.monotonic.return_value += 0.875
+        return True
+
+    def probe_result(_future, timeout=None):
+        if timeout is None or timeout >= 0.25:
+            return "present"
+        raise TimeoutError
+
+    slots.acquire.side_effect = admit
+    monkeypatch.setattr(retrieval, "time", clock)
+    monkeypatch.setattr(retrieval, "MEDIA_PROBE_SECONDS", 1.0)
+    monkeypatch.setattr(retrieval, "_PROBE_SLOTS", slots)
+    monkeypatch.setattr(Future, "result", probe_result)
+    response = search_memory(
+        "store:image", HashingEmbedder(dim=64), "q", k=5, env={"RECALL_MULTIMODAL_OBJECT_ROOT": root},
+        retrieve=lambda *_a, **_k: _retrieval(_result(MULTIMODAL_TENANT, [photo])),
+    )
+
+    assert response.hits[0].image is None
+    assert _delivery(deliveries, "mcp_search")["dropped"] == [
+        {"tenant": MULTIMODAL_TENANT, "id": _id("photo"), "reason": "media_unchecked"}
+    ]
+
+
+def test_a_stalled_existence_probe_does_not_hold_process_exit(tmp_path) -> None:
+    """Red proof: red_proofs.toml#delivery-media-probe-shutdown."""
+    program = """
+import sys
+from pathlib import Path
+from threading import Event
+
+from recall.embeddings import HashingEmbedder
+from recall.multimodal import MULTIMODAL_TENANT
+from recall_mcp import retrieval
+from tests.test_image_delivery import _hit, _image_metadata, _result, _retrieval
+
+started = Event()
+blocked = Event()
+
+def stalled(*_uris):
+    started.set()
+    blocked.wait(30)
+
+root = Path(sys.argv[1]).as_uri()
+hit = _hit("photo", "a caption", _image_metadata(root, "e" * 64))
+retrieval.MEDIA_PROBE_SECONDS = 0.1
+retrieval._probe_original = stalled
+response = retrieval.search_memory(
+    "store:image", HashingEmbedder(dim=64), "q", k=5, env={"RECALL_MULTIMODAL_OBJECT_ROOT": root},
+    retrieve=lambda *_a, **_k: _retrieval(_result(MULTIMODAL_TENANT, [hit])),
+)
+assert started.wait(2)
+assert response.hits[0].image is None
+print("caption returned", flush=True)
+"""
+    try:
+        result = subprocess.run([sys.executable, "-c", program, str(tmp_path)], capture_output=True, timeout=10)
+    except subprocess.TimeoutExpired as exc:
+        assert (exc.stdout or b"").splitlines() == [b"caption returned"]
+        raise AssertionError("the probe kept the process alive after search returned") from exc
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.splitlines() == [b"caption returned"]
 
 
 def test_image_delivery_defers_local_path_resolution_to_confinement(tmp_path, monkeypatch) -> None:

@@ -1777,11 +1777,23 @@ recorded = "2026-12-04"
 id = "delivery-media-missing-unchecked"
 label = "an image whose original was deleted is still handed out by reference"
 target = "recall_mcp/retrieval.py"
-symbol = "_ImageDelivery.reference"
-find = "            if not present:\n                self.withheld[key] = \"media_missing\"\n                return None\n"
-replace = ""
+symbol = "_probe_original"
+find = "    return \"present\" if present else \"media_missing\"\n"
+replace = "    return \"present\"\n"
 tests = [
     "tests/test_delivery_record.py::test_an_image_whose_original_is_gone_goes_out_as_its_caption",
+]
+recorded = "2026-12-05"
+
+[[proof]]
+id = "delivery-media-probe-admission-budget"
+label = "a media probe waits with the time its slot admission already spent"
+target = "recall_mcp/retrieval.py"
+symbol = "_ImageDelivery._probe"
+find = "        remaining = self._probe_deadline - time.monotonic()\n        if remaining <= 0:\n            return \"media_unchecked\"\n        try:\n            outcome = future.result(timeout=remaining)\n"
+replace = "        try:\n            outcome = future.result(timeout=remaining)\n"
+tests = [
+    "tests/test_delivery_record.py::test_slot_admission_spends_the_same_deadline_as_the_probe",
 ]
 recorded = "2026-12-05"
 
@@ -1789,9 +1801,9 @@ recorded = "2026-12-05"
 id = "delivery-media-probe-crashes"
 label = "an inaccessible local original aborts the search"
 target = "recall_mcp/retrieval.py"
-symbol = "_ImageDelivery.reference"
-find = "            except (OSError, RuntimeError, ValueError):\n                present = False\n"
-replace = "            except (OSError, RuntimeError, ValueError):\n                raise\n"
+symbol = "_probe_original"
+find = "    except (OSError, RuntimeError, ValueError):\n        present = False\n"
+replace = "    except (OSError, RuntimeError, ValueError):\n        raise\n"
 tests = [
     "tests/test_delivery_record.py::test_unavailable_local_image_keeps_caption_and_other_hits[unreadable-media_missing]",
 ]
@@ -1801,11 +1813,35 @@ recorded = "2026-12-05"
 id = "delivery-media-probe-outside-root"
 label = "an image outside the resolved object root is delivered"
 target = "recall_mcp/retrieval.py"
-symbol = "_ImageDelivery.reference"
-find = "                path = resolved_within(root, candidate)\n"
-replace = "                path = candidate.resolve()\n"
+symbol = "_probe_original"
+find = "        path = resolved_within(root, candidate)\n"
+replace = "        path = candidate.resolve()\n"
 tests = [
     "tests/test_delivery_record.py::test_unavailable_local_image_keeps_caption_and_other_hits[outside-root-media_denied]",
+]
+recorded = "2026-12-05"
+
+[[proof]]
+id = "delivery-media-probe-shutdown"
+label = "a stalled media probe prevents the search process from exiting"
+target = "recall_mcp/retrieval.py"
+symbol = "_ImageDelivery._probe"
+find = "            Thread(target=run, name=\"recall-media-probe\", daemon=True).start()\n"
+replace = "            Thread(target=run, name=\"recall-media-probe\", daemon=False).start()\n"
+tests = [
+    "tests/test_delivery_record.py::test_a_stalled_existence_probe_does_not_hold_process_exit",
+]
+recorded = "2026-12-05"
+
+[[proof]]
+id = "delivery-media-probe-unbounded"
+label = "a stalled existence probe holds the search response until it returns"
+target = "recall_mcp/retrieval.py"
+symbol = "_ImageDelivery._probe"
+find = "            outcome = future.result(timeout=remaining)\n"
+replace = "            outcome = future.result()\n"
+tests = [
+    "tests/test_delivery_record.py::test_a_stalled_existence_probe_withholds_originals_within_one_deadline",
 ]
 recorded = "2026-12-05"
 
@@ -1813,9 +1849,9 @@ recorded = "2026-12-05"
 id = "delivery-media-resolves-before-confinement"
 label = "image delivery resolves the candidate before its confinement check"
 target = "recall_mcp/retrieval.py"
-symbol = "_ImageDelivery.reference"
-find = "                candidate = local_path_for(media.object_uri, resolve=False)\n"
-replace = "                candidate = local_path_for(media.object_uri)\n"
+symbol = "_probe_original"
+find = "        candidate = local_path_for(object_uri, resolve=False)\n"
+replace = "        candidate = local_path_for(object_uri)\n"
 tests = [
     "tests/test_delivery_record.py::test_image_delivery_defers_local_path_resolution_to_confinement",
 ]
