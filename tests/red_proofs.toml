@@ -366,6 +366,16 @@ tests = [
 recorded = "2026-11-29"
 
 [[proof]]
+id = "bench-trust-reimport-package-attribute"
+label = "a fresh import of benchmarks._trust leaves its copy bound on the benchmarks package"
+target = "tests/test_bench_trust_helper.py"
+symbol = "test_a_patch_active_at_first_import_does_not_stick"
+find = 'fresh.delattr(benchmarks, "_trust")'
+replace = "pass"
+tests = ["tests/test_bench_trust_helper.py::test_a_patch_active_at_first_import_does_not_stick"]
+recorded = "2026-12-05"
+
+[[proof]]
 id = "benchmark-index-root-accepts-a-rewritten-path"
 label = "an index root Git Bash rewrote into a Windows path is passed to the remote server"
 target = "scripts/run_live_tty_graph_precision.py"
@@ -1936,6 +1946,41 @@ tests = [
     "tests/test_generation_promotion.py::test_a_development_promotion_builds_the_rescue_only_for_a_certified_generation[certified-expected_builds0-built]",
 ]
 recorded = "2026-12-01"
+
+[[proof]]
+id = "env-loader-test-leaks-loaded-key"
+label = "dotenv keys survive pytest teardown when the environment fixture stops running automatically"
+target = "tests/test_env_loader.py"
+symbol = "_isolated_environ"
+find = "@pytest.fixture(autouse=True)"
+replace = "@pytest.fixture"
+tests = ["tests/test_env_loader.py::test_a_key_loaded_here_does_not_outlive_its_test"]
+recorded = "2026-12-05"
+
+[[proof]]
+id = "env-loader-test-rewinds-pytest-phase"
+label = "restoring setup-time environment values rewinds the pytest phase during teardown"
+target = "tests/test_env_loader.py"
+symbol = "_isolated_environ"
+find = """
+    existing_keys = set(os.environ)
+    try:
+        yield
+    finally:
+        for key in os.environ.keys() - existing_keys:
+            del os.environ[key]
+"""
+replace = """
+    saved = dict(os.environ)
+    try:
+        yield
+    finally:
+        for key in os.environ.keys() - saved.keys():
+            del os.environ[key]
+        os.environ.update(saved)
+"""
+tests = ["tests/test_env_loader.py::test_a_key_loaded_here_does_not_outlive_its_test"]
+recorded = "2026-12-05"
 
 [[proof]]
 id = "erasure-records-only-cited-aliases"

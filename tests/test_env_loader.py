@@ -1,8 +1,57 @@
 import os
+import subprocess
+import sys
+from collections.abc import Iterator
 
 import pytest
 
 from recall._env import load_dotenv
+
+
+@pytest.fixture(autouse=True)
+def _isolated_environ() -> Iterator[None]:
+    """Remove new dotenv keys. Monkeypatch restores the keys that tests unset."""
+    existing_keys = set(os.environ)
+    try:
+        yield
+    finally:
+        for key in os.environ.keys() - existing_keys:
+            del os.environ[key]
+
+
+def test_a_key_loaded_here_does_not_outlive_its_test():
+    """Pytest teardown removes dotenv keys and preserves pytest's current phase.
+
+    red_proofs.toml#env-loader-test-leaks-loaded-key
+    red_proofs.toml#env-loader-test-rewinds-pytest-phase
+    """
+    keys = ("RECALL_DSN", "RECALL_TAG")
+    environment = os.environ.copy()
+    for key in (*keys, "PYTEST_ADDOPTS"):
+        environment.pop(key, None)
+
+    probe = (
+        "import os, sys\n"
+        "import pytest\n"
+        "phases = []\n"
+        "@pytest.fixture(scope='session', autouse=True)\n"
+        "def observe_teardown():\n"
+        "    yield\n"
+        "    phases.append(os.environ.get('PYTEST_CURRENT_TEST', '').rsplit(' ', 1)[-1])\n"
+        "status = pytest.main(sys.argv[1:], plugins=[sys.modules[__name__]])\n"
+        "if status:\n    raise SystemExit(status)\n"
+        f"leaked = [key for key in {keys!r} if key in os.environ]\n"
+        "if leaked:\n    raise AssertionError(f'Dotenv keys leaked: {leaked}')\n"
+        "if phases != ['(teardown)']:\n"
+        "    raise AssertionError(f'Unexpected pytest teardown phase: {phases}')\n"
+    )
+    producer = f"{__file__}::test_load_dotenv_reads_a_value_that_is_only_a_comment_as_empty"
+    result = subprocess.run(
+        [sys.executable, "-c", probe, "-q", "--noconftest", "-p", "no:xdist",
+         "-p", "no:randomly", "-p", "no:cacheprovider", "-o", "addopts=", producer],
+        capture_output=True, text=True, env=environment, timeout=60,
+    )
+    assert result.returncode == 0 and "1 passed" in result.stdout, result.stdout + result.stderr
 
 
 def test_load_dotenv_parses_and_does_not_override(tmp_path, monkeypatch):
