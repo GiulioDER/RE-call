@@ -25,7 +25,6 @@ import json
 import os
 import re
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from datetime import date
 from pathlib import Path, PurePath, PurePosixPath
 from typing import TYPE_CHECKING, Any
 
@@ -222,12 +221,6 @@ class MemoFolder:
             # `recall_graph` fact that was never validated.
             return {"refused": "text may not begin with a frontmatter delimiter (---)"}
         kind = re.sub(r"[^a-z]", "", kind.lower()) or "note"
-        for label, value in (("valid_from", valid_from), ("valid_until", valid_until)):
-            if value is not None:
-                try:
-                    date.fromisoformat(value)
-                except ValueError:
-                    return {"refused": f"{label} must be a date YYYY-MM-DD, got {value!r}"}
         try:
             # The reader's own rule, so the refresh never meets a memo it refuses: an empty window
             # (`valid_from` after `valid_until`) fails the indexer like a malformed date.

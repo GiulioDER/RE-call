@@ -551,6 +551,23 @@ def test_modified_is_shown_as_the_readers_day(hook_env, monkeypatch):
     assert prompt_time.provenance(path) == "[modified 2026-08-18]"
 
 
+def test_a_valid_from_instant_is_named_as_the_reader_s_day(hook_env, monkeypatch):
+    """`valid_from` may be an instant, so it is named in the zone `Today is` is stated in, as
+    `modified` is: 00:30 on 5 December in +01:00 is still 4 December for a reader in -05:00.
+    Row `red_proofs.toml#prompt-time-valid-from-instant-kept-as-written`.
+    """
+
+    monkeypatch.setattr(prompt_time, "_LOCAL_TZ", timezone(timedelta(hours=-5)), raising=False)
+    path = write_memo(
+        hook_env / "store",
+        "an-instant-memo",
+        "name: i\ndescription: i\nvalid_from: 2026-12-05T00:30:00+01:00",
+        "Body.",
+    )
+
+    assert prompt_time.provenance(path) == "[valid from 2026-12-04]"
+
+
 def test_a_modified_value_that_cannot_be_converted_is_kept_as_written(hook_env):
     """A conversion failure keeps the written day; it never escapes and drops the prompt's hits.
 
@@ -696,3 +713,23 @@ def test_the_rendered_block_leads_each_hit_with_its_stamp_and_states_today(hook_
 
     assert "- [written 2026-09-24] 2026-09-24-dated (score 3.0)" in text
     assert "Today is 2026-10-14." in text
+
+
+def test_validity_stamp_reads_the_entire_timestamp(hook_env, monkeypatch):
+    """See `red_proofs.toml#prompt-time-validity-prefix-used-as-day`."""
+    monkeypatch.setattr(prompt_time, "_LOCAL_TZ", timezone.utc)
+    path = write_memo(
+        hook_env / "store",
+        "complete-timestamp",
+        "name: n\ndescription: d\nvalid_from: 2026-12-05t00:30:00+01:00",
+        "Body.",
+    )
+    assert prompt_time.provenance(path) == "[valid from 2026-12-04]"
+
+    path = write_memo(
+        hook_env / "store",
+        "naive-timestamp",
+        "name: n\ndescription: d\nvalid_from: 2026-12-05T00:30:00",
+        "Body.",
+    )
+    assert prompt_time.provenance(path) == "[undated]"

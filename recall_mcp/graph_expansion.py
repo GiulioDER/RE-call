@@ -71,28 +71,11 @@ class GraphExpansionDependencies:
 def temporal_bounds(
     valid_from: object, valid_until: object
 ) -> tuple[datetime | None, datetime | None]:
-    """A chunk's validity bounds, read as the trust gate reads them.
-
-    A bare ``YYYY-MM-DD`` is read by `validity_bounds`, so `valid_until` runs to the END of its
-    day: parsed as midnight, a neighbour was rejected as expired on its last valid day, which the
-    trust pass would have served. A full ISO datetime keeps the parse it had. Raises ValueError
-    or TypeError on a value that is neither.
+    """A chunk's validity bounds, read by the trust gate's own reader (`validity_bounds`), so a
+    neighbour is kept or rejected on exactly the window the trust pass would verdict. Raises
+    ValueError on a value it refuses, including an empty window.
     """
-    try:
-        return validity_bounds({"valid_from": valid_from, "valid_until": valid_until})
-    except ValueError:
-        pass
-    start = datetime.fromisoformat(str(valid_from).replace("Z", "+00:00")) if valid_from else None
-    end = datetime.fromisoformat(str(valid_until).replace("Z", "+00:00")) if valid_until else None
-    if start is not None and start.tzinfo is None:
-        start = start.replace(tzinfo=UTC)
-    if end is not None and end.tzinfo is None:
-        end = end.replace(tzinfo=UTC)
-    if start is not None and end is not None and start > end:
-        # An empty window, which the trust pass verdicts `invalid_metadata`: rejected as invalid,
-        # not as expired or not yet valid by a midnight reading of the bare dates.
-        raise ValueError("empty validity window: valid_from is after valid_until")
-    return start, end
+    return validity_bounds({"valid_from": valid_from, "valid_until": valid_until})
 
 
 def _chunk_is_superseded(

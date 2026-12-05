@@ -9,7 +9,7 @@ design violation.
 
 Packages: `recall`, `recall_mcp`, `recall_agent`, `recall_hooks`, `recall_interop`, `recall_consistency`
 Modules: 410
-Cross package edges: 517
+Cross package edges: 518
 
 ## Highest fan in modules
 
@@ -154,6 +154,7 @@ They are observations, not automatic failures.
 | `recall_hooks.memory_refresh` | `recall` |
 | `recall_hooks.memory_refresh` | `recall.atomic_write` |
 | `recall_hooks.memory_refresh` | `recall.memory_index` |
+| `recall_hooks.prompt_time` | `recall.frontmatter` |
 | `recall_hooks.prompt_time` | `recall.lite` |
 | `recall_hooks.prompt_time` | `recall.supersession_proposals` |
 | `recall_interop.memory_benchmarks` | `recall.calibration` |
@@ -896,8 +897,8 @@ They are observations, not automatic failures.
 | `recall.seed` | 5 | 178 |
 | `recall.semantic_graph` | 4 | 30 |
 | `recall.semantic_graph._build` | 4 | 28 |
-| `recall.semantic_graph._model` | 2 | 16 |
-| `recall.semantic_graph._store` | 1 | 17 |
+| `recall.semantic_graph._model` | 3 | 17 |
+| `recall.semantic_graph._store` | 1 | 18 |
 | `recall.semantic_lint` | 8 | 178 |
 | `recall.served_gap` | 0 | 0 |
 | `recall.setup` | 15 | 231 |
@@ -978,7 +979,7 @@ They are observations, not automatic failures.
 | `recall_hooks.hosted` | 4 | 231 |
 | `recall_hooks.mcp_cleanup` | 0 | 0 |
 | `recall_hooks.memory_refresh` | 4 | 231 |
-| `recall_hooks.prompt_time` | 4 | 231 |
+| `recall_hooks.prompt_time` | 5 | 231 |
 | `recall_hooks.relay` | 2 | 231 |
 | `recall_hooks.screening` | 0 | 0 |
 | `recall_hooks.write_time` | 2 | 231 |

@@ -174,12 +174,10 @@ def _field_re(key: str, value: str) -> re.Pattern[str]:
 
 
 #: The provenance fields a memo states about itself, read from the frontmatter only, so a date
-#: quoted in the body can never be mistaken for the memo's own. `modified` keeps its time and
-#: zone, when it has them, so the stamp can name the reader's calendar day (`_record_day`).
-VALID_FROM_RE = _field_re("valid_from", _ISO_DATE)
-MODIFIED_RE = _field_re(
-    "modified", _ISO_DATE + r"(?:[T ](\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)(Z|[+-]\d{2}:?\d{2})?)?"
-)
+#: quoted in the body can never be mistaken for the memo's own.
+_ISO_INSTANT = _ISO_DATE + r"(?:[T ](\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)(Z|[+-]\d{2}:?\d{2})?)?"
+VALID_FROM_RE = re.compile(r"^[ \t]*valid_from:[ \t]*([^\r\n]+)", re.MULTILINE)
+MODIFIED_RE = _field_re("modified", _ISO_INSTANT)
 SESSION_RE = _field_re("originSessionId", r"([0-9A-Za-z]{8})")
 #: Memos written by the dated convention carry the day in the file name.
 NAME_DATE_RE = re.compile(r"\A" + _ISO_DATE + "-")
@@ -595,7 +593,7 @@ def _is_frontmatter(head: str) -> bool:
 
 
 def _record_day(match: re.Match[str]) -> str:
-    """The calendar day of a `modified` value, in `_LOCAL_TZ`, the zone `render`'s today is in.
+    """The calendar day of a `modified` value, in the zone where `render`'s today is stated.
 
     A value with a zone (most are `...Z`) is an instant, and its UTC date is a day off the
     reader's around midnight; one without a zone is already a day and is kept as written, as
@@ -612,6 +610,21 @@ def _record_day(match: re.Match[str]) -> str:
         return instant.astimezone(_LOCAL_TZ).date().isoformat()
     except (ValueError, OverflowError, OSError):
         return day
+
+
+def _valid_from_day(value: str) -> str | None:
+    from recall.frontmatter import parse_bound
+
+    value = value.strip()
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in "'\"":
+        value = value[1:-1].strip()
+    try:
+        instant = parse_bound(value, "valid_from")
+        if re.fullmatch(r"[0-9]{4}-[0-9]{1,2}-[0-9]{1,2}", value):
+            return instant.date().isoformat()
+        return instant.astimezone(_LOCAL_TZ).date().isoformat()
+    except (ValueError, OverflowError, OSError):
+        return None
 
 
 def provenance(path: Path) -> str:
@@ -652,8 +665,9 @@ def provenance(path: Path) -> str:
     if name_date:
         parts.append(f"written {name_date.group(1)}")
     valid_from = VALID_FROM_RE.search(head)
-    if valid_from and not (name_date and valid_from.group(1) == name_date.group(1)):
-        parts.append(f"valid from {valid_from.group(1)}")
+    valid_day = _valid_from_day(valid_from.group(1)) if valid_from else None
+    if valid_day and not (name_date and valid_day == name_date.group(1)):
+        parts.append(f"valid from {valid_day}")
     modified = MODIFIED_RE.search(head)
     if modified:
         parts.append(f"modified {_record_day(modified)}")

@@ -124,11 +124,14 @@ of exact aliases form:
 `{"Rate Limits V2":["rate limits","RL v2"]}`.
 
 A relation may carry `effective_at`, `valid_from` and `valid_until` as ISO 8601 dates or
-instants. A value without a timezone is read as UTC. A bare date in `valid_from` or
-`effective_at` starts at midnight UTC; a bare date in `valid_until` runs to the end of that day,
-so it is inclusive, while an explicit instant means that instant. A `supersedes` edge takes
+instants, read by the same function as a document's front matter (`recall.frontmatter.parse_bound`).
+An instant must carry its offset (`Z` or `+01:00`); one without is refused, because reading it as
+UTC would guess its zone. A bare date in `valid_from` or `effective_at` starts at midnight UTC; a
+bare date in `valid_until` runs to the end of that day, so it is inclusive, while an explicit
+instant means that instant. A `supersedes` edge takes
 `effective_at` from `effective_at`, else `effective_date`, else `valid_from`. A malformed date, or
-a `valid_until` not after `valid_from`, becomes an `invalid_relation` diagnostic.
+a `valid_until` at or before `valid_from` in an authored relation, becomes an `invalid_relation`
+diagnostic. A supersession derived from a memo allows equal bounds, as its window is inclusive.
 
 Markdown links and wikilinks are also extracted conservatively as authored `references` relations.
 They are accepted only when the target resolves to exactly one file in the generation. Missing and

@@ -13,6 +13,7 @@ from datetime import UTC, datetime
 from typing import Any, Literal, Protocol, get_args
 
 from recall._frozen import freeze_value as _freeze
+from recall.frontmatter import parse_bound
 from recall.lineage import canonical_sha256
 
 #: Bumped whenever `build_semantic_graph` writes different output for the same chunks. The
@@ -20,7 +21,8 @@ from recall.lineage import canonical_sha256
 #: serving under its own version until `recall graph rebuild`, and `validate` rebuilds it.
 #: 3 (2026-11-06): NUM-001/002 dates, BUG-001 file identity, DOC-002 supersedes, NUM-003 dedup.
 #: 4 (2026-12-01): headings are read only from Markdown files, not from `#` comments in code.
-SEMANTIC_GRAPH_SCHEMA_VERSION = 4
+#: 5 (2026-12-05): relation times use the validity parser and memo edges can span one instant.
+SEMANTIC_GRAPH_SCHEMA_VERSION = 5
 #: The version of a marker written before markers recorded one.
 LEGACY_GRAPH_SCHEMA_VERSION = 2
 
@@ -162,9 +164,9 @@ class SemanticRelation:
             elif value is not None:
                 value = value.astimezone(UTC)
             object.__setattr__(self, name, value)
-        if self.valid_from is not None and self.valid_until is not None:
-            if self.valid_from >= self.valid_until:
-                raise ValueError("semantic relation valid_until must be after valid_from")
+        _validate_relation_window(
+            self.valid_from, self.valid_until, inclusive=self.metadata.get("edge_kind") == "supersession"
+        )
 
 
 @dataclass(frozen=True)
@@ -431,39 +433,21 @@ def _graph_identity(
     )
 
 
-_BARE_DATE = re.compile(r"\d{4}-\d{1,2}-\d{1,2}")
-
-
 def _parse_temporal_value(value: Any, field_name: str, *, end_of_day: bool = False) -> datetime | None:
+    """A relation's or chunk's time value by the front matter's own reader, so a relation, the
+    graph expansion and the trust gate agree on every value; empty is no bound."""
     if value is None or value == "":
         return None
-    # Only a bare date runs to the end of its day: an explicit instant that happens to fall at
-    # midnight UTC means that instant, as `recall_mcp.graph_expansion.temporal_bounds` reads it.
-    bare_date = not isinstance(value, datetime) and bool(_BARE_DATE.fullmatch(str(value).strip()))
-    if isinstance(value, datetime):
-        parsed = value
-    else:
-        text = str(value).strip()
-        try:
-            parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
-        except ValueError:
-            try:
-                parsed = datetime.strptime(text, "%Y-%m-%d")
-            except ValueError as exc:
-                raise ValueError(f"bad {field_name} date {value!r}") from exc
-            # The caller's `end_of_day` decides, as on the ISO path: only `valid_until` runs to
-            # the end of its day, so an unpadded `valid_from` still starts at midnight.
-    if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=UTC)
-    else:
-        parsed = parsed.astimezone(UTC)
-    if end_of_day and bare_date:
-        parsed = parsed.replace(hour=23, minute=59, second=59, microsecond=999999)
-    return parsed
+    return parse_bound(value, field_name, end_of_day=end_of_day)
+
+
+def _validate_relation_window(start: datetime | None, end: datetime | None, *, inclusive: bool) -> None:
+    if start is not None and end is not None and (start > end or (start == end and not inclusive)):
+        raise ValueError("relation valid_until must be after valid_from")
 
 
 def _relation_temporal_fields(
-    raw: Mapping[str, Any],
+    raw: Mapping[str, Any], *, inclusive: bool = False,
 ) -> tuple[datetime | None, datetime | None, datetime | None]:
     nested = raw.get("metadata")
     values: dict[str, Any] = dict(nested) if isinstance(nested, Mapping) else {}
@@ -474,6 +458,5 @@ def _relation_temporal_fields(
     valid_until = _parse_temporal_value(
         values.get("valid_until"), "valid_until", end_of_day=True
     )
-    if valid_from is not None and valid_until is not None and valid_from >= valid_until:
-        raise ValueError("relation valid_until must be after valid_from")
+    _validate_relation_window(valid_from, valid_until, inclusive=inclusive)
     return effective, valid_from, valid_until
