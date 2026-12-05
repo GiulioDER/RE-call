@@ -399,8 +399,7 @@ def test_erasure_rescue_checks_binding_at_publication(
 
     def change_binding(target: Any, old_embedder: ContentWordEmbedder) -> Built:
         store.record_embedder_spec("other", model="other", dimension=embedder.dim)
-        with target.lock():
-            target.bind(old_embedder)
+        with target.lock(), target.bind(old_embedder):
             reached_manifest.append(target.manifest)
         return Built(None, "fixture")
 

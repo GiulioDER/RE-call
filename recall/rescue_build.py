@@ -24,10 +24,10 @@ import dataclasses
 import os
 import shutil
 from collections.abc import Callable, Mapping, Sequence
-from contextlib import AbstractContextManager
+from contextlib import AbstractContextManager, ExitStack
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Literal, Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Literal, Protocol, TypedDict, runtime_checkable
 
 from recall.atomic_rescue import (
     ARTIFACT_FILES,
@@ -61,7 +61,17 @@ CLI_RESCUE_KEYS = (MODE_BY_TENANT_ENV, ROOT_ENV, WHEN_MISSING_ENV)
 
 #: ``(chunk id, source, ordinal, text)`` of each chunk an artifact is assembled from.
 Parents = list[tuple[str, str, int, str]]
-Lineage = dict[str, str | None]
+
+
+class Lineage(TypedDict):
+    """The four identity fields required to attest an artifact."""
+
+    generation_id: str | None
+    calibration_id: str | None
+    pipeline_fingerprint: str | None
+    corpus_fingerprint: str | None
+
+
 #: Why a build stopped without publishing: a forget changed the corpus before it published, the
 #: calibration in force changed, or a forget changed the corpus while it published.
 Overtaken = Literal["corpus", "calibration", "publication"]
@@ -200,18 +210,15 @@ class RescueTarget(Protocol):
     def lock(self) -> AbstractContextManager[object]:
         """The lock a build holds to inspect and to publish; a forget takes it to remove."""
 
-    def bind(self, embedder: Embedder) -> Lineage:
-        """Under the lock: the lineage the artifact must carry, with the root recorded first, so a
-        forget from any process finds it before anything is written there."""
+    def bind(self, embedder: Embedder) -> AbstractContextManager[tuple[Lineage, Callable[[], Parents]]]:
+        """Enter under the lock to capture lineage and record the root before writing. Leave
+        after the optional parent scan, so the parent reader releases its resources before embedding."""
 
     def serves(self, lineage: Lineage, embedder: Embedder) -> bool:
         """Whether an artifact already serves `lineage`, verified by the serving loader."""
 
     def siblings(self) -> list[Path]:
         """The directories of this generation's artifacts, of any calibration."""
-
-    def parents(self) -> Parents:
-        """The chunks of the corpus the artifact is assembled from."""
 
     def moved(self, parents: Parents, *, written: Path | None = None) -> bool:
         """Whether a forget changed the corpus since `bind`. When it did, erase the views of
@@ -223,8 +230,11 @@ class RescueTarget(Protocol):
     def overtaken(self, why: Overtaken, counts: dict[str, int]) -> Built:
         """Report, or raise, a build that stopped without publishing."""
 
-    def published(self) -> str:
-        """Under the lock, after publishing: the backend's cleanup, and a note for the report."""
+    def published(self) -> None:
+        """Clean up after publication while still holding the lock."""
+
+    def publication_note(self) -> str:
+        """Report after releasing the publication lock."""
 
 
 def build(target: RescueTarget, embedder: Embedder) -> Built:
@@ -239,14 +249,15 @@ def build(target: RescueTarget, embedder: Embedder) -> Built:
     from recall.embeddings import embed_document_groups, embedding_profile, embedding_profile_id
 
     in_force = Built(target.manifest, f"in force for {target.generation_id}")
-    with target.lock():
-        lineage = target.bind(embedder)
-        if target.serves(lineage, embedder):
-            return in_force
-        # On Windows a damaged mapped matrix cannot be removed: refuse before the scan.
-        _remove_damaged(target)
-    sibling = _sibling(target.siblings(), lineage, embedder)
-    parents = target.parents() if sibling is None else []
+    with ExitStack() as parent_source:
+        with target.lock():
+            lineage, read_parents = parent_source.enter_context(target.bind(embedder))
+            if target.serves(lineage, embedder):
+                return in_force
+            # On Windows a damaged mapped matrix cannot be removed: refuse before the scan.
+            _remove_damaged(target)
+        sibling = _sibling(target.siblings(), lineage, embedder)
+        parents = read_parents() if sibling is None else []
     # The root holds view vectors and the sources of memo chunks, like the `.recall` directory.
     make_dir(target.root)
     write_ignore(target.root)
@@ -308,7 +319,8 @@ def build(target: RescueTarget, embedder: Embedder) -> Built:
         # A forget that committed while this build published could not find its artifact.
         if target.moved(parents, written=target.manifest.parent):
             return target.overtaken("publication", counts)
-        note = target.published()
+        target.published()
+    note = target.publication_note()
     return Built(
         target.manifest,
         f"built for {target.generation_id}: {counts['views']} view(s) of {counts['parents']} chunk(s), "
@@ -340,7 +352,8 @@ def _sibling(directories: Sequence[Path], lineage: Lineage, embedder: Embedder) 
             artifact = load_atomic_rescue_artifact(directory / "manifest.json")
             if artifact.calibration_id == lineage["calibration_id"]:
                 continue
-            artifact.assert_lineage(**{**lineage, "calibration_id": artifact.calibration_id}, embedder=embedder)
+            sibling_lineage: Lineage = {**lineage, "calibration_id": artifact.calibration_id}
+            artifact.assert_lineage(**sibling_lineage, embedder=embedder)
         except AtomicRescueArtifactError:
             continue
         return artifact

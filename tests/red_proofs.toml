@@ -3250,6 +3250,16 @@ tests = ["tests/test_lite_cli.py::test_lite_index_reports_progress_before_an_int
 recorded = "2026-12-02"
 
 [[proof]]
+id = "lite-legacy-report-under-publication-lock"
+label = "Lite scans legacy folders while holding its publication lock"
+target = "recall/rescue_build.py"
+symbol = "build"
+find = "        target.published()\n    note = target.publication_note()"
+replace = "        target.published()\n        note = target.publication_note()"
+tests = ["tests/test_lite_rescue_cleanup_release.py::test_legacy_report_scans_after_releasing_the_publication_mutex"]
+recorded = "2026-12-03"
+
+[[proof]]
 id = "lite-manual-refit-rebuild-uses-overtaken-binding"
 label = "an overtaken manual fit builds rescue with an obsolete embedder"
 target = "recall/lite/calibration.py"
@@ -4212,6 +4222,16 @@ find = "        try:\n            _erase_stale_views(self.store, self.root, pare
 replace = "        _erase_stale_views(self.store, self.root, parents)\n        if written is not None:\n            remove_artifact_directories([written], self.root)"
 tests = ["tests/test_lite_forget_erases_atomic_rescue.py::test_failed_view_cleanup_still_removes_the_overtaken_artifact"]
 recorded = "2026-12-02"
+
+[[proof]]
+id = "rescue-parent-scan-reopens-the-store"
+label = "PostgreSQL opens another pinned store for the initial parent scan"
+target = "recall/generation_rescue.py"
+symbol = "_GenerationTarget.bind"
+find = "            yield self.lineage, lambda: rescue_parents(store.iter_chunks())"
+replace = "            def scan_with_another_store() -> Parents:\n                other_store = self._store()\n                with other_store:\n                    other_store.set_fixed_generation(self.generation_id)\n                    return rescue_parents(other_store.iter_chunks())\n\n            yield self.lineage, scan_with_another_store"
+tests = ["tests/test_generation_rescue_release.py::test_parent_scan_reuses_the_bound_store"]
+recorded = "2026-12-03"
 
 [[proof]]
 id = "rescue-recalibration-keeps-a-file-mapping"

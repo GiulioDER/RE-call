@@ -263,7 +263,7 @@ class _GenerationTarget:
         self.dsn, self.tenant, self.generation_id, self.root = dsn, tenant, generation_id, root
         self.calibration_id, self.lock_held = calibration_id, lock_held
         self.manifest = _calibrated_manifest(root, generation_id, calibration_id)
-        self.lineage: Lineage = {}
+        self.lineage: Lineage
         self.dim = 0
 
     def _store(self) -> GenerationStore:
@@ -274,7 +274,8 @@ class _GenerationTarget:
     def lock(self) -> AbstractContextManager[object]:
         return _artifact_write_lock(self.root, self.generation_id, already_held=self.lock_held)
 
-    def bind(self, embedder: Embedder) -> Lineage:
+    @contextmanager
+    def bind(self, embedder: Embedder) -> Iterator[tuple[Lineage, Callable[[], Parents]]]:
         from recall.embedding_core import profile_lineage_mismatch
         from recall.generations import GenerationManager
 
@@ -285,42 +286,36 @@ class _GenerationTarget:
         with store:
             store.set_fixed_generation(self.generation_id)
             binding = store.generation_binding()
-        model, dimension = binding.get("embedder_model"), binding.get("embedder_dimension")
-        if (
-            (model is not None and str(embedder.name) != model)
-            or (dimension is not None and str(embedder.dim) != dimension)
-            or profile_lineage_mismatch(
-                embedder, binding.get("embedder_profile_id"), binding.get("embedder_profile_fingerprint")
+            model, dimension = binding.get("embedder_model"), binding.get("embedder_dimension")
+            if (
+                (model is not None and str(embedder.name) != model)
+                or (dimension is not None and str(embedder.dim) != dimension)
+                or profile_lineage_mismatch(
+                    embedder, binding.get("embedder_profile_id"), binding.get("embedder_profile_fingerprint")
+                )
+            ):
+                # The trust gate refuses such a server anyway; views from another model would rank nonsense.
+                raise AtomicRescueArtifactError(
+                    f"generation {self.generation_id} was built with {model!r}, not with {embedder.name!r}; "
+                    "build its atomic rescue with the embedder that built it"
+                )
+            self.lineage = {
+                "generation_id": self.generation_id,
+                "calibration_id": self.calibration_id,
+                "pipeline_fingerprint": binding.get("pipeline_fingerprint"),
+                "corpus_fingerprint": binding.get("corpus_fingerprint"),
+            }
+            # Recorded before writing vectors, including when a legacy artifact is in force.
+            GenerationManager(self.dsn, self.tenant, actor="recall-atomic-rescue").record_rescue_root(
+                self.generation_id, str(self.root)
             )
-        ):
-            # The trust gate refuses such a server anyway; views from another model would rank nonsense.
-            raise AtomicRescueArtifactError(
-                f"generation {self.generation_id} was built with {model!r}, not with {embedder.name!r}; "
-                "build its atomic rescue with the embedder that built it"
-            )
-        self.lineage = {
-            "generation_id": self.generation_id,
-            "calibration_id": self.calibration_id,
-            "pipeline_fingerprint": binding.get("pipeline_fingerprint"),
-            "corpus_fingerprint": binding.get("corpus_fingerprint"),
-        }
-        # Recorded before writing vectors, including when a legacy artifact is in force.
-        GenerationManager(self.dsn, self.tenant, actor="recall-atomic-rescue").record_rescue_root(
-            self.generation_id, str(self.root)
-        )
-        return self.lineage
+            yield self.lineage, lambda: rescue_parents(store.iter_chunks())
 
     def serves(self, lineage: Lineage, embedder: Embedder) -> bool:
         return artifact_serves(artifact_manifest(self.root, self.generation_id, self.calibration_id), lineage, embedder)
 
     def siblings(self) -> list[Path]:
         return generation_artifact_dirs(self.root, self.generation_id)
-
-    def parents(self) -> Parents:
-        store = self._store()
-        with store:
-            store.set_fixed_generation(self.generation_id)
-            return rescue_parents(store.iter_chunks())
 
     def moved(self, parents: Parents, *, written: Path | None = None) -> bool:
         """See `RescueTarget.moved`. A generation gc collected meanwhile has no rows to compare, so
@@ -375,8 +370,10 @@ class _GenerationTarget:
             "forget landed), so it was not built; run it again"
         )
 
-    def published(self) -> str:
-        # The host builder prunes superseded artifacts (`prune_superseded`); a promotion keeps them.
+    def published(self) -> None:
+        """The host builder prunes superseded artifacts; a promotion keeps them."""
+
+    def publication_note(self) -> str:
         return ""
 
 
@@ -393,7 +390,7 @@ def _published_calibration(dsn: str, tenant: str, generation_id: str) -> str:
     return resolution.artifact.calibration_id
 
 
-def artifact_serves(manifest: Path, lineage: Mapping[str, str | None], embedder: Embedder) -> bool:
+def artifact_serves(manifest: Path, lineage: Lineage, embedder: Embedder) -> bool:
     """Whether `manifest` is an artifact with exactly this lineage, verified by the serving loader."""
     if not manifest.is_file():
         return False
