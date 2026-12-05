@@ -1290,3 +1290,144 @@ find = "text = (root / path).read_text(encoding=\"utf-8\")"
 replace = "text = (root / path).read_text(encoding=\"utf-8\", errors=\"replace\")"
 tests = ["tests/test_check_docs.py::test_a_document_that_is_not_utf8_refuses_a_clean_verdict"]
 recorded = "2026-11-29"
+
+# recall/frontmatter.py
+
+[[proof]]
+id = "validity-bare-until-loses-its-day"
+label = "a bare valid_until date ends at its midnight instead of running through the day"
+target = "recall/frontmatter.py"
+symbol = "parse_bound"
+find = "time.max if end_of_day else time.min"
+replace = "time.min"
+tests = [
+    "tests/test_validity_instants.py::test_a_bare_date_keeps_its_utc_day",
+]
+recorded = "2026-12-05"
+
+[[proof]]
+id = "validity-instant-cut-to-its-day"
+label = "a validity date-time is cut to its written calendar day, read as UTC"
+target = "recall/frontmatter.py"
+symbol = "parse_bound"
+find = "    return instant.astimezone(timezone.utc)"
+replace = "    return datetime.combine(instant.date(), time.max if end_of_day else time.min, timezone.utc)"
+tests = [
+    "tests/test_validity_instants.py::test_a_decision_superseded_as_it_is_recorded_hides_its_target_at_once[plus-01]",
+    "tests/test_validity_instants.py::test_a_decision_superseded_as_it_is_recorded_hides_its_target_at_once[plus-11]",
+    "tests/test_validity_instants.py::test_a_decision_superseded_as_it_is_recorded_hides_its_target_at_once[minus-08]",
+    "tests/test_validity_instants.py::test_an_offset_across_a_dst_change_is_the_instant_it_names[spring-forward]",
+    "tests/test_validity_instants.py::test_an_offset_across_a_dst_change_is_the_instant_it_names[fall-back]",
+    "tests/test_validity_instants.py::test_a_valid_until_instant_ends_at_that_instant",
+    "tests/test_validity_instants.py::test_relations_and_graph_expansion_read_dates_as_the_front_matter_does",
+]
+recorded = "2026-12-05"
+
+[[proof]]
+id = "validity-instant-offset-ignored"
+label = "a validity date-time's offset is dropped and its wall clock read as UTC"
+target = "recall/frontmatter.py"
+symbol = "parse_bound"
+find = "    return instant.astimezone(timezone.utc)"
+replace = "    return instant.replace(tzinfo=timezone.utc)"
+tests = [
+    "tests/test_validity_instants.py::test_a_decision_superseded_as_it_is_recorded_hides_its_target_at_once[plus-01]",
+    "tests/test_validity_instants.py::test_a_decision_superseded_as_it_is_recorded_hides_its_target_at_once[plus-11]",
+    "tests/test_validity_instants.py::test_a_decision_superseded_as_it_is_recorded_hides_its_target_at_once[minus-08]",
+    "tests/test_validity_instants.py::test_an_offset_across_a_dst_change_is_the_instant_it_names[spring-forward]",
+    "tests/test_validity_instants.py::test_an_offset_across_a_dst_change_is_the_instant_it_names[fall-back]",
+    "tests/test_validity_instants.py::test_a_valid_until_instant_ends_at_that_instant",
+    "tests/test_validity_instants.py::test_relations_and_graph_expansion_read_dates_as_the_front_matter_does",
+]
+recorded = "2026-12-05"
+
+[[proof]]
+id = "validity-instant-until-runs-to-day-end"
+label = "a valid_until date-time runs to the end of its UTC day"
+target = "recall/frontmatter.py"
+symbol = "parse_bound"
+find = "    return instant.astimezone(timezone.utc)"
+replace = "    return datetime.combine(instant.astimezone(timezone.utc).date(), time.max, timezone.utc) if end_of_day else instant.astimezone(timezone.utc)"
+tests = [
+    "tests/test_validity_instants.py::test_a_valid_until_instant_ends_at_that_instant",
+]
+recorded = "2026-12-05"
+
+[[proof]]
+id = "validity-naive-date-time-read-as-utc"
+label = "a validity date-time without an offset is read as UTC"
+target = "recall/frontmatter.py"
+symbol = "parse_bound"
+find = "    if instant.tzinfo is None:"
+replace = "    if instant.tzinfo is None:\n        instant = instant.replace(tzinfo=timezone.utc)\n    if instant.tzinfo is None:"
+tests = [
+    "tests/test_validity_instants.py::test_a_date_time_without_an_offset_is_refused_everywhere",
+    "tests/test_validity_instants.py::test_relations_and_graph_expansion_read_dates_as_the_front_matter_does",
+]
+recorded = "2026-12-05"
+
+# recall/semantic_graph/_model.py
+
+[[proof]]
+id = "relation-time-without-offset-read-as-utc"
+label = "a relation's date-time without an offset is read as UTC"
+target = "recall/semantic_graph/_model.py"
+symbol = "_parse_temporal_value"
+find = "    return parse_bound(value, field_name, end_of_day=end_of_day)"
+replace = '''    text = str(value)
+    if len(text) > 10 and text[-1] != "Z" and "+" not in text[10:] and "-" not in text[10:]:
+        text += "+00:00"
+    return parse_bound(text, field_name, end_of_day=end_of_day)'''
+tests = [
+    "tests/test_validity_instants.py::test_relations_and_graph_expansion_read_dates_as_the_front_matter_does",
+]
+recorded = "2026-12-05"
+
+# recall_mcp/graph_expansion.py
+
+[[proof]]
+id = "graph-expansion-time-without-offset-read-as-utc"
+label = "the graph expansion reads a date-time without an offset as UTC"
+target = "recall_mcp/graph_expansion.py"
+symbol = "temporal_bounds"
+find = '    return validity_bounds({"valid_from": valid_from, "valid_until": valid_until})'
+replace = '''    def utc(v: object) -> object:
+        return f"{v}+00:00" if isinstance(v, str) and len(v) > 10 and v[-1] != "Z" and "+" not in v[10:] and "-" not in v[10:] else v
+
+    return validity_bounds({"valid_from": utc(valid_from), "valid_until": utc(valid_until)})'''
+tests = [
+    "tests/test_validity_instants.py::test_relations_and_graph_expansion_read_dates_as_the_front_matter_does",
+]
+recorded = "2026-12-05"
+
+# recall/lite/assistant_memos.py
+
+[[proof]]
+id = "remember-refuses-a-date-time"
+label = "recall_remember accepts only a bare date"
+target = "recall/lite/assistant_memos.py"
+symbol = "MemoFolder.write"
+find = '''        kind = re.sub(r"[^a-z]", "", kind.lower()) or "note"
+'''
+replace = '''        kind = re.sub(r"[^a-z]", "", kind.lower()) or "note"
+        if valid_from is not None and len(valid_from) != 10:
+            return {"refused": f"valid_from must be a date YYYY-MM-DD, got {valid_from!r}"}
+'''
+tests = [
+    "tests/test_validity_instants.py::test_recall_remember_keeps_the_instant_it_is_given",
+]
+recorded = "2026-12-05"
+
+# recall_hooks/prompt_time.py
+
+[[proof]]
+id = "prompt-time-valid-from-instant-kept-as-written"
+label = "the prompt hook shows an instant valid_from as its written date"
+target = "recall_hooks/prompt_time.py"
+symbol = "provenance"
+find = "valid_day = _record_day(valid_from) if valid_from else None"
+replace = "valid_day = valid_from.group(1) if valid_from else None"
+tests = [
+    "tests/test_prompt_time_hook.py::test_a_valid_from_instant_is_named_as_the_reader_s_day",
+]
+recorded = "2026-12-05"

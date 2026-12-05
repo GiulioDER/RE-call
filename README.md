@@ -177,7 +177,8 @@ A **semantic graph** maps the links between your memos.
 
 **The trust layer** abstains when no result clears a threshold calibrated on your own store.
 It ranks superseded memos below their successors.
-Set `valid_from` and `valid_until` to define when a memo is valid. Search flags memos
+Set `valid_from` and `valid_until` to define when a memo is valid: a date is a UTC day, and a
+date-time with its offset (`2026-12-05T00:30:00+01:00`) is that instant. Search flags memos
 that are expired or not yet valid. Use `recall forget` to erase a memo's indexed data from the store.
 
 ## Lite or PostgreSQL
