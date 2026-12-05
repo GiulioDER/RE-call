@@ -1763,6 +1763,18 @@ tests = [
 recorded = "2026-12-04"
 
 [[proof]]
+id = "delivery-media-missing-unchecked"
+label = "an image whose original was deleted is still handed out by reference"
+target = "recall_mcp/retrieval.py"
+symbol = "_ImageDelivery.reference"
+find = "        if urlsplit(media.object_uri).scheme == \"file\" and not local_path_for(media.object_uri).is_file():\n            self.withheld[key] = \"media_missing\"\n            return None\n"
+replace = ""
+tests = [
+    "tests/test_delivery_record.py::test_an_image_whose_original_is_gone_goes_out_as_its_caption",
+]
+recorded = "2026-12-05"
+
+[[proof]]
 id = "delivery-rank-cut-unrecorded"
 label = "ids the retriever cut below k are missing from the record"
 target = "recall/delivery.py"

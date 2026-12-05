@@ -14,6 +14,7 @@ import pytest
 
 from recall.embeddings import HashingEmbedder
 from recall.federation import FederationConfig
+from recall.manifest import local_path_for
 from recall.multimodal import MULTIMODAL_TENANT, MediaObjectRef
 from recall.profiles import resolve_retrieval_profile
 from recall.retrieval_plan import RetrievalLeg, RetrievalPlan, TenantIdentity
@@ -35,6 +36,7 @@ MIB = 1024 * 1024
 
 
 def _image_metadata(root: str, digest: str, *, byte_size: int = 1000) -> dict[str, object]:
+    """An image row's metadata; its original is kept under ``root`` when that directory exists."""
     ref = MediaObjectRef(
         content_digest=digest,
         media_type="image/png",
@@ -43,6 +45,9 @@ def _image_metadata(root: str, digest: str, *, byte_size: int = 1000) -> dict[st
         tenant_id=MULTIMODAL_TENANT,
         caption="the whiteboard after the review",
     )
+    original = local_path_for(ref.object_uri)
+    if original.parent.is_dir():
+        original.write_bytes(b"PNG original")
     return {**ref.metadata(), "record_type": "image", "modality": "image"}
 
 

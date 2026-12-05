@@ -168,6 +168,33 @@ def test_recall_search_records_each_delivery_mode_and_why_an_original_stayed_bac
     assert (record["candidate_count"], record["tenant"], record["abstained"]) == (4, MULTIMODAL_TENANT, False)
 
 
+def test_an_image_whose_original_is_gone_goes_out_as_its_caption(deliveries, tmp_path) -> None:
+    """A deleted original is not handed out by reference: its row goes out as caption, recorded media_missing.
+
+    Red proof: red_proofs.toml#delivery-media-missing-unchecked.
+    """
+    root = tmp_path.as_uri()
+    hit = _hit("photo", "the lobby sketch", _image_metadata(root, "e" * 64))
+
+    def search() -> tuple[object, dict]:
+        deliveries.clear()
+        response = search_memory(
+            "store:image", HashingEmbedder(dim=64), "q", k=5, env={"RECALL_MULTIMODAL_OBJECT_ROOT": root},
+            retrieve=lambda *_a, **_k: _retrieval(_result(MULTIMODAL_TENANT, [hit])),
+        )
+        return response.hits[0].image, _delivery(deliveries, "mcp_search")
+
+    image, record = search()
+    assert image is not None and record["delivered"][0]["mode"] == "image"
+
+    (tmp_path / f"{'e' * 64}.png").unlink()
+    image, record = search()
+
+    assert image is None
+    assert [(d["id"], d["mode"]) for d in record["delivered"]] == [(_id("photo"), "caption")]
+    assert record["dropped"] == [{"tenant": MULTIMODAL_TENANT, "id": _id("photo"), "reason": "media_missing"}]
+
+
 def test_the_record_holds_no_query_passage_or_caption_text(deliveries, tmp_path) -> None:
     """Red proof: red_proofs.toml#delivery-record-holds-query."""
     serialized = json.dumps(_image_search(deliveries, tmp_path))

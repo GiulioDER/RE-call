@@ -91,8 +91,10 @@ through `recall_search`. A single tenant stdio server searches only its own tena
 A served image hit carries `image`: the `object_uri`, `content_digest`, `media_type` and
 `byte_size` of its original, beside its text. The reference is given only for a row of a tenant
 this search read and while the originals given so far fit the 30 MiB response budget. The instance
-must have an object root configured. The hit still carries its text when any of these checks
-prevents delivery of the original.
+must have an object root configured, and a `file://` original must still exist at its
+`<sha256>.<ext>` path: the search checks that the file is there without reading it. An `s3://`
+original is not checked. The hit still carries its text when any of these checks prevents
+delivery of the original.
 
 `recall_search` also accepts `image`, a base64 data URL of a JPEG, PNG or WebP, to search with.
 The search validates the image locally and fits it to the provider's limits. The multimodal legs
@@ -150,7 +152,8 @@ truncation. Absence from the list can also mean a stage outside the recorder rem
 
 The mode is `image` for the original's reference with its text, `caption` for an image
 memory's text alone, or `text` for another row. MCP search can report a withheld original
-as `media_budget`, `media_denied` or `media_invalid`. MCP evidence and the CLI listing
+as `media_budget`, `media_denied`, `media_invalid` or `media_missing` (a `file://` original
+no longer on disk). MCP evidence and the CLI listing
 serve captions directly.
 
 `rank_cut` marks a retriever's cut below k. `federation_cut` marks a candidate left out by

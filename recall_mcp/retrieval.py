@@ -13,6 +13,7 @@ from contextlib import contextmanager
 from datetime import datetime
 from dataclasses import dataclass, replace
 from functools import cache, partial
+from urllib.parse import urlsplit
 from collections.abc import Mapping
 from collections.abc import Callable, Iterator, Sequence
 from typing import TYPE_CHECKING, Any
@@ -33,6 +34,7 @@ from recall.delivery import (
     record_delivery,
 )
 from recall.images import image_ref
+from recall.manifest import local_path_for
 from recall.multimodal import (
     MediaAccessDenied,
     MediaBudgetExceeded,
@@ -558,8 +560,9 @@ class _ImageDelivery:
     """Projects image memories' originals into one response, within its media byte budget.
 
     An image memory goes out as the reference to its original plus its text when its row names a
-    tenant this search was authorised to read, and `project_media_evidence` admits it; otherwise
-    it goes out as its text alone, and `withheld` names why its original did not go out.
+    tenant this search was authorised to read, `project_media_evidence` admits it and a file://
+    original is still on disk; otherwise it goes out as its text alone, and `withheld` names why
+    its original did not go out.
     """
 
     def __init__(self, tenants: frozenset[str], principal: str, object_root: str | None) -> None:
@@ -595,6 +598,9 @@ class _ImageDelivery:
             else:
                 reason = "media_invalid"
             self.withheld[key] = reason
+            return None
+        if urlsplit(media.object_uri).scheme == "file" and not local_path_for(media.object_uri).is_file():
+            self.withheld[key] = "media_missing"
             return None
         self._used_bytes += media.byte_size
         return ImageReference(
