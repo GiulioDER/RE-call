@@ -234,6 +234,7 @@ tests = [
     "tests/test_image_tenant_routing.py",
     "tests/test_image_delivery.py",
     "tests/test_image_query.py",
+    "tests/test_image_generation.py",
 ]
 docs = ["docs/MULTIMODAL.md"]
 change = ["docs/MULTIMODAL.md", "docs/verify/multimodal.md"]

@@ -14,6 +14,7 @@ import pytest
 
 from recall.embeddings import HashingEmbedder
 from recall.federation import FederationConfig
+from recall.manifest import local_path_for
 from recall.multimodal import MULTIMODAL_TENANT, MediaObjectRef
 from recall.profiles import resolve_retrieval_profile
 from recall.retrieval_plan import RetrievalLeg, RetrievalPlan, TenantIdentity
@@ -35,6 +36,7 @@ MIB = 1024 * 1024
 
 
 def _image_metadata(root: str, digest: str, *, byte_size: int = 1000) -> dict[str, object]:
+    """An image row's metadata; its original is kept under ``root`` when that directory exists."""
     ref = MediaObjectRef(
         content_digest=digest,
         media_type="image/png",
@@ -43,6 +45,10 @@ def _image_metadata(root: str, digest: str, *, byte_size: int = 1000) -> dict[st
         tenant_id=MULTIMODAL_TENANT,
         caption="the whiteboard after the review",
     )
+    if root.startswith("file://"):
+        original = local_path_for(ref.object_uri)
+        if original.parent.is_dir():
+            original.write_bytes(b"PNG original")
     return {**ref.metadata(), "record_type": "image", "modality": "image"}
 
 
@@ -215,16 +221,20 @@ def test_invalid_image_metadata_keeps_the_caption(tmp_path: Path, invalid: dict[
     assert [(item.text, item.image) for item in outcome.hits] == [("caption", None)]
 
 
-def test_image_projection_uses_only_the_request_object_root(tmp_path: Path, monkeypatch) -> None:
+def test_image_projection_uses_only_the_request_object_root(monkeypatch) -> None:
     """Red proof: red_proofs.toml#image-reference-missing-request-root."""
-    root = tmp_path.as_uri()
+    root = "s3://image-bucket/originals"
     monkeypatch.setenv("RECALL_MULTIMODAL_OBJECT_ROOT", root)
     hit = _hit("image", "caption", _image_metadata(root, "a" * 64))
-    result = search_memory(
-        "store:image", HashingEmbedder(dim=64), "q", env={},
-        retrieve=lambda *_a, **_k: _retrieval(_result(MULTIMODAL_TENANT, [hit])),
-    )
-    assert [(item.text, item.image) for item in result.hits] == [("caption", None)]
+
+    def search(env):
+        return search_memory(
+            "store:image", HashingEmbedder(dim=64), "q", env=env,
+            retrieve=lambda *_a, **_k: _retrieval(_result(MULTIMODAL_TENANT, [hit])),
+        )
+
+    assert search({"RECALL_MULTIMODAL_OBJECT_ROOT": root}).hits[0].image is not None
+    assert [(item.text, item.image) for item in search({}).hits] == [("caption", None)]
 
 
 def test_federated_response_uses_the_minimum_search_depth() -> None:

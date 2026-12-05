@@ -37,6 +37,7 @@ from typing import Any
 import pytest
 
 from recall.generations import UnsafePromotion
+from recall.multimodal import MultimodalTenantConfig
 from recall.wizard.corpora import docs_corpus, memory_corpus
 from tests.conftest import TEST_DSN, requires_db
 from recall.wizard.queryset import MIN_PER_CLASS
@@ -137,6 +138,7 @@ class _FakeManager:
         security_context: Any = None,
         progress: Any = None,
         policy_source_root: Path | None = None,
+        multimodal_config: MultimodalTenantConfig | None = None,
     ) -> Any:
         self._recorder.note("build")
         self.built = True

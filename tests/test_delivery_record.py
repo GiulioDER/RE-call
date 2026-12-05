@@ -23,6 +23,7 @@ from recall.delivery import delivered_hit, record_delivery
 from recall.embeddings import HashingEmbedder
 from recall.evidence import AnswerSlot, EvidencePolicy, build_evidence_bundle
 from recall.federation import FederationConfig
+from recall.manifest import local_path_for
 from recall.multimodal import MULTIMODAL_TENANT
 from recall.related import RelatedEvidenceResult
 from recall.retriever import HybridRetriever
@@ -166,6 +167,93 @@ def test_recall_search_records_each_delivery_mode_and_why_an_original_stayed_bac
         {"tenant": MULTIMODAL_TENANT, "id": _id("second-image"), "reason": "media_budget"},
     ]
     assert (record["candidate_count"], record["tenant"], record["abstained"]) == (4, MULTIMODAL_TENANT, False)
+
+
+def test_an_image_whose_original_is_gone_goes_out_as_its_caption(deliveries, tmp_path) -> None:
+    """A deleted original is not handed out by reference: its row goes out as caption, recorded media_missing.
+
+    Red proof: red_proofs.toml#delivery-media-missing-unchecked.
+    """
+    root = tmp_path.as_uri()
+    hit = _hit("photo", "the lobby sketch", _image_metadata(root, "e" * 64))
+
+    def search() -> tuple[object, dict]:
+        deliveries.clear()
+        response = search_memory(
+            "store:image", HashingEmbedder(dim=64), "q", k=5, env={"RECALL_MULTIMODAL_OBJECT_ROOT": root},
+            retrieve=lambda *_a, **_k: _retrieval(_result(MULTIMODAL_TENANT, [hit])),
+        )
+        return response.hits[0].image, _delivery(deliveries, "mcp_search")
+
+    image, record = search()
+    assert image is not None and record["delivered"][0]["mode"] == "image"
+
+    (tmp_path / f"{'e' * 64}.png").unlink()
+    image, record = search()
+
+    assert image is None
+    assert [(d["id"], d["mode"]) for d in record["delivered"]] == [(_id("photo"), "caption")]
+    assert record["dropped"] == [{"tenant": MULTIMODAL_TENANT, "id": _id("photo"), "reason": "media_missing"}]
+
+
+@pytest.mark.parametrize(
+    ("probe", "reason"), [("unreadable", "media_missing"), ("outside-root", "media_denied")],
+)
+def test_unavailable_local_image_keeps_caption_and_other_hits(deliveries, tmp_path, monkeypatch, probe, reason) -> None:
+    """Red proof: red_proofs.toml#delivery-media-probe-crashes, red_proofs.toml#delivery-media-probe-outside-root."""
+    root = tmp_path / "objects"
+    root.mkdir()
+    outside = tmp_path / "separate.png"
+    outside.write_bytes(b"fixture")
+    root_uri = root.as_uri()
+    photo = _hit("photo", "the lobby sketch", _image_metadata(root_uri, "e" * 64))
+    note = _hit("note", "the review moved to Thursday")
+
+    def decode(uri, *, resolve=True):
+        if uri == root_uri:
+            return local_path_for(uri, resolve=resolve)
+        if probe == "unreadable":
+            raise PermissionError("fixture original is inaccessible")
+        return outside
+
+    monkeypatch.setattr("recall_mcp.retrieval.local_path_for", decode)
+    response = None
+    try:
+        response = search_memory(
+            "store:image", HashingEmbedder(dim=64), "q", k=5, env={"RECALL_MULTIMODAL_OBJECT_ROOT": root_uri},
+            retrieve=lambda *_a, **_k: _retrieval(_result(MULTIMODAL_TENANT, [photo, note])),
+        )
+    except PermissionError:
+        response = None
+
+    assert response is not None
+    assert [hit.text for hit in response.hits] == ["the lobby sketch", "the review moved to Thursday"]
+    assert response.hits[0].image is None
+    assert _delivery(deliveries, "mcp_search")["dropped"] == [
+        {"tenant": MULTIMODAL_TENANT, "id": _id("photo"), "reason": reason}
+    ]
+
+
+def test_image_delivery_defers_local_path_resolution_to_confinement(tmp_path, monkeypatch) -> None:
+    """Red proof: red_proofs.toml#delivery-media-resolves-before-confinement."""
+    root = tmp_path.as_uri()
+    photo = _hit("photo", "the lobby sketch", _image_metadata(root, "e" * 64))
+    requested_resolution = []
+
+    def decode(uri, *, resolve=True):
+        requested_resolution.append(resolve)
+        if resolve:
+            return local_path_for(uri)
+        return local_path_for(uri, resolve=False)
+
+    monkeypatch.setattr("recall_mcp.retrieval.local_path_for", decode)
+    response = search_memory(
+        "store:image", HashingEmbedder(dim=64), "q", k=5, env={"RECALL_MULTIMODAL_OBJECT_ROOT": root},
+        retrieve=lambda *_a, **_k: _retrieval(_result(MULTIMODAL_TENANT, [photo])),
+    )
+
+    assert requested_resolution == [False, False]
+    assert response.hits[0].image is not None
 
 
 def test_the_record_holds_no_query_passage_or_caption_text(deliveries, tmp_path) -> None:

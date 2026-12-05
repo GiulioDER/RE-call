@@ -7,7 +7,7 @@ import os
 import time
 import uuid
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
-from contextlib import contextmanager, suppress
+from contextlib import ExitStack, contextmanager, suppress
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path, PurePosixPath
@@ -54,6 +54,8 @@ from recall.generation_lifecycle import (
     collectable,
 )
 from recall.generation_store import FTS_STEMMER_PROBE, FTS_STEMMER_PROBE_SQL
+from recall.images import IMAGE_MEDIA_TYPES, generation_image
+from recall.multimodal import MultimodalError, MultimodalTenantConfig
 from recall.generation_types import (  # noqa: F401  # re-exported: public names of this module
     BuildStats,
     ConcurrentIngest,
@@ -1413,12 +1415,16 @@ class GenerationManager:
         progress: BuildProgressSink | None = None,
         *,
         policy_source_root: Path | None = None,
+        multimodal_config: MultimodalTenantConfig | None = None,
     ) -> BuildStats:
         """Build a BUILDING generation from its manifest.
 
         With `policy_source_root`, all objects must be local and confined to that root.
         Their paths relative to it are the stored file keys and source policy inputs.
         Otherwise the build derives those keys from the manifest's common directory.
+
+        `multimodal_config` supplies the image settings for this build. When omitted, the
+        process settings are resolved once, when an image is first embedded.
 
         `progress`, when given, receives a plan before any embedding, an update at every stage of
         every object, and a final count (see `recall.build_progress`). It observes the build and
@@ -1515,6 +1521,7 @@ class GenerationManager:
                 if progress is not None:
                     progress.update(_counters(done), stage="reading", current=entry.uri)
                 relative_source = relative_paths.get(entry.uri, entry.uri)
+                decision = None
                 if security_policy is not None:
                     assert security_context is not None
                     decision = security_policy.decide(relative_source, security_context)
@@ -1523,11 +1530,62 @@ class GenerationManager:
                             f"source {relative_source!r} denied by source security policy: "
                             f"{decision.reason}"
                         )
+                fetch_original = getattr(reader, "_fetch_original", None)
+                if entry.media_type in IMAGE_MEDIA_TYPES:
+                    with self._connect() as conn, ExitStack() as source_transaction:
+                        source_transaction.enter_context(conn.transaction())
+                        self._source_lock(conn, self.tenant_id, entry.uri)
+                        if self._is_tombstoned(conn, entry.uri):
+                            tombstoned += 1
+                            continue
+                        try:
+                            if decision is not None and decision.redactions:
+                                raise GenerationError(
+                                    f"image source {relative_source!r} requires redaction"
+                                )
+                            fetch_image = fetch_original if callable(fetch_original) else reader.fetch
+                            payload = fetch_image(entry).data
+                            if multimodal_config is None:
+                                multimodal_config = MultimodalTenantConfig.from_env()
+                            if progress is not None:
+                                source_transaction.close()
+                                progress.update(_counters(done), stage="embedding", current=entry.uri)
+                                source_transaction.enter_context(conn.transaction())
+                                self._source_lock(conn, self.tenant_id, entry.uri)
+                                if self._is_tombstoned(conn, entry.uri):
+                                    tombstoned += 1
+                                    continue
+                            image_row, image_vector = generation_image(
+                                payload, entry.media_type, entry.uri, embedder, self.tenant_id,
+                                config=multimodal_config,
+                            )
+                        except MultimodalError as exc:
+                            raise GenerationError(str(exc)) from exc
+                        image_row.metadata.update(
+                            file=relative_source,
+                            ord=0,
+                            content_hash=entry.sha256,
+                            object_version_id=entry.version_id,
+                        )
+                        if security_policy_digest is not None:
+                            image_row.metadata["security_policy_digest"] = security_policy_digest
+                        chunks_written += self._write_source(
+                            conn,
+                            generation_id,
+                            entry.uri,
+                            entry.version_id,
+                            entry.sha256,
+                            [image_row],
+                            [image_vector],
+                            fts_language,
+                        )
+                        embedded_objects += 1
+                        indexed_sources.append(entry.uri)
+                    continue
                 # Reuse is decided from the verified manifest bytes; only markdown also needs
                 # its text first (`_body_rule_changed`). So for any other type, on a reader that
                 # can separate the two, extraction (pdfplumber, for a PDF) waits until the source
                 # is known NOT to be reused. The bytes are verified before reuse either way.
-                fetch_original = getattr(reader, "_fetch_original", None)
                 extract = getattr(reader, "_extract", None)
                 anchored_python = (
                     callable(getattr(chunker, "pieces", None))

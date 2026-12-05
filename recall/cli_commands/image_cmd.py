@@ -56,7 +56,9 @@ def _cmd_image_add(args: argparse.Namespace) -> None:
     route = getattr(args, "_runtime_route", None) or resolve_runtime_route()
     if route.uses_generation:
         raise SystemExit(
-            f"{route.describe()}: local image ingest is unavailable on the generation route"
+            f"{route.describe()}: on the generation route images are built from the manifest; "
+            "list them with `recall manifest inventory --glob '**/*.png'` (the default scan "
+            "skips images) and run `recall generation build`"
         )
     assert config.object_root is not None  # an enabled config refuses to start without one
     _refuse_under_source_policy("recall image add", "image ingest cannot enforce source authorization")

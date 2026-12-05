@@ -91,8 +91,10 @@ through `recall_search`. A single tenant stdio server searches only its own tena
 A served image hit carries `image`: the `object_uri`, `content_digest`, `media_type` and
 `byte_size` of its original, beside its text. The reference is given only for a row of a tenant
 this search read and while the originals given so far fit the 30 MiB response budget. The instance
-must have an object root configured. The hit still carries its text when any of these checks
-prevents delivery of the original.
+must have an object root configured, and a `file://` original must still exist at its
+`<sha256>.<ext>` path: the search checks that the file is there without reading it. An `s3://`
+original is not checked. The hit still carries its text when any of these checks prevents
+delivery of the original.
 
 `recall_search` also accepts `image`, a base64 data URL of a JPEG, PNG or WebP, to search with.
 The search validates the image locally and fits it to the provider's limits. The multimodal legs
@@ -100,8 +102,46 @@ embed it together with the query text. Other tenants and the keyword legs use th
 An image request is refused when it has no eligible image leg, the image leg fails, or the result
 window excludes it.
 
-Automatic federation needs a separately provisioned, certified image generation. The local
-`recall image add` command writes to legacy PostgreSQL and cannot populate that generation.
+Automatic federation needs a certified image generation. The local `recall image add` command
+writes to legacy PostgreSQL and cannot populate it; `recall generation build` does.
+
+## Building the image generation
+
+A JPEG, PNG or WebP object in the manifest of the `re-call-multimodal` tenant is built as an image
+memory, beside any text objects in the same manifest. `recall manifest inventory` records each
+image with its media type, but only under an explicit glob: its default scan (`**/*`) keeps
+document types and skips images, so pass `--glob '**/*.png'` (one inventory per image type, the
+arrays joined before `recall manifest create`) or a glob that matches every file you mean to
+build, such as `--glob '**/*.*'` over a folder that holds only the corpus. The build fetches the verified original, admits it as `image add`
+does, keeps it once under its digest in the object root and writes one row whose text is
+`[image <type>]`, embedded from the image alone; a manifest carries no caption or OCR. A source
+forgotten before the build is skipped before its source is read. Image rules that require
+redaction refuse the build before the image is read, retained, or embedded.
+
+For this example, the generation database must have a 1,024-dimensional `recall_chunks_v1`
+table. Text and image generations in that table share its vector width. Set
+`RECALL_LOCAL_ALLOWLIST` to include the local corpus root, and set
+`RECALL_MULTIMODAL_OBJECT_ROOT` to the controlled `file://` directory for retained images.
+Use the `file_sha256=` and `size=` values from `recall manifest create` for the production pins.
+See the [generation guide](GENERATIONS.md) for manifest verification.
+
+```bash
+RECALL_MULTIMODAL_ENABLED=1 RECALL_EMBED_PROFILE=voyage-multimodal-3.5-v2 \
+  recall --tenant re-call-multimodal --embedder voyage-multimodal generation build manifest.json \
+  --manifest-sha256 "$manifest_sha256" --manifest-size "$manifest_size"
+```
+
+The build refuses an image object, before anything is kept or sent, outside the
+`re-call-multimodal` tenant, without `RECALL_MULTIMODAL_ENABLED=1` and an object root, or with an
+embedder that cannot embed images. Validate the generation, calibrate it with labelled queries,
+and publish its certified calibration before promoting it for federated search. A generation
+built under any profile other than the tenant's is not joined. The image tenant's generations are
+not reused from build to build, so every build embeds every image again.
+Build progress reports the `embedding` stage before sending each image to the provider.
+
+Python callers may supply a resolved `multimodal_config` to `build_generation` or
+`GenerationManager.build`. By default the builder reads the process settings when it first
+needs them and uses those settings for the rest of the build.
 
 ## The delivery record
 
@@ -127,7 +167,8 @@ truncation. Absence from the list can also mean a stage outside the recorder rem
 
 The mode is `image` for the original's reference with its text, `caption` for an image
 memory's text alone, or `text` for another row. MCP search can report a withheld original
-as `media_budget`, `media_denied` or `media_invalid`. MCP evidence and the CLI listing
+as `media_budget`, `media_denied`, `media_invalid` or `media_missing` (a `file://` original
+no longer on disk). MCP evidence and the CLI listing
 serve captions directly.
 
 `rank_cut` marks a retriever's cut below k. `federation_cut` marks a candidate left out by

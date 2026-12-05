@@ -75,7 +75,7 @@ def test_an_original_is_kept_once_under_its_digest_and_the_row_holds_no_bytes(
 ) -> None:
     """Two sources of the same bytes share one original; the rows carry only its reference.
 
-    Red proof: red_proofs.toml#image-original-keyed-by-source.
+    Red proof: red_proofs.toml#image-original-keyed-by-source, red_proofs.toml#image-ingest-adds-generation-ordinal.
     """
     payload = _png()
     store, embedder = _Store(), _Embedder()
@@ -97,6 +97,7 @@ def test_an_original_is_kept_once_under_its_digest_and_the_row_holds_no_bytes(
         assert chunk.metadata["content_digest"] == digest
         assert chunk.metadata["object_uri"] == (tmp_path / "objects" / f"{digest}.png").as_uri()
         assert chunk.metadata["record_type"] == "image"
+        assert "ord" not in chunk.metadata
         assert "base64" not in repr(chunk.metadata) and payload not in chunk.metadata.values()
 
 
