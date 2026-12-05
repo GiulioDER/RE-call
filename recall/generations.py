@@ -54,6 +54,8 @@ from recall.generation_lifecycle import (
     collectable,
 )
 from recall.generation_store import FTS_STEMMER_PROBE, FTS_STEMMER_PROBE_SQL
+from recall.images import IMAGE_MEDIA_TYPES, generation_image
+from recall.multimodal import MultimodalError
 from recall.generation_types import (  # noqa: F401  # re-exported: public names of this module
     BuildStats,
     ConcurrentIngest,
@@ -1523,6 +1525,32 @@ class GenerationManager:
                             f"source {relative_source!r} denied by source security policy: "
                             f"{decision.reason}"
                         )
+                if entry.media_type in IMAGE_MEDIA_TYPES:
+                    payload = getattr(reader, "_fetch_original", reader.fetch)(entry).data
+                    with self._connect() as conn, conn.transaction():
+                        self._source_lock(conn, self.tenant_id, entry.uri)
+                        if self._is_tombstoned(conn, entry.uri):
+                            tombstoned += 1
+                            continue
+                        try:
+                            image_row, image_vector = generation_image(
+                                payload, entry.media_type, entry.uri, embedder, self.tenant_id
+                            )
+                        except MultimodalError as exc:
+                            raise GenerationError(str(exc)) from exc
+                        chunks_written += self._write_source(
+                            conn,
+                            generation_id,
+                            entry.uri,
+                            entry.version_id,
+                            entry.sha256,
+                            [image_row],
+                            [image_vector],
+                            fts_language,
+                        )
+                        embedded_objects += 1
+                        indexed_sources.append(entry.uri)
+                    continue
                 # Reuse is decided from the verified manifest bytes; only markdown also needs
                 # its text first (`_body_rule_changed`). So for any other type, on a reader that
                 # can separate the two, extraction (pdfplumber, for a PDF) waits until the source

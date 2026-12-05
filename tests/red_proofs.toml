@@ -2368,7 +2368,7 @@ recorded = "2026-12-04"
 id = "image-admission-ignores-batch-budget"
 label = "the combined image payload bypasses the staging budget"
 target = "recall/images.py"
-symbol = "remember_images"
+symbol = "_keep_originals"
 find = "    if sum(len(memory.payload) for memory in memories) > MAX_IMAGE_BATCH_BYTES:\n"
 replace = "    if False:\n"
 tests = [
@@ -2501,7 +2501,7 @@ recorded = "2026-12-04"
 id = "image-empty-text-part-sent"
 label = "an image without text is embedded with an empty text part"
 target = "recall/images.py"
-symbol = "remember_images"
+symbol = "_embedding_inputs"
 find = "if (text := _supplied_text(memory))"
 replace = "if (text := _supplied_text(memory)) or True"
 tests = [
@@ -2522,10 +2522,58 @@ tests = [
 ]
 
 [[proof]]
+id = "image-generation-any-tenant"
+label = "an image object is built in any tenant"
+target = "recall/images.py"
+symbol = "generation_image"
+find = "    _require_image_tenant(tenant)\n"
+replace = ""
+tests = [
+    "tests/test_image_generation.py::test_an_image_object_is_refused_before_anything_is_kept[wrong-tenant]",
+]
+recorded = "2026-12-05"
+
+[[proof]]
+id = "image-generation-build-writes-no-row"
+label = "generation build writes no row for an image object"
+target = "recall/generations.py"
+symbol = "GenerationManager.build"
+find = "                            [image_row],\n                            [image_vector],\n"
+replace = "                            [],\n                            [],\n"
+tests = [
+    "tests/test_image_generation.py::test_generation_build_writes_an_image_object_as_an_image_row",
+]
+recorded = "2026-12-05"
+
+[[proof]]
+id = "image-generation-ignores-switch"
+label = "an image object is built with multimodal disabled"
+target = "recall/images.py"
+symbol = "generation_image"
+find = "    if not config.enabled or not config.object_root:\n"
+replace = "    if not config.object_root:\n"
+tests = [
+    "tests/test_image_generation.py::test_an_image_object_is_refused_before_anything_is_kept[disabled]",
+]
+recorded = "2026-12-05"
+
+[[proof]]
+id = "image-generation-ignores-tombstone"
+label = "a forgotten image object is embedded and kept again"
+target = "recall/generations.py"
+symbol = "GenerationManager.build"
+find = "                        if self._is_tombstoned(conn, entry.uri):\n                            tombstoned += 1\n                            continue\n                        try:\n"
+replace = "                        try:\n"
+tests = [
+    "tests/test_image_generation.py::test_a_forgotten_image_is_neither_sent_nor_kept_again",
+]
+recorded = "2026-12-05"
+
+[[proof]]
 id = "image-ingest-accepts-duplicate-sources"
 label = "a batch can submit the same stored source more than once"
 target = "recall/images.py"
-symbol = "remember_images"
+symbol = "_keep_originals"
 find = "    if len(set(sources)) != len(sources):"
 replace = "    if False:"
 tests = [
@@ -2538,7 +2586,7 @@ recorded = "2026-12-04"
 id = "image-original-discards-root-authority"
 label = "local object publication loses the URI authority"
 target = "recall/images.py"
-symbol = "remember_images"
+symbol = "_keep_originals"
 find = "        root = local_path_for(object_root.strip())"
 replace = "        root = local_path_for(urlsplit(object_root.strip())._replace(netloc=\"\").geturl())"
 tests = [
@@ -2900,7 +2948,7 @@ recorded = "2026-12-04"
 id = "image-root-scheme-unchecked"
 label = "image ingest drops the local-root and upload guidance for an unsupported object root"
 target = "recall/images.py"
-symbol = "remember_images"
+symbol = "_keep_originals"
 find = 'f"RE-call writes originals only to a file:// object root; upload to {scheme}:// "'
 replace = 'f"RE-call cannot use an object root with scheme {scheme}; "'
 tests = [
@@ -3117,8 +3165,8 @@ tests = [
 id = "image-tenant-unchecked"
 label = "image rows are written into any tenant's store"
 target = "recall/images.py"
-symbol = "remember_images"
-find = "    if store.tenant != MULTIMODAL_TENANT:\n"
+symbol = "_require_image_tenant"
+find = "    if tenant != MULTIMODAL_TENANT:\n"
 replace = "    if False:\n"
 tests = [
     "tests/test_image_memory.py::test_a_store_of_another_tenant_is_refused",

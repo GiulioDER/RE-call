@@ -100,8 +100,28 @@ embed it together with the query text. Other tenants and the keyword legs use th
 An image request is refused when it has no eligible image leg, the image leg fails, or the result
 window excludes it.
 
-Automatic federation needs a separately provisioned, certified image generation. The local
-`recall image add` command writes to legacy PostgreSQL and cannot populate that generation.
+Automatic federation needs a certified image generation. The local `recall image add` command
+writes to legacy PostgreSQL and cannot populate it; `recall generation build` does.
+
+## Building the image generation
+
+A JPEG, PNG or WebP object in the manifest of the `re-call-multimodal` tenant is built as an image
+memory, beside any text objects in the same manifest. `recall manifest inventory` records each
+image with its media type. The build fetches the verified original, admits it as `image add`
+does, keeps it once under its digest in the object root and writes one row whose text is
+`[image <type>]`, embedded from the image alone; a manifest carries no caption or OCR. A source
+forgotten before the build is skipped before its bytes reach the provider or the object root.
+
+```text
+RECALL_EMBED_PROFILE=voyage-multimodal-3.5-v2 recall --tenant re-call-multimodal --embedder voyage-multimodal generation build manifest.json
+```
+
+The build refuses an image object, before anything is kept or sent, outside the
+`re-call-multimodal` tenant, without `RECALL_MULTIMODAL_ENABLED=1` and an object root, or with an
+embedder that cannot embed images. The generation then follows the ordinary path: validate,
+promote, and calibrate it with labelled queries before federation will join it. A generation
+built under any profile other than the tenant's is not joined. The image tenant's generations are
+not reused from build to build, so every build embeds every image again.
 
 ## The delivery record
 

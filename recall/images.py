@@ -32,6 +32,7 @@ from recall.multimodal import (
     MediaObjectRef,
     MediaValidationError,
     MultimodalQuery,
+    MultimodalTenantConfig,
     VoyageMultimodalEmbedder,
     _IMAGE_FORMATS,
     _split_data_url,
@@ -44,6 +45,8 @@ from recall.types import IMAGE_RECORD_TYPE as IMAGE_RECORD_TYPE
 
 #: The file extension each supported media type is written with, and read from.
 _EXTENSIONS = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp"}
+#: The media types an image memory may have; a manifest object of one is built as an image.
+IMAGE_MEDIA_TYPES = frozenset(_EXTENSIONS)
 _TYPES_BY_SUFFIX = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp"}
 
 MAX_IMAGE_BATCH_BYTES = 4 * DEFAULT_MAX_MEDIA_BYTES
@@ -162,7 +165,7 @@ def image_chunk(memory: ImageMemory, ref: MediaObjectRef) -> Chunk:
         id=f"image:{media_digest((memory.source + ref.content_digest).encode())}",
         source=memory.source,
         text=_supplied_text(memory) or f"[image {memory.media_type}]",
-        metadata={**ref.metadata(), "record_type": IMAGE_RECORD_TYPE, "modality": "image"},
+        metadata={**ref.metadata(), "record_type": IMAGE_RECORD_TYPE, "modality": "image", "ord": 0},
     )
 
 
@@ -285,10 +288,69 @@ def remember_images(
     a ``file://`` one refuses the whole call. Each source's rows are replaced, as `recall index`
     replaces a file's.
     """
-    if store.tenant != MULTIMODAL_TENANT:
+    _require_image_tenant(store.tenant)
+    refs = _keep_originals(memories, object_root)
+    if not refs:
+        return 0
+    vectors = embedder.embed_multimodal(_embedding_inputs(memories))
+    chunks = [image_chunk(memory, ref) for memory, ref in zip(memories, refs, strict=True)]
+    with single_writer(store):
+        return store.replace_sources([memory.source for memory in memories], chunks, vectors)
+
+
+def generation_image(
+    payload: bytes, media_type: str, source: str, embedder: object, tenant: str
+) -> tuple[Chunk, list[float]]:
+    """One image object of a generation's manifest: its original kept, its row and its vector.
+
+    The generation build's counterpart of `remember_images`, with the same admission and the same
+    row. A manifest carries no caption or OCR, so the image is embedded alone. Refused before
+    anything is written or sent outside the image tenant, without multimodal enabled and an
+    object root, or with an embedder that cannot embed images.
+    """
+    _require_image_tenant(tenant)
+    embed = getattr(embedder, "embed_multimodal", None)
+    if not callable(embed):
         raise MediaValidationError(
-            f"image memories belong to the {MULTIMODAL_TENANT!r} tenant, not {store.tenant!r}"
+            f"{source}: an image object needs a multimodal embedder (--embedder voyage-multimodal)"
         )
+    config = MultimodalTenantConfig.from_env()
+    if not config.enabled or not config.object_root:
+        raise MediaValidationError(
+            f"{source}: an image object needs RECALL_MULTIMODAL_ENABLED=1 and "
+            "RECALL_MULTIMODAL_OBJECT_ROOT"
+        )
+    memory = ImageMemory(payload=payload, media_type=media_type, source=source)
+    [ref] = _keep_originals([memory], config.object_root)
+    [vector] = embed(_embedding_inputs([memory]))
+    return image_chunk(memory, ref), vector
+
+
+def _require_image_tenant(tenant: str) -> None:
+    if tenant != MULTIMODAL_TENANT:
+        raise MediaValidationError(
+            f"image memories belong to the {MULTIMODAL_TENANT!r} tenant, not {tenant!r}"
+        )
+
+
+def _embedding_inputs(memories: list[ImageMemory]) -> list[dict[str, object]]:
+    return [
+        {
+            "content": [
+                *([{"type": "text", "text": text}] if (text := _supplied_text(memory)) else []),
+                {"type": "image_base64", "image_base64": _data_url(memory)},
+            ]
+        }
+        for memory in memories
+    ]
+
+
+def _keep_originals(memories: list[ImageMemory], object_root: str) -> list[MediaObjectRef]:
+    """Admit every image, then write each original once under the root; return the references.
+
+    A root other than ``file://``, two images with one source, a batch over its byte budget or
+    any image that fails admission refuses the whole batch before anything is written.
+    """
     scheme = urlsplit(object_root.strip()).scheme
     if scheme != "file":
         raise MediaValidationError(
@@ -302,7 +364,7 @@ def remember_images(
         raise MediaBudgetExceeded(f"image batch exceeds the {MAX_IMAGE_BATCH_BYTES} byte budget")
     refs = [_admit(memory, object_root) for memory in memories]
     if not refs:
-        return 0
+        return refs
     try:
         root = local_path_for(object_root.strip())
     except ObjectNotAllowed as exc:
@@ -310,21 +372,4 @@ def remember_images(
     root.mkdir(parents=True, exist_ok=True)
     for memory, ref in zip(memories, refs, strict=True):
         _write_original(memory, ref, root)
-    vectors = embedder.embed_multimodal(
-        [
-            {
-                "content": [
-                    *(
-                        [{"type": "text", "text": text}]
-                        if (text := _supplied_text(memory))
-                        else []
-                    ),
-                    {"type": "image_base64", "image_base64": _data_url(memory)},
-                ]
-            }
-            for memory in memories
-        ]
-    )
-    chunks = [image_chunk(memory, ref) for memory, ref in zip(memories, refs, strict=True)]
-    with single_writer(store):
-        return store.replace_sources(sources, chunks, vectors)
+    return refs
