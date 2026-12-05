@@ -473,12 +473,8 @@ def test_bug008_a_relative_import_climbing_past_the_tree_resolves_to_nothing() -
 
 
 def test_dat003_corpus_nodes_carry_iso_validity_dates() -> None:
-    """DAT-003: a raw date reached graph.js, which compares the dates as strings.
-
-    The raw value is now a date-time with its offset, since Validity Frontmatter 1.1 refuses the
-    unpadded `2026-9-30` this was found with: red_proofs.toml#dashboard-raw-validity-date-to-page.
-    """
-    files = [("a.md", 1, None, None, None, "2026-09-30T10:00:00+02:00", None)]
+    """DAT-003: raw `2026-9-30` reached graph.js, which compares the dates as strings."""
+    files = [("a.md", 1, None, None, None, "2026-9-30", None)]
     built = corpus.assemble_graph(files, {}, [], [], [], today="2026-10-05", tenant="memory", generation="g")
     assert built["nodes"][0]["valid_until"] == "2026-09-30"
 
