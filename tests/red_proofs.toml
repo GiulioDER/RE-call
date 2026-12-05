@@ -2543,6 +2543,7 @@ replace = ""
 tests = [
     "tests/test_image_generation.py::test_an_image_object_is_refused_before_anything_is_kept[wrong-tenant]",
 ]
+expect = "did-not-raise"
 recorded = "2026-12-05"
 
 [[proof]]
@@ -2567,6 +2568,7 @@ replace = "    if not config.object_root:\n"
 tests = [
     "tests/test_image_generation.py::test_an_image_object_is_refused_before_anything_is_kept[disabled]",
 ]
+expect = "did-not-raise"
 recorded = "2026-12-05"
 
 [[proof]]
