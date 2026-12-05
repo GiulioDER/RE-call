@@ -13,4 +13,6 @@
   `YYYY-MM-DDThh:mm:ss` with an optional fraction and `Z` or `+hh:mm`. A space for `T`, an
   offset such as `+0100`, a time without seconds, and an unpadded date such as `2026-9-30`,
   which was read as 30 September until now, are refused, so every reader accepts the same set.
-  A fraction finer than a microsecond rounds so the window never widens.
+  A fraction finer than a microsecond rounds so the window never widens. The reasoning graph's
+  schema version advances with this change, so a graph built before it keeps serving and asks
+  for `recall graph rebuild`.
