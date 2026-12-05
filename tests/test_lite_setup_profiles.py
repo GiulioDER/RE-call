@@ -304,7 +304,7 @@ def test_unreproducible_multimodal_registration_refuses_before_writes(tmp_path, 
 @pytest.mark.parametrize(
     "alias, profile_id, refusal",
     [
-        ("voyage-multimodal", "voyage-multimodal-3.5-v1", "multimodal"),
+        ("voyage-multimodal", "voyage-multimodal-3.5-v2", "multimodal"),
         ("voyage-context", "voyage-context-4-v1", "RECALL_EMBED_PROFILE"),
     ],
 )

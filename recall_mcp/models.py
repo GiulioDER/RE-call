@@ -36,6 +36,15 @@ _ANSWER_CHECK_DESCRIPTION = (
     "Establish support for each claim from the cited passages."
 )
 
+class ImageReference(BaseModel):
+    """The original of an image memory, as a reference the caller fetches; never its bytes."""
+
+    object_uri: str = Field(description="Where the original image is kept, under the configured object root.")
+    content_digest: str = Field(description="SHA-256 of the original image's bytes.")
+    media_type: str = Field(description="image/jpeg | image/png | image/webp.")
+    byte_size: int = Field(description="Size of the original image in bytes.")
+
+
 class SearchHit(BaseModel):
     revision: str | None = Field(default=None, description="SHA-256 of the indexed source representation, when known (Markdown normalizes BOM, NUL and newlines); a correction precondition, not a trust verdict.")
     chunk_id: str | None = Field(default=None, description="Stable retrieved chunk identifier.")
@@ -77,6 +86,12 @@ class SearchHit(BaseModel):
     )
     invalidation: dict[str, object] | None = Field(
         default=None, description="Structured dependency invalidation reason, when present."
+    )
+    image: ImageReference | None = Field(
+        default=None,
+        description="For an image memory: the reference to its original image, delivered with "
+        "the text supplied for it in `text`. Null for a text memory, and for an image whose "
+        "original this response may not reference (another tenant, or over the response budget).",
     )
 
 

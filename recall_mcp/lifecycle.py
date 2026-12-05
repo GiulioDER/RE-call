@@ -285,11 +285,12 @@ def _after_lite_erasure(store: PgVectorStore, embedder: Embedder | None, message
     (`LiteStore.delete_sources`: its test questions quote that source's text), so the threshold
     cannot be carried forward and only a refit restores trust. Index and refresh run this upkeep
     after every write; without it here, strict search refused (`CALIBRATION_STALE`) until a
-    person ran `recall lite refresh`. Nothing runs for another store, without an embedder, or with an embedder other
-    than the model the store is bound to, whose threshold would not be the store's. The erasure has
-    committed, so a failed upkeep is reported in the message and not raised: raising would lose
-    the receipt of an erasure that happened. Only the exception's type is reported, since a
-    provider error may quote input.
+    person ran `recall lite refresh`. Nothing runs for another store or without an embedder, and
+    `after_write(erasure=True)` refits nothing for an embedder or profile other than the one the
+    store is bound to, whose threshold would not be the store's. The erasure has committed, so a
+    failed upkeep, or one that fails to start, is reported in the message and not raised: raising
+    would lose the receipt of an erasure that happened. Only the exception's type is reported,
+    since a provider error may quote input.
     """
     from recall.lite import LiteStore
 
@@ -298,13 +299,11 @@ def _after_lite_erasure(store: PgVectorStore, embedder: Embedder | None, message
     from recall.lite.upkeep import ATOMIC_RESCUE, after_write
     from recall_mcp.settings import runtime_environment
 
-    if (other := _other_model(store, embedder)) is not None:
-        return (
-            f"{message} Calibration was not refreshed: the store is bound to the model {other!r}, "
-            f"not {embedder.name!r}; run `recall lite refresh`."
-        )
-    env = runtime_environment()
-    upkeep = after_write(store, embedder, env=env, write_env=env)
+    try:
+        env = runtime_environment()
+        upkeep = after_write(store, embedder, env=env, write_env=env, erasure=True)
+    except Exception as exc:  # BROAD-CATCH: fail-open  # the erasure committed; raising would lose its receipt
+        return f"{message} Lite upkeep failed to start ({type(exc).__name__}); run `recall lite refresh`."
     if upkeep.calibration is not None:
         message += f" Calibration: {upkeep.calibration.status.value}. {upkeep.calibration.reason}"
     if upkeep.failure is not None:

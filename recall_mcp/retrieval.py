@@ -24,6 +24,11 @@ from recall.profiles import QUALITY_PROFILE, RetrievalAdmission, RetrievalOverlo
 from recall.query_class import RoutingDecision, configured_routing_mode, route_query
 from recall.explanations import RetrievalExplanation, memory_audit
 from recall.frontmatter import INDEXED_VIA_KEY
+from recall.images import image_ref
+from recall.multimodal import (
+    MultimodalError,
+    project_media_evidence,
+)
 from recall.related import RelatedEvidenceResult, trusted_related
 from recall.rerank import COREB_CODE_RERANKER_MODEL
 from recall.store import PgVectorStore
@@ -54,6 +59,7 @@ from recall_mcp.models import (
     EvidenceItemModel,
     EvidenceResult,
     HistoricalSearchEvidence,
+    ImageReference,
     SearchEvidence,
     SearchHit,
     SearchResult,
@@ -537,7 +543,48 @@ def _cost_surface(
     return stage_ms, total_ms, budget_exceeded
 
 
-def _search_hit_model(hit: TrustedHit, *, include_scores: bool) -> SearchHit:
+class _ImageDelivery:
+    """Projects image memories' originals into one response, within its media byte budget.
+
+    An image memory goes out as the reference to its original plus its text when its row names a
+    tenant this search was authorised to read, and `project_media_evidence` admits it; otherwise
+    it goes out as its text alone.
+    """
+
+    def __init__(self, tenants: frozenset[str], principal: str, object_root: str | None) -> None:
+        self._tenants = tenants
+        self._principal = principal
+        self._object_root = object_root
+        self._used_bytes = 0
+
+    def reference(self, hit: TrustedHit) -> ImageReference | None:
+        if self._object_root is None:
+            return None
+        try:
+            media = image_ref(hit.chunk.metadata)
+            if media is None or media.tenant_id not in self._tenants:
+                return None
+            project_media_evidence(
+                media,
+                requester_tenant=media.tenant_id,
+                principal=self._principal,
+                used_bytes=self._used_bytes,
+                object_root=self._object_root,
+            )
+        except MultimodalError:
+            return None
+        self._used_bytes += media.byte_size
+        return ImageReference(
+            object_uri=media.object_uri,
+            content_digest=media.content_digest,
+            media_type=media.media_type,
+            byte_size=media.byte_size,
+        )
+
+
+def _search_hit_model(
+    hit: TrustedHit, *, include_scores: bool, image: ImageReference | None = None
+) -> SearchHit:
     """Project a trusted hit into the search response shape."""
     content_hash = hit.chunk.metadata.get("content_hash")
     indexed_via = hit.chunk.metadata.get(INDEXED_VIA_KEY)
@@ -555,6 +602,7 @@ def _search_hit_model(hit: TrustedHit, *, include_scores: bool) -> SearchHit:
         indexed_at=hit.provenance.indexed_at.isoformat() if hit.provenance.indexed_at else None,
         indexed_via=indexed_via if isinstance(indexed_via, str) else None,
         text=hit.chunk.text,
+        image=image,
     )
 
 
@@ -1027,6 +1075,8 @@ def search_memory(
     env: Mapping[str, str] | None = None,
     *,
     retrieve: Callable[..., _Retrieval] | None = None,
+    media_tenants: frozenset[str] = frozenset(),
+    media_principal: str | None = None,
 ) -> SearchResult:
     """Run a trust-evaluated hybrid search and format it into actionable self-recall guidance.
 
@@ -1045,7 +1095,9 @@ def search_memory(
     is supplied. Related expansion receives the same policy and context.
 
     `retrieve` runs the retrieval in place of `_retrieve_trusted`, with its arguments; the server
-    passes the federation adapter's.
+    passes the federation adapter's. `media_tenants` names the tenants besides the result's own that this
+    search was authorised to read; an image memory from one of them is delivered with the
+    reference to its original.
     """
     run = _run_pipeline(
         store, embedder, query, source, k, calibration, policy, include_related,
@@ -1065,8 +1117,23 @@ def search_memory(
             query_support_chunk_ids=tuple(item.chunk_id for item in compact.items),
         )
     judge_ms = None if judge is None else (time.perf_counter() - judge_started) * 1000.0
-    hits = [_search_hit_model(hit, include_scores=True) for hit in result.hits]
-    related_items = [_search_hit_model(hit, include_scores=False) for hit in run.related_hits]
+    media_env = runtime_environment() if env is None else env
+    principal = media_principal if media_principal is not None else (
+        access_context.principal if access_context is not None else ""
+    )
+    images = _ImageDelivery(
+        media_tenants | ({result.tenant_id} if result.tenant_id else frozenset()),
+        principal,
+        media_env.get("RECALL_MULTIMODAL_OBJECT_ROOT", "").strip() or None,
+    )
+    hits = [
+        _search_hit_model(hit, include_scores=True, image=images.reference(hit))
+        for hit in result.hits
+    ]
+    related_items = [
+        _search_hit_model(hit, include_scores=False, image=images.reference(hit))
+        for hit in run.related_hits
+    ]
     advice = _search_advice(result, hits, reasoning_available) + ELIGIBILITY_NOTE
     evidence = (
         _search_evidence(result, run.limit)

@@ -119,6 +119,7 @@ CALLS: dict[str, Callable[[GenerationStore], object]] = {
     "chunks_by_ids": lambda s: s.chunks_by_ids(["c1"]),
     "count": lambda s: s.count(),
     "count_up_to": lambda s: s.count_up_to(6),
+    "holds_record_type": lambda s: s.holds_record_type("image"),
     "indexed_via_for": lambda s: s.indexed_via_for(["a.md"]),
     "iter_chunks": lambda s: list(s.iter_chunks(10)),
     "iter_scoped_chunks": lambda s: list(s.iter_scoped_chunks(
@@ -131,10 +132,12 @@ CALLS: dict[str, Callable[[GenerationStore], object]] = {
     "top_cosine": lambda s: s.top_cosine(VEC),
 }
 
-#: `_query_dense` is overridden, but only to choose a path; both paths are base statements.
+#: Extra paths through the dense query and both public generation inventories.
 EXTRA_CALLS: dict[str, Callable[[GenerationStore], object]] = {
     "_query_dense[hnsw]": lambda s: s._query_dense(VEC, 5, "a.md"),
+    "directory_source_content_hashes": lambda s: s.directory_source_content_hashes(),
     "iter_chunks_with_times": lambda s: list(s.iter_chunks_with_times(10)),
+    "source_content_hashes": lambda s: s.source_content_hashes(),
 }
 
 #: Inherited methods that touch the chunk table and are NOT confined, each with why.

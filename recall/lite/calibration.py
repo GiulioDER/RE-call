@@ -86,7 +86,7 @@ from recall.observability import get_logger
 
 if TYPE_CHECKING:
     from recall.embeddings import Embedder
-    from recall.lite.store import LiteStore
+    from recall.lite.store import CorpusSnapshot, LiteStore
 
 CREATED_BY = "recall-lite"
 _PLACEHOLDER_CHECKSUM = "0" * 64
@@ -485,6 +485,7 @@ def auto_calibrate(
     *,
     now: datetime | None = None,
     queries: Sequence[Mapping[str, Any]] | None = None,
+    snapshot: CorpusSnapshot | None = None,
 ) -> CalibrationOutcome:
     """Fit a calibration to the corpus as it is now and store it, certified or not.
 
@@ -496,7 +497,7 @@ def auto_calibrate(
     indexing) neither mixes two corpora into one fit nor wastes it: the stored fit then reads as a
     changed corpus, which `carry_forward` re-verifies like any other.
     """
-    snapshot = store.calibration_snapshot()
+    snapshot = snapshot if snapshot is not None else store.calibration_snapshot()
     sources = snapshot.source_manifest()
     texts = snapshot.texts()
     entries, why = ([dict(q) for q in queries], "") if queries is not None else _query_set(texts)
@@ -552,14 +553,18 @@ def auto_calibrate(
         np.asarray(recorder.vectors, dtype=np.float32).tobytes(),
         canonical_json(sources).decode("utf-8"),
     ) if certified else None
-    store.save_calibration(
+    published = store.save_calibration(
         artifact_to_json(artifact),
         created_at=artifact.created_at,
         model=model,
         dimension=dimension,
         evidence=evidence,
         uncertified_chunks=None if certified else snapshot.count(),
+        snapshot=snapshot,
     )
+    if not published:
+        current = resolve(store)
+        return CalibrationOutcome(current.status, "a corpus deletion or embedding change overtook this fit", current.artifact)
     coverage = ""
     if runtime.threshold is not None:
         # Report only: measured with the threshold just fitted, never fed back into the fit or the
@@ -627,7 +632,12 @@ def _uncertified_refit_waits(store: LiteStore, fit: CalibrationArtifactV2) -> bo
 
 
 def ensure_calibrated(
-    store: LiteStore, embedder: Embedder, *, background: bool = False, env: Mapping[str, str] | None = None
+    store: LiteStore,
+    embedder: Embedder,
+    *,
+    background: bool = False,
+    env: Mapping[str, str] | None = None,
+    snapshot: CorpusSnapshot | None = None,
 ) -> CalibrationOutcome:
     """Keep a calibration in force after a write: carry it forward when it re-verifies, else refit.
 
@@ -644,14 +654,14 @@ def ensure_calibrated(
     """
     raw = store.latest_calibration_json()
     if raw is None:
-        return auto_calibrate(store, embedder)
+        return auto_calibrate(store, embedder, snapshot=snapshot)
     try:
         fit = artifact_from_json(raw)
     except ARTIFACT_READ_ERRORS as exc:
         # A newest row this release cannot read (written by a newer one, or damaged) has no
         # threshold to keep, and refitting is the way out: the new fit becomes the newest row.
         _log.warning("the newest lite calibration does not verify (%s); refitting", type(exc).__name__)
-        return auto_calibrate(store, embedder)
+        return auto_calibrate(store, embedder, snapshot=snapshot)
     if fit.corpus_fingerprint == store.corpus_fingerprint():
         if fit.certified:
             return CalibrationOutcome(CalibrationStatus.CERTIFIED, "already certified for this corpus", fit)
@@ -684,7 +694,7 @@ def ensure_calibrated(
             CalibrationStatus.STALE,
             f"{carried.reason}; strict search refuses until the refit running in the background lands",
         )
-    return auto_calibrate(store, embedder)
+    return auto_calibrate(store, embedder, snapshot=snapshot)
 
 
 @dataclass(frozen=True)
@@ -764,12 +774,12 @@ def _refit(request: _UpkeepRequest, job: _RefitJob) -> None:
 def _upkeep(request: _UpkeepRequest, job: _RefitJob) -> None:
     from recall.lite.upkeep import after_write
 
-    done = after_write(request.store, request.embedder, env=request.env, write_env=request.env)
+    done = after_write(request.store, request.embedder, env=request.env, write_env=request.env, erasure=True)
     if done.calibration is not None:
         job.outcome = done.calibration
     if done.failure is not None:
         stage, error = done.failure
-        job.error = f"{stage}: {type(error).__name__}: {error}"
+        job.error = f"{stage}: {type(error).__name__}"
         _log.warning("background upkeep of %s failed: %s", request.store.path, job.error)
 
 
@@ -779,7 +789,7 @@ def _run_requests(job: _RefitJob, request: _UpkeepRequest | None) -> None:
             try:
                 (_upkeep if request.full else _refit)(request, job)
             except Exception as exc:  # BROAD-CATCH: fail-closed  # a failed refit leaves the store stale, never wrong
-                job.error = f"{type(exc).__name__}: {exc}"
+                job.error = type(exc).__name__
                 _log.warning("background calibration refit of %s failed: %s", request.store.path, job.error)
             with _REFIT_LOCK:
                 # Taken under the lock that `_schedule` queues under, so a request is either seen
@@ -929,12 +939,13 @@ def run_report(
             f"generation {generation_id!r} is not this lite store's corpus ({store.lite_generation_id()}); "
             "a lite store calibrates the corpus it holds now"
         )
-    outcome = auto_calibrate(store, embedder, queries=queries)
+    snapshot = store.calibration_snapshot()
+    outcome = auto_calibrate(store, embedder, queries=queries, snapshot=snapshot)
     from recall.lite.atomic import ensure_rescue_artifact
 
     atomic: dict[str, object] = {}
     try:
-        ensure_rescue_artifact(store, embedder, env=env)
+        ensure_rescue_artifact(store, embedder, env=env, snapshot=snapshot)
     except Exception as exc:  # BROAD-CATCH: fail-open  # the fit above is stored and in force, so the run reports it; the next write or refresh builds the artifact again
         # A raise here reported a failed run for a calibration already in force, and a retry stored
         # another fit (CCA STAKES-002). The type only: this answer reaches an MCP client.
@@ -955,10 +966,11 @@ def _fit_and_build(
     A background refit goes through here. A write builds after its own bookkeeping instead
     (`recall.lite.refresh`), and `run_report` after the fit it reports.
     """
-    outcome = auto_calibrate(store, embedder, queries=queries)
+    snapshot = store.calibration_snapshot()
+    outcome = auto_calibrate(store, embedder, queries=queries, snapshot=snapshot)
     from recall.lite.atomic import ensure_rescue_artifact
 
-    ensure_rescue_artifact(store, embedder, env=env)
+    ensure_rescue_artifact(store, embedder, env=env, snapshot=snapshot)
     return outcome
 
 

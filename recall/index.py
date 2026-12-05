@@ -1516,6 +1516,8 @@ class Indexer:
         ):
             # A new legacy source has no hash to load. Existing sources retain the compact hash read.
             known = {}
+        elif root_is_dir and isinstance(self._store, PgVectorStore):
+            known = self._store.directory_source_content_hashes()
         else:
             known = self._store.source_content_hashes()
         # ⛔ **A second, machine-independent view of the same question.** `known` keys on the

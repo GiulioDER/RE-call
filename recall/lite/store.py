@@ -158,6 +158,7 @@ _FREE_PAGES_ZEROED = "free_pages_zeroed"
 #: The `meta` key holding how many chunks the newest uncertified fit measured: what
 #: `recall.lite.calibration` waits on before refitting a store that did not certify (CCA PERF-001).
 _UNCERTIFIED_FIT_CHUNKS = "uncertified_fit_chunks"
+_LAST_SOURCE_DELETION = "last_source_deletion"
 #: The `meta` key listing every root an atomic rescue build of this store wrote under, which a
 #: forget erases whatever root its own process names (CCA SEC-001).
 _RESCUE_ROOTS = "atomic_rescue_roots"
@@ -379,9 +380,16 @@ class CorpusSnapshot:
     corpus change like any other, which the stored fit then carries forward or refits.
     """
 
-    def __init__(self, matrix: _Matrix, dim: int) -> None:
+    def __init__(
+        self, matrix: _Matrix, dim: int, binding: tuple[tuple[str, int] | None, str | None],
+    ) -> None:
         self._matrix = matrix
         self._dim = dim
+        self.binding = binding
+
+    @property
+    def revision(self) -> int:
+        return self._matrix.version
 
     @property
     def fingerprint(self) -> str:
@@ -965,13 +973,19 @@ class LiteStore:
             # A fit's test questions are built from its corpus's headings and terms, so the evidence
             # of every fit measured on one of these sources goes with them. Its calibration then
             # refuses to carry forward (fails closed) until the next refit.
-            self._conn.execute(
+            evidence_removed = self._conn.execute(
                 "DELETE FROM calibration_evidence WHERE json_valid(sources) AND EXISTS ("
                 "SELECT 1 FROM json_each(calibration_evidence.sources) AS fitted "
                 "WHERE fitted.key IN (SELECT value FROM json_each(?)))",
                 (wanted,),
-            )
+            ).rowcount
             self._bump()
+            if mark_forgotten or removed or evidence_removed:
+                self._conn.execute(
+                    "INSERT INTO meta(key, value) SELECT ?, value FROM meta WHERE key = 'corpus_version' "
+                    "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                    (_LAST_SOURCE_DELETION,),
+                )
         return int(removed)
 
     def delete_sources_across(
@@ -1641,8 +1655,19 @@ class LiteStore:
         return _top_cosine(self._load(), self._query_vector(vector))
 
     def calibration_snapshot(self) -> CorpusSnapshot:
-        """The corpus as it is now, frozen: see `CorpusSnapshot`."""
-        return CorpusSnapshot(self._load(), self._dim)
+        """The corpus and embedding binding as seen by one SQLite read."""
+        with self.snapshot():
+            return CorpusSnapshot(self._load(), self._dim, self._calibration_binding())
+
+    def _calibration_binding(self) -> tuple[tuple[str, int] | None, str | None]:
+        profile = self._metadata_values("SELECT value FROM meta WHERE key = 'embedder_profile'")
+        return self.bound_embedder(), str(profile[0][0]) if profile else None
+
+    def calibration_binding_matches(self, snapshot: CorpusSnapshot, model: str, dimension: int) -> bool:
+        """Whether the binding stayed the same or this fit recorded its own model and dimension."""
+        with self.snapshot():
+            current = self._calibration_binding()
+        return current in (snapshot.binding, ((model, dimension), snapshot.binding[1]))
 
     def cosines_for(self, ids: Sequence[str], vec: list[float]) -> dict[str, float]:
         matrix = self._load()
@@ -1849,8 +1874,9 @@ class LiteStore:
         dimension: int,
         evidence: tuple[str, str, bytes, str] | None = None,
         uncertified_chunks: int | None = None,
-    ) -> None:
-        """Append a fit and, in the same transaction, the evidence it was fitted on.
+        snapshot: CorpusSnapshot | None = None,
+    ) -> bool:
+        """Append a fit and its evidence atomically. Return False if its snapshot was overtaken.
 
         `uncertified_chunks` is the chunk count an uncertified fit measured, kept as
         `uncertified_fit_chunks` once this fit is the one in force. It is read only while the fit
@@ -1860,19 +1886,23 @@ class LiteStore:
         together or not at all, so a calibration never names evidence that was not written.
         Identity metadata follows the timestamp-selected row.
 
-        Evidence naming a source the chunks table no longer holds is not written: a fit that
-        started before a forget would otherwise put back the test questions the forget deleted.
-        That calibration then refuses to carry forward (fails closed) until the next refit. Once
-        this fit is the one in force, the evidence of every other fit is deleted, since only the
-        newest fit's evidence is ever read.
+        A deletion invalidates a snapshot even if a source with the same name returns. A changed
+        embedding binding also invalidates a fit for the previous binding. Other corpus writes
+        can still be carried forward. The check and the retirement of old evidence share the
+        publication transaction.
         """
         with self._write():
+            if snapshot is not None:
+                deleted = self._metadata_values("SELECT value FROM meta WHERE key = ?", (_LAST_SOURCE_DELETION,))
+                if deleted and snapshot.revision < int(deleted[0][0]):
+                    return False
+                if not self.calibration_binding_matches(snapshot, model, dimension):
+                    return False
             if evidence is not None and self._conn.execute(
                 "SELECT 1 FROM json_each(?) AS fitted WHERE fitted.key NOT IN (SELECT source FROM chunks) LIMIT 1",
                 (evidence[3],),
             ).fetchone():
-                _log.warning("a calibration fit of %s outlived a forget of one of its sources; its evidence is not kept", self.path)
-                evidence = None
+                return False
             inserted = self._conn.execute("INSERT INTO calibrations(created_at, payload) VALUES (?, ?)", (created_at, payload))
             if evidence is not None:
                 self._conn.execute(
@@ -1895,6 +1925,7 @@ class LiteStore:
                         "INSERT INTO meta(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
                         (_UNCERTIFIED_FIT_CHUNKS, str(uncertified_chunks)),
                     )
+        return True
 
     def uncertified_fit_chunks(self) -> int | None:
         """The chunk count the newest uncertified fit measured, None if none was recorded."""

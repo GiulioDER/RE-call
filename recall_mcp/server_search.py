@@ -9,9 +9,11 @@ from __future__ import annotations
 import json
 from collections.abc import Callable, Mapping
 from dataclasses import replace
+from functools import partial
 from typing import Any, Literal, TypeVar, cast
 
 import anyio.to_thread
+import psycopg
 from anyio import CapacityLimiter
 from mcp.server.auth.middleware.auth_context import get_access_token
 from mcp.server.mcpserver import Context
@@ -20,8 +22,12 @@ from mcp.types import ToolAnnotations
 
 from recall.embeddings import Embedder
 from recall.observability import METRICS
-from recall.retrieval_plan import RetrievalPlan, RetrievalPlanResolver
+from recall.images import IMAGE_RECORD_TYPE, image_query
+from recall.multimodal import MultimodalError, MultimodalQuery
+from recall.retrieval_plan import RetrievalPlan, RetrievalPlanError, RetrievalPlanResolver
 from recall.federation import FederationConfig
+from recall.scope import coerce_scope
+from recall.security_policy import AccessContext, SourceSecurityPolicy
 from recall.store import PgVectorStore
 from recall.trust_policy import TrustRefusal
 from recall_mcp.access_log import caller_identity, record_access
@@ -30,7 +36,13 @@ from recall_mcp.compat import serving_json as _serving_json
 from recall_mcp.lite_refresh import pending_supersessions, proposal_review_root
 from recall_mcp.models import EvidenceResult, SearchResult
 from recall_mcp.retrieval import evidence_memory, search_memory
-from recall_mcp.federation_adapter import federation_diagnostics, prepare_federated_execution
+from recall_mcp.federation_adapter import (
+    IMAGE_TENANT_SELECTION_REASON,
+    ImageQueryUnserved,
+    _identity_for,
+    federation_diagnostics,
+    prepare_federated_execution,
+)
 from recall.profiles import RetrievalOverloaded
 from recall_mcp.stores import StoreRegistry
 from recall_mcp.translation import (
@@ -101,6 +113,59 @@ def _record_federation(
                   outcome=outcome)
 
 
+def _with_image_tenant(
+    plan: RetrievalPlan,
+    state: Mapping[str, object],
+    registry: StoreRegistry,
+    token: Any,
+    modality: str | None,
+    *,
+    source: str | None,
+    access_context: AccessContext | None,
+) -> RetrievalPlan:
+    """The plan with the image tenant as a second leg when that tenant holds images.
+
+    The decision is made on the data, never on the question: a search without a modality hint
+    reaches image memories, and only an explicit ``text`` hint keeps them out. The plan is returned
+    unchanged unless multimodal is enabled, the image tenant is provisioned on this server, the
+    caller may federate into it (``recall:federate``, and its subject binding when it has one),
+    it holds at least one image row, and the joined plan validates, which needs a certified
+    calibration for the image tenant.
+    """
+    multimodal = _runtime_settings_for(state).multimodal
+    image_tenant = multimodal.tenant_id
+    if not multimodal.enabled or (modality or "").strip().casefold() == "text":
+        return plan
+    if plan.rescue_tenant is not None or image_tenant in plan.selected_tenants or image_tenant not in registry.allowed_tenants:
+        return plan
+    if token is None or SCOPE_FEDERATE not in (token.scopes or ()):
+        return plan
+    bound = (token.claims or {}).get("bound_tenants")
+    if bound is not None and image_tenant not in bound:
+        return plan
+    image_scope = coerce_scope(None, source)
+    security_policy = state.get("source_security_policy")
+    if isinstance(security_policy, SourceSecurityPolicy):
+        if access_context is None:
+            return plan
+        image_scope = security_policy.constrain_scope(
+            image_scope, replace(access_context, tenant=image_tenant),
+        )
+    joined = plan.with_data_tenant(image_tenant, IMAGE_TENANT_SELECTION_REASON)
+    try:
+        validated = registry.validate_retrieval_plan(joined)
+        for leg in validated.selected_legs:
+            identity = _identity_for(leg.tenant, leg.identity)
+            if leg.tenant == image_tenant and identity.embedding_profile != multimodal.embedding_profile:
+                return plan
+        image_store = registry._get_federation_store(image_tenant, multimodal.embedding_profile)
+        if image_store.holds_record_type(IMAGE_RECORD_TYPE, scope=image_scope):
+            return validated
+    except (RuntimeError, RetrievalPlanError, psycopg.Error):
+        return plan
+    return plan
+
+
 def _retrieval_plan_for(
     state: Mapping[str, object],
     store: PgVectorStore,
@@ -111,6 +176,8 @@ def _retrieval_plan_for(
     modality: str | None,
     route_id: str | None,
     ctx: object = None,
+    federation: FederationConfig | None = None,
+    access_context: AccessContext | None = None,
 ) -> RetrievalPlan:
     resolver = state.get("retrieval_plan_resolver")
     if not isinstance(resolver, RetrievalPlanResolver):
@@ -127,33 +194,35 @@ def _retrieval_plan_for(
     registry = state.get("stores")
     if isinstance(registry, StoreRegistry):
         token = get_access_token()
-        if plan.selected_tenants == (tenant,):
-            return registry.validate_retrieval_plan(plan)
         # `_require` recorded only the caller's own-tenant read; reaching other tenants is a
         # second authorization decision, made here, so it writes its own access line.
         try:
-            if token is None or SCOPE_FEDERATE not in (token.scopes or ()):
-                raise PermissionError(
-                    "federated retrieval requires the recall:federate scope"
+            if plan.selected_tenants != (tenant,):
+                if token is None or SCOPE_FEDERATE not in (token.scopes or ()):
+                    raise PermissionError("federated retrieval requires the recall:federate scope")
+                # Owner decision 2026-11-04: federation stays within the caller's routes and subject binding.
+                if tenant not in plan.allowed_tenants:
+                    raise PermissionError(
+                        f"retrieval route {plan.route_id!r} does not include the caller's tenant"
+                    )
+                bound = (token.claims or {}).get("bound_tenants")
+                if bound is not None and not set(plan.selected_tenants) <= set(bound):
+                    raise PermissionError(
+                        f"retrieval route {plan.route_id!r} selects a tenant this subject is not "
+                        "bound to"
+                    )
+            original_plan = plan
+            effective = federation or _federation_config_for(state)
+            if effective.mode != "off" and len(plan.selected_legs) < effective.max_legs:
+                plan = _with_image_tenant(
+                    plan, state, registry, token, modality, source=source, access_context=access_context,
                 )
-            # recall:federate widens a search to the caller's ROUTES, not to every route: the
-            # caller's own tenant must be on the route, and with a subject binding every leg must
-            # be a tenant the subject is bound to (owner decision 2026-11-04).
-            if tenant not in plan.allowed_tenants:
-                raise PermissionError(
-                    f"retrieval route {plan.route_id!r} does not include the caller's tenant"
-                )
-            bound = (token.claims or {}).get("bound_tenants")
-            if bound is not None and not set(plan.selected_tenants) <= set(bound):
-                raise PermissionError(
-                    f"retrieval route {plan.route_id!r} selects a tenant this subject is not "
-                    "bound to"
-                )
-            validated = registry.validate_retrieval_plan(plan)
+            validated = registry.validate_retrieval_plan(plan) if plan is original_plan else plan
         except PermissionError:
             _record_federation(token, ctx, plan.selected_tenants, "denied")
             raise
-        _record_federation(token, ctx, plan.selected_tenants, "allowed")
+        if plan.selected_tenants != (tenant,):
+            _record_federation(token, ctx, plan.selected_tenants, "allowed")
         return validated
     if plan.selected_tenants != (tenant,):
         raise PermissionError(
@@ -183,6 +252,7 @@ def _register_search_tools(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
         federation_config: Callable[[dict], FederationConfig],
         run: Callable[[Any, dict], _RetrievalResultT],
         render: Callable[[_RetrievalResultT, str, Any], str],
+        image_data: str | None = None,
     ) -> str:
         """The body `recall_search` and `recall_evidence` share: authorise, plan, time, execute
         through federation, attach the plan, map a trust refusal, and render.
@@ -193,6 +263,13 @@ def _register_search_tools(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
         """
         state = _state(ctx)
         store = await _require(SCOPE_READ, ctx)
+        image: MultimodalQuery | None = None
+        if image_data is not None:
+            try:
+                image = await _to_thread(partial(image_query, image_data))
+            except MultimodalError as exc:
+                raise ToolError(f"image: {exc}") from exc
+        config = federation_config(state)
         retrieval_plan = await _to_thread(
             lambda: _retrieval_plan_for(
                 state,
@@ -203,6 +280,8 @@ def _register_search_tools(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
                 modality=modality,
                 route_id=route_id,
                 ctx=ctx,
+                federation=config,
+                access_context=_access_context(state, store),
             )
         )
         async def collect_proposals() -> list[dict[str, str]]:
@@ -222,7 +301,7 @@ def _register_search_tools(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
                         refresher.before_retrieval()
                     execution = prepare_federated_execution(
                         retrieval_plan,
-                        config=federation_config(state),
+                        config=config,
                         registry=state.get("stores"),
                         current_store=store,
                         current_embedder=cast(Embedder, state["embedder"]),
@@ -230,6 +309,7 @@ def _register_search_tools(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
                         multimodal_enabled=_runtime_settings_for(state).multimodal.enabled,
                         embedder_cache=state.get("federation_embedders"),
                         embedder_cache_lock=state.get("federation_embedder_lock"),
+                        image=image,
                     )
                     outcome = run(execution, state)
                     builder = state.get("rescue_builder")
@@ -267,6 +347,8 @@ def _register_search_tools(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
                 ) from exc
             except RetrievalOverloaded as exc:
                 raise _tool_error_for_overload(exc) from exc
+            except ImageQueryUnserved as exc:
+                raise ToolError(str(exc)) from exc
             if locale is None:
                 return _serving_json(result)
             return await _translation_to_thread(
@@ -301,6 +383,7 @@ def _register_search_tools(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
         include_related: bool = False,
         related_relation: str = "source",
         related_max_items: int = 3,
+        image: str | None = None,
     ) -> str:
         """Search the agent's OWN memory before acting, and get actionable guidance.
 
@@ -349,6 +432,11 @@ def _register_search_tools(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
                 source and ordinal relations also limit candidates. A server running with
                 `RECALL_JIRA_LINK_FOLLOW=on` also appends up to four native Jira destinations
                 to `related_items`, whatever `include_related` and this limit say.
+            image: optional image to search with, as a base64 data URL of a JPEG, PNG or WebP
+                (`data:image/png;base64,...`). Tenants that hold images embed it together with
+                `query`; the other tenants and the keyword search use `query` alone. A search
+                that reaches no tenant holding images is refused rather than answered from the
+                text alone.
 
         Returns:
             JSON with abstention, calibration status and ID, tenant/generation/pipeline/corpus/
@@ -358,12 +446,18 @@ def _register_search_tools(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
             timings, `total_ms`, `latency_budget_ms` (null when no budget is enforced) and
             `budget_exceeded`.
 
+            In the full response, a hit's `image` can reference its original image with
+            `object_uri`, `content_digest`, `media_type`, and `byte_size`. A null or absent
+            `image` means this response supplies no original reference. The hit still carries
+            its `text`.
+
         Raises:
             RetrievalOverloaded: the process has no capacity to begin this retrieval within its
                 latency budget. Retryable and free: nothing was embedded and no state changed.
                 Carries `reason` (`queue_full` | `budget_exhausted`) and `retry_after_seconds`.
         """
         def run(execution: Any, state: dict) -> SearchResult:
+            token = get_access_token()
             return search_memory(
                 store=execution.store,
                 embedder=execution.embedder,
@@ -380,6 +474,8 @@ def _register_search_tools(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
                 access_context=_access_context(state, execution.store),
                 env=_runtime_env_for(state),
                 retrieve=execution.retrieve_trusted,
+                media_tenants=execution.tenants,
+                media_principal=_token_principal(token) if token is not None else None,
             )
 
         return await _run_retrieval_tool(
@@ -394,6 +490,7 @@ def _register_search_tools(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
             federation_config=_federation_config_for,
             run=run,
             render=render_search_response,
+            image_data=image,
         )
 
     @mcp.tool(

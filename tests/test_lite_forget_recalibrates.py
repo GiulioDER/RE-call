@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import sqlite3
 import threading
 from collections.abc import Callable
 from pathlib import Path
@@ -260,3 +261,184 @@ def test_a_keyed_forget_of_an_assistant_memo_answers_before_its_upkeep_waits_on_
         assert state["store"].resolve_calibration().status is CalibrationStatus.CERTIFIED
 
     _serve_both(envs, body)
+
+
+def test_overtaken_erasure_refit_keeps_current_fit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The fit that covers the live corpus survives a delayed fit. See red_proofs.toml#lite-erasure-publishes-overtaken-fit."""
+    from recall.lite import calibration
+
+    store = _certified(tmp_path, 48)
+    embedder = ContentWordEmbedder()
+    measure = calibration.measure_top_cosines
+
+    def finish_later(*args: Any, **kwargs: Any) -> Any:
+        samples = measure(*args, **kwargs)
+        monkeypatch.setattr(calibration, "measure_top_cosines", measure)
+        second = forget_memory(store, ["memo-004.md"], embedder=embedder)
+        assert "Calibration: certified" in second.message
+        return samples
+
+    monkeypatch.setattr(calibration, "measure_top_cosines", finish_later)
+    first = forget_memory(store, ["memo-003.md"], embedder=embedder)
+    assert first.chunks_removed == 1
+    assert store.resolve_calibration().status is CalibrationStatus.CERTIFIED
+    assert _strict(store).trust_state == "trusted"
+
+
+@pytest.mark.parametrize("mark_forgotten", [False, True])
+def test_missing_source_only_fences_a_fit_when_forgotten(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mark_forgotten: bool,
+) -> None:
+    """See red_proofs.toml#lite-missing-source-delete-overtakes-fit."""
+    from recall.lite import calibration
+
+    store = _store(tmp_path, 48)
+    measure = calibration.measure_top_cosines
+
+    def finish_later(*args: Any, **kwargs: Any) -> Any:
+        samples = measure(*args, **kwargs)
+        assert store.delete_sources(["absent.md"], mark_forgotten=mark_forgotten) == 0
+        return samples
+
+    monkeypatch.setattr(calibration, "measure_top_cosines", finish_later)
+    auto_calibrate(store, ContentWordEmbedder())
+    assert (store.latest_calibration_json() is None) is mark_forgotten
+
+
+def test_binding_read_failure_preserves_erasure_receipt(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An upkeep setup failure leaves the committed result available. See red_proofs.toml#lite-erasure-binding-read-outside-receipt."""
+    store = _certified(tmp_path, 48)
+
+    def unreadable() -> None:
+        raise sqlite3.OperationalError("fixture detail")
+
+    monkeypatch.setattr(store, "bound_embedder", unreadable)
+    try:
+        result = forget_memory(store, ["memo-003.md"], embedder=ContentWordEmbedder())
+    except sqlite3.OperationalError:
+        result = None
+    assert "memo-003.md" not in store.source_manifest()
+    assert result is not None, "a post-commit read failure lost the erasure receipt"
+    assert result.chunks_removed == 1
+    assert "OperationalError" in result.message and "fixture detail" not in result.message
+
+
+def test_erasure_preserves_stored_profile(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Erasure succeeds without recalibrating against an incompatible profile. See red_proofs.toml#lite-erasure-calibrates-other-profile."""
+    store = _certified(tmp_path, 48)
+    store.record_embedder_spec("voyage", profile="voyage-4-v1")
+    monkeypatch.setenv("RECALL_EMBED_PROFILE", "voyage-4-retrieval-v1")
+    result = forget_memory(store, ["memo-003.md"], embedder=ContentWordEmbedder())
+    assert result.chunks_removed == 1
+    assert store.resolve_calibration().status is CalibrationStatus.STALE
+    assert "RECALL_EMBED_PROFILE" in result.message
+
+
+@pytest.mark.parametrize("job", ["refit", "upkeep"])
+def test_refit_failure_logs_only_exception_type(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, job: str,
+) -> None:
+    """Background refit and erasure upkeep diagnostics keep provider-supplied exception details
+    out of logs. See red_proofs.toml#lite-refit-logs-provider-error and
+    red_proofs.toml#lite-erasure-upkeep-logs-provider-error."""
+    from recall.lite import calibration
+
+    def fail(*args: Any, **kwargs: Any) -> None:
+        raise RuntimeError("fixture detail")
+
+    store = _store(tmp_path, 48)
+    monkeypatch.setattr(calibration, "auto_calibrate", fail)
+    schedule = calibration.schedule_refit if job == "refit" else calibration.schedule_upkeep
+    schedule(store, ContentWordEmbedder(), env={})
+    wait_for_refit(store, timeout=60)
+    assert "RuntimeError" in caplog.text
+    assert "fixture detail" not in caplog.text
+
+
+def test_keyed_mcp_erasure_records_bounded_receipt(
+    lite_env: dict[str, str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch,  # noqa: F811  # pytest fixture
+) -> None:
+    """An oversized ordinary result is stored as a bounded replay response. See red_proofs.toml#lite-erasure-skips-ordinary-receipt-limit."""
+    from recall.lite import receipts
+    from recall_mcp import server_memory_admin
+
+    _write_memos(tmp_path / "mem", 4)
+
+    def check(result: str) -> None:
+        if "chunks_removed" in result:
+            raise ValueError("fixture receipt limit")
+
+    async def body(state: dict[str, Any], call: Callable[..., Any]) -> None:
+        await call("recall_index", path=str(tmp_path / "mem"))
+        monkeypatch.setattr(receipts, "check_result_size", check)
+        monkeypatch.setattr(server_memory_admin, "check_result_size", check)
+        raw = await call("recall_forget", sources=["mem/memo-003.md"], idempotency_key="short-receipt")
+        assert "mem/memo-003.md" not in state["store"].source_manifest()
+        assert '"status": "reconciliation_required"' in raw, raw
+        assert await call("recall_forget", sources=["mem/memo-003.md"], idempotency_key="short-receipt") == raw
+        wait_for_refit(state["store"], timeout=60)
+
+    _serve(lite_env, body)
+
+def test_erasure_rescue_checks_binding_at_publication(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A rescue worker cannot use an embedding binding that another write replaced. See red_proofs.toml#lite-erasure-rescue-uses-overtaken-binding."""
+    from recall.lite import atomic, upkeep
+    from recall.rescue_build import Built
+
+    store = _certified(tmp_path, 48)
+    embedder = ContentWordEmbedder()
+    reached_manifest = []
+
+    def change_binding(target: Any, old_embedder: ContentWordEmbedder) -> Built:
+        store.record_embedder_spec("other", model="other", dimension=embedder.dim)
+        with target.lock(), target.bind(old_embedder):
+            reached_manifest.append(target.manifest)
+        return Built(None, "fixture")
+
+    monkeypatch.setattr(atomic, "configured_root", lambda *_args: tmp_path / "rescue")
+    monkeypatch.setattr(atomic, "require_atomic_dependency", lambda: None)
+    monkeypatch.setattr(atomic, "build", change_binding)
+    result = upkeep.after_write(store, embedder, env={}, erasure=True)
+    assert result.calibration is not None
+    assert reached_manifest == [], "an obsolete embedder reached the rescue manifest"
+
+@pytest.mark.parametrize("entry_point", ["background", "manual"])
+def test_calibration_report_and_refit_pin_the_rescue_binding(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, entry_point: str,
+) -> None:
+    """See red_proofs.toml#lite-background-refit-rebuild-uses-overtaken-binding and
+    red_proofs.toml#lite-manual-refit-rebuild-uses-overtaken-binding.
+    """
+    from recall.lite import atomic, calibration
+    from recall.rescue_build import Built
+
+    store = _certified(tmp_path, 48)
+    embedder = ContentWordEmbedder()
+    fit = calibration.auto_calibrate
+    attempted = []
+
+    def next_fit(current: LiteStore, *args: Any, **kwargs: Any) -> calibration.CalibrationOutcome:
+        return fit(current, ContentWordEmbedder(name="newer-fit"))
+
+    def observe(target: Any, *args: Any) -> Built:
+        attempted.append(target.manifest)
+        return Built(None, "fixture")
+
+    monkeypatch.setattr(calibration, "auto_calibrate", next_fit)
+    monkeypatch.setattr(atomic, "configured_root", lambda *_args: tmp_path / "rescue")
+    monkeypatch.setattr(atomic, "require_atomic_dependency", lambda: None)
+    monkeypatch.setattr(atomic, "build", observe)
+    if entry_point == "background":
+        calibration._fit_and_build(store, embedder, env={})
+    else:
+        calibration.run_report(store, embedder, env={})
+    assert store.bound_embedder() == ("newer-fit", embedder.dim)
+    assert attempted == [], "an obsolete embedder reached the newer fit's rescue manifest"

@@ -42,7 +42,7 @@ from recall.db_constants import (  # noqa: F401  # re-exported: public names of 
 )
 from recall.observability import METRICS, _payload_bytes, current_performance_trace, get_logger
 from recall.scope import Scope, coerce_scope, group_expression
-from recall.types import Chunk, ScoredChunk
+from recall.types import IMAGE_RECORD_TYPE, Chunk, ScoredChunk
 from recall.dsn_security import (  # noqa: F401  # re-exported: public names of this module
     _DEFAULT_CREDS,
     _LOCAL_HOSTS,
@@ -2523,20 +2523,31 @@ class PgVectorStore(SourceMutationMixin, SupersessionMixin, ReceiptsAuditMixin):
         return {str(row[0]) for row in rows}
 
     def source_content_hashes(self) -> dict[str, str]:
-        """`{source: content_hash}` for this tenant — what the indexer compares against.
+        """Return the content hashes of all sources stored for this tenant.
 
         One row per source: the hash is a property of the file, so every chunk of it carries the
         same value and `DISTINCT` collapses them. A source indexed before content hashing existed
         has no hash and is reported as `""`, which can never equal a real sha256 — so it is
         re-indexed once and then skipped like everything else.
+
         """
+        return self._source_content_hashes(for_directory_index=False)
+
+    def directory_source_content_hashes(self) -> dict[str, str]:
+        """Return hashes for directory indexing and pruning, excluding retained image originals."""
+        return self._source_content_hashes(for_directory_index=True)
+
+    def _source_content_hashes(self, *, for_directory_index: bool) -> dict[str, str]:
+        query = (
+            f"SELECT DISTINCT source, coalesce(metadata->>'index_fingerprint', "
+            f"metadata->>'content_hash', '') FROM {self._table} WHERE tenant_id = %s"
+        )
+        params: tuple[str, ...] = (self._tenant,)
+        if for_directory_index:
+            query += " AND metadata->>'record_type' IS DISTINCT FROM %s"
+            params = (self._tenant, IMAGE_RECORD_TYPE)
         rows = self._with_retry(
-            lambda conn: conn.execute(
-                f"SELECT DISTINCT source, coalesce(metadata->>'index_fingerprint', "
-                f"metadata->>'content_hash', '') "
-                f"FROM {self._table} WHERE tenant_id = %s",
-                (self._tenant,),
-            ).fetchall()
+            lambda conn: conn.execute(query, params).fetchall()
         )
         return {source: content_hash for source, content_hash in rows}
 
@@ -2643,6 +2654,19 @@ class PgVectorStore(SourceMutationMixin, SupersessionMixin, ReceiptsAuditMixin):
             ).fetchone()
         )
         return int(row[0]) if row else 0
+
+    def holds_record_type(self, record_type: str, *, scope: Scope | None = None) -> bool:
+        """Whether the bound tenant, generation and source scope contain this record type."""
+        where, scope_params = coerce_scope(scope, None).predicate("c", source_column=self._SOURCE_COL)
+        row_scope, row_params = self._row_scope("c.")
+        row = self._with_retry(
+            lambda conn: conn.execute(
+                f"SELECT EXISTS (SELECT 1 FROM {self._table} c WHERE c.tenant_id = %(tenant)s"  # noqa: S608 (identifiers and predicates are validated; values are bound)
+                f"{row_scope} AND c.metadata->>'record_type' = %(record_type)s {where})",
+                {"tenant": self._tenant, "record_type": record_type, **row_params, **scope_params},
+            ).fetchone()
+        )
+        return bool(row[0]) if row else False
 
     def authored_graph_relation_count(self) -> int:
         """Count persisted authored semantic relations for this tenant and generation."""

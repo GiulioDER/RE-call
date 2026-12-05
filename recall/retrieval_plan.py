@@ -19,6 +19,8 @@ from recall.errors import RecallError
 RETRIEVAL_PLAN_SCHEMA_VERSION = 1
 RETRIEVAL_PLAN_POLICY_VERSION = "request-aware-routes-v1"
 DEFAULT_RETRIEVAL_ROUTE_ID = "single-tenant-compat-v1"
+#: The route a compatibility plan becomes when a tenant joins it because of what it holds.
+DATA_GATED_ROUTE_ID = "data-gated-tenant-v1"
 MAX_RETRIEVAL_FANOUT = 2
 MAX_RETRIEVAL_LEG_LIMIT = 50
 MAX_RETRIEVAL_LATENCY_BUDGET_MS = 60_000
@@ -194,6 +196,27 @@ class RetrievalPlan:
             for leg in self.selected_legs
         )
         return replace(self, selected_legs=legs)
+
+    def with_data_tenant(self, tenant: str, reason: str) -> "RetrievalPlan":
+        """This plan with ``tenant`` as its second leg, because of what that tenant holds.
+
+        The caller decides that the tenant holds the data and that the caller may read it. A plan
+        that already has two legs, or already selects ``tenant``, is returned unchanged. A
+        compatibility plan becomes the ``DATA_GATED_ROUTE_ID`` route, since the compatibility route
+        is the one federation never fans out.
+        """
+        if self.rescue_tenant is not None or tenant in self.selected_tenants:
+            return self
+        return replace(
+            self,
+            route_id=DATA_GATED_ROUTE_ID if self.route_id == DEFAULT_RETRIEVAL_ROUTE_ID else self.route_id,
+            allowed_tenants=self.allowed_tenants | {tenant},
+            rescue_tenant=tenant,
+            rescue_limit=self.primary_limit,
+            max_fanout=MAX_RETRIEVAL_FANOUT,
+            selection_reason=f"{self.selection_reason}+{reason}",
+            selected_legs=(),
+        )
 
     def as_dict(self) -> dict[str, object]:
         return {
@@ -471,6 +494,7 @@ def _compatibility_plan(current_tenant: str) -> RetrievalPlan:
 
 
 __all__ = [
+    "DATA_GATED_ROUTE_ID",
     "DEFAULT_RETRIEVAL_ROUTE_ID",
     "MAX_RETRIEVAL_FANOUT",
     "MAX_RETRIEVAL_LATENCY_BUDGET_MS",

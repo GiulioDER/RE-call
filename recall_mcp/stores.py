@@ -39,6 +39,7 @@ from recall.control_plane import (
     ControlPlane,
     TenantRoute,
 )
+from recall.multimodal import MULTIMODAL_DIMENSION, MULTIMODAL_EMBEDDING_PROFILE, MULTIMODAL_TENANT
 from recall.pool import DEFAULT_MIN_POOL_SIZE, SharedPool
 from recall.observability import get_logger
 from recall.retrieval_plan import (
@@ -77,6 +78,7 @@ class StoreRegistry:
         control_plane: ControlPlane | None = None,
         embedding_profile: str | None = None,
         route_poll_seconds: float = 5.0,
+        multimodal_enabled: bool = False,
     ) -> None:
         self._dsn = dsn
         self._table = table
@@ -99,6 +101,7 @@ class StoreRegistry:
         self._generation_mode = generation_mode
         self._control_plane = control_plane
         self._embedding_profile = embedding_profile
+        self._multimodal_enabled = multimodal_enabled
         self._route_poll_seconds = route_poll_seconds
         self._stores: dict[tuple[str, str], PgVectorStore] = {}
         self._routes: dict[str, tuple[float, TenantRoute | None]] = {}
@@ -198,6 +201,12 @@ class StoreRegistry:
         generation = route.shadow if shadow and route is not None else route.active if route else None
         if shadow and generation is None:
             return None
+        expected_profile = expected_profile or self._embedding_profile
+        expected_dim = (
+            MULTIMODAL_DIMENSION
+            if generation is not None and expected_profile == MULTIMODAL_EMBEDDING_PROFILE
+            else self._dim
+        )
         if generation is None and self._generation_mode:
             from recall.generation_store import GenerationStore
 
@@ -207,7 +216,7 @@ class StoreRegistry:
                 _log.info("opening immutable generation store for tenant %r", tenant)
                 store = GenerationStore(
                     self._dsn,
-                    dim=self._dim,
+                    dim=expected_dim,
                     tenant=tenant,
                     migration_target=self._table or DEFAULT_TABLE,
                     shared_pool=self._shared,
@@ -235,12 +244,11 @@ class StoreRegistry:
             )
         table = generation.physical_table if generation is not None else self._table or DEFAULT_TABLE
         generation_id = generation.generation_id if generation is not None else "legacy"
-        dimension = generation.dimension if generation is not None else self._dim
-        if dimension != self._dim:
+        dimension = generation.dimension if generation is not None else expected_dim
+        if dimension != expected_dim:
             raise RuntimeError(
-                f"generation {generation_id!r} dimension {dimension} does not match runtime {self._dim}"
+                f"generation {generation_id!r} dimension {dimension} does not match runtime {expected_dim}"
             )
-        expected_profile = expected_profile or self._embedding_profile
         if (generation is not None and expected_profile is not None
                 and not shadow and generation.embedding_profile != expected_profile):
             raise RuntimeError(
@@ -413,7 +421,11 @@ class StoreRegistry:
                 )
                 continue
 
-            store = self.get(leg.tenant)
+            store = (
+                self._get_federation_store(leg.tenant, MULTIMODAL_EMBEDDING_PROFILE)
+                if self._multimodal_enabled and leg.tenant == MULTIMODAL_TENANT
+                else self.get(leg.tenant)
+            )
             binding_reader = getattr(store, "generation_binding", None)
             binding = binding_reader() if callable(binding_reader) else {}
             if not isinstance(binding, dict):
@@ -431,14 +443,11 @@ class StoreRegistry:
                     f"retrieval plan tenant {leg.tenant!r} has no certified calibration"
                 )
             generation_id = binding.get("generation_id") or getattr(store, "generation_id", "legacy")
+            profile = binding.get("embedder_profile_id") or binding.get("embedding_profile")
             identities[leg.tenant] = TenantIdentity(
                 tenant=leg.tenant,
                 generation=str(generation_id) if generation_id else "legacy",
-                embedding_profile=(
-                    str(binding["embedding_profile"])
-                    if binding.get("embedding_profile")
-                    else self._embedding_profile
-                ),
+                embedding_profile=str(profile) if profile else self._embedding_profile,
                 calibration=str(legacy_calibration) if legacy_calibration else None,
                 calibration_status=legacy_status_value or "deferred_to_trust",
                 trust_state=(
