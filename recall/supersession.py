@@ -13,7 +13,12 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import cast
 
-from recall.frontmatter import MARKDOWN_SUFFIXES, supersedes_targets, validity_bounds
+from recall.frontmatter import (
+    MARKDOWN_SUFFIXES,
+    NoRepresentableValidityInstant,
+    supersedes_targets,
+    validity_bounds,
+)
 from recall.source_identity import nfc as _nfc
 from recall.source_identity import source_identity
 from recall.uploads import in_upload_staging
@@ -246,17 +251,15 @@ def parse_window(valid_from: object, valid_until: object) -> Window | None:
 
     None is UNKNOWN, and an unknown window keeps the edge applying at every instant, which is the
     behaviour before windows were read: fail closed, because a successor whose window cannot be
-    parsed is still a document that says the predecessor is stale. An inverted window (start
-    after end) is malformed and therefore unknown too, rather than a window that never holds,
-    which would quietly revive the predecessor.
+    parsed is still a document that says the predecessor is stale. An authored end before its
+    start is malformed. A well-ordered window between clock ticks is known to never hold.
     """
     try:
-        start, end = validity_bounds({"valid_from": valid_from, "valid_until": valid_until})
+        return validity_bounds({"valid_from": valid_from, "valid_until": valid_until})
+    except NoRepresentableValidityInstant as exc:
+        return exc.bounds
     except (TypeError, ValueError):
         return None
-    if start is not None and end is not None and start > end:
-        return None
-    return start, end
 
 
 def window_contains(window: Window | None, instant: datetime) -> bool:

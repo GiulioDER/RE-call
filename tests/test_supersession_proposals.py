@@ -152,6 +152,15 @@ def test_a_stated_fact_key_pairs_memos_without_shared_words(store: LiteStore, me
     assert [(p["stale"], p["replacing"], p["rule"]) for p in report.proposals] == [("call.md", "mobile.md", "stated_key")]
 
 
+def test_a_validity_2_0_start_drives_a_stated_key_proposal(store: LiteStore, memory: Path) -> None:
+    """See red_proofs.toml#supersession-proposal-uses-parallel-date-parser."""
+    (memory / "call.md").write_text(_stating("Lyon", "2026-01-01", "Reach me on the landline at home."), encoding="utf-8")
+    _refresh(store, memory)
+    (memory / "mobile.md").write_text(_stating("Paris", "2026-3-1T00:00:00z", "New mobile carrier contract signed."), encoding="utf-8")
+    report = _refresh(store, memory)
+    assert [(p["stale"], p["replacing"], p["rule"]) for p in report.proposals] == [("call.md", "mobile.md", "stated_key")]
+
+
 def test_the_prompt_hook_lists_pending_proposals(store: LiteStore, memory: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """P9. red_proofs.toml#supersession-hook-reads-decided-claims"""
     from recall.lite.setup import lite_dsn

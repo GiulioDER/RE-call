@@ -266,11 +266,10 @@ def _lineage(graph: ReasoningGraphProjection) -> SupersessionGraph:
             continue
         candidates.setdefault(edge.from_file, []).append((edge.to_file, edge.asserted_at))
         start, end = edge.valid_from, edge.valid_until
-        # An inverted window is malformed, so unknown, and its edge applies at every instant, as
-        # the resolver reads it (`parse_window`); kept, it never held and revived the predecessor
-        # here alone (2026-10-21 audit, CODE-006).
+        # A reversed pair without a known-empty marker is a malformed window (CODE-006).
         if (start is not None or end is not None) and not (
             start is not None and end is not None and start > end
+            and edge.metadata.get("empty_validity_window") is not True
         ):
             windows[edge.to_file] = (start, end)
     edges = {target: max(f for f, _when in claims) for target, claims in candidates.items()}

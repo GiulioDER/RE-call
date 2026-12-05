@@ -123,15 +123,24 @@ graph diagnostics and never become trusted relations. `aliases` uses the canonic
 of exact aliases form:
 `{"Rate Limits V2":["rate limits","RL v2"]}`.
 
-A relation may carry `effective_at`, `valid_from` and `valid_until` as ISO 8601 dates or
-instants, read by the same function as a document's front matter (`recall.frontmatter.parse_bound`).
-An instant must carry its offset (`Z` or `+01:00`); one without is refused, because reading it as
-UTC would guess its zone. A bare date in `valid_from` or `effective_at` starts at midnight UTC; a
-bare date in `valid_until` runs to the end of that day, so it is inclusive, while an explicit
-instant means that instant. A `supersedes` edge takes
+A relation reads `effective_at`, `valid_from` and `valid_until` through the same Validity
+Frontmatter 2.0 reader as a memo (`recall.frontmatter.parse_bound`). It accepts calendar dates
+such as `2026-02-01`, `2026-2-1` or `20260201`, and ISO week dates such as
+`2026-W49-6` or `2026W496`. An instant adds `T`, `t` or a space, a clock time and
+an offset. The clock accepts basic and colon-separated forms with optional minutes and seconds.
+A fraction after seconds can use a full stop or comma. `24:00` marks the end of the local day.
+Offsets include `Z`, `z` and signed forms such as `+01`, `+0100`, `-01:00`
+or `+01:00:30`. An instant requires its offset to identify a UTC time. A bare date in
+`valid_from` or `effective_at` starts at midnight UTC. A bare `valid_until` includes the
+whole UTC day. Explicit bounds round inward when finer than a microsecond.
+A `supersedes` edge takes
 `effective_at` from `effective_at`, else `effective_date`, else `valid_from`. A malformed date, or
 a `valid_until` at or before `valid_from` in an authored relation, becomes an `invalid_relation`
-diagnostic. A supersession derived from a memo allows equal bounds, as its window is inclusive.
+diagnostic. The reader checks authored order before rounding. A positive authored interval that
+contains one supported UTC instant is kept with equal UTC bounds. Memo supersession is
+inclusive and stays inactive whenever its ordered window contains no supported UTC instant.
+The Python validity reader raises `NoRepresentableValidityInstant` for such a window.
+Callers can catch it as `ValueError` or `RecallError`.
 
 Markdown links and wikilinks are also extracted conservatively as authored `references` relations.
 They are accepted only when the target resolves to exactly one file in the generation. Missing and
@@ -158,6 +167,11 @@ generation whose graph an older builder wrote (an upgrade between `recall genera
 `recall generation validate`) rebuilds the graph in the same transaction instead of failing the
 generation. The other direction is refused: a graph a newer builder wrote is not ready for older
 code, and validating it fails, so after a rollback run `recall graph rebuild` with the older code.
+
+Validity Frontmatter 2.0 advances the graph to schema 6. A Lite graph built with an older schema
+reports `GRAPH_NOT_READY` until it is rebuilt. A successful Lite refresh with graph upkeep
+rebuilds it automatically, even when the memo files are unchanged. `recall graph rebuild`
+also rebuilds it directly.
 
 Graph expansion defaults to `auto` on public reasoning surfaces. It selects bounded `one_hop` for
 every nonempty query. The MCP `one_hop` path now follows the benchmark shaped ordering:
@@ -238,6 +252,11 @@ calibration metadata, and original metadata.
 the `kind` field. Session 2 builds only `authored_supersedes` edges. `inferred_candidate_edges` is
 present as a separate channel so later inference proposals cannot be confused with authored corpus
 metadata.
+
+An authored supersession with an ordered window that contains no supported UTC instant carries
+`empty_validity_window: true` in its metadata and a descending pair of `valid_from` and
+`valid_until` bounds. The marker means the edge is inactive at every evaluation time. At the
+limits of the UTC clock, the pair can be synthetic.
 
 `ReasoningGraphDiagnostic` represents:
 

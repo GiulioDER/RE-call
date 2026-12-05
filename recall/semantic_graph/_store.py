@@ -247,7 +247,8 @@ def _load_relation_rows(
         relation_metadata = row[10] or {}
         try:
             effective_at, valid_from, valid_until = _relation_temporal_fields(
-                relation_metadata, inclusive=relation_metadata.get("edge_kind") == "supersession"
+                relation_metadata,
+                inclusive=schema_version >= 6 or relation_metadata.get("edge_kind") == "supersession",
             )
         except ValueError as exc:
             relation_id = str(row[0])

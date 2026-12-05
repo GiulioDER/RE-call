@@ -4,15 +4,19 @@ The existing `recall_remember` tool accepts three optional parameters. Calls tha
 the exact legacy `{memo_id}` success reply and raising refresh failures. One check is new for them
 too: a `supersedes` target that is not an assistant memo is refused (`no memo ...`), one whose file
 is gone returns `target_missing`, and one that already has a successor returns `stale_target`, on
-legacy calls as on guarded ones. A replay keeps its original reply without the check: of a
-completed request, or of an interrupted one whose memo is already in place.
+legacy calls as on guarded ones. A completed request, or an interrupted one whose memo is
+already in place, can replay without rechecking the supersession target.
 
 * `request_id`: an opaque string with at least one non-whitespace character and at most 128 code
   points; over MCP an empty string means no `request_id`. Reuse it only for the same
   text, fact, kind, dates, supersession target and revision precondition. The memo folder journals
   its reserved memo id and request hash before publication. A retry finishes the original write
   and refreshes that memo instead of allocating another one. Reusing an id for different intent
-  returns `conflict="request_mismatch"`. Request metadata contains hashes and ids, never memo text.
+  returns `conflict="request_mismatch"`. After a validity grammar upgrade, a matching retry
+  returns a receipt for the same memo id and revision when its published bytes are still on
+  disk. The receipt reports the current indexing and calibration status. Publishing a memo
+  requires dates the current reader accepts. Request metadata contains hashes and ids, never
+  memo text.
 * `expected_revision`: the lowercase SHA-256 digest of the indexed memo representation. Pass it
   together with `supersedes`. Search hits, including the compact assistant view, carry `revision`
   from the indexed source's content hash, never a fresh filesystem read beside stale search text.

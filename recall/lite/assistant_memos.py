@@ -205,9 +205,9 @@ class MemoFolder:
 
         The checks run in this order, and each refusal writes nothing: text that opens with a
         frontmatter delimiter (it would be read as the memo's own frontmatter), the dates, the
-        structured fact, whether `supersedes` names a memo the assistant wrote, then
-        `write_memo`'s: the request_id and expected_revision formats, the request journal, and the
-        correction target (`has_successor` asks the store for an indexed successor). Hold the
+        structured fact, whether `supersedes` names a memo the assistant wrote, then the write and
+        journal guards. A date refusal prevents publication. A retry may recover a receipt for
+        verified bytes already on disk. Hold the
         store's write lane around this and the refresh after it (`remember` does), so two writers
         cannot take one id.
         """
@@ -221,12 +221,15 @@ class MemoFolder:
             # `recall_graph` fact that was never validated.
             return {"refused": "text may not begin with a frontmatter delimiter (---)"}
         kind = re.sub(r"[^a-z]", "", kind.lower()) or "note"
+        validity_error = None
         try:
             # The reader's own rule, so the refresh never meets a memo it refuses: an empty window
             # (`valid_from` after `valid_until`) fails the indexer like a malformed date.
             validity_bounds({"valid_from": valid_from, "valid_until": valid_until})
         except ValueError as exc:
-            return {"refused": str(exc)}
+            if request_id is None:
+                return {"refused": str(exc)}
+            validity_error = str(exc)
         graph = None
         if fact is not None:
             from recall.types import AtomicFact
@@ -264,7 +267,7 @@ class MemoFolder:
             has_successor=has_successor, target=target,
             successor_folders=tuple(ledger.parent for ledger in _journal_ledgers(self.index_root))
             if target is not None else (),
-            settled_by=settled_by, settle_note=settle_note,
+            settled_by=settled_by, settle_note=settle_note, validity_error=validity_error,
         )
 
     def target_of(self, ref: str) -> tuple[Path, str] | None:

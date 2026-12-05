@@ -418,8 +418,31 @@ def test_graph_from_the_previous_validity_parser_is_stale() -> None:
         "relation_count": 0,
         "diagnostic_count": 0,
         "ready": True,
-        "schema_version": 4,
+        "schema_version": SEMANTIC_GRAPH_SCHEMA_VERSION - 1,
     }
     readiness = read_graph_readiness(_Conn(({"semantic_graph": marker},)), "t", "g")
     assert readiness.ready
     assert readiness.stale_schema
+
+
+@requires_db
+def test_validate_rebuilds_a_schema_five_graph_after_validity_2_0_upgrade(manager, monkeypatch) -> None:  # noqa: F811  # manager is a pytest fixture
+    """See `red_proofs.toml#graph-validity-2-0-uses-old-schema`."""
+    from recall.generation_types import GenerationError
+
+    data = b"a memo built by the previous parser"
+    manifest = _manifest(manager.tenant_id, data)
+    generation = manager.create(manifest, _pipeline("model-a"))
+    _use_schema_version(monkeypatch, 5)
+    manager.build(generation.generation_id, _reader(manifest, data), _Embedder(1), lambda t: [t])
+    monkeypatch.undo()
+    try:
+        outcome = manager.validate(generation.generation_id).state
+    except GenerationError as exc:
+        outcome = str(exc)
+    assert outcome == GenerationState.READY
+    with psycopg.connect(TEST_DSN, autocommit=True) as conn:
+        conn.execute("SELECT set_config('recall.tenant_id', %s, false)", (manager.tenant_id,))
+        readiness = read_graph_readiness(conn, manager.tenant_id, generation.generation_id)
+    assert readiness.ready
+    assert readiness.schema_version is not None and readiness.schema_version > 5
