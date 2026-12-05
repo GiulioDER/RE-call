@@ -43,7 +43,7 @@ Agent Memory Leaderboard, Cycle 2 <!--@ citation-pending: the leaderboard's own 
 ## Quickstart
 
 ```bash
-python -m pip install "recall-rag[fastembed,mcp]>=0.17.0"
+python -m pip install "recall-rag[fastembed,mcp]>=0.17.1"
 recall setup --lite --memory ./notes
 ```
 
