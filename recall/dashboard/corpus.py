@@ -222,8 +222,8 @@ def _state(file: str, graph: SupersessionGraph, valid_from: str | None, valid_un
     if file in graph.unresolved:
         return "ambiguous"
     try:
-        # The trust gate's own parse: it accepts `2026-9-30`, which a string comparison orders
-        # after `2026-11-04`, drawing an expired file current.
+        # The trust gate's own parse, so this view compares instants rather than strings and
+        # refuses what the gate refuses (an unpadded `2026-9-30`, a date-time without an offset).
         start, end = validity_bounds({"valid_from": valid_from, "valid_until": valid_until})
     except ValueError:
         # A malformed date or an empty window: the gate refuses the file as `invalid_metadata`,

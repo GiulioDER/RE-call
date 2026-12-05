@@ -8,4 +8,9 @@
   would guess the author's zone. The front matter, the reasoning graph's relations and the graph
   expansion now read these values with one function, so a relation time without an offset, which
   they used to read as UTC, is refused too. `recall_remember` takes the same values, and the
-  prompt hook shows a date-time `valid_from` as the reader's calendar day.
+  prompt hook shows a date-time `valid_from` as the reader's calendar day. Both forms are read as
+  Validity Frontmatter 1.1 spells them, and nothing else: a zero padded `YYYY-MM-DD`, or
+  `YYYY-MM-DDThh:mm:ss` with an optional fraction and `Z` or `+hh:mm`. A space for `T`, an
+  offset such as `+0100`, a time without seconds, and an unpadded date such as `2026-9-30`,
+  which was read as 30 September until now, are refused, so every reader accepts the same set.
+  A fraction finer than a microsecond rounds so the window never widens.

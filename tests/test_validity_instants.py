@@ -88,7 +88,7 @@ MINUTE = timedelta(minutes=1)
 @pytest.mark.parametrize(
     "created",
     [
-        "2026-12-05T00:30:00.000+0100",  # as Jira writes it: 23:30 UTC on 4 December
+        "2026-12-05T00:30:00.000+01:00",  # Jira's created time, offset as 1.1 spells it: 23:30 UTC
         "2026-12-05T08:00:00+11:00",  # Sydney summer morning: 21:00 UTC the day before
         "2026-12-04T20:00:00-08:00",  # Pacific evening: 04:00 UTC the day after
     ],
@@ -173,13 +173,13 @@ def test_a_date_time_without_an_offset_is_refused_everywhere(tmp_path: Path) -> 
     Row `red_proofs.toml#validity-naive-date-time-read-as-utc`."""
     folder = tmp_path / "memos"
     folder.mkdir()
-    _memo(folder, "n.md", valid_from="2026-12-05T00:30")
+    _memo(folder, "n.md", valid_from="2026-12-05T00:30:00")
     assert [i.code for i in lint_corpus(folder)].count("invalid-date") == 1
     with closing(LiteStore(tmp_path / "i.db", dim=DIM)) as store:
         assert "offset" in _refusal(Indexer(store, HashingEmbedder(dim=DIM), env={}).index_path, folder)
-    with closing(_chunks(tmp_path, {"n.md": {"valid_from": "2026-12-05T00:30"}})) as store:
+    with closing(_chunks(tmp_path, {"n.md": {"valid_from": "2026-12-05T00:30:00"}})) as store:
         assert _verdict(store, "n.md", datetime(2026, 12, 6, tzinfo=UTC))[0] == "invalid_metadata"
-    refused = MemoFolder(tmp_path / "assistant").write("FX quotes cache for 5 s.", valid_from="2026-12-05T00:30")
+    refused = MemoFolder(tmp_path / "assistant").write("FX quotes cache for 5 s.", valid_from="2026-12-05T00:30:00")
     assert "offset" in refused["refused"]
 
 
@@ -205,6 +205,100 @@ def test_relations_and_graph_expansion_read_dates_as_the_front_matter_does() -> 
     assert effective == datetime(2026, 12, 4, 23, 30, tzinfo=UTC)
     assert start is None
     assert end == parse_bound("2026-12-06", "valid_until", end_of_day=True)
-    assert "offset" in _refusal(_relation_temporal_fields, {"effective_at": "2026-12-05T00:30"})
+    assert "offset" in _refusal(_relation_temporal_fields, {"effective_at": "2026-12-05T00:30:00"})
     assert temporal_bounds("2026-12-05T00:30:00+01:00", None) == (datetime(2026, 12, 4, 23, 30, tzinfo=UTC), None)
-    assert "offset" in _refusal(temporal_bounds, "2026-12-05T00:30", None)
+    assert "offset" in _refusal(temporal_bounds, "2026-12-05T00:30:00", None)
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        pytest.param("2026-12-05T00:30:00+0100", id="offset-without-colon"),
+        pytest.param("2026-12-05T00:30:00+01", id="offset-without-minutes"),
+        pytest.param("2026-12-05T00:30:00+01:00:30", id="offset-with-seconds"),
+        pytest.param("2026-12-05 00:30:00Z", id="space-for-t"),
+        pytest.param("2026-12-05t00:30:00Z", id="lower-case-t"),
+        pytest.param("2026-12-05T00:30Z", id="no-seconds"),
+        pytest.param("20261205T003000Z", id="basic-format"),
+        pytest.param("2026-W49-6T00:30:00Z", id="week-date"),
+        pytest.param("2026-12-05T00:30:00,5Z", id="comma-fraction"),
+        pytest.param("2026-2-1", id="unpadded-date"),
+    ],
+)
+def test_a_spelling_validity_frontmatter_1_1_refuses_is_refused(value: str) -> None:
+    """Invariant: a validity value is a padded calendar date or one spelling of an instant
+    (Validity Frontmatter 1.1, 5.4), so every reader accepts the same set, although Python's own
+    parsers accept each of these. Rows `red_proofs.toml#validity-offset-spelled-loosely`,
+    `red_proofs.toml#validity-separator-other-than-t`, `red_proofs.toml#validity-time-without-seconds`,
+    `red_proofs.toml#validity-basic-format-or-week-date`, `red_proofs.toml#validity-comma-fraction`,
+    `red_proofs.toml#validity-unpadded-date`."""
+    assert _refusal(parse_bound, value, "valid_from") != "accepted"
+
+
+def test_a_fraction_finer_than_a_microsecond_never_widens_the_window() -> None:
+    """Invariant: past a microsecond a lower bound rounds up and an upper bound rounds down
+    (Validity Frontmatter 1.1, 5.4), so the window read is never wider than the one written.
+    Rows `red_proofs.toml#validity-fine-fraction-truncated-from`,
+    `red_proofs.toml#validity-fine-fraction-rounded-up-until`."""
+    assert parse_bound("2026-12-05T00:30:00.0000001Z", "valid_from") == datetime(
+        2026, 12, 5, 0, 30, 0, 1, tzinfo=UTC
+    )
+    assert parse_bound("2026-12-05T00:30:00.9999999Z", "valid_until", end_of_day=True) == datetime(
+        2026, 12, 5, 0, 30, 0, 999999, tzinfo=UTC
+    )
+    assert parse_bound("2026-12-05T00:30:00.1000000Z", "valid_from") == datetime(
+        2026, 12, 5, 0, 30, 0, 100000, tzinfo=UTC
+    )
+
+
+def _utc(text: str) -> datetime:
+    return datetime.fromisoformat(text)
+
+
+#: Validity Frontmatter 1.1, section 11.2: the document, its interpreted bounds (None: refused),
+#: the evaluation instant and the expected verdict. The same table holds the TypeScript reference.
+VECTORS_1_1 = {
+    12: ({"valid_from": "2026-12-05T00:30:00+01:00"}, ("2026-12-04T23:30:00Z", None),
+         "2026-12-04T23:45:00Z", "ok"),
+    13: ({"valid_from": "2026-12-05T00:30:00+01:00"}, ("2026-12-04T23:30:00Z", None),
+         "2026-12-04T23:15:00Z", "not_yet_valid"),
+    14: ({"valid_from": "2026-12-04T20:00:00-08:00"}, ("2026-12-05T04:00:00Z", None),
+         "2026-12-05T03:00:00Z", "not_yet_valid"),
+    15: ({"valid_from": "2026-12-05T09:00:00Z"}, ("2026-12-05T09:00:00Z", None),
+         "2026-12-05T09:00:00Z", "ok"),
+    16: ({"valid_from": "2026-12-05T00:30:00"}, None, "2026-12-05T12:00:00Z", "invalid_metadata"),
+    17: ({"valid_until": "2026-12-05T00:30:00+13:00"}, (None, "2026-12-04T11:30:00Z"),
+         "2026-12-04T11:30:00Z", "ok"),
+    18: ({"valid_until": "2026-12-05T00:30:00+13:00"}, (None, "2026-12-04T11:30:00Z"),
+         "2026-12-04T11:30:00.001Z", "expired"),
+    19: ({"valid_from": "2026-12-05", "valid_until": "2026-12-04T22:00:00-03:00"},
+         ("2026-12-05T00:00:00Z", "2026-12-05T01:00:00Z"), "2026-12-05T00:30:00Z", "ok"),
+    20: ({"valid_from": "2026-10-25T02:30:00+02:00", "valid_until": "2026-10-25T02:10:00+01:00"},
+         ("2026-10-25T00:30:00Z", "2026-10-25T01:10:00Z"), "2026-10-25T01:00:00Z", "ok"),
+    21: ({"valid_from": "2026-12-04T23:30:00-02:00", "valid_until": "2026-12-05T01:00:00Z"},
+         ("2026-12-05T01:30:00Z", "2026-12-05T01:00:00Z"), "2026-12-05T00:30:00Z", "invalid_metadata"),
+}
+
+
+@pytest.mark.parametrize("number", sorted(VECTORS_1_1), ids=lambda n: f"vector-{n}")
+def test_validity_frontmatter_1_1_vectors(tmp_path: Path, number: int) -> None:
+    """Invariant: RE-call reads each 1.1 vector's bounds as the table states and reaches its
+    verdict, as a 1.1 Level 2 evaluator must. Rows `red_proofs.toml#validity-instant-cut-to-its-day`,
+    `red_proofs.toml#validity-instant-cut-to-its-utc-day`, `red_proofs.toml#validity-instant-offset-ignored`,
+    `red_proofs.toml#validity-instant-until-runs-to-day-end`, `red_proofs.toml#validity-naive-date-time-read-as-utc`,
+    `red_proofs.toml#trust-gate-instant-start-exclusive`, `red_proofs.toml#trust-gate-instant-end-exclusive`."""
+    front, bounds, at, verdict = VECTORS_1_1[number]
+    try:
+        read: object = validity_bounds(front)
+    except ValueError as exc:
+        read = str(exc)
+    if bounds is None:
+        assert isinstance(read, str)
+    else:
+        expected = tuple(None if b is None else _utc(b) for b in bounds)
+        if expected[0] is not None and expected[1] is not None and expected[0] > expected[1]:
+            assert isinstance(read, str) and "empty validity window" in read
+        else:
+            assert read == expected
+    with closing(_chunks(tmp_path, {"v.md": front})) as store:
+        assert _verdict(store, "v.md", _utc(at))[0] == verdict
