@@ -47,7 +47,7 @@ Ranked 4th <!--@ aml/aml_cycle2_official_20261119.json # multimodal_closed.rank 
 ## Quickstart
 
 ```bash
-python -m pip install "recall-rag[fastembed,mcp]>=0.17.0"
+python -m pip install "recall-rag[fastembed,mcp]>=0.18.0"
 recall setup --lite --memory ./notes
 ```
 
