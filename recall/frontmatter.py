@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import json
 import re
-from datetime import datetime, time, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from collections.abc import Mapping, Sequence
 from typing import Any, Literal, get_args
 
@@ -850,44 +850,87 @@ def set_frontmatter_scalar(raw: bytes, key: str, value: str | None) -> bytes | N
 def parse_bound(value: object, key: str, *, end_of_day: bool = False) -> datetime:
     """One validity value as a tz-aware UTC instant: the only reader of a validity date.
 
-    Validity Frontmatter 1.1 section 5.4 allows two spellings and refuses every other. A
-    ``YYYY-MM-DD`` is a UTC calendar day: midnight, or with `end_of_day` (an upper bound such as
-    ``valid_until``) its last microsecond. A date-time is ``YYYY-MM-DDThh:mm:ss``, an optional
-    fraction after a full stop, and ``Z`` or ``+hh:mm``; it means exactly that instant, so a writer
-    holding an instant, such as an issue's creation time, never has to pick a calendar day in some
-    zone. A date-time without an offset is refused, since reading it in UTC would guess the
-    author's zone; so is any other spelling, so that every reader accepts the same set.
+    Validity Frontmatter 2.0 (not yet published), section 5.4: forgiving about form, strict about
+    meaning. A date alone (``2026-12-05``, ``2026-2-1``, ``20261205``, ``2026-W49-6``) is a UTC
+    calendar day: midnight, or with `end_of_day` (a ``valid_until``) its last microsecond. A date,
+    ``T``, ``t`` or a space, a time and an offset is exactly that instant, so a writer holding an
+    instant, such as an issue's creation time, never has to pick a calendar day in some zone. The
+    time may be extended or basic, may drop its seconds or minutes, and may carry a fraction after
+    a full stop or a comma; the offset is ``Z``, ``z`` or a sign with hours, then minutes and
+    seconds (``+01``, ``+0100``, ``+01:00:30``). A date-time without an offset is refused, since
+    reading it in UTC would guess the author's zone, and so is every value that names no real day
+    or instant, or that another notation uses for something else (``2026-12-05/00:30:00Z``).
     """
     text = str(value)
     if has_line_break(text):
         raise ValueError(f"bad {key} date {value!r} (expected a single line)")
     text = text.strip()
-    if re.fullmatch(r"\d{4}-\d{2}-\d{2}", text):
-        try:
-            day = datetime.strptime(text, "%Y-%m-%d")
-        except ValueError as exc:
-            raise ValueError(f"bad {key} date {value!r} (not a calendar date)") from exc
-        return datetime.combine(day.date(), time.max if end_of_day else time.min, timezone.utc)
-    instant = re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.(\d+))?(?:Z|[+-]\d{2}:\d{2})", text)
+    found = re.match(
+        r"([0-9]{4})-([0-9]{1,2})-([0-9]{1,2})|([0-9]{4})([0-9]{2})([0-9]{2})"
+        r"|([0-9]{4})-W([0-9]{2})-([0-9])|([0-9]{4})W([0-9]{2})([0-9])",
+        text,
+    )
+    if found is None:
+        raise ValueError(f"bad {key} date {value!r} (expected a date such as 2026-12-05, or a date-time with its offset)")
+    day = _bound_day(found)
+    rest = text[found.end():]
+    if not rest:
+        if day is None:
+            raise ValueError(f"bad {key} date {value!r} (not a real calendar date)")
+        return datetime.combine(day, time.max if end_of_day else time.min, timezone.utc)
+    if rest[0] not in "Tt ":
+        raise ValueError(f"bad {key} date {value!r} (expected T, t or a space between the date and the time)")
+    clock = (
+        r"(?:([0-9]{2})(?::([0-9]{2})(?::([0-9]{2})(?:[.,]([0-9]+))?)?)?"
+        r"|([0-9]{2})(?:([0-9]{2})(?:([0-9]{2})(?:[.,]([0-9]+))?)?)?)"
+    )
+    instant = re.fullmatch(clock + r"(Z|z|[+-][0-9]{2}(?::[0-9]{2}(?::[0-9]{2})?|[0-9]{2}(?:[0-9]{2})?)?)", rest[1:])
     if instant is None:
-        raise ValueError(
-            f"bad {key} date {value!r} (expected YYYY-MM-DD, or a date-time with seconds and its "
-            "offset, such as 2026-12-05T00:30:00+01:00)"
-        )
-    offset = re.search(r"[+-][0-9]{2}:?([0-9]{2})(?::?([0-9]{2}))?(?:[.,][0-9]+)?\Z", text)
-    if offset and any(int(part) >= 60 for part in offset.groups() if part is not None):
-        raise ValueError(f"bad {key} date {value!r} (offset minutes and seconds must be less than 60)")
+        if re.fullmatch(clock, rest[1:]):
+            raise ValueError(f"bad {key} date {value!r} (a date-time needs its offset, such as Z or +01:00)")
+        raise ValueError(f"bad {key} date {value!r} (expected a time such as 00:30:00, then an offset such as Z or +01:00)")
+    if day is None:
+        raise ValueError(f"bad {key} date {value!r} (not a real calendar date)")
+    fields = instant.groups()
+    hour, minute, second, fraction = fields[0:4] if fields[0] is not None else fields[4:8]
+    hours, minutes, seconds, digits = int(hour), int(minute or 0), int(second or 0), fraction or ""
+    if hours > 24 or minutes > 59 or seconds > 59 or (hours == 24 and (minutes or seconds or digits.strip("0"))):
+        raise ValueError(f"bad {key} date {value!r} (time out of range)")
+    offset = fields[8]
+    shift = timedelta(0)
+    if offset not in ("Z", "z"):
+        parts = offset[1:].replace(":", "")
+        shift_hours, shift_minutes, shift_seconds = int(parts[0:2]), int(parts[2:4] or 0), int(parts[4:6] or 0)
+        if shift_hours > 23 or shift_minutes > 59 or shift_seconds > 59:
+            raise ValueError(f"bad {key} date {value!r} (offset out of range)")
+        shift = timedelta(hours=shift_hours, minutes=shift_minutes, seconds=shift_seconds)
+        if offset[0] == "-":
+            shift = -shift
+    micros = int(digits[:6].ljust(6, "0"))
+    if not end_of_day and digits[6:].strip("0"):
+        # Section 5.4: a fraction finer than the reader's resolution rounds so the window never
+        # widens, a start up; an end keeps the truncation, which rounds it down.
+        micros += 1
+    clock_time = timedelta(hours=hours, minutes=minutes, seconds=seconds, microseconds=micros)
     try:
-        bound = datetime.fromisoformat(text).astimezone(timezone.utc)
-        if not end_of_day and (instant.group(1) or "")[6:].strip("0"):
-            # 1.1 section 5.4: a fraction finer than a microsecond rounds so the window never
-            # widens, a lower bound up (`fromisoformat` truncates, which is right for an upper one).
-            bound += timedelta(microseconds=1)
-    except ValueError as exc:
-        raise ValueError(f"bad {key} date {value!r} (not a real date and time)") from exc
+        return datetime.combine(day, time.min, timezone.utc) + clock_time - shift
     except OverflowError as exc:
         raise ValueError(f"bad {key} date {value!r} (outside the supported UTC range)") from exc
-    return bound
+
+
+def _bound_day(found: re.Match[str]) -> date | None:
+    """The day a section 5.4 date names, or None when it names none (``2026-02-30``, ``2025-W53-1``)."""
+    parts = found.groups()
+    try:
+        if parts[0] is not None:
+            return date(int(parts[0]), int(parts[1]), int(parts[2]))
+        if parts[3] is not None:
+            return date(int(parts[3]), int(parts[4]), int(parts[5]))
+        if parts[6] is not None:
+            return date.fromisocalendar(int(parts[6]), int(parts[7]), int(parts[8]))
+        return date.fromisocalendar(int(parts[9]), int(parts[10]), int(parts[11]))
+    except ValueError:
+        return None
 
 
 def validity_bounds(meta: dict) -> tuple[datetime | None, datetime | None]:

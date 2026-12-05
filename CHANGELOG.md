@@ -15,8 +15,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version
 
 RE-call 0.17.1 is 0.17.0 with one change: a validity date may carry its time and offset, so a
 decision recorded after local midnight in a zone ahead of UTC supersedes its predecessor at
-once rather than up to 14 hours later. Every zero padded date keeps its meaning; an unpadded one
-such as `2026-9-30` is now refused, as Validity Frontmatter 1.1 requires.
+once rather than up to 14 hours later. Every bare date keeps its meaning.
 
 ### Added
 
@@ -30,14 +29,15 @@ such as `2026-9-30` is now refused, as Validity Frontmatter 1.1 requires.
   would guess the author's zone. The front matter, the reasoning graph's relations and the graph
   expansion now read these values with one function, so a relation time without an offset, which
   they used to read as UTC, is refused too. `recall_remember` takes the same values, and the
-  prompt hook shows a date-time `valid_from` as the reader's calendar day. Both forms are read as
-  Validity Frontmatter 1.1 spells them, and nothing else: a zero padded `YYYY-MM-DD`, or
-  `YYYY-MM-DDThh:mm:ss` with an optional fraction and `Z` or `+hh:mm`. A space for `T`, an
-  offset such as `+0100`, a time without seconds, and an unpadded date such as `2026-9-30`,
-  which was read as 30 September until now, are refused, so every reader accepts the same set.
-  A fraction finer than a microsecond rounds so the window never widens. The reasoning graph's
+  prompt hook shows a date-time `valid_from` as the reader's calendar day. The reasoning graph's
   schema version advances with this change, so a graph built before it keeps serving and asks
-  for `recall graph rebuild`.
+  for `recall graph rebuild`. Both forms are read as Validity Frontmatter 2.0 (not yet
+  published) section 5.4 spells them: a date may be unpadded (`2026-2-1`), basic (`20261205`) or
+  an ISO week date (`2026-W49-6`); a time may be basic, drop its seconds or minutes, end the day
+  as `24:00`, and carry a fraction after a full stop or a comma; the offset is `Z`, `z` or a sign
+  with hours, minutes and seconds (`+01`, `+0100`, `+01:00:30`). Every value that names no real
+  day or instant is refused, and a fraction finer than a microsecond rounds so the window never
+  widens: a start up, an end down.
 
 ## [0.17.0] (2026-11-29)
 

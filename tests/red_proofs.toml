@@ -1,7 +1,5 @@
 # The red proof ledger: each row is a mutation of one symbol and the test nodes that must fail
 # under it. `python scripts/red_proof_ledger.py check` validates it; `run` re-runs the rows.
-# Schema and rules: docs/RED_PROOF_LEDGER_DESIGN.md.
-
 # scripts/red_proof/rows.py
 
 [[proof]]
@@ -793,15 +791,16 @@ id = "transaction-time-visibility-guard-is-removed"
 label = "transaction time visibility guard is removed"
 target = "recall/trust_gate.py"
 symbol = "_verdict"
-find = '    if known_as_of is not None and first_known is not None and first_known > known_as_of:'
-replace = '    if False:'
+find = "    if known_as_of is not None and first_known is not None and first_known > known_as_of:"
+replace = "    if False:"
 tests = [
     "tests/test_bitemporal.py::test_a_memory_written_after_the_as_of_instant_is_not_yet_known",
     "tests/test_bitemporal.py::test_transaction_time_is_checked_before_supersession",
     "tests/test_bitemporal.py::test_any_amount_of_lateness_hides_it[delta0]",
     "tests/test_bitemporal.py::test_any_amount_of_lateness_hides_it[delta1]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_section_11_1[vector-6]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_section_11_1[vector-7]",
 ]
-timeout_seconds = 60
 recorded = "2026-11-29"
 
 [[proof]]
@@ -809,12 +808,13 @@ id = "ambiguous-supersession-is-served-as-ordinary-memory"
 label = "ambiguous supersession is served as ordinary memory"
 target = "recall/trust_gate.py"
 symbol = "_verdict"
-find = '    if file is not None and file in unresolved:'
-replace = '    if False:'
+find = "    if file is not None and file in unresolved:"
+replace = "    if False:"
 tests = [
     "tests/test_trusted_search.py::test_ambiguous_supersession_target_is_not_served_as_ok",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_section_11_1_ambiguity[vector-10]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_section_11_1_ambiguity[vector-11]",
 ]
-timeout_seconds = 60
 recorded = "2026-11-29"
 
 [[proof]]
@@ -822,20 +822,30 @@ id = "superseded-hit-is-treated-as-current"
 label = "superseded hit is treated as current"
 target = "recall/trust_gate.py"
 symbol = "_verdict"
-find = '''
-    if successor is not None:
-        return "superseded", validity'''
-replace = '''
-    if False:
-        return "superseded", validity'''
+find = "    if successor is not None:\n        return \"superseded\", validity"
+replace = "    if False:\n        return \"superseded\", validity"
 tests = [
     "tests/test_trust.py::test_superseded_loses_even_with_high_score",
     "tests/test_trust.py::test_superseded_only_hits_abstain_with_reason",
     "tests/test_trust.py::test_precedence_superseded_beats_expired_beats_low_confidence",
     "tests/test_trust.py::test_successor_promotion_when_stale_hit_was_confident",
     "tests/test_advice_injection.py::test_the_blocking_memory_is_still_identifiable_in_a_structured_field",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_section_11_1[vector-1]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_section_11_1[vector-2]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_section_11_1[vector-5]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_section_11_3[vector-22]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_section_11_3[vector-24]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_section_11_5[vector-27]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_section_11_5[vector-28]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_section_11_5[vector-29]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_section_11_5[vector-31]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_section_11_5[vector-32]",
+    "tests/test_validity_instants.py::test_a_decision_superseded_as_it_is_recorded_hides_its_target_at_once[minus-08]",
+    "tests/test_validity_instants.py::test_a_decision_superseded_as_it_is_recorded_hides_its_target_at_once[plus-01]",
+    "tests/test_validity_instants.py::test_a_decision_superseded_as_it_is_recorded_hides_its_target_at_once[plus-11]",
+    "tests/test_validity_instants.py::test_an_offset_across_a_dst_change_is_the_instant_it_names[fall-back]",
+    "tests/test_validity_instants.py::test_an_offset_across_a_dst_change_is_the_instant_it_names[spring-forward]",
 ]
-timeout_seconds = 60
 recorded = "2026-11-29"
 
 [[proof]]
@@ -1302,6 +1312,8 @@ find = "time.max if end_of_day else time.min"
 replace = "time.min"
 tests = [
     "tests/test_validity_instants.py::test_a_bare_date_keeps_its_utc_day",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B2]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B7]",
 ]
 recorded = "2026-12-05"
 
@@ -1310,19 +1322,50 @@ id = "validity-instant-cut-to-its-day"
 label = "a validity date-time is cut to its written calendar day, read as UTC"
 target = "recall/frontmatter.py"
 symbol = "parse_bound"
-find = "        bound = datetime.fromisoformat(text).astimezone(timezone.utc)"
-replace = "        bound = datetime.combine(datetime.fromisoformat(text).date(), time.max if end_of_day else time.min, timezone.utc)"
+find = "        return datetime.combine(day, time.min, timezone.utc) + clock_time - shift\n"
+replace = "        return datetime.combine(day, time.max if end_of_day else time.min, timezone.utc)\n"
 tests = [
+    "tests/test_validity_frontmatter_2_0.py::test_a_fraction_finer_than_a_microsecond_never_widens_the_window[end-rounds-down]",
+    "tests/test_validity_frontmatter_2_0.py::test_a_fraction_finer_than_a_microsecond_never_widens_the_window[start-rounds-up]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B10]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B11]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B12]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B13]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B14]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B15]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B16]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B17]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B18]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B19]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B20]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B21]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B22]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B23]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B24]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B25]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B26]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B27]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B28]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B29]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B30]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B31]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_section_11_2[vector-12]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_section_11_2[vector-14]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_section_11_2[vector-18]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_section_11_2[vector-19]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_section_11_2[vector-21]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_section_11_5[vector-30]",
+    "tests/test_validity_instants.py::test_a_decision_superseded_as_it_is_recorded_hides_its_target_at_once[minus-08]",
     "tests/test_validity_instants.py::test_a_decision_superseded_as_it_is_recorded_hides_its_target_at_once[plus-01]",
     "tests/test_validity_instants.py::test_a_decision_superseded_as_it_is_recorded_hides_its_target_at_once[plus-11]",
-    "tests/test_validity_instants.py::test_a_decision_superseded_as_it_is_recorded_hides_its_target_at_once[minus-08]",
-    "tests/test_validity_instants.py::test_an_offset_across_a_dst_change_is_the_instant_it_names[spring-forward]",
-    "tests/test_validity_instants.py::test_an_offset_across_a_dst_change_is_the_instant_it_names[fall-back]",
+    "tests/test_validity_instants.py::test_a_memo_supersession_at_one_instant_survives_graph_storage",
     "tests/test_validity_instants.py::test_a_valid_until_instant_ends_at_that_instant",
+    "tests/test_validity_instants.py::test_an_offset_across_a_dst_change_is_the_instant_it_names[fall-back]",
+    "tests/test_validity_instants.py::test_an_offset_across_a_dst_change_is_the_instant_it_names[spring-forward]",
+    "tests/test_validity_instants.py::test_graph_relation_values_keep_horizontal_whitespace_compatibility",
+    "tests/test_validity_instants.py::test_lite_dashboard_updates_around_an_instant_on_the_same_day",
+    "tests/test_validity_instants.py::test_offset_minutes_must_be_less_than_an_hour",
     "tests/test_validity_instants.py::test_relations_and_graph_expansion_read_dates_as_the_front_matter_does",
-    "tests/test_validity_instants.py::test_validity_frontmatter_1_1_vectors[vector-12]",
-    "tests/test_validity_instants.py::test_validity_frontmatter_1_1_vectors[vector-14]",
-    "tests/test_validity_instants.py::test_validity_frontmatter_1_1_vectors[vector-19]",
 ]
 recorded = "2026-12-05"
 
@@ -1331,20 +1374,34 @@ id = "validity-instant-offset-ignored"
 label = "a validity date-time's offset is dropped and its wall clock read as UTC"
 target = "recall/frontmatter.py"
 symbol = "parse_bound"
-find = "        bound = datetime.fromisoformat(text).astimezone(timezone.utc)"
-replace = "        bound = datetime.fromisoformat(text).replace(tzinfo=timezone.utc)"
+find = "        return datetime.combine(day, time.min, timezone.utc) + clock_time - shift\n"
+replace = "        return datetime.combine(day, time.min, timezone.utc) + clock_time\n"
 tests = [
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B10]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B11]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B12]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B13]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B14]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B16]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B18]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B19]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B27]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B29]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_section_11_2[vector-12]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_section_11_2[vector-14]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_section_11_2[vector-18]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_section_11_2[vector-19]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_section_11_2[vector-20]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_section_11_2[vector-21]",
+    "tests/test_validity_instants.py::test_a_decision_superseded_as_it_is_recorded_hides_its_target_at_once[minus-08]",
     "tests/test_validity_instants.py::test_a_decision_superseded_as_it_is_recorded_hides_its_target_at_once[plus-01]",
     "tests/test_validity_instants.py::test_a_decision_superseded_as_it_is_recorded_hides_its_target_at_once[plus-11]",
-    "tests/test_validity_instants.py::test_a_decision_superseded_as_it_is_recorded_hides_its_target_at_once[minus-08]",
-    "tests/test_validity_instants.py::test_an_offset_across_a_dst_change_is_the_instant_it_names[spring-forward]",
-    "tests/test_validity_instants.py::test_an_offset_across_a_dst_change_is_the_instant_it_names[fall-back]",
     "tests/test_validity_instants.py::test_a_valid_until_instant_ends_at_that_instant",
+    "tests/test_validity_instants.py::test_an_offset_across_a_dst_change_is_the_instant_it_names[fall-back]",
+    "tests/test_validity_instants.py::test_an_offset_across_a_dst_change_is_the_instant_it_names[spring-forward]",
+    "tests/test_validity_instants.py::test_graph_relation_values_keep_horizontal_whitespace_compatibility",
+    "tests/test_validity_instants.py::test_offset_minutes_must_be_less_than_an_hour",
     "tests/test_validity_instants.py::test_relations_and_graph_expansion_read_dates_as_the_front_matter_does",
-    "tests/test_validity_instants.py::test_validity_frontmatter_1_1_vectors[vector-12]",
-    "tests/test_validity_instants.py::test_validity_frontmatter_1_1_vectors[vector-19]",
-    "tests/test_validity_instants.py::test_validity_frontmatter_1_1_vectors[vector-20]",
-    "tests/test_validity_instants.py::test_validity_frontmatter_1_1_vectors[vector-21]",
 ]
 recorded = "2026-12-05"
 
@@ -1353,13 +1410,17 @@ id = "validity-instant-until-runs-to-day-end"
 label = "a valid_until date-time runs to the end of its UTC day"
 target = "recall/frontmatter.py"
 symbol = "parse_bound"
-find = "        bound = datetime.fromisoformat(text).astimezone(timezone.utc)"
-replace = '''        bound = datetime.fromisoformat(text).astimezone(timezone.utc)
-        if end_of_day:
-            bound = datetime.combine(bound.date(), time.max, timezone.utc)'''
+find = "        return datetime.combine(day, time.min, timezone.utc) + clock_time - shift\n"
+replace = "        return datetime.combine(day, time.max, timezone.utc) if end_of_day else datetime.combine(day, time.min, timezone.utc) + clock_time - shift\n"
 tests = [
+    "tests/test_validity_frontmatter_2_0.py::test_a_fraction_finer_than_a_microsecond_never_widens_the_window[end-rounds-down]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B27]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B31]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_section_11_2[vector-18]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_section_11_2[vector-19]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_section_11_2[vector-21]",
+    "tests/test_validity_instants.py::test_a_memo_supersession_at_one_instant_survives_graph_storage",
     "tests/test_validity_instants.py::test_a_valid_until_instant_ends_at_that_instant",
-    "tests/test_validity_instants.py::test_validity_frontmatter_1_1_vectors[vector-18]",
 ]
 recorded = "2026-12-05"
 
@@ -1368,12 +1429,15 @@ id = "validity-naive-date-time-read-as-utc"
 label = "a validity date-time without an offset is read as UTC"
 target = "recall/frontmatter.py"
 symbol = "parse_bound"
-find = '(?:Z|[+-]\d{2}:\d{2})", text)'
-replace = '(?:Z|[+-]\d{2}:\d{2})?", text)'
+find = "            raise ValueError(f\"bad {key} date {value!r} (a date-time needs its offset, such as Z or +01:00)\")"
+replace = "            return parse_bound(f\"{text}Z\", key, end_of_day=end_of_day)"
 tests = [
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B32]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B33]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B34]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_section_11_2[vector-16]",
     "tests/test_validity_instants.py::test_a_date_time_without_an_offset_is_refused_everywhere",
     "tests/test_validity_instants.py::test_relations_and_graph_expansion_read_dates_as_the_front_matter_does",
-    "tests/test_validity_instants.py::test_validity_frontmatter_1_1_vectors[vector-16]",
 ]
 recorded = "2026-12-05"
 
@@ -1440,226 +1504,6 @@ find = "valid_day = _valid_from_day(valid_from.group(1)) if valid_from else None
 replace = "valid_day = valid_from.group(1)[:10] if valid_from else None"
 tests = [
     "tests/test_prompt_time_hook.py::test_a_valid_from_instant_is_named_as_the_reader_s_day",
-]
-recorded = "2026-12-05"
-
-# recall/trust_gate.py
-
-[[proof]]
-id = "trust-gate-instant-end-exclusive"
-label = "the trust gate treats an instant valid_until as exclusive"
-target = "recall/trust_gate.py"
-symbol = "_verdict"
-find = "    if end is not None and now > end:"
-replace = "    if end is not None and now >= end:"
-tests = [
-    "tests/test_validity_instants.py::test_validity_frontmatter_1_1_vectors[vector-17]",
-]
-recorded = "2026-12-05"
-
-# recall/trust_gate.py
-
-[[proof]]
-id = "trust-gate-instant-start-exclusive"
-label = "the trust gate treats an instant valid_from as exclusive"
-target = "recall/trust_gate.py"
-symbol = "_verdict"
-find = "    if start is not None and now < start:"
-replace = "    if start is not None and now <= start:"
-tests = [
-    "tests/test_validity_instants.py::test_validity_frontmatter_1_1_vectors[vector-15]",
-]
-recorded = "2026-12-05"
-
-# recall/frontmatter.py
-
-[[proof]]
-id = "validity-basic-format-or-week-date"
-label = "a date-time in basic format or with a week date is accepted"
-target = "recall/frontmatter.py"
-symbol = "parse_bound"
-find = 're.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}'
-replace = 're.fullmatch(r"(?:\d{4}-?\d{2}-?\d{2}|\d{4}-W\d{2}-\d)T\d{2}:?\d{2}:?\d{2}'
-tests = [
-    "tests/test_validity_instants.py::test_a_spelling_validity_frontmatter_1_1_refuses_is_refused[basic-format]",
-    "tests/test_validity_instants.py::test_a_spelling_validity_frontmatter_1_1_refuses_is_refused[week-date]",
-]
-recorded = "2026-12-05"
-
-# recall/frontmatter.py
-
-[[proof]]
-id = "validity-comma-fraction"
-label = "a comma before a date-time's fraction is accepted"
-target = "recall/frontmatter.py"
-symbol = "parse_bound"
-find = '(?:\.(\d+))?'
-replace = '(?:[.,](\d+))?'
-tests = [
-    "tests/test_validity_instants.py::test_a_spelling_validity_frontmatter_1_1_refuses_is_refused[comma-fraction]",
-]
-recorded = "2026-12-05"
-
-# recall/frontmatter.py
-
-[[proof]]
-id = "validity-fine-fraction-rounded-up-until"
-label = "a valid_until fraction finer than a microsecond rounds up"
-target = "recall/frontmatter.py"
-symbol = "parse_bound"
-find = '        if not end_of_day and (instant.group(1) or "")[6:].strip("0"):'
-replace = '        if (instant.group(1) or "")[6:].strip("0"):'
-tests = [
-    "tests/test_validity_instants.py::test_a_fraction_finer_than_a_microsecond_never_widens_the_window",
-]
-recorded = "2026-12-05"
-
-# recall/frontmatter.py
-
-[[proof]]
-id = "validity-fine-fraction-truncated-from"
-label = "a valid_from fraction finer than a microsecond is truncated"
-target = "recall/frontmatter.py"
-symbol = "parse_bound"
-find = "            bound += timedelta(microseconds=1)"
-replace = "            bound += timedelta(0)"
-tests = [
-    "tests/test_validity_instants.py::test_a_fraction_finer_than_a_microsecond_never_widens_the_window",
-]
-recorded = "2026-12-05"
-
-# recall/frontmatter.py
-
-[[proof]]
-id = "validity-instant-cut-to-its-utc-day"
-label = "a validity date-time is cut to the UTC calendar day of its instant"
-target = "recall/frontmatter.py"
-symbol = "parse_bound"
-find = "        bound = datetime.fromisoformat(text).astimezone(timezone.utc)"
-replace = "        bound = datetime.combine(datetime.fromisoformat(text).astimezone(timezone.utc).date(), time.max if end_of_day else time.min, timezone.utc)"
-tests = [
-    "tests/test_validity_instants.py::test_validity_frontmatter_1_1_vectors[vector-13]",
-]
-recorded = "2026-12-05"
-
-# recall/frontmatter.py
-
-[[proof]]
-id = "validity-offset-spelled-loosely"
-label = "an offset without its colon, without minutes or with seconds is accepted"
-target = "recall/frontmatter.py"
-symbol = "parse_bound"
-find = '[+-]\d{2}:\d{2})", text)'
-replace = '[+-]\d{2}(?::?\d{2}(?::\d{2})?)?)", text)'
-tests = [
-    "tests/test_validity_instants.py::test_a_spelling_validity_frontmatter_1_1_refuses_is_refused[offset-without-colon]",
-    "tests/test_validity_instants.py::test_a_spelling_validity_frontmatter_1_1_refuses_is_refused[offset-without-minutes]",
-    "tests/test_validity_instants.py::test_a_spelling_validity_frontmatter_1_1_refuses_is_refused[offset-with-seconds]",
-]
-recorded = "2026-12-05"
-
-# recall/frontmatter.py
-
-[[proof]]
-id = "validity-separator-other-than-t"
-label = "a space or a lower case t between date and time is accepted"
-target = "recall/frontmatter.py"
-symbol = "parse_bound"
-find = '\d{2}-\d{2}T\d{2}:'
-replace = '\d{2}-\d{2}[Tt ]\d{2}:'
-tests = [
-    "tests/test_validity_instants.py::test_a_spelling_validity_frontmatter_1_1_refuses_is_refused[space-for-t]",
-    "tests/test_validity_instants.py::test_a_spelling_validity_frontmatter_1_1_refuses_is_refused[lower-case-t]",
-]
-recorded = "2026-12-05"
-
-# recall/frontmatter.py
-
-[[proof]]
-id = "validity-time-without-seconds"
-label = "a date-time without seconds is accepted"
-target = "recall/frontmatter.py"
-symbol = "parse_bound"
-find = 'T\d{2}:\d{2}:\d{2}(?:'
-replace = 'T\d{2}:\d{2}(?::\d{2})?(?:'
-tests = [
-    "tests/test_validity_instants.py::test_a_spelling_validity_frontmatter_1_1_refuses_is_refused[no-seconds]",
-]
-recorded = "2026-12-05"
-
-# recall/frontmatter.py
-
-[[proof]]
-id = "validity-unpadded-date"
-label = "a calendar date without zero padding is accepted"
-target = "recall/frontmatter.py"
-symbol = "parse_bound"
-find = 're.fullmatch(r"\d{4}-\d{2}-\d{2}", text)'
-replace = 're.fullmatch(r"\d{4}-\d{1,2}-\d{1,2}", text)'
-tests = [
-    "tests/test_validity_instants.py::test_a_spelling_validity_frontmatter_1_1_refuses_is_refused[unpadded-date]",
-    "tests/test_dashboard_cca_hunt.py::test_dat002_a_date_without_zero_padding_is_refused_as_the_gate_refuses_it",
-]
-recorded = "2026-12-05"
-
-# recall/supersession.py
-
-[[proof]]
-id = "supersession-equivalent-windows-read-as-disagreeing"
-label = "two rows of one successor whose windows are equal after parsing are read as disagreeing"
-target = "recall/supersession.py"
-symbol = "_resolve_rows"
-find = "            if window is None or windows.get(claimant, window) != window:"
-replace = "            if window is None or claimant in windows:"
-tests = [
-    "tests/test_supersession_window_rule.py::test_mixed_successor_windows_lite[equivalent-from]",
-    "tests/test_supersession_window_rule.py::test_mixed_successor_windows_lite[equivalent-until]",
-    "tests/test_reasoning_graph.py::test_supersession_fallback_preserves_mixed_windows[equivalent-from]",
-    "tests/test_reasoning_graph.py::test_supersession_fallback_preserves_mixed_windows[equivalent-until]",
-]
-recorded = "2026-12-05"
-
-# recall/frontmatter.py
-
-[[proof]]
-id = "validity-bare-from-ends-its-day"
-label = "a bare valid_from date starts at the end of its day instead of its midnight"
-target = "recall/frontmatter.py"
-symbol = "parse_bound"
-find = "time.max if end_of_day else time.min"
-replace = "time.max"
-tests = [
-    "tests/test_reasoning_hunt_cca.py::test_num001_a_bare_valid_from_starts_at_midnight",
-]
-recorded = "2026-12-05"
-
-# recall/dashboard/corpus.py
-
-[[proof]]
-id = "dashboard-raw-validity-date-to-page"
-label = "the corpus graph sends a validity value to the page as written, not as its UTC day"
-target = "recall/dashboard/corpus.py"
-symbol = "_iso_day"
-find = "    return start.date().isoformat() if start else value"
-replace = "    return value"
-tests = [
-    "tests/test_dashboard_cca_hunt2.py::test_dat003_corpus_nodes_carry_iso_validity_dates",
-    "tests/test_dashboard_owner_items.py::test_the_corpus_graph_sends_dates_the_page_can_compare",
-]
-recorded = "2026-12-05"
-
-# recall/rewrite.py
-
-[[proof]]
-id = "rewrite-validity-value-unchecked"
-label = "the rewrite writer routes a validity value without asking the reader"
-target = "recall/rewrite.py"
-symbol = "route_relation"
-find = "            validity_bounds({key: value})"
-replace = "            validity_bounds({})"
-tests = [
-    "tests/test_rewrite_routing_contract.py::test_the_writer_accepts_exactly_what_the_reader_accepts[2026-7-4]",
-    "tests/test_rewrite_routing_contract.py::test_the_writer_accepts_exactly_what_the_reader_accepts[2026-07-04T09:00:00]",
 ]
 recorded = "2026-12-05"
 
@@ -1754,9 +1598,12 @@ id = "validity-offset-minutes-normalized"
 label = "invalid offset minute components are accepted"
 target = "recall/frontmatter.py"
 symbol = "parse_bound"
-find = "    if offset and any(int(part) >= 60 for part in offset.groups() if part is not None):"
-replace = "    if False:"
-tests = ["tests/test_validity_instants.py::test_offset_minutes_must_be_less_than_an_hour"]
+find = "        if shift_hours > 23 or shift_minutes > 59 or shift_seconds > 59:"
+replace = "        if shift_hours > 23:"
+tests = [
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B60]",
+    "tests/test_validity_instants.py::test_offset_minutes_must_be_less_than_an_hour",
+]
 recorded = "2026-12-05"
 
 # recall/frontmatter.py
@@ -1781,4 +1628,730 @@ symbol = "parse_bound"
 find = "    except OverflowError as exc:\n        raise ValueError(f\"bad {key} date {value!r} (outside the supported UTC range)\") from exc"
 replace = "    except OverflowError:\n        raise"
 tests = ["tests/test_validity_instants.py::test_an_unrepresentable_utc_instant_uses_the_validity_refusal"]
+recorded = "2026-12-05"
+
+# recall/supersession.py
+
+[[proof]]
+id = "successor-step-ignores-known-as-of"
+label = "a replay follows a supersession claim asserted after its as-of instant"
+target = "recall/supersession.py"
+symbol = "_live_claims"
+find = "                if f != cur and (when is None or _aware(when) <= known_as_of)\n"
+replace = "                if f != cur\n"
+tests = [
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_section_11_1[vector-5]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_section_11_1[vector-8]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_section_11_1[vector-9]",
+]
+recorded = "2026-12-05"
+
+# recall/supersession.py
+
+[[proof]]
+id = "successor-unreadable-window-drops-its-claim"
+label = "a successor whose window cannot be read loses its supersedes edge"
+target = "recall/supersession.py"
+symbol = "_resolve_rows"
+find = "                # keep applying at every instant.\n                unknown.add(claimant)\n"
+replace = "                # keep applying at every instant.\n                continue\n"
+tests = [
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_section_11_3[vector-22]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_section_11_3[vector-24]",
+]
+recorded = "2026-12-05"
+
+# recall/supersession.py
+
+[[proof]]
+id = "successor-window-ignored"
+label = "a successor hides its predecessor outside its own validity window"
+target = "recall/supersession.py"
+symbol = "successor_path"
+find = "        return window_contains(windows.get(member), now)\n"
+replace = "        return True\n"
+tests = [
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_section_11_5[vector-25]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_section_11_5[vector-26]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_section_11_5[vector-29]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_section_11_5[vector-30]",
+    "tests/test_validity_instants.py::test_a_decision_superseded_as_it_is_recorded_hides_its_target_at_once[minus-08]",
+    "tests/test_validity_instants.py::test_a_decision_superseded_as_it_is_recorded_hides_its_target_at_once[plus-01]",
+    "tests/test_validity_instants.py::test_a_decision_superseded_as_it_is_recorded_hides_its_target_at_once[plus-11]",
+    "tests/test_validity_instants.py::test_an_offset_across_a_dst_change_is_the_instant_it_names[fall-back]",
+    "tests/test_validity_instants.py::test_an_offset_across_a_dst_change_is_the_instant_it_names[spring-forward]",
+    "tests/test_validity_instants.py::test_lite_dashboard_updates_around_an_instant_on_the_same_day",
+]
+recorded = "2026-12-05"
+
+# recall/supersession.py
+
+[[proof]]
+id = "successor-window-start-excluded"
+label = "a successor does not yet hide its predecessor at its own valid_from instant"
+target = "recall/supersession.py"
+symbol = "window_contains"
+find = "(start is None or start <= moment)"
+replace = "(start is None or start < moment)"
+tests = [
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_section_11_5[vector-31]",
+    "tests/test_validity_instants.py::test_a_memo_supersession_at_one_instant_survives_graph_storage",
+]
+recorded = "2026-12-05"
+
+# recall/frontmatter.py
+
+[[proof]]
+id = "validity-bound-basic-date-unread"
+label = "a basic date such as 20261205 is refused"
+target = "recall/frontmatter.py"
+symbol = "parse_bound"
+find = "|([0-9]{4})([0-9]{2})([0-9]{2})\""
+replace = "|([0-9]{4})-([0-9]{2})-([0-9]{2})\""
+tests = [
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B5]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B20]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B21]",
+]
+recorded = "2026-12-05"
+
+# recall/frontmatter.py
+
+[[proof]]
+id = "validity-bound-basic-offset-unread"
+label = "a basic offset such as +0100 is refused"
+target = "recall/frontmatter.py"
+symbol = "parse_bound"
+find = "|[0-9]{2}(?:[0-9]{2})?)?)\", rest[1:])"
+replace = ")?)\", rest[1:])"
+tests = [
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B11]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B14]",
+]
+recorded = "2026-12-05"
+
+# recall/frontmatter.py
+
+[[proof]]
+id = "validity-bound-basic-time-unread"
+label = "a basic time such as 003000 is refused"
+target = "recall/frontmatter.py"
+symbol = "parse_bound"
+find = "        r\"(?:([0-9]{2})(?::([0-9]{2})(?::([0-9]{2})(?:[.,]([0-9]+))?)?)?\"\n        r\"|([0-9]{2})(?:([0-9]{2})(?:([0-9]{2})(?:[.,]([0-9]+))?)?)?)\"\n"
+replace = "        r\"(?:([0-9]{2})(?::([0-9]{2})(?::([0-9]{2})(?:[.,]([0-9]+))?)?)?\"\n        r\"|([0-9]{2})(?::([0-9]{2})(?::([0-9]{2})(?:[.,]([0-9]+))?)?)?)\"\n"
+tests = [
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B20]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B22]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B24]",
+]
+recorded = "2026-12-05"
+
+# recall/frontmatter.py
+
+[[proof]]
+id = "validity-bound-basic-week-unread"
+label = "a basic week date such as 2026W496 is refused"
+target = "recall/frontmatter.py"
+symbol = "parse_bound"
+find = "|([0-9]{4})W([0-9]{2})([0-9])\","
+replace = "|([0-9]{4})w([0-9]{2})([0-9])\","
+tests = [
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B7]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B24]",
+]
+recorded = "2026-12-05"
+
+# recall/frontmatter.py
+
+[[proof]]
+id = "validity-bound-calendar-needs-padding"
+label = "an unpadded date such as 2026-2-1 is refused"
+target = "recall/frontmatter.py"
+symbol = "parse_bound"
+find = "r\"([0-9]{4})-([0-9]{1,2})-([0-9]{1,2})|"
+replace = "r\"([0-9]{4})-([0-9]{2})-([0-9]{2})|"
+tests = [
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B3]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B4]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B26]",
+]
+recorded = "2026-12-05"
+
+# recall/frontmatter.py
+
+[[proof]]
+id = "validity-bound-comma-fraction-unread"
+label = "a fraction after a comma is refused"
+target = "recall/frontmatter.py"
+symbol = "parse_bound"
+find = "        r\"(?:([0-9]{2})(?::([0-9]{2})(?::([0-9]{2})(?:[.,]([0-9]+))?)?)?\"\n        r\"|([0-9]{2})(?:([0-9]{2})(?:([0-9]{2})(?:[.,]([0-9]+))?)?)?)\"\n"
+replace = "        r\"(?:([0-9]{2})(?::([0-9]{2})(?::([0-9]{2})(?:[.]([0-9]+))?)?)?\"\n        r\"|([0-9]{2})(?:([0-9]{2})(?:([0-9]{2})(?:[.]([0-9]+))?)?)?)\"\n"
+tests = [
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B25]",
+]
+recorded = "2026-12-05"
+
+# recall/frontmatter.py
+
+[[proof]]
+id = "validity-bound-date-found-anywhere"
+label = "a date is read wherever it starts in the value"
+target = "recall/frontmatter.py"
+symbol = "parse_bound"
+find = "    found = re.match("
+replace = "    found = re.search("
+tests = [
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B50]",
+]
+recorded = "2026-12-05"
+
+# recall/frontmatter.py
+
+[[proof]]
+id = "validity-bound-day-clamped-to-month"
+label = "a day or month past the calendar is clamped rather than refused"
+target = "recall/frontmatter.py"
+symbol = "_bound_day"
+find = "            return date(int(parts[0]), int(parts[1]), int(parts[2]))"
+replace = "            return date(int(parts[0]), min(int(parts[1]), 12), min(int(parts[2]), 28))"
+tests = [
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B61]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B62]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B63]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_section_11_3[vector-23]",
+    "tests/test_validity_instants.py::test_a_valid_until_instant_ends_at_that_instant",
+    "tests/test_validity_instants.py::test_an_offset_across_a_dst_change_is_the_instant_it_names[spring-forward]",
+]
+recorded = "2026-12-05"
+
+# recall/frontmatter.py
+
+[[proof]]
+id = "validity-bound-empty-fraction-read"
+label = "a decimal sign with no digits is read"
+target = "recall/frontmatter.py"
+symbol = "parse_bound"
+find = "        r\"(?:([0-9]{2})(?::([0-9]{2})(?::([0-9]{2})(?:[.,]([0-9]+))?)?)?\"\n        r\"|([0-9]{2})(?:([0-9]{2})(?:([0-9]{2})(?:[.,]([0-9]+))?)?)?)\"\n"
+replace = "        r\"(?:([0-9]{2})(?::([0-9]{2})(?::([0-9]{2})(?:[.,]([0-9]*))?)?)?\"\n        r\"|([0-9]{2})(?:([0-9]{2})(?:([0-9]{2})(?:[.,]([0-9]*))?)?)?)\"\n"
+tests = [
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B45]",
+]
+recorded = "2026-12-05"
+
+# recall/frontmatter.py
+
+[[proof]]
+id = "validity-bound-end-of-day-refused"
+label = "24:00 is refused as the end of a day"
+target = "recall/frontmatter.py"
+symbol = "parse_bound"
+find = "    if hours > 24 or minutes"
+replace = "    if hours > 23 or minutes"
+tests = [
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B27]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B28]",
+]
+recorded = "2026-12-05"
+
+# recall/frontmatter.py
+
+[[proof]]
+id = "validity-bound-fine-end-rounded-up"
+label = "an end finer than a microsecond rounds up and widens the window"
+target = "recall/frontmatter.py"
+symbol = "parse_bound"
+find = "    if not end_of_day and digits[6:].strip(\"0\"):"
+replace = "    if digits[6:].strip(\"0\"):"
+tests = [
+    "tests/test_validity_frontmatter_2_0.py::test_a_fraction_finer_than_a_microsecond_never_widens_the_window[end-rounds-down]",
+]
+recorded = "2026-12-05"
+
+# recall/frontmatter.py
+
+[[proof]]
+id = "validity-bound-fine-start-not-rounded-up"
+label = "a start finer than a microsecond rounds down and widens the window"
+target = "recall/frontmatter.py"
+symbol = "parse_bound"
+find = "        micros += 1"
+replace = "        micros += 0"
+tests = [
+    "tests/test_validity_frontmatter_2_0.py::test_a_fraction_finer_than_a_microsecond_never_widens_the_window[start-rounds-up]",
+]
+recorded = "2026-12-05"
+
+# recall/frontmatter.py
+
+[[proof]]
+id = "validity-bound-fraction-on-a-minute"
+label = "a fraction is read after the minutes"
+target = "recall/frontmatter.py"
+symbol = "parse_bound"
+find = "        r\"(?:([0-9]{2})(?::([0-9]{2})(?::([0-9]{2})(?:[.,]([0-9]+))?)?)?\"\n        r\"|([0-9]{2})(?:([0-9]{2})(?:([0-9]{2})(?:[.,]([0-9]+))?)?)?)\"\n"
+replace = "        r\"(?:([0-9]{2})(?::([0-9]{2})(?:[.,]([0-9]+))?(?::([0-9]{2}))?)?\"\n        r\"|([0-9]{2})(?:([0-9]{2})(?:([0-9]{2})(?:[.,]([0-9]+))?)?)?)\"\n"
+tests = [
+    "tests/test_validity_frontmatter_2_0.py::test_a_fraction_finer_than_a_microsecond_never_widens_the_window[end-rounds-down]",
+    "tests/test_validity_frontmatter_2_0.py::test_a_fraction_finer_than_a_microsecond_never_widens_the_window[start-rounds-up]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B11]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B25]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B30]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B31]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B44]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B55]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_section_11_5[vector-30]",
+    "tests/test_validity_instants.py::test_a_valid_until_instant_ends_at_that_instant",
+]
+recorded = "2026-12-05"
+
+# recall/frontmatter.py
+
+[[proof]]
+id = "validity-bound-from-date-starts-at-day-end"
+label = "a valid_from date starts at the end of its day"
+target = "recall/frontmatter.py"
+symbol = "parse_bound"
+find = "time.max if end_of_day else time.min"
+replace = "time.max"
+tests = [
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B1]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B3]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B4]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B5]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B6]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B8]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B9]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_section_11_2[vector-19]",
+    "tests/test_validity_instants.py::test_a_bare_date_keeps_its_utc_day",
+]
+recorded = "2026-12-05"
+
+# recall/frontmatter.py
+
+[[proof]]
+id = "validity-bound-lower-case-z-unread"
+label = "a lower case z offset is refused"
+target = "recall/frontmatter.py"
+symbol = "parse_bound"
+find = "clock + r\"(Z|z|"
+replace = "clock + r\"(Z|"
+tests = [
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B17]",
+]
+recorded = "2026-12-05"
+
+# recall/frontmatter.py
+
+[[proof]]
+id = "validity-bound-milliseconds-only"
+label = "a fraction is read only to the millisecond"
+target = "recall/frontmatter.py"
+symbol = "parse_bound"
+find = "    micros = int(digits[:6].ljust(6, \"0\"))"
+replace = "    micros = int(digits[:3].ljust(3, \"0\")) * 1000"
+tests = [
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B30]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B31]",
+]
+recorded = "2026-12-05"
+
+# recall/frontmatter.py
+
+[[proof]]
+id = "validity-bound-offset-fraction-read"
+label = "a fraction on the offset is read"
+target = "recall/frontmatter.py"
+symbol = "parse_bound"
+find = "[+-][0-9]{2}(?::[0-9]{2}(?::[0-9]{2})?|"
+replace = "[+-][0-9]{2}(?::[0-9]{2}(?::[0-9]{2}(?:[.,][0-9]+)?)?|"
+tests = [
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B47]",
+]
+recorded = "2026-12-05"
+
+# recall/frontmatter.py
+
+[[proof]]
+id = "validity-bound-offset-hour-24"
+label = "an offset of 24 hours is read"
+target = "recall/frontmatter.py"
+symbol = "parse_bound"
+find = "        if shift_hours > 23 or shift_minutes"
+replace = "        if shift_hours > 24 or shift_minutes"
+tests = [
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B59]",
+]
+recorded = "2026-12-05"
+
+# recall/frontmatter.py
+
+[[proof]]
+id = "validity-bound-offset-hour-only-unread"
+label = "an offset of hours alone such as +01 is refused"
+target = "recall/frontmatter.py"
+symbol = "parse_bound"
+find = "(?::[0-9]{2}(?::[0-9]{2})?|[0-9]{2}(?:[0-9]{2})?)?)\", rest[1:])"
+replace = "(?::[0-9]{2}(?::[0-9]{2})?|[0-9]{2}(?:[0-9]{2})?))\", rest[1:])"
+tests = [
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B12]",
+]
+recorded = "2026-12-05"
+
+# recall/frontmatter.py
+
+[[proof]]
+id = "validity-bound-offset-on-a-date-read"
+label = "an offset after a date alone is read"
+target = "recall/frontmatter.py"
+symbol = "parse_bound"
+find = "    if not rest:\n"
+replace = "    if not rest or rest[0] in \"+-Zz\":\n"
+tests = [
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B37]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B38]",
+]
+recorded = "2026-12-05"
+
+# recall/frontmatter.py
+
+[[proof]]
+id = "validity-bound-offset-seconds-unread"
+label = "an offset with seconds is refused"
+target = "recall/frontmatter.py"
+symbol = "parse_bound"
+find = "(?::[0-9]{2}(?::[0-9]{2})?|[0-9]{2}(?:[0-9]{2})?)?)\", rest[1:])"
+replace = "(?::[0-9]{2}|[0-9]{2})?)\", rest[1:])"
+tests = [
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B13]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B14]",
+]
+recorded = "2026-12-05"
+
+# recall/frontmatter.py
+
+[[proof]]
+id = "validity-bound-offset-sign-ignored"
+label = "a negative offset is read as positive"
+target = "recall/frontmatter.py"
+symbol = "parse_bound"
+find = "            shift = -shift"
+replace = "            shift = shift"
+tests = [
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_section_11_2[vector-14]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_section_11_2[vector-19]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_section_11_2[vector-21]",
+    "tests/test_validity_instants.py::test_a_decision_superseded_as_it_is_recorded_hides_its_target_at_once[minus-08]",
+]
+recorded = "2026-12-05"
+
+# recall/frontmatter.py
+
+[[proof]]
+id = "validity-bound-one-digit-hour"
+label = "a one digit hour is read"
+target = "recall/frontmatter.py"
+symbol = "parse_bound"
+find = "        r\"(?:([0-9]{2})(?::"
+replace = "        r\"(?:([0-9]{1,2})(?::"
+tests = [
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B52]",
+]
+recorded = "2026-12-05"
+
+# recall/frontmatter.py
+
+[[proof]]
+id = "validity-bound-one-digit-offset-hour"
+label = "a one digit offset hour is read"
+target = "recall/frontmatter.py"
+symbol = "parse_bound"
+find = "|[+-][0-9]{2}(?::"
+replace = "|[+-][0-9]{1,2}(?::"
+tests = [
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B53]",
+]
+recorded = "2026-12-05"
+
+# recall/frontmatter.py
+
+[[proof]]
+id = "validity-bound-past-end-of-day-read"
+label = "a time past 24:00 is read"
+target = "recall/frontmatter.py"
+symbol = "parse_bound"
+find = "(hours == 24 and (minutes or seconds or digits.strip(\"0\")))"
+replace = "(hours == 24 and False)"
+tests = [
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B56]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B57]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B58]",
+]
+recorded = "2026-12-05"
+
+# recall/frontmatter.py
+
+[[proof]]
+id = "validity-bound-seconds-required"
+label = "a time without its seconds is refused"
+target = "recall/frontmatter.py"
+symbol = "parse_bound"
+find = "        r\"(?:([0-9]{2})(?::([0-9]{2})(?::([0-9]{2})(?:[.,]([0-9]+))?)?)?\"\n        r\"|([0-9]{2})(?:([0-9]{2})(?:([0-9]{2})(?:[.,]([0-9]+))?)?)?)\"\n"
+replace = "        r\"(?:([0-9]{2})(?::([0-9]{2})(?::([0-9]{2})(?:[.,]([0-9]+))?))\"\n        r\"|([0-9]{2})(?:([0-9]{2})(?:([0-9]{2})(?:[.,]([0-9]+))?)))\"\n"
+tests = [
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B18]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B19]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B22]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B28]",
+]
+recorded = "2026-12-05"
+
+# recall/frontmatter.py
+
+[[proof]]
+id = "validity-bound-separator-upper-t-only"
+label = "a lower case t or a space between date and time is refused"
+target = "recall/frontmatter.py"
+symbol = "parse_bound"
+find = "    if rest[0] not in \"Tt \":"
+replace = "    if rest[0] not in \"T\":"
+tests = [
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B16]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B17]",
+]
+recorded = "2026-12-05"
+
+# recall/frontmatter.py
+
+[[proof]]
+id = "validity-bound-separator-widened"
+label = "a slash or an underscore between date and time is read"
+target = "recall/frontmatter.py"
+symbol = "parse_bound"
+find = "    if rest[0] not in \"Tt \":"
+replace = "    if rest[0] not in \"Tt /_\":"
+tests = [
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B35]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B36]",
+]
+recorded = "2026-12-05"
+
+# recall/frontmatter.py
+
+[[proof]]
+id = "validity-bound-sixty-read"
+label = "a minute or second of 60 is read"
+target = "recall/frontmatter.py"
+symbol = "parse_bound"
+find = "minutes > 59 or seconds > 59 or (hours"
+replace = "minutes > 60 or seconds > 60 or (hours"
+tests = [
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B55]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B66]",
+]
+recorded = "2026-12-05"
+
+# recall/frontmatter.py
+
+[[proof]]
+id = "validity-bound-space-before-offset"
+label = "a space before the offset is read"
+target = "recall/frontmatter.py"
+symbol = "parse_bound"
+find = "clock + r\"(Z|z|"
+replace = "clock + r\" ?(Z|z|"
+tests = [
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B46]",
+]
+recorded = "2026-12-05"
+
+# recall/frontmatter.py
+
+[[proof]]
+id = "validity-bound-two-digit-year-read"
+label = "a two digit year is read"
+target = "recall/frontmatter.py"
+symbol = "parse_bound"
+find = "r\"([0-9]{4})-([0-9]{1,2})-([0-9]{1,2})|"
+replace = "r\"([0-9]{2,4})-([0-9]{1,2})-([0-9]{1,2})|"
+tests = [
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B51]",
+]
+recorded = "2026-12-05"
+
+# recall/frontmatter.py
+
+[[proof]]
+id = "validity-bound-typographic-minus-read"
+label = "a typographic minus sign on the offset is read"
+target = "recall/frontmatter.py"
+symbol = "parse_bound"
+find = "|[+-][0-9]{2}(?::"
+replace = "|[+\u2212-][0-9]{2}(?::"
+tests = [
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B54]",
+]
+recorded = "2026-12-05"
+
+# recall/frontmatter.py
+
+[[proof]]
+id = "validity-bound-week-counted-from-new-year"
+label = "a week date is counted from 1 January rather than the ISO week year"
+target = "recall/frontmatter.py"
+symbol = "_bound_day"
+find = "            return date.fromisocalendar(int(parts[6]), int(parts[7]), int(parts[8]))"
+replace = "            return date(int(parts[6]), 1, 1) + timedelta(weeks=int(parts[7]) - 1, days=int(parts[8]) - 1)"
+tests = [
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B6]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B8]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B23]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B64]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B65]",
+]
+recorded = "2026-12-05"
+
+# recall/frontmatter.py
+
+[[proof]]
+id = "validity-bound-week-mixed-form-read"
+label = "a week date mixing extended and basic forms is read"
+target = "recall/frontmatter.py"
+symbol = "parse_bound"
+find = "|([0-9]{4})-W([0-9]{2})-([0-9])|"
+replace = "|([0-9]{4})-W([0-9]{2})-?([0-9])|"
+tests = [
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B41]",
+]
+recorded = "2026-12-05"
+
+# recall/frontmatter.py
+
+[[proof]]
+id = "validity-empty-window-read"
+label = "a window whose valid_until is before its valid_from is read"
+target = "recall/frontmatter.py"
+symbol = "validity_bounds"
+find = "    if start is not None and end is not None and start > end:\n"
+replace = "    if False:\n"
+tests = [
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_section_11_1[vector-4]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_section_11_2[vector-21]",
+]
+recorded = "2026-12-05"
+
+# recall/trust_gate.py
+
+[[proof]]
+id = "validity-end-instant-excluded"
+label = "a document expires at its valid_until instant rather than after it"
+target = "recall/trust_gate.py"
+symbol = "_verdict"
+find = "    if end is not None and now > end:\n"
+replace = "    if end is not None and now >= end:\n"
+tests = [
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_section_11_2[vector-17]",
+    "tests/test_validity_instants.py::test_a_valid_until_instant_ends_at_that_instant",
+]
+recorded = "2026-12-05"
+
+# recall/trust_gate.py
+
+[[proof]]
+id = "validity-expired-guard-removed"
+label = "an expired document is served as current"
+target = "recall/trust_gate.py"
+symbol = "_verdict"
+find = "    if end is not None and now > end:\n"
+replace = "    if False:\n"
+tests = [
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_section_11_1[vector-9]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_section_11_2[vector-18]",
+    "tests/test_validity_instants.py::test_a_bare_date_keeps_its_utc_day",
+    "tests/test_validity_instants.py::test_a_valid_until_instant_ends_at_that_instant",
+]
+recorded = "2026-12-05"
+
+# recall/frontmatter.py
+
+[[proof]]
+id = "validity-instant-cut-to-its-utc-day"
+label = "a date-time is cut to the UTC day of its instant"
+target = "recall/frontmatter.py"
+symbol = "parse_bound"
+find = "        return datetime.combine(day, time.min, timezone.utc) + clock_time - shift\n"
+replace = "        return datetime.combine((datetime.combine(day, time.min, timezone.utc) + clock_time - shift).date(), time.min, timezone.utc)\n"
+tests = [
+    "tests/test_validity_frontmatter_2_0.py::test_a_fraction_finer_than_a_microsecond_never_widens_the_window[end-rounds-down]",
+    "tests/test_validity_frontmatter_2_0.py::test_a_fraction_finer_than_a_microsecond_never_widens_the_window[start-rounds-up]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B10]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B11]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B12]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B13]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B14]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B15]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B16]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B17]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B18]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B19]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B20]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B21]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B22]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B23]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B24]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B25]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B26]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B27]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B29]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B30]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_2_0_bound_vectors[B31]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_section_11_2[vector-13]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_section_11_2[vector-14]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_section_11_2[vector-17]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_section_11_2[vector-19]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_section_11_2[vector-20]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_section_11_2[vector-21]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_section_11_5[vector-30]",
+    "tests/test_validity_instants.py::test_a_decision_superseded_as_it_is_recorded_hides_its_target_at_once[minus-08]",
+    "tests/test_validity_instants.py::test_a_decision_superseded_as_it_is_recorded_hides_its_target_at_once[plus-01]",
+    "tests/test_validity_instants.py::test_a_decision_superseded_as_it_is_recorded_hides_its_target_at_once[plus-11]",
+    "tests/test_validity_instants.py::test_a_memo_supersession_at_one_instant_survives_graph_storage",
+    "tests/test_validity_instants.py::test_a_valid_until_instant_ends_at_that_instant",
+    "tests/test_validity_instants.py::test_an_offset_across_a_dst_change_is_the_instant_it_names[fall-back]",
+    "tests/test_validity_instants.py::test_an_offset_across_a_dst_change_is_the_instant_it_names[spring-forward]",
+    "tests/test_validity_instants.py::test_graph_relation_values_keep_horizontal_whitespace_compatibility",
+    "tests/test_validity_instants.py::test_lite_dashboard_updates_around_an_instant_on_the_same_day",
+    "tests/test_validity_instants.py::test_offset_minutes_must_be_less_than_an_hour",
+    "tests/test_validity_instants.py::test_relations_and_graph_expansion_read_dates_as_the_front_matter_does",
+]
+recorded = "2026-12-05"
+
+# recall/trust_gate.py
+
+[[proof]]
+id = "validity-not-yet-valid-guard-removed"
+label = "a document not yet valid is served as current"
+target = "recall/trust_gate.py"
+symbol = "_verdict"
+find = "    if start is not None and now < start:\n"
+replace = "    if False:\n"
+tests = [
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_section_11_2[vector-13]",
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_section_11_2[vector-14]",
+    "tests/test_validity_instants.py::test_a_bare_date_keeps_its_utc_day",
+]
+recorded = "2026-12-05"
+
+# recall/trust_gate.py
+
+[[proof]]
+id = "validity-start-instant-excluded"
+label = "a document is not yet valid at its valid_from instant"
+target = "recall/trust_gate.py"
+symbol = "_verdict"
+find = "    if start is not None and now < start:\n"
+replace = "    if start is not None and now <= start:\n"
+tests = [
+    "tests/test_validity_frontmatter_2_0.py::test_validity_frontmatter_section_11_2[vector-15]",
+    "tests/test_validity_instants.py::test_a_bare_date_keeps_its_utc_day",
+]
 recorded = "2026-12-05"
