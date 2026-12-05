@@ -1124,9 +1124,11 @@ def _session_dispatch(root: Path, run_id: str, session: str) -> str | None:
     `session`, or None. cca-audit's `pipeline check-dispatch` records the Codex thread that ran it
     as `session` (`CODEX_THREAD_ID`), and Codex hands the same thread to SubagentStart as
     `session_id`. Raises OSError when the run directory cannot be listed."""
+    if not session:
+        return None
     run = (*CCA_RUNS, run_id)
     found = _unlinked_lstat(root, list(run))
-    if not session or found is None or not stat.S_ISDIR(found.st_mode):
+    if found is None or not stat.S_ISDIR(found.st_mode):
         return None
     latest: str | None = None
     for name in sorted(os.listdir(root.joinpath(*run))):
