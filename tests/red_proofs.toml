@@ -5740,7 +5740,6 @@ replace = 're.fullmatch(r"\d{4}-\d{1,2}-\d{1,2}", text)'
 tests = [
     "tests/test_validity_instants.py::test_a_spelling_validity_frontmatter_1_1_refuses_is_refused[unpadded-date]",
     "tests/test_dashboard_cca_hunt.py::test_dat002_a_date_without_zero_padding_is_refused_as_the_gate_refuses_it",
-    "tests/test_reasoning_hunt_cca.py::test_num001_a_bare_valid_from_starts_at_midnight",
 ]
 recorded = "2026-12-05"
 

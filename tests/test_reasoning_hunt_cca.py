@@ -580,14 +580,12 @@ def test_num001_a_bare_valid_from_starts_at_midnight() -> None:
 
     The `strptime` fallback in `_parse_temporal_value` set `end_of_day = True` for every field.
     Validity Frontmatter 1.1 refuses an unpadded date, so the day is pinned on a padded one:
-    red_proofs.toml#validity-bare-from-ends-its-day, red_proofs.toml#validity-unpadded-date.
+    red_proofs.toml#validity-bare-from-ends-its-day.
     """
     assert _parse_temporal_value("2026-01-05", "valid_from") == datetime(2026, 1, 5, tzinfo=UTC)
     assert _parse_temporal_value("2026-01-05", "valid_until", end_of_day=True) == datetime(
         2026, 1, 5, 23, 59, 59, 999999, tzinfo=UTC
     )
-    with pytest.raises(ValueError, match="2026-1-5"):
-        _parse_temporal_value("2026-1-5", "valid_from")
 
 
 def _relations(graph: Any) -> list[str]:
