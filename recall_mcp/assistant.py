@@ -83,8 +83,10 @@ ASSISTANT_TOOLS: frozenset[str] = frozenset({"recall_remember", "recall_forget_m
 
 REMEMBER_DESCRIPTION = (
     "Store ONE fact in the user's long-term memory for future sessions. Put dates in the text as "
-    "YYYY-MM-DD with the weekday and the user's time zone. valid_from/valid_until (YYYY-MM-DD) say "
-    "when the fact holds; supersedes names a memo_id this fact replaces. fact (optional) is the "
+    "YYYY-MM-DD with the weekday and the user's time zone. valid_from/valid_until say when the fact "
+    "holds: a date YYYY-MM-DD is a UTC day, so for a time in the user's zone give a date-time with "
+    "its offset (2026-12-05T09:00+01:00); leave valid_from out for a fact that holds from now. "
+    "supersedes names a memo_id this fact replaces. fact (optional) is the "
     "same fact as {subject, predicate, object}: recall_evidence then returns cards that "
     "recall_apply_fact can cite."
     " Corrections should pass supersedes and the revision returned by search or a write receipt "

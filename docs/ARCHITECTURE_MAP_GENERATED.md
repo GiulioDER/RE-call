@@ -896,8 +896,8 @@ They are observations, not automatic failures.
 | `recall.seed` | 5 | 178 |
 | `recall.semantic_graph` | 4 | 30 |
 | `recall.semantic_graph._build` | 4 | 28 |
-| `recall.semantic_graph._model` | 2 | 16 |
-| `recall.semantic_graph._store` | 1 | 17 |
+| `recall.semantic_graph._model` | 3 | 17 |
+| `recall.semantic_graph._store` | 1 | 18 |
 | `recall.semantic_lint` | 8 | 178 |
 | `recall.served_gap` | 0 | 0 |
 | `recall.setup` | 15 | 231 |

@@ -6,9 +6,10 @@ the graph object may additionally carry an authored ``authority`` tier and exact
 ``depends_on`` references. An audit record, ``recall_record``, is one more one-line JSON object,
 returned as written (see `recall.records`), and RECORD_LABEL_KEYS (``name``, ``description``)
 are kept only beside one. FACET_KEYS (``type``) is kept as a retrieval facet when it is 1 to 64
-characters. Unknown keys are ignored and the returned body always excludes the block. Dates are ISO
-``YYYY-MM-DD``, interpreted in UTC: ``valid_from`` starts at 00:00:00 (inclusive),
-``valid_until`` ends at 23:59:59.999999 (inclusive end of day). ``recall_graph`` must be a
+characters. Unknown keys are ignored and the returned body always excludes the block. A validity
+date is ISO ``YYYY-MM-DD``, interpreted in UTC: ``valid_from`` starts at 00:00:00 (inclusive),
+``valid_until`` ends at 23:59:59.999999 (inclusive end of day). It may instead be a date-time with
+its offset, which is that instant, inclusive (`parse_bound`). ``recall_graph`` must be a
 single line of JSON so this deliberately small parser does not pretend to be a YAML parser.
 
 ``---`` is also markdown's thematic break, so an opening fence is not on its own enough to
@@ -846,12 +847,31 @@ def set_frontmatter_scalar(raw: bytes, key: str, value: str | None) -> bytes | N
     return bom + b"".join(out)
 
 
-def _parse_date(value: str, key: str) -> datetime:
+def parse_bound(value: object, key: str, *, end_of_day: bool = False) -> datetime:
+    """One validity value as a tz-aware UTC instant: the only reader of a validity date.
+
+    A bare ``YYYY-MM-DD`` is a UTC calendar day, as Validity Frontmatter 1.0 defines it: midnight,
+    or with `end_of_day` (a ``valid_until``) its last microsecond. A date-time must carry its
+    offset (``Z``, ``+01:00``, ``+0100``) and means exactly that instant, so a writer holding an
+    instant, such as an issue's creation time, never has to pick a calendar day in some zone. A
+    date-time without an offset is refused: reading it in UTC would guess the author's zone.
+    """
+    text = str(value)
     try:
-        d = datetime.strptime(value, "%Y-%m-%d")
+        day = datetime.strptime(text, "%Y-%m-%d")
+    except ValueError:
+        pass
+    else:
+        return datetime.combine(day.date(), time.max if end_of_day else time.min, timezone.utc)
+    try:
+        instant = datetime.fromisoformat(text)
     except ValueError as exc:
-        raise ValueError(f"bad {key} date {value!r} (expected YYYY-MM-DD)") from exc
-    return d.replace(tzinfo=timezone.utc)
+        raise ValueError(
+            f"bad {key} date {value!r} (expected YYYY-MM-DD, or a date-time with its offset)"
+        ) from exc
+    if instant.tzinfo is None:
+        raise ValueError(f"bad {key} date {value!r} (a date-time needs its offset, such as Z or +01:00)")
+    return instant.astimezone(timezone.utc)
 
 
 def validity_bounds(meta: dict) -> tuple[datetime | None, datetime | None]:
@@ -865,9 +885,9 @@ def validity_bounds(meta: dict) -> tuple[datetime | None, datetime | None]:
     """
     start = end = None
     if v := meta.get("valid_from"):
-        start = _parse_date(str(v), "valid_from")
+        start = parse_bound(v, "valid_from")
     if v := meta.get("valid_until"):
-        end = datetime.combine(_parse_date(str(v), "valid_until").date(), time.max, timezone.utc)
+        end = parse_bound(v, "valid_until", end_of_day=True)
     if start is not None and end is not None and start > end:
         raise ValueError(
             f"empty validity window: valid_until {meta.get('valid_until')!s} is before "

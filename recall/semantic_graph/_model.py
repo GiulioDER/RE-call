@@ -13,6 +13,7 @@ from datetime import UTC, datetime
 from typing import Any, Literal, Protocol, get_args
 
 from recall._frozen import freeze_value as _freeze
+from recall.frontmatter import parse_bound
 from recall.lineage import canonical_sha256
 
 #: Bumped whenever `build_semantic_graph` writes different output for the same chunks. The
@@ -431,35 +432,12 @@ def _graph_identity(
     )
 
 
-_BARE_DATE = re.compile(r"\d{4}-\d{1,2}-\d{1,2}")
-
-
 def _parse_temporal_value(value: Any, field_name: str, *, end_of_day: bool = False) -> datetime | None:
+    """A relation's or chunk's time value by the front matter's own reader, so a relation, the
+    graph expansion and the trust gate agree on every value; empty is no bound."""
     if value is None or value == "":
         return None
-    # Only a bare date runs to the end of its day: an explicit instant that happens to fall at
-    # midnight UTC means that instant, as `recall_mcp.graph_expansion.temporal_bounds` reads it.
-    bare_date = not isinstance(value, datetime) and bool(_BARE_DATE.fullmatch(str(value).strip()))
-    if isinstance(value, datetime):
-        parsed = value
-    else:
-        text = str(value).strip()
-        try:
-            parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
-        except ValueError:
-            try:
-                parsed = datetime.strptime(text, "%Y-%m-%d")
-            except ValueError as exc:
-                raise ValueError(f"bad {field_name} date {value!r}") from exc
-            # The caller's `end_of_day` decides, as on the ISO path: only `valid_until` runs to
-            # the end of its day, so an unpadded `valid_from` still starts at midnight.
-    if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=UTC)
-    else:
-        parsed = parsed.astimezone(UTC)
-    if end_of_day and bare_date:
-        parsed = parsed.replace(hour=23, minute=59, second=59, microsecond=999999)
-    return parsed
+    return parse_bound(value, field_name, end_of_day=end_of_day)
 
 
 def _relation_temporal_fields(
