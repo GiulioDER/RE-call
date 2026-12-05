@@ -721,7 +721,7 @@ def test_validity_stamp_reads_the_entire_timestamp(hook_env, monkeypatch):
     path = write_memo(
         hook_env / "store",
         "complete-timestamp",
-        "name: n\ndescription: d\nvalid_from: 2026-12-05t00:30:00+01:00",
+        "name: n\ndescription: d\nvalid_from: 2026-12-05T00:30:00+01:00",
         "Body.",
     )
     assert prompt_time.provenance(path) == "[valid from 2026-12-04]"

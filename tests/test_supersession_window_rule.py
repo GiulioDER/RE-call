@@ -281,8 +281,8 @@ MIXED_WINDOW_CASES = [
     pytest.param("valid_until", None, True, id="missing-until"),
     pytest.param("valid_from", "2028-01-01", True, id="disagreeing-from"),
     pytest.param("valid_until", "2025-12-31", True, id="disagreeing-until"),
-    pytest.param("valid_from", "2027-1-1", False, id="equivalent-from"),
-    pytest.param("valid_until", "2025-1-1", False, id="equivalent-until"),
+    pytest.param("valid_from", "2027-01-01T00:00:00Z", False, id="equivalent-from"),
+    pytest.param("valid_until", "2025-01-01T23:59:59.999999Z", False, id="equivalent-until"),
 ]
 
 

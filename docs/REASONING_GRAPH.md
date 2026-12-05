@@ -126,7 +126,8 @@ of exact aliases form:
 A relation may carry `effective_at`, `valid_from` and `valid_until` as ISO 8601 dates or
 instants, read by the same function as a document's front matter (`recall.frontmatter.parse_bound`).
 An instant must carry its offset (`Z` or `+01:00`); one without is refused, because reading it as
-UTC would guess its zone. A bare date in `valid_from` or `effective_at` starts at midnight UTC; a
+UTC would guess its zone. Both forms are spelled as Validity Frontmatter 1.1 section 5.4 states
+(`2026-12-05T00:30:00+01:00`, seconds required), and any other spelling is refused. A bare date in `valid_from` or `effective_at` starts at midnight UTC; a
 bare date in `valid_until` runs to the end of that day, so it is inclusive, while an explicit
 instant means that instant. A `supersedes` edge takes
 `effective_at` from `effective_at`, else `effective_date`, else `valid_from`. A malformed date, or

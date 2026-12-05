@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import json
 import re
-from datetime import datetime, time, timezone
+from datetime import datetime, time, timedelta, timezone
 from collections.abc import Mapping, Sequence
 from typing import Any, Literal, get_args
 
@@ -850,37 +850,44 @@ def set_frontmatter_scalar(raw: bytes, key: str, value: str | None) -> bytes | N
 def parse_bound(value: object, key: str, *, end_of_day: bool = False) -> datetime:
     """One validity value as a tz-aware UTC instant: the only reader of a validity date.
 
-    A bare ``YYYY-MM-DD`` is a UTC calendar day, as Validity Frontmatter 1.0 defines it: midnight,
-    or with `end_of_day` (a ``valid_until``) its last microsecond. A date-time must carry its
-    offset (``Z``, ``+01:00``, ``+0100``) and means exactly that instant, so a writer holding an
-    instant, such as an issue's creation time, never has to pick a calendar day in some zone. A
-    date-time without an offset is refused: reading it in UTC would guess the author's zone.
+    Validity Frontmatter 1.1 section 5.4 allows two spellings and refuses every other. A
+    ``YYYY-MM-DD`` is a UTC calendar day: midnight, or with `end_of_day` (an upper bound such as
+    ``valid_until``) its last microsecond. A date-time is ``YYYY-MM-DDThh:mm:ss``, an optional
+    fraction after a full stop, and ``Z`` or ``+hh:mm``; it means exactly that instant, so a writer
+    holding an instant, such as an issue's creation time, never has to pick a calendar day in some
+    zone. A date-time without an offset is refused, since reading it in UTC would guess the
+    author's zone; so is any other spelling, so that every reader accepts the same set.
     """
     text = str(value)
     if has_line_break(text):
         raise ValueError(f"bad {key} date {value!r} (expected a single line)")
     text = text.strip()
-    try:
-        day = datetime.strptime(text, "%Y-%m-%d")
-    except ValueError:
-        pass
-    else:
+    if re.fullmatch(r"\d{4}-\d{2}-\d{2}", text):
+        try:
+            day = datetime.strptime(text, "%Y-%m-%d")
+        except ValueError as exc:
+            raise ValueError(f"bad {key} date {value!r} (not a calendar date)") from exc
         return datetime.combine(day.date(), time.max if end_of_day else time.min, timezone.utc)
-    try:
-        instant = datetime.fromisoformat(text)
-    except ValueError as exc:
+    instant = re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.(\d+))?(?:Z|[+-]\d{2}:\d{2})", text)
+    if instant is None:
         raise ValueError(
-            f"bad {key} date {value!r} (expected YYYY-MM-DD, or a date-time with its offset)"
-        ) from exc
-    if instant.tzinfo is None:
-        raise ValueError(f"bad {key} date {value!r} (a date-time needs its offset, such as Z or +01:00)")
+            f"bad {key} date {value!r} (expected YYYY-MM-DD, or a date-time with seconds and its "
+            "offset, such as 2026-12-05T00:30:00+01:00)"
+        )
     offset = re.search(r"[+-][0-9]{2}:?([0-9]{2})(?::?([0-9]{2}))?(?:[.,][0-9]+)?\Z", text)
     if offset and any(int(part) >= 60 for part in offset.groups() if part is not None):
         raise ValueError(f"bad {key} date {value!r} (offset minutes and seconds must be less than 60)")
     try:
-        return instant.astimezone(timezone.utc)
+        bound = datetime.fromisoformat(text).astimezone(timezone.utc)
+        if not end_of_day and (instant.group(1) or "")[6:].strip("0"):
+            # 1.1 section 5.4: a fraction finer than a microsecond rounds so the window never
+            # widens, a lower bound up (`fromisoformat` truncates, which is right for an upper one).
+            bound += timedelta(microseconds=1)
+    except ValueError as exc:
+        raise ValueError(f"bad {key} date {value!r} (not a real date and time)") from exc
     except OverflowError as exc:
         raise ValueError(f"bad {key} date {value!r} (outside the supported UTC range)") from exc
+    return bound
 
 
 def validity_bounds(meta: dict) -> tuple[datetime | None, datetime | None]:
