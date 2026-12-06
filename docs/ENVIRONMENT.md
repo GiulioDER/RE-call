@@ -582,7 +582,11 @@ RECALL_MULTIMODAL_OBJECT_ROOT=
 # THE QUERY AND THOSE IMAGES, fitted to 768 px, TO OPENROUTER, a third party: enable it only for
 # users who have opted in. Text hits and other tenants are never sent. Any failed call keeps the
 # incoming order. Needs OPENROUTER_API_KEY and the object root; a server refuses to start when the
-# re-rank is on without them.
+# re-rank is on without them. Measured on 2026-12-06 over 587 image questions with
+# openai/gpt-6-luna: Recall@10 0.7734 to 0.8041, Recall@1 0.4259 to 0.5520, a median of 4.7 s
+# and a 95th percentile of 18.5 s per search, about USD 0.0009 per search. Three orders cost three
+# times as much and were no more stable or accurate (source: recall-lab
+# research/preregistrations/2026-12-06-m5f-vision-rerank-build.md, result commit 21e584c9).
 # RECALL_VISION_RERANK=
 # RECALL_VISION_RERANK_ORDERS=1                 # or 3: three seeded shuffles merged by rank,
 #                                               # three paid calls per search
