@@ -348,13 +348,23 @@ assert started.wait(2)
 assert response.hits[0].image is None
 print("caption returned", flush=True)
 """
-    try:
-        result = subprocess.run([sys.executable, "-c", program, str(tmp_path)], capture_output=True, timeout=10)
-    except subprocess.TimeoutExpired as exc:
-        assert (exc.stdout or b"").splitlines() == [b"caption returned"]
-        raise AssertionError("the probe kept the process alive after search returned") from exc
-    assert result.returncode == 0, result.stderr
-    assert result.stdout.splitlines() == [b"caption returned"]
+    stderr_path = tmp_path / "stderr.txt"
+    with stderr_path.open("wb") as stderr:
+        child = subprocess.Popen(
+            [sys.executable, "-c", program, str(tmp_path)], stdout=subprocess.PIPE, stderr=stderr
+        )
+        assert child.stdout is not None
+        with child.stdout:
+            returned = child.stdout.readline()
+            try:
+                child.wait(timeout=10)
+            except subprocess.TimeoutExpired as exc:
+                child.kill()
+                child.wait()
+                raise AssertionError("the probe kept the process alive after search returned") from exc
+            rest = child.stdout.read()
+    assert child.returncode == 0, stderr_path.read_text(errors="replace")
+    assert (returned + rest).splitlines() == [b"caption returned"]
 
 
 def test_image_delivery_defers_local_path_resolution_to_confinement(tmp_path, monkeypatch) -> None:
