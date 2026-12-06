@@ -4836,6 +4836,113 @@ tests = ["tests/test_generation_rescue_release.py::test_recalibration_detaches_t
 recorded = "2026-12-02"
 
 [[proof]]
+id = "retrieval-plan-accepts-leg-limit-mismatch"
+label = "a plan carries legs whose limits differ from its declared limits"
+target = "recall/retrieval_plan.py"
+symbol = "RetrievalPlan.__post_init__"
+find = "        if legs[0].limit != self.primary_limit or (len(legs) == 2 and legs[1].limit != self.rescue_limit):\n            raise RetrievalPlanError(\"selected retrieval leg limit differs from the plan's declared limit\")\n"
+replace = ""
+tests = [
+    "tests/test_retrieval_plan.py::test_plan_rejects_a_leg_limit_that_differs_from_its_declared_limit",
+]
+expect = "did-not-raise"
+recorded = "2026-12-06"
+
+[[proof]]
+id = "retrieval-plan-config-accepts-empty-filter-list"
+label = "an empty filter list is read as no filter"
+target = "recall/retrieval_plan.py"
+symbol = "_string_set"
+find = "        return frozenset()\n    if not isinstance(value, list) or not value or not all("
+replace = "        return frozenset()\n    if not isinstance(value, list) or not all("
+tests = [
+    "tests/test_retrieval_plan.py::test_empty_filter_list_fails_at_startup",
+]
+expect = "did-not-raise"
+recorded = "2026-12-06"
+
+[[proof]]
+id = "retrieval-plan-config-accepts-primary-outside-allowed"
+label = "a configured route whose primary tenant is not allowed passes startup"
+target = "recall/retrieval_plan.py"
+symbol = "_parse_spec"
+find = "    if primary not in allowed:\n        raise RetrievalPlanConfigurationError(\n            f\"routes[{index}].primary_tenant must be in allowed_tenants\"\n        )\n"
+replace = ""
+tests = [
+    "tests/test_retrieval_plan.py::test_contradictory_route_fails_at_startup[primary_outside_allowed]",
+]
+expect = "did-not-raise"
+recorded = "2026-12-06"
+
+[[proof]]
+id = "retrieval-plan-config-accepts-rescue-equal-primary"
+label = "a configured route whose rescue tenant is its primary passes startup"
+target = "recall/retrieval_plan.py"
+symbol = "_parse_spec"
+find = "        if rescue == primary:\n            raise RetrievalPlanConfigurationError(\n                f\"routes[{index}].rescue_tenant must differ from primary_tenant\"\n            )\n"
+replace = ""
+tests = [
+    "tests/test_retrieval_plan.py::test_contradictory_route_fails_at_startup[rescue_equals_primary]",
+]
+expect = "did-not-raise"
+recorded = "2026-12-06"
+
+[[proof]]
+id = "retrieval-plan-config-accepts-reserved-route-id"
+label = "a configured route may take a reserved route id"
+target = "recall/retrieval_plan.py"
+symbol = "_parse_spec"
+find = "    if route_id in (DEFAULT_RETRIEVAL_ROUTE_ID, DATA_GATED_ROUTE_ID):\n        raise RetrievalPlanConfigurationError(f\"routes[{index}].id {route_id!r} is reserved\")\n"
+replace = ""
+tests = [
+    "tests/test_retrieval_plan.py::test_configured_route_cannot_take_a_reserved_id[single-tenant-compat-v1]",
+    "tests/test_retrieval_plan.py::test_configured_route_cannot_take_a_reserved_id[data-gated-tenant-v1]",
+]
+expect = "did-not-raise"
+recorded = "2026-12-06"
+
+[[proof]]
+id = "retrieval-plan-config-identifier-error-is-base-class"
+label = "a malformed configured identifier raises the base error, not the configuration error"
+target = "recall/retrieval_plan.py"
+symbol = "_required_identifier"
+find = "    if not isinstance(value, str) or not _IDENTIFIER.fullmatch(value):\n        raise RetrievalPlanConfigurationError(f\"{field_name} must be a bounded identifier\")\n    return value"
+replace = "    if not isinstance(value, str):\n        raise RetrievalPlanConfigurationError(f\"{field_name} must be a bounded identifier\")\n    _validate_identifier(value, field_name)\n    return value"
+tests = [
+    "tests/test_retrieval_plan.py::test_malformed_config_identifier_is_a_configuration_error[route_id]",
+    "tests/test_retrieval_plan.py::test_malformed_config_identifier_is_a_configuration_error[primary_tenant]",
+    "tests/test_retrieval_plan.py::test_malformed_config_identifier_is_a_configuration_error[allowed_tenant]",
+    "tests/test_retrieval_plan.py::test_malformed_config_identifier_is_a_configuration_error[rescue_tenant]",
+]
+recorded = "2026-12-06"
+
+[[proof]]
+id = "retrieval-plan-config-ignores-unknown-route-key"
+label = "a misspelled route key is ignored, dropping its filter"
+target = "recall/retrieval_plan.py"
+symbol = "_parse_spec"
+find = "    unknown = sorted(set(payload) - _ROUTE_KEYS)\n    if unknown:\n        raise RetrievalPlanConfigurationError(f\"routes[{index}] has unknown key(s): {unknown}\")\n"
+replace = ""
+tests = [
+    "tests/test_retrieval_plan.py::test_misspelled_route_filter_key_fails_at_startup",
+]
+expect = "did-not-raise"
+recorded = "2026-12-06"
+
+[[proof]]
+id = "retrieval-plan-config-ignores-unknown-top-level-key"
+label = "a misspelled top-level config key is ignored"
+target = "recall/retrieval_plan.py"
+symbol = "_parse_config"
+find = "    unknown = sorted(set(payload) - _CONFIG_KEYS)\n    if unknown:\n        raise RetrievalPlanConfigurationError(f\"retrieval plan config has unknown key(s): {unknown}\")\n"
+replace = ""
+tests = [
+    "tests/test_retrieval_plan.py::test_misspelled_top_level_key_fails_at_startup",
+]
+expect = "did-not-raise"
+recorded = "2026-12-06"
+
+[[proof]]
 id = "retriever-fused-rank-cut-unrecorded"
 label = "fused search forgets the ids it ranked below k"
 target = "recall/retriever.py"
