@@ -7118,7 +7118,10 @@ target = "recall/vision_rerank.py"
 symbol = "validated_ranking"
 find = "        opener, newline, content = body.partition(\"\\n\")\n        body, closing_newline, closer = content.rpartition(\"\\n\")\n        if not newline or not closing_newline or \"`\" in opener[3:] or closer.strip() != \"```\":\n            return None\n"
 replace = "        parts = body.split(\"\\n\", 1)\n        body = parts[1].rsplit(\"```\", 1)[0] if len(parts) == 2 else \"\"\n"
-tests = ["tests/test_vision_rerank.py::test_ranking_requires_a_complete_fenced_reply"]
+tests = [
+    "tests/test_vision_rerank.py::test_ranking_requires_a_complete_fenced_reply[unfinished-fence]",
+    "tests/test_vision_rerank.py::test_ranking_requires_a_complete_fenced_reply[trailing-text]",
+]
 recorded = "2026-12-06"
 
 [[proof]]
@@ -7143,6 +7146,7 @@ replace = "        self._root = Path(self.object_root)\n"
 tests = [
     "tests/test_vision_rerank.py::test_nonlocal_root_is_rejected_at_startup",
 ]
+expect = "did-not-raise"
 recorded = "2026-12-06"
 
 [[proof]]
@@ -7345,6 +7349,7 @@ replace = "        configure_call_rate(_RATE_GATE, env.get(RATE_VARIABLE, \"\"),
 tests = [
     "tests/test_vision_rerank.py::test_vision_rate_setting_cannot_reset_process_history",
 ]
+expect = "did-not-raise"
 recorded = "2026-12-06"
 
 [[proof]]

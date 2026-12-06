@@ -326,8 +326,8 @@ def test_decoder_refusal_keeps_the_incoming_order(root: Path, monkeypatch: pytes
     monkeypatch.setattr(Image, "open", refused)
     try:
         assert reranker.rerank("q", hits) == hits
-    except Image.DecompressionBombError:
-        pytest.fail("The decoder refusal escaped the optional ranker")
+    except Image.DecompressionBombError as exc:
+        raise AssertionError("The decoder refusal escaped the optional ranker") from exc
     assert fake.bodies == []
 
 
@@ -350,8 +350,8 @@ def test_failed_provider_response_keeps_the_incoming_order(
     reranker = VisionReranker(model="m", transport=vision.openrouter_transport("k"), object_root=root.as_uri())
     try:
         assert reranker.rerank("q", hits) == hits
-    except (AttributeError, IncompleteRead):
-        pytest.fail("The provider failure escaped the optional ranker")
+    except (AttributeError, IncompleteRead) as exc:
+        raise AssertionError("The provider failure escaped the optional ranker") from exc
 
 
 def test_provider_response_read_has_a_byte_limit(monkeypatch: pytest.MonkeyPatch) -> None:
