@@ -171,7 +171,7 @@ The opt in choices attach to different points in the system:
 |---|---|---|
 | Hosted embedder | Build and query | Remote model calls for embeddings. Query and corpus text may leave the environment. |
 | Learned sparse retrieval, SPLADE | Hybrid retrieval | A learned term weighted retrieval leg in addition to dense vectors and Postgres full text. |
-| Reranker | After candidate fusion | Reorders the fused candidates with a cross encoder. |
+| Reranker | After candidate fusion | Reorders the fused candidates with a cross encoder; on the image tenant, with `RECALL_VISION_RERANK`, through a hosted vision model. |
 | Evidence Graph version one | Explicit reasoning retrieval | Adds bounded, generation-bound structural neighbors to reasoning retrieval. See `graph_expansion` above for controls; graph candidates pass through trust before a cited answer can use them. |
 | Structured fact application | Evidence cards | Lets a reviewed fact pass through the provenance controller into the append only ledger. |
 

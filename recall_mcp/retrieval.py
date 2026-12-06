@@ -46,6 +46,7 @@ from recall.multimodal import (
 )
 from recall.related import RelatedEvidenceResult, trusted_related
 from recall.rerank import COREB_CODE_RERANKER_MODEL
+from recall.vision_rerank import vision_reranker_for
 from recall.store import PgVectorStore
 from recall.timing import TimedEmbedder
 from recall.answerability import (
@@ -413,7 +414,9 @@ def _retrieve_trusted(
 
                 effective_pre_trust_transform = capture_query_vector
             with _searched_generation(store) as generation:
-                reranker = reranker_builder(profile, env=values)
+                reranker = vision_reranker_for(
+                    getattr(store, "tenant", None), values, reranker_builder(profile, env=values)
+                )
 
                 def retrieve(scoped_source: str | None) -> TrustedResult:
                     return search_fn(
