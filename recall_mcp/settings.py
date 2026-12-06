@@ -139,7 +139,7 @@ ENVIRONMENT_SCHEMA: tuple[EnvironmentSpec, ...] = (
     EnvironmentSpec("RECALL_MULTIMODAL_TENANT", "Multimodal", "fixed multimodal tenant", "re-call-multimodal"),
     EnvironmentSpec("RECALL_MULTIMODAL_EMBED_PROFILE", "Multimodal", "fixed multimodal embedding profile", "voyage-multimodal-3.5-v2"),
     EnvironmentSpec("RECALL_MULTIMODAL_OBJECT_ROOT", "Multimodal", "controlled original media object root"),
-    EnvironmentSpec("RECALL_VISION_RERANK", "Multimodal", "OpenRouter vision model that reorders image hits; sends the query and images to OpenRouter; needs OPENROUTER_API_KEY"),
+    EnvironmentSpec("RECALL_VISION_RERANK", "Multimodal", "OpenRouter vision model that reorders trusted image hits. Sends query text and eligible candidate images to OpenRouter. Requires OPENROUTER_API_KEY and RECALL_MULTIMODAL_OBJECT_ROOT set to a local file:// URI."),
     EnvironmentSpec("RECALL_VISION_RERANK_ORDERS", "Multimodal", "candidate orders per vision re-rank, 1 or 3", "1"),
     EnvironmentSpec("RECALL_VISION_RERANK_MAX_CALLS_PER_MIN", "Multimodal", "vision re-rank call budget", f"{DEFAULT_VISION_RERANK_CALLS_PER_MIN:g}"),
     EnvironmentSpec("RECALL_TRANSPORT", "MCP", "stdio, sse, or streamable-http", "stdio"),
