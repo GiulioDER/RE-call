@@ -277,7 +277,7 @@ def _control(
             "succeeded": 0, "failed": 0, "last_reported": None,
         })
 
-    summary = {"searches": 0, "answered": 0, "abstained": 0, "refused": 0,
+    summary = {"searches": 0, "answered": 0, "abstained": 0, "refused": 0, "out_of_scope": 0,
                "reports": 0, "helped": 0, "no_difference": 0, "misled": 0, "succeeded": 0, "failed": 0}
     with connect(dsn) as c:
         c.execute("BEGIN")
@@ -288,7 +288,7 @@ def _control(
             if include_summary:
                 summary["searches"] += 1
                 outcome = _search_outcome(payload, event_type)
-                if outcome in ("answered", "abstained", "refused"):
+                if outcome in ("answered", "abstained", "refused", "out_of_scope"):
                     summary[outcome] += 1
             if not retrievals or event_type != "search_decision":
                 continue

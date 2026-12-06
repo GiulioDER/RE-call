@@ -13,6 +13,7 @@ import pytest
 
 from recall import eval_clock
 from recall.cli_commands import EXIT_ABSTAINED, EXIT_OUT_OF_SCOPE
+from recall.cli_commands._shared import _print_result
 from recall.cli_commands.index_search import _exit_for
 from recall.decision_ledger import DecisionLedger
 from recall.evidence import build_evidence_bundle
@@ -140,6 +141,15 @@ def test_a_temporal_question_with_an_image_is_searched() -> None:
     embedder = TimedEmbedder(_Embedder(asks_with_image=True))
     with pytest.raises(_Reached):
         trusted_search(_Store(MULTIMODAL_TENANT), embedder, "When did I take this photo?")
+
+
+def test_an_out_of_scope_search_prints_its_own_label(capsys: pytest.CaptureFixture[str]) -> None:
+    """Red proof: red_proofs.toml#cli-out-of-scope-label."""
+    result = out_of_scope_result("When did I take this photo?", MULTIMODAL_TENANT)
+
+    _print_result(result)
+
+    assert capsys.readouterr().out.startswith("[OUT OF SCOPE]")
 
 
 def test_an_out_of_scope_search_exits_with_its_own_status() -> None:

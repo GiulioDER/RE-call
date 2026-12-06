@@ -223,7 +223,9 @@ def _refuse_removed_entailment() -> None:
 
 def _print_result(result: TrustedResult) -> None:
     flags = []
-    if result.abstained:
+    if result.decision_state == "out_of_scope":
+        flags.append("OUT OF SCOPE")
+    elif result.abstained:
         flags.append("ABSTAIN")
     if result.gap_warning:
         flags.append("GAP")

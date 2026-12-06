@@ -130,7 +130,7 @@ first", and a few others), before anything is embedded:
 - A search of the image tenant itself returns no hits, `abstained: true` and
   `decision_state: out_of_scope`, with `calibration_status: not_consulted`. It is not an empty
   memory and not a trust refusal: the tenant was not searched, and no score or threshold was read.
-  `recall search` exits with status 6 for it.
+  The standard CLI listing displays `OUT OF SCOPE`, and `recall search` exits with status 6.
 - A search that sends an image is never set aside, whatever its words ask. That path is untested:
   the image tenant's calibration was measured on text questions with temporal ones set aside, so
   it says nothing about how the gate scores a temporal question asked with an image.

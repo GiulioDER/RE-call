@@ -1528,13 +1528,14 @@ class DashboardApp:
         answered = sum(1 for r in rows if r["outcome"] == "answered")
         abstained = sum(1 for r in rows if r["outcome"] == "abstained")
         refused = sum(1 for r in rows if r["outcome"] == "refused")
+        out_of_scope = sum(1 for r in rows if r["outcome"] == "out_of_scope")
         hits = [len(r["hits"]) for r in rows]
         superseded = sum(1 for r in rows if any(h["verdict"] == "superseded" for h in r["hits"]))
         tiles = "".join(
             f"<div class='card tile'><span class='eyebrow'>{_e(label)}</span><b>{_e(value)}</b><span class='muted'>{_e(note)}</span></div>"
             for label, value, note in (
                 ("searches", len(rows), "most recent 200"),
-                ("answered", answered, f"{abstained} abstained · {refused} refused"),
+                ("answered", answered, f"{abstained} abstained · {refused} refused · {out_of_scope} out of scope"),
                 ("hits per search", f"{(sum(hits) / len(hits)):.1f}" if hits else "0", "returned to the agent"),
                 ("caught a superseded memo", superseded, "a stale version was flagged, not served as current"),
             )

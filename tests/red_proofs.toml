@@ -1145,6 +1145,16 @@ tests = ["tests/test_red_proof_cli.py::test_json_file_keeps_the_text_report_and_
 recorded = "2026-11-29"
 
 [[proof]]
+id = "cli-out-of-scope-label"
+label = "the human search listing labels a scope skip as an abstention"
+target = "recall/cli_commands/_shared.py"
+symbol = "_print_result"
+find = "if result.decision_state == \"out_of_scope\":"
+replace = "if False and result.decision_state == \"out_of_scope\":"
+tests = ["tests/test_temporal_scope.py::test_an_out_of_scope_search_prints_its_own_label"]
+recorded = "2026-12-06"
+
+[[proof]]
 id = "cli-preview-discloses-unverified-fallback-name"
 label = "a preview denial exposes a stored name absent from the policy labels"
 target = "recall_mcp/lifecycle.py"
@@ -1624,6 +1634,16 @@ tests = ["tests/test_dashboard_server.py::test_dashboard_renders_the_snapshot_it
 recorded = "2026-12-04"
 
 [[proof]]
+id = "dashboard-retrieval-counts-scope"
+label = "the retrieval page omits the out of scope count"
+target = "recall/dashboard/server.py"
+symbol = "DashboardApp._retrieval_page"
+find = " · {out_of_scope} out of scope"
+replace = ""
+tests = ["tests/test_dashboard_refusal_outcomes.py::test_retrieval_keeps_answer_abstention_and_refusal_distinct"]
+recorded = "2026-12-06"
+
+[[proof]]
 id = "dashboard-timed-state-cached"
 label = "an assembled Lite dashboard is reused across a same-day validity transition"
 target = "recall/dashboard/lite_db.py"
@@ -1642,6 +1662,16 @@ find = "        return datetime.now(UTC)"
 replace = "        return datetime.now(UTC).replace(hour=12, minute=0, second=0, microsecond=0)"
 tests = ["tests/test_validity_instants.py::test_lite_dashboard_updates_around_an_instant_on_the_same_day"]
 recorded = "2026-12-05"
+
+[[proof]]
+id = "decision-ledger-out-of-scope-outcome"
+label = "scope skips are counted as ordinary abstentions"
+target = "recall/decision_ledger.py"
+symbol = "decision_payload"
+find = "if result.decision_state == \"out_of_scope\":"
+replace = "if False and result.decision_state == \"out_of_scope\":"
+tests = ["tests/test_dashboard_outcome_counts.py::test_lite_counts_canonical_outcomes", "tests/test_dashboard_outcome_counts.py::test_postgres_counts_canonical_outcomes"]
+recorded = "2026-12-06"
 
 [[proof]]
 id = "delivery-caption-misuses-exclusion"
@@ -5984,8 +6014,8 @@ id = "temporal-question-joins-image-tenant"
 label = "a temporal question asked without an image joins the image tenant"
 target = "recall_mcp/server_search.py"
 symbol = "_retrieval_plan_for"
-find = "and (image_attached or not is_temporal_question(query))"
-replace = "and (image_attached or True)"
+find = "and not is_out_of_scope(MULTIMODAL_TENANT, query, asks_with_image=image_attached)"
+replace = "and True"
 tests = [
     "tests/test_image_tenant_routing.py::test_a_temporal_question_does_not_join_the_image_tenant",
 ]
@@ -5996,8 +6026,8 @@ id = "temporal-question-with-image-skips-image-tenant"
 label = "a temporal question asked with an image is kept from the image tenant"
 target = "recall_mcp/server_search.py"
 symbol = "_retrieval_plan_for"
-find = "and (image_attached or not is_temporal_question(query))"
-replace = "and (not is_temporal_question(query))"
+find = "and not is_out_of_scope(MULTIMODAL_TENANT, query, asks_with_image=image_attached)"
+replace = "and not is_out_of_scope(MULTIMODAL_TENANT, query, asks_with_image=False)"
 tests = [
     "tests/test_image_tenant_routing.py::test_a_temporal_question_with_an_image_still_joins_the_image_tenant",
 ]
@@ -6033,6 +6063,7 @@ symbol = "_trusted_search"
 find = "if k < 1:"
 replace = "if False and k < 1:"
 tests = ["tests/test_temporal_scope.py::test_out_of_scope_still_requires_positive_k"]
+expect = "did-not-raise"
 recorded = "2026-12-06"
 
 [[proof]]

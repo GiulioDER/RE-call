@@ -17,10 +17,11 @@ SIGNED = {"Host": "127.0.0.1:8765", "Authorization": "Bearer tok"}
 
 
 def test_retrieval_keeps_answer_abstention_and_refusal_distinct(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Red proof: red_proofs.toml#dashboard-retrieval-counts-scope."""
     fake = FakeCorpus()
     fake.install(monkeypatch)
     rows = []
-    for outcome in ("answered", "abstained", "refused"):
+    for outcome in ("answered", "abstained", "refused", "out_of_scope"):
         payload = {"query": outcome + " query", "outcome": outcome, "hits": []}
         if outcome != "refused":
             payload["abstained"] = outcome == "abstained"
@@ -31,6 +32,7 @@ def test_retrieval_keeps_answer_abstention_and_refusal_distinct(tmp_path: Path, 
     listing = app.handle("GET", "/retrieval", SIGNED).body.decode()
     assert "<span class='eyebrow'>answered</span><b>1</b>" in listing, "NUM-002: a refusal counted as an answer"
     assert ">refused</span>" in listing
-    for outcome in ("answered", "abstained", "refused"):
+    assert "1 out of scope" in listing
+    for outcome in ("answered", "abstained", "refused", "out_of_scope"):
         detail = app.handle("GET", "/retrieval/event?id=" + outcome, SIGNED).body.decode()
         assert "<dt>outcome</dt><dd>" + outcome in detail

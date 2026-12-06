@@ -252,11 +252,15 @@ def decision_payload(
     """
     staleness = result.staleness
     diagnostics = result.diagnostics
+    outcome = "abstained" if result.abstained else "answered"
+    if result.decision_state == "out_of_scope":
+        outcome = "out_of_scope"
     payload: dict[str, Any] = {
         "record_version": RECORD_VERSION,
         **_bounded_query(result.query),
         "k": k,
-        "outcome": "abstained" if result.abstained else "answered",
+        "outcome": outcome,
+        "decision_state": result.decision_state,
         "abstained": result.abstained,
         "reason": result.reason,
         "trust_state": result.trust_state,
@@ -467,7 +471,6 @@ class DecisionLedger:
         if result is None:
             payload["trust_state"] = "refused"
         else:
-            payload["decision_state"] = result.decision_state
             payload["unknown_term_gate_fired"] = bool(result.diagnostics.unknown_terms)
         return payload
 

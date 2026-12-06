@@ -23,13 +23,13 @@ from mcp.types import ToolAnnotations
 from recall.embeddings import Embedder
 from recall.observability import METRICS
 from recall.images import IMAGE_RECORD_TYPE, image_query
-from recall.multimodal import MultimodalError, MultimodalQuery
+from recall.multimodal import MULTIMODAL_TENANT, MultimodalError, MultimodalQuery
 from recall.retrieval_plan import RetrievalPlan, RetrievalPlanError, RetrievalPlanResolver
 from recall.federation import FederationConfig
 from recall.scope import coerce_scope
 from recall.security_policy import AccessContext, SourceSecurityPolicy
 from recall.store import PgVectorStore
-from recall.temporal_scope import is_temporal_question
+from recall.temporal_scope import is_out_of_scope
 from recall.trust_policy import TrustRefusal
 from recall_mcp.access_log import caller_identity, record_access
 from recall_mcp.auth import SCOPE_FEDERATE, SCOPE_READ
@@ -220,7 +220,7 @@ def _retrieval_plan_for(
             # treats a leg without a certified result as a failed leg.
             if (
                 effective.mode != "off" and len(plan.selected_legs) < effective.max_legs
-                and (image_attached or not is_temporal_question(query))
+                and not is_out_of_scope(MULTIMODAL_TENANT, query, asks_with_image=image_attached)
             ):
                 plan = _with_image_tenant(
                     plan, state, registry, token, modality, source=source, access_context=access_context,
