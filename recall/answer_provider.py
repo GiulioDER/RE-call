@@ -66,13 +66,14 @@ class CallRateGate:
         self._error = error
         self._lock = threading.Lock()
         self._rate: float | None = None
+        self._configured = False
         self._ceiling = 0.0
         self._calls = 0
         self._window = 0.0
         self._admitted: deque[float] = deque()
         self._latest = 0.0
 
-    def configure(self, calls_per_min: float | None) -> None:
+    def configure(self, calls_per_min: float | None, *, fixed: bool = False) -> None:
         """Set the ceiling (`None` for none), emptying the window only on a real change.
 
         The compare and set is under the lock because tool bodies run on threads: two concurrent
@@ -80,6 +81,9 @@ class CallRateGate:
         """
         rate = None if calls_per_min is None else calls_per_min / 60.0
         with self._lock:
+            if fixed and self._configured and rate != self._rate:
+                raise ValueError(f"{self.variable} must use one rate per process")
+            self._configured = True
             if rate == self._rate:
                 return
             self._rate = rate
@@ -128,14 +132,14 @@ _ANSWER_RATE_GATE = CallRateGate(
 )
 
 
-def configure_call_rate(gate: CallRateGate, raw: str, default: float) -> None:
+def configure_call_rate(gate: CallRateGate, raw: str, default: float, *, fixed: bool = False) -> None:
     """Set `gate` from its variable's raw value: empty is `default`, `off` removes it."""
     value = raw.strip().lower()
     if value == ANSWER_RATE_OFF:
-        gate.configure(None)
+        gate.configure(None, fixed=fixed)
         return
     if not value:
-        gate.configure(default)
+        gate.configure(default, fixed=fixed)
         return
     try:
         limit = float(value)
@@ -146,7 +150,7 @@ def configure_call_rate(gate: CallRateGate, raw: str, default: float) -> None:
             f"{gate.variable} must be finite and positive, or "
             f"'{ANSWER_RATE_OFF}' to remove the ceiling"
         )
-    gate.configure(limit)
+    gate.configure(limit, fixed=fixed)
 
 
 class OllamaAnswerProvider:

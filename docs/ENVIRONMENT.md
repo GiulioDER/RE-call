@@ -575,6 +575,28 @@ RECALL_MULTIMODAL_TENANT=re-call-multimodal
 RECALL_MULTIMODAL_EMBED_PROFILE=voyage-multimodal-3.5-v2
 RECALL_MULTIMODAL_OBJECT_ROOT=
 
+# Optional vision ordering for trusted image hits in MCP search. Set RECALL_VISION_RERANK to
+# an OpenRouter model. Candidate originals must match their indexed bytes and lie under a local
+# file:// RECALL_MULTIMODAL_OBJECT_ROOT. At least two authorized originals among the first 20
+# results are required. OpenRouter receives the query text and those images, fitted to 768 px.
+# Enable this only for users who opt in. If the request has an access context, it must allow egress.
+# A failed or invalid call leaves the order intact. OPENROUTER_API_KEY and the local root are
+# required at startup. Use one call ceiling across servers in the same process. If four
+# searches are already using vision ordering in that process, further searches keep their order.
+# The process metric recall_vision_rerank_events_total counts attempted orders (calls), rate
+# limits (failed_rate_limited), transport errors (failed_transport), invalid rankings
+# (failed_validation), and applied rankings (reordered).
+# The earlier build ran before the result cutoff. Measured on 2026-12-06 over 587 image questions,
+# it moved Recall@10 from 0.7734 to 0.8041 and Recall@1 from 0.4259 to 0.5520, with 4.7 s median
+# and 18.5 s p95 latency, about USD 0.0009 per search. Three orders cost three times as much and
+# were no more stable or accurate. The measurement covered that build's placement
+# (recall-lab research/preregistrations/2026-12-06-m5f-vision-rerank-build.md, result 21e584c9).
+# RECALL_VISION_RERANK=
+# RECALL_VISION_RERANK_ORDERS=1                 # or 3: three seeded shuffles merged by rank,
+#                                               # three paid calls per search
+# RECALL_VISION_RERANK_MAX_CALLS_PER_MIN=60     # ceiling on paid calls per process in any 60 s;
+#                                               # over it the search keeps its order. `off` removes it.
+
 # `RECALL_EMBED_PROFILE` is consumed consistently by the CLI, MCP service, setup, calibration,
 # and generation builders. Selecting a section profile changes the passage sent to the embedder
 # while leaving stored evidence text unchanged. The 384-dimensional BGE-small profile is useful on

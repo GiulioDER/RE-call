@@ -7,6 +7,7 @@ No store, no embedding provider and no network.
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -253,3 +254,64 @@ def test_federated_response_uses_the_minimum_search_depth() -> None:
         execution.store, execution.embedder, "q", k=0, env={}, retrieve=execution.retrieve_trusted,
     )
     assert ([item.chunk_id for item in result.hits], result.abstained) == (["primary"], False)
+
+
+
+def test_vision_orders_only_admitted_images_in_search_response(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Red proofs: red_proofs.toml#vision-rerank-presentation-skipped and red_proofs.toml#vision-rerank-presentation-slot-bypassed."""
+    import recall.vision_rerank as vision
+    from recall.multimodal import media_digest
+
+    image = pytest.importorskip("PIL.Image")
+    hits = []
+    for i, thickness in enumerate((16, 24, 32)):
+        path = tmp_path / f"image{i}.png"
+        image.new("RGB", (thickness, 8), "blue").save(path)
+        data = path.read_bytes()
+        ref = MediaObjectRef(
+            content_digest=media_digest(data),
+            media_type="image/png",
+            byte_size=len(data),
+            object_uri=path.as_uri(),
+            tenant_id=MULTIMODAL_TENANT,
+        )
+        hits.append(_hit(f"image{i}", "a blue rectangle", {**ref.metadata(), "record_type": "image"}))
+    hits[-1] = replace(hits[-1], verdict="low_confidence")
+    sent = []
+
+    def transport(body: dict[str, object]) -> str:
+        sent.append(body)
+        return '{"ranking": [2, 1]}'
+
+    monkeypatch.setattr(vision, "_RATE_GATE", vision.CallRateGate(vision.RATE_VARIABLE, "vision", vision.VisionRerankRateLimited))
+    monkeypatch.setattr(vision, "openrouter_transport", lambda _key: transport)
+    result = _result(MULTIMODAL_TENANT, hits)
+    env = {"RECALL_VISION_RERANK": "m", "OPENROUTER_API_KEY": "k",
+           "RECALL_MULTIMODAL_OBJECT_ROOT": tmp_path.as_uri()}
+    served = search_memory(
+        "store:images", HashingEmbedder(dim=64), "q", env=env,
+        retrieve=lambda *_a, **_kw: _retrieval(result),
+    )
+
+    assert [hit.chunk_id for hit in served.hits] == ["image1", "image0", "image2"]
+    assert [hit.verdict for hit in served.hits] == ["ok", "ok", "low_confidence"]
+    assert not served.abstained
+    assert len(sent) == 1
+
+    from threading import BoundedSemaphore
+
+    import recall_mcp.retrieval as retrieval
+
+    busy = BoundedSemaphore(1)
+    assert busy.acquire(blocking=False)
+    monkeypatch.setattr(retrieval, "_VISION_RANK_SLOTS", busy, raising=False)
+
+    fallback = search_memory(
+        "store:images", HashingEmbedder(dim=64), "q", env=env,
+        retrieve=lambda *_a, **_kw: _retrieval(result),
+    )
+
+    assert [hit.chunk_id for hit in fallback.hits] == ["image0", "image1", "image2"]
+    assert len(sent) == 1

@@ -7010,6 +7010,361 @@ tests = [
 recorded = "2026-12-04"
 
 [[proof]]
+id = "vision-rerank-accepts-partial-orders"
+label = "one successful order can override a failed order"
+target = "recall/vision_rerank.py"
+symbol = "VisionReranker.reorder"
+find = "        if len(rankings) != len(orders):\n"
+replace = "        if not rankings:\n"
+tests = [
+    "tests/test_vision_rerank.py::test_three_orders_keep_incoming_order_when_a_call_fails",
+]
+recorded = "2026-12-06"
+
+[[proof]]
+id = "vision-rerank-accepts-repeated-numbers"
+label = "a reply naming one candidate twice is accepted as a ranking"
+target = "recall/vision_rerank.py"
+symbol = "validated_ranking"
+find = " or len(set(nums)) != len(nums):"
+replace = ":"
+tests = [
+    "tests/test_vision_rerank.py::test_validated_ranking_accepts_only_a_clean_ranking",
+]
+recorded = "2026-12-06"
+
+[[proof]]
+id = "vision-rerank-borda-unranked-reversed"
+label = "candidates no answer ranked follow the merged top in reverse order"
+target = "recall/vision_rerank.py"
+symbol = "borda_merge"
+find = "    return scored + [i for i in range(n) if not points[i]]"
+replace = "    return scored + [i for i in reversed(range(n)) if not points[i]]"
+tests = [
+    "tests/test_vision_rerank.py::test_borda_merge_with_one_ranking_is_its_top_then_the_incoming_order",
+]
+recorded = "2026-12-06"
+
+[[proof]]
+id = "vision-rerank-custom-transport-fallback-lost"
+label = "a custom transport shape error aborts ranking"
+target = "recall/vision_rerank.py"
+symbol = "VisionReranker._ask"
+find = "except (OSError, HTTPException, ValueError, RecursionError, KeyError, IndexError, TypeError) as exc:"
+replace = "except (OSError, HTTPException, ValueError, RecursionError) as exc:"
+tests = [
+    "tests/test_vision_rerank.py::test_custom_transport_shape_error_preserves_order[missing-field]",
+    "tests/test_vision_rerank.py::test_custom_transport_shape_error_preserves_order[missing-choice]",
+    "tests/test_vision_rerank.py::test_custom_transport_shape_error_preserves_order[unexpected-shape]",
+]
+recorded = "2026-12-06"
+
+[[proof]]
+id = "vision-rerank-decode-budget-ignored"
+label = "large declared images go to the thumbnail step without a pixel limit"
+target = "recall/vision_rerank.py"
+symbol = "_jpeg_data_url"
+find = "            if opened.width * opened.height > MAX_DECODE_PIXELS:\n                return None\n"
+replace = ""
+tests = [
+    "tests/test_vision_rerank.py::test_decode_budget_is_checked_before_thumbnail",
+]
+recorded = "2026-12-06"
+
+[[proof]]
+id = "vision-rerank-decoder-refusal-escapes"
+label = "a decoder safety refusal propagates out of candidate preparation"
+target = "recall/vision_rerank.py"
+symbol = "_jpeg_data_url"
+find = ", Image.DecompressionBombError"
+replace = ""
+tests = [
+    "tests/test_vision_rerank.py::test_decoder_refusal_keeps_the_incoming_order",
+]
+recorded = "2026-12-06"
+
+[[proof]]
+id = "vision-rerank-failure-returns-nothing"
+label = "a re-rank whose every call failed returns no hits"
+target = "recall/vision_rerank.py"
+symbol = "VisionReranker.reorder"
+find = "        if len(rankings) != len(orders):\n            return hits\n"
+replace = "        if len(rankings) != len(orders):\n            return []\n"
+tests = [
+    "tests/test_vision_rerank.py::test_rerank_keeps_the_incoming_order_on_every_failure[transport]",
+    "tests/test_vision_rerank.py::test_rerank_keeps_the_incoming_order_on_every_failure[timeout]",
+    "tests/test_vision_rerank.py::test_rerank_keeps_the_incoming_order_on_every_failure[rate-limited]",
+    "tests/test_vision_rerank.py::test_rerank_keeps_the_incoming_order_on_every_failure[empty-ranking]",
+    "tests/test_vision_rerank.py::test_rerank_keeps_the_incoming_order_on_every_failure[refusal]",
+]
+recorded = "2026-12-06"
+
+[[proof]]
+id = "vision-rerank-ignores-the-answer"
+label = "the merged ranking is computed and then not applied to the hits"
+target = "recall/vision_rerank.py"
+symbol = "VisionReranker.reorder"
+find = "            reordered[slot] = window[slots[position]]"
+replace = "            reordered[slot] = window[slot]"
+tests = [
+    "tests/test_vision_rerank.py::test_rerank_reorders_image_hits_and_never_changes_a_score",
+]
+recorded = "2026-12-06"
+
+[[proof]]
+id = "vision-rerank-incomplete-fence-accepted"
+label = "vision ranking accepts a missing closing fence or text after it"
+target = "recall/vision_rerank.py"
+symbol = "validated_ranking"
+find = "        opener, newline, content = body.partition(\"\\n\")\n        body, closing_newline, closer = content.rpartition(\"\\n\")\n        if not newline or not closing_newline or \"`\" in opener[3:] or closer.strip() != \"```\":\n            return None\n"
+replace = "        parts = body.split(\"\\n\", 1)\n        body = parts[1].rsplit(\"```\", 1)[0] if len(parts) == 2 else \"\"\n"
+tests = [
+    "tests/test_vision_rerank.py::test_ranking_requires_a_complete_fenced_reply[unfinished-fence]",
+    "tests/test_vision_rerank.py::test_ranking_requires_a_complete_fenced_reply[trailing-text]",
+]
+recorded = "2026-12-06"
+
+[[proof]]
+id = "vision-rerank-incomplete-http-framing-accepted"
+label = "a short but JSON-valid response body is accepted"
+target = "recall/vision_rerank.py"
+symbol = "openrouter_transport"
+find = "            if getattr(response, \"length\", None):\n                return \"\"\n"
+replace = ""
+tests = [
+    "tests/test_vision_rerank.py::test_provider_ignores_a_reply_with_incomplete_http_framing",
+]
+recorded = "2026-12-06"
+
+[[proof]]
+id = "vision-rerank-nonlocal-root-accepted"
+label = "a configuration may defer unsupported root validation to a search"
+target = "recall/vision_rerank.py"
+symbol = "VisionReranker.__post_init__"
+find = "        try:\n            self._root = local_path_for(self.object_root, resolve=False)\n        except ObjectNotAllowed as exc:\n            raise ValueError(f\"{ENABLE_VARIABLE} requires RECALL_MULTIMODAL_OBJECT_ROOT to be a file:// URI\") from exc\n"
+replace = "        self._root = Path(self.object_root)\n"
+tests = [
+    "tests/test_vision_rerank.py::test_nonlocal_root_is_rejected_at_startup",
+]
+expect = "did-not-raise"
+recorded = "2026-12-06"
+
+[[proof]]
+id = "vision-rerank-nonregular-descriptor-admitted"
+label = "a nonregular descriptor is accepted as an original"
+target = "recall/images.py"
+symbol = "read_verified_image_original"
+find = "        if not stat.S_ISREG(os.fstat(stored.fileno()).st_mode):\n            raise MediaValidationError(\"image original is not a regular file\")\n"
+replace = ""
+tests = [
+    "tests/test_vision_rerank.py::test_nonregular_original_is_skipped",
+]
+recorded = "2026-12-06"
+
+[[proof]]
+id = "vision-rerank-not-checked-at-startup"
+label = "a half configured vision re-rank passes startup and fails on the first image search"
+target = "recall_mcp/settings.py"
+symbol = "_validate_runtime_options"
+find = "    vision_reranker_for(MULTIMODAL_TENANT, source, None)\n"
+replace = ""
+tests = [
+    "tests/test_vision_rerank.py::test_a_server_refuses_to_start_with_the_re_rank_half_configured",
+]
+recorded = "2026-12-06"
+
+[[proof]]
+id = "vision-rerank-not-wired"
+label = "vision is wired before the shared trust and evidence gates"
+target = "recall_mcp/retrieval.py"
+symbol = "_retrieve_trusted"
+find = "                reranker = reranker_builder(profile, env=values)\n"
+replace = "                reranker = vision_reranker_for(\n                    getattr(store, \"tenant\", None), values, reranker_builder(profile, env=values)\n                )\n"
+tests = [
+    "tests/test_vision_rerank.py::test_trusted_retrieval_keeps_the_baseline_reranker",
+]
+recorded = "2026-12-06"
+
+[[proof]]
+id = "vision-rerank-omits-process-metrics"
+label = "vision ranking counters stop at the request instance"
+target = "recall/vision_rerank.py"
+symbol = "VisionReranker._count"
+find = "        METRICS.increment(\"recall_vision_rerank_events_total\", event=key)\n"
+replace = ""
+tests = ["tests/test_vision_rerank.py::test_vision_ranking_reports_process_metrics_across_instances"]
+recorded = "2026-12-06"
+
+[[proof]]
+id = "vision-rerank-on-every-tenant"
+label = "the vision re-rank wraps searches on every tenant once a model is named"
+target = "recall/vision_rerank.py"
+symbol = "vision_reranker_for"
+find = "    if not model or tenant != MULTIMODAL_TENANT:"
+replace = "    if not model:"
+tests = [
+    "tests/test_vision_rerank.py::test_vision_reranker_for_is_off_unless_named_and_on_the_image_tenant",
+]
+recorded = "2026-12-06"
+
+[[proof]]
+id = "vision-rerank-orders-not-mapped-back"
+label = "an answer to a shuffled order is read as positions in the incoming order"
+target = "recall/vision_rerank.py"
+symbol = "VisionReranker._ask"
+find = "        return [order[number - 1] + 1 for number in ranking]"
+replace = "        return list(ranking)"
+tests = [
+    "tests/test_vision_rerank.py::test_three_orders_map_each_answer_back_to_the_right_candidate",
+]
+recorded = "2026-12-06"
+
+[[proof]]
+id = "vision-rerank-orders-unseeded"
+label = "the candidate shuffles are drawn from an unseeded generator"
+target = "recall/vision_rerank.py"
+symbol = "candidate_orders"
+find = "    rng = random.Random(int.from_bytes(hashlib.sha256(query.encode(\"utf-8\")).digest()[:8], \"big\"))"
+replace = "    rng = random.Random()"
+tests = [
+    "tests/test_vision_rerank.py::test_candidate_orders_are_seeded_by_the_query_in_any_process",
+]
+recorded = "2026-12-06"
+
+[[proof]]
+id = "vision-rerank-original-digest-ignored"
+label = "replaced original bytes with the same length are treated as the indexed original"
+target = "recall/images.py"
+symbol = "read_verified_image_original"
+find = "    if len(data) != ref.byte_size or media_digest(data) != ref.content_digest:\n"
+replace = "    if len(data) != ref.byte_size:\n"
+tests = [
+    "tests/test_vision_rerank.py::test_original_must_match_the_indexed_digest",
+]
+recorded = "2026-12-06"
+
+[[proof]]
+id = "vision-rerank-pool-widened"
+label = "the re-rank sends more candidates than its pool of twenty"
+target = "recall/vision_rerank.py"
+symbol = "VisionReranker.reorder"
+find = "        window = hits[:POOL]\n"
+replace = "        window = hits[:POOL + 2]\n"
+tests = [
+    "tests/test_vision_rerank.py::test_hits_beyond_the_pool_are_untouched",
+]
+recorded = "2026-12-06"
+
+[[proof]]
+id = "vision-rerank-presentation-skipped"
+label = "a configured image search never applies vision ordering"
+target = "recall_mcp/retrieval.py"
+symbol = "search_memory"
+find = "        _rank_delivered_images(query, ranked_hits, media_env, principal)\n"
+replace = "        pass\n"
+tests = [
+    "tests/test_image_delivery.py::test_vision_orders_only_admitted_images_in_search_response",
+]
+recorded = "2026-12-06"
+
+[[proof]]
+id = "vision-rerank-presentation-slot-bypassed"
+label = "busy vision workers do not prevent extra hosted presentation calls"
+target = "recall_mcp/retrieval.py"
+symbol = "_rank_delivered_images"
+find = "    if not isinstance(reranker, VisionReranker) or not _VISION_RANK_SLOTS.acquire(blocking=False):\n        return\n    try:\n        reordered = reranker.reorder(query, [ranked_hits[i][0] for i in slots], principal=principal)\n    finally:\n        _VISION_RANK_SLOTS.release()\n"
+replace = "    if not isinstance(reranker, VisionReranker):\n        return\n    reordered = reranker.reorder(query, [ranked_hits[i][0] for i in slots], principal=principal)\n"
+tests = [
+    "tests/test_image_delivery.py::test_vision_orders_only_admitted_images_in_search_response",
+]
+recorded = "2026-12-06"
+
+[[proof]]
+id = "vision-rerank-private-original-admitted"
+label = "a private original is prepared without the media authorization check"
+target = "recall/vision_rerank.py"
+symbol = "_jpeg_data_url"
+find = "        authorize_media_original(ref, MULTIMODAL_TENANT, principal)\n"
+replace = ""
+tests = [
+    "tests/test_vision_rerank.py::test_private_original_requires_a_principal_before_rank_preparation",
+]
+recorded = "2026-12-06"
+
+[[proof]]
+id = "vision-rerank-provider-failure-escapes"
+label = "a null provider message raises before the ranker can fall back"
+target = "recall/vision_rerank.py"
+symbol = "openrouter_transport"
+find = "        content = message.get(\"content\") if isinstance(message, dict) else None\n"
+replace = "        content = message.get(\"content\")\n"
+tests = [
+    "tests/test_vision_rerank.py::test_failed_provider_response_keeps_the_incoming_order[null-message]",
+]
+recorded = "2026-12-06"
+
+[[proof]]
+id = "vision-rerank-provider-read-is-unbounded"
+label = "the HTTP response is read without a byte cap"
+target = "recall/vision_rerank.py"
+symbol = "openrouter_transport"
+find = "            raw = response.read(MAX_RESPONSE_BYTES + 1)\n"
+replace = "            raw = response.read()\n"
+tests = [
+    "tests/test_vision_rerank.py::test_provider_response_read_has_a_byte_limit",
+]
+recorded = "2026-12-06"
+
+[[proof]]
+id = "vision-rerank-provider-short-body-escapes"
+label = "an incomplete response body escapes the optional ranker"
+target = "recall/vision_rerank.py"
+symbol = "VisionReranker._ask"
+find = "except (OSError, HTTPException, ValueError, RecursionError, KeyError, IndexError, TypeError) as exc:"
+replace = "except (OSError, ValueError, RecursionError, KeyError, IndexError, TypeError) as exc:"
+tests = [
+    "tests/test_vision_rerank.py::test_failed_provider_response_keeps_the_incoming_order[short-body]",
+]
+recorded = "2026-12-06"
+
+[[proof]]
+id = "vision-rerank-rank-count-exceeds-shortlist"
+label = "the prompt requests more ranks than the admitted shortlist contains"
+target = "recall/vision_rerank.py"
+symbol = "request_body"
+find = "    count = min(TOP, len(images))\n"
+replace = "    count = TOP\n"
+tests = [
+    "tests/test_vision_rerank.py::test_vision_request_asks_for_no_more_ranks_than_candidates",
+]
+recorded = "2026-12-06"
+
+[[proof]]
+id = "vision-rerank-rate-setting-can-change"
+label = "another settings instance can reconfigure the shared paid-call window"
+target = "recall/vision_rerank.py"
+symbol = "vision_reranker_for"
+find = "        configure_call_rate(_RATE_GATE, env.get(RATE_VARIABLE, \"\"), DEFAULT_CALLS_PER_MIN, fixed=True)\n"
+replace = "        configure_call_rate(_RATE_GATE, env.get(RATE_VARIABLE, \"\"), DEFAULT_CALLS_PER_MIN)\n"
+tests = [
+    "tests/test_vision_rerank.py::test_vision_rate_setting_cannot_reset_process_history",
+]
+expect = "did-not-raise"
+recorded = "2026-12-06"
+
+[[proof]]
+id = "vision-rerank-sends-outside-the-root"
+label = "an original outside the object root is read and sent"
+target = "recall/vision_rerank.py"
+symbol = "_jpeg_data_url"
+find = "        path = resolved_within(root, local_path_for(ref.object_uri, resolve=False))"
+replace = "        path = local_path_for(ref.object_uri, resolve=False)"
+tests = [
+    "tests/test_vision_rerank.py::test_text_hits_are_never_sent_and_keep_their_place",
+]
+recorded = "2026-12-06"
+
+[[proof]]
 id = "when-missing-publish-report-parses-itself"
 label = "the publish report reads a misspelled RECALL_ATOMIC_RESCUE_WHEN_MISSING as refuse"
 target = "recall/generation_rescue.py"
