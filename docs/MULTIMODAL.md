@@ -102,15 +102,14 @@ embed it together with the query text. Other tenants and the keyword legs use th
 An image request is refused when it has no eligible image leg, the image leg fails, or the result
 window excludes it.
 
-With `RECALL_VISION_RERANK` naming a vision model, every retrieval of the image tenant (its
-federation leg, or a server that serves it alone) shows the first 20 hits whose originals lie
-under `RECALL_MULTIMODAL_OBJECT_ROOT` to that model through OpenRouter, and puts the ones it ranks
-first ahead of the rest. It reorders only: scores, verdicts and the set of hits are unchanged, so
-the trust gate reads the same cosines it was calibrated on, and a failed or invalid call keeps
-the incoming order. The query and those images leave the machine, so the operator enables it only
-for users who opted in. `RECALL_VISION_RERANK_ORDERS=3` asks three seeded shuffles of the
-candidates and merges the answers by rank, at three calls per search. The calls add seconds to
-the image leg. The variables are in [ENVIRONMENT.md](ENVIRONMENT.md).
+With RECALL_VISION_RERANK enabled, MCP search can reorder the image tenant's trusted hits
+among the first 20 results. It sends query text and eligible candidate images to OpenRouter when
+at least two originals are available under the local object root and authorized for the current
+principal. The input search image goes to the multimodal embedder. A request with an access context
+must allow egress. Enable the feature only for users who opt in to that transfer. Scores, verdicts,
+citations and result membership are set before vision ordering. A failed or invalid response keeps
+the incoming order. RECALL_VISION_RERANK_ORDERS=3 requests three seeded orders and merges their
+rankings when all three calls succeed. The variables are in [ENVIRONMENT.md](ENVIRONMENT.md).
 
 Automatic federation needs a certified image generation. The local `recall image add` command
 writes to legacy PostgreSQL and cannot populate it; `recall generation build` does.

@@ -1,17 +1,7 @@
-"""Opt-in listwise vision re-rank of image memories, through a hosted vision model.
+"""Opt-in listwise ordering of authorized image search results through OpenRouter.
 
-Off unless `RECALL_VISION_RERANK` names a model. It reorders the image hits among the first
-`POOL` hits of a search on the image tenant (`recall.multimodal.MULTIMODAL_TENANT`): the model is
-shown the question and each candidate's original and returns the numbers of the best ten. Every
-call sends the user's images to the provider, so it stays off until an operator turns it on.
-
-It never changes a hit's score, so the trust layer keeps reading the cosine it was calibrated
-against, and it never drops a hit: a response that fails validation, a transport error, a
-timeout or a refusal leaves the order as it came. With `RECALL_VISION_RERANK_ORDERS=3` it asks
-three times, on three shuffles of the candidates seeded by the query text, and merges the answers
-by Borda count, because a single listwise answer depends on the order the candidates are shown
-in (measured on the image tenant on 2026-12-06: reversing the order kept the top-10 set on 5 of
-50 questions).
+The MCP search path runs this stage after trust and answerability decisions. It sends query text
+and eligible candidate originals. Failed calls leave the incoming order intact.
 """
 
 from __future__ import annotations
@@ -21,24 +11,25 @@ import concurrent.futures
 import hashlib
 import io
 import json
-import os
 import random
 import threading
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
+from http.client import HTTPException
 from pathlib import Path
+from typing import TypeVar
 from urllib import request
 
 from recall.answer_provider import NO_REDIRECT_OPENER, OPENROUTER_BASE_URL, CallRateGate, configure_call_rate
 from recall.confinement import resolved_within
 from recall.errors import RecallError
-from recall.images import image_ref
-from recall.manifest import local_path_for
-from recall.multimodal import MULTIMODAL_TENANT, MediaValidationError
+from recall.images import image_ref, read_verified_image_original
+from recall.manifest import ObjectNotAllowed, local_path_for
+from recall.multimodal import MULTIMODAL_TENANT, MultimodalError, authorize_media_original
 from recall.observability import get_logger
 from recall.rerank import Reranker
-from recall.types import ScoredChunk
+from recall.types import ScoredChunk, TrustedHit
 
 _log = get_logger("vision_rerank")
 
@@ -74,8 +65,8 @@ SIDE = 768
 JPEG_QUALITY = 85
 MAX_TOKENS = 200
 TIMEOUT_SECONDS = 30.0
-#: Originals larger than this are not decoded for the request; the hit keeps its place.
-MAX_ORIGINAL_BYTES = 32 * 1024 * 1024
+MAX_DECODE_PIXELS = 16_000_000
+MAX_RESPONSE_BYTES = 64 * 1024
 SYSTEM = (
     "You rank a person's own photos by how well each answers their question about their life. "
     "Look at every image. Return only JSON."
@@ -83,6 +74,7 @@ SYSTEM = (
 
 #: One chat completion: the request body to the assistant's text.
 Transport = Callable[[dict[str, object]], str]
+_Hit = TypeVar("_Hit", ScoredChunk, TrustedHit)
 
 
 class VisionRerankRateLimited(RuntimeError, RecallError):
@@ -104,7 +96,7 @@ def validated_ranking(raw: str, n: int) -> list[int] | None:
         body = parts[1].rsplit("```", 1)[0] if len(parts) == 2 else ""
     try:
         value = json.loads(body)
-    except ValueError:
+    except (ValueError, RecursionError):
         return None
     nums = value.get("ranking") if isinstance(value, dict) else None
     if not isinstance(nums, list) or not nums:
@@ -148,8 +140,9 @@ def request_body(model: str, query: str, images: Sequence[str]) -> dict[str, obj
     for number, url in enumerate(images, 1):
         content += [{"type": "text", "text": f"[{number}] photo"},
                     {"type": "image_url", "image_url": {"url": url}}]
+    count = min(TOP, len(images))
     content.append({"type": "text", "text": (
-        f'Return {{"ranking": [...]}}: the numbers of the {TOP} candidates that best answer the '
+        f'Return {{"ranking": [...]}}: the numbers of the {count} candidates that best answer the '
         f"question, most relevant first, each between 1 and {len(images)}, no repeats.")})
     return {"model": model,
             "messages": [{"role": "system", "content": SYSTEM}, {"role": "user", "content": content}],
@@ -167,38 +160,52 @@ def openrouter_transport(api_key: str, timeout: float = TIMEOUT_SECONDS) -> Tran
                               headers={"Content-Type": "application/json"})
         req.add_unredirected_header("Authorization", f"Bearer {api_key}")
         with NO_REDIRECT_OPENER.open(req, timeout=timeout) as response:
-            data = json.loads(response.read().decode("utf-8"))
-        return str(data["choices"][0]["message"].get("content") or "")
+            raw = response.read(MAX_RESPONSE_BYTES + 1)
+            if getattr(response, "length", None):
+                return ""
+        if len(raw) > MAX_RESPONSE_BYTES:
+            return ""
+        data = json.loads(raw)
+        choices = data.get("choices") if isinstance(data, dict) else None
+        if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
+            return ""
+        message = choices[0].get("message")
+        content = message.get("content") if isinstance(message, dict) else None
+        return content if isinstance(content, str) else ""
 
     return call
 
 
-def _jpeg_data_url(hit: ScoredChunk, root: Path) -> str | None:
-    """The hit's original, fitted to `SIDE` and re-encoded as a JPEG data URL, or None.
+def _jpeg_data_url(hit: ScoredChunk | TrustedHit, root: Path, principal: str) -> str | None:
+    """The hit's authorized original, fitted to `SIDE` and re-encoded as a JPEG data URL, or None.
 
-    None for a hit that is not an image memory, whose original lies outside `root`, is missing,
-    is larger than `MAX_ORIGINAL_BYTES`, or does not decode.
+    None for a hit that is not an accessible image memory, whose original lies outside `root`, is missing,
+    differs from the indexed bytes, exceeds the decode budget, or does not decode.
     """
+    try:
+        from PIL import Image, ImageOps
+    except ImportError:
+        return None
+
     try:
         ref = image_ref(hit.chunk.metadata)
         if ref is None:
             return None
+        authorize_media_original(ref, MULTIMODAL_TENANT, principal)
         path = resolved_within(root, local_path_for(ref.object_uri, resolve=False))
         if path is None:
             return None
-        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0))
-        with os.fdopen(fd, "rb") as handle:
-            data = handle.read(MAX_ORIGINAL_BYTES + 1)
-        if len(data) > MAX_ORIGINAL_BYTES:
-            return None
-        from PIL import Image, ImageOps
-
-        with Image.open(io.BytesIO(data)) as opened:
-            image = ImageOps.exif_transpose(opened).convert("RGB")
+        data = read_verified_image_original(path, ref)
+        with Image.open(io.BytesIO(data), formats=[ref.media_type.removeprefix("image/").upper()]) as opened:
+            if opened.format == "JPEG":
+                opened.draft("RGB", (SIDE, SIDE))
+            if opened.width * opened.height > MAX_DECODE_PIXELS:
+                return None
+            image = ImageOps.exif_transpose(opened)
         image.thumbnail((SIDE, SIDE))
         out = io.BytesIO()
-        image.save(out, format="JPEG", quality=JPEG_QUALITY)
-    except (OSError, ValueError, RuntimeError, MediaValidationError):
+        image.convert("RGB").save(out, format="JPEG", quality=JPEG_QUALITY)
+    except (OSError, SyntaxError, ValueError, RuntimeError, MultimodalError, Image.DecompressionBombError):
         return None
     return "data:image/jpeg;base64," + base64.b64encode(out.getvalue()).decode("ascii")
 
@@ -215,10 +222,15 @@ class VisionReranker:
     #: Counts kept for operators and measurement: calls, failures by kind, searches reordered.
     stats: dict[str, int] = field(default_factory=dict)
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
+    _root: Path = field(init=False, repr=False)
 
     def __post_init__(self) -> None:
         if self.orders not in (1, 3):
             raise ValueError(f"{ORDERS_VARIABLE} must be 1 or 3, got {self.orders}")
+        try:
+            self._root = local_path_for(self.object_root, resolve=False)
+        except ObjectNotAllowed as exc:
+            raise ValueError(f"{ENABLE_VARIABLE} requires RECALL_MULTIMODAL_OBJECT_ROOT to be a file:// URI") from exc
 
     def _count(self, key: str) -> None:
         with self._lock:
@@ -232,7 +244,7 @@ class VisionReranker:
         except VisionRerankRateLimited:
             self._count("failed_rate_limited")
             return None
-        except (OSError, ValueError, KeyError, IndexError, TypeError) as exc:
+        except (OSError, HTTPException, ValueError, RecursionError, KeyError, IndexError, TypeError) as exc:
             self._count("failed_transport")
             _log.warning("vision re-rank call failed (%s); keeping the incoming order", type(exc).__name__)
             return None
@@ -245,9 +257,12 @@ class VisionReranker:
     def rerank(self, query: str, hits: list[ScoredChunk]) -> list[ScoredChunk]:
         if self.inner is not None:
             hits = self.inner.rerank(query, hits)
+        return self.reorder(query, hits, principal="")
+
+    def reorder(self, query: str, hits: list[_Hit], *, principal: str) -> list[_Hit]:
+        """Reorder eligible originals while preserving every hit and its data."""
         window = hits[:POOL]
-        root = local_path_for(self.object_root, resolve=False)
-        prepared = [(i, _jpeg_data_url(hit, root)) for i, hit in enumerate(window)]
+        prepared = [(i, _jpeg_data_url(hit, self._root, principal)) for i, hit in enumerate(window)]
         slots = [i for i, url in prepared if url is not None]
         if len(slots) < 2:
             return hits
@@ -259,7 +274,7 @@ class VisionReranker:
         rankings = [a for a in answers if a is not None]
         _log.debug("vision re-rank: %d of %d calls answered in %.0f ms", len(rankings), len(orders),
                    (time.perf_counter() - started) * 1000.0)
-        if not rankings:
+        if len(rankings) != len(orders):
             return hits
         self._count("reordered")
         merged = borda_merge(len(slots), rankings)
@@ -288,11 +303,14 @@ def vision_reranker_for(
     root = env.get("RECALL_MULTIMODAL_OBJECT_ROOT", "").strip()
     if not root:
         raise ValueError(f"{ENABLE_VARIABLE} is set but RECALL_MULTIMODAL_OBJECT_ROOT is empty")
+    live_transport = transport is None
     if transport is None:
         api_key = env.get("OPENROUTER_API_KEY", "").strip()
         if not api_key:
             raise ValueError(f"{ENABLE_VARIABLE} is set but OPENROUTER_API_KEY is empty")
-        configure_call_rate(_RATE_GATE, env.get(RATE_VARIABLE, ""), DEFAULT_CALLS_PER_MIN)
         transport = openrouter_transport(api_key)
-    return VisionReranker(model=model, transport=transport, object_root=root,
-                          orders=int(raw_orders), inner=inner)
+    reranker = VisionReranker(model=model, transport=transport, object_root=root,
+                              orders=int(raw_orders), inner=inner)
+    if live_transport:
+        configure_call_rate(_RATE_GATE, env.get(RATE_VARIABLE, ""), DEFAULT_CALLS_PER_MIN, fixed=True)
+    return reranker

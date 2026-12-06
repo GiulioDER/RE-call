@@ -6,12 +6,15 @@ Every test fakes the transport: no test here calls a provider.
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 import os
 import subprocess
 import sys
 from collections.abc import Iterator
 from contextlib import contextmanager, nullcontext
+from dataclasses import replace
+from http.client import IncompleteRead
 from pathlib import Path
 from typing import Any
 
@@ -165,7 +168,7 @@ def test_three_orders_map_each_answer_back_to_the_right_candidate(root: Path) ->
     from recall.vision_rerank import _jpeg_data_url
 
     hits = [_image_hit(root, n, 0.5) for n in range(5)]
-    target = _jpeg_data_url(hits[3], local_path_for(root.as_uri(), resolve=False))
+    target = _jpeg_data_url(hits[3], local_path_for(root.as_uri(), resolve=False), principal="")
 
     def prefer_target(body: dict[str, Any]) -> str:
         return json.dumps({"ranking": [_images_in(body).index(target) + 1]})
@@ -222,8 +225,8 @@ class _TenantStore:
         yield self.generation_id
 
 
-def test_the_served_retrieval_wraps_the_image_tenants_reranker(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Invariant: the MCP retrieval path hands the trust layer the vision re-rank on the image tenant only.
+def test_trusted_retrieval_keeps_the_baseline_reranker(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep hosted ranking outside the shared retrieval path used by the trust and evidence gates.
 
     Red proof: red_proofs.toml#vision-rerank-not-wired.
     """
@@ -251,7 +254,7 @@ def test_the_served_retrieval_wraps_the_image_tenants_reranker(root: Path, monke
             admission_factory=lambda _profile: nullcontext(),
             trusted_search_fn=record,
         )
-    assert isinstance(seen[MULTIMODAL_TENANT], VisionReranker)
+    assert seen[MULTIMODAL_TENANT] is None
     assert seen["memory"] is None
 
 
@@ -272,3 +275,213 @@ def test_a_server_refuses_to_start_with_the_re_rank_half_configured(root: Path) 
     assert refusal({}) == "started"
     assert "RECALL_MULTIMODAL_OBJECT_ROOT" in refusal({"RECALL_VISION_RERANK": "m", "OPENROUTER_API_KEY": "k"})
     assert "OPENROUTER_API_KEY" in refusal({"RECALL_VISION_RERANK": "m", "RECALL_MULTIMODAL_OBJECT_ROOT": root.as_uri()})
+
+
+
+def test_private_original_requires_a_principal_before_rank_preparation(root: Path) -> None:
+    """Red proof: red_proofs.toml#vision-rerank-private-original-admitted."""
+    hit = _image_hit(root, 1, 0.9)
+    private = replace(hit, chunk=replace(hit.chunk, metadata={**hit.chunk.metadata, "access_policy": "private"}))
+    other = _image_hit(root, 2, 0.8)
+    fake = _Fake('{"ranking": [2, 1]}')
+    reranker = VisionReranker(model="m", transport=fake, object_root=root.as_uri())
+
+    assert reranker.rerank("q", [private, other]) == [private, other]
+    assert fake.bodies == []
+
+
+def test_original_must_match_the_indexed_digest(root: Path) -> None:
+    """Red proof: red_proofs.toml#vision-rerank-original-digest-ignored."""
+    hit = _image_hit(root, 0, 0.9)
+    other = _image_hit(root, 1, 0.8)
+    mismatched = replace(hit, chunk=replace(hit.chunk, metadata={**hit.chunk.metadata, "content_digest": "0" * 64}))
+    fake = _Fake('{"ranking": [2, 1]}')
+    reranker = VisionReranker(model="m", transport=fake, object_root=root.as_uri())
+
+    assert reranker.rerank("q", [mismatched, other]) == [mismatched, other]
+    assert fake.bodies == []
+
+
+def test_nonlocal_root_is_rejected_at_startup() -> None:
+    """Red proof: red_proofs.toml#vision-rerank-nonlocal-root-accepted."""
+    from recall_mcp.settings import _validate_runtime_options
+
+    with pytest.raises(ValueError, match="file://"):
+        _validate_runtime_options({
+            "RECALL_VISION_RERANK": "m",
+            "OPENROUTER_API_KEY": "k",
+            "RECALL_MULTIMODAL_OBJECT_ROOT": "s3://example-bucket/originals/",
+        })
+
+
+def test_decoder_refusal_keeps_the_incoming_order(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Red proof: red_proofs.toml#vision-rerank-decoder-refusal-escapes."""
+    hits = [_image_hit(root, i, 0.9) for i in range(2)]
+    fake = _Fake('{"ranking": [2, 1]}')
+    reranker = VisionReranker(model="m", transport=fake, object_root=root.as_uri())
+
+    def refused(*_args: object, **_kwargs: object) -> None:
+        raise Image.DecompressionBombError("decoder refused")
+
+    monkeypatch.setattr(Image, "open", refused)
+    try:
+        assert reranker.rerank("q", hits) == hits
+    except Image.DecompressionBombError:
+        pytest.fail("The decoder refusal escaped the optional ranker")
+    assert fake.bodies == []
+
+
+@pytest.mark.parametrize("response", [b'{"choices": [{"message": null}]}', None], ids=["null-message", "short-body"])
+def test_failed_provider_response_keeps_the_incoming_order(
+    root: Path, monkeypatch: pytest.MonkeyPatch, response: bytes | None
+) -> None:
+    """Red proof: red_proofs.toml#vision-rerank-provider-failure-escapes."""
+    import recall.vision_rerank as vision
+
+    class Response(io.BytesIO):
+        def read(self, size: int = -1) -> bytes:
+            if response is None:
+                raise IncompleteRead(b"")
+            return super().read(size)
+
+    monkeypatch.setattr(vision.NO_REDIRECT_OPENER, "open", lambda *_a, **_k: Response(response or b""))
+    monkeypatch.setattr(vision, "_RATE_GATE", vision.CallRateGate(vision.RATE_VARIABLE, "vision", VisionRerankRateLimited))
+    hits = [_image_hit(root, i, 0.9) for i in range(2)]
+    reranker = VisionReranker(model="m", transport=vision.openrouter_transport("k"), object_root=root.as_uri())
+    try:
+        assert reranker.rerank("q", hits) == hits
+    except (AttributeError, IncompleteRead):
+        pytest.fail("The provider failure escaped the optional ranker")
+
+
+def test_provider_response_read_has_a_byte_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Red proof: red_proofs.toml#vision-rerank-provider-read-is-unbounded."""
+    import recall.vision_rerank as vision
+
+    sizes = []
+
+    class Response(io.BytesIO):
+        def read(self, size: int = -1) -> bytes:
+            sizes.append(size)
+            return super().read(size)
+
+    payload = b'{"choices":[{"message":{"content":"{}"}}]}'
+    monkeypatch.setattr(vision.NO_REDIRECT_OPENER, "open", lambda *_a, **_k: Response(payload))
+    monkeypatch.setattr(vision, "_RATE_GATE", vision.CallRateGate(vision.RATE_VARIABLE, "vision", VisionRerankRateLimited))
+    assert vision.openrouter_transport("k")({}) == "{}"
+    assert 0 < sizes[0] <= 65_537
+
+
+def test_three_orders_keep_incoming_order_when_a_call_fails(
+    root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Red proof: red_proofs.toml#vision-rerank-accepts-partial-orders."""
+    import recall.vision_rerank as vision
+
+    monkeypatch.setattr(vision, "candidate_orders", lambda *_a: [[0, 1], [1, 0], [1, 0]])
+    hit_one, hit_two = [_image_hit(root, i, 0.9) for i in range(2)]
+    reranker = VisionReranker(model="m", transport=_Fake(""), object_root=root.as_uri(), orders=3)
+    monkeypatch.setattr(reranker, "_ask", lambda _q, _images, order: [2, 1] if order == [0, 1] else None)
+
+    assert reranker.rerank("q", [hit_one, hit_two]) == [hit_one, hit_two]
+
+
+def test_vision_rate_setting_cannot_reset_process_history(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Red proof: red_proofs.toml#vision-rerank-rate-setting-can-change."""
+    import recall.vision_rerank as vision
+
+    monkeypatch.setattr(vision, "_RATE_GATE", vision.CallRateGate(vision.RATE_VARIABLE, "vision", VisionRerankRateLimited))
+    env = {
+        "RECALL_VISION_RERANK": "m",
+        "OPENROUTER_API_KEY": "k",
+        "RECALL_MULTIMODAL_OBJECT_ROOT": root.as_uri(),
+        vision.RATE_VARIABLE: "1",
+    }
+    vision_reranker_for(MULTIMODAL_TENANT, env, None)
+    vision_reranker_for(MULTIMODAL_TENANT, env | {vision.RATE_VARIABLE: "1.0"}, None)
+    with pytest.raises(ValueError, match=vision.RATE_VARIABLE):
+        vision_reranker_for(MULTIMODAL_TENANT, env | {vision.RATE_VARIABLE: "2"}, None)
+
+
+
+def test_nonregular_original_is_skipped(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Red proof: red_proofs.toml#vision-rerank-nonregular-descriptor-admitted."""
+    from types import SimpleNamespace
+
+    import recall.images as images
+
+    hits = [_image_hit(root, i, 0.9) for i in range(2)]
+    fake = _Fake('{"ranking": [2, 1]}')
+    reranker = VisionReranker(model="m", transport=fake, object_root=root.as_uri())
+    monkeypatch.setattr(images, "stat", SimpleNamespace(S_ISREG=lambda _mode: False))
+
+    assert reranker.rerank("q", hits) == hits
+    assert fake.bodies == []
+
+
+def test_decode_budget_is_checked_before_thumbnail(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Red proof: red_proofs.toml#vision-rerank-decode-budget-ignored."""
+    import recall.vision_rerank as vision
+
+    hits = [_image_hit(root, i, 0.9) for i in range(2)]
+    fake = _Fake('{"ranking": [2, 1]}')
+    reranker = VisionReranker(model="m", transport=fake, object_root=root.as_uri())
+    monkeypatch.setattr(vision, "MAX_DECODE_PIXELS", 100, raising=False)
+
+    assert reranker.rerank("q", hits) == hits
+    assert fake.bodies == []
+
+
+
+def test_vision_request_asks_for_no_more_ranks_than_candidates(root: Path) -> None:
+    """Red proof: red_proofs.toml#vision-rerank-rank-count-exceeds-shortlist."""
+    hits = [_image_hit(root, i, 0.9) for i in range(2)]
+    fake = _Fake('{"ranking": [2, 1]}')
+    reranker = VisionReranker(model="m", transport=fake, object_root=root.as_uri())
+
+    reranker.rerank("q", hits)
+
+    prompt = fake.bodies[0]["messages"][1]["content"][-1]["text"]
+    assert "the numbers of the 2 candidates" in prompt
+
+
+@pytest.mark.parametrize("error", [KeyError("message"), IndexError("choice"), TypeError("response")],
+                         ids=["missing-field", "missing-choice", "unexpected-shape"])
+def test_custom_transport_shape_error_preserves_order(root: Path, error: Exception) -> None:
+    """Red proof: red_proofs.toml#vision-rerank-custom-transport-fallback-lost."""
+    hits = [_image_hit(root, i, 0.9) for i in range(2)]
+    reranker = VisionReranker(model="m", transport=_Fake(error), object_root=root.as_uri())
+    try:
+        ranked = reranker.rerank("q", hits)
+    except (KeyError, IndexError, TypeError):
+        ranked = None
+    assert ranked == hits
+
+
+def test_provider_ignores_a_reply_with_incomplete_http_framing(
+    root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Red proof: red_proofs.toml#vision-rerank-incomplete-http-framing-accepted."""
+    from http.client import HTTPResponse
+
+    import recall.vision_rerank as vision
+
+    payload = json.dumps({"choices": [{"message": {"content": '{"ranking": [2, 1]}'}}]}).encode()
+    newline = chr(13) + chr(10)
+    headers = newline.join(("HTTP/1.1 200 OK", f"Content-Length: {len(payload) + 10}", "", "")).encode()
+
+    class MemorySocket:
+        def makefile(self, _mode: str) -> io.BytesIO:
+            return io.BytesIO(headers + payload)
+
+    def fake_open(*_args: object, **_kwargs: object) -> HTTPResponse:
+        response = HTTPResponse(MemorySocket())
+        response.begin()
+        return response
+
+    monkeypatch.setattr(vision.NO_REDIRECT_OPENER, "open", fake_open)
+    monkeypatch.setattr(vision, "_RATE_GATE", vision.CallRateGate(vision.RATE_VARIABLE, "vision", VisionRerankRateLimited))
+    hits = [_image_hit(root, i, 0.9) for i in range(2)]
+    reranker = VisionReranker(model="m", transport=vision.openrouter_transport("k"), object_root=root.as_uri())
+
+    assert reranker.rerank("q", hits) == hits

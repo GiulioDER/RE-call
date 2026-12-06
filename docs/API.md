@@ -541,7 +541,7 @@ returns no federation diagnostics. An unset plan starts with the single tenant s
 On servers with federation enabled, `recall_search` can add the authorized image tenant to that
 plan under the [multimodal search conditions](MULTIMODAL.md#searching-image-memories). With the opt-in
 `RECALL_VISION_RERANK`, `recall.vision_rerank.VisionReranker` reorders that tenant's hits through
-a hosted vision model before the cut to k, without changing a score. Invalid
+a hosted vision model after trust evaluation and the result cutoff. This changes presentation order only. Invalid
 route configuration, unknown route ids, unallowed tenants,
 retired generations, and runtime embedding-profile mismatches fail closed; calibration and trust
 remain bound to the existing serving trust boundary.
