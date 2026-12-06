@@ -200,9 +200,9 @@ def test_vision_reranker_for_is_off_unless_named_and_on_the_image_tenant(root: P
     inner = object()
     env = {"RECALL_VISION_RERANK": "openai/gpt-6-luna", "RECALL_MULTIMODAL_OBJECT_ROOT": root.as_uri()}
     fake = _Fake("{}")
-    assert vision_reranker_for(MULTIMODAL_TENANT, {}, inner, transport=fake) is inner  # type: ignore[arg-type]
-    assert vision_reranker_for("memory", env, inner, transport=fake) is inner  # type: ignore[arg-type]
-    wrapped = vision_reranker_for(MULTIMODAL_TENANT, env, inner, transport=fake)  # type: ignore[arg-type]
+    assert vision_reranker_for(MULTIMODAL_TENANT, {}, inner, transport=fake) is inner
+    assert vision_reranker_for("memory", env, inner, transport=fake) is inner
+    wrapped = vision_reranker_for(MULTIMODAL_TENANT, env, inner, transport=fake)
     assert isinstance(wrapped, VisionReranker) and wrapped.inner is inner and wrapped.orders == 1
     with pytest.raises(ValueError, match="OPENROUTER_API_KEY"):
         vision_reranker_for(MULTIMODAL_TENANT, env, None)
@@ -233,14 +233,14 @@ def test_the_served_retrieval_wraps_the_image_tenants_reranker(root: Path, monke
     env = {"RECALL_VISION_RERANK": "m", "RECALL_MULTIMODAL_OBJECT_ROOT": root.as_uri(), "OPENROUTER_API_KEY": "k"}
     seen: dict[str, object] = {}
 
-    def record(store: object, embedder: object, query: str, **kwargs: Any) -> dict[str, Any]:
-        seen[store.tenant] = kwargs["reranker"]  # type: ignore[attr-defined]
+    def record(store: _TenantStore, embedder: object, query: str, **kwargs: Any) -> dict[str, Any]:
+        seen[store.tenant] = kwargs["reranker"]
         return {}
 
     for tenant in (MULTIMODAL_TENANT, "memory"):
         _retrieve_trusted(
-            _TenantStore(tenant),  # type: ignore[arg-type]
-            object(),  # type: ignore[arg-type]
+            _TenantStore(tenant),
+            object(),
             "where is it",
             None,
             5,
