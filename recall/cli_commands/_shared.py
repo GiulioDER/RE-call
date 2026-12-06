@@ -21,6 +21,7 @@ from recall.cli_commands import (
     EXIT_BUSY as EXIT_BUSY,
     EXIT_FAILED as EXIT_FAILED,
     EXIT_OK as EXIT_OK,
+    EXIT_OUT_OF_SCOPE as EXIT_OUT_OF_SCOPE,
     EXIT_REFUSED as EXIT_REFUSED,
 )
 from recall.embeddings import Embedder, resolve_embedder

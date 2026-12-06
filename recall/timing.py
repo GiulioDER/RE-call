@@ -73,6 +73,10 @@ class TimedEmbedder:
         profile = getattr(self._inner, "profile", None)
         return profile if isinstance(profile, EmbeddingProfile) else None
 
+    @property
+    def asks_with_image(self) -> bool:
+        return getattr(self._inner, "asks_with_image", False) is True
+
     def embed(self, texts: list[str]) -> list[list[float]]:
         return timed_call(self.stats, lambda: self._inner.embed(texts))
 

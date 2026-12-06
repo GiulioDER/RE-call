@@ -331,8 +331,8 @@ Images in memory: bounded provenance and the isolated Voyage multimodal tenant.
 
 - **Kind:** library
 - **Entry points:** `recall image`
-- **Files:** `recall/multimodal.py`, `recall/images.py`, `recall/cli_commands/image_cmd.py`
-- **Tests:** `tests/test_multimodal*.py`, `tests/test_image_memory.py`, `tests/test_image_tenant_routing.py`, `tests/test_image_delivery.py`, `tests/test_image_query.py`, `tests/test_image_generation.py`
+- **Files:** `recall/multimodal.py`, `recall/images.py`, `recall/temporal_scope.py`, `recall/cli_commands/image_cmd.py`
+- **Tests:** `tests/test_multimodal*.py`, `tests/test_image_memory.py`, `tests/test_image_tenant_routing.py`, `tests/test_image_delivery.py`, `tests/test_image_query.py`, `tests/test_image_generation.py`, `tests/test_temporal_scope.py`
 - **Docs:** `docs/MULTIMODAL.md`
 - **Verify:** [`docs/verify/multimodal.md`](../docs/verify/multimodal.md)
 - **Change also:** the library recipe, and `docs/MULTIMODAL.md`, `docs/verify/multimodal.md`

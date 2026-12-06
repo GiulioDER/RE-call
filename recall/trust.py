@@ -80,6 +80,7 @@ from recall.scope import Scope, coerce_scope
 from recall.security_policy import AccessContext, SourceSecurityPolicy
 from recall.store import EdgeCandidates, PgVectorStore
 from recall.supersession import SupersessionGraph, place_graph_key, stored_supersession_graph
+from recall.temporal_scope import is_out_of_scope, out_of_scope_result
 from recall.support import calibration_coverage
 from recall.unknown_terms import apply_unknown_term_gate, check_unknown_terms
 from recall.trust_policy import (
@@ -1023,6 +1024,12 @@ def trusted_search(
     the search. Everything it records is what this function was about to return anyway; the only
     thing enabling it changes is that the record now outlives the stack frame.
     """
+    tenant = getattr(store, "tenant", None)
+    if is_out_of_scope(tenant, query, asks_with_image=getattr(embedder, "asks_with_image", False) is True):
+        scoped = out_of_scope_result(query, tenant)
+        if ledger is not None:
+            ledger.record_decision(scoped, k=k, valid_time=now, known_as_of=known_as_of)
+        return scoped
     # Under an evaluation clock (`recall.eval_clock`) the search runs at the evaluation time, as
     # valid time and as known-as-of time both; a caller that passes either keeps its own.
     if (clock := eval_clock.now() if now is None or known_as_of is None else None) is not None:

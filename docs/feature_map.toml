@@ -227,7 +227,7 @@ summary = "Images in memory: bounded provenance and the isolated Voyage multimod
 kind = "library"
 verify = "docs/verify/multimodal.md"
 cli = ["image"]
-modules = ["recall/multimodal.py", "recall/images.py", "recall/cli_commands/image_cmd.py"]
+modules = ["recall/multimodal.py", "recall/images.py", "recall/temporal_scope.py", "recall/cli_commands/image_cmd.py"]
 tests = [
     "tests/test_multimodal*.py",
     "tests/test_image_memory.py",
@@ -235,6 +235,7 @@ tests = [
     "tests/test_image_delivery.py",
     "tests/test_image_query.py",
     "tests/test_image_generation.py",
+    "tests/test_temporal_scope.py",
 ]
 docs = ["docs/MULTIMODAL.md"]
 change = ["docs/MULTIMODAL.md", "docs/verify/multimodal.md"]

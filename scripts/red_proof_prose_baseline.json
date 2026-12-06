@@ -460,6 +460,7 @@
  "tests/test_supersession_records.py": 1,
  "tests/test_supersession_revision_cca.py": 1,
  "tests/test_supersession_window_rule.py": 5,
+ "tests/test_temporal_scope.py": 1,
  "tests/test_tool_surface.py": 1,
  "tests/test_trust.py": 2,
  "tests/test_trust_embedder_lineage.py": 7,

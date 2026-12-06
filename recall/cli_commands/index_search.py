@@ -48,6 +48,7 @@ from recall.control_plane import ControlPlane
 
 from recall.cli_commands._shared import (
     EXIT_ABSTAINED,
+    EXIT_OUT_OF_SCOPE,
     EXIT_REFUSED,
     CALIBRATION_DOC_URL,
     _cli_trust,
@@ -1050,7 +1051,7 @@ def _cmd_search(args: argparse.Namespace) -> None:
                 result, max_items=args.k, document_mode=args.expand_documents,
                 sqlite_snapshot=sqlite_snapshot, judge=judge,
             )
-            _exit_for(snapshot_abstained)
+            _exit_for(snapshot_abstained, result.decision_state)
             return
         # The listing's verdict covers what a retrieval bundle of `-k` cites; `--evidence` prints
         # that same bundle, except in document mode, which selects other passages and is judged
@@ -1074,11 +1075,13 @@ def _cmd_search(args: argparse.Namespace) -> None:
                 document_mode=args.expand_documents,
                 judge=judge if args.expand_documents else None,
             )
-        _exit_for(result.abstained)
+        _exit_for(result.abstained, result.decision_state)
 
 
-def _exit_for(abstained: bool) -> None:
-    """Map an actual search abstention to its distinct CLI exit status."""
+def _exit_for(abstained: bool, decision_state: str | None) -> None:
+    """Map an abstention, and a question set aside as out of scope, to their distinct exit statuses."""
+    if decision_state == "out_of_scope":
+        raise SystemExit(EXIT_OUT_OF_SCOPE)
     if abstained:
         raise SystemExit(EXIT_ABSTAINED)
 

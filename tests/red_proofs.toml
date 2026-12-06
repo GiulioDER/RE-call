@@ -1229,10 +1229,10 @@ id = "cli-snapshot-exit-matches-bundle"
 label = "snapshot search exits 0 when verification removed every retrieved note"
 target = "recall/cli_commands/index_search.py"
 symbol = "_cmd_search"
-find = "_exit_for(snapshot_abstained)"
-replace = "_exit_for(result.abstained)"
+find = "_exit_for(snapshot_abstained, result.decision_state)"
+replace = "_exit_for(result.abstained, result.decision_state)"
 tests = ["tests/test_search_outcome.py::TestCliExitCodes::test_snapshot_without_verified_notes_exits_four"]
-recorded = "2026-12-04"
+recorded = "2026-12-06"
 
 [[proof]]
 id = "cli-snapshot-preserves-unavailable-gate"
@@ -3314,12 +3314,12 @@ tests = [
 
 [[proof]]
 id = "image-tenant-effective-fanout"
-recorded = "2026-12-04"
+recorded = "2026-12-06"
 label = "automatic image routing ignores effective federation mode and leg capacity"
 target = "recall_mcp/server_search.py"
 symbol = "_retrieval_plan_for"
-find = "        if effective.mode != \"off\" and len(plan.selected_legs) < effective.max_legs:"
-replace = "        if True:"
+find = "effective.mode != \"off\" and len(plan.selected_legs) < effective.max_legs"
+replace = "True"
 tests = [
     "tests/test_image_tenant_routing.py::test_plans_without_federation_capacity_do_not_probe_images[off]",
     "tests/test_image_tenant_routing.py::test_plans_without_federation_capacity_do_not_probe_images[one-leg]",
@@ -3950,6 +3950,42 @@ find = "schedule_upkeep(store, embedder, env=runtime_environment())"
 replace = "None"
 tests = ["tests/test_lite_forget_recalibrates.py::test_the_mcp_forget_keeps_search_answering"]
 recorded = "2026-12-03"
+
+[[proof]]
+id = "out-of-scope-advised-as-abstention"
+label = "a search set aside as out of scope is advised as an ordinary abstention"
+target = "recall_mcp/retrieval.py"
+symbol = "_search_advice"
+find = "    if result.decision_state == \"out_of_scope\":\n        return OUT_OF_SCOPE_ADVICE\n"
+replace = ""
+tests = [
+    "tests/test_temporal_scope.py::test_an_out_of_scope_result_is_advised_as_such",
+]
+recorded = "2026-12-06"
+
+[[proof]]
+id = "out-of-scope-bundle-advised-as-abstention"
+label = "an out of scope evidence bundle is advised as an empty bundle"
+target = "recall_mcp/retrieval.py"
+symbol = "_evidence_advice"
+find = "    if bundle.decision_state == \"out_of_scope\":\n        return OUT_OF_SCOPE_ADVICE\n"
+replace = ""
+tests = [
+    "tests/test_temporal_scope.py::test_an_out_of_scope_bundle_is_advised_as_such",
+]
+recorded = "2026-12-06"
+
+[[proof]]
+id = "out-of-scope-exits-as-abstention"
+label = "recall search exits 4, as an abstention, for a question set aside as out of scope"
+target = "recall/cli_commands/index_search.py"
+symbol = "_exit_for"
+find = "    if decision_state == \"out_of_scope\":\n        raise SystemExit(EXIT_OUT_OF_SCOPE)\n"
+replace = ""
+tests = [
+    "tests/test_temporal_scope.py::test_an_out_of_scope_search_exits_with_its_own_status",
+]
+recorded = "2026-12-06"
 
 [[proof]]
 id = "per-tenant-rate-limit-check-is-removed-assertion"
@@ -5934,6 +5970,55 @@ tests = ["tests/test_supersession_proposals.py::test_upkeep_failure_preserves_th
 recorded = "2026-12-04"
 
 [[proof]]
+id = "temporal-question-joins-image-tenant"
+label = "a temporal question asked without an image joins the image tenant"
+target = "recall_mcp/server_search.py"
+symbol = "_retrieval_plan_for"
+find = "and (image_attached or not is_temporal_question(query))"
+replace = "and (image_attached or True)"
+tests = [
+    "tests/test_image_tenant_routing.py::test_a_temporal_question_does_not_join_the_image_tenant",
+]
+recorded = "2026-12-06"
+
+[[proof]]
+id = "temporal-question-with-image-skips-image-tenant"
+label = "a temporal question asked with an image is kept from the image tenant"
+target = "recall_mcp/server_search.py"
+symbol = "_retrieval_plan_for"
+find = "and (image_attached or not is_temporal_question(query))"
+replace = "and (not is_temporal_question(query))"
+tests = [
+    "tests/test_image_tenant_routing.py::test_a_temporal_question_with_an_image_still_joins_the_image_tenant",
+]
+recorded = "2026-12-06"
+
+[[proof]]
+id = "temporal-rule-case-sensitive"
+label = "the temporal rule matches only lower case questions"
+target = "recall/temporal_scope.py"
+symbol = "is_temporal_question"
+find = "re.search(TEMPORAL_RULE, query, re.IGNORECASE)"
+replace = "re.search(TEMPORAL_RULE, query)"
+tests = [
+    "tests/test_temporal_scope.py::test_a_question_that_asks_when_is_temporal[WHAT DATE was the concert?]",
+]
+recorded = "2026-12-06"
+
+[[proof]]
+id = "timed-embedder-drops-image-flag"
+label = "the timing wrapper hides that a search sends an image"
+target = "recall/timing.py"
+symbol = "TimedEmbedder.asks_with_image"
+find = "return getattr(self._inner, \"asks_with_image\", False) is True"
+replace = "return False"
+tests = [
+    "tests/test_temporal_scope.py::test_a_temporal_question_with_an_image_is_searched",
+]
+expect = "did-not-raise"
+recorded = "2026-12-06"
+
+[[proof]]
 id = "transaction-time-visibility-guard-is-removed"
 label = "transaction time visibility guard is removed"
 target = "recall/trust_gate.py"
@@ -6009,6 +6094,31 @@ find = "if all(header.get(key) == value for key, value in binding.items()):"
 replace = "if False:"
 tests = ["tests/test_generation_rescue.py::test_a_direct_transition_accepts_its_rescue_manifest[legacy-promote]","tests/test_generation_rescue.py::test_a_direct_transition_accepts_its_rescue_manifest[legacy-rollback]","tests/test_generation_rescue.py::test_a_direct_transition_accepts_its_rescue_manifest[keyed-promote]","tests/test_generation_rescue.py::test_a_direct_transition_accepts_its_rescue_manifest[keyed-rollback]"]
 recorded = "2026-12-02"
+
+[[proof]]
+id = "trust-guard-every-tenant"
+label = "temporal questions are set aside on every tenant, not only the image tenant"
+target = "recall/temporal_scope.py"
+symbol = "is_out_of_scope"
+find = "return tenant == MULTIMODAL_TENANT and not asks_with_image"
+replace = "return not asks_with_image"
+tests = [
+    "tests/test_temporal_scope.py::test_a_temporal_question_to_a_text_tenant_is_searched",
+]
+expect = "did-not-raise"
+recorded = "2026-12-06"
+
+[[proof]]
+id = "trust-guard-removed"
+label = "a temporal question to the image tenant is searched and embedded"
+target = "recall/trust.py"
+symbol = "trusted_search"
+find = "    if is_out_of_scope(tenant, query,"
+replace = "    if False and is_out_of_scope(tenant, query,"
+tests = [
+    "tests/test_temporal_scope.py::test_a_temporal_question_to_the_image_tenant_is_out_of_scope_without_embedding",
+]
+recorded = "2026-12-06"
 
 [[proof]]
 id = "untrusted-evidence-cards-are-accepted"

@@ -252,6 +252,9 @@ class ImageQueryEmbedder:
     other attribute, the embedding profile among them, is the wrapped embedder's.
     """
 
+    #: Read by `recall.temporal_scope`: a search that sends an image is never set aside.
+    asks_with_image = True
+
     def __init__(self, inner: VoyageMultimodalEmbedder, image: MultimodalQuery) -> None:
         self._inner = inner
         self._image = image

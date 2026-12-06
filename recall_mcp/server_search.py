@@ -29,6 +29,7 @@ from recall.federation import FederationConfig
 from recall.scope import coerce_scope
 from recall.security_policy import AccessContext, SourceSecurityPolicy
 from recall.store import PgVectorStore
+from recall.temporal_scope import is_temporal_question
 from recall.trust_policy import TrustRefusal
 from recall_mcp.access_log import caller_identity, record_access
 from recall_mcp.auth import SCOPE_FEDERATE, SCOPE_READ
@@ -178,6 +179,7 @@ def _retrieval_plan_for(
     ctx: object = None,
     federation: FederationConfig | None = None,
     access_context: AccessContext | None = None,
+    image_attached: bool = False,
 ) -> RetrievalPlan:
     resolver = state.get("retrieval_plan_resolver")
     if not isinstance(resolver, RetrievalPlanResolver):
@@ -213,7 +215,13 @@ def _retrieval_plan_for(
                     )
             original_plan = plan
             effective = federation or _federation_config_for(state)
-            if effective.mode != "off" and len(plan.selected_legs) < effective.max_legs:
+            # A temporal question asked without an image is not joined to the image tenant
+            # (`recall.temporal_scope`): that leg would return out of scope, and federation
+            # treats a leg without a certified result as a failed leg.
+            if (
+                effective.mode != "off" and len(plan.selected_legs) < effective.max_legs
+                and (image_attached or not is_temporal_question(query))
+            ):
                 plan = _with_image_tenant(
                     plan, state, registry, token, modality, source=source, access_context=access_context,
                 )
@@ -282,6 +290,7 @@ def _register_search_tools(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
                 ctx=ctx,
                 federation=config,
                 access_context=_access_context(state, store),
+                image_attached=image is not None,
             )
         )
         async def collect_proposals() -> list[dict[str, str]]:
