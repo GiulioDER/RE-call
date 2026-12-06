@@ -151,8 +151,9 @@ def request_body(model: str, query: str, images: Sequence[str]) -> dict[str, obj
     content.append({"type": "text", "text": (
         f'Return {{"ranking": [...]}}: the numbers of the {TOP} candidates that best answer the '
         f"question, most relevant first, each between 1 and {len(images)}, no repeats.")})
-    return {"model": model, "temperature": 0, "max_tokens": MAX_TOKENS,
+    return {"model": model,
             "messages": [{"role": "system", "content": SYSTEM}, {"role": "user", "content": content}],
+            "temperature": 0, "max_tokens": MAX_TOKENS,
             "response_format": {"type": "json_object"}, "reasoning": {"enabled": False},
             "usage": {"include": True}}
 
