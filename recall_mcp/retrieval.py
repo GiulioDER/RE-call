@@ -45,7 +45,7 @@ from recall.multimodal import (
     project_media_evidence,
 )
 from recall.related import RelatedEvidenceResult, trusted_related
-from recall.rerank import COREB_CODE_RERANKER_MODEL
+from recall.rerank import COREB_CODE_RERANKER_MODEL, Reranker
 from recall.vision_rerank import vision_reranker_for
 from recall.store import PgVectorStore
 from recall.timing import TimedEmbedder
@@ -296,7 +296,7 @@ def _retrieve_trusted(
     query_vector_callback: Callable[[list[float]], None] | None = None,
     capture_candidate_trace: bool = False,
     *,
-    reranker_builder: Callable[..., object] | None = None,
+    reranker_builder: Callable[..., Reranker | None] | None = None,
     admission_factory: Callable[[RetrievalProfile], RetrievalAdmission] | None = None,
     trusted_search_fn: Callable[..., TrustedResult] | None = None,
     paged_depth: bool = False,
