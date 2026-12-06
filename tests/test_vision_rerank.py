@@ -485,3 +485,40 @@ def test_provider_ignores_a_reply_with_incomplete_http_framing(
     reranker = VisionReranker(model="m", transport=vision.openrouter_transport("k"), object_root=root.as_uri())
 
     assert reranker.rerank("q", hits) == hits
+
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        '```json\n{"ranking": [2]}',
+        '```json\n{"ranking": [2]}\n```\nThe next answer follows.',
+    ],
+    ids=["unfinished-fence", "trailing-text"],
+)
+def test_ranking_requires_a_complete_fenced_reply(reply: str) -> None:
+    """Red proof: red_proofs.toml#vision-rerank-incomplete-fence-accepted."""
+    assert validated_ranking(reply, 2) is None
+
+
+def test_vision_ranking_reports_process_metrics_across_instances(
+    root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Red proof: red_proofs.toml#vision-rerank-omits-process-metrics."""
+    import recall.vision_rerank as vision
+    from recall.observability import Metrics
+
+    metrics = Metrics()
+    monkeypatch.setattr(vision, "METRICS", metrics, raising=False)
+    hits = [_image_hit(root, i, 0.9) for i in range(2)]
+    for reply in (VisionRerankRateLimited("busy"), OSError("offline"), "invalid", '{"ranking": [2, 1]}'):
+        VisionReranker(model="m", transport=_Fake(reply), object_root=root.as_uri()).rerank("q", hits)
+
+    prefix = "recall_vision_rerank_events_total"
+    assert metrics.snapshot()["counters"] == {
+        f"{prefix}{{event=calls}}": 4,
+        f"{prefix}{{event=failed_rate_limited}}": 1,
+        f"{prefix}{{event=failed_transport}}": 1,
+        f"{prefix}{{event=failed_validation}}": 1,
+        f"{prefix}{{event=reordered}}": 1,
+    }

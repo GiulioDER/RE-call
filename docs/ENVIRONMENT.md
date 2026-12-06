@@ -583,6 +583,9 @@ RECALL_MULTIMODAL_OBJECT_ROOT=
 # A failed or invalid call leaves the order intact. OPENROUTER_API_KEY and the local root are
 # required at startup. Use one call ceiling across servers in the same process. If four
 # searches are already using vision ordering in that process, further searches keep their order.
+# The process metric recall_vision_rerank_events_total counts attempted orders (calls), rate
+# limits (failed_rate_limited), transport errors (failed_transport), invalid rankings
+# (failed_validation), and applied rankings (reordered).
 # The earlier build ran before the result cutoff. Measured on 2026-12-06 over 587 image questions,
 # it moved Recall@10 from 0.7734 to 0.8041 and Recall@1 from 0.4259 to 0.5520, with 4.7 s median
 # and 18.5 s p95 latency, about USD 0.0009 per search. Three orders cost three times as much and

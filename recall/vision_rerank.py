@@ -27,7 +27,7 @@ from recall.errors import RecallError
 from recall.images import image_ref, read_verified_image_original
 from recall.manifest import ObjectNotAllowed, local_path_for
 from recall.multimodal import MULTIMODAL_TENANT, MultimodalError, authorize_media_original
-from recall.observability import get_logger
+from recall.observability import METRICS, get_logger
 from recall.rerank import Reranker
 from recall.types import ScoredChunk, TrustedHit
 
@@ -92,8 +92,10 @@ def validated_ranking(raw: str, n: int) -> list[int] | None:
     """
     body = raw.strip()
     if body.startswith("```"):
-        parts = body.split("\n", 1)
-        body = parts[1].rsplit("```", 1)[0] if len(parts) == 2 else ""
+        opener, newline, content = body.partition("\n")
+        body, closing_newline, closer = content.rpartition("\n")
+        if not newline or not closing_newline or "`" in opener[3:] or closer.strip() != "```":
+            return None
     try:
         value = json.loads(body)
     except (ValueError, RecursionError):
@@ -235,6 +237,7 @@ class VisionReranker:
     def _count(self, key: str) -> None:
         with self._lock:
             self.stats[key] = self.stats.get(key, 0) + 1
+        METRICS.increment("recall_vision_rerank_events_total", event=key)
 
     def _ask(self, query: str, images: list[str], order: list[int]) -> list[int] | None:
         """One call on `order`; the answer mapped back to incoming positions, or None."""
