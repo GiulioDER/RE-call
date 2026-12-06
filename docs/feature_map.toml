@@ -288,7 +288,7 @@ verify = "docs/verify/search.md"
 cli = ["search", "scopes", "demo", "code"]
 mcp = ["recall_search", "recall_evidence"]
 modules = [
-    "recall/retriever.py", "recall/rerank.py", "recall/guards.py", "recall/trust.py",
+    "recall/retriever.py", "recall/rerank.py", "recall/vision_rerank.py", "recall/guards.py", "recall/trust.py",
     "recall/trust_gate.py", "recall/trust_policy.py", "recall/trust_verdicts.py", "recall/evidence.py", "recall/delivery.py",
     "recall/paged_evidence.py", "recall/explanations.py", "recall/support.py", "recall/answerability.py", "recall/unknown_terms.py",
     "recall/scope.py", "recall/scope_prior.py", "recall/retrieval_plan.py", "recall/query_class.py",
@@ -299,7 +299,7 @@ modules = [
 ]
 tests = [
     "tests/test_trust*.py", "tests/test_retrieval*.py", "tests/test_evidence*.py", "tests/test_query*.py",
-    "tests/test_retriever*.py", "tests/test_rerank*.py", "tests/test_reranker*.py", "tests/test_late_interaction_rerank.py",
+    "tests/test_retriever*.py", "tests/test_rerank*.py", "tests/test_vision_rerank.py", "tests/test_reranker*.py", "tests/test_late_interaction_rerank.py",
     "tests/test_scope*.py", "tests/test_guards.py", "tests/test_unknown_term*.py", "tests/test_paged_evidence.py",
     "tests/test_answerability.py", "tests/test_federat*.py", "tests/test_search_*.py", "tests/test_strict_trust_search.py",
     "tests/test_fused_*.py", "tests/test_hybrid_fusion_contract.py", "tests/test_successor_expansion.py",

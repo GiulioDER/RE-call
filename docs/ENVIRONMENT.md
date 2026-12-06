@@ -575,6 +575,24 @@ RECALL_MULTIMODAL_TENANT=re-call-multimodal
 RECALL_MULTIMODAL_EMBED_PROFILE=voyage-multimodal-3.5-v2
 RECALL_MULTIMODAL_OBJECT_ROOT=
 
+# Optional vision re-rank of the image tenant's hits, off unless RECALL_VISION_RERANK names an
+# OpenRouter vision model (measured with openai/gpt-6-luna). It reorders only: the first 20 hits
+# whose originals lie under RECALL_MULTIMODAL_OBJECT_ROOT are shown to the model, their order
+# changes, and no score, verdict or hit is added or removed. Each search of the image tenant SENDS
+# THE QUERY AND THOSE IMAGES, fitted to 768 px, TO OPENROUTER, a third party: enable it only for
+# users who have opted in. Text hits and other tenants are never sent. Any failed call keeps the
+# incoming order. Needs OPENROUTER_API_KEY and the object root; a server refuses to start when the
+# re-rank is on without them. Measured on 2026-12-06 over 587 image questions with
+# openai/gpt-6-luna: Recall@10 0.7734 to 0.8041, Recall@1 0.4259 to 0.5520, a median of 4.7 s
+# and a 95th percentile of 18.5 s per search, about USD 0.0009 per search. Three orders cost three
+# times as much and were no more stable or accurate (source: recall-lab
+# research/preregistrations/2026-12-06-m5f-vision-rerank-build.md, result commit 21e584c9).
+# RECALL_VISION_RERANK=
+# RECALL_VISION_RERANK_ORDERS=1                 # or 3: three seeded shuffles merged by rank,
+#                                               # three paid calls per search
+# RECALL_VISION_RERANK_MAX_CALLS_PER_MIN=60     # ceiling on paid calls per process in any 60 s;
+#                                               # over it the search keeps its order. `off` removes it.
+
 # `RECALL_EMBED_PROFILE` is consumed consistently by the CLI, MCP service, setup, calibration,
 # and generation builders. Selecting a section profile changes the passage sent to the embedder
 # while leaving stored evidence text unchanged. The 384-dimensional BGE-small profile is useful on
