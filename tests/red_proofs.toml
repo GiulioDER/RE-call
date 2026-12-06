@@ -2326,6 +2326,16 @@ tests = ["tests/test_federation_adapter.py::test_plan_adapter_binds_each_leg_and
 recorded = "2026-12-04"
 
 [[proof]]
+id = "federated-shadow-preserves-scope"
+label = "shadow federation overwrites the out of scope primary decision"
+target = "recall_mcp/federation_adapter.py"
+symbol = "prepare_federated_execution"
+find = "if result.active or primary_result.decision_state != \"out_of_scope\":"
+replace = "if True:"
+tests = ["tests/test_federation_adapter.py::test_shadow_preserves_the_primary_out_of_scope_decision"]
+recorded = "2026-12-06"
+
+[[proof]]
 id = "forget-aborts-on-unreadable-rescue-ledger"
 label = "a corrupt Lite rescue ledger stops primary deletion"
 target = "recall/lite/atomic.py"
@@ -6006,6 +6016,26 @@ tests = [
 recorded = "2026-12-06"
 
 [[proof]]
+id = "temporal-scope-ledger-times"
+label = "the decision ledger loses the effective evaluation timestamps"
+target = "recall/trust.py"
+symbol = "trusted_search"
+find = "ledger.record_decision(result, k=k, valid_time=now, known_as_of=known_as_of)"
+replace = "ledger.record_decision(result, k=k, valid_time=None, known_as_of=None)"
+tests = ["tests/test_temporal_scope.py::test_out_of_scope_records_the_effective_evaluation_times"]
+recorded = "2026-12-06"
+
+[[proof]]
+id = "temporal-scope-validates-k"
+label = "an out of scope request accepts a nonpositive result limit"
+target = "recall/trust.py"
+symbol = "_trusted_search"
+find = "if k < 1:"
+replace = "if False and k < 1:"
+tests = ["tests/test_temporal_scope.py::test_out_of_scope_still_requires_positive_k"]
+recorded = "2026-12-06"
+
+[[proof]]
 id = "timed-embedder-drops-image-flag"
 label = "the timing wrapper hides that a search sends an image"
 target = "recall/timing.py"
@@ -6112,7 +6142,7 @@ recorded = "2026-12-06"
 id = "trust-guard-removed"
 label = "a temporal question to the image tenant is searched and embedded"
 target = "recall/trust.py"
-symbol = "trusted_search"
+symbol = "_trusted_search"
 find = "    if is_out_of_scope(tenant, query,"
 replace = "    if False and is_out_of_scope(tenant, query,"
 tests = [

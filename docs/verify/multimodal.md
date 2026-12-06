@@ -26,8 +26,9 @@ The walk's report lists each block it ran with its exit code, and prints a faili
 
 ## Gotchas
 
-- A question that asks when something happened is not sent to the image tenant: a direct search
-  of that tenant returns `decision_state: out_of_scope` with no hits, and `recall search` exits 6.
+- Automatic federation omits the image tenant for a text question that asks when something
+  happened. A direct search returns `decision_state: out_of_scope` with no hits, and
+  `recall search` exits 6.
   A search that sends an image is not set aside.
 - A search hit whose `file://` original was deleted from the object root goes out as its caption,
   and the delivery record names it `media_missing`. The row itself stays until the source is

@@ -362,6 +362,9 @@ def _trusted_search(
         document_expansion = None
         structural_expansion = None
         successor_expansion = None
+    tenant = getattr(store, "tenant", None)
+    if is_out_of_scope(tenant, query, asks_with_image=getattr(embedder, "asks_with_image", False) is True):
+        return out_of_scope_result(query, tenant)
     snapshot = getattr(store, "snapshot", None)
     if _generation_snapshot and callable(snapshot):
         with snapshot():
@@ -1024,12 +1027,6 @@ def trusted_search(
     the search. Everything it records is what this function was about to return anyway; the only
     thing enabling it changes is that the record now outlives the stack frame.
     """
-    tenant = getattr(store, "tenant", None)
-    if is_out_of_scope(tenant, query, asks_with_image=getattr(embedder, "asks_with_image", False) is True):
-        scoped = out_of_scope_result(query, tenant)
-        if ledger is not None:
-            ledger.record_decision(scoped, k=k, valid_time=now, known_as_of=known_as_of)
-        return scoped
     # Under an evaluation clock (`recall.eval_clock`) the search runs at the evaluation time, as
     # valid time and as known-as-of time both; a caller that passes either keeps its own.
     if (clock := eval_clock.now() if now is None or known_as_of is None else None) is not None:

@@ -6,10 +6,15 @@ to run sees `_Reached`, and a test that expects it not to run sees an out of sco
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
+from unittest.mock import Mock
+
 import pytest
 
+from recall import eval_clock
 from recall.cli_commands import EXIT_ABSTAINED, EXIT_OUT_OF_SCOPE
 from recall.cli_commands.index_search import _exit_for
+from recall.decision_ledger import DecisionLedger
 from recall.evidence import build_evidence_bundle
 from recall.multimodal import MULTIMODAL_TENANT
 from recall.temporal_scope import (
@@ -100,6 +105,25 @@ def test_a_temporal_question_to_the_image_tenant_is_out_of_scope_without_embeddi
     assert result.abstained and result.hits == []
     assert result.calibration_status == "not_consulted"
     assert embedder.calls == 0
+
+
+def test_out_of_scope_still_requires_positive_k() -> None:
+    """Red proof: red_proofs.toml#temporal-scope-validates-k."""
+    with pytest.raises(ValueError, match="k must be >= 1"):
+        trusted_search(_Store(MULTIMODAL_TENANT), _Embedder(), "When did I take this photo?", k=0)
+
+
+def test_out_of_scope_records_the_effective_evaluation_times(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Red proof: red_proofs.toml#temporal-scope-ledger-times."""
+    when = datetime(2026, 1, 1, tzinfo=UTC)
+    monkeypatch.setattr(eval_clock, "now", lambda: when)
+    ledger = Mock(spec=DecisionLedger)
+
+    result = trusted_search(
+        _Store(MULTIMODAL_TENANT), _Embedder(), "When did I take this photo?", ledger=ledger,
+    )
+
+    ledger.record_decision.assert_called_once_with(result, k=5, valid_time=when, known_as_of=when)
 
 
 def test_a_temporal_question_to_a_text_tenant_is_searched() -> None:

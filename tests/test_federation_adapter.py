@@ -8,9 +8,11 @@ import pytest
 
 from recall.embeddings import HashingEmbedder, embedding_profile_id
 from recall.federation import FederationConfig
+from recall.multimodal import MULTIMODAL_TENANT
 from recall.retrieval_plan import RetrievalLeg, RetrievalPlan, TenantIdentity
 from recall.retrieval_plan import RetrievalPlanError
 from recall.support import CalibrationCoverage
+from recall.temporal_scope import out_of_scope_result
 from recall.types import (
     Chunk,
     Provenance,
@@ -163,6 +165,62 @@ def test_plan_adapter_binds_each_leg_and_returns_federation_diagnostics(
     assert diagnostics["active"] is expected_active
     assert diagnostics["fanout_count"] == 2
     assert diagnostics["rescue_count"] == 1
+
+
+def test_shadow_preserves_the_primary_out_of_scope_decision() -> None:
+    """Red proof: red_proofs.toml#federated-shadow-preserves-scope."""
+    embedder = HashingEmbedder(dim=64)
+    plan = _plan()
+    primary, rescue = plan.selected_legs
+    assert primary.identity is not None
+    plan = replace(
+        plan,
+        primary_tenant=MULTIMODAL_TENANT,
+        allowed_tenants=frozenset({MULTIMODAL_TENANT, rescue.tenant}),
+        selected_legs=(
+            replace(
+                primary,
+                tenant=MULTIMODAL_TENANT,
+                identity=replace(primary.identity, tenant=MULTIMODAL_TENANT),
+            ),
+            rescue,
+        ),
+    )
+    query = "When did I take this photo?"
+    scoped = out_of_scope_result(query, MULTIMODAL_TENANT)
+
+    def retrieve(store: object, _embedder: object, _query: str, *_args: object) -> _Retrieval:
+        tenant = str(store).split(":", 1)[1]
+        return _Retrieval(
+            result=scoped if tenant == MULTIMODAL_TENANT else _result(tenant, "code-chunk"),
+            timed=TimedEmbedder(embedder),
+            profile=resolve_retrieval_profile({}),
+            request_started=0.0,
+            admission_wait_ms=0.0,
+            effective_k=5,
+        )
+
+    execution = prepare_federated_execution(
+        plan,
+        config=FederationConfig(mode="shadow", max_legs=2),
+        registry=cast(StoreRegistry, _Registry()),
+        current_store=f"store:{MULTIMODAL_TENANT}",
+        current_embedder=embedder,
+        env={},
+        retrieve_trusted_fn=retrieve,
+    )
+    assert execution.retrieve_trusted is not None
+    searched = search_memory(
+        execution.store, execution.embedder, query, k=5, env={}, retrieve=execution.retrieve_trusted,
+    )
+
+    assert searched.decision_state == "out_of_scope"
+    assert searched.reason == scoped.reason
+    assert searched.hits == []
+    diagnostics = federation_diagnostics(execution)
+    assert diagnostics is not None
+    assert diagnostics["active"] is False
+    assert diagnostics["fanout_count"] == 2
 
 
 @pytest.mark.parametrize("requested", [True, False])

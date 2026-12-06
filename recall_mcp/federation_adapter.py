@@ -381,17 +381,20 @@ def prepare_federated_execution(
             coverage = merge_calibration_coverage(
                 coverage, *(retrievals[tenant].result.calibration_coverage for tenant in secondary_tenants),
             )
-        merged = replace(
-            primary_retrieval.result,
-            hits=served_hits,
-            calibration_coverage=coverage,
-            abstained=not served_hits,
-            reason="" if served_hits else "no trustworthy federated memory",
-            decision_state=decision_state_for(
-                served_hits,
-                gap_warning=primary_retrieval.result.gap_warning,
-            ),
-        )
+        primary_result = primary_retrieval.result
+        merged = primary_result
+        if result.active or primary_result.decision_state != "out_of_scope":
+            merged = replace(
+                primary_result,
+                hits=served_hits,
+                calibration_coverage=coverage,
+                abstained=not served_hits,
+                reason="" if served_hits else "no trustworthy federated memory",
+                decision_state=decision_state_for(
+                    served_hits,
+                    gap_warning=primary_result.gap_warning,
+                ),
+            )
         holder["result"] = result
         return replace(
             primary_retrieval,

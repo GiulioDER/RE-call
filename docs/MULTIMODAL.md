@@ -124,8 +124,9 @@ were, so a question that asks when something happened is outside the image tenan
 (questions that start "when did", "when was", "what date", "how long", "how many days", "which ...
 first", and a few others), before anything is embedded:
 
-- `recall_search` does not join the image tenant for such a question; the text tenants answer it as
-  they would.
+- Automatic federation in `recall_search` omits the image tenant for such a question. A route
+  configured to include the image tenant keeps that leg. Under `fail_closed`, the out of scope
+  leg can cause the federated request to fail.
 - A search of the image tenant itself returns no hits, `abstained: true` and
   `decision_state: out_of_scope`, with `calibration_status: not_consulted`. It is not an empty
   memory and not a trust refusal: the tenant was not searched, and no score or threshold was read.
