@@ -21,7 +21,7 @@ from urllib.parse import unquote, urlsplit
 from recall.answer_provider import DEFAULT_ANSWER_CALLS_PER_MIN
 from recall.answerability import DEFAULT_CALLS_PER_MIN as DEFAULT_JUDGE_CALLS_PER_MIN
 from recall.answerability import answerability_mode, resolve_answerability_judge
-from recall.multimodal import MultimodalTenantConfig
+from recall.multimodal import MULTIMODAL_TENANT, MultimodalTenantConfig
 from recall.ops.secrets import aws_region
 from recall.ops.secret_mapping import (  # noqa: F401  # re-exported
     SECRET_DESTINATIONS,
@@ -43,6 +43,8 @@ from recall.paged_evidence import paged_evidence_mode
 from recall.federation import FederationConfig
 from recall.reasoning_expansion import DEFAULT_EXPANSION_CALLS_PER_MIN
 from recall.trust_policy import TrustPolicy, dependency_mode_from_env
+from recall.vision_rerank import DEFAULT_CALLS_PER_MIN as DEFAULT_VISION_RERANK_CALLS_PER_MIN
+from recall.vision_rerank import vision_reranker_for
 
 
 DEFAULT_DSN = "postgresql://recall:recall@localhost:5432/recall"
@@ -137,6 +139,9 @@ ENVIRONMENT_SCHEMA: tuple[EnvironmentSpec, ...] = (
     EnvironmentSpec("RECALL_MULTIMODAL_TENANT", "Multimodal", "fixed multimodal tenant", "re-call-multimodal"),
     EnvironmentSpec("RECALL_MULTIMODAL_EMBED_PROFILE", "Multimodal", "fixed multimodal embedding profile", "voyage-multimodal-3.5-v2"),
     EnvironmentSpec("RECALL_MULTIMODAL_OBJECT_ROOT", "Multimodal", "controlled original media object root"),
+    EnvironmentSpec("RECALL_VISION_RERANK", "Multimodal", "OpenRouter vision model that reorders trusted image hits. Sends query text and eligible candidate images to OpenRouter. Requires OPENROUTER_API_KEY and RECALL_MULTIMODAL_OBJECT_ROOT set to a local file:// URI."),
+    EnvironmentSpec("RECALL_VISION_RERANK_ORDERS", "Multimodal", "candidate orders per vision re-rank, 1 or 3", "1"),
+    EnvironmentSpec("RECALL_VISION_RERANK_MAX_CALLS_PER_MIN", "Multimodal", "vision re-rank call budget", f"{DEFAULT_VISION_RERANK_CALLS_PER_MIN:g}"),
     EnvironmentSpec("RECALL_TRANSPORT", "MCP", "stdio, sse, or streamable-http", "stdio"),
     EnvironmentSpec("RECALL_HOST", "MCP", "HTTP bind host", "127.0.0.1"),
     EnvironmentSpec("RECALL_PORT", "MCP", "HTTP bind port", "8000"),
@@ -435,6 +440,7 @@ def _validate_runtime_options(source: Mapping[str, str]) -> None:
     dependency_mode_from_env(source)
     resolve_answerability_judge(source)
     answerability_mode(source)
+    vision_reranker_for(MULTIMODAL_TENANT, source, None)
     from recall_mcp.textual_evidence import evidence_encoding, textual_packing_config
 
     if textual_packing_config(source)[0] != "off":

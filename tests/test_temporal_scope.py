@@ -113,7 +113,7 @@ def test_a_temporal_question_with_an_image_is_searched() -> None:
 
     Red proof: red_proofs.toml#timed-embedder-drops-image-flag.
     """
-    embedder = TimedEmbedder(_Embedder(asks_with_image=True))  # type: ignore[arg-type]
+    embedder = TimedEmbedder(_Embedder(asks_with_image=True))
     with pytest.raises(_Reached):
         trusted_search(_Store(MULTIMODAL_TENANT), embedder, "When did I take this photo?")
 

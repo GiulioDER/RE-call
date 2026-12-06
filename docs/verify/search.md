@@ -20,7 +20,7 @@ Run `recall search "<question>"` against the store, optionally with `RECALL_TRUS
 The nightly walk drives the steps below through `control_recall.py` and checks each end state (`walk.py`). This block runs the feature's own tests and exits 0 when it works:
 
 ```verify
-python -m pytest -q tests/test_guards.py tests/test_evidence.py tests/test_evidence_textual_compact.py tests/test_strict_trust_search.py tests/test_answerability.py tests/test_delivery_record.py
+python -m pytest -q tests/test_guards.py tests/test_evidence.py tests/test_evidence_textual_compact.py tests/test_strict_trust_search.py tests/test_answerability.py tests/test_delivery_record.py tests/test_vision_rerank.py
 ```
 
 - **Strict refusal.** Run `search --run <run> "how long do pricing snapshot cache entries live"`.

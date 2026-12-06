@@ -159,6 +159,17 @@ def _write_original(memory: ImageMemory, ref: MediaObjectRef, root: Path) -> Non
     raise MediaValidationError(f"existing original {path.name} is not a matching regular file")
 
 
+def read_verified_image_original(path: Path, ref: MediaObjectRef) -> bytes:
+    """Read the recorded bytes of a confined regular image original."""
+    with io.open(path, "rb", opener=_open_original) as stored:
+        if not stat.S_ISREG(os.fstat(stored.fileno()).st_mode):
+            raise MediaValidationError("image original is not a regular file")
+        data = stored.read(ref.byte_size + 1)
+    if len(data) != ref.byte_size or media_digest(data) != ref.content_digest:
+        raise MediaValidationError("image original does not match its stored reference")
+    return data
+
+
 def image_chunk(memory: ImageMemory, ref: MediaObjectRef) -> Chunk:
     """The store row of an image memory: its text and the reference, never its bytes."""
     return Chunk(

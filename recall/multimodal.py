@@ -698,6 +698,14 @@ class MultimodalQuery:
         return {"content": content}
 
 
+def authorize_media_original(media: MediaObjectRef, requester_tenant: str, principal: str) -> None:
+    """Require the owning tenant and an authenticated principal for private media."""
+    if requester_tenant != media.tenant_id:
+        raise MediaAccessDenied("media may only be accessed from its owning tenant")
+    if media.access_policy == "private" and not principal.strip():
+        raise MediaAccessDenied("private media requires an authenticated principal")
+
+
 def project_media_evidence(
     media: MediaObjectRef,
     *,
@@ -721,10 +729,7 @@ def project_media_evidence(
     under ``object_root``, or under ``RECALL_MULTIMODAL_OBJECT_ROOT`` when that is set, and
     refused with `MediaValidationError` if it lies outside. With neither, it is not checked.
     """
-    if requester_tenant != media.tenant_id:
-        raise MediaAccessDenied("media may only be accessed from its owning tenant")
-    if media.access_policy == "private" and not principal.strip():
-        raise MediaAccessDenied("private media requires an authenticated principal")
+    authorize_media_original(media, requester_tenant, principal)
     root = object_root
     if root is None:
         root = os.environ.get("RECALL_MULTIMODAL_OBJECT_ROOT", "").strip() or None

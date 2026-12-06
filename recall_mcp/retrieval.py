@@ -39,13 +39,15 @@ from recall.delivery import (
 from recall.images import image_ref
 from recall.manifest import local_path_for
 from recall.multimodal import (
+    MULTIMODAL_TENANT,
     MediaAccessDenied,
     MediaBudgetExceeded,
     MultimodalError,
     project_media_evidence,
 )
 from recall.related import RelatedEvidenceResult, trusted_related
-from recall.rerank import COREB_CODE_RERANKER_MODEL
+from recall.rerank import COREB_CODE_RERANKER_MODEL, Reranker
+from recall.vision_rerank import POOL, VisionReranker, vision_reranker_for
 from recall.store import PgVectorStore
 from recall.timing import TimedEmbedder
 from recall.answerability import (
@@ -295,7 +297,7 @@ def _retrieve_trusted(
     query_vector_callback: Callable[[list[float]], None] | None = None,
     capture_candidate_trace: bool = False,
     *,
-    reranker_builder: Callable[..., object] | None = None,
+    reranker_builder: Callable[..., Reranker | None] | None = None,
     admission_factory: Callable[[RetrievalProfile], RetrievalAdmission] | None = None,
     trusted_search_fn: Callable[..., TrustedResult] | None = None,
     paged_depth: bool = False,
@@ -565,6 +567,7 @@ def _cost_surface(
 #: How long one search response waits, in all, for its originals' existence probes.
 MEDIA_PROBE_SECONDS = 1.0
 _PROBE_SLOTS = BoundedSemaphore(4)
+_VISION_RANK_SLOTS = BoundedSemaphore(4)
 
 
 def _probe_original(root_uri: str, object_uri: str) -> str:
@@ -1160,6 +1163,29 @@ def _run_pipeline(
     )
 
 
+def _rank_delivered_images(
+    query: str,
+    ranked_hits: list[tuple[TrustedHit, str | None]],
+    env: Mapping[str, str],
+    principal: str,
+) -> None:
+    slots = [
+        i for i, (hit, tenant) in enumerate(ranked_hits[:POOL])
+        if tenant == MULTIMODAL_TENANT and hit.verdict == "ok"
+    ]
+    if len(slots) < 2:
+        return
+    reranker = vision_reranker_for(MULTIMODAL_TENANT, env, None)
+    if not isinstance(reranker, VisionReranker) or not _VISION_RANK_SLOTS.acquire(blocking=False):
+        return
+    try:
+        reordered = reranker.reorder(query, [ranked_hits[i][0] for i in slots], principal=principal)
+    finally:
+        _VISION_RANK_SLOTS.release()
+    for i, hit in zip(slots, reordered, strict=True):
+        ranked_hits[i] = (hit, MULTIMODAL_TENANT)
+
+
 def search_memory(
     store: PgVectorStore,
     embedder: Embedder,
@@ -1232,6 +1258,10 @@ def search_memory(
     federation = retrieval.federation_delivery
     hit_tenants = federation.hit_tenants if federation else (result.tenant_id,) * len(result.hits)
     ranked_hits = list(zip(result.hits, hit_tenants, strict=True))
+    if result.trust_state == "trusted" and not result.abstained and (
+        access_context is None or access_context.egress_allowed
+    ):
+        _rank_delivered_images(query, ranked_hits, media_env, principal)
     related_hits = [(hit, result.tenant_id) for hit in run.related_hits]
     hits = [
         _search_hit_model(hit, include_scores=True, image=images.reference(hit, tenant))
