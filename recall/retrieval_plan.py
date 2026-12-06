@@ -364,15 +364,25 @@ def _parse_spec(payload: Any, index: int) -> _RouteSpec:
         scopes=_string_set(payload.get("scopes"), "scopes"),
         modalities=_modality_set(payload.get("modalities")),
         source_prefixes=_string_tuple(payload.get("source_prefixes"), "source_prefixes"),
-        query_any=tuple(_string_set(payload.get("query_any"), "query_any")),
+        query_any=tuple(" ".join(token.split()) for token in _string_set(payload.get("query_any"), "query_any")),
     )
+
+
+def _unique_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    keys = [key for key, _ in pairs]
+    duplicates = sorted({key for key in keys if keys.count(key) > 1})
+    if duplicates:
+        raise RetrievalPlanConfigurationError(
+            f"RECALL_RETRIEVAL_PLANS_JSON has duplicate key(s): {duplicates}"
+        )
+    return dict(pairs)
 
 
 def _parse_config(raw: str | None) -> tuple[str | None, tuple[_RouteSpec, ...]]:
     if raw is None or not raw.strip():
         return None, ()
     try:
-        payload = json.loads(raw)
+        payload = json.loads(raw, object_pairs_hook=_unique_keys)
     except json.JSONDecodeError as exc:
         raise RetrievalPlanConfigurationError("RECALL_RETRIEVAL_PLANS_JSON is not valid JSON") from exc
     if not isinstance(payload, dict) or payload.get("version") != RETRIEVAL_PLAN_SCHEMA_VERSION:

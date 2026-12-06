@@ -4849,6 +4849,20 @@ expect = "did-not-raise"
 recorded = "2026-12-06"
 
 [[proof]]
+id = "retrieval-plan-config-accepts-duplicate-key"
+label = "a duplicated config key is accepted and the last value wins"
+target = "recall/retrieval_plan.py"
+symbol = "_parse_config"
+find = "json.loads(raw, object_pairs_hook=_unique_keys)"
+replace = "json.loads(raw)"
+tests = [
+    "tests/test_retrieval_plan.py::test_duplicated_config_key_fails_at_startup[route_key]",
+    "tests/test_retrieval_plan.py::test_duplicated_config_key_fails_at_startup[top_level_key]",
+]
+expect = "did-not-raise"
+recorded = "2026-12-06"
+
+[[proof]]
 id = "retrieval-plan-config-accepts-empty-filter-list"
 label = "an empty filter list is read as no filter"
 target = "recall/retrieval_plan.py"
@@ -4940,6 +4954,18 @@ tests = [
     "tests/test_retrieval_plan.py::test_misspelled_top_level_key_fails_at_startup",
 ]
 expect = "did-not-raise"
+recorded = "2026-12-06"
+
+[[proof]]
+id = "retrieval-plan-query-signal-whitespace-not-collapsed"
+label = "a query_any token with inner whitespace never matches the collapsed query"
+target = "recall/retrieval_plan.py"
+symbol = "_parse_spec"
+find = "query_any=tuple(\" \".join(token.split()) for token in _string_set(payload.get(\"query_any\"), \"query_any\")),"
+replace = "query_any=tuple(_string_set(payload.get(\"query_any\"), \"query_any\")),"
+tests = [
+    "tests/test_retrieval_plan.py::test_query_signal_with_inner_whitespace_matches_the_collapsed_query",
+]
 recorded = "2026-12-06"
 
 [[proof]]

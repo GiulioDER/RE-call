@@ -250,3 +250,28 @@ def test_malformed_config_identifier_is_a_configuration_error(route: dict[str, o
     with pytest.raises(RetrievalPlanError) as raised:
         RetrievalPlanResolver.from_env(_config_with(route))
     assert type(raised.value) is RetrievalPlanConfigurationError
+
+
+def test_query_signal_with_inner_whitespace_matches_the_collapsed_query() -> None:
+    resolver = RetrievalPlanResolver.from_env(
+        _config_with({"query_any": ["image  memory"]})
+    )
+
+    plan = resolver.resolve(current_tenant="memory", query="find the image memory note")
+
+    assert plan.route_id == "docs"
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        '{"version": 1, "routes": [{"id": "docs", "primary_tenant": "re-call-docs",'
+        ' "primary_tenant": "memory", "allowed_tenants": ["re-call-docs", "memory"]}]}',
+        '{"version": 1, "version": 1, "routes": [{"id": "docs",'
+        ' "primary_tenant": "re-call-docs", "allowed_tenants": ["re-call-docs"]}]}',
+    ],
+    ids=["route_key", "top_level_key"],
+)
+def test_duplicated_config_key_fails_at_startup(raw: str) -> None:
+    with pytest.raises(RetrievalPlanConfigurationError, match="duplicate"):
+        RetrievalPlanResolver.from_env({"RECALL_RETRIEVAL_PLANS_JSON": raw})
