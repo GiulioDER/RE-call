@@ -80,7 +80,9 @@ all of these hold, and otherwise the search runs as it would without images:
 - federation is enabled and there is room for a second leg;
 - the tenant is on the server's allowlist, and the caller holds `recall:federate` and, when its
   token binds tenants, is bound to it;
-- both legs have certified calibration and the image generation uses the configured multimodal profile.
+- both legs have certified calibration and the image generation uses the configured multimodal profile;
+- the question does not ask when something happened (see "Temporal questions" below), or the
+  search sends an image.
 
 Its hits are fused with the text hits by reciprocal rank fusion (k = 60 by default), and they are served only
 when `RECALL_FEDERATION_MODE=active`: the served list is the primary leg's hits plus
@@ -113,6 +115,29 @@ rankings when all three calls succeed. The variables are in [ENVIRONMENT.md](ENV
 
 Automatic federation needs a certified image generation. The local `recall image add` command
 writes to legacy PostgreSQL and cannot populate it; `recall generation build` does.
+
+### Temporal questions
+
+An image holds what was in front of the camera, not when it was taken or how long apart two moments
+were, so a question that asks when something happened is outside the image tenant's scope.
+`recall.temporal_scope` decides this from the question's text with one fixed English rule
+(questions that start "when did", "when was", "what date", "how long", "how many days", "which ...
+first", and a few others), before anything is embedded:
+
+- Automatic federation in `recall_search` omits the image tenant for such a question. A route
+  configured to include the image tenant keeps that leg. Under `fail_closed`, the out of scope
+  leg can cause the federated request to fail.
+- A search of the image tenant itself returns no hits, `abstained: true` and
+  `decision_state: out_of_scope`, with `calibration_status: not_consulted`. It is not an empty
+  memory and not a trust refusal: the tenant was not searched, and no score or threshold was read.
+  The standard CLI listing displays `OUT OF SCOPE`, and `recall search` exits with status 6.
+- A search that sends an image is never set aside, whatever its words ask. That path is untested:
+  the image tenant's calibration was measured on text questions with temporal ones set aside, so
+  it says nothing about how the gate scores a temporal question asked with an image.
+
+The rule is fixed. It misses some phrasings, such as "When is ... planning" or "Which year did
+...", and those go to the image tenant as before. A changed rule needs a new measurement and a new
+calibration of the image generation.
 
 ## Building the image generation
 

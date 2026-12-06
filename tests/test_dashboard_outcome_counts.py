@@ -12,7 +12,10 @@ from pathlib import Path
 import psycopg
 
 from recall.dashboard import db as dbq
+from recall.decision_ledger import decision_payload
 from recall.lite.store import LiteStore
+from recall.multimodal import MULTIMODAL_TENANT
+from recall.temporal_scope import out_of_scope_result
 from tests.conftest import TEST_DSN, requires_db
 
 EVENTS = (
@@ -20,16 +23,22 @@ EVENTS = (
     ("search_decision", {"outcome": "abstained", "abstained": True}),
     ("search_refusal", {"outcome": "refused"}),
     ("search_decision", {"query": "legacy answer"}),
+    ("search_decision", decision_payload(
+        out_of_scope_result("When did I take this photo?", MULTIMODAL_TENANT),
+    )),
 )
 
 
 def _assert_counts(db: dbq.DashboardDB, tenant: str) -> None:
     counts = dbq.control(db, tenant)["summary"]
     assert counts["answered"] == 2, "an abstention counted as an answer"
-    assert (counts["searches"], counts["abstained"], counts["refused"]) == (4, 1, 1)
+    assert (counts["searches"], counts["abstained"], counts["refused"]) == (5, 1, 1)
+    assert counts["out_of_scope"] == 1
+    assert EVENTS[-1][1]["decision_state"] == "out_of_scope"
 
 
 def test_lite_counts_canonical_outcomes(tmp_path: Path) -> None:
+    """Red proof: red_proofs.toml#decision-ledger-out-of-scope-outcome."""
     path = tmp_path / "memory.db"
     with LiteStore(path, dim=4, tenant="default") as store:
         for kind, payload in EVENTS:
@@ -39,6 +48,7 @@ def test_lite_counts_canonical_outcomes(tmp_path: Path) -> None:
 
 @requires_db
 def test_postgres_counts_canonical_outcomes(make_store) -> None:
+    """Red proof: red_proofs.toml#decision-ledger-out-of-scope-outcome."""
     make_store(8)
     tenant = "outcomes-" + uuid.uuid4().hex
     with psycopg.connect(TEST_DSN, autocommit=True) as conn:

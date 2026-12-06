@@ -340,9 +340,10 @@ def control(db: DashboardDB, tenant: str, *, retrievals: bool = True, source: st
                     row["succeeded" if succeeded == "true" else "failed"] += n
                 if last and (row["last_reported"] is None or last > row["last_reported"]):
                     row["last_reported"] = last
-        searches, answered, abstained, refused = c.execute(
+        searches, answered, abstained, refused, out_of_scope = c.execute(
             "select count(*), count(*) filter (where outcome = 'answered'), "
-            "count(*) filter (where outcome = 'abstained'), count(*) filter (where outcome = 'refused') "
+            "count(*) filter (where outcome = 'abstained'), count(*) filter (where outcome = 'refused'), "
+            "count(*) filter (where outcome = 'out_of_scope') "
             "from (select coalesce(nullif(payload->>'outcome', ''), case "
             "when event_type = 'search_refusal' then 'refused' "
             "when payload->>'abstained' = 'true' then 'abstained' else 'answered' end) as outcome "
@@ -357,6 +358,7 @@ def control(db: DashboardDB, tenant: str, *, retrievals: bool = True, source: st
         ).fetchone()
     summary = {
         "searches": searches, "answered": answered, "abstained": abstained, "refused": refused,
+        "out_of_scope": out_of_scope,
         "reports": reports, "helped": helped,
         "no_difference": no_difference, "misled": misled, "succeeded": succeeded, "failed": failed,
         "memos_retrieved": sum(1 for m in memos.values() if m["retrieved"]),

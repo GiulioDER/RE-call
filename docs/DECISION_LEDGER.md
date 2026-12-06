@@ -43,15 +43,16 @@ Records land in `recall_audit_events` — the same append-only, RLS-isolated tab
 
 | `event_type` | When |
 |---|---|
-| `search_decision` | the call completed: answered or abstained |
+| `search_decision` | the call completed with an answer, abstention, or out of scope result |
 | `search_refusal` | the search raised `TrustRefusal` before retrieval: the strict-mode gate, or a `DEPENDENCY_UNAVAILABLE` fault in any mode |
 
 The JSONB payload (`record_version: 1`) carries:
 
 - **the trigger**: the query, bounded at 2,000 characters with the true length and a truncation
   flag recorded beside it, plus `k`;
-- **the outcome**: `answered`, `abstained`, or `refused`, with the abstention reason or the
-  `TrustFailureCode`;
+- **the outcome** is `answered`, `abstained`, `out_of_scope`, or `refused`, with the reason or the
+  `TrustFailureCode`. Decision rows also carry `decision_state`. The dashboard counts
+  `out_of_scope` separately from abstentions;
 - **the authority that governed it**: `calibration_id`, `calibration_status`, `generation_id`,
   `pipeline_fingerprint`, `corpus_fingerprint`, `query_set_digest`, `trust_state`,
   `failure_code`;
@@ -129,8 +130,8 @@ admits complete queries only. The ledger keeps chunk IDs, verdicts and scores, a
 paths, successor names, corpus text and free-form reason prose. The trust outcome, failure code,
 calibration identity, generation, fingerprints and time remain available for provenance.
 
-Every capture starts at unreviewed. A completed retrieval still says answered or abstained,
-and a trust refusal says refused. These are observations at the trust layer. In particular,
+Every capture starts at unreviewed. A completed call records answered, abstained, or out of scope.
+A trust refusal records refused. These are observations at the trust layer. In particular,
 answered can precede later evidence packing or answer generation. The signed score margin is
 the largest finite dense cosine among visible hits with verdict ok or low_confidence, minus
 the exact certified cosine cutoff used for that call. Structural hits and other verdicts do

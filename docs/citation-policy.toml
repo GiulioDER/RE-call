@@ -143,3 +143,13 @@ reason = "citations above this rule are registered predictions and are never upd
 path = "docs/preregistrations/2026-08-18-extraction-attestation.md"
 citations = ["recall/index.py:787", "recall/index.py:841"]
 reason = "the 'Cited' column of that document's drift table IS the registered pointer; only 'Is now' is maintained"
+
+[[frozen_citations]]
+path = "docs/DERIVED_BLOCK_DESIGN.md"
+citations = ["recall/cli_commands/index_search.py:452"]
+reason = "design record citation to the production route guard as recorded at the time"
+
+[[frozen_citations]]
+path = "docs/UNCALIBRATED_FIRST_RUN_DESIGN.md"
+citations = ["recall/cli_commands/index_search.py:451-452", "recall/cli_commands/index_search.py:611"]
+reason = "design record citations to the ingest and store routing as recorded at the time"

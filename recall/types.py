@@ -19,7 +19,7 @@ Authority = Literal[
     "unknown",
 ]
 
-DecisionState = Literal["supported", "corpus_gap", "no_supporting_evidence"]
+DecisionState = Literal["supported", "corpus_gap", "no_supporting_evidence", "out_of_scope"]
 
 DependencyCause = Literal[
     "superseded",

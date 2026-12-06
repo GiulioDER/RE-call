@@ -671,11 +671,14 @@ these additive fields remain readable, defaulting to not checked support and unm
 |---|---|---|---|
 | Answer | 0 | `abstained: false`, `decision_state: supported` | `decision: answer` |
 | Abstention | 4 | `abstained: true`, `decision_state` is `corpus_gap` or `no_supporting_evidence` | `decision: abstain` |
+| Out of scope | 6 | `abstained: true`, `decision_state: out_of_scope`, no hits | `decision: abstain`, `reason_code: out_of_scope` |
 | Trust refusal | 5 | Tool error with the failure code | Tool error with the failure code |
 
 The refusal diagnostic starts with its failure code on stderr. Other warnings can precede it.
 Dependency failures can cause a trust refusal in development mode too.
 CLI errors use exit 1 and usage errors use exit 2. `recall lite refresh` uses 3 for a busy store.
+Out of scope is a question that asks when something happened, put to the image tenant without an
+image: that tenant is not searched ([the multimodal guide](MULTIMODAL.md#temporal-questions)).
 `--evidence` prints a bundle alongside the listing. The exit code follows the listing.
 With `--sqlite-snapshot`, exit 4 also covers the case where verification removes every citable note.
 Development results are marked `DEGRADED`. When the gate cannot assess the query and development

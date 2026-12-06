@@ -21,6 +21,7 @@ from recall.cli_commands import (
     EXIT_BUSY as EXIT_BUSY,
     EXIT_FAILED as EXIT_FAILED,
     EXIT_OK as EXIT_OK,
+    EXIT_OUT_OF_SCOPE as EXIT_OUT_OF_SCOPE,
     EXIT_REFUSED as EXIT_REFUSED,
 )
 from recall.embeddings import Embedder, resolve_embedder
@@ -222,7 +223,9 @@ def _refuse_removed_entailment() -> None:
 
 def _print_result(result: TrustedResult) -> None:
     flags = []
-    if result.abstained:
+    if result.decision_state == "out_of_scope":
+        flags.append("OUT OF SCOPE")
+    elif result.abstained:
         flags.append("ABSTAIN")
     if result.gap_warning:
         flags.append("GAP")

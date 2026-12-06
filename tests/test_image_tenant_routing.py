@@ -94,6 +94,8 @@ def _plan(
     scopes: tuple[str, ...] = (SCOPE_READ, SCOPE_FEDERATE),
     claims: dict[str, object] | None = None,
     federation: FederationConfig | None = None,
+    query: str = "what was on the whiteboard after the review",
+    image_attached: bool = False,
 ) -> RetrievalPlan:
     token = SimpleNamespace(scopes=list(scopes), claims=claims or {"tenant": TEXT_TENANT}, client_id="agent-1")
     setattr_on_server(monkeypatch, "get_access_token", lambda: token)
@@ -109,11 +111,12 @@ def _plan(
     return server._retrieval_plan_for(
         state,
         SimpleNamespace(tenant=TEXT_TENANT),
-        "what was on the whiteboard after the review",
+        query,
         scope=None,
         source=None,
         modality=modality,
         route_id=None,
+        image_attached=image_attached,
     )
 
 
@@ -194,6 +197,32 @@ def test_a_text_hint_keeps_image_memories_out(monkeypatch: pytest.MonkeyPatch, t
     Red proof: red_proofs.toml#image-tenant-ignores-text-hint.
     """
     assert _plan(monkeypatch, tmp_path, modality="text").selected_tenants == (TEXT_TENANT,)
+
+
+def test_a_temporal_question_does_not_join_the_image_tenant(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A question that asks when something happened is not sent to the image tenant.
+
+    Red proof: red_proofs.toml#temporal-question-joins-image-tenant.
+    """
+    registry = _Registry()
+    plan = _plan(monkeypatch, tmp_path, registry=registry, query="When did I photograph the whiteboard?")
+    assert plan.selected_tenants == (TEXT_TENANT,)
+    assert registry.image_reads == []
+
+
+def test_a_temporal_question_with_an_image_still_joins_the_image_tenant(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A search that sends an image reaches the image tenant whatever its words ask.
+
+    Red proof: red_proofs.toml#temporal-question-with-image-skips-image-tenant.
+    """
+    plan = _plan(
+        monkeypatch, tmp_path, query="When did I photograph the whiteboard?", image_attached=True
+    )
+    assert plan.selected_tenants == (TEXT_TENANT, MULTIMODAL_TENANT)
 
 
 def test_an_image_tenant_without_images_is_not_searched(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

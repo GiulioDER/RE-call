@@ -17,7 +17,7 @@ and an enabled CLI ingest with a fake Voyage provider. Run with the checkout's d
 PostgreSQL database to check that retained image rows stay out of the directory prune inventory.
 
 ```verify
-python -m pytest -q tests/test_multimodal_image_measurements.py tests/test_multimodal_request_bound.py tests/test_image_memory.py tests/test_image_tenant_routing.py tests/test_image_delivery.py tests/test_image_query.py tests/test_image_generation.py tests/test_delivery_record.py
+python -m pytest -q tests/test_multimodal_image_measurements.py tests/test_multimodal_request_bound.py tests/test_image_memory.py tests/test_image_tenant_routing.py tests/test_image_delivery.py tests/test_image_query.py tests/test_image_generation.py tests/test_temporal_scope.py tests/test_delivery_record.py
 ```
 
 ## Evidence
@@ -26,6 +26,10 @@ The walk's report lists each block it ran with its exit code, and prints a faili
 
 ## Gotchas
 
+- Automatic federation omits the image tenant for a text question that asks when something
+  happened. A direct search returns `decision_state: out_of_scope` with no hits, and
+  `recall search` exits 6.
+  A search that sends an image is not set aside.
 - A search hit whose `file://` original was deleted from the object root goes out as its caption,
   and the delivery record names it `media_missing`. The row itself stays until the source is
   forgotten or rebuilt.

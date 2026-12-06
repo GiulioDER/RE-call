@@ -112,7 +112,7 @@ class SearchEvidence(BaseModel):
     reason_code: str | None = Field(
         default=None,
         description="Why nothing is citable: corpus_gap | no_supporting_evidence | "
-        "evidence_budget_exhausted. Null when the decision is 'answer'.",
+        "evidence_budget_exhausted | out_of_scope. Null when the decision is 'answer'.",
     )
     citable: list[str] = Field(
         default_factory=list,
@@ -159,7 +159,9 @@ class SearchResult(BaseModel):
     query: str
     decision_state: DecisionState | None = Field(
         default=None,
-        description="supported | corpus_gap | no_supporting_evidence, for the present state. "
+        description="supported | corpus_gap | no_supporting_evidence | out_of_scope, for the present "
+        "state. out_of_scope: the question asks when something happened and the image tenant was "
+        "not searched. "
         "Retrieval eligibility only, not semantic answerability. Legacy payloads may omit it and "
         "yield null; do not infer support from hit count.",
     )
@@ -372,7 +374,7 @@ class EvidenceResult(BaseModel):
     query: str
     decision_state: DecisionState | None = Field(
         default=None,
-        description="supported | corpus_gap | no_supporting_evidence. Retrieval eligibility only, not semantic answerability; "
+        description="supported | corpus_gap | no_supporting_evidence | out_of_scope. Retrieval eligibility only, not semantic answerability; "
         "legacy payloads may omit it and yield null.",
     )
     decision: str = Field(
@@ -382,7 +384,7 @@ class EvidenceResult(BaseModel):
     reason_code: str | None = Field(
         default=None,
         description="Why an abstained bundle is empty: corpus_gap | no_supporting_evidence | "
-        "evidence_budget_exhausted. Null when the decision is 'answer'.",
+        "evidence_budget_exhausted | out_of_scope. Null when the decision is 'answer'.",
     )
     calibrated: bool
     stale: bool

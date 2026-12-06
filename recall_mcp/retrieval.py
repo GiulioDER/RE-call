@@ -782,6 +782,11 @@ UNCALIBRATED_NOTE = (
     "calibration for this exact tenant and generation before treating it as certified."
 )
 STALE_INDEX_NOTE = " NOTE: the memory index is stale — consider re-indexing."
+OUT_OF_SCOPE_ADVICE = (
+    "Out of scope: this question asks when something happened, and the image tenant does not hold "
+    "that, so it was not searched. This is neither an empty memory nor a trust refusal. Answer "
+    "from another source, or say that image memory does not record when things happened."
+)
 REASONING_BLOCKED_NOTE = (
     " NEXT: `recall_reasoning_query` walks supersession and dependency edges and may resolve "
     "which version still stands; it cites only trusted chunk ids, and abstains rather than "
@@ -881,6 +886,8 @@ def _search_advice(
     reasoning_available: bool,
 ) -> str:
     """Build search guidance from library-authored state without corpus text."""
+    if result.decision_state == "out_of_scope":
+        return OUT_OF_SCOPE_ADVICE
     superseded = [hit for hit in hits if hit.verdict == "superseded"]
     if result.abstained:
         cause = (
@@ -953,6 +960,8 @@ def _evidence_advice(bundle: EvidenceBundle) -> str:
     (`calibrated`) that `build_evidence_bundle` already copies onto the bundle — a second input
     that could disagree with the first, for no gain.
     """
+    if bundle.decision_state == "out_of_scope":
+        return OUT_OF_SCOPE_ADVICE
     if bundle.decision == "abstain":
         cause = {
             "corpus_gap": "Memory probably has no answer to this (corpus gap).",
