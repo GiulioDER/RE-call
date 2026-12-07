@@ -8,7 +8,7 @@ design violation.
 ## Scope
 
 Packages: `recall`, `recall_mcp`, `recall_agent`, `recall_hooks`, `recall_interop`, `recall_consistency`
-Modules: 418
+Modules: 420
 Cross package edges: 523
 
 ## Highest fan in modules
@@ -22,11 +22,11 @@ Cross package edges: 523
 | 252 | `recall.desktop.main` |
 | 251 | `recall.desktop.ui` |
 | 250 | `recall.desktop.main_window` |
-| 242 | `recall.cli_commands.dashboard_cmd` |
+| 244 | `recall.cli_commands.dashboard_cmd` |
+| 243 | `recall.dashboard.server` |
 | 242 | `recall.cli_commands.doctor_cmd` |
 | 242 | `recall.cli_commands.lite_cmd` |
 | 242 | `recall.desktop.install_ui` |
-| 241 | `recall.dashboard.server` |
 | 241 | `recall.doctor` |
 | 239 | `recall_mcp.server_reasoning` |
 | 238 | `recall.dashboard.config` |
@@ -80,13 +80,13 @@ Cross package edges: 523
 | 21 | `recall_mcp.server_ingest` |
 | 20 | `recall.cli_commands.setup_wizard` |
 | 20 | `recall_mcp.settings` |
+| 19 | `recall.dashboard.server` |
 | 19 | `recall.generation_store` |
 | 19 | `recall_mcp.provenance` |
 | 18 | `recall.cli_commands.calibration_cmd` |
 | 18 | `recall_mcp.assistant` |
 | 17 | `recall.cli_commands.generation_cmd` |
 | 17 | `recall.compiled_graph.service` |
-| 17 | `recall.dashboard.server` |
 | 17 | `recall.doctor` |
 | 17 | `recall_mcp.semantic_graph_cache` |
 | 17 | `recall_mcp.server_memory_admin` |
@@ -667,7 +667,7 @@ They are observations, not automatic failures.
 | `recall.cli_commands._shared` | 14 | 186 |
 | `recall.cli_commands.backup_cmd` | 1 | 8 |
 | `recall.cli_commands.calibration_cmd` | 18 | 266 |
-| `recall.cli_commands.dashboard_cmd` | 4 | 242 |
+| `recall.cli_commands.dashboard_cmd` | 4 | 244 |
 | `recall.cli_commands.doctor_cmd` | 1 | 242 |
 | `recall.cli_commands.extract_rewrite` | 12 | 188 |
 | `recall.cli_commands.generation_cmd` | 17 | 191 |
@@ -708,13 +708,15 @@ They are observations, not automatic failures.
 | `recall.dashboard.activity` | 5 | 184 |
 | `recall.dashboard.config` | 2 | 238 |
 | `recall.dashboard.corpus` | 6 | 183 |
+| `recall.dashboard.database_pages` | 5 | 185 |
 | `recall.dashboard.db` | 5 | 183 |
 | `recall.dashboard.edit` | 10 | 183 |
 | `recall.dashboard.graph` | 6 | 183 |
 | `recall.dashboard.lite_db` | 13 | 183 |
 | `recall.dashboard.markdown` | 0 | 0 |
+| `recall.dashboard.response` | 0 | 0 |
 | `recall.dashboard.review` | 11 | 183 |
-| `recall.dashboard.server` | 17 | 241 |
+| `recall.dashboard.server` | 19 | 243 |
 | `recall.dashboard.triage` | 6 | 183 |
 | `recall.db_constants` | 1 | 1 |
 | `recall.decision_ledger` | 3 | 183 |
