@@ -346,7 +346,7 @@ def test_active_mode_reaches_real_fusion_and_trust(monkeypatch, tmp_path) -> Non
     trusted result and makes the artifact-load assertion fail.
     """
 
-    from recall import trust
+    from recall import trust_rescue
 
     lineage: list[dict[str, object]] = []
 
@@ -361,8 +361,8 @@ def test_active_mode_reaches_real_fusion_and_trust(monkeypatch, tmp_path) -> Non
         inserted.append([hit.chunk.id for hit in dense])
         return [*dense[:5], loader("rescued", 0.75), *dense[5:]]
 
-    monkeypatch.setattr(trust, "load_atomic_rescue_artifact", lambda path: Artifact())
-    monkeypatch.setattr(trust, "insert_atomic_rescue_dense", insert)
+    monkeypatch.setattr(trust_rescue, "load_atomic_rescue_artifact", lambda path: Artifact())
+    monkeypatch.setattr(trust_rescue, "insert_atomic_rescue_dense", insert)
     store = _ActiveStore()
     result = trusted_search(
         store,
@@ -395,10 +395,10 @@ def test_active_mode_reaches_real_fusion_and_trust(monkeypatch, tmp_path) -> Non
 def test_active_mode_bypasses_scoped_queries_without_loading_artifact(monkeypatch, tmp_path) -> None:
     """A source-scoped query remains byte-for-byte on the baseline retrieval path."""
 
-    from recall import trust
+    from recall import trust_rescue
 
     monkeypatch.setattr(
-        trust,
+        trust_rescue,
         "load_atomic_rescue_artifact",
         lambda path: pytest.fail(f"scoped query loaded active artifact: {path}"),
     )
@@ -431,10 +431,10 @@ def test_active_mode_bypasses_scoped_queries_without_loading_artifact(monkeypatc
 def test_active_mode_bypasses_structural_scopes(monkeypatch, tmp_path, scope) -> None:
     """Folder, facet, and prefix scopes cannot enter the unscoped active selector."""
 
-    from recall import trust
+    from recall import trust_rescue
 
     monkeypatch.setattr(
-        trust,
+        trust_rescue,
         "load_atomic_rescue_artifact",
         lambda path: pytest.fail(f"scoped query loaded active artifact: {path}"),
     )
