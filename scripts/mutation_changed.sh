@@ -91,6 +91,7 @@ declare -A REACHED_THROUGH=(
   [recall.store_sql]=recall.store
   [recall.store_supersession]=recall.store
   [recall.lite.store_calibration]=recall.lite.store
+  [recall.chunking]=recall.index
   [recall_mcp.server_assistant]=recall_mcp.server
   [recall_mcp.server_calibration]=recall_mcp.server
   [recall_mcp.server_common]=recall_mcp.server
