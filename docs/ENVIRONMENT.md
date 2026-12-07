@@ -655,11 +655,14 @@ RECALL_ROUTING_MODE=shadow
 # objects) and an optional `default_route` (a route id). A route takes `id`, `primary_tenant` and
 # `allowed_tenants` (required; the primary must be in the allowed set), an optional
 # `rescue_tenant` (in the allowed set and not the primary), `primary_limit` (1 to 50, default 5),
-# `rescue_limit` (1 to 50, default 2 with a rescue tenant, otherwise 0), `latency_budget_ms`
-# (1 to 60000, default 1000), and the matching lists `scopes`, `modalities`, `source_prefixes`
-# and `query_any`. Any other key, a duplicated key, an empty list, a route id used twice, or the
-# reserved id single-tenant-compat-v1 or data-gated-tenant-v1 stops the server at startup with
-# RetrievalPlanConfigurationError. Route selection order is in the docstring of
+# `rescue_limit` (with a rescue tenant 1 to 50, default 2; without one, omit it or give 0),
+# `latency_budget_ms` (1 to 60000, default 1000), and the matching lists `scopes`, `modalities`
+# (each one of text, image, multimodal, unknown), `source_prefixes` and `query_any`. Route ids
+# and tenants are identifiers: a letter or digit, then up to 127 letters, digits or `_.:-`. Each
+# list, when present, is non-empty. Route ids are unique, and single-tenant-compat-v1 and
+# data-gated-tenant-v1 are reserved. Any key not named here, a duplicated key, or any value that
+# breaks these rules stops the server at startup with RetrievalPlanConfigurationError. Route
+# selection order is in the docstring of
 # RetrievalPlanResolver.resolve in recall/retrieval_plan.py.
 RECALL_RETRIEVAL_PLANS_JSON=
 # RECALL_SEARCH_CONCURRENCY=
