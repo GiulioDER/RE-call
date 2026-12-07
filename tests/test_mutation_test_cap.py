@@ -309,3 +309,28 @@ def test_a_split_module_is_mutated_with_tests_that_import_its_origin_from_the_pa
 
     assert "Changed modules that no test imports" not in summary
     assert _selection(env) == ["tests/test_store.py"]
+
+
+def test_a_module_mutmut_cannot_test_is_listed_not_mutated(tmp_path: Path) -> None:
+    """A file in the script's NOT_MUTATED map is left out of mutmut's `only_mutate` and named in
+    the summary with its reason, while the other changed files are still mutated: mutating
+    `recall/desktop/main_window.py` fails every run at "failed to collect stats" (PR 1654)."""
+    window = "from recall.desktop.main_window import window_value\n"
+    repo, env = _repository(tmp_path, {
+        "test_thing.py": "from recall.thing import thing_value\n\n\ndef test_x():\n    assert thing_value() == 0\n",
+        "test_window.py": window + "\n\ndef test_w():\n    assert window_value() == 1\n",
+    }, modules=("thing",))
+    (repo / "recall" / "desktop").mkdir()
+    (repo / "recall" / "desktop" / "main_window.py").write_text(
+        "def window_value():\n    return 1\n", encoding="utf-8"
+    )
+    env["MUTATE_FILES"] = "recall/thing.py recall/desktop/main_window.py"
+
+    summary = _summary(repo, env)
+
+    lines = Path(env["FAKE_CFG_COPY"]).read_text(encoding="utf-8").splitlines()
+    start = lines.index("only_mutate=") + 1
+    mutated = [line.strip() for line in lines[start:start + 2] if line.startswith("    ")]
+    assert mutated == ["recall/thing.py"]
+    assert "tests/test_window.py" not in _selection(env)
+    assert "- `recall/desktop/main_window.py`: mutmut's trampolines" in summary
