@@ -30,6 +30,20 @@ _MODALITIES: frozenset[str] = frozenset(get_args(Modality))
 LegRole = Literal["primary", "rescue"]
 
 _IDENTIFIER = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$")
+_CONFIG_KEYS = frozenset({"version", "routes", "default_route"})
+_ROUTE_KEYS = frozenset({
+    "id",
+    "primary_tenant",
+    "allowed_tenants",
+    "rescue_tenant",
+    "primary_limit",
+    "rescue_limit",
+    "latency_budget_ms",
+    "scopes",
+    "modalities",
+    "source_prefixes",
+    "query_any",
+})
 
 
 class RetrievalPlanError(ValueError, RecallError):
@@ -184,6 +198,8 @@ class RetrievalPlan:
             raise RetrievalPlanError("retrieval legs must use distinct physical tenants")
         if any(leg.tenant not in allowed for leg in legs):
             raise RetrievalPlanError("selected retrieval leg is outside allowed_tenants")
+        if legs[0].limit != self.primary_limit or (len(legs) == 2 and legs[1].limit != self.rescue_limit):
+            raise RetrievalPlanError("selected retrieval leg limit differs from the plan's declared limit")
 
     @property
     def selected_tenants(self) -> tuple[str, ...]:
@@ -262,16 +278,20 @@ def _bounded_int(value: Any, name: str, maximum: int) -> int:
 def _string_set(value: Any, name: str) -> frozenset[str]:
     if value is None:
         return frozenset()
-    if not isinstance(value, list) or not all(isinstance(item, str) and item.strip() for item in value):
-        raise RetrievalPlanConfigurationError(f"{name} must be a list of non-empty strings")
+    if not isinstance(value, list) or not value or not all(isinstance(item, str) and item.strip() for item in value):
+        raise RetrievalPlanConfigurationError(f"{name} must be a non-empty list of non-empty strings")
     return frozenset(item.strip().casefold() for item in value)
+
+
+def _normalize_signal(text: str) -> str:
+    return " ".join(text.casefold().split())
 
 
 def _string_tuple(value: Any, name: str) -> tuple[str, ...]:
     if value is None:
         return ()
-    if not isinstance(value, list) or not all(isinstance(item, str) and item.strip() for item in value):
-        raise RetrievalPlanConfigurationError(f"{name} must be a list of non-empty strings")
+    if not isinstance(value, list) or not value or not all(isinstance(item, str) and item.strip() for item in value):
+        raise RetrievalPlanConfigurationError(f"{name} must be a non-empty list of non-empty strings")
     return tuple(item.strip() for item in value)
 
 
@@ -284,16 +304,20 @@ def _modality_set(value: Any) -> frozenset[Modality]:
 
 
 def _required_identifier(value: Any, field_name: str) -> str:
-    if not isinstance(value, str):
+    if not isinstance(value, str) or not _IDENTIFIER.fullmatch(value):
         raise RetrievalPlanConfigurationError(f"{field_name} must be a bounded identifier")
-    _validate_identifier(value, field_name)
     return value
 
 
 def _parse_spec(payload: Any, index: int) -> _RouteSpec:
     if not isinstance(payload, dict):
         raise RetrievalPlanConfigurationError(f"routes[{index}] must be an object")
+    unknown = sorted(set(payload) - _ROUTE_KEYS)
+    if unknown:
+        raise RetrievalPlanConfigurationError(f"routes[{index}] has unknown key(s): {unknown}")
     route_id = _required_identifier(payload.get("id"), f"routes[{index}].id")
+    if route_id in (DEFAULT_RETRIEVAL_ROUTE_ID, DATA_GATED_ROUTE_ID):
+        raise RetrievalPlanConfigurationError(f"routes[{index}].id {route_id!r} is reserved")
     primary = _required_identifier(
         payload.get("primary_tenant"), f"routes[{index}].primary_tenant"
     )
@@ -302,14 +326,20 @@ def _parse_spec(payload: Any, index: int) -> _RouteSpec:
         raise RetrievalPlanConfigurationError(
             f"routes[{index}].allowed_tenants must be a non-empty list"
         )
-    allowed = frozenset(allowed_raw)
-    if not all(isinstance(item, str) for item in allowed):
-        raise RetrievalPlanConfigurationError(f"routes[{index}].allowed_tenants contains a non-string")
-    for tenant in allowed:
-        _validate_identifier(tenant, f"routes[{index}].allowed_tenants")
+    allowed = frozenset(
+        _required_identifier(tenant, f"routes[{index}].allowed_tenants") for tenant in allowed_raw
+    )
+    if primary not in allowed:
+        raise RetrievalPlanConfigurationError(
+            f"routes[{index}].primary_tenant must be in allowed_tenants"
+        )
     rescue = payload.get("rescue_tenant")
     if rescue is not None:
-        _validate_identifier(rescue, f"routes[{index}].rescue_tenant")
+        _required_identifier(rescue, f"routes[{index}].rescue_tenant")
+        if rescue == primary:
+            raise RetrievalPlanConfigurationError(
+                f"routes[{index}].rescue_tenant must differ from primary_tenant"
+            )
         if rescue not in allowed:
             raise RetrievalPlanConfigurationError(
                 f"routes[{index}].rescue_tenant must be in allowed_tenants"
@@ -336,21 +366,34 @@ def _parse_spec(payload: Any, index: int) -> _RouteSpec:
         scopes=_string_set(payload.get("scopes"), "scopes"),
         modalities=_modality_set(payload.get("modalities")),
         source_prefixes=_string_tuple(payload.get("source_prefixes"), "source_prefixes"),
-        query_any=tuple(_string_set(payload.get("query_any"), "query_any")),
+        query_any=tuple(sorted({_normalize_signal(token) for token in _string_set(payload.get("query_any"), "query_any")})),
     )
+
+
+def _unique_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    keys = [key for key, _ in pairs]
+    duplicates = sorted({key for key in keys if keys.count(key) > 1})
+    if duplicates:
+        raise RetrievalPlanConfigurationError(
+            f"RECALL_RETRIEVAL_PLANS_JSON has duplicate key(s): {duplicates}"
+        )
+    return dict(pairs)
 
 
 def _parse_config(raw: str | None) -> tuple[str | None, tuple[_RouteSpec, ...]]:
     if raw is None or not raw.strip():
         return None, ()
     try:
-        payload = json.loads(raw)
+        payload = json.loads(raw, object_pairs_hook=_unique_keys)
     except json.JSONDecodeError as exc:
         raise RetrievalPlanConfigurationError("RECALL_RETRIEVAL_PLANS_JSON is not valid JSON") from exc
     if not isinstance(payload, dict) or payload.get("version") != RETRIEVAL_PLAN_SCHEMA_VERSION:
         raise RetrievalPlanConfigurationError(
             f"retrieval plan config must be an object with version={RETRIEVAL_PLAN_SCHEMA_VERSION}"
         )
+    unknown = sorted(set(payload) - _CONFIG_KEYS)
+    if unknown:
+        raise RetrievalPlanConfigurationError(f"retrieval plan config has unknown key(s): {unknown}")
     routes = payload.get("routes")
     if not isinstance(routes, list) or not routes or len(routes) > 64:
         raise RetrievalPlanConfigurationError("routes must contain between 1 and 64 entries")
@@ -394,20 +437,21 @@ class RetrievalPlanResolver:
         """Select one configured route, or the caller's own tenant when none applies.
 
         An explicit ``route_id`` wins and never adds a rescue leg; an unknown id raises. Otherwise
-        a route is a candidate only when every filter it declares matches: ``scopes`` by exact
-        request scope, ``modalities`` by the normalised modality, ``source_prefixes`` by prefix,
-        and ``query_any`` by substring of the casefolded query. Candidates rank by scope match,
+        a route that declares no filter is never a candidate, so ``default_route`` is the only
+        catch all, and a route is a candidate only when every filter it declares matches:
+        ``scopes`` by exact request scope, ``modalities`` by the normalised modality,
+        ``source_prefixes`` by prefix, and ``query_any`` by substring of the casefolded query. Candidates rank by scope match,
         then modality match, then the longest matching source prefix, then the number of query
         signals, then ``route_id``, all descending. With no candidate the configured default route
         is used, and without one the single tenant compatibility plan for ``current_tenant``.
-        A rescue tenant is added only when the chosen route matched on no specific field.
+        A rescue tenant is added only when the configured default route is used.
         ``current_tenant`` is consulted only for that compatibility plan; serving checks the
         caller's authority for any other tenant. Raises ``RetrievalPlanError`` for an unknown
         route id or an unsupported modality.
         """
         _validate_identifier(current_tenant, "current_tenant")
         selected_modality = _normalize_modality(modality)
-        normalized_query = " ".join(query.casefold().split())
+        normalized_query = _normalize_signal(query)
         normalized_scope = request_scope.strip().casefold() if request_scope else None
         if route_id is not None:
             spec = next((item for item in self._routes if item.route_id == route_id), None)
@@ -418,6 +462,8 @@ class RetrievalPlanResolver:
         else:
             scored: list[tuple[tuple[int, int, int, int, str], _RouteSpec, list[str]]] = []
             for spec in self._routes:
+                if not (spec.scopes or spec.modalities or spec.source_prefixes or spec.query_any):
+                    continue
                 reasons: list[str] = []
                 scope_match = bool(spec.scopes and normalized_scope in spec.scopes)
                 modality_match = bool(spec.modalities and selected_modality in spec.modalities)
@@ -446,8 +492,8 @@ class RetrievalPlanResolver:
             if scored:
                 scored.sort(key=lambda item: item[0], reverse=True)
                 _, spec, matched = scored[0]
-                reason = "+".join(matched) if matched else "configured_default"
-                specific = bool(matched)
+                reason = "+".join(matched)
+                specific = True
             elif self._default_route is not None:
                 spec = next(item for item in self._routes if item.route_id == self._default_route)
                 reason = "configured_default"

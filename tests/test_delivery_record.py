@@ -533,7 +533,7 @@ def _federated_search(
 ) -> SearchResult:
     plan = _image_plan()
     primary, rescue = plan.selected_legs
-    plan = replace(plan, selected_legs=(primary, replace(rescue, limit=2)))
+    plan = replace(plan, rescue_limit=2, selected_legs=(primary, replace(rescue, limit=2)))
     env = {"RECALL_MULTIMODAL_OBJECT_ROOT": tmp_path.as_uri()}
 
     def retrieve(store: object, _embedder: object, _query: str, *_args: object, **_kwargs: object) -> _Retrieval:
