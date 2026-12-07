@@ -5619,6 +5619,19 @@ tests = [
 recorded = "2026-12-04"
 
 [[proof]]
+id = "store-sparse-timer-off-the-store-metric"
+label = "the lexical sparse leg, now in a mixin module, times itself outside the store metric"
+target = "recall/store_sparse.py"
+symbol = "SparseSearchMixin.query_sparse"
+find = "        with METRICS.timer(STORE_QUERY_METRIC, leg=LEG_SPARSE):"
+replace = "        with METRICS.timer(\"recall_other_ms\", leg=LEG_SPARSE):"
+tests = [
+    "tests/test_store_query_latency.py::test_timed_public_methods_matches_the_actual_timer_call_sites",
+    "tests/test_store_query_latency.py::test_store_query_legs_matches_the_actual_timer_labels",
+]
+recorded = "2026-12-07"
+
+[[proof]]
 id = "successor-step-ignores-known-as-of"
 label = "a replay follows a supersession claim asserted after its as-of instant"
 target = "recall/supersession.py"
