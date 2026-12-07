@@ -8,3 +8,7 @@
   with the same error instead of a bare `TypeError`. A `query_any` token with repeated inner
   spaces now matches the query as written, and tokens that are equal once case and inner spaces
   are normalised count as one query signal when routes are ranked.
+* A route with no `scopes`, `modalities`, `source_prefixes` or `query_any` no longer matches
+  every request. It is used only as `default_route` or when a request names its id, so a
+  configuration that relied on such a route as an unnamed catch-all should name it as
+  `default_route`.

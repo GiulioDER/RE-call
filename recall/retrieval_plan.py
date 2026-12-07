@@ -437,13 +437,14 @@ class RetrievalPlanResolver:
         """Select one configured route, or the caller's own tenant when none applies.
 
         An explicit ``route_id`` wins and never adds a rescue leg; an unknown id raises. Otherwise
-        a route is a candidate only when every filter it declares matches: ``scopes`` by exact
-        request scope, ``modalities`` by the normalised modality, ``source_prefixes`` by prefix,
+        a route that declares no filter is never a candidate, so ``default_route`` is the only
+        catch all, and a route is a candidate only when every filter it declares matches:
+        ``scopes`` by exact request scope, ``modalities`` by the normalised modality, ``source_prefixes`` by prefix,
         and ``query_any`` by substring of the casefolded query. Candidates rank by scope match,
         then modality match, then the longest matching source prefix, then the number of query
         signals, then ``route_id``, all descending. With no candidate the configured default route
         is used, and without one the single tenant compatibility plan for ``current_tenant``.
-        A rescue tenant is added only when the chosen route matched on no specific field.
+        A rescue tenant is added only when the configured default route is used.
         ``current_tenant`` is consulted only for that compatibility plan; serving checks the
         caller's authority for any other tenant. Raises ``RetrievalPlanError`` for an unknown
         route id or an unsupported modality.
@@ -461,6 +462,8 @@ class RetrievalPlanResolver:
         else:
             scored: list[tuple[tuple[int, int, int, int, str], _RouteSpec, list[str]]] = []
             for spec in self._routes:
+                if not (spec.scopes or spec.modalities or spec.source_prefixes or spec.query_any):
+                    continue
                 reasons: list[str] = []
                 scope_match = bool(spec.scopes and normalized_scope in spec.scopes)
                 modality_match = bool(spec.modalities and selected_modality in spec.modalities)
@@ -489,8 +492,8 @@ class RetrievalPlanResolver:
             if scored:
                 scored.sort(key=lambda item: item[0], reverse=True)
                 _, spec, matched = scored[0]
-                reason = "+".join(matched) if matched else "configured_default"
-                specific = bool(matched)
+                reason = "+".join(matched)
+                specific = True
             elif self._default_route is not None:
                 spec = next(item for item in self._routes if item.route_id == self._default_route)
                 reason = "configured_default"
