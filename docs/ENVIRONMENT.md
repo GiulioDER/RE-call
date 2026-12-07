@@ -661,8 +661,9 @@ RECALL_ROUTING_MODE=shadow
 # and tenants are identifiers: a letter or digit, then up to 127 letters, digits or `_.:-`. Each
 # list, when present, is non-empty. Route ids are unique, and single-tenant-compat-v1 and
 # data-gated-tenant-v1 are reserved. Any key not named here, a duplicated key, or any value that
-# breaks these rules stops the server at startup with RetrievalPlanConfigurationError. Route
-# selection order is in the docstring of
+# breaks these rules stops the server at startup with RetrievalPlanConfigurationError. A route
+# with none of the four matching lists is never chosen by matching: it is used only as
+# `default_route` or when a request names its id. Route selection order is in the docstring of
 # RetrievalPlanResolver.resolve in recall/retrieval_plan.py.
 RECALL_RETRIEVAL_PLANS_JSON=
 # RECALL_SEARCH_CONCURRENCY=

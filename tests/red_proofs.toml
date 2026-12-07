@@ -5143,6 +5143,18 @@ tests = [
 recorded = "2026-12-07"
 
 [[proof]]
+id = "retrieval-plan-filterless-route-matches-every-request"
+label = "a route with no filters outranks default_route as a second catch-all"
+target = "recall/retrieval_plan.py"
+symbol = "RetrievalPlanResolver.resolve"
+find = "                if not (spec.scopes or spec.modalities or spec.source_prefixes or spec.query_any):\n                    continue\n"
+replace = ""
+tests = [
+    "tests/test_retrieval_plan.py::test_filterless_route_is_not_a_second_catch_all_beside_the_default",
+]
+recorded = "2026-12-07"
+
+[[proof]]
 id = "retrieval-plan-query-signal-duplicate-after-collapse"
 label = "query_any tokens equal after whitespace collapse are counted as two signals"
 target = "recall/retrieval_plan.py"

@@ -285,6 +285,22 @@ def test_query_signals_equal_after_whitespace_collapse_count_once() -> None:
     assert plan.route_id == "b-single"
 
 
+def test_filterless_route_is_not_a_second_catch_all_beside_the_default() -> None:
+    routes = [
+        {"id": "catch-all", "primary_tenant": "re-call-docs", "allowed_tenants": ["re-call-docs"]},
+        {"id": "scoped", "primary_tenant": "memory", "allowed_tenants": ["memory"], "scopes": ["memory"]},
+    ]
+    resolver = RetrievalPlanResolver.from_env(
+        {"RECALL_RETRIEVAL_PLANS_JSON": json.dumps({"version": 1, "default_route": "scoped", "routes": routes})}
+    )
+
+    unmatched = resolver.resolve(current_tenant="memory", query="anything")
+    explicit = resolver.resolve(current_tenant="memory", query="anything", route_id="catch-all")
+
+    assert (unmatched.route_id, unmatched.selection_reason) == ("scoped", "configured_default")
+    assert explicit.route_id == "catch-all"
+
+
 @pytest.mark.parametrize(
     "raw",
     [
