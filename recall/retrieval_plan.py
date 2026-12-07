@@ -439,8 +439,8 @@ class RetrievalPlanResolver:
         An explicit ``route_id`` wins and never adds a rescue leg; an unknown id raises. Otherwise
         a route that declares no filter is never a candidate, so ``default_route`` is the only
         catch all, and a route is a candidate only when every filter it declares matches:
-        ``scopes`` by exact request scope, ``modalities`` by the normalised modality, ``source_prefixes`` by prefix,
-        and ``query_any`` by substring of the casefolded query. Candidates rank by scope match,
+        ``scopes`` by exact request scope, ``modalities`` by the normalised modality,
+        ``source_prefixes`` by prefix, and ``query_any`` by substring of the casefolded query. Candidates rank by scope match,
         then modality match, then the longest matching source prefix, then the number of query
         signals, then ``route_id``, all descending. With no candidate the configured default route
         is used, and without one the single tenant compatibility plan for ``current_tenant``.
