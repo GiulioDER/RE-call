@@ -5137,7 +5137,8 @@ symbol = "_parse_spec"
 find = "    allowed = frozenset(\n        _required_identifier(tenant, f\"routes[{index}].allowed_tenants\") for tenant in allowed_raw\n    )\n"
 replace = "    allowed = frozenset(allowed_raw)\n    for tenant in allowed:\n        _required_identifier(tenant, f\"routes[{index}].allowed_tenants\")\n"
 tests = [
-    "tests/test_retrieval_plan.py::test_unhashable_allowed_tenant_is_a_configuration_error",
+    "tests/test_retrieval_plan.py::test_unhashable_allowed_tenant_is_a_configuration_error[object]",
+    "tests/test_retrieval_plan.py::test_unhashable_allowed_tenant_is_a_configuration_error[list]",
 ]
 recorded = "2026-12-07"
 
