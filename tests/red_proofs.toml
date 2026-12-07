@@ -3992,6 +3992,103 @@ tests = ["tests/test_lite_forget_recalibrates.py::test_the_mcp_forget_keeps_sear
 recorded = "2026-12-03"
 
 [[proof]]
+id = "module-size-at-limit-fails"
+label = "a file at the limit is refused"
+target = "scripts/check_module_size.py"
+symbol = "over_baseline"
+find = "        if n > max(LIMIT, baseline.get(path, 0))\n"
+replace = "        if n >= max(LIMIT, baseline.get(path, 0))\n"
+tests = [
+    "tests/test_module_size.py::test_a_file_at_the_limit_passes",
+]
+recorded = "2026-12-07"
+
+[[proof]]
+id = "module-size-baseline-ignored"
+label = "a recorded file is held to the limit, not its count"
+target = "scripts/check_module_size.py"
+symbol = "over_baseline"
+find = "        if n > max(LIMIT, baseline.get(path, 0))\n"
+replace = "        if n > LIMIT\n"
+tests = [
+    "tests/test_module_size.py::test_a_recorded_file_at_or_below_its_count_passes_and_shrinkage_is_reported",
+]
+recorded = "2026-12-07"
+
+[[proof]]
+id = "module-size-growth-by-one-allowed"
+label = "a file may grow one line past what it is allowed"
+target = "scripts/check_module_size.py"
+symbol = "over_baseline"
+find = "        if n > max(LIMIT, baseline.get(path, 0))\n"
+replace = "        if n > max(LIMIT, baseline.get(path, 0)) + 1\n"
+tests = [
+    "tests/test_module_size.py::test_an_unrecorded_file_over_the_limit_fails",
+    "tests/test_module_size.py::test_a_recorded_file_may_not_grow_past_its_count",
+]
+recorded = "2026-12-07"
+
+[[proof]]
+id = "module-size-growth-exits-zero"
+label = "the command exits 0 when a file grew"
+target = "scripts/check_module_size.py"
+symbol = "main"
+find = "        return 1\n"
+replace = "        return 0\n"
+tests = [
+    "tests/test_module_size.py::test_the_command_fails_on_growth_passes_once_recorded_and_ignores_tests",
+]
+recorded = "2026-12-07"
+
+[[proof]]
+id = "module-size-tests-counted"
+label = "files under tests/ are counted"
+target = "scripts/check_module_size.py"
+symbol = "tracked"
+find = "    return [name for name in names if not name.startswith(\"tests/\")]"
+replace = "    return list(names)"
+tests = [
+    "tests/test_module_size.py::test_the_command_fails_on_growth_passes_once_recorded_and_ignores_tests",
+]
+recorded = "2026-12-07"
+
+[[proof]]
+id = "module-size-unread-file-dropped"
+label = "an unreadable file is skipped silently"
+target = "scripts/check_module_size.py"
+symbol = "measure"
+find = "            unread.append(path)"
+replace = "            continue"
+tests = [
+    "tests/test_module_size.py::test_lines_are_counted_with_or_without_a_final_newline_and_unreadable_files_are_named",
+]
+recorded = "2026-12-07"
+
+[[proof]]
+id = "module-size-unrecorded-file-unchecked"
+label = "a file not in the baseline is never checked"
+target = "scripts/check_module_size.py"
+symbol = "over_baseline"
+find = "        if n > max(LIMIT, baseline.get(path, 0))\n"
+replace = "        if path in baseline and n > baseline[path]\n"
+tests = [
+    "tests/test_module_size.py::test_an_unrecorded_file_over_the_limit_fails",
+]
+recorded = "2026-12-07"
+
+[[proof]]
+id = "module-size-vanished-file-not-reported"
+label = "a recorded file that was deleted is not reported as shrunk"
+target = "scripts/check_module_size.py"
+symbol = "over_baseline"
+find = "if sizes.get(path, 0) < recorded]"
+replace = "if path in sizes and sizes[path] < recorded]"
+tests = [
+    "tests/test_module_size.py::test_a_recorded_file_at_or_below_its_count_passes_and_shrinkage_is_reported",
+]
+recorded = "2026-12-07"
+
+[[proof]]
 id = "out-of-scope-advised-as-abstention"
 label = "a search set aside as out of scope is advised as an ordinary abstention"
 target = "recall_mcp/retrieval.py"
