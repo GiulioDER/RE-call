@@ -4350,6 +4350,16 @@ tests = ["tests/test_red_proof_prose.py::test_update_lowers_but_never_raises"]
 recorded = "2026-11-29"
 
 [[proof]]
+id = "provenance-ledger-imports-the-controller"
+label = "the split-out ledger module imports the controller back"
+target = "recall/provenance_ledger.py"
+symbol = "erasure_lock_for"
+find = "    The one check every holder uses: the controller, the stated reconcile and forget (CODE-002).\n    \"\"\"\n"
+replace = "    The one check every holder uses: the controller, the stated reconcile and forget (CODE-002).\n    \"\"\"\n    from recall import provenance_controller  # noqa: F401\n"
+tests = ["tests/test_provenance_controller_split.py::test_the_moved_modules_never_import_the_controller"]
+recorded = "2026-12-07"
+
+[[proof]]
 id = "prune-throttle-reads-stamp-mtime"
 label = "the cleanup throttle trusts a stamp mtime that runs ahead of time.time() and reruns the cleanup"
 target = "recall_hooks/general_knowledge.py"
