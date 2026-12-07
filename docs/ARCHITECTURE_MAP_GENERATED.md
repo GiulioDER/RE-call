@@ -8,7 +8,7 @@ design violation.
 ## Scope
 
 Packages: `recall`, `recall_mcp`, `recall_agent`, `recall_hooks`, `recall_interop`, `recall_consistency`
-Modules: 417
+Modules: 418
 Cross package edges: 523
 
 ## Highest fan in modules
@@ -18,10 +18,10 @@ Cross package edges: 523
 | 266 | `recall.cli_commands.calibration_cmd` |
 | 263 | `recall_mcp.codex_server` |
 | 262 | `recall_mcp.server` |
-| 256 | `recall.cli_commands.setup_wizard` |
-| 251 | `recall.desktop.main` |
-| 250 | `recall.desktop.ui` |
-| 249 | `recall.desktop.main_window` |
+| 257 | `recall.cli_commands.setup_wizard` |
+| 252 | `recall.desktop.main` |
+| 251 | `recall.desktop.ui` |
+| 250 | `recall.desktop.main_window` |
 | 242 | `recall.cli_commands.dashboard_cmd` |
 | 242 | `recall.cli_commands.doctor_cmd` |
 | 242 | `recall.cli_commands.lite_cmd` |
@@ -685,7 +685,7 @@ They are observations, not automatic failures.
 | `recall.cli_commands.repair_checks` | 2 | 3 |
 | `recall.cli_commands.schema_cmd` | 2 | 187 |
 | `recall.cli_commands.secret_cmd` | 1 | 4 |
-| `recall.cli_commands.setup_wizard` | 20 | 256 |
+| `recall.cli_commands.setup_wizard` | 20 | 257 |
 | `recall.codex` | 4 | 237 |
 | `recall.compiled_graph` | 0 | 0 |
 | `recall.compiled_graph.anchors` | 0 | 0 |
@@ -723,16 +723,17 @@ They are observations, not automatic failures.
 | `recall.dependency_invalidation` | 5 | 25 |
 | `recall.derived_block` | 3 | 16 |
 | `recall.desktop` | 1 | 2 |
+| `recall.desktop.calibration_page` | 2 | 50 |
 | `recall.desktop.github` | 3 | 7 |
 | `recall.desktop.install_ui` | 10 | 242 |
 | `recall.desktop.jobs` | 0 | 0 |
-| `recall.desktop.main` | 14 | 251 |
-| `recall.desktop.main_window` | 13 | 249 |
+| `recall.desktop.main` | 14 | 252 |
+| `recall.desktop.main_window` | 14 | 250 |
 | `recall.desktop.models` | 1 | 1 |
 | `recall.desktop.profiles` | 2 | 3 |
 | `recall.desktop.runtime` | 5 | 49 |
 | `recall.desktop.sources` | 3 | 6 |
-| `recall.desktop.ui` | 3 | 250 |
+| `recall.desktop.ui` | 3 | 251 |
 | `recall.desktop.updates` | 2 | 3 |
 | `recall.desktop.uploads` | 4 | 20 |
 | `recall.doctor` | 17 | 241 |
