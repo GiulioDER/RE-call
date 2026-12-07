@@ -1,4 +1,5 @@
-"""Generation lifecycle errors and records.
+"""Generation lifecycle errors and records, and the id and corpus fingerprint helpers that
+`recall.generations` and `recall.generation_retention` both use.
 
 A leaf, so code that only needs to catch `NoActiveGeneration` or read a `GenerationRecord`
 does not load the build pipeline (extraction, embedding, manifests). `recall.generations`
@@ -7,11 +8,12 @@ re-exports every name.
 
 from __future__ import annotations
 
+import uuid
 from dataclasses import dataclass
 from datetime import datetime
 
 from recall.errors import RecallError
-from recall.lineage import GenerationState
+from recall.lineage import GenerationState, IndexManifestV1, canonical_sha256
 
 
 class GenerationError(RuntimeError, RecallError):
@@ -79,3 +81,21 @@ class ErasureResult:
     generations: tuple[str, ...]
     chunks_removed: int
     event_id: str
+
+
+def _new_id(prefix: str) -> str:
+    return f"{prefix}_{uuid.uuid4().hex}"
+
+
+def _effective_corpus_fingerprint(
+    manifest: IndexManifestV1, tombstoned_sources: set[str]
+) -> str:
+    excluded = sorted({entry.uri for entry in manifest.objects} & tombstoned_sources)
+    if not excluded:
+        return manifest.corpus_fingerprint
+    return canonical_sha256(
+        {
+            "manifest_corpus_fingerprint": manifest.corpus_fingerprint,
+            "excluded_sources": excluded,
+        }
+    )

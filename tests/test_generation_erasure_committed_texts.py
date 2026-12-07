@@ -97,7 +97,7 @@ def test_manager_exposes_deleted_text_only_after_commit(monkeypatch, commit_fail
     monkeypatch.setattr(manager, "_lock_tenant_state", lambda _: ("generation",))
     monkeypatch.setattr(manager, "_audit", lambda *args, **kwargs: None)
     monkeypatch.setattr(manager, "_scrub_sparse_rows", lambda *args: None)
-    monkeypatch.setattr("recall.generations.pg_record_removals", lambda *args, **kwargs: None)
+    monkeypatch.setattr("recall.generation_retention.pg_record_removals", lambda *args, **kwargs: None)
     monkeypatch.setattr("recall.supersession_records.pg_record_removals", lambda *args, **kwargs: None)
     error = None
     try:
