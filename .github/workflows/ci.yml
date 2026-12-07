@@ -1076,6 +1076,22 @@ jobs:
       - name: Refuse new escape comments
         run: python scripts/check_comment_ratchet.py
 
+  module-size:
+    # No tracked Python file outside tests/ may grow past 1,500 lines, or past its count in
+    # scripts/module_size_baseline.json when it was already larger.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Refuse module growth
+        run: python scripts/check_module_size.py
+
   docs:
     # Live documents name only what exists, records carry their banner, and the dash count of a
     # live document matches scripts/doc_check_baseline.json. AGENTS.md defines the three kinds.
@@ -1753,6 +1769,7 @@ jobs:
       - citations
       - public-tree
       - comment-ratchet
+      - module-size
       - docs
       - typecheck
       - floor
@@ -1788,6 +1805,7 @@ jobs:
             "${{ needs.citations.result }}" \
             "${{ needs.public-tree.result }}" \
             "${{ needs.comment-ratchet.result }}" \
+            "${{ needs.module-size.result }}" \
             "${{ needs.docs.result }}" \
             "${{ needs.typecheck.result }}" \
             "${{ needs.floor.result }}" \
