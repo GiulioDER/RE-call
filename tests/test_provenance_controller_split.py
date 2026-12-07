@@ -1,11 +1,12 @@
 """The split of `recall.provenance_controller` kept every moved name the same object.
 
-`recall.fact_events` (the event vocabulary) and `recall.fact_projection` (retraction, withdrawal,
-supersession and the request-id forms) were moved verbatim out of the controller, which
-re-exports every moved name. Code that imports a name from the controller and code that imports
-it from its new module must get ONE object: `isinstance`, `except` and enum comparisons silently
-stop matching across two copies, and a re-export replaced by a pasted copy would still import and
-still mostly pass.
+`recall.fact_events` (the event vocabulary), `recall.fact_projection` (retraction, withdrawal,
+supersession and the request-id forms) and `recall.provenance_ledger` (the card store, the
+application request and permit, the ledger protocols and the outbox) were moved verbatim out of
+the controller, which re-exports every moved name. Code that imports a name from the controller
+and code that imports it from its new module must get ONE object: `isinstance`, `except` and enum
+comparisons silently stop matching across two copies, and a re-export replaced by a pasted copy
+would still import and still mostly pass.
 
 Red proof, observed on the test host on 2026-11-04 against this file and the split at 2ef233139
 (each mutation applied alone, then restored by bytes; both tests then passed again):
@@ -33,6 +34,7 @@ from types import ModuleType
 import recall.fact_events as fact_events
 import recall.fact_projection as fact_projection
 import recall.provenance_controller as provenance_controller
+import recall.provenance_ledger as provenance_ledger
 
 MOVED_TO_EVENTS = ("DecisionCode", "_canonical", "canonical_json", "fact_identity", "_as_utc", "FactEvent")
 MOVED_TO_PROJECTION = (
@@ -62,12 +64,39 @@ MOVED_TO_PROJECTION = (
     "ordered_after",
     "fact_conflict_key",
 )
+MOVED_TO_LEDGER = (
+    "CONTROLLER_SCHEMA_VERSION",
+    "CONTROLLER_POLICY_VERSION",
+    "_PERMIT_SENTINEL",
+    "MAX_PROVENANCE_CARD_IDS",
+    "MAX_PROVENANCE_IDENTIFIER_CHARS",
+    "MAX_PROVENANCE_REQUEST_BYTES",
+    "MAX_OUTBOX_CLAIM_LIMIT",
+    "MAX_OUTBOX_ERROR_CHARS",
+    "ServedSources",
+    "EvidenceCardResolver",
+    "EvidenceCardStore",
+    "FactApplicationRequest",
+    "LedgerApplyResult",
+    "FactApplicationPermit",
+    "_consume_permit",
+    "replays_request",
+    "FactLedger",
+    "ConflictHistoryLedger",
+    "ErasureLockLedger",
+    "erasure_lock_for",
+    "OutboxAssertionLedger",
+    "FactMaterializer",
+    "DEFAULT_MATERIALIZED_TYPES",
+    "FactMaterializationOutbox",
+    "MaterializationRecovery",
+)
 
 
 def test_every_moved_name_is_one_object_through_both_import_paths() -> None:
     pairs = [(fact_events, name) for name in MOVED_TO_EVENTS] + [
         (fact_projection, name) for name in MOVED_TO_PROJECTION
-    ]
+    ] + [(provenance_ledger, name) for name in MOVED_TO_LEDGER]
     differ = [
         name
         for module, name in pairs
@@ -100,6 +129,6 @@ def test_the_moved_modules_never_import_the_controller() -> None:
     """The controller depends on the projections, and the projections on the event vocabulary,
     never the reverse: an import back would be a cycle that only works while the modules happen
     to be imported in one order."""
-    for module in (fact_events, fact_projection):
+    for module in (fact_events, fact_projection, provenance_ledger):
         assert "recall.provenance_controller" not in _imported_modules(module), module.__name__
     assert "recall.fact_projection" not in _imported_modules(fact_events), fact_events.__name__
