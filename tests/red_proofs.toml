@@ -7911,7 +7911,7 @@ recorded = "2026-12-04"
 [[proof]]
 id = "wizard-promotion-inherits-the-rescue-policy"
 label = "wizard promotion inherits an ambient policy different from server registration"
-target = "recall/wizard/headless.py"
+target = "recall/wizard/headless_services.py"
 symbol = "_rescue_env"
 find = "        WHEN_MISSING_ENV: atomic_rescue_when_missing(atomic_env),\n"
 replace = ""
