@@ -59,10 +59,13 @@ from recall.dsn_security import (  # noqa: F401  # re-exported: public names of 
 from recall.store_mutation import SourceMutationMixin, _chunk_identity  # noqa: F401
 from recall.store_receipts import ReceiptsAuditMixin
 from recall.store_sparse import (  # noqa: F401  # re-exported: public names of this module
+    _GROUPED_NUMBER_RE,
+    _NUMERIC_TOKEN_RE,
     SPARSE_DIM,
     SPARSE_EF_SEARCH_MULTIPLIER,
     SPARSE_MAX_NONZERO,
     SparseSearchMixin,
+    _normalize_numeric,
     _numeric_query_terms,
     sparse_ef_search,
 )
