@@ -1059,11 +1059,11 @@ def test_the_smoke_query_uses_the_servers_own_trust_mode() -> None:
     Asserted against the source because `smoke` needs a live database and a built corpus. The
     regression is dropping one argument, and that is visible here.
     """
-    from pathlib import Path
+    import inspect
 
     import recall.wizard.headless as headless
 
-    source = Path(headless.__file__).read_text(encoding="utf-8")
+    source = inspect.getsource(headless._RealServices.smoke)
 
     assert "policy=TrustPolicy.from_env(block.env)" in source, (
         "the smoke must take its trust policy from the BLOCK's env; without it `trusted_search` "
