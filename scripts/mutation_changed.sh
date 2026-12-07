@@ -74,9 +74,9 @@ files=()
 untested=()
 skipped=()
 # Modules split out of recall/store.py (S7d), recall/calibration_v2.py, recall/desktop/ui.py,
-# recall/generations.py and recall_mcp/server.py.
+# recall/generations.py, recall/lite/store.py and recall_mcp/server.py.
 # Tests reach them through the module they came from, which re-exports their names (and, for the
-# store and the generation manager, inherits the mixins), so that module's importers are their tests.
+# stores and the generation manager, inherits the mixins), so that module's importers are their tests.
 declare -A REACHED_THROUGH=(
   [recall.calibration_v2_artifact]=recall.calibration_v2
   [recall.calibration_v2_bounds]=recall.calibration_v2
@@ -88,6 +88,7 @@ declare -A REACHED_THROUGH=(
   [recall.store_sparse]=recall.store
   [recall.store_sql]=recall.store
   [recall.store_supersession]=recall.store
+  [recall.lite.store_calibration]=recall.lite.store
   [recall_mcp.server_assistant]=recall_mcp.server
   [recall_mcp.server_calibration]=recall_mcp.server
   [recall_mcp.server_common]=recall_mcp.server
