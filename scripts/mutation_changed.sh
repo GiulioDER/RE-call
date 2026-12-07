@@ -101,10 +101,24 @@ declare -A REACHED_THROUGH=(
   [recall_mcp.server_reasoning]=recall_mcp.server
   [recall_mcp.server_search]=recall_mcp.server
 )
+# Files mutmut cannot test, with the reason the summary prints. Retire an entry when its cause is
+# fixed upstream.
+declare -A NOT_MUTATED=(
+  # mutmut 3.8.1 replaces each function of a mutated file with a `(*args, **kwargs)` trampoline,
+  # and PySide6 passes a signal's arguments to a slot that accepts them: `currentIndexChanged(int)`
+  # then hands an index to `_database_mode_changed(self)`, which raises, so a desktop test fails
+  # before any mutant runs ("failed to collect stats", PR 1654).
+  [recall/desktop/main_window.py]="mutmut's trampolines change the arity of Qt slots connected to signals with arguments"
+)
+not_mutated=()
 declare -A tests=()
 declare -A dropped_tests=()
 for file in "${changed[@]}"; do
   [ -f "$file" ] || continue
+  if [ -n "${NOT_MUTATED[$file]:-}" ]; then
+    not_mutated+=("$file")
+    continue
+  fi
   module="${file%.py}"; module="${module//\//.}"; module="${module%.__init__}"
   leaf="${module##*.}"
   escaped="${module//./\\.}"
@@ -182,6 +196,14 @@ if [ ${#nocode[@]} -gt 0 ]; then
     echo
     echo "**Changed only by deletion, comments or docstrings** (not mutated; no added code to test):"
     printf -- "- \`%s\`\n" "${nocode[@]}"
+  } >>"$SUMMARY"
+fi
+
+if [ ${#not_mutated[@]} -gt 0 ]; then
+  {
+    echo
+    echo "**Changed modules mutmut cannot test** (not mutated):"
+    for file in "${not_mutated[@]}"; do printf -- "- \`%s\`: %s\n" "$file" "${NOT_MUTATED[$file]}"; done
   } >>"$SUMMARY"
 fi
 
