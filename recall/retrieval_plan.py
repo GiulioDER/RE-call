@@ -283,6 +283,10 @@ def _string_set(value: Any, name: str) -> frozenset[str]:
     return frozenset(item.strip().casefold() for item in value)
 
 
+def _normalize_signal(text: str) -> str:
+    return " ".join(text.casefold().split())
+
+
 def _string_tuple(value: Any, name: str) -> tuple[str, ...]:
     if value is None:
         return ()
@@ -322,11 +326,9 @@ def _parse_spec(payload: Any, index: int) -> _RouteSpec:
         raise RetrievalPlanConfigurationError(
             f"routes[{index}].allowed_tenants must be a non-empty list"
         )
-    allowed = frozenset(allowed_raw)
-    if not all(isinstance(item, str) for item in allowed):
-        raise RetrievalPlanConfigurationError(f"routes[{index}].allowed_tenants contains a non-string")
-    for tenant in allowed:
-        _required_identifier(tenant, f"routes[{index}].allowed_tenants")
+    allowed = frozenset(
+        _required_identifier(tenant, f"routes[{index}].allowed_tenants") for tenant in allowed_raw
+    )
     if primary not in allowed:
         raise RetrievalPlanConfigurationError(
             f"routes[{index}].primary_tenant must be in allowed_tenants"
@@ -364,7 +366,7 @@ def _parse_spec(payload: Any, index: int) -> _RouteSpec:
         scopes=_string_set(payload.get("scopes"), "scopes"),
         modalities=_modality_set(payload.get("modalities")),
         source_prefixes=_string_tuple(payload.get("source_prefixes"), "source_prefixes"),
-        query_any=tuple(" ".join(token.split()) for token in _string_set(payload.get("query_any"), "query_any")),
+        query_any=tuple(sorted({_normalize_signal(token) for token in _string_set(payload.get("query_any"), "query_any")})),
     )
 
 
@@ -448,7 +450,7 @@ class RetrievalPlanResolver:
         """
         _validate_identifier(current_tenant, "current_tenant")
         selected_modality = _normalize_modality(modality)
-        normalized_query = " ".join(query.casefold().split())
+        normalized_query = _normalize_signal(query)
         normalized_scope = request_scope.strip().casefold() if request_scope else None
         if route_id is not None:
             spec = next((item for item in self._routes if item.route_id == route_id), None)

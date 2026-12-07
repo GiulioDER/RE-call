@@ -252,6 +252,13 @@ def test_malformed_config_identifier_is_a_configuration_error(route: dict[str, o
     assert type(raised.value) is RetrievalPlanConfigurationError
 
 
+@pytest.mark.parametrize("member", [{"tenant": "memory"}, ["memory"]], ids=["object", "list"])
+def test_unhashable_allowed_tenant_is_a_configuration_error(member: object) -> None:
+    with pytest.raises(Exception) as raised:
+        RetrievalPlanResolver.from_env(_config_with({"allowed_tenants": ["re-call-docs", member]}))
+    assert type(raised.value) is RetrievalPlanConfigurationError
+
+
 def test_query_signal_with_inner_whitespace_matches_the_collapsed_query() -> None:
     resolver = RetrievalPlanResolver.from_env(
         _config_with({"query_any": ["image  memory"]})
@@ -260,6 +267,22 @@ def test_query_signal_with_inner_whitespace_matches_the_collapsed_query() -> Non
     plan = resolver.resolve(current_tenant="memory", query="find the image memory note")
 
     assert plan.route_id == "docs"
+
+
+def test_query_signals_equal_after_whitespace_collapse_count_once() -> None:
+    routes = [
+        {"id": "a-spaced", "primary_tenant": "re-call-docs", "allowed_tenants": ["re-call-docs"],
+         "query_any": ["deploy  plan", "deploy plan"]},
+        {"id": "b-single", "primary_tenant": "memory", "allowed_tenants": ["memory"],
+         "query_any": ["deploy plan"]},
+    ]
+    resolver = RetrievalPlanResolver.from_env(
+        {"RECALL_RETRIEVAL_PLANS_JSON": json.dumps({"version": 1, "routes": routes})}
+    )
+
+    plan = resolver.resolve(current_tenant="memory", query="the deploy plan")
+
+    assert plan.route_id == "b-single"
 
 
 @pytest.mark.parametrize(
