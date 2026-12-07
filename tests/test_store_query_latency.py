@@ -262,6 +262,27 @@ def _calls_outside_mutant_copies(tree: ast.AST) -> list[ast.Call]:
             excluded.update(id(node) for node in ast.walk(fn) if isinstance(node, ast.Call))
     return [n for n in ast.walk(tree) if isinstance(n, ast.Call) and id(n) not in excluded]
 
+
+def _store_source_tree(store_mod) -> ast.Module:
+    """One tree of `recall.store` and every module a class of `PgVectorStore`'s MRO lives in.
+
+    The query legs are split across mixin modules (`recall.store_sparse` holds both sparse legs),
+    so parsing `recall/store.py` alone would miss their timers and read as a declaration with
+    nothing behind it.
+    """
+    import inspect
+
+    modules = {store_mod}
+    modules.update(
+        module
+        for cls in store_mod.PgVectorStore.__mro__
+        if (module := inspect.getmodule(cls)) is not None and module.__name__.startswith("recall.")
+    )
+    body: list[ast.stmt] = []
+    for module in sorted(modules, key=lambda m: m.__name__):
+        body.extend(ast.parse(inspect.getsource(module)).body)
+    return ast.Module(body=body, type_ignores=[])
+
 def test_timed_public_methods_matches_the_actual_timer_call_sites():
     """The declaration must equal what the code actually does, or the guard is only as good as
     someone's memory.
@@ -272,11 +293,9 @@ def test_timed_public_methods_matches_the_actual_timer_call_sites():
     exactly how this defect recurred twice. So derive the set from the source — every method whose
     body opens `METRICS.timer(STORE_QUERY_METRIC, ...)` — and require the declaration to match it.
     """
-    import inspect
-
     import recall.store as store_mod
 
-    tree = ast.parse(inspect.getsource(store_mod))
+    tree = _store_source_tree(store_mod)
     timed: set[str] = set()
     for cls in (n for n in ast.walk(tree) if isinstance(n, ast.ClassDef)):
         # `AsyncFunctionDef` too: it is a sibling node type, not a subclass, so matching only
@@ -308,11 +327,9 @@ def test_store_query_legs_matches_the_actual_timer_labels():
     mean. That is the same defect as `TIMED_PUBLIC_METHODS` drifting, one level along, so it gets
     the same treatment: derive the truth from the source and require the declaration to match.
     """
-    import inspect
-
     import recall.store as store_mod
 
-    tree = ast.parse(inspect.getsource(store_mod))
+    tree = _store_source_tree(store_mod)
     labels: set[str] = set()
     for call in _calls_outside_mutant_copies(tree):
         func = call.func
