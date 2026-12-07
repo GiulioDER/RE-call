@@ -66,7 +66,13 @@ from recall.generation_types import (  # noqa: F401  # re-exported: public names
     _effective_corpus_fingerprint,
     _new_id,
 )
-from recall.generation_retention import GenerationRetentionMixin
+from recall.generation_retention import (  # noqa: F401  # re-exported: public names of this module
+    COMPILED_GRAPH_BUILT_EVENT,
+    GENERATION_HOLD_EVENT,
+    GENERATION_HOLD_RELEASED_EVENT,
+    RESCUE_BUILT_EVENT,
+    GenerationRetentionMixin,
+)
 from recall.extraction import (
     ExtractedBlock,
     ExtractedDocument,
