@@ -690,6 +690,7 @@ extend-immutable-calls = [
 "recall/store_supersession.py" = ["S608"]
 "recall/generation_store.py" = ["S608"]
 "recall/generations.py" = ["S608"]
+"recall/generation_retention.py" = ["S608"]
 "recall/schema.py" = ["S608"]
 "recall/control_plane.py" = ["S608"]
 "recall/calibration_v2.py" = ["S608"]
