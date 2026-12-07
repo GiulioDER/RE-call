@@ -647,6 +647,27 @@ class _StoredHashes:
     known_sparse: AbstractSet[str]
 
 
+@dataclass(frozen=True)
+class _DiscoveredFiles:
+    root: Path
+    files: list[Path]
+    dropped: int
+    forgotten: set[str]
+    restore_forgotten: bool
+
+
+@dataclass(frozen=True)
+class _PreparedIndexFile:
+    raw: str
+    meta: dict[str, object]
+    body: str
+    content_blocks: list[tuple[str, dict[str, Any]]] | None
+    content_hash: str
+    context_group_id: str
+    index_fingerprint: str
+    shadow_fingerprint: str | None
+
+
 class Indexer:
     def __init__(
         self,
@@ -828,40 +849,14 @@ class Indexer:
         None rather than to `DEFAULT_INDEX_GLOB` so that this check tests whether the argument was
         passed, not whether its value happens to differ from the default.
         """
-        root, files, dropped = self._resolve_candidates(path, glob, files)
-        # A memo a person forgot stays out of every walk of its folder (a refresh, a folder index);
-        # indexing its file by name brings it back (owner decision, 2026-11-25). Only a lite store
-        # records the mark, so a store without these methods indexes as before.
-        held = getattr(self._store, "forgotten_sources", None)
-        forgotten = held([str(f) for f in files]) if callable(held) and files else set()
-        if forgotten and root.is_dir():
-            files = [f for f in files if str(f) not in forgotten]
-        elif forgotten:
-            getattr(self._store, "restore_forgotten")(sorted(forgotten))
-        # Identify each file by its ROOT-RELATIVE path, not its bare basename: two files with the
-        # same basename in different directories (a/notes.md, b/notes.md) must not collide in the
-        # supersession map or in provenance. Mirrors recall.lint's `rel` keying. A single-file
-        # index has no root to relativize against, so it falls back to the basename.
-        # One stat, hoisted: evaluated inside the comprehension it was N syscalls for a
-        # loop-invariant answer, and a root vanishing mid-comprehension could split one corpus
-        # across both keying schemes — the exact collision this comment exists to prevent.
-        root_is_dir = root.is_dir()
-        if key_root is not None:
-            keys = Path(key_root).resolve()
-            # Compares two configured roots to pick the key root; no file is read.
-            # ast-grep-ignore: containment-via-confined
-            if not root.is_relative_to(keys):
-                raise ValueError(f"key_root {str(keys)!r} does not contain {str(root)!r}")
-            # `root` is resolved and every file was walked from it, so each is under `keys` too.
-            rel = {f: f.relative_to(keys).as_posix() for f in files}
-        else:
-            rel = {f: (f.relative_to(root).as_posix() if root_is_dir else f.name) for f in files}
-
-        self._enforce_source_policy(root, root_is_dir, rel, key_root)
+        discovered = self._discover_index_sources(path, glob, files)
+        root, files, dropped = discovered.root, discovered.files, discovered.dropped
+        if discovered.restore_forgotten:
+            getattr(self._store, "restore_forgotten")(sorted(discovered.forgotten))
+        root_is_dir, keys, rel = self._index_source_keys(root, files, key_root)
 
         stored = self._known_hashes(root, root_is_dir)
-        known, project, known_by_file = stored.known, stored.project, stored.known_by_file
-        known_shadow, known_sparse = stored.known_shadow, stored.known_sparse
+        known = stored.known
         # Pruning stays keyed on the ACTIVE generation, deliberately and incompletely.
         #
         # `_prune_vanished` asks which sources have left the DISK, which is a property of the
@@ -876,7 +871,7 @@ class Indexer:
         # on a delete path — that belongs in its own change with its own test, not as a
         # side effect of fixing the skip predicate.
         deleted = self._prune_vanished(
-            root, files, known, key_root=keys if key_root is not None else root
+            root, files, known, key_root=keys
         ) if root.is_dir() else 0
 
         pending_sources: list[str] = []
@@ -890,143 +885,33 @@ class Indexer:
         group_for_file, complete_context_groups, last_file_of_group = self._group_files(files, rel)
 
         for file_index, f in enumerate(files):
-            raw: str | None = None
-            is_markdown = f.suffix.lower() in MARKDOWN_SUFFIXES
-            try:
-                str(f).encode("utf-8")
-            except UnicodeEncodeError:
-                _log.warning(
-                    "skipping %r: its name is not valid UTF-8, so it cannot be stored", str(f)
-                )
-                unrepresentable += 1
-                continue
-            try:
-                if is_markdown:
-                    raw = _strip_nul(f.read_text(encoding="utf-8-sig"), f)
-                    source_bytes = raw.encode("utf-8")
+            prepared = self._prepare_index_file(f, rel, stored, group_for_file, complete_context_groups)
+            if isinstance(prepared, str):
+                if prepared == "empty":
+                    pending_sources.append(str(f))
+                    indexed += 1
+                    _log.info("indexed empty source %s as zero chunks", f)
+                elif prepared == "unchanged":
+                    skipped += 1
+                elif prepared == "vanished":
+                    vanished_before_read += 1
+                elif prepared == "undecodable":
+                    undecodable += 1
                 else:
-                    source_bytes = f.read_bytes()
-                # A hard link gives these bytes a second path that another policy rule may
-                # govern, and no path check can see it. The root's writers are trusted
-                # (docs/SECURITY_MODEL.md), so this is reported, not refused.
-                if f.stat().st_nlink > 1:
-                    _log.warning("indexing %s, which has more than one hard link", f)
-            except (FileNotFoundError, NotADirectoryError) as exc:
-                # A file that DISAPPEARED between the walk and this read must not take the rest
-                # of the run down with it: the caller may already have debited a byte budget for
-                # the whole measured set, and earlier batches may already be committed, so
-                # aborting here leaves a partial index AND a spent quota.
-                #
-                # Only ENOENT/ENOTDIR are absorbed — the same classification `gone_from_disk`
-                # uses below, and for the same reason. A permission or I/O error is NOT a file
-                # that went away; swallowing those would turn "I could not read your corpus"
-                # into "indexed 0 files", exit 0. Logged, because the file WAS paid for.
-                _log.warning("skipping %s: it vanished before it could be read (%s)", f, exc)
-                vanished_before_read += 1
+                    unrepresentable += 1
                 continue
-            except UnicodeDecodeError as exc:
-                _log.warning("skipping %s: it is not valid UTF-8 (%s)", f, exc)
-                undecodable += 1
-                continue
-            if is_markdown:
-                assert raw is not None
-                content_hash = hashlib.sha256(raw.encode("utf-8")).hexdigest()
-            else:
-                content_hash = hashlib.sha256(source_bytes).hexdigest()
-            # Empty source files are valid corpus members but have no searchable content. Treat
-            # them as a zero chunk replacement so an empty file cannot abort a whole refresh, and
-            # so rows from a previously non-empty version are removed rather than left stale.
-            if not source_bytes.replace(b"\x00", b"").strip():
-                pending_sources.append(str(f))
-                indexed += 1
-                _log.info("indexed empty source %s as zero chunks", f)
-                continue
-            # What the FINGERPRINT is derived from, which is not always what is stored: a file
-            # whose leading `---` stopped being read as a fence has the same bytes and a bigger
-            # body. See `_body_derivation_hash`.
-            derived_hash = (
-                _body_derivation_hash(raw, content_hash) if is_markdown and raw is not None
-                else content_hash
-            )
-            context_group_id = group_for_file[str(f)]
-            index_fingerprint = _index_fingerprint(
-                derived_hash,
-                self._embedder,
-                self._context_policy,
-                None if self._security_policy is None else self._security_policy.digest,
-                context_group_id,
-            )
-            shadow_fingerprint = (
-                None if self._shadow is None
-                else _index_fingerprint(
-                    derived_hash,
-                    self._shadow.embedder,
-                    self._shadow.context_policy,
-                    None if self._security_policy is None else self._security_policy.digest,
-                    context_group_id,
-                )
-            )
-            # Up to date in EVERY generation being written, not just the active one.
-            #
-            # Keyed on the active fingerprint alone, this short-circuited the one sequence an
-            # operator actually performs: index the corpus, register a candidate profile, attach
-            # it as a shadow, re-index. The corpus has not changed, so every active fingerprint
-            # matches, so every file is skipped — and the shadow write lives further down this
-            # loop body, past the `continue`. The shadow stayed empty and the run reported
-            # success with a skipped count. Cutover then refused the empty shadow, which is the
-            # only reason this was survivable: the guard downstream held while the feature
-            # underneath it did nothing.
-            #
-            # Cost of the repair, stated honestly: when only the shadow is stale, the active
-            # generation's rows are rewritten identically alongside it, because `_flush`
-            # replaces sources in both stores together. That is wasted work, not wrong work.
-            #
-            # 🔁 It used to be wasted SPEND as well: `recall_mcp/service.py` built the shadow
-            # Indexer without a cache and `_flush` passed `None` for the shadow embed, so on the
-            # one production path that attaches a shadow this re-embedded the whole corpus
-            # through the active embedder AND the shadow one. Both now take the shared
-            # content-addressed cache, so a re-flush of unchanged text costs a lookup on either
-            # side, except for a grouped (contextualized) embedder: its vectors depend on the
-            # whole document group, so it bypasses the cache and its side is re-embedded. What
-            # remains is the database write, which is the part splitting the flush
-            # per generation would buy back, and that is still a much larger change to a path
-            # that writes two tables in one transaction.
-            #
-            # The learned sparse sidecar is the same bug wearing a different name. Its write
-            # lives in `_write_sparse`, past this same `continue`, hooked from `_flush` rather
-            # than from this loop. A predicate blind to the sidecar would report success with a
-            # skipped count and an empty sidecar, exactly as the shadow did before it gained a
-            # term here. `known_sparse` is a set rather than a fingerprint map because coverage
-            # is a per-source yes/no from `sparse_covered_sources`, not a value to compare for
-            # equality: there is no sparse fingerprint, only "is every chunk of this source in
-            # the sidecar yet".
-            # Either key recognising the file is enough: this can only skip MORE than before,
-            # never less, and only within a declared project.
-            already_indexed = known.get(str(f)) == index_fingerprint or (
-                project is not None and known_by_file.get(rel[f]) == index_fingerprint
-            )
-            if (
-                not complete_context_groups
-                and already_indexed
-                and (
-                    shadow_fingerprint is None
-                    or known_shadow.get(str(f)) == shadow_fingerprint
-                )
-                and (self._sparse_encoder is None or str(f) in known_sparse)
-            ):
-                skipped += 1
-                continue
-            raw, meta, body, content_blocks = self._admitted_document(f, raw, source_bytes, rel)
             pending_sources.append(str(f))
             indexed += 1
             self._queue_chunks(
-                f=f, rel=rel, raw=raw, body=body, meta=meta, content_blocks=content_blocks,
-                content_hash=content_hash, context_group_id=context_group_id,
-                index_fingerprint=index_fingerprint, shadow_fingerprint=shadow_fingerprint,
+                f=f, rel=rel, raw=prepared.raw, body=prepared.body, meta=prepared.meta,
+                content_blocks=prepared.content_blocks, content_hash=prepared.content_hash,
+                context_group_id=prepared.context_group_id, index_fingerprint=prepared.index_fingerprint,
+                shadow_fingerprint=prepared.shadow_fingerprint,
                 pending_chunks=pending_chunks, pending_embedding_texts=pending_embedding_texts,
                 pending_shadow_chunks=pending_shadow_chunks,
                 pending_shadow_texts=pending_shadow_texts,
             )
+            del prepared
             # Flush on a whole-file boundary once the batch is big enough. A file's chunks are
             # never split across batches: `replace_sources` deletes the file's rows before
             # inserting, so a half-written file would land as a partial replace.
@@ -1094,7 +979,182 @@ class Indexer:
             deleted=deleted,
             undecodable=undecodable,
             unrepresentable=unrepresentable,
-            forgotten=len(forgotten) if root.is_dir() else 0,
+            forgotten=len(discovered.forgotten) if root.is_dir() else 0,
+        )
+
+    def _discover_index_sources(
+        self, path: str | Path, glob: str | None, files: list[Path] | None
+    ) -> _DiscoveredFiles:
+        """Discover confined sources and determine which forgotten ones belong in the run."""
+        root, files, dropped = self._resolve_candidates(path, glob, files)
+        # A memo a person forgot stays out of every walk of its folder (a refresh, a folder index);
+        # indexing its file by name brings it back (owner decision, 2026-11-25). Only a lite store
+        # records the mark, so a store without these methods indexes as before.
+        held = getattr(self._store, "forgotten_sources", None)
+        forgotten = held([str(f) for f in files]) if callable(held) and files else set()
+        if forgotten and root.is_dir():
+            files = [f for f in files if str(f) not in forgotten]
+            return _DiscoveredFiles(root, files, dropped, forgotten, restore_forgotten=False)
+        return _DiscoveredFiles(root, files, dropped, forgotten, restore_forgotten=bool(forgotten))
+
+    def _index_source_keys(
+        self, root: Path, files: list[Path], key_root: str | Path | None
+    ) -> tuple[bool, Path, dict[Path, str]]:
+        """Choose root-relative source keys and enforce the source policy."""
+        # Identify each file by its ROOT-RELATIVE path, not its bare basename: two files with the
+        # same basename in different directories (a/notes.md, b/notes.md) must not collide in the
+        # supersession map or in provenance. Mirrors recall.lint's `rel` keying. A single-file
+        # index has no root to relativize against, so it falls back to the basename.
+        # One stat, hoisted: evaluated inside the comprehension it was N syscalls for a
+        # loop-invariant answer, and a root vanishing mid-comprehension could split one corpus
+        # across both keying schemes — the exact collision this comment exists to prevent.
+        root_is_dir = root.is_dir()
+        keys = Path(key_root).resolve() if key_root is not None else root
+        if key_root is not None:
+            # Compares two configured roots to pick the key root; no file is read.
+            # ast-grep-ignore: containment-via-confined
+            if not root.is_relative_to(keys):
+                raise ValueError(f"key_root {str(keys)!r} does not contain {str(root)!r}")
+            # `root` is resolved and every file was walked from it, so each is under `keys` too.
+            rel = {f: f.relative_to(keys).as_posix() for f in files}
+        else:
+            rel = {f: (f.relative_to(root).as_posix() if root_is_dir else f.name) for f in files}
+
+        self._enforce_source_policy(root, root_is_dir, rel, key_root)
+        return root_is_dir, keys, rel
+
+    def _prepare_index_file(
+        self,
+        f: Path,
+        rel: dict[Path, str],
+        stored: _StoredHashes,
+        group_for_file: dict[str, str],
+        complete_context_groups: bool,
+    ) -> _PreparedIndexFile | Literal["empty", "unchanged", "vanished", "undecodable", "unrepresentable"]:
+        """Read a source and prepare the metadata and text needed to queue its chunks."""
+        raw: str | None = None
+        is_markdown = f.suffix.lower() in MARKDOWN_SUFFIXES
+        try:
+            str(f).encode("utf-8")
+        except UnicodeEncodeError:
+            _log.warning(
+                "skipping %r: its name is not valid UTF-8, so it cannot be stored", str(f)
+            )
+            return "unrepresentable"
+        try:
+            if is_markdown:
+                raw = _strip_nul(f.read_text(encoding="utf-8-sig"), f)
+                source_bytes = raw.encode("utf-8")
+            else:
+                source_bytes = f.read_bytes()
+            # A hard link gives these bytes a second path that another policy rule may
+            # govern, and no path check can see it. The root's writers are trusted
+            # (docs/SECURITY_MODEL.md), so this is reported, not refused.
+            if f.stat().st_nlink > 1:
+                _log.warning("indexing %s, which has more than one hard link", f)
+        except (FileNotFoundError, NotADirectoryError) as exc:
+            # A file that DISAPPEARED between the walk and this read must not take the rest
+            # of the run down with it: the caller may already have debited a byte budget for
+            # the whole measured set, and earlier batches may already be committed, so
+            # aborting here leaves a partial index AND a spent quota.
+            #
+            # Only ENOENT/ENOTDIR are absorbed — the same classification `gone_from_disk`
+            # uses below, and for the same reason. A permission or I/O error is NOT a file
+            # that went away; swallowing those would turn "I could not read your corpus"
+            # into "indexed 0 files", exit 0. Logged, because the file WAS paid for.
+            _log.warning("skipping %s: it vanished before it could be read (%s)", f, exc)
+            return "vanished"
+        except UnicodeDecodeError as exc:
+            _log.warning("skipping %s: it is not valid UTF-8 (%s)", f, exc)
+            return "undecodable"
+        if is_markdown:
+            assert raw is not None
+            content_hash = hashlib.sha256(raw.encode("utf-8")).hexdigest()
+        else:
+            content_hash = hashlib.sha256(source_bytes).hexdigest()
+        # Empty source files are valid corpus members but have no searchable content. Treat
+        # them as a zero chunk replacement so an empty file cannot abort a whole refresh, and
+        # so rows from a previously non-empty version are removed rather than left stale.
+        if not source_bytes.replace(b"\x00", b"").strip():
+            return "empty"
+        # What the FINGERPRINT is derived from, which is not always what is stored: a file
+        # whose leading `---` stopped being read as a fence has the same bytes and a bigger
+        # body. See `_body_derivation_hash`.
+        derived_hash = (
+            _body_derivation_hash(raw, content_hash) if is_markdown and raw is not None
+            else content_hash
+        )
+        context_group_id = group_for_file[str(f)]
+        index_fingerprint = _index_fingerprint(
+            derived_hash,
+            self._embedder,
+            self._context_policy,
+            None if self._security_policy is None else self._security_policy.digest,
+            context_group_id,
+        )
+        shadow_fingerprint = (
+            None if self._shadow is None
+            else _index_fingerprint(
+                derived_hash,
+                self._shadow.embedder,
+                self._shadow.context_policy,
+                None if self._security_policy is None else self._security_policy.digest,
+                context_group_id,
+            )
+        )
+        # Up to date in EVERY generation being written, not just the active one.
+        #
+        # Keyed on the active fingerprint alone, this short-circuited the one sequence an
+        # operator actually performs: index the corpus, register a candidate profile, attach
+        # it as a shadow, re-index. The corpus has not changed, so every active fingerprint
+        # matches, so every file is skipped before the caller queues chunks for the shadow write.
+        # The shadow stayed empty and the run reported
+        # success with a skipped count. Cutover then refused the empty shadow, which is the
+        # only reason this was survivable: the guard downstream held while the feature
+        # underneath it did nothing.
+        #
+        # Cost of the repair, stated honestly: when only the shadow is stale, the active
+        # generation's rows are rewritten identically alongside it, because `_flush`
+        # replaces sources in both stores together. That is wasted work, not wrong work.
+        #
+        # 🔁 It used to be wasted SPEND as well: `recall_mcp/service.py` built the shadow
+        # Indexer without a cache and `_flush` passed `None` for the shadow embed, so on the
+        # one production path that attaches a shadow this re-embedded the whole corpus
+        # through the active embedder AND the shadow one. Both now take the shared
+        # content-addressed cache, so a re-flush of unchanged text costs a lookup on either
+        # side, except for a grouped (contextualized) embedder: its vectors depend on the
+        # whole document group, so it bypasses the cache and its side is re-embedded. What
+        # remains is the database write, which is the part splitting the flush
+        # per generation would buy back, and that is still a much larger change to a path
+        # that writes two tables in one transaction.
+        #
+        # The learned sparse sidecar is the same bug wearing a different name. Its write
+        # lives in `_write_sparse`, called from `_flush` after this skip decision
+        # when a file is queued. A predicate blind to the sidecar would report success with a
+        # skipped count and an empty sidecar, exactly as the shadow did before it gained a
+        # term here. `known_sparse` is a set rather than a fingerprint map because coverage
+        # is a per-source yes/no from `sparse_covered_sources`, not a value to compare for
+        # equality: there is no sparse fingerprint, only "is every chunk of this source in
+        # the sidecar yet".
+        # Either key recognising the file is enough: this can only skip MORE than before,
+        # never less, and only within a declared project.
+        already_indexed = stored.known.get(str(f)) == index_fingerprint or (
+            stored.project is not None and stored.known_by_file.get(rel[f]) == index_fingerprint
+        )
+        if (
+            not complete_context_groups
+            and already_indexed
+            and (
+                shadow_fingerprint is None
+                or stored.known_shadow.get(str(f)) == shadow_fingerprint
+            )
+            and (self._sparse_encoder is None or str(f) in stored.known_sparse)
+        ):
+            return "unchanged"
+        raw, meta, body, content_blocks = self._admitted_document(f, raw, source_bytes, rel)
+        return _PreparedIndexFile(
+            raw, meta, body, content_blocks, content_hash, context_group_id,
+            index_fingerprint, shadow_fingerprint,
         )
 
     def _resolve_candidates(
@@ -1251,7 +1311,7 @@ class Indexer:
     ) -> tuple[str, dict[str, object], str, list[tuple[str, dict[str, Any]]] | None]:
         """A file's text after extraction and redaction, its admitted metadata, body and blocks.
 
-        `raw` is the markdown text `_index_path` already read, or None for any other document.
+        `raw` is the markdown text `_prepare_index_file` already read, or None for any other document.
         """
         is_markdown = raw is not None
         extracted = None
@@ -1363,7 +1423,7 @@ class Indexer:
             # (CCA CODE-002).
             return {
                 "file": rel[f], "ord": i, "content_hash": content_hash,
-                # Same derivation `_index_path`'s skip guard compared, so the value stored here
+                # Same derivation `_prepare_index_file`'s skip guard compared, so the value stored here
                 # is the value the next run compares against.
                 "index_fingerprint": fingerprint,
                 "embedding_profile": embedding_profile_id(embedder),
