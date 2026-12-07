@@ -1636,8 +1636,8 @@ recorded = "2026-12-04"
 [[proof]]
 id = "dashboard-retrieval-counts-scope"
 label = "the retrieval page omits the out of scope count"
-target = "recall/dashboard/server.py"
-symbol = "DashboardApp._retrieval_page"
+target = "recall/dashboard/database_pages.py"
+symbol = "DatabasePagesMixin._retrieval_page"
 find = " · {out_of_scope} out of scope"
 replace = ""
 tests = ["tests/test_dashboard_refusal_outcomes.py::test_retrieval_keeps_answer_abstention_and_refusal_distinct"]
