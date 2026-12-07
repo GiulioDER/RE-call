@@ -4,5 +4,7 @@
   `modalities`, `source_prefixes` or `query_any` list, a route id of `single-tenant-compat-v1` or
   `data-gated-tenant-v1`, a `primary_tenant` missing from `allowed_tenants`, and a `rescue_tenant`
   equal to `primary_tenant`. Each of these used to start cleanly and then route wrongly or fail
-  on every request that selected the route. A `query_any` token with repeated inner spaces now
-  matches the query as written.
+  on every request that selected the route. An object or list inside `allowed_tenants` is refused
+  with the same error instead of a bare `TypeError`. A `query_any` token with repeated inner
+  spaces now matches the query as written, and tokens that are equal once case and inner spaces
+  are normalised count as one query signal when routes are ranked.
