@@ -5,7 +5,9 @@ import json
 import pytest
 
 from recall.retrieval_plan import (
+    DATA_GATED_ROUTE_ID,
     DEFAULT_RETRIEVAL_ROUTE_ID,
+    RetrievalLeg,
     RetrievalPlan,
     RetrievalPlanConfigurationError,
     RetrievalPlanError,
@@ -174,3 +176,141 @@ def test_registry_rejects_a_selected_tenant_outside_its_allowlist() -> None:
 
     with pytest.raises(PermissionError, match="allowlist"):
         registry.validate_retrieval_plan(plan)
+
+
+def _config_with(route: dict[str, object], **top: object) -> dict[str, str]:
+    base: dict[str, object] = {
+        "id": "docs",
+        "primary_tenant": "re-call-docs",
+        "allowed_tenants": ["re-call-docs", "memory"],
+    }
+    return {
+        "RECALL_RETRIEVAL_PLANS_JSON": json.dumps(
+            {"version": 1, "routes": [{**base, **route}], **top}
+        )
+    }
+
+
+@pytest.mark.parametrize(
+    "route",
+    [
+        {"primary_tenant": "re-call-code-gen"},
+        {"rescue_tenant": "re-call-docs"},
+    ],
+    ids=["primary_outside_allowed", "rescue_equals_primary"],
+)
+def test_contradictory_route_fails_at_startup(route: dict[str, object]) -> None:
+    with pytest.raises(RetrievalPlanConfigurationError):
+        RetrievalPlanResolver.from_env(_config_with(route))
+
+
+def test_misspelled_route_filter_key_fails_at_startup() -> None:
+    with pytest.raises(RetrievalPlanConfigurationError, match="scope"):
+        RetrievalPlanResolver.from_env(_config_with({"scope": ["memory"]}))
+
+
+def test_misspelled_top_level_key_fails_at_startup() -> None:
+    with pytest.raises(RetrievalPlanConfigurationError, match="default_rout"):
+        RetrievalPlanResolver.from_env(_config_with({}, default_rout="docs"))
+
+
+def test_empty_filter_list_fails_at_startup() -> None:
+    with pytest.raises(RetrievalPlanConfigurationError, match="scopes"):
+        RetrievalPlanResolver.from_env(_config_with({"scopes": []}))
+
+
+@pytest.mark.parametrize("route_id", [DEFAULT_RETRIEVAL_ROUTE_ID, DATA_GATED_ROUTE_ID])
+def test_configured_route_cannot_take_a_reserved_id(route_id: str) -> None:
+    with pytest.raises(RetrievalPlanConfigurationError, match="reserved"):
+        RetrievalPlanResolver.from_env(_config_with({"id": route_id}))
+
+
+def test_plan_rejects_a_leg_limit_that_differs_from_its_declared_limit() -> None:
+    with pytest.raises(RetrievalPlanError, match="limit"):
+        RetrievalPlan(
+            route_id="docs",
+            primary_tenant="re-call-docs",
+            allowed_tenants=frozenset({"re-call-docs"}),
+            primary_limit=5,
+            selected_legs=(RetrievalLeg("primary", "re-call-docs", 9),),
+        )
+
+
+@pytest.mark.parametrize(
+    "route",
+    [
+        {"id": "bad id"},
+        {"primary_tenant": "bad tenant"},
+        {"allowed_tenants": ["re-call-docs", "bad tenant"]},
+        {"rescue_tenant": "bad tenant"},
+    ],
+    ids=["route_id", "primary_tenant", "allowed_tenant", "rescue_tenant"],
+)
+def test_malformed_config_identifier_is_a_configuration_error(route: dict[str, object]) -> None:
+    with pytest.raises(RetrievalPlanError) as raised:
+        RetrievalPlanResolver.from_env(_config_with(route))
+    assert type(raised.value) is RetrievalPlanConfigurationError
+
+
+@pytest.mark.parametrize("member", [{"tenant": "memory"}, ["memory"]], ids=["object", "list"])
+def test_unhashable_allowed_tenant_is_a_configuration_error(member: object) -> None:
+    with pytest.raises(Exception) as raised:
+        RetrievalPlanResolver.from_env(_config_with({"allowed_tenants": ["re-call-docs", member]}))
+    assert type(raised.value) is RetrievalPlanConfigurationError
+
+
+def test_query_signal_with_inner_whitespace_matches_the_collapsed_query() -> None:
+    resolver = RetrievalPlanResolver.from_env(
+        _config_with({"query_any": ["image  memory"]})
+    )
+
+    plan = resolver.resolve(current_tenant="memory", query="find the image memory note")
+
+    assert plan.route_id == "docs"
+
+
+def test_query_signals_equal_after_whitespace_collapse_count_once() -> None:
+    routes = [
+        {"id": "a-spaced", "primary_tenant": "re-call-docs", "allowed_tenants": ["re-call-docs"],
+         "query_any": ["deploy  plan", "deploy plan"]},
+        {"id": "b-single", "primary_tenant": "memory", "allowed_tenants": ["memory"],
+         "query_any": ["deploy plan"]},
+    ]
+    resolver = RetrievalPlanResolver.from_env(
+        {"RECALL_RETRIEVAL_PLANS_JSON": json.dumps({"version": 1, "routes": routes})}
+    )
+
+    plan = resolver.resolve(current_tenant="memory", query="the deploy plan")
+
+    assert plan.route_id == "b-single"
+
+
+def test_filterless_route_is_not_a_second_catch_all_beside_the_default() -> None:
+    routes = [
+        {"id": "catch-all", "primary_tenant": "re-call-docs", "allowed_tenants": ["re-call-docs"]},
+        {"id": "scoped", "primary_tenant": "memory", "allowed_tenants": ["memory"], "scopes": ["memory"]},
+    ]
+    resolver = RetrievalPlanResolver.from_env(
+        {"RECALL_RETRIEVAL_PLANS_JSON": json.dumps({"version": 1, "default_route": "scoped", "routes": routes})}
+    )
+
+    unmatched = resolver.resolve(current_tenant="memory", query="anything")
+    explicit = resolver.resolve(current_tenant="memory", query="anything", route_id="catch-all")
+
+    assert (unmatched.route_id, unmatched.selection_reason) == ("scoped", "configured_default")
+    assert explicit.route_id == "catch-all"
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        '{"version": 1, "routes": [{"id": "docs", "primary_tenant": "re-call-docs",'
+        ' "primary_tenant": "memory", "allowed_tenants": ["re-call-docs", "memory"]}]}',
+        '{"version": 1, "version": 1, "routes": [{"id": "docs",'
+        ' "primary_tenant": "re-call-docs", "allowed_tenants": ["re-call-docs"]}]}',
+    ],
+    ids=["route_key", "top_level_key"],
+)
+def test_duplicated_config_key_fails_at_startup(raw: str) -> None:
+    with pytest.raises(RetrievalPlanConfigurationError, match="duplicate"):
+        RetrievalPlanResolver.from_env({"RECALL_RETRIEVAL_PLANS_JSON": raw})
