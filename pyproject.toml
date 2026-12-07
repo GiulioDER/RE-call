@@ -552,7 +552,7 @@ name = "The atomic rescue's shared build and its PostgreSQL target do not import
 type = "forbidden"
 source_modules = [
     "recall.rescue_build", "recall.atomic_view_store", "recall.file_lock", "recall.generation_rescue",
-    "recall.generation_promotion", "recall.generations",
+    "recall.generation_promotion", "recall.generation_sources", "recall.generations",
 ]
 forbidden_modules = ["recall.lite"]
 allow_indirect_imports = true
