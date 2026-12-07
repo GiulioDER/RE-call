@@ -474,7 +474,7 @@ jobs:
           # install and the report.
           MUTATION_BUDGET_SECONDS: "720"
           MUTATION_DEBUG: "1"
-          MUTATE_FILES: "recall/desktop/calibration_page.py"
+          MUTATE_FILES: "recall/desktop/main_window.py"
         run: bash scripts/mutation_changed.sh "origin/$BASE_REF"
 
   # Static typing, in its own job: it needs no database, so a type error surfaces in ~30s instead
