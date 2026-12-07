@@ -11,5 +11,5 @@
  "recall/store.py": 2353,
  "recall/wizard/headless.py": 1576,
  "recall_hooks/general_knowledge.py": 1434,
- "recall_mcp/retrieval.py": 1606
+ "recall_mcp/retrieval.py": 1348
 }
