@@ -4957,12 +4957,36 @@ expect = "did-not-raise"
 recorded = "2026-12-06"
 
 [[proof]]
+id = "retrieval-plan-config-unhashable-allowed-tenant"
+label = "an object or list in allowed_tenants raises TypeError, not the configuration error"
+target = "recall/retrieval_plan.py"
+symbol = "_parse_spec"
+find = "    allowed = frozenset(\n        _required_identifier(tenant, f\"routes[{index}].allowed_tenants\") for tenant in allowed_raw\n    )\n"
+replace = "    allowed = frozenset(allowed_raw)\n    for tenant in allowed:\n        _required_identifier(tenant, f\"routes[{index}].allowed_tenants\")\n"
+tests = [
+    "tests/test_retrieval_plan.py::test_unhashable_allowed_tenant_is_a_configuration_error",
+]
+recorded = "2026-12-07"
+
+[[proof]]
+id = "retrieval-plan-query-signal-duplicate-after-collapse"
+label = "query_any tokens equal after whitespace collapse are counted as two signals"
+target = "recall/retrieval_plan.py"
+symbol = "_parse_spec"
+find = "query_any=tuple(sorted({_normalize_signal(token) for token in _string_set(payload.get(\"query_any\"), \"query_any\")})),"
+replace = "query_any=tuple(_normalize_signal(token) for token in _string_set(payload.get(\"query_any\"), \"query_any\")),"
+tests = [
+    "tests/test_retrieval_plan.py::test_query_signals_equal_after_whitespace_collapse_count_once",
+]
+recorded = "2026-12-07"
+
+[[proof]]
 id = "retrieval-plan-query-signal-whitespace-not-collapsed"
 label = "a query_any token with inner whitespace never matches the collapsed query"
 target = "recall/retrieval_plan.py"
 symbol = "_parse_spec"
-find = "query_any=tuple(\" \".join(token.split()) for token in _string_set(payload.get(\"query_any\"), \"query_any\")),"
-replace = "query_any=tuple(_string_set(payload.get(\"query_any\"), \"query_any\")),"
+find = "query_any=tuple(sorted({_normalize_signal(token) for token in _string_set(payload.get(\"query_any\"), \"query_any\")})),"
+replace = "query_any=tuple(sorted(_string_set(payload.get(\"query_any\"), \"query_any\"))),"
 tests = [
     "tests/test_retrieval_plan.py::test_query_signal_with_inner_whitespace_matches_the_collapsed_query",
 ]
