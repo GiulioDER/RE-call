@@ -3696,8 +3696,8 @@ recorded = "2026-12-03"
 [[proof]]
 id = "lite-erasure-publishes-overtaken-fit"
 label = "an overtaken fit becomes latest and clears the valid fit's evidence"
-target = "recall/lite/store.py"
-symbol = "LiteStore.save_calibration"
+target = "recall/lite/store_calibration.py"
+symbol = "LiteCalibrationMixin.save_calibration"
 find = "            if snapshot is not None:\n                deleted = self._metadata_values(\"SELECT value FROM meta WHERE key = ?\", (_LAST_SOURCE_DELETION,))\n                if deleted and snapshot.revision < int(deleted[0][0]):\n                    return False\n                if not self.calibration_binding_matches(snapshot, model, dimension):\n                    return False\n            if evidence is not None and self._conn.execute(\n                \"SELECT 1 FROM json_each(?) AS fitted WHERE fitted.key NOT IN (SELECT source FROM chunks) LIMIT 1\",\n                (evidence[3],),\n            ).fetchone():\n                return False"
 replace = "            if evidence is not None and self._conn.execute(\n                \"SELECT 1 FROM json_each(?) AS fitted WHERE fitted.key NOT IN (SELECT source FROM chunks) LIMIT 1\",\n                (evidence[3],),\n            ).fetchone():\n                evidence = None"
 tests = ["tests/test_lite_forget_recalibrates.py::test_overtaken_erasure_refit_keeps_current_fit"]
