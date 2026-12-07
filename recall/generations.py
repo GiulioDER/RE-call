@@ -219,6 +219,13 @@ class _PreparedSource:
 
 
 @dataclass(frozen=True)
+class _SourceBuildPreparation:
+    tombstoned: bool = False
+    reused_chunks: int = 0
+    source_chunks: tuple[list[Chunk], list[str]] | None = None
+
+
+@dataclass(frozen=True)
 class _BuildInputs:
     """What every source of one build shares, resolved and checked once before the first."""
 
@@ -228,6 +235,8 @@ class _BuildInputs:
     provenance: dict | None
     relative_paths: dict[str, str]
     security_policy_digest: str | None
+    security_policy: SourceSecurityPolicy | None
+    security_context: AccessContext | None
     grouped_passages: bool
     group_keys: dict[str, str]
     group_fingerprints: dict[str, str]
@@ -1382,6 +1391,100 @@ class GenerationManager(GenerationRetentionMixin):
             )
 
 
+    def _prepare_or_reuse_source(
+        self,
+        generation_id: str,
+        reader: ObjectReader,
+        entry: ManifestObjectV1,
+        relative_source: str,
+        fetch_original: object,
+        inputs: _BuildInputs,
+        unreused_groups: set[str],
+    ) -> _SourceBuildPreparation:
+        """Verify the source, try locked reuse, and prepare new chunks when needed."""
+        # Reuse is decided from the verified manifest bytes; only markdown also needs
+        # its text first (`_body_rule_changed`). So for any other type, on a reader that
+        # can separate the two, extraction (pdfplumber, for a PDF) waits until the source
+        # is known NOT to be reused. The bytes are verified before reuse either way.
+        extract = getattr(reader, "_extract", None)
+        anchored_python = (
+            callable(getattr(inputs.chunker, "pieces", None))
+            and PurePosixPath(unquote(relative_source)).suffix == ".py"
+        )
+        extract_after_reuse = (
+            entry.media_type not in _MARKDOWN_MEDIA_TYPES
+            and callable(fetch_original)
+            and callable(extract)
+        )
+        if extract_after_reuse:
+            assert callable(fetch_original)
+            original = fetch_original(entry)
+        else:
+            verified = reader.fetch(entry)
+            text, redacted_blocks = _decoded_secure_text(
+                entry, relative_source, verified, inputs.security_policy, inputs.security_context,
+                preserve_bom=anchored_python,
+            )
+
+        with self._connect() as conn, conn.transaction():
+            self._source_lock(conn, self.tenant_id, entry.uri)
+            if self._is_tombstoned(conn, entry.uri):
+                return _SourceBuildPreparation(tombstoned=True)
+            body_rule_changed = not extract_after_reuse and _body_rule_changed(
+                entry.media_type, text
+            )
+            reused = 0
+            if not (inputs.grouped_passages and inputs.group_keys[entry.uri] in unreused_groups):
+                reused = self._reuse_source(
+                    conn,
+                    generation_id,
+                    inputs.pipeline.fingerprint,
+                    entry.uri,
+                    entry.sha256,
+                    entry.version_id,
+                    expected_file=relative_source,
+                    require_body_rule_version=(
+                        _BODY_RULE_VERSION if body_rule_changed else None
+                    ),
+                    accepted_metadata_rules=_metadata_rules_accepted(
+                        entry.media_type, None if extract_after_reuse else text
+                    ),
+                    security_policy_digest=inputs.security_policy_digest,
+                    context_group_fingerprint=(
+                        inputs.group_fingerprints[inputs.group_keys[entry.uri]]
+                        if inputs.grouped_passages
+                        else None
+                    ),
+                    require_code_anchor_repo=anchored_python,
+                    code_anchor_repo=(inputs.provenance or {}).get("project"),
+                    provenance=inputs.provenance,
+                )
+            if reused:
+                return _SourceBuildPreparation(reused_chunks=reused)
+
+        if extract_after_reuse:
+            assert callable(extract)
+            # Code anchors describe the verified source, whose outer whitespace and BOM
+            # extraction would discard. Authorization and redaction still run below.
+            verified = extract(entry, original)
+            if anchored_python:
+                # Keep extraction's validation, bounds and metadata, but hash the source.
+                try:
+                    source_text = original.data.decode("utf-8")
+                except UnicodeDecodeError:
+                    # The extracting reader also accepts legacy text encodings. Decode
+                    # as it does, without the document-level whitespace trimming.
+                    source_text = _decode_text(original.data)
+                verified = replace(verified, data=source_text.encode("utf-8"))
+            text, redacted_blocks = _decoded_secure_text(
+                entry, relative_source, verified, inputs.security_policy, inputs.security_context,
+                preserve_bom=anchored_python,
+            )
+        source_chunks = self._chunks_for_source(
+            inputs, entry, verified, text, redacted_blocks, body_rule_changed
+        )
+        return _SourceBuildPreparation(source_chunks=source_chunks)
+
     def build(
         self,
         generation_id: str,
@@ -1480,6 +1583,8 @@ class GenerationManager(GenerationRetentionMixin):
                 provenance=provenance,
                 relative_paths=relative_paths,
                 security_policy_digest=security_policy_digest,
+                security_policy=security_policy,
+                security_context=security_context,
                 grouped_passages=grouped_passages,
                 group_keys=group_keys,
                 group_fingerprints=group_fingerprints,
@@ -1561,96 +1666,25 @@ class GenerationManager(GenerationRetentionMixin):
                         embedded_objects += 1
                         indexed_sources.append(entry.uri)
                     continue
-                # Reuse is decided from the verified manifest bytes; only markdown also needs
-                # its text first (`_body_rule_changed`). So for any other type, on a reader that
-                # can separate the two, extraction (pdfplumber, for a PDF) waits until the source
-                # is known NOT to be reused. The bytes are verified before reuse either way.
-                extract = getattr(reader, "_extract", None)
-                anchored_python = (
-                    callable(getattr(chunker, "pieces", None))
-                    and PurePosixPath(unquote(relative_source)).suffix == ".py"
+                preparation = self._prepare_or_reuse_source(
+                    generation_id, reader, entry, relative_source, fetch_original, inputs, unreused_groups,
                 )
-                extract_after_reuse = (
-                    entry.media_type not in _MARKDOWN_MEDIA_TYPES
-                    and callable(fetch_original)
-                    and callable(extract)
-                )
-                if extract_after_reuse:
-                    assert callable(fetch_original)
-                    original = fetch_original(entry)
-                else:
-                    verified = reader.fetch(entry)
-                    text, redacted_blocks = _decoded_secure_text(
-                        entry, relative_source, verified, security_policy, security_context,
-                        preserve_bom=anchored_python,
-                    )
-
-                with self._connect() as conn, conn.transaction():
-                    self._source_lock(conn, self.tenant_id, entry.uri)
-                    if self._is_tombstoned(conn, entry.uri):
-                        tombstoned += 1
-                        continue
-                    body_rule_changed = not extract_after_reuse and _body_rule_changed(
-                        entry.media_type, text
-                    )
-                    reused = 0
-                    if not (grouped_passages and group_keys[entry.uri] in unreused_groups):
-                        reused = self._reuse_source(
-                            conn,
-                            generation_id,
-                            pipeline.fingerprint,
-                            entry.uri,
-                            entry.sha256,
-                            entry.version_id,
-                            expected_file=relative_source,
-                            require_body_rule_version=(
-                                _BODY_RULE_VERSION if body_rule_changed else None
-                            ),
-                            accepted_metadata_rules=_metadata_rules_accepted(
-                                entry.media_type, None if extract_after_reuse else text
-                            ),
-                            security_policy_digest=security_policy_digest,
-                            context_group_fingerprint=(
-                                group_fingerprints[group_keys[entry.uri]]
-                                if grouped_passages
-                                else None
-                            ),
-                            require_code_anchor_repo=anchored_python,
-                            code_anchor_repo=(provenance or {}).get("project"),
-                            provenance=provenance,
+                if preparation.tombstoned:
+                    tombstoned += 1
+                    continue
+                reused = preparation.reused_chunks
+                if reused:
+                    reused_objects += 1
+                    reused_chunks += reused
+                    chunks_written += reused
+                    indexed_sources.append(entry.uri)
+                    if grouped_passages:
+                        reused_members.setdefault(group_keys[entry.uri], []).append(
+                            (done, entry, reused)
                         )
-                    if reused:
-                        reused_objects += 1
-                        reused_chunks += reused
-                        chunks_written += reused
-                        indexed_sources.append(entry.uri)
-                        if grouped_passages:
-                            reused_members.setdefault(group_keys[entry.uri], []).append(
-                                (done, entry, reused)
-                            )
-                        continue
-
-                if extract_after_reuse:
-                    assert callable(extract)
-                    # Code anchors describe the verified source, whose outer whitespace and BOM
-                    # extraction would discard. Authorization and redaction still run below.
-                    verified = extract(entry, original)
-                    if anchored_python:
-                        # Keep extraction's validation, bounds and metadata, but hash the source.
-                        try:
-                            source_text = original.data.decode("utf-8")
-                        except UnicodeDecodeError:
-                            # The extracting reader also accepts legacy text encodings. Decode
-                            # as it does, without the document-level whitespace trimming.
-                            source_text = _decode_text(original.data)
-                        verified = replace(verified, data=source_text.encode("utf-8"))
-                    text, redacted_blocks = _decoded_secure_text(
-                        entry, relative_source, verified, security_policy, security_context,
-                        preserve_bom=anchored_python,
-                    )
-                source_chunks = self._chunks_for_source(
-                    inputs, entry, verified, text, redacted_blocks, body_rule_changed
-                )
+                    continue
+                source_chunks = preparation.source_chunks
+                del preparation
                 if source_chunks is None:
                     empty += 1
                     continue
