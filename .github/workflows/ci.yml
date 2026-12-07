@@ -429,6 +429,9 @@ jobs:
     # backstop only: the mutmut run itself stops at MUTATION_BUDGET_SECONDS below and reports what
     # it finished, where a job killed at this timeout shows "cancelled" and reports nothing.
     timeout-minutes: 20
+    # Qt has no display on a runner; as in the `desktop` job.
+    env:
+      QT_QPA_PLATFORM: offscreen
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
         with:
@@ -450,9 +453,18 @@ jobs:
       # 3.8.1, not 3.8.0: 3.8.0's stats collector reads `item._nodeid`, which pytest 9.2.0 removed,
       # so every run whose selected tests reached a mutated function died at "failed to collect
       # stats" (boxed/mutmut#615, fixed in 3.8.1 by #616).
+      # The `desktop` extra and Qt's shared libraries, because every desktop test opens with
+      # `pytest.importorskip("PySide6")`: without them a change to `recall/desktop/` mutated 15
+      # functions and then stopped with "could not find any test case for any mutant" (PR 1653).
+      - name: Qt runtime libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libegl1 libgl1 libxkbcommon0 libdbus-1-3 libglib2.0-0
+
       - name: Install
         run: |
-          bash .github/scripts/locked_install.sh dev documents
+          bash .github/scripts/locked_install.sh dev documents desktop
           pip install mutmut==3.8.1
 
       - name: Mutate the changed shipped code
