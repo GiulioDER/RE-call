@@ -281,6 +281,108 @@ def _native_jira_request(env: Mapping[str, str] | None) -> dict[str, bool]:
     return {"native_jira": True} if jira_link_follow_enabled(values.get("RECALL_JIRA_LINK_FOLLOW")) else {}
 
 
+@dataclass
+class _PagedDepth:
+    """Choose and track the served depth before the trust gate sees any candidates."""
+
+    standard_k: int
+    wide_k: int
+    profile_name: str
+    decision: PagedDepthDecision | None = None
+
+    def select(self, value: RetrievalResult) -> RetrievalResult:
+        chosen = decide_depth(value.hits, standard_k=self.standard_k, paged_k=self.wide_k)
+        self.decision = chosen
+        METRICS.increment(
+            "recall_evidence_depth_total",
+            profile=self.profile_name,
+            paged=str(chosen.paged).lower(),
+            signal=chosen.signal,
+        )
+        return replace(value, hits=value.hits[: chosen.depth])
+
+    def served_k(self) -> int:
+        return self.decision.depth if self.decision is not None else self.standard_k
+
+
+@dataclass(frozen=True)
+class _RetrievalPlan:
+    values: dict[str, str]
+    profile: RetrievalProfile
+    repair_rule_shadow: bool
+    fetch_k: int
+    pre_trust_transform: Callable[[RetrievalResult], RetrievalResult] | None
+    paged: _PagedDepth | None
+
+
+def _plan_retrieval_depth(
+    profile: RetrievalProfile,
+    k: int,
+    *,
+    pool_k: int | None,
+    pre_trust_transform: Callable[[RetrievalResult], RetrievalResult] | None,
+    paged_depth: bool,
+) -> tuple[int, _PagedDepth | None]:
+    """Clamp the requested depth and create a selector only for eligible requests."""
+    requested_k = k if pool_k is None else pool_k
+    k = max(1, min(requested_k, MAX_SEARCH_K))
+    if profile.name != "legacy" and pool_k is None:
+        k = min(k, profile.returned_k)
+    # Paged evidence depth (`recall.paged_evidence`): retrieve at the profile's paged depth and cut
+    # the ranked pool back to the standard depth BEFORE the trust gate unless the pool is paged.
+    # The retriever's order does not depend on `k` (every leg fetches `candidate_k` and the list is
+    # cut at the end), so a standard pool cut here is exactly what a plain `k` search returns.
+    # Only for a caller that set no other pool or transform: those own their own depth. A profile
+    # that does not opt in (`paged_returned_k` None, hosted-quality) keeps its depth unchanged.
+    if (
+        paged_depth
+        and pool_k is None
+        and pre_trust_transform is None
+        and profile.paged_returned_k is not None
+    ):
+        wide_k = max(k, min(profile.paged_k, MAX_SEARCH_K))
+        return wide_k, _PagedDepth(k, wide_k, profile.name)
+    return k, None
+
+
+def _plan_retrieval_request(
+    store: PgVectorStore,
+    query: str,
+    k: int,
+    *,
+    env: Mapping[str, str] | None,
+    pool_k: int | None,
+    pre_trust_transform: Callable[[RetrievalResult], RetrievalResult] | None,
+    paged_depth: bool,
+) -> _RetrievalPlan:
+    """Resolve request limits, tenant settings, routing, and the pre-trust hook."""
+    if len(query) > MAX_QUERY_CHARS:
+        raise ValueError(
+            f"query is {len(query)} characters, over the {MAX_QUERY_CHARS}-character limit. "
+            "Search cost scales with query length while the rate budget does not, so an "
+            "unbounded query is a shared-database denial of service. Ask a shorter question."
+        )
+    values = tenant_retrieval_environment(
+        runtime_environment() if env is None else env, getattr(store, "tenant", None)
+    )
+    rule_tenant = repair_rule_shadow_tenant(values)
+    repair_rule_shadow = (
+        rule_tenant is not None and rule_tenant == getattr(store, "tenant", None)
+        and values.get("RECALL_FEDERATION_MODE", "off").strip().casefold() in {"", "off"}
+        and pool_k is None and pre_trust_transform is None and is_repair_query(query)
+    )
+    profile = resolve_retrieval_profile(values)
+    selected_mode = configured_routing_mode(values)
+    if selected_mode == "active" and profile.name == "legacy":
+        decision = route_query(query)
+        profile = FAST_PROFILE if decision.profile == "fast" else QUALITY_PROFILE
+    fetch_k, paged = _plan_retrieval_depth(
+        profile, k, pool_k=pool_k, pre_trust_transform=pre_trust_transform, paged_depth=paged_depth,
+    )
+    transform = paged.select if paged is not None else pre_trust_transform
+    return _RetrievalPlan(values, profile, repair_rule_shadow, fetch_k, transform, paged)
+
+
 def _retrieve_trusted(
     store: PgVectorStore,
     embedder: Embedder,
@@ -322,62 +424,14 @@ def _retrieve_trusted(
     if admission_factory is None:
         admission_factory = _factories._admission
     search_fn: Callable[..., TrustedResult] = trusted_search if trusted_search_fn is None else trusted_search_fn
-    if len(query) > MAX_QUERY_CHARS:
-        raise ValueError(
-            f"query is {len(query)} characters, over the {MAX_QUERY_CHARS}-character limit. "
-            "Search cost scales with query length while the rate budget does not, so an "
-            "unbounded query is a shared-database denial of service. Ask a shorter question."
-        )
-    values = tenant_retrieval_environment(
-        runtime_environment() if env is None else env, getattr(store, "tenant", None)
+    plan = _plan_retrieval_request(
+        store, query, k, env=env, pool_k=pool_k,
+        pre_trust_transform=pre_trust_transform, paged_depth=paged_depth,
     )
-    rule_tenant = repair_rule_shadow_tenant(values)
-    repair_rule_shadow = (
-        rule_tenant is not None and rule_tenant == getattr(store, "tenant", None)
-        and values.get("RECALL_FEDERATION_MODE", "off").strip().casefold() in {"", "off"}
-        and pool_k is None and pre_trust_transform is None and is_repair_query(query)
-    )
-    profile = resolve_retrieval_profile(values)
-    selected_mode = configured_routing_mode(values)
-    if selected_mode == "active" and profile.name == "legacy":
-        decision = route_query(query)
-        profile = FAST_PROFILE if decision.profile == "fast" else QUALITY_PROFILE
-    requested_k = k if pool_k is None else pool_k
-    k = max(1, min(requested_k, MAX_SEARCH_K))
-    if profile.name != "legacy" and pool_k is None:
-        k = min(k, profile.returned_k)
-    # Paged evidence depth (`recall.paged_evidence`): retrieve at the profile's paged depth and cut
-    # the ranked pool back to the standard depth BEFORE the trust gate unless the pool is paged.
-    # The retriever's order does not depend on `k` (every leg fetches `candidate_k` and the list is
-    # cut at the end), so a standard pool cut here is exactly what a plain `k` search returns.
-    # Only for a caller that set no other pool or transform: those own their own depth. A profile
-    # that does not opt in (`paged_returned_k` None, hosted-quality) keeps its depth unchanged.
-    paged_decisions: list[PagedDepthDecision] = []
-    standard_k = k
-    widened = False
-    if (
-        paged_depth
-        and pool_k is None
-        and pre_trust_transform is None
-        and profile.paged_returned_k is not None
-    ):
-        wide_k = max(standard_k, min(profile.paged_k, MAX_SEARCH_K))
-        depth_profile = profile.name
-
-        def select_depth(value: RetrievalResult) -> RetrievalResult:
-            chosen = decide_depth(value.hits, standard_k=standard_k, paged_k=wide_k)
-            paged_decisions.append(chosen)
-            METRICS.increment(
-                "recall_evidence_depth_total",
-                profile=depth_profile,
-                paged=str(chosen.paged).lower(),
-                signal=chosen.signal,
-            )
-            return replace(value, hits=value.hits[: chosen.depth])
-
-        k = wide_k
-        widened = True
-        pre_trust_transform = select_depth
+    values, profile = plan.values, plan.profile
+    repair_rule_shadow = plan.repair_rule_shadow
+    pre_trust_transform = plan.pre_trust_transform
+    paged = plan.paged
     timed = TimedEmbedder(embedder)
     request_started = time.perf_counter()
     admission_wait_ms = 0.0
@@ -393,14 +447,14 @@ def _retrieve_trusted(
 
     try:
         ledger = DecisionLedger.from_env(store, env=values, actor="mcp-service")
-        if ledger is not None and widened:
+        if ledger is not None and paged is not None:
             # Retrieved wide for a depth decision: the ledger records the depth chosen
             # (or the standard depth, for a refusal before any decision), not the depth retrieved.
             ledger = _ServedDepthLedger(
                 store,
                 actor="mcp-service",
                 query_review=ledger.query_review,
-                served_k=lambda: paged_decisions[-1].depth if paged_decisions else standard_k,
+                served_k=paged.served_k,
             )
         with admission_factory(profile):
             admission_wait_ms = (time.perf_counter() - request_started) * 1000.0
@@ -422,7 +476,7 @@ def _retrieve_trusted(
                         store,
                         timed,
                         query,
-                        k=k,
+                        k=plan.fetch_k,
                         source=scoped_source,
                         calibration=calibration,
                         reranker=reranker,
@@ -495,8 +549,8 @@ def _retrieve_trusted(
         raise
     if capture_candidate_trace and len(candidate_traces) != 1:
         raise RuntimeError("sampled shadow did not retain exactly one candidate trace")
-    depth_decision = paged_decisions[-1] if paged_decisions else None
-    effective_k = depth_decision.depth if depth_decision is not None else k
+    depth_decision = paged.decision if paged is not None else None
+    effective_k = depth_decision.depth if depth_decision is not None else plan.fetch_k
     admit_judge_ms = None
     mode = answerability_mode(values)
     if mode != "annotate":
