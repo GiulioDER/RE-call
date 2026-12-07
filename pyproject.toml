@@ -687,6 +687,7 @@ extend-immutable-calls = [
 # `PgVectorStore` mixins split out of `store.py` (S7d): the same `self._table` identifier, validated
 # in `PgVectorStore.__init__`, and nothing else interpolated.
 "recall/store_mutation.py" = ["S608"]
+"recall/store_sparse.py" = ["S608"]
 "recall/store_supersession.py" = ["S608"]
 "recall/generation_store.py" = ["S608"]
 "recall/generations.py" = ["S608"]
