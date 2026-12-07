@@ -113,7 +113,7 @@ verify = "docs/verify/install.md"
 scripts = ["recall-install", "recall-uninstall"]
 cli = ["setup", "wizard", "uninstall", "quickstart"]
 modules = [
-    "recall/wizard/*", "recall/setup.py", "recall/quickstart.py", "recall/seed.py",
+    "recall/wizard/*", "recall/setup.py", "recall/setup_files.py", "recall/quickstart.py", "recall/seed.py",
     "recall/claude_code.py", "recall/codex.py", "recall/cli_commands/setup_wizard.py",
     "packaging/*",
 ]

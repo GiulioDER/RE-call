@@ -7,7 +7,7 @@
  "recall/index.py": 1703,
  "recall/lite/store.py": 2090,
  "recall/provenance_controller.py": 1631,
- "recall/setup.py": 1553,
+ "recall/setup.py": 1295,
  "recall/store.py": 2353,
  "recall/wizard/headless.py": 1576,
  "recall_hooks/general_knowledge.py": 1434,
