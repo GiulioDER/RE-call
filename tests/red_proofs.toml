@@ -6284,8 +6284,8 @@ recorded = "2026-12-04"
 [[proof]]
 id = "supersession-shortlist-fully-sorts-candidates"
 label = "the subject shortlist fully sorts the eligible sources"
-target = "recall/lite/store.py"
-symbol = "LiteStore.similar_sources"
+target = "recall/lite/store_query.py"
+symbol = "LiteQueryMixin.similar_sources"
 find = "return nsmallest(limit, best, key=lambda source: (-best[source], source))"
 replace = "return sorted(best, key=lambda source: (-best[source], source))[:limit]"
 tests = ["tests/test_supersession_proposals.py::test_subject_shortlist_keeps_best_source_scores_and_breaks_ties_without_a_full_sort"]
