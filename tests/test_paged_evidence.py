@@ -604,10 +604,10 @@ def test_the_paged_depth_is_bounded_by_the_search_maximum(monkeypatch) -> None:
     Red proof: `wide_k = max(standard_k, profile.paged_k)` without the `MAX_SEARCH_K` bound;
     fails at `fake.ks == [50]` with [60].
     """
-    from recall_mcp import retrieval
+    from recall_mcp import trusted_retrieval
 
     wide = RetrievalProfile("legacy", 100, 5, False, 100, paged_returned_k=60)
-    monkeypatch.setattr(retrieval, "resolve_retrieval_profile", lambda _env: wide)
+    monkeypatch.setattr(trusted_retrieval, "resolve_retrieval_profile", lambda _env: wide)
     _, fake = _retrieve(_pool(["p"] * 70), env={}, k=5, paged=True)
     assert fake.ks == [50]
 
@@ -704,10 +704,11 @@ def test_sdk_paged_depth_uses_its_captured_environment(
     import json
 
     from recall_agent import memory as agent
-    from recall_mcp import retrieval
+    from recall_mcp import retrieval, trusted_retrieval
 
     ambient = {"RECALL_PAGED_EVIDENCE": ambient_mode}
     monkeypatch.setattr(retrieval, "runtime_environment", lambda: ambient)
+    monkeypatch.setattr(trusted_retrieval, "runtime_environment", lambda: ambient)
     retrieve = functools.partial(
         retrieval._retrieve_trusted,
         reranker_builder=lambda *_a, **_k: None,

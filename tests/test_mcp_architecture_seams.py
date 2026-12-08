@@ -19,6 +19,7 @@ import recall_mcp.reasoning_common as reasoning_common
 import recall_mcp.retrieval as retrieval
 import recall_mcp.service as service
 import recall_mcp.status as status
+import recall_mcp.trusted_retrieval as trusted_retrieval
 from recall_mcp import desktop_ingest as _desktop_ingest
 from recall_mcp.settings import Settings, activate_runtime_settings, reset_runtime_settings
 
@@ -197,11 +198,12 @@ def test_retrieval_profile_startup_is_owned_by_retrieval_module() -> None:
     assert service.startup_retrieval_profile is retrieval.startup_retrieval_profile
 
 
-def test_retrieval_execution_owner_is_not_service() -> None:
+def test_retrieval_execution_is_owned_by_trusted_retrieval() -> None:
     assert service._Retrieval is retrieval._Retrieval
     assert service.MAX_QUERY_CHARS == retrieval.MAX_QUERY_CHARS
     assert service.MAX_SEARCH_K == retrieval.MAX_SEARCH_K
-    assert retrieval._retrieve_trusted.__module__ == "recall_mcp.retrieval"
+    assert retrieval._retrieve_trusted is trusted_retrieval._retrieve_trusted
+    assert retrieval._retrieve_trusted.__module__ == "recall_mcp.trusted_retrieval"
     assert service._cost_surface is retrieval._cost_surface
     assert service._search_hit_model is retrieval._search_hit_model
     assert service._evidence_item_model is retrieval._evidence_item_model
@@ -209,6 +211,7 @@ def test_retrieval_execution_owner_is_not_service() -> None:
     assert service._evidence_advice is retrieval._evidence_advice
     assert retrieval.search_memory.__module__ == "recall_mcp.retrieval"
     assert retrieval.evidence_memory.__module__ == "recall_mcp.retrieval"
+    assert retrieval._run_pipeline.__module__ == "recall_mcp.retrieval"
 
 
 def test_status_operations_are_owned_by_status_module() -> None:
