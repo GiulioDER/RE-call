@@ -1,10 +1,21 @@
-"""SQL fragments and query-leg constants that `PgVectorStore`'s dense and sparse legs share.
+"""SQL fragments and query-leg constants shared by PostgreSQL store reads.
 
-A leaf: it imports nothing from the storage layer, so `recall.store` and `recall.store_sparse` both
-read these without importing each other. `recall.store` re-exports every name.
+These fragments are independent of the store classes. `recall.store` re-exports them.
 """
 
 from __future__ import annotations
+
+
+def _first_write_sql(alias: str = "") -> str:
+    """SQL for a row's first write: `first_indexed_at`, or `indexed_at` where it is NULL.
+
+    The one definition both chunk tables read that date through when they need the fallback:
+    `recall.generation_store` imports it, and the iterator the two stores share uses it. A
+    generation row's `indexed_at` is the build that wrote or copied it, so a read that served it in
+    place of `first_indexed_at` dated the whole corpus to the last rebuild (#835); one definition
+    keeps a new read path from doing that again.
+    """
+    return f"COALESCE({alias}first_indexed_at, {alias}indexed_at)"
 
 
 def _integer_ord_sql(alias: str = "") -> str:

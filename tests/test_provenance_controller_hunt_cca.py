@@ -256,7 +256,9 @@ def test_perf001_values_of_one_multi_valued_key_are_not_compared_pairwise(monkey
         calls += 1
         return real(left, right)
 
-    monkeypatch.setattr(pc, "facts_conflict", counting)
+    from recall import provenance_listing
+
+    monkeypatch.setattr(provenance_listing, "facts_conflict", counting)
     current = [_event(i, f"place-{i}", "visited") for i in range(60)]
     standing, groups = pc.split_contested(current)
     assert calls == 0
