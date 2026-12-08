@@ -8,52 +8,52 @@ design violation.
 ## Scope
 
 Packages: `recall`, `recall_mcp`, `recall_agent`, `recall_hooks`, `recall_interop`, `recall_consistency`
-Modules: 434
-Cross package edges: 525
+Modules: 435
+Cross package edges: 526
 
 ## Highest fan in modules
 
 | Upstream modules | Module |
 |---:|---|
-| 280 | `recall.cli_commands.calibration_cmd` |
+| 281 | `recall.cli_commands.calibration_cmd` |
 | 274 | `recall_mcp.codex_server` |
 | 273 | `recall_mcp.server` |
-| 271 | `recall.cli_commands.setup_wizard` |
-| 266 | `recall.desktop.main` |
-| 265 | `recall.desktop.ui` |
-| 264 | `recall.desktop.main_window` |
-| 258 | `recall.cli_commands.dashboard_cmd` |
-| 257 | `recall.dashboard.server` |
-| 256 | `recall.cli_commands.doctor_cmd` |
-| 256 | `recall.cli_commands.lite_cmd` |
-| 256 | `recall.desktop.install_ui` |
-| 255 | `recall.doctor` |
-| 252 | `recall.dashboard.config` |
-| 252 | `recall.wizard.llm` |
-| 252 | `recall.wizard.projects` |
-| 252 | `recall_hooks.__main__` |
-| 252 | `recall_hooks.codex` |
-| 251 | `recall.claude_code` |
-| 251 | `recall.codex` |
-| 251 | `recall.lite.setup` |
-| 251 | `recall.setup` |
-| 251 | `recall.setup_files` |
-| 251 | `recall.wizard.headless` |
-| 251 | `recall.wizard.headless_services` |
-| 251 | `recall.wizard.probe` |
-| 251 | `recall.wizard.state` |
-| 251 | `recall.wizard.uninstall` |
-| 251 | `recall.wizard.wiring` |
-| 251 | `recall_hooks` |
-| 251 | `recall_hooks.auditor_brief` |
-| 251 | `recall_hooks.command_parsing` |
-| 251 | `recall_hooks.credentials` |
-| 251 | `recall_hooks.general_knowledge` |
-| 251 | `recall_hooks.hosted` |
-| 251 | `recall_hooks.memory_refresh` |
-| 251 | `recall_hooks.prompt_time` |
-| 251 | `recall_hooks.relay` |
-| 251 | `recall_hooks.write_time` |
+| 272 | `recall.cli_commands.setup_wizard` |
+| 267 | `recall.desktop.main` |
+| 266 | `recall.desktop.ui` |
+| 265 | `recall.desktop.main_window` |
+| 259 | `recall.cli_commands.dashboard_cmd` |
+| 258 | `recall.dashboard.server` |
+| 257 | `recall.cli_commands.doctor_cmd` |
+| 257 | `recall.cli_commands.lite_cmd` |
+| 257 | `recall.desktop.install_ui` |
+| 256 | `recall.doctor` |
+| 253 | `recall.dashboard.config` |
+| 253 | `recall.wizard.llm` |
+| 253 | `recall.wizard.projects` |
+| 253 | `recall_hooks.__main__` |
+| 253 | `recall_hooks.codex` |
+| 252 | `recall.claude_code` |
+| 252 | `recall.codex` |
+| 252 | `recall.lite.setup` |
+| 252 | `recall.setup` |
+| 252 | `recall.setup_files` |
+| 252 | `recall.wizard.headless` |
+| 252 | `recall.wizard.headless_services` |
+| 252 | `recall.wizard.probe` |
+| 252 | `recall.wizard.state` |
+| 252 | `recall.wizard.uninstall` |
+| 252 | `recall.wizard.wiring` |
+| 252 | `recall_hooks` |
+| 252 | `recall_hooks.auditor_brief` |
+| 252 | `recall_hooks.command_parsing` |
+| 252 | `recall_hooks.credentials` |
+| 252 | `recall_hooks.general_knowledge` |
+| 252 | `recall_hooks.hosted` |
+| 252 | `recall_hooks.memory_refresh` |
+| 252 | `recall_hooks.prompt_time` |
+| 252 | `recall_hooks.relay` |
+| 252 | `recall_hooks.write_time` |
 | 250 | `recall_mcp.server_reasoning` |
 
 ## Modules with the most direct imports
@@ -148,6 +148,7 @@ They are observations, not automatic failures.
 | `recall_hooks.auditor_brief` | `recall.records` |
 | `recall_hooks.auditor_brief` | `recall.records_files` |
 | `recall_hooks.auditor_brief` | `recall.supersession` |
+| `recall_hooks.auditor_diff` | `recall.anchors` |
 | `recall_hooks.codex` | `recall.codex` |
 | `recall_hooks.codex` | `recall.confinement` |
 | `recall_hooks.hosted` | `recall.confinement` |
@@ -662,16 +663,16 @@ They are observations, not automatic failures.
 | `recall.check` | 4 | 33 |
 | `recall.chunk_records` | 0 | 0 |
 | `recall.chunking` | 2 | 6 |
-| `recall.claude_code` | 7 | 251 |
+| `recall.claude_code` | 7 | 252 |
 | `recall.cli` | 6 | 194 |
 | `recall.cli_commands` | 0 | 0 |
 | `recall.cli_commands._input` | 0 | 0 |
 | `recall.cli_commands._lite` | 3 | 194 |
 | `recall.cli_commands._shared` | 14 | 196 |
 | `recall.cli_commands.backup_cmd` | 1 | 8 |
-| `recall.cli_commands.calibration_cmd` | 18 | 280 |
-| `recall.cli_commands.dashboard_cmd` | 4 | 258 |
-| `recall.cli_commands.doctor_cmd` | 1 | 256 |
+| `recall.cli_commands.calibration_cmd` | 18 | 281 |
+| `recall.cli_commands.dashboard_cmd` | 4 | 259 |
+| `recall.cli_commands.doctor_cmd` | 1 | 257 |
 | `recall.cli_commands.extract_rewrite` | 12 | 198 |
 | `recall.cli_commands.generation_cmd` | 17 | 201 |
 | `recall.cli_commands.graph_cmd` | 16 | 198 |
@@ -679,7 +680,7 @@ They are observations, not automatic failures.
 | `recall.cli_commands.image_cmd` | 8 | 220 |
 | `recall.cli_commands.index_search` | 32 | 218 |
 | `recall.cli_commands.lint_check` | 8 | 200 |
-| `recall.cli_commands.lite_cmd` | 13 | 256 |
+| `recall.cli_commands.lite_cmd` | 13 | 257 |
 | `recall.cli_commands.manifest_cmd` | 5 | 202 |
 | `recall.cli_commands.provenance_cmd` | 16 | 221 |
 | `recall.cli_commands.query_review` | 3 | 195 |
@@ -688,8 +689,8 @@ They are observations, not automatic failures.
 | `recall.cli_commands.repair_checks` | 2 | 3 |
 | `recall.cli_commands.schema_cmd` | 2 | 197 |
 | `recall.cli_commands.secret_cmd` | 1 | 4 |
-| `recall.cli_commands.setup_wizard` | 20 | 271 |
-| `recall.codex` | 4 | 251 |
+| `recall.cli_commands.setup_wizard` | 20 | 272 |
+| `recall.codex` | 4 | 252 |
 | `recall.compiled_graph` | 0 | 0 |
 | `recall.compiled_graph.anchors` | 0 | 0 |
 | `recall.compiled_graph.artifact` | 1 | 1 |
@@ -709,7 +710,7 @@ They are observations, not automatic failures.
 | `recall.current_state` | 5 | 27 |
 | `recall.dashboard` | 0 | 0 |
 | `recall.dashboard.activity` | 5 | 194 |
-| `recall.dashboard.config` | 2 | 252 |
+| `recall.dashboard.config` | 2 | 253 |
 | `recall.dashboard.corpus` | 6 | 193 |
 | `recall.dashboard.database_pages` | 5 | 195 |
 | `recall.dashboard.db` | 5 | 193 |
@@ -719,7 +720,7 @@ They are observations, not automatic failures.
 | `recall.dashboard.markdown` | 0 | 0 |
 | `recall.dashboard.response` | 0 | 0 |
 | `recall.dashboard.review` | 11 | 193 |
-| `recall.dashboard.server` | 19 | 257 |
+| `recall.dashboard.server` | 19 | 258 |
 | `recall.dashboard.triage` | 6 | 193 |
 | `recall.db_constants` | 1 | 1 |
 | `recall.decision_ledger` | 3 | 193 |
@@ -730,18 +731,18 @@ They are observations, not automatic failures.
 | `recall.desktop` | 1 | 2 |
 | `recall.desktop.calibration_page` | 2 | 51 |
 | `recall.desktop.github` | 3 | 7 |
-| `recall.desktop.install_ui` | 10 | 256 |
+| `recall.desktop.install_ui` | 10 | 257 |
 | `recall.desktop.jobs` | 0 | 0 |
-| `recall.desktop.main` | 14 | 266 |
-| `recall.desktop.main_window` | 14 | 264 |
+| `recall.desktop.main` | 14 | 267 |
+| `recall.desktop.main_window` | 14 | 265 |
 | `recall.desktop.models` | 1 | 1 |
 | `recall.desktop.profiles` | 2 | 3 |
 | `recall.desktop.runtime` | 5 | 50 |
 | `recall.desktop.sources` | 3 | 6 |
-| `recall.desktop.ui` | 3 | 265 |
+| `recall.desktop.ui` | 3 | 266 |
 | `recall.desktop.updates` | 2 | 3 |
 | `recall.desktop.uploads` | 4 | 20 |
-| `recall.doctor` | 17 | 255 |
+| `recall.doctor` | 17 | 256 |
 | `recall.document` | 2 | 17 |
 | `recall.drift` | 6 | 195 |
 | `recall.dsn_security` | 1 | 1 |
@@ -842,7 +843,7 @@ They are observations, not automatic failures.
 | `recall.lite.memo_requests` | 6 | 193 |
 | `recall.lite.receipts` | 3 | 193 |
 | `recall.lite.refresh` | 16 | 193 |
-| `recall.lite.setup` | 8 | 251 |
+| `recall.lite.setup` | 8 | 252 |
 | `recall.lite.store` | 23 | 193 |
 | `recall.lite.store_calibration` | 2 | 193 |
 | `recall.lite.store_query` | 2 | 6 |
@@ -923,8 +924,8 @@ They are observations, not automatic failures.
 | `recall.semantic_graph._store` | 1 | 18 |
 | `recall.semantic_lint` | 8 | 194 |
 | `recall.served_gap` | 0 | 0 |
-| `recall.setup` | 12 | 251 |
-| `recall.setup_files` | 6 | 251 |
+| `recall.setup` | 12 | 252 |
+| `recall.setup_files` | 6 | 252 |
 | `recall.source_conditioning` | 1 | 1 |
 | `recall.source_identity` | 1 | 20 |
 | `recall.sparse` | 1 | 1 |
@@ -972,21 +973,21 @@ They are observations, not automatic failures.
 | `recall.wizard.config_lock` | 0 | 0 |
 | `recall.wizard.corpora` | 4 | 195 |
 | `recall.wizard.database` | 2 | 45 |
-| `recall.wizard.headless` | 11 | 251 |
-| `recall.wizard.headless_services` | 19 | 251 |
+| `recall.wizard.headless` | 11 | 252 |
+| `recall.wizard.headless_services` | 19 | 252 |
 | `recall.wizard.identity` | 1 | 1 |
 | `recall.wizard.interactive` | 5 | 198 |
 | `recall.wizard.inventory` | 2 | 194 |
-| `recall.wizard.llm` | 5 | 252 |
+| `recall.wizard.llm` | 5 | 253 |
 | `recall.wizard.pipeline` | 12 | 199 |
-| `recall.wizard.probe` | 2 | 251 |
-| `recall.wizard.projects` | 4 | 252 |
+| `recall.wizard.probe` | 2 | 252 |
+| `recall.wizard.projects` | 4 | 253 |
 | `recall.wizard.queryset` | 7 | 193 |
 | `recall.wizard.questions` | 1 | 196 |
 | `recall.wizard.stack` | 5 | 195 |
-| `recall.wizard.state` | 4 | 251 |
-| `recall.wizard.uninstall` | 8 | 251 |
-| `recall.wizard.wiring` | 11 | 251 |
+| `recall.wizard.state` | 4 | 252 |
+| `recall.wizard.uninstall` | 8 | 252 |
+| `recall.wizard.wiring` | 11 | 252 |
 | `recall_agent` | 1 | 225 |
 | `recall_agent._descriptions` | 0 | 0 |
 | `recall_agent._sdk` | 2 | 224 |
@@ -999,20 +1000,21 @@ They are observations, not automatic failures.
 | `recall_consistency.history_corpus` | 1 | 2 |
 | `recall_consistency.report` | 1 | 1 |
 | `recall_consistency.stale_probe` | 5 | 195 |
-| `recall_hooks` | 11 | 251 |
-| `recall_hooks.__main__` | 1 | 252 |
-| `recall_hooks.auditor_brief` | 5 | 251 |
-| `recall_hooks.codex` | 4 | 252 |
-| `recall_hooks.command_parsing` | 2 | 251 |
-| `recall_hooks.credentials` | 2 | 251 |
-| `recall_hooks.general_knowledge` | 3 | 251 |
-| `recall_hooks.hosted` | 4 | 251 |
+| `recall_hooks` | 11 | 252 |
+| `recall_hooks.__main__` | 1 | 253 |
+| `recall_hooks.auditor_brief` | 6 | 252 |
+| `recall_hooks.auditor_diff` | 1 | 1 |
+| `recall_hooks.codex` | 4 | 253 |
+| `recall_hooks.command_parsing` | 2 | 252 |
+| `recall_hooks.credentials` | 2 | 252 |
+| `recall_hooks.general_knowledge` | 3 | 252 |
+| `recall_hooks.hosted` | 4 | 252 |
 | `recall_hooks.mcp_cleanup` | 0 | 0 |
-| `recall_hooks.memory_refresh` | 4 | 251 |
-| `recall_hooks.prompt_time` | 5 | 251 |
-| `recall_hooks.relay` | 2 | 251 |
+| `recall_hooks.memory_refresh` | 4 | 252 |
+| `recall_hooks.prompt_time` | 5 | 252 |
+| `recall_hooks.relay` | 2 | 252 |
 | `recall_hooks.screening` | 0 | 0 |
-| `recall_hooks.write_time` | 2 | 251 |
+| `recall_hooks.write_time` | 2 | 252 |
 | `recall_interop` | 1 | 196 |
 | `recall_interop.memory_benchmarks` | 7 | 195 |
 | `recall_mcp` | 0 | 0 |
