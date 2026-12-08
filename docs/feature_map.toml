@@ -291,7 +291,7 @@ cli = ["search", "scopes", "demo", "code"]
 mcp = ["recall_search", "recall_evidence"]
 modules = [
     "recall/retriever.py", "recall/rerank.py", "recall/vision_rerank.py", "recall/guards.py", "recall/trust.py",
-    "recall/trust_gate.py", "recall/trust_policy.py", "recall/trust_verdicts.py", "recall/evidence.py", "recall/delivery.py",
+    "recall/trust_gate.py", "recall/trust_policy.py", "recall/trust_verdicts.py", "recall/evidence.py", "recall/evidence_contract.py", "recall/delivery.py",
     "recall/paged_evidence.py", "recall/explanations.py", "recall/support.py", "recall/answerability.py", "recall/unknown_terms.py",
     "recall/scope.py", "recall/scope_prior.py", "recall/retrieval_plan.py", "recall/query_class.py",
     "recall/query_anchor_admission.py", "recall/profiles.py", "recall/retrieval_slo.py",
