@@ -866,6 +866,18 @@ tests = ["tests/test_check_docs.py::test_a_document_that_is_not_utf8_refuses_a_c
 recorded = "2026-11-29"
 
 [[proof]]
+id = "citation-scan-freezes-ok-verdicts"
+label = "the citation scan freezes OK verdicts in frozen documents too"
+target = "scripts/check_citation_anchors.py"
+symbol = "collect"
+find = "if frozen and result.status != OK:"
+replace = "if frozen:"
+tests = [
+    "tests/test_citation_anchors.py::test_planting_a_stale_citation_in_a_real_document_is_detected",
+]
+recorded = "2026-12-08"
+
+[[proof]]
 id = "classify-any-failure-matches"
 label = "a failure of another type counts as the expected one"
 target = "scripts/red_proof/classify.py"
@@ -3331,8 +3343,8 @@ recorded = "2026-12-04"
 [[proof]]
 id = "image-source-vanishes-from-general-inventory"
 label = "general source inventory hides retained images"
-target = "recall/store.py"
-symbol = "PgVectorStore._source_content_hashes"
+target = "recall/store_sources.py"
+symbol = "SourceCatalogMixin._source_content_hashes"
 find = "        if for_directory_index:\n"
 replace = "        if True:\n"
 tests = [
@@ -3818,8 +3830,8 @@ recorded = "2026-12-04"
 [[proof]]
 id = "lite-missing-source-delete-overtakes-fit"
 label = "an ordinary zero-row deletion rejects a valid incoming fit"
-target = "recall/lite/store.py"
-symbol = "LiteStore.delete_sources"
+target = "recall/lite/store_mutations.py"
+symbol = "LiteChunkMutationsMixin.delete_sources"
 find = "            if mark_forgotten or removed or evidence_removed:"
 replace = "            if True:"
 tests = ["tests/test_lite_forget_recalibrates.py::test_missing_source_only_fences_a_fit_when_forgotten[False]"]
