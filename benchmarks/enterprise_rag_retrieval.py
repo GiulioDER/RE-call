@@ -40,7 +40,8 @@ def retrieve_docs_with_diagnostics(
         store,
         embedder,
         candidate_k=candidate_k,
-        reranker=reranker,  # type: ignore[arg-type]
+        # The benchmark accepts duck-typed rerankers, including test doubles.
+        reranker=reranker,  # type: ignore[arg-type]  # HybridRetriever declares Reranker.
         gap_threshold=gap_threshold,
         sparse_backend=sparse_backend,
         sparse_encoder=sparse_encoder,
