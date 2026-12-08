@@ -96,6 +96,7 @@ declare -A REACHED_THROUGH=(
   [recall_mcp.response_shaping]=recall_mcp.retrieval
   [recall_hooks.command_parsing]=recall_hooks.general_knowledge
   [recall.provenance_ledger]=recall.provenance_controller
+  [recall.provenance_served_state]=recall.provenance_controller
   [recall.wizard.headless_services]=recall.wizard.headless
   [recall.chunking]=recall.index
   [recall.dashboard.database_pages]=recall.dashboard.server
