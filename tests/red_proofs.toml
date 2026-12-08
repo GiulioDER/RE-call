@@ -3331,8 +3331,8 @@ recorded = "2026-12-04"
 [[proof]]
 id = "image-source-vanishes-from-general-inventory"
 label = "general source inventory hides retained images"
-target = "recall/store.py"
-symbol = "PgVectorStore._source_content_hashes"
+target = "recall/store_sources.py"
+symbol = "SourceCatalogMixin._source_content_hashes"
 find = "        if for_directory_index:\n"
 replace = "        if True:\n"
 tests = [
