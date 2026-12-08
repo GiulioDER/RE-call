@@ -1979,6 +1979,30 @@ tests = [
 recorded = "2026-12-04"
 
 [[proof]]
+id = "dependency-path-depth-limit-repeats-its-node"
+label = "a chain cut at the depth limit names its last node twice"
+target = "recall/dependency_invalidation.py"
+symbol = "_walk"
+find = "return walk.reason(source, \"cycle\", path, authorities.get(source, \"unknown\"))"
+replace = "return walk.reason(source, \"cycle\", path + (source,), authorities.get(source, \"unknown\"))"
+tests = [
+    "tests/test_dependency_projection_steps.py::test_a_chain_past_the_depth_limit_is_refused_as_a_cycle",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "dependency-path-prefixed-again"
+label = "every frame of the walk prefixes its node to a path that already holds it"
+target = "recall/dependency_invalidation.py"
+symbol = "_walk"
+find = "        if reason is not None:\n            return reason\n"
+replace = "        if reason is not None:\n            return walk.reason(reason.dependency, reason.cause, (source,) + reason.path, reason.authority)\n"
+tests = [
+    "tests/test_dependency_invalidation.py::test_an_invalidation_path_names_each_hop_once",
+]
+recorded = "2026-12-09"
+
+[[proof]]
 id = "dependency-projection-back-edge-not-guarded"
 label = "the walk follows a back edge as if it were a new prerequisite"
 target = "recall/dependency_invalidation.py"
@@ -2086,7 +2110,7 @@ label = "a dependent reads its prerequisites' own state and never theirs"
 target = "recall/dependency_invalidation.py"
 symbol = "_walk"
 find = "reason = _walk(walk, prerequisite, path + (prerequisite,), depth + 1)"
-replace = "reason = _root_reason(walk, prerequisite)"
+replace = "reason = _root_reason(walk, prerequisite, path + (prerequisite,))"
 tests = [
     "tests/test_dependency_projection_steps.py::test_the_projection_is_pinned[chain]",
     "tests/test_dependency_projection_steps.py::test_the_projection_is_pinned[diamond]",

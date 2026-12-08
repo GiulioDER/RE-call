@@ -866,8 +866,10 @@ def test_the_projection_is_pinned(case: str) -> None:
 
 def test_a_chain_past_the_depth_limit_is_refused_as_a_cycle() -> None:
     """A dependent whose failing prerequisite lies past `MAX_INVALIDATION_DEPTH` hops is refused
-    as a cycle, and one within the limit carries the prerequisite's own cause.
+    as a cycle, its path naming each hop to the limit once, and one within the limit carries the
+    prerequisite's own cause.
     red_proofs.toml#dependency-projection-depth-limit-one-early
+    red_proofs.toml#dependency-path-depth-limit-repeats-its-node
     """
     names = tuple(f"n{index:02}.md" for index in range(67))
     projection = build_dependency_projection(
@@ -881,17 +883,17 @@ def test_a_chain_past_the_depth_limit_is_refused_as_a_cycle() -> None:
     assert reason("n00.md") == (
         "n65.md",
         "cycle",
-        names[:65] + names[:66] + names[65:66],
+        names[:66],
         "tool_observation",
     )
     assert reason("n01.md") == (
         "n66.md",
         "cycle",
-        names[1:66] + names[1:67] + names[66:67],
+        names[1:67],
         "tool_observation",
     )
     assert reason("n02.md") == ("n66.md", "expired", names[2:67], "tool_observation")
     assert reason("n66.md") == ("n66.md", "expired", ("n66.md",), "tool_observation")
     assert sorted(projection.invalidations) == list(names)
     assert (len(projection.edges), projection.diagnostics) == (66, ())
-    assert projection.projection_id == "dip_5f7a10bfad2ed088ec8bae14"
+    assert projection.projection_id == "dip_becb85eea8293618cc7012d2"

@@ -176,3 +176,25 @@ def test_literal_percent_filenames_keep_their_own_root(root: str, other_root: st
         f"a literal percent filename was decoded again: {projection.diagnostics}"
     )
     assert projection.reason_for(file) is None
+
+
+def test_an_invalidation_path_names_each_hop_once() -> None:
+    """The path runs from the dependent to the reference that failed, each hop once, however deep
+    the failure lies. red_proofs.toml#dependency-path-prefixed-again
+    """
+    projection = build_dependency_projection(
+        [
+            _chunk("c.md", depends_on=["b.md"]),
+            _chunk("b.md", depends_on=["a.md"]),
+            _chunk("a.md", depends_on=["missing.md"]),
+        ],
+        tenant_id="tenant",
+        generation_id="generation",
+    )
+
+    paths = {source: reason.path for source, reason in projection.invalidations.items()}
+    assert paths == {
+        "a.md": ("a.md", "missing.md"),
+        "b.md": ("b.md", "a.md", "missing.md"),
+        "c.md": ("c.md", "b.md", "a.md", "missing.md"),
+    }, "a path found below the first hop was prefixed again on the way back"
