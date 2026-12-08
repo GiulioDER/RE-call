@@ -797,7 +797,7 @@ They are observations, not automatic failures.
 | `recall.extraction` | 2 | 2 |
 | `recall.fact_current` | 4 | 34 |
 | `recall.fact_events` | 1 | 5 |
-| `recall.fact_ledger` | 5 | 34 |
+| `recall.fact_ledger` | 6 | 34 |
 | `recall.fact_projection` | 2 | 6 |
 | `recall.fact_redaction` | 10 | 188 |
 | `recall.fact_retraction` | 11 | 188 |
