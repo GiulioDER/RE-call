@@ -5822,14 +5822,15 @@ recorded = "2026-12-08"
 
 [[proof]]
 id = "store-connection-schema-too-old-relabels-nothing"
-label = "a missing vector type escapes as pgvector's ProgrammingError instead of SchemaTooOld"
+label = "a missing vector type is swallowed instead of raising SchemaTooOld"
 target = "recall/store_connection.py"
 symbol = "_prepare_connection"
-find = "        if \"vector type not found\" not in str(exc):"
-replace = "        if True:"
+find = "        raise SchemaTooOld("
+replace = "        return\n        raise SchemaTooOld("
 tests = [
     "tests/test_cca_storage_core_deferred.py::test_missing_vector_type_raises_schema_too_old",
 ]
+expect = "did-not-raise"
 recorded = "2026-12-08"
 
 [[proof]]
