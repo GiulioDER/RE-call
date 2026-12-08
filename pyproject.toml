@@ -691,6 +691,7 @@ extend-immutable-calls = [
 "recall/store_dense.py" = ["S608"]
 "recall/store_supersession.py" = ["S608"]
 "recall/generation_store.py" = ["S608"]
+"recall/generation_queries.py" = ["S608"] # Fixed SQL fragments; query input is bound.
 "recall/generations.py" = ["S608"]
 "recall/generation_retention.py" = ["S608"]
 "recall/generation_source_build.py" = ["S608"]
