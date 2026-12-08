@@ -139,7 +139,7 @@ recorded = "2026-12-01"
 [[proof]]
 id = "answerability-admit-reaches-retrieval"
 label = "the retrieval never applies admit mode"
-target = "recall_mcp/retrieval.py"
+target = "recall_mcp/trusted_retrieval.py"
 symbol = "_retrieve_trusted"
 find = 'if mode != "annotate":'
 replace = "if False:"
@@ -209,7 +209,7 @@ recorded = "2026-12-01"
 [[proof]]
 id = "answerability-gate-reaches-retrieval"
 label = "the retrieval runs gate mode as admit mode"
-target = "recall_mcp/retrieval.py"
+target = "recall_mcp/trusted_retrieval.py"
 symbol = "_retrieve_trusted"
 find = 'veto=mode == "gate")'
 replace = "veto=False)"
@@ -4874,7 +4874,7 @@ recorded = "2026-12-02"
 [[proof]]
 id = "repair-rule-shadow-uses-the-full-trusted-pool"
 label = "a shadow request never captures the trusted prepacking candidates"
-target = "recall_mcp/retrieval.py"
+target = "recall_mcp/trusted_retrieval.py"
 symbol = "_retrieve_trusted"
 find = "capture_trace if capture_candidate_trace or repair_rule_shadow else None"
 replace = "capture_trace if capture_candidate_trace else None"
@@ -7647,10 +7647,10 @@ recorded = "2026-12-06"
 [[proof]]
 id = "vision-rerank-not-wired"
 label = "vision is wired before the shared trust and evidence gates"
-target = "recall_mcp/retrieval.py"
+target = "recall_mcp/trusted_retrieval.py"
 symbol = "_retrieve_trusted"
 find = "                reranker = reranker_builder(profile, env=values)\n"
-replace = "                reranker = vision_reranker_for(\n                    getattr(store, \"tenant\", None), values, reranker_builder(profile, env=values)\n                )\n"
+replace = "                from recall.vision_rerank import vision_reranker_for\n\n                reranker = vision_reranker_for(\n                    getattr(store, \"tenant\", None), values, reranker_builder(profile, env=values)\n                )\n"
 tests = [
     "tests/test_vision_rerank.py::test_trusted_retrieval_keeps_the_baseline_reranker",
 ]

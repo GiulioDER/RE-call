@@ -296,7 +296,8 @@ modules = [
     "recall/scope.py", "recall/scope_prior.py", "recall/retrieval_plan.py", "recall/query_class.py",
     "recall/query_anchor_admission.py", "recall/profiles.py", "recall/retrieval_slo.py",
     "recall/federation.py", "recall/cli_commands/index_search.py#def _cmd_search",
-    "recall_mcp/retrieval.py", "recall_mcp/server_search.py", "recall_mcp/federation_adapter.py",
+    "recall_mcp/retrieval.py", "recall_mcp/trusted_retrieval.py",
+    "recall_mcp/server_search.py", "recall_mcp/federation_adapter.py",
     "recall_mcp/jira_native.py", "recall_mcp/textual_evidence.py", "recall_mcp/response_shaping.py",
 ]
 tests = [
