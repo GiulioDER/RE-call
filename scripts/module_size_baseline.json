@@ -1,6 +1,5 @@
 {
  "recall/dashboard/server.py": 1644,
- "recall/desktop/main_window.py": 1874,
  "recall/generation_store.py": 1510,
  "recall/provenance_controller.py": 1631,
  "recall/setup.py": 1295,
