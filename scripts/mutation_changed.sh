@@ -89,6 +89,7 @@ declare -A REACHED_THROUGH=(
   [recall.store_receipts]=recall.store
   [recall.store_sparse]=recall.store
   [recall.store_sql]=recall.store
+  [recall.schema_migration_files]=recall.schema
   [recall.store_supersession]=recall.store
   [recall.lite.store_calibration]=recall.lite.store
   [recall.lite.store_chunks]=recall.lite.store
