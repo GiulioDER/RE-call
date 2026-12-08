@@ -121,7 +121,9 @@ def test_generation_context_policy_follows_the_registry_derivation(
     def bumped(mode: str, policy_version: str = "v2") -> str:
         return "raw-v1" if mode == "none" else f"context-{mode}-v2"
 
-    monkeypatch.setattr(generations, "context_version_for", bumped, raising=False)
+    from recall import generation_source_build
+
+    monkeypatch.setattr(generation_source_build, "context_version_for", bumped)
     pipeline = PipelineIdentity(
         EmbedderIdentity(
             "fixture", "model-a", 64, revision="model-a-commit",

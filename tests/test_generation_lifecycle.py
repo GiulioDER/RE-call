@@ -13,6 +13,7 @@ Each test cites its row of the ledger in its docstring (``red_proofs.toml#lifecy
 from __future__ import annotations
 
 import ast
+import inspect
 import random
 import re
 from datetime import UTC, datetime, timedelta
@@ -34,6 +35,7 @@ from recall.generation_lifecycle import (
     rescue_prunable,
 )
 from recall.generation_types import GenerationRecord
+from recall.generations import GenerationManager
 from scripts.mutmut_type_filter import GENERATED_MARKER, GENERATED_SEPARATOR, is_generated_name
 
 NOW = datetime(2026, 12, 1, tzinfo=UTC)
@@ -84,29 +86,35 @@ def test_the_documented_lifecycle_is_exactly_the_moves_the_steps_allow() -> None
 
 
 def test_lifecycle_destinations_match_generation_sql() -> None:
-    """red_proofs.toml#lifecycle-sql-writes-a-different-destination"""
-    source = (Path(__file__).parents[1] / "recall" / "generations.py").read_text(encoding="utf-8")
-    manager = next(
-        node for node in ast.parse(source).body
-        if isinstance(node, ast.ClassDef) and node.name == "GenerationManager"
-    )
+    """red_proofs.toml#lifecycle-sql-writes-a-different-destination and red_proofs.toml#lifecycle-sql-in-a-mixin-writes-a-different-destination"""
     state_update = re.compile(r"UPDATE\s+recall_generations\s+SET\s+state\s*=\s*'([a-z_]+)'")
-    methods = {method.name: method for method in manager.body if isinstance(method, ast.FunctionDef)}
     destinations: dict[str, list[str]] = {}
-    for name, method in methods.items():
-        if is_generated_name(name):
+    for cls in reversed(GenerationManager.__mro__):
+        if not cls.__module__.startswith("recall"):
             continue
-        prefix = f"x{GENERATED_SEPARATOR}{manager.name}{GENERATED_SEPARATOR}{name}"
-        original = methods.get(f"{prefix}{GENERATED_MARKER}_orig", method)
-        writes = sorted(
-            (node.lineno, match[1])
-            for node in ast.walk(original)
-            if isinstance(node, ast.Constant)
-            and isinstance(node.value, str)
-            and (match := state_update.match(node.value))
+        source = Path(inspect.getsourcefile(cls) or "").read_text(encoding="utf-8")
+        node_of_class = next(
+            node for node in ast.parse(source).body
+            if isinstance(node, ast.ClassDef) and node.name == cls.__name__
         )
-        if writes:
-            destinations[name] = [state for _, state in writes]
+        methods = {
+            method.name: method for method in node_of_class.body if isinstance(method, ast.FunctionDef)
+        }
+        for name, method in methods.items():
+            if is_generated_name(name):
+                continue
+            prefix = f"x{GENERATED_SEPARATOR}{cls.__name__}{GENERATED_SEPARATOR}{name}"
+            original = methods.get(f"{prefix}{GENERATED_MARKER}_orig", method)
+            writes = sorted(
+                (node.lineno, match[1])
+                for node in ast.walk(original)
+                if isinstance(node, ast.Constant)
+                and isinstance(node.value, str)
+                and (match := state_update.match(node.value))
+            )
+            destinations.pop(name, None)
+            if writes:
+                destinations[name] = [state for _, state in writes]
 
     assert destinations == {
         "_mark_validating": [MARK_VALIDATING.to],

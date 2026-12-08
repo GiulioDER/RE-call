@@ -28,6 +28,20 @@ class InvalidGenerationTransition(GenerationError):
     pass
 
 
+class _StepPrecondition(InvalidGenerationTransition):
+    """A build or validate called on a generation in the wrong state.
+
+    It says nothing about the generation, only about the call, so it must not fail the
+    generation. It used to: `validate` on a generation another process was still building moved
+    that build to `failed`, and the build then died at `_mark_validating` with its embedding spend
+    lost; `build` on a VALIDATING generation discarded the finished build (CCA STAKES-001).
+    """
+
+
+def _failure(exc: BaseException) -> str:
+    return f"{type(exc).__name__}: {exc}"[:2000]
+
+
 class UnsafePromotion(GenerationError):
     pass
 

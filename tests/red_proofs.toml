@@ -2560,8 +2560,8 @@ recorded = "2026-12-05"
 [[proof]]
 id = "graph-validity-2-0-uses-old-schema"
 label = "validation refuses to rebuild a graph one builder version behind"
-target = "recall/generations.py"
-symbol = "GenerationManager._validate"
+target = "recall/generation_validation.py"
+symbol = "GenerationValidationMixin._validate"
 find = "            if built_version < graph.schema_version:"
 replace = "            if built_version < graph.schema_version - 1:"
 tests = ["tests/test_reasoning_owner_decisions.py::test_validate_rebuilds_a_schema_five_graph_after_validity_2_0_upgrade"]
@@ -3652,6 +3652,16 @@ tests = [
     "tests/test_generation_lifecycle.py::test_rescue_prune_keeps_the_newest_retirement_across_a_daylight_saving_fold",
 ]
 recorded = "2026-12-02"
+
+[[proof]]
+id = "lifecycle-sql-in-a-mixin-writes-a-different-destination"
+label = "validation in the manager's mixin writes a destination that disagrees with the declared step"
+target = "recall/generation_validation.py"
+symbol = "GenerationValidationMixin._validate"
+find = "UPDATE recall_generations SET state = 'ready', ready_at"
+replace = "UPDATE recall_generations SET state = 'active', ready_at"
+tests = ["tests/test_generation_lifecycle.py::test_lifecycle_destinations_match_generation_sql"]
+recorded = "2026-12-08"
 
 [[proof]]
 id = "lifecycle-sql-writes-a-different-destination"
