@@ -24,7 +24,7 @@ import uuid
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from copy import deepcopy
-from datetime import UTC, datetime
+from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -36,7 +36,6 @@ from recall.chunk_records import (
     latest_chunk_records,
 )
 from recall.db_constants import DEFAULT_TABLE
-from recall import eval_clock
 from recall.errors import RecallError
 from recall.idempotency_receipts import ANY_OPERATION
 from recall.lite.graph import GRAPH_SCHEMA, clear_graph
@@ -46,6 +45,8 @@ from recall.lite.store_calibration import (  # noqa: F401  # re-exported: public
     LATEST_CALIBRATION_ORDER,
     LiteCalibrationMixin,
 )
+from recall.lite.store_chunks import LiteChunkReadsMixin, _parse_time
+from recall.lite.store_mutations import LiteChunkMutationsMixin, _bound_text as _bound_text, _now, _supersession_rows
 from recall.lite.store_query import (
     ENGLISH_STOP_WORDS as ENGLISH_STOP_WORDS,
     LiteQueryMixin,
@@ -57,24 +58,22 @@ from recall.lite.store_query import (
     _numeric_terms as _numeric_terms,
     _top_cosine,
 )
+from recall.lite.store_schema import LITE_SCHEMA, SCHEMA_VERSION, _BUSY_TIMEOUT_S, _FREE_PAGES_ZEROED
 from recall.lite.store_sources import (
-    FORGOTTEN_EVENT,
-    RESTORED_EVENT,
+    FORGOTTEN_EVENT as FORGOTTEN_EVENT,
+    RESTORED_EVENT as RESTORED_EVENT,
     LiteSourceCatalogMixin,
     source_review_hash as source_review_hash,
 )
 from recall.semantic_graph._model import GraphReadiness, SemanticGraphProjection
 from recall.observability import get_logger
-from recall.scope import Scope
 from recall.state_dir import make_parent
 from recall.supersession import (
     EdgeCandidates,
     SupersessionGraph,
-    chunk_supersedes_targets,
     resolve_supersession_graph,
 )
 from recall.supersession_records import (
-    sqlite_record_removals,
     sqlite_records,
 )
 from recall.types import Chunk, ScoredChunk
@@ -84,8 +83,6 @@ if TYPE_CHECKING:
 
 #: A DSN naming a lite store: ``sqlite:///path/to/memory.db``.
 LITE_DSN_PREFIX = "sqlite:///"
-SCHEMA_VERSION = "1"
-
 
 def generation_id_for(fingerprint: str) -> str:
     """The lite generation id of a corpus fingerprint, in the place a Postgres generation id goes."""
@@ -110,17 +107,12 @@ def corpus_fingerprint_of_hashed(rows: Iterable[tuple[str, bytes, bytes]]) -> st
 
 _log = get_logger("lite.store")
 
-_TIME_FORMAT = "%Y-%m-%dT%H:%M:%S.%f+00:00"
 #: The same expressions as the `chunks_project_file` index, so the planner can use it.
 _DELETE_PROJECT_FILES = (
     "DELETE FROM chunks WHERE json_extract(metadata, '$.project') = ? "
     "AND json_extract(metadata, '$.file') IN (SELECT value FROM json_each(?))"
 )
 _SELECT_PROJECT_FILES = _DELETE_PROJECT_FILES.replace("DELETE FROM", "SELECT text, metadata FROM", 1)
-#: How long a connection waits for another's SQLite lock before "database is locked".
-_BUSY_TIMEOUT_S = 30.0
-#: The `meta` key set once the file holds no free page left over from before `secure_delete`.
-_FREE_PAGES_ZEROED = "free_pages_zeroed"
 #: The `meta` key listing every root an atomic rescue build of this store wrote under, which a
 #: forget erases whatever root its own process names (CCA SEC-001).
 _RESCUE_ROOTS = "atomic_rescue_roots"
@@ -212,54 +204,6 @@ def erase_note(store: object, vacuum_command: str) -> str:
     return " ".join(notes)
 
 
-def _now() -> str:
-    # The evaluation clock (`recall.eval_clock`), when a lite server runs under one; else the wall.
-    return (eval_clock.now() or datetime.now(UTC)).strftime(_TIME_FORMAT)
-
-
-def _parse_time(value: str | None) -> datetime | None:
-    return datetime.fromisoformat(value) if value else None
-
-
-def _supersession_rows(
-    entries: Iterable[tuple[Mapping[str, Any], str, str]],
-) -> list[tuple[str | None, str | None, datetime | None, str, str | None, str | None]]:
-    """Preserve distinct chunk validity bounds, matching the PostgreSQL supersession scan.
-
-    Group only identical claims and bounds; retain the earliest write for each complete row
-    identity so malformed or disagreeing document windows still reach validation.
-    """
-    first: dict[tuple[str, str | None, str, str | None, str | None], str] = {}
-    for metadata, first_indexed_at, source in entries:
-        file = metadata.get("file")
-        if not isinstance(file, str):
-            continue
-        targets: tuple[str | None, ...] = chunk_supersedes_targets(metadata) or (None,)
-        valid_from = _bound_text(metadata.get("valid_from"))
-        valid_until = _bound_text(metadata.get("valid_until"))
-        for target in targets:
-            key = (file, target, source, valid_from, valid_until)
-            if key not in first or first_indexed_at < first[key]:
-                first[key] = first_indexed_at
-    return [
-        (file, target, _parse_time(stamp), source, valid_from, valid_until)
-        for (file, target, source, valid_from, valid_until), stamp in sorted(
-            first.items(),
-            key=lambda item: (
-                item[0][0], item[0][1] is None, item[0][1] or "", item[0][2],
-                item[0][3] is None, item[0][3] or "", item[0][4] is None, item[0][4] or "",
-            ),
-        )
-    ]
-
-
-def _bound_text(value: object) -> str | None:
-    """A validity bound as the PostgreSQL scan's ``metadata->>'key'`` reads it: text or None."""
-    if value is None:
-        return None
-    return value if isinstance(value, str) else json.dumps(value)
-
-
 class CorpusSnapshot:
     """The corpus as one read saw it: a calibration fit measures and binds to exactly this.
 
@@ -332,7 +276,9 @@ def _chunk_identity(chunks: Sequence[Chunk]) -> tuple[str | None, list[str]]:
     return projects.pop(), list(names)
 
 
-class LiteStore(LiteCalibrationMixin, LiteQueryMixin, LiteSourceCatalogMixin):
+class LiteStore(
+    LiteCalibrationMixin, LiteQueryMixin, LiteSourceCatalogMixin, LiteChunkReadsMixin, LiteChunkMutationsMixin,
+):
     """One tenant's chunks in one SQLite file. See the module docstring."""
 
     def __init__(self, path: str | Path, *, dim: int, tenant: str = "default", table: str = "chunks") -> None:
@@ -452,76 +398,7 @@ class LiteStore(LiteCalibrationMixin, LiteQueryMixin, LiteSourceCatalogMixin):
 
     def _create_schema(self, *, fresh: bool) -> None:
         with self._lock:
-            self._conn.executescript(
-                """
-                CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-                CREATE TABLE IF NOT EXISTS chunks (
-                    -- AUTOINCREMENT so a deleted row's rowid is never handed to a new row: the
-                    -- keyword leg joins FTS rowids to rows cached under an earlier read.
-                    rowid INTEGER PRIMARY KEY AUTOINCREMENT,
-                    id TEXT NOT NULL UNIQUE,
-                    source TEXT NOT NULL,
-                    text TEXT NOT NULL,
-                    metadata TEXT NOT NULL,
-                    embedding BLOB NOT NULL,
-                    indexed_at TEXT NOT NULL,
-                    first_indexed_at TEXT NOT NULL
-                );
-                CREATE INDEX IF NOT EXISTS chunks_source ON chunks(source);
-                CREATE INDEX IF NOT EXISTS chunks_project_file
-                    ON chunks(json_extract(metadata, '$.project'), json_extract(metadata, '$.file'));
-                CREATE TABLE IF NOT EXISTS calibrations (
-                    rowid INTEGER PRIMARY KEY,
-                    created_at TEXT NOT NULL,
-                    payload TEXT NOT NULL
-                );
-                -- Every trusted search looks up the fit in force; read backwards, this index
-                -- answers ORDER BY created_at DESC, rowid DESC LIMIT 1 with one row, not a sort.
-                CREATE INDEX IF NOT EXISTS calibrations_latest ON calibrations(created_at);
-                -- What a fit was measured on, kept so a changed corpus can re-verify its threshold
-                -- without embedding anything (`recall.lite.calibration.carry_forward`): the labelled
-                -- questions, their vectors (float32, one row per question, in order) and the corpus
-                -- by source. A file written before this table existed simply has no row, and its
-                -- calibration is refitted on the next change, as it always was.
-                CREATE TABLE IF NOT EXISTS calibration_evidence (
-                    calibration_id TEXT PRIMARY KEY,
-                    queries TEXT NOT NULL,
-                    vectors BLOB NOT NULL,
-                    sources TEXT NOT NULL
-                );
-                CREATE TABLE IF NOT EXISTS audit_events (
-                    event_id TEXT PRIMARY KEY,
-                    event_type TEXT NOT NULL,
-                    actor TEXT NOT NULL,
-                    generation_id TEXT,
-                    source_uri TEXT,
-                    payload TEXT NOT NULL,
-                    created_at TEXT NOT NULL
-                );
-                CREATE INDEX IF NOT EXISTS audit_events_lookup ON audit_events(event_type, created_at);
-                CREATE INDEX IF NOT EXISTS audit_events_supersession_latest
-                    ON audit_events(
-                        json_extract(CASE WHEN json_valid(payload) THEN payload ELSE '{}' END, '$.scope'),
-                        source_uri, created_at DESC
-                    )
-                    WHERE event_type IN ('supersession_forgotten', 'supersession_withdrawn')
-                      AND json_valid(payload);
-                CREATE VIRTUAL TABLE IF NOT EXISTS chunks_fts USING fts5(
-                    text, content='chunks', content_rowid='rowid', tokenize='porter unicode61'
-                );
-                CREATE VIRTUAL TABLE IF NOT EXISTS chunks_vocab USING fts5vocab(chunks_fts, 'instance');
-                CREATE TRIGGER IF NOT EXISTS chunks_ai AFTER INSERT ON chunks BEGIN
-                    INSERT INTO chunks_fts(rowid, text) VALUES (new.rowid, new.text);
-                END;
-                CREATE TRIGGER IF NOT EXISTS chunks_ad AFTER DELETE ON chunks BEGIN
-                    INSERT INTO chunks_fts(chunks_fts, rowid, text) VALUES ('delete', old.rowid, old.text);
-                END;
-                CREATE TRIGGER IF NOT EXISTS chunks_au AFTER UPDATE ON chunks BEGIN
-                    INSERT INTO chunks_fts(chunks_fts, rowid, text) VALUES ('delete', old.rowid, old.text);
-                    INSERT INTO chunks_fts(rowid, text) VALUES (new.rowid, new.text);
-                END;
-                """
-            )
+            self._conn.executescript(LITE_SCHEMA)
             self._conn.executescript(GRAPH_SCHEMA)
             wanted = {"schema_version": SCHEMA_VERSION, "tenant": self._tenant, "dim": str(self._dim)}
             # Claim, then compare what the file holds: checking first and inserting after lets two
@@ -566,78 +443,6 @@ class LiteStore(LiteCalibrationMixin, LiteQueryMixin, LiteSourceCatalogMixin):
                     self._conn.execute("ROLLBACK")
                 raise
 
-    @contextmanager
-    def erasing(self) -> Iterator[None]:
-        """Erase on disk what the block deletes or rewrites: `recall_forget`'s path on a lite file.
-
-        Inside, `secure_delete` makes SQLite zero every cell and page the block frees, the old
-        version of a rewritten row included. After it, the full-text index is merged so a deleted
-        chunk's terms leave its segments (an FTS5 delete only appends a tombstone), and a TRUNCATE
-        checkpoint copies the new pages over the old ones in the main file and empties the
-        write-ahead log. A reader holding a snapshot open can keep that checkpoint from finishing:
-        that is logged and left in `erase_checkpoint_blocked`, for the caller to report. VACUUM,
-        which also compacts the file, is `vacuum()`.
-
-        A file made before every connection turned `secure_delete` on (#1172) can still hold, in
-        its free pages, text that earlier deletes freed, such as an edited memo's old chunks. The
-        first erasure on such a file therefore also runs VACUUM once and records that in `meta`
-        (STAKES-002 residue, owner decision 2026-11-18). It needs about the file's size again in
-        free disk, once. A VACUUM that cannot run is logged and left in `erase_vacuum_failed`, and
-        the marker stays unset so the next erasure tries again: the erasure has committed by then,
-        and raising would report it as failed.
-        """
-        with self._lock:
-            self.erase_checkpoint_blocked = False
-            self.erase_vacuum_failed = False
-            prior = int(self._conn.execute("PRAGMA secure_delete").fetchone()[0])
-            self._conn.execute("PRAGMA secure_delete = ON")
-            try:
-                yield
-                with self._write():
-                    self._conn.execute("INSERT INTO chunks_fts(chunks_fts) VALUES ('optimize')")
-                zeroed = self._conn.execute(
-                    "SELECT 1 FROM meta WHERE key = ?", (_FREE_PAGES_ZEROED,)
-                ).fetchone()
-                if zeroed is None:
-                    try:
-                        self._conn.execute("VACUUM")
-                    except sqlite3.OperationalError:
-                        # No room for its copy, or a locked file (CCA STAKES-001).
-                        _log.warning(
-                            "the one-time VACUUM of %s failed; free pages from before secure_delete "
-                            "may still hold deleted text until it runs", self.path, exc_info=True,
-                        )
-                        self.erase_vacuum_failed = True
-                    else:
-                        with self._write():
-                            self._conn.execute(
-                                "INSERT OR IGNORE INTO meta(key, value) VALUES (?, '1')", (_FREE_PAGES_ZEROED,)
-                            )
-            finally:
-                self._conn.execute(f"PRAGMA secure_delete = {prior}")
-                self.erase_checkpoint_blocked = not self.checkpoint()
-
-    def checkpoint(self) -> bool:
-        """Copy the write-ahead log into the file and truncate it; False when a reader blocked it."""
-        with self._lock:
-            row = self._conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
-        done = row is not None and int(row[0]) == 0
-        if not done:
-            _log.warning(
-                "the WAL checkpoint of %s was blocked by a reader; erased bytes may stay in its log "
-                "until the next one", self.path,
-            )
-        return done
-
-    def vacuum(self) -> None:
-        """Rewrite the whole file without its free pages (`recall forget --vacuum`), then checkpoint.
-
-        Needs about the file's size again in free disk while it runs.
-        """
-        with self._lock:
-            self._conn.execute("VACUUM")
-        self.checkpoint()
-
     def _check_batch(self, chunks: Sequence[Chunk], embeddings: Sequence[Sequence[float]]) -> None:
         import numpy as np
 
@@ -655,27 +460,6 @@ class LiteStore(LiteCalibrationMixin, LiteQueryMixin, LiteSourceCatalogMixin):
             if not np.isfinite(np.asarray(e, dtype=np.float32)).all():
                 raise LiteStoreError(f"chunk {c.id!r} has a NaN or infinite embedding value")
 
-    def _insert(self, chunks: Sequence[Chunk], embeddings: Sequence[Sequence[float]], now: str) -> None:
-        import numpy as np
-
-        self._conn.executemany(
-            """
-            INSERT INTO chunks (id, source, text, metadata, embedding, indexed_at, first_indexed_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT(id) DO UPDATE SET
-                source = excluded.source,
-                text = excluded.text,
-                metadata = excluded.metadata,
-                embedding = excluded.embedding,
-                indexed_at = excluded.indexed_at,
-                first_indexed_at = min(chunks.first_indexed_at, excluded.first_indexed_at)
-            """,
-            [
-                (c.id, c.source, c.text, json.dumps(c.metadata), np.asarray(e, dtype=np.float32).tobytes(), now, now)
-                for c, e in zip(chunks, embeddings, strict=True)
-            ],
-        )
-
     def _bump(self) -> None:
         """Move the corpus version, inside the caller's write transaction, so every cache reloads."""
         self._matrix = None
@@ -683,13 +467,6 @@ class LiteStore(LiteCalibrationMixin, LiteQueryMixin, LiteSourceCatalogMixin):
         # The graph quotes the corpus it was built from, so it goes in the same transaction: a
         # forgotten memo's names never outlive it, and a stored graph is always the current one.
         clear_graph(self._conn)
-
-    def upsert(self, chunks: list[Chunk], embeddings: list[list[float]]) -> int:
-        self._check_batch(chunks, embeddings)
-        with self._write():
-            self._insert(chunks, embeddings, _now())
-            self._bump()
-        return len(chunks)
 
     def replace_sources(self, sources: list[str], chunks: list[Chunk], embeddings: list[list[float]]) -> int:
         """Atomically replace every row of `sources` (and of the batch's project files) with `chunks`."""
@@ -728,68 +505,6 @@ class LiteStore(LiteCalibrationMixin, LiteQueryMixin, LiteSourceCatalogMixin):
             erase_replaced(self, gone)
         return len(chunks)
 
-    def delete_sources(self, sources: list[str], *, withdraw: bool = False, mark_forgotten: bool = False) -> int:
-        """Delete every row of `sources`; the delete and the version bump commit together or not at all.
-
-        Apart, a failed bump would leave the rows gone and every cache keyed on the version (the
-        matrix, the supersession map) still serving them, and a retry finds nothing left to delete,
-        so nothing would ever move the version.
-
-        A memo that declared `supersedes:` leaves a `SupersessionRecord` in the same transaction,
-        as `PgVectorStore.delete_sources` does: a forget keeps retired what it retired, `withdraw`
-        gives it back and splices its chain (also for a source a record stands in for).
-
-        The calibration evidence of any fit measured on one of `sources` is deleted too, in the same
-        transaction, since its stored test questions quote that source's text.
-
-        `mark_forgotten` is a person's forget or withdraw, never the indexer's prune: each source is
-        recorded as forgotten in the same transaction, so a refresh will not index its file again
-        (`forgotten_sources`; owner decision 2026-11-25).
-        """
-        if not sources:
-            return 0
-        wanted = json.dumps(sources)
-        with self._write():
-            if mark_forgotten:
-                self._conn.executemany(
-                    "INSERT INTO audit_events (event_id, event_type, actor, generation_id, source_uri, payload, created_at) "
-                    "VALUES (?, ?, 'recall_forget', NULL, ?, '{}', ?)",
-                    [(f"evt_{uuid.uuid4().hex}", FORGOTTEN_EVENT, source, _now()) for source in sources],
-                )
-            entries = self._conn.execute(
-                "SELECT source, metadata, first_indexed_at FROM chunks "
-                "WHERE source IN (SELECT value FROM json_each(?)) ORDER BY rowid",
-                (wanted,),
-            ).fetchall()
-            sqlite_record_removals(
-                self._conn,
-                _supersession_rows((json.loads(metadata), first, source) for source, metadata, first in entries),
-                scope=self._table,
-                sources=sources,
-                withdraw=withdraw,
-                created_at=_now(),
-            )
-            removed = self._conn.execute(
-                "DELETE FROM chunks WHERE source IN (SELECT value FROM json_each(?))", (wanted,)
-            ).rowcount
-            # A fit's test questions are built from its corpus's headings and terms, so the evidence
-            # of every fit measured on one of these sources goes with them. Its calibration then
-            # refuses to carry forward (fails closed) until the next refit.
-            evidence_removed = self._conn.execute(
-                "DELETE FROM calibration_evidence WHERE json_valid(sources) AND EXISTS ("
-                "SELECT 1 FROM json_each(calibration_evidence.sources) AS fitted "
-                "WHERE fitted.key IN (SELECT value FROM json_each(?)))",
-                (wanted,),
-            ).rowcount
-            self._bump()
-            if mark_forgotten or removed or evidence_removed:
-                self._conn.execute(
-                    "INSERT INTO meta(key, value) SELECT ?, value FROM meta WHERE key = 'corpus_version' "
-                    "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-                    (_LAST_SOURCE_DELETION,),
-                )
-        return int(removed)
-
     def delete_sources_across(
         self, tables: list[str], sources: list[str], *, withdraw: bool = False, mark_forgotten: bool = False
     ) -> int:
@@ -799,11 +514,6 @@ class LiteStore(LiteCalibrationMixin, LiteQueryMixin, LiteSourceCatalogMixin):
         if unknown:
             raise LiteStoreError(f"a lite store has one table ({self._table!r}); cannot erase sources in {unknown}")
         return self.delete_sources(sources, withdraw=withdraw, mark_forgotten=mark_forgotten)
-
-    def restore_forgotten(self, sources: Sequence[str]) -> None:
-        """Clear the forgotten mark of `sources`: a person indexed each file by name."""
-        for source in self.forgotten_sources(sources):
-            self.append_audit_event(RESTORED_EVENT, {}, source_uri=source, actor="recall_index")
 
     def analyze_if_stale(self, modified: int) -> bool:
         """SQLite needs no planner statistics refresh for these queries; nothing to do."""
@@ -932,139 +642,6 @@ class LiteStore(LiteCalibrationMixin, LiteQueryMixin, LiteSourceCatalogMixin):
         return {chunk for (payload,) in rows for chunk in json.loads(payload).get("chunk_ids", ())
                 if isinstance(chunk, str)}
 
-    def count(self) -> int:
-        return int(self._metadata_values("SELECT count(*) FROM chunks")[0][0])
-
-    def count_up_to(self, limit: int) -> int:
-        """Count at most `limit` chunks in the bound snapshot."""
-        return int(self._metadata_values("SELECT count(*) FROM (SELECT 1 FROM chunks LIMIT ?)", (limit,))[0][0])
-
-    def newest_indexed_at(self) -> datetime | None:
-        # From the cached rows, not SQL: `trusted_search` asks on every search, and `max(indexed_at)`
-        # has no index to use, so it read the whole table, embeddings included. Measured 2026-10-07
-        # on the 13,304 chunk memory corpus: 134 ms of a 200 ms strict search.
-        return _parse_time(self._load().newest)
-
-    def iter_chunks(self, batch_size: int = 1000) -> Iterator[Chunk]:
-        """Every chunk by id, fetched `batch_size` rows at a time, as `PgVectorStore.iter_chunks`
-        streams them: no embeddings are read and the search matrix is not built.
-
-        Inside a trust snapshot, use that pinned connection. Otherwise one SELECT
-        on an independent reader sees one snapshot without holding the store lock
-        between rows.
-        """
-        if not isinstance(batch_size, int) or batch_size < 1:
-            raise ValueError("batch_size must be a positive int")
-        yield from self._iter_chunk_rows("SELECT id, source, text, metadata FROM chunks ORDER BY id", (), batch_size)
-
-    def iter_scoped_chunks(
-        self, scope: Scope, *, sources: Sequence[str] | None = None,
-        basenames: Sequence[str] = (), include_text: bool = True,
-    ) -> Iterator[Chunk]:
-        """Stream eligible source rows without reading unrelated passage text."""
-        if scope.source is not None or scope.folder is not None or scope.facet is not None:
-            raise ValueError("scoped row reads accept only source policy predicates")
-        clauses: list[str] = []
-        params: list[str] = []
-        if sources is not None:
-            names = "source IN (SELECT value FROM json_each(?))"
-            params.append(json.dumps(list(sources)))
-            if basenames:
-                names += (
-                    " OR EXISTS (SELECT 1 FROM json_each(?) AS b "
-                    "WHERE substr(rtrim(replace(source, char(92), '/'), '/'), -length(b.value) - 1) = '/' || b.value)"
-                )
-                params.append(json.dumps(list(basenames)))
-            clauses.append(f"({names})")
-        if scope.security_policy_digest is not None:
-            clauses.append("json_extract(metadata, '$.security_policy_digest') = ?")
-            params.append(scope.security_policy_digest)
-        if scope.source_prefixes is not None:
-            file = (
-                "COALESCE(NULLIF(CASE WHEN json_type(metadata, '$.file') = 'text' "
-                "THEN json_extract(metadata, '$.file') END, ''), source)"
-            )
-            clauses.append(
-                "EXISTS (SELECT 1 FROM json_each(?) AS p WHERE "  # noqa: S608  # fixed file expression
-                f"{file} = p.value OR substr({file}, 1, length(p.value) + 1) = p.value || '/')"
-            )
-            params.append(json.dumps([prefix.replace(chr(92), "/").strip("/") for prefix in scope.source_prefixes]))
-        where = " WHERE " + " AND ".join(clauses) if clauses else ""
-        text_column = "text" if include_text else "''"
-        yield from self._iter_chunk_rows(
-            f"SELECT id, source, {text_column}, metadata FROM chunks{where} ORDER BY id",  # noqa: S608  # fixed clauses, bound data
-            params, 1000,
-        )
-
-    def _iter_chunk_rows(
-        self, statement: str, params: Sequence[str], batch_size: int,
-    ) -> Iterator[Chunk]:
-        with self._lock:
-            if self._conn.in_transaction:
-                cursor = self._conn.execute(statement, params)
-                try:
-                    while rows := cursor.fetchmany(batch_size):
-                        for cid, source, text, metadata in rows:
-                            yield Chunk(id=cid, source=source, text=text, metadata=json.loads(metadata))
-                finally:
-                    cursor.close()
-                return
-        reader = sqlite3.connect(self.path, timeout=_BUSY_TIMEOUT_S)
-        try:
-            cursor = reader.execute(statement, params)
-            while rows := cursor.fetchmany(batch_size):
-                for cid, source, text, metadata in rows:
-                    yield Chunk(id=cid, source=source, text=text, metadata=json.loads(metadata))
-        finally:
-            reader.close()
-
-    def record_chunks(self, code_files: Sequence[str] | None = None) -> list[Chunk]:
-        """Every chunk carrying an audit record or a code anchor (with `code_files`, only the code
-        anchors in those files), without passage text: the read behind
-        `recall.records.lookup_records`, the same rows its PostgreSQL query returns."""
-        from recall.records import record_rows_condition
-
-        condition, params = record_rows_condition("sqlite", code_files)
-        rows = self._metadata_values(
-            f"SELECT id, source, metadata FROM chunks WHERE {condition} ORDER BY id",  # noqa: S608  # a fixed condition, values bound
-            params,
-        )
-        return [Chunk(id=cid, source=source, text="", metadata=json.loads(metadata)) for cid, source, metadata in rows]
-
-    def chunks_for_source(self, source: str) -> list[Chunk]:
-        """One exact source's chunks in ingestion order, `(indexed_at, id)`, as Postgres orders them."""
-        if not isinstance(source, str) or not source:
-            raise ValueError("source must be a non-empty string")
-        rows = self._metadata_values(
-            "SELECT id, source, text, metadata FROM chunks WHERE source = ? ORDER BY indexed_at, id", (source,)
-        )
-        return [Chunk(id=cid, source=src, text=text, metadata=json.loads(metadata)) for cid, src, text, metadata in rows]
-
-    def texts_for_sources(self, sources: Sequence[str]) -> list[tuple[str, dict[str, Any]]]:
-        """`(text, metadata)` of every chunk of these exact sources, in one read: what a forget
-        digests to erase their vectors from the embedding cache."""
-        if not sources:
-            return []
-        rows = self._metadata_values(
-            "SELECT text, metadata FROM chunks WHERE source IN (SELECT value FROM json_each(?))",
-            (json.dumps(list(sources)),),
-        )
-        return [(str(text), json.loads(metadata)) for text, metadata in rows]
-
-    def chunk_ids_for_sources(self, sources: Sequence[str]) -> dict[str, list[str]]:
-        """`{source: [chunk id, ...]}` of these exact sources, ids only, in one read: what the
-        indexer's prune records (CCA PERF-001 of run 20261106T212835Z)."""
-        found: dict[str, list[str]] = {}
-        if not sources:
-            return found
-        rows = self._metadata_values(
-            "SELECT source, id FROM chunks WHERE source IN (SELECT value FROM json_each(?)) ORDER BY source, id",
-            (json.dumps(list(sources)),),
-        )
-        for source, chunk_id in rows:
-            found.setdefault(str(source), []).append(str(chunk_id))
-        return found
-
     def ensure_schema(self, script: str) -> None:
         """Run `IF NOT EXISTS` DDL for a table another `recall.lite` module owns (facts, receipts).
 
@@ -1074,26 +651,6 @@ class LiteStore(LiteCalibrationMixin, LiteQueryMixin, LiteSourceCatalogMixin):
         """
         with self._lock:
             self._conn.executescript(script)
-
-    def chunk_by_id(self, chunk_id: str) -> Chunk | None:
-        """One chunk by id without its embedding, as `PgVectorStore.chunk_by_id`; None when absent."""
-        if not isinstance(chunk_id, str) or not chunk_id:
-            raise ValueError("chunk_id must be a non-empty string")
-        rows = self._metadata_values("SELECT id, source, text, metadata FROM chunks WHERE id = ?", (chunk_id,))
-        if not rows:
-            return None
-        cid, source, text, metadata = rows[0]
-        return Chunk(id=cid, source=source, text=text, metadata=json.loads(metadata) or {})
-
-    def present_chunk_ids(self, chunk_ids: Sequence[str]) -> set[str]:
-        """Which of these chunk ids exist, ids only, in one read, as
-        `PgVectorStore.present_chunk_ids` (CCA PERF-002 of run 20261106T121445Z)."""
-        if not chunk_ids:
-            return set()
-        rows = self._metadata_values(
-            "SELECT id FROM chunks WHERE id IN (SELECT value FROM json_each(?))", (json.dumps(list(chunk_ids)),)
-        )
-        return {str(row[0]) for row in rows}
 
     # ------------------------------------------------------------------ idempotency receipts
 
@@ -1373,7 +930,7 @@ class LiteStore(LiteCalibrationMixin, LiteQueryMixin, LiteSourceCatalogMixin):
             self._supersession_cache = cached
         return cached[1].copy()
 
-    # ------------------------------------------------------------------ semantic graph and related reads
+    # ------------------------------------------------------------------ semantic graph
 
     def rebuild_semantic_graph(self) -> SemanticGraphProjection:
         """Build the semantic graph (`recall.lite.graph`) from the chunks and store it, unless the
@@ -1415,53 +972,3 @@ class LiteStore(LiteCalibrationMixin, LiteQueryMixin, LiteSourceCatalogMixin):
             marker = read_marker(self._conn)
             generation = str(marker["generation_id"]) if marker is not None else self.lite_generation_id()
             return readiness(marker, self._tenant, generation)
-
-    def related_chunks(
-        self, seed_chunk_id: str, relation: str, max_items: int
-    ) -> tuple[Chunk, list[Chunk]] | None:
-        """`PgVectorStore.related_chunks`: the seed and at most `max_items` source or ordinal
-        neighbours, read from the source's rows rather than by scanning the corpus.
-
-        None for the other relations, which the shared resolver answers (`recall.related`).
-        Ordered by the resolver's own key, distance from the seed's ordinal with an unnumbered row
-        at 0, then id. Integer distances stay exact in Python; only selected texts are loaded. For `ordinal` the
-        Postgres window, `recall.related.ORDINAL_WINDOW` either
-        side. `PgVectorStore` ranks both relations by the same key.
-        """
-        if relation not in {"source", "ordinal"}:
-            return None
-        if isinstance(max_items, bool) or not isinstance(max_items, int) or max_items < 1:
-            raise ValueError("max_items must be a positive int")
-        from heapq import nsmallest
-
-        from recall.related import ORDINAL_WINDOW, metadata_ordinal
-
-        with self.snapshot():
-            seed = self.chunk_by_id(seed_chunk_id)
-            if seed is None:
-                raise ValueError(f"seed chunk not found: {seed_chunk_id!r}")
-            seed_ord = metadata_ordinal(seed.metadata)
-            if relation == "ordinal" and seed_ord is None:
-                return seed, []
-            rows = self._conn.execute(
-                "SELECT id, metadata FROM chunks WHERE source = ? AND id <> ?", (seed.source, seed.id)
-            )
-
-            def ranked() -> Iterator[tuple[int, str]]:
-                for cid, metadata in rows:
-                    ordinal = metadata_ordinal(json.loads(metadata))
-                    distance = abs((ordinal or 0) - (seed_ord or 0))
-                    if relation == "ordinal" and (ordinal is None or distance > ORDINAL_WINDOW):
-                        continue
-                    yield distance, cid
-
-            selected = [cid for _, cid in nsmallest(max_items, ranked())]
-            loaded = self._metadata_values(
-                "SELECT id, source, text, metadata FROM chunks WHERE id IN (SELECT value FROM json_each(?))",
-                (json.dumps(selected),),
-            )
-            chunks = {
-                cid: Chunk(id=cid, source=src, text=text, metadata=json.loads(metadata))
-                for cid, src, text, metadata in loaded
-            }
-            return seed, [chunks[cid] for cid in selected]
