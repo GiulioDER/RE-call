@@ -1979,6 +1979,134 @@ tests = [
 recorded = "2026-12-04"
 
 [[proof]]
+id = "dependency-projection-back-edge-not-guarded"
+label = "the walk follows a back edge as if it were a new prerequisite"
+target = "recall/dependency_invalidation.py"
+symbol = "_walk"
+find = "        if prerequisite in path:\n"
+replace = "        if False:\n"
+tests = [
+    "tests/test_dependency_projection_steps.py::test_the_projection_is_pinned[inference_cycle]",
+]
+recorded = "2026-12-08"
+
+[[proof]]
+id = "dependency-projection-cycle-diagnostics-reordered"
+label = "cycle diagnostics are found before the declarations that precede them"
+target = "recall/dependency_invalidation.py"
+symbol = "_find_cycles"
+find = "        diagnostics.append(\n            DependencyDiagnostic(\"dependency_cycle\""
+replace = "        diagnostics.insert(\n            0, DependencyDiagnostic(\"dependency_cycle\""
+tests = [
+    "tests/test_dependency_projection_steps.py::test_the_projection_is_pinned[cycle]",
+    "tests/test_dependency_projection_steps.py::test_the_projection_is_pinned[inference_cycle]",
+    "tests/test_dependency_projection_steps.py::test_the_projection_is_pinned[mixed_cycle]",
+    "tests/test_dependency_projection_steps.py::test_the_projection_is_pinned[self_reference]",
+]
+recorded = "2026-12-08"
+
+[[proof]]
+id = "dependency-projection-depth-limit-one-early"
+label = "the walk refuses a chain one hop before the depth limit"
+target = "recall/dependency_invalidation.py"
+symbol = "_walk"
+find = "if depth > MAX_INVALIDATION_DEPTH:"
+replace = "if depth >= MAX_INVALIDATION_DEPTH:"
+tests = [
+    "tests/test_dependency_projection_steps.py::test_a_chain_past_the_depth_limit_is_refused_as_a_cycle",
+]
+recorded = "2026-12-08"
+
+[[proof]]
+id = "dependency-projection-inconsistent-authority-served"
+label = "a node whose chunks declare different authority tiers is served"
+target = "recall/dependency_invalidation.py"
+symbol = "_read_metadata"
+find = "        hard_failures[source] = \"ambiguous\"\n"
+replace = ""
+tests = [
+    "tests/test_dependency_projection_steps.py::test_the_projection_is_pinned[inconsistent_and_duplicate]",
+]
+recorded = "2026-12-08"
+
+[[proof]]
+id = "dependency-projection-inference-cycle-refused"
+label = "a cycle made only of inferences refuses its dependents"
+target = "recall/dependency_invalidation.py"
+symbol = "_walk"
+find = "            if all(authorities.get(member, \"unknown\") == \"model_inference\" for member in cycle):\n                continue\n"
+replace = ""
+tests = [
+    "tests/test_dependency_projection_steps.py::test_the_projection_is_pinned[inference_cycle]",
+]
+recorded = "2026-12-08"
+
+[[proof]]
+id = "dependency-projection-inference-malformed-references-refused"
+label = "an inference with malformed references is refused rather than diagnosed"
+target = "recall/dependency_invalidation.py"
+symbol = "_read_metadata"
+find = "            if authority not in {\"model_inference\"}:\n                hard_failures[source] = \"invalid\"\n"
+replace = "            hard_failures[source] = \"invalid\"\n"
+tests = [
+    "tests/test_dependency_projection_steps.py::test_the_projection_is_pinned[malformed]",
+]
+recorded = "2026-12-08"
+
+[[proof]]
+id = "dependency-projection-inference-state-exemption-inverted"
+label = "temporal state invalidates inferences and spares every other tier"
+target = "recall/dependency_invalidation.py"
+symbol = "_root_reason"
+find = "if state in INVALIDATING_STATES and authority != \"model_inference\":"
+replace = "if state in INVALIDATING_STATES and authority == \"model_inference\":"
+tests = [
+    "tests/test_dependency_projection_steps.py::test_the_projection_is_pinned[chain]",
+    "tests/test_dependency_projection_steps.py::test_the_projection_is_pinned[diamond]",
+    "tests/test_dependency_projection_steps.py::test_the_projection_is_pinned[roots]",
+    "tests/test_dependency_projection_steps.py::test_the_projection_is_pinned[states]",
+]
+recorded = "2026-12-08"
+
+[[proof]]
+id = "dependency-projection-own-root-not-preferred"
+label = "a reference skips the dependent's own root's copy"
+target = "recall/dependency_invalidation.py"
+symbol = "_resolve"
+find = "    if len(own) == 1:\n        return own[0], \"\"\n"
+replace = ""
+tests = [
+    "tests/test_dependency_projection_steps.py::test_the_projection_is_pinned[roots]",
+]
+recorded = "2026-12-08"
+
+[[proof]]
+id = "dependency-projection-propagation-one-hop-short"
+label = "a dependent reads its prerequisites' own state and never theirs"
+target = "recall/dependency_invalidation.py"
+symbol = "_walk"
+find = "reason = _walk(walk, prerequisite, path + (prerequisite,), depth + 1)"
+replace = "reason = _root_reason(walk, prerequisite)"
+tests = [
+    "tests/test_dependency_projection_steps.py::test_the_projection_is_pinned[chain]",
+    "tests/test_dependency_projection_steps.py::test_the_projection_is_pinned[diamond]",
+    "tests/test_dependency_projection_steps.py::test_the_projection_is_pinned[unresolved]",
+]
+recorded = "2026-12-08"
+
+[[proof]]
+id = "dependency-projection-self-dependency-kept-as-edge"
+label = "a self reference becomes an edge as well as a failure"
+target = "recall/dependency_invalidation.py"
+symbol = "_link"
+find = "            declared.hard_failures[source] = \"cycle\"\n            continue\n"
+replace = "            declared.hard_failures[source] = \"cycle\"\n"
+tests = [
+    "tests/test_dependency_projection_steps.py::test_the_projection_is_pinned[self_reference]",
+]
+recorded = "2026-12-08"
+
+[[proof]]
 id = "desktop-refusal-reclaims-nothing"
 label = "a refused desktop upload no longer releases the superseded builds"
 target = "recall_mcp/desktop_ingest.py"
