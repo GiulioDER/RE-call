@@ -92,6 +92,7 @@ declare -A REACHED_THROUGH=(
   [recall.store_supersession]=recall.store
   [recall.lite.store_calibration]=recall.lite.store
   [recall.index_discovery]=recall.index
+  [recall.index_fingerprint]=recall.index
   [recall.setup_files]=recall.setup
   [recall_mcp.response_shaping]=recall_mcp.retrieval
   [recall_mcp.trusted_retrieval]=recall_mcp.retrieval
