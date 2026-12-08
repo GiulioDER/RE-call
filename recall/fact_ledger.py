@@ -24,6 +24,10 @@ from uuid import uuid4
 import psycopg
 from psycopg.types.json import Jsonb
 
+from recall.fact_projection import (
+    plan_retractions as plan_retractions,
+    plan_withdrawals as plan_withdrawals,
+)
 from recall.provenance_controller import (
     CONTROLLER_POLICY_VERSION,
     CONTROLLER_SCHEMA_VERSION,
@@ -37,20 +41,16 @@ from recall.provenance_controller import (
     FactSupersession,
     ServedSources,
     absent_fact_ids,
-    applications as counted_applications,
     fact_supersession,
     ordered_after,
     project_candidates,
     project_current,
     repeats_assertion,
     unresolved_conflicts,
-    retracted_keys,
-    retraction_key,
     replays_request,
     RETRACTION_REQUEST_PREFIX,
     SUPERSESSION_REQUEST_SUFFIX,
     WITHDRAWAL_REQUEST_PREFIX,
-    withdrawn_event_ids,
     canonical_json,
     evidence_card_from_payload,
     fact_conflict_key,
@@ -380,88 +380,8 @@ GC_RETRACTION_WRITER = "recall_generation_gc"
 RETRACTION_CODES = frozenset({DecisionCode.SOURCE_FORGOTTEN, DecisionCode.SOURCE_REMOVED})
 
 
-def plan_retractions(
-    events: Sequence[FactEvent],
-    *,
-    touched: Callable[[EvidenceCard], bool],
-    gone: Callable[[EvidenceCard], bool],
-) -> tuple[FactEvent, ...]:
-    """The live assertions a forget retracts: every one of each fact it leaves without evidence.
-
-    A fact is retracted when at least one of its cards names a source this forget erased
-    (`touched`) and every card on every live assertion of it, the APPLIED one and any DUPLICATE
-    re-application alike, names a source that is gone. One surviving card keeps the fact, so a
-    fact two memos support survives forgetting one of them. A value its successors hide over its
-    whole window is left as it is: forgetting never makes a fact current again. One hidden only
-    part of the time (a successor that starts next month) is still in force and is retracted.
-    """
-    index = fact_supersession(events)
-    hidden = {
-        event.event_id
-        for event in counted_applications(events).values()
-        if event.fact is not None and not index.in_force(event)
-    }
-    retracted = retracted_keys(events)
-    live: dict[str, list[FactEvent]] = {}
-    for event in events:
-        if (
-            event.event_type == "asserted"
-            and event.fact is not None  # a redacted assertion was retracted or erased already
-            and event.fact_id is not None
-            and event.event_id not in hidden
-            and retraction_key(event) not in retracted
-        ):
-            live.setdefault(event.fact_id, []).append(event)
-    planned: list[FactEvent] = []
-    for assertions in live.values():
-        cards = [card for event in assertions for card in event.evidence_cards]
-        if cards and any(touched(card) for card in cards) and all(gone(card) for card in cards):
-            planned.extend(assertions)
-    return tuple(planned)
-
-
 #: The writer `recall_withdraw` records on the withdrawals it appends.
 WITHDRAWAL_WRITER = "recall_withdraw"
-
-
-def plan_withdrawals(
-    events: Sequence[FactEvent],
-    *,
-    touched: Callable[[EvidenceCard], bool],
-    gone: Callable[[EvidenceCard], bool],
-) -> tuple[FactEvent, ...]:
-    """The assertions a withdrawal of memos takes back (owner decision, 2026-10-22).
-
-    An application is withdrawn when one of its cards names a memo this withdrawal names or
-    erases (`touched`) and every one of its cards is gone, and no live application of the same
-    fact still has a card that is not: a fact another memo still states stays, and so does the
-    supersession it made. Unlike `plan_retractions`, an application its successors hide, or one an
-    earlier forget retracted, is withdrawn too, since withdrawing is what undoes the supersession
-    it made (`fact_supersession`): withdrawing the middle of a chain, or a memo forgotten earlier,
-    must reach it. An application of another memo that was forgotten, not withdrawn, keeps its
-    supersession. One already withdrawn is never planned again.
-    """
-    withdrawn = withdrawn_event_ids(events)
-    retracted = retracted_keys(events)
-    by_fact: dict[str, list[FactEvent]] = {}
-    for event in events:
-        if event.event_type == "asserted" and event.fact_id is not None and event.event_id not in withdrawn:
-            by_fact.setdefault(event.fact_id, []).append(event)
-    planned: list[FactEvent] = []
-    for applications in by_fact.values():
-        if any(
-            retraction_key(event) not in retracted and not all(gone(card) for card in event.evidence_cards)
-            for event in applications
-        ):
-            continue
-        planned.extend(
-            event
-            for event in applications
-            if event.evidence_cards
-            and any(touched(card) for card in event.evidence_cards)
-            and all(gone(card) for card in event.evidence_cards)
-        )
-    return tuple(planned)
 
 
 def withdrawal_ids(tenant_id: str, assertion: FactEvent) -> tuple[str, str]:
