@@ -251,7 +251,7 @@ scripts = ["recall-enterprise"]
 cli = ["generation"]
 modules = [
     "recall/generations.py", "recall/generation_build.py", "recall/generation_lifecycle.py",
-    "recall/generation_retention.py",
+    "recall/generation_retention.py", "recall/generation_source_build.py", "recall/generation_validation.py",
     "recall/generation_store.py", "recall/generation_queries.py",
     "recall/generation_types.py", "recall/control_plane.py", "recall/lineage.py", "recall/migration.py",
     "recall/promotion.py", "recall/generation_promotion.py", "recall/build_progress.py", "recall/runtime_route.py",
