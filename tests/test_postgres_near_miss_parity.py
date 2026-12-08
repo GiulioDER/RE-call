@@ -273,7 +273,7 @@ def test_p9_text_confirmation_is_capped_per_query(parity_tenant, monkeypatch) ->
     embedder = _CarryEmbedder()
     bodies = {**BODIES, "compound.md": b"see README.md and call api.VoyageAI.com"}
     generation = _ready(manager, embedder, bodies, "v1")
-    monkeypatch.setattr("recall.generation_store._CONFIRM_LIMIT", 1)
+    monkeypatch.setattr("recall.generation_queries._CONFIRM_LIMIT", 1)
     store = GenerationStore(TEST_DSN, embedder.dim, tenant=tenant)
     try:
         with store.pin_generation(generation):

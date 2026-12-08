@@ -181,7 +181,7 @@ verify = "docs/verify/indexing.md"
 cli = ["index"]
 mcp = ["recall_index", "recall_ingest", "recall_job_status"]
 modules = [
-    "recall/index.py", "recall/chunking.py", "recall/index_budget.py", "recall/index_lock.py", "recall/document.py",
+    "recall/index.py", "recall/chunking.py", "recall/index_discovery.py", "recall/index_budget.py", "recall/index_lock.py", "recall/document.py",
     "recall/frontmatter.py", "recall/extraction.py", "recall/context.py", "recall/chunk_records.py",
     "recall/uploads.py", "recall/cli_commands/index_search.py#def _cmd_index",
     "recall_mcp/indexing.py", "recall_mcp/server_ingest.py", "recall_mcp/desktop_ingest.py",
@@ -251,8 +251,8 @@ scripts = ["recall-enterprise"]
 cli = ["generation"]
 modules = [
     "recall/generations.py", "recall/generation_build.py", "recall/generation_lifecycle.py",
-    "recall/generation_retention.py",
-    "recall/generation_store.py",
+    "recall/generation_retention.py", "recall/generation_source_build.py", "recall/generation_validation.py",
+    "recall/generation_store.py", "recall/generation_queries.py",
     "recall/generation_types.py", "recall/control_plane.py", "recall/lineage.py", "recall/migration.py",
     "recall/promotion.py", "recall/generation_promotion.py", "recall/build_progress.py", "recall/runtime_route.py",
     "recall/enterprise_cli.py", "recall/source_conditioning.py",
