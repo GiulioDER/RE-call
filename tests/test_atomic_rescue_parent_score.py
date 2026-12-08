@@ -52,7 +52,7 @@ class _WeakStore(_ActiveStore):
 
 
 def _search(monkeypatch, tmp_path, store: _WeakStore, placement: str):
-    from recall import trust
+    from recall import trust_rescue
 
     class Artifact:
         def assert_lineage(self, **kwargs):
@@ -70,9 +70,9 @@ def _search(monkeypatch, tmp_path, store: _WeakStore, placement: str):
             raise AtomicRescueSelectionError("atomic rescue selected parent is unavailable")
         return [*ranked[:5], rescue, *ranked[5:]]
 
-    monkeypatch.setattr(trust, "load_atomic_rescue_artifact", lambda path: Artifact())
-    monkeypatch.setattr(trust, "insert_atomic_rescue_dense", dense_insert)
-    monkeypatch.setattr(trust, "insert_atomic_rescue_fused", fused_insert)
+    monkeypatch.setattr(trust_rescue, "load_atomic_rescue_artifact", lambda path: Artifact())
+    monkeypatch.setattr(trust_rescue, "insert_atomic_rescue_dense", dense_insert)
+    monkeypatch.setattr(trust_rescue, "insert_atomic_rescue_fused", fused_insert)
     return trusted_search(
         store,
         _Embedder(),
@@ -164,7 +164,7 @@ class _CountingStore(_WeakStore):
 
 
 def _search_rescuing(monkeypatch, tmp_path, store, parent: str):
-    from recall import trust
+    from recall import trust_rescue
 
     class Artifact:
         def assert_lineage(self, **kwargs):
@@ -177,8 +177,8 @@ def _search_rescuing(monkeypatch, tmp_path, store, parent: str):
         later = [hit for hit in ranked[5:] if hit.chunk.id != parent]
         return [*ranked[:5], rescue, *later]
 
-    monkeypatch.setattr(trust, "load_atomic_rescue_artifact", lambda path: Artifact())
-    monkeypatch.setattr(trust, "insert_atomic_rescue_fused", fused_insert)
+    monkeypatch.setattr(trust_rescue, "load_atomic_rescue_artifact", lambda path: Artifact())
+    monkeypatch.setattr(trust_rescue, "insert_atomic_rescue_fused", fused_insert)
     return trusted_search(
         store,
         _Embedder(),

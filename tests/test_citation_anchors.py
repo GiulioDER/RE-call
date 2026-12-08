@@ -667,6 +667,12 @@ def test_planting_a_stale_citation_in_a_real_document_is_detected(live: list) ->
     A displacement that stays INSIDE one function is deliberately not asserted at all. Measured
     the same day, a 40-line shift is caught in only 40% of cases, which falsified a pre-registered
     prediction of >=90%. See docs/preregistrations/2026-08-18-citation-anchor-verification.md.
+
+    The floor on citations mutated was lowered 2026-12-08 from > 40 to > 30, owner decision, for
+    the cause the OK floor above was lowered for: a module split that moves code above a line a
+    frozen pre-registration cites turns that citation FROZEN, and nobody may edit it back (42 on
+    master, 40 after the `recall/calibration_v2.py` bundle split). Re-measure: count `vc.OK` in
+    `collect(ROOT)`. Red proof: red_proofs.toml#citation-scan-freezes-ok-verdicts.
     """
     #: Floor on the detection rate, in percent. See the docstring: measured 70.9.
     floor = 55
@@ -696,7 +702,7 @@ def test_planting_a_stale_citation_in_a_real_document_is_detected(live: list) ->
         if vc.verify(shifted, _context_for(citation), ROOT).status == vc.OK:
             survived.append(f"{citation} moved to :{moved} still reads OK")
 
-    assert checked > 40, f"only {checked} citations were actually mutated"
+    assert checked > 30, f"only {checked} citations were actually mutated"
     detected = checked - len(survived)
     rate = 100 * detected / checked
     assert rate >= floor, (
