@@ -306,7 +306,7 @@ Turn files into chunks and vectors: reading documents, front matter, chunking, b
 
 - **Kind:** command-and-tool
 - **Entry points:** `recall index`, `recall_index`, `recall_ingest`, `recall_job_status`
-- **Files:** `recall/index.py`, `recall/chunking.py`, `recall/index_discovery.py`, `recall/index_fingerprint.py`, `recall/index_budget.py`, `recall/index_lock.py`, `recall/document.py`, `recall/frontmatter.py`, `recall/extraction.py`, `recall/context.py`, `recall/chunk_records.py`, `recall/uploads.py`, `recall/cli_commands/index_search.py#def _cmd_index`, `recall_mcp/indexing.py`, `recall_mcp/server_ingest.py`, `recall_mcp/desktop_ingest.py`, `scripts/attest_corpus.py`, `scripts/check_libreoffice_msg.py`, `scripts/bench_libreoffice_profile.py`
+- **Files:** `recall/index.py`, `recall/chunking.py`, `recall/index_discovery.py`, `recall/index_fingerprint.py`, `recall/index_budget.py`, `recall/index_lock.py`, `recall/document.py`, `recall/index_pruning.py`, `recall/frontmatter.py`, `recall/extraction.py`, `recall/context.py`, `recall/chunk_records.py`, `recall/uploads.py`, `recall/cli_commands/index_search.py#def _cmd_index`, `recall_mcp/indexing.py`, `recall_mcp/server_ingest.py`, `recall_mcp/desktop_ingest.py`, `scripts/attest_corpus.py`, `scripts/check_libreoffice_msg.py`, `scripts/bench_libreoffice_profile.py`
 - **Tests:** `tests/test_index*.py`, `tests/test_context*.py`, `tests/test_document*.py`, `tests/test_frontmatter*.py`, `tests/test_extraction.py`, `tests/test_legacy_document_extraction.py`, `tests/test_extracted_block_nul.py`, `tests/test_libreoffice_profile_pool.py`, `tests/test_prune_guard.py`, `tests/test_analyze_after_index.py`, `tests/test_attest_corpus.py`, `tests/test_corpus_rewrite_contract.py`, `tests/test_pr289_280_regressions.py`, `tests/test_pr29_20_regressions.py`, `tests/test_validity_empty_window.py`, `tests/test_validity_instants.py`, `tests/test_validity_frontmatter_2_0.py`, `tests/test_memo_value_writers.py`
 - **Docs:** `docs/HOW_IT_WORKS.md`
 - **Verify:** [`docs/verify/indexing.md`](../docs/verify/indexing.md)
@@ -396,7 +396,7 @@ Fit, publish and carry forward the per-embedder abstention threshold, watch drif
 
 - **Kind:** command-and-tool
 - **Entry points:** `recall calibration`, `recall_calibration_status`, `recall_calibration_run`, `recall_calibration_publish`
-- **Files:** `recall/calibration.py`, `recall/calibration_admin.py`, `recall/calibration_v2.py`, `recall/calibration_v2_artifact.py`, `recall/calibration_v2_bounds.py`, `recall/drift.py`, `recall/near_miss.py`, `recall/near_miss_certificate.py`, `recall/served_gap.py`, `recall/cli_commands/calibration_cmd.py`, `recall/cli_commands/query_review.py`, `recall_mcp/server_calibration.py`
+- **Files:** `recall/calibration.py`, `recall/calibration_admin.py`, `recall/calibration_v2.py`, `recall/calibration_v2_bundle.py`, `recall/calibration_v2_artifact.py`, `recall/calibration_v2_bounds.py`, `recall/drift.py`, `recall/near_miss.py`, `recall/near_miss_certificate.py`, `recall/served_gap.py`, `recall/cli_commands/calibration_cmd.py`, `recall/cli_commands/query_review.py`, `recall_mcp/server_calibration.py`
 - **Tests:** `tests/test_calibration*.py`, `tests/test_near*.py`, `tests/test_postgres_near_miss_parity.py`, `tests/test_served_gap.py`, `tests/test_uncalibrated_warning.py`, `tests/test_pr449_440_drift_order.py`
 - **Docs:** `docs/CALIBRATION.md`, `docs/FIRST_CALIBRATION.md`, `docs/UNCALIBRATED_FIRST_RUN_DESIGN.md`
 - **Verify:** [`docs/verify/calibration.md`](../docs/verify/calibration.md)
@@ -408,7 +408,7 @@ Fit, publish and carry forward the per-embedder abstention threshold, watch drif
 Small word-window views built per generation, so a fact buried in a long chunk can still pass the trust gate.
 
 - **Kind:** library
-- **Files:** `recall/atomic_rescue.py`, `recall/atomic_view_store.py`, `recall/atomizer.py`, `recall/generation_rescue.py`, `recall/rescue_build.py`, `recall_mcp/rescue_builder.py`, `scripts/build_atomic_micro_artifact.py`
+- **Files:** `recall/atomic_rescue.py`, `recall/atomic_view_store.py`, `recall/atomizer.py`, `recall/trust_rescue.py`, `recall/generation_rescue.py`, `recall/rescue_build.py`, `recall_mcp/rescue_builder.py`, `scripts/build_atomic_micro_artifact.py`
 - **Tests:** `tests/test_atomic*.py`, `tests/test_atomizer.py`, `tests/test_rescue*.py`, `tests/test_016_deferred_fixes.py`
 - **Docs:** `docs/DESKTOP_ATOMIC_RESCUE_DESIGN.md`
 - **Verify:** [`docs/verify/atomic-rescue.md`](../docs/verify/atomic-rescue.md)
@@ -421,7 +421,7 @@ The derived evidence graph, the opt-in compiled graph an LLM builds from a tenan
 
 - **Kind:** command-and-tool
 - **Entry points:** `recall graph`, `recall_related`
-- **Files:** `recall/semantic_graph/*`, `recall/compiled_graph/*`, `recall/graph_first.py`, `recall/query_entity_resolution.py`, `recall/related.py`, `recall/cli_commands/graph_cmd.py`, `recall_mcp/graph_expansion.py`, `recall_mcp/graph_first_api.py`, `recall_mcp/graph_projection.py`, `recall_mcp/semantic_graph_cache.py`, `recall_mcp/related_api.py`
+- **Files:** `recall/semantic_graph/*`, `recall/compiled_graph/*`, `recall/graph_first.py`, `recall/query_entity_resolution.py`, `recall/related.py`, `recall/cli_commands/graph_cmd.py`, `recall_mcp/graph_expansion.py`, `recall_mcp/graph_first_api.py`, `recall_mcp/graph_projection.py`, `recall_mcp/graph_ranking.py`, `recall_mcp/semantic_graph_cache.py`, `recall_mcp/related_api.py`
 - **Tests:** `tests/test_graph*.py`, `tests/test_related*.py`, `tests/test_compiled_graph*.py`, `tests/test_semantic_graph*.py`, `tests/test_pr499_490_regressions.py`
 - **Docs:** `docs/REASONING_GRAPH.md`, `docs/COMPILED_GRAPH.md`
 - **Verify:** [`docs/verify/graph.md`](../docs/verify/graph.md)
@@ -460,7 +460,7 @@ Structured facts with provenance: the append-only ledger, what is in force now, 
 
 - **Kind:** command-and-tool
 - **Entry points:** `recall provenance`, `recall_current_facts`, `recall_apply_fact`
-- **Files:** `recall/fact_current.py`, `recall/fact_events.py`, `recall/fact_ledger.py`, `recall/fact_projection.py`, `recall/stated_facts.py`, `recall/declared_keys.py`, `recall/provenance_controller.py`, `recall/provenance_cards.py`, `recall/provenance_card_hash.py`, `recall/provenance_json.py`, `recall/provenance_ledger.py`, `recall/cli_commands/provenance_cmd.py`, `recall_mcp/provenance.py`, `recall_mcp/evidence_cards.py`, `recall_mcp/server_facts.py`, `scripts/fact_identity_normalisation_check.py`
+- **Files:** `recall/fact_current.py`, `recall/fact_events.py`, `recall/fact_ledger.py`, `recall/fact_projection.py`, `recall/stated_facts.py`, `recall/declared_keys.py`, `recall/provenance_controller.py`, `recall/provenance_listing.py`, `recall/provenance_cards.py`, `recall/provenance_card_hash.py`, `recall/provenance_json.py`, `recall/provenance_ledger.py`, `recall/cli_commands/provenance_cmd.py`, `recall_mcp/provenance.py`, `recall_mcp/evidence_cards.py`, `recall_mcp/server_facts.py`, `scripts/fact_identity_normalisation_check.py`
 - **Tests:** `tests/test_fact*.py`, `tests/test_provenance*.py`, `tests/test_stated*.py`, `tests/test_declared_keys*.py`, `tests/test_apply_fact*.py`, `tests/test_absent_memo_facts.py`, `tests/test_gc_retraction.py`, `tests/test_gc_audit_regressions.py`, `tests/test_pr530_provenance.py`, `tests/test_pr589_580_regressions.py`
 - **Docs:** `docs/PROVENANCE_CONTROLLER.md`, `docs/REFERENCE_TIME_DESIGN.md`
 - **Verify:** [`docs/verify/facts.md`](../docs/verify/facts.md)
@@ -627,7 +627,7 @@ The pgvector store, its mutations and idempotency receipts, the connection pool,
 
 - **Kind:** command
 - **Entry points:** `recall schema`, `recall idempotency`
-- **Files:** `recall/store.py`, `recall/store_mutation.py`, `recall/store_receipts.py`, `recall/store_sparse.py`, `recall/store_dense.py`, `recall/store_sql.py`, `recall/idempotency_receipts.py`, `recall/pool.py`, `recall/db_constants.py`, `recall/sql_identifiers.py`, `recall/types.py`, `recall/schema.py`, `recall/migrations/*`, `recall/cli_commands/schema_cmd.py`, `recall/cli_commands/idempotency_cmd.py`, `scripts/check_hnsw_recall.py`, `recall/sql/*`, `.squawk.toml`, `scripts/lint_migrations.sh`
+- **Files:** `recall/store.py`, `recall/store_mutation.py`, `recall/store_receipts.py`, `recall/store_sparse.py`, `recall/store_dense.py`, `recall/store_chunks.py`, `recall/store_sources.py`, `recall/store_sql.py`, `recall/idempotency_receipts.py`, `recall/pool.py`, `recall/db_constants.py`, `recall/sql_identifiers.py`, `recall/types.py`, `recall/schema.py`, `recall/migrations/*`, `recall/cli_commands/schema_cmd.py`, `recall/cli_commands/idempotency_cmd.py`, `scripts/check_hnsw_recall.py`, `recall/sql/*`, `.squawk.toml`, `scripts/lint_migrations.sh`
 - **Tests:** `tests/test_store*.py`, `tests/test_schema*.py`, `tests/test_idempotency*.py`, `tests/test_tenancy*.py`, `tests/test_shared_pool_tenant_isolation.py`, `tests/test_hnsw_filtered_recall.py`, `tests/test_check_hnsw_recall_*.py`, `tests/test_registry_schema_check.py`, `tests/test_tsv_recompute_doc.py`, `tests/test_cca_hunt_storage_core.py`, `tests/test_cca_storage_core_deferred.py`, `tests/test_owner_decisions_index_storage.py`, `tests/test_pr29_20_security.py`, `tests/test_pr29_20_services.py`, `tests/test_pr499_490_db.py`
 - **Docs:** `docs/MIGRATIONS.md`, `docs/COMPATIBILITY.md`
 - **Verify:** [`docs/verify/storage.md`](../docs/verify/storage.md)
