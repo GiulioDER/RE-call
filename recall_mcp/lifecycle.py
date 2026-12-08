@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from contextlib import AbstractContextManager, nullcontext
 from collections.abc import Callable
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 import hashlib
 import json
@@ -38,6 +39,8 @@ if TYPE_CHECKING:
     from recall.control_plane import ControlPlane
     from recall.current_state import CurrentStateProjection
     from recall.embeddings import Embedder
+    from recall.generation_store import GenerationStore
+    from recall.rescue_build import RescueStore
     from recall.store import PgVectorStore
 
 _log = get_logger("mcp.service")
@@ -590,6 +593,304 @@ def refuse_ambiguous_names(resolved: dict[str, list[str]], names: list[str]) -> 
             )
 
 
+@dataclass
+class _ErasureTargets:
+    """What one erasure acts on: the names asked for, split by whether they resolved, and the
+    sources they resolved to."""
+
+    requested: list[str]
+    found: list[str]
+    not_found: list[str]
+    to_delete: list[str]
+
+
+def _erasure_targets(
+    store: PgVectorStore,
+    sources: list[str],
+    shadow_store: PgVectorStore | None,
+    security_policy: SourceSecurityPolicy | None,
+    security_context: AccessContext | None,
+    *,
+    withdraw: bool,
+    verb: str,
+) -> _ErasureTargets:
+    """The sources an erasure deletes, once the request is valid, each of them is the caller's to
+    erase, and no name it found is ambiguous; raises otherwise, before anything is written."""
+    requested = _preflight_erasure(store, sources, security_policy, security_context, verb=verb)
+    resolved = resolve_erasure_sources(store, requested, shadow_store, withdraw=withdraw)
+    found = [source for source in requested if source in resolved]
+    not_found = [source for source in requested if source not in resolved]
+    to_delete = sorted({source for identifier in found for source in resolved[identifier]})
+    if security_policy is not None:
+        assert security_context is not None
+        authorize_erasure_sources(
+            store, shadow_store, to_delete, security_policy, security_context,
+            withdraw=withdraw, requested=requested
+        )
+    refuse_ambiguous_names(resolved, found)
+    return _ErasureTargets(requested, found, not_found, to_delete)
+
+
+def _prepared_fact_erasure(
+    store: PgVectorStore, shadow_store: PgVectorStore | None, targets: _ErasureTargets, withdraw: bool
+) -> FactErasure | None:
+    """`_forget_retractions` for `targets`, which raises, before any chunk is deleted, when it fails."""
+    try:
+        return _forget_retractions(store, shadow_store, targets.requested, targets.to_delete, withdraw)
+    except Exception:  # BROAD-CATCH: error-translation
+        _log.exception(
+            "fact retraction plan failed before chunk deletion for tenant %r",
+            getattr(store, "tenant", None),
+        )
+        # A deletion without its recovery aliases would make an absolute-source retry
+        # irrecoverable. A preparation failure therefore leaves the chunks in place.
+        raise
+
+
+@dataclass
+class _ErasedText:
+    """What the caches hold of the rows an erasure deletes: the digests the embedding cache keys
+    them by, and the texts the atomic rescue keys its views by."""
+
+    digests: set[str]
+    rescue_texts: list[str]
+
+
+def _read_erased_text(
+    store: PgVectorStore,
+    shadow_store: PgVectorStore | None,
+    to_delete: list[str],
+    rescue_store: RescueStore | None,
+) -> _ErasedText:
+    """Read, before the rows go, what the caches must erase once they have."""
+    # Both caches need the primary texts before deletion, even when a rescue root is only
+    # discovered afterwards. The embedding cache also needs contextual embedding metadata.
+    primary_texts = _erasure_texts(store, to_delete)
+    digests = text_digests(primary_texts)
+    digests.update(text_digests(_erasure_texts(shadow_store, to_delete)))
+    rescue_texts = [text for text, _ in primary_texts] if rescue_store is not None else []
+    return _ErasedText(digests, rescue_texts)
+
+
+@dataclass
+class _RescueRoots:
+    """The atomic rescue roots an erasure erases under, as its latest lookup found them; a root
+    stays unreached from the lookup that could not use it until a later one can."""
+
+    usable: list[Path] = field(default_factory=list)
+    unreached: dict[Path, tuple[str, bool]] = field(default_factory=dict)
+    unread: bool = False
+
+    def refresh(self, rescuer: RescueStore) -> None:
+        from recall_mcp.settings import runtime_environment
+
+        found = rescuer.atomic_rescue_roots(runtime_environment())
+        self.unread = found.unread
+        usable = set(found.usable)
+        unavailable = {Path(raw): (raw, False) for raw in found.unchecked}
+        unavailable.update({Path(raw): (raw, True) for raw in found.unreached})
+        self.usable = sorted((set(self.usable) - unavailable.keys()) | usable)
+        self.unreached.update(unavailable)
+        for root in usable:
+            self.unreached.pop(root, None)
+
+
+def _delete_chunks(
+    store: PgVectorStore,
+    shadow_store: PgVectorStore | None,
+    to_delete: list[str],
+    *,
+    withdraw: bool,
+    erased: _ErasedText,
+    roots: _RescueRoots,
+) -> int:
+    """Delete the rows of `to_delete`, as the store's kind deletes them: the chunks removed."""
+    from recall.generation_store import GenerationStore
+    from recall.lite import LiteStore
+
+    if to_delete and isinstance(store, GenerationStore) and shadow_store is None:
+        return _delete_generation_sources(store, to_delete, withdraw=withdraw, erased=erased, roots=roots)
+    if to_delete and shadow_store is not None:
+        return store.delete_sources_across(
+            [store.table, shadow_store.table], to_delete, withdraw=withdraw
+        )
+    if isinstance(store, LiteStore):
+        # A person's forget or withdraw, so the file stays out of the next refresh of its folder.
+        return store.delete_sources(to_delete, withdraw=withdraw, mark_forgotten=True) if to_delete else 0
+    return store.delete_sources(to_delete, withdraw=withdraw) if to_delete else 0
+
+
+def _delete_generation_sources(
+    store: GenerationStore,
+    to_delete: list[str],
+    *,
+    withdraw: bool,
+    erased: _ErasedText,
+    roots: _RescueRoots,
+) -> int:
+    """`_delete_chunks` for a generation store, which commits source by source and returns the
+    text it deleted: added to `erased`, or erased from the caches when a later source fails."""
+    erased_texts: list[tuple[str, dict[str, Any]]] = []
+    try:
+        chunks_removed = store.delete_sources(to_delete, withdraw=withdraw, erased_texts=erased_texts)
+    except BaseException:
+        # Sources commit independently. A later failure must not orphan the earlier
+        # committed rows' cache entries, which a retry can no longer discover.
+        if erased_texts:
+            try:
+                erase_cached_digests(text_digests(erased_texts))
+            except Exception:  # BROAD-CATCH: error-translation
+                _log.exception("embedding cache cleanup failed after partial deletion for tenant %r", store.tenant)
+            try:
+                roots.refresh(store)
+                store.erase_atomic_rescue(roots.usable, [text for text, _ in erased_texts], to_delete)
+            except Exception:  # BROAD-CATCH: error-translation
+                _log.exception("atomic rescue cleanup failed after partial deletion for tenant %r", store.tenant)
+            try:
+                _erase_compiled_graph(store, to_delete)
+            except Exception:  # BROAD-CATCH: error-translation
+                _log.exception("compiled graph cleanup failed after partial deletion for tenant %r", store.tenant)
+        raise
+    # A build can commit while deletion waits for its source lock. Purge those actual rows.
+    erased.digests.update(text_digests(erased_texts))
+    erased.rescue_texts.extend(text for text, _ in erased_texts)
+    return chunks_removed
+
+
+def _scrub_outbox(store: PgVectorStore, scrub_pending: Callable[[list[str]], int], names: list[str]) -> int:
+    """The pending replay records of `names` scrubbed from the migration outbox; -1 on a failure."""
+    try:
+        return scrub_pending(names)
+    except Exception:  # BROAD-CATCH: error-translation
+        _log.exception("outbox scrub failed after chunk deletion for tenant %r", store.tenant)
+        return -1
+
+
+def _erase_facts(store: PgVectorStore, erasure: FactErasure) -> tuple[int, int]:
+    """The facts retracted (or withdrawn), then the facts whose values were redacted; -1 for a
+    step that failed, and for the redaction when the retraction did."""
+    try:
+        facts_retracted = erasure.retract()
+    except Exception:  # BROAD-CATCH: error-translation
+        _log.exception(
+            "fact retraction failed after chunk deletion for tenant %r", store.tenant
+        )
+        facts_retracted = -1
+    if facts_retracted < 0:
+        # A value erased before its retraction is appended would leave the retraction nothing
+        # to pair with; the re-run does both.
+        return facts_retracted, -1
+    try:
+        return facts_retracted, erasure.redact()
+    except Exception:  # BROAD-CATCH: error-translation
+        _log.exception(
+            "fact value redaction failed after chunk deletion for tenant %r", store.tenant
+        )
+        return facts_retracted, -1
+
+
+def _remove_staged_uploads(store: PgVectorStore, to_delete: list[str]) -> int:
+    """The staged upload files of `to_delete` removed; -1 on a failure."""
+    try:
+        return delete_staged_sources(store.tenant, to_delete)
+    except Exception:  # BROAD-CATCH: error-translation
+        _log.exception(
+            "staged upload cleanup failed after chunk deletion for tenant %r", store.tenant
+        )
+        return -1
+
+
+def _erase_embedding_cache(store: PgVectorStore, digests: set[str]) -> tuple[int, int]:
+    """The embedding cache entries of `digests` erased (-1 on a failure), and the entries it
+    holds with no digest, which a forget cannot check."""
+    try:
+        # The vectors of the deleted text, which the content-addressed embedding cache would
+        # otherwise keep until eviction, under every embedder identity that embedded it.
+        return erase_cached_digests(digests)
+    except Exception:  # BROAD-CATCH: error-translation
+        _log.exception(
+            "embedding cache erasure failed after chunk deletion for tenant %r", store.tenant
+        )
+        return -1, 0
+
+
+def _erase_rescue(
+    store: PgVectorStore,
+    rescue_store: RescueStore,
+    roots: _RescueRoots,
+    texts: list[str],
+    to_delete: list[str],
+) -> tuple[int, int, list[str], str]:
+    """The atomic rescue view sets erased (-1 on a failure), the artifacts removed, the roots
+    that failed, and the sentence that names a failure's type, or ""."""
+    from recall.atomic_rescue import AtomicRescueArtifactError
+
+    try:
+        # A writer can record a new root between the first lookup and committed deletion.
+        roots.refresh(rescue_store)
+        views, artifacts, failed_roots = rescue_store.erase_atomic_rescue(roots.usable, texts, to_delete)
+    except Exception as exc:  # BROAD-CATCH: error-translation
+        _log.exception(
+            "atomic rescue erasure failed after chunk deletion for tenant %r", store.tenant
+        )
+        if isinstance(exc, AtomicRescueArtifactError):
+            # The message reaches MCP clients, so it names only the type, as a failed refresh
+            # does (#1379); the text is in the log line above.
+            return -1, 0, [], f"The rescue raised {type(exc).__name__}; its message is in this host's log."
+        return -1, 0, [], ""
+    return views, artifacts, failed_roots, ""
+
+
+def _erase_from_compiled_graph(store: PgVectorStore, names: list[str]) -> tuple[int, list[str]]:
+    """`_erase_compiled_graph` for `names`: the artifacts removed (-1 on a failure), and the roots
+    it could not erase under."""
+    try:
+        return _erase_compiled_graph(store, names)
+    except Exception as exc:  # BROAD-CATCH: error-translation  # the chunks are gone; the message names what is left
+        _log.exception("compiled graph erasure failed after chunk deletion for tenant %r", store.tenant)
+        return -1, list(getattr(exc, "unreached", []))
+
+
+def _erase_memo_requests(store: PgVectorStore, requested: list[str], to_delete: list[str]) -> int:
+    """The memo request journal entries erased for the assistant memos this store held; -1 on a
+    failure."""
+    from recall.lite.assistant_memos import forget_memo_requests
+
+    try:
+        # Only memos this store held: what it deleted now, and requested names it recorded
+        # deleting earlier (a re-run after a failure here finds no rows left).
+        journal_sources = sorted({*to_delete, *_recorded_memo_journals(store, requested)})
+        recorded_roots = getattr(store, "recorded_memo_journal_roots", None)
+        index_roots = recorded_roots(journal_sources) if callable(recorded_roots) else {}
+        return forget_memo_requests(journal_sources, index_roots=index_roots)
+    except Exception:  # BROAD-CATCH: error-translation
+        _log.exception(
+            "memo request journal erasure failed after chunk deletion for tenant %r", store.tenant
+        )
+        return -1
+
+
+@dataclass
+class _ErasureOutcome:
+    """What each step after the delete did, as its count, -1 for a step that failed."""
+
+    chunks_removed: int
+    outbox_events_scrubbed: int
+    facts_retracted: int
+    facts_redacted: int
+    staged_files_removed: int
+    cache_entries_erased: int
+    cache_entries_undigested: int
+    rescue_views_erased: int
+    rescue_artifacts_removed: int
+    failed_roots: list[str]
+    rescue_failure: str
+    compiled_graph_names: list[str]
+    compiled_graph_removed: int
+    compiled_graph_unreached: list[str]
+    memo_requests_erased: int
+
+
 def _forget_memory_unlocked(
     store: PgVectorStore,
     sources: list[str],
@@ -604,303 +905,221 @@ def _forget_memory_unlocked(
 ) -> ForgetResult:
     """`forget_memory` (or with `withdraw`, `withdraw_memory`) without the lite store's write
     lane; call one of those."""
-    verb, did = ("withdrawal", "Withdrew") if withdraw else ("deletion", "Forgot")
-    requested = _preflight_erasure(store, sources, security_policy, security_context, verb=verb)
-    resolved = resolve_erasure_sources(store, requested, shadow_store, withdraw=withdraw)
-    found = [source for source in requested if source in resolved]
-    not_found = [source for source in requested if source not in resolved]
-    to_delete = sorted({source for identifier in found for source in resolved[identifier]})
-    if security_policy is not None:
-        assert security_context is not None
-        authorize_erasure_sources(
-            store, shadow_store, to_delete, security_policy, security_context,
-            withdraw=withdraw, requested=requested
-        )
-    refuse_ambiguous_names(resolved, found)
-    facts_retracted = 0
-    facts_redacted = 0
-    erasure: FactErasure | None = None
-    try:
-        erasure = _forget_retractions(store, shadow_store, requested, to_delete, withdraw)
-    except Exception:  # BROAD-CATCH: error-translation
-        _log.exception(
-            "fact retraction plan failed before chunk deletion for tenant %r",
-            getattr(store, "tenant", None),
-        )
-        # A deletion without its recovery aliases would make an absolute-source retry
-        # irrecoverable. A preparation failure therefore leaves the chunks in place.
-        raise
-    from recall.generation_store import GenerationStore
-    from recall.lite import LiteStore
     from recall.rescue_build import RescueStore
-    from recall_mcp.settings import runtime_environment
 
+    verb, did = ("withdrawal", "Withdrew") if withdraw else ("deletion", "Forgot")
+    targets = _erasure_targets(
+        store, sources, shadow_store, security_policy, security_context, withdraw=withdraw, verb=verb
+    )
+    erasure = _prepared_fact_erasure(store, shadow_store, targets, withdraw)
     rescue_store = store if isinstance(store, RescueStore) else None
-    # Both caches need the primary texts before deletion, even when a rescue root is only
-    # discovered afterwards. The embedding cache also needs contextual embedding metadata.
-    primary_texts = _erasure_texts(store, to_delete)
-    cached_digests = text_digests(primary_texts)
-    cached_digests.update(text_digests(_erasure_texts(shadow_store, to_delete)))
-    rescue_texts = [text for text, _ in primary_texts] if rescue_store is not None else []
-    del primary_texts
-    rescue_roots: list[Path] = []
-    unreached_roots: dict[Path, tuple[str, bool]] = {}
-    roots_unread = False
-
-    def refresh_rescue_roots(rescuer: RescueStore) -> None:
-        nonlocal rescue_roots, roots_unread
-        found = rescuer.atomic_rescue_roots(runtime_environment())
-        roots_unread = found.unread
-        usable = set(found.usable)
-        unavailable = {Path(raw): (raw, False) for raw in found.unchecked}
-        unavailable.update({Path(raw): (raw, True) for raw in found.unreached})
-        rescue_roots = sorted((set(rescue_roots) - unavailable.keys()) | usable)
-        unreached_roots.update(unavailable)
-        for root in usable:
-            unreached_roots.pop(root, None)
-
-    if rescue_store is not None and to_delete:
-        refresh_rescue_roots(rescue_store)
+    erased = _read_erased_text(store, shadow_store, targets.to_delete, rescue_store)
+    roots = _RescueRoots()
+    if rescue_store is not None and targets.to_delete:
+        roots.refresh(rescue_store)
     if erase_memo_requests:
         # Before the rows go, for the same reason: the record is how a re-run, which finds no
         # rows, may still name these memos to the journal erasure below.
-        _record_memo_journals(store, to_delete, shadow_store)
-    if to_delete and isinstance(store, GenerationStore) and shadow_store is None:
-        erased_texts: list[tuple[str, dict[str, Any]]] = []
-        try:
-            chunks_removed = store.delete_sources(to_delete, withdraw=withdraw, erased_texts=erased_texts)
-        except BaseException:
-            # Sources commit independently. A later failure must not orphan the earlier
-            # committed rows' cache entries, which a retry can no longer discover.
-            if erased_texts:
-                try:
-                    erase_cached_digests(text_digests(erased_texts))
-                except Exception:  # BROAD-CATCH: error-translation
-                    _log.exception("embedding cache cleanup failed after partial deletion for tenant %r", store.tenant)
-                try:
-                    refresh_rescue_roots(store)
-                    store.erase_atomic_rescue(rescue_roots, [text for text, _ in erased_texts], to_delete)
-                except Exception:  # BROAD-CATCH: error-translation
-                    _log.exception("atomic rescue cleanup failed after partial deletion for tenant %r", store.tenant)
-                try:
-                    _erase_compiled_graph(store, to_delete)
-                except Exception:  # BROAD-CATCH: error-translation
-                    _log.exception("compiled graph cleanup failed after partial deletion for tenant %r", store.tenant)
-            raise
-        # A build can commit while deletion waits for its source lock. Purge those actual rows.
-        cached_digests.update(text_digests(erased_texts))
-        rescue_texts.extend(text for text, _ in erased_texts)
-    elif to_delete and shadow_store is not None:
-        chunks_removed = store.delete_sources_across(
-            [store.table, shadow_store.table], to_delete, withdraw=withdraw
-        )
-    elif isinstance(store, LiteStore):
-        # A person's forget or withdraw, so the file stays out of the next refresh of its folder.
-        chunks_removed = store.delete_sources(to_delete, withdraw=withdraw, mark_forgotten=True) if to_delete else 0
-    else:
-        chunks_removed = store.delete_sources(to_delete, withdraw=withdraw) if to_delete else 0
-    outbox_events_scrubbed = 0
-    if scrub_pending is not None:
-        try:
-            outbox_events_scrubbed = scrub_pending(sorted({*requested, *to_delete}))
-        except Exception:  # BROAD-CATCH: error-translation
-            _log.exception("outbox scrub failed after chunk deletion for tenant %r", store.tenant)
-            outbox_events_scrubbed = -1
-    if erasure is not None:
-        try:
-            facts_retracted = erasure.retract()
-        except Exception:  # BROAD-CATCH: error-translation
-            _log.exception(
-                "fact retraction failed after chunk deletion for tenant %r", store.tenant
-            )
-            facts_retracted = -1
-        if facts_retracted < 0:
-            # A value erased before its retraction is appended would leave the retraction nothing
-            # to pair with; the re-run does both.
-            facts_redacted = -1
-        else:
-            try:
-                facts_redacted = erasure.redact()
-            except Exception:  # BROAD-CATCH: error-translation
-                _log.exception(
-                    "fact value redaction failed after chunk deletion for tenant %r", store.tenant
-                )
-                facts_redacted = -1
-    staged_files_removed = 0
-    try:
-        staged_files_removed = delete_staged_sources(store.tenant, to_delete)
-    except Exception:  # BROAD-CATCH: error-translation
-        _log.exception(
-            "staged upload cleanup failed after chunk deletion for tenant %r", store.tenant
-        )
-        staged_files_removed = -1
-    cache_entries_erased = cache_entries_undigested = 0
-    try:
-        # The vectors of the deleted text, which the content-addressed embedding cache would
-        # otherwise keep until eviction, under every embedder identity that embedded it.
-        cache_entries_erased, cache_entries_undigested = erase_cached_digests(cached_digests)
-    except Exception:  # BROAD-CATCH: error-translation
-        _log.exception(
-            "embedding cache erasure failed after chunk deletion for tenant %r", store.tenant
-        )
-        cache_entries_erased = -1
-    rescue_views_erased = rescue_artifacts_removed = 0
-    failed_roots: list[str] = []
-    rescue_failure = ""
+        _record_memo_journals(store, targets.to_delete, shadow_store)
+    chunks_removed = _delete_chunks(
+        store, shadow_store, targets.to_delete, withdraw=withdraw, erased=erased, roots=roots
+    )
+    names = sorted({*targets.requested, *targets.to_delete})
+    outbox_events_scrubbed = _scrub_outbox(store, scrub_pending, names) if scrub_pending is not None else 0
+    facts_retracted, facts_redacted = _erase_facts(store, erasure) if erasure is not None else (0, 0)
+    staged_files_removed = _remove_staged_uploads(store, targets.to_delete)
+    cache_entries_erased, cache_entries_undigested = _erase_embedding_cache(store, erased.digests)
+    rescue_views_erased, rescue_artifacts_removed, failed_roots, rescue_failure = 0, 0, list[str](), ""
     if rescue_store is not None and chunks_removed:
-        from recall.atomic_rescue import AtomicRescueArtifactError
-
-        try:
-            # A writer can record a new root between the first lookup and committed deletion.
-            refresh_rescue_roots(rescue_store)
-            rescue_views_erased, rescue_artifacts_removed, failed_roots = rescue_store.erase_atomic_rescue(
-                rescue_roots, rescue_texts, to_delete,
-            )
-        except Exception as exc:  # BROAD-CATCH: error-translation
-            _log.exception(
-                "atomic rescue erasure failed after chunk deletion for tenant %r", store.tenant
-            )
-            rescue_views_erased = -1
-            if isinstance(exc, AtomicRescueArtifactError):
-                # The message reaches MCP clients, so it names only the type, as a failed refresh
-                # does (#1379); the text is in the log line above.
-                rescue_failure = f"The rescue raised {type(exc).__name__}; its message is in this host's log."
+        rescue_views_erased, rescue_artifacts_removed, failed_roots, rescue_failure = _erase_rescue(
+            store, rescue_store, roots, erased.rescue_texts, targets.to_delete
+        )
     # Whether or not rows went now: a re-run after a failed erasure finds none, and the requested
     # names are how it still reaches what the compiled graph kept of them.
-    compiled_graph_names = sorted({*requested, *to_delete})
-    compiled_graph_removed, compiled_graph_unreached = 0, list[str]()
-    try:
-        compiled_graph_removed, compiled_graph_unreached = _erase_compiled_graph(store, compiled_graph_names)
-    except Exception as exc:  # BROAD-CATCH: error-translation  # the chunks are gone; the message names what is left
-        _log.exception("compiled graph erasure failed after chunk deletion for tenant %r", store.tenant)
-        compiled_graph_removed = -1
-        compiled_graph_unreached = list(getattr(exc, "unreached", []))
-    memo_requests_erased = 0
-    if erase_memo_requests:
-        from recall.lite.assistant_memos import forget_memo_requests
+    compiled_graph_removed, compiled_graph_unreached = _erase_from_compiled_graph(store, names)
+    memo_requests_erased = (
+        _erase_memo_requests(store, targets.requested, targets.to_delete) if erase_memo_requests else 0
+    )
+    outcome = _ErasureOutcome(
+        chunks_removed=chunks_removed,
+        outbox_events_scrubbed=outbox_events_scrubbed,
+        facts_retracted=facts_retracted,
+        facts_redacted=facts_redacted,
+        staged_files_removed=staged_files_removed,
+        cache_entries_erased=cache_entries_erased,
+        cache_entries_undigested=cache_entries_undigested,
+        rescue_views_erased=rescue_views_erased,
+        rescue_artifacts_removed=rescue_artifacts_removed,
+        failed_roots=failed_roots,
+        rescue_failure=rescue_failure,
+        compiled_graph_names=names,
+        compiled_graph_removed=compiled_graph_removed,
+        compiled_graph_unreached=compiled_graph_unreached,
+        memo_requests_erased=memo_requests_erased,
+    )
+    return ForgetResult(
+        chunks_removed=chunks_removed,
+        sources_removed=targets.found,
+        sources_not_found=targets.not_found,
+        message=_erasure_message(
+            store, targets, outcome, roots, did=did, withdraw=withdraw, name_rescue_roots=name_rescue_roots
+        ),
+        outbox_events_scrubbed=outbox_events_scrubbed,
+        staged_files_removed=staged_files_removed,
+        facts_retracted=facts_retracted,
+        facts_redacted=facts_redacted,
+    )
 
-        try:
-            # Only memos this store held: what it deleted now, and requested names it recorded
-            # deleting earlier (a re-run after a failure here finds no rows left).
-            journal_sources = sorted({*to_delete, *_recorded_memo_journals(store, requested)})
-            recorded_roots = getattr(store, "recorded_memo_journal_roots", None)
-            index_roots = recorded_roots(journal_sources) if callable(recorded_roots) else {}
-            memo_requests_erased = forget_memo_requests(journal_sources, index_roots=index_roots)
-        except Exception:  # BROAD-CATCH: error-translation
-            _log.exception(
-                "memo request journal erasure failed after chunk deletion for tenant %r", store.tenant
-            )
-            memo_requests_erased = -1
-    source_count = len(to_delete)
-    if found and not_found:
-        message = (
-            f"{did} {chunks_removed} chunk(s) from {source_count} source(s); "
-            f"{len(not_found)} source(s) not found: {', '.join(not_found)}."
+
+def _erasure_message(
+    store: PgVectorStore,
+    targets: _ErasureTargets,
+    outcome: _ErasureOutcome,
+    roots: _RescueRoots,
+    *,
+    did: str,
+    withdraw: bool,
+    name_rescue_roots: bool,
+) -> str:
+    """The erasure's message: what it removed, then a note or a warning for each later step.
+    Without `name_rescue_roots`, host paths go to the server log and the message counts them."""
+    return (
+        _erasure_summary(targets, outcome, did)
+        + _cleanup_notes(outcome, withdraw)
+        + _compiled_graph_notes(store, outcome, name_rescue_roots)
+        + _rescue_notes(store, outcome, roots, name_rescue_roots)
+        + _memo_request_note(outcome)
+    )
+
+
+def _erasure_summary(targets: _ErasureTargets, outcome: _ErasureOutcome, did: str) -> str:
+    source_count = len(targets.to_delete)
+    if targets.found and targets.not_found:
+        return (
+            f"{did} {outcome.chunks_removed} chunk(s) from {source_count} source(s); "
+            f"{len(targets.not_found)} source(s) not found: {', '.join(targets.not_found)}."
         )
-    elif found:
-        message = f"{did} {chunks_removed} chunk(s) from {source_count} source(s)."
-    else:
-        message = f"No matching source(s) found — nothing deleted: {', '.join(not_found)}."
-    if outbox_events_scrubbed < 0:
+    if targets.found:
+        return f"{did} {outcome.chunks_removed} chunk(s) from {source_count} source(s)."
+    return f"No matching source(s) found — nothing deleted: {', '.join(targets.not_found)}."
+
+
+def _cleanup_notes(outcome: _ErasureOutcome, withdraw: bool) -> str:
+    """The notes for the outbox, the fact ledger, the staged uploads and the embedding cache."""
+    message = ""
+    if outcome.outbox_events_scrubbed < 0:
         message += (
             " WARNING: the chunk deletion succeeded but scrubbing the migration outbox failed; "
             "re-run this forget before the next replay or the text may be restored."
         )
-    elif outbox_events_scrubbed:
-        message += f" Scrubbed {outbox_events_scrubbed} pending replay record(s)."
-    if facts_retracted < 0 and withdraw:
+    elif outcome.outbox_events_scrubbed:
+        message += f" Scrubbed {outcome.outbox_events_scrubbed} pending replay record(s)."
+    if outcome.facts_retracted < 0 and withdraw:
         message += (
             " WARNING: withdrawing the facts these sources supported failed; re-run this "
             "withdraw with the same source names, or recall_current_facts keeps their state."
         )
-    elif facts_retracted < 0:
+    elif outcome.facts_retracted < 0:
         message += (
             " WARNING: retracting the facts these sources supported failed; re-run this forget "
             "with the same source names, or recall_current_facts keeps listing them."
         )
-    elif facts_retracted and withdraw:
-        message += f" Withdrew {facts_retracted} fact(s) that had no other evidence."
-    elif facts_retracted:
-        message += f" Retracted {facts_retracted} fact(s) that had no other evidence."
-    if facts_redacted < 0:
+    elif outcome.facts_retracted and withdraw:
+        message += f" Withdrew {outcome.facts_retracted} fact(s) that had no other evidence."
+    elif outcome.facts_retracted:
+        message += f" Retracted {outcome.facts_retracted} fact(s) that had no other evidence."
+    if outcome.facts_redacted < 0:
         message += (
             " WARNING: erasing the fact values these sources supplied failed, so they stay in the "
             f"fact ledger; re-run this {'withdraw' if withdraw else 'forget'} with the same "
             "source names to erase them."
         )
-    elif facts_redacted:
-        message += f" Erased the values of {facts_redacted} fact(s) from the fact ledger."
-    if staged_files_removed < 0:
+    elif outcome.facts_redacted:
+        message += f" Erased the values of {outcome.facts_redacted} fact(s) from the fact ledger."
+    if outcome.staged_files_removed < 0:
         message += (
             " WARNING: the chunk deletion succeeded but staged upload cleanup failed; "
             "remove the surviving staged files before the next index or the text may be restored."
         )
-    elif staged_files_removed:
-        message += f" Removed {staged_files_removed} staged upload file(s)."
-    if cache_entries_erased < 0:
+    elif outcome.staged_files_removed:
+        message += f" Removed {outcome.staged_files_removed} staged upload file(s)."
+    if outcome.cache_entries_erased < 0:
         message += (
             " WARNING: the chunk deletion succeeded but erasing their vectors from the embedding "
             "cache failed, so it still holds them, and a re-run finds no rows to erase them by; "
             "delete the cache file (RECALL_EMBED_CACHE, or the platform default), which costs "
             "only a re-embed."
         )
-    elif cache_entries_erased:
-        message += f" Erased {cache_entries_erased} cached embedding(s) of the deleted text."
-    if cache_entries_undigested:
+    elif outcome.cache_entries_erased:
+        message += f" Erased {outcome.cache_entries_erased} cached embedding(s) of the deleted text."
+    if outcome.cache_entries_undigested:
         message += (
-            f" WARNING: the embedding cache holds {cache_entries_undigested} embedding(s) that "
+            f" WARNING: the embedding cache holds {outcome.cache_entries_undigested} embedding(s) that "
             "record no digest of their text (written by 0.15.0 or earlier), which a forget cannot "
             "find, so the deleted text's vectors may be among them; delete the cache file "
             "(RECALL_EMBED_CACHE, or the platform default) once to clear them, which costs only "
             "a re-embed."
         )
-    if compiled_graph_removed < 0:
+    return message
+
+
+def _compiled_graph_notes(store: PgVectorStore, outcome: _ErasureOutcome, name_rescue_roots: bool) -> str:
+    message = ""
+    if outcome.compiled_graph_removed < 0:
         from recall.compiled_graph.service import ROOT_ENV as COMPILED_GRAPH_ROOT_ENV
 
         if name_rescue_roots:
-            names = ", ".join(compiled_graph_names)
+            names = ", ".join(outcome.compiled_graph_names)
         else:
             # The resolved names are host paths, which stay in the server log (CCA SEC-002, #1379).
             _log.warning(
-                "compiled graph erasure to re-run for tenant %r: %s", store.tenant, compiled_graph_names
+                "compiled graph erasure to re-run for tenant %r: %s", store.tenant, outcome.compiled_graph_names
             )
-            names = f"the {len(compiled_graph_names)} source name(s) the server log names"
+            names = f"the {len(outcome.compiled_graph_names)} source name(s) the server log names"
         message += (
             " WARNING: the chunk deletion succeeded but erasing them from the compiled graph failed, "
             f"so records quoting them may remain under {COMPILED_GRAPH_ROOT_ENV}; re-run this forget "
             f"naming {names}."
         )
-    elif compiled_graph_removed:
-        message += f" Removed {compiled_graph_removed} compiled graph artifact(s) quoting the deleted text."
-    if compiled_graph_unreached:
+    elif outcome.compiled_graph_removed:
+        message += f" Removed {outcome.compiled_graph_removed} compiled graph artifact(s) quoting the deleted text."
+    if outcome.compiled_graph_unreached:
         if name_rescue_roots:
-            where = ", ".join(compiled_graph_unreached)
+            where = ", ".join(outcome.compiled_graph_unreached)
         else:
             # Host paths stay on the host, as for the rescue roots below (CCA SEC-002, #1379).
             _log.warning(
-                "compiled graph roots left unerased for tenant %r: %s", store.tenant, compiled_graph_unreached
+                "compiled graph roots left unerased for tenant %r: %s", store.tenant, outcome.compiled_graph_unreached
             )
-            where = f"{len(compiled_graph_unreached)} root(s) the server log names"
+            where = f"{len(outcome.compiled_graph_unreached)} root(s) the server log names"
         message += (
             " WARNING: compiled graph roots that are not usable or not reachable from this host "
             f"(configured or recorded by a build) were not erased, so records quoting the deleted "
             f"text may remain there: {where}."
         )
-    if rescue_views_erased < 0:
+    return message
+
+
+def _rescue_notes(
+    store: PgVectorStore, outcome: _ErasureOutcome, roots: _RescueRoots, name_rescue_roots: bool
+) -> str:
+    message = ""
+    failed_roots = outcome.failed_roots
+    if outcome.rescue_views_erased < 0:
         message += (
             " WARNING: the chunk deletion succeeded but erasing them from the atomic rescue failed, "
             "so cleanup under RECALL_ATOMIC_RESCUE_ARTIFACT_ROOT remains incomplete. "
             "Confirm artifact ownership before removing shared folders."
         )
-        if rescue_failure:
-            message += f" {rescue_failure}"
-    elif rescue_views_erased or rescue_artifacts_removed:
+        if outcome.rescue_failure:
+            message += f" {outcome.rescue_failure}"
+    elif outcome.rescue_views_erased or outcome.rescue_artifacts_removed:
         message += (
-            f" Erased {rescue_views_erased} atomic rescue view set(s) and removed "
-            f"{rescue_artifacts_removed} rescue artifact(s) built with the deleted text."
+            f" Erased {outcome.rescue_views_erased} atomic rescue view set(s) and removed "
+            f"{outcome.rescue_artifacts_removed} rescue artifact(s) built with the deleted text."
         )
-    unreachable_names = sorted(name for name, recorded in unreached_roots.values() if recorded)
-    unchecked_names = sorted(name for name, recorded in unreached_roots.values() if not recorded)
+    unreachable_names = sorted(name for name, recorded in roots.unreached.values() if recorded)
+    unchecked_names = sorted(name for name, recorded in roots.unreached.values() if not recorded)
     if (failed_roots or unreachable_names or unchecked_names) and not name_rescue_roots:
         # Host paths stay on the host: an authenticated caller is told how many, and the server
         # log names them (CCA SEC-002, as #1379 does for a failed refresh).
@@ -916,13 +1135,13 @@ def _forget_memory_unlocked(
             "hold the deleted vectors, and a re-run finds no rows to erase them by. Wait for "
             "active rescue builds to finish and confirm artifact ownership before removing affected files."
         )
-    if chunks_removed and roots_unread:
+    if outcome.chunks_removed and roots.unread:
         message += (
             " WARNING: the record of where this tenant's atomic rescue was built could not be read, "
             "so it may still hold the deleted text's vectors in micro-views.sqlite and the generation "
             "folders under its root; delete them there, which costs only a rebuild."
         )
-    if chunks_removed:
+    if outcome.chunks_removed:
         for root_names, recorded in ((unreachable_names, True), (unchecked_names, False)):
             if not root_names:
                 continue
@@ -935,21 +1154,16 @@ def _forget_memory_unlocked(
                 "Erasure could not check for deleted vectors there, so they may remain. "
                 "Verify the root and artifact ownership before removing any affected files."
             )
-    if memo_requests_erased < 0:
-        message += (
+    return message
+
+
+def _memo_request_note(outcome: _ErasureOutcome) -> str:
+    if outcome.memo_requests_erased < 0:
+        return (
             " WARNING: the chunk deletion succeeded but erasing the memo request journal failed, "
             "so it still holds hashes of the memo; re-run this forget with the same source names."
         )
-    return ForgetResult(
-        chunks_removed=chunks_removed,
-        sources_removed=found,
-        sources_not_found=not_found,
-        message=message,
-        outbox_events_scrubbed=outbox_events_scrubbed,
-        staged_files_removed=staged_files_removed,
-        facts_retracted=facts_retracted,
-        facts_redacted=facts_redacted,
-    )
+    return ""
 
 
 def memory_stats(store: PgVectorStore, max_age: timedelta = timedelta(days=2)) -> MemoryStatsResult:
