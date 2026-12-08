@@ -18,7 +18,6 @@ from __future__ import annotations
 
 import functools
 import json
-import re
 import sqlite3
 import threading
 import uuid
@@ -31,12 +30,10 @@ from typing import TYPE_CHECKING, Any
 
 from recall.calibration_v2 import CalibrationResolution
 from recall.chunk_records import (
-    FORGET_SOURCE_ALIASES,
     FORGET_SOURCE_CHUNKS,
     PRUNE_SOURCE_CHUNKS,
     ChunkRecord,
     latest_chunk_records,
-    sources_by_name,
 )
 from recall.db_constants import DEFAULT_TABLE
 from recall import eval_clock
@@ -54,26 +51,29 @@ from recall.lite.store_query import (
     LiteQueryMixin,
     _Matrix,
     _Row,
-    _json_text,
+    _json_text as _json_text,
     _matches as _matches,
     _normalize,
     _numeric_terms as _numeric_terms,
     _top_cosine,
 )
+from recall.lite.store_sources import (
+    FORGOTTEN_EVENT,
+    RESTORED_EVENT,
+    LiteSourceCatalogMixin,
+    source_review_hash as source_review_hash,
+)
 from recall.semantic_graph._model import GraphReadiness, SemanticGraphProjection
 from recall.observability import get_logger
-from recall.scope import FACET_METADATA_KEY, Scope, group_expression
+from recall.scope import Scope
 from recall.state_dir import make_parent
 from recall.supersession import (
     EdgeCandidates,
     SupersessionGraph,
-    SupersessionRecord,
     chunk_supersedes_targets,
     resolve_supersession_graph,
 )
 from recall.supersession_records import (
-    erasure_subjects,
-    records_matching,
     sqlite_record_removals,
     sqlite_records,
 )
@@ -85,10 +85,6 @@ if TYPE_CHECKING:
 #: A DSN naming a lite store: ``sqlite:///path/to/memory.db``.
 LITE_DSN_PREFIX = "sqlite:///"
 SCHEMA_VERSION = "1"
-#: Audit events that keep a memo a person forgot out of every walk of its folder until its file is
-#: indexed by name (`LiteStore.forgotten_sources`). Names only; the payload is empty.
-FORGOTTEN_EVENT = "memo_forgotten"
-RESTORED_EVENT = "memo_restored"
 
 
 def generation_id_for(fingerprint: str) -> str:
@@ -336,17 +332,7 @@ def _chunk_identity(chunks: Sequence[Chunk]) -> tuple[str | None, list[str]]:
     return projects.pop(), list(names)
 
 
-def source_review_hash(connection: sqlite3.Connection, source: str) -> str | None:
-    """The current hash only when this source was indexed without a source policy."""
-    row = connection.execute(
-        "SELECT json_extract(metadata, '$.content_hash') FROM chunks "
-        "WHERE source = ? AND json_extract(metadata, '$.security_policy_digest') IS NULL LIMIT 1",
-        (source,),
-    ).fetchone()
-    return str(row[0]) if row is not None and row[0] is not None else None
-
-
-class LiteStore(LiteCalibrationMixin, LiteQueryMixin):
+class LiteStore(LiteCalibrationMixin, LiteQueryMixin, LiteSourceCatalogMixin):
     """One tenant's chunks in one SQLite file. See the module docstring."""
 
     def __init__(self, path: str | Path, *, dim: int, tenant: str = "default", table: str = "chunks") -> None:
@@ -814,18 +800,6 @@ class LiteStore(LiteCalibrationMixin, LiteQueryMixin):
             raise LiteStoreError(f"a lite store has one table ({self._table!r}); cannot erase sources in {unknown}")
         return self.delete_sources(sources, withdraw=withdraw, mark_forgotten=mark_forgotten)
 
-    def forgotten_sources(self, sources: Sequence[str]) -> set[str]:
-        """Those of `sources` a person forgot or withdrew and nobody has indexed by name since."""
-        if not sources:
-            return set()
-        rows = self._metadata_values(
-            "SELECT source_uri, event_type FROM audit_events WHERE event_type IN (?, ?) "
-            "AND source_uri IN (SELECT value FROM json_each(?)) ORDER BY created_at, rowid",
-            (FORGOTTEN_EVENT, RESTORED_EVENT, json.dumps(list(sources))),
-        )
-        latest = {str(source): str(kind) for source, kind in rows}
-        return {source for source, kind in latest.items() if kind == FORGOTTEN_EVENT}
-
     def restore_forgotten(self, sources: Sequence[str]) -> None:
         """Clear the forgotten mark of `sources`: a person indexed each file by name."""
         for source in self.forgotten_sources(sources):
@@ -838,187 +812,9 @@ class LiteStore(LiteCalibrationMixin, LiteQueryMixin):
     def sparse_covered_sources(self, profile_id: str) -> set[str]:
         raise LiteUnsupported(_NO_LEARNED_SPARSE)
 
-    # ------------------------------------------------------------------ reads used by indexing
-
     def _metadata_values(self, sql: str, params: Sequence[Any] = ()) -> list[tuple[Any, ...]]:
         with self._lock:
             return self._conn.execute(sql, params).fetchall()
-
-    def source_content_hashes(self) -> dict[str, str]:
-        rows = self._metadata_values(
-            "SELECT DISTINCT source, coalesce(json_extract(metadata, '$.index_fingerprint'), "
-            "json_extract(metadata, '$.content_hash'), '') FROM chunks"
-        )
-        return {source: str(digest) for source, digest in rows}
-
-    def source_raw_hashes(self) -> dict[str, str]:
-        rows = self._metadata_values(
-            "SELECT DISTINCT source, coalesce(json_extract(metadata, '$.content_hash'), '') FROM chunks"
-        )
-        return {source: str(digest) for source, digest in rows}
-
-    def indexed_via_for(self, sources: Sequence[str]) -> dict[str, str]:
-        """`PgVectorStore.indexed_via_for` on the lite file."""
-        rows = self._metadata_values(
-            "SELECT DISTINCT source, json_extract(metadata, '$.indexed_via') FROM chunks "
-            "WHERE source IN (SELECT value FROM json_each(?)) AND json_extract(metadata, '$.indexed_via') IS NOT NULL",
-            (json.dumps(list(sources)),),
-        )
-        return {source: str(via) for source, via in rows}
-
-    def source_raw_hash(self, source: str) -> str | None:
-        """`source_raw_hashes()[source]` for one source, by the `source` index; None when absent."""
-        rows = self._metadata_values(
-            "SELECT coalesce(json_extract(metadata, '$.content_hash'), '') FROM chunks WHERE source = ? LIMIT 1",
-            (source,),
-        )
-        return next((str(row[0]) for row in rows), None)
-
-    def source_review_hash(self, source: str) -> str | None:
-        with self._lock:
-            return source_review_hash(self._conn, source)
-
-    def project_file_hashes(self, project: str) -> dict[str, str]:
-        rows = self._metadata_values(
-            "SELECT DISTINCT json_extract(metadata, '$.file'), coalesce(json_extract(metadata, '$.index_fingerprint'), "
-            "json_extract(metadata, '$.content_hash'), '') FROM chunks "
-            "WHERE json_extract(metadata, '$.project') = ? AND json_extract(metadata, '$.file') IS NOT NULL",
-            (project,),
-        )
-        return {name: str(digest) for name, digest in rows}
-
-    def sources_present(self, sources: Sequence[str]) -> set[str]:
-        """Which of `sources` the store holds, by the `source` index: no metadata or vectors read."""
-        if not sources:
-            return set()
-        rows = self._metadata_values(
-            "SELECT DISTINCT source FROM chunks WHERE source IN (SELECT value FROM json_each(?))",
-            (json.dumps(list(sources)),),
-        )
-        return {str(row[0]) for row in rows}
-
-    def _scope_rows(self, dimension: str) -> Iterator[tuple[str | None, dict[str, Any], str]]:
-        """Each row's value on `dimension`, as `recall.scope.GROUP_SQL` computes it, with its metadata
-        and source.
-
-        Reads `source` and `metadata` only, never the embeddings: `_load()` would build the whole
-        vector matrix and hash every text, in a one-shot CLI process, only to count metadata.
-        """
-        group_expression(dimension, "chunks")  # refuses an unknown dimension with PostgreSQL's message
-        key = "file" if dimension == "folder" else FACET_METADATA_KEY
-        for source, raw in self._metadata_values("SELECT source, metadata FROM chunks"):
-            metadata = json.loads(raw)
-            text = _json_text(metadata, key)
-            if text is None:
-                yield None, metadata, source
-            elif dimension == "folder":
-                yield (re.sub(r"/[^/]*\Z", "", text, count=1) if "/" in text else ""), metadata, source
-            else:
-                # Python's full Unicode `lower`, as `Scope.normalized_facet` and `_matches` use, so
-                # a listed facet is one a lite search matches. PostgreSQL's `lower` follows the
-                # database's LC_CTYPE, so a non-ASCII facet can list differently there.
-                yield text.lower(), metadata, source
-
-    def scope_summary(self, dimension: str = "folder") -> tuple[list[tuple[str, int, int]], int]:
-        """`scope_inventory` and `scope_undeclared_count` from one pass over the metadata."""
-        chunks: dict[str, int] = {}
-        documents: dict[str, set[str]] = {}
-        undeclared = 0
-        for value, metadata, source in self._scope_rows(dimension):
-            if value is None:
-                undeclared += 1
-                continue
-            chunks[value] = chunks.get(value, 0) + 1
-            file = _json_text(metadata, "file")  # COALESCE(metadata->>'file', source)
-            documents.setdefault(value, set()).add(file if file is not None else source)
-        inventory = sorted(
-            ((value, count, len(documents[value])) for value, count in chunks.items()),
-            key=lambda item: (-item[1], item[0]),
-        )
-        return inventory, undeclared
-
-    def scope_inventory(self, dimension: str = "folder") -> list[tuple[str, int, int]]:
-        """`[(value, chunk_count, document_count)]`, largest first, as `PgVectorStore.scope_inventory`.
-
-        Ties are ordered by Python's string order, which is PostgreSQL's under the C collation
-        only; under a linguistic collation (`en_US.UTF-8`, ICU) values with punctuation or mixed
-        case can tie in another order.
-        """
-        return self.scope_summary(dimension)[0]
-
-    def scope_undeclared_count(self, dimension: str = "folder") -> int:
-        """How many chunks have no value on `dimension`, as `PgVectorStore.scope_undeclared_count`."""
-        return self.scope_summary(dimension)[1]
-
-    def sources_for_identifiers(self, identifiers: list[str]) -> dict[str, list[str]]:
-        """`{identifier: [source, ...]}` for identifiers matching a row's `file` or its `source`.
-
-        The rule `PgVectorStore.sources_for_identifiers` states: a search hit shows the
-        root-relative file, deletion keys on the absolute source, so either names the row.
-        Identifiers that match nothing are absent.
-        """
-        requested = set(identifiers)
-        resolved: dict[str, list[str]] = {}
-        if not requested:
-            return resolved
-        # One bound JSON list avoids SQLite's variable limit without constructing SQL.
-        # Source resolution reads metadata only; deleting immediately invalidates a search matrix.
-        rows = self._metadata_values(
-            "WITH requested AS (SELECT value FROM json_each(?)) "
-            "SELECT source, json_extract(metadata, '$.file'), json_type(metadata, '$.file') FROM chunks "
-            "WHERE source IN (SELECT value FROM requested) "
-            "OR (json_type(metadata, '$.file') = 'text' "
-            "AND json_extract(metadata, '$.file') IN (SELECT value FROM requested)) "
-            "GROUP BY source, json_extract(metadata, '$.file'), json_type(metadata, '$.file') ORDER BY MIN(rowid)",
-            (json.dumps(list(dict.fromkeys(identifiers))),),
-        )
-        for source, file, file_type in rows:
-            for ident in {file if file_type == "text" else None, source} & requested:
-                assert ident is not None
-                bucket = resolved.setdefault(ident, [])
-                if source not in bucket:
-                    bucket.append(source)
-        return resolved
-
-    def recorded_sources_for_identifiers(self, identifiers: list[str]) -> dict[str, list[str]]:
-        """`PgVectorStore.recorded_sources_for_identifiers`: the memos a `SupersessionRecord`
-        stands for, by `file` or `source`."""
-        if not identifiers:
-            return {}
-        with self._lock:
-            records = sqlite_records(self._conn, self._table)
-        return records_matching(records, identifiers)
-
-    def erasure_subjects(self, sources: list[str], *, recorded: bool = False) -> dict[str, set[str]]:
-        """`PgVectorStore.erasure_subjects`: every name a source security policy decides `sources`
-        by, from their rows and, with `recorded`, from the records standing for them."""
-        if not sources:
-            return {}
-        rows = [(source, file) for source, file, _digest in self._erasure_subject_rows(sources)]
-        records: list[SupersessionRecord] = []
-        if recorded:
-            with self._lock:
-                records = sqlite_records(self._conn, self._table, sources)
-        return erasure_subjects(rows, records)
-
-    def _erasure_subject_rows(self, sources: list[str]) -> list[tuple[str, str | None, str | None]]:
-        return [
-            (source, _json_text(metadata, "file"), _json_text(metadata, "security_policy_digest"))
-            for source, raw in self._metadata_values(
-                "SELECT DISTINCT source, metadata FROM chunks "
-                "WHERE source IN (SELECT value FROM json_each(?))",
-                (json.dumps(list(dict.fromkeys(sources))),),
-            )
-            for metadata in (json.loads(raw),)
-        ]
-
-    def served_sources_for_identifiers(self, identifiers: list[str]) -> dict[str, list[str]]:
-        """`sources_for_identifiers`: every row of this file is served, as `PgVectorStore`'s."""
-        return self.sources_for_identifiers(list(identifiers))
-
-    def served_identifiers(self, identifiers: list[str]) -> set[str]:
-        """The identifiers this file serves now: every row is served, as `PgVectorStore`'s."""
-        return set(self.sources_for_identifiers(list(identifiers)))
 
     def append_audit_event(
         self,
@@ -1095,30 +891,6 @@ class LiteStore(LiteCalibrationMixin, LiteQueryMixin):
                 if isinstance(root, str):
                     roots.setdefault(str(source), set()).add(root)
         return {source: sorted(values) for source, values in roots.items()}
-
-    def forgotten_source_aliases(self, sources: Sequence[str]) -> set[str]:
-        """Recover card names recorded before these exact sources were forgotten."""
-        if not sources:
-            return set()
-        rows = self._metadata_values(
-            "SELECT payload FROM audit_events WHERE event_type = ? "
-            "AND source_uri IN (SELECT value FROM json_each(?))", (FORGET_SOURCE_ALIASES, json.dumps(list(sources))),
-        )
-        return {name for (payload,) in rows for name in json.loads(payload).get("aliases", ())
-                if isinstance(name, str)}
-
-    def sources_forgotten_as(self, names: Sequence[str]) -> dict[str, set[str]]:
-        """`{name: {source, ...}}`: the sources a forget recorded under each of these card names
-        (`forget_source_aliases`), so a name still stands for a memo forgotten under it."""
-        if not names:
-            return {}
-        rows = self._metadata_values(
-            "SELECT alias.value, audit_events.source_uri "
-            "FROM audit_events, json_each(audit_events.payload, '$.aliases') AS alias "
-            "WHERE audit_events.event_type = ? "
-            "AND alias.value IN (SELECT value FROM json_each(?))", (FORGET_SOURCE_ALIASES, json.dumps(list(names))),
-        )
-        return sources_by_name(rows)
 
     def latest_chunk_records(self, chunk_ids: Sequence[str]) -> dict[str, ChunkRecord]:
         """`{chunk_id: ChunkRecord}` of the latest `prune_source_chunks` or
