@@ -998,7 +998,7 @@ def test_subject_shortlist_keeps_best_source_scores_and_breaks_ties_without_a_fu
     """red_proofs.toml#supersession-shortlist-fully-sorts-candidates"""
     import numpy as np
 
-    from recall.lite import store as lite_store
+    from recall.lite import store_query
 
     sources = ["query", "zeta", "alpha", "alpha", "overall", "excluded"]
     vectors = np.array([[1.0, 0.0], [0.8, 0.6], [0.2, 0.98], [0.8, 0.6], [0.9, 0.44], [1.0, 0.0]])
@@ -1009,7 +1009,7 @@ def test_subject_shortlist_keeps_best_source_scores_and_breaks_ties_without_a_fu
         assert not isinstance(values, dict), "sorted every eligible source maximum"
         return sorted(values, **kwargs)
 
-    monkeypatch.setattr(lite_store, "sorted", reject_full_sort, raising=False)
+    monkeypatch.setattr(store_query, "sorted", reject_full_sort, raising=False)
     assert store.similar_sources("query", {"alpha", "zeta", "overall"}, 2) == ["overall", "alpha"]
 
 
