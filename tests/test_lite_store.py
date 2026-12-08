@@ -392,10 +392,11 @@ def test_a_table_other_than_chunks_is_refused(tmp_path: Path) -> None:
 def test_copied_helpers_match_the_postgres_store() -> None:
     from recall import store as pg
     from recall.lite import store as lite
+    from recall.lite import store_query as lite_query
 
-    assert lite._NUMERIC_TOKEN.pattern == pg._NUMERIC_TOKEN_RE.pattern
+    assert lite_query._NUMERIC_TOKEN.pattern == pg._NUMERIC_TOKEN_RE.pattern
     for text in ["5", "5,5% of 12 and 5", "v1.2 -3 +4.0 3.50", "", "no numbers"]:
-        assert lite._numeric_terms(text) == pg._numeric_query_terms(text), text
+        assert lite_query._numeric_terms(text) == pg._numeric_query_terms(text), text
     batches = [
         [],
         [_chunk("a", "t", project="p"), _chunk("b", "t", source="/m/b.md", project="p")],
@@ -545,7 +546,7 @@ def test_a_scoped_keyword_search_filters_like_a_scoped_dense_one(store: LiteStor
 
 def test_a_scoped_search_filters_once_per_corpus_version(store: LiteStore, monkeypatch: pytest.MonkeyPatch) -> None:
     """S31: the allowed rows of a scope are computed once per corpus version, and a write drops them."""
-    import recall.lite.store as store_mod
+    from recall.lite import store_query
 
     store.upsert(
         [_chunk(f"r{i}", f"memo {i}", source=f"/m/ops/r{i}.md", file=f"ops/r{i}.md") for i in range(5)]
@@ -553,13 +554,13 @@ def test_a_scoped_search_filters_once_per_corpus_version(store: LiteStore, monke
         [_vec(1, 0)] * 5 + [_vec(1, 0)],
     )
     scope = Scope(source_prefixes=("ops",), security_policy_digest=None)
-    real, calls = store_mod._matches, []
+    real, calls = store_query._matches, []
 
     def counting(scope_: Scope, row: Any) -> bool:
         calls.append(row.id)
         return real(scope_, row)
 
-    monkeypatch.setattr(store_mod, "_matches", counting)
+    monkeypatch.setattr(store_query, "_matches", counting)
     first = {h.chunk.id for h in store.query_dense(_vec(1, 0), k=10, scope=scope)}
     assert first == {f"r{i}" for i in range(5)}
     calls.clear()
@@ -573,20 +574,20 @@ def test_a_scoped_search_filters_once_per_corpus_version(store: LiteStore, monke
 
 def test_a_prefix_scope_builds_each_pattern_once(store: LiteStore, monkeypatch: pytest.MonkeyPatch) -> None:
     """S32: a prefix pattern is built per prefix, not per row and prefix."""
-    import recall.lite.store as store_mod
+    from recall.lite import store_query
 
     store.upsert(
         [_chunk(f"r{i}", f"memo {i}", source=f"/m/ops/r{i}.md", file=f"ops/r{i}.md") for i in range(20)],
         [_vec(1, 0)] * 20,
     )
     built: list[str] = []
-    real = store_mod._source_prefix_regex_pattern
+    real = store_query._source_prefix_regex_pattern
 
     def counting(prefix: str) -> str:
         built.append(prefix)
         return real(prefix)
 
-    monkeypatch.setattr(store_mod, "_source_prefix_regex_pattern", counting)
+    monkeypatch.setattr(store_query, "_source_prefix_regex_pattern", counting)
     # Prefixes no other test uses, so a process-wide cache of patterns cannot hide the count.
     prefixes = ("zz-s32-a", "zz-s32-b", "ops")
     assert len(store.query_dense(_vec(1, 0), k=30, scope=Scope(source_prefixes=prefixes))) == 20
