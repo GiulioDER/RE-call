@@ -178,7 +178,7 @@ class SharedPool:
         not, and putting it here again would silently reintroduce the coupling this module exists
         to remove.
         """
-        from recall.store import register_vector
+        from pgvector.psycopg import register_vector
 
         register_vector(conn)
         if self._statement_timeout_ms is not None:
