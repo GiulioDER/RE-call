@@ -89,6 +89,7 @@ from typing import Any
 import pytest
 
 import recall.index as index_module
+from recall import index_fingerprint
 from recall.document import parse_document
 from recall.embeddings import resolve_embedder
 from recall.frontmatter import RECORD_KEY
@@ -453,7 +454,7 @@ def test_legacy_index_rederives_a_record_memo_once(tmp_path: Path, monkeypatch: 
     indexer = Indexer(store, embedder, allow_prune=True, env={})
     with monkeypatch.context() as old:
         # The code before this change: no trigger, and nothing admitted.
-        old.setattr(index_module, "_declares_record", lambda raw: False)
+        old.setattr(index_fingerprint, "_declares_record", lambda raw: False)
         old.setattr(index_module, "admit_record", lambda meta, source: {
             k: v for k, v in meta.items() if k not in (RECORD_KEY, "name", "description")
         })
