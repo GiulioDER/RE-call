@@ -134,7 +134,13 @@ kind = "command"
 exemplar = true
 verify = "docs/verify/doctor.md"
 cli = ["doctor"]
-modules = ["recall/doctor.py", "recall/capabilities.py", "recall/cli_commands/doctor_cmd.py"]
+modules = [
+  "recall/doctor.py",
+  "recall/doctor_corpus.py",
+  "recall/doctor_result.py",
+  "recall/capabilities.py",
+  "recall/cli_commands/doctor_cmd.py",
+]
 tests = ["tests/test_doctor*.py", "tests/test_capabilities*.py"]
 docs = ["docs/INSTALLATION.md"]
 change = ["docs/INSTALLATION.md", "docs/verify/doctor.md"]
