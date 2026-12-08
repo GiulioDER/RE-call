@@ -1576,8 +1576,8 @@ recorded = "2026-11-29"
 [[proof]]
 id = "dashboard-accept-omits-older-version"
 label = "dashboard approval omits the older reviewed version"
-target = "recall/dashboard/server.py"
-symbol = "DashboardApp._decide"
+target = "recall/dashboard/review_pages.py"
+symbol = "ReviewPagesMixin._decide"
 find = "                plan = review.accept(\n                    self.root, item, reviewer=reviewer, note=note, now=now,\n                    shown_digest=digest, shown_stale_digest=stale_digest,\n                )"
 replace = "                plan = review.accept(\n                    self.root, item, reviewer=reviewer, note=note, now=now,\n                    shown_digest=digest, shown_stale_digest=None,\n                )"
 tests = ["tests/test_dashboard_server.py::test_dashboard_refuses_a_decision_after_either_memo_changes[old.md-accept]"]
@@ -1586,8 +1586,8 @@ recorded = "2026-12-04"
 [[proof]]
 id = "dashboard-allows-an-incomplete-review-form"
 label = "dashboard processes forms missing either reviewed version"
-target = "recall/dashboard/server.py"
-symbol = "DashboardApp._decide"
+target = "recall/dashboard/review_pages.py"
+symbol = "ReviewPagesMixin._decide"
 find = "        if not digest or not stale_digest:\n            return self._error(HTTPStatus.CONFLICT, \"Reload the review page to review both current memos.\")\n"
 replace = ""
 tests = ["tests/test_dashboard_server.py::test_dashboard_requires_both_review_digests[digest-accept]", "tests/test_dashboard_server.py::test_dashboard_requires_both_review_digests[digest-reject]", "tests/test_dashboard_server.py::test_dashboard_requires_both_review_digests[stale_digest-accept]", "tests/test_dashboard_server.py::test_dashboard_requires_both_review_digests[stale_digest-reject]"]
@@ -1606,8 +1606,8 @@ recorded = "2026-12-05"
 [[proof]]
 id = "dashboard-reject-omits-reviewed-versions"
 label = "dashboard rejection omits both reviewed versions"
-target = "recall/dashboard/server.py"
-symbol = "DashboardApp._decide"
+target = "recall/dashboard/review_pages.py"
+symbol = "ReviewPagesMixin._decide"
 find = "                review.reject(\n                    self.root, item, reviewer=reviewer, note=note, now=now,\n                    shown_digest=digest, shown_stale_digest=stale_digest,\n                )"
 replace = "                review.reject(\n                    self.root, item, reviewer=reviewer, note=note, now=now,\n                    shown_digest=None, shown_stale_digest=None,\n                )"
 tests = ["tests/test_dashboard_server.py::test_dashboard_refuses_a_decision_after_either_memo_changes[old.md-reject]", "tests/test_dashboard_server.py::test_dashboard_refuses_a_decision_after_either_memo_changes[new.md-reject]"]
@@ -1626,8 +1626,8 @@ recorded = "2026-12-04"
 [[proof]]
 id = "dashboard-renders-a-reread-memo"
 label = "dashboard renders newer bytes than it used for the digest"
-target = "recall/dashboard/server.py"
-symbol = "DashboardApp._review_page"
+target = "recall/dashboard/review_pages.py"
+symbol = "ReviewPagesMixin._review_page"
 find = "            + self._memo_card(\"newer\", item.replacing, item.current_quote, newer)"
 replace = "            + self._memo_card(\"newer\", item.replacing, item.current_quote, review.memo_bytes(self.root, item.replacing))"
 tests = ["tests/test_dashboard_server.py::test_dashboard_renders_the_snapshot_it_hashes"]
