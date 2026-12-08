@@ -4182,7 +4182,7 @@ recorded = "2026-11-29"
 [[proof]]
 id = "planner-forgets-an-empty-validity-window"
 label = "the reasoning planner treats a known empty window as unknown"
-target = "recall/reasoning_planner.py"
+target = "recall/reasoning_planner_indexes.py"
 symbol = "_lineage"
 find = "            and edge.metadata.get(\"empty_validity_window\") is not True\n"
 replace = ""
