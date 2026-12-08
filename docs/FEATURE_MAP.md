@@ -460,7 +460,7 @@ Structured facts with provenance: the append-only ledger, what is in force now, 
 
 - **Kind:** command-and-tool
 - **Entry points:** `recall provenance`, `recall_current_facts`, `recall_apply_fact`
-- **Files:** `recall/fact_current.py`, `recall/fact_events.py`, `recall/fact_ledger.py`, `recall/fact_projection.py`, `recall/stated_facts.py`, `recall/declared_keys.py`, `recall/provenance_controller.py`, `recall/provenance_cards.py`, `recall/provenance_card_hash.py`, `recall/provenance_json.py`, `recall/provenance_ledger.py`, `recall/cli_commands/provenance_cmd.py`, `recall_mcp/provenance.py`, `recall_mcp/evidence_cards.py`, `recall_mcp/server_facts.py`, `scripts/fact_identity_normalisation_check.py`
+- **Files:** `recall/fact_current.py`, `recall/fact_events.py`, `recall/fact_ledger.py`, `recall/fact_projection.py`, `recall/stated_facts.py`, `recall/declared_keys.py`, `recall/provenance_controller.py`, `recall/provenance_listing.py`, `recall/provenance_cards.py`, `recall/provenance_card_hash.py`, `recall/provenance_json.py`, `recall/provenance_ledger.py`, `recall/cli_commands/provenance_cmd.py`, `recall_mcp/provenance.py`, `recall_mcp/evidence_cards.py`, `recall_mcp/server_facts.py`, `scripts/fact_identity_normalisation_check.py`
 - **Tests:** `tests/test_fact*.py`, `tests/test_provenance*.py`, `tests/test_stated*.py`, `tests/test_declared_keys*.py`, `tests/test_apply_fact*.py`, `tests/test_absent_memo_facts.py`, `tests/test_gc_retraction.py`, `tests/test_gc_audit_regressions.py`, `tests/test_pr530_provenance.py`, `tests/test_pr589_580_regressions.py`
 - **Docs:** `docs/PROVENANCE_CONTROLLER.md`, `docs/REFERENCE_TIME_DESIGN.md`
 - **Verify:** [`docs/verify/facts.md`](../docs/verify/facts.md)
