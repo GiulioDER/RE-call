@@ -6494,6 +6494,64 @@ tests = [
 recorded = "2026-12-06"
 
 [[proof]]
+id = "trusted-search-degradation-keeps-verdicts"
+label = "development degradation without a calibration keeps the verdicts the uncalibrated floor produced"
+target = "recall/trust.py"
+symbol = "_trusted_search"
+find = "        trusted = _degraded(trusted, failure_code, calibration_missing=calibration is None)"
+replace = "        trusted = _degraded(trusted, failure_code, calibration_missing=False)"
+tests = [
+    "tests/test_trusted_search_stages.py::test_development_without_a_calibration_voids_every_verdict",
+    "tests/test_trusted_search_stages.py::test_a_different_model_drops_the_certified_threshold",
+    "tests/test_trusted_search_stages.py::test_a_stemmer_drift_is_a_lineage_mismatch",
+]
+recorded = "2026-12-08"
+
+[[proof]]
+id = "trusted-search-expansions-swapped"
+label = "structural expansion runs before document expansion"
+target = "recall/trust.py"
+symbol = "_trusted_search"
+find = '''    if document_expansion is not None:
+        result = expand_retrieval_by_source(result, retriever.search, document_expansion)
+    if structural_expansion is not None:
+        result = expand_retrieval_by_structure(result, retriever.search, structural_expansion)
+'''
+replace = '''    if structural_expansion is not None:
+        result = expand_retrieval_by_structure(result, retriever.search, structural_expansion)
+    if document_expansion is not None:
+        result = expand_retrieval_by_source(result, retriever.search, document_expansion)
+'''
+tests = [
+    "tests/test_trusted_search_stages.py::test_a_certified_search_runs_every_stage_in_order",
+]
+recorded = "2026-12-08"
+
+[[proof]]
+id = "trusted-search-late-edges-skipped"
+label = "a pool the pre-trust transform filled is judged without the supersession edges"
+target = "recall/trust.py"
+symbol = "_trusted_search"
+find = "    if result.hits and not edges_read:"
+replace = "    if result.hits and edges_read:"
+tests = [
+    "tests/test_trusted_search_stages.py::test_a_transform_that_fills_an_empty_pool_reads_the_edges_after_it",
+]
+recorded = "2026-12-08"
+
+[[proof]]
+id = "trusted-search-stemmer-drift-is-not-lineage"
+label = "a stemmer drift drops the calibration without reporting a lineage mismatch"
+target = "recall/trust.py"
+symbol = "_trusted_search"
+find = "    if model_mismatch or stemmer_drift:"
+replace = "    if model_mismatch:"
+tests = [
+    "tests/test_trusted_search_stages.py::test_a_stemmer_drift_is_a_lineage_mismatch",
+]
+recorded = "2026-12-08"
+
+[[proof]]
 id = "untrusted-evidence-cards-are-accepted"
 label = "untrusted evidence cards are accepted"
 target = "recall/provenance_controller.py"
