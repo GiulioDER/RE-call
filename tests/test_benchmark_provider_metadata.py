@@ -416,10 +416,14 @@ def test_no_benchmark_tool_reads_a_run_artifact_without_the_publication_check() 
         "adversarial_abstention",
         "answerable_accuracy",
     )
-    #: The two modules that legitimately name those keys without reading an artifact.
+    #: The modules that legitimately name those keys without reading an artifact.
     exempt = {
         "artifact_contract.py": "defines load_published_artifact",
         "run.py": "writes artifacts; reads only the LOCOMO source corpus",
+        "enterprise_rag.py": (
+            "writes artifacts; reads only its reasoning cache; its artifact read is in "
+            "enterprise_rag_reporting.py"
+        ),
     }
     known_readers = {
         "analyze.py",
