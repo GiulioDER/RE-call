@@ -257,6 +257,26 @@ tests = ["tests/test_answerability.py::test_a34_a_not_stated_verdict_on_passed_e
 recorded = "2026-12-02"
 
 [[proof]]
+id = "apply-fact-fresh-cards-are-not-marked-retried"
+label = "a pass on the fresh search's cards reports the decision as not retried"
+target = "recall/provenance_controller.py"
+symbol = "ProvenanceController._pass_cards"
+find = "        return tuple(retry), True"
+replace = "        return tuple(retry), False"
+tests = ["tests/test_apply_fact_decision_steps.py::test_fresh_search_runs_between_two_locked_passes"]
+recorded = "2026-12-08"
+
+[[proof]]
+id = "apply-fact-reused-request-id-is-not-refused"
+label = "a request id that already names another fact is not answered REQUEST_ID_REUSED"
+target = "recall/provenance_controller.py"
+symbol = "ProvenanceController._answer_from_prior"
+find = "        if prior.fact_id != fact_identity(request.claim):"
+replace = "        if False:"
+tests = ["tests/test_apply_fact_decision_steps.py::test_reused_request_id_names_the_prior_event"]
+recorded = "2026-12-08"
+
+[[proof]]
 id = "assistant-erasure-refreshes-under-the-receipt-lane"
 label = "recall_forget refreshes an assistant memo's folder under the write lane, before its receipt, so it waits on the provider"
 target = "recall_mcp/server_memory_admin.py"
@@ -1517,7 +1537,7 @@ recorded = "2026-12-01"
 id = "contradictions-are-accepted-without-authored-supersession"
 label = "contradictions are accepted without authored supersession"
 target = "recall/provenance_controller.py"
-symbol = "ProvenanceController._apply_fact"
+symbol = "ProvenanceController._superseded_or_refused"
 find = '        if unsettled:'
 replace = '        if False:'
 tests = [
