@@ -71,6 +71,9 @@ from recall.lineage import (
     PipelineIdentity,
 )
 from recall.observability import get_logger
+from recall.semantic_graph import (  # noqa: F401  # re-exported: tests read it through this module
+    semantic_graph_marker as _semantic_graph_marker,
+)
 from recall.supersession_records import pg_record_removals
 from recall.types import Chunk
 
