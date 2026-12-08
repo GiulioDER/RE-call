@@ -8,7 +8,7 @@ design violation.
 ## Scope
 
 Packages: `recall`, `recall_mcp`, `recall_agent`, `recall_hooks`, `recall_interop`, `recall_consistency`
-Modules: 443
+Modules: 444
 Cross package edges: 526
 
 ## Highest fan in modules
@@ -63,7 +63,7 @@ Cross package edges: 526
 | 59 | `recall_mcp.service` |
 | 34 | `recall_mcp.retrieval` |
 | 34 | `recall_mcp.server_lifespan` |
-| 32 | `recall.cli_commands.index_search` |
+| 31 | `recall.cli_commands.index_search` |
 | 28 | `recall_mcp.lifecycle` |
 | 28 | `recall_mcp.server` |
 | 27 | `recall_mcp.server_reasoning` |
@@ -97,9 +97,9 @@ Cross package edges: 526
 | 16 | `recall.store` |
 | 16 | `recall_mcp.desktop_ingest` |
 | 16 | `recall_mcp.server_caller_model` |
+| 15 | `recall.cli_commands._shared` |
 | 15 | `recall.supersession_proposals` |
 | 15 | `recall_mcp.graph_first_api` |
-| 15 | `recall_mcp.query_construction_api` |
 
 ## Cross package edges
 
@@ -111,7 +111,7 @@ They are observations, not automatic failures.
 | `recall.claude_code` | `recall_hooks` |
 | `recall.claude_code` | `recall_hooks.relay` |
 | `recall.cli_commands.calibration_cmd` | `recall_mcp.service` |
-| `recall.cli_commands.index_search` | `recall_mcp.lifecycle` |
+| `recall.cli_commands.erasure` | `recall_mcp.lifecycle` |
 | `recall.cli_commands.index_search` | `recall_mcp.translation` |
 | `recall.cli_commands.provenance_cmd` | `recall_mcp.provenance` |
 | `recall.cli_commands.reasoning_cmd` | `recall_mcp.graph_projection` |
@@ -668,17 +668,18 @@ They are observations, not automatic failures.
 | `recall.cli_commands` | 0 | 0 |
 | `recall.cli_commands._input` | 0 | 0 |
 | `recall.cli_commands._lite` | 3 | 199 |
-| `recall.cli_commands._shared` | 14 | 201 |
+| `recall.cli_commands._shared` | 15 | 201 |
 | `recall.cli_commands.backup_cmd` | 1 | 8 |
 | `recall.cli_commands.calibration_cmd` | 18 | 286 |
 | `recall.cli_commands.dashboard_cmd` | 4 | 264 |
 | `recall.cli_commands.doctor_cmd` | 1 | 262 |
+| `recall.cli_commands.erasure` | 9 | 218 |
 | `recall.cli_commands.extract_rewrite` | 12 | 203 |
 | `recall.cli_commands.generation_cmd` | 17 | 206 |
 | `recall.cli_commands.graph_cmd` | 16 | 203 |
 | `recall.cli_commands.idempotency_cmd` | 2 | 47 |
-| `recall.cli_commands.image_cmd` | 8 | 225 |
-| `recall.cli_commands.index_search` | 32 | 223 |
+| `recall.cli_commands.image_cmd` | 8 | 226 |
+| `recall.cli_commands.index_search` | 31 | 224 |
 | `recall.cli_commands.lint_check` | 8 | 205 |
 | `recall.cli_commands.lite_cmd` | 13 | 262 |
 | `recall.cli_commands.manifest_cmd` | 5 | 207 |

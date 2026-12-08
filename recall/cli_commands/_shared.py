@@ -25,6 +25,7 @@ from recall.cli_commands import (
     EXIT_REFUSED as EXIT_REFUSED,
 )
 from recall.embeddings import Embedder, resolve_embedder
+from recall.runtime_route import RuntimeRoute, resolve_runtime_route
 from recall.store import PgVectorStore
 from recall.trust import terminal_safe, trusted_search
 from recall.trust_policy import TrustPolicy
@@ -396,3 +397,10 @@ def _positive_int(value: str) -> int:
     if number < 1:
         raise argparse.ArgumentTypeError(f"must be at least 1, got {number}")
     return number
+
+
+def _runtime_route(args: argparse.Namespace) -> RuntimeRoute:
+    """Use the route resolved by `recall.cli`, with a library-test fallback."""
+
+    route = getattr(args, "_runtime_route", None)
+    return route if route is not None else resolve_runtime_route()

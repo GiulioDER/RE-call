@@ -217,10 +217,10 @@ def test_k8_a_refused_forget_builds_no_embedder(tmp_path: Path, monkeypatch: pyt
     Red, 2026-10-13, against the pre-fix `_cmd_forget` (the embedder was built before the lite
     refusals): fails on "a refused forget built an embedder".
     """
-    from recall.cli_commands import index_search
+    from recall.cli_commands import erasure
 
     built: list[str] = []
-    monkeypatch.setattr(index_search, "_make_embedder", lambda name: built.append(name))
+    monkeypatch.setattr(erasure, "_make_embedder", lambda name: built.append(name))
     out = _run(["--embedder", "hashing", "--dsn", "sqlite:///" + (tmp_path / "missing.db").as_posix(), "forget", "x.md"])
     assert "does not exist" in out, out
     assert built == [], f"a refused forget built an embedder: {built}"

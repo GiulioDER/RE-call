@@ -486,7 +486,7 @@ Erase a memo and what it told the fact ledger, or withdraw it so it can be given
 
 - **Kind:** command-and-tool, the example to copy for this kind
 - **Entry points:** `recall forget`, `recall withdraw`, `recall_forget`, `recall_withdraw`
-- **Files:** `recall/fact_redaction.py`, `recall/fact_retraction.py`, `recall/cli_commands/index_search.py#def _cmd_remove`, `recall_mcp/server_memory_admin.py#async def recall_forget`
+- **Files:** `recall/fact_redaction.py`, `recall/fact_retraction.py`, `recall/cli_commands/erasure.py`, `recall_mcp/server_memory_admin.py#async def recall_forget`
 - **Tests:** `tests/test_forget*.py`, `tests/test_erasure*.py`, `tests/test_withdraw*.py`
 - **Docs:** `docs/API.md`
 - **Verify:** [`docs/verify/forget.md`](../docs/verify/forget.md)
