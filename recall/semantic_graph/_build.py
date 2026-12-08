@@ -887,14 +887,21 @@ def _project_references(
 def _project_alias_mentions(
     ordered_chunks: Sequence[Chunk],
     *,
+    file_entities_by_source: Mapping[str, set[str]],
     alias_text_by_chunk: Mapping[str, list[tuple[str, SemanticEntity]]],
     mentions: list[SemanticMention],
     mention_ids: set[str],
     tenant_id: str,
     generation_id: str,
 ) -> None:
-    """Add a mention for each declared alias, on the chunk that declares it."""
+    """Add a mention for each declared alias, on the chunk that declares it.
+
+    Only a chunk whose source names exactly one file, as for link references: the two were one
+    loop until 2026-12-08 and this keeps the output that loop wrote.
+    """
     for chunk in ordered_chunks:
+        if len(file_entities_by_source.get(chunk.source, set())) != 1:
+            continue
         for alias, entity in alias_text_by_chunk.get(chunk.id, ()):
             mention_id = _identity(
                 "mention",
@@ -1044,6 +1051,7 @@ def build_semantic_graph(
     )
     _project_alias_mentions(
         ordered_chunks,
+        file_entities_by_source=state.file_entities_by_source,
         alias_text_by_chunk=state.alias_text_by_chunk,
         mentions=state.mentions,
         mention_ids=state.mention_ids,

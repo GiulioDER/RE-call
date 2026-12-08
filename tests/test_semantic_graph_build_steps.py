@@ -60,6 +60,12 @@ def _corpus() -> list[Chunk]:
         ),
         Chunk("a6", "one/dup.md", "First duplicate.", {"file": "one/dup.md"}),
         Chunk("a7", "two/dup.md", "Second duplicate.", {"file": "two/dup.md"}),
+        Chunk(
+            "a8",
+            "notes/loose.txt",
+            "A note with no file metadata, linking [[base]].",
+            {"service": "Gamma", "entity_aliases": {"Gamma": ["G1"]}},
+        ),
     ]
 
 
@@ -120,7 +126,7 @@ def _readable(graph: SemanticGraphProjection) -> dict[str, list[tuple[Any, ...]]
     }
 
 
-_GOLDEN_SHA256 = "84f87d193206f79f9334354dc95b6ce1e2cc87595b3f27ae25a76a20742a709b"
+_GOLDEN_SHA256 = "d7f2ff4644b0128d69e75400936e64734ff643f369f9d60597370489c8cfd18e"
 
 _GOLDEN = {
     "entities": [
@@ -135,6 +141,7 @@ _GOLDEN = {
         ("docs/new.md", "file", ("docs/new.md",), "filename"),
         ("Beta", "service", ("Beta",), "metadata"),
         ("docs/dep.md", "file", ("docs/dep.md",), "filename"),
+        ("Gamma", "service", ("G1", "Gamma"), "metadata"),
         ("two/dup.md", "file", ("two/dup.md",), "filename"),
     ],
     "mentions": [
@@ -148,6 +155,7 @@ _GOLDEN = {
         ("one/dup.md", "a6", "one/dup.md", "filename"),
         ("Rollout", "a1", "Launch", "metadata"),
         ("Beta", "a5", "Beta", "metadata"),
+        ("Gamma", "a8", "Gamma", "metadata"),
         ("Alpha", "a3", "Alpha", "heading"),
         ("docs/base.md", "a5", "docs/base.md", "filename"),
         ("docs/new.md", "a2", "docs/new.md", "filename"),
@@ -209,7 +217,8 @@ _GOLDEN = {
 def test_the_build_writes_the_recorded_graph_for_a_corpus_that_reaches_every_step():
     """Every entity, mention, relation and diagnostic, in output order, then every byte.
 
-    Red proofs: `red_proofs.toml#semantic-graph-build-alias-mentions-skipped`,
+    Red proofs: `red_proofs.toml#semantic-graph-build-alias-mentions-on-unfiled-chunks`,
+    `red_proofs.toml#semantic-graph-build-alias-mentions-skipped`,
     `red_proofs.toml#semantic-graph-build-dependencies-read-every-chunk`,
     `red_proofs.toml#semantic-graph-build-kind-conflict-counts-unknown`,
     `red_proofs.toml#semantic-graph-build-relation-diagnostics-dropped`,

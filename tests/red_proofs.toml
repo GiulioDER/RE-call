@@ -5713,6 +5713,21 @@ tests = ["tests/test_red_proof_select.py::test_an_unreadable_ledger_at_base_sele
 recorded = "2026-11-29"
 
 [[proof]]
+id = "semantic-graph-build-alias-mentions-on-unfiled-chunks"
+label = "a chunk whose source names no single file gains alias mentions"
+target = "recall/semantic_graph/_build.py"
+symbol = "_project_alias_mentions"
+find = '''        if len(file_entities_by_source.get(chunk.source, set())) != 1:
+            continue
+        for alias, entity in alias_text_by_chunk'''
+replace = "        for alias, entity in alias_text_by_chunk"
+tests = [
+    "tests/test_semantic_graph_build_steps.py::test_the_build_writes_the_recorded_graph_for_a_corpus_that_reaches_every_step",
+    "tests/test_semantic_graph_build_steps.py::test_the_build_does_not_depend_on_the_order_chunks_arrive_in",
+]
+recorded = "2026-12-08"
+
+[[proof]]
 id = "semantic-graph-build-alias-mentions-skipped"
 label = "a declared alias is never mentioned on the chunk that declares it"
 target = "recall/semantic_graph/_build.py"
