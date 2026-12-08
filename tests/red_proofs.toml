@@ -5723,6 +5723,114 @@ tests = ["tests/test_semantic_graph.py::test_headings_are_read_only_from_markdow
 recorded = "2026-12-01"
 
 [[proof]]
+id = "setup-wizard-cloud-keys-not-written"
+label = "the API keys given in the interview are left out of .env"
+target = "recall/setup.py"
+symbol = "_env_values"
+find = """    values.update(cloud_keys)
+    return values
+"""
+replace = """    return values
+"""
+tests = [
+    "tests/test_setup_wizard_transcript.py::test_the_interview_matches_its_recorded_transcript[cloud_keys_invalid_pick_and_cloud_reasoning]",
+]
+recorded = "2026-12-08"
+
+[[proof]]
+id = "setup-wizard-mcp-gate-keeps-codex"
+label = "a missing mcp extra cancels the Claude Code wiring but still wires Codex"
+target = "recall/setup.py"
+symbol = "_ask_client_wiring"
+find = """        claude_wiring = codex_wiring = False
+"""
+replace = """        claude_wiring = False
+"""
+tests = [
+    "tests/test_setup_wizard_transcript.py::test_the_interview_matches_its_recorded_transcript[wiring_requested_without_the_mcp_extra]",
+]
+recorded = "2026-12-08"
+
+[[proof]]
+id = "setup-wizard-memory-root-ignores-scaffold-answer"
+label = "the hooks read the scaffolded memory folder even when the scaffold was declined"
+target = "recall/setup.py"
+symbol = "run_setup_wizard"
+find = """    memory_root = memory_dir if scaffold_requested else None
+"""
+replace = """    memory_root = memory_dir
+"""
+tests = [
+    "tests/test_setup_wizard_transcript.py::test_the_interview_matches_its_recorded_transcript[existing_env_unavailable_picks_and_refused_registration]",
+]
+recorded = "2026-12-08"
+
+[[proof]]
+id = "setup-wizard-prompt-time-default-flipped"
+label = "the prompt-time search question defaults to no"
+target = "recall/setup.py"
+symbol = "_ask_client_wiring"
+find = """            "  Benefit UNMEASURED: no A/B, unlike the hook above.",
+            default=True,"""
+replace = """            "  Benefit UNMEASURED: no A/B, unlike the hook above.",
+            default=False,"""
+tests = [
+    "tests/test_setup_wizard_transcript.py::test_the_interview_matches_its_recorded_transcript[every_deferred_step_fails_open]",
+    "tests/test_setup_wizard_transcript.py::test_the_interview_matches_its_recorded_transcript[existing_env_unavailable_picks_and_refused_registration]",
+    "tests/test_setup_wizard_transcript.py::test_the_interview_matches_its_recorded_transcript[fresh_install_defaults]",
+    "tests/test_setup_wizard_transcript.py::test_the_interview_matches_its_recorded_transcript[wiring_requested_without_the_mcp_extra]",
+]
+recorded = "2026-12-08"
+
+[[proof]]
+id = "setup-wizard-rerank-model-keys-dropped"
+label = "a reranker value's first extra key (its model) is not written to .env"
+target = "recall/setup.py"
+symbol = "_env_values"
+find = "for chunk in reranker.value.split(\";\")[1:]:"
+replace = "for chunk in reranker.value.split(\";\")[2:]:"
+tests = [
+    "tests/test_setup_wizard_transcript.py::test_the_interview_matches_its_recorded_transcript[cloud_keys_invalid_pick_and_cloud_reasoning]",
+]
+recorded = "2026-12-08"
+
+[[proof]]
+id = "setup-wizard-seed-asked-before-scaffold"
+label = "the seed question is asked before the scaffold question"
+target = "recall/setup.py"
+symbol = "run_setup_wizard"
+find = """    scaffold_requested = _ask_yes_no(
+        input_fn,
+        print_fn,
+        "Scaffold CLAUDE.md and a memory/ directory for this project?",
+        default=True,
+    )
+    project_root = Path.cwd().resolve()
+    seed_plan = plan_seed(project_root)
+    seed_requested = _ask_seed(input_fn, print_fn, seed_plan)
+"""
+replace = """    project_root = Path.cwd().resolve()
+    seed_plan = plan_seed(project_root)
+    seed_requested = _ask_seed(input_fn, print_fn, seed_plan)
+    scaffold_requested = _ask_yes_no(
+        input_fn,
+        print_fn,
+        "Scaffold CLAUDE.md and a memory/ directory for this project?",
+        default=True,
+    )
+"""
+tests = [
+    "tests/test_setup_wizard_transcript.py::test_the_interview_matches_its_recorded_transcript[cancelled_mid_interview]",
+    "tests/test_setup_wizard_transcript.py::test_the_interview_matches_its_recorded_transcript[cloud_keys_invalid_pick_and_cloud_reasoning]",
+    "tests/test_setup_wizard_transcript.py::test_the_interview_matches_its_recorded_transcript[every_deferred_step_fails_open]",
+    "tests/test_setup_wizard_transcript.py::test_the_interview_matches_its_recorded_transcript[existing_env_unavailable_picks_and_refused_registration]",
+    "tests/test_setup_wizard_transcript.py::test_the_interview_matches_its_recorded_transcript[fresh_install_defaults]",
+    "tests/test_setup_wizard_transcript.py::test_the_interview_matches_its_recorded_transcript[offline_machine_gets_hashing_without_a_menu]",
+    "tests/test_setup_wizard_transcript.py::test_the_interview_matches_its_recorded_transcript[wiring_requested_without_the_mcp_extra]",
+]
+recorded = "2026-12-08"
+
+[[proof]]
 id = "snapshot-fingerprint-ignores-change-counter"
 label = "a rollback journal commit that keeps the file's size and modification time is not seen"
 target = "recall/sqlite_planning.py"

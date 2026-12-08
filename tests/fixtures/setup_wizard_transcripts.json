@@ -1,0 +1,2014 @@
+{
+ "cancelled_mid_interview": {
+  "events": [
+   [
+    "call",
+    "probe_hardware",
+    [],
+    {}
+   ],
+   [
+    "print",
+    "Hardware check: cpu=8, gpu=none, free_disk=100 GB, internet=yes",
+    "\n"
+   ],
+   [
+    "print",
+    "Is data security necessary for this installation? [Y/n] ",
+    ""
+   ],
+   [
+    "answer",
+    "y"
+   ],
+   [
+    "print",
+    "Choose the embedder you want to use:",
+    "\n"
+   ],
+   [
+    "print",
+    "  1. hashing: No model download, no network, works anywhere",
+    "\n"
+   ],
+   [
+    "print",
+    "  2. fastembed: Local bge-small embedder, best default when offline matters",
+    "\n"
+   ],
+   [
+    "print",
+    "  3. fastembed base: Local bge-base, 768 dims, ~210 MB, the best size for quality",
+    "\n"
+   ],
+   [
+    "print",
+    "  4. fastembed large: Local bge-large, 1024 dims, ~1.2 GB, best quality and slowest",
+    "\n"
+   ],
+   [
+    "print",
+    "  5. sentence transformers: Local transformer embedder, good if you already have the extra",
+    "\n"
+   ],
+   [
+    "print",
+    "Select a number: ",
+    ""
+   ],
+   [
+    "answer",
+    "2"
+   ],
+   [
+    "call",
+    "_prepare_schema_for_embedder",
+    [],
+    {
+     "dsn": "postgresql://example/recall",
+     "embedder": "Choice(fastembed)",
+     "migration_dsn": null,
+     "table": null
+    }
+   ],
+   [
+    "print",
+    "Choose whether to enable reranking:",
+    "\n"
+   ],
+   [
+    "print",
+    "  1. none: Skip reranking for speed",
+    "\n"
+   ],
+   [
+    "print",
+    "  2. ms marco reranker: Default local cross encoder, the measured rerank win",
+    "\n"
+   ],
+   [
+    "print",
+    "Select a number: ",
+    ""
+   ],
+   [
+    "answer",
+    "1"
+   ],
+   [
+    "print",
+    "Enable the optional reasoning arm? [y/N] ",
+    ""
+   ],
+   [
+    "answer",
+    "n"
+   ],
+   [
+    "print",
+    "Scaffold CLAUDE.md and a memory/ directory for this project? [Y/n] ",
+    ""
+   ]
+  ],
+  "env": null,
+  "files": [
+   "project"
+  ],
+  "returned": null,
+  "raised": [
+   "Cancelled",
+   "interrupted at this prompt"
+  ]
+ },
+ "cloud_keys_invalid_pick_and_cloud_reasoning": {
+  "events": [
+   [
+    "call",
+    "probe_hardware",
+    [],
+    {}
+   ],
+   [
+    "print",
+    "Hardware check: cpu=8, gpu=none, free_disk=100 GB, internet=yes",
+    "\n"
+   ],
+   [
+    "print",
+    "Is data security necessary for this installation? [Y/n] ",
+    ""
+   ],
+   [
+    "answer",
+    "n"
+   ],
+   [
+    "print",
+    "Step 1b, optional API keys. Leave blank to skip.",
+    "\n"
+   ],
+   [
+    "print",
+    "VOYAGE_API_KEY: ",
+    ""
+   ],
+   [
+    "answer",
+    "voyage-key"
+   ],
+   [
+    "print",
+    "OPENAI_API_KEY: ",
+    ""
+   ],
+   [
+    "answer",
+    ""
+   ],
+   [
+    "print",
+    "OPENROUTER_API_KEY: ",
+    ""
+   ],
+   [
+    "answer",
+    "openrouter-key"
+   ],
+   [
+    "call",
+    "_module_available",
+    [
+     "voyageai"
+    ],
+    {}
+   ],
+   [
+    "call",
+    "_module_available",
+    [
+     "openai"
+    ],
+    {}
+   ],
+   [
+    "print",
+    "Choose the embedder you want to use:",
+    "\n"
+   ],
+   [
+    "print",
+    "  1. hashing: No model download, no network, works anywhere",
+    "\n"
+   ],
+   [
+    "print",
+    "  2. fastembed: Local bge-small embedder, best default when offline matters",
+    "\n"
+   ],
+   [
+    "print",
+    "  3. fastembed base: Local bge-base, 768 dims, ~210 MB, the best size for quality",
+    "\n"
+   ],
+   [
+    "print",
+    "  4. fastembed large: Local bge-large, 1024 dims, ~1.2 GB, best quality and slowest",
+    "\n"
+   ],
+   [
+    "print",
+    "  5. sentence transformers: Local transformer embedder, good if you already have the extra",
+    "\n"
+   ],
+   [
+    "print",
+    "  6. voyage cloud: Cloud embedder, only when data may leave the machine",
+    "\n"
+   ],
+   [
+    "print",
+    "  7. openai compatible cloud: OpenAI compatible cloud path through OpenRouter or OpenAI",
+    "\n"
+   ],
+   [
+    "print",
+    "Select a number: ",
+    ""
+   ],
+   [
+    "answer",
+    "99"
+   ],
+   [
+    "print",
+    "Choose one of 1..7.",
+    "\n"
+   ],
+   [
+    "print",
+    "Select a number: ",
+    ""
+   ],
+   [
+    "answer",
+    "x"
+   ],
+   [
+    "print",
+    "Choose one of 1..7.",
+    "\n"
+   ],
+   [
+    "print",
+    "Select a number: ",
+    ""
+   ],
+   [
+    "answer",
+    "6"
+   ],
+   [
+    "call",
+    "_prepare_schema_for_embedder",
+    [],
+    {
+     "dsn": "postgresql://example/recall",
+     "embedder": "Choice(voyage:voyage-3)",
+     "migration_dsn": null,
+     "table": null
+    }
+   ],
+   [
+    "print",
+    "Choose whether to enable reranking:",
+    "\n"
+   ],
+   [
+    "print",
+    "  1. none: Skip reranking for speed",
+    "\n"
+   ],
+   [
+    "print",
+    "  2. ms marco reranker: Default local cross encoder, the measured rerank win",
+    "\n"
+   ],
+   [
+    "print",
+    "  3. bge reranker: Heavier local reranker: about 6.3 times the ms marco cost per search, measured no better (docs/USING_WITH_CLAUDE.md)",
+    "\n"
+   ],
+   [
+    "print",
+    "Select a number: ",
+    ""
+   ],
+   [
+    "answer",
+    "3"
+   ],
+   [
+    "print",
+    "Enable the optional reasoning arm? [y/N] ",
+    ""
+   ],
+   [
+    "answer",
+    "y"
+   ],
+   [
+    "call",
+    "_module_available",
+    [
+     "openai"
+    ],
+    {}
+   ],
+   [
+    "print",
+    "Choose the provider for the reasoning arm:",
+    "\n"
+   ],
+   [
+    "print",
+    "  1. local endpoint: An OpenAI compatible server you run yourself, such as Ollama or vLLM",
+    "\n"
+   ],
+   [
+    "print",
+    "  2. openrouter: Many providers behind one key, including cheap models",
+    "\n"
+   ],
+   [
+    "print",
+    "  3. openai: OpenAI directly, for an existing OpenAI key",
+    "\n"
+   ],
+   [
+    "print",
+    "Select a number: ",
+    ""
+   ],
+   [
+    "answer",
+    "2"
+   ],
+   [
+    "print",
+    "Choose the model for the reasoning arm:",
+    "\n"
+   ],
+   [
+    "print",
+    "  1. deepseek v4.1 flash: Small, fast and inexpensive, the default",
+    "\n"
+   ],
+   [
+    "print",
+    "  2. deepseek chat: Low cost general model, strong for the price",
+    "\n"
+   ],
+   [
+    "print",
+    "  3. deepseek r1: Reasoning tuned, slower and dearer than chat",
+    "\n"
+   ],
+   [
+    "print",
+    "  4. llama 3.3 70b: Open weights, the cheapest option here",
+    "\n"
+   ],
+   [
+    "print",
+    "  5. claude sonnet 4.5: Best quality and the dearest, matching the truth extraction default",
+    "\n"
+   ],
+   [
+    "print",
+    "  6. enter a model id: Type an id yourself, for anything not listed",
+    "\n"
+   ],
+   [
+    "print",
+    "Select a number: ",
+    ""
+   ],
+   [
+    "answer",
+    "1"
+   ],
+   [
+    "call",
+    "probe_reasoning_model",
+    [],
+    {
+     "api_key": "openrouter-key",
+     "base_url": "https://openrouter.ai/api/v1",
+     "model": "deepseek/deepseek-v4.1-flash"
+    }
+   ],
+   [
+    "print",
+    "Reasoning arm verified against deepseek/deepseek-v4.1-flash.",
+    "\n"
+   ],
+   [
+    "print",
+    "Scaffold CLAUDE.md and a memory/ directory for this project? [Y/n] ",
+    ""
+   ],
+   [
+    "answer",
+    "n"
+   ],
+   [
+    "call",
+    "plan_seed",
+    [
+     "<tmp>/project"
+    ],
+    {}
+   ],
+   [
+    "call",
+    "claude_code_detected",
+    [],
+    {}
+   ],
+   [
+    "call",
+    "codex_code_detected",
+    [],
+    {}
+   ],
+   [
+    "print",
+    "Wrote <tmp>/project/.env",
+    "\n"
+   ],
+   [
+    "print",
+    "Data security required: no. This answer applied to this setup run only: it chose which options were offered above. It is not saved, and nothing enforces it after setup.",
+    "\n"
+   ],
+   [
+    "print",
+    "Search threshold: not calibrated by setup. Run recall wizard to build, calibrate and publish a generation, which is the calibration search uses.",
+    "\n"
+   ]
+  ],
+  "env": "# recall setup begin\nRECALL_DSN=postgresql://example/recall\nRECALL_EMBEDDER=voyage:voyage-3\nRECALL_RERANK=1\nRECALL_RERANK_MODEL=BAAI/bge-reranker-base\nRECALL_RERANK_REVISION=2cfc18c9415c912f9d8155881c133215df768a70\nRECALL_REASONING_EXPANSION=1\nRECALL_REASONING_EXPANSION_MODEL=deepseek/deepseek-v4.1-flash\nRECALL_REASONING_EXPANSION_BASE_URL=https://openrouter.ai/api/v1\nRECALL_REASONING_EXPANSION_API_KEY=openrouter-key\nVOYAGE_API_KEY=voyage-key\nOPENROUTER_API_KEY=openrouter-key\n# recall setup end\n",
+  "files": [
+   "project",
+   "project/.env"
+  ],
+  "returned": {
+   "RECALL_DSN": "postgresql://example/recall",
+   "RECALL_EMBEDDER": "voyage:voyage-3",
+   "RECALL_RERANK": "1",
+   "RECALL_RERANK_MODEL": "BAAI/bge-reranker-base",
+   "RECALL_RERANK_REVISION": "2cfc18c9415c912f9d8155881c133215df768a70",
+   "RECALL_REASONING_EXPANSION": "1",
+   "RECALL_REASONING_EXPANSION_MODEL": "deepseek/deepseek-v4.1-flash",
+   "RECALL_REASONING_EXPANSION_BASE_URL": "https://openrouter.ai/api/v1",
+   "RECALL_REASONING_EXPANSION_API_KEY": "openrouter-key",
+   "VOYAGE_API_KEY": "voyage-key",
+   "OPENROUTER_API_KEY": "openrouter-key"
+  },
+  "raised": null
+ },
+ "every_deferred_step_fails_open": {
+  "events": [
+   [
+    "call",
+    "probe_hardware",
+    [],
+    {}
+   ],
+   [
+    "print",
+    "Hardware check: cpu=8, gpu=none, free_disk=100 GB, internet=yes",
+    "\n"
+   ],
+   [
+    "print",
+    "Is data security necessary for this installation? [Y/n] ",
+    ""
+   ],
+   [
+    "answer",
+    "y"
+   ],
+   [
+    "print",
+    "Choose the embedder you want to use:",
+    "\n"
+   ],
+   [
+    "print",
+    "  1. hashing: No model download, no network, works anywhere",
+    "\n"
+   ],
+   [
+    "print",
+    "  2. fastembed: Local bge-small embedder, best default when offline matters",
+    "\n"
+   ],
+   [
+    "print",
+    "  3. fastembed base: Local bge-base, 768 dims, ~210 MB, the best size for quality",
+    "\n"
+   ],
+   [
+    "print",
+    "  4. fastembed large: Local bge-large, 1024 dims, ~1.2 GB, best quality and slowest",
+    "\n"
+   ],
+   [
+    "print",
+    "  5. sentence transformers: Local transformer embedder, good if you already have the extra",
+    "\n"
+   ],
+   [
+    "print",
+    "Select a number: ",
+    ""
+   ],
+   [
+    "answer",
+    "2"
+   ],
+   [
+    "call",
+    "_prepare_schema_for_embedder",
+    [],
+    {
+     "dsn": "postgresql://example/recall",
+     "embedder": "Choice(fastembed)",
+     "migration_dsn": null,
+     "table": null
+    }
+   ],
+   [
+    "print",
+    "Choose whether to enable reranking:",
+    "\n"
+   ],
+   [
+    "print",
+    "  1. none: Skip reranking for speed",
+    "\n"
+   ],
+   [
+    "print",
+    "  2. ms marco reranker: Default local cross encoder, the measured rerank win",
+    "\n"
+   ],
+   [
+    "print",
+    "Select a number: ",
+    ""
+   ],
+   [
+    "answer",
+    "2"
+   ],
+   [
+    "print",
+    "Enable the optional reasoning arm? [y/N] ",
+    ""
+   ],
+   [
+    "answer",
+    "n"
+   ],
+   [
+    "print",
+    "Scaffold CLAUDE.md and a memory/ directory for this project? [Y/n] ",
+    ""
+   ],
+   [
+    "answer",
+    "y"
+   ],
+   [
+    "call",
+    "plan_seed",
+    [
+     "<tmp>/project"
+    ],
+    {}
+   ],
+   [
+    "print",
+    "Seed the corpus now from this project (1 files, 0 KB)? [Y/n] ",
+    ""
+   ],
+   [
+    "answer",
+    "y"
+   ],
+   [
+    "call",
+    "claude_code_detected",
+    [],
+    {}
+   ],
+   [
+    "call",
+    "codex_code_detected",
+    [],
+    {}
+   ],
+   [
+    "print",
+    "Register the recall MCP server with Claude Code and install session hooks? [Y/n] ",
+    ""
+   ],
+   [
+    "answer",
+    "y"
+   ],
+   [
+    "print",
+    "Search memory on every write and inject what matches?\n  Adds about 1 second to each Write, Edit and Bash call, and roughly 1% to tokens.\n  Measured benefit: 6 task rescues against 1 regression, p = 0.125, not significant. [Y/n] ",
+    ""
+   ],
+   [
+    "answer",
+    "y"
+   ],
+   [
+    "print",
+    "Search project memory with each prompt, before Claude answers?\n  Adds about 0.4 seconds per turn and names up to three prior records; it reads\n  local memo files, so it needs no database and no network.\n  Benefit UNMEASURED: no A/B, unlike the hook above. [Y/n] ",
+    ""
+   ],
+   [
+    "answer",
+    "y"
+   ],
+   [
+    "print",
+    "Register the recall MCP server with Codex and install its plugin and session hooks? [Y/n] ",
+    ""
+   ],
+   [
+    "answer",
+    "y"
+   ],
+   [
+    "call",
+    "_module_available",
+    [
+     "mcp"
+    ],
+    {}
+   ],
+   [
+    "call",
+    "plugin_skill_sources",
+    [],
+    {}
+   ],
+   [
+    "call",
+    "user_skill_dir",
+    [],
+    {}
+   ],
+   [
+    "print",
+    "Copy the forget, re-call skill(s) into <tmp>/home/.claude/skills for a user-level install? [y/N] ",
+    ""
+   ],
+   [
+    "answer",
+    "y"
+   ],
+   [
+    "print",
+    "Wrote <tmp>/project/.env",
+    "\n"
+   ],
+   [
+    "print",
+    "Data security required: yes. This answer applied to this setup run only: it chose which options were offered above. It is not saved, and nothing enforces it after setup.",
+    "\n"
+   ],
+   [
+    "print",
+    "Search threshold: not calibrated by setup. Run recall wizard to build, calibrate and publish a generation, which is the calibration search uses.",
+    "\n"
+   ],
+   [
+    "print",
+    "Warning: this shell exports RECALL_RETRIEVAL_PROFILE=fast. If the client that starts the registered server exports it too, that server will refuse to start (RECALL_RETRIEVAL_PROFILE conflicts with the legacy RECALL_RERANK setting). Unset it in that client, or set what this message names.",
+    "\n"
+   ],
+   [
+    "call",
+    "scaffold_claude_md",
+    [
+     "CLAUDE.md"
+    ],
+    {}
+   ],
+   [
+    "print",
+    "Could not scaffold CLAUDE.md/memory: scaffold_claude_md failed at postgresql://example/recall",
+    "\n"
+   ],
+   [
+    "call",
+    "seed_corpus",
+    [],
+    {
+     "dsn": "postgresql://example/recall",
+     "embedder_name": "fastembed",
+     "env": {},
+     "plan": "SeedPlan(<tmp>/project, 1 files)",
+     "table": null
+    }
+   ],
+   [
+    "print",
+    "Could not seed the corpus: RuntimeError: seed_corpus failed at postgresql://example/recall",
+    "\n"
+   ],
+   [
+    "call",
+    "register_mcp_server",
+    [],
+    {
+     "dsn": "postgresql://example/recall",
+     "embedder": "fastembed",
+     "project_root": "<tmp>/project",
+     "settings": {
+      "RECALL_EMBED_PROFILE": "",
+      "RECALL_ENV": "development",
+      "RECALL_INDEX_MODE": "legacy",
+      "RECALL_REASONING_EXPANSION": "0",
+      "RECALL_RERANK": "1",
+      "RECALL_SEARCH_CONCURRENCY": "1"
+     },
+     "table": "chunks",
+     "trust_mode": "development"
+    }
+   ],
+   [
+    "print",
+    "Could not wire up Claude Code: RuntimeError: register_mcp_server failed at postgresql://example/recall\nRegister it by hand with the block in docs/USING_WITH_CLAUDE.md.",
+    "\n"
+   ],
+   [
+    "call",
+    "install_codex_integration",
+    [],
+    {
+     "dsn": "postgresql://example/recall",
+     "embedder": "fastembed",
+     "memory_root": "memory",
+     "project_root": "<tmp>/project",
+     "prompt_time": true,
+     "server_env": {
+      "RECALL_EMBED_PROFILE": "",
+      "RECALL_ENV": "development",
+      "RECALL_INDEX_MODE": "legacy",
+      "RECALL_REASONING_EXPANSION": "0",
+      "RECALL_RERANK": "1",
+      "RECALL_SEARCH_CONCURRENCY": "1",
+      "RECALL_TRUST_MODE": "development"
+     },
+     "table": "chunks",
+     "tenant": "default",
+     "write_time": true
+    }
+   ],
+   [
+    "print",
+    "Could not wire up Codex: RuntimeError: install_codex_integration failed at postgresql://example/recall",
+    "\n"
+   ],
+   [
+    "print",
+    "The RE-call plugin for Claude Code bundles the MCP server, the session hooks and the forget, re-call skills. Install it from inside Claude Code with:",
+    "\n"
+   ],
+   [
+    "print",
+    "  /plugin marketplace add GiulioDER/RE-call",
+    "\n"
+   ],
+   [
+    "print",
+    "  /plugin install recall@re-call",
+    "\n"
+   ],
+   [
+    "call",
+    "install_user_skills",
+    [
+     {
+      "forget": "<tmp>/project/plugin/skills/forget",
+      "re-call": "<tmp>/project/plugin/skills/re-call"
+     }
+    ],
+    {}
+   ],
+   [
+    "call",
+    "user_skill_dir",
+    [],
+    {}
+   ],
+   [
+    "call",
+    "user_skill_dir",
+    [],
+    {}
+   ],
+   [
+    "print",
+    "Could not install the skills: RuntimeError: install_user_skills failed at postgresql://example/recall\nCopy them into <tmp>/home/.claude/skills by hand.",
+    "\n"
+   ]
+  ],
+  "env": "# recall setup begin\nRECALL_DSN=postgresql://example/recall\nRECALL_EMBEDDER=fastembed\nRECALL_RERANK=1\nRECALL_REASONING_EXPANSION=0\n# recall setup end\n",
+  "files": [
+   "project",
+   "project/.env"
+  ],
+  "returned": {
+   "RECALL_DSN": "postgresql://example/recall",
+   "RECALL_EMBEDDER": "fastembed",
+   "RECALL_RERANK": "1",
+   "RECALL_REASONING_EXPANSION": "0"
+  },
+  "raised": null
+ },
+ "existing_env_unavailable_picks_and_refused_registration": {
+  "events": [
+   [
+    "call",
+    "probe_hardware",
+    [],
+    {}
+   ],
+   [
+    "print",
+    "Hardware check: cpu=4, gpu=nvidia, free_disk=100 GB, internet=yes",
+    "\n"
+   ],
+   [
+    "print",
+    "Is data security necessary for this installation? [Y/n] ",
+    ""
+   ],
+   [
+    "answer",
+    "maybe"
+   ],
+   [
+    "print",
+    "Please answer yes or no.",
+    "\n"
+   ],
+   [
+    "print",
+    "Is data security necessary for this installation? [Y/n] ",
+    ""
+   ],
+   [
+    "answer",
+    "y"
+   ],
+   [
+    "print",
+    "Choose the embedder you want to use:",
+    "\n"
+   ],
+   [
+    "print",
+    "  1. hashing: No model download, no network, works anywhere",
+    "\n"
+   ],
+   [
+    "print",
+    "  2. fastembed: Local bge-small embedder, best default when offline matters",
+    "\n"
+   ],
+   [
+    "print",
+    "  3. fastembed base: Local bge-base, 768 dims, ~210 MB, the best size for quality",
+    "\n"
+   ],
+   [
+    "print",
+    "  4. fastembed large: Local bge-large, 1024 dims, ~1.2 GB, best quality and slowest  (needs 8 GB of memory)",
+    "\n"
+   ],
+   [
+    "print",
+    "Select a number: ",
+    ""
+   ],
+   [
+    "answer",
+    "4"
+   ],
+   [
+    "print",
+    "bge-large is withheld here: this machine reports 4.0 GB of memory, and it wants a machine with 8 GB of memory. fastembed base (bge-base, ~210 MB) runs comfortably on this machine.",
+    "\n"
+   ],
+   [
+    "print",
+    "Choose another option.",
+    "\n"
+   ],
+   [
+    "print",
+    "Select a number: ",
+    ""
+   ],
+   [
+    "answer",
+    "2"
+   ],
+   [
+    "call",
+    "_prepare_schema_for_embedder",
+    [],
+    {
+     "dsn": "postgresql://example/recall",
+     "embedder": "Choice(fastembed)",
+     "migration_dsn": null,
+     "table": null
+    }
+   ],
+   [
+    "print",
+    "Choose whether to enable reranking:",
+    "\n"
+   ],
+   [
+    "print",
+    "  1. none: Skip reranking for speed",
+    "\n"
+   ],
+   [
+    "print",
+    "  2. ms marco reranker: Default local cross encoder, the measured rerank win  (not installed yet)",
+    "\n"
+   ],
+   [
+    "print",
+    "Select a number: ",
+    ""
+   ],
+   [
+    "answer",
+    "2"
+   ],
+   [
+    "print",
+    "Reranking is unavailable here: sentence-transformers is not installed. The extra is pip install \"recall-rag[rerank]\". Rerun setup and choose it again once it can run.",
+    "\n"
+   ],
+   [
+    "print",
+    "Keeping none for now.",
+    "\n"
+   ],
+   [
+    "print",
+    "Enable the optional reasoning arm? [y/N] ",
+    ""
+   ],
+   [
+    "answer",
+    "y"
+   ],
+   [
+    "print",
+    "Reasoning provider: local endpoint, the only option while data security is required. Cloud providers stay withheld until that answer changes.",
+    "\n"
+   ],
+   [
+    "print",
+    "Base URL for the local endpoint [http://localhost:11434/v1]: ",
+    ""
+   ],
+   [
+    "answer",
+    ""
+   ],
+   [
+    "print",
+    "Model id: ",
+    ""
+   ],
+   [
+    "answer",
+    "qwen2.5"
+   ],
+   [
+    "call",
+    "probe_reasoning_model",
+    [],
+    {
+     "api_key": "unused-local-key",
+     "base_url": "http://localhost:11434/v1",
+     "model": "qwen2.5"
+    }
+   ],
+   [
+    "print",
+    "Reasoning arm verified against qwen2.5.",
+    "\n"
+   ],
+   [
+    "print",
+    "Scaffold CLAUDE.md and a memory/ directory for this project? [Y/n] ",
+    ""
+   ],
+   [
+    "answer",
+    "no"
+   ],
+   [
+    "call",
+    "plan_seed",
+    [
+     "<tmp>/project"
+    ],
+    {}
+   ],
+   [
+    "print",
+    "Seed the corpus now from this project (1 files, 0 KB)? [Y/n] ",
+    ""
+   ],
+   [
+    "answer",
+    "n"
+   ],
+   [
+    "call",
+    "claude_code_detected",
+    [],
+    {}
+   ],
+   [
+    "call",
+    "codex_code_detected",
+    [],
+    {}
+   ],
+   [
+    "print",
+    "Register the recall MCP server with Claude Code and install session hooks? [Y/n] ",
+    ""
+   ],
+   [
+    "answer",
+    "y"
+   ],
+   [
+    "print",
+    "Search memory on every write and inject what matches?\n  Adds about 1 second to each Write, Edit and Bash call, and roughly 1% to tokens.\n  Measured benefit: 6 task rescues against 1 regression, p = 0.125, not significant. [Y/n] ",
+    ""
+   ],
+   [
+    "answer",
+    "n"
+   ],
+   [
+    "print",
+    "Search project memory with each prompt, before Claude answers?\n  Adds about 0.4 seconds per turn and names up to three prior records; it reads\n  local memo files, so it needs no database and no network.\n  Benefit UNMEASURED: no A/B, unlike the hook above. [Y/n] ",
+    ""
+   ],
+   [
+    "answer",
+    "yes"
+   ],
+   [
+    "print",
+    "Register the recall MCP server with Codex and install its plugin and session hooks? [Y/n] ",
+    ""
+   ],
+   [
+    "answer",
+    "Y"
+   ],
+   [
+    "call",
+    "_module_available",
+    [
+     "mcp"
+    ],
+    {}
+   ],
+   [
+    "call",
+    "plugin_skill_sources",
+    [],
+    {}
+   ],
+   [
+    "call",
+    "user_skill_dir",
+    [],
+    {}
+   ],
+   [
+    "print",
+    "Copy the forget, re-call skill(s) into <tmp>/home/.claude/skills for a user-level install? [y/N] ",
+    ""
+   ],
+   [
+    "answer",
+    "y"
+   ],
+   [
+    "print",
+    "Wrote <tmp>/project/.env",
+    "\n"
+   ],
+   [
+    "print",
+    "Data security required: yes. This answer applied to this setup run only: it chose which options were offered above. It is not saved, and nothing enforces it after setup.",
+    "\n"
+   ],
+   [
+    "print",
+    "Search threshold: not calibrated by setup. Run recall wizard to build, calibrate and publish a generation, which is the calibration search uses.",
+    "\n"
+   ],
+   [
+    "call",
+    "register_mcp_server",
+    [],
+    {
+     "dsn": "postgresql://example/recall",
+     "embedder": "fastembed",
+     "project_root": "<tmp>/project",
+     "settings": {
+      "RECALL_EMBED_PROFILE": "",
+      "RECALL_ENV": "development",
+      "RECALL_INDEX_MODE": "legacy",
+      "RECALL_REASONING_EXPANSION": "1",
+      "RECALL_REASONING_EXPANSION_API_KEY": "unused-local-key",
+      "RECALL_REASONING_EXPANSION_BASE_URL": "http://localhost:11434/v1",
+      "RECALL_REASONING_EXPANSION_MODEL": "qwen2.5"
+     },
+     "table": "chunks",
+     "trust_mode": "development"
+    }
+   ],
+   [
+    "print",
+    "Claude Code wiring is incomplete because MCP registration was refused. Existing hooks were left unchanged.",
+    "\n"
+   ],
+   [
+    "call",
+    "install_codex_integration",
+    [],
+    {
+     "dsn": "postgresql://example/recall",
+     "embedder": "fastembed",
+     "memory_root": null,
+     "project_root": "<tmp>/project",
+     "prompt_time": true,
+     "server_env": {
+      "RECALL_EMBED_PROFILE": "",
+      "RECALL_ENV": "development",
+      "RECALL_INDEX_MODE": "legacy",
+      "RECALL_REASONING_EXPANSION": "1",
+      "RECALL_REASONING_EXPANSION_API_KEY": "unused-local-key",
+      "RECALL_REASONING_EXPANSION_BASE_URL": "http://localhost:11434/v1",
+      "RECALL_REASONING_EXPANSION_MODEL": "qwen2.5",
+      "RECALL_TRUST_MODE": "development"
+     },
+     "table": "chunks",
+     "tenant": "default",
+     "write_time": false
+    }
+   ],
+   [
+    "print",
+    "Codex is wired up. Restart Codex so it refreshes the personal marketplace and loads the RE-call plugin.",
+    "\n"
+   ],
+   [
+    "print",
+    "The RE-call plugin for Claude Code bundles the MCP server, the session hooks and the forget, re-call skills. Install it from inside Claude Code with:",
+    "\n"
+   ],
+   [
+    "print",
+    "  /plugin marketplace add GiulioDER/RE-call",
+    "\n"
+   ],
+   [
+    "print",
+    "  /plugin install recall@re-call",
+    "\n"
+   ],
+   [
+    "call",
+    "install_user_skills",
+    [
+     {
+      "forget": "<tmp>/project/plugin/skills/forget",
+      "re-call": "<tmp>/project/plugin/skills/re-call"
+     }
+    ],
+    {}
+   ],
+   [
+    "call",
+    "user_skill_dir",
+    [],
+    {}
+   ],
+   [
+    "print",
+    "Not installed: forget. Copy them into <tmp>/home/.claude/skills by hand, or install the plugin with the lines above.",
+    "\n"
+   ]
+  ],
+  "env": "USER_LINE=kept\n\n# recall setup begin\nRECALL_DSN=postgresql://example/recall\nRECALL_EMBEDDER=fastembed\nRECALL_RERANK=0\nRECALL_REASONING_EXPANSION=1\nRECALL_REASONING_EXPANSION_MODEL=qwen2.5\nRECALL_REASONING_EXPANSION_BASE_URL=http://localhost:11434/v1\nRECALL_REASONING_EXPANSION_API_KEY=unused-local-key\n# recall setup end\nAFTER_BLOCK=kept\n",
+  "files": [
+   "project",
+   "project/.env"
+  ],
+  "returned": {
+   "RECALL_DSN": "postgresql://example/recall",
+   "RECALL_EMBEDDER": "fastembed",
+   "RECALL_RERANK": "0",
+   "RECALL_REASONING_EXPANSION": "1",
+   "RECALL_REASONING_EXPANSION_MODEL": "qwen2.5",
+   "RECALL_REASONING_EXPANSION_BASE_URL": "http://localhost:11434/v1",
+   "RECALL_REASONING_EXPANSION_API_KEY": "unused-local-key"
+  },
+  "raised": null
+ },
+ "fresh_install_defaults": {
+  "events": [
+   [
+    "call",
+    "probe_hardware",
+    [],
+    {}
+   ],
+   [
+    "print",
+    "Hardware check: cpu=8, gpu=none, free_disk=100 GB, internet=yes",
+    "\n"
+   ],
+   [
+    "print",
+    "Is data security necessary for this installation? [Y/n] ",
+    ""
+   ],
+   [
+    "answer",
+    ""
+   ],
+   [
+    "print",
+    "Choose the embedder you want to use:",
+    "\n"
+   ],
+   [
+    "print",
+    "  1. hashing: No model download, no network, works anywhere",
+    "\n"
+   ],
+   [
+    "print",
+    "  2. fastembed: Local bge-small embedder, best default when offline matters",
+    "\n"
+   ],
+   [
+    "print",
+    "  3. fastembed base: Local bge-base, 768 dims, ~210 MB, the best size for quality",
+    "\n"
+   ],
+   [
+    "print",
+    "  4. fastembed large: Local bge-large, 1024 dims, ~1.2 GB, best quality and slowest",
+    "\n"
+   ],
+   [
+    "print",
+    "  5. sentence transformers: Local transformer embedder, good if you already have the extra",
+    "\n"
+   ],
+   [
+    "print",
+    "Select a number: ",
+    ""
+   ],
+   [
+    "answer",
+    "2"
+   ],
+   [
+    "call",
+    "_prepare_schema_for_embedder",
+    [],
+    {
+     "dsn": "postgresql://example/recall",
+     "embedder": "Choice(fastembed)",
+     "migration_dsn": null,
+     "table": null
+    }
+   ],
+   [
+    "print",
+    "Choose whether to enable reranking:",
+    "\n"
+   ],
+   [
+    "print",
+    "  1. none: Skip reranking for speed",
+    "\n"
+   ],
+   [
+    "print",
+    "  2. ms marco reranker: Default local cross encoder, the measured rerank win",
+    "\n"
+   ],
+   [
+    "print",
+    "Select a number: ",
+    ""
+   ],
+   [
+    "answer",
+    "1"
+   ],
+   [
+    "print",
+    "Enable the optional reasoning arm? [y/N] ",
+    ""
+   ],
+   [
+    "answer",
+    ""
+   ],
+   [
+    "print",
+    "Scaffold CLAUDE.md and a memory/ directory for this project? [Y/n] ",
+    ""
+   ],
+   [
+    "answer",
+    ""
+   ],
+   [
+    "call",
+    "plan_seed",
+    [
+     "<tmp>/project"
+    ],
+    {}
+   ],
+   [
+    "print",
+    "Seed the corpus now from this project (2 files, 0 KB)? [Y/n] ",
+    ""
+   ],
+   [
+    "answer",
+    ""
+   ],
+   [
+    "call",
+    "claude_code_detected",
+    [],
+    {}
+   ],
+   [
+    "call",
+    "codex_code_detected",
+    [],
+    {}
+   ],
+   [
+    "print",
+    "Register the recall MCP server with Claude Code and install session hooks? [Y/n] ",
+    ""
+   ],
+   [
+    "answer",
+    ""
+   ],
+   [
+    "print",
+    "Search memory on every write and inject what matches?\n  Adds about 1 second to each Write, Edit and Bash call, and roughly 1% to tokens.\n  Measured benefit: 6 task rescues against 1 regression, p = 0.125, not significant. [Y/n] ",
+    ""
+   ],
+   [
+    "answer",
+    ""
+   ],
+   [
+    "print",
+    "Search project memory with each prompt, before Claude answers?\n  Adds about 0.4 seconds per turn and names up to three prior records; it reads\n  local memo files, so it needs no database and no network.\n  Benefit UNMEASURED: no A/B, unlike the hook above. [Y/n] ",
+    ""
+   ],
+   [
+    "answer",
+    ""
+   ],
+   [
+    "print",
+    "Register the recall MCP server with Codex and install its plugin and session hooks? [Y/n] ",
+    ""
+   ],
+   [
+    "answer",
+    ""
+   ],
+   [
+    "call",
+    "_module_available",
+    [
+     "mcp"
+    ],
+    {}
+   ],
+   [
+    "call",
+    "plugin_skill_sources",
+    [],
+    {}
+   ],
+   [
+    "call",
+    "user_skill_dir",
+    [],
+    {}
+   ],
+   [
+    "print",
+    "Copy the forget, re-call skill(s) into <tmp>/home/.claude/skills for a user-level install? [y/N] ",
+    ""
+   ],
+   [
+    "answer",
+    ""
+   ],
+   [
+    "print",
+    "Wrote <tmp>/project/.env",
+    "\n"
+   ],
+   [
+    "print",
+    "Data security required: yes. This answer applied to this setup run only: it chose which options were offered above. It is not saved, and nothing enforces it after setup.",
+    "\n"
+   ],
+   [
+    "print",
+    "Search threshold: not calibrated by setup. Run recall wizard to build, calibrate and publish a generation, which is the calibration search uses.",
+    "\n"
+   ],
+   [
+    "call",
+    "scaffold_claude_md",
+    [
+     "CLAUDE.md"
+    ],
+    {}
+   ],
+   [
+    "print",
+    "Updated CLAUDE.md",
+    "\n"
+   ],
+   [
+    "call",
+    "scaffold_memory_index",
+    [
+     "memory"
+    ],
+    {}
+   ],
+   [
+    "print",
+    "Wrote memory/MEMORY.md",
+    "\n"
+   ],
+   [
+    "call",
+    "index_memory_directory",
+    [],
+    {
+     "dsn": "postgresql://example/recall",
+     "embedder_name": "fastembed",
+     "env": {},
+     "memory_dir": "memory",
+     "table": null
+    }
+   ],
+   [
+    "call",
+    "seed_corpus",
+    [],
+    {
+     "dsn": "postgresql://example/recall",
+     "embedder_name": "fastembed",
+     "env": {},
+     "plan": "SeedPlan(<tmp>/project, 2 files)",
+     "table": null
+    }
+   ],
+   [
+    "call",
+    "register_mcp_server",
+    [],
+    {
+     "dsn": "postgresql://example/recall",
+     "embedder": "fastembed",
+     "project_root": "<tmp>/project",
+     "settings": {
+      "RECALL_EMBED_PROFILE": "",
+      "RECALL_ENV": "development",
+      "RECALL_INDEX_MODE": "legacy",
+      "RECALL_REASONING_EXPANSION": "0"
+     },
+     "table": "chunks",
+     "trust_mode": "development"
+    }
+   ],
+   [
+    "call",
+    "install_hooks",
+    [],
+    {
+     "dsn": "postgresql://example/recall",
+     "embedder": "fastembed",
+     "memory_root": "memory",
+     "project_root": "<tmp>/project",
+     "prompt_time": true,
+     "table": "chunks",
+     "write_time": true
+    }
+   ],
+   [
+    "print",
+    "Claude Code is wired up. The tools appear in the NEXT session, not this one.",
+    "\n"
+   ],
+   [
+    "call",
+    "install_codex_integration",
+    [],
+    {
+     "dsn": "postgresql://example/recall",
+     "embedder": "fastembed",
+     "memory_root": "memory",
+     "project_root": "<tmp>/project",
+     "prompt_time": true,
+     "server_env": {
+      "RECALL_EMBED_PROFILE": "",
+      "RECALL_ENV": "development",
+      "RECALL_INDEX_MODE": "legacy",
+      "RECALL_REASONING_EXPANSION": "0",
+      "RECALL_TRUST_MODE": "development"
+     },
+     "table": "chunks",
+     "tenant": "default",
+     "write_time": true
+    }
+   ],
+   [
+    "print",
+    "Codex is wired up. Restart Codex so it refreshes the personal marketplace and loads the RE-call plugin.",
+    "\n"
+   ],
+   [
+    "print",
+    "The RE-call plugin for Claude Code bundles the MCP server, the session hooks and the forget, re-call skills. Install it from inside Claude Code with:",
+    "\n"
+   ],
+   [
+    "print",
+    "  /plugin marketplace add GiulioDER/RE-call",
+    "\n"
+   ],
+   [
+    "print",
+    "  /plugin install recall@re-call",
+    "\n"
+   ]
+  ],
+  "env": "# recall setup begin\nRECALL_DSN=postgresql://example/recall\nRECALL_EMBEDDER=fastembed\nRECALL_RERANK=0\nRECALL_REASONING_EXPANSION=0\n# recall setup end\n",
+  "files": [
+   "project",
+   "project/.env"
+  ],
+  "returned": {
+   "RECALL_DSN": "postgresql://example/recall",
+   "RECALL_EMBEDDER": "fastembed",
+   "RECALL_RERANK": "0",
+   "RECALL_REASONING_EXPANSION": "0"
+  },
+  "raised": null
+ },
+ "offline_machine_gets_hashing_without_a_menu": {
+  "events": [
+   [
+    "call",
+    "probe_hardware",
+    [],
+    {}
+   ],
+   [
+    "print",
+    "Hardware check: cpu=unknown, gpu=none, free_disk=100 GB, internet=no",
+    "\n"
+   ],
+   [
+    "print",
+    "Is data security necessary for this installation? [Y/n] ",
+    ""
+   ],
+   [
+    "answer",
+    "y"
+   ],
+   [
+    "print",
+    "Embedder: hashing, the only one this machine can use. It needs no download and no network, and it retrieves noticeably worse than a real model. Install one with pip install \"recall-rag[fastembed]\", or set an API key above, then rerun setup.",
+    "\n"
+   ],
+   [
+    "call",
+    "_prepare_schema_for_embedder",
+    [],
+    {
+     "dsn": "postgresql://example/recall",
+     "embedder": "Choice(hashing)",
+     "migration_dsn": null,
+     "table": null
+    }
+   ],
+   [
+    "print",
+    "Choose whether to enable reranking:",
+    "\n"
+   ],
+   [
+    "print",
+    "  1. none: Skip reranking for speed",
+    "\n"
+   ],
+   [
+    "print",
+    "  2. ms marco reranker: Default local cross encoder, the measured rerank win  (not installed yet)",
+    "\n"
+   ],
+   [
+    "print",
+    "Select a number: ",
+    ""
+   ],
+   [
+    "answer",
+    "2"
+   ],
+   [
+    "print",
+    "Reranking is unavailable here: there is not enough internet or free disk to download the model. The extra is pip install \"recall-rag[rerank]\". Rerun setup and choose it again once it can run.",
+    "\n"
+   ],
+   [
+    "print",
+    "Keeping none for now.",
+    "\n"
+   ],
+   [
+    "print",
+    "Enable the optional reasoning arm? [y/N] ",
+    ""
+   ],
+   [
+    "answer",
+    "n"
+   ],
+   [
+    "print",
+    "Scaffold CLAUDE.md and a memory/ directory for this project? [Y/n] ",
+    ""
+   ],
+   [
+    "answer",
+    "n"
+   ],
+   [
+    "call",
+    "plan_seed",
+    [
+     "<tmp>/project"
+    ],
+    {}
+   ],
+   [
+    "call",
+    "claude_code_detected",
+    [],
+    {}
+   ],
+   [
+    "call",
+    "codex_code_detected",
+    [],
+    {}
+   ],
+   [
+    "print",
+    "Wrote <tmp>/project/.env",
+    "\n"
+   ],
+   [
+    "print",
+    "Data security required: yes. This answer applied to this setup run only: it chose which options were offered above. It is not saved, and nothing enforces it after setup.",
+    "\n"
+   ],
+   [
+    "print",
+    "Search threshold: not calibrated by setup. Run recall wizard to build, calibrate and publish a generation, which is the calibration search uses.",
+    "\n"
+   ]
+  ],
+  "env": "# recall setup begin\nRECALL_DSN=postgresql://example/recall\nRECALL_EMBEDDER=hashing\nRECALL_RERANK=0\nRECALL_REASONING_EXPANSION=0\n# recall setup end\n",
+  "files": [
+   "project",
+   "project/.env"
+  ],
+  "returned": {
+   "RECALL_DSN": "postgresql://example/recall",
+   "RECALL_EMBEDDER": "hashing",
+   "RECALL_RERANK": "0",
+   "RECALL_REASONING_EXPANSION": "0"
+  },
+  "raised": null
+ },
+ "removed_entailment_refused_before_any_question": {
+  "events": [],
+  "env": "# recall setup begin\nRECALL_ENTAILMENT=1\n# recall setup end\n",
+  "files": [
+   "project",
+   "project/.env"
+  ],
+  "returned": null,
+  "raised": [
+   "SystemExit",
+   "<tmp>/project/.env: RECALL_ENTAILMENT: the entailment judge was removed after recall-rag 0.14.0; unset RECALL_ENTAILMENT (results are no longer filtered by it)"
+  ]
+ },
+ "wiring_requested_without_the_mcp_extra": {
+  "events": [
+   [
+    "call",
+    "probe_hardware",
+    [],
+    {}
+   ],
+   [
+    "print",
+    "Hardware check: cpu=8, gpu=none, free_disk=100 GB, internet=yes",
+    "\n"
+   ],
+   [
+    "print",
+    "Is data security necessary for this installation? [Y/n] ",
+    ""
+   ],
+   [
+    "answer",
+    "y"
+   ],
+   [
+    "print",
+    "Choose the embedder you want to use:",
+    "\n"
+   ],
+   [
+    "print",
+    "  1. hashing: No model download, no network, works anywhere",
+    "\n"
+   ],
+   [
+    "print",
+    "  2. fastembed: Local bge-small embedder, best default when offline matters",
+    "\n"
+   ],
+   [
+    "print",
+    "  3. fastembed base: Local bge-base, 768 dims, ~210 MB, the best size for quality",
+    "\n"
+   ],
+   [
+    "print",
+    "  4. fastembed large: Local bge-large, 1024 dims, ~1.2 GB, best quality and slowest",
+    "\n"
+   ],
+   [
+    "print",
+    "  5. sentence transformers: Local transformer embedder, good if you already have the extra",
+    "\n"
+   ],
+   [
+    "print",
+    "Select a number: ",
+    ""
+   ],
+   [
+    "answer",
+    "2"
+   ],
+   [
+    "call",
+    "_prepare_schema_for_embedder",
+    [],
+    {
+     "dsn": "postgresql://example/recall",
+     "embedder": "Choice(fastembed)",
+     "migration_dsn": null,
+     "table": null
+    }
+   ],
+   [
+    "print",
+    "Choose whether to enable reranking:",
+    "\n"
+   ],
+   [
+    "print",
+    "  1. none: Skip reranking for speed",
+    "\n"
+   ],
+   [
+    "print",
+    "  2. ms marco reranker: Default local cross encoder, the measured rerank win",
+    "\n"
+   ],
+   [
+    "print",
+    "Select a number: ",
+    ""
+   ],
+   [
+    "answer",
+    "2"
+   ],
+   [
+    "print",
+    "Enable the optional reasoning arm? [y/N] ",
+    ""
+   ],
+   [
+    "answer",
+    "n"
+   ],
+   [
+    "print",
+    "Scaffold CLAUDE.md and a memory/ directory for this project? [Y/n] ",
+    ""
+   ],
+   [
+    "answer",
+    "n"
+   ],
+   [
+    "call",
+    "plan_seed",
+    [
+     "<tmp>/project"
+    ],
+    {}
+   ],
+   [
+    "call",
+    "claude_code_detected",
+    [],
+    {}
+   ],
+   [
+    "call",
+    "codex_code_detected",
+    [],
+    {}
+   ],
+   [
+    "print",
+    "Register the recall MCP server with Claude Code and install session hooks? [Y/n] ",
+    ""
+   ],
+   [
+    "answer",
+    "y"
+   ],
+   [
+    "print",
+    "Search memory on every write and inject what matches?\n  Adds about 1 second to each Write, Edit and Bash call, and roughly 1% to tokens.\n  Measured benefit: 6 task rescues against 1 regression, p = 0.125, not significant. [Y/n] ",
+    ""
+   ],
+   [
+    "answer",
+    "y"
+   ],
+   [
+    "print",
+    "Search project memory with each prompt, before Claude answers?\n  Adds about 0.4 seconds per turn and names up to three prior records; it reads\n  local memo files, so it needs no database and no network.\n  Benefit UNMEASURED: no A/B, unlike the hook above. [Y/n] ",
+    ""
+   ],
+   [
+    "answer",
+    "y"
+   ],
+   [
+    "print",
+    "Register the recall MCP server with Codex and install its plugin and session hooks? [Y/n] ",
+    ""
+   ],
+   [
+    "answer",
+    "y"
+   ],
+   [
+    "call",
+    "_module_available",
+    [
+     "mcp"
+    ],
+    {}
+   ],
+   [
+    "print",
+    "MCP registration skipped. Install \"recall-rag[mcp]\" and rerun setup to register.",
+    "\n"
+   ],
+   [
+    "call",
+    "plugin_skill_sources",
+    [],
+    {}
+   ],
+   [
+    "print",
+    "Wrote <tmp>/project/.env",
+    "\n"
+   ],
+   [
+    "print",
+    "Data security required: yes. This answer applied to this setup run only: it chose which options were offered above. It is not saved, and nothing enforces it after setup.",
+    "\n"
+   ],
+   [
+    "print",
+    "Search threshold: not calibrated by setup. Run recall wizard to build, calibrate and publish a generation, which is the calibration search uses.",
+    "\n"
+   ],
+   [
+    "print",
+    "The RE-call plugin for Claude Code bundles the MCP server, the session hooks and the  skills. Install it from inside Claude Code with:",
+    "\n"
+   ],
+   [
+    "print",
+    "  /plugin marketplace add GiulioDER/RE-call",
+    "\n"
+   ],
+   [
+    "print",
+    "  /plugin install recall@re-call",
+    "\n"
+   ],
+   [
+    "print",
+    "The skills ship inside that plugin; installing it is how this install gets them.",
+    "\n"
+   ]
+  ],
+  "env": "# recall setup begin\nRECALL_DSN=postgresql://example/recall\nRECALL_EMBEDDER=fastembed\nRECALL_RERANK=1\nRECALL_REASONING_EXPANSION=0\n# recall setup end\n",
+  "files": [
+   "project",
+   "project/.env"
+  ],
+  "returned": {
+   "RECALL_DSN": "postgresql://example/recall",
+   "RECALL_EMBEDDER": "fastembed",
+   "RECALL_RERANK": "1",
+   "RECALL_REASONING_EXPANSION": "0"
+  },
+  "raised": null
+ }
+}
