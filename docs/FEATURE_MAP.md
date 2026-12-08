@@ -254,7 +254,7 @@ Take a machine from nothing to a calibrated corpus wired into Claude Code or Cod
 
 - **Kind:** command
 - **Entry points:** `recall-install` (script), `recall-uninstall` (script), `recall setup`, `recall wizard`, `recall uninstall`, `recall quickstart`
-- **Files:** `recall/wizard/*`, `recall/setup.py`, `recall/setup_files.py`, `recall/quickstart.py`, `recall/seed.py`, `recall/claude_code.py`, `recall/codex.py`, `recall/cli_commands/setup_wizard.py`, `packaging/*`
+- **Files:** `recall/wizard/*`, `recall/setup.py`, `recall/setup_choices.py`, `recall/setup_files.py`, `recall/quickstart.py`, `recall/seed.py`, `recall/claude_code.py`, `recall/codex.py`, `recall/cli_commands/setup_wizard.py`, `packaging/*`
 - **Tests:** `tests/test_wizard*.py`, `tests/test_setup*.py`, `tests/test_quickstart*.py`, `tests/test_codex*.py`, `tests/test_claude_code*.py`, `tests/test_seed.py`, `tests/test_directory_plugin.py`, `tests/test_pr409_400_regressions.py`, `tests/test_pr419_wizard_regressions.py`, `tests/test_pr439_install_regressions.py`, `tests/test_pr449_440_config_concurrency.py`, `tests/test_pr449_440_installer_report.py`, `tests/test_pr449_440_review_regressions.py`, `tests/test_pr449_440_safety.py`, `tests/test_entailment_removed.py`
 - **Docs:** `docs/INSTALLATION.md`, `docs/GETTING_STARTED.md`, `docs/WIZARD.md`, `docs/CODEX_RECALL_INTEGRATION.md`
 - **Verify:** [`docs/verify/install.md`](../docs/verify/install.md)
