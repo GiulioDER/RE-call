@@ -8,7 +8,7 @@ design violation.
 ## Scope
 
 Packages: `recall`, `recall_mcp`, `recall_agent`, `recall_hooks`, `recall_interop`, `recall_consistency`
-Modules: 427
+Modules: 430
 Cross package edges: 525
 
 ## Highest fan in modules
@@ -16,12 +16,13 @@ Cross package edges: 525
 | Upstream modules | Module |
 |---:|---|
 | 273 | `recall.cli_commands.calibration_cmd` |
+| 267 | `recall.cli_commands.setup_wizard` |
 | 267 | `recall_mcp.codex_server` |
 | 266 | `recall_mcp.server` |
-| 264 | `recall.cli_commands.setup_wizard` |
-| 259 | `recall.desktop.main` |
-| 258 | `recall.desktop.ui` |
-| 257 | `recall.desktop.main_window` |
+| 262 | `recall.desktop.main` |
+| 261 | `recall.desktop.ui` |
+| 260 | `recall.desktop.main_window` |
+| 252 | `recall.desktop.settings_page` |
 | 251 | `recall.cli_commands.dashboard_cmd` |
 | 250 | `recall.dashboard.server` |
 | 249 | `recall.cli_commands.doctor_cmd` |
@@ -54,7 +55,6 @@ Cross package edges: 525
 | 244 | `recall_hooks.prompt_time` |
 | 244 | `recall_hooks.relay` |
 | 244 | `recall_hooks.write_time` |
-| 243 | `recall_mcp.server_reasoning` |
 
 ## Modules with the most direct imports
 
@@ -688,7 +688,7 @@ They are observations, not automatic failures.
 | `recall.cli_commands.repair_checks` | 2 | 3 |
 | `recall.cli_commands.schema_cmd` | 2 | 190 |
 | `recall.cli_commands.secret_cmd` | 1 | 4 |
-| `recall.cli_commands.setup_wizard` | 20 | 264 |
+| `recall.cli_commands.setup_wizard` | 20 | 267 |
 | `recall.codex` | 4 | 244 |
 | `recall.compiled_graph` | 0 | 0 |
 | `recall.compiled_graph.anchors` | 0 | 0 |
@@ -730,15 +730,18 @@ They are observations, not automatic failures.
 | `recall.desktop` | 1 | 2 |
 | `recall.desktop.calibration_page` | 2 | 51 |
 | `recall.desktop.github` | 3 | 7 |
+| `recall.desktop.github_page` | 4 | 9 |
 | `recall.desktop.install_ui` | 10 | 249 |
 | `recall.desktop.jobs` | 0 | 0 |
-| `recall.desktop.main` | 14 | 259 |
-| `recall.desktop.main_window` | 14 | 257 |
+| `recall.desktop.main` | 14 | 262 |
+| `recall.desktop.main_window` | 13 | 260 |
 | `recall.desktop.models` | 1 | 1 |
 | `recall.desktop.profiles` | 2 | 3 |
 | `recall.desktop.runtime` | 5 | 50 |
+| `recall.desktop.settings_page` | 6 | 252 |
 | `recall.desktop.sources` | 3 | 6 |
-| `recall.desktop.ui` | 3 | 258 |
+| `recall.desktop.table_widgets` | 0 | 0 |
+| `recall.desktop.ui` | 3 | 261 |
 | `recall.desktop.updates` | 2 | 3 |
 | `recall.desktop.uploads` | 4 | 20 |
 | `recall.doctor` | 17 | 248 |
