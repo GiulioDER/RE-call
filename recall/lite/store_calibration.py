@@ -15,6 +15,8 @@ from collections.abc import Sequence
 from contextlib import AbstractContextManager
 from typing import TYPE_CHECKING, Any
 
+from recall.lite.store_schema import _LAST_SOURCE_DELETION as _LAST_SOURCE_DELETION
+
 if TYPE_CHECKING:
     from recall.lite.store import CorpusSnapshot
 
@@ -25,7 +27,6 @@ LATEST_CALIBRATION_ORDER = "ORDER BY created_at DESC, rowid DESC"
 #: The `meta` key holding how many chunks the newest uncertified fit measured: what
 #: `recall.lite.calibration` waits on before refitting a store that did not certify (CCA PERF-001).
 _UNCERTIFIED_FIT_CHUNKS = "uncertified_fit_chunks"
-_LAST_SOURCE_DELETION = "last_source_deletion"
 
 
 class LiteCalibrationMixin:

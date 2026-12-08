@@ -657,7 +657,8 @@ verify = "docs/verify/storage.md"
 cli = ["schema", "idempotency"]
 modules = [
     "recall/store.py", "recall/store_mutation.py", "recall/store_receipts.py", "recall/store_sparse.py", "recall/store_dense.py",
-    "recall/store_sql.py", "recall/idempotency_receipts.py",
+    "recall/store_chunks.py", "recall/store_sources.py", "recall/store_sql.py",
+    "recall/idempotency_receipts.py",
     "recall/pool.py", "recall/db_constants.py", "recall/sql_identifiers.py", "recall/types.py",
     "recall/schema.py", "recall/migrations/*", "recall/cli_commands/schema_cmd.py",
     "recall/cli_commands/idempotency_cmd.py", "scripts/check_hnsw_recall.py",
