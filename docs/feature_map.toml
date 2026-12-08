@@ -387,6 +387,7 @@ modules = [
     "recall/query_entity_resolution.py",
     "recall/related.py", "recall/cli_commands/graph_cmd.py",
     "recall_mcp/graph_expansion.py", "recall_mcp/graph_first_api.py", "recall_mcp/graph_projection.py",
+    "recall_mcp/graph_ranking.py",
     "recall_mcp/semantic_graph_cache.py", "recall_mcp/related_api.py",
 ]
 tests = ["tests/test_graph*.py", "tests/test_related*.py", "tests/test_compiled_graph*.py", "tests/test_semantic_graph*.py", "tests/test_pr499_490_regressions.py"]
