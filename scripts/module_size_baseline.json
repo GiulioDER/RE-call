@@ -3,7 +3,7 @@
  "recall/dashboard/server.py": 1644,
  "recall/desktop/main_window.py": 1874,
  "recall/generation_store.py": 1510,
- "recall/index.py": 1703,
+ "recall/index.py": 1536,
  "recall/lite/store.py": 2090,
  "recall/provenance_controller.py": 1631,
  "recall/setup.py": 1295,

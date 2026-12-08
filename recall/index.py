@@ -1,12 +1,10 @@
 from __future__ import annotations
 
-import errno
 import hashlib
 import os
 import stat as stat_module
-from collections.abc import Callable, Iterable, Mapping, Set as AbstractSet
+from collections.abc import Callable, Mapping, Set as AbstractSet
 from dataclasses import dataclass, replace
-from fnmatch import fnmatch
 from pathlib import Path
 from typing import Any, Literal
 from uuid import uuid4
@@ -32,7 +30,6 @@ from recall.chunking import (  # noqa: F401  # re-exported: public names of this
     _pack_lines,
     _split_oversized,
 )
-from recall.confinement import within
 from recall.context import ContextPolicy, StructuredChunk, contextual_passages
 from recall.embedding_registry import context_version_for
 from recall.control_plane import ControlPlane
@@ -46,7 +43,6 @@ from recall.embeddings import (
     embedding_profile_id,
 )
 from recall.extraction import (
-    DOCUMENT_EXTENSIONS,
     STRUCTURED_DOCUMENT_VERSION,
     ExtractedBlock,
     chunk_extracted_document,
@@ -66,25 +62,28 @@ from recall.observability import get_logger
 from recall.records import admit_record
 from recall.sparse import SparseEncoderProtocol, store_sparse_vectors
 from recall.store import PgVectorStore
-from recall.security_policy import AccessContext, SourceRule, SourceSecurityPolicy
+from recall.security_policy import AccessContext, SourceSecurityPolicy
 from recall.types import Chunk
 from recall.errors import RecallError
-
-DEFAULT_INDEX_GLOB = "**/*"
-_DEFAULT_INDEX_EXCLUDED_DIRS = frozenset(
-    {".git", ".hg", ".svn", ".venv", "venv", "node_modules", "site-packages", "__pycache__"}
+from recall.index_discovery import (  # re-exported: moved verbatim, same objects
+    DEFAULT_INDEX_GLOB as DEFAULT_INDEX_GLOB,
+    _DEFAULT_INDEX_EXCLUDED_DIRS as _DEFAULT_INDEX_EXCLUDED_DIRS,
+    _DEFAULT_INDEX_EXCLUDED_NAMES as _DEFAULT_INDEX_EXCLUDED_NAMES,
+    _DEFAULT_INDEX_EXCLUDED_SUFFIXES as _DEFAULT_INDEX_EXCLUDED_SUFFIXES,
+    _NOT_A_FILE_ERRNOS as _NOT_A_FILE_ERRNOS,
+    _NOT_A_FILE_WINERRORS as _NOT_A_FILE_WINERRORS,
+    _confined_to as _confined_to,
+    _confined_with_stats as _confined_with_stats,
+    _default_walk as _default_walk,
+    _directory_candidates as _directory_candidates,
+    _glob_walk as _glob_walk,
+    _governing_rule as _governing_rule,
+    _matches_glob as _matches_glob,
+    _safe_default_file as _safe_default_file,
+    _safe_link_target as _safe_link_target,
+    candidate_files as candidate_files,
+    candidate_files_with_stats as candidate_files_with_stats,
 )
-_DEFAULT_INDEX_EXCLUDED_NAMES = frozenset(
-    {
-        ".env",
-        ".env.local",
-        "tokens.json",
-        "credentials.json",
-        "secrets.json",
-        "queries.json",
-    }
-)
-_DEFAULT_INDEX_EXCLUDED_SUFFIXES = frozenset({".json", ".toml", ".yaml", ".yml"})
 
 #: Which of the two chunkers below a caller wants, named once so nobody writes the pair out again.
 #: It lived as a literal in three places (`recall.generation_build`'s annotation and its branches,
@@ -255,232 +254,6 @@ def _strip_nul_from_blocks(
     return cleaned
 
 
-def _confined_to(root: Path, paths: Iterable[Path]) -> list[Path]:
-    """Keep only the paths that REALLY live under `root` once symlinks are resolved.
-
-    A caller that confines a path argument to an allowed root (as the MCP server does with
-    ``RECALL_INDEX_ROOT``) has checked the argument, not the walk. The walk is a glob, and
-    ``pathlib`` only gained ``recurse_symlinks`` — defaulting to False — in **3.13**, while this
-    package supports **3.11+**. On 3.11 and 3.12 ``**`` follows directory symlinks, so a symlink
-    planted inside an otherwise-confined root yields files from anywhere on the filesystem: the
-    confinement check passes and the read happens anyway.
-
-    Filtering on the RESOLVED path fixes it on every supported version and needs no version
-    check, which is the point — a fix conditioned on the interpreter version is one refactor away
-    from being wrong on the version nobody tests. It also covers the plain file symlink, which
-    ``recurse_symlinks`` does not.
-
-    Escapes are dropped silently rather than raising: a symlink out of the tree is a corpus
-    layout choice, not an attack in progress, and a single stray link should not make the whole
-    corpus unindexable.
-    """
-    return [p for p, _stat in _confined_with_stats(root, paths)]
-
-
-#: The stat failures `Path.is_file` reads as "not a file" (pathlib's own list, Python 3.11 to 3.13);
-#: any other error (permission, I/O) raised from it and must still raise here.
-_NOT_A_FILE_ERRNOS = frozenset({errno.ENOENT, errno.ENOTDIR, errno.EBADF, errno.ELOOP})
-_NOT_A_FILE_WINERRORS = frozenset({21, 123, 1921})  # not ready, invalid name, link loop
-
-
-def _confined_with_stats(root: Path, paths: Iterable[Path]) -> list[tuple[Path, os.stat_result]]:
-    """`_confined_to`, keeping the stat each regular-file check already took.
-
-    `is_file()` stats the file and discards the answer; a caller that needs size and mtime would
-    then stat it again. Same filter, same order, same errors: a missing or looping file is "not a
-    file", and a permission or I/O error raises, exactly as `is_file` behaves.
-    """
-    kept: list[tuple[Path, os.stat_result]] = []
-    for p in paths:
-        resolved = within(root, p)
-        if resolved is None:
-            continue
-        try:
-            found = resolved.stat()
-        except ValueError:  # an embedded NUL; `is_file` reads it as "not a file"
-            continue
-        except OSError as exc:
-            if exc.errno in _NOT_A_FILE_ERRNOS or getattr(exc, "winerror", None) in _NOT_A_FILE_WINERRORS:
-                continue
-            raise
-        if stat_module.S_ISREG(found.st_mode):
-            kept.append((p, found))
-    return kept
-
-
-def _default_walk(root: Path) -> Iterable[Path]:
-    """Walk the safe default corpus while pruning hidden and tool directories early."""
-    for directory, dirnames, filenames in os.walk(root, topdown=True, followlinks=False):
-        dirnames[:] = [
-            name
-            for name in dirnames
-            if name not in _DEFAULT_INDEX_EXCLUDED_DIRS and not name.startswith(".")
-        ]
-        yield from (Path(directory) / name for name in filenames)
-
-
-def _glob_walk(root: Path, glob: str) -> Iterable[Path]:
-    """`root.glob(glob)`, without the tool directories the default walk prunes.
-
-    The wizard's corpora walk `**/*.py` and `**/*.md`, not the default glob, and a code folder that
-    is a repository root holds a `.venv` or `node_modules`: every vendored file was read, hashed,
-    chunked and embedded three times over (measured 2026-11-04: listing 31,391 `.py` files of one
-    site-packages took 22.4s before any was opened). The common `**/<pattern>` form is walked with
-    those directories pruned before they are entered; any other glob is filtered afterwards. Hidden
-    directories are NOT pruned here, as before: only the default scan treats them as private.
-    """
-    tail = glob.removeprefix("**/")
-    if glob.startswith("**/") and "/" not in tail:
-        for directory, dirnames, filenames in os.walk(root, topdown=True, followlinks=False):
-            dirnames[:] = [name for name in dirnames if name not in _DEFAULT_INDEX_EXCLUDED_DIRS]
-            yield from (Path(directory) / name for name in filenames if fnmatch(name, tail))
-        return
-    for path in root.glob(glob):
-        if not any(part in _DEFAULT_INDEX_EXCLUDED_DIRS for part in path.relative_to(root).parts[:-1]):
-            yield path
-
-
-def _matches_glob(file: Path, glob: str) -> bool:
-    """Whether a directory walk under `glob` would have yielded `file`.
-
-    Compared against the glob's LAST component (`**/*.md` -> `*.md`), because that is the only
-    part that constrains the file itself — the leading `**/` says where to look, not what to
-    accept, and a file named directly has no walk root to anchor it against. `PurePath.match` is
-    deliberately not used: its handling of a leading `**` differs across the supported 3.11-3.13
-    range, and a confinement rule that means different things on different interpreters is the
-    kind of fix that is one upgrade away from being wrong.
-    """
-    return fnmatch(file.name, glob.rsplit("/", 1)[-1])
-
-
-def _safe_default_file(root: Path, path: Path, glob: str) -> bool:
-    if glob != DEFAULT_INDEX_GLOB:
-        return True
-    relative = path.relative_to(root)
-    if any(part in _DEFAULT_INDEX_EXCLUDED_DIRS or part.startswith(".") for part in relative.parts[:-1]):
-        return False
-    return (
-        not path.name.startswith(".")
-        and path.name.casefold() not in _DEFAULT_INDEX_EXCLUDED_NAMES
-        and path.suffix.lower() not in _DEFAULT_INDEX_EXCLUDED_SUFFIXES
-    )
-
-
-def _safe_link_target(root: Path, path: Path, glob: str) -> bool:
-    """Whether the file a link in the walk READS passes the default scan's own file rules.
-
-    The walk lists a file symlink under the link's name, and every rule above judges that name,
-    while the read follows the link. So `notes.md -> .env` passed as `notes.md` and indexed the
-    `.env` it points at, searchable under the innocent name (CCA SEC-001). The single-file branch
-    of `candidate_files` already judges the resolved file; this holds the walk to the same rule.
-
-    The target's name and suffix, and the tool directories, are checked; a plain dot-directory
-    above the target is not, because an in-root link into one is a supported layout (the lite
-    refresh keys such a memo by the link: `tests/test_lite_refresh.py`). Under a source security
-    policy the indexer also requires that one rule govern both the link and its target.
-    """
-    if glob != DEFAULT_INDEX_GLOB:
-        return True
-    target = path.resolve()
-    if target == path:
-        return True
-    relative = target.relative_to(root)
-    if any(part in _DEFAULT_INDEX_EXCLUDED_DIRS for part in relative.parts[:-1]):
-        return False
-    return (
-        not target.name.startswith(".")
-        and target.name.casefold() not in _DEFAULT_INDEX_EXCLUDED_NAMES
-        and target.suffix.lower() not in _DEFAULT_INDEX_EXCLUDED_SUFFIXES
-        and target.suffix.lower() in DOCUMENT_EXTENSIONS
-    )
-
-
-def _governing_rule(policy: SourceSecurityPolicy, source: str) -> SourceRule | None:
-    """The rule that decides `source`: the longest matching prefix, as `SourceSecurityPolicy.decide`.
-
-    Two paths under one rule share its principals, purposes, egress and redactions, which is the
-    only condition under which a link may store one file under the other's path (CCA SEC-001).
-    """
-    normalized = source.replace("\\", "/").strip("/")
-    matches = [
-        rule for rule in policy.rules
-        if normalized == rule.prefix or normalized.startswith(rule.prefix + "/")
-    ]
-    return max(matches, key=lambda rule: (len(rule.prefix), rule.prefix), default=None)
-
-
-def _directory_candidates(root: Path, glob: str) -> list[tuple[Path, os.stat_result]]:
-    """The directory branch of `candidate_files`, each path with the stat its check took."""
-    paths = _default_walk(root) if glob == DEFAULT_INDEX_GLOB else _glob_walk(root, glob)
-    return sorted(
-        (
-            (p, found) for p, found in _confined_with_stats(root, paths)
-            if (glob != DEFAULT_INDEX_GLOB or p.suffix.lower() in DOCUMENT_EXTENSIONS)
-            and _safe_default_file(root, p, glob)
-            and _safe_link_target(root, p, glob)
-        ),
-        key=lambda pair: pair[0],
-    )
-
-
-def candidate_files_with_stats(root: str | Path, glob: str = DEFAULT_INDEX_GLOB) -> list[tuple[Path, os.stat_result]]:
-    """`candidate_files` for a directory, each file with its stat: the same list, walked once.
-
-    For a caller that measures the tree (the lite refresh's snapshot) and would otherwise stat
-    every file a second time. A directory only: a single-file root goes through `candidate_files`.
-    """
-    resolved = Path(root).resolve()
-    if not resolved.is_dir():
-        raise NotADirectoryError(f"{str(resolved)!r} is not a directory")
-    return _directory_candidates(resolved, glob)
-
-
-def candidate_files(path: str | Path, glob: str = DEFAULT_INDEX_GLOB) -> list[Path]:
-    """Return the confined, sorted supported file list that `index_path(path, glob)` indexes.
-
-    A pure filesystem walk: it only `stat`s and `resolve`s paths — no file is opened, no chunker
-    runs, no embedding is requested. This is what lets a caller MEASURE a tree (file count, total
-    bytes) and refuse to index it before spending anything, using the exact same walk `index_path`
-    uses, so the measurement can never diverge from what would actually be indexed.
-
-    A SINGLE FILE is held to the same glob as a directory walk, and that is a security boundary
-    rather than a consistency nicety. This branch used to return the file unconditionally, so the
-    `**/*.md` filter that a walk applies simply did not exist for a path naming one file — while
-    the caller that most needs it (`recall_index`, whose `RECALL_INDEX_ROOT` defaults to the
-    server's own working directory) can only ever name one path. `.env` and a relative
-    `tokens.json` both live in exactly that directory, the latter holding plaintext bearer tokens
-    for OTHER tenants, and both were indexable and therefore searchable.
-
-    Refused LOUDLY, not filtered to an empty list: `index_path` would report "indexed 0 file(s)"
-    and exit 0, which is the same silence the prune guard exists to break — and here it would be
-    reporting success for a request that was actually blocked. The message names `--glob`, so the
-    legitimate case it also catches (`recall index somefile.py`) has an obvious way forward.
-    """
-    root = Path(path).resolve()
-    if root.is_dir():
-        return [p for p, _stat in _directory_candidates(root, glob)]
-    if not _matches_glob(root, glob):
-        raise ValueError(
-            f"{str(root)!r} does not match the glob {glob!r}, so it is not part of this corpus. "
-            f"Indexing a file reads it into memory that `recall_search` can return verbatim, so "
-            f"a path is admitted only when the corpus pattern claims it. Pass an explicit glob "
-            f"(CLI: --glob) if this file type really is your corpus."
-        )
-    if not _safe_default_file(root.parent, root, glob):
-        raise ValueError(
-            f"{str(root)!r} is excluded from the safe default document scan "
-            f"(glob {glob!r}); "
-            "pass an explicit --glob if it is intentionally part of the corpus"
-        )
-    if glob == DEFAULT_INDEX_GLOB and root.suffix.lower() not in DOCUMENT_EXTENSIONS:
-        raise ValueError(
-            f"{str(root)!r} has unsupported suffix {root.suffix or '<none>'!r}; "
-            "the indexer accepts text, code, PDF, Office, spreadsheet, presentation, email, "
-            "HTML, CSV, and TSV sources"
-        )
-    return [root]
-
-
 def _body_derivation_hash(raw: str, content_hash: str) -> str:
     """The identity `_index_fingerprint` uses for a file, covering its BODY and not just its bytes.
 
@@ -645,6 +418,27 @@ class _StoredHashes:
     known_by_file: dict[str, str]
     known_shadow: dict[str, str]
     known_sparse: AbstractSet[str]
+
+
+@dataclass(frozen=True)
+class _DiscoveredFiles:
+    root: Path
+    files: list[Path]
+    dropped: int
+    forgotten: set[str]
+    restore_forgotten: bool
+
+
+@dataclass(frozen=True)
+class _PreparedIndexFile:
+    raw: str
+    meta: dict[str, object]
+    body: str
+    content_blocks: list[tuple[str, dict[str, Any]]] | None
+    content_hash: str
+    context_group_id: str
+    index_fingerprint: str
+    shadow_fingerprint: str | None
 
 
 class Indexer:
@@ -828,40 +622,14 @@ class Indexer:
         None rather than to `DEFAULT_INDEX_GLOB` so that this check tests whether the argument was
         passed, not whether its value happens to differ from the default.
         """
-        root, files, dropped = self._resolve_candidates(path, glob, files)
-        # A memo a person forgot stays out of every walk of its folder (a refresh, a folder index);
-        # indexing its file by name brings it back (owner decision, 2026-11-25). Only a lite store
-        # records the mark, so a store without these methods indexes as before.
-        held = getattr(self._store, "forgotten_sources", None)
-        forgotten = held([str(f) for f in files]) if callable(held) and files else set()
-        if forgotten and root.is_dir():
-            files = [f for f in files if str(f) not in forgotten]
-        elif forgotten:
-            getattr(self._store, "restore_forgotten")(sorted(forgotten))
-        # Identify each file by its ROOT-RELATIVE path, not its bare basename: two files with the
-        # same basename in different directories (a/notes.md, b/notes.md) must not collide in the
-        # supersession map or in provenance. Mirrors recall.lint's `rel` keying. A single-file
-        # index has no root to relativize against, so it falls back to the basename.
-        # One stat, hoisted: evaluated inside the comprehension it was N syscalls for a
-        # loop-invariant answer, and a root vanishing mid-comprehension could split one corpus
-        # across both keying schemes — the exact collision this comment exists to prevent.
-        root_is_dir = root.is_dir()
-        if key_root is not None:
-            keys = Path(key_root).resolve()
-            # Compares two configured roots to pick the key root; no file is read.
-            # ast-grep-ignore: containment-via-confined
-            if not root.is_relative_to(keys):
-                raise ValueError(f"key_root {str(keys)!r} does not contain {str(root)!r}")
-            # `root` is resolved and every file was walked from it, so each is under `keys` too.
-            rel = {f: f.relative_to(keys).as_posix() for f in files}
-        else:
-            rel = {f: (f.relative_to(root).as_posix() if root_is_dir else f.name) for f in files}
-
-        self._enforce_source_policy(root, root_is_dir, rel, key_root)
+        discovered = self._discover_index_sources(path, glob, files)
+        root, files, dropped = discovered.root, discovered.files, discovered.dropped
+        if discovered.restore_forgotten:
+            getattr(self._store, "restore_forgotten")(sorted(discovered.forgotten))
+        root_is_dir, keys, rel = self._index_source_keys(root, files, key_root)
 
         stored = self._known_hashes(root, root_is_dir)
-        known, project, known_by_file = stored.known, stored.project, stored.known_by_file
-        known_shadow, known_sparse = stored.known_shadow, stored.known_sparse
+        known = stored.known
         # Pruning stays keyed on the ACTIVE generation, deliberately and incompletely.
         #
         # `_prune_vanished` asks which sources have left the DISK, which is a property of the
@@ -876,7 +644,7 @@ class Indexer:
         # on a delete path — that belongs in its own change with its own test, not as a
         # side effect of fixing the skip predicate.
         deleted = self._prune_vanished(
-            root, files, known, key_root=keys if key_root is not None else root
+            root, files, known, key_root=keys
         ) if root.is_dir() else 0
 
         pending_sources: list[str] = []
@@ -890,143 +658,33 @@ class Indexer:
         group_for_file, complete_context_groups, last_file_of_group = self._group_files(files, rel)
 
         for file_index, f in enumerate(files):
-            raw: str | None = None
-            is_markdown = f.suffix.lower() in MARKDOWN_SUFFIXES
-            try:
-                str(f).encode("utf-8")
-            except UnicodeEncodeError:
-                _log.warning(
-                    "skipping %r: its name is not valid UTF-8, so it cannot be stored", str(f)
-                )
-                unrepresentable += 1
-                continue
-            try:
-                if is_markdown:
-                    raw = _strip_nul(f.read_text(encoding="utf-8-sig"), f)
-                    source_bytes = raw.encode("utf-8")
+            prepared = self._prepare_index_file(f, rel, stored, group_for_file, complete_context_groups)
+            if isinstance(prepared, str):
+                if prepared == "empty":
+                    pending_sources.append(str(f))
+                    indexed += 1
+                    _log.info("indexed empty source %s as zero chunks", f)
+                elif prepared == "unchanged":
+                    skipped += 1
+                elif prepared == "vanished":
+                    vanished_before_read += 1
+                elif prepared == "undecodable":
+                    undecodable += 1
                 else:
-                    source_bytes = f.read_bytes()
-                # A hard link gives these bytes a second path that another policy rule may
-                # govern, and no path check can see it. The root's writers are trusted
-                # (docs/SECURITY_MODEL.md), so this is reported, not refused.
-                if f.stat().st_nlink > 1:
-                    _log.warning("indexing %s, which has more than one hard link", f)
-            except (FileNotFoundError, NotADirectoryError) as exc:
-                # A file that DISAPPEARED between the walk and this read must not take the rest
-                # of the run down with it: the caller may already have debited a byte budget for
-                # the whole measured set, and earlier batches may already be committed, so
-                # aborting here leaves a partial index AND a spent quota.
-                #
-                # Only ENOENT/ENOTDIR are absorbed — the same classification `gone_from_disk`
-                # uses below, and for the same reason. A permission or I/O error is NOT a file
-                # that went away; swallowing those would turn "I could not read your corpus"
-                # into "indexed 0 files", exit 0. Logged, because the file WAS paid for.
-                _log.warning("skipping %s: it vanished before it could be read (%s)", f, exc)
-                vanished_before_read += 1
+                    unrepresentable += 1
                 continue
-            except UnicodeDecodeError as exc:
-                _log.warning("skipping %s: it is not valid UTF-8 (%s)", f, exc)
-                undecodable += 1
-                continue
-            if is_markdown:
-                assert raw is not None
-                content_hash = hashlib.sha256(raw.encode("utf-8")).hexdigest()
-            else:
-                content_hash = hashlib.sha256(source_bytes).hexdigest()
-            # Empty source files are valid corpus members but have no searchable content. Treat
-            # them as a zero chunk replacement so an empty file cannot abort a whole refresh, and
-            # so rows from a previously non-empty version are removed rather than left stale.
-            if not source_bytes.replace(b"\x00", b"").strip():
-                pending_sources.append(str(f))
-                indexed += 1
-                _log.info("indexed empty source %s as zero chunks", f)
-                continue
-            # What the FINGERPRINT is derived from, which is not always what is stored: a file
-            # whose leading `---` stopped being read as a fence has the same bytes and a bigger
-            # body. See `_body_derivation_hash`.
-            derived_hash = (
-                _body_derivation_hash(raw, content_hash) if is_markdown and raw is not None
-                else content_hash
-            )
-            context_group_id = group_for_file[str(f)]
-            index_fingerprint = _index_fingerprint(
-                derived_hash,
-                self._embedder,
-                self._context_policy,
-                None if self._security_policy is None else self._security_policy.digest,
-                context_group_id,
-            )
-            shadow_fingerprint = (
-                None if self._shadow is None
-                else _index_fingerprint(
-                    derived_hash,
-                    self._shadow.embedder,
-                    self._shadow.context_policy,
-                    None if self._security_policy is None else self._security_policy.digest,
-                    context_group_id,
-                )
-            )
-            # Up to date in EVERY generation being written, not just the active one.
-            #
-            # Keyed on the active fingerprint alone, this short-circuited the one sequence an
-            # operator actually performs: index the corpus, register a candidate profile, attach
-            # it as a shadow, re-index. The corpus has not changed, so every active fingerprint
-            # matches, so every file is skipped — and the shadow write lives further down this
-            # loop body, past the `continue`. The shadow stayed empty and the run reported
-            # success with a skipped count. Cutover then refused the empty shadow, which is the
-            # only reason this was survivable: the guard downstream held while the feature
-            # underneath it did nothing.
-            #
-            # Cost of the repair, stated honestly: when only the shadow is stale, the active
-            # generation's rows are rewritten identically alongside it, because `_flush`
-            # replaces sources in both stores together. That is wasted work, not wrong work.
-            #
-            # 🔁 It used to be wasted SPEND as well: `recall_mcp/service.py` built the shadow
-            # Indexer without a cache and `_flush` passed `None` for the shadow embed, so on the
-            # one production path that attaches a shadow this re-embedded the whole corpus
-            # through the active embedder AND the shadow one. Both now take the shared
-            # content-addressed cache, so a re-flush of unchanged text costs a lookup on either
-            # side, except for a grouped (contextualized) embedder: its vectors depend on the
-            # whole document group, so it bypasses the cache and its side is re-embedded. What
-            # remains is the database write, which is the part splitting the flush
-            # per generation would buy back, and that is still a much larger change to a path
-            # that writes two tables in one transaction.
-            #
-            # The learned sparse sidecar is the same bug wearing a different name. Its write
-            # lives in `_write_sparse`, past this same `continue`, hooked from `_flush` rather
-            # than from this loop. A predicate blind to the sidecar would report success with a
-            # skipped count and an empty sidecar, exactly as the shadow did before it gained a
-            # term here. `known_sparse` is a set rather than a fingerprint map because coverage
-            # is a per-source yes/no from `sparse_covered_sources`, not a value to compare for
-            # equality: there is no sparse fingerprint, only "is every chunk of this source in
-            # the sidecar yet".
-            # Either key recognising the file is enough: this can only skip MORE than before,
-            # never less, and only within a declared project.
-            already_indexed = known.get(str(f)) == index_fingerprint or (
-                project is not None and known_by_file.get(rel[f]) == index_fingerprint
-            )
-            if (
-                not complete_context_groups
-                and already_indexed
-                and (
-                    shadow_fingerprint is None
-                    or known_shadow.get(str(f)) == shadow_fingerprint
-                )
-                and (self._sparse_encoder is None or str(f) in known_sparse)
-            ):
-                skipped += 1
-                continue
-            raw, meta, body, content_blocks = self._admitted_document(f, raw, source_bytes, rel)
             pending_sources.append(str(f))
             indexed += 1
             self._queue_chunks(
-                f=f, rel=rel, raw=raw, body=body, meta=meta, content_blocks=content_blocks,
-                content_hash=content_hash, context_group_id=context_group_id,
-                index_fingerprint=index_fingerprint, shadow_fingerprint=shadow_fingerprint,
+                f=f, rel=rel, raw=prepared.raw, body=prepared.body, meta=prepared.meta,
+                content_blocks=prepared.content_blocks, content_hash=prepared.content_hash,
+                context_group_id=prepared.context_group_id, index_fingerprint=prepared.index_fingerprint,
+                shadow_fingerprint=prepared.shadow_fingerprint,
                 pending_chunks=pending_chunks, pending_embedding_texts=pending_embedding_texts,
                 pending_shadow_chunks=pending_shadow_chunks,
                 pending_shadow_texts=pending_shadow_texts,
             )
+            del prepared
             # Flush on a whole-file boundary once the batch is big enough. A file's chunks are
             # never split across batches: `replace_sources` deletes the file's rows before
             # inserting, so a half-written file would land as a partial replace.
@@ -1094,7 +752,182 @@ class Indexer:
             deleted=deleted,
             undecodable=undecodable,
             unrepresentable=unrepresentable,
-            forgotten=len(forgotten) if root.is_dir() else 0,
+            forgotten=len(discovered.forgotten) if root.is_dir() else 0,
+        )
+
+    def _discover_index_sources(
+        self, path: str | Path, glob: str | None, files: list[Path] | None
+    ) -> _DiscoveredFiles:
+        """Discover confined sources and determine which forgotten ones belong in the run."""
+        root, files, dropped = self._resolve_candidates(path, glob, files)
+        # A memo a person forgot stays out of every walk of its folder (a refresh, a folder index);
+        # indexing its file by name brings it back (owner decision, 2026-11-25). Only a lite store
+        # records the mark, so a store without these methods indexes as before.
+        held = getattr(self._store, "forgotten_sources", None)
+        forgotten = held([str(f) for f in files]) if callable(held) and files else set()
+        if forgotten and root.is_dir():
+            files = [f for f in files if str(f) not in forgotten]
+            return _DiscoveredFiles(root, files, dropped, forgotten, restore_forgotten=False)
+        return _DiscoveredFiles(root, files, dropped, forgotten, restore_forgotten=bool(forgotten))
+
+    def _index_source_keys(
+        self, root: Path, files: list[Path], key_root: str | Path | None
+    ) -> tuple[bool, Path, dict[Path, str]]:
+        """Choose root-relative source keys and enforce the source policy."""
+        # Identify each file by its ROOT-RELATIVE path, not its bare basename: two files with the
+        # same basename in different directories (a/notes.md, b/notes.md) must not collide in the
+        # supersession map or in provenance. Mirrors recall.lint's `rel` keying. A single-file
+        # index has no root to relativize against, so it falls back to the basename.
+        # One stat, hoisted: evaluated inside the comprehension it was N syscalls for a
+        # loop-invariant answer, and a root vanishing mid-comprehension could split one corpus
+        # across both keying schemes — the exact collision this comment exists to prevent.
+        root_is_dir = root.is_dir()
+        keys = Path(key_root).resolve() if key_root is not None else root
+        if key_root is not None:
+            # Compares two configured roots to pick the key root; no file is read.
+            # ast-grep-ignore: containment-via-confined
+            if not root.is_relative_to(keys):
+                raise ValueError(f"key_root {str(keys)!r} does not contain {str(root)!r}")
+            # `root` is resolved and every file was walked from it, so each is under `keys` too.
+            rel = {f: f.relative_to(keys).as_posix() for f in files}
+        else:
+            rel = {f: (f.relative_to(root).as_posix() if root_is_dir else f.name) for f in files}
+
+        self._enforce_source_policy(root, root_is_dir, rel, key_root)
+        return root_is_dir, keys, rel
+
+    def _prepare_index_file(
+        self,
+        f: Path,
+        rel: dict[Path, str],
+        stored: _StoredHashes,
+        group_for_file: dict[str, str],
+        complete_context_groups: bool,
+    ) -> _PreparedIndexFile | Literal["empty", "unchanged", "vanished", "undecodable", "unrepresentable"]:
+        """Read a source and prepare the metadata and text needed to queue its chunks."""
+        raw: str | None = None
+        is_markdown = f.suffix.lower() in MARKDOWN_SUFFIXES
+        try:
+            str(f).encode("utf-8")
+        except UnicodeEncodeError:
+            _log.warning(
+                "skipping %r: its name is not valid UTF-8, so it cannot be stored", str(f)
+            )
+            return "unrepresentable"
+        try:
+            if is_markdown:
+                raw = _strip_nul(f.read_text(encoding="utf-8-sig"), f)
+                source_bytes = raw.encode("utf-8")
+            else:
+                source_bytes = f.read_bytes()
+            # A hard link gives these bytes a second path that another policy rule may
+            # govern, and no path check can see it. The root's writers are trusted
+            # (docs/SECURITY_MODEL.md), so this is reported, not refused.
+            if f.stat().st_nlink > 1:
+                _log.warning("indexing %s, which has more than one hard link", f)
+        except (FileNotFoundError, NotADirectoryError) as exc:
+            # A file that DISAPPEARED between the walk and this read must not take the rest
+            # of the run down with it: the caller may already have debited a byte budget for
+            # the whole measured set, and earlier batches may already be committed, so
+            # aborting here leaves a partial index AND a spent quota.
+            #
+            # Only ENOENT/ENOTDIR are absorbed — the same classification `gone_from_disk`
+            # uses below, and for the same reason. A permission or I/O error is NOT a file
+            # that went away; swallowing those would turn "I could not read your corpus"
+            # into "indexed 0 files", exit 0. Logged, because the file WAS paid for.
+            _log.warning("skipping %s: it vanished before it could be read (%s)", f, exc)
+            return "vanished"
+        except UnicodeDecodeError as exc:
+            _log.warning("skipping %s: it is not valid UTF-8 (%s)", f, exc)
+            return "undecodable"
+        if is_markdown:
+            assert raw is not None
+            content_hash = hashlib.sha256(raw.encode("utf-8")).hexdigest()
+        else:
+            content_hash = hashlib.sha256(source_bytes).hexdigest()
+        # Empty source files are valid corpus members but have no searchable content. Treat
+        # them as a zero chunk replacement so an empty file cannot abort a whole refresh, and
+        # so rows from a previously non-empty version are removed rather than left stale.
+        if not source_bytes.replace(b"\x00", b"").strip():
+            return "empty"
+        # What the FINGERPRINT is derived from, which is not always what is stored: a file
+        # whose leading `---` stopped being read as a fence has the same bytes and a bigger
+        # body. See `_body_derivation_hash`.
+        derived_hash = (
+            _body_derivation_hash(raw, content_hash) if is_markdown and raw is not None
+            else content_hash
+        )
+        context_group_id = group_for_file[str(f)]
+        index_fingerprint = _index_fingerprint(
+            derived_hash,
+            self._embedder,
+            self._context_policy,
+            None if self._security_policy is None else self._security_policy.digest,
+            context_group_id,
+        )
+        shadow_fingerprint = (
+            None if self._shadow is None
+            else _index_fingerprint(
+                derived_hash,
+                self._shadow.embedder,
+                self._shadow.context_policy,
+                None if self._security_policy is None else self._security_policy.digest,
+                context_group_id,
+            )
+        )
+        # Up to date in EVERY generation being written, not just the active one.
+        #
+        # Keyed on the active fingerprint alone, this short-circuited the one sequence an
+        # operator actually performs: index the corpus, register a candidate profile, attach
+        # it as a shadow, re-index. The corpus has not changed, so every active fingerprint
+        # matches, so every file is skipped before the caller queues chunks for the shadow write.
+        # The shadow stayed empty and the run reported
+        # success with a skipped count. Cutover then refused the empty shadow, which is the
+        # only reason this was survivable: the guard downstream held while the feature
+        # underneath it did nothing.
+        #
+        # Cost of the repair, stated honestly: when only the shadow is stale, the active
+        # generation's rows are rewritten identically alongside it, because `_flush`
+        # replaces sources in both stores together. That is wasted work, not wrong work.
+        #
+        # 🔁 It used to be wasted SPEND as well: `recall_mcp/service.py` built the shadow
+        # Indexer without a cache and `_flush` passed `None` for the shadow embed, so on the
+        # one production path that attaches a shadow this re-embedded the whole corpus
+        # through the active embedder AND the shadow one. Both now take the shared
+        # content-addressed cache, so a re-flush of unchanged text costs a lookup on either
+        # side, except for a grouped (contextualized) embedder: its vectors depend on the
+        # whole document group, so it bypasses the cache and its side is re-embedded. What
+        # remains is the database write, which is the part splitting the flush
+        # per generation would buy back, and that is still a much larger change to a path
+        # that writes two tables in one transaction.
+        #
+        # The learned sparse sidecar is the same bug wearing a different name. Its write
+        # lives in `_write_sparse`, called from `_flush` after this skip decision
+        # when a file is queued. A predicate blind to the sidecar would report success with a
+        # skipped count and an empty sidecar, exactly as the shadow did before it gained a
+        # term here. `known_sparse` is a set rather than a fingerprint map because coverage
+        # is a per-source yes/no from `sparse_covered_sources`, not a value to compare for
+        # equality: there is no sparse fingerprint, only "is every chunk of this source in
+        # the sidecar yet".
+        # Either key recognising the file is enough: this can only skip MORE than before,
+        # never less, and only within a declared project.
+        already_indexed = stored.known.get(str(f)) == index_fingerprint or (
+            stored.project is not None and stored.known_by_file.get(rel[f]) == index_fingerprint
+        )
+        if (
+            not complete_context_groups
+            and already_indexed
+            and (
+                shadow_fingerprint is None
+                or stored.known_shadow.get(str(f)) == shadow_fingerprint
+            )
+            and (self._sparse_encoder is None or str(f) in stored.known_sparse)
+        ):
+            return "unchanged"
+        raw, meta, body, content_blocks = self._admitted_document(f, raw, source_bytes, rel)
+        return _PreparedIndexFile(
+            raw, meta, body, content_blocks, content_hash, context_group_id,
+            index_fingerprint, shadow_fingerprint,
         )
 
     def _resolve_candidates(
@@ -1251,7 +1084,7 @@ class Indexer:
     ) -> tuple[str, dict[str, object], str, list[tuple[str, dict[str, Any]]] | None]:
         """A file's text after extraction and redaction, its admitted metadata, body and blocks.
 
-        `raw` is the markdown text `_index_path` already read, or None for any other document.
+        `raw` is the markdown text `_prepare_index_file` already read, or None for any other document.
         """
         is_markdown = raw is not None
         extracted = None
@@ -1363,7 +1196,7 @@ class Indexer:
             # (CCA CODE-002).
             return {
                 "file": rel[f], "ord": i, "content_hash": content_hash,
-                # Same derivation `_index_path`'s skip guard compared, so the value stored here
+                # Same derivation `_prepare_index_file`'s skip guard compared, so the value stored here
                 # is the value the next run compares against.
                 "index_fingerprint": fingerprint,
                 "embedding_profile": embedding_profile_id(embedder),
