@@ -66,7 +66,7 @@ class _TwoSourceStore(_ActiveStore):
 def _search(
     monkeypatch, tmp_path, placement: str
 ) -> tuple[list[str | None], list[str], list[str | None]]:
-    from recall import trust
+    from recall import trust_rescue
 
     class Artifact:
         def assert_lineage(self, **kwargs):
@@ -90,9 +90,9 @@ def _search(
         ran_on.append(scope_of(dense))
         return list(ranked)
 
-    monkeypatch.setattr(trust, "load_atomic_rescue_artifact", lambda path: Artifact())
-    monkeypatch.setattr(trust, "insert_atomic_rescue_dense", dense_insert)
-    monkeypatch.setattr(trust, "insert_atomic_rescue_fused", fused_insert)
+    monkeypatch.setattr(trust_rescue, "load_atomic_rescue_artifact", lambda path: Artifact())
+    monkeypatch.setattr(trust_rescue, "insert_atomic_rescue_dense", dense_insert)
+    monkeypatch.setattr(trust_rescue, "insert_atomic_rescue_fused", fused_insert)
     result = trusted_search(
         store,
         _Embedder(),

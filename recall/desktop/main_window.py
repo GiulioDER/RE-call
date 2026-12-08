@@ -9,20 +9,17 @@ module's globals, so a patch on `recall.desktop.ui.<name>` succeeds and changes 
 
 from __future__ import annotations
 
-import os
-from dataclasses import replace
 from pathlib import Path
 from importlib.metadata import PackageNotFoundError, version
 from typing import Any
 
-from PySide6.QtCore import QEvent, QItemSelectionModel, QObject, QPoint, QThreadPool, QTimer, Qt, Signal
-from PySide6.QtGui import QColor, QPixmap, QPolygon
+from PySide6.QtCore import QEvent, QItemSelectionModel, QObject, QThreadPool, QTimer, Qt, Signal
+from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QComboBox,
     QFileDialog,
     QFrame,
-    QFormLayout,
     QGraphicsOpacityEffect,
     QHBoxLayout,
     QHeaderView,
@@ -33,12 +30,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QProgressBar,
     QPushButton,
-    QGroupBox,
-    QLineEdit,
     QSizePolicy,
-    QStyle,
-    QStyleOptionHeader,
-    QStyledItemDelegate,
     QStackedWidget,
     QTableWidget,
     QTableWidgetItem,
@@ -47,15 +39,14 @@ from PySide6.QtWidgets import (
 )
 
 from recall.desktop.calibration_page import CalibrationPageMixin
-from recall.desktop.install_ui import _dimension_for
+from recall.desktop.github_page import GithubPageMixin
+from recall.desktop.settings_page import SettingsPageMixin, _RELEASES_PAGE
+from recall.desktop.table_widgets import _FileHeader, _FocuslessItemDelegate
 from recall.desktop.models import (
-    EMBEDDING_PROFILE_ENV_KEYS,
-    RuntimeMode,
     RuntimeProfile,
     SourceCategory,
     SourceSelection,
 )
-from recall.desktop.profiles import save_profile
 from recall.desktop.runtime import (
     _CORPUS_SUFFIXES,
     DockerRuntime,
@@ -74,17 +65,11 @@ from recall.desktop.sources import (
     classify,
     display_type,
 )
-from recall.desktop.github import GithubImport, download_repository
+from recall.desktop.github import GithubImport
 from recall.desktop.uploads import upload_batches
 from recall.desktop.jobs import CLOSE_WAIT_MS
 from recall.desktop.jobs import Job as _Worker
 from recall.store import scrub_dsn_secrets
-from recall.wizard.database import probe_database
-from recall.wizard.questions import DEFAULT_EMBEDDER
-
-
-#: Where a release's installer is, named because no control in this app installs one.
-_RELEASES_PAGE = "github.com/GiulioDER/RE-call/releases"
 
 
 def _project_name(value: str) -> str:
@@ -172,63 +157,6 @@ class _DropZone(QFrame):
         self.style().polish(self)
 
 
-class _FocuslessItemDelegate(QStyledItemDelegate):
-    """Keep selected table rows highlighted without drawing Qt focus boxes."""
-
-    def __init__(self, parent: QWidget | None = None, *, hide_selection: bool = False) -> None:
-        super().__init__(parent)
-        self._hide_selection = hide_selection
-
-    def paint(self, painter: Any, option: Any, index: Any) -> None:
-        option.state &= ~QStyle.StateFlag.State_HasFocus
-        if self._hide_selection:
-            option.state &= ~QStyle.StateFlag.State_Selected
-        super().paint(painter, option, index)
-
-
-class _FileHeader(QHeaderView):
-    """Keep the descending marker native-sized while placing it below the label."""
-
-    def __init__(self, parent: QWidget | None = None) -> None:
-        super().__init__(Qt.Orientation.Horizontal, parent)
-        self._descending_section = -1
-        self.setSectionsClickable(True)
-        self.setSortIndicatorShown(True)
-
-    def setDescendingSection(self, section: int) -> None:
-        self._descending_section = section
-        self.viewport().update()
-
-    def paintSection(self, painter: Any, rect: Any, logical_index: int) -> None:
-        super().paintSection(painter, rect, logical_index)
-        if logical_index != self._descending_section:
-            return
-
-        option = QStyleOptionHeader()
-        option.rect = rect
-        option.section = logical_index
-        option.orientation = Qt.Orientation.Horizontal
-        option.sortIndicator = QStyleOptionHeader.SortIndicator.SortDown
-        mark_size = self.style().pixelMetric(QStyle.PixelMetric.PM_HeaderMarkSize, option, self)
-        mark_size = max(6, mark_size)
-        y = rect.bottom() - mark_size - 4
-        center_x = rect.center().x()
-        half = max(3, mark_size // 2)
-        painter.save()
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QColor("#d7d2c4"))
-        painter.drawPolygon(
-            QPolygon(
-                [
-                    QPoint(center_x - half, y),
-                    QPoint(center_x + half, y),
-                    QPoint(center_x, y + half),
-                ]
-            )
-        )
-        painter.restore()
-
-
 class _HiddenSortItem(QTableWidgetItem):
     """Keep a sortable value without painting a duplicate behind a cell widget."""
 
@@ -290,7 +218,7 @@ class _PageWatermark(_TableWatermark):
 _CLOSE_WAIT_MS = CLOSE_WAIT_MS
 
 
-class MainWindow(CalibrationPageMixin, QMainWindow):
+class MainWindow(CalibrationPageMixin, SettingsPageMixin, GithubPageMixin, QMainWindow):
     def __init__(
         self,
         profile: RuntimeProfile,
@@ -619,80 +547,6 @@ class MainWindow(CalibrationPageMixin, QMainWindow):
         if page_index == 2:
             self._refresh_calibration_table()
 
-    def _build_github_page(self) -> QWidget:
-        page = QWidget()
-        layout = QVBoxLayout(page)
-        title = QLabel("GITHUB")
-        title.setObjectName("pageTitle")
-        layout.addWidget(title)
-        intro = QLabel(
-            "Download a public repository into a local review queue. Choose what to import, "
-            "approve the files, then start indexing from Main."
-        )
-        intro.setObjectName("pageIntro")
-        intro.setWordWrap(True)
-        layout.addWidget(intro)
-
-        source_group = QGroupBox("Repository source")
-        source_form = QFormLayout(source_group)
-        self.github_url_edit = QLineEdit()
-        self.github_url_edit.setPlaceholderText("https://github.com/owner/repository")
-        self.github_scope_combo = QComboBox()
-        self.github_scope_combo.addItems(["Full repository", "Code only", "Documents only"])
-        self.github_tenant_combo = QComboBox()
-        self._populate_github_tenants(self._project_names)
-        source_form.addRow("Repository URL", self.github_url_edit)
-        source_form.addRow("Import scope", self.github_scope_combo)
-        source_form.addRow("Project", self.github_tenant_combo)
-        layout.addWidget(source_group)
-
-        self.github_table = QTableWidget(0, 3)
-        self.github_table.setObjectName("githubTable")
-        self.github_table.setHorizontalHeaderLabels(["FILE NAME", "TENANT", "TYPE"])
-        self.github_table.setHorizontalHeader(_FileHeader(self.github_table))
-        self.github_table.horizontalHeader().setSectionResizeMode(0, QHeaderView.Stretch)
-        self.github_table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeToContents)
-        self.github_table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeToContents)
-        self.github_table.setSelectionBehavior(QAbstractItemView.SelectRows)
-        self.github_table.setSelectionMode(QAbstractItemView.ExtendedSelection)
-        self.github_table.setItemDelegate(_FocuslessItemDelegate(self.github_table))
-        self.github_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
-        self.github_table.verticalHeader().setVisible(False)
-        self.github_table.verticalHeader().setDefaultSectionSize(36)
-        self.github_table.setShowGrid(False)
-        self.github_table.setCornerButtonEnabled(False)
-        github_table_frame = QWidget()
-        github_table_stack = QGridLayout(github_table_frame)
-        github_table_stack.setContentsMargins(0, 0, 0, 0)
-        github_table_stack.setSpacing(0)
-        self._add_table_watermark(self.github_table, github_table_stack)
-        github_table_stack.addWidget(self.github_table, 0, 0)
-        layout.addWidget(github_table_frame, 1)
-
-        actions = QHBoxLayout()
-        self.github_download_button = QPushButton("DOWNLOAD")
-        self.github_download_button.setObjectName("downloadButton")
-        self.github_download_button.setFixedSize(112, 34)
-        self.github_download_button.clicked.connect(self._download_github)
-        self.github_clear_button = QPushButton("Clear")
-        self.github_clear_button.setObjectName("githubSecondaryButton")
-        self.github_clear_button.setFixedSize(112, 34)
-        self.github_clear_button.clicked.connect(self._clear_github)
-        self.github_approve_button = QPushButton("Approve files and open queue")
-        self.github_approve_button.setEnabled(False)
-        self.github_approve_button.clicked.connect(self._approve_github)
-        actions.addWidget(self.github_download_button)
-        actions.addWidget(self.github_clear_button)
-        actions.addStretch()
-        actions.addWidget(self.github_approve_button)
-        layout.addLayout(actions)
-
-        self.github_status = QLabel("Enter a repository URL to begin.")
-        self.github_status.setObjectName("status")
-        self.github_status.setWordWrap(True)
-        layout.addWidget(self.github_status)
-        return page
-
     def _build_calibration_page(self) -> QWidget:
         page = QWidget()
         layout = QVBoxLayout(page)
@@ -769,294 +623,6 @@ class MainWindow(CalibrationPageMixin, QMainWindow):
         layout.addWidget(self.calibration_page_status)
         return page
 
-    def _build_settings_page(self) -> QWidget:
-        page = QWidget()
-        layout = QVBoxLayout(page)
-        title = QLabel("SETTINGS")
-        title.setObjectName("pageTitle")
-        layout.addWidget(title)
-        updates = QGroupBox("RE-call updates")
-        updates.setObjectName("watermarkGroup")
-        update_layout = QHBoxLayout(updates)
-        update_main = QVBoxLayout()
-        self.update_result_label = QLabel("No release check has been run from this page.")
-        self.update_result_label.setObjectName("mutedLabel")
-        self.update_result_label.setWordWrap(True)
-        update_actions = QHBoxLayout()
-        self.check_update_button = QPushButton("Check for updates")
-        self.check_update_button.clicked.connect(self._check_update_from_settings)
-        # ⚠️ **Not "Apply update", because it applies no release.** It restarts the stack on the
-        # images already on disk; it never applied a release, though the page said "Applying
-        # RE-call <version>". Only the managed stack has anything to restart, so only it shows this.
-        self.restart_stack_button = QPushButton("Restart stack (pinned images)")
-        self.restart_stack_button.setVisible(isinstance(self.runtime, DockerRuntime))
-        self.restart_stack_button.clicked.connect(self._restart_stack_from_settings)
-        update_actions.addWidget(self.check_update_button)
-        update_actions.addWidget(self.restart_stack_button)
-        update_actions.addStretch()
-        update_main.addLayout(update_actions)
-        update_layout.addLayout(update_main, 2)
-        update_info = QVBoxLayout()
-        self.version_label = QLabel(f"Client version: {self._current_version()}")
-        update_info.addWidget(self.version_label)
-        self.update_result_label.setMaximumWidth(250)
-        update_info.addWidget(self.update_result_label)
-        update_info.addStretch()
-        update_layout.addLayout(update_info, 1)
-        layout.addWidget(updates)
-
-        layout.addWidget(self._build_database_group())
-
-        info = QGroupBox("Runtime information")
-        info.setObjectName("watermarkGroup")
-        info_layout = QHBoxLayout(info)
-        info_form = QFormLayout()
-        info_form.addRow("Endpoint / compose", QLabel(self.profile.endpoint or self.profile.compose_file or "Not configured"))
-        info_layout.addLayout(info_form, 2)
-        runtime_info = QVBoxLayout()
-        runtime_caption = QLabel("Runtime")
-        runtime_caption.setObjectName("mutedLabel")
-        runtime_info.addWidget(runtime_caption)
-        runtime_value = QLabel(self.profile.mode.value)
-        runtime_value.setObjectName("successLabel")
-        runtime_info.addWidget(runtime_value)
-        runtime_info.addStretch()
-        info_layout.addLayout(runtime_info, 1)
-        layout.addWidget(info)
-        layout.addStretch()
-        self._add_page_watermark(page)
-        return page
-
-    #: Display text for each runtime, in the order the settings page offers them. The stored
-    #: value is the enum; this is only what a person reads.
-    _MODE_LABELS = {
-        RuntimeMode.DOCKER: "Managed Docker stack (RE-call installs and runs PostgreSQL)",
-        RuntimeMode.LOCAL_DATABASE: "A PostgreSQL I already run (no Docker)",
-        RuntimeMode.VPS_MCP: "A remote RE-call server (MCP endpoint)",
-    }
-
-    def _build_database_group(self) -> QWidget:
-        """Where the install options that already existed become selectable.
-
-        The engine has always accepted a database somebody else runs — `HeadlessConfig` takes
-        `dsn` as the alternative to `data_root`, and with it set no compose file is written at
-        all. Nothing in this window could say so, so Docker was the only reachable choice.
-        """
-        box = QGroupBox("Database")
-        box.setObjectName("watermarkGroup")
-        outer = QVBoxLayout(box)
-        form = QFormLayout()
-
-        self.mode_combo = QComboBox()
-        for mode, label in self._MODE_LABELS.items():
-            if self._can_configure(mode):
-                self.mode_combo.addItem(label, mode)
-        current = self.mode_combo.findData(self.profile.mode)
-        if current >= 0:
-            self.mode_combo.setCurrentIndex(current)
-        self.mode_combo.currentIndexChanged.connect(self._database_mode_changed)
-        form.addRow("Runtime", self.mode_combo)
-
-        self.dsn_edit = QLineEdit(self.profile.dsn or "")
-        self.dsn_edit.setEchoMode(QLineEdit.EchoMode.Password)
-        self.dsn_edit.setPlaceholderText("postgresql://user:password@127.0.0.1:5432/recall")
-        form.addRow("Connection", self.dsn_edit)
-
-        # Prefilled with what the server would use today, so a profile from before this field
-        # existed shows its real embedder rather than an empty box.
-        self.embedder_edit = QLineEdit(
-            self.profile.embedder or os.environ.get("RECALL_EMBEDDER") or DEFAULT_EMBEDDER
-        )
-        self.embedder_edit.setPlaceholderText("the embedder this database was built with")
-        form.addRow("Embedder", self.embedder_edit)
-        outer.addLayout(form)
-
-        actions = QHBoxLayout()
-        self.test_database_button = QPushButton("Test connection")
-        self.test_database_button.clicked.connect(self._test_database)
-        self.save_database_button = QPushButton("Save")
-        self.save_database_button.clicked.connect(self._save_database)
-        actions.addWidget(self.test_database_button)
-        actions.addWidget(self.save_database_button)
-        actions.addStretch()
-        outer.addLayout(actions)
-
-        # Names exactly what `_probe` checks. It promised permission to create tables too, which
-        # is never checked: this page points the app at an install, it does not migrate one.
-        self.database_status = QLabel(
-            "Not tested. `Test connection` checks the server, the pgvector extension, and "
-            "whether an existing index matches the embedder above."
-        )
-        self.database_status.setObjectName("mutedLabel")
-        self.database_status.setWordWrap(True)
-        outer.addWidget(self.database_status)
-
-        self._database_mode_changed()
-        return box
-
-    def _can_configure(self, mode: RuntimeMode) -> bool:
-        """Whether Save could write a profile in `mode` from what this page holds.
-
-        A Docker profile needs a compose file and a remote one an endpoint, and this page has a
-        field for neither, so offering them without one ended in "Could not save: a VPS MCP
-        profile needs an endpoint". They are offered when the profile already carries the value,
-        which Save keeps; the installer writes the compose file, and an endpoint is set in
-        `runtime.json`.
-        """
-        if mode is RuntimeMode.DOCKER:
-            return bool(self.profile.compose_file)
-        if mode is RuntimeMode.VPS_MCP:
-            return bool(self.profile.endpoint)
-        return True
-
-    def _selected_mode(self) -> RuntimeMode:
-        """The chosen runtime, as the ENUM rather than whatever Qt handed back.
-
-        ⛔ **Qt stores a `StrEnum` as a plain `str`.** Measured: `addItem(label,
-        RuntimeMode.DOCKER)` then `itemData(0)` returns `'docker'`, type `str`. So
-        `currentData() is RuntimeMode.DOCKER` is permanently False while
-        `currentData() == RuntimeMode.DOCKER` is True, and identity is the comparison this file
-        uses everywhere else for enums.
-
-        Three call sites read that as "not the local-database mode", so the connection field
-        never enabled, the test button never enabled, and Save took the branch that stores no
-        DSN. Every one of them looked right. Converting once here means the rest of the class
-        can keep comparing with `is`, which is what the reader expects.
-        """
-        return RuntimeMode(self.mode_combo.currentData())
-
-    def _database_mode_changed(self) -> None:
-        """Only one runtime takes a connection string, so only that one offers the field."""
-        mode = self._selected_mode()
-        needs_dsn = mode is RuntimeMode.LOCAL_DATABASE
-        self.dsn_edit.setEnabled(needs_dsn)
-        self.embedder_edit.setEnabled(needs_dsn)
-        self.test_database_button.setEnabled(needs_dsn)
-        if not needs_dsn:
-            self.database_status.setText(
-                f"{self._MODE_LABELS[mode]} does not use a connection string."
-            )
-
-    def _database_settings(self) -> tuple[RuntimeMode, str, str] | None:
-        """The chosen mode, DSN and embedder, or None after reporting why not."""
-        mode = self._selected_mode()
-        dsn = self.dsn_edit.text().strip()
-        embedder = self.embedder_edit.text().strip()
-        if mode is RuntimeMode.LOCAL_DATABASE and not dsn:
-            self.database_status.setText("Enter a connection string first.")
-            return None
-        if mode is RuntimeMode.LOCAL_DATABASE and not embedder:
-            self.database_status.setText("Name the embedder this database was built with first.")
-            return None
-        return mode, dsn, embedder
-
-    def _probe(self, dsn: str, embedder: str) -> Any:
-        """The checks the status label names, including the embedder one.
-
-        The dimension was never passed, so "whether an existing index matches this embedder" was
-        promised and skipped. Resolving the embedder can load a model, which is why this runs on
-        the pool and never on the GUI thread.
-        """
-        settings = self.profile.server_env_by_tenant
-        if dsn == self.profile.dsn and settings:
-            # The wizard built all its corpora with the same embedding profile.
-            env = next(iter(settings.values())) if embedder == self.profile.embedder else {"RECALL_EMBED_PROFILE": ""}
-            dimension = _dimension_for(embedder, env={**os.environ, **env})
-        else:
-            dimension = _dimension_for(embedder)
-        if dimension is None:
-            raise RuntimeErrorBase(
-                f"the embedder {embedder!r} could not be resolved, so the index cannot be compared "
-                f"with it"
-            )
-        return probe_database(dsn, expected_dimension=dimension, require_create=False)
-
-    def _test_database(self) -> None:
-        settings = self._database_settings()
-        if settings is None:
-            return
-        _mode, dsn, embedder = settings
-        self.test_database_button.setEnabled(False)
-        self.database_status.setText("Testing...")
-        # ⚠️ On the pool, never inline. `probe_database` opens a network connection, and a
-        # database that is merely unreachable takes its whole timeout to say so — on the GUI
-        # thread that is the window freezing with no way to tell it apart from a crash.
-        self._run(
-            lambda: self._probe(dsn, embedder),
-            self._database_tested,
-            self._database_test_failed,
-        )
-
-    def _database_tested(self, report: Any) -> None:
-        self.test_database_button.setEnabled(True)
-        self.database_status.setText(report.render())
-
-    def _database_test_failed(self, message: str) -> None:
-        self.test_database_button.setEnabled(True)
-        self.database_status.setText(f"Could not test the connection: {self._safe(message)}")
-
-    def _save_database(self) -> None:
-        settings = self._database_settings()
-        if settings is None:
-            return
-        mode, dsn, embedder = settings
-        self.save_database_button.setEnabled(False)
-        if mode is not RuntimeMode.LOCAL_DATABASE:
-            self._persist_profile(mode, None, None)
-            return
-        self.database_status.setText("Checking the database before saving...")
-        # Tested before it is written, deliberately. A profile that names a database nothing can
-        # serve from is the silent-nothing failure with an extra step: the app restarts, the
-        # runtime fails, and the setting that caused it looks like the one the user chose.
-        self._run(
-            lambda: self._probe(dsn, embedder),
-            lambda report: self._save_checked(report, mode, dsn, embedder),
-            self._database_save_failed,
-        )
-
-    def _save_checked(self, report: Any, mode: RuntimeMode, dsn: str, embedder: str) -> None:
-        if not report.usable:
-            self.save_database_button.setEnabled(True)
-            self.database_status.setText(
-                "Not saved, because this database cannot serve RE-call yet.\n" + report.render()
-            )
-            return
-        self._persist_profile(mode, dsn, embedder)
-
-    def _persist_profile(self, mode: RuntimeMode, dsn: str | None, embedder: str | None) -> None:
-        server_env = self.profile.server_env_by_tenant
-        if mode is not RuntimeMode.LOCAL_DATABASE or dsn != self.profile.dsn:
-            server_env = {}
-        elif embedder != self.profile.embedder:
-            server_env = {
-                tenant: {
-                    "RECALL_EMBED_PROFILE": "",
-                    **{key: value for key, value in env.items() if key not in EMBEDDING_PROFILE_ENV_KEYS},
-                }
-                for tenant, env in server_env.items()
-            }
-        try:
-            updated = replace(
-                self.profile, mode=mode, dsn=dsn, embedder=embedder, server_env_by_tenant=server_env,
-            )
-            save_profile(updated, self._profile_path)
-        except (OSError, ValueError) as exc:
-            self.save_database_button.setEnabled(True)
-            self.database_status.setText(f"Could not save: {self._safe(str(exc))}")
-            return
-        self.profile = updated
-        self.save_database_button.setEnabled(True)
-        # ⚠️ Says RESTART, because this window built its runtime at startup and does not rebuild
-        # it. Reporting "saved" alone would leave the user watching the old runtime and
-        # concluding the setting did nothing.
-        self.database_status.setText(
-            f"Saved. {self._MODE_LABELS[mode]}.\nRestart RE-call for it to take effect."
-        )
-
-    def _database_save_failed(self, message: str) -> None:
-        self.save_database_button.setEnabled(True)
-        self.database_status.setText(f"Could not save: {self._safe(message)}")
-
     def _safe(self, message: str) -> str:
         """Anything derived from a connection attempt, with this DSN's password removed.
 
@@ -1075,51 +641,6 @@ class MainWindow(CalibrationPageMixin, QMainWindow):
             return version("recall-rag")
         except PackageNotFoundError:
             return "0.0.0"
-
-    def _check_update_from_settings(self) -> None:
-        self.check_update_button.setEnabled(False)
-        self.update_result_label.setText("Checking signed release metadata…")
-        self._run(self._check_update_safely, self._settings_update_done, self._settings_update_failed)
-
-    def _settings_update_done(self, release: Any) -> None:
-        self.check_update_button.setEnabled(True)
-        self._update_checked(release)
-        if release is None:
-            self.update_result_label.setText("No update information is available.")
-            return
-        self.update_result_label.setText(
-            f"Latest release: {release.version} ({release.asset_name or 'installer asset'}). "
-            f"This app does not install releases: run the installer from {_RELEASES_PAGE}."
-        )
-
-    def _settings_update_failed(self, message: str) -> None:
-        self.check_update_button.setEnabled(True)
-        self.update_result_label.setText(f"Update check failed: {message}")
-
-    def _restart_stack_from_settings(self) -> None:
-        runtime = self.runtime
-        if not isinstance(runtime, DockerRuntime):
-            return
-        self.restart_stack_button.setEnabled(False)
-        self.update_result_label.setText(
-            "Restarting the stack on the images already on disk…"
-        )
-        self._run(runtime.restart_with_pinned_images, self._stack_restarted, self._stack_restart_failed)
-
-    def _stack_restarted(self, result: Any) -> None:
-        self._set_runtime_state(True)
-        self.reconnect_button.setVisible(False)
-        self.restart_stack_button.setEnabled(True)
-        self.update_result_label.setText(
-            "Stack restarted on the images its compose file pins, and its health checked. "
-            "This installs no new RE-call release."
-        )
-        self.status.setText("RE-call stack restarted.")
-
-    def _stack_restart_failed(self, message: str) -> None:
-        self._runtime_failed(message)
-        self.restart_stack_button.setEnabled(True)
-        self.update_result_label.setText(f"The restart or readiness check failed: {message}")
 
     def _scope_data(self) -> dict[str, Any]:
         data = self.scope.currentData()
@@ -1347,117 +868,6 @@ class MainWindow(CalibrationPageMixin, QMainWindow):
             return
         self._last_scope_index = index
         self._refresh_table()
-
-    def _populate_github_tenants(self, tenants: list[str]) -> None:
-        if not hasattr(self, "github_tenant_combo"):
-            return
-        current = self.github_tenant_combo.currentData()
-        self.github_tenant_combo.blockSignals(True)
-        self.github_tenant_combo.clear()
-        for name in tenants:
-            self.github_tenant_combo.addItem(name, {"tenant": name, "shared": False})
-        self.github_tenant_combo.addItem(
-            "All projects (shared memory)",
-            {"tenant": self.profile.shared_profile, "shared": True},
-        )
-        preferred = 0
-        if isinstance(current, dict):
-            for index in range(self.github_tenant_combo.count()):
-                if self.github_tenant_combo.itemData(index) == current:
-                    preferred = index
-                    break
-        self.github_tenant_combo.setCurrentIndex(preferred)
-        self.github_tenant_combo.blockSignals(False)
-
-    def _github_scope_category(self) -> SourceCategory | None:
-        choice = self.github_scope_combo.currentText()
-        if choice == "Code only":
-            return SourceCategory.CODE
-        if choice == "Documents only":
-            return SourceCategory.DOCUMENTS
-        return None
-
-    def _github_scope_data(self) -> dict[str, Any]:
-        data = self.github_tenant_combo.currentData()
-        if isinstance(data, dict):
-            return dict(data)
-        return {"tenant": self.profile.default_tenant, "shared": False}
-
-    def _download_github(self) -> None:
-        url = self.github_url_edit.text().strip()
-        if not url:
-            self.github_status.setText("Enter a GitHub repository URL first.")
-            self.github_url_edit.setFocus()
-            return
-        self.github_download_button.setEnabled(False)
-        self.github_approve_button.setEnabled(False)
-        self.github_download_button.setText("Downloading…")
-        self.github_status.setText("Downloading repository and filtering supported files…")
-        category = self._github_scope_category()
-        self._run(
-            lambda: download_repository(url, category),
-            self._github_downloaded,
-            self._github_download_failed,
-        )
-
-    def _github_downloaded(self, result: GithubImport) -> None:
-        self.github_download_button.setEnabled(True)
-        self.github_download_button.setText("DOWNLOAD")
-        self.github_import = result
-        self.github_root = result.root
-        self.github_pending = list(result.files)
-        self._refresh_github_table()
-        self.github_approve_button.setEnabled(bool(self.github_pending))
-        self.github_status.setText(
-            f"Downloaded {len(self.github_pending)} supported file(s) from "
-            f"{result.owner}/{result.repository}. Review the list, then approve it."
-        )
-
-    def _github_download_failed(self, message: str) -> None:
-        self.github_download_button.setEnabled(True)
-        self.github_download_button.setText("DOWNLOAD")
-        self.github_approve_button.setEnabled(False)
-        self.github_status.setText(message)
-        QMessageBox.warning(self, "GitHub download", message)
-
-    def _refresh_github_table(self) -> None:
-        tenant = self._scope_label(self._github_scope_data())
-        self.github_table.setRowCount(0)
-        for path, category in self.github_pending:
-            row = self.github_table.rowCount()
-            self.github_table.insertRow(row)
-            relative = path.name
-            if self.github_root is not None:
-                try:
-                    relative = str(path.relative_to(self.github_root))
-                except ValueError:
-                    relative = path.name
-            self.github_table.setItem(row, 0, QTableWidgetItem(relative))
-            self.github_table.setItem(row, 1, QTableWidgetItem(tenant))
-            self.github_table.setItem(row, 2, QTableWidgetItem(display_type(path, category)))
-
-    def _clear_github(self) -> None:
-        self.github_import = None
-        self.github_root = None
-        self.github_pending.clear()
-        self.github_table.setRowCount(0)
-        self.github_approve_button.setEnabled(False)
-        self.github_status.setText("Enter a repository URL to begin.")
-
-    def _approve_github(self) -> None:
-        if not self.github_pending:
-            self.github_status.setText("Download a repository before approving files.")
-            return
-        scope = self._github_scope_data()
-        count = len(self.github_pending)
-        self.pending_files.extend(self.github_pending)
-        self.pending_scopes.extend(dict(scope) for _ in self.github_pending)
-        self._refresh_table()
-        self.start_button.setEnabled(True)
-        self.status.setText(
-            f"{count} GitHub file(s) approved. Review the Main queue, then start indexing."
-        )
-        self._show_page(0)
 
     def _accept_drop(self, raw_paths: list[str]) -> None:
         scope = dict(self._scope_data())
