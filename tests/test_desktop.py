@@ -1750,7 +1750,7 @@ def test_the_settings_page_offers_only_the_runtimes_it_can_save(
         window.mode_combo.setCurrentIndex(window.mode_combo.findData(RuntimeMode.VPS_MCP))
         saved: list[Any] = []
         monkeypatch.setattr(
-            "recall.desktop.main_window.save_profile", lambda profile, path=None: saved.append(profile)
+            "recall.desktop.settings_page.save_profile", lambda profile, path=None: saved.append(profile)
         )
         window._save_database()
         assert [profile.mode for profile in saved] == [RuntimeMode.VPS_MCP]
@@ -1804,7 +1804,7 @@ def test_testing_a_connection_never_runs_on_the_gui_thread(
         def _never(*args: object, **kwargs: object) -> object:
             raise AssertionError("probe_database ran on the GUI thread; it must go through the pool")
 
-        monkeypatch.setattr("recall.desktop.main_window.probe_database", _never)
+        monkeypatch.setattr("recall.desktop.settings_page.probe_database", _never)
         dispatched: list[tuple[object, ...]] = []
         window._run = lambda fn, done, failed=None: dispatched.append((fn, done, failed))  # type: ignore[method-assign]  # a recording stub in place of the method for this test
 
@@ -1852,7 +1852,7 @@ def test_a_database_that_cannot_serve_is_not_saved(
     )
     try:
         saved: list[object] = []
-        monkeypatch.setattr("recall.desktop.main_window.save_profile", lambda profile, path=None: saved.append(profile))
+        monkeypatch.setattr("recall.desktop.settings_page.save_profile", lambda profile, path=None: saved.append(profile))
         report = DatabaseReport(
             dsn="postgresql://u:p@h/r",
             findings=(
@@ -1890,7 +1890,7 @@ def test_a_saved_profile_says_a_restart_is_needed(
     )
     try:
         saved: list[Any] = []
-        monkeypatch.setattr("recall.desktop.main_window.save_profile", lambda profile, path=None: saved.append(profile))
+        monkeypatch.setattr("recall.desktop.settings_page.save_profile", lambda profile, path=None: saved.append(profile))
 
         window._persist_profile(RuntimeMode.LOCAL_DATABASE, "postgresql://u:p@newhost/r", "fastembed")
 
@@ -1914,7 +1914,7 @@ def test_a_profile_that_cannot_be_written_is_reported_not_swallowed(
         def _boom(profile: object, path: object = None) -> None:
             raise OSError(13, "Permission denied")
 
-        monkeypatch.setattr("recall.desktop.main_window.save_profile", _boom)
+        monkeypatch.setattr("recall.desktop.settings_page.save_profile", _boom)
 
         window._persist_profile(RuntimeMode.LOCAL_DATABASE, "postgresql://u:p@newhost/r", "fastembed")
 
@@ -1955,7 +1955,7 @@ def test_no_settings_failure_puts_the_password_on_the_label(
         def _boom(profile: object, path: object = None) -> None:
             raise OSError(13, f'refusing to write "{dsn}"')
 
-        monkeypatch.setattr("recall.desktop.main_window.save_profile", _boom)
+        monkeypatch.setattr("recall.desktop.settings_page.save_profile", _boom)
         window._persist_profile(RuntimeMode.LOCAL_DATABASE, dsn, "fastembed")
         assert marker not in window.database_status.text(), window.database_status.text()
     finally:
@@ -2290,7 +2290,7 @@ def test_test_connection_runs_the_embedder_check_its_label_names(
     Red proof (2026-11-19, local offscreen Qt): with `expected_dimension=dimension` removed from
     `MainWindow._probe`, this failed in `assert probed == [1024]` (it was `[None]`).
     """
-    # Before the patches below, which import `recall.desktop.main_window` and so need PySide6;
+    # Before the patches below, which import `recall.desktop.settings_page` and so need PySide6;
     # the jobs without the desktop extra must skip here rather than fail on that import.
     pytest.importorskip("PySide6")
     probed: list[Any] = []
@@ -2305,9 +2305,9 @@ def test_test_connection_runs_the_embedder_check_its_label_names(
         probed.append(expected_dimension)
         return _Report()
 
-    monkeypatch.setattr("recall.desktop.main_window.probe_database", _probe)
+    monkeypatch.setattr("recall.desktop.settings_page.probe_database", _probe)
     monkeypatch.setattr(
-        "recall.desktop.main_window._dimension_for",
+        "recall.desktop.settings_page._dimension_for",
         lambda embedder: 1024 if embedder == "voyage:voyage-4" else None,
     )
     window = _window(monkeypatch, _LOCAL, _InertUiRuntime())
@@ -2389,9 +2389,9 @@ def test_settings_use_the_saved_embedding_profile_until_the_embedder_changes(
         seen.append((env or {}).get("RECALL_EMBED_PROFILE"))
         return 384
 
-    monkeypatch.setattr("recall.desktop.main_window._dimension_for", dimension)
+    monkeypatch.setattr("recall.desktop.settings_page._dimension_for", dimension)
     monkeypatch.setattr(
-        "recall.desktop.main_window.probe_database",
+        "recall.desktop.settings_page.probe_database",
         lambda *args, **kwargs: SimpleNamespace(usable=True),
     )
     path = tmp_path / "runtime.json"
