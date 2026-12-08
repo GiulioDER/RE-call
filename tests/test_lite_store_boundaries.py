@@ -17,7 +17,7 @@ from typing import Any
 import pytest
 
 from recall.lite import LiteStore
-from recall.lite import store as lite_module
+from recall.lite import store_query as lite_query
 from recall.scope import Scope
 from recall.types import Chunk, ScoredChunk
 
@@ -108,16 +108,16 @@ def test_sparse_score_uses_the_selected_matrix(tmp_path: Path, monkeypatch: pyte
     the hits are scored from the matrix already in hand: two layers, and this test needs both gone."""
     with closing(LiteStore(tmp_path / "m.db", dim=8)) as store, closing(LiteStore(store.path, dim=8)) as writer:
         store.upsert([_chunk()], [VECTOR])
-        original = lite_module._numeric_terms
+        original = lite_query._numeric_terms
 
         def numeric(text: str) -> Any:
             writer.upsert([_chunk()], [OTHER])
             return original(text)
 
-        monkeypatch.setattr(lite_module, "_numeric_terms", numeric)
+        monkeypatch.setattr(lite_query, "_numeric_terms", numeric)
         hits = store.query_sparse("alpha", 1, vec=VECTOR)
         assert hits[0].score == pytest.approx(1.0), "sparse score used a later embedding revision"
-        monkeypatch.setattr(lite_module, "_numeric_terms", original)
+        monkeypatch.setattr(lite_query, "_numeric_terms", original)
         assert store.cosines_for(["a"], VECTOR) == {"a": pytest.approx(0.0)}
 
 

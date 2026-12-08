@@ -1,7 +1,7 @@
 """What a fact ledger's history says, computed without the ledger or the controller.
 
 It holds the request-id forms the ledger mints for its own events (`reserved_request_id`),
-retraction and withdrawal (`applications`, `retracted_keys`, `withdrawn_event_ids`), validity
+retraction and withdrawal planning, validity
 windows and the interval helpers (`fact_window`), the supersession index (`fact_supersession`),
 the write-ordering helper `ordered_after` and the conflict-key hash `fact_conflict_key`.
 
@@ -13,12 +13,12 @@ from __future__ import annotations
 
 import hashlib
 from bisect import bisect_left
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 
 from recall.fact_events import DecisionCode, FactEvent, _as_utc, canonical_json, fact_identity
-from recall.types import AtomicFact
+from recall.types import AtomicFact, EvidenceCard
 
 
 def asserts_fact(event: FactEvent) -> bool:
@@ -483,6 +483,86 @@ def fact_supersession(events: Sequence[FactEvent]) -> FactSupersession:
                     if fact_id in indexes:
                         indexes[fact_id].publish(claim, impact)
     return FactSupersession(resolved)
+
+
+def plan_retractions(
+    events: Sequence[FactEvent],
+    *,
+    touched: Callable[[EvidenceCard], bool],
+    gone: Callable[[EvidenceCard], bool],
+) -> tuple[FactEvent, ...]:
+    """The live assertions a forget retracts: every one of each fact it leaves without evidence.
+
+    A fact is retracted when at least one of its cards names a source this forget erased
+    (`touched`) and every card on every live assertion of it, the APPLIED one and any DUPLICATE
+    re-application alike, names a source that is gone. One surviving card keeps the fact, so a
+    fact two memos support survives forgetting one of them. A value its successors hide over its
+    whole window is left as it is: forgetting never makes a fact current again. One hidden only
+    part of the time (a successor that starts next month) is still in force and is retracted.
+    """
+    index = fact_supersession(events)
+    hidden = {
+        event.event_id
+        for event in applications(events).values()
+        if event.fact is not None and not index.in_force(event)
+    }
+    retracted = retracted_keys(events)
+    live: dict[str, list[FactEvent]] = {}
+    for event in events:
+        if (
+            event.event_type == "asserted"
+            and event.fact is not None  # a redacted assertion was retracted or erased already
+            and event.fact_id is not None
+            and event.event_id not in hidden
+            and retraction_key(event) not in retracted
+        ):
+            live.setdefault(event.fact_id, []).append(event)
+    planned: list[FactEvent] = []
+    for assertions in live.values():
+        cards = [card for event in assertions for card in event.evidence_cards]
+        if cards and any(touched(card) for card in cards) and all(gone(card) for card in cards):
+            planned.extend(assertions)
+    return tuple(planned)
+
+
+def plan_withdrawals(
+    events: Sequence[FactEvent],
+    *,
+    touched: Callable[[EvidenceCard], bool],
+    gone: Callable[[EvidenceCard], bool],
+) -> tuple[FactEvent, ...]:
+    """The assertions a withdrawal of memos takes back (owner decision, 2026-10-22).
+
+    An application is withdrawn when one of its cards names a memo this withdrawal names or
+    erases (`touched`) and every one of its cards is gone, and no live application of the same
+    fact still has a card that is not: a fact another memo still states stays, and so does the
+    supersession it made. Unlike `plan_retractions`, an application its successors hide, or one an
+    earlier forget retracted, is withdrawn too, since withdrawing is what undoes the supersession
+    it made (`fact_supersession`): withdrawing the middle of a chain, or a memo forgotten earlier,
+    must reach it. An application of another memo that was forgotten, not withdrawn, keeps its
+    supersession. One already withdrawn is never planned again.
+    """
+    withdrawn = withdrawn_event_ids(events)
+    retracted = retracted_keys(events)
+    by_fact: dict[str, list[FactEvent]] = {}
+    for event in events:
+        if event.event_type == "asserted" and event.fact_id is not None and event.event_id not in withdrawn:
+            by_fact.setdefault(event.fact_id, []).append(event)
+    planned: list[FactEvent] = []
+    for applications in by_fact.values():
+        if any(
+            retraction_key(event) not in retracted and not all(gone(card) for card in event.evidence_cards)
+            for event in applications
+        ):
+            continue
+        planned.extend(
+            event
+            for event in applications
+            if event.evidence_cards
+            and any(touched(card) for card in event.evidence_cards)
+            and all(gone(card) for card in event.evidence_cards)
+        )
+    return tuple(planned)
 
 
 def ordered_after(moment: datetime, history: Sequence[FactEvent], fact: AtomicFact) -> datetime:
