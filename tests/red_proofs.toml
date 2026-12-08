@@ -139,7 +139,7 @@ recorded = "2026-12-01"
 [[proof]]
 id = "answerability-admit-reaches-retrieval"
 label = "the retrieval never applies admit mode"
-target = "recall_mcp/retrieval.py"
+target = "recall_mcp/trusted_retrieval.py"
 symbol = "_retrieve_trusted"
 find = 'if mode != "annotate":'
 replace = "if False:"
@@ -209,7 +209,7 @@ recorded = "2026-12-01"
 [[proof]]
 id = "answerability-gate-reaches-retrieval"
 label = "the retrieval runs gate mode as admit mode"
-target = "recall_mcp/retrieval.py"
+target = "recall_mcp/trusted_retrieval.py"
 symbol = "_retrieve_trusted"
 find = 'veto=mode == "gate")'
 replace = "veto=False)"
@@ -864,6 +864,18 @@ find = "text = (root / path).read_text(encoding=\"utf-8\")"
 replace = "text = (root / path).read_text(encoding=\"utf-8\", errors=\"replace\")"
 tests = ["tests/test_check_docs.py::test_a_document_that_is_not_utf8_refuses_a_clean_verdict"]
 recorded = "2026-11-29"
+
+[[proof]]
+id = "citation-scan-freezes-ok-verdicts"
+label = "the citation scan freezes OK verdicts in frozen documents too"
+target = "scripts/check_citation_anchors.py"
+symbol = "collect"
+find = "if frozen and result.status != OK:"
+replace = "if frozen:"
+tests = [
+    "tests/test_citation_anchors.py::test_planting_a_stale_citation_in_a_real_document_is_detected",
+]
+recorded = "2026-12-08"
 
 [[proof]]
 id = "classify-any-failure-matches"
@@ -3331,8 +3343,8 @@ recorded = "2026-12-04"
 [[proof]]
 id = "image-source-vanishes-from-general-inventory"
 label = "general source inventory hides retained images"
-target = "recall/store.py"
-symbol = "PgVectorStore._source_content_hashes"
+target = "recall/store_sources.py"
+symbol = "SourceCatalogMixin._source_content_hashes"
 find = "        if for_directory_index:\n"
 replace = "        if True:\n"
 tests = [
@@ -3818,8 +3830,8 @@ recorded = "2026-12-04"
 [[proof]]
 id = "lite-missing-source-delete-overtakes-fit"
 label = "an ordinary zero-row deletion rejects a valid incoming fit"
-target = "recall/lite/store.py"
-symbol = "LiteStore.delete_sources"
+target = "recall/lite/store_mutations.py"
+symbol = "LiteChunkMutationsMixin.delete_sources"
 find = "            if mark_forgotten or removed or evidence_removed:"
 replace = "            if True:"
 tests = ["tests/test_lite_forget_recalibrates.py::test_missing_source_only_fences_a_fit_when_forgotten[False]"]
@@ -4874,7 +4886,7 @@ recorded = "2026-12-02"
 [[proof]]
 id = "repair-rule-shadow-uses-the-full-trusted-pool"
 label = "a shadow request never captures the trusted prepacking candidates"
-target = "recall_mcp/retrieval.py"
+target = "recall_mcp/trusted_retrieval.py"
 symbol = "_retrieve_trusted"
 find = "capture_trace if capture_candidate_trace or repair_rule_shadow else None"
 replace = "capture_trace if capture_candidate_trace else None"
@@ -7647,10 +7659,10 @@ recorded = "2026-12-06"
 [[proof]]
 id = "vision-rerank-not-wired"
 label = "vision is wired before the shared trust and evidence gates"
-target = "recall_mcp/retrieval.py"
+target = "recall_mcp/trusted_retrieval.py"
 symbol = "_retrieve_trusted"
 find = "                reranker = reranker_builder(profile, env=values)\n"
-replace = "                reranker = vision_reranker_for(\n                    getattr(store, \"tenant\", None), values, reranker_builder(profile, env=values)\n                )\n"
+replace = "                from recall.vision_rerank import vision_reranker_for\n\n                reranker = vision_reranker_for(\n                    getattr(store, \"tenant\", None), values, reranker_builder(profile, env=values)\n                )\n"
 tests = [
     "tests/test_vision_rerank.py::test_trusted_retrieval_keeps_the_baseline_reranker",
 ]
