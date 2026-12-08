@@ -363,6 +363,7 @@ kind = "library"
 verify = "docs/verify/atomic-rescue.md"
 modules = [
     "recall/atomic_rescue.py", "recall/atomic_view_store.py", "recall/atomizer.py",
+    "recall/trust_rescue.py",
     "recall/generation_rescue.py", "recall/rescue_build.py", "recall_mcp/rescue_builder.py",
     "scripts/build_atomic_micro_artifact.py",
 ]
