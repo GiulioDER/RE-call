@@ -69,7 +69,7 @@ def _view_scores(artifact: _RankingArtifact, query: Any) -> Any:
     global _THREADPOOL_CONTROLLER
     try:
         from threadpoolctl import ThreadpoolController
-    except ImportError as exc:  # pragma: no cover
+    except ImportError as exc:  # pragma: no cover, exercised without the optional extra
         raise AtomicRescueArtifactError(
             "atomic rescue requires the recall-rag[atomic] optional dependency"
         ) from exc
@@ -140,7 +140,7 @@ def _select_atomic_rescue_unlocked(
 
     try:
         import numpy as np
-    except ImportError as exc:  # pragma: no cover
+    except ImportError as exc:  # pragma: no cover, exercised without the optional extra
         raise AtomicRescueArtifactError(
             "atomic rescue requires the recall-rag[atomic] optional dependency"
         ) from exc
@@ -184,7 +184,7 @@ def atomic_rescue_reference_parity(
 
     try:
         import numpy as np
-    except ImportError as exc:  # pragma: no cover
+    except ImportError as exc:  # pragma: no cover, exercised without the optional extra
         raise AtomicRescueArtifactError(
             "atomic rescue requires the recall-rag[atomic] optional dependency"
         ) from exc
@@ -338,7 +338,7 @@ def _select_gated_unlocked(
 ) -> GatedAtomicRescueSelection | None:
     try:
         import numpy as np
-    except ImportError as exc:  # pragma: no cover
+    except ImportError as exc:  # pragma: no cover, exercised without the optional extra
         raise AtomicRescueArtifactError(
             "atomic rescue requires the recall-rag[atomic] optional dependency"
         ) from exc
@@ -422,7 +422,7 @@ def select_view_gated_atomic_rescue(
     with _SELECTION_LOCK:
         try:
             import numpy as np
-        except ImportError as exc:  # pragma: no cover
+        except ImportError as exc:  # pragma: no cover, exercised without the optional extra
             raise AtomicRescueArtifactError(
                 "atomic rescue requires the recall-rag[atomic] optional dependency"
             ) from exc
