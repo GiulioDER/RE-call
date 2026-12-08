@@ -1,16 +1,13 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Iterator
 from contextlib import contextmanager
-from contextvars import ContextVar
 from datetime import datetime
-from functools import partial
-from typing import TYPE_CHECKING, Any, TypeVar
+from typing import TYPE_CHECKING, Any
 
 import psycopg
 from pgvector import Vector
-from pgvector.psycopg import register_vector
 
 from recall.supersession import (  # noqa: F401  # re-exported: public names of this module
     EdgeCandidates,
@@ -31,8 +28,8 @@ from recall.db_constants import (  # noqa: F401  # re-exported: public names of 
     TENANT_GUC,
     _schema_lock_timeout_ms,
 )
-from recall.observability import METRICS, _payload_bytes, current_performance_trace, get_logger
-from recall.scope import Scope, coerce_scope, group_expression
+from recall.observability import METRICS, get_logger
+from recall.scope import Scope, coerce_scope
 from recall.types import Chunk, ScoredChunk
 from recall.dsn_security import (  # noqa: F401  # re-exported: public names of this module
     _DEFAULT_CREDS,
@@ -49,6 +46,13 @@ from recall.dsn_security import (  # noqa: F401  # re-exported: public names of 
     require_secure_dsn,
 )
 from recall.store_chunks import ChunkReadMixin
+from recall.store_connection import (  # noqa: F401  # re-exported: imported from recall.store by recall.pool and tests
+    _INDEX_CONNECTIONS,
+    StoreConnectionMixin,
+    _observed_db_call,
+    _prepare_connection,
+    register_vector,
+)
 from recall.store_dense import (  # noqa: F401  # re-exported: public names of this module
     DEFAULT_HNSW_EF_SEARCH_FILTERED,
     DEFAULT_HNSW_EF_SEARCH_MULTIPLIER,
@@ -63,6 +67,7 @@ from recall.store_dense import (  # noqa: F401  # re-exported: public names of t
 )
 from recall.store_mutation import SourceMutationMixin, _chunk_identity  # noqa: F401
 from recall.store_receipts import ReceiptsAuditMixin
+from recall.store_scope import ScopeAnalyticsMixin
 from recall.store_sources import SourceCatalogMixin
 from recall.store_sparse import (  # noqa: F401  # re-exported: public names of this module
     _GROUPED_NUMBER_RE,
@@ -81,6 +86,7 @@ from recall.store_sql import (  # noqa: F401  # re-exported: public names of thi
     _RAISE_ONLY_EF_SEARCH_SQL,
     LEG_DENSE,
     LEG_LEARNED_SPARSE,
+    LEG_RESCORE,
     LEG_SPARSE,
     STORE_QUERY_METRIC,
     _first_write_sql,
@@ -91,113 +97,7 @@ from recall.store_sql import (  # noqa: F401  # re-exported: public names of thi
 from recall.store_supersession import SupersessionMixin
 
 if TYPE_CHECKING:  # the pool extra is optional; the annotation must not require it at runtime
-    from psycopg_pool import ConnectionPool
-
     from recall.pool import SharedPool
-
-# An indexing operation must write on the session holding its advisory lock. A
-# context-local map supports nested stores without sharing bindings with tenant
-# views or unrelated threads. Each context installs a new map, never mutating it.
-_INDEX_CONNECTIONS: ContextVar[Mapping[PgVectorStore, psycopg.Connection] | None] = ContextVar(
-    "recall_index_connections", default=None
-)
-
-
-class _CountingCursor:
-    """Small cursor proxy for request-local statement and result byte accounting."""
-
-    def __init__(self, cursor: Any, trace: Any) -> None:
-        self._cursor = cursor
-        self._trace = trace
-
-    def __enter__(self) -> "_CountingCursor":
-        self._cursor.__enter__()
-        return self
-
-    def __exit__(self, *args: Any) -> Any:
-        return self._cursor.__exit__(*args)
-
-    def _record(self, value: Any) -> Any:
-        self._trace.add("db_result_bytes", _payload_bytes(value))
-        return value
-
-    def fetchone(self) -> Any:
-        return self._record(self._cursor.fetchone())
-
-    def fetchmany(self, size: int | None = None) -> Any:
-        result = self._cursor.fetchmany() if size is None else self._cursor.fetchmany(size)
-        return self._record(result)
-
-    def fetchall(self) -> Any:
-        return self._record(self._cursor.fetchall())
-
-    def __iter__(self) -> Iterator[Any]:
-        for row in self._cursor:
-            yield self._record(row)
-
-    def __getattr__(self, name: str) -> Any:
-        return getattr(self._cursor, name)
-
-
-class _CountingConnection:
-    """Duck typed psycopg connection proxy used only while a performance trace is active."""
-
-    def __init__(self, connection: Any, trace: Any) -> None:
-        self._connection = connection
-        self._trace = trace
-
-    def execute(self, query: Any, params: Any = None, *args: Any, **kwargs: Any) -> _CountingCursor:
-        self._trace.add("db_statement_count")
-        self._trace.add("db_parameter_bytes", _payload_bytes(params))
-        cursor = self._connection.execute(query, params, *args, **kwargs)
-        return _CountingCursor(cursor, self._trace)
-
-    def cursor(self, *args: Any, **kwargs: Any) -> _CountingCursor:
-        return _CountingCursor(self._connection.cursor(*args, **kwargs), self._trace)
-
-    @contextmanager
-    def transaction(self, *args: Any, **kwargs: Any) -> Iterator[Any]:
-        """Count transaction-control statements, which `execute` never sees.
-
-        psycopg sends `BEGIN` and `COMMIT` (or `SAVEPOINT` and `RELEASE` when nested) for every
-        `conn.transaction()`. Leaving them out made `db_statement_count` report a filtered dense
-        query as three statements when it was five round trips.
-        A nested rollback sends both `ROLLBACK TO` and `RELEASE`, including when
-        requested by `force_rollback` or `psycopg.Rollback`.
-        """
-        status = getattr(
-            getattr(self._connection, "info", None),
-            "transaction_status",
-            psycopg.pq.TransactionStatus.IDLE,
-        )
-        nested = status != psycopg.pq.TransactionStatus.IDLE
-        self._trace.add("db_statement_count")
-        try:
-            with self._connection.transaction(*args, **kwargs) as tx:
-                failed = False
-                try:
-                    yield tx
-                except BaseException:
-                    failed = True
-                    raise
-                finally:
-                    if nested and (failed or getattr(tx, "force_rollback", False)):
-                        self._trace.add("db_statement_count")  # RELEASE after ROLLBACK TO
-        finally:  # COMMIT, ROLLBACK, or the nested block's RELEASE/ROLLBACK TO
-            self._trace.add("db_statement_count")
-
-    def __getattr__(self, name: str) -> Any:
-        return getattr(self._connection, name)
-
-
-def _observed_db_call(connection: Any, operation: Callable[[Any], _T]) -> _T:
-    trace = current_performance_trace()
-    if trace is None:
-        return operation(connection)
-    return operation(_CountingConnection(connection, trace))
-
-
-_T = TypeVar("_T")
 
 #: The THIRD store round trip on the search path, and the one an attribution silently misses.
 #: `HybridRetriever.search` calls `newest_indexed_at()` once per query for its staleness report,
@@ -211,11 +111,6 @@ _T = TypeVar("_T")
 #: correspond one-to-one with queries and would break the per-query denominator that lets a
 #: caller assert "one sample per leg per query".
 LEG_META = "meta"
-
-#: Re-scoring specific ids against a query vector. Its own leg rather than folded into
-#: `LEG_META`: it is on the query path only for fused searches, so an operator comparing
-#: `search` against `search_fused` needs to see it separately to know what fusion costs.
-LEG_RESCORE = "rescore"
 
 #: EVERY leg label `STORE_QUERY_METRIC` is emitted under, for callers that must drain all of them.
 #:
@@ -278,42 +173,6 @@ AUTOANALYZE_THRESHOLD = 50
 AUTOANALYZE_SCALE_FACTOR = 0.1
 
 
-def _prepare_connection(
-    conn: "psycopg.Connection", tenant: str, statement_timeout_ms: int | None
-) -> None:
-    """Per-connection setup, as a FREE function so a pool's `configure` need not hold the store.
-
-    `ConnectionPool` keeps its `configure` callable for the pool's whole life. Passing a bound
-    method here made `store -> _pool -> configure -> store` a reference cycle, so refcounting
-    alone could never free a store and its connections; release waited on the cyclic collector.
-    That is invisible while stores are long-lived and shows up when they are not: a store built
-    and then rejected (a schema mismatch, say) held a live backend and its pool threads until a
-    generational collection happened to run.
-
-    Both values a connection needs are fixed at construction, so capturing them costs nothing and
-    keeps the pool from pinning the store.
-    """
-    try:
-        register_vector(conn)
-    except psycopg.ProgrammingError as exc:
-        # pgvector's own wording when the extension is absent: the database has not had even the
-        # first migration, which is what `check_schema` would report if it got the chance.
-        if "vector type not found" not in str(exc):
-            raise
-        from recall.schema import SchemaTooOld
-
-        raise SchemaTooOld(
-            "the database has no `vector` type: the pgvector extension and RE-call's schema "
-            "migrations have not been applied. Run `recall schema apply`."
-        ) from exc
-    # Per-connection tenant for the RLS policy. Safe to set once at connection setup because a
-    # store is bound to ONE tenant: the pool belongs to the store, so no connection is ever shared
-    # between tenants. A server handling many tenants opens a store per tenant.
-    conn.execute(f"SELECT set_config('{TENANT_GUC}', %s, false)", (tenant,))
-    if statement_timeout_ms is not None:
-        conn.execute(f"SET statement_timeout = {int(statement_timeout_ms)}")
-
-
 class PgVectorStore(
     SourceMutationMixin,
     SupersessionMixin,
@@ -322,12 +181,10 @@ class PgVectorStore(
     DenseSearchMixin,
     ChunkReadMixin,
     SourceCatalogMixin,
+    StoreConnectionMixin,
+    ScopeAnalyticsMixin,
 ):
     """The single, production-grade vector store: PostgreSQL + pgvector."""
-
-    #: Errors that mean the connection itself is broken (dropped socket, server restart, idle
-    #: timeout) — as opposed to a query/data error. These trigger a reconnect-and-retry.
-    _CONN_ERRORS = (psycopg.OperationalError, psycopg.InterfaceError)
 
     #: Class-level default so `_pool` always exists, including on an instance built without
     #: __init__ (the store tests do this to exercise the retry logic against a fake connection).
@@ -429,216 +286,6 @@ class PgVectorStore(
         else:
             self._pool = self._open_pool(pool_size) if pool_size else None
             self._conn = None if self._pool is not None else self._connect()
-
-    def _connect_kwargs(self) -> dict:
-        kw: dict = {"autocommit": True}
-        if self._connect_timeout_s is not None:
-            # Without this a dead host hangs the caller on the TCP handshake indefinitely.
-            kw["connect_timeout"] = self._connect_timeout_s
-        return kw
-
-    def _open_pool(self, size: int) -> "ConnectionPool":
-        try:
-            from psycopg_pool import ConnectionPool
-        except ImportError as exc:  # pragma: no cover - exercised only without the extra
-            raise ImportError(
-                'pool_size requires the pool extra: pip install "recall-rag[pool]"'
-            ) from exc
-
-        # `configure` runs on every connection the pool creates, not just the first — the vector
-        # type registration is per-connection state, so a pool that skipped it would work until
-        # it opened its second connection and then fail on a Vector parameter.
-        pool = ConnectionPool(
-            self._dsn,
-            min_size=1,
-            max_size=size,
-            kwargs=self._connect_kwargs(),
-            # `partial` over a free function, NOT `self._prepare`: a bound method would make the
-            # pool hold the store (`store -> _pool -> configure -> store`), a cycle only the
-            # collector can break. See `_prepare_connection`.
-            configure=partial(
-                _prepare_connection,
-                tenant=self._tenant,
-                statement_timeout_ms=self._statement_timeout_ms,
-            ),
-            # Recover idle disconnects before an operation can commit. This pool is
-            # autocommit, so the checker probes the connection without changing its attributes.
-            check=partial(_observed_db_call, operation=ConnectionPool.check_connection),
-            open=False,
-        )
-        pool.open(wait=True, timeout=self._connect_timeout_s or 30)
-        return pool
-
-    def _prepare(self, conn: "psycopg.Connection") -> None:
-        """Per-connection setup: vector codec, tenant context and statement timeout.
-
-        Deliberately contains no DDL. A missing pgvector extension is a pending migration, not
-        something a serving credential is allowed to repair during startup.
-        """
-        _prepare_connection(conn, self._tenant, self._statement_timeout_ms)
-
-    def _connect(self) -> "psycopg.Connection":
-        """Open one autocommit serving connection and prepare its session state."""
-        conn = psycopg.connect(self._dsn, **self._connect_kwargs())
-        try:
-            self._prepare(conn)  # same per-connection setup the pool applies via `configure`
-        except Exception:  # BROAD-CATCH: fail-closed
-            conn.close()
-            raise
-        return conn
-
-    @property
-    def _direct(self) -> "psycopg.Connection":
-        """The single long-lived connection, for the non-pooled mode only.
-
-        `__init__` establishes the invariant "`_conn` is not None exactly when `_pool` is None",
-        and every caller below is already on the non-pooled branch — but that is a correlation
-        between two attributes, which no type checker can follow. This accessor states it once
-        and turns a violation into a named error instead of `AttributeError: 'NoneType'`.
-        """
-        if self._conn is None:  # pragma: no cover - unreachable while the invariant holds
-            raise RuntimeError("no direct connection: this store is in pooled mode")
-        return self._conn
-
-    def _reconnect(self) -> None:
-        """Discard the (broken) connection and open a fresh, prepared one."""
-        try:
-            self._direct.close()
-        except Exception:  # BROAD-CATCH: fail-open
-            pass
-        self._conn = self._connect()
-
-    @contextmanager
-    def _indexing_session(self, conn: "psycopg.Connection") -> Iterator[None]:
-        """Use the lock-owning session for this indexing call, without reconnecting."""
-        token = _INDEX_CONNECTIONS.set({**(_INDEX_CONNECTIONS.get() or {}), self: conn})
-        try:
-            yield
-        finally:
-            _INDEX_CONNECTIONS.reset(token)
-
-    def _index_connection(self) -> "psycopg.Connection":
-        """Open a dedicated guard/write session with the normal store policy."""
-        if self._closed:
-            raise RuntimeError("store is closed")
-        if self._shared is None:
-            return self._connect()
-        conn = self._shared._connect_dedicated()
-        try:
-            # The shared pool's timeout and transport settings remain authoritative.
-            # This session is dedicated to one tenant and is never returned to it.
-            conn.execute("SELECT set_config(%s, %s, false)", (TENANT_GUC, self._tenant))
-        except Exception:  # BROAD-CATCH: fail-closed
-            conn.close()
-            raise
-        return conn
-
-    def _with_retry(self, op: Callable[["psycopg.Connection"], _T]) -> _T:
-        """Run ``op(conn)``; on a broken-connection error, reconnect once and retry.
-
-        Per-store pools recover idle connections during checkout and execute the operation
-        once: an operation error cannot establish whether its writes committed.
-
-        A single long-lived autocommit connection can be severed by the server (idle timeout,
-        restart, transient network blip). Rather than failing every subsequent call, transparently
-        reconnect and retry the operation exactly once — a second failure propagates. Safe because
-        every ``op`` here is a single self-contained statement or an atomic transaction that rolls
-        back cleanly, so re-running it on a fresh connection cannot double-apply.
-
-        The retry is deliberately narrow. ``OperationalError`` is NOT a synonym for "the
-        connection is gone" — ``QueryCanceled`` (statement_timeout), ``DeadlockDetected`` and
-        ``SerializationFailure`` are all subclasses raised on a perfectly LIVE connection.
-        Retrying those re-runs the statement on a fresh session that no longer carries the
-        setting which killed it, i.e. silently escapes the very guard that fired. So the retry
-        additionally requires the connection to be observably dead.
-
-        A reconnect is REPORTED to stderr: a silent one hides an outage behind a process that
-        still looks healthy, which is how a dead dependency goes unnoticed for days.
-        """
-        if self._closed:
-            raise RuntimeError("store is closed")
-        pinned = (_INDEX_CONNECTIONS.get() or {}).get(self)
-        if pinned is not None:
-            # Reconnecting here would resume writes after losing the writer lock.
-            return _observed_db_call(pinned, op)
-        if self._shared is not None:
-            return self._with_retry_shared(op)
-        if self._pool is not None:
-            return self._with_retry_pooled(op)
-        try:
-            return _observed_db_call(self._direct, op)
-        except self._CONN_ERRORS:
-            # getattr: `broken` only exists from psycopg 3.2 and the declared floor is 3.1 —
-            # without the default this except-block would raise AttributeError and mask the
-            # original database error on an older install.
-            if not (self._direct.closed or getattr(self._direct, "broken", False)):
-                raise
-            _log.warning("database connection lost — reconnecting")
-            METRICS.increment("recall_db_reconnects_total")
-            self._reconnect()
-            return _observed_db_call(self._direct, op)
-
-    def _with_retry_pooled(self, op: Callable[["psycopg.Connection"], _T]) -> _T:
-        """Borrow a checked connection and execute the operation exactly once.
-
-        Checkout replaces idle connections that fail the pool's health check. Once an operation
-        begins, a connection error may mean its COMMIT succeeded but the acknowledgement was
-        lost. Replaying it could overwrite a newer concurrent write. Propagate that unknown
-        outcome, and live-connection timeouts, without replaying the operation.
-        """
-        pool = self._pool
-        assert pool is not None  # caller checked; restates the mode invariant for the checker
-        with pool.connection() as conn:
-            return _observed_db_call(conn, op)
-
-    def _with_retry_shared(self, op: Callable[["psycopg.Connection"], _T]) -> _T:
-        """Shared-pool variant: one transaction per operation, tenant scoped to that transaction.
-
-        Unlike the execute-once per-store pool, this mode can retry a dead connection inside
-        its transaction body, before COMMIT. A per-tenant pool could set the tenant once per
-        CONNECTION because no other tenant would
-        ever use it. A shared pool cannot, so the tenant is set per TRANSACTION with `SET LOCAL`
-        and the database discards it at COMMIT or ROLLBACK. `recall.pool` explains why that is the
-        property that makes sharing safe at all.
-
-        The retry predicate is deliberately the same narrow one as single-connection mode: an
-        `OperationalError` is only retried when the connection is observably dead. `QueryCanceled`
-        from `statement_timeout` is an `OperationalError` on a perfectly live connection, and
-        retrying it would silently escape the guard that fired.
-        """
-        shared = self._shared
-        assert shared is not None  # caller checked; restates the mode invariant for the checker
-        for attempt in (0, 1):
-            # Decided INSIDE the lease, deliberately. Reading `conn.closed` after the context
-            # manager exits inspects an object the pool has already taken back — and because a
-            # pool configured with a `reset` hook returns connections on a background worker
-            # thread, that read is a race in both directions: a genuinely dead connection usually
-            # still reports alive, and if the worker wins, a `QueryCanceled` from
-            # `statement_timeout` gets judged "dead" and re-run on a fresh transaction, which is
-            # exactly the escape from the timeout this predicate exists to prevent.
-            retryable = False
-            try:
-                with shared.tenant_transaction(self._tenant) as conn:
-                    trace = current_performance_trace()
-                    if trace is not None:
-                        # BEGIN, the tenant `set_config` and COMMIT, sent by
-                        # `tenant_transaction` outside the counted proxy.
-                        trace.add("db_statement_count", 3)
-                    try:
-                        return _observed_db_call(conn, op)
-                    except self._CONN_ERRORS:
-                        retryable = conn.closed or getattr(conn, "broken", False)
-                        raise
-            except self._CONN_ERRORS:
-                # The COMMIT happens in `tenant_transaction.__exit__`, i.e. OUTSIDE the inner try,
-                # so a failure there leaves `retryable` False and propagates unretried. That is
-                # required, not incidental: a connection error at commit time has an indeterminate
-                # outcome, and re-running the whole mutation could double-apply it.
-                if not retryable or attempt == 1:
-                    raise
-                _log.warning("shared-pool database connection lost — retrying on another")
-                METRICS.increment("recall_db_reconnects_total", pooled="true")
-        raise AssertionError("unreachable: the loop either returns or raises")  # pragma: no cover
 
     def for_tenant(self, tenant: str) -> "PgVectorStore":
         """A view of this store bound to another tenant, sharing the same pool.
@@ -1125,110 +772,6 @@ class PgVectorStore(
         with METRICS.timer(STORE_QUERY_METRIC, leg=LEG_DENSE):
             return self._query_dense_exact(vector, k, source, scope)
 
-    def scope_inventory(self, dimension: str = "folder") -> list[tuple[str, int, int]]:
-        """``[(value, chunk_count, document_count)]`` for one dimension, largest first.
-
-        The cheap counterpart to `scope_centroids`: no vectors are read, so this is what a
-        "what can I filter on" listing should call.
-
-        It exists because the alternative to knowing is guessing, and guessing at a scope fails
-        SILENTLY. A folder that does not exist and a facet that has not been indexed both return
-        an empty result set, which is the same thing a corpus with no answer returns. An operator
-        who can list the values gets a wrong guess back as "that is not in this list" instead of
-        as "your memory does not contain this", and those are very different conclusions.
-
-        A row with a NULL value is excluded for the same reason it is in `scope_centroids`: no
-        facet is not a facet. The count of documents carrying none is therefore not in this
-        listing, and `recall scopes` reports it separately so it cannot be mistaken for a value.
-        """
-        t = self._table
-        value_sql = group_expression(dimension, "c")
-        rows_scope, rows_params = self._row_scope("c.")
-        sql = f"""
-            SELECT {value_sql} AS scope_value,
-                   count(*) AS chunks,
-                   count(DISTINCT COALESCE(c.metadata->>'file', c.{self._SOURCE_COL})) AS documents
-            FROM {t} c
-            WHERE c.tenant_id = %(tenant)s{rows_scope} AND {value_sql} IS NOT NULL
-            GROUP BY {value_sql}
-            ORDER BY chunks DESC, scope_value
-        """
-        params = {"tenant": self._tenant, **rows_params}
-        rows = self._with_retry(lambda conn: conn.execute(sql, params).fetchall())
-        return [(str(value), int(chunks), int(documents)) for value, chunks, documents in rows]
-
-    def scope_undeclared_count(self, dimension: str = "folder") -> int:
-        """How many chunks have NO value on `dimension`.
-
-        Reported beside the inventory rather than folded into it. On the facet dimension this is
-        the number that answers the question an empty facet listing actually raises: is this
-        corpus un-faceted because nobody declares one, or because it was indexed before facets
-        were read? A large count here with an empty inventory means the second, and the fix is a
-        rebuild rather than an authoring convention.
-        """
-        t = self._table
-        value_sql = group_expression(dimension, "c")
-        rows_scope, rows_params = self._row_scope("c.")
-        sql = f"""
-            SELECT count(*) FROM {t} c
-            WHERE c.tenant_id = %(tenant)s{rows_scope} AND {value_sql} IS NULL
-        """
-        params = {"tenant": self._tenant, **rows_params}
-        row = self._with_retry(lambda conn: conn.execute(sql, params).fetchone())
-        return 0 if row is None else int(row[0])
-
-    def scope_centroids(
-        self, dimension: str = "folder", min_chunks: int = 1
-    ) -> list[tuple[str, int, list[float]]]:
-        """``[(value, chunk_count, centroid)]`` for one scope dimension, over this tenant.
-
-        The centroid is the MEAN of the chunk embeddings already stored, so building it costs one
-        aggregate scan and **no embedding calls**. That is the whole reason the folder prior is
-        cheap enough to consider: the folder vectors are not a new representation of the corpus,
-        they are a summary of the one it already has.
-
-        ⚠️ **Centroid quality tracks folder size and the caller must weigh that.** A folder of
-        three chunks has a centroid that is nearly one chunk; a folder holding most of the corpus
-        has one that is nearly the corpus mean, and a cosine against the corpus mean discriminates
-        nothing. `chunk_count` is returned beside the vector rather than hidden so a caller can
-        refuse the degenerate ends, and `min_chunks` refuses the small one here.
-
-        Rows whose dimension value is NULL (a facet nobody declared) are excluded: "no facet" is
-        not a facet, and letting it aggregate would build a centroid of the corpus's leftovers and
-        then rank against it as though it meant something.
-        """
-        if min_chunks < 1:
-            raise ValueError(f"min_chunks must be >= 1, got {min_chunks}")
-        t = self._table
-        # `group_expression` looks the dimension up in a fixed table and raises on anything else,
-        # so no caller string reaches the statement. The tenant travels as a bound parameter.
-        value_sql = group_expression(dimension, "c")
-        rows_scope, rows_params = self._row_scope("c.")
-        sql = f"""
-            SELECT {value_sql} AS scope_value, count(*) AS n, AVG(c.embedding) AS centroid
-            FROM {t} c
-            WHERE c.tenant_id = %(tenant)s{rows_scope} AND {value_sql} IS NOT NULL
-            GROUP BY {value_sql}
-            HAVING count(*) >= %(min_chunks)s
-            ORDER BY n DESC
-        """
-        params = {"tenant": self._tenant, **rows_params, "min_chunks": min_chunks}
-        rows = self._with_retry(lambda conn: conn.execute(sql, params).fetchall())
-        # `AVG(vector)` comes back as a pgvector `Vector` here and as a numpy array where
-        # `register_vector` has been applied to the connection. Neither is a plain list and only
-        # one of them is iterable, so the conversion asks for `to_list` before falling back.
-        return [
-            (
-                str(value),
-                int(n),
-                [
-                    float(x)
-                    for x in (centroid.to_list() if hasattr(centroid, "to_list") else centroid)
-                ],
-            )
-            for value, n, centroid in rows
-        ]
-
     # `supersession_dates()` deliberately does NOT exist. It was a second accessor onto the same
     # cache, and its own docstring had to warn that pairing it with `supersession()` reintroduced
     # the two-validation race `supersession_all()` was written to close. An API whose
@@ -1258,24 +801,6 @@ class PgVectorStore(
             ).fetchone()
         )
         return row[0] if row else None
-
-    def cosines_for(self, ids: Sequence[str], vec: list[float]) -> dict[str, float]:
-        """Cosine similarity between `vec` and each of `ids`, for ids that exist.
-
-        `search_fused` retrieves with two query embeddings, so a hit surfaced only by the history
-        variant carries a cosine against the HISTORY, not the query. `hit.score` is not
-        decorative: `trust.py` thresholds on it and feeds it to `cal.confidence()`, a calibration
-        fitted on cosines against the query. This puts every returned hit back on that one basis.
-
-        Ids that do not exist are OMITTED rather than returned as 0.0. Zero is a real cosine and
-        would read as a genuine poor match; absence is a different fact and the caller can tell.
-
-        Subclasses override `_cosines_for`, not this; see `TIMED_PUBLIC_METHODS`.
-        """
-        if not ids:
-            return {}
-        with METRICS.timer(STORE_QUERY_METRIC, leg=LEG_RESCORE):
-            return self._cosines_for(ids, vec)
 
     def count(self) -> int:
         scope, scope_args = self._row_scope_args()
