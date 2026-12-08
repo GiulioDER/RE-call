@@ -3654,6 +3654,16 @@ tests = [
 recorded = "2026-12-02"
 
 [[proof]]
+id = "lifecycle-sql-in-a-mixin-writes-a-different-destination"
+label = "validation in the manager's mixin writes a destination that disagrees with the declared step"
+target = "recall/generation_validation.py"
+symbol = "GenerationValidationMixin._validate"
+find = "UPDATE recall_generations SET state = 'ready', ready_at"
+replace = "UPDATE recall_generations SET state = 'active', ready_at"
+tests = ["tests/test_generation_lifecycle.py::test_lifecycle_destinations_match_generation_sql"]
+recorded = "2026-12-08"
+
+[[proof]]
 id = "lifecycle-sql-writes-a-different-destination"
 label = "promotion writes a destination that disagrees with the declared retirement step"
 target = "recall/generations.py"
