@@ -176,7 +176,11 @@ def _inherited_chunk_table_methods() -> set[str]:
     for klass in reversed(PgVectorStore.__mro__):
         if klass.__module__.startswith("recall"):
             base.update(methods(sys.modules[klass.__module__], klass.__name__))
-    overridden = set(methods(generation_store_mod, "GenerationStore"))
+    overridden = {
+        name
+        for klass in GenerationStore.__mro__[:GenerationStore.__mro__.index(PgVectorStore)]
+        for name in methods(sys.modules[klass.__module__], klass.__name__)
+    }
     touching = {name for name, fn in base.items() if "self._table" in ast.unparse(fn)}
     return touching - overridden
 
