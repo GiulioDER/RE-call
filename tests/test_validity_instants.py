@@ -316,9 +316,10 @@ def test_lite_dashboard_updates_around_an_instant_on_the_same_day(tmp_path: Path
 
 def test_validity_uses_the_memo_scalar_guard(monkeypatch) -> None:
     """See `red_proofs.toml#validity-scalar-guard-skipped`."""
-    from recall import frontmatter
+    from recall import frontmatter, frontmatter_validity
 
-    monkeypatch.setattr(frontmatter, "has_line_break", lambda value: True)
+    assert frontmatter.has_line_break is frontmatter_validity.has_line_break
+    monkeypatch.setattr(frontmatter_validity, "has_line_break", lambda value: True)
     assert _refusal(parse_bound, "2026-12-05T00:30:00Z", "valid_from") != "accepted"
 
 

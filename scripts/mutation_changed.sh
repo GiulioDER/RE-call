@@ -95,6 +95,7 @@ declare -A REACHED_THROUGH=(
   [recall.lite.store_mutations]=recall.lite.store
   [recall.index_discovery]=recall.index
   [recall.index_fingerprint]=recall.index
+  [recall.frontmatter_validity]=recall.frontmatter
   [recall.setup_files]=recall.setup
   [recall_mcp.response_shaping]=recall_mcp.retrieval
   [recall_hooks.command_parsing]=recall_hooks.general_knowledge
