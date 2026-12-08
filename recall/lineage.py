@@ -10,8 +10,12 @@ from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Any, TypeAlias
 from urllib.parse import urlsplit
+
+from recall.digests import is_sha256_hex as is_sha256_hex
 from recall.errors import RecallError
-from recall.generation_lifecycle import GenerationState  # noqa: F401 (re-exported: the state's home before recall.generation_lifecycle)
+from recall.generation_lifecycle import (
+    GenerationState,  # noqa: F401 (re-exported: the state's home before recall.generation_lifecycle)
+)
 
 JsonPrimitive: TypeAlias = str | int | float | bool | None
 FrozenJson: TypeAlias = JsonPrimitive | tuple["FrozenJson", ...] | Mapping[str, "FrozenJson"]
@@ -516,8 +520,3 @@ class IndexManifestV1:
         if not isinstance(value, Mapping):
             raise LineageError("manifest root must be an object")
         return cls.from_dict(value)
-
-
-def is_sha256_hex(value: str) -> bool:
-    """True for exactly 64 lower case hexadecimal characters, the one digest spelling stored."""
-    return len(value) == 64 and all(ch in "0123456789abcdef" for ch in value)

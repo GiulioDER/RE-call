@@ -227,7 +227,7 @@ summary = "Images in memory: bounded provenance and the isolated Voyage multimod
 kind = "library"
 verify = "docs/verify/multimodal.md"
 cli = ["image"]
-modules = ["recall/multimodal.py", "recall/images.py", "recall/temporal_scope.py", "recall/cli_commands/image_cmd.py"]
+modules = ["recall/multimodal.py", "recall/multimodal_media.py", "recall/images.py", "recall/temporal_scope.py", "recall/cli_commands/image_cmd.py"]
 tests = [
     "tests/test_multimodal*.py",
     "tests/test_image_memory.py",
@@ -427,7 +427,7 @@ verify = "docs/verify/supersession.md"
 cli = ["lint", "check"]
 mcp = ["recall_current_state"]
 modules = [
-    "recall/supersession.py", "recall/supersession_arbiter.py", "recall/supersession_cues.py",
+    "recall/supersession.py", "recall/supersession_references.py", "recall/supersession_record_types.py", "recall/supersession_arbiter.py", "recall/supersession_cues.py",
     "recall/supersession_records.py", "recall/store_supersession.py", "recall/lint.py",
     "recall/semantic_lint.py", "recall/check.py", "recall/fix.py", "recall/derived_block.py",
     "recall/dependency_invalidation.py", "recall/current_state.py", "recall/cli_commands/lint_check.py",
@@ -451,7 +451,7 @@ verify = "docs/verify/facts.md"
 cli = ["provenance"]
 mcp = ["recall_current_facts", "recall_apply_fact"]
 modules = [
-    "recall/fact_current.py", "recall/fact_events.py", "recall/fact_ledger.py", "recall/fact_projection.py",
+    "recall/fact_current.py", "recall/fact_current_replay.py", "recall/fact_events.py", "recall/fact_ledger.py", "recall/fact_projection.py",
     "recall/stated_facts.py", "recall/declared_keys.py", "recall/provenance_controller.py",
     "recall/provenance_listing.py",
     "recall/provenance_cards.py", "recall/provenance_card_hash.py", "recall/provenance_json.py",
@@ -475,7 +475,7 @@ summary = "Model-backed extraction of structured claims from memo prose, and wri
 kind = "command"
 verify = "docs/verify/claim-extraction.md"
 cli = ["extract", "rewrite"]
-modules = ["recall/truth_extraction/*", "recall/rewrite.py", "recall/cli_commands/extract_rewrite.py"]
+modules = ["recall/truth_extraction/*", "recall/rewrite.py", "recall/rewrite_derived.py", "recall/cli_commands/extract_rewrite.py"]
 tests = ["tests/test_truth*.py", "tests/test_rewrite*.py"]
 docs = ["docs/TRUTH_EXTRACTION_DESIGN.md"]
 change = ["docs/TRUTH_EXTRACTION_DESIGN.md", "docs/verify/claim-extraction.md"]
@@ -549,7 +549,7 @@ modules = [
     "recall_mcp/__init__.py", "recall_mcp/server.py", "recall_mcp/server_common.py",
     "recall_mcp/server_lifespan.py", "recall_mcp/server_memory_admin.py#async def recall_stats", "recall_mcp/settings.py",
     "recall_mcp/stores.py", "recall_mcp/threads.py", "recall_mcp/tool_surface.py", "recall_mcp/models.py",
-    "recall_mcp/compat.py", "recall_mcp/status.py", "recall_mcp/lifecycle.py", "recall_mcp/limits.py",
+    "recall_mcp/compat.py", "recall_mcp/status.py", "recall_mcp/lifecycle.py", "recall_mcp/memory_inspection.py", "recall_mcp/limits.py",
     "recall_mcp/config_report.py", "recall_mcp/translation.py", "recall_mcp/codex_server.py",
     "recall_mcp/service.py", "recall_mcp/access_log.py",
     ".mcp.json.example", "recall_mcp/py.typed", "scripts/mcp_headers_helper.py",
@@ -573,7 +573,7 @@ kind = "library"
 exemplar = true
 verify = "docs/verify/auth.md"
 modules = [
-    "recall_mcp/auth.py", "recall_mcp/oidc.py", "recall_mcp/server_auth.py",
+    "recall_mcp/auth.py", "recall_mcp/oidc.py", "recall_mcp/oidc_config.py", "recall_mcp/server_auth.py",
     "recall/security_policy.py", "recall/dsn_security.py",
 ]
 tests = ["tests/test_auth*.py", "tests/test_oidc*.py", "tests/test_security*.py", "tests/test_secret_redactors.py"]
@@ -795,7 +795,7 @@ kind = "library"
 verify = "docs/verify/foundation.md"
 modules = [
     "recall/__init__.py", "recall/_env.py", "recall/_frozen.py", "recall/errors.py", "recall/constants.py",
-    "recall/version.py", "recall/atomic_write.py", "recall/confinement.py", "recall/source_identity.py",
+    "recall/version.py", "recall/atomic_write.py", "recall/confinement.py", "recall/digests.py", "recall/source_identity.py",
     "recall/state_dir.py", "recall/schemas/*",
     "pyproject.toml", "uv.lock", ".env.example", "recall/py.typed",
 ]

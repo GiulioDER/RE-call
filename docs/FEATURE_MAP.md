@@ -331,7 +331,7 @@ Images in memory: bounded provenance and the isolated Voyage multimodal tenant.
 
 - **Kind:** library
 - **Entry points:** `recall image`
-- **Files:** `recall/multimodal.py`, `recall/images.py`, `recall/temporal_scope.py`, `recall/cli_commands/image_cmd.py`
+- **Files:** `recall/multimodal.py`, `recall/multimodal_media.py`, `recall/images.py`, `recall/temporal_scope.py`, `recall/cli_commands/image_cmd.py`
 - **Tests:** `tests/test_multimodal*.py`, `tests/test_image_memory.py`, `tests/test_image_tenant_routing.py`, `tests/test_image_delivery.py`, `tests/test_image_query.py`, `tests/test_image_generation.py`, `tests/test_temporal_scope.py`
 - **Docs:** `docs/MULTIMODAL.md`
 - **Verify:** [`docs/verify/multimodal.md`](../docs/verify/multimodal.md)
@@ -447,7 +447,7 @@ Which memo replaced which: the resolution rule, the arbiter that proposes missin
 
 - **Kind:** command-and-tool
 - **Entry points:** `recall lint`, `recall check`, `recall_current_state`
-- **Files:** `recall/supersession.py`, `recall/supersession_arbiter.py`, `recall/supersession_cues.py`, `recall/supersession_records.py`, `recall/store_supersession.py`, `recall/lint.py`, `recall/semantic_lint.py`, `recall/check.py`, `recall/fix.py`, `recall/derived_block.py`, `recall/dependency_invalidation.py`, `recall/current_state.py`, `recall/cli_commands/lint_check.py`
+- **Files:** `recall/supersession.py`, `recall/supersession_references.py`, `recall/supersession_record_types.py`, `recall/supersession_arbiter.py`, `recall/supersession_cues.py`, `recall/supersession_records.py`, `recall/store_supersession.py`, `recall/lint.py`, `recall/semantic_lint.py`, `recall/check.py`, `recall/fix.py`, `recall/derived_block.py`, `recall/dependency_invalidation.py`, `recall/current_state.py`, `recall/cli_commands/lint_check.py`
 - **Tests:** `tests/test_supersession*.py`, `tests/test_lint*.py`, `tests/test_check.py`, `tests/test_fix.py`, `tests/test_semantic_lint.py`, `tests/test_current_state.py`, `tests/test_dependency_invalidation.py`, `tests/test_derived_block*.py`, `tests/test_multi_supersedes.py`, `tests/test_pr39_30_regressions.py`, `tests/test_pr543_dependency_walk.py`, `tests/test_refs_cycles.py`
 - **Docs:** `docs/MEMO_CORRECTIONS.md`, `docs/DERIVED_BLOCK_DESIGN.md`, `docs/ENTAILMENT_SUPERSESSION_STUDY.md`
 - **Verify:** [`docs/verify/supersession.md`](../docs/verify/supersession.md)
@@ -460,7 +460,7 @@ Structured facts with provenance: the append-only ledger, what is in force now, 
 
 - **Kind:** command-and-tool
 - **Entry points:** `recall provenance`, `recall_current_facts`, `recall_apply_fact`
-- **Files:** `recall/fact_current.py`, `recall/fact_events.py`, `recall/fact_ledger.py`, `recall/fact_projection.py`, `recall/stated_facts.py`, `recall/declared_keys.py`, `recall/provenance_controller.py`, `recall/provenance_listing.py`, `recall/provenance_cards.py`, `recall/provenance_card_hash.py`, `recall/provenance_json.py`, `recall/provenance_ledger.py`, `recall/cli_commands/provenance_cmd.py`, `recall_mcp/provenance.py`, `recall_mcp/evidence_cards.py`, `recall_mcp/server_facts.py`, `scripts/fact_identity_normalisation_check.py`
+- **Files:** `recall/fact_current.py`, `recall/fact_current_replay.py`, `recall/fact_events.py`, `recall/fact_ledger.py`, `recall/fact_projection.py`, `recall/stated_facts.py`, `recall/declared_keys.py`, `recall/provenance_controller.py`, `recall/provenance_listing.py`, `recall/provenance_cards.py`, `recall/provenance_card_hash.py`, `recall/provenance_json.py`, `recall/provenance_ledger.py`, `recall/cli_commands/provenance_cmd.py`, `recall_mcp/provenance.py`, `recall_mcp/evidence_cards.py`, `recall_mcp/server_facts.py`, `scripts/fact_identity_normalisation_check.py`
 - **Tests:** `tests/test_fact*.py`, `tests/test_provenance*.py`, `tests/test_stated*.py`, `tests/test_declared_keys*.py`, `tests/test_apply_fact*.py`, `tests/test_absent_memo_facts.py`, `tests/test_gc_retraction.py`, `tests/test_gc_audit_regressions.py`, `tests/test_pr530_provenance.py`, `tests/test_pr589_580_regressions.py`
 - **Docs:** `docs/PROVENANCE_CONTROLLER.md`, `docs/REFERENCE_TIME_DESIGN.md`
 - **Verify:** [`docs/verify/facts.md`](../docs/verify/facts.md)
@@ -473,7 +473,7 @@ Model-backed extraction of structured claims from memo prose, and writing a revi
 
 - **Kind:** command
 - **Entry points:** `recall extract`, `recall rewrite`
-- **Files:** `recall/truth_extraction/*`, `recall/rewrite.py`, `recall/cli_commands/extract_rewrite.py`
+- **Files:** `recall/truth_extraction/*`, `recall/rewrite.py`, `recall/rewrite_derived.py`, `recall/cli_commands/extract_rewrite.py`
 - **Tests:** `tests/test_truth*.py`, `tests/test_rewrite*.py`
 - **Docs:** `docs/TRUTH_EXTRACTION_DESIGN.md`
 - **Verify:** [`docs/verify/claim-extraction.md`](../docs/verify/claim-extraction.md)
@@ -538,7 +538,7 @@ The server agents call: tool registration and surfaces, lifespan, settings, per-
 
 - **Kind:** tool
 - **Entry points:** `recall-mcp` (script), `recall-codex-mcp` (script), `recall_stats`, `recall_tenants`, `recall_inventory`, `recall_resolve_reference`
-- **Files:** `recall_mcp/__init__.py`, `recall_mcp/server.py`, `recall_mcp/server_common.py`, `recall_mcp/server_lifespan.py`, `recall_mcp/server_memory_admin.py#async def recall_stats`, `recall_mcp/settings.py`, `recall_mcp/stores.py`, `recall_mcp/threads.py`, `recall_mcp/tool_surface.py`, `recall_mcp/models.py`, `recall_mcp/compat.py`, `recall_mcp/status.py`, `recall_mcp/lifecycle.py`, `recall_mcp/limits.py`, `recall_mcp/config_report.py`, `recall_mcp/translation.py`, `recall_mcp/codex_server.py`, `recall_mcp/service.py`, `recall_mcp/access_log.py`, `.mcp.json.example`, `recall_mcp/py.typed`, `scripts/mcp_headers_helper.py`
+- **Files:** `recall_mcp/__init__.py`, `recall_mcp/server.py`, `recall_mcp/server_common.py`, `recall_mcp/server_lifespan.py`, `recall_mcp/server_memory_admin.py#async def recall_stats`, `recall_mcp/settings.py`, `recall_mcp/stores.py`, `recall_mcp/threads.py`, `recall_mcp/tool_surface.py`, `recall_mcp/models.py`, `recall_mcp/compat.py`, `recall_mcp/status.py`, `recall_mcp/lifecycle.py`, `recall_mcp/memory_inspection.py`, `recall_mcp/limits.py`, `recall_mcp/config_report.py`, `recall_mcp/translation.py`, `recall_mcp/codex_server.py`, `recall_mcp/service.py`, `recall_mcp/access_log.py`, `.mcp.json.example`, `recall_mcp/py.typed`, `scripts/mcp_headers_helper.py`
 - **Tests:** `tests/test_mcp*.py`, `tests/test_tool_surface.py`, `tests/test_limits.py`, `tests/test_rate_limit_http.py`, `tests/test_redis_rate_limiter_live.py`, `tests/test_access_log.py`, `tests/test_translation.py`, `tests/test_settings*.py`, `tests/test_server_env_validation.py`, `tests/test_service_*.py`, `tests/test_input_bounds.py`, `tests/test_error_path_disclosure.py`, `tests/test_cca_pr629_620.py`, `tests/test_memory_audit.py`, `tests/test_pinned_code_models.py`, `tests/test_pr479_470_regressions.py`, `tests/test_pr519_510_regressions.py`, `tests/test_refs_phase4.py`, `tests/test_release_mcp_reports.py`, `tests/test_performance_attribution.py`
 - **Docs:** `docs/API.md`, `docs/USING_WITH_CLAUDE.md`, `docs/FOR_AGENTS.md`
 - **Verify:** [`docs/verify/mcp-server.md`](../docs/verify/mcp-server.md)
@@ -550,7 +550,7 @@ The server agents call: tool registration and surfaces, lifespan, settings, per-
 Bearer tokens and OIDC for the HTTP transport, principal to tenant mapping, row-level security, source authorization and DSN safety.
 
 - **Kind:** library, the example to copy for this kind
-- **Files:** `recall_mcp/auth.py`, `recall_mcp/oidc.py`, `recall_mcp/server_auth.py`, `recall/security_policy.py`, `recall/dsn_security.py`
+- **Files:** `recall_mcp/auth.py`, `recall_mcp/oidc.py`, `recall_mcp/oidc_config.py`, `recall_mcp/server_auth.py`, `recall/security_policy.py`, `recall/dsn_security.py`
 - **Tests:** `tests/test_auth*.py`, `tests/test_oidc*.py`, `tests/test_security*.py`, `tests/test_secret_redactors.py`
 - **Docs:** `docs/AUTH.md`, `docs/SECURITY_MODEL.md`
 - **Verify:** [`docs/verify/auth.md`](../docs/verify/auth.md)
@@ -712,7 +712,7 @@ The static homepage under `site/`: its metadata, translation control and brand a
 What everything imports: errors, limits, the version, safe file replacement, path containment, document identity and the `.recall` state directory.
 
 - **Kind:** library
-- **Files:** `recall/__init__.py`, `recall/_env.py`, `recall/_frozen.py`, `recall/errors.py`, `recall/constants.py`, `recall/version.py`, `recall/atomic_write.py`, `recall/confinement.py`, `recall/source_identity.py`, `recall/state_dir.py`, `recall/schemas/*`, `pyproject.toml`, `uv.lock`, `.env.example`, `recall/py.typed`
+- **Files:** `recall/__init__.py`, `recall/_env.py`, `recall/_frozen.py`, `recall/errors.py`, `recall/constants.py`, `recall/version.py`, `recall/atomic_write.py`, `recall/confinement.py`, `recall/digests.py`, `recall/source_identity.py`, `recall/state_dir.py`, `recall/schemas/*`, `pyproject.toml`, `uv.lock`, `.env.example`, `recall/py.typed`
 - **Tests:** `tests/test_confinement*.py`, `tests/test_source_identity*.py`, `tests/test_state_dir.py`, `tests/test_error_hierarchy.py`, `tests/test_frozen_helper.py`, `tests/test_env_loader.py`, `tests/test_version_is_single_sourced.py`, `tests/test_lazy_package_init.py`, `tests/test_entry_points_refuse_cwd_executables.py`, `tests/test_smoke.py`
 - **Docs:** `docs/ENGINEERING.md`, `docs/ENVIRONMENT.md`, `docs/ENVIRONMENT_GENERATED.md`, `docs/DEPENDENCIES.md`
 - **Verify:** [`docs/verify/foundation.md`](../docs/verify/foundation.md)
