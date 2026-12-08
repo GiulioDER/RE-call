@@ -3818,8 +3818,8 @@ recorded = "2026-12-04"
 [[proof]]
 id = "lite-missing-source-delete-overtakes-fit"
 label = "an ordinary zero-row deletion rejects a valid incoming fit"
-target = "recall/lite/store.py"
-symbol = "LiteStore.delete_sources"
+target = "recall/lite/store_mutations.py"
+symbol = "LiteChunkMutationsMixin.delete_sources"
 find = "            if mark_forgotten or removed or evidence_removed:"
 replace = "            if True:"
 tests = ["tests/test_lite_forget_recalibrates.py::test_missing_source_only_fences_a_fit_when_forgotten[False]"]
