@@ -362,7 +362,8 @@ summary = "Small word-window views built per generation, so a fact buried in a l
 kind = "library"
 verify = "docs/verify/atomic-rescue.md"
 modules = [
-    "recall/atomic_rescue.py", "recall/atomic_view_store.py", "recall/atomizer.py",
+    "recall/atomic_rescue.py", "recall/atomic_rescue_ranking.py", "recall/atomic_rescue_types.py",
+    "recall/atomic_view_store.py", "recall/atomizer.py",
     "recall/generation_rescue.py", "recall/rescue_build.py", "recall_mcp/rescue_builder.py",
     "scripts/build_atomic_micro_artifact.py",
 ]

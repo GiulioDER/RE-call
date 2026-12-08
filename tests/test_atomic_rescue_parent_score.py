@@ -23,7 +23,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from recall import atomic_rescue
+from recall import atomic_rescue, atomic_rescue_ranking
 from recall.atomic_rescue import AtomicRescueSelectionError, select_atomic_rescue
 from recall.calibration import Calibration
 from recall.trust import TrustPolicy, trusted_search
@@ -135,7 +135,7 @@ def test_the_view_product_runs_inside_a_bounded_blas_pool(monkeypatch, tmp_path)
             seen.append((atomic_rescue.ATOMIC_RESCUE_BLAS_THREADS, "blas", state["inside"]))
             return self.inner @ other
 
-    monkeypatch.setattr(atomic_rescue, "_THREADPOOL_CONTROLLER", Controller())
+    monkeypatch.setattr(atomic_rescue_ranking, "_THREADPOOL_CONTROLLER", Controller())
     object.__setattr__(artifact, "matrix", Matrix(np.asarray(artifact.matrix)))
     dense = [ScoredChunk(Chunk(f"d{index}", "d.md", "d", {}), 1.0) for index in range(1, 8)]
     selection = select_atomic_rescue(artifact, [1.0, 0.0], dense)
