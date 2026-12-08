@@ -2,40 +2,26 @@
 
 from __future__ import annotations
 
-import hashlib
 import os
 import time
-from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
+from collections.abc import Collection, Iterator, Mapping
 from contextlib import ExitStack, contextmanager, suppress
-from dataclasses import dataclass, replace
-from datetime import datetime
-from pathlib import Path, PurePosixPath
-from typing import TYPE_CHECKING, Any, cast, get_args
-from urllib.parse import unquote, urlsplit
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
 import psycopg
 from pgvector.psycopg import register_vector
 from psycopg.types.json import Jsonb
 
-from recall.context import ContextMode, ContextPolicy, StructuredChunk, contextual_passages
-from recall.build_progress import BuildCounters, BuildPlan, BuildProgressSink
+from recall.build_progress import BuildCounters, BuildProgressSink
 from recall.cache import (
-    EMBEDDING_TEXT_DIGEST_KEY,
     embed_with_cache,
     open_default_cache,
     text_digest,
 )
-from recall.document import parse_document
-from recall.derived_block import has_legacy_derived_block
-from recall.dependency_invalidation import build_dependency_projection, write_dependency_projection, dependency_key
-from recall.records import admit_record
-from recall.embedding_registry import CONTEXT_POLICY_VERSION, context_version_for
 from recall.embeddings import (
     Embedder,
-    EmbeddingProfile,
     embed_document_groups,
-    embedding_profile,
-    embedding_profile_id,
 )
 from recall.generation_lifecycle import (
     ABANDON,
@@ -43,12 +29,25 @@ from recall.generation_lifecycle import (
     FAIL,
     MARK_VALIDATING,
     PROMOTE,
-    READABLE_GENERATION_STATES,
-    REBUILD_GRAPH,
     ROLLBACK,
-    VALIDATE,
     GenerationState,
 )
+from recall.generation_source_build import (
+    DEFAULT_TABLE_MAX_CHARS as DEFAULT_TABLE_MAX_CHARS,
+    DEFAULT_TABLE_OVERLAP as DEFAULT_TABLE_OVERLAP,
+    Chunker,
+    GenerationSourceBuildMixin,
+    _BuildInputs,
+    _METADATA_RULE_VERSION as _METADATA_RULE_VERSION,
+    _PreparedSource,
+    _body_rule_changed as _body_rule_changed,
+    _context_groups,
+    _context_policy_for_pipeline as _context_policy_for_pipeline,
+    _decoded_secure_text as _decoded_secure_text,
+    _secure_generation_text as _secure_generation_text,
+    manifest_relative_paths,
+)
+from recall.generation_validation import GenerationValidationMixin
 from recall.generation_store import FTS_STEMMER_PROBE, FTS_STEMMER_PROBE_SQL
 from recall.images import IMAGE_MEDIA_TYPES, generation_image
 from recall.multimodal import MultimodalError, MultimodalTenantConfig
@@ -63,7 +62,9 @@ from recall.generation_types import (  # noqa: F401  # re-exported: public names
     NoActiveGeneration,
     UnsafePromotion,
     ValidationResult,
+    _StepPrecondition,
     _effective_corpus_fingerprint,
+    _failure,
     _new_id,
 )
 from recall.generation_retention import (  # noqa: F401  # re-exported: public names of this module
@@ -72,13 +73,6 @@ from recall.generation_retention import (  # noqa: F401  # re-exported: public n
     GENERATION_HOLD_RELEASED_EVENT,
     RESCUE_BUILT_EVENT,
     GenerationRetentionMixin,
-)
-from recall.extraction import (
-    ExtractedBlock,
-    ExtractedDocument,
-    _decode_text,
-    chunk_extracted_document,
-    strip_nul_from_blocks,
 )
 from recall.frontmatter import (  # noqa: F401  # with_provenance re-exported
     RECORD_KEY,
@@ -90,34 +84,22 @@ from recall.frontmatter import (  # noqa: F401  # with_provenance re-exported
 from recall.lineage import (
     IndexManifestV1,
     PipelineIdentity,
-    canonical_json,
-    canonical_sha256,
 )
-from recall.manifest import ManifestObjectV1, ObjectReader, VerifiedObject
-from recall.observability import METRICS, get_logger
+from recall.manifest import ObjectReader
+from recall.observability import get_logger
 from recall.security_policy import AccessContext, SourceSecurityPolicy
 from recall.semantic_graph import (
-    GraphReadiness,
-    SemanticGraphProjection,
-    build_semantic_graph,
-    marker_schema_version,
     semantic_graph_marker as _semantic_graph_marker,
-    write_semantic_graph,
 )
-from recall.supersession_records import pg_record_removals, pg_records
-from recall.supersession import resolve_supersession_graph, supersession_rows_sql
+from recall.supersession_records import pg_record_removals
 from recall.types import Chunk
 
 if TYPE_CHECKING:
     from recall.calibration_v2 import CalibrationArtifactV2
 
-Chunker = Callable[[str], list[str]]
-
 _log = get_logger("generations")
 
 TEMPORARY_STORAGE_MULTIPLIER = 2.2
-DEFAULT_TABLE_MAX_CHARS = 800
-DEFAULT_TABLE_OVERLAP = 80
 #: The statistics refresh a finished build issues. Column-limited on purpose: a new generation
 #: changes the distribution of exactly the two columns every generation-scoped predicate filters
 #: on, and sampling `embedding` or `text` would read tens of thousands of TOASTed values to refresh
@@ -132,278 +114,6 @@ GRAPH_STATISTICS_SQL = (
     "ANALYZE recall_graph_relations_v1 (tenant_id, generation_id)",
     "ANALYZE recall_graph_relation_evidence_v1 (tenant_id, generation_id)",
 )
-
-
-def _context_policy_for_pipeline(pipeline: PipelineIdentity) -> ContextPolicy:
-    """Resolve and validate the contextual passage policy recorded in a pipeline."""
-    mode = pipeline.embedder.context_mode
-    # The registry's own vocabulary and derivation, not a copy: this was the last inline copy of
-    # `context_version_for` (the Indexer's was removed for the same reason), so a bump of
-    # `CONTEXT_POLICY_VERSION` would have refused every context-profile build here (CCA CODE-001).
-    if mode not in get_args(ContextMode):
-        raise GenerationError(f"pipeline context mode is unsupported: {mode!r}")
-    expected = context_version_for(cast(ContextMode, mode))
-    if pipeline.embedder.context_version != expected:
-        raise GenerationError(
-            f"pipeline context version {pipeline.embedder.context_version!r} does not match "
-            f"context mode {mode!r}"
-        )
-    return ContextPolicy(mode=cast(ContextMode, mode), version=CONTEXT_POLICY_VERSION)
-
-
-def _context_source(uri: str) -> str:
-    """Turn an immutable object URI into the safe root relative label used in passages."""
-    parsed = urlsplit(uri)
-    if parsed.scheme == "s3":
-        return parsed.path.lstrip("/")
-    if parsed.scheme == "file":
-        return PurePosixPath(parsed.path).name
-    return uri
-
-
-def _secure_generation_text(
-    source: str,
-    text: str,
-    blocks: tuple[ExtractedBlock, ...],
-    policy: SourceSecurityPolicy | None,
-    context: AccessContext | None,
-) -> tuple[str, tuple[ExtractedBlock, ...]]:
-    """Apply the generation write boundary before parsing, chunking, or embedding."""
-
-    if policy is None:
-        return text, blocks
-    if context is None:
-        raise GenerationError("source security policy requires an access context")
-    decision = policy.decide(source, context)
-    secured_text, _ = policy.redact_with_decision(text, decision)
-    secured_blocks = tuple(
-        replace(block, text=policy.redact_with_decision(block.text, decision)[0]) for block in blocks
-    )
-    return secured_text, secured_blocks
-
-
-def _decoded_secure_text(
-    entry: ManifestObjectV1,
-    relative_source: str,
-    verified: VerifiedObject,
-    policy: SourceSecurityPolicy | None,
-    context: AccessContext | None,
-    *,
-    preserve_bom: bool = False,
-) -> tuple[str, tuple[ExtractedBlock, ...]]:
-    """A fetched object's text as generation build reads it: UTF 8, NUL free, then secured."""
-    try:
-        text = verified.data.decode("utf-8" if preserve_bom else "utf-8-sig")
-    except UnicodeDecodeError as exc:
-        raise GenerationError(f"{entry.uri} is not valid UTF-8 text") from exc
-    # The blocks too: a document with table blocks is chunked from them rather than from `text`,
-    # so an unstripped NUL there failed the build at the database.
-    blocks, removed = strip_nul_from_blocks(verified.blocks)
-    if removed:
-        _log.warning(
-            "stripped %d NUL byte(s) from the extracted blocks of %s: PostgreSQL text columns "
-            "cannot store them",
-            removed, entry.uri,
-        )
-    return _secure_generation_text(
-        relative_source, text.replace("\x00", ""), blocks, policy, context
-    )
-
-
-@dataclass(frozen=True)
-class _PreparedSource:
-    entry: Any
-    chunks: list[Chunk]
-    embedding_texts: list[str]
-    group_key: str
-
-
-@dataclass(frozen=True)
-class _SourceBuildPreparation:
-    tombstoned: bool = False
-    reused_chunks: int = 0
-    source_chunks: tuple[list[Chunk], list[str]] | None = None
-
-
-@dataclass(frozen=True)
-class _BuildInputs:
-    """What every source of one build shares, resolved and checked once before the first."""
-
-    pipeline: PipelineIdentity
-    chunker: Chunker
-    context_policy: ContextPolicy
-    provenance: dict | None
-    relative_paths: dict[str, str]
-    security_policy_digest: str | None
-    security_policy: SourceSecurityPolicy | None
-    security_context: AccessContext | None
-    grouped_passages: bool
-    group_keys: dict[str, str]
-    group_fingerprints: dict[str, str]
-
-
-def _context_groups(
-    manifest: "IndexManifestV1", runtime_profile: EmbeddingProfile, grouped_passages: bool,
-    excluded_sources: set[str] | None = None,
-) -> tuple[dict[str, str], dict[str, str]]:
-    """Each object's context group, and each group's fingerprint when the embedder groups passages."""
-    group_keys = {
-        entry.uri: (entry.context_group_id or entry.uri) for entry in manifest.objects
-    }
-    group_fingerprints: dict[str, str] = {}
-    if grouped_passages:
-        grouping_policy = str(
-            dict(runtime_profile.dependencies).get(
-                "grouping_policy", "manifest-context-group-v1"
-            )
-        )
-        members: dict[str, list[Any]] = {}
-        for entry in manifest.objects:
-            values = members.setdefault(group_keys[entry.uri], [])
-            if excluded_sources is None or entry.uri not in excluded_sources:
-                values.append(entry)
-        group_fingerprints = {
-            key: canonical_sha256(
-                {
-                    "grouping_policy": grouping_policy,
-                    "group_id": key,
-                    "members": [
-                        {"uri": item.uri, "version_id": item.version_id, "sha256": item.sha256}
-                        for item in values
-                    ],
-                }
-            )
-            for key, values in members.items()
-        }
-    return group_keys, group_fingerprints
-
-
-#: The media types whose body is derived by `parse_frontmatter`. Anything else is chunked as it
-#: arrived, so the frontmatter pairing rule cannot have moved its body.
-_MARKDOWN_MEDIA_TYPES = frozenset({"text/markdown", "text/x-markdown"})
-_BODY_RULE_VERSION_KEY = "body_rule_version"
-_BODY_RULE_VERSION = "body-evidence-2026-11-01"
-_METADATA_RULE_VERSION_KEY = "metadata_rule_version"
-#: Bump whenever the code that derives chunk metadata from a document changes, so sources whose
-#: bytes are unchanged are re-derived instead of reused. "recall-record-2026-10-21": the parser
-#: learned `recall_record` (`recall.records`), the previous value being
-#: "relative-file-paths-2026-08-29".
-_METADATA_RULE_VERSION = "recall-record-2026-10-21"
-#: The rule before `recall_record`. Two changes since it move derived metadata without moving
-#: any reuse term (pipeline fingerprint, body rule, policy digest, context group, sha256): the
-#: record parser (#977) and the reading of `supersedes` (#864, 2026-10-02, which bumped nothing:
-#: a block sequence, a repeated key or a flow list stored under this rule reads differently now).
-#: Both act only on a markdown document whose front matter declares the key, so every other
-#: source's chunks stamped with this version are still what this code derives: `_reuse_source`
-#: accepts them and restamps them. The global bump re-derived, and re-embedded through any cache
-#: miss, every source of every tenant. A later bump narrows the same way only after checking,
-#: as here, every un-fingerprinted derivation change since the rule it accepts.
-_PRE_RECORD_METADATA_RULE_VERSION = "relative-file-paths-2026-08-29"
-
-
-def manifest_relative_paths(
-    manifest: "IndexManifestV1", *, local_root: Path | None = None,
-) -> dict[str, str]:
-    """Name manifest sources relative to a fixed local root or the manifest's common directory."""
-    if local_root is not None:
-        from recall.confinement import within
-        from recall.manifest import local_path_for
-
-        root = local_root.resolve()
-        paths: dict[str, str] = {}
-        for entry in manifest.objects:
-            local_path = within(root, local_path_for(entry.uri))
-            if local_path is None:
-                raise ValueError("manifest source is outside the configured upload root")
-            paths[entry.uri] = local_path.relative_to(root).as_posix()
-        return paths
-    parts = [urlsplit(entry.uri) for entry in manifest.objects]
-    if not parts:
-        return {}
-    origins = {(part.scheme, part.netloc) for part in parts}
-    names = {entry.uri: PurePosixPath(urlsplit(entry.uri).path).name for entry in manifest.objects}
-    if len(origins) != 1:
-        return names
-    directories = [PurePosixPath(part.path).parent.parts for part in parts]
-    shared: list[str] = []
-    for segments in zip(*directories):
-        if len(set(segments)) != 1:
-            break
-        shared.append(segments[0])
-    prefix = PurePosixPath(*shared) if shared else None
-    if prefix is None:
-        return names
-    relative: dict[str, str] = {}
-    for entry, part in zip(manifest.objects, parts):
-        path = PurePosixPath(part.path)
-        try:
-            relative[entry.uri] = path.relative_to(prefix).as_posix()
-        except ValueError:
-            relative[entry.uri] = path.name
-    return relative
-
-
-def _metadata_rules_accepted(media_type: str, text: str | None) -> tuple[str, ...]:
-    """The metadata rule versions a source's earlier chunks may carry and still be reused.
-
-    Only the current rule for a markdown document whose front matter declares `recall_record` or
-    `supersedes`, the two keys whose reading changed without a reuse term (see
-    `_PRE_RECORD_METADATA_RULE_VERSION`); `text` None, a markdown text not read yet, counts as
-    declaring, so an unknown is never reused on a guess. Also the rule before them for anything
-    else, which neither change can have reached. A substring test first: this runs per source of
-    every build, and most documents declare neither key.
-    """
-    if media_type not in _MARKDOWN_MEDIA_TYPES:
-        return (_METADATA_RULE_VERSION, _PRE_RECORD_METADATA_RULE_VERSION)
-    if text is None or (
-        (RECORD_KEY in text or SUPERSEDES in text)
-        and not {RECORD_KEY, SUPERSEDES}.isdisjoint(parse_document(text).meta)
-    ):
-        return (_METADATA_RULE_VERSION,)
-    return (_METADATA_RULE_VERSION, _PRE_RECORD_METADATA_RULE_VERSION)
-
-
-def _body_rule_changed(media_type: str, text: str) -> bool:
-    """True when this object's body moved because the frontmatter pairing rule changed.
-
-    A second freshness guard lives in this module and `recall.index`'s trigger does not reach
-    it. `_reuse_source` copies an earlier generation's chunks whenever tenant, URI, object
-    sha256 and pipeline fingerprint all match, and it returns BEFORE `parse_frontmatter` runs.
-    None of those four terms moved when the pairing rule changed, and `PipelineIdentity` covers
-    only the schema version, embedder, chunker and FTS configuration, so an object indexed
-    before the fix would carry its truncated chunk set into every generation built after it:
-    exactly the "stale forever" outcome the index side trigger exists to prevent.
-
-    Narrow, but NOT symmetric with `recall.index._body_derivation_hash`, and the difference is
-    worth stating rather than discovering. That one stores its perturbed fingerprint, so an
-    affected file rebuilds once and is skipped afterwards. This is a pure function of the
-    object's text with nowhere to record that the rebuild already happened, because reuse is
-    keyed on tenant, URI, sha256 and pipeline fingerprint and none of those can carry a body
-    rule term. The generation path therefore persists a marker in chunk metadata and requires it
-    only for this affected subset, so the first post-fix rebuild runs once and later generations
-    can reuse that repaired source.
-
-    Fixed by that marker rather than by a new term in `PipelineIdentity`, which would re-embed
-    every corpus, or by a body rule column on the reuse path, which would be a schema change; only
-    objects that actually contain the defect pay one rebuild.
-    """
-    return media_type in _MARKDOWN_MEDIA_TYPES and (
-        legacy_pairing_differs(text) or has_legacy_derived_block(text)
-    )
-
-
-class _StepPrecondition(InvalidGenerationTransition):
-    """A build or validate called on a generation in the wrong state.
-
-    It says nothing about the generation, only about the call, so it must not fail the
-    generation. It used to: `validate` on a generation another process was still building moved
-    that build to `failed`, and the build then died at `_mark_validating` with its embedding spend
-    lost; `build` on a VALIDATING generation discarded the finished build (CCA STAKES-001).
-    """
-
-
-def _failure(exc: BaseException) -> str:
-    return f"{type(exc).__name__}: {exc}"[:2000]
 
 
 def _record(row: tuple[Any, ...]) -> GenerationRecord:
@@ -430,7 +140,11 @@ _GENERATION_COLUMNS = (
 )
 
 
-class GenerationManager(GenerationRetentionMixin):
+class GenerationManager(
+    GenerationRetentionMixin,
+    GenerationSourceBuildMixin,
+    GenerationValidationMixin,
+):
     """Tenant-scoped generation administration over the versioned v1 tables."""
 
     def __init__(
@@ -796,576 +510,6 @@ class GenerationManager(GenerationRetentionMixin):
             (self.tenant_id, "recall_chunks_v1", chunk_ids),
         )
 
-    def _reuse_source(
-        self,
-        conn: psycopg.Connection,
-        generation_id: str,
-        pipeline_fingerprint: str,
-        source_uri: str,
-        source_sha256: str,
-        object_version_id: str,
-        *,
-        expected_file: str,
-        require_body_rule_version: str | None = None,
-        accepted_metadata_rules: Sequence[str] = (_METADATA_RULE_VERSION,),
-        security_policy_digest: str | None = None,
-        context_group_fingerprint: str | None = None,
-        require_code_anchor_repo: bool = False,
-        code_anchor_repo: str | None = None,
-        provenance: dict | None = None,
-    ) -> int:
-        source = conn.execute(
-            "SELECT c.generation_id FROM recall_chunks_v1 c "
-            "JOIN recall_generations g "
-            "ON g.tenant_id = c.tenant_id AND g.generation_id = c.generation_id "
-            "WHERE c.tenant_id = %s AND c.source_uri = %s AND c.source_sha256 = %s "
-            # A manifest's common root can change while this source's bytes and pipeline do
-            # not. Every copied chunk must carry the current derived identity, including when
-            # an older generation contains inconsistent file metadata within one source.
-            "AND NOT EXISTS (SELECT 1 FROM recall_chunks_v1 prior "
-            "WHERE prior.tenant_id = c.tenant_id AND prior.generation_id = c.generation_id "
-            "AND prior.source_uri = c.source_uri "
-            "AND prior.metadata ->> 'file' IS DISTINCT FROM %s) "
-            "AND ((%s::text IS NULL AND c.metadata ->> %s IS NULL) "
-            "OR (%s::text IS NOT NULL AND c.metadata ->> %s = %s)) "
-            "AND c.metadata ->> %s = ANY(%s) "
-            "AND ((%s::text IS NULL AND c.metadata ->> %s IS NULL) "
-            "OR (%s::text IS NOT NULL AND c.metadata ->> %s = %s)) "
-            "AND (%s::text IS NULL OR c.metadata ->> %s = %s) "
-            "AND (NOT %s OR c.metadata -> 'code_anchor' ->> 'repo' "
-            "IS NOT DISTINCT FROM %s::text) "
-            "AND g.pipeline_fingerprint = %s AND g.state = ANY(%s) "
-            "ORDER BY g.activated_at DESC NULLS LAST, g.created_at DESC LIMIT 1",
-            (
-                self.tenant_id,
-                source_uri,
-                source_sha256,
-                expected_file,
-                require_body_rule_version,
-                _BODY_RULE_VERSION_KEY,
-                require_body_rule_version,
-                _BODY_RULE_VERSION_KEY,
-                require_body_rule_version,
-                _METADATA_RULE_VERSION_KEY,
-                list(accepted_metadata_rules),
-                security_policy_digest,
-                "security_policy_digest",
-                security_policy_digest,
-                "security_policy_digest",
-                security_policy_digest,
-                context_group_fingerprint,
-                "context_group_fingerprint",
-                context_group_fingerprint,
-                require_code_anchor_repo,
-                code_anchor_repo,
-                pipeline_fingerprint,
-                list(READABLE_GENERATION_STATES),
-            ),
-        ).fetchone()
-        if source is None:
-            return 0
-        copied = conn.execute(
-            "INSERT INTO recall_chunks_v1 "
-            "(tenant_id, generation_id, chunk_id, source_uri, object_version_id, "
-            "source_sha256, chunk_ordinal, text, metadata, embedding, indexed_at, "
-            "first_indexed_at, tsv) "
-            "SELECT tenant_id, %s, chunk_id, source_uri, %s, source_sha256, chunk_ordinal, "
-            # Restamped with the current rule: a chunk set reused under an earlier rule that the
-            # change could not reach is what this rule derives, and a later narrowed bump must
-            # see it as such.
-            "text, metadata || %s::jsonb || jsonb_build_object('reused_from_generation', generation_id, "
-            "%s::text, %s::text), "
-            # `tsv` is derived again, never copied: it is this server's stemming of the text, and
-            # PostgreSQL 19 stems some words differently from 18 (19 release notes, E.1.3.5).
-            "embedding, clock_timestamp(), COALESCE(first_indexed_at, indexed_at), "
-            "to_tsvector((SELECT (g.pipeline_identity #>> '{fts_configuration,language}')::regconfig "
-            "FROM recall_generations g WHERE g.tenant_id = recall_chunks_v1.tenant_id "
-            "AND g.generation_id = recall_chunks_v1.generation_id), text) "
-            "FROM recall_chunks_v1 "
-            "WHERE tenant_id = %s AND generation_id = %s AND source_uri = %s",
-            (
-                generation_id,
-                object_version_id,
-                Jsonb(provenance or {}),
-                _METADATA_RULE_VERSION_KEY,
-                _METADATA_RULE_VERSION,
-                self.tenant_id,
-                str(source[0]),
-                source_uri,
-            ),
-        )
-        return copied.rowcount
-
-    def _build_plan(
-        self,
-        manifest: IndexManifestV1,
-        pipeline_fingerprint: str,
-        *,
-        security_policy_digest: str | None,
-        group_fingerprints: Mapping[str, str] | None,
-        cache_enabled: bool,
-    ) -> BuildPlan:
-        """Estimate, before anything is embedded, how much of this build `_reuse_source` can save.
-
-        Read-only, one connection, and bounded by the generation index: it reads only the
-        generations that already carry this pipeline fingerprint, which is the first thing
-        `_reuse_source` requires. It then applies the other reuse conditions per object, except
-        the current manifest file identity and the markdown body and narrowed metadata rules.
-        Those rules need each document's text: a memo declaring `recall_record` or `supersedes`
-        is counted reusable under the rule
-        before them, which `_reuse_source` refuses), so the count is an upper bound.
-
-        Best-effort by design: a failure is reported in the plan and never fails the build,
-        because the plan only describes the work.
-        """
-        total = len(manifest.objects)
-        active_id: str | None = None
-        active_fingerprint: str | None = None
-        generations: list[str] = []
-        try:
-            with self._connect() as conn:
-                active = conn.execute(
-                    "SELECT s.active_generation_id, g.pipeline_fingerprint "
-                    "FROM recall_tenant_state s LEFT JOIN recall_generations g "
-                    "ON g.tenant_id = s.tenant_id AND g.generation_id = s.active_generation_id "
-                    "WHERE s.tenant_id = %s",
-                    (self.tenant_id,),
-                ).fetchone()
-                if active is not None and active[0] is not None:
-                    active_id = str(active[0])
-                    active_fingerprint = None if active[1] is None else str(active[1])
-                generations = [
-                    str(row[0])
-                    for row in conn.execute(
-                        "SELECT generation_id FROM recall_generations "
-                        "WHERE tenant_id = %s AND pipeline_fingerprint = %s "
-                        "AND state = ANY(%s)",
-                        (self.tenant_id, pipeline_fingerprint, list(READABLE_GENERATION_STATES)),
-                    ).fetchall()
-                ]
-                rows = (
-                    conn.execute(
-                        "SELECT DISTINCT source_uri, source_sha256, metadata ->> %s, "
-                        "metadata ->> 'security_policy_digest', "
-                        "metadata ->> 'context_group_fingerprint' "
-                        "FROM recall_chunks_v1 "
-                        "WHERE tenant_id = %s AND generation_id = ANY(%s)",
-                        (_METADATA_RULE_VERSION_KEY, self.tenant_id, generations),
-                    ).fetchall()
-                    if generations
-                    else []
-                )
-        except Exception as exc:  # noqa: BLE001  # BROAD-CATCH: fail-open (the plan describes the build and must never gate it)
-            return BuildPlan(
-                total=total,
-                reusable=None,
-                pipeline_fingerprint=pipeline_fingerprint,
-                generations_with_fingerprint=len(generations),
-                active_generation_id=active_id,
-                active_pipeline_fingerprint=active_fingerprint,
-                cache_enabled=cache_enabled,
-                estimate_error=f"{type(exc).__name__}: {exc}",
-            )
-        available: dict[tuple[str, str], list[tuple[Any, Any, Any]]] = {}
-        for uri, sha, rule, digest, group in rows:
-            available.setdefault((str(uri), str(sha)), []).append((rule, digest, group))
-        reusable = 0
-        for entry in manifest.objects:
-            wanted_group = group_fingerprints.get(entry.uri) if group_fingerprints else None
-            if any(
-                rule in (_METADATA_RULE_VERSION, _PRE_RECORD_METADATA_RULE_VERSION)
-                and digest == security_policy_digest
-                and (wanted_group is None or group == wanted_group)
-                for rule, digest, group in available.get((entry.uri, entry.sha256), [])
-            ):
-                reusable += 1
-        return BuildPlan(
-            total=total,
-            reusable=reusable,
-            pipeline_fingerprint=pipeline_fingerprint,
-            generations_with_fingerprint=len(generations),
-            active_generation_id=active_id,
-            active_pipeline_fingerprint=active_fingerprint,
-            cache_enabled=cache_enabled,
-        )
-
-    def _first_indexed_by_ordinal(
-        self, conn: psycopg.Connection, source_uri: str, source_sha256: str
-    ) -> tuple[dict[int, datetime], datetime | None]:
-        """The earliest `first_indexed_at` any live generation holds for each chunk of a source,
-        and the earliest any of them holds for the source at these exact bytes.
-
-        `first_indexed_at` is the FIRST write, preserved across re-indexing (`recall.trust`,
-        `PgVectorStore.replace_sources`), and `_reuse_source` keeps it. A source written here
-        instead, because it changed or because the pipeline fingerprint moved, used to take the
-        column default, so a rebuild that reused nothing re-stamped the whole tenant with the build
-        time: on 2026-09-23 one such build dated 1,663 memory sources to that afternoon.
-
-        Keyed on `(source_uri, chunk_ordinal)`, not `chunk_id`, because a generation chunk id
-        hashes the source digest and the pipeline fingerprint and so never survives an edit or a
-        pipeline change. That is the identity the legacy indexer's `md5(path:ordinal)` ids carry,
-        so an edited source keeps its dates and an ordinal it never had before is new. An erased
-        source has no rows left in any generation, so nothing is carried back into it.
-
-        An ordinal is new only when the TEXT is: a source whose bytes never changed but which a
-        changed chunker now splits into more chunks had all of that text at its first write, so its
-        new ordinals take the earliest date held for those same bytes, the second value returned
-        (owner decision 2026-10-28, CCA BUG-001 of #835). Any edit leaves it None, so appended
-        text is still dated by the build that first saw it. One query either way.
-        """
-        by_ordinal: dict[int, datetime] = {}
-        unchanged: datetime | None = None
-        for ordinal, first, same_bytes in conn.execute(
-            "SELECT chunk_ordinal, min(COALESCE(first_indexed_at, indexed_at)), "
-            "min(COALESCE(first_indexed_at, indexed_at)) FILTER (WHERE source_sha256 = %s) "
-            "FROM recall_chunks_v1 "
-            "WHERE tenant_id = %s AND source_uri = %s AND generation_id = ANY(ARRAY("
-            "SELECT generation_id FROM recall_generations WHERE tenant_id = %s "
-            "AND state = ANY(%s))) "
-            "GROUP BY chunk_ordinal",
-            (
-                source_sha256, self.tenant_id, source_uri, self.tenant_id,
-                list(READABLE_GENERATION_STATES),
-            ),
-        ).fetchall():
-            if first is not None:
-                by_ordinal[int(ordinal)] = first
-            if same_bytes is not None and (unchanged is None or same_bytes < unchanged):
-                unchanged = same_bytes
-        return by_ordinal, unchanged
-
-    def _write_source(
-        self,
-        conn: psycopg.Connection,
-        generation_id: str,
-        source_uri: str,
-        object_version_id: str,
-        source_sha256: str,
-        chunks: list[Chunk],
-        embeddings: list[list[float]],
-        fts_language: str,
-    ) -> int:
-        if len(chunks) != len(embeddings):
-            raise GenerationError("chunk and embedding counts do not match")
-        first_seen, unchanged_first = self._first_indexed_by_ordinal(conn, source_uri, source_sha256)
-        # One `executemany` rather than one round trip per chunk: psycopg pipelines it, and the
-        # statement and rows are exactly those the per-chunk loop sent.
-        with conn.cursor() as cur:
-            cur.executemany(
-                "INSERT INTO recall_chunks_v1 "
-                "(tenant_id, generation_id, chunk_id, source_uri, object_version_id, "
-                "source_sha256, chunk_ordinal, text, metadata, embedding, first_indexed_at, tsv) "
-                "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, "
-                "LEAST(%s::timestamptz, clock_timestamp()), to_tsvector(%s::regconfig, %s))",
-                [
-                    (
-                        self.tenant_id,
-                        generation_id,
-                        chunk.id,
-                        source_uri,
-                        object_version_id,
-                        source_sha256,
-                        int(chunk.metadata["ord"]),
-                        chunk.text,
-                        Jsonb(chunk.metadata),
-                        embedding,
-                        first_seen.get(int(chunk.metadata["ord"]), unchanged_first),
-                        fts_language,
-                        chunk.text,
-                    )
-                    for chunk, embedding in zip(chunks, embeddings, strict=True)
-                ],
-            )
-        return len(chunks)
-
-    def _check_build_identity(
-        self,
-        pipeline: PipelineIdentity,
-        embedder: Embedder,
-        security_policy: SourceSecurityPolicy | None,
-        security_context: AccessContext | None,
-    ) -> tuple[EmbeddingProfile, ContextPolicy, str, str | None]:
-        """Refuse a build whose embedder, context or security inputs do not match the pipeline."""
-        if embedder.dim != pipeline.embedder.dimension:
-            raise GenerationError(
-                f"embedder dimension {embedder.dim} does not match pipeline identity "
-                f"{pipeline.embedder.dimension}"
-            )
-        if embedder.name != pipeline.embedder.model:
-            raise GenerationError(
-                f"embedder implementation {embedder.name!r} does not match pipeline model "
-                f"{pipeline.embedder.model!r}"
-            )
-        runtime_profile = embedding_profile(embedder)
-        if pipeline.embedder.profile_id is not None:
-            if embedding_profile_id(embedder) != pipeline.embedder.profile_id:
-                raise GenerationError(
-                    f"embedder profile {embedding_profile_id(embedder)!r} does not match "
-                    f"pipeline profile {pipeline.embedder.profile_id!r}"
-                )
-            if runtime_profile.context_version != pipeline.embedder.context_version:
-                raise GenerationError(
-                    f"embedder context {runtime_profile.context_version!r} does not match "
-                    f"pipeline context {pipeline.embedder.context_version!r}"
-                )
-            if (
-                pipeline.embedder.profile_fingerprint is not None
-                and runtime_profile.fingerprint() != pipeline.embedder.profile_fingerprint
-            ):
-                raise GenerationError(
-                    "embedder profile fingerprint does not match the pipeline identity"
-                )
-        context_policy = _context_policy_for_pipeline(pipeline)
-        fts_language = pipeline.fts_configuration.get("language")
-        if not isinstance(fts_language, str):
-            raise GenerationError("pipeline FTS language is malformed")
-        if security_policy is not None:
-            if security_context is None:
-                raise GenerationError(
-                    "source security policy requires an access context for generation builds"
-                )
-            if security_context.tenant != self.tenant_id:
-                raise GenerationError("source security context tenant does not match generation")
-        security_policy_digest = security_policy.digest if security_policy is not None else None
-        return runtime_profile, context_policy, fts_language, security_policy_digest
-
-
-    def _chunks_for_source(
-        self,
-        inputs: _BuildInputs,
-        entry: ManifestObjectV1,
-        verified: VerifiedObject,
-        text: str,
-        redacted_blocks: Any,
-        body_rule_changed: bool,
-    ) -> tuple[list[Chunk], list[str]] | None:
-        """The chunks of one fetched source and the texts to embed for them; None when empty."""
-        pipeline = inputs.pipeline
-        chunker = inputs.chunker
-        context_policy = inputs.context_policy
-        provenance = inputs.provenance
-        relative_paths = inputs.relative_paths
-        security_policy_digest = inputs.security_policy_digest
-        grouped_passages = inputs.grouped_passages
-        group_keys = inputs.group_keys
-        group_fingerprints = inputs.group_fingerprints
-        metadata: dict[str, Any] = dict(verified.metadata)
-        body = text
-        if entry.media_type in _MARKDOWN_MEDIA_TYPES:
-            # Not optional. `recall index` is refused under RECALL_ENV=production
-            # (`resolve_runtime_route` forces the generation route there, which `_cmd_index` in
-            # `recall.cli_commands.index_search` refuses), so hooking only the index path would
-            # leave the one build path that runs in production reading derived blocks as evidence.
-            document = parse_document(text)
-            metadata = {**metadata, **admit_record(document.meta, entry.uri)}
-            body = document.human_body
-            try:
-                validity_bounds(metadata)
-            except ValueError as exc:
-                raise GenerationError(f"{entry.uri}: {exc}") from exc
-        # Stamped here, after frontmatter has been read and before any chunk is built,
-        # so every chunk of every document carries it and no document can override it.
-        metadata = with_provenance(metadata, provenance or {})
-        metadata[_METADATA_RULE_VERSION_KEY] = _METADATA_RULE_VERSION
-        piece_metadata: list[dict[str, Any]] = []
-        has_structured_tables = (
-            entry.media_type not in _MARKDOWN_MEDIA_TYPES
-            and bool(verified.blocks)
-            and any(block.kind == "table" for block in verified.blocks)
-        )
-        if has_structured_tables:
-            configuration = pipeline.chunker.configuration
-            max_chars = configuration.get("max_chars", DEFAULT_TABLE_MAX_CHARS)
-            overlap = configuration.get("overlap", DEFAULT_TABLE_OVERLAP)
-            if type(max_chars) is not int or type(overlap) is not int:
-                raise GenerationError("chunker configuration has non integer table bounds")
-            extracted_document = ExtractedDocument(
-                text,
-                str(metadata.get("media_type", entry.media_type)),
-                metadata,
-                redacted_blocks,
-            )
-            typed_chunks = chunk_extracted_document(
-                extracted_document,
-                max_chars=max_chars,
-                overlap=overlap,
-            )
-            pieces = [piece for piece, _ in typed_chunks]
-            piece_metadata = [chunk_meta for _, chunk_meta in typed_chunks]
-        elif callable(getattr(chunker, "pieces", None)):
-            # The anchored code chunker needs the file and the repository, which the text does
-            # not carry. The path is the one stored as `file` below, decoded, since a manifest URI
-            # is percent-encoded and an anchor names the path as the repository spells it.
-            typed_pieces = chunker.pieces(  # type: ignore[attr-defined]
-                body,
-                file=unquote(relative_paths[entry.uri]),
-                repo=(provenance or {}).get("project"),
-            )
-            pieces = [piece for piece, _ in typed_pieces]
-            piece_metadata = [piece_meta for _, piece_meta in typed_pieces]
-        else:
-            pieces = chunker(body)
-            piece_metadata = [{} for _ in pieces]
-        if not pieces:
-            return None
-        structured: list[StructuredChunk] = []
-        embedding_texts = list(pieces)
-        if entry.media_type in _MARKDOWN_MEDIA_TYPES:
-            structured, embedding_texts = contextual_passages(
-                text,
-                body,
-                pieces,
-                _context_source(entry.uri),
-                context_policy,
-            )
-        chunks: list[Chunk] = []
-        for ordinal, piece in enumerate(pieces):
-            structured_chunk = structured[ordinal] if structured else None
-            chunk_id = hashlib.sha256(
-                canonical_json(
-                    {
-                        "source_uri": entry.uri,
-                        "source_sha256": entry.sha256,
-                        "pipeline_fingerprint": pipeline.fingerprint,
-                        "ordinal": ordinal,
-                        "text": piece,
-                    }
-                )
-            ).hexdigest()
-            chunks.append(
-                Chunk(
-                    id=chunk_id,
-                    source=entry.uri,
-                    text=piece,
-                    metadata={
-                        **metadata,
-                        **piece_metadata[ordinal],
-                        **(
-                            {_BODY_RULE_VERSION_KEY: _BODY_RULE_VERSION}
-                            if body_rule_changed
-                            else {}
-                        ),
-                        "file": relative_paths[entry.uri],
-                        "ord": ordinal,
-                        "content_hash": entry.sha256,
-                        **(
-                            {"security_policy_digest": security_policy_digest}
-                            if security_policy_digest is not None
-                            else {}
-                        ),
-                        "object_version_id": entry.version_id,
-                        "context_mode": context_policy.mode,
-                        "context_version": pipeline.embedder.context_version,
-                        "text_start": (
-                            structured_chunk.start if structured_chunk is not None else None
-                        ),
-                        "text_end": (
-                            structured_chunk.end if structured_chunk is not None else None
-                        ),
-                        "heading_hierarchy": (
-                            list(structured_chunk.headings)
-                            if structured_chunk is not None
-                            else []
-                        ),
-                        # What a forget erases the cache entry by, when the vector was not
-                        # embedded from the chunk text (`recall.cache.EMBEDDING_TEXT_DIGEST_KEY`).
-                        **(
-                            {EMBEDDING_TEXT_DIGEST_KEY: text_digest(embedding_texts[ordinal])}
-                            if embedding_texts[ordinal] != piece
-                            else {}
-                        ),
-                        **(
-                            {"embedding_profile": pipeline.embedder.profile_id}
-                            if pipeline.embedder.profile_id is not None
-                            else {}
-                        ),
-                        **(
-                            {
-                                "context_group_id": group_keys[entry.uri],
-                                "context_group_fingerprint": group_fingerprints[
-                                    group_keys[entry.uri]
-                                ],
-                            }
-                            if grouped_passages
-                            else {}
-                        ),
-                    },
-                )
-            )
-        return chunks, embedding_texts
-
-
-    def _persist_dependency_projection(
-        self, conn: psycopg.Connection, generation_id: str,
-        corpus_fingerprint: str, chunks: Sequence[Chunk],
-    ) -> dict[str, Any]:
-        """Persist dependency rows and return their marker in the caller's transaction."""
-        rows = conn.execute(
-            supersession_rows_sql(
-                "recall_chunks_v1", source_column="source_uri",
-                scope="c.tenant_id = %s AND c.generation_id = %s",
-            ), (self.tenant_id, generation_id),
-        ).fetchall()
-        supersession = resolve_supersession_graph(
-            rows, pg_records(conn, self.tenant_id, "recall_chunks_v1"), self.tenant_id,
-        )
-        timed_rows = conn.execute(
-            "SELECT chunk_id, COALESCE(first_indexed_at, indexed_at) FROM recall_chunks_v1 "
-            "WHERE tenant_id = %s AND generation_id = %s", (self.tenant_id, generation_id),
-        ).fetchall()
-        times = {str(row[0]): row[1] for row in timed_rows}
-        asserted_at: dict[str, datetime | None] = {}
-        for chunk in chunks:
-            key = dependency_key(chunk, supersession.collided)
-            moment = times.get(chunk.id)
-            previous = asserted_at.get(key)
-            if key not in asserted_at or (moment is not None and (previous is None or moment < previous)):
-                asserted_at[key] = moment
-        projection = build_dependency_projection(
-            chunks, tenant_id=self.tenant_id, generation_id=generation_id,
-            asserted_at_by_source=asserted_at, corpus_fingerprint=corpus_fingerprint,
-            collided=supersession.collided,
-        )
-        write_dependency_projection(conn, projection)
-        return {
-            "projection_id": projection.projection_id, "edge_count": len(projection.edges),
-            "diagnostic_count": len(projection.diagnostics), "ready": True,
-        }
-
-    def _build_semantic_graph(
-        self, generation_id: str, pipeline: PipelineIdentity
-    ) -> tuple[SemanticGraphProjection, dict[str, Any]]:
-        """Build and store both graphs over the chunks this build wrote."""
-        with self._connect() as conn, conn.transaction():
-            graph_started = time.perf_counter()
-            current = self._require_generation(conn, generation_id)
-            graph_chunks = self._generation_chunks(conn, generation_id)
-            try:
-                semantic_graph = build_semantic_graph(
-                    graph_chunks,
-                    tenant_id=self.tenant_id,
-                    generation_id=generation_id,
-                    pipeline_fingerprint=pipeline.fingerprint,
-                    corpus_fingerprint=current.corpus_fingerprint,
-                )
-                write_semantic_graph(conn, semantic_graph)
-                dependency_marker = self._persist_dependency_projection(
-                    conn, generation_id, current.corpus_fingerprint, graph_chunks,
-                )
-            except BaseException:
-                METRICS.increment("recall_graph_build_failure_total")
-                METRICS.observe(
-                    "recall_graph_latency_ms",
-                    (time.perf_counter() - graph_started) * 1000.0,
-                )
-                raise
-            METRICS.increment("recall_graph_build_total")
-            METRICS.observe(
-                "recall_graph_latency_ms", (time.perf_counter() - graph_started) * 1000.0
-            )
-        return semantic_graph, dependency_marker
-
-
     def _mark_validating(
         self, generation_id: str, summary: dict[str, Any], *,
         expected_corpus_fingerprint: str | None = None,
@@ -1390,100 +534,6 @@ class GenerationManager(GenerationRetentionMixin):
                 conn, "generation_built", generation_id=generation_id, payload=summary
             )
 
-
-    def _prepare_or_reuse_source(
-        self,
-        generation_id: str,
-        reader: ObjectReader,
-        entry: ManifestObjectV1,
-        relative_source: str,
-        fetch_original: object,
-        inputs: _BuildInputs,
-        unreused_groups: set[str],
-    ) -> _SourceBuildPreparation:
-        """Verify the source, try locked reuse, and prepare new chunks when needed."""
-        # Reuse is decided from the verified manifest bytes; only markdown also needs
-        # its text first (`_body_rule_changed`). So for any other type, on a reader that
-        # can separate the two, extraction (pdfplumber, for a PDF) waits until the source
-        # is known NOT to be reused. The bytes are verified before reuse either way.
-        extract = getattr(reader, "_extract", None)
-        anchored_python = (
-            callable(getattr(inputs.chunker, "pieces", None))
-            and PurePosixPath(unquote(relative_source)).suffix == ".py"
-        )
-        extract_after_reuse = (
-            entry.media_type not in _MARKDOWN_MEDIA_TYPES
-            and callable(fetch_original)
-            and callable(extract)
-        )
-        if extract_after_reuse:
-            assert callable(fetch_original)
-            original = fetch_original(entry)
-        else:
-            verified = reader.fetch(entry)
-            text, redacted_blocks = _decoded_secure_text(
-                entry, relative_source, verified, inputs.security_policy, inputs.security_context,
-                preserve_bom=anchored_python,
-            )
-
-        with self._connect() as conn, conn.transaction():
-            self._source_lock(conn, self.tenant_id, entry.uri)
-            if self._is_tombstoned(conn, entry.uri):
-                return _SourceBuildPreparation(tombstoned=True)
-            body_rule_changed = not extract_after_reuse and _body_rule_changed(
-                entry.media_type, text
-            )
-            reused = 0
-            if not (inputs.grouped_passages and inputs.group_keys[entry.uri] in unreused_groups):
-                reused = self._reuse_source(
-                    conn,
-                    generation_id,
-                    inputs.pipeline.fingerprint,
-                    entry.uri,
-                    entry.sha256,
-                    entry.version_id,
-                    expected_file=relative_source,
-                    require_body_rule_version=(
-                        _BODY_RULE_VERSION if body_rule_changed else None
-                    ),
-                    accepted_metadata_rules=_metadata_rules_accepted(
-                        entry.media_type, None if extract_after_reuse else text
-                    ),
-                    security_policy_digest=inputs.security_policy_digest,
-                    context_group_fingerprint=(
-                        inputs.group_fingerprints[inputs.group_keys[entry.uri]]
-                        if inputs.grouped_passages
-                        else None
-                    ),
-                    require_code_anchor_repo=anchored_python,
-                    code_anchor_repo=(inputs.provenance or {}).get("project"),
-                    provenance=inputs.provenance,
-                )
-            if reused:
-                return _SourceBuildPreparation(reused_chunks=reused)
-
-        if extract_after_reuse:
-            assert callable(extract)
-            # Code anchors describe the verified source, whose outer whitespace and BOM
-            # extraction would discard. Authorization and redaction still run below.
-            verified = extract(entry, original)
-            if anchored_python:
-                # Keep extraction's validation, bounds and metadata, but hash the source.
-                try:
-                    source_text = original.data.decode("utf-8")
-                except UnicodeDecodeError:
-                    # The extracting reader also accepts legacy text encodings. Decode
-                    # as it does, without the document-level whitespace trimming.
-                    source_text = _decode_text(original.data)
-                verified = replace(verified, data=source_text.encode("utf-8"))
-            text, redacted_blocks = _decoded_secure_text(
-                entry, relative_source, verified, inputs.security_policy, inputs.security_context,
-                preserve_bom=anchored_python,
-            )
-        source_chunks = self._chunks_for_source(
-            inputs, entry, verified, text, redacted_blocks, body_rule_changed
-        )
-        return _SourceBuildPreparation(source_chunks=source_chunks)
 
     def build(
         self,
@@ -2045,182 +1095,6 @@ class GenerationManager(GenerationRetentionMixin):
         raise UnsafePromotion(
             f"{refused}: its artifact is missing or does not match the current calibration. {retry}"
         )
-
-    def _validate(self, generation_id: str) -> ValidationResult:
-        with self._connect() as conn, conn.transaction():
-            current = self._require_generation(conn, generation_id, lock=True)
-            if (refusal := VALIDATE.refused(current.state)) is not None:
-                raise _StepPrecondition(refusal)
-            row = conn.execute(
-                "SELECT manifest, validation_summary FROM recall_generations "
-                "WHERE tenant_id = %s AND generation_id = %s",
-                (self.tenant_id, generation_id),
-            ).fetchone()
-            if row is None or not isinstance(row[0], Mapping) or not isinstance(row[1], Mapping):
-                raise GenerationError("generation has no build summary")
-            manifest = IndexManifestV1.from_dict(row[0])
-            expected = set(str(item) for item in row[1].get("indexed_sources", []))
-            actual_rows = conn.execute(
-                "SELECT source_uri, min(source_sha256), min(object_version_id), count(*) "
-                "FROM recall_chunks_v1 WHERE tenant_id = %s AND generation_id = %s "
-                "GROUP BY source_uri",
-                (self.tenant_id, generation_id),
-            ).fetchall()
-            actual = {str(item[0]) for item in actual_rows}
-            if actual != expected:
-                # A forget that landed after the build wrote a source erases its rows here too,
-                # so the build's own record no longer matches. Still a failure, but one that a
-                # re-run fixes, and the operator should be told so rather than handed a diff.
-                forgotten = sorted(
-                    str(item[0]) for item in conn.execute(
-                        "SELECT source_uri FROM recall_source_tombstones "
-                        "WHERE tenant_id = %s AND source_uri = ANY(%s)",
-                        (self.tenant_id, sorted(expected - actual)),
-                    ).fetchall()
-                )
-                # Only when the forget explains the WHOLE mismatch: an extra row or another
-                # missing source is a different fault, and the plain diff below names it.
-                if forgotten and actual <= expected and set(forgotten) == expected - actual:
-                    raise GenerationError(
-                        f"source(s) {forgotten} were forgotten while this generation was being "
-                        "built, so its build record no longer matches its rows; re-run the build "
-                        "(a new generation from the same manifest) to produce one without them"
-                    )
-                raise GenerationError(
-                    f"generation source mismatch: expected={sorted(expected)}, "
-                    f"actual={sorted(actual)}"
-                )
-            by_uri = {item.uri: item for item in manifest.objects}
-            for source_uri, source_hash, version_id, _count in actual_rows:
-                entry = by_uri.get(str(source_uri))
-                if entry is None or str(source_hash) != entry.sha256 or str(version_id) != entry.version_id:
-                    raise GenerationError(f"generation lineage mismatch for {source_uri}")
-            chunks = sum(int(item[3]) for item in actual_rows)
-            summary = dict(row[1])
-            graph_marker = summary.get("semantic_graph")
-            if not isinstance(graph_marker, Mapping) or graph_marker.get("ready") is not True:
-                raise GenerationError("generation semantic graph is not ready")
-            graph_chunks = self._generation_chunks(conn, generation_id)
-            graph = build_semantic_graph(
-                graph_chunks,
-                tenant_id=self.tenant_id,
-                generation_id=generation_id,
-                pipeline_fingerprint=current.pipeline_fingerprint,
-                corpus_fingerprint=current.corpus_fingerprint,
-            )
-            built_version = marker_schema_version(graph_marker)
-            if built_version > graph.schema_version:
-                raise GenerationError(
-                    "generation semantic graph was built by a newer builder "
-                    f"(schema {built_version}, this code {graph.schema_version})"
-                )
-            if built_version < graph.schema_version:
-                # Built by an older builder (a deploy between build and validate): its rows
-                # cannot match the current build, and the generation is not corrupt. Replace
-                # the graph and its marker in this transaction instead of failing the build.
-                write_semantic_graph(conn, graph)
-                summary["semantic_graph"] = _semantic_graph_marker(graph)
-                self._audit(
-                    conn,
-                    "generation_graph_upgraded",
-                    generation_id=generation_id,
-                    payload={
-                        "from_schema_version": built_version,
-                        "to_schema_version": graph.schema_version,
-                    },
-                )
-            elif (
-                graph_marker.get("graph_id") != graph.graph_id
-                or graph_marker.get("graph_fingerprint") != graph.fingerprint
-            ):
-                raise GenerationError("generation semantic graph fingerprint mismatch")
-            # Not a repeat of the build's write. A forget between build and validate can change
-            # this generation's corpus fingerprint (a manifest source with no rows passes the
-            # source check) and the tenant's supersession records, and both feed the projection.
-            summary["dependency_projection"] = self._persist_dependency_projection(
-                conn, generation_id, current.corpus_fingerprint, graph_chunks,
-            )
-            summary.update({"validated_sources": len(actual), "validated_chunks": chunks})
-            conn.execute(
-                "UPDATE recall_generations SET state = 'ready', ready_at = clock_timestamp(), "
-                "validation_summary = %s WHERE tenant_id = %s AND generation_id = %s",
-                (Jsonb(summary), self.tenant_id, generation_id),
-            )
-            self._audit(
-                conn,
-                "generation_validated",
-                generation_id=generation_id,
-                payload={"sources": len(actual), "chunks": chunks},
-            )
-            return ValidationResult(generation_id, len(actual), chunks, GenerationState.READY)
-
-    def validate(self, generation_id: str) -> ValidationResult:
-        try:
-            return self._validate(generation_id)
-        except _StepPrecondition:
-            raise
-        except BaseException as exc:
-            try:
-                self.fail(generation_id, _failure(exc))
-            except InvalidGenerationTransition:
-                pass
-            raise
-
-    def rebuild_graph(self, generation_id: str) -> GraphReadiness:
-        """Build only the deterministic semantic graph for an existing v1 generation."""
-        with self._connect() as conn, conn.transaction():
-            current = self._require_generation(conn, generation_id, lock=True)
-            if current.state == GenerationState.LEGACY_UNVERIFIED:
-                raise GenerationError(
-                    "legacy_unverified generations have no v1 chunk projection; rebuild the "
-                    "generation before building its semantic graph"
-                )
-            if (refusal := REBUILD_GRAPH.refused(current.state)) is not None:
-                raise InvalidGenerationTransition(refusal)
-            graph_chunks = self._generation_chunks(conn, generation_id)
-            graph_started = time.perf_counter()
-            try:
-                graph = build_semantic_graph(
-                    graph_chunks,
-                    tenant_id=self.tenant_id,
-                    generation_id=generation_id,
-                    pipeline_fingerprint=current.pipeline_fingerprint,
-                    corpus_fingerprint=current.corpus_fingerprint,
-                )
-                write_semantic_graph(conn, graph)
-            except BaseException:
-                METRICS.increment("recall_graph_build_failure_total")
-                METRICS.observe(
-                    "recall_graph_latency_ms",
-                    (time.perf_counter() - graph_started) * 1000.0,
-                )
-                raise
-            METRICS.increment("recall_graph_build_total")
-            METRICS.observe(
-                "recall_graph_latency_ms", (time.perf_counter() - graph_started) * 1000.0
-            )
-            summary_row = conn.execute(
-                "SELECT validation_summary FROM recall_generations "
-                "WHERE tenant_id = %s AND generation_id = %s",
-                (self.tenant_id, generation_id),
-            ).fetchone()
-            summary = dict(summary_row[0]) if summary_row and isinstance(summary_row[0], Mapping) else {}
-            summary["semantic_graph"] = _semantic_graph_marker(graph)
-            summary["dependency_projection"] = self._persist_dependency_projection(
-                conn, generation_id, current.corpus_fingerprint, graph_chunks,
-            )
-            conn.execute(
-                "UPDATE recall_generations SET validation_summary = %s "
-                "WHERE tenant_id = %s AND generation_id = %s",
-                (Jsonb(summary), self.tenant_id, generation_id),
-            )
-            self._audit(
-                conn,
-                "generation_graph_rebuilt",
-                generation_id=generation_id,
-                payload=summary["semantic_graph"],
-            )
-            return graph.readiness()
 
     def promote(self, generation_id: str, *, unsafe_development: bool = False) -> None:
         if self.certification_required:

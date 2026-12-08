@@ -2560,8 +2560,8 @@ recorded = "2026-12-05"
 [[proof]]
 id = "graph-validity-2-0-uses-old-schema"
 label = "validation refuses to rebuild a graph one builder version behind"
-target = "recall/generations.py"
-symbol = "GenerationManager._validate"
+target = "recall/generation_validation.py"
+symbol = "GenerationValidationMixin._validate"
 find = "            if built_version < graph.schema_version:"
 replace = "            if built_version < graph.schema_version - 1:"
 tests = ["tests/test_reasoning_owner_decisions.py::test_validate_rebuilds_a_schema_five_graph_after_validity_2_0_upgrade"]
