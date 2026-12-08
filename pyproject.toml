@@ -688,6 +688,7 @@ extend-immutable-calls = [
 # in `PgVectorStore.__init__`, and nothing else interpolated.
 "recall/store_mutation.py" = ["S608"]
 "recall/store_sparse.py" = ["S608"]
+"recall/store_dense.py" = ["S608"]
 "recall/store_supersession.py" = ["S608"]
 "recall/generation_store.py" = ["S608"]
 "recall/generations.py" = ["S608"]
