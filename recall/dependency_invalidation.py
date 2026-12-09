@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from types import MappingProxyType
 from typing import Any, Literal, cast
@@ -485,29 +485,33 @@ class _Walk:
         )
 
 
-def _root_reason(walk: _Walk, source: str) -> InvalidationReason | None:
-    """Why `source` itself may not be served, before any prerequisite is read."""
+def _root_reason(walk: _Walk, source: str, path: tuple[str, ...]) -> InvalidationReason | None:
+    """Why `source`, reached by `path`, may not be served, before any prerequisite is read."""
     state = str(walk.states.get(source, "current"))
     authority = walk.declared.authorities.get(source, "unknown")
     hard_failures = walk.declared.hard_failures
     if source in hard_failures:
-        return walk.reason(source, hard_failures[source], (source,), authority)
+        return walk.reason(source, hard_failures[source], path, authority)
     if source in walk.cycle_members and authority != "model_inference":
-        return walk.reason(source, "cycle", (source,), authority)
+        return walk.reason(source, "cycle", path, authority)
     if state in INVALIDATING_STATES and authority != "model_inference":
-        return walk.reason(source, cast(DependencyCause, state), (source,), authority)
+        return walk.reason(source, cast(DependencyCause, state), path, authority)
     return None
 
 
 def _walk(walk: _Walk, source: str, path: tuple[str, ...], depth: int) -> InvalidationReason | None:
-    """The first reason, depth first in reference order, that `source` or a prerequisite fails."""
+    """The first reason, depth first in reference order, that `source` or a prerequisite fails.
+
+    `path` runs from the node the walk started at to `source`, each hop once, and every reason
+    carries it extended to the node that failed: a reason is complete where it is made, so no
+    caller adds to it on the way back."""
     authorities = walk.declared.authorities
     key = (source, depth)
     if not walk.cycle_members and key in walk.healthy_dag_states:
         return None
     if depth > MAX_INVALIDATION_DEPTH:
-        return walk.reason(source, "cycle", path + (source,), authorities.get(source, "unknown"))
-    direct = _root_reason(walk, source)
+        return walk.reason(source, "cycle", path, authorities.get(source, "unknown"))
+    direct = _root_reason(walk, source, path)
     if direct is not None:
         return direct
     for reference, prerequisite in walk.declared.resolved.get(source, ()):
@@ -524,8 +528,6 @@ def _walk(walk: _Walk, source: str, path: tuple[str, ...], depth: int) -> Invali
             )
         reason = _walk(walk, prerequisite, path + (prerequisite,), depth + 1)
         if reason is not None:
-            if not reason.path or reason.path[0] != source:
-                reason = replace(reason, path=(source,) + reason.path)
             return reason
     if not walk.cycle_members:
         walk.healthy_dag_states.add(key)
