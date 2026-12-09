@@ -4,6 +4,46 @@
 # its sorted place; `check` names a row that is out of place.
 
 [[proof]]
+id = "admin-tool-registration-apply-fact-meta"
+label = "recall_apply_fact registers without the scope it requires in its meta"
+target = "recall_mcp/server_facts.py"
+symbol = "_register_recall_apply_fact"
+find = "        meta={_META_REQUIRED_SCOPE: SCOPE_FACT_WRITE},\n"
+replace = ""
+tests = ["tests/test_mcp_admin_tool_registration.py::test_each_family_registers_its_pinned_tools_in_order"]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "admin-tool-registration-erasure-order"
+label = "the memory admin family registers recall_withdraw before recall_forget"
+target = "recall_mcp/server_memory_admin.py"
+symbol = "_register_memory_admin_tools"
+find = "    _register_recall_forget(mcp, deps)\n    _register_recall_withdraw(mcp, deps)\n"
+replace = "    _register_recall_withdraw(mcp, deps)\n    _register_recall_forget(mcp, deps)\n"
+tests = ["tests/test_mcp_admin_tool_registration.py::test_each_family_registers_its_pinned_tools_in_order"]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "admin-tool-registration-repair-checks-title"
+label = "recall_repair_checks registers under another title"
+target = "recall_mcp/server_caller_model.py"
+symbol = "_register_recall_repair_checks"
+find = 'title="Select repair checks",'
+replace = 'title="Select repair check",'
+tests = ["tests/test_mcp_admin_tool_registration.py::test_each_family_registers_its_pinned_tools_in_order"]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "admin-tool-registration-withdraw-description"
+label = "recall_withdraw keeps its own docstring beside the assistant surface"
+target = "recall_mcp/server_memory_admin.py"
+symbol = "_register_recall_withdraw"
+find = "        description=None if deps.assistant is None else WITHDRAW_DESCRIPTION,"
+replace = "        description=None,"
+tests = ["tests/test_mcp_admin_tool_registration.py::test_each_family_registers_its_pinned_tools_in_order"]
+recorded = "2026-12-09"
+
+[[proof]]
 id = "admission-client-retries-connections"
 label = "the shared admission client retries connections"
 target = "recall/rerank.py"
@@ -292,13 +332,13 @@ recorded = "2026-12-08"
 id = "assistant-erasure-refreshes-under-the-receipt-lane"
 label = "recall_forget refreshes an assistant memo's folder under the write lane, before its receipt, so it waits on the provider"
 target = "recall_mcp/server_memory_admin.py"
-symbol = "_register_memory_admin_tools"
-find = """                if result is None:
-                    rest.append(str(assistant.path_of(memo)))"""
-replace = """                if result is not None:
-                    assistant.refresh(store, state["embedder"])
-                if result is None:
-                    rest.append(str(assistant.path_of(memo)))"""
+symbol = "_erase"
+find = """            if result is None:
+                rest.append(str(assistant.path_of(memo)))"""
+replace = """            if result is not None:
+                assistant.refresh(store, state["embedder"])
+            if result is None:
+                rest.append(str(assistant.path_of(memo)))"""
 tests = ["tests/test_lite_forget_recalibrates.py::test_a_keyed_forget_of_an_assistant_memo_answers_before_its_upkeep_waits_on_the_provider"]
 recorded = "2026-12-04"
 
@@ -4312,9 +4352,9 @@ recorded = "2026-12-03"
 id = "lite-erasure-skips-ordinary-receipt-limit"
 label = "an ordinary keyed erasure bypasses the reconciliation receipt fallback"
 target = "recall_mcp/server_memory_admin.py"
-symbol = "_register_memory_admin_tools"
-find = "                    check_result_size(result)"
-replace = "                    if memos:\n                        check_result_size(result)"
+symbol = "_keyed_lite_erasure"
+find = "            check_result_size(result)"
+replace = "            if memos:\n                check_result_size(result)"
 tests = ["tests/test_lite_forget_recalibrates.py::test_keyed_mcp_erasure_records_bounded_receipt"]
 recorded = "2026-12-03"
 
@@ -4567,12 +4607,12 @@ recorded = "2026-12-04"
 id = "mcp-erasure-upkeep-under-the-receipt-lane"
 label = "the keyed MCP erasure runs its upkeep under the write lane, before its receipt, so it waits on the provider"
 target = "recall_mcp/server_memory_admin.py"
-symbol = "_register_memory_admin_tools"
-find = """                name_rescue_roots=registry is None,
-            )"""
-replace = """                name_rescue_roots=registry is None,
-                embedder=state.get("embedder"),
-            )"""
+symbol = "_erase"
+find = """            name_rescue_roots=registry is None,
+        )"""
+replace = """            name_rescue_roots=registry is None,
+            embedder=state.get("embedder"),
+        )"""
 tests = ["tests/test_lite_forget_recalibrates.py::test_a_keyed_mcp_forget_answers_before_its_upkeep_waits_on_the_provider"]
 recorded = "2026-12-04"
 
