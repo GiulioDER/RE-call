@@ -322,7 +322,7 @@ def test_an_embedder_factory_is_built_once_for_the_probe(monkeypatch) -> None:
     assert report.verdict is DriftVerdict.STABLE
     assert report.reason == (
         "corpus delta 0.500 cleared the screen and the probe cleared the bound: false abstain "
-        "5.0%, false confirm 20.0%, both at or under 25.0%. A refit would move the threshold by "
+        "5.0%, false confirm 20.0%, both at or under 10.0%. A refit would move the threshold by "
         "+0.0500."
     )
     assert report.probe == measured
