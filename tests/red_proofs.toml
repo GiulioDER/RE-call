@@ -2582,6 +2582,165 @@ tests = ["tests/test_federation_adapter.py::test_shadow_preserves_the_primary_ou
 recorded = "2026-12-06"
 
 [[proof]]
+id = "federation-split-active-primary-overrun"
+label = "an active primary leg that overran the plan budget is served from the control path"
+target = "recall_mcp/federation_adapter.py"
+symbol = "_BoundFederation._serve"
+find = "            raise RuntimeError(\"primary federation leg did not produce a trusted retrieval\")\n"
+replace = "            return self._run_control(request)\n"
+tests = ["tests/test_federation_cca_pr699_690.py::test_an_active_primary_over_the_plan_budget_is_refused"]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "federation-split-adapter-control-route"
+label = "the control route binds a federation plan instead of the current store and embedder"
+target = "recall_mcp/federation_adapter.py"
+symbol = "prepare_federated_execution"
+find = "    if config.mode == \"off\" or plan.route_id == DEFAULT_RETRIEVAL_ROUTE_ID:\n"
+replace = "    if False:\n"
+tests = [
+    "tests/test_federation_adapter.py::test_the_control_route_keeps_the_current_store_and_embedder[off-mode]",
+    "tests/test_federation_adapter.py::test_the_control_route_keeps_the_current_store_and_embedder[default-route]",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "federation-split-adapter-default-embedder-env"
+label = "a leg profile built by default loses the serving environment"
+target = "recall_mcp/federation_adapter.py"
+symbol = "_EmbedderBinder.__call__"
+find = "embedder = make_profile_embedder(profile, env=dict(self.env))"
+replace = "embedder = make_profile_embedder(profile, env={})"
+tests = ["tests/test_federation_adapter.py::test_a_leg_profile_is_built_from_the_environment_by_default"]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "federation-split-adapter-embedder-cache"
+label = "a leg profile unlike the current one is built again on every request"
+target = "recall_mcp/federation_adapter.py"
+symbol = "_EmbedderBinder.__call__"
+find = "            if embedder is None:\n                _check_optional_budget(deadline)\n"
+replace = "            if True:\n                _check_optional_budget(deadline)\n"
+tests = ["tests/test_federation_adapter.py::test_a_leg_profile_unlike_the_current_one_is_built_once_and_cached"]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "federation-split-adapter-fanout-bound"
+label = "a plan fanout over the federation max is bound instead of refused"
+target = "recall_mcp/federation_adapter.py"
+symbol = "prepare_federated_execution"
+find = "    if len(plan.selected_legs) > config.max_legs:\n"
+replace = "    if False:\n"
+tests = ["tests/test_federation_adapter.py::test_a_configured_route_is_refused_without_a_registry_or_over_its_fanout[over-fanout]"]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "federation-split-adapter-needs-registry"
+label = "configured federation proceeds without an authenticated store registry"
+target = "recall_mcp/federation_adapter.py"
+symbol = "prepare_federated_execution"
+find = "    if registry is None:\n"
+replace = "    if False:\n"
+tests = ["tests/test_federation_adapter.py::test_a_configured_route_is_refused_without_a_registry_or_over_its_fanout[no-registry]"]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "federation-split-adapter-single-leg"
+label = "a plan of one selected leg is wrapped in a federation merge"
+target = "recall_mcp/federation_adapter.py"
+symbol = "prepare_federated_execution"
+find = "    if len(plan.selected_legs) == 1:\n"
+replace = "    if False:\n"
+tests = ["tests/test_federation_adapter.py::test_a_plan_of_one_selected_leg_is_served_without_a_merge"]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "federation-split-budget-bounds"
+label = "a latency budget outside the federation bound is accepted"
+target = "recall/federation.py"
+symbol = "_check_request"
+find = "    if latency_budget_ms is not None and not 1 <= latency_budget_ms"
+replace = "    if False and not 1 <= latency_budget_ms"
+tests = [
+    "tests/test_federation.py::test_a_request_outside_the_federation_bounds_is_refused[budget-zero]",
+    "tests/test_federation.py::test_a_request_outside_the_federation_bounds_is_refused[budget-over]",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "federation-split-leg-hits-cut-to-k"
+label = "a leg that answers past its candidate k contributes every hit"
+target = "recall/federation.py"
+symbol = "_screen_answered_leg"
+find = "    if len(result.hits) > request_k:\n"
+replace = "    if False:\n"
+tests = ["tests/test_federation.py::test_a_leg_that_answers_past_its_candidate_k_is_cut_to_it"]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "federation-split-no-legs"
+label = "a federation request with no legs is accepted"
+target = "recall/federation.py"
+symbol = "_check_request"
+find = "    if not selected:\n"
+replace = "    if False:\n"
+tests = ["tests/test_federation.py::test_a_request_outside_the_federation_bounds_is_refused[no-legs]"]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "federation-split-only-leg-budget-failure"
+label = "a budgeted only leg that raised escapes the invalid leg policy"
+target = "recall/federation.py"
+symbol = "_run_only_leg_within"
+find = "            except Exception as exc:  # BROAD-CATCH: fail-open\n                _leg_failed(leg, exc, settings)\n"
+replace = "            except Exception:  # BROAD-CATCH: fail-open\n                pass\n"
+tests = ["tests/test_federation.py::test_a_failing_only_leg_follows_the_invalid_leg_policy[budget-fail_closed]"]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "federation-split-only-leg-failure"
+label = "an unbudgeted only leg that raised escapes the invalid leg policy"
+target = "recall/federation.py"
+symbol = "_run_only_leg"
+find = "    except Exception as exc:  # BROAD-CATCH: fail-open\n        _leg_failed(leg, exc, settings)\n"
+replace = "    except Exception:  # BROAD-CATCH: fail-open\n        pass\n"
+tests = ["tests/test_federation.py::test_a_failing_only_leg_follows_the_invalid_leg_policy[unbudgeted-fail_closed]"]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "federation-split-rejected-leg-fails-closed"
+label = "fail closed federation omits a rejected leg instead of refusing the request"
+target = "recall/federation.py"
+symbol = "_screen_answered_leg"
+find = "    if settings.invalid_leg_policy == \"fail_closed\" and reason is not None:\n"
+replace = "    if False:\n"
+tests = ["tests/test_federation.py::test_a_rejected_secondary_fails_the_request_closed"]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "federation-split-timeout-fails-closed"
+label = "fail closed federation names a leg that overran its budget as failed"
+target = "recall/federation.py"
+symbol = "_unanswered_leg"
+find = "        timeout_reason = \"latency_budget_exceeded\" if index in timed_out else \"leg_failed\"\n"
+replace = "        timeout_reason = \"leg_failed\"\n"
+tests = ["tests/test_federation.py::test_a_leg_that_overruns_its_budget_fails_the_request_closed"]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "federation-split-unanswered-leg-reason"
+label = "an omitted leg that raised is reported as over its latency budget"
+target = "recall/federation.py"
+symbol = "_unanswered_leg"
+find = "            \"latency_budget_exceeded\" if index in timed_out else \"leg_failed\"\n        ),\n"
+replace = "            \"latency_budget_exceeded\"\n        ),\n"
+tests = [
+    "tests/test_federation.py::test_a_failing_only_leg_follows_the_invalid_leg_policy[unbudgeted-omit]",
+    "tests/test_federation.py::test_a_failing_only_leg_follows_the_invalid_leg_policy[budget-omit]",
+]
+recorded = "2026-12-09"
+
+[[proof]]
 id = "forget-aborts-on-unreadable-rescue-ledger"
 label = "a corrupt Lite rescue ledger stops primary deletion"
 target = "recall/lite/atomic.py"

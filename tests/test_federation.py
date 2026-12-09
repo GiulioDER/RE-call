@@ -13,6 +13,8 @@ from recall.federation import (
     FederationConfig,
     FederationConfigurationError,
     FederationLeg,
+    FederationResult,
+    InvalidLegPolicy,
     federate,
 )
 from recall.observability import METRICS
@@ -380,7 +382,9 @@ def test_a_request_outside_the_federation_bounds_is_refused(
 
 @pytest.mark.parametrize("policy", ["omit", "fail_closed"])
 @pytest.mark.parametrize("budget", [None, 1_000], ids=["unbudgeted", "budget"])
-def test_a_failing_only_leg_follows_the_invalid_leg_policy(budget: int | None, policy: str) -> None:
+def test_a_failing_only_leg_follows_the_invalid_leg_policy(
+    budget: int | None, policy: InvalidLegPolicy
+) -> None:
     """Cites red_proofs.toml#federation-split-only-leg-budget-failure,
     red_proofs.toml#federation-split-only-leg-failure and
     red_proofs.toml#federation-split-unanswered-leg-reason.
@@ -389,8 +393,8 @@ def test_a_failing_only_leg_follows_the_invalid_leg_policy(budget: int | None, p
     def broken(_query: str, _k: int) -> TrustedResult:
         raise RuntimeError("tenant unavailable")
 
-    config = FederationConfig(mode="active", invalid_leg_policy=policy)  # type: ignore[arg-type]
-    outcome: list[object] = []
+    config = FederationConfig(mode="active", invalid_leg_policy=policy)
+    outcome: list[FederationResult] = []
     refusal = _refusal(
         lambda: outcome.append(federate("query", [_memory_leg(broken)], config, latency_budget_ms=budget))
     )
@@ -400,10 +404,10 @@ def test_a_failing_only_leg_follows_the_invalid_leg_policy(budget: int | None, p
         return
     assert refusal is None
     result = outcome[0]
-    assert result.served == ()  # type: ignore[attr-defined]
-    assert result.diagnostics.executed_leg_count == 0  # type: ignore[attr-defined]
-    assert result.diagnostics.rejected_leg_count == 1  # type: ignore[attr-defined]
-    assert result.diagnostics.legs[0].rejection_reason == "leg_failed"  # type: ignore[attr-defined]
+    assert result.served == ()
+    assert result.diagnostics.executed_leg_count == 0
+    assert result.diagnostics.rejected_leg_count == 1
+    assert result.diagnostics.legs[0].rejection_reason == "leg_failed"
 
 
 def test_a_leg_that_overruns_its_budget_fails_the_request_closed() -> None:
