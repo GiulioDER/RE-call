@@ -251,7 +251,8 @@ verify = "docs/verify/generations.md"
 scripts = ["recall-enterprise"]
 cli = ["generation"]
 modules = [
-    "recall/generations.py", "recall/generation_build.py", "recall/generation_lifecycle.py",
+    "recall/generations.py", "recall/generation_build.py", "recall/generation_build_execution.py",
+    "recall/generation_lifecycle.py",
     "recall/generation_retention.py", "recall/generation_source_build.py", "recall/generation_validation.py",
     "recall/generation_store.py", "recall/generation_queries.py",
     "recall/generation_types.py", "recall/control_plane.py", "recall/lineage.py", "recall/migration.py",
@@ -297,7 +298,8 @@ modules = [
     "recall/scope.py", "recall/scope_prior.py", "recall/retrieval_plan.py", "recall/query_class.py",
     "recall/query_anchor_admission.py", "recall/profiles.py", "recall/retrieval_slo.py",
     "recall/federation.py", "recall/cli_commands/index_search.py#def _cmd_search",
-    "recall_mcp/retrieval.py", "recall_mcp/server_search.py", "recall_mcp/federation_adapter.py",
+    "recall_mcp/retrieval.py", "recall_mcp/trusted_retrieval.py",
+    "recall_mcp/server_search.py", "recall_mcp/federation_adapter.py",
     "recall_mcp/jira_native.py", "recall_mcp/textual_evidence.py", "recall_mcp/response_shaping.py",
 ]
 tests = [
@@ -456,7 +458,8 @@ verify = "docs/verify/facts.md"
 cli = ["provenance"]
 mcp = ["recall_current_facts", "recall_apply_fact"]
 modules = [
-    "recall/fact_current.py", "recall/fact_events.py", "recall/fact_ledger.py", "recall/fact_projection.py",
+    "recall/fact_current.py", "recall/fact_events.py", "recall/fact_ledger.py",
+    "recall/fact_ledger_local.py", "recall/fact_ledger_records.py", "recall/fact_projection.py",
     "recall/stated_facts.py", "recall/declared_keys.py", "recall/provenance_controller.py",
     "recall/provenance_listing.py",
     "recall/provenance_cards.py", "recall/provenance_card_hash.py", "recall/provenance_json.py",

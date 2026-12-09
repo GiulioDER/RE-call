@@ -139,7 +139,7 @@ recorded = "2026-12-01"
 [[proof]]
 id = "answerability-admit-reaches-retrieval"
 label = "the retrieval never applies admit mode"
-target = "recall_mcp/retrieval.py"
+target = "recall_mcp/trusted_retrieval.py"
 symbol = "_retrieve_trusted"
 find = 'if mode != "annotate":'
 replace = "if False:"
@@ -209,7 +209,7 @@ recorded = "2026-12-01"
 [[proof]]
 id = "answerability-gate-reaches-retrieval"
 label = "the retrieval runs gate mode as admit mode"
-target = "recall_mcp/retrieval.py"
+target = "recall_mcp/trusted_retrieval.py"
 symbol = "_retrieve_trusted"
 find = 'veto=mode == "gate")'
 replace = "veto=False)"
@@ -2799,8 +2799,8 @@ recorded = "2026-12-05"
 [[proof]]
 id = "image-generation-build-writes-no-row"
 label = "generation build writes no row for an image object"
-target = "recall/generations.py"
-symbol = "GenerationManager.build"
+target = "recall/generation_build_execution.py"
+symbol = "GenerationBuildExecutionMixin.build"
 find = "                            [image_row],\n                            [image_vector],\n"
 replace = "                            [],\n                            [],\n"
 tests = [
@@ -2811,8 +2811,8 @@ recorded = "2026-12-05"
 [[proof]]
 id = "image-generation-bypasses-source-redaction"
 label = "a generation reads an image requiring source redaction"
-target = "recall/generations.py"
-symbol = "GenerationManager.build"
+target = "recall/generation_build_execution.py"
+symbol = "GenerationBuildExecutionMixin.build"
 find = "                            if decision is not None and decision.redactions:\n                                raise GenerationError(\n                                    f\"image source {relative_source!r} requires redaction\"\n                                )\n"
 replace = ""
 tests = [
@@ -2823,8 +2823,8 @@ recorded = "2026-12-05"
 [[proof]]
 id = "image-generation-calls-disabled-reader-hook"
 label = "generation calls an unset optional reader hook"
-target = "recall/generations.py"
-symbol = "GenerationManager.build"
+target = "recall/generation_build_execution.py"
+symbol = "GenerationBuildExecutionMixin.build"
 find = "                            fetch_image = fetch_original if callable(fetch_original) else reader.fetch\n                            payload = fetch_image(entry).data\n"
 replace = "                            fetch_image = getattr(reader, \"_fetch_original\", reader.fetch)\n                            payload = fetch_image(entry).data\n"
 tests = [
@@ -2835,8 +2835,8 @@ recorded = "2026-12-05"
 [[proof]]
 id = "image-generation-fetches-forgotten-source"
 label = "generation fetches a forgotten image before checking the tombstone"
-target = "recall/generations.py"
-symbol = "GenerationManager.build"
+target = "recall/generation_build_execution.py"
+symbol = "GenerationBuildExecutionMixin.build"
 find = "                if entry.media_type in IMAGE_MEDIA_TYPES:\n                    with self._connect() as conn, ExitStack() as source_transaction:\n                        source_transaction.enter_context(conn.transaction())\n                        self._source_lock(conn, self.tenant_id, entry.uri)\n                        if self._is_tombstoned(conn, entry.uri):\n                            tombstoned += 1\n                            continue\n                        try:\n                            if decision is not None and decision.redactions:\n                                raise GenerationError(\n                                    f\"image source {relative_source!r} requires redaction\"\n                                )\n                            fetch_image = fetch_original if callable(fetch_original) else reader.fetch\n                            payload = fetch_image(entry).data\n"
 replace = "                if entry.media_type in IMAGE_MEDIA_TYPES:\n                    fetch_image = fetch_original if callable(fetch_original) else reader.fetch\n                    payload = fetch_image(entry).data\n                    with self._connect() as conn, ExitStack() as source_transaction:\n                        source_transaction.enter_context(conn.transaction())\n                        self._source_lock(conn, self.tenant_id, entry.uri)\n                        if self._is_tombstoned(conn, entry.uri):\n                            tombstoned += 1\n                            continue\n                        try:\n                            if decision is not None and decision.redactions:\n                                raise GenerationError(\n                                    f\"image source {relative_source!r} requires redaction\"\n                                )\n"
 tests = [
@@ -2872,8 +2872,8 @@ recorded = "2026-12-05"
 [[proof]]
 id = "image-generation-ignores-tombstone"
 label = "a forgotten image object is embedded and kept again"
-target = "recall/generations.py"
-symbol = "GenerationManager.build"
+target = "recall/generation_build_execution.py"
+symbol = "GenerationBuildExecutionMixin.build"
 find = "                        if self._is_tombstoned(conn, entry.uri):\n                            tombstoned += 1\n                            continue\n                        try:\n"
 replace = "                        try:\n"
 tests = [
@@ -2884,8 +2884,8 @@ recorded = "2026-12-05"
 [[proof]]
 id = "image-generation-locks-progress"
 label = "the progress observer runs while holding the image source lock"
-target = "recall/generations.py"
-symbol = "GenerationManager.build"
+target = "recall/generation_build_execution.py"
+symbol = "GenerationBuildExecutionMixin.build"
 find = "                                source_transaction.close()\n                                progress.update(_counters(done), stage=\"embedding\", current=entry.uri)\n"
 replace = "                                progress.update(_counters(done), stage=\"embedding\", current=entry.uri)\n                                source_transaction.close()\n"
 tests = [
@@ -2896,8 +2896,8 @@ recorded = "2026-12-05"
 [[proof]]
 id = "image-generation-omits-source-identity"
 label = "generated image rows lack the identity needed for scoped retrieval"
-target = "recall/generations.py"
-symbol = "GenerationManager.build"
+target = "recall/generation_build_execution.py"
+symbol = "GenerationBuildExecutionMixin.build"
 find = "                        image_row.metadata.update(\n                            file=relative_source,\n                            ord=0,\n                            content_hash=entry.sha256,\n                            object_version_id=entry.version_id,\n                        )\n                        if security_policy_digest is not None:\n                            image_row.metadata[\"security_policy_digest\"] = security_policy_digest\n"
 replace = "                        image_row.metadata[\"ord\"] = 0\n"
 tests = [
@@ -2908,8 +2908,8 @@ recorded = "2026-12-05"
 [[proof]]
 id = "image-generation-resurrects-after-progress"
 label = "an image forgotten during progress reporting is sent to the provider"
-target = "recall/generations.py"
-symbol = "GenerationManager.build"
+target = "recall/generation_build_execution.py"
+symbol = "GenerationBuildExecutionMixin.build"
 find = "                                if self._is_tombstoned(conn, entry.uri):\n                                    tombstoned += 1\n                                    continue\n"
 replace = ""
 tests = [
@@ -2920,8 +2920,8 @@ recorded = "2026-12-05"
 [[proof]]
 id = "image-generation-skips-embedding-stage"
 label = "the image provider is called while build progress still says reading"
-target = "recall/generations.py"
-symbol = "GenerationManager.build"
+target = "recall/generation_build_execution.py"
+symbol = "GenerationBuildExecutionMixin.build"
 find = "                                progress.update(_counters(done), stage=\"embedding\", current=entry.uri)\n"
 replace = ""
 tests = [
@@ -4886,7 +4886,7 @@ recorded = "2026-12-02"
 [[proof]]
 id = "repair-rule-shadow-uses-the-full-trusted-pool"
 label = "a shadow request never captures the trusted prepacking candidates"
-target = "recall_mcp/retrieval.py"
+target = "recall_mcp/trusted_retrieval.py"
 symbol = "_retrieve_trusted"
 find = "capture_trace if capture_candidate_trace or repair_rule_shadow else None"
 replace = "capture_trace if capture_candidate_trace else None"
@@ -7659,10 +7659,10 @@ recorded = "2026-12-06"
 [[proof]]
 id = "vision-rerank-not-wired"
 label = "vision is wired before the shared trust and evidence gates"
-target = "recall_mcp/retrieval.py"
+target = "recall_mcp/trusted_retrieval.py"
 symbol = "_retrieve_trusted"
 find = "                reranker = reranker_builder(profile, env=values)\n"
-replace = "                reranker = vision_reranker_for(\n                    getattr(store, \"tenant\", None), values, reranker_builder(profile, env=values)\n                )\n"
+replace = "                from recall.vision_rerank import vision_reranker_for\n\n                reranker = vision_reranker_for(\n                    getattr(store, \"tenant\", None), values, reranker_builder(profile, env=values)\n                )\n"
 tests = [
     "tests/test_vision_rerank.py::test_trusted_retrieval_keeps_the_baseline_reranker",
 ]
