@@ -2395,6 +2395,103 @@ tests = [
 recorded = "2026-12-09"
 
 [[proof]]
+id = "fact-erasure-step-prepare-remaining-after-deletion"
+label = "a name still served after the deletion counts as gone, so its fact is retracted"
+target = "recall/fact_retraction.py"
+symbol = "_PreparedErasure.gone_name"
+find = "        return name in self.known and not self.remaining().get(name)"
+replace = "        return name in self.known"
+tests = [
+    "tests/test_fact_erasure_steps.py::test_prepare_on_a_store_that_keeps_no_records_records_nothing",
+    "tests/test_fact_erasure_steps.py::test_prepare_reads_and_records_in_order_with_a_shadow_store",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "fact-erasure-step-prepare-remaining-reads-shadow"
+label = "after the deletion a name only the shadow serves counts as gone"
+target = "recall/fact_retraction.py"
+symbol = "_PreparedErasure.remaining"
+find = "            if self.shadow_store is not None and self.names:"
+replace = "            if False:"
+tests = [
+    "tests/test_fact_erasure_steps.py::test_prepare_reads_and_records_in_order_with_a_shadow_store",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "fact-erasure-step-prepare-shadow-resolution"
+label = "the names the shadow store serves are not resolved before the deletion"
+target = "recall/fact_retraction.py"
+symbol = "_resolve_before_deletion"
+find = "    if shadow_store is not None and asked:"
+replace = "    if False:"
+tests = [
+    "tests/test_fact_erasure_steps.py::test_prepare_reads_and_records_in_order_with_a_shadow_store",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "fact-erasure-step-served-admission-fails-closed"
+label = "a strict read hides stated facts when admission cannot be computed instead of raising"
+target = "recall/fact_retraction.py"
+symbol = "_ServedLookups._stated_admitted"
+find = "            _record_failure(self.failures, \"admission\")\n            if self.strict:\n                raise\n"
+replace = "            _record_failure(self.failures, \"admission\")\n"
+tests = [
+    "tests/test_fact_erasure_steps.py::test_every_lookup_failure_is_named_once_and_fails_open_or_closed",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "fact-erasure-step-served-content-by-rule"
+label = "a memo the rule does not admit still lends its content hash to a stated card"
+target = "recall/fact_retraction.py"
+symbol = "_ServedLookups._content_hashes"
+find = "for source in sources if raw.get(source) and admits.admits(name, source))"
+replace = "for source in sources if raw.get(source))"
+tests = [
+    "tests/test_fact_erasure_steps.py::test_admission_and_content_follow_the_rule_per_source",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "fact-erasure-step-served-cycle-stops"
+label = "an expired claimant retires the memo it claims at an instant outside its window"
+target = "recall/fact_retraction.py"
+symbol = "_retires"
+find = "            if now is None or window_contains(graph.windows.get(claimant), now):"
+replace = "            if True:"
+tests = [
+    "tests/test_fact_erasure_steps.py::test_a_supersession_cycle_retires_only_through_an_admitted_claimant_valid_now",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "fact-erasure-step-served-no-lookup"
+label = "a store with no serving lookup is read as one with served sources"
+target = "recall/fact_retraction.py"
+symbol = "served_sources"
+find = "    if not callable(lookup):\n        return None\n"
+replace = "    if not callable(lookup):\n        return _plain_served(lambda names: names, failures)\n"
+tests = [
+    "tests/test_fact_erasure_steps.py::test_a_store_without_a_serving_lookup_has_no_served_sources",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "fact-erasure-step-served-plain-presence"
+label = "a failed presence lookup on a plain store hides every fact"
+target = "recall/fact_retraction.py"
+symbol = "_present"
+find = "        _record_failure(failures, \"presence\")\n        return names\n"
+replace = "        _record_failure(failures, \"presence\")\n        return frozenset()\n"
+tests = [
+    "tests/test_fact_erasure_steps.py::test_a_plain_store_answers_presence_once_and_fails_open",
+]
+recorded = "2026-12-09"
+
+[[proof]]
 id = "fact-ledger-connects-per-operation"
 label = "the fact stores open a new connection for every operation"
 target = "recall/fact_ledger.py"

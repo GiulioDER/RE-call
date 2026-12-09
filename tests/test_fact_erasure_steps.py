@@ -5,15 +5,29 @@ erasure's predicates, and answers every rewrite with ids drawn from `token`. The
 token and compare the whole plan to the plan it produced on the unsplit function, so a split that
 draws ids in another order, routes a card through the wrong rule, or renames the wrong event
 changes a literal here.
+
+`recall.fact_retraction.prepare_fact_erasure` and `served_sources` are driven through duck-typed
+stores that log every call, for the branches the end-to-end erasure tests never reach: a shadow
+store, a store without audit records, no redactor, a store that is neither lite nor PostgreSQL,
+each lookup failing, and a supersession cycle. The call log pins the order of every read and
+audit write, which a forget depends on: what it records must commit before the rows go.
 """
 
 from __future__ import annotations
 
 import itertools
 from collections.abc import Callable
+from datetime import UTC, datetime
+from types import SimpleNamespace
 from typing import Any
 
+import pytest
+
+from recall import fact_retraction, stated_facts
 from recall.fact_redaction import LedgerRow, RedactionPlan, plan_redaction
+from recall.fact_retraction import prepare_fact_erasure, served_sources
+from recall.lite import LiteStore
+from recall.provenance_listing import ServedState
 from recall.types import AtomicFact
 
 TENANT = "t1"
@@ -199,3 +213,289 @@ def test_everything_erases_every_value_and_card_whatever_its_chunk() -> None:
         "evt_b_tea", "evt_b_tea_sup", "evt_c_tea_retr", "evt_d_coffee", "evt_e_juice", "evt_f_water",
         JUICE_ID, TEA_ID, COFFEE_ID, WATER_ID,
     ]
+
+
+# ------------------------------------------------------------------------------ prepare_fact_erasure
+
+
+class _Store:
+    """A store with only what every erasure target has; every call is logged with its arguments.
+    `deleted` switches the answers to what the store holds after the chunks are deleted."""
+
+    tenant = TENANT
+
+    def __init__(
+        self, log: list[tuple[Any, ...]], label: str, *, before: dict[str, list[str]],
+        after: dict[str, list[str]], chunks: dict[str, list[str]],
+    ) -> None:
+        self.log, self.label = log, label
+        self.before, self.after, self.chunks = before, after, chunks
+        self.deleted = False
+
+    def note(self, name: str, *args: Any) -> None:
+        self.log.append((self.label, name, *args))
+
+    def sources_for_identifiers(self, names: list[str]) -> dict[str, list[str]]:
+        self.note("sources_for_identifiers", tuple(names))
+        table = self.after if self.deleted else self.before
+        return {name: list(table[name]) for name in names if name in table}
+
+    def chunk_ids_for_sources(self, sources: list[str]) -> dict[str, list[str]]:
+        self.note("chunk_ids_for_sources", tuple(sources))
+        held = {} if self.deleted else self.chunks
+        return {source: list(held[source]) for source in sources if source in held}
+
+    def present_chunk_ids(self, ids: list[str]) -> list[str]:
+        self.note("present_chunk_ids", tuple(ids))
+        return []
+
+
+class _AuditedStore(_Store):
+    """A primary store that keeps the forget and prune records."""
+
+    def sources_forgotten_as(self, names: list[str]) -> dict[str, list[str]]:
+        self.note("sources_forgotten_as", tuple(names))
+        return {"a.md": ["/r/old-a.md"]} if "a.md" in names else {}
+
+    def latest_source_records(self, sources: list[str]) -> dict[str, Any]:
+        self.note("latest_source_records", tuple(sources))
+        return {}
+
+    def forgotten_source_aliases(self, names: list[str]) -> list[str]:
+        self.note("forgotten_source_aliases", tuple(names))
+        return ["old-alias.md"]
+
+    def forgotten_source_chunks(self, names: list[str]) -> list[str]:
+        self.note("forgotten_source_chunks", tuple(names))
+        return ["k-old"]
+
+    def latest_chunk_records(self, ids: list[str]) -> dict[str, Any]:
+        self.note("latest_chunk_records", tuple(ids))
+        return {}
+
+    def append_audit_event(self, kind: str, payload: dict[str, Any], *, source_uri: str, event_id: str | None = None) -> None:
+        self.note("append_audit_event", kind, payload, source_uri, event_id)
+
+
+class _Ledger:
+    def __init__(self, log: list[tuple[Any, ...]], cards: list[Any]) -> None:
+        self.log, self.cards = log, cards
+        self.events = [SimpleNamespace(evidence_cards=cards)]
+
+    def retract_forgotten(self, *, tenant_id: str, touched: Callable[[Any], bool], gone: Callable[[Any], bool]) -> list[Any]:
+        verdicts = tuple((card.source, touched(card), gone(card)) for card in self.cards)
+        self.log.append(("ledger", "retract_forgotten", tenant_id, verdicts))
+        return [SimpleNamespace(supersedes_fact_ids=["f1", "f2", "f1"])]
+
+
+CARDS = [
+    SimpleNamespace(source="a.md", chunk_id="k1"),
+    SimpleNamespace(source="b.md", chunk_id="k2"),
+    SimpleNamespace(source="c.md", chunk_id="k3"),
+]
+
+
+def test_prepare_reads_and_records_in_order_with_a_shadow_store() -> None:
+    """With a shadow store and every audit lookup: what is read and recorded before the
+    deletion, in order, and what the retraction decides after it; no redactor redacts nothing.
+    red_proofs.toml#fact-erasure-step-prepare-shadow-resolution,
+    red_proofs.toml#fact-erasure-step-prepare-remaining-reads-shadow"""
+    log: list[tuple[Any, ...]] = []
+    store = _AuditedStore(
+        log, "store", before={"a.md": ["/r/a.md"], "b.md": ["/r/b.md"]}, after={"b.md": ["/r/b.md"]},
+        chunks={"/r/a.md": ["k1"]},
+    )
+    shadow = _Store(
+        log, "shadow", before={"a.md": ["/r/a.md"], "c.md": ["/s/c.md"]}, after={"c.md": ["/s/c.md"]},
+        chunks={"/r/a.md": ["k1s"]},
+    )
+    erasure = prepare_fact_erasure(_Ledger(log, CARDS), store, shadow, named=["a.md"], erased=["/r/a.md"])
+    log.append(("caller", "chunks deleted"))
+    store.deleted = shadow.deleted = True
+    retracted = erasure.retract()
+    redacted = erasure.redact()
+    assert (retracted, redacted) == (2, 0)
+    assert log == [
+        ("store", "sources_for_identifiers", ("a.md", "b.md", "c.md")),
+        ("shadow", "sources_for_identifiers", ("a.md", "b.md", "c.md")),
+        ("store", "sources_forgotten_as", ("a.md",)),
+        ("store", "latest_source_records", ("/r/old-a.md",)),
+        ("store", "forgotten_source_aliases", ("/r/old-a.md", "a.md")),
+        ("store", "append_audit_event", "forget_source_aliases", {"aliases": ["a.md"]}, "/r/a.md",
+         "forget_alias_a9ded062d5db1df920c8e927b2caa49549f810951349b9fbd0e447bf57cd7ba0"),
+        ("store", "chunk_ids_for_sources", ("/r/a.md",)),
+        ("shadow", "chunk_ids_for_sources", ("/r/a.md",)),
+        ("store", "append_audit_event", "forget_source_chunks", {"chunk_ids": ["k1", "k1s"]}, "/r/a.md", None),
+        ("store", "forgotten_source_chunks", ("/r/old-a.md", "a.md")),
+        ("store", "latest_chunk_records", ("k2", "k3")),
+        ("store", "sources_forgotten_as", ("/r/a.md", "a.md", "old-alias.md")),
+        ("store", "latest_source_records", ("/r/old-a.md",)),
+        ("caller", "chunks deleted"),
+        ("store", "present_chunk_ids", ("k-old", "k1", "k1s")),
+        ("shadow", "present_chunk_ids", ("k-old", "k1", "k1s")),
+        ("store", "sources_for_identifiers", ("a.md", "b.md", "c.md")),
+        ("shadow", "sources_for_identifiers", ("a.md", "b.md", "c.md")),
+        ("ledger", "retract_forgotten", TENANT, (("a.md", True, True), ("b.md", False, False), ("c.md", False, False))),
+    ]
+
+
+def test_prepare_on_a_store_that_keeps_no_records_records_nothing() -> None:
+    """A store without audit lookups, no shadow and no redactor: nothing is recorded, a name
+    gone after the deletion is gone, and the redaction is a no-op that reads nothing.
+    red_proofs.toml#fact-erasure-step-prepare-remaining-after-deletion"""
+    log: list[tuple[Any, ...]] = []
+    store = _Store(
+        log, "store", before={"a.md": ["/r/a.md"], "b.md": ["/r/b.md"], "c.md": ["/r/c.md"]},
+        after={"a.md": ["/r/a.md"], "c.md": ["/r/c.md"]}, chunks={"/r/b.md": ["k2"]},
+    )
+    erasure = prepare_fact_erasure(_Ledger(log, CARDS), store, None, named=["b.md"], erased=["/r/b.md"])
+    store.deleted = True
+    log.append(("caller", "chunks deleted"))
+    assert erasure.retract() == 2
+    assert erasure.redact() == 0
+    assert log == [
+        ("store", "sources_for_identifiers", ("a.md", "b.md", "c.md")),
+        ("store", "chunk_ids_for_sources", ("/r/b.md",)),
+        ("caller", "chunks deleted"),
+        ("store", "sources_for_identifiers", ("a.md", "b.md", "c.md")),
+        ("store", "present_chunk_ids", ("k2",)),
+        ("ledger", "retract_forgotten", TENANT, (("a.md", False, False), ("b.md", True, True), ("c.md", False, False))),
+    ]
+
+
+# ------------------------------------------------------------------------------------ served_sources
+
+
+def test_a_store_without_a_serving_lookup_has_no_served_sources() -> None:
+    """red_proofs.toml#fact-erasure-step-served-no-lookup"""
+    assert served_sources(object()) is None
+
+
+def test_a_plain_store_answers_presence_once_and_fails_open() -> None:
+    """A store that is neither lite nor PostgreSQL answers presence alone, once per set of
+    names, and every name counts as served when its lookup fails.
+    red_proofs.toml#fact-erasure-step-served-plain-presence"""
+    calls: list[tuple[str, ...]] = []
+
+    def lookup(names: list[str]) -> list[str]:
+        calls.append(tuple(names))
+        return [name for name in names if name != "gone.md"]
+
+    failures: list[str] = []
+    state = served_sources(SimpleNamespace(served_identifiers=lookup), failures=failures)
+    assert state is not None and not isinstance(state, ServedState)
+    names = frozenset({"a.md", "gone.md"})
+    assert set(state(names)) == {"a.md"}
+    assert set(state(names)) == {"a.md"}
+    assert (calls, failures) == ([("a.md", "gone.md")], [])
+
+    def broken(names: list[str]) -> list[str]:
+        raise RuntimeError("lookup down")
+
+    state = served_sources(SimpleNamespace(served_identifiers=broken), failures=failures)
+    assert state is not None
+    assert set(state(names)) == {"a.md", "gone.md"}
+    assert failures == ["presence"]
+
+
+class _Lite(LiteStore):
+    """A lite store's serving surface, without a file: names resolve under `/r/`."""
+
+    def __init__(self, broken: bool = False) -> None:
+        self.broken = broken
+        self.calls: list[str] = []
+
+    def served_identifiers(self, names: Any) -> Any:
+        return list(names)
+
+    def served_sources_for_identifiers(self, names: Any) -> Any:
+        self.calls.append("resolve")
+        if self.broken:
+            raise RuntimeError("resolver down")
+        return {name: [f"/r/{name}"] for name in names}
+
+    def source_raw_hashes(self) -> Any:
+        self.calls.append("hashes")
+        return {f"/r/{name}": f"h-{name}" for name in ("a", "b", "x", "y", "zed")}
+
+    def recorded_sources_for_identifiers(self, names: Any) -> Any:
+        self.calls.append("recorded")
+        return {}
+
+
+def _rule(monkeypatch: pytest.MonkeyPatch) -> None:
+    rule = SimpleNamespace(admits=lambda name, source: not name.startswith("z"))
+    monkeypatch.setattr(stated_facts, "stating_rule", lambda store: rule)
+
+
+def test_every_lookup_failure_is_named_once_and_fails_open_or_closed(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Presence and supersession fail open, content and admission fail closed, each failure is
+    named once in the order it happened; `strict` raises the closed ones.
+    red_proofs.toml#fact-erasure-step-served-admission-fails-closed"""
+    _rule(monkeypatch)
+
+    def no_graph(store: Any) -> Any:
+        raise RuntimeError("graph down")
+
+    monkeypatch.setattr(fact_retraction, "store_supersession_graph", no_graph)
+    failures: list[str] = []
+    state = served_sources(_Lite(broken=True), failures=failures)
+    assert isinstance(state, ServedState)
+    names = frozenset({"a", "zed"})
+    assert set(state(names)) == {"a", "zed"}
+    assert state.content_hashes(names) == {}
+    assert state.stated_admitted(names) == frozenset()
+    assert state.superseded(names) == frozenset()
+    assert state.stated_admitted(frozenset()) == frozenset()
+    assert failures == ["presence", "content", "admission", "supersession"]
+
+    strict = served_sources(_Lite(broken=True), strict=True)
+    assert isinstance(strict, ServedState)
+    for ask in (strict.content_hashes, strict.stated_admitted):
+        try:
+            ask(names)
+        except RuntimeError as error:
+            caught = str(error)
+        else:
+            caught = "nothing raised"
+        assert caught == "resolver down"
+
+
+def test_admission_and_content_follow_the_rule_per_source(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A working store: content hashes and admission by the rule, each lookup run once.
+    red_proofs.toml#fact-erasure-step-served-content-by-rule"""
+    _rule(monkeypatch)
+    store = _Lite()
+    state = served_sources(store)
+    assert isinstance(state, ServedState)
+    names = frozenset({"a", "zed", "nohash"})
+    assert state.content_hashes(names) == {"a": frozenset({"h-a"}), "zed": frozenset(), "nohash": frozenset()}
+    assert state.stated_admitted(names) == frozenset({"a", "nohash"})
+    assert set(state(names)) == {"a", "zed", "nohash"}
+    assert store.calls == ["resolve", "hashes"]
+
+
+class _Graph:
+    collided = frozenset()
+
+    def __init__(self) -> None:
+        self.windows = {"b": (None, datetime(2026, 1, 1, tzinfo=UTC))}
+        self.claims = {"a": ("b",), "b": ("a",), "x": ("y",), "q": ("zed",)}
+
+    def live_claimants(self, key: str) -> tuple[str, ...]:
+        return self.claims.get(key, ())
+
+
+def test_a_supersession_cycle_retires_only_through_an_admitted_claimant_valid_now(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`b` (expired) claims `a` and `a` claims `b`: the walk passes `b`, meets `a` again and stops,
+    so `a` is retired only with no instant. `y` (no window) retires `x`; `zed` is not admitted.
+    red_proofs.toml#fact-erasure-step-served-cycle-stops"""
+    _rule(monkeypatch)
+    monkeypatch.setattr(fact_retraction, "store_supersession_graph", lambda store: _Graph())
+    state = served_sources(_Lite())
+    assert isinstance(state, ServedState)
+    names = frozenset({"a", "x", "q"})
+    assert state.superseded(names, datetime(2026, 6, 1, tzinfo=UTC)) == frozenset({"x"})
+    assert state.superseded(names) == frozenset({"a", "x"})
