@@ -578,9 +578,9 @@ def test_the_desktop_corpus_prefix_is_reserved_against_a_wizard_install() -> Non
     # reservation is the exact defect a previous round had already retired once.
     import inspect
 
-    from recall.wizard.pipeline import PipelineRefusal, run_corpus
+    from recall.wizard.pipeline import PipelineRefusal, _refuse_unbuildable, run_corpus
 
-    source = inspect.getsource(run_corpus)
+    source = inspect.getsource(_refuse_unbuildable)
     assert "_RESERVED_CORPUS_PREFIX" in source, "the funnel must consult the reservation"
 
     # The refusal happens before anything is built, so a bare manager and spec are enough to reach

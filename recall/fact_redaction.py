@@ -227,43 +227,89 @@ def plan_redaction(
     """
     token = token or _token  # looked up per call, so a test can fix it
     redaction_id = "red_" + token()
+    rule = _CardRule(
+        erased=erased, everything=everything, erased_chunk=erased_chunk, kept_chunk=kept_chunk,
+        name_gone=name_gone,
+    )
+    cards_now, names, table = rule.erased_cards(rows, stored_cards)
+    holders, erased_facts = _erased_values(rows, cards_now, everything=everything)
+    ids = _IdMap.mint(tenant_id, token, erased_facts=erased_facts, cards_now=cards_now, holders=holders)
+    events = ids.rewrites(rows, redaction_id)
+    cards_out = tuple(
+        CardRewrite(card_id, ids.card_map[card_id], redacted_card(card, ids.card_map[card_id], redaction_id))
+        for card_id, card in sorted(table, key=lambda item: item[0])
+        if card_id in ids.card_map and not is_redaction_marker(card)
+    )
+    replaced = {item.event_id for item in events if item.new_event_id != item.event_id}
+    needles = sorted({*ids.fact_map, *ids.card_map, *replaced} | _name_needles(names) | _name_needles(sources))
+    return RedactionPlan(
+        redaction_id=redaction_id,
+        events=tuple(events),
+        cards=cards_out,
+        facts=len(ids.fact_map),
+        needles=tuple(needles),
+    )
 
-    def erasable(card: Mapping[str, Any]) -> bool:
+
+@dataclass(frozen=True)
+class _CardRule:
+    """Which cards a redaction erases, and which of their names become receipt needles
+    (`plan_redaction` states the predicates)."""
+
+    erased: Callable[[str], bool] | None
+    everything: bool
+    erased_chunk: Callable[[str], bool] | None
+    kept_chunk: Callable[[str], bool] | None
+    name_gone: Callable[[str], bool] | None
+
+    def erasable(self, card: Mapping[str, Any]) -> bool:
         if is_redaction_marker(card):
             return False
-        if not everything and kept_chunk is not None and kept_chunk(str(card.get("chunk_id", ""))):
+        if not self.everything and self.kept_chunk is not None and self.kept_chunk(str(card.get("chunk_id", ""))):
             return False
         return (
-            everything
-            or (erased is not None and erased(str(card.get("source", ""))))
-            or (erased_chunk is not None and erased_chunk(str(card.get("chunk_id", ""))))
+            self.everything
+            or (self.erased is not None and self.erased(str(card.get("source", ""))))
+            or (self.erased_chunk is not None and self.erased_chunk(str(card.get("chunk_id", ""))))
         )
 
-    def name_erased(card: Mapping[str, Any]) -> bool:
+    def name_erased(self, card: Mapping[str, Any]) -> bool:
         # A name is a receipt needle only when the name itself is erased: a card erased by its
         # chunk while another root still serves its name would otherwise delete the surviving
         # namesake's receipts (owner decision 2026-11-07, CCA BUG-002 of run 20261106T121445Z).
         name = str(card.get("source", ""))
-        if everything or (erased is not None and erased(name)):
+        if self.everything or (self.erased is not None and self.erased(name)):
             return True
-        by_chunk = erased_chunk is not None and erased_chunk(str(card.get("chunk_id", "")))
-        return by_chunk and name_gone is not None and name_gone(name)
+        by_chunk = self.erased_chunk is not None and self.erased_chunk(str(card.get("chunk_id", "")))
+        return by_chunk and self.name_gone is not None and self.name_gone(name)
 
-    cards_now: set[str] = set()
-    names: set[str] = set()
-    for row in rows:
-        for card in row.evidence_cards:
-            if erasable(card):
-                cards_now.add(str(card["card_id"]))
-                if name_erased(card):
-                    names.add(str(card.get("source", "")))
-    table = [(str(card_id), stored) for card_id, stored in stored_cards]
-    for card_id, stored in table:
-        if erasable(stored):
-            cards_now.add(card_id)
-            if name_erased(stored):
-                names.add(str(stored.get("source", "")))
+    def erased_cards(
+        self, rows: Sequence[LedgerRow], stored_cards: Iterable[tuple[str, Mapping[str, Any]]],
+    ) -> tuple[set[str], set[str], list[tuple[str, Mapping[str, Any]]]]:
+        """The ids of the cards erased now, the names that are receipt needles, and the card
+        table's rows as read: the ledger's cards are judged before the table is read."""
+        cards_now: set[str] = set()
+        names: set[str] = set()
+        for row in rows:
+            for card in row.evidence_cards:
+                if self.erasable(card):
+                    cards_now.add(str(card["card_id"]))
+                    if self.name_erased(card):
+                        names.add(str(card.get("source", "")))
+        table = [(str(card_id), stored) for card_id, stored in stored_cards]
+        for card_id, stored in table:
+            if self.erasable(stored):
+                cards_now.add(card_id)
+                if self.name_erased(stored):
+                    names.add(str(stored.get("source", "")))
+        return cards_now, names, table
 
+
+def _erased_values(
+    rows: Sequence[LedgerRow], cards_now: set[str], *, everything: bool,
+) -> tuple[dict[str, list[LedgerRow]], list[str]]:
+    """The events holding each value, and the values erased: every value with `everything`, else
+    one with a card erased now whose every card is erased now or was before."""
     holders: dict[str, list[LedgerRow]] = {}
     for row in rows:
         value = _value_id(row) if row.event_type in _HOLDERS else None
@@ -277,79 +323,90 @@ def plan_redaction(
             and all(is_redaction_marker(card) or str(card.get("card_id")) in cards_now for card in cards)
         ):
             erased_facts.append(value)
+    return holders, erased_facts
 
-    fact_map = {value: "fact_" + token() for value in sorted(erased_facts)}
-    card_map = {card_id: "card_" + token() for card_id in sorted(cards_now)}
-    holder_rows = sorted(
-        (row for value in fact_map for row in holders[value]), key=lambda row: row.event_id
-    )
-    event_map: dict[str, str] = {}
-    request_map: dict[str, str] = {}
-    holder_value: dict[str, str] = {}
-    for row in holder_rows:
-        event_map[row.event_id] = "evt_" + token()
-        request_map[row.event_id] = "redacted:" + token()
-        holder_value[row.event_id] = str(_value_id(row))
 
-    def new_ids(event_id: str, event_type: str, request_id: str) -> tuple[str, str]:
-        if event_id in event_map:
-            return event_map[event_id], request_map[event_id]
+@dataclass(frozen=True)
+class _IdMap:
+    """The fresh ids one redaction gives each erased value, card and holding event."""
+
+    tenant_id: str
+    fact_map: dict[str, str]
+    card_map: dict[str, str]
+    event_map: dict[str, str]
+    request_map: dict[str, str]
+    holder_value: dict[str, str]
+
+    @classmethod
+    def mint(
+        cls, tenant_id: str, token: Callable[[], str], *, erased_facts: list[str], cards_now: set[str],
+        holders: Mapping[str, list[LedgerRow]],
+    ) -> _IdMap:
+        """Ids drawn in a fixed order (values, cards, then each holding event by id), so a fixed
+        `token` gives a fixed plan."""
+        fact_map = {value: "fact_" + token() for value in sorted(erased_facts)}
+        card_map = {card_id: "card_" + token() for card_id in sorted(cards_now)}
+        holder_rows = sorted(
+            (row for value in fact_map for row in holders[value]), key=lambda row: row.event_id
+        )
+        event_map: dict[str, str] = {}
+        request_map: dict[str, str] = {}
+        holder_value: dict[str, str] = {}
+        for row in holder_rows:
+            event_map[row.event_id] = "evt_" + token()
+            request_map[row.event_id] = "redacted:" + token()
+            holder_value[row.event_id] = str(_value_id(row))
+        return cls(tenant_id, fact_map, card_map, event_map, request_map, holder_value)
+
+    def new_ids(self, event_id: str, event_type: str, request_id: str) -> tuple[str, str]:
+        if event_id in self.event_map:
+            return self.event_map[event_id], self.request_map[event_id]
         prefix = _NAMING_PREFIXES.get(event_type)
         if prefix is not None and request_id.startswith(prefix):
             named = request_id[len(prefix):]
-            if named in event_map:
-                new_request = prefix + event_map[named]
-                return decision_event_id(tenant_id, new_request, event_type), new_request
+            if named in self.event_map:
+                new_request = prefix + self.event_map[named]
+                return decision_event_id(self.tenant_id, new_request, event_type), new_request
         if event_type == "superseded" and event_id.endswith(SUPERSESSION_EVENT_SUFFIX):
             holder = event_id[: -len(SUPERSESSION_EVENT_SUFFIX)]
-            if holder in event_map:
+            if holder in self.event_map:
                 # Minted as the ledger mints them, so the pair migration 0029 checks always holds.
-                return supersession_ids(event_map[holder], request_map[holder])
+                return supersession_ids(self.event_map[holder], self.request_map[holder])
         return event_id, request_id
 
-    def new_cards(cards: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    def new_cards(self, cards: Sequence[Mapping[str, Any]], redaction_id: str) -> list[dict[str, Any]]:
         return [
-            redacted_card(card, card_map[str(card["card_id"])], redaction_id)
-            if not is_redaction_marker(card) and str(card.get("card_id")) in card_map
+            redacted_card(card, self.card_map[str(card["card_id"])], redaction_id)
+            if not is_redaction_marker(card) and str(card.get("card_id")) in self.card_map
             else dict(card)
             for card in cards
         ]
 
-    def new_fact(event_id: str, fact: Mapping[str, Any] | None) -> dict[str, Any] | None:
-        if event_id in holder_value:
-            return redacted_fact(fact_map[holder_value[event_id]], redaction_id)
+    def new_fact(self, event_id: str, fact: Mapping[str, Any] | None, redaction_id: str) -> dict[str, Any] | None:
+        if event_id in self.holder_value:
+            return redacted_fact(self.fact_map[self.holder_value[event_id]], redaction_id)
         return None if fact is None else dict(fact)
 
-    events: list[EventRewrite] = []
-    for row in rows:
-        event_id, request_id = new_ids(row.event_id, row.event_type, row.request_id)
-        fact = new_fact(row.event_id, row.fact)
-        fact_id = fact_map[holder_value[row.event_id]] if row.event_id in holder_value else row.fact_id
-        cards = new_cards(row.evidence_cards)
-        supersedes = [fact_map.get(value, value) for value in row.supersedes_fact_ids]
-        if (event_id, request_id, fact_id, fact, cards, supersedes) != (
-            row.event_id, row.request_id, row.fact_id, row.fact, row.evidence_cards,
-            row.supersedes_fact_ids,
-        ):
-            events.append(EventRewrite(
-                event_id=row.event_id, new_event_id=event_id, request_id=request_id,
-                fact_id=fact_id, fact=fact, evidence_cards=cards, supersedes_fact_ids=supersedes,
-            ))
-
-    cards_out = tuple(
-        CardRewrite(card_id, card_map[card_id], redacted_card(card, card_map[card_id], redaction_id))
-        for card_id, card in sorted(table, key=lambda item: item[0])
-        if card_id in card_map and not is_redaction_marker(card)
-    )
-    replaced = {item.event_id for item in events if item.new_event_id != item.event_id}
-    needles = sorted({*fact_map, *card_map, *replaced} | _name_needles(names) | _name_needles(sources))
-    return RedactionPlan(
-        redaction_id=redaction_id,
-        events=tuple(events),
-        cards=cards_out,
-        facts=len(fact_map),
-        needles=tuple(needles),
-    )
+    def rewrites(self, rows: Sequence[LedgerRow], redaction_id: str) -> list[EventRewrite]:
+        """The events whose ids, value, cards or superseded ids change, in ledger order."""
+        events: list[EventRewrite] = []
+        for row in rows:
+            event_id, request_id = self.new_ids(row.event_id, row.event_type, row.request_id)
+            fact = self.new_fact(row.event_id, row.fact, redaction_id)
+            fact_id = (
+                self.fact_map[self.holder_value[row.event_id]] if row.event_id in self.holder_value else row.fact_id
+            )
+            cards = self.new_cards(row.evidence_cards, redaction_id)
+            supersedes = [self.fact_map.get(value, value) for value in row.supersedes_fact_ids]
+            if (event_id, request_id, fact_id, fact, cards, supersedes) != (
+                row.event_id, row.request_id, row.fact_id, row.fact, row.evidence_cards,
+                row.supersedes_fact_ids,
+            ):
+                events.append(EventRewrite(
+                    event_id=row.event_id, new_event_id=event_id, request_id=request_id,
+                    fact_id=fact_id, fact=fact, evidence_cards=cards, supersedes_fact_ids=supersedes,
+                ))
+        return events
 
 
 def conflict_keys(rows: Sequence[LedgerRow], plan: RedactionPlan) -> list[str]:
