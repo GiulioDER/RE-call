@@ -4639,6 +4639,16 @@ timeout_seconds = 60
 recorded = "2026-11-29"
 
 [[proof]]
+id = "pinned-benchmark-embedder-forwards-the-observed-artifact"
+label = "the benchmark query embedder hides the inner embedder's observed artifact from its fingerprint"
+target = "recall_mcp/reasoning_diagnostics.py"
+symbol = "_PinnedBenchmarkQueryEmbedder.observed_artifact"
+find = "        return observed if isinstance(observed, str) else None"
+replace = "        return None"
+tests = ["tests/test_timing.py::test_pinned_benchmark_embedder_keeps_the_inner_embedders_fingerprint"]
+recorded = "2026-12-09"
+
+[[proof]]
 id = "planner-forgets-an-empty-validity-window"
 label = "the reasoning planner treats a known empty window as unknown"
 target = "recall/reasoning_planner_indexes.py"
@@ -6023,6 +6033,16 @@ timeout_seconds = 60
 recorded = "2026-11-29"
 
 [[proof]]
+id = "scope-source-only-counts-every-constraint"
+label = "the source-only test lists the scope fields by hand and misses the policy digest"
+target = "recall/scope.py"
+symbol = "Scope.is_source_only"
+find = "        return replace(self, source=None).is_empty"
+replace = "        return self.folder is None and self.facet is None and self.source_prefixes is None"
+tests = ["tests/test_scope.py::test_a_scope_constraint_other_than_source_is_never_source_only[constraint3]"]
+recorded = "2026-12-09"
+
+[[proof]]
 id = "select-any-edit-to-the-target"
 label = "any edit to the target file selects the row"
 target = "scripts/red_proof/select.py"
@@ -6519,6 +6539,16 @@ tests = [
     "tests/test_store_query_latency.py::test_store_query_legs_matches_the_actual_timer_labels",
 ]
 recorded = "2026-12-07"
+
+[[proof]]
+id = "successor-expansion-keeps-the-scope"
+label = "the successor fetch searches the successor source alone and drops the caller's folder"
+target = "recall/trust.py"
+symbol = "_retrieve_pool"
+find = "            return retriever.search(query, k=n, scope=replace(scope, source=successor))"
+replace = "            return retriever.search(query, n, successor)"
+tests = ["tests/test_successor_expansion.py::test_a_successor_outside_the_callers_folder_is_not_fetched"]
+recorded = "2026-12-09"
 
 [[proof]]
 id = "successor-step-ignores-known-as-of"
@@ -7077,6 +7107,16 @@ tests = [
 ]
 expect = "did-not-raise"
 recorded = "2026-12-06"
+
+[[proof]]
+id = "timed-embedder-forwards-the-observed-artifact"
+label = "the timing wrapper hides the inner embedder's observed artifact from its fingerprint"
+target = "recall/timing.py"
+symbol = "TimedEmbedder.observed_artifact"
+find = "        return observed if isinstance(observed, str) else None"
+replace = "        return None"
+tests = ["tests/test_timing.py::test_timed_embedder_keeps_the_inner_embedders_fingerprint"]
+recorded = "2026-12-09"
 
 [[proof]]
 id = "transaction-time-visibility-guard-is-removed"
