@@ -45,20 +45,14 @@ import psycopg
 from recall.fact_current_replay import (
     DerivedTables,
     FiledRow,
+    IntervalRow as IntervalRow,
     KeyProjection,
+    NamedKey as NamedKey,
     StoredInterval,
+    Verification as Verification,
     derive_tables,
     event_keys,
     project_key,
-)
-from recall.fact_current_replay import (
-    IntervalRow as IntervalRow,
-)
-from recall.fact_current_replay import (
-    NamedKey as NamedKey,
-)
-from recall.fact_current_replay import (
-    Verification as Verification,
 )
 from recall.fact_ledger import (
     CREATED_AT_COLUMN,
@@ -320,6 +314,7 @@ def rebuild_tables(tables: Tables) -> None:
         tables.write_key(key, projection)
     if derived.reasons:
         tables.set_replay(derived.reasons[0])
+
 
 
 def verify_tables(tables: Tables) -> Verification:

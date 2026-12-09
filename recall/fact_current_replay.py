@@ -15,6 +15,7 @@ from recall.provenance_controller import (
     retraction_key,
 )
 
+
 #: One effective interval: the assertion, its fact, and ``[low, high)``.
 IntervalRow = tuple[str, str, datetime, datetime]
 
