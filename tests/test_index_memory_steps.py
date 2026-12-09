@@ -1,0 +1,222 @@
+"""Characterization of `recall_mcp.indexing._index_memory_unlocked`, step by step.
+
+Each test drives the MCP indexing boundary through one refusal or one part of its receipt, with a
+store and an indexer that touch no database, and records what a caller observes: the exception
+type and its exact message, the arguments the indexer was built and called with, the measured
+counts, and the receipt text. The expected values were taken from the function before it was
+split into its steps, so the split is held to the same observable behaviour.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+import recall.stated_facts
+import recall_mcp.indexing as indexing
+import recall_mcp.lifecycle
+from recall.embeddings import HashingEmbedder
+from recall.index import IndexStats
+from recall.security_policy import AccessContext, SourceRule, SourceSecurityPolicy
+from recall_mcp.indexing import IndexPreflightError, _index_memory_unlocked
+from recall_mcp.models import AmbiguousReference
+
+
+class _Store:
+    """A legacy (not lite) store the fake indexer never writes to."""
+
+    tenant = "reader"
+
+
+def _store() -> Any:
+    return _Store()
+
+
+@dataclass
+class _Stated:
+    enabled: bool = True
+
+    def summary(self) -> str:
+        return "2 stated, 0 malformed"
+
+
+@pytest.fixture
+def root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    monkeypatch.setenv("RECALL_EMBED_CACHE", "off")
+    (tmp_path / "notes").mkdir()
+    (tmp_path / "notes" / "a.md").write_text("alpha memo", encoding="utf-8")
+    (tmp_path / "notes" / "b.md").write_text("bravo memo text", encoding="utf-8")
+    return tmp_path
+
+
+@pytest.fixture
+def calls(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, Any]]:
+    """Replace the indexer, the stated facts reconciliation and the ambiguity check; record calls."""
+    recorded: list[tuple[str, Any]] = []
+
+    class _Indexer:
+        def __init__(self, store: object, embedder: object, **kwargs: Any) -> None:
+            recorded.append(("init", {k: kwargs[k] for k in ("shadow", "indexed_via", "env")}))
+
+        def index_path(self, target: Path, *, files: list[Path], key_root: Path | None) -> IndexStats:
+            recorded.append(("index_path", (target, sorted(f.name for f in files), key_root)))
+            return IndexStats(files=2, chunks=5, skipped=1, deleted=3)
+
+        def _index_path(self, target: Path, *, files: list[Path], key_root: Path | None) -> IndexStats:
+            recorded.append(("_index_path", (target, sorted(f.name for f in files), key_root)))
+            return IndexStats(files=2, chunks=5)
+
+    def reconcile(store: object, *, write_env: object) -> _Stated:
+        recorded.append(("reconcile", write_env is not None))
+        return _Stated()
+
+    monkeypatch.setattr(indexing, "Indexer", _Indexer)
+    monkeypatch.setattr(recall.stated_facts, "reconcile_stated_facts", reconcile)
+    return recorded
+
+
+def _refusal(*args: Any, **kwargs: Any) -> BaseException:
+    try:
+        _index_memory_unlocked(*args, **kwargs)
+    except BaseException as exc:  # noqa: BLE001 (the test records whichever exception escapes)
+        return exc
+    raise AssertionError("the request was not refused")
+
+
+@pytest.mark.parametrize(
+    ("extra", "expected"),
+    [
+        (
+            {"RECALL_INDEX_MODE": "generation"},
+            "legacy filesystem indexing is disabled on the generation route; build an immutable "
+            "manifest and use generation build",
+        ),
+        ({"RECALL_ENV": "staging"}, "RECALL_ENV='staging' is invalid; expected development or production"),
+    ],
+    ids=["generation-route", "bad-environment"],
+)
+def test_the_route_refuses_before_anything_is_read(root: Path, extra: dict[str, str], expected: str) -> None:
+    """red_proofs.toml#index-memory-step-route-refusal"""
+    exc = _refusal(_store(), HashingEmbedder(dim=8), str(root / "notes"), env={"RECALL_INDEX_ROOT": str(root), **extra})
+    assert type(exc) is IndexPreflightError
+    assert str(exc) == expected
+
+
+def test_a_missing_target_is_refused_by_name(root: Path) -> None:
+    """red_proofs.toml#index-memory-step-missing-target"""
+    missing = str(root / "notes" / "gone.md")
+    exc = _refusal(_store(), HashingEmbedder(dim=8), missing, env={"RECALL_INDEX_ROOT": str(root)})
+    assert type(exc) is IndexPreflightError
+    assert str(exc) == f"path not found: {missing!r}"
+
+
+def test_a_policy_index_refuses_staged_uploads_and_a_missing_context(root: Path) -> None:
+    """red_proofs.toml#index-memory-step-policy-preflight"""
+    staged = root / "uploads" / "reader" / "pkg"
+    staged.mkdir(parents=True)
+    (staged / "c.md").write_text("charlie", encoding="utf-8")
+    policy = SourceSecurityPolicy((SourceRule("notes", purposes=frozenset({"indexing"})),))
+    env = {"RECALL_INDEX_ROOT": str(root)}
+
+    uploads = _refusal(_store(), HashingEmbedder(dim=8), str(staged), env=env, security_policy=policy)
+    no_context = _refusal(_store(), HashingEmbedder(dim=8), str(root / "notes"), env=env, security_policy=policy)
+
+    assert (type(uploads), str(uploads)) == (
+        IndexPreflightError, "staged uploads must be indexed through recall_ingest",
+    )
+    assert (type(no_context), str(no_context)) == (
+        IndexPreflightError, "security_context is required when security_policy is configured",
+    )
+
+
+def test_a_policy_index_keys_names_to_the_root_and_skips_the_ambiguity_check(
+    root: Path, calls: list[tuple[str, Any]], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """red_proofs.toml#index-memory-step-policy-key-root"""
+    def never(store: object) -> list[AmbiguousReference]:
+        raise AssertionError("a policy index checked supersedes references")
+
+    monkeypatch.setattr(recall_mcp.lifecycle, "ambiguous_references", never)
+    policy = SourceSecurityPolicy((SourceRule("notes", purposes=frozenset({"indexing"})),))
+    context = AccessContext("reader", "reader", purpose="indexing")
+
+    result = _index_memory_unlocked(
+        _store(), HashingEmbedder(dim=8), str(root / "notes"),
+        env={"RECALL_INDEX_ROOT": str(root)}, security_policy=policy, security_context=context,
+    )
+
+    assert calls[1] == ("index_path", (root.resolve() / "notes", ["a.md", "b.md"], root.resolve()))
+    assert result.ambiguous_references == []
+
+
+def test_shadow_indexing_needs_all_three_parts(root: Path, calls: list[tuple[str, Any]]) -> None:
+    """red_proofs.toml#index-memory-step-shadow-parts"""
+    exc = _refusal(
+        _store(), HashingEmbedder(dim=8), str(root / "notes"),
+        env={"RECALL_INDEX_ROOT": str(root)}, shadow_store=_store(),
+    )
+    assert type(exc) is ValueError
+    assert str(exc) == "shadow indexing requires store, embedder, and control plane"
+    assert calls == []
+
+
+def test_a_namespaced_publication_needs_a_staged_directory(root: Path) -> None:
+    """red_proofs.toml#index-memory-step-namespace-directory"""
+    exc = _refusal(
+        _store(), HashingEmbedder(dim=8), str(root / "notes" / "a.md"),
+        env={"RECALL_INDEX_ROOT": str(root)}, _publication_namespace="ns",
+    )
+    assert type(exc) is IndexPreflightError
+    assert str(exc) == "namespaced uploads require a staged directory"
+
+
+def test_the_receipt_reports_each_count_and_a_failed_ambiguity_check(
+    root: Path, calls: list[tuple[str, Any]], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """red_proofs.toml#index-memory-step-receipt"""
+    def broken(store: object) -> list[AmbiguousReference]:
+        raise RuntimeError("the store went away")
+
+    monkeypatch.setattr(recall_mcp.lifecycle, "ambiguous_references", broken)
+    measured: list[tuple[int, int]] = []
+
+    result = _index_memory_unlocked(
+        _store(), HashingEmbedder(dim=8), str(root / "notes"),
+        on_measured=lambda files, size: measured.append((files, size)),
+        env={"RECALL_INDEX_ROOT": str(root)},
+    )
+
+    assert measured == [(2, 25)]
+    assert calls[0] == ("init", {"shadow": None, "indexed_via": "recall_index", "env": {"RECALL_INDEX_ROOT": str(root)}})
+    assert calls[1] == ("index_path", (root.resolve() / "notes", ["a.md", "b.md"], None))
+    assert calls[2] == ("reconcile", True)
+    assert (result.files, result.chunks, result.skipped, result.deleted) == (2, 5, 1, 3)
+    assert result.message == (
+        "Indexed 5 chunk(s) from 2 file(s) into memory."
+        " 1 file(s) were unchanged and not re-embedded."
+        " Pruned 3 source(s) whose files are gone from disk."
+        " Stated facts: 2 stated, 0 malformed."
+        " Supersedes references were not checked (RuntimeError)."
+    )
+    assert result.ambiguous_references == []
+
+
+def test_the_receipt_counts_ambiguous_references(
+    root: Path, calls: list[tuple[str, Any]], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """red_proofs.toml#index-memory-step-ambiguous-count"""
+    found = [AmbiguousReference(memo="a.md", reference="old"), AmbiguousReference(memo="b.md", reference="old")]
+    monkeypatch.setattr(recall_mcp.lifecycle, "ambiguous_references", lambda store: found)
+
+    result = _index_memory_unlocked(
+        _store(), HashingEmbedder(dim=8), str(root / "notes"), env={"RECALL_INDEX_ROOT": str(root)},
+    )
+
+    assert result.message.endswith(
+        " Stated facts: 2 stated, 0 malformed."
+        " 2 supersedes reference(s) name more than one memo; see ambiguous_references."
+    )
+    assert result.ambiguous_references == found
