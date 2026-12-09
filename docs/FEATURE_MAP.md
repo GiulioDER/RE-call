@@ -408,7 +408,7 @@ Fit, publish and carry forward the per-embedder abstention threshold, watch drif
 Small word-window views built per generation, so a fact buried in a long chunk can still pass the trust gate.
 
 - **Kind:** library
-- **Files:** `recall/atomic_rescue.py`, `recall/atomic_view_store.py`, `recall/atomizer.py`, `recall/trust_rescue.py`, `recall/generation_rescue.py`, `recall/rescue_build.py`, `recall_mcp/rescue_builder.py`, `scripts/build_atomic_micro_artifact.py`
+- **Files:** `recall/atomic_rescue.py`, `recall/atomic_rescue_ranking.py`, `recall/atomic_rescue_types.py`, `recall/atomic_view_store.py`, `recall/atomizer.py`, `recall/trust_rescue.py`, `recall/generation_rescue.py`, `recall/rescue_build.py`, `recall_mcp/rescue_builder.py`, `scripts/build_atomic_micro_artifact.py`
 - **Tests:** `tests/test_atomic*.py`, `tests/test_atomizer.py`, `tests/test_rescue*.py`, `tests/test_016_deferred_fixes.py`
 - **Docs:** `docs/DESKTOP_ATOMIC_RESCUE_DESIGN.md`
 - **Verify:** [`docs/verify/atomic-rescue.md`](../docs/verify/atomic-rescue.md)

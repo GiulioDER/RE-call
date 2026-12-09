@@ -84,6 +84,7 @@ declare -A REACHED_THROUGH=(
   [recall.desktop.calibration_page]=recall.desktop.ui
   [recall.desktop.main_window]=recall.desktop.ui
   [recall.generation_retention]=recall.generations
+  [recall.atomic_rescue_ranking]=recall.atomic_rescue
   [recall.generation_build_execution]=recall.generations
   [recall.fact_ledger_local]=recall.fact_ledger
   [recall.fact_ledger_records]=recall.fact_ledger
