@@ -261,7 +261,7 @@ def _plan_retrieval_request(
 
 
 def _request_ledger(
-    store: PgVectorStore, values: Mapping[str, str], paged: _PagedDepth | None
+    store: PgVectorStore, values: dict[str, str], paged: _PagedDepth | None
 ) -> DecisionLedger | None:
     ledger = DecisionLedger.from_env(store, env=values, actor="mcp-service")
     if ledger is not None and paged is not None:

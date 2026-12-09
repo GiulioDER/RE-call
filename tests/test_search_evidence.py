@@ -477,9 +477,9 @@ def test_a_sampled_shadow_that_kept_no_candidate_trace_refuses() -> None:
             admission_factory=lambda _profile: contextlib.nullcontext(),
             trusted_search_fn=_FakeSearch(["ok"]),
         )
-    except RuntimeError as exc:
-        caught = str(exc)
-    assert caught == "sampled shadow did not retain exactly one candidate trace"
+    except Exception as exc:
+        caught = f"{type(exc).__name__}: {exc}"
+    assert caught == "RuntimeError: sampled shadow did not retain exactly one candidate trace"
 
 
 def _explained(monkeypatch: pytest.MonkeyPatch, abstained: bool) -> list[tuple[object, ...]]:
