@@ -260,6 +260,159 @@ def _plan_retrieval_request(
     return _RetrievalPlan(values, profile, repair_rule_shadow, fetch_k, transform, paged)
 
 
+def _request_ledger(
+    store: PgVectorStore, values: Mapping[str, str], paged: _PagedDepth | None
+) -> DecisionLedger | None:
+    ledger = DecisionLedger.from_env(store, env=values, actor="mcp-service")
+    if ledger is not None and paged is not None:
+        # Retrieved wide for a depth decision: the ledger records the depth chosen
+        # (or the standard depth, for a refusal before any decision), not the depth retrieved.
+        ledger = _ServedDepthLedger(
+            store,
+            actor="mcp-service",
+            query_review=ledger.query_review,
+            served_k=paged.served_k,
+        )
+    return ledger
+
+
+def _vector_capturing_transform(
+    pre_trust_transform: Callable[[RetrievalResult], RetrievalResult] | None,
+    query_vector_callback: Callable[[list[float]], None] | None,
+    timed: TimedEmbedder,
+) -> Callable[[RetrievalResult], RetrievalResult] | None:
+    """The pre-trust hook, handing the query vector to the callback first when both are given."""
+    if pre_trust_transform is None or query_vector_callback is None:
+        return pre_trust_transform
+
+    def capture_query_vector(value: RetrievalResult) -> RetrievalResult:
+        query_vector = timed.last_query_vector
+        if query_vector is not None:
+            query_vector_callback(query_vector)
+        return pre_trust_transform(value)
+
+    return capture_query_vector
+
+
+@contextmanager
+def _accounted_failures(profile: RetrievalProfile, request_started: float) -> Iterator[None]:
+    """Count a shed request as a rejection and any other exit by exception as a failure."""
+    try:
+        yield
+    except RetrievalOverloaded as exc:
+        METRICS.increment(
+            "recall_retrieval_rejected_total", profile=profile.name, reason=exc.reason
+        )
+        raise
+    except BaseException:
+        METRICS.observe(
+            "recall_retrieval_total_ms",
+            round((time.perf_counter() - request_started) * 1000.0, 3),
+            profile=profile.name,
+        )
+        METRICS.increment("recall_retrieval_failed_total", profile=profile.name)
+        raise
+
+
+def _jira_exact_source(
+    store: PgVectorStore,
+    query: str,
+    values: Mapping[str, str],
+    jira_access: tuple[SourceSecurityPolicy, AccessContext] | None,
+) -> str | None:
+    """The one Jira issue source a query names by key, when the exact id route applies."""
+    jira_source = None
+    if jira_access is not None and getattr(store, "tenant", None) == jira_access[1].tenant:
+        base = jira_exact_id_base(values.get("RECALL_JIRA_EXACT_ID_BASE_URL", ""))
+        if base:
+            keys = {key.upper() for key in _JIRA_ISSUE_KEY.findall(query)}
+            if len(keys) == 1:
+                key = next(iter(keys))
+                prefix = jira_exact_id_source_prefix(values.get("RECALL_JIRA_EXACT_ID_SOURCE_PREFIX", ""))
+                jira_source = jira_issue_source(base, prefix, key)
+    return jira_source
+
+
+def _jira_routed_result(
+    retrieve: Callable[[str | None], TrustedResult],
+    store: PgVectorStore,
+    query: str,
+    source: str | None,
+    values: Mapping[str, str],
+    jira_access: tuple[SourceSecurityPolicy, AccessContext] | None,
+    *,
+    native_jira: bool,
+    repair_rule_shadow: bool,
+    candidate_traces: list[tuple[RetrievalCandidateTrace, TrustedResult, Calibration]],
+) -> tuple[TrustedResult, tuple[TrustedHit, ...]]:
+    """Serve the exact Jira issue when it is trusted, else the plain search, then linked issues."""
+    native_jira_items: tuple[TrustedHit, ...] = ()
+    jira_source = _jira_exact_source(store, query, values, jira_access)
+    result = retrieve(jira_source if jira_source is not None else source)
+    exact_id_served = jira_source is not None
+    if jira_source is not None and (
+        result.abstained or not result.calibrated or result.staleness.stale
+        or not any(hit.verdict == "ok" for hit in result.hits)
+        or any(hit.chunk.source != jira_source for hit in result.hits)
+    ):
+        if repair_rule_shadow:
+            candidate_traces.clear()
+        result = retrieve(source)
+        exact_id_served = False
+    if (
+        native_jira and jira_access is not None and not exact_id_served
+        and jira_link_follow_enabled(values.get("RECALL_JIRA_LINK_FOLLOW"))
+        and not ISSUE_REFERENCE.search(query)
+    ):
+        linked, tokens = native_jira_related(store, result, *jira_access, values)
+        native_jira_items = tuple(linked)
+        if tokens:
+            _log.info("native Jira Voyage usage tokens=%d", tokens)
+    return result, native_jira_items
+
+
+def _served_retrieval(
+    result: TrustedResult,
+    timed: TimedEmbedder,
+    plan: _RetrievalPlan,
+    request_started: float,
+    admission_wait_ms: float,
+    *,
+    capture_candidate_trace: bool,
+    candidate_traces: list[tuple[RetrievalCandidateTrace, TrustedResult, Calibration]],
+    native_jira_items: tuple[TrustedHit, ...],
+) -> _Retrieval:
+    """Apply the answerability admission and the repair rule shadow, and record the retrieval."""
+    values, profile, paged = plan.values, plan.profile, plan.paged
+    if capture_candidate_trace and len(candidate_traces) != 1:
+        raise RuntimeError("sampled shadow did not retain exactly one candidate trace")
+    depth_decision = paged.decision if paged is not None else None
+    effective_k = depth_decision.depth if depth_decision is not None else plan.fetch_k
+    admit_judge_ms = None
+    mode = answerability_mode(values)
+    if mode != "annotate":
+        admit_started = time.perf_counter()
+        result = admitted(result, effective_k, resolve_answerability_judge(values), veto=mode == "gate")
+        admit_judge_ms = (time.perf_counter() - admit_started) * 1000.0
+    if plan.repair_rule_shadow:
+        # A scoped lookup can fall back to the original source. Only its final pool belongs
+        # to the served result. Keep the shadow trace out of the retrieval response.
+        observe_repair_rule(result, candidate_traces[-1][1] if candidate_traces else None)
+    return _Retrieval(
+        result,
+        timed,
+        profile,
+        request_started,
+        admission_wait_ms,
+        effective_k,
+        query_vector=timed.last_query_vector,
+        candidate_trace=candidate_traces[0] if capture_candidate_trace else None,
+        paged_depth=depth_decision,
+        native_jira_items=native_jira_items,
+        admit_judge_ms=admit_judge_ms,
+    )
+
+
 def _retrieve_trusted(
     store: PgVectorStore,
     embedder: Embedder,
@@ -307,13 +460,10 @@ def _retrieve_trusted(
     )
     values, profile = plan.values, plan.profile
     repair_rule_shadow = plan.repair_rule_shadow
-    pre_trust_transform = plan.pre_trust_transform
-    paged = plan.paged
     timed = TimedEmbedder(embedder)
     request_started = time.perf_counter()
     admission_wait_ms = 0.0
     candidate_traces: list[tuple[RetrievalCandidateTrace, TrustedResult, Calibration]] = []
-    native_jira_items: tuple[TrustedHit, ...] = ()
 
     def capture_trace(
         raw: RetrievalCandidateTrace,
@@ -322,29 +472,13 @@ def _retrieve_trusted(
     ) -> None:
         candidate_traces.append((raw, trusted, active_calibration))
 
-    try:
-        ledger = DecisionLedger.from_env(store, env=values, actor="mcp-service")
-        if ledger is not None and paged is not None:
-            # Retrieved wide for a depth decision: the ledger records the depth chosen
-            # (or the standard depth, for a refusal before any decision), not the depth retrieved.
-            ledger = _ServedDepthLedger(
-                store,
-                actor="mcp-service",
-                query_review=ledger.query_review,
-                served_k=paged.served_k,
-            )
+    with _accounted_failures(profile, request_started):
+        ledger = _request_ledger(store, values, plan.paged)
         with admission_factory(profile):
             admission_wait_ms = (time.perf_counter() - request_started) * 1000.0
-            effective_pre_trust_transform = pre_trust_transform
-            if pre_trust_transform is not None and query_vector_callback is not None:
-
-                def capture_query_vector(value: RetrievalResult) -> RetrievalResult:
-                    query_vector = timed.last_query_vector
-                    if query_vector is not None:
-                        query_vector_callback(query_vector)
-                    return pre_trust_transform(value)
-
-                effective_pre_trust_transform = capture_query_vector
+            effective_pre_trust_transform = _vector_capturing_transform(
+                plan.pre_trust_transform, query_vector_callback, timed
+            )
             with _searched_generation(store) as generation:
                 reranker = reranker_builder(profile, env=values)
 
@@ -381,75 +515,15 @@ def _retrieve_trusted(
                     and "://" not in query
                     else None
                 )
-                jira_source = None
-                if jira_access is not None and getattr(store, "tenant", None) == jira_access[1].tenant:
-                    base = jira_exact_id_base(values.get("RECALL_JIRA_EXACT_ID_BASE_URL", ""))
-                    if base:
-                        keys = {key.upper() for key in _JIRA_ISSUE_KEY.findall(query)}
-                        if len(keys) == 1:
-                            key = next(iter(keys))
-                            prefix = jira_exact_id_source_prefix(values.get("RECALL_JIRA_EXACT_ID_SOURCE_PREFIX", ""))
-                            jira_source = jira_issue_source(base, prefix, key)
-
-                result = retrieve(jira_source if jira_source is not None else source)
-                exact_id_served = jira_source is not None
-                if jira_source is not None and (
-                    result.abstained or not result.calibrated or result.staleness.stale
-                    or not any(hit.verdict == "ok" for hit in result.hits)
-                    or any(hit.chunk.source != jira_source for hit in result.hits)
-                ):
-                    if repair_rule_shadow:
-                        candidate_traces.clear()
-                    result = retrieve(source)
-                    exact_id_served = False
-                if (
-                    native_jira and jira_access is not None and not exact_id_served
-                    and jira_link_follow_enabled(values.get("RECALL_JIRA_LINK_FOLLOW"))
-                    and not ISSUE_REFERENCE.search(query)
-                ):
-                    linked, tokens = native_jira_related(store, result, *jira_access, values)
-                    native_jira_items = tuple(linked)
-                    if tokens:
-                        _log.info("native Jira Voyage usage tokens=%d", tokens)
-    except RetrievalOverloaded as exc:
-        METRICS.increment(
-            "recall_retrieval_rejected_total", profile=profile.name, reason=exc.reason
-        )
-        raise
-    except BaseException:
-        METRICS.observe(
-            "recall_retrieval_total_ms",
-            round((time.perf_counter() - request_started) * 1000.0, 3),
-            profile=profile.name,
-        )
-        METRICS.increment("recall_retrieval_failed_total", profile=profile.name)
-        raise
-    if capture_candidate_trace and len(candidate_traces) != 1:
-        raise RuntimeError("sampled shadow did not retain exactly one candidate trace")
-    depth_decision = paged.decision if paged is not None else None
-    effective_k = depth_decision.depth if depth_decision is not None else plan.fetch_k
-    admit_judge_ms = None
-    mode = answerability_mode(values)
-    if mode != "annotate":
-        admit_started = time.perf_counter()
-        result = admitted(result, effective_k, resolve_answerability_judge(values), veto=mode == "gate")
-        admit_judge_ms = (time.perf_counter() - admit_started) * 1000.0
-    if repair_rule_shadow:
-        # A scoped lookup can fall back to the original source. Only its final pool belongs
-        # to the served result. Keep the shadow trace out of the retrieval response.
-        observe_repair_rule(result, candidate_traces[-1][1] if candidate_traces else None)
-    return _Retrieval(
-        result,
-        timed,
-        profile,
-        request_started,
-        admission_wait_ms,
-        effective_k,
-        query_vector=timed.last_query_vector,
-        candidate_trace=candidate_traces[0] if capture_candidate_trace else None,
-        paged_depth=depth_decision,
+                result, native_jira_items = _jira_routed_result(
+                    retrieve, store, query, source, values, jira_access,
+                    native_jira=native_jira, repair_rule_shadow=repair_rule_shadow,
+                    candidate_traces=candidate_traces,
+                )
+    return _served_retrieval(
+        result, timed, plan, request_started, admission_wait_ms,
+        capture_candidate_trace=capture_candidate_trace, candidate_traces=candidate_traces,
         native_jira_items=native_jira_items,
-        admit_judge_ms=admit_judge_ms,
     )
 
 

@@ -9,7 +9,7 @@ design violation.
 
 Packages: `recall`, `recall_mcp`, `recall_agent`, `recall_hooks`, `recall_interop`, `recall_consistency`
 Modules: 494
-Cross package edges: 550
+Cross package edges: 551
 
 ## Highest fan in modules
 
@@ -97,9 +97,9 @@ Cross package edges: 550
 | 16 | `recall.dashboard.server` |
 | 16 | `recall.lite.refresh` |
 | 16 | `recall_mcp.desktop_ingest` |
+| 16 | `recall_mcp.graph_first_api` |
 | 16 | `recall_mcp.server_caller_model` |
 | 15 | `recall.calibration_v2` |
-| 15 | `recall.cli_commands._shared` |
 
 ## Cross package edges
 
@@ -243,6 +243,7 @@ They are observations, not automatic failures.
 | `recall_mcp.graph_first_api` | `recall.calibration` |
 | `recall_mcp.graph_first_api` | `recall.embeddings` |
 | `recall_mcp.graph_first_api` | `recall.graph_first` |
+| `recall_mcp.graph_first_api` | `recall.reasoning` |
 | `recall_mcp.graph_first_api` | `recall.reasoning_expansion` |
 | `recall_mcp.graph_first_api` | `recall.reasoning_graph` |
 | `recall_mcp.graph_first_api` | `recall.security_policy` |
@@ -1109,7 +1110,7 @@ They are observations, not automatic failures.
 | `recall_mcp.federation_adapter` | 13 | 250 |
 | `recall_mcp.generation_admin` | 8 | 247 |
 | `recall_mcp.graph_expansion` | 13 | 239 |
-| `recall_mcp.graph_first_api` | 15 | 251 |
+| `recall_mcp.graph_first_api` | 16 | 251 |
 | `recall_mcp.graph_projection` | 6 | 65 |
 | `recall_mcp.graph_ranking` | 7 | 239 |
 | `recall_mcp.indexing` | 22 | 243 |
