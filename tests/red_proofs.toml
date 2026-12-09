@@ -5227,6 +5227,30 @@ tests = ["tests/test_withdraw_retry_by_name.py::test_w8_a_bare_name_never_revive
 recorded = "2026-12-04"
 
 [[proof]]
+id = "records-lookup-step-refusals"
+label = "a records lookup with a limit of zero is answered instead of refused"
+target = "recall/records.py"
+symbol = "_validated_lookup"
+find = "not 1 <= limit <= MAX_RECORDS"
+replace = "not 0 <= limit <= MAX_RECORDS"
+tests = [
+    "tests/test_records_lookup_steps.py::test_a_malformed_limit_or_policy_is_refused_with_its_reason",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "records-lookup-step-successor-fallback"
+label = "a store with no scoped reader is never read for a successor the policy must decide on"
+target = "recall/records.py"
+symbol = "_readable_successors"
+find = "if callable(scoped_reader) and sources else iter_chunks() if callable(iter_chunks) else ()"
+replace = "if callable(scoped_reader) and sources else ()"
+tests = [
+    "tests/test_records_lookup_steps.py::test_a_successor_outside_the_record_rows_is_read_through_iter_chunks",
+]
+recorded = "2026-12-09"
+
+[[proof]]
 id = "refusal-decisions-are-marked-allowed"
 label = "refusal decisions are marked allowed"
 target = "recall/provenance_controller.py"
