@@ -124,6 +124,8 @@ failure's `fix:` instruction. Lint, types and tests have their own commands.
 | Tests | `test` | `python -m pytest tests/ -q -n 3`, against the checkout's own database (`CLAUDE.md`) |
 | Documents | `docs` | `scripts/check` |
 | Escape comments | `comment-ratchet` | `scripts/check` |
+| Module size | `module-size` | `python scripts/check_module_size.py` |
+| Function length | `function-length` | `python scripts/check_function_length.py` |
 | Red proof ledger | `red-proofs` | `scripts/check` |
 | Feature map | `architecture` | `scripts/check` |
 | Import graph | `architecture` | `scripts/check` with `grimp` installed |
