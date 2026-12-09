@@ -5631,6 +5631,126 @@ tests = ["tests/test_search_evidence.py::test_both_tools_take_the_same_related_e
 recorded = "2026-12-01"
 
 [[proof]]
+id = "related-split-bounded-lineage-rescanned"
+label = "a bounded supersession window is ignored and the corpus is scanned"
+target = "recall/related.py"
+symbol = "_relation_candidates"
+find = "        elif candidates_iter is None:\n            candidates_iter = _supersession_candidates("
+replace = "        else:\n            candidates_iter = _supersession_candidates("
+tests = [
+    "tests/test_related_split_characterisation.py::test_a_bounded_supersession_window_is_matched_without_a_scan",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "related-split-denied-seed-admitted"
+label = "a seed outside the authorized source scope is served"
+target = "recall/related.py"
+symbol = "_authorized_window"
+find = "    if not security_policy.allows_stored_chunk(seed, access_context):\n"
+replace = "    if False:\n"
+tests = [
+    "tests/test_related_split_characterisation.py::test_a_seed_outside_the_authorized_scope_is_refused",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "related-split-index-not-ready-lost"
+label = "a binding without a generation reports the calibration code, not INDEX_NOT_READY"
+target = "recall/related.py"
+symbol = "_resolve_calibration"
+find = "        failure_code = TrustFailureCode.INDEX_NOT_READY\n"
+replace = "        pass\n"
+tests = [
+    "tests/test_related_split_characterisation.py::test_a_binding_without_a_generation_reports_the_index_not_ready",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "related-split-missing-context-admitted"
+label = "a security policy without an access context is not refused by name"
+target = "recall/related.py"
+symbol = "_authorized_window"
+find = "    if access_context is None:\n        raise ValueError(\"access_context is required when security_policy is configured\")\n"
+replace = ""
+tests = [
+    "tests/test_related_split_characterisation.py::test_a_security_policy_without_an_access_context_is_refused",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "related-split-recordless-seed-scans"
+label = "a caused_by seed with no record scans the corpus"
+target = "recall/related.py"
+symbol = "_relation_candidates"
+find = "        if seed_record is None:\n            candidates_iter = ()\n"
+replace = "        if seed_record is None:\n            pass\n"
+tests = [
+    "tests/test_related_split_characterisation.py::test_caused_by_from_a_seed_without_a_record_reads_nothing",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "related-split-resolved-calibration-dropped"
+label = "a certified resolution's calibration is not given to the gate"
+target = "recall/related.py"
+symbol = "_resolve_calibration"
+find = "                calibration = artifact.runtime\n"
+replace = "                pass\n"
+tests = [
+    "tests/test_related_split_characterisation.py::test_a_certified_resolution_runs_the_gate_and_reports_trusted",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "related-split-strict-refusal-skipped"
+label = "a strict policy serves a degraded answer instead of refusing"
+target = "recall/related.py"
+symbol = "_resolve_calibration"
+find = "    if failure_code is not None and active_policy.strict:\n"
+replace = "    if False:\n"
+tests = [
+    "tests/test_related_split_characterisation.py::test_a_strict_policy_refuses_a_missing_calibration",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "related-split-tenant-mismatch-admitted"
+label = "an access context for another tenant is served"
+target = "recall/related.py"
+symbol = "_authorized_window"
+find = "    if isinstance(store_tenant, str) and store_tenant != access_context.tenant:\n"
+replace = "    if False:\n"
+tests = [
+    "tests/test_related_split_characterisation.py::test_an_access_context_for_another_tenant_is_refused",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "related-split-unknown-seed-not-refused"
+label = "an unknown seed fails on an attribute instead of a refusal by name"
+target = "recall/related.py"
+symbol = "_seed_and_window"
+find = "        if seed is None:\n            raise ValueError(f\"seed chunk not found: {seed_chunk_id!r}\")\n"
+replace = ""
+tests = [
+    "tests/test_related_split_characterisation.py::test_an_unknown_seed_is_refused_by_name",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "related-split-zero-limit-admitted"
+label = "a zero limit is admitted"
+target = "recall/related.py"
+symbol = "_check_request"
+find = "max_items < 1:"
+replace = "max_items < 0:"
+tests = [
+    "tests/test_related_split_characterisation.py::test_a_zero_or_boolean_limit_is_refused",
+]
+recorded = "2026-12-10"
+
+[[proof]]
 id = "related-tool-drops-trust-state"
 label = "the recall_related body drops the trust state trusted_related returns"
 target = "recall_mcp/related_api.py"
@@ -7481,7 +7601,7 @@ recorded = "2026-12-03"
 id = "supersession-related-scans-the-corpus"
 label = "supersession related evidence reads every chunk's text to find a lineage"
 target = "recall/related.py"
-symbol = "trusted_related"
+symbol = "_relation_candidates"
 find = "        elif candidates_iter is None:\n            candidates_iter = _supersession_candidates(store, graph, linked)\n"
 replace = ""
 tests = [

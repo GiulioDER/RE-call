@@ -89,7 +89,6 @@
  "recall/reasoning_response.py::reasoning_response_from_dict": 157,
  "recall/reasoning_result.py::_response": 116,
  "recall/records.py::lookup_records": 178,
- "recall/related.py::trusted_related": 229,
  "recall/retriever.py::HybridRetriever.search": 126,
  "recall/retriever.py::HybridRetriever.search_fused": 141,
  "recall/rewrite.py::_corpus_proposals": 115,
