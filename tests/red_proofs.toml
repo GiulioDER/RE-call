@@ -2335,6 +2335,66 @@ tests = [
 recorded = "2026-12-05"
 
 [[proof]]
+id = "fact-erasure-step-plan-everything"
+label = "a tenant erase keeps the cards of a pruned chunk, so it erases nothing a pruned memo supplied"
+target = "recall/fact_redaction.py"
+symbol = "_CardRule.erasable"
+find = "        if not self.everything and self.kept_chunk is not None"
+replace = "        if self.kept_chunk is not None"
+tests = [
+    "tests/test_fact_erasure_steps.py::test_everything_erases_every_value_and_card_whatever_its_chunk",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "fact-erasure-step-plan-follows-withdrawal"
+label = "a withdrawal keeps naming the assertion a redaction renamed"
+target = "recall/fact_redaction.py"
+symbol = "_IdMap.new_ids"
+find = "        prefix = _NAMING_PREFIXES.get(event_type)"
+replace = "        prefix = _NAMING_PREFIXES.get(\"retracted\")"
+tests = [
+    "tests/test_fact_erasure_steps.py::test_a_forget_plan_takes_every_card_and_event_rule_in_token_order",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "fact-erasure-step-plan-kept-chunk"
+label = "a forget erases the value a card of a pruned chunk supplied"
+target = "recall/fact_redaction.py"
+symbol = "_CardRule.erasable"
+find = "and self.kept_chunk(str(card.get(\"chunk_id\", \"\"))):\n            return False"
+replace = "and False:\n            return False"
+tests = [
+    "tests/test_fact_erasure_steps.py::test_a_forget_plan_takes_every_card_and_event_rule_in_token_order",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "fact-erasure-step-plan-name-needle"
+label = "a card erased by its chunk makes its still served name a receipt needle"
+target = "recall/fact_redaction.py"
+symbol = "_CardRule.name_erased"
+find = "        return by_chunk and self.name_gone is not None and self.name_gone(name)"
+replace = "        return by_chunk"
+tests = [
+    "tests/test_fact_erasure_steps.py::test_a_forget_plan_takes_every_card_and_event_rule_in_token_order",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "fact-erasure-step-plan-token-order"
+label = "card ids are drawn before value ids, so a fixed token gives another plan"
+target = "recall/fact_redaction.py"
+symbol = "_IdMap.mint"
+find = "        fact_map = {value: \"fact_\" + token() for value in sorted(erased_facts)}\n        card_map = {card_id: \"card_\" + token() for card_id in sorted(cards_now)}\n"
+replace = "        card_map = {card_id: \"card_\" + token() for card_id in sorted(cards_now)}\n        fact_map = {value: \"fact_\" + token() for value in sorted(erased_facts)}\n"
+tests = [
+    "tests/test_fact_erasure_steps.py::test_a_forget_plan_takes_every_card_and_event_rule_in_token_order",
+]
+recorded = "2026-12-09"
+
+[[proof]]
 id = "fact-ledger-connects-per-operation"
 label = "the fact stores open a new connection for every operation"
 target = "recall/fact_ledger.py"
