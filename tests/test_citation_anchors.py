@@ -495,6 +495,27 @@ def test_a_policy_exemption_freezes_a_document_rather_than_hiding_it(repo: Path)
     assert vc.render(results, ceiling=0)[1] is True
 
 
+def test_a_frozen_citation_entry_freezes_that_citation_in_that_document_only(repo: Path) -> None:
+    """A `[[frozen_citations]]` entry makes its citation FROZEN in its own document, nowhere else.
+
+    `scripts/check_doc_citations.py` honours these entries; this gate once ignored them, so a split
+    that moved a pinned line made this gate demand an edit to the record and that gate refuse it.
+    The same stale citation in another document must still fail. Red proof: ledger row
+    `anchor-gate-honours-frozen-citations`.
+    """
+    citation = f"recall/widget.py:{LINE_IMPORT}"
+    (repo / "docs" / "citation-policy.toml").write_text(
+        f'[[frozen_citations]]\npath = "docs/RECORD.md"\ncitations = ["{citation}"]\nreason = "pinned"\n',
+        encoding="utf-8",
+        newline="\n",
+    )
+    body = f"The cap is `WIDGET_LIMIT` (`{citation}`).\n"
+    write_doc(repo, body, "RECORD.md")
+    write_doc(repo, body, "LIVE.md")
+    by_doc = {result.citation.doc: result.status for result in vc.collect(repo)}
+    assert by_doc == {"docs/LIVE.md": vc.STALE, "docs/RECORD.md": vc.FROZEN}
+
+
 def test_the_policy_file_is_actually_read_and_not_assumed(repo: Path) -> None:
     """Without the entry the same document fails, so the exemption is doing real work.
 

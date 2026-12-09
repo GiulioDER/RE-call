@@ -67,6 +67,18 @@ tests = [
 recorded = "2026-11-29"
 
 [[proof]]
+id = "anchor-gate-honours-frozen-citations"
+label = "the anchor gate freezes a citation the policy pins, in that document only"
+target = "scripts/check_citation_anchors.py"
+symbol = "collect"
+find = "if (frozen or str(citation) in pinned_here) and result.status != OK:"
+replace = "if frozen and result.status != OK:"
+tests = [
+    "tests/test_citation_anchors.py::test_a_frozen_citation_entry_freezes_that_citation_in_that_document_only",
+]
+recorded = "2026-12-09"
+
+[[proof]]
 id = "answer-check-unconfirmed"
 label = "any measured near-miss report counts as covered, so a provisional calibration confirms an ok hit"
 target = "recall/support.py"
@@ -890,8 +902,8 @@ id = "citation-scan-freezes-ok-verdicts"
 label = "the citation scan freezes OK verdicts in frozen documents too"
 target = "scripts/check_citation_anchors.py"
 symbol = "collect"
-find = "if frozen and result.status != OK:"
-replace = "if frozen:"
+find = "if (frozen or str(citation) in pinned_here) and result.status != OK:"
+replace = "if frozen or str(citation) in pinned_here:"
 tests = [
     "tests/test_citation_anchors.py::test_planting_a_stale_citation_in_a_real_document_is_detected",
 ]
