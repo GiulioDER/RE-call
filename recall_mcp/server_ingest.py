@@ -10,7 +10,9 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
+from functools import partial
+from pathlib import Path
 from typing import TypedDict, cast
 
 from mcp.server.auth.middleware.auth_context import get_access_token
@@ -228,7 +230,131 @@ def ingest_into_serving_store(
 
 
 def _register_ingest_tools(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
-    _require = deps.require
+    _register_recall_index(mcp, deps)
+    _register_recall_tenants(mcp, deps)
+    _register_recall_ingest(mcp, deps)
+    _register_recall_job_status(mcp, deps)
+
+
+def _shadow_preflight(
+    state: dict, registry: StoreRegistry | None, tenant: str | None
+) -> tuple[PgVectorStore | None, Embedder | None]:
+    # Synchronous control-plane and store work (a route read is a fresh connection, and
+    # an embedder may load a model), so it runs in a worker, not on the loop (PERF-002).
+    shadow_store = (
+        registry.get_shadow(tenant) if registry is not None and tenant is not None else None
+    )
+    shadow_embedder = None
+    if shadow_store is not None:
+        assert (
+            registry is not None
+            and registry.control_plane is not None
+            and tenant is not None
+        )
+        route = registry.control_plane.route(tenant)
+        if route is None or route.shadow is None:
+            raise IndexPreflightError(
+                "shadow store was acquired without shadow generation metadata"
+            )
+        profile_id = route.shadow.embedding_profile
+        lock = state["shadow_embedder_lock"]
+        with lock:
+            cache = state["shadow_embedders"]
+            shadow_embedder = cache.get(profile_id)
+            if shadow_embedder is None:
+                # The settings snapshot, not os.environ: bootstrap_settings resolves
+                # Secrets Manager keys into it only, as for the main embedder.
+                shadow_embedder = make_profile_embedder(
+                    profile_id, shadow=True, env=dict(_runtime_env_for(state))
+                )
+                if shadow_embedder.dim != route.shadow.dimension:
+                    raise IndexPreflightError(
+                        "shadow embedder dimension does not match generation"
+                    )
+                cache[profile_id] = shadow_embedder
+    return shadow_store, shadow_embedder
+
+
+def _index_bytes_debit(
+    limiter: AsyncRateLimiter | None, tenant: str | None
+) -> Callable[[int, int], None]:
+    def _debit(_files: int, total_bytes: int) -> None:
+        """Charge the tenant for what is about to be embedded, before it is embedded.
+
+        The call budget alone cannot bound spend: one request may carry 20 MB and the next
+        200 bytes, so counting requests prices them identically. This meters the thing that
+        actually costs money, and it runs pre-flight — a refusal here has spent nothing.
+        """
+        if limiter is not None and tenant is not None:
+            try:
+                _check_limiter_from_worker(
+                    limiter, tenant, INDEX_BYTES_BUDGET, float(total_bytes), read_only=False
+                )
+            except BaseException as exc:
+                raise _MutationPreflightFailure(exc) from exc
+
+    return _debit
+
+
+async def _debit_ingest_bytes(
+    state: dict, tenant: str, root: Path, total_bytes: int, idempotency_key: str | None
+) -> None:
+    # Same quota `recall_index` debits, for the same reason and at the same moment:
+    # after per-request caps, before any embedding spend. Without this debit an upload
+    # loop under the 50 MiB per-request cap ingests unmetered.
+    limiter = state.get("limiter")
+    if limiter is not None:
+        try:
+            await _check_limiter_async(
+                limiter,
+                tenant,
+                INDEX_BYTES_BUDGET,
+                float(total_bytes),
+                read_only=False,
+            )
+        except BaseException:
+            # Synchronous on purpose: this handler also sees a cancellation, and an awaited
+            # worker call would hit anyio's checkpoint and skip the cleanup.
+            discard_staging(root)
+            await _release_mutation_reservation(state, tenant, idempotency_key)
+            raise
+
+
+async def _discard_failed_ingest_staging(state: dict, root: Path) -> None:
+    # Legacy mode ONLY discards here: the staged tree fed an ingest that failed, and
+    # partially indexed rows become prunable, consistent with "the upload failed".
+    #
+    # Generation mode does NOT discard. The staged files are pinned by the manifest,
+    # and a promote() that commits its transaction and then raises on the way out (a
+    # commit-ack loss) leaves an ACTIVE, servable generation whose manifest still
+    # points at this tree — `_reclaim_failed` cannot reclaim an ACTIVE generation, so
+    # deleting the tree here would erase the source of a generation the tenant is now
+    # serving, and the next upload's carry-forward would drop it permanently. Leaving
+    # a rare failed-generation staging tree behind is a small, forget-cleanable leak;
+    # deleting a servable generation's source is not. `except Exception`, not
+    # `BaseException`: a cancellation is deferred by anyio's shielded worker thread,
+    # so it cannot land mid-promote here.
+    route = state.get("route")
+    if not isinstance(route, RuntimeRoute):
+        route = _compat_route(state)
+    if route.enterprise or not route.uses_generation:
+        await _to_thread(lambda: discard_staging(root))
+
+
+def _record_ingest_job(
+    state: dict, tenant: str, job_id: str, category: str, result: IndexResult
+) -> str:
+    payload = json.loads(result.model_dump_json())
+    payload.update({"job_id": job_id, "state": "completed", "category": category})
+    ledger = state.get("desktop_jobs")
+    if not isinstance(ledger, JobLedger):
+        ledger = JobLedger()
+        state["desktop_jobs"] = ledger
+    ledger.put(job_id, tenant, payload)
+    return json.dumps(payload, indent=2)
+
+
+def _register_recall_index(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
     _require_mutation = deps.require_mutation
     _record_mutation_result = deps.record_mutation_result
     _state = deps.state
@@ -279,62 +405,15 @@ def _register_ingest_tools(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
         tenant = _current_tenant(state)
         registry: StoreRegistry | None = state.get("stores")
 
-        def _shadow_preflight() -> tuple[PgVectorStore | None, Embedder | None]:
-            # Synchronous control-plane and store work (a route read is a fresh connection, and
-            # an embedder may load a model), so it runs in a worker, not on the loop (PERF-002).
-            shadow_store = (
-                registry.get_shadow(tenant) if registry is not None and tenant is not None else None
-            )
-            shadow_embedder = None
-            if shadow_store is not None:
-                assert (
-                    registry is not None
-                    and registry.control_plane is not None
-                    and tenant is not None
-                )
-                route = registry.control_plane.route(tenant)
-                if route is None or route.shadow is None:
-                    raise IndexPreflightError(
-                        "shadow store was acquired without shadow generation metadata"
-                    )
-                profile_id = route.shadow.embedding_profile
-                lock = state["shadow_embedder_lock"]
-                with lock:
-                    cache = state["shadow_embedders"]
-                    shadow_embedder = cache.get(profile_id)
-                    if shadow_embedder is None:
-                        # The settings snapshot, not os.environ: bootstrap_settings resolves
-                        # Secrets Manager keys into it only, as for the main embedder.
-                        shadow_embedder = make_profile_embedder(
-                            profile_id, shadow=True, env=dict(_runtime_env_for(state))
-                        )
-                        if shadow_embedder.dim != route.shadow.dimension:
-                            raise IndexPreflightError(
-                                "shadow embedder dimension does not match generation"
-                            )
-                        cache[profile_id] = shadow_embedder
-            return shadow_store, shadow_embedder
-
         try:
-            shadow_store, shadow_embedder = await _to_thread(_shadow_preflight)
+            shadow_store, shadow_embedder = await _to_thread(
+                partial(_shadow_preflight, state, registry, tenant)
+            )
         except Exception:  # BROAD-CATCH: cleanup-only
             await _release_mutation_reservation(state, store.tenant, idempotency_key)
             raise
 
-        def _debit(_files: int, total_bytes: int) -> None:
-            """Charge the tenant for what is about to be embedded, before it is embedded.
-
-            The call budget alone cannot bound spend: one request may carry 20 MB and the next
-            200 bytes, so counting requests prices them identically. This meters the thing that
-            actually costs money, and it runs pre-flight — a refusal here has spent nothing.
-            """
-            if limiter is not None and tenant is not None:
-                try:
-                    _check_limiter_from_worker(
-                        limiter, tenant, INDEX_BYTES_BUDGET, float(total_bytes), read_only=False
-                    )
-                except BaseException as exc:
-                    raise _MutationPreflightFailure(exc) from exc
+        _debit = _index_bytes_debit(limiter, tenant)
 
         try:
             with METRICS.timer("recall_tool_latency_ms", tool="index"):
@@ -373,6 +452,11 @@ def _register_ingest_tools(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
         )
         return payload
 
+
+def _register_recall_tenants(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
+    _require = deps.require
+    _state = deps.state
+
     @mcp.tool(
         name="recall_tenants",
         annotations=ToolAnnotations(
@@ -402,6 +486,13 @@ def _register_ingest_tools(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
             else:
                 tenants = [store.tenant]
         return json.dumps(tenant_scopes(store, tenants), indent=2)
+
+
+def _register_recall_ingest(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
+    _require_mutation = deps.require_mutation
+    _record_mutation_result = deps.record_mutation_result
+    _state = deps.state
+    _access_context = deps.access_context
 
     @mcp.tool(
         name="recall_ingest",
@@ -460,25 +551,7 @@ def _register_ingest_tools(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
         except BaseException:
             await _release_mutation_reservation(state, store.tenant, idempotency_key)
             raise
-        # Same quota `recall_index` debits, for the same reason and at the same moment:
-        # after per-request caps, before any embedding spend. Without this debit an upload
-        # loop under the 50 MiB per-request cap ingests unmetered.
-        limiter = state.get("limiter")
-        if limiter is not None:
-            try:
-                await _check_limiter_async(
-                    limiter,
-                    store.tenant,
-                    INDEX_BYTES_BUDGET,
-                    float(total_bytes),
-                    read_only=False,
-                )
-            except BaseException:
-                # Synchronous on purpose: this handler also sees a cancellation, and an awaited
-                # worker call would hit anyio's checkpoint and skip the cleanup.
-                discard_staging(root)
-                await _release_mutation_reservation(state, store.tenant, idempotency_key)
-                raise
+        await _debit_ingest_bytes(state, store.tenant, root, total_bytes, idempotency_key)
         try:
             with METRICS.timer("recall_tool_latency_ms", tool="ingest"):
                 result = await _to_thread(
@@ -496,33 +569,9 @@ def _register_ingest_tools(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
             await _release_mutation_reservation(state, store.tenant, idempotency_key)
             raise
         except Exception:  # BROAD-CATCH: fail-closed
-            # Legacy mode ONLY discards here: the staged tree fed an ingest that failed, and
-            # partially indexed rows become prunable, consistent with "the upload failed".
-            #
-            # Generation mode does NOT discard. The staged files are pinned by the manifest,
-            # and a promote() that commits its transaction and then raises on the way out (a
-            # commit-ack loss) leaves an ACTIVE, servable generation whose manifest still
-            # points at this tree — `_reclaim_failed` cannot reclaim an ACTIVE generation, so
-            # deleting the tree here would erase the source of a generation the tenant is now
-            # serving, and the next upload's carry-forward would drop it permanently. Leaving
-            # a rare failed-generation staging tree behind is a small, forget-cleanable leak;
-            # deleting a servable generation's source is not. `except Exception`, not
-            # `BaseException`: a cancellation is deferred by anyio's shielded worker thread,
-            # so it cannot land mid-promote here.
-            route = state.get("route")
-            if not isinstance(route, RuntimeRoute):
-                route = _compat_route(state)
-            if route.enterprise or not route.uses_generation:
-                await _to_thread(lambda: discard_staging(root))
+            await _discard_failed_ingest_staging(state, root)
             raise
-        payload = json.loads(result.model_dump_json())
-        payload.update({"job_id": job_id, "state": "completed", "category": category})
-        ledger = state.get("desktop_jobs")
-        if not isinstance(ledger, JobLedger):
-            ledger = JobLedger()
-            state["desktop_jobs"] = ledger
-        ledger.put(job_id, store.tenant, payload)
-        response = json.dumps(payload, indent=2)
+        response = _record_ingest_job(state, store.tenant, job_id, category, result)
         await _record_mutation_result(
             state,
             store.tenant,
@@ -532,6 +581,11 @@ def _register_ingest_tools(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
             idempotency_fingerprint=fingerprint,
         )
         return response
+
+
+def _register_recall_job_status(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
+    _require = deps.require
+    _state = deps.state
 
     @mcp.tool(
         name="recall_job_status",
