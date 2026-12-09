@@ -13,7 +13,7 @@ records what it executes.
 
 from __future__ import annotations
 
-from contextlib import contextmanager, nullcontext
+from contextlib import AbstractContextManager, contextmanager, nullcontext
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -56,7 +56,10 @@ def test_a_graph_with_caller_edge_candidates_is_refused() -> None:
 
 
 def test_calibration_status_and_binding_defaults() -> None:
-    """Node tests/test_calibration_trust_split.py::test_calibration_status_and_binding_defaults."""
+    """Node tests/test_calibration_trust_split.py::test_calibration_status_and_binding_defaults.
+
+    Cites red_proofs.toml#trust-gate-legacy-unbound-reads-missing.
+    """
     missing = evaluate(
         _result([_hit("a", "a.md", 0.9), _hit("b", "b.md", 0.45)]), {}, None, NOW,
         record_metrics=False,
@@ -96,7 +99,10 @@ def test_calibration_status_and_binding_defaults() -> None:
 
 
 def test_a_malformed_authority_is_invalid_metadata() -> None:
-    """Node tests/test_calibration_trust_split.py::test_a_malformed_authority_is_invalid_metadata."""
+    """Node tests/test_calibration_trust_split.py::test_a_malformed_authority_is_invalid_metadata.
+
+    Cites red_proofs.toml#trust-gate-malformed-authority-is-served.
+    """
     hit = _hit("a", "a.md", 0.9, recall_graph={"authority": "bogus"})
     res = evaluate(_result([hit]), {}, CAL, NOW, record_metrics=False)
     assert res.hits[0].verdict == "invalid_metadata"
@@ -106,7 +112,10 @@ def test_a_malformed_authority_is_invalid_metadata() -> None:
 
 
 def test_dependency_enforcement_by_path_and_by_node() -> None:
-    """Node tests/test_calibration_trust_split.py::test_dependency_enforcement_by_path_and_by_node."""
+    """Node tests/test_calibration_trust_split.py::test_dependency_enforcement_by_path_and_by_node.
+
+    Cites red_proofs.toml#trust-gate-dependency-enforced-in-warn-mode.
+    """
     reason = SimpleNamespace(cause="prerequisite_expired", path=("a.md", "p.md"))
     by_path = SimpleNamespace(reason_for=lambda node: reason if node == "a.md" else None)
     pool = _result([_hit("a", "a.md", 0.9), _hit("b", "b.md", 0.4), _hit("c", "c.md", 0.9)])
@@ -157,7 +166,10 @@ def test_dependency_enforcement_by_path_and_by_node() -> None:
 
 
 def test_successor_promotion_follows_the_stale_hits_score() -> None:
-    """Node tests/test_calibration_trust_split.py::test_successor_promotion_follows_the_stale_hits_score."""
+    """Node tests/test_calibration_trust_split.py::test_successor_promotion_follows_the_stale_hits_score.
+
+    Cites red_proofs.toml#trust-gate-successor-promoted-below-threshold.
+    """
     confident = evaluate(
         _result([_hit("a", "A.md", 0.9), _hit("b", "B.md", 0.3)]),
         {"A.md": "B.md"},
@@ -248,7 +260,10 @@ def test_drift_refuses_a_screen_outside_the_unit_interval() -> None:
 
 
 def test_an_identical_corpus_at_a_zero_screen_is_stable_unprobed(monkeypatch) -> None:
-    """Node tests/test_calibration_trust_split.py::test_an_identical_corpus_at_a_zero_screen_is_stable_unprobed."""
+    """Node tests/test_calibration_trust_split.py::test_an_identical_corpus_at_a_zero_screen_is_stable_unprobed.
+
+    Cites red_proofs.toml#drift-identical-corpus-falls-through-a-zero-screen.
+    """
     calls = _drift_repository(monkeypatch, 0.0, _measured(within=False, certified=True))
     report = evaluate_drift(_REPO, generation_id="gen_new", embedder=object(), screen_delta=0.0)
     assert report.verdict is DriftVerdict.STABLE
@@ -329,7 +344,10 @@ def test_a_probe_over_the_bound_is_required(monkeypatch) -> None:
 
 
 def test_lost_separability_is_required(monkeypatch) -> None:
-    """Node tests/test_calibration_trust_split.py::test_lost_separability_is_required."""
+    """Node tests/test_calibration_trust_split.py::test_lost_separability_is_required.
+
+    Cites red_proofs.toml#drift-lost-separability-reads-stable.
+    """
     _drift_repository(monkeypatch, 0.5, _measured(within=True, certified=False))
     report = evaluate_drift(_REPO, generation_id="gen_new", embedder=SimpleNamespace(embed=None))
     assert report.verdict is DriftVerdict.RECALIBRATE_REQUIRED
@@ -361,7 +379,7 @@ class _Recording:
             raise psycopg.errors.UniqueViolation("duplicate key")
         return _Recorded()
 
-    def transaction(self):  # noqa: ANN201
+    def transaction(self) -> AbstractContextManager[None]:
         return nullcontext()
 
 
@@ -419,7 +437,10 @@ def test_another_embedder_identity_is_refused_before_any_embedder_is_built(
 def test_an_import_builds_its_embedder_lazily_and_stores_three_rows(
     monkeypatch, tmp_path: Path
 ) -> None:
-    """Node tests/test_calibration_trust_split.py::test_an_import_builds_its_embedder_lazily_and_stores_three_rows."""
+    """Node tests/test_calibration_trust_split.py::test_an_import_builds_its_embedder_lazily_and_stores_three_rows.
+
+    Cites red_proofs.toml#calibration-import-stores-the-bundle-lifecycle.
+    """
     conn = _Recording()
     repository = _recording_repository(monkeypatch, conn)
     artifact = _fitted(ANSWERABLE, UNANSWERABLE)
