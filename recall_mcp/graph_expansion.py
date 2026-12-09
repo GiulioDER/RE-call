@@ -752,6 +752,423 @@ def _materialize_candidates(
         return retained
     return replace(retained, metadata_only=True)
 
+@dataclass
+class _ExpansionRun:
+    """One expansion's precision policy, counters and telemetry, shared by its steps."""
+
+    started: float
+    stats: ExpansionStats
+    performance: Any
+    metrics: Any
+    policy_fingerprint: str
+    relation_control: str
+    relation_control_seed: int
+    hub_threshold: int
+    use_directional: bool
+    use_corroboration: bool
+    use_hub_suppression: bool
+    use_calibrated_rerank: bool
+    use_selective_gate: bool
+    #: Chunks reached only through an LLM-compiled mention (`recall.compiled_graph.mentions`);
+    #: set once admission has run, and labelled on every hit `finish` returns.
+    llm_labels: frozenset[str] = frozenset()
+
+    def finish(
+        self,
+        *,
+        result: TrustedResult,
+        readiness: str,
+        entities: int = 0,
+        relations: int = 0,
+        candidates: int = 0,
+        gate_reason: str | None = None,
+        scored_candidates: Sequence[ScoredChunk] = (),
+    ) -> SemanticGraphExpansionResult:
+        if self.llm_labels:
+            result = replace(result, hits=label_hits(result.hits, self.llm_labels))
+            scored_candidates = label_hits(scored_candidates, self.llm_labels)
+        return _finish_expansion(
+            started=self.started,
+            stats=self.stats,
+            performance=self.performance,
+            metrics=self.metrics,
+            policy_fingerprint=self.policy_fingerprint,
+            result=result,
+            readiness=readiness,
+            entities=entities,
+            relations=relations,
+            candidates=candidates,
+            gate_reason=gate_reason,
+            scored_candidates=scored_candidates,
+        )
+
+    def refuse(
+        self,
+        result: TrustedResult,
+        reason: str,
+        *,
+        readiness: str = "GRAPH_NOT_READY",
+        gate_reason: str | None = None,
+    ) -> SemanticGraphExpansionResult:
+        """Refuse the whole expansion, returning the retrieval it was given unchanged."""
+        self.stats.refuse(reason)
+        return self.finish(result=result, readiness=readiness, gate_reason=gate_reason or reason)
+
+
+@dataclass(frozen=True)
+class _SeededGraph:
+    """The graph a query expands over, and the entities its trusted seeds and query activate."""
+
+    semantic: Any
+    indexes: Any
+    authored_indexes: Any
+    as_of: datetime
+    seed_entities: set[str]
+    resolved_query_entities: set[str]
+
+
+def _span(performance: Any, name: str) -> AbstractContextManager[Any]:
+    return performance.span(name) if performance is not None else nullcontext()
+
+
+def _start_expansion(
+    store: PgVectorStore,
+    request: ReasoningRequest,
+    dependencies: GraphExpansionDependencies,
+    security_policy: SourceSecurityPolicy | None,
+    access_context: AccessContext | None,
+) -> _ExpansionRun:
+    """Read the precision policy, fingerprint it with the security policy, and validate access."""
+    started = time.perf_counter()
+    variant, relation_control, relation_control_seed, hub_threshold, cosine_margin = (
+        dependencies.graph_precision_settings()
+    )
+    (
+        use_directional,
+        use_corroboration,
+        use_hub_suppression,
+        use_calibrated_rerank,
+        use_selective_gate,
+    ) = dependencies.graph_precision_feature_flags(variant)
+    policy_fingerprint = dependencies.combined_graph_policy_fingerprint(
+        security_policy=security_policy,
+        graph_policy_fingerprint=dependencies.graph_precision_policy_fingerprint(
+            (variant, relation_control, relation_control_seed, hub_threshold, cosine_margin)
+        ),
+    )
+    assert policy_fingerprint is not None
+    dependencies.validate_security_context(store, security_policy, access_context)
+    relation_kinds = dependencies.relation_kinds
+    return _ExpansionRun(
+        started=started,
+        stats=ExpansionStats(
+            relation_seed_activations={relation: 0 for relation in relation_kinds},
+            relation_candidates_accepted={relation: 0 for relation in relation_kinds},
+            relation_new_trusted_evidence={relation: 0 for relation in relation_kinds},
+        ),
+        performance=request._context.performance,
+        metrics=dependencies.metrics,
+        policy_fingerprint=policy_fingerprint,
+        relation_control=relation_control,
+        relation_control_seed=relation_control_seed,
+        hub_threshold=hub_threshold,
+        use_directional=use_directional,
+        use_corroboration=use_corroboration,
+        use_hub_suppression=use_hub_suppression,
+        use_calibrated_rerank=use_calibrated_rerank,
+        use_selective_gate=use_selective_gate,
+    )
+
+
+def _read_graph_readiness(store: PgVectorStore, performance: Any) -> Any:
+    readiness_reader = getattr(store, "graph_readiness", None)
+    with _span(performance, "graph_readiness_check_ms"):
+        return readiness_reader() if callable(readiness_reader) else None
+
+
+def _selective_gate_holds(
+    run: _ExpansionRun,
+    retrieval: TrustedResult,
+    trusted_seed_ids: set[str],
+    defer_trust_evaluation: bool,
+) -> bool:
+    """Whether direct retrieval is confident enough that the graph adds nothing worth its cost."""
+    return (
+        not defer_trust_evaluation
+        and run.use_selective_gate
+        and len(trusted_seed_ids) >= 2
+        and not retrieval.gap_warning
+    )
+
+
+def _load_semantic_graph(
+    store: PgVectorStore,
+    request: ReasoningRequest,
+    readiness: Any,
+    run: _ExpansionRun,
+    dependencies: GraphExpansionDependencies,
+) -> Any:
+    # The persisted semantic graph is already the query side's graph metadata. Projecting the
+    # store here would stream every chunk, including its text, before this path knows which
+    # bounded candidates it needs.
+    with _span(run.performance, "projection_load_ms"):
+        if request.generation.generation_id:
+            return dependencies.cached_semantic_graph(
+                store,
+                request.generation.generation_id,
+                readiness,
+                run.policy_fingerprint,
+            )
+        return dependencies.store_graph(
+            store,
+            include_text=False,
+            policy_fingerprint=run.policy_fingerprint,
+        ).semantic_graph
+
+
+def _lineage_refusal(
+    semantic: Any, request: ReasoningRequest, retrieval: TrustedResult
+) -> str | None:
+    """The reason a loaded graph may not serve this request, or None when it may."""
+    if semantic is None:
+        return "graph_not_ready"
+    if semantic.tenant_id != request.tenant_id:
+        return "tenant_mismatch"
+    if (
+        retrieval.generation_id
+        and semantic.generation_id
+        and retrieval.generation_id != semantic.generation_id
+    ):
+        return "generation_mismatch"
+    if (
+        request.generation.pipeline_fingerprint
+        and semantic.pipeline_fingerprint != request.generation.pipeline_fingerprint
+    ):
+        return "pipeline_mismatch"
+    if (
+        request.generation.corpus_fingerprint
+        and semantic.corpus_fingerprint != request.generation.corpus_fingerprint
+    ):
+        return "corpus_mismatch"
+    return None
+
+
+def _seed_graph(
+    store: PgVectorStore,
+    semantic: Any,
+    request: ReasoningRequest,
+    embedder: Embedder,
+    trusted_seed_ids: set[str],
+    scoped: bool,
+    run: _ExpansionRun,
+    dependencies: GraphExpansionDependencies,
+) -> _SeededGraph:
+    """Apply the relation control and LLM mentions, then resolve the seed entities."""
+    run.stats.semantic_diagnostic_count = len(semantic.diagnostics)
+    semantic = dependencies.controlled_semantic_graph(
+        semantic, run.relation_control, run.relation_control_seed
+    )
+    from recall_mcp.settings import runtime_environment
+
+    authored = semantic
+    authored_indexes = dependencies.semantic_graph_indexes(authored)
+    # Seeds, hub counts and the candidate budget's order come from the authored graph alone; the
+    # LLM-compiled mentions only add the chunks a neighbor reaches (see `_admit_relations`).
+    semantic, _ = admit_llm_mentions(store, semantic, embedder, runtime_environment(), scoped=scoped)
+    indexes = dependencies.semantic_graph_indexes(semantic)
+    as_of = request.as_of or datetime.now(UTC)
+    query_resolution = dependencies.resolve_query_entities(
+        authored,
+        request.query,
+        reference_time=as_of,
+    )
+    resolved_query_entities = set(query_resolution.entity_ids)
+    performance = run.performance
+    if performance is not None:
+        performance.add("query_entities_resolved", len(resolved_query_entities))
+        performance.add("query_dates_resolved", len(query_resolution.dates))
+        performance.add("query_clauses", len(query_resolution.clauses))
+    seed_entities = {
+        entity_id
+        for chunk_id in trusted_seed_ids
+        for entity_id in authored_indexes.mentions_by_chunk.get(chunk_id, ())
+        if entity_id not in indexes.ambiguous_entities
+    }
+    # Query resolution can activate a graph endpoint that is represented by a unique file or an
+    # alias on another chunk. It does not create evidence: relation evidence must still intersect
+    # a trusted seed below, and every admitted neighbor still passes ordinary trust evaluation.
+    seed_entities.update(resolved_query_entities)
+    return _SeededGraph(
+        semantic=semantic,
+        indexes=indexes,
+        authored_indexes=authored_indexes,
+        as_of=as_of,
+        seed_entities=seed_entities,
+        resolved_query_entities=resolved_query_entities,
+    )
+
+
+def _admit_seeded_relations(
+    store: PgVectorStore,
+    request: ReasoningRequest,
+    seeded: _SeededGraph,
+    trusted_seed_ids: set[str],
+    run: _ExpansionRun,
+    dependencies: GraphExpansionDependencies,
+) -> RelationAdmission:
+    return _admit_relations(
+        store=store,
+        semantic=seeded.semantic,
+        indexes=seeded.indexes,
+        authored_indexes=seeded.authored_indexes,
+        seed_entities=seeded.seed_entities,
+        resolved_query_entities=seeded.resolved_query_entities,
+        trusted_seed_ids=trusted_seed_ids,
+        as_of=seeded.as_of,
+        entity_budget=request.budget.max_graph_entities,
+        use_directional=run.use_directional,
+        graph_directional_relations=dependencies.graph_directional_relations,
+        graph_diagnostic_only_relations=dependencies.graph_diagnostic_only_relations,
+        use_hub_suppression=run.use_hub_suppression,
+        hub_threshold=run.hub_threshold,
+        stats=run.stats,
+    )
+
+
+def _materialize_admitted(
+    store: PgVectorStore,
+    request: ReasoningRequest,
+    seeded: _SeededGraph,
+    admission: RelationAdmission,
+    trusted_seed_ids: set[str],
+    defer_trust_evaluation: bool,
+    security_policy: SourceSecurityPolicy | None,
+    access_context: AccessContext | None,
+    excluded_chunk_ids: frozenset[str],
+    source: str | None,
+    run: _ExpansionRun,
+    dependencies: GraphExpansionDependencies,
+) -> CandidateMaterialization:
+    """Load the admitted candidates within the node budget the trusted seeds leave."""
+    return _materialize_candidates(
+        store=store,
+        request=request,
+        candidate_relations_by_chunk=admission.candidate_relations_by_chunk,
+        indexes=seeded.authored_indexes,
+        seed_entities=seeded.seed_entities,
+        trusted_seed_ids=trusted_seed_ids,
+        as_of=seeded.as_of,
+        supersession=dict(admission.supersession),
+        edge_candidates=admission.edge_candidates,
+        candidate_budget=max(0, request.budget.max_graph_nodes - len(trusted_seed_ids)),
+        defer_trust_evaluation=defer_trust_evaluation,
+        max_graph_rescoring_candidates=dependencies.max_graph_rescoring_candidates,
+        performance=run.performance,
+        security_policy=security_policy,
+        access_context=access_context,
+        stats=run.stats,
+        generation_scope=dependencies.generation_scope,
+        supersedes_key=dependencies.supersedes_key,
+        resolve_successor=dependencies.resolve_successor,
+        excluded_chunk_ids=excluded_chunk_ids,
+        graph=admission.graph,
+        source=source,
+        llm_only_chunk_ids=admission.llm_only_chunk_ids,
+    )
+
+
+def _score_materialized(
+    store: PgVectorStore,
+    request: ReasoningRequest,
+    embedder: Embedder,
+    active_calibration: Calibration | None,
+    materialized: CandidateMaterialization,
+    excluded_chunk_ids: frozenset[str],
+    run: _ExpansionRun,
+    dependencies: GraphExpansionDependencies,
+) -> ScoredGraphCandidates:
+    """Score the loaded candidates; a metadata only load then fetches text for the ranked few."""
+    scored_candidates = _score_candidates(
+        store=store,
+        request=request,
+        embedder=embedder,
+        scorable_ids=materialized.scorable_ids,
+        candidates_by_chunk=dict(materialized.candidates_by_chunk),
+        chunks_by_id=dict(materialized.chunks_by_id),
+        active_calibration=active_calibration,
+        use_calibrated_rerank=run.use_calibrated_rerank,
+        use_corroboration=run.use_corroboration,
+        performance=run.performance,
+        generation_scope=dependencies.generation_scope,
+        embed_query=dependencies.embed_query,
+        graph_candidate_rerank_score=graph_candidate_rerank_score,
+        stats=run.stats,
+    )
+    if not materialized.metadata_only:
+        return scored_candidates
+    scored_ids = tuple(
+        hit.chunk.id
+        for hit in scored_candidates.scored
+        if hit.chunk.id not in excluded_chunk_ids
+    )[:GRAPH_FIRST_CONTEXT_K]
+    text_chunks = _fetch_candidate_chunks(
+        store=store,
+        request=request,
+        candidate_ids=scored_ids,
+        performance=run.performance,
+        security_policy=None,
+        access_context=None,
+        stats=run.stats,
+        generation_scope=dependencies.generation_scope,
+    )
+    return ScoredGraphCandidates(
+        candidate_scores=scored_candidates.candidate_scores,
+        scored=tuple(
+            replace(hit, chunk=text_chunks[hit.chunk.id])
+            for hit in scored_candidates.scored
+            if hit.chunk.id in text_chunks
+            and hit.chunk.id not in excluded_chunk_ids
+        ),
+    )
+
+
+def _trust_expansion(
+    store: PgVectorStore,
+    request: ReasoningRequest,
+    retrieval: TrustedResult,
+    seeded: _SeededGraph,
+    admission: RelationAdmission,
+    materialized: CandidateMaterialization,
+    scored_candidates: ScoredGraphCandidates,
+    active_calibration: Calibration | None,
+    run: _ExpansionRun,
+    dependencies: GraphExpansionDependencies,
+) -> TrustedResult:
+    """Evaluate the scored neighbours under the retrieval's generation and merge them in."""
+    semantic = seeded.semantic
+    generation_binding: dict[str, str] = {
+        "tenant_id": retrieval.tenant_id or store.tenant,
+        "generation_id": retrieval.generation_id or semantic.generation_id or "",
+        "pipeline_fingerprint": retrieval.pipeline_fingerprint or semantic.pipeline_fingerprint or "",
+        "corpus_fingerprint": retrieval.corpus_fingerprint or semantic.corpus_fingerprint or "",
+    }
+    return _assemble_trusted_expansion(
+        retrieval=retrieval,
+        request=request,
+        scored_candidates=scored_candidates,
+        candidates_by_chunk=dict(materialized.candidates_by_chunk),
+        supersession=admission.graph,
+        active_calibration=active_calibration,
+        as_of=seeded.as_of,
+        unresolved=admission.unresolved,
+        generation_binding=generation_binding,
+        performance=run.performance,
+        evaluate=dependencies.evaluate,
+        merge_graph_hits=merge_graph_hits,
+        graph_tail_replacement_margin=dependencies.graph_tail_replacement_margin,
+        stats=run.stats,
+    )
+
 
 def expand_semantic_graph(
     store: PgVectorStore,
@@ -772,401 +1189,69 @@ def expand_semantic_graph(
     first path uses ``defer_trust_evaluation`` to return scored graph candidates to the retrieval
     boundary, where the direct prefix and final context are assembled before one trust pass.
     """
-    _cached_semantic_graph = dependencies.cached_semantic_graph
-    _combined_graph_policy_fingerprint = dependencies.combined_graph_policy_fingerprint
-    _generation_scope = dependencies.generation_scope
-    _graph_precision_feature_flags = dependencies.graph_precision_feature_flags
-    _graph_precision_policy_fingerprint = dependencies.graph_precision_policy_fingerprint
-    _graph_precision_settings = dependencies.graph_precision_settings
-    _graph_tail_replacement_margin = dependencies.graph_tail_replacement_margin
-    _resolve_graph_calibration = dependencies.resolve_graph_calibration
-    _semantic_graph_indexes = dependencies.semantic_graph_indexes
-    _controlled_semantic_graph = dependencies.controlled_semantic_graph
-    _store_graph = dependencies.store_graph
-    _validate_security_context = dependencies.validate_security_context
-    embed_query = dependencies.embed_query
-    evaluate = dependencies.evaluate
-    resolve_query_entities = dependencies.resolve_query_entities
-    resolve_successor = dependencies.resolve_successor
-    supersedes_key = dependencies.supersedes_key
-    METRICS = dependencies.metrics
-    GRAPH_DIRECTIONAL_RELATIONS = dependencies.graph_directional_relations
-    GRAPH_DIAGNOSTIC_ONLY_RELATIONS = dependencies.graph_diagnostic_only_relations
-    MAX_GRAPH_RESCORING_CANDIDATES = dependencies.max_graph_rescoring_candidates
-    RELATION_KINDS = dependencies.relation_kinds
-    started = time.perf_counter()
-    variant, relation_control, relation_control_seed, hub_threshold, _cosine_margin = (
-        _graph_precision_settings()
-    )
-    (
-        use_directional,
-        use_corroboration,
-        use_hub_suppression,
-        use_calibrated_rerank,
-        use_selective_gate,
-    ) = _graph_precision_feature_flags(variant)
-    policy_fingerprint = _combined_graph_policy_fingerprint(
-        security_policy=security_policy,
-        graph_policy_fingerprint=_graph_precision_policy_fingerprint(
-            (variant, relation_control, relation_control_seed, hub_threshold, _cosine_margin)
-        ),
-    )
-    assert policy_fingerprint is not None
-    _validate_security_context(store, security_policy, access_context)
-    stats = ExpansionStats(
-        relation_seed_activations={relation: 0 for relation in RELATION_KINDS},
-        relation_candidates_accepted={relation: 0 for relation in RELATION_KINDS},
-        relation_new_trusted_evidence={relation: 0 for relation in RELATION_KINDS},
-    )
-    performance = request._context.performance
-
-    def reject(reason: str, count: int = 1) -> None:
-        stats.reject(reason, count)
-
-    def refuse(reason: str) -> None:
-        stats.refuse(reason)
-
-    #: Chunks reached only through an LLM-compiled mention (`recall.compiled_graph.mentions`);
-    #: set once admission has run, and labelled on every hit `finish` returns.
-    llm_labels: frozenset[str] = frozenset()
-
-    def finish(
-        *,
-        result: TrustedResult,
-        readiness: str,
-        entities: int = 0,
-        relations: int = 0,
-        candidates: int = 0,
-        gate_reason: str | None = None,
-        scored_candidates: Sequence[ScoredChunk] = (),
-    ) -> SemanticGraphExpansionResult:
-        if llm_labels:
-            result = replace(result, hits=label_hits(result.hits, llm_labels))
-            scored_candidates = label_hits(scored_candidates, llm_labels)
-        return _finish_expansion(
-            started=started,
-            stats=stats,
-            performance=performance,
-            metrics=METRICS,
-            policy_fingerprint=policy_fingerprint,
-            result=result,
-            readiness=readiness,
-            entities=entities,
-            relations=relations,
-            candidates=candidates,
-            gate_reason=gate_reason,
-            scored_candidates=scored_candidates,
-        )
-
-    readiness_reader = getattr(store, "graph_readiness", None)
-    if performance is None:
-        readiness = readiness_reader() if callable(readiness_reader) else None
-    else:
-        with performance.span("graph_readiness_check_ms"):
-            readiness = readiness_reader() if callable(readiness_reader) else None
+    run = _start_expansion(store, request, dependencies, security_policy, access_context)
+    readiness = _read_graph_readiness(store, run.performance)
     if readiness is not None and not readiness.ready:
-        refuse("graph_not_ready")
-        return finish(
-            result=retrieval,
-            readiness="GRAPH_NOT_READY",
-            gate_reason="graph_not_ready",
-        )
-
+        return run.refuse(retrieval, "graph_not_ready")
     trusted_seed_ids = {hit.chunk.id for hit in retrieval.hits if is_trusted(hit)}
     if not trusted_seed_ids:
-        refuse("no_trusted_seed")
-        return finish(
-            result=retrieval,
-            readiness="ready",
-            gate_reason="no_trusted_seed",
-        )
-    if (
-        not defer_trust_evaluation
-        and use_selective_gate
-        and len(trusted_seed_ids) >= 2
-        and not retrieval.gap_warning
-    ):
-        refuse("selective_gate")
-        return finish(
-            result=retrieval,
-            readiness="ready",
-            gate_reason="graph_gate_not_met",
+        return run.refuse(retrieval, "no_trusted_seed", readiness="ready")
+    if _selective_gate_holds(run, retrieval, trusted_seed_ids, defer_trust_evaluation):
+        return run.refuse(
+            retrieval, "selective_gate", readiness="ready", gate_reason="graph_gate_not_met"
         )
 
-    # The persisted semantic graph is already the query side's graph metadata. Projecting the
-    # store here would stream every chunk, including its text, before this path knows which
-    # bounded candidates it needs.
-    if request.generation.generation_id:
-        if performance is None:
-            semantic = _cached_semantic_graph(
-                store,
-                request.generation.generation_id,
-                readiness,
-                policy_fingerprint,
-            )
-        else:
-            with performance.span("projection_load_ms"):
-                semantic = _cached_semantic_graph(
-                    store,
-                    request.generation.generation_id,
-                    readiness,
-                    policy_fingerprint,
-                )
-    else:
-        if performance is None:
-            semantic = _store_graph(
-                store,
-                include_text=False,
-                policy_fingerprint=policy_fingerprint,
-            ).semantic_graph
-        else:
-            with performance.span("projection_load_ms"):
-                semantic = _store_graph(
-                    store,
-                    include_text=False,
-                    policy_fingerprint=policy_fingerprint,
-                ).semantic_graph
-    if semantic is None:
-        refuse("graph_not_ready")
-        return finish(
-            result=retrieval,
-            readiness="GRAPH_NOT_READY",
-            gate_reason="graph_not_ready",
-        )
-    if semantic.tenant_id != request.tenant_id:
-        refuse("tenant_mismatch")
-        return finish(
-            result=retrieval,
-            readiness="GRAPH_NOT_READY",
-            gate_reason="tenant_mismatch",
-        )
-    if (
-        retrieval.generation_id
-        and semantic.generation_id
-        and retrieval.generation_id != semantic.generation_id
-    ):
-        refuse("generation_mismatch")
-        return finish(
-            result=retrieval,
-            readiness="GRAPH_NOT_READY",
-            gate_reason="generation_mismatch",
-        )
-    if (
-        request.generation.pipeline_fingerprint
-        and semantic.pipeline_fingerprint != request.generation.pipeline_fingerprint
-    ):
-        refuse("pipeline_mismatch")
-        return finish(
-            result=retrieval,
-            readiness="GRAPH_NOT_READY",
-            gate_reason="pipeline_mismatch",
-        )
-    if (
-        request.generation.corpus_fingerprint
-        and semantic.corpus_fingerprint != request.generation.corpus_fingerprint
-    ):
-        refuse("corpus_mismatch")
-        return finish(
-            result=retrieval,
-            readiness="GRAPH_NOT_READY",
-            gate_reason="corpus_mismatch",
-        )
+    semantic = _load_semantic_graph(store, request, readiness, run, dependencies)
+    lineage_refusal = _lineage_refusal(semantic, request, retrieval)
+    if lineage_refusal is not None:
+        return run.refuse(retrieval, lineage_refusal)
     if security_policy is not None:
         assert access_context is not None
         semantic = dependencies.scoped_semantic_graph(store, semantic, security_policy, access_context)
         if semantic is None:
-            refuse("scoped_graph_unavailable")
-            return finish(result=retrieval, readiness="GRAPH_NOT_READY", gate_reason="scoped_graph_unavailable")
-    stats.semantic_diagnostic_count = len(semantic.diagnostics)
-    semantic = _controlled_semantic_graph(semantic, relation_control, relation_control_seed)
-    from recall_mcp.settings import runtime_environment
+            return run.refuse(retrieval, "scoped_graph_unavailable")
 
-    authored = semantic
-    authored_indexes = _semantic_graph_indexes(authored)
-    # Seeds, hub counts and the candidate budget's order come from the authored graph alone; the
-    # LLM-compiled mentions only add the chunks a neighbor reaches (see `_admit_relations`).
-    semantic, _ = admit_llm_mentions(
-        store, semantic, embedder, runtime_environment(), scoped=security_policy is not None
+    seeded = _seed_graph(
+        store, semantic, request, embedder, trusted_seed_ids, security_policy is not None, run,
+        dependencies,
     )
-    indexes = _semantic_graph_indexes(semantic)
-    mentions_by_chunk = authored_indexes.mentions_by_chunk
-    ambiguous_entities = indexes.ambiguous_entities
-    as_of = request.as_of or datetime.now(UTC)
-    query_resolution = resolve_query_entities(
-        authored,
-        request.query,
-        reference_time=as_of,
-    )
-    resolved_query_entities = set(query_resolution.entity_ids)
-    if performance is not None:
-        performance.add("query_entities_resolved", len(resolved_query_entities))
-        performance.add("query_dates_resolved", len(query_resolution.dates))
-        performance.add("query_clauses", len(query_resolution.clauses))
-    seed_entities = {
-        entity_id
-        for chunk_id in trusted_seed_ids
-        for entity_id in mentions_by_chunk.get(chunk_id, ())
-        if entity_id not in ambiguous_entities
-    }
-    # Query resolution can activate a graph endpoint that is represented by a unique file or an
-    # alias on another chunk. It does not create evidence: relation evidence must still intersect
-    # a trusted seed below, and every admitted neighbor still passes ordinary trust evaluation.
-    seed_entities.update(resolved_query_entities)
-
-    candidate_budget = max(0, request.budget.max_graph_nodes - len(trusted_seed_ids))
-    entity_budget = request.budget.max_graph_entities
-    candidates_by_chunk: dict[str, GraphCandidate] = {}
-    admission = _admit_relations(
-        store=store,
-        semantic=semantic,
-        indexes=indexes,
-        authored_indexes=authored_indexes,
-        seed_entities=seed_entities,
-        resolved_query_entities=resolved_query_entities,
-        trusted_seed_ids=trusted_seed_ids,
-        as_of=as_of,
-        entity_budget=entity_budget,
-        use_directional=use_directional,
-        graph_directional_relations=GRAPH_DIRECTIONAL_RELATIONS,
-        graph_diagnostic_only_relations=GRAPH_DIAGNOSTIC_ONLY_RELATIONS,
-        use_hub_suppression=use_hub_suppression,
-        hub_threshold=hub_threshold,
-        stats=stats,
-    )
-    candidate_relations_by_chunk = admission.candidate_relations_by_chunk
+    admission = _admit_seeded_relations(store, request, seeded, trusted_seed_ids, run, dependencies)
     # A chunk retrieval already returned was not reached through the graph, whatever its relations.
-    llm_labels = admission.llm_only_chunk_ids - {hit.chunk.id for hit in retrieval.hits}
-    relation_count = admission.relation_count
-    supersession = dict(admission.supersession)
-    unresolved = admission.unresolved
-    edge_candidates = admission.edge_candidates
-    supersession_graph = admission.graph
+    run.llm_labels = admission.llm_only_chunk_ids - {hit.chunk.id for hit in retrieval.hits}
+    materialized = _materialize_admitted(
+        store, request, seeded, admission, trusted_seed_ids, defer_trust_evaluation,
+        security_policy, access_context, excluded_chunk_ids, source, run, dependencies,
+    )
+    entities = len(seeded.seed_entities)
+    relations = admission.relation_count
+    if not materialized.candidates_by_chunk:
+        run.stats.reject("no_eligible_relation")
+        return run.finish(
+            result=retrieval, readiness="ready", entities=entities, relations=relations,
+            candidates=0, gate_reason="graph_gate_not_met",
+        )
+    candidates = materialized.candidate_count
+    if not materialized.scorable_ids:
+        return run.finish(
+            result=retrieval, readiness="ready", entities=entities, relations=relations,
+            candidates=candidates, gate_reason="missing_chunk",
+        )
 
-    materialized = _materialize_candidates(
-        store=store,
-        request=request,
-        candidate_relations_by_chunk=candidate_relations_by_chunk,
-        indexes=authored_indexes,
-        seed_entities=seed_entities,
-        trusted_seed_ids=trusted_seed_ids,
-        as_of=as_of,
-        supersession=supersession,
-        edge_candidates=edge_candidates,
-        candidate_budget=candidate_budget,
-        defer_trust_evaluation=defer_trust_evaluation,
-        max_graph_rescoring_candidates=MAX_GRAPH_RESCORING_CANDIDATES,
-        performance=performance,
-        security_policy=security_policy,
-        access_context=access_context,
-        stats=stats,
-        generation_scope=_generation_scope,
-        supersedes_key=supersedes_key,
-        resolve_successor=resolve_successor,
-        excluded_chunk_ids=excluded_chunk_ids,
-        graph=supersession_graph,
-        source=source,
-        llm_only_chunk_ids=admission.llm_only_chunk_ids,
+    active_calibration = dependencies.resolve_graph_calibration(store, request, calibration)
+    scored_candidates = _score_materialized(
+        store, request, embedder, active_calibration, materialized, excluded_chunk_ids, run,
+        dependencies,
     )
-    candidates_by_chunk = dict(materialized.candidates_by_chunk)
-    chunks_by_id = dict(materialized.chunks_by_id)
-    candidate_count = materialized.candidate_count
-    scorable_ids = materialized.scorable_ids
-    if not candidates_by_chunk:
-        reject("no_eligible_relation")
-        return finish(
-            result=retrieval,
-            readiness="ready",
-            entities=len(seed_entities),
-            relations=relation_count,
-            candidates=0,
-            gate_reason="graph_gate_not_met",
-        )
-    if not scorable_ids:
-        return finish(
-            result=retrieval,
-            readiness="ready",
-            entities=len(seed_entities),
-            relations=relation_count,
-            candidates=candidate_count,
-            gate_reason="missing_chunk",
-        )
-    active_calibration = _resolve_graph_calibration(store, request, calibration)
-    scored_candidates = _score_candidates(
-        store=store,
-        request=request,
-        embedder=embedder,
-        scorable_ids=scorable_ids,
-        candidates_by_chunk=candidates_by_chunk,
-        chunks_by_id=chunks_by_id,
-        active_calibration=active_calibration,
-        use_calibrated_rerank=use_calibrated_rerank,
-        use_corroboration=use_corroboration,
-        performance=performance,
-        generation_scope=_generation_scope,
-        embed_query=embed_query,
-        graph_candidate_rerank_score=graph_candidate_rerank_score,
-        stats=stats,
-    )
-    if materialized.metadata_only:
-        scored_ids = tuple(
-            hit.chunk.id
-            for hit in scored_candidates.scored
-            if hit.chunk.id not in excluded_chunk_ids
-        )[:GRAPH_FIRST_CONTEXT_K]
-        text_chunks = _fetch_candidate_chunks(
-            store=store,
-            request=request,
-            candidate_ids=scored_ids,
-            performance=performance,
-            security_policy=None,
-            access_context=None,
-            stats=stats,
-            generation_scope=_generation_scope,
-        )
-        scored_candidates = ScoredGraphCandidates(
-            candidate_scores=scored_candidates.candidate_scores,
-            scored=tuple(
-                replace(hit, chunk=text_chunks[hit.chunk.id])
-                for hit in scored_candidates.scored
-                if hit.chunk.id in text_chunks
-                and hit.chunk.id not in excluded_chunk_ids
-            ),
-        )
     if defer_trust_evaluation:
-        return finish(
-            result=retrieval,
-            readiness="ready",
-            entities=len(seed_entities),
-            relations=relation_count,
-            candidates=candidate_count,
-            scored_candidates=scored_candidates.scored,
+        return run.finish(
+            result=retrieval, readiness="ready", entities=entities, relations=relations,
+            candidates=candidates, scored_candidates=scored_candidates.scored,
         )
-    generation_binding: dict[str, str] = {
-        "tenant_id": retrieval.tenant_id or store.tenant,
-        "generation_id": retrieval.generation_id or semantic.generation_id or "",
-        "pipeline_fingerprint": retrieval.pipeline_fingerprint or semantic.pipeline_fingerprint or "",
-        "corpus_fingerprint": retrieval.corpus_fingerprint or semantic.corpus_fingerprint or "",
-    }
-    expanded = _assemble_trusted_expansion(
-        retrieval=retrieval,
-        request=request,
-        scored_candidates=scored_candidates,
-        candidates_by_chunk=candidates_by_chunk,
-        supersession=supersession_graph,
-        active_calibration=active_calibration,
-        as_of=as_of,
-        unresolved=unresolved,
-        generation_binding=generation_binding,
-        performance=performance,
-        evaluate=evaluate,
-        merge_graph_hits=merge_graph_hits,
-        graph_tail_replacement_margin=_graph_tail_replacement_margin,
-        stats=stats,
+    expanded = _trust_expansion(
+        store, request, retrieval, seeded, admission, materialized, scored_candidates,
+        active_calibration, run, dependencies,
     )
-    return finish(
-        result=expanded,
-        readiness="ready",
-        entities=len(seed_entities),
-        relations=relation_count,
-        candidates=candidate_count,
+    return run.finish(
+        result=expanded, readiness="ready", entities=entities, relations=relations,
+        candidates=candidates,
     )

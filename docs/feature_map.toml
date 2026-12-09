@@ -451,6 +451,7 @@ modules = [
 tests = [
     "tests/test_supersession*.py", "tests/test_lint*.py", "tests/test_check.py", "tests/test_fix.py",
     "tests/test_semantic_lint.py", "tests/test_current_state.py", "tests/test_dependency_invalidation.py",
+    "tests/test_dependency_projection_steps.py",
     "tests/test_derived_block*.py", "tests/test_multi_supersedes.py",
     "tests/test_pr39_30_regressions.py", "tests/test_pr543_dependency_walk.py", "tests/test_refs_cycles.py",
 ]

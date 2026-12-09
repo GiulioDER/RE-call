@@ -21,8 +21,9 @@ import math
 import os
 import time
 from collections.abc import Callable, Mapping
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
+from functools import partial
 from typing import TYPE_CHECKING, Any
 
 from recall import eval_clock
@@ -41,6 +42,7 @@ from recall.trust_verdicts import (  # noqa: F401  # re-exported: public names o
 )
 
 if TYPE_CHECKING:
+    from recall.compiled_graph.search import GraphOutcome
     from recall.decision_ledger import DecisionLedger
 
 from recall.calibration import Calibration
@@ -74,7 +76,7 @@ from recall.store import EdgeCandidates, PgVectorStore
 from recall.supersession import SupersessionGraph, place_graph_key, stored_supersession_graph
 from recall.temporal_scope import is_out_of_scope, out_of_scope_result
 from recall.support import calibration_coverage
-from recall.unknown_terms import apply_unknown_term_gate, check_unknown_terms
+from recall.unknown_terms import UnknownTermCheck, apply_unknown_term_gate, check_unknown_terms
 from recall.trust_rescue import DenseTransform, PostFusionTransform, prepare_atomic_rescue
 from recall.trust_policy import (
     DEPENDENCY_MODES,
@@ -283,8 +285,8 @@ def _degraded(
 ) -> TrustedResult:
     """Mark a development-mode result degraded; with no calibration, void every verdict too.
 
-    The reasons are stated where `_trusted_search` calls this for the served result. The
-    candidate trace is degraded the same way, so both go through here.
+    The reasons are stated where `_judge` calls this for the served result. The candidate trace
+    is degraded the same way, so both go through here.
     """
     trusted = replace(
         trusted,
@@ -303,103 +305,50 @@ def _degraded(
     )
 
 
-def _trusted_search(
-    store: PgVectorStore,
-    embedder: Embedder,
-    query: str,
-    k: int = 5,
-    source: str | None = None,
-    scope: Scope | None = None,
-    calibration: Calibration | None = None,
-    reranker: Reranker | None = None,
-    now: datetime | None = None,
-    known_as_of: datetime | None = None,
-    candidate_k: int = DEFAULT_CANDIDATE_K,
-    retrieval_profile: str = "legacy",
-    index_generation: str = "legacy",
-    policy: TrustPolicy | None = None,
-    document_expansion: DocumentExpansionPolicy | None = None,
-    structural_expansion: StructuralExpansionPolicy | None = None,
-    successor_expansion: SuccessorExpansionPolicy | None = None,
-    dependency_mode: str | None = None,
-    security_policy: SourceSecurityPolicy | None = None,
-    access_context: AccessContext | None = None,
-    env: Mapping[str, str] | None = None,
-    pre_trust_transform: Callable[[RetrievalResult], RetrievalResult] | None = None,
-    candidate_trace_callback: (
-        Callable[[RetrievalCandidateTrace, TrustedResult, Calibration], None] | None
-    ) = None,
-    _generation_snapshot: bool = True,
-) -> TrustedResult:
-    """The implementation of `trusted_search`, minus the decision-ledger wrapper.
+@dataclass(frozen=True)
+class _Gate:
+    """What the trust gate resolved before retrieval: the threshold, its identity, and any fault."""
 
-    The generation-snapshot recursion below re-enters HERE, not the public function, so one call
-    is witnessed once: the wrapper records the final outcome, and an inner retry or snapshot
-    re-entry never writes a record of its own.
-    """
-    if k < 1:
-        raise ValueError("k must be >= 1")
-    if security_policy is not None:
-        if access_context is None:
-            raise ValueError("access_context is required when security_policy is configured")
-        store_tenant = getattr(store, "tenant", None)
-        if isinstance(store_tenant, str) and store_tenant != access_context.tenant:
-            raise PermissionError("access context tenant does not match the serving store")
-        requested_scope = coerce_scope(scope, source)
-        scope = security_policy.constrain_scope(requested_scope, access_context)
-        source = None
-        # The expansion helpers issue narrower source queries by themselves. A successor edge can
-        # name a source outside the caller's authorized prefixes, so policy constrained searches
-        # disable those optional expansions until they can carry the same hard scope explicitly.
-        document_expansion = None
-        structural_expansion = None
-        successor_expansion = None
-    tenant = getattr(store, "tenant", None)
-    if is_out_of_scope(tenant, query, asks_with_image=getattr(embedder, "asks_with_image", False) is True):
-        return out_of_scope_result(query, tenant)
-    snapshot = getattr(store, "snapshot", None)
-    if _generation_snapshot and callable(snapshot):
-        with snapshot():
-            return _trusted_search(
-                store,
-                embedder,
-                query,
-                k=k,
-                source=source,
-                scope=scope,
-                calibration=calibration,
-                now=now,
-                known_as_of=known_as_of,
-                reranker=reranker,
-                candidate_k=candidate_k,
-                retrieval_profile=retrieval_profile,
-                index_generation=index_generation,
-                policy=policy,
-                document_expansion=document_expansion,
-                structural_expansion=structural_expansion,
-                successor_expansion=successor_expansion,
-                dependency_mode=dependency_mode,
-                security_policy=security_policy,
-                access_context=access_context,
-                env=env,
-                pre_trust_transform=pre_trust_transform,
-                candidate_trace_callback=candidate_trace_callback,
-                _generation_snapshot=False,
-            )
-    # single fallback resolution: the retriever's gap threshold and the verdict threshold must
-    # always come from the same calibration (or the same uncalibrated default)
-    #
-    # Generation stores resolve through the tenant-scoped database repository. Legacy JSON is
-    # deliberately never auto-loaded: it has no tenant, generation, pipeline, corpus, or labelled
-    # query-set binding and therefore cannot establish that its threshold applies here.
-    active_policy = policy or TrustPolicy()
-    environment_source = os.environ if env is None else env
-    calibration_id: str | None = None
-    calibration_status = (
-        CalibrationStatus.LEGACY_UNBOUND if calibration is not None else CalibrationStatus.MISSING
-    ).value
-    query_set_digest: str | None = None
-    generation_binding: dict[str, str] | None = None
+    calibration: Calibration | None
+    calibration_id: str | None
+    calibration_status: str
+    query_set_digest: str | None
+    generation_binding: dict[str, str] | None
+    dependency_mode: str
+    dependency_projection: DependencyProjection | None
+    failure_code: TrustFailureCode | None
+
+    @property
+    def binding(self) -> dict[str, str]:
+        return self.generation_binding or {}
+
+
+#: The supersession edges one search judges by: the map or graph, the files it could not resolve,
+#: and the dated edge candidates a `known_as_of` query needs.
+_Edges = tuple[dict[str, str] | SupersessionGraph, frozenset[str], EdgeCandidates | None]
+
+
+def _authorized_scope(
+    store: PgVectorStore,
+    security_policy: SourceSecurityPolicy,
+    access_context: AccessContext | None,
+    scope: Scope | None,
+    source: str | None,
+) -> Scope:
+    """The caller's scope constrained to the sources `security_policy` lets them read."""
+    if access_context is None:
+        raise ValueError("access_context is required when security_policy is configured")
+    store_tenant = getattr(store, "tenant", None)
+    if isinstance(store_tenant, str) and store_tenant != access_context.tenant:
+        raise PermissionError("access context tenant does not match the serving store")
+    requested_scope = coerce_scope(scope, source)
+    return security_policy.constrain_scope(requested_scope, access_context)
+
+
+def _configured_dependency_mode(
+    store: PgVectorStore, dependency_mode: str | None, environment_source: Mapping[str, str]
+) -> str:
+    """The dependency mode: the caller's, else the store's, else the environment's."""
     configured_dependency_mode = dependency_mode
     if configured_dependency_mode is None:
         mode_reader = getattr(store, "dependency_invalidation_mode", None)
@@ -408,8 +357,46 @@ def _trusted_search(
         configured_dependency_mode = dependency_mode_from_env(environment_source)
     elif configured_dependency_mode not in DEPENDENCY_MODES:
         raise ValueError("dependency_mode must be 'off' or 'enforce'")
-    dependency_projection: DependencyProjection | None = None
-    dependency_failure: TrustFailureCode | None = None
+    return configured_dependency_mode
+
+
+def _refusal(
+    store: PgVectorStore,
+    code: TrustFailureCode,
+    calibration_status: str,
+    binding: Mapping[str, str],
+    calibration_id: str | None,
+    query_set_digest: str | None,
+) -> TrustRefusal:
+    """A refusal carrying the generation's identity and the calibration it resolved."""
+    return TrustRefusal(
+        code=code,
+        calibration_status=calibration_status,
+        tenant_id=binding.get("tenant_id") or getattr(store, "tenant", None),
+        generation_id=binding.get("generation_id"),
+        calibration_id=calibration_id,
+        pipeline_fingerprint=binding.get("pipeline_fingerprint"),
+        corpus_fingerprint=binding.get("corpus_fingerprint"),
+        query_set_digest=query_set_digest,
+    )
+
+
+def _read_binding_and_calibration(
+    store: PgVectorStore, embedder: Embedder, calibration: Calibration | None
+) -> tuple[dict[str, str] | None, Calibration | None, str | None, str, str | None]:
+    """The generation binding and the calibration that applies to it, with its identity.
+
+    Returns the binding, the calibration, its id, its status and its query-set digest.
+    """
+    # Generation stores resolve through the tenant-scoped database repository. Legacy JSON is
+    # deliberately never auto-loaded: it has no tenant, generation, pipeline, corpus, or labelled
+    # query-set binding and therefore cannot establish that its threshold applies here.
+    calibration_id: str | None = None
+    calibration_status = (
+        CalibrationStatus.LEGACY_UNBOUND if calibration is not None else CalibrationStatus.MISSING
+    ).value
+    query_set_digest: str | None = None
+    generation_binding: dict[str, str] | None = None
     # A dependency fault must be distinguishable from a calibration verdict. Reading the binding
     # and resolving the artifact both touch the database, so a failure in either is
     # DEPENDENCY_UNAVAILABLE ("the gate could not run") and never CALIBRATION_MISSING ("the gate
@@ -453,74 +440,71 @@ def _trusted_search(
             tenant_id=binding.get("tenant_id") or getattr(store, "tenant", None),
             generation_id=binding.get("generation_id"),
         ) from exc
+    return generation_binding, calibration, calibration_id, calibration_status, query_set_digest
 
-    if configured_dependency_mode == "enforce":
-        try:
-            projection_reader = getattr(store, "dependency_projection", None)
-            if callable(projection_reader):
-                dependency_projection = projection_reader(as_of=now, known_as_of=known_as_of)
-            else:
-                from recall.current_state import project_current_state
 
-                state_projection = project_current_state(store, as_of=now, known_as_of=known_as_of)
-                dependency_projection = state_projection.dependency_projection
-        except Exception as exc:  # BROAD-CATCH: fail-closed
-            # A read that raised is an outage, like the binding read above, and refuses under
-            # every policy; only a projection that is absent means the graph is not built yet.
-            _log.warning("dependency invalidation projection unavailable: %s", type(exc).__name__)
-            binding = generation_binding or {}
-            raise TrustRefusal(
-                code=TrustFailureCode.DEPENDENCY_UNAVAILABLE,
-                calibration_status=calibration_status,
-                tenant_id=binding.get("tenant_id") or getattr(store, "tenant", None),
-                generation_id=binding.get("generation_id"),
-                calibration_id=calibration_id,
-                pipeline_fingerprint=binding.get("pipeline_fingerprint"),
-                corpus_fingerprint=binding.get("corpus_fingerprint"),
-                query_set_digest=query_set_digest,
-            ) from exc
-        if dependency_projection is None:
-            dependency_failure = TrustFailureCode.DEPENDENCY_GRAPH_NOT_READY
-            if active_policy.strict:
-                METRICS.increment("recall_dependency_strict_refusals_total")
+def _read_dependency_projection(
+    store: PgVectorStore,
+    now: datetime | None,
+    known_as_of: datetime | None,
+    strict: bool,
+    refusal: Callable[[TrustFailureCode], TrustRefusal],
+) -> tuple[DependencyProjection | None, TrustFailureCode | None]:
+    """The dependency projection under ``enforce``, and the fault when it is not built yet."""
+    try:
+        projection_reader = getattr(store, "dependency_projection", None)
+        if callable(projection_reader):
+            dependency_projection = projection_reader(as_of=now, known_as_of=known_as_of)
         else:
-            METRICS.increment(
-                "recall_dependency_projection_edges_total", value=len(dependency_projection.edges)
-            )
-            METRICS.increment(
-                "recall_dependency_projection_diagnostics_total",
-                value=len(dependency_projection.diagnostics),
-            )
-            for diagnostic in dependency_projection.diagnostics:
-                if diagnostic.kind == "unresolved_dependency":
-                    METRICS.increment("recall_dependency_unresolved_total")
-                elif diagnostic.kind == "dependency_cycle":
-                    METRICS.increment("recall_dependency_cycles_total")
+            from recall.current_state import project_current_state
 
-    # THE GATE. It sits here, above `retriever.search(...)`, and that position is the whole
-    # guarantee: a refusal raised before any `query_dense` call cannot leak corpus bytes, because
-    # none were ever fetched. Placing it after retrieval and filtering the payload would have
-    # left a sanitiser that someone eventually forgets to call.
-    #
-    # THE MODEL CHECK COMES FIRST, and outranks every calibration verdict, because a cosine
-    # between vectors from two different models is not a small error to be flagged: it is not a
-    # similarity at all. A threshold certified for one model says nothing about the other's
-    # numbers, so reporting `certified` beside them would be the gate asserting precisely what it
-    # cannot know.
-    #
-    # ⛔ Measured 2026-08-20 on the serving host before this existed: a server running `voyage:voyage-4`
-    # against a `bge-large` generation returned `trust_state: trusted`, `failure_code: null`, and
-    # bound a certified calibration — because both models emit 1024 dimensions, so the only check
-    # that ran was the dimension one. `check_enterprise_readiness` compares these two, but only
-    # `if control_plane is not None`, and a stdio server has none; its sibling check on the
-    # calibration's identity is documented in `recall_mcp/server_lifespan.py` as unreachable from startup.
-    # Nothing on that path compared the model at all.
-    #
-    # The PROFILE is compared too, because name and dimension cannot separate two profiles of one
-    # model: `voyage-4-v1` and `voyage-4-retrieval-v1` are both `voyage:voyage-4` at 1024, one
-    # sending Voyage an `input_type` and one not. A generation that recorded no profile (every
-    # legacy build) is compared on name and dimension only, as before.
-    binding = generation_binding or {}
+            state_projection = project_current_state(store, as_of=now, known_as_of=known_as_of)
+            dependency_projection = state_projection.dependency_projection
+    except Exception as exc:  # BROAD-CATCH: fail-closed
+        # A read that raised is an outage, like the binding read, and refuses under every
+        # policy; only a projection that is absent means the graph is not built yet.
+        _log.warning("dependency invalidation projection unavailable: %s", type(exc).__name__)
+        raise refusal(TrustFailureCode.DEPENDENCY_UNAVAILABLE) from exc
+    if dependency_projection is None:
+        if strict:
+            METRICS.increment("recall_dependency_strict_refusals_total")
+        return None, TrustFailureCode.DEPENDENCY_GRAPH_NOT_READY
+    METRICS.increment(
+        "recall_dependency_projection_edges_total", value=len(dependency_projection.edges)
+    )
+    METRICS.increment(
+        "recall_dependency_projection_diagnostics_total",
+        value=len(dependency_projection.diagnostics),
+    )
+    for diagnostic in dependency_projection.diagnostics:
+        if diagnostic.kind == "unresolved_dependency":
+            METRICS.increment("recall_dependency_unresolved_total")
+        elif diagnostic.kind == "dependency_cycle":
+            METRICS.increment("recall_dependency_cycles_total")
+    return dependency_projection, None
+
+
+def _lineage_mismatch(embedder: Embedder, binding: Mapping[str, str]) -> bool:
+    """True when the generation was built by another encoder or full-text stemmer than this one.
+
+    A cosine between vectors from two different models is not a small error to be flagged: it is
+    not a similarity at all. A threshold certified for one model says nothing about the other's
+    numbers, so reporting `certified` beside them would be the gate asserting precisely what it
+    cannot know. This check therefore outranks every calibration verdict.
+
+    ⛔ Measured 2026-08-20 on the serving host before this existed: a server running
+    `voyage:voyage-4` against a `bge-large` generation returned `trust_state: trusted`,
+    `failure_code: null`, and bound a certified calibration, because both models emit 1024
+    dimensions, so the only check that ran was the dimension one. `check_enterprise_readiness`
+    compares these two, but only `if control_plane is not None`, and a stdio server has none; its
+    sibling check on the calibration's identity is documented in `recall_mcp/server_lifespan.py`
+    as unreachable from startup. Nothing on that path compared the model at all.
+
+    The PROFILE is compared too, because name and dimension cannot separate two profiles of one
+    model: `voyage-4-v1` and `voyage-4-retrieval-v1` are both `voyage:voyage-4` at 1024, one
+    sending Voyage an `input_type` and one not. A generation that recorded no profile (every
+    legacy build) is compared on name and dimension only, as before.
+    """
     expected_model = binding.get("embedder_model")
     expected_dim = binding.get("embedder_dimension")
     profile_mismatch = profile_lineage_mismatch(
@@ -541,9 +525,9 @@ def _trusted_search(
         # stores there. Against the recorded PROFILE it is right, and `profile_lineage_mismatch`
         # uses it, because that is the value the build records as `profile_id`.
         #
-        # Deliberately NOT raising or counting here: the existing block below already does both,
-        # and doing it twice would double-count `recall_degraded_searches_total` and give the
-        # refusal two exit points to keep in step.
+        # Deliberately NOT raising or counting here: `_failure_code` does both, and doing it
+        # twice would double-count `recall_degraded_searches_total` and give the refusal two
+        # exit points to keep in step.
         _log.warning(
             "runtime embedder %r does not match generation %r, which was built with %r at "
             "dimension %s (%s); cosines from two encoders are not comparable and no threshold "
@@ -554,15 +538,6 @@ def _trusted_search(
             expected_dim,
             profile_mismatch or "model or dimension differs",
         )
-        # Degraded mode still answers, but it must not APPLY a threshold fitted for another
-        # model, nor name the artifact as if it had. `calibration_status` is deliberately left as
-        # the repository reported it: "certified" beside `LINEAGE_MISMATCH` is the honest pair of
-        # facts, i.e. a certified artifact does exist for this generation and the runtime embedder
-        # is not the one it was fitted for. `TrustedResult.calibrated` stays False regardless,
-        # because it requires a non-null `calibration_id` AND `trust_state == "trusted"`, and this
-        # path clears the first and degrades the second.
-        calibration = None
-        calibration_id = None
     # The sparse leg's counterpart: the generation's `tsv` was stemmed by a server whose stemmer
     # this one does not share (PostgreSQL 19 changed eight), so a query's lexemes can miss chunks
     # the build indexed, and the calibrated threshold was fitted on the other stemmer's ranking.
@@ -574,35 +549,117 @@ def _trusted_search(
             "PostgreSQL server uses; rebuild the generation on this server",
             binding.get("generation_id"),
         )
+    return model_mismatch or stemmer_drift
+
+
+def _failure_code(
+    dependency_failure: TrustFailureCode | None,
+    calibration_status: str,
+    lineage_mismatch: bool,
+    binding: Mapping[str, str],
+    strict: bool,
+    refusal: Callable[[TrustFailureCode], TrustRefusal],
+) -> TrustFailureCode | None:
+    """The one fault this search answers under, refused here under a strict policy.
+
+    THE GATE. It runs before `retriever.search(...)`, and that position is the whole guarantee:
+    a refusal raised before any `query_dense` call cannot leak corpus bytes, because none were
+    ever fetched. Placing it after retrieval and filtering the payload would have left a
+    sanitiser that someone eventually forgets to call.
+    """
+    failure_code = dependency_failure or code_for_status(calibration_status)
+    if lineage_mismatch:
+        failure_code = TrustFailureCode.LINEAGE_MISMATCH
+    if failure_code is None:
+        return None
+    # No active generation outranks any calibration verdict, and for the same reason
+    # `tenant_readiness` checks it first: telling an operator to recalibrate against a
+    # generation that does not exist is useless advice. The two call sites must agree, or the
+    # readiness endpoint and the search path would name different faults for one cause.
+    if not binding.get("generation_id"):
+        failure_code = TrustFailureCode.INDEX_NOT_READY
+    if strict:
+        raise refusal(failure_code)
+    METRICS.increment("recall_degraded_searches_total", code=failure_code.value)
+    return failure_code
+
+
+def _resolve_gate(
+    store: PgVectorStore,
+    embedder: Embedder,
+    calibration: Calibration | None,
+    policy: TrustPolicy,
+    dependency_mode: str | None,
+    environment_source: Mapping[str, str],
+    now: datetime | None,
+    known_as_of: datetime | None,
+) -> _Gate:
+    """Everything the gate decides before retrieval, raising `TrustRefusal` where it refuses.
+
+    The retriever's gap threshold and the verdict threshold must always come from the calibration
+    resolved here (or the same uncalibrated default), so it is resolved once.
+    """
+    mode = _configured_dependency_mode(store, dependency_mode, environment_source)
+    generation_binding, calibration, calibration_id, calibration_status, query_set_digest = (
+        _read_binding_and_calibration(store, embedder, calibration)
+    )
+    binding = generation_binding or {}
+
+    def refusal(code: TrustFailureCode) -> TrustRefusal:
+        return _refusal(store, code, calibration_status, binding, calibration_id, query_set_digest)
+
+    dependency_projection: DependencyProjection | None = None
+    dependency_failure: TrustFailureCode | None = None
+    if mode == "enforce":
+        dependency_projection, dependency_failure = _read_dependency_projection(
+            store, now, known_as_of, policy.strict, refusal
+        )
+    lineage_mismatch = _lineage_mismatch(embedder, binding)
+    if lineage_mismatch:
+        # Degraded mode still answers, but it must not APPLY a threshold fitted for another
+        # model or stemmer, nor name the artifact as if it had. `calibration_status` is
+        # deliberately left as the repository reported it: "certified" beside `LINEAGE_MISMATCH`
+        # is the honest pair of facts, i.e. a certified artifact does exist for this generation
+        # and the runtime is not the one it was fitted for. `TrustedResult.calibrated` stays False
+        # regardless, because it requires a non-null `calibration_id` AND `trust_state ==
+        # "trusted"`, and this path clears the first and degrades the second.
         calibration = None
         calibration_id = None
+    failure_code = _failure_code(
+        dependency_failure, calibration_status, lineage_mismatch, binding, policy.strict, refusal
+    )
+    return _Gate(
+        calibration=calibration,
+        calibration_id=calibration_id,
+        calibration_status=calibration_status,
+        query_set_digest=query_set_digest,
+        generation_binding=generation_binding,
+        dependency_mode=mode,
+        dependency_projection=dependency_projection,
+        failure_code=failure_code,
+    )
 
-    failure_code = dependency_failure or code_for_status(calibration_status)
-    if model_mismatch or stemmer_drift:
-        failure_code = TrustFailureCode.LINEAGE_MISMATCH
-    if failure_code is not None:
-        # `binding` is the one hoisted above for the model check; it is the same expression this
-        # line used to recompute.
-        # No active generation outranks any calibration verdict, and for the same reason
-        # `tenant_readiness` checks it first: telling an operator to recalibrate against a
-        # generation that does not exist is useless advice. The two call sites must agree, or the
-        # readiness endpoint and the search path would name different faults for one cause.
-        if not binding.get("generation_id"):
-            failure_code = TrustFailureCode.INDEX_NOT_READY
-        if active_policy.strict:
-            raise TrustRefusal(
-                code=failure_code,
-                calibration_status=calibration_status,
-                tenant_id=binding.get("tenant_id") or getattr(store, "tenant", None),
-                generation_id=binding.get("generation_id"),
-                calibration_id=calibration_id,
-                pipeline_fingerprint=binding.get("pipeline_fingerprint"),
-                corpus_fingerprint=binding.get("corpus_fingerprint"),
-                query_set_digest=query_set_digest,
-            )
-        METRICS.increment("recall_degraded_searches_total", code=failure_code.value)
-    cal = calibration or _UNCALIBRATED
-    effective = coerce_scope(scope, source)
+
+def _build_retriever(
+    store: PgVectorStore,
+    embedder: Embedder,
+    environment_source: Mapping[str, str],
+    gate: _Gate,
+    *,
+    atomic_scope_is_empty: bool,
+    gap_threshold: float,
+    reranker: Reranker | None,
+    candidate_k: int,
+    retrieval_profile: str,
+    index_generation: str,
+    env: Mapping[str, str] | None,
+) -> tuple[HybridRetriever, str, GraphOutcome]:
+    """The retriever for this search, with any atomic rescue and compiled graph step wired in.
+
+    Returns the retriever, why an asked-for atomic rescue was skipped (empty when it was applied
+    or not asked for), and the compiled graph step's outcome, whose note the step writes while
+    the retriever runs.
+    """
     dense_transform: DenseTransform | None = None
     post_fusion_transform: PostFusionTransform | None = None
     atomic_mode = environment_source.get("RECALL_ATOMIC_RESCUE_MODE", "off").strip().lower()
@@ -614,30 +671,15 @@ def _trusted_search(
     if atomic_placement not in ATOMIC_RESCUE_PLACEMENTS:
         raise AtomicRescueArtifactError("RECALL_ATOMIC_RESCUE_PLACEMENT is invalid")
     when_missing = atomic_rescue_when_missing(environment_source)
-    # Why the rescue was not applied under `skip`; empty when it was, or when it was not asked for.
     atomic_skipped = ""
-    # A scope a bare `source=` can express: the retrieval dispatch below and the atomic rescue
-    # gate must agree on this, so it is written once.
-    source_only_scope = (
-        effective.folder is None
-        and effective.facet is None
-        and effective.source_prefixes is None
-        and effective.security_policy_digest is None
-    )
-    atomic_scope_is_empty = (
-        source_only_scope
-        and effective.source is None
-        and security_policy is None
-        and access_context is None
-    )
     if atomic_mode == "active" and atomic_scope_is_empty:
         dense_transform, post_fusion_transform, atomic_skipped = prepare_atomic_rescue(
             store,
             embedder,
             environment_source,
-            binding=binding,
-            calibration_id=calibration_id,
-            calibration_is_certified=failure_code is None,
+            binding=gate.binding,
+            calibration_id=gate.calibration_id,
+            calibration_is_certified=gate.failure_code is None,
             placement=atomic_placement,
             when_missing=when_missing,
         )
@@ -646,12 +688,11 @@ def _trusted_search(
     graph_transform, graph_outcome = compiled_graph_step(
         store, embedder, environment_source, scope_is_empty=atomic_scope_is_empty
     )
-    query_embedder = _RequestQueryMemo(embedder)
     retriever = HybridRetriever(
         store,
-        query_embedder,  # delegates the whole Embedder surface
+        _RequestQueryMemo(embedder),  # delegates the whole Embedder surface
         reranker=reranker,
-        gap_threshold=cal.threshold,
+        gap_threshold=gap_threshold,
         candidate_k=candidate_k,
         retrieval_profile=retrieval_profile,
         index_generation=index_generation,
@@ -660,17 +701,48 @@ def _trusted_search(
         graph_transform=graph_transform,
         env=env,
     )
-    # Legacy call shape unless the scope says something a `source=` could not, for the reason
-    # `HybridRetriever._retrieve_legs` gives about stores: a retriever here is DUCK-TYPED, several
-    # test doubles and downstream adapters implement `search(query, k, source)`, and sending a new
-    # keyword on every unscoped query would break them all for callers who asked for nothing.
-    # Keys are added only when they carry something, for the same reason.
-    captured_candidate_traces: list[RetrievalCandidateTrace] = []
-    search_kwargs: dict[str, Any] = (
-        {"source": effective.source} if source_only_scope else {"scope": effective}
-    )
-    if candidate_trace_callback is not None:
-        search_kwargs["candidate_trace_callback"] = captured_candidate_traces.append
+    return retriever, atomic_skipped, graph_outcome
+
+
+def _read_edges(store: PgVectorStore, known_as_of: datetime | None) -> _Edges:
+    """The supersession edges, read ONCE per search.
+
+    `supersession_all()` returns edges and their dates from a single validated scan, so they
+    cannot describe different scans. Read defensively: `store` is duck-typed in several places
+    (tests and downstream adapters implement only the read surface they need), and a store
+    without the method degrades to exactly the pre-change behaviour.
+
+    The GRAPH where the store has one (every shipped store does): the same scan with each
+    claimant's validity window, so a successor hides its predecessor only while it is itself
+    valid at the evaluation instant, and with each file keyed by its root as well as its path.
+    """
+    graph = stored_supersession_graph(store)
+    fetch_all = getattr(store, "supersession_all", None) if known_as_of is not None else None
+    if graph is not None:
+        return graph, frozenset(), None
+    if fetch_all is not None:
+        return fetch_all()  # type: ignore[no-any-return]
+    if known_as_of is not None:
+        _warn_no_edge_dates(type(store).__name__)
+    edges, unresolved_files = store.supersession()
+    return edges, unresolved_files, None
+
+
+def _retrieve_pool(
+    store: PgVectorStore,
+    retriever: HybridRetriever,
+    query: str,
+    k: int,
+    search_kwargs: dict[str, Any],
+    *,
+    document_expansion: DocumentExpansionPolicy | None,
+    structural_expansion: StructuralExpansionPolicy | None,
+    successor_expansion: SuccessorExpansionPolicy | None,
+    pre_trust_transform: Callable[[RetrievalResult], RetrievalResult] | None,
+    now: datetime | None,
+    known_as_of: datetime | None,
+) -> tuple[RetrievalResult, _Edges, datetime]:
+    """The pool trust will judge, the supersession edges to judge it by, and the instant."""
     result = retriever.search(query, k=k, **search_kwargs)
     # The expansions below hand `retriever.search` a SOURCE and no scope, which looks like a leak
     # and is not: each one re-queries inside a document the scoped search already returned, so it
@@ -680,41 +752,19 @@ def _trusted_search(
         result = expand_retrieval_by_source(result, retriever.search, document_expansion)
     if structural_expansion is not None:
         result = expand_retrieval_by_structure(result, retriever.search, structural_expansion)
-    # ONE call when the candidates are needed: `supersession_all()` returns edges and their
-    # dates from a single validated scan, so they cannot describe different scans. Read
-    # defensively: `store` is duck-typed in
-    # several places (tests and downstream adapters implement only the read surface they need),
-    # and a store without the method degrades to exactly the pre-change behaviour.
-    #
-    # The GRAPH where the store has one (every shipped store does): the same scan with each
-    # claimant's validity window, so a successor hides its predecessor only while it is itself
-    # valid at the evaluation instant, and with each file keyed by its root as well as its path.
-    supersession: dict[str, str] | SupersessionGraph = {}
-    unresolved: frozenset[str] = frozenset()
-    edge_candidates: EdgeCandidates | None = None
+    edges: _Edges = ({}, frozenset(), None)
     evaluation_now = now or datetime.now(UTC)
-
-    def _read_edges() -> tuple[dict[str, str] | SupersessionGraph, frozenset[str], EdgeCandidates | None]:
-        graph = stored_supersession_graph(store)
-        fetch_all = getattr(store, "supersession_all", None) if known_as_of is not None else None
-        if graph is not None:
-            return graph, frozenset(), None
-        if fetch_all is not None:
-            return fetch_all()  # type: ignore[no-any-return]
-        if known_as_of is not None:
-            _warn_no_edge_dates(type(store).__name__)
-        edges, unresolved_files = store.supersession()
-        return edges, unresolved_files, None
-
     edges_read = False
     if result.hits:
-        supersession, unresolved, edge_candidates = _read_edges()
+        edges = _read_edges(store, known_as_of)
         edges_read = True
     if successor_expansion is not None:
         # AFTER the edges are read and BEFORE `evaluate`, which is the only window where both
         # facts are in hand: the supersession map already says which hits are about to be demoted,
         # and nothing has been verdicted yet, so a single `evaluate` still sees the whole pool.
         # Expanding after `evaluate` would mean verdicting twice and reconciling two results.
+        supersession, unresolved, edge_candidates = edges
+
         def _resolve(file: str) -> str | None:
             """The successor `_verdict` is about to find, or None where it will find none."""
             # An ambiguous edge resolves to `ambiguous_supersession` there rather than to a
@@ -745,30 +795,31 @@ def _trusted_search(
     if result.hits and not edges_read:
         # Retrieval found nothing, so no edges were read, and the transform supplied the pool:
         # without them every hit it added would be judged as never superseded.
-        supersession, unresolved, edge_candidates = _read_edges()
-    # One set of verdict inputs for the served pool and the candidate trace below, so the two
-    # can never be judged under different rules.
-    verdict_inputs: dict[str, Any] = dict(
-        supersession=supersession,
-        calibration=calibration,
-        now=evaluation_now,
-        unresolved=unresolved,
-        known_as_of=known_as_of,
-        edge_candidates=edge_candidates,
-        calibration_id=calibration_id,
-        calibration_status=calibration_status,
-        generation_binding=generation_binding,
-        query_set_digest=query_set_digest,
-        dependency_projection=dependency_projection,
-        dependency_mode=configured_dependency_mode,
-        record_metrics=False,
-    )
-    collided = frozenset(getattr(supersession, "collided", ())) | frozenset(
-        getattr(dependency_projection, "collided", ())
-    )
+        edges = _read_edges(store, known_as_of)
+    return result, edges, evaluation_now
+
+
+def _judge(
+    store: PgVectorStore,
+    query: str,
+    result: RetrievalResult,
+    verdict_inputs: dict[str, Any],
+    gate: _Gate,
+    environment_source: Mapping[str, str],
+    effective: Scope,
+    *,
+    atomic_skipped: str,
+    graph_outcome: GraphOutcome,
+    successor_expansion: SuccessorExpansionPolicy | None,
+    withhold: Callable[[TrustedResult], TrustedResult] | None,
+) -> tuple[TrustedResult, UnknownTermCheck]:
+    """Every verdict on the served pool, then the gates that adjust them, in that order.
+
+    Returns the result and the vocabulary check, which the candidate trace reuses.
+    """
     trust_started = time.perf_counter()
     trusted = evaluate(result, **verdict_inputs)
-    trusted = replace(trusted, calibration_coverage=calibration_coverage(store, calibration_id))
+    trusted = replace(trusted, calibration_coverage=calibration_coverage(store, gate.calibration_id))
     trusted = _with_stage_ms(trusted, "trust_evaluation", trust_started)
     if atomic_skipped:
         trusted = replace(trusted, diagnostics=replace(trusted.diagnostics, atomic_rescue_skipped=atomic_skipped))
@@ -782,20 +833,22 @@ def _trusted_search(
             {hit.chunk.id: index for index, hit in enumerate(result.hits)},
             successor_expansion.ordering,
         )
-    if security_policy is not None and access_context is not None:
-        trusted = _withhold_unauthorized_names(trusted, security_policy, access_context, collided)
+    if withhold is not None:
+        trusted = withhold(trusted)
     # After every verdict `evaluate` can give and before degradation, which overwrites verdicts:
     # a question naming a term the memory never contained cannot be answered by any hit, whatever
     # its score. A store that cannot answer the vocabulary question is reported, not changed.
     unknown_term_check = check_unknown_terms(store, query, environment_source, scope=effective)
     trusted = apply_unknown_term_gate(trusted, unknown_term_check)
     # Preserve evaluate's counting semantics, but count the vocabulary-adjusted decision
-    # once. The existing development degradation below remains outside those counters.
+    # once. The development degradation below remains outside those counters.
     _record_metrics(trusted)
+    failure_code = gate.failure_code
+    calibration = gate.calibration
     if failure_code is not None:
         # Development degradation. Reached only when the policy explicitly allows it, since
-        # strict already raised above. The result is ALWAYS marked degraded and is never
-        # `calibrated`, whichever branch `_degraded` takes.
+        # strict already raised in `_failure_code`. The result is ALWAYS marked degraded and is
+        # never `calibrated`, whichever branch `_degraded` takes.
         #
         # With no calibration at all, no threshold exists: the trust system is genuinely
         # unavailable. Every verdict is overwritten rather than adjusted, because the ones
@@ -810,29 +863,262 @@ def _trusted_search(
         # get is a trust claim: the artifact is not certified-bound to this tenant and
         # generation, so `trust_state` stays `degraded` and `calibrated` stays False. Strict mode
         # refuses this case outright, so it can never reach a production serving path.
+    return trusted, unknown_term_check
+
+
+def _judge_candidate_trace(
+    captured_candidate_traces: list[RetrievalCandidateTrace],
+    verdict_inputs: dict[str, Any],
+    gate: _Gate,
+    unknown_term_check: UnknownTermCheck,
+    withhold: Callable[[TrustedResult], TrustedResult] | None,
+    callback: Callable[[RetrievalCandidateTrace, TrustedResult, Calibration], None],
+    cal: Calibration,
+) -> None:
+    """Judge the retriever's full candidate pool under the served pool's rules, for `callback`."""
+    if len(captured_candidate_traces) != 1:
+        raise RuntimeError("candidate trace capture did not produce exactly one trace")
+    candidate_trace = captured_candidate_traces[0]
+    # The callback gets the filtered trace too, so its candidate ids match the trust result.
+    candidate_trace = replace(
+        candidate_trace, result=_without_non_finite_dense(candidate_trace.result)
+    )
+    candidate_trace_started = time.perf_counter()
+    candidate_trusted = evaluate(candidate_trace.result, **verdict_inputs)
+    if withhold is not None:
+        candidate_trusted = withhold(candidate_trusted)
+    candidate_trusted = apply_unknown_term_gate(candidate_trusted, unknown_term_check)
+    if gate.failure_code is not None:
+        candidate_trusted = _degraded(
+            candidate_trusted, gate.failure_code, calibration_missing=gate.calibration is None
+        )
+    candidate_trusted = _with_stage_ms(
+        candidate_trusted, "source_conditioning_trace_trust", candidate_trace_started
+    )
+    callback(candidate_trace, candidate_trusted, cal)
+
+
+def _search_shape(
+    effective: Scope, unconstrained: bool, capture: Callable[[RetrievalCandidateTrace], None] | None
+) -> tuple[dict[str, Any], bool]:
+    """The keywords `retriever.search` is called with, and whether the scope is empty.
+
+    A scope a bare `source=` can express decides both: the retrieval dispatch and the atomic
+    rescue gate must agree on it, so it is written once. Legacy call shape unless the scope says
+    something a `source=` could not, for the reason `HybridRetriever._retrieve_legs` gives about
+    stores: a retriever here is DUCK-TYPED, several test doubles and downstream adapters implement
+    `search(query, k, source)`, and sending a new keyword on every unscoped query would break them
+    all for callers who asked for nothing. Keys are added only when they carry something, for the
+    same reason.
+    """
+    source_only_scope = (
+        effective.folder is None
+        and effective.facet is None
+        and effective.source_prefixes is None
+        and effective.security_policy_digest is None
+    )
+    search_kwargs: dict[str, Any] = (
+        {"source": effective.source} if source_only_scope else {"scope": effective}
+    )
+    if capture is not None:
+        search_kwargs["candidate_trace_callback"] = capture
+    return search_kwargs, source_only_scope and effective.source is None and unconstrained
+
+
+def _withholder(
+    security_policy: SourceSecurityPolicy | None,
+    access_context: AccessContext | None,
+    edges: _Edges,
+    gate: _Gate,
+) -> Callable[[TrustedResult], TrustedResult] | None:
+    """What replaces the names a policy-constrained caller may not read, or None without one."""
+    if security_policy is None or access_context is None:
+        return None
+    collided = frozenset(getattr(edges[0], "collided", ())) | frozenset(
+        getattr(gate.dependency_projection, "collided", ())
+    )
+    return partial(
+        _withhold_unauthorized_names,
+        security_policy=security_policy,
+        access_context=access_context,
+        collided=collided,
+    )
+
+
+def _verdict_inputs(
+    gate: _Gate, edges: _Edges, evaluation_now: datetime, known_as_of: datetime | None
+) -> dict[str, Any]:
+    """The arguments `evaluate` judges by: one set for the served pool and the candidate trace,
+    so the two can never be judged under different rules."""
+    supersession, unresolved, edge_candidates = edges
+    return dict(
+        supersession=supersession,
+        calibration=gate.calibration,
+        now=evaluation_now,
+        unresolved=unresolved,
+        known_as_of=known_as_of,
+        edge_candidates=edge_candidates,
+        calibration_id=gate.calibration_id,
+        calibration_status=gate.calibration_status,
+        generation_binding=gate.generation_binding,
+        query_set_digest=gate.query_set_digest,
+        dependency_projection=gate.dependency_projection,
+        dependency_mode=gate.dependency_mode,
+        record_metrics=False,
+    )
+
+
+def _trusted_search(
+    store: PgVectorStore,
+    embedder: Embedder,
+    query: str,
+    k: int = 5,
+    source: str | None = None,
+    scope: Scope | None = None,
+    calibration: Calibration | None = None,
+    reranker: Reranker | None = None,
+    now: datetime | None = None,
+    known_as_of: datetime | None = None,
+    candidate_k: int = DEFAULT_CANDIDATE_K,
+    retrieval_profile: str = "legacy",
+    index_generation: str = "legacy",
+    policy: TrustPolicy | None = None,
+    document_expansion: DocumentExpansionPolicy | None = None,
+    structural_expansion: StructuralExpansionPolicy | None = None,
+    successor_expansion: SuccessorExpansionPolicy | None = None,
+    dependency_mode: str | None = None,
+    security_policy: SourceSecurityPolicy | None = None,
+    access_context: AccessContext | None = None,
+    env: Mapping[str, str] | None = None,
+    pre_trust_transform: Callable[[RetrievalResult], RetrievalResult] | None = None,
+    candidate_trace_callback: (
+        Callable[[RetrievalCandidateTrace, TrustedResult, Calibration], None] | None
+    ) = None,
+    _generation_snapshot: bool = True,
+) -> TrustedResult:
+    """The implementation of `trusted_search`, minus the decision-ledger wrapper.
+
+    The generation-snapshot recursion below re-enters HERE, not the public function, so one call
+    is witnessed once: the wrapper records the final outcome, and an inner retry or snapshot
+    re-entry never writes a record of its own.
+
+    The stages run in this order: the request guards, the gate (`_resolve_gate`, which refuses
+    before any corpus read), the retriever (`_build_retriever`), the pool (`_retrieve_pool`),
+    the verdicts (`_judge`) and the candidate trace (`_judge_candidate_trace`).
+    """
+    if k < 1:
+        raise ValueError("k must be >= 1")
+    if security_policy is not None:
+        scope = _authorized_scope(store, security_policy, access_context, scope, source)
+        source = None
+        # The expansion helpers issue narrower source queries by themselves. A successor edge can
+        # name a source outside the caller's authorized prefixes, so policy constrained searches
+        # disable those optional expansions until they can carry the same hard scope explicitly.
+        document_expansion = None
+        structural_expansion = None
+        successor_expansion = None
+    tenant = getattr(store, "tenant", None)
+    if is_out_of_scope(tenant, query, asks_with_image=getattr(embedder, "asks_with_image", False) is True):
+        return out_of_scope_result(query, tenant)
+    snapshot = getattr(store, "snapshot", None)
+    if _generation_snapshot and callable(snapshot):
+        with snapshot():
+            return _trusted_search(
+                store,
+                embedder,
+                query,
+                k=k,
+                source=source,
+                scope=scope,
+                calibration=calibration,
+                now=now,
+                known_as_of=known_as_of,
+                reranker=reranker,
+                candidate_k=candidate_k,
+                retrieval_profile=retrieval_profile,
+                index_generation=index_generation,
+                policy=policy,
+                document_expansion=document_expansion,
+                structural_expansion=structural_expansion,
+                successor_expansion=successor_expansion,
+                dependency_mode=dependency_mode,
+                security_policy=security_policy,
+                access_context=access_context,
+                env=env,
+                pre_trust_transform=pre_trust_transform,
+                candidate_trace_callback=candidate_trace_callback,
+                _generation_snapshot=False,
+            )
+    environment_source = os.environ if env is None else env
+    gate = _resolve_gate(
+        store,
+        embedder,
+        calibration,
+        policy or TrustPolicy(),
+        dependency_mode,
+        environment_source,
+        now,
+        known_as_of,
+    )
+    cal = gate.calibration or _UNCALIBRATED
+    effective = coerce_scope(scope, source)
+    captured_candidate_traces: list[RetrievalCandidateTrace] = []
+    search_kwargs, atomic_scope_is_empty = _search_shape(
+        effective,
+        security_policy is None and access_context is None,
+        captured_candidate_traces.append if candidate_trace_callback is not None else None,
+    )
+    retriever, atomic_skipped, graph_outcome = _build_retriever(
+        store,
+        embedder,
+        environment_source,
+        gate,
+        atomic_scope_is_empty=atomic_scope_is_empty,
+        gap_threshold=cal.threshold,
+        reranker=reranker,
+        candidate_k=candidate_k,
+        retrieval_profile=retrieval_profile,
+        index_generation=index_generation,
+        env=env,
+    )
+    result, edges, evaluation_now = _retrieve_pool(
+        store,
+        retriever,
+        query,
+        k,
+        search_kwargs,
+        document_expansion=document_expansion,
+        structural_expansion=structural_expansion,
+        successor_expansion=successor_expansion,
+        pre_trust_transform=pre_trust_transform,
+        now=now,
+        known_as_of=known_as_of,
+    )
+    verdict_inputs = _verdict_inputs(gate, edges, evaluation_now, known_as_of)
+    withhold = _withholder(security_policy, access_context, edges, gate)
+    trusted, unknown_term_check = _judge(
+        store,
+        query,
+        result,
+        verdict_inputs,
+        gate,
+        environment_source,
+        effective,
+        atomic_skipped=atomic_skipped,
+        graph_outcome=graph_outcome,
+        successor_expansion=successor_expansion,
+        withhold=withhold,
+    )
     if candidate_trace_callback is not None:
-        if len(captured_candidate_traces) != 1:
-            raise RuntimeError("candidate trace capture did not produce exactly one trace")
-        candidate_trace = captured_candidate_traces[0]
-        # The callback gets the filtered trace too, so its candidate ids match the trust result.
-        candidate_trace = replace(
-            candidate_trace, result=_without_non_finite_dense(candidate_trace.result)
+        _judge_candidate_trace(
+            captured_candidate_traces,
+            verdict_inputs,
+            gate,
+            unknown_term_check,
+            withhold,
+            candidate_trace_callback,
+            cal,
         )
-        candidate_trace_started = time.perf_counter()
-        candidate_trusted = evaluate(candidate_trace.result, **verdict_inputs)
-        if security_policy is not None and access_context is not None:
-            candidate_trusted = _withhold_unauthorized_names(
-                candidate_trusted, security_policy, access_context, collided
-            )
-        candidate_trusted = apply_unknown_term_gate(candidate_trusted, unknown_term_check)
-        if failure_code is not None:
-            candidate_trusted = _degraded(
-                candidate_trusted, failure_code, calibration_missing=calibration is None
-            )
-        candidate_trusted = _with_stage_ms(
-            candidate_trusted, "source_conditioning_trace_trust", candidate_trace_started
-        )
-        candidate_trace_callback(candidate_trace, candidate_trusted, cal)
     return trusted
 
 
