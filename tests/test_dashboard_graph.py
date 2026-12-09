@@ -22,7 +22,7 @@ Added 2026-10-06 for the date, issue and isolation fields, against `recall/dashb
 - G14 links through index pages counted as real links: m2 not isolated.
 Added 2026-10-06 after CodeQL (py/bad-tag-filter) flagged the script count as case-sensitive, on a
 Linux host, against `recall/dashboard/server.py`:
-- G15 `<SCRIPT>1</SCRIPT>` appended to the graph page's scripts:
+- G15 `<SCRIPT>1</SCRIPT>` appended to the graph page's scripts (now `database_pages.py`):
   `test_the_page_loads_only_the_packaged_script`, the count found the extra '<SCRIPT>'. The
   previous, case-sensitive pattern found only the packaged tag under the same mutation, so it
   would have passed with an injected uppercase script on the page.

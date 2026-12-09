@@ -19,8 +19,8 @@ named assertion (JUnit XML), then restored and green:
 - S2 (H2) the decision redirect (now `review_pages.py`) sent back to "/": Location was not /queue.
 - S3 (H3) the `wrong` filter in `_control_page` (now `control_pages.py`) removed: an unreported memory was listed.
 - S4 (H4) `_e(r['task'])` on the memory page (now `control_pages.py`) rendered raw: `<script>` reached the page.
-- S5 (H5) the name-first sort key made constant: a text match came before the name match.
-- S6 (H5) the find snippet rendered raw: `<b>` reached the page.
+- S5 (H5) the name-first sort key (now `memo_pages.py`) made constant: a text match came before the name match.
+- S6 (H5) the find snippet (now `memo_pages.py`) rendered raw: `<b>` reached the page.
 """
 
 from __future__ import annotations

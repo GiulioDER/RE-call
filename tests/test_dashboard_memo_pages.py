@@ -5,9 +5,9 @@ Red proof, 2026-10-06, each mutation alone against `recall/dashboard/server.py`,
 reason (JUnit XML), then restored; all four green after:
 - P1 the memo page served without a session: 200 instead of 403.
 - P2 the memo forms accepted without the form token: 200 instead of 403.
-- P3 the preview writes the planned bytes: the memo changed.
-- P4 the history note rendered unescaped: `<script>` in the page.
-- P5 apply re-reads the file instead of trusting the digest the person was shown: 303 (written)
+- P3 the preview (now `memo_pages.py`) writes the planned bytes: the memo changed.
+- P4 the history note (now `memo_pages.py`) rendered unescaped: `<script>` in the page.
+- P5 apply (now `memo_pages.py`) re-reads the file instead of trusting the digest the person was shown: 303 (written)
   instead of 409.
 """
 

@@ -140,6 +140,7 @@ declare -A REACHED_THROUGH=(
   [recall.wizard.headless_report]=recall.wizard.headless
   [recall.chunking]=recall.index
   [recall.dashboard.database_pages]=recall.dashboard.server
+  [recall.dashboard.memo_pages]=recall.dashboard.server
   [recall.dashboard.response]=recall.dashboard.server
   [recall.dashboard.activity_health_pages]=recall.dashboard.server
   [recall.dashboard.config_page]=recall.dashboard.server
