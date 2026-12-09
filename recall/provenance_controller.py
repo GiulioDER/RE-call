@@ -817,7 +817,33 @@ class ProvenanceController:
         self, request: FactApplicationRequest, fresh_ids: tuple[str, ...] | None
     ) -> ControllerDecision | _FreshSearch:
         """One pass of `apply_fact` under the erasure lock: with `fresh_ids` None the request's
-        own cards, else the fresh search's. A first pass whose cards fail asks for the search."""
+        own cards, else the fresh search's. A first pass whose cards fail asks for the search.
+
+        The pass's decision steps, in order: the request id and its recorded event
+        (`_answer_from_prior`), the cards (`_pass_cards`), the conflicts the claim must settle
+        (`_superseded_or_refused`), and the append (`_append`). Each step ends the pass with a
+        decision or hands its finding to the next.
+        """
+        answered = self._answer_from_prior(request)
+        if answered is not None:
+            return answered
+        # One clock reading for the pass: the cards' validity is checked at the instant the
+        # assertion is stamped with. Read per card and again for the stamp, a card checked valid
+        # just before its `valid_until` could be stamped at or after it, which a file-backed eval
+        # clock makes a step rather than a tick (2026-11-04 owner decision, ENV-004).
+        instant = self.now()
+        found = self._pass_cards(request, fresh_ids, instant)
+        if not isinstance(found, tuple):
+            return found
+        cards, retried = found
+        settled = self._superseded_or_refused(request, cards, instant, retried=retried)
+        if isinstance(settled, ControllerDecision):
+            return settled
+        in_force, supersedes = settled
+        return self._append(request, cards, in_force, supersedes, retried=retried)
+
+    def _answer_from_prior(self, request: FactApplicationRequest) -> ControllerDecision | None:
+        """The decision the request id alone settles, or None when the pass goes on to the cards."""
         if reserved_request_id(request.request_id):
             # Refused before the ledger is read, and not recorded: a refusal under the id would
             # itself take the slot the ledger keeps for its own event.
@@ -834,7 +860,9 @@ class ProvenanceController:
                 cards=(),
                 detail=type(exc).__name__,
             )
-        if prior is not None and not all(self._permitted(card) for card in prior.evidence_cards):
+        if prior is None:
+            return None
+        if not all(self._permitted(card) for card in prior.evidence_cards):
             # The request id's recorded event cites a memo this caller may not read: answered as
             # a card the caller cannot see, with no event and nothing recorded, whatever fact
             # the request names. Answered by the branches below, the event's id (a hash of
@@ -843,7 +871,7 @@ class ProvenanceController:
             # over another principal's refusal event (2026-11-05 deferred pass, SEC-002). A
             # recorded refusal that cites no card passes this check and is replayed to anyone.
             return self._decision(request, DecisionCode.CARD_NOT_FOUND)
-        if prior is not None and prior.fact_id != fact_identity(request.claim):
+        if prior.fact_id != fact_identity(request.claim):
             # Another fact under a used id. Answering with the prior decision named the new fact
             # allowed and recorded nothing; the same fact on other cards is refused by the ledger,
             # which compares the resolved cards (`replays_request`).
@@ -851,7 +879,7 @@ class ProvenanceController:
                 request, DecisionCode.REQUEST_ID_REUSED, event=prior,
                 detail="request_id already names another fact",
             )
-        if prior is not None and prior.decision_code not in {
+        if prior.decision_code not in {
             DecisionCode.APPLIED,
             DecisionCode.DUPLICATE,
         }:
@@ -862,8 +890,7 @@ class ProvenanceController:
                 event=prior,
             )
         if (
-            prior is not None
-            and prior.event_type == "asserted"
+            prior.event_type == "asserted"
             and {card.card_id for card in prior.evidence_cards} == set(request.evidence_card_ids)
         ):
             # The request sent again (`replays_request`): answered with the event it recorded, as
@@ -873,25 +900,36 @@ class ProvenanceController:
             return self._delivered(
                 request, LedgerApplyResult(prior, duplicate=True), prior.evidence_cards, retried=False
             )
-        # One clock reading for the pass: the cards' validity is checked at the instant the
-        # assertion is stamped with. Read per card and again for the stamp, a card checked valid
-        # just before its `valid_until` could be stamped at or after it, which a file-backed eval
-        # clock makes a step rather than a tick (2026-11-04 owner decision, ENV-004).
-        instant = self.now()
+        return None
+
+    def _pass_cards(
+        self, request: FactApplicationRequest, fresh_ids: tuple[str, ...] | None, instant: datetime
+    ) -> tuple[tuple[EvidenceCard, ...], bool] | ControllerDecision | _FreshSearch:
+        """The pass's checked cards and whether they came from the fresh search, else the
+        refusal, or the request for the search when the first pass's own cards fail."""
         if fresh_ids is None:
             resolved = self._resolve(request, instant)
-            retried = False
             if isinstance(resolved, DecisionCode) or not self._supported(request.claim, resolved):
                 if self.fresh_search is None:
                     code = resolved if isinstance(resolved, DecisionCode) else DecisionCode.UNSUPPORTED_CLAIM
                     return self._record_refusal(request, code, (), retried=False)
                 return _FreshSearch()
-        else:
-            retry = self._resolve_fresh(request, fresh_ids, instant)
-            if isinstance(retry, ControllerDecision):
-                return retry
-            resolved, retried = retry, True
-        cards = tuple(resolved)
+            return tuple(resolved), False
+        retry = self._resolve_fresh(request, fresh_ids, instant)
+        if isinstance(retry, ControllerDecision):
+            return retry
+        return tuple(retry), True
+
+    def _superseded_or_refused(
+        self,
+        request: FactApplicationRequest,
+        cards: tuple[EvidenceCard, ...],
+        instant: datetime,
+        *,
+        retried: bool,
+    ) -> tuple[_ConflictSet, tuple[str, ...]] | ControllerDecision:
+        """The conflict set and the facts the claim supersedes, or the refusal when the set cannot
+        be read or the claim contradicts a value it does not settle."""
         try:
             # The conflict set is the one the ledger refuses on: every value in force at SOME
             # instant of the claim's window, not only the ones current now. Deriving it from
@@ -935,6 +973,18 @@ class ProvenanceController:
             return self._record_refusal(
                 request, DecisionCode.CONTRADICTION_WITHOUT_SUPERSESSION, cards, retried=retried
             )
+        return in_force, supersedes
+
+    def _append(
+        self,
+        request: FactApplicationRequest,
+        cards: tuple[EvidenceCard, ...],
+        in_force: _ConflictSet,
+        supersedes: tuple[str, ...],
+        *,
+        retried: bool,
+    ) -> ControllerDecision:
+        """Mint the permit, append the assertion and deliver it; a ledger refusal is recorded."""
         try:
             permit = FactApplicationPermit(
                 tenant_id=self.tenant_id,

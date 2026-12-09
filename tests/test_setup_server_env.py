@@ -61,7 +61,7 @@ def _registered_env(
     )
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr("recall.setup.probe_hardware", lambda: probe)
-    monkeypatch.setattr("recall.setup._module_available", lambda name: True)
+    monkeypatch.setattr("recall.setup_choices._module_available", lambda name: True)
     monkeypatch.setattr("recall.setup._prepare_schema_for_embedder", lambda **kw: None)
     monkeypatch.setattr("recall.setup.claude_code_detected", lambda: True)
     monkeypatch.setattr("recall.setup.codex_code_detected", lambda: codex_home is not None)

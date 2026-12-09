@@ -1,18 +1,33 @@
 """The calibration page's behaviour: which corpora it lists, reading their calibration status,
 and running or publishing a calibration for the selected row.
 
-A mixin of `recall.desktop.main_window.MainWindow`, split out as a pure move. The page's widgets
-are built by `MainWindow._build_calibration_page`, which stays with the other page builders.
+A mixin of `recall.desktop.main_window.MainWindow`, split out as a pure move, with the builder of
+the page's widgets, `_build_calibration_page`.
 """
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QMessageBox, QPushButton, QTableWidget, QTableWidgetItem, QWidget
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import (
+    QAbstractItemView,
+    QFrame,
+    QGridLayout,
+    QHBoxLayout,
+    QHeaderView,
+    QLabel,
+    QMessageBox,
+    QPushButton,
+    QTableWidget,
+    QTableWidgetItem,
+    QVBoxLayout,
+    QWidget,
+)
 
 from recall.desktop.models import CalibrationSnapshot, RuntimeProfile
 from recall.desktop.runtime import RuntimeManager
+from recall.desktop.table_widgets import _FocuslessItemDelegate
 
 
 class CalibrationPageMixin:
@@ -28,9 +43,87 @@ class CalibrationPageMixin:
         _calibration_refreshing: bool
         _calibration_refresh_pending: bool
 
+        def _add_table_watermark(self, table: QTableWidget, stack: QGridLayout) -> None: ...
+
         def _can_serve_shared(self) -> bool: ...
 
         def _run(self, fn: Any, done: Any, failed: Any | None = None) -> None: ...
+
+    def _build_calibration_page(self) -> QWidget:
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        title = QLabel("CORPUS CALIBRATION")
+        title.setObjectName("pageTitle")
+        layout.addWidget(title)
+        safety = QLabel(
+            "Select one row at a time. Run calibration test creates a draft only. It does not activate a new threshold. Review the draft before publishing it."
+        )
+        safety.setObjectName("warningLabel")
+        safety.setWordWrap(True)
+        layout.addWidget(safety)
+        self.calibration_table = QTableWidget(0, 6)
+        self.calibration_table.setObjectName("calibrationTable")
+        self.calibration_table.setHorizontalHeaderLabels(
+            ["PROJECT", "CORPUS", "STATUS", "LAST CALIBRATED", "CORPUS FINGERPRINT", "ACTIONS"]
+        )
+        self.calibration_table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeToContents)
+        self.calibration_table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeToContents)
+        self.calibration_table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeToContents)
+        self.calibration_table.horizontalHeader().setSectionResizeMode(3, QHeaderView.ResizeToContents)
+        self.calibration_table.horizontalHeader().setSectionResizeMode(4, QHeaderView.Stretch)
+        self.calibration_table.horizontalHeader().setSectionResizeMode(5, QHeaderView.Fixed)
+        self.calibration_table.setColumnWidth(5, 190)
+        self.calibration_table.verticalHeader().setVisible(False)
+        self.calibration_table.verticalHeader().setDefaultSectionSize(64)
+        self.calibration_table.setShowGrid(False)
+        self.calibration_table.setItemDelegate(
+            _FocuslessItemDelegate(self.calibration_table, hide_selection=True)
+        )
+        self.calibration_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.calibration_table.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.calibration_table.setSelectionMode(QAbstractItemView.ExtendedSelection)
+        self.calibration_table.itemSelectionChanged.connect(self._sync_calibration_action_surfaces)
+        table_frame = QWidget()
+        table_stack = QGridLayout(table_frame)
+        table_stack.setContentsMargins(0, 0, 0, 0)
+        table_stack.setSpacing(0)
+        self._add_table_watermark(self.calibration_table, table_stack)
+        table_stack.addWidget(self.calibration_table, 0, 0)
+
+        refresh_actions = QFrame()
+        refresh_actions.setObjectName("queueActions")
+        refresh_layout = QHBoxLayout(refresh_actions)
+        refresh_layout.setContentsMargins(6, 5, 6, 5)
+        refresh_layout.setSpacing(6)
+        self.refresh_calibration_button = QPushButton("Refresh")
+        self.refresh_calibration_button.clicked.connect(self._refresh_calibration_table)
+        refresh_layout.addWidget(self.refresh_calibration_button)
+        table_stack.addWidget(
+            refresh_actions,
+            0,
+            0,
+            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignBottom,
+        )
+
+        run_actions = QFrame()
+        run_actions.setObjectName("queueActions")
+        run_layout = QHBoxLayout(run_actions)
+        run_layout.setContentsMargins(6, 5, 6, 5)
+        run_layout.setSpacing(6)
+        self.run_selected_calibration_button = QPushButton("Run")
+        self.run_selected_calibration_button.clicked.connect(self._run_selected_calibration)
+        run_layout.addWidget(self.run_selected_calibration_button)
+        table_stack.addWidget(
+            run_actions,
+            0,
+            0,
+            Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignBottom,
+        )
+        layout.addWidget(table_frame, 1)
+        self.calibration_page_status = QLabel("")
+        self.calibration_page_status.setObjectName("mutedLabel")
+        layout.addWidget(self.calibration_page_status)
+        return page
 
     def _calibration_targets(self) -> list[tuple[str, str, str]]:
         """Enumerate candidate corpus rows. The status read resolves availability.

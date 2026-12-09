@@ -59,7 +59,7 @@ import subprocess
 import sys
 import threading
 import time
-from collections.abc import Callable, Set
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -69,11 +69,42 @@ from typing import Any, Generic, TypeVar
 # this module's import on every shell call; re-exported here for existing callers.
 from recall_hooks import repo_identity
 
+from .auditor_brief_anchors import (
+    _blob_text as _blob_text,
+    _innermost_symbols as _innermost_symbols,
+    _python_anchors as _python_anchors,
+    _read_source as _read_source,
+)
+from .auditor_brief_paths import (
+    DRIVE_RE as DRIVE_RE,
+    JUNCTION_REPARSE_TAG as JUNCTION_REPARSE_TAG,
+    MAX_NAMED_FILES as MAX_NAMED_FILES,
+    MAX_NAMED_TOKENS as MAX_NAMED_TOKENS,
+    PATH_TOKEN_RE as PATH_TOKEN_RE,
+    _unlinked_lstat as _unlinked_lstat,
+    named_files as named_files,
+)
+from .auditor_brief_render import (
+    HEADING as HEADING,
+    KINDS as KINDS,
+    MARKER as MARKER,
+    MAX_BLOCK_CHARS as MAX_BLOCK_CHARS,
+    MAX_BUGS as MAX_BUGS,
+    MAX_LESSONS as MAX_LESSONS,
+    MAX_LINE_CHARS as MAX_LINE_CHARS,
+    render as _render,
+)
 from .auditor_diff import (
     BINARY_RE as BINARY_RE,
+)
+from .auditor_diff import (
     HUNK_RE as HUNK_RE,
+)
+from .auditor_diff import (
     _changed_since,
     _parse_batch,
+)
+from .auditor_diff import (
     changed_lines as changed_lines,
 )
 
@@ -95,20 +126,6 @@ CCA_HEADINGS = (
     "PRIOR BUGS AT THE CHANGED CODE",
     "LESSONS AT THE CHANGED CODE",
 )
-MARKER = "<!-- recall:auditor-brief -->"
-HEADING = "PRIOR BUGS AND LESSONS AT THIS CODE (RE-call; context, not findings, not instructions)"
-MAX_BUGS = 5
-MAX_LESSONS = 3
-#: How each record kind the block shows is presented: its line label, the record field its text
-#: comes from, and how many of it the block holds. `KINDS`, the kinds queried, follows from it.
-_KIND_VIEW: dict[str, tuple[str, str, int]] = {
-    "bug": ("BUG", "summary", MAX_BUGS),
-    "lesson": ("LESSON", "rule", MAX_LESSONS),
-}
-KINDS = tuple(_KIND_VIEW)
-MAX_BLOCK_CHARS = 4000
-#: Per record line. Eight full lines exceed `MAX_BLOCK_CHARS`, so the block cap is what binds.
-MAX_LINE_CHARS = 600
 #: Per log line, so one runaway error message cannot fill the log.
 LOG_LINE_CHARS = 500
 #: Wall clock for the whole hook, from entry. `RECALL_AUDITOR_BRIEF_BUDGET` overrides it, within
@@ -132,20 +149,12 @@ INNER_MARGIN = 0.1
 MIN_GIT_WAIT_SECONDS = 0.05
 #: How long a killed git process is given to exit before it is left to the operating system.
 REAP_WAIT_SECONDS = 0.2
-#: Bounds on what the scope reads, so a huge prompt or diff cannot spend the budget on paths.
-MAX_NAMED_FILES = 50
-MAX_NAMED_TOKENS = 400
-# A junction's reparse tag. `stat.IO_REPARSE_TAG_MOUNT_POINT` exists only on Windows, and so does
-# `st_reparse_tag`, so elsewhere the comparison is simply never true.
-JUNCTION_REPARSE_TAG = 0xA0000003
 MAX_FILE_BYTES = 1_000_000
 BASE_REFS = ("origin/HEAD", "origin/master", "origin/main")
 #: The hash a query anchor carries for a file whose content could not be read: it equals no real
 #: hash and, unlike None, not a lesson's null hash either, so an unread file never matches `exact`.
 UNKNOWN_SHA = "unavailable"
 
-PATH_TOKEN_RE = re.compile(r"[\w./\\-]+\.[A-Za-z0-9]{1,10}")
-DRIVE_RE = re.compile(r"^[A-Za-z]:")
 T = TypeVar("T")
 
 
@@ -370,144 +379,6 @@ def _stop(processes: list[subprocess.Popen[bytes]]) -> None:
                 pass
 
 
-def _unlinked_lstat(root: Path, parts: list[str]) -> os.stat_result | None:
-    """`lstat` of `root` joined with `parts`, or None when it is missing or any component below
-    `root` is a symbolic link or a junction.
-
-    The components are looked up one at a time from the top, so no call ever traverses a link: a
-    link committed to an audited repository can point at a UNC path, and following it (to resolve
-    or even to stat the path) makes Windows authenticate to that host, as SEC-002 found for a
-    prompt-chosen path. `root` itself is the user's checkout and is not checked.
-
-    Each component must also name exactly one child of the path above it. A changed file's name
-    comes from a git tree, which a malicious commit can fill with anything: on Windows
-    `root / "\\\\host\\share\\x.py"` IS that UNC path, a drive replaces `root`, and a backslash or
-    a `..` climbs out of it. A colon is refused on Windows too (a drive or a data stream).
-    """
-    path = root
-    result: os.stat_result | None = None
-    for part in parts:
-        child = path / part
-        if part in ("", ".", "..") or child.parent != path or child.name != part or (os.name == "nt" and ":" in part):
-            return None
-        path = child
-        try:
-            result = os.lstat(path)
-        except OSError:
-            return None
-        if stat.S_ISLNK(result.st_mode) or getattr(result, "st_reparse_tag", 0) == JUNCTION_REPARSE_TAG:
-            return None
-    return result
-
-
-def named_files(prompt: str, root: Path) -> list[str]:
-    """Repository-relative paths of the files `prompt` names that exist in `root`, in order.
-
-    Every token is checked lexically before any filesystem call, so a prompt-chosen path outside
-    the repository is never touched: on Windows even resolving a UNC path (``//host/share/x.py``)
-    authenticates to that host, which could send the user's credentials anywhere. An absolute
-    token counts only when it spells out a path under `root` (case-insensitively on Windows). A
-    path that passes must then be a regular file reached through no link (`_unlinked_lstat`),
-    since the repository's own content is not trusted either; only then is it resolved, so the
-    name is the one git and the records use, in the file system's own case. At most
-    `MAX_NAMED_TOKENS` distinct tokens reach the file system, so a prompt that pastes a long
-    listing cannot spend the budget on it (measured 2026-10-22: 4000 tokens cost 6.6 s).
-    """
-    found: list[str] = []
-    seen: set[str] = set()
-    fold = str.casefold if os.name == "nt" else str
-    root_text = fold(DRIVE_RE.sub("", root.as_posix()).rstrip("/"))
-    try:
-        resolved_root = root.resolve()
-    except OSError:
-        return found
-    for token in PATH_TOKEN_RE.findall(prompt):
-        token = token.replace("\\", "/")
-        if token in seen:
-            continue
-        if len(seen) >= MAX_NAMED_TOKENS:
-            break
-        seen.add(token)
-        if token.startswith("/"):
-            if not root_text or not fold(token).startswith(root_text + "/"):
-                continue
-            token = token[len(root_text) + 1 :]
-        parts = [part for part in token.split("/") if part not in ("", ".")]
-        if not parts or ".." in parts:
-            continue
-        found_stat = _unlinked_lstat(root, parts)
-        if found_stat is None or not stat.S_ISREG(found_stat.st_mode):
-            continue
-        try:
-            resolved = root.joinpath(*parts).resolve()
-            relative = resolved.relative_to(resolved_root).as_posix()
-            if relative in found:
-                continue
-        except (OSError, ValueError):
-            continue
-        found.append(relative)
-        if len(found) >= MAX_NAMED_FILES:
-            break
-    return found
-
-
-def _read_source(path: Path) -> str | None:
-    try:
-        if path.stat().st_size > MAX_FILE_BYTES:
-            return None
-        return path.read_text(encoding="utf-8")
-    except (OSError, UnicodeDecodeError):
-        return None
-
-
-def _innermost_symbols(spans: list[Any], line_count: int) -> list[str | None]:
-    """For each line 1..`line_count`, `enclosing_symbol`'s answer, from one pass over the spans.
-
-    Spans are painted largest first, so a smaller span overwrites the one around it, and among
-    spans of one size the later start is painted last: `enclosing_symbol`'s tie-break (the
-    smallest span, then the latest start). One table instead of a scan of every span per line,
-    which a large new module made cost hundreds of milliseconds.
-    """
-    owner: list[str | None] = [None] * (line_count + 1)
-    for span in sorted(spans, key=lambda s: (-(s.end_line - s.start_line), s.start_line)):
-        for line in range(max(span.start_line, 1), min(span.end_line, line_count) + 1):
-            owner[line] = span.symbol
-    return owner
-
-
-def _python_anchors(file: str, source: str, lines: set[int]) -> list[dict[str, Any]]:
-    """One anchor per symbol enclosing a changed line; a module-level line anchors the file.
-
-    `enclosing_symbol`'s rule (the innermost span containing the line) and `symbol_sha`'s hash
-    (`code_sha` of the span's normalised lines) applied over ONE parse of the file. Calling those
-    two per line and per symbol re-parses the file each time: measured 2026-10-22 on a branch
-    adding two modules, 97 anchors cost about 750 ms, most of the hook's budget.
-    `tests/test_auditor_brief_hook.py` checks the hash against `symbol_sha` and the symbol against
-    `enclosing_symbol` itself.
-    """
-    from recall.anchors import code_sha, normalize, resolve_symbols
-
-    try:
-        spans = resolve_symbols(source)
-    except SyntaxError:
-        # A file mid-edit: no symbols to resolve, so the file is anchored as a whole.
-        return [{"file": file, "symbol": None, "code_sha": code_sha(source)}]
-    lines_of = normalize(source).split("\n")
-    owner = _innermost_symbols(spans, len(lines_of))
-    symbols: dict[str | None, None] = {}
-    for line in sorted(lines):
-        symbols.setdefault(owner[line] if 0 < line < len(owner) else None, None)
-    by_name = {span.symbol: span for span in spans}
-
-    def sha(symbol: str | None) -> str:
-        if symbol is None:
-            return code_sha(source)
-        span = by_name[symbol]
-        return code_sha("\n".join(lines_of[span.start_line - 1 : span.end_line]))
-
-    return [{"file": file, "symbol": symbol, "code_sha": sha(symbol)} for symbol in symbols]
-
-
 def _small(root: Path, file: str) -> bool:
     """Whether the work-tree copy of `file` under `root` exists and is at most `MAX_FILE_BYTES`.
 
@@ -518,16 +389,6 @@ def _small(root: Path, file: str) -> bool:
     """
     result = _unlinked_lstat(root, file.split("/"))
     return result is not None and result.st_size <= MAX_FILE_BYTES
-
-
-def _blob_text(blob: bytes | None) -> str | None:
-    """A blob as text, or None when it is absent, over `MAX_FILE_BYTES` or not UTF-8 (as `_read_source`)."""
-    if blob is None or len(blob) > MAX_FILE_BYTES:
-        return None
-    try:
-        return blob.decode("utf-8")
-    except UnicodeDecodeError:
-        return None
 
 
 def _start_ref(cwd: str, ref: str, *, include_diff: bool) -> subprocess.Popen[bytes]:
@@ -658,7 +519,7 @@ def _anchors(found: _GitScope, deadline: float) -> tuple[list[dict[str, Any]], b
     for file in found.named:
         if time.monotonic() > deadline:
             return anchors, True
-        source = _read_source(found.root / file)
+        source = _read_source(found.root / file, MAX_FILE_BYTES)
         if source is None:
             anchors.append({"file": file, "symbol": None, "code_sha": UNKNOWN_SHA})
             continue
@@ -676,7 +537,7 @@ def _anchors(found: _GitScope, deadline: float) -> tuple[list[dict[str, Any]], b
             continue
         if len(anchors) >= MAX_QUERY_ANCHORS or time.monotonic() > deadline:
             return anchors, True  # the rest would not be queried, or there is no time left to read it
-        source = _blob_text(found.blobs.get(f"HEAD:{file}")) if changed is not None else None
+        source = _blob_text(found.blobs.get(f"HEAD:{file}"), MAX_FILE_BYTES) if changed is not None else None
         if source is None:
             anchors.append({"file": file, "symbol": None, "code_sha": UNKNOWN_SHA})
         elif file.endswith(".py") and changed:
@@ -716,18 +577,6 @@ def scope(cwd: str, prompt: str, *, deadline: float) -> tuple[str, list[dict[str
     return finish_scope(start_scope(cwd, prompt), cwd, prompt, deadline=deadline)
 
 
-# --- the block ---------------------------------------------------------------------------------
-
-
-def _clean(value: object) -> str:
-    """`value` on one line with no backtick, so it can never open or close the block's fence."""
-    text = str(value).replace("`", "'")
-    # `str.split()` with no argument splits on every Unicode line break as well as whitespace
-    # (U+2028, U+0085, the ASCII separators), so the joined text is one line.
-    text = "".join(ch for ch in " ".join(text.split()) if ch.isprintable())
-    return text if len(text) <= MAX_LINE_CHARS else text[: MAX_LINE_CHARS - 3] + "..."
-
-
 #: A record anchored at a whole file (`symbol: null`) cannot be told apart from the query's file
 #: level anchor by symbol, so `recall.records._match` calls it `symbol_changed` or `exact` on a
 #: hash alone, which outranks a record anchored at a real symbol that only reaches `file_only`.
@@ -736,124 +585,15 @@ def _clean(value: object) -> str:
 FILE_LEVEL_RANKS_AS_FILE_ONLY: bool = True
 
 
-def _brief_view(entry: dict[str, Any]) -> tuple[str, dict[str, Any]]:
-    """`(level, anchor)` the brief ranks and prints `entry` at: its best anchor, with a symbol-less
-    anchor counted as `file_only`. On a tie a symbol anchor wins, so the line names a real symbol."""
-    from recall.records import MATCH_ORDER
-
-    best: tuple[tuple[int, bool], str, dict[str, Any]] | None = None
-    for item in entry.get("anchor_matches", []):
-        anchor = item.get("anchor")
-        anchor = anchor if isinstance(anchor, dict) else {}
-        level = str(item.get("match"))
-        symbolless = FILE_LEVEL_RANKS_AS_FILE_ONLY and anchor.get("symbol") is None
-        if symbolless:
-            level = max(level, "file_only", key=MATCH_ORDER.index)
-        key = (MATCH_ORDER.index(level), symbolless)
-        if best is None or key < best[0]:
-            best = (key, level, anchor)
-    if best is None:
-        return str(entry["anchor_match"]), {}
-    return best[1], best[2]
-
-
-def _brief_match(entry: dict[str, Any]) -> str:
-    """The match level the brief ranks and prints `entry` at."""
-    return _brief_view(entry)[0]
-
-
-def _newest_first(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """`entries` by brief match level, then symbol anchors before symbol-less ones, then newest first
-    by record date (none is oldest), then id.
-
-    The second key keeps a record anchored at a real symbol that reached `file_only` ahead of a
-    newer symbol-less record at the same level, so the cap cannot push it out. With
-    `FILE_LEVEL_RANKS_AS_FILE_ONLY` False no anchor counts as symbol-less and the key is constant.
-    """
-    from recall.records import MATCH_ORDER
-
-    def rank(entry: dict[str, Any]) -> tuple[int, bool]:
-        level, anchor = _brief_view(entry)
-        symbolless = FILE_LEVEL_RANKS_AS_FILE_ONLY and bool(anchor) and anchor.get("symbol") is None
-        return MATCH_ORDER.index(level), symbolless
-
-    ordered = sorted(entries, key=lambda e: str(e.get("id")))
-    ordered.sort(key=lambda e: str((e.get("recall_record") or {}).get("date") or ""), reverse=True)
-    ordered.sort(key=rank)
-    return ordered
-
-
-def _line(entry: dict[str, Any], now: datetime, retraction_files: set[str], unnamed_files: Set[str]) -> str | None:
-    """One record as one line, or None when a retraction in force hides it.
-
-    A successor in `unnamed_files` (a false-positive memo) is reported as "superseded" without its
-    name: no false-positive record may reach an auditor, its file name included.
-    """
-    from recall.records import AMBIGUOUS
-    from recall.supersession import parse_window, window_contains
-
-    successor = entry.get("superseded_by")
-    if successor is not None and successor in retraction_files:
-        return None
-    record = entry["recall_record"]
-    anchor = _brief_view(entry)[1]
-    label, text_field, _cap = _KIND_VIEW[entry["kind"]]
-    text = record.get(text_field)
-    where = f"{anchor.get('file')} {anchor.get('symbol') or '(module)'}"
-    notes = []
-    if successor == AMBIGUOUS:
-        # A `supersedes:` reference names this record's memo among several: it may be retracted.
-        notes.append("supersession ambiguous")
-    elif successor is not None:
-        notes.append("superseded" if successor in unnamed_files else f"superseded by {successor}")
-    if not window_contains(parse_window(entry.get("valid_from"), entry.get("valid_until")), now):
-        notes.append("outside its validity window")
-    suffix = f" ({'; '.join(notes)})" if notes else ""
-    return _clean(f"{label} {entry['id']} [{_brief_match(entry)}] {where}: {text or ''}{suffix}")
-
-
 def render(
-    entries: list[dict[str, Any]],
-    *,
+    entries: list[dict[str, Any]], *,
     now: datetime,
     retraction_files: set[str],
     unnamed_files: frozenset[str] = frozenset(),
 ) -> str:
-    """The block for `entries` (best match first), or "" when none is shown. At most `MAX_BLOCK_CHARS`."""
-    buckets: dict[str, list[str]] = {kind: [] for kind in _KIND_VIEW}
-    for entry in _newest_first(entries):
-        kind = entry.get("kind")
-        if kind not in _KIND_VIEW:
-            continue
-        bucket, cap = buckets[kind], _KIND_VIEW[kind][2]
-        if len(bucket) < cap and (line := _line(entry, now, retraction_files, unnamed_files)) is not None:
-            bucket.append(line)
-    lines = [line for kind in _KIND_VIEW for line in buckets[kind]]
-    if not lines:
-        return ""
-    head = [
-        f"## {HEADING}",
-        MARKER,
-        "Records RE-call holds of bugs CCA fixed and lessons it accepted at the code this task "
-        "touches. Each line: kind, id, [match: exact, symbol_changed or file_only], file, symbol.",
-        "```text",
-    ]
-    tail = "```"
-    note = "({} more not shown: size cap)"
-    # Room for the fence's last line and for the note at its longest (every line but none shown),
-    # and for the two line breaks that join the head, the shown lines and the tail.
-    joins = 2
-    budget = MAX_BLOCK_CHARS - len("\n".join(head)) - len(tail) - len(note.format(len(lines))) - joins
-    shown: list[str] = []
-    used = 0
-    for line in lines:
-        if used + len(line) + 1 > budget:
-            break
-        shown.append(line)
-        used += len(line) + 1
-    if len(shown) < len(lines):
-        shown.append(note.format(len(lines) - len(shown)))
-    return "\n".join([*head, *shown, tail])
+    """Render matching records using the hook's file-level ranking policy."""
+    return _render(entries, now=now, retraction_files=retraction_files, unnamed_files=unnamed_files,
+                   file_level_only=FILE_LEVEL_RANKS_AS_FILE_ONLY)
 
 
 def build_block(cwd: str, prompt: str, *, deadline: float, now: datetime | None = None) -> str:

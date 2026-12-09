@@ -2,7 +2,7 @@
 
 The store supplies the tenant and pinned generation. Dense search keeps the shared
 PostgreSQL implementation and its timed entry points. The overrides here own SQL
-that reads generation-specific columns, full-text configuration, and parent rows.
+that reads generation-specific columns, full-text configuration, parent rows, and source inventories.
 """
 
 from __future__ import annotations
@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 from pgvector import Vector
 
 from recall._env import parse_generation_dense_search
+from recall.generation_lifecycle import LIVE_MANIFEST_STATES
 from recall.scope import Scope, coerce_scope
 from recall.store import (
     PgVectorStore,
@@ -24,7 +25,6 @@ from recall.store import (
     _ord_rank_sql,
 )
 from recall.types import Chunk, ScoredChunk
-
 
 #: Which path a generation-scoped dense query takes. `exact` (the default) scans the generation
 #: exactly; `hnsw` walks the shared HNSW index under `_hnsw_filtered_tuning`.
@@ -58,9 +58,11 @@ _CONFIRM_LIMIT = 8
 
 
 class _GenerationQueries(PgVectorStore):
-    """Retrieval overrides used by GenerationStore inside its pinned read view."""
+    """Retrieval and source inventory queries used by GenerationStore."""
 
     if TYPE_CHECKING:
+        _migration_target: str
+
         def _generation_id(self) -> str: ...
 
     @staticmethod
@@ -371,3 +373,184 @@ class _GenerationQueries(PgVectorStore):
         scope: Scope | None = None,
     ) -> list[ScoredChunk]:
         raise NotImplementedError("learned sparse retrieval is not served from generations")
+
+    def _source_content_hashes(self, *, for_directory_index: bool) -> dict[str, str]:
+        """Both inventory modes read the selected generation's source hashes."""
+        generation_id = self._generation_id()
+        rows = self._with_retry(
+            lambda conn: conn.execute(
+                "SELECT DISTINCT source_uri, source_sha256 FROM recall_chunks_v1 "
+                "WHERE tenant_id = %s AND generation_id = %s",
+                (self._tenant, generation_id),
+            ).fetchall()
+        )
+        return {str(source): str(digest) for source, digest in rows}
+
+    def directory_source_content_hashes(self) -> dict[str, str]:
+        """Keep directory indexing bound to the active generation's source inventory."""
+        return self.source_content_hashes()
+
+
+    def sources_present(self, sources: Sequence[str]) -> set[str]:
+        """Which of `sources` the ACTIVE generation holds, the scope `source_content_hashes` has.
+
+        Overridden because the inherited query filters `source`, a column `recall_chunks_v1` does
+        not have, and ignores the generation, so it would fail or answer for every generation.
+        """
+        if not sources:
+            return set()
+        generation_id = self._generation_id()
+        rows = self._with_retry(
+            lambda conn: conn.execute(
+                "SELECT DISTINCT source_uri FROM recall_chunks_v1 "
+                "WHERE tenant_id = %s AND generation_id = %s AND source_uri = ANY(%s)",
+                (self._tenant, generation_id, list(sources)),
+            ).fetchall()
+        )
+        return {str(row[0]) for row in rows}
+
+    def source_raw_hashes(self) -> dict[str, str]:
+        """The same answer as `source_content_hashes` here, and that is the point.
+
+        The base implementation reads `source` and `metadata->>'content_hash'` from `self._table`.
+        `recall_chunks_v1` has neither column, so inheriting it raises `UndefinedColumn` the first
+        time anything asks a generation-backed store for raw hashes — and the two names otherwise
+        invite the opposite mistake, since on the LEGACY store `source_content_hashes` coalesces
+        `index_fingerprint` first and is exactly what a client must not diff against.
+
+        Overriding it makes one name mean "the digest of the bytes" on both stores, so a caller
+        does not have to know which one it holds.
+        """
+        return self.source_content_hashes()
+
+    def sources_in_any_generation(self, sources: Sequence[str]) -> frozenset[str]:
+        """Which of `sources` this tenant has indexed, across ALL generations.
+
+        `source_content_hashes()` is scoped to one generation, so it answers "can I read this
+        now", not "does this exist". Erasure needs the second question: a source that dropped
+        out of the active generation must still be erasable, while one that was never indexed
+        must still be refused as a typo, because forgetting it writes a permanent tombstone
+        that bars that URI from every future build.
+
+        Scoped to `sources` in SQL: listing every source of the tenant to check a few named ones
+        cost a scan of the whole tenant on every erasure request.
+        """
+        if not sources:
+            return frozenset()
+        rows = self._with_retry(
+            lambda conn: conn.execute(
+                "SELECT DISTINCT source_uri FROM recall_chunks_v1 "
+                "WHERE tenant_id = %s AND source_uri = ANY(%s)",
+                (self._tenant, list(sources)),
+            ).fetchall()
+        )
+        return frozenset(str(row[0]) for row in rows)
+
+    def sources_in_legacy_table(self, sources: Sequence[str]) -> frozenset[str]:
+        """Which of `sources` are still held in the adopted v0.8 table for this tenant.
+
+        Migration 0008 adopts a v0.8 install's rows IN PLACE: they never enter
+        `recall_chunks_v1`, and its `legacy_unverified` generation carries a
+        `{"legacy_table": ...}` manifest with no `objects`, so neither of the other two probes
+        can see them. Without this an erasure request for a legacy source was answered with
+        "check for typos" about data the tenant demonstrably holds. Scoped to `sources` in SQL,
+        as `sources_in_any_generation` is.
+        """
+        if not sources:
+            return frozenset()
+        rows = self._with_retry(
+            lambda conn: conn.execute(
+                "SELECT to_regclass(%s) IS NOT NULL", (self._migration_target,)
+            ).fetchone()
+        )
+        if not rows or not rows[0]:
+            return frozenset()
+        found = self._with_retry(
+            lambda conn: conn.execute(
+                f"SELECT DISTINCT source FROM {self._migration_target} "
+                "WHERE tenant_id = %s AND source = ANY(%s)",
+                (self._tenant, list(sources)),
+            ).fetchall()
+        )
+        return frozenset(str(row[0]) for row in found)
+
+    def _legacy_rows_for_identifiers(
+        self, identifiers: list[str], *, include_policy_digest: bool = False,
+    ) -> list[tuple[Any, ...]]:
+        """Source identities for adopted v0.8 rows matching a requested identifier."""
+        exists = self._with_retry(
+            lambda conn: conn.execute(
+                "SELECT to_regclass(%s) IS NOT NULL", (self._migration_target,)
+            ).fetchone()
+        )
+        if not exists or not exists[0]:
+            return []
+        digest = ", metadata->>'security_policy_digest'" if include_policy_digest else ""
+        return list(
+            self._with_retry(
+                lambda conn: conn.execute(
+                    f"SELECT DISTINCT source, metadata->>'file'{digest} FROM {self._migration_target} "
+                    "WHERE tenant_id = %s "
+                    "AND (metadata->>'file' = ANY(%s) OR source = ANY(%s))",
+                    (self._tenant, identifiers, identifiers),
+                ).fetchall()
+            )
+        )
+
+    def manifest_uris_matching(self, identifiers: list[str]) -> frozenset[str]:
+        """Which of `identifiers` any live generation's manifest names.
+
+        The one question BOTH erasure surfaces ask, so the live-state list has a single
+        reader per query and the `failed` exclusion is pinned wherever an erasure resolves.
+        Asking it wholesale and intersecting in Python is what let the two surfaces drift
+        onto separate copies of that list, with only one of them under a test.
+
+        The membership test runs in SQL rather than materialising every manifest: pulling the
+        tenant's whole manifest set into Python to answer "is this one URI in it" costs
+        seconds on a tenant with many generations, and is paid by any erasure request
+        containing a single unresolved identifier, a typo included.
+
+        Two guards that look redundant and are not. `jsonb_typeof(g.manifest->'objects')`
+        sits in WHERE while `jsonb_array_elements` sits in FROM, which reads like the trap
+        where the guard cannot fire; it references only `g`, so it is a baserel restriction
+        applied at the scan node BEFORE the lateral function scan. It is load-bearing for a
+        JSON `null` or a JSON scalar `objects`, which make `jsonb_array_elements` raise
+        `cannot extract elements from a scalar` and would abort an erasure request rather
+        than answer it. A MISSING `objects` key does not need it: that yields SQL NULL and
+        zero rows. `jsonb_typeof(entry->'uri') = 'string'` keeps this identical to the Python
+        path it replaced: `->>` casts a JSON number to text, so without it a manifest
+        carrying `{"uri": 123}` made the identifier `123` resolve, and a resolved identifier
+        is what `forget()` turns into a permanent tombstone.
+        """
+        if not identifiers:
+            return frozenset()
+        rows = self._with_retry(
+            lambda conn: conn.execute(
+                "SELECT DISTINCT entry->>'uri' FROM recall_generations g, "
+                "jsonb_array_elements(g.manifest->'objects') entry "
+                "WHERE g.tenant_id = %s "
+                "AND g.state = ANY(%s) "
+                "AND jsonb_typeof(g.manifest->'objects') = 'array' "
+                "AND jsonb_typeof(entry->'uri') = 'string' "
+                "AND entry->>'uri' = ANY(%s)",
+                (self._tenant, list(LIVE_MANIFEST_STATES), identifiers),
+            ).fetchall()
+        )
+        return frozenset(str(row[0]) for row in rows)
+
+
+    def sources_in_generation(self, generation_id: str, sources: list[str]) -> set[str]:
+        """The `sources` (source URIs) that `generation_id` holds a chunk of: one probe of
+        `recall_chunks_v1_source_idx`, for the stated-facts reconcile's served check
+        (`recall.stated_facts._vanished`), which asks it once per chunk of statements."""
+        wanted = list(dict.fromkeys(sources))
+        if not wanted:
+            return set()
+        rows = self._with_retry(
+            lambda conn: conn.execute(
+                "SELECT DISTINCT source_uri FROM recall_chunks_v1 "
+                "WHERE tenant_id = %s AND generation_id = %s AND source_uri = ANY(%s)",
+                (self._tenant, generation_id, wanted),
+            ).fetchall()
+        )
+        return {str(row[0]) for row in rows}

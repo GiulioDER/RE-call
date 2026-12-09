@@ -36,11 +36,13 @@ import json
 import os
 import re
 import sys
-import time
-from urllib.parse import urlsplit
 import tempfile
+import time
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
+
+from .config_paths import claude_config_home as claude_config_home
 
 #: Written by `recall.claude_code.install_hooks`, beside the client's own config rather than
 #: inside it: `settings.json` is shared with every project and is a file people paste into issues.
@@ -73,16 +75,6 @@ def repo_identity(url: str) -> str | None:
 #: Codex adapter. The client's hook timeout counts from process start, so a budget measured from
 #: some later call, as the relay's once was, can run past it. None outside a hook process.
 HOOK_STARTED: float | None = None
-
-
-def claude_config_home() -> Path:
-    raw_hook_home = os.environ.get("RECALL_HOOK_CONFIG_HOME", "").strip()
-    if raw_hook_home:
-        return Path(raw_hook_home).expanduser()
-    raw = os.environ.get("CLAUDE_CONFIG_DIR", "").strip()
-    if raw:
-        return Path(raw).expanduser()
-    return Path.home() / ".claude"
 
 
 def project_config_home() -> Path:

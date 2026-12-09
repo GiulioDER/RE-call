@@ -11,7 +11,7 @@ from __future__ import annotations
 from types import MappingProxyType
 
 from recall._frozen import freeze_value
-from recall.reasoning_graph import _freeze_projection_value
+from recall.reasoning_graph_model import _freeze_projection_value
 from recall.reasoning_proposals.types import _freeze_value
 from recall.semantic_graph import _freeze
 

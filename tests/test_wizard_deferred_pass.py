@@ -89,7 +89,7 @@ def test_forget_on_postgresql_looks_up_only_the_named_sources(
     Red proof: against the pre-fix `recall/store.py` (no `PgVectorStore.sources_present`) the CLI
     fell back to `source_content_hashes`, whose DISTINCT has no `ANY(`, and the `_unscoped`
     assertion failed."""
-    from recall.cli_commands import index_search
+    from recall.cli_commands import erasure, index_search
     from recall.store import PgVectorStore
 
     _quiet(monkeypatch)
@@ -112,8 +112,8 @@ def test_forget_on_postgresql_looks_up_only_the_named_sources(
         def _with_retry(self, fn: Any, *args: object, **kwargs: object) -> Any:
             return fn(conn)
 
-    monkeypatch.setattr(index_search, "open_legacy_store", lambda *a, **k: _Store())
-    monkeypatch.setattr(index_search, "_make_embedder", lambda name: SimpleNamespace(dim=8))
+    monkeypatch.setattr(erasure, "open_legacy_store", lambda *a, **k: _Store())
+    monkeypatch.setattr(erasure, "_make_embedder", lambda name: SimpleNamespace(dim=8))
     index_search._cmd_forget(_forget_args())
 
     assert _unscoped(conn.statements) == [], conn.statements
@@ -130,7 +130,7 @@ def test_forget_on_the_generation_route_looks_up_only_the_named_sources(
     Red proof: against the pre-fix `recall/generation_store.py` and CLI call site, both DISTINCT
     statements lacked `ANY(` and the `_unscoped` assertion failed."""
     import recall.generation_store as generation_store
-    from recall.cli_commands import index_search
+    from recall.cli_commands import erasure, index_search
 
     _quiet(monkeypatch)
     monkeypatch.setenv("RECALL_INDEX_MODE", "generation")
@@ -156,7 +156,7 @@ def test_forget_on_the_generation_route_looks_up_only_the_named_sources(
             return fn(conn)
 
     monkeypatch.setattr(generation_store, "GenerationStore", _Store)
-    monkeypatch.setattr(index_search, "_make_embedder", lambda name: SimpleNamespace(dim=8))
+    monkeypatch.setattr(erasure, "_make_embedder", lambda name: SimpleNamespace(dim=8))
     index_search._cmd_forget(_forget_args())
 
     assert _unscoped(conn.statements) == [], conn.statements
