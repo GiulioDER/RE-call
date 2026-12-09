@@ -2835,6 +2835,132 @@ tests = ["tests/test_forget_erasure_steps.py::test_a_forget_that_finds_nothing_d
 recorded = "2026-12-08"
 
 [[proof]]
+id = "function-length-at-limit-fails"
+label = "a function at the limit is refused"
+target = "scripts/check_function_length.py"
+symbol = "over_baseline"
+find = "        if n > max(LIMIT, baseline.get(key, 0))\n"
+replace = "        if n >= max(LIMIT, baseline.get(key, 0))\n"
+tests = [
+    "tests/test_function_length.py::test_a_function_at_the_limit_passes",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "function-length-baseline-ignored"
+label = "a recorded function is held to the limit, not its count"
+target = "scripts/check_function_length.py"
+symbol = "over_baseline"
+find = "        if n > max(LIMIT, baseline.get(key, 0))\n"
+replace = "        if n > LIMIT\n"
+tests = [
+    "tests/test_function_length.py::test_a_recorded_function_at_or_below_its_count_passes_and_shrinkage_is_reported",
+    "tests/test_function_length.py::test_the_command_fails_on_a_probe_one_line_over_and_passes_once_it_is_removed",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "function-length-growth-by-one-allowed"
+label = "a function may grow one line past what it is allowed"
+target = "scripts/check_function_length.py"
+symbol = "over_baseline"
+find = "        if n > max(LIMIT, baseline.get(key, 0))\n"
+replace = "        if n > max(LIMIT, baseline.get(key, 0)) + 1\n"
+tests = [
+    "tests/test_function_length.py::test_an_unrecorded_function_over_the_limit_fails",
+    "tests/test_function_length.py::test_a_recorded_function_may_not_grow_past_its_count",
+    "tests/test_function_length.py::test_the_command_fails_on_a_probe_one_line_over_and_passes_once_it_is_removed",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "function-length-growth-exits-zero"
+label = "the command exits 0 when a function grew"
+target = "scripts/check_function_length.py"
+symbol = "main"
+find = "        return 1\n"
+replace = "        return 0\n"
+tests = [
+    "tests/test_function_length.py::test_the_command_fails_on_a_probe_one_line_over_and_passes_once_it_is_removed",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "function-length-nested-counted-toward-parent"
+label = "a parent is charged with the lines of its nested functions"
+target = "scripts/check_function_length.py"
+symbol = "_functions"
+find = "_span(child) - sum(_span(fn) for fn in inner)"
+replace = "_span(child)"
+tests = [
+    "tests/test_function_length.py::test_a_nested_function_counts_toward_itself_only",
+    "tests/test_function_length.py::test_methods_and_classes_inside_functions_are_named_and_counted_apart",
+    "tests/test_function_length.py::test_the_command_fails_on_a_probe_one_line_over_and_passes_once_it_is_removed",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "function-length-repeated-name-overwritten"
+label = "a second function with the same qualified name replaces the first"
+target = "scripts/check_function_length.py"
+symbol = "function_lengths"
+find = "key = f\"{path}::{name}\" if seen[name] == 1 else f\"{path}::{name}[{seen[name]}]\""
+replace = "key = f\"{path}::{name}\""
+tests = [
+    "tests/test_function_length.py::test_a_repeated_qualified_name_is_keyed_by_occurrence",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "function-length-test-code-counted"
+label = "test code inside a package is counted"
+target = "scripts/check_function_length.py"
+symbol = "is_test_code"
+find = "    return \"tests\" in parts[:-1] or name.startswith(\"test_\") or name == \"conftest.py\""
+replace = "    return False"
+tests = [
+    "tests/test_function_length.py::test_the_command_fails_on_a_probe_one_line_over_and_passes_once_it_is_removed",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "function-length-unread-file-dropped"
+label = "an unreadable or unparsable file is skipped silently"
+target = "scripts/check_function_length.py"
+symbol = "measure"
+find = "            unread.append(path)"
+replace = "            continue"
+tests = [
+    "tests/test_function_length.py::test_unreadable_and_unparsable_files_are_named",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "function-length-unrecorded-function-unchecked"
+label = "a function not in the baseline is never checked"
+target = "scripts/check_function_length.py"
+symbol = "over_baseline"
+find = "        if n > max(LIMIT, baseline.get(key, 0))\n"
+replace = "        if key in baseline and n > baseline[key]\n"
+tests = [
+    "tests/test_function_length.py::test_an_unrecorded_function_over_the_limit_fails",
+    "tests/test_function_length.py::test_the_command_fails_on_a_probe_one_line_over_and_passes_once_it_is_removed",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "function-length-vanished-function-not-reported"
+label = "a recorded function that was deleted is not reported as shrunk"
+target = "scripts/check_function_length.py"
+symbol = "over_baseline"
+find = "if lengths.get(key, 0) < recorded]"
+replace = "if key in lengths and lengths[key] < recorded]"
+tests = [
+    "tests/test_function_length.py::test_a_recorded_function_at_or_below_its_count_passes_and_shrinkage_is_reported",
+]
+recorded = "2026-12-09"
+
+[[proof]]
 id = "generation-build-step-counters-follow-each-branch"
 label = "a source that chunks to nothing is not counted empty"
 target = "recall/generation_build_execution.py"
