@@ -371,9 +371,10 @@ def test_missing_vector_type_raises_schema_too_old(monkeypatch: pytest.MonkeyPat
 
     Red proof: at 8f67f5c70 the ProgrammingError escaped unchanged, so `pytest.raises(
     SchemaTooOld)` fails with that error. Production line: the `except psycopg.ProgrammingError`
-    around `register_vector` in `recall.store._prepare_connection`.
+    around `register_vector` in `recall.store_connection._prepare_connection`.
+    Retargeted from `recall.store`: red_proofs.toml#store-connection-schema-too-old-relabels-nothing
     """
-    import recall.store as store_module
+    import recall.store_connection as store_module
     from recall.schema import SchemaTooOld
 
     def _absent(conn: object) -> None:
@@ -388,7 +389,7 @@ def test_other_programming_errors_from_register_vector_are_not_relabelled(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """DEF-32 control: only pgvector's missing-type error becomes SchemaTooOld."""
-    import recall.store as store_module
+    import recall.store_connection as store_module
 
     def _other(conn: object) -> None:
         raise psycopg.ProgrammingError("something else")

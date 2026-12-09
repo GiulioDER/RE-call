@@ -205,7 +205,7 @@ def reasoning_response_from_dict(payload: Mapping[str, object]) -> ReasoningResp
         )
         for item in (_mapping(value) for value in _sequence(payload["citations"]))
     )
-    # The rule `recall.reasoning._citations` applies when a response is produced: a citation
+    # The rule `recall.reasoning_result._citations` applies when a response is produced: a citation
     # names an item of the trusted evidence, with that item's source.
     cited_sources = {item.chunk_id: item.source for item in bundle.items}
     for citation in citations:
