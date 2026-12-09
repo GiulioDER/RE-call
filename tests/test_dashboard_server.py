@@ -9,9 +9,9 @@ reason (JUnit XML), then restored; all six green after:
   200 instead of 403.
 - S3 the form token not checked: `test_a_post_without_the_form_token_writes_nothing`, 409 (the
   decision ran and was refused only by the digest) instead of 403.
-- S4 `highlight` without escaping: `test_memo_and_report_text_is_escaped_never_rendered`, `<script>`
+- S4 `highlight` (now `response.py`) without escaping: `test_memo_and_report_text_is_escaped_never_rendered`, `<script>`
   in the page.
-- S5 report details without escaping: the same test, `<img` in the page.
+- S5 report details (now `review_pages.py`) without escaping: the same test, `<img` in the page.
 - S6 the session cookie without HttpOnly: the session test, AssertionError on the cookie.
 - S7 the CSP opened to `default-src *`: the escaping test, AssertionError on the header.
 """
