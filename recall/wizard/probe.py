@@ -333,7 +333,7 @@ def _compose_fields(docker_running: bool) -> dict[str, Any]:
 def blockers(system: SystemProbe, *, needs_docker: bool = True) -> list[str]:
     """Every condition that would stop the install, each naming its own remedy.
 
-    Reports all of them rather than the first. `_why_unavailable` in `recall/setup.py` exists
+    Reports all of them rather than the first. `_why_unavailable` in `recall/setup_choices.py` exists
     because a note naming the usual blocker, to somebody whose real blocker is different, sends
     them to fix the wrong thing; the same applies here and more expensively, because these are
     fixed before the install rather than during it.

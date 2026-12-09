@@ -187,10 +187,10 @@ def test_planner_indexes_are_built_once_per_graph_and_policy_scope(monkeypatch) 
     original = planner_cache._build_indexes
     calls = 0
 
-    def counted(graph_arg, proposals_arg, blocking_diagnostic_kinds):
+    def counted(graph_arg, proposals_arg):
         nonlocal calls
         calls += 1
-        return original(graph_arg, proposals_arg, blocking_diagnostic_kinds)
+        return original(graph_arg, proposals_arg)
 
     monkeypatch.setattr(planner_cache, "_build_indexes", counted)
 

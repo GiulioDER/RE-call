@@ -19,6 +19,7 @@ from recall.reasoning_planner_cache import (
     _reset_planner_index_cache as _reset_planner_index_cache,
 )
 from recall.reasoning_planner_indexes import (
+    _BLOCKING_DIAGNOSTIC_KINDS,
     _PlannerIndexes,
     _adjacent_contradictions,
     _adjacent_proposals,
@@ -48,17 +49,6 @@ PlannerOperation = Literal[
     "check_contradiction",
 ]
 EvidenceDecisionKind = Literal["accepted", "rejected"]
-
-#: Diagnostic kinds that make a node too ambiguous to accept as evidence.
-_BLOCKING_DIAGNOSTIC_KINDS = frozenset(
-    {
-        "unresolved_reference",
-        "ambiguous_reference",
-        "cycle",
-        "duplicate_entity_candidate",
-        "malformed_metadata",
-    }
-)
 
 
 @dataclass(frozen=True)
@@ -311,9 +301,7 @@ def plan_multi_hop_evidence(
         if direct_nodes is not None:
             _seed_direct_evidence(state, direct_nodes)
         else:
-            indexes = _planner_indexes(
-                graph, proposals, policy_scope, _BLOCKING_DIAGNOSTIC_KINDS
-            )
+            indexes = _planner_indexes(graph, proposals, policy_scope)
             _seed_initial_evidence(state, trusted_hits, indexes)
         for hit in rejected_hits:
             _reject_hit(state, hit, "retrieval verdict is not trusted")

@@ -13,7 +13,7 @@ from recall.embeddings import OPENAI_DIRECT_BASE_URL as OPENAI_BASE_URL
 #: embedder (~1.2 GB of weights) and the bge reranker (~1.1 GB). Either one, resident beside
 #: PostgreSQL in a container and the OS, leaves a 4 to 8 GB machine no headroom. The ms marco
 #: reranker (~90 MB) and bge-base (~210 MB) stay offered. Read through
-#: `heavy_local_models_are_feasible`, which `recall.setup` asks before those menus are shown.
+#: `heavy_local_models_are_feasible`, which the menus below ask before they are shown.
 COMFORTABLE_RAM_BYTES = 8 * 1024**3
 
 
@@ -63,7 +63,7 @@ class HardwareProbe:
     sentence_transformers_available: bool
     #: Total physical memory, `None` when it could not be read. Read by `recall.wizard.probe`,
     #: which owns the platform code. `None` withholds the heaviest local models rather than
-    #: offering them: see `recall.wizard.probe.heavy_local_models_are_feasible`.
+    #: offering them: see `heavy_local_models_are_feasible` above.
     total_ram_bytes: int | None = None
 
 
@@ -87,7 +87,7 @@ class Choice:
     dim: int | None = None
 
 
-def _module_available(name: str) -> bool:
+def module_available(name: str) -> bool:
     return importlib.util.find_spec(name) is not None
 
 
@@ -187,7 +187,7 @@ def embedder_choices(
         not security_required
         and probe.internet
         and voyage_key
-        and _module_available("voyageai")
+        and module_available("voyageai")
     ):
         choices.append(
             Choice(
@@ -201,7 +201,7 @@ def embedder_choices(
         not security_required
         and probe.internet
         and openai_key
-        and _module_available("openai")
+        and module_available("openai")
     ):
         choices.append(
             Choice(
@@ -315,7 +315,7 @@ def reasoning_provider_choices(
     if security_required:
         return choices
 
-    openai_installed = _module_available("openai")
+    openai_installed = module_available("openai")
     blockers: list[str] = []
     if not openai_installed:
         blockers.append('the openai package is not installed, pip install "recall-rag[extract]"')

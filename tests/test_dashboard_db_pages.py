@@ -22,7 +22,7 @@ named assertion (JUnit XML), then restored and green:
 - M4 (D5) `_retrieval_event_page` passed DEFAULT_TENANT instead of the current tenant: 200, not 404.
 - M5 (D6) `except dbq.DatabaseUnavailable` in `_overview_page` narrowed to `KeyError`:
   `DatabaseUnavailable` escaped `handle`, which is the defect itself (a 500 for a dead tunnel).
-- M6 (D7) the lifecycle merge in `_activity_page` skipped: the corpus event was missing.
+- M6 (D7) the lifecycle merge in `_activity_page` (now `activity_health_pages.py`) skipped: the corpus event was missing.
 """
 
 from __future__ import annotations

@@ -296,7 +296,7 @@ def test_system_probe_embeds_the_existing_hardware_probe(tmp_path: Path) -> None
 
 
 def test_summary_names_every_blocker_it_found(monkeypatch: pytest.MonkeyPatch) -> None:
-    """`_why_unavailable` in setup.py reports the conditions that actually failed, not the usual
+    """`_why_unavailable` in setup_choices.py reports the conditions that actually failed, not the usual
     one. Preflight owes the reader the same, or they fix the wrong thing."""
     monkeypatch.setattr(P.shutil, "which", lambda _: None)
     monkeypatch.setattr(P, "probe_ram", lambda: (2 * 1024**3, 1 * 1024**3))
