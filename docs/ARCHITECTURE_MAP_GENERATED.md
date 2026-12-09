@@ -9,7 +9,7 @@ design violation.
 
 Packages: `recall`, `recall_mcp`, `recall_agent`, `recall_hooks`, `recall_interop`, `recall_consistency`
 Modules: 494
-Cross package edges: 551
+Cross package edges: 552
 
 ## Highest fan in modules
 
@@ -87,11 +87,11 @@ Cross package edges: 551
 | 18 | `recall.generation_store` |
 | 18 | `recall.store` |
 | 18 | `recall_mcp.assistant` |
+| 18 | `recall_mcp.server_memory_admin` |
 | 17 | `recall.cli_commands.generation_cmd` |
 | 17 | `recall.compiled_graph.service` |
 | 17 | `recall.generations` |
 | 17 | `recall_mcp.semantic_graph_cache` |
-| 17 | `recall_mcp.server_memory_admin` |
 | 16 | `recall.cli_commands.graph_cmd` |
 | 16 | `recall.cli_commands.provenance_cmd` |
 | 16 | `recall.dashboard.server` |
@@ -538,6 +538,7 @@ They are observations, not automatic failures.
 | `recall_mcp.server_memory_admin` | `recall.lite` |
 | `recall_mcp.server_memory_admin` | `recall.lite.refresh` |
 | `recall_mcp.server_memory_admin` | `recall.observability` |
+| `recall_mcp.server_memory_admin` | `recall.store` |
 | `recall_mcp.server_reasoning` | `recall.current_state` |
 | `recall_mcp.server_reasoning` | `recall.evidence` |
 | `recall_mcp.server_reasoning` | `recall.generation_store` |
@@ -1144,7 +1145,7 @@ They are observations, not automatic failures.
 | `recall_mcp.server_facts` | 6 | 259 |
 | `recall_mcp.server_ingest` | 21 | 282 |
 | `recall_mcp.server_lifespan` | 34 | 269 |
-| `recall_mcp.server_memory_admin` | 17 | 259 |
+| `recall_mcp.server_memory_admin` | 18 | 259 |
 | `recall_mcp.server_reasoning` | 27 | 283 |
 | `recall_mcp.server_search` | 24 | 264 |
 | `recall_mcp.service` | 59 | 273 |

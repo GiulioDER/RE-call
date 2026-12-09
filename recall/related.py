@@ -53,6 +53,8 @@ class RelatedEvidenceResult:
     rejected_count: int
     generation_id: str
     explanation: dict[str, object] | None = None
+    trust_state: str = TrustState.TRUSTED.value
+    failure_code: str | None = None
 
 
 def _ordinal(chunk: Chunk) -> int | None:
@@ -94,6 +96,31 @@ def _caused_by_candidates(
     if callable(by_id):
         return [chunk for chunk_id in ids if (chunk := by_id(chunk_id)) is not None]
     return None
+
+
+def _supersession_candidates(
+    store: RelatedStore, graph: SupersessionGraph, linked: frozenset[str]
+) -> list[Chunk] | None:
+    """The chunks on the seed's supersession lineage, text included, or None to scan the corpus.
+
+    Matched on rows read without text, and only those fetched by id: the full scan read every
+    chunk's text to keep a lineage's few. None when the store can stream rows without text or
+    fetch by id in neither way, so the caller falls back to the scan.
+    """
+    reader = getattr(store, "iter_scoped_chunks", None)
+    by_ids = getattr(store, "chunks_by_ids", None)
+    by_id = getattr(store, "chunk_by_id", None)
+    if not callable(reader) or not (callable(by_ids) or callable(by_id)):
+        return None
+    ids = [
+        chunk.id for chunk in reader(Scope(), include_text=False)
+        if graph.key(_file_of(chunk), chunk.source) in linked
+    ]
+    if callable(by_ids):
+        found = by_ids(ids) if ids else {}
+        return [found[chunk_id] for chunk_id in ids if chunk_id in found]
+    assert callable(by_id), "a metadata stream needs a supported chunk reader"
+    return [chunk for chunk_id in ids if (chunk := by_id(chunk_id)) is not None]
 
 
 def _lineage(graph: SupersessionGraph, seed: str) -> frozenset[str]:
@@ -182,6 +209,28 @@ def _generation_binding(store: RelatedStore) -> dict[str, str]:
     return {
         "tenant_id": str(store.tenant),
         "generation_id": str(getattr(store, "generation_id", "legacy")),
+    }
+
+
+def _explanation(
+    seed_chunk_id: str,
+    relation: str,
+    candidate_count: int,
+    trusted_count: int,
+    rejected: int,
+    binding: dict[str, str],
+) -> dict[str, object]:
+    return {
+        "reason_code": "structural_relatedness",
+        "seed_chunk_id": seed_chunk_id,
+        "relation": relation,
+        "candidate_count": candidate_count,
+        "trusted_count": trusted_count,
+        "rejected_count": rejected,
+        "generation_id": binding.get("generation_id", "legacy"),
+        "explanation_id": "rx_" + canonical_sha256(
+            {"seed": seed_chunk_id, "relation": relation, "generation": binding}
+        )[:24],
     }
 
 
@@ -302,6 +351,8 @@ def trusted_related(
         linked = _lineage(graph, graph.key(seed_file, seed.source))
         if not linked:
             candidates_iter = ()
+        elif candidates_iter is None:
+            candidates_iter = _supersession_candidates(store, graph, linked)
     # `caused_by` is a regression edge between audit records, read both ways: the records the seed
     # was caused by, and the records the seed's fix caused. A seed with no record has neither.
     seed_record, seed_causes = _record_edges(seed)
@@ -396,21 +447,12 @@ def trusted_related(
                 reason="",
             )
     ok = tuple(hit for hit in trusted.hits if hit.verdict == "ok")[:max_items]
-    rejected = sum(1 for hit in trusted.hits if hit.verdict != "ok")
-    explanation = None
-    if explain:
-        explanation = {
-            "reason_code": "structural_relatedness",
-            "seed_chunk_id": seed_chunk_id,
-            "relation": relation,
-            "candidate_count": len(related),
-            "trusted_count": len(ok),
-            "rejected_count": rejected,
-            "generation_id": binding.get("generation_id", "legacy"),
-            "explanation_id": "rx_" + canonical_sha256(
-                {"seed": seed_chunk_id, "relation": relation, "generation": binding}
-            )[:24],
-        }
+    # An `unverified` hit was never judged (the gate could not run), so it is not a rejection.
+    rejected = sum(1 for hit in trusted.hits if hit.verdict not in ("ok", "unverified"))
+    explanation = (
+        _explanation(seed_chunk_id, relation, len(related), len(ok), rejected, binding)
+        if explain else None
+    )
     return RelatedEvidenceResult(
         seed_chunk_id=seed_chunk_id,
         relation=relation,
@@ -418,6 +460,8 @@ def trusted_related(
         rejected_count=rejected,
         generation_id=binding.get("generation_id", "legacy"),
         explanation=explanation,
+        trust_state=trusted.trust_state,
+        failure_code=trusted.failure_code,
     )
 
 
