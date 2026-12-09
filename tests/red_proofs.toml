@@ -4154,6 +4154,102 @@ tests = ["tests/test_generation_promotion.py::test_development_preparation_repor
 recorded = "2026-12-02"
 
 [[proof]]
+id = "index-memory-step-ambiguous-count"
+label = "the receipt leaves out the ambiguous reference count"
+target = "recall_mcp/indexing.py"
+symbol = "_index_receipt"
+find = "        message += f\" {len(ambiguous)} supersedes reference(s) name more than one memo; see ambiguous_references.\""
+replace = "        pass"
+tests = [
+    "tests/test_index_memory_steps.py::test_the_receipt_counts_ambiguous_references",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "index-memory-step-missing-target"
+label = "a missing target goes on to the walk"
+target = "recall_mcp/indexing.py"
+symbol = "_index_memory_unlocked"
+find = "    if not target.exists():"
+replace = "    if False:"
+tests = [
+    "tests/test_index_memory_steps.py::test_a_missing_target_is_refused_by_name",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "index-memory-step-namespace-directory"
+label = "a namespaced publication accepts a single file"
+target = "recall_mcp/indexing.py"
+symbol = "_publish_staged_upload"
+find = "    if not target.is_dir():\n        raise IndexPreflightError(\"namespaced uploads require a staged directory\")"
+replace = "    if False:\n        raise IndexPreflightError(\"namespaced uploads require a staged directory\")"
+tests = [
+    "tests/test_index_memory_steps.py::test_a_namespaced_publication_needs_a_staged_directory",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "index-memory-step-policy-preflight"
+label = "a policy index accepts a staged upload"
+target = "recall_mcp/indexing.py"
+symbol = "_index_memory_unlocked"
+find = "    if reserve_uploads and uploads is not None"
+replace = "    if False and reserve_uploads and uploads is not None"
+tests = [
+    "tests/test_index_memory_steps.py::test_a_policy_index_refuses_staged_uploads_and_a_missing_context",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "index-memory-step-policy-skips-ambiguity"
+label = "a policy index checks supersedes references"
+target = "recall_mcp/indexing.py"
+symbol = "_index_receipt"
+find = "ambiguous = ambiguous_references(store) if security_policy is None else []"
+replace = "ambiguous = ambiguous_references(store)"
+tests = [
+    "tests/test_index_memory_steps.py::test_a_policy_index_keys_names_to_the_root_and_skips_the_ambiguity_check",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "index-memory-step-receipt"
+label = "the receipt leaves out the unchanged file count"
+target = "recall_mcp/indexing.py"
+symbol = "_index_receipt"
+find = "        message += f\" {stats.skipped} file(s) were unchanged and not re-embedded.\""
+replace = "        pass"
+tests = [
+    "tests/test_index_memory_steps.py::test_the_receipt_reports_each_count_and_a_failed_ambiguity_check",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "index-memory-step-route-refusal"
+label = "the generation route indexes the filesystem"
+target = "recall_mcp/indexing.py"
+symbol = "_refuse_generation_route"
+find = "    if route.uses_generation:"
+replace = "    if False:"
+tests = [
+    "tests/test_index_memory_steps.py::test_the_route_refuses_before_anything_is_read[generation-route]",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "index-memory-step-shadow-parts"
+label = "shadow indexing starts with one part missing"
+target = "recall_mcp/indexing.py"
+symbol = "_run_indexer"
+find = "            if shadow_store is None or shadow_embedder is None or control_plane is None:"
+replace = "            if False:"
+tests = [
+    "tests/test_index_memory_steps.py::test_shadow_indexing_needs_all_three_parts",
+]
+recorded = "2026-12-09"
+
+[[proof]]
 id = "ledger-valid-sees-the-anchor-count"
 label = "every anchor found once is reported as a problem"
 target = "scripts/red_proof/rows.py"
@@ -4439,6 +4535,30 @@ find = "root=rescue_root)"
 replace = "root=configured_root(store.tenant, upkeep_env))"
 tests = ["tests/test_lite_refresh.py::test_an_unchanged_folder_resolves_rescue_root_once"]
 recorded = "2026-12-02"
+
+[[proof]]
+id = "lite-refresh-step-embedder-spec-raises"
+label = "an embedder spec failure is recorded, not raised"
+target = "recall/lite/refresh.py"
+symbol = "_refresh_upkeep"
+find = "        if stage == EMBEDDER_SPEC:\n            raise error"
+replace = "        if False:\n            raise error"
+tests = [
+    "tests/test_lite_refresh_steps.py::test_an_embedder_spec_failure_propagates_and_records_nothing",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "lite-refresh-step-upkeep-stage-prefix"
+label = "an upkeep failure loses its stage name"
+target = "recall/lite/refresh.py"
+symbol = "_refresh_upkeep"
+find = "_fail(report, error, \"\" if stage == CALIBRATION else f\"{stage}: \")"
+replace = "_fail(report, error, \"\")"
+tests = [
+    "tests/test_lite_refresh_steps.py::test_an_upkeep_failure_fails_the_refresh_with_its_stage[graph]",
+]
+recorded = "2026-12-09"
 
 [[proof]]
 id = "lite-rescue-takes-the-file-mutex-first"

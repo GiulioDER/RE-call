@@ -135,11 +135,14 @@ def test_a_policy_index_refuses_staged_uploads_and_a_missing_context(root: Path)
 def test_a_policy_index_keys_names_to_the_root_and_skips_the_ambiguity_check(
     root: Path, calls: list[tuple[str, Any]], monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """red_proofs.toml#index-memory-step-policy-key-root"""
-    def never(store: object) -> list[AmbiguousReference]:
-        raise AssertionError("a policy index checked supersedes references")
+    """red_proofs.toml#index-memory-step-policy-skips-ambiguity"""
+    checked: list[object] = []
 
-    monkeypatch.setattr(recall_mcp.lifecycle, "ambiguous_references", never)
+    def record(store: object) -> list[AmbiguousReference]:
+        checked.append(store)
+        return []
+
+    monkeypatch.setattr(recall_mcp.lifecycle, "ambiguous_references", record)
     policy = SourceSecurityPolicy((SourceRule("notes", purposes=frozenset({"indexing"})),))
     context = AccessContext("reader", "reader", purpose="indexing")
 
@@ -149,6 +152,7 @@ def test_a_policy_index_keys_names_to_the_root_and_skips_the_ambiguity_check(
     )
 
     assert calls[1] == ("index_path", (root.resolve() / "notes", ["a.md", "b.md"], root.resolve()))
+    assert checked == []
     assert result.ambiguous_references == []
 
 
