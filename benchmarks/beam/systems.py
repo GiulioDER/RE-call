@@ -22,7 +22,8 @@ from recall.guards import DEFAULT_GAP_THRESHOLD
 # The same object `research_search` defaults to. Imported so `describe()` reports the policy this
 # arm ACTUALLY runs under rather than a hand-written claim about it: if the harness ever switches
 # to strict, the artifact follows automatically instead of going quietly stale.
-from recall.eval._research_trust import RESEARCH_POLICY
+from recall.eval._research_trust import RESEARCH_POLICY, research_search
+from recall.store import PgVectorStore
 
 #: Benchmark-only table, isolated from the LOCOMO arm's `bench_locomo_chunks` so a BEAM run cannot
 #: contaminate — or be contaminated by — an accuracy run in flight.
@@ -316,7 +317,6 @@ class BeamRecallSystem:
     def ingest(self, conversation: Conversation) -> int:
         """Materialise every turn as a document and index it. Returns the turn count."""
         from recall.index import Indexer
-        from recall.store import PgVectorStore
 
         self._tenant = f"beam-{conversation.chat_size}-{conversation.index}".lower()
         self._dates = {}
@@ -367,8 +367,6 @@ class BeamRecallSystem:
         only ever observe scores that already cleared the current threshold, so the fit would
         chase its own tail and certify whatever it started from.
         """
-        from recall.store import PgVectorStore
-
         if self._tenant is None:
             raise RuntimeError("BeamRecallSystem.top_cosine() called before ingest()")
         vector = self._embedder.embed([question])[0]
@@ -387,9 +385,6 @@ class BeamRecallSystem:
         category punishes. Propagating the abstention as empty context rather than quietly falling
         back to unfiltered hits is the single design decision this benchmark exists to price.
         """
-        from recall.store import PgVectorStore
-        from recall.eval._research_trust import research_search
-
         if self._tenant is None:
             raise RuntimeError("BeamRecallSystem.retrieve() called before ingest()")
         with PgVectorStore(
@@ -432,7 +427,6 @@ class BeamRecallSystem:
         index this arm will actually use.
         """
         from recall.eval.arm_check import DEFAULT_SAMPLE, ablation_verdicts, enforce
-        from recall.store import PgVectorStore
 
         if self._tenant is None:
             raise RuntimeError("BeamRecallSystem.ablation_preflight() called before ingest()")

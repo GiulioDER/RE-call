@@ -69,7 +69,13 @@ class _FakeStore:
 
 @pytest.fixture()
 def captured(monkeypatch):
-    """Patch the two things `retrieve` imports, and capture research_search's kwargs."""
+    """Patch the two names `retrieve` looks up, where it looks them up, and capture the kwargs.
+
+    They are patched on `benchmarks.beam.systems`, never on `recall.store` or
+    `recall.eval._research_trust`: building the system imports modules for the first time, and one
+    that binds `from recall.store import PgVectorStore` under a patch at the source keeps the fake
+    after the patch is undone, failing a later test elsewhere in the run.
+    """
     seen: dict = {}
 
     def _fake_research_search(store, embedder, question, **kwargs):
@@ -77,11 +83,10 @@ def captured(monkeypatch):
         seen["question"] = question
         return _Result()
 
-    import recall.eval._research_trust as trust_mod
-    import recall.store as store_mod
+    import benchmarks.beam.systems as systems_mod
 
-    monkeypatch.setattr(store_mod, "PgVectorStore", _FakeStore)
-    monkeypatch.setattr(trust_mod, "research_search", _fake_research_search)
+    monkeypatch.setattr(systems_mod, "PgVectorStore", _FakeStore)
+    monkeypatch.setattr(systems_mod, "research_search", _fake_research_search)
     return seen
 
 
@@ -90,6 +95,23 @@ def _system(**kwargs) -> BeamRecallSystem:
     # `retrieve` refuses before ingest; the tenant is all it needs and ingest would want a corpus.
     system._tenant = "beam-1m-0"
     return system
+
+
+def test_a_first_import_under_the_fixture_binds_the_real_names(captured) -> None:
+    """A module first imported while `captured` is active must not keep a fake.
+
+    red_proofs.toml#beam-wiring-fixture-patches-store-at-source,
+    red_proofs.toml#beam-wiring-fixture-patches-search-at-source.
+    """
+    _system()
+
+    from recall.eval._research_trust import research_search
+    from recall.store import PgVectorStore
+
+    assert PgVectorStore is not _FakeStore, "recall.store was patched at its source"
+    assert research_search.__module__ == "recall.eval._research_trust", (
+        "recall.eval._research_trust was patched at its source"
+    )
 
 
 def test_calibration_reaches_research_search(captured) -> None:
