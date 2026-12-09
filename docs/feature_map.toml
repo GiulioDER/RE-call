@@ -466,7 +466,7 @@ verify = "docs/verify/facts.md"
 cli = ["provenance"]
 mcp = ["recall_current_facts", "recall_apply_fact"]
 modules = [
-    "recall/fact_current.py", "recall/fact_events.py", "recall/fact_ledger.py",
+    "recall/fact_current.py", "recall/fact_current_replay.py", "recall/fact_events.py", "recall/fact_ledger.py",
     "recall/fact_ledger_local.py", "recall/fact_ledger_records.py", "recall/fact_projection.py",
     "recall/stated_facts.py", "recall/declared_keys.py", "recall/provenance_controller.py",
     "recall/provenance_listing.py",
