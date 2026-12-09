@@ -427,7 +427,7 @@ def test_setup_installs_codex_integration_by_default_when_detected(tmp_path, mon
         sentence_transformers_available=False,
     )
     monkeypatch.setattr("recall.setup.probe_hardware", lambda: probe)
-    monkeypatch.setattr("recall.setup._module_available", lambda name: True)
+    monkeypatch.setattr("recall.setup_choices._module_available", lambda name: True)
     monkeypatch.setattr("recall.setup._prepare_schema_for_embedder", lambda **kwargs: None)
     monkeypatch.setattr("recall.setup.claude_code_detected", lambda: False)
     monkeypatch.setattr("recall.setup.codex_code_detected", lambda: True)
