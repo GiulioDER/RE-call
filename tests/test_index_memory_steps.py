@@ -224,3 +224,51 @@ def test_the_receipt_counts_ambiguous_references(
         " 2 supersedes reference(s) name more than one memo; see ambiguous_references."
     )
     assert result.ambiguous_references == found
+
+
+def test_a_malformed_budget_and_a_failed_walk_are_refused(root: Path) -> None:
+    """red_proofs.toml#index-memory-step-measure-refusals"""
+    def unreadable(target: Path) -> list[Path]:
+        raise PermissionError("the walk was denied")
+
+    budget = _refusal(
+        _store(), HashingEmbedder(dim=8), str(root / "notes"),
+        env={"RECALL_INDEX_ROOT": str(root), "RECALL_INDEX_MAX_FILES": "many"},
+    )
+    walk = _refusal(
+        _store(), HashingEmbedder(dim=8), str(root / "notes"),
+        env={"RECALL_INDEX_ROOT": str(root)}, candidate_files_fn=unreadable,
+    )
+
+    assert (type(budget), str(budget)) == (
+        IndexPreflightError, "RECALL_INDEX_MAX_FILES must be a whole number, got 'many'",
+    )
+    assert (type(walk), str(walk)) == (IndexPreflightError, "the walk was denied")
+
+
+def test_a_caller_walk_and_a_whole_shadow_reach_the_indexer(
+    root: Path, calls: list[tuple[str, Any]], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """red_proofs.toml#index-memory-step-shadow-and-walk"""
+    monkeypatch.setattr(recall_mcp.lifecycle, "ambiguous_references", lambda store: [])
+    shadow_store, shadow_embedder = _store(), HashingEmbedder(dim=8)
+    control_plane: Any = object()
+    asked: list[tuple[Path, ...]] = []
+
+    def walk(target: Path, *args: str) -> list[Path]:
+        asked.append((target, *map(Path, args)))
+        return [target / "b.md"]
+
+    _index_memory_unlocked(
+        _store(), HashingEmbedder(dim=8), str(root / "notes"),
+        env={"RECALL_INDEX_ROOT": str(root)}, candidate_files_fn=walk, glob="*.md",
+        shadow_store=shadow_store, shadow_embedder=shadow_embedder, control_plane=control_plane,
+    )
+
+    assert asked == [(root.resolve() / "notes", Path("*.md"))]
+    assert calls[1] == ("index_path", (root.resolve() / "notes", ["b.md"], None))
+    shadow = calls[0][1]["shadow"]
+    assert (shadow.store, shadow.embedder, shadow.control_plane) == (
+        shadow_store, shadow_embedder, control_plane,
+    )
+    assert (shadow.context_policy.mode, shadow.context_policy.version) == ("none", "v1")

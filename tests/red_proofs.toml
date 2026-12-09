@@ -3015,6 +3015,42 @@ tests = [
 recorded = "2026-12-09"
 
 [[proof]]
+id = "generation-source-step-table-bounds"
+label = "a float table bound reaches the table chunker"
+target = "recall/generation_source_build.py"
+symbol = "_source_pieces"
+find = "        if type(max_chars) is not int or type(overlap) is not int:"
+replace = "        if False:"
+tests = [
+    "tests/test_generation_source_chunks.py::test_a_table_chunker_with_a_non_integer_bound_is_refused",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "generation-source-step-table-chunks"
+label = "a table source is cut to twice its configured size"
+target = "recall/generation_source_build.py"
+symbol = "_source_pieces"
+find = "            extracted_document,\n            max_chars=max_chars,"
+replace = "            extracted_document,\n            max_chars=max_chars * 2,"
+tests = [
+    "tests/test_generation_source_chunks.py::test_a_table_source_is_chunked_by_rows_with_every_stamp",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "generation-source-step-validity-window"
+label = "a validity refusal loses its source name"
+target = "recall/generation_source_build.py"
+symbol = "_source_metadata"
+find = "            raise GenerationError(f\"{entry.uri}: {exc}\") from exc"
+replace = "            raise GenerationError(str(exc)) from exc"
+tests = [
+    "tests/test_generation_source_chunks.py::test_a_memo_with_an_empty_validity_window_names_its_source",
+]
+recorded = "2026-12-09"
+
+[[proof]]
 id = "gk-claim-unserialized"
 label = "two claims of one session read and write the state without the session lock"
 target = "recall_hooks/general_knowledge.py"
@@ -4166,6 +4202,18 @@ tests = [
 recorded = "2026-12-09"
 
 [[proof]]
+id = "index-memory-step-measure-refusals"
+label = "a failed walk escapes as its own error"
+target = "recall_mcp/indexing.py"
+symbol = "_measured_index_files"
+find = "        files = files_fn(target, glob) if glob is not None else files_fn(target)\n    except (OSError, PermissionError) as exc:"
+replace = "        files = files_fn(target, glob) if glob is not None else files_fn(target)\n    except ValueError as exc:"
+tests = [
+    "tests/test_index_memory_steps.py::test_a_malformed_budget_and_a_failed_walk_are_refused",
+]
+recorded = "2026-12-09"
+
+[[proof]]
 id = "index-memory-step-missing-target"
 label = "a missing target goes on to the walk"
 target = "recall_mcp/indexing.py"
@@ -4234,6 +4282,18 @@ find = "    if route.uses_generation:"
 replace = "    if False:"
 tests = [
     "tests/test_index_memory_steps.py::test_the_route_refuses_before_anything_is_read[generation-route]",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "index-memory-step-shadow-and-walk"
+label = "the shadow target is built on the active store"
+target = "recall_mcp/indexing.py"
+symbol = "_run_indexer"
+find = "            shadow_target = ShadowIndexTarget(\n                store=shadow_store,"
+replace = "            shadow_target = ShadowIndexTarget(\n                store=store,"
+tests = [
+    "tests/test_index_memory_steps.py::test_a_caller_walk_and_a_whole_shadow_reach_the_indexer",
 ]
 recorded = "2026-12-09"
 
