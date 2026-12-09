@@ -318,7 +318,7 @@ def _id_text_stream(store: PgVectorStore):
 def test_a_failed_encode_closes_the_iterator_it_was_handed(make_store) -> None:
     """A mid-corpus failure must not strand the source iterator's pooled connection.
 
-    `iter_chunks` is a server-side cursor, and `store.py::_borrowed` holds ONE pooled connection
+    `iter_chunks` is a server-side cursor, and `store_connection.py::_borrowed` holds ONE pooled connection
     open inside an explicit transaction for the whole of its scan. When `encode` raises partway
     through, `store_sparse_vectors`' driving loop is abandoned with the source suspended
     mid-scan, and nothing in the language hands the connection back: cleanup falls to CPython

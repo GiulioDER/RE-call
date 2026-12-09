@@ -55,32 +55,13 @@ from typing import Any, Iterator
 
 from recall.capabilities import probe, requirements_for
 from recall.doctor_corpus import (
-    CHUNK_SHAPE as CHUNK_SHAPE,
-)
-from recall.doctor_corpus import (
     STATEMENT_TIMEOUT_MS,
+    _active_generation,
     _corpus_checks,
-)
-from recall.doctor_corpus import (
-    _active_generation as _active_generation,
+    _embedding_width,
 )
 from recall.doctor_corpus import (
     _chunk_tables as _chunk_tables,
-)
-from recall.doctor_corpus import (
-    _count_for_tenant as _count_for_tenant,
-)
-from recall.doctor_corpus import (
-    _embedding_width as _embedding_width,
-)
-from recall.doctor_corpus import (
-    _populated_corpora as _populated_corpora,
-)
-from recall.doctor_corpus import (
-    _rls_can_see_every_tenant as _rls_can_see_every_tenant,
-)
-from recall.doctor_corpus import (
-    _scan_caveats as _scan_caveats,
 )
 from recall.doctor_result import MARKERS as MARKERS
 from recall.doctor_result import Check, Status

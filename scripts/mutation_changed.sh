@@ -74,7 +74,8 @@ files=()
 untested=()
 skipped=()
 # Modules split out of recall/store.py (S7d), recall/calibration_v2.py, recall/desktop/ui.py,
-# recall/desktop/main_window.py, recall/generations.py, recall/lite/store.py and recall_mcp/server.py.
+# recall/desktop/main_window.py, recall/generations.py, recall/lite/store.py, recall_mcp/server.py,
+# recall/doctor.py, recall/dashboard/server.py, recall/wizard/headless.py and recall/atomic_rescue.py.
 # Tests reach them through the module they came from, which re-exports their names (and, for the
 # stores, the generation manager and the desktop window, inherits the mixins), so that module's
 # importers are their tests.
@@ -98,8 +99,13 @@ declare -A REACHED_THROUGH=(
   [recall.calibration_v2_bounds]=recall.calibration_v2
   [recall.desktop.calibration_page]=recall.desktop.ui
   [recall.desktop.main_window]=recall.desktop.ui
+  [recall.desktop.files_page]=recall.desktop.ui
+  [recall.desktop.table_widgets]=recall.desktop.ui
   [recall.generation_retention]=recall.generations
   [recall.atomic_rescue_ranking]=recall.atomic_rescue
+  [recall.atomic_rescue_types]=recall.atomic_rescue
+  [recall.doctor_corpus]=recall.doctor
+  [recall.doctor_result]=recall.doctor
   [recall.generation_build_execution]=recall.generations
   [recall.fact_ledger_local]=recall.fact_ledger
   [recall.fact_ledger_records]=recall.fact_ledger
@@ -131,9 +137,16 @@ declare -A REACHED_THROUGH=(
   [recall.reasoning_planner_indexes]=recall.reasoning_planner
   [recall.reasoning_result]=recall.reasoning
   [recall.wizard.headless_services]=recall.wizard.headless
+  [recall.wizard.headless_report]=recall.wizard.headless
   [recall.chunking]=recall.index
   [recall.dashboard.database_pages]=recall.dashboard.server
+  [recall.dashboard.memo_pages]=recall.dashboard.server
   [recall.dashboard.response]=recall.dashboard.server
+  [recall.dashboard.activity_health_pages]=recall.dashboard.server
+  [recall.dashboard.config_page]=recall.dashboard.server
+  [recall.dashboard.control_pages]=recall.dashboard.server
+  [recall.dashboard.home_page]=recall.dashboard.server
+  [recall.dashboard.review_pages]=recall.dashboard.server
   [recall_mcp.server_assistant]=recall_mcp.server
   [recall_mcp.server_calibration]=recall_mcp.server
   [recall_mcp.server_common]=recall_mcp.server

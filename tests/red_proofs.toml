@@ -6055,6 +6055,18 @@ tests = ["tests/test_evidence_wiring.py::test_sqlite_snapshot_evidence_corrects_
 recorded = "2026-12-05"
 
 [[proof]]
+id = "store-borrowed-narrowed-return-type"
+label = "the connection mixin's _borrowed declares a return type its sibling mixins' stubs do not"
+target = "recall/store_connection.py"
+symbol = "StoreConnectionMixin._borrowed"
+find = "    def _borrowed(self) -> \"AbstractContextManager[psycopg.Connection]\":"
+replace = "    def _borrowed(self) -> \"Iterator[psycopg.Connection]\":"
+tests = [
+    "tests/test_store_borrowed_contract.py::test_every_borrowed_declaration_names_the_same_return_type",
+]
+recorded = "2026-12-09"
+
+[[proof]]
 id = "store-connection-pooled-replays-operation"
 label = "the per-store pool runs the caller's operation a second time after checkout"
 target = "recall/store_connection.py"

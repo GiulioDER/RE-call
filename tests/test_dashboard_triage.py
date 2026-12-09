@@ -12,7 +12,7 @@ Invariants and the failure each one catches:
 
 Red proof, 2026-10-07, each mutation alone, failing in the named assertion (JUnit XML), then
 restored and green:
-- V1 (T1) `recall/dashboard/server.py` `_triage_section` ignoring `f.passive`: the passive memo's
+- V1 (T1) `recall/dashboard/activity_health_pages.py` `_triage_section` ignoring `f.passive`: the passive memo's
   suggestion put the edge on the wrong file.
 - V2 (T2) `recall/dashboard/triage.py` `index_page=` forced False: the finding was not marked an
   index page (`assert False`), before the page check is reached.

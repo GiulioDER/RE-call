@@ -11,6 +11,18 @@ from recall.reasoning_proposals import InferenceProposal
 from recall.supersession import ReferenceIndex, SupersessionGraph
 
 
+#: Diagnostic kinds that make a node too ambiguous to accept as evidence.
+_BLOCKING_DIAGNOSTIC_KINDS = frozenset(
+    {
+        "unresolved_reference",
+        "ambiguous_reference",
+        "cycle",
+        "duplicate_entity_candidate",
+        "malformed_metadata",
+    }
+)
+
+
 @dataclass(frozen=True)
 class _PlannerIndexes:
     chunks_by_retrieval_identity: Mapping[tuple[str, str, str | None], tuple[ReasoningGraphNode, ...]]
@@ -56,7 +68,6 @@ def _lineage(graph: ReasoningGraphProjection) -> SupersessionGraph:
 def _build_indexes(
     graph: ReasoningGraphProjection,
     proposals: Sequence[InferenceProposal],
-    blocking_diagnostic_kinds: frozenset[str],
 ) -> _PlannerIndexes:
     lineage = _lineage(graph)
     mutable_chunks_by_file: dict[str, list[ReasoningGraphNode]] = {}
@@ -99,7 +110,7 @@ def _build_indexes(
     blocking_references: set[str] = set()
     blocking_cycle_files: set[str] = set()
     for diagnostic in graph.diagnostics:
-        if diagnostic.kind not in blocking_diagnostic_kinds:
+        if diagnostic.kind not in _BLOCKING_DIAGNOSTIC_KINDS:
             continue
         blocking_node_ids.update(diagnostic.node_ids)
         if diagnostic.reference is not None:

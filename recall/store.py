@@ -1,8 +1,6 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Iterator
-from contextlib import contextmanager
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
@@ -47,7 +45,6 @@ from recall.dsn_security import (  # noqa: F401  # re-exported: public names of 
 )
 from recall.store_chunks import ChunkReadMixin
 from recall.store_connection import (  # noqa: F401  # re-exported: imported from recall.store by recall.pool and tests
-    _INDEX_CONNECTIONS,
     StoreConnectionMixin,
     _observed_db_call,
     _prepare_connection,
@@ -846,29 +843,3 @@ class PgVectorStore(
             ).fetchone()
         )
         return int(row[0]) if row else 0
-
-    @contextmanager
-    def _borrowed(self) -> "Iterator[psycopg.Connection]":
-        """Hold ONE connection for the whole of a streaming read.
-
-        `_with_retry` borrows per operation, which is right for a single statement and wrong for
-        a server-side cursor: the cursor lives in the session that declared it, so returning the
-        connection to the pool between `FETCH`es would invalidate it.
-        """
-        if self._closed:
-            raise RuntimeError("store is closed")
-        pinned = (_INDEX_CONNECTIONS.get() or {}).get(self)
-        if pinned is not None:
-            yield pinned
-        elif self._shared is not None:
-            # One transaction spanning the whole iteration, deliberately. A server-side cursor
-            # lives in the transaction that declared it, so the tenant `SET LOCAL` and the cursor
-            # have exactly the same lifetime here — which is what a streaming read needs, and is
-            # why this cannot go through `_with_retry_shared`'s per-operation transaction.
-            with self._shared.tenant_transaction(self._tenant) as conn:
-                yield conn
-        elif self._pool is not None:
-            with self._pool.connection() as conn:
-                yield conn
-        else:
-            yield self._direct
