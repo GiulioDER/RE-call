@@ -4704,6 +4704,90 @@ tests = [
 recorded = "2026-12-07"
 
 [[proof]]
+id = "oidc-config-claim-names-after-tenants"
+label = "the claim names are checked after the tenant allowlist"
+target = "recall_mcp/oidc_config.py"
+symbol = "OidcConfig.__post_init__"
+find = "        if not self.tenant_claim.strip() or not self.scope_claim.strip():\n            raise ValueError(\"tenant_claim and scope_claim must be non-empty\")\n        if self.allowed_tenants is not None:\n            self._validate_allowed_tenants(self.allowed_tenants)\n"
+replace = "        if self.allowed_tenants is not None:\n            self._validate_allowed_tenants(self.allowed_tenants)\n        if not self.tenant_claim.strip() or not self.scope_claim.strip():\n            raise ValueError(\"tenant_claim and scope_claim must be non-empty\")\n"
+tests = [
+    "tests/test_oidc_refusal_characterisation.py::test_config_refuses_with_the_exact_message[claim names answer before the tenant allowlist]",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "oidc-config-clearance-egress-unchecked"
+label = "a clearance grant whose egress flag is not a bool is accepted"
+target = "recall_mcp/oidc_config.py"
+symbol = "OidcConfig._validate_subject_clearance"
+find = "                or grant[0] not in CLEARANCE_LEVELS\n                or not isinstance(grant[1], bool)\n"
+replace = "                or grant[0] not in CLEARANCE_LEVELS\n"
+tests = [
+    "tests/test_oidc_refusal_characterisation.py::test_config_refuses_with_the_exact_message[egress flag that is not a bool]",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "oidc-config-subject-values-before-keys"
+label = "the tenants of each subject are checked before every subject key is"
+target = "recall_mcp/oidc_config.py"
+symbol = "OidcConfig.__post_init__"
+find = "        if self.subject_tenants is not None:\n            self._validate_subject_tenant_keys()\n"
+replace = "        if self.subject_tenants is not None:\n            self._validate_subject_tenant_values(self.subject_tenants)\n            self._validate_subject_tenant_keys()\n"
+tests = [
+    "tests/test_oidc_refusal_characterisation.py::test_config_refuses_with_the_exact_message[subject key checked for every subject before any tenant set]",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "oidc-validate-broad-catch-removed"
+label = "a library error outside InvalidTokenError escapes validate"
+target = "recall_mcp/oidc.py"
+symbol = "OidcValidator._verified_claims"
+find = "            # something new in a future version must not turn a 401 into a 500.\n            raise TokenRejected(\"invalid\", \"token failed validation\") from exc\n"
+replace = "            # something new in a future version must not turn a 401 into a 500.\n            raise\n"
+tests = [
+    "tests/test_oidc_refusal_characterisation.py::test_a_library_error_outside_invalid_token_is_still_a_refusal",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "oidc-validate-lifetime-after-tenant"
+label = "the token lifetime is checked after the tenant claim"
+target = "recall_mcp/oidc.py"
+symbol = "OidcValidator.validate"
+find = "        self._check_token_lifetime(claims)\n        raw_tenant = self._admitted_tenant(claims)\n"
+replace = "        raw_tenant = self._admitted_tenant(claims)\n        self._check_token_lifetime(claims)\n"
+tests = [
+    "tests/test_oidc_refusal_characterisation.py::test_validate_refuses_with_the_exact_class_and_message[lifetime answers before the tenant]",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "oidc-validate-padded-tenant-reworded"
+label = "the padded tenant refusal names a different cause"
+target = "recall_mcp/oidc.py"
+symbol = "OidcValidator._admitted_tenant"
+find = "\"malformed_tenant\", \"tenant claim has leading or trailing whitespace\""
+replace = "\"malformed_tenant\", \"tenant claim is malformed\""
+tests = [
+    "tests/test_oidc_refusal_characterisation.py::test_validate_refuses_with_the_exact_class_and_message[padded tenant]",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "oidc-validate-subject-binding-after-expiry"
+label = "the subject binding is checked after the expiry is converted"
+target = "recall_mcp/oidc.py"
+symbol = "OidcValidator.validate"
+find = "        self._check_subject_binding(subject, raw_tenant)\n        expires_at = _representable_expiry(claims)\n"
+replace = "        expires_at = _representable_expiry(claims)\n        self._check_subject_binding(subject, raw_tenant)\n"
+tests = [
+    "tests/test_oidc_refusal_characterisation.py::test_validate_refuses_with_the_exact_class_and_message[subject binding answers before the expiry representation]",
+]
+recorded = "2026-12-09"
+
+[[proof]]
 id = "out-of-scope-advised-as-abstention"
 label = "a search set aside as out of scope is advised as an ordinary abstention"
 target = "recall_mcp/response_shaping.py"
