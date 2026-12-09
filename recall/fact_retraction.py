@@ -39,8 +39,10 @@ from recall.observability import get_logger
 from recall.supersession import SupersessionGraph, store_supersession_graph, window_contains
 
 if TYPE_CHECKING:
+    from recall.lite import LiteStore
     from recall.provenance_controller import ServedSources
     from recall.stated_facts import StatingRule
+    from recall.store import PgVectorStore
     from recall.types import EvidenceCard
 
 _log = get_logger("fact_retraction")
@@ -539,7 +541,7 @@ class _ServedLookups:
     `served_identifiers` is that resolver's keys.
     """
 
-    def __init__(self, store: Any, *, failures: list[str] | None, strict: bool) -> None:
+    def __init__(self, store: LiteStore | PgVectorStore, *, failures: list[str] | None, strict: bool) -> None:
         from recall.generation_store import GenerationStore
         from recall.stated_facts import stating_rule
 
