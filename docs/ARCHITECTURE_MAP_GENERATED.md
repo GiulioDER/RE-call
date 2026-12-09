@@ -701,7 +701,7 @@ They are observations, not automatic failures.
 | `recall.cli_commands.dashboard_cmd` | 4 | 309 |
 | `recall.cli_commands.doctor_cmd` | 1 | 303 |
 | `recall.cli_commands.erasure` | 9 | 245 |
-| `recall.cli_commands.extract_rewrite` | 12 | 228 |
+| `recall.cli_commands.extract_rewrite` | 14 | 228 |
 | `recall.cli_commands.generation_cmd` | 17 | 231 |
 | `recall.cli_commands.graph_cmd` | 16 | 228 |
 | `recall.cli_commands.idempotency_cmd` | 2 | 56 |
