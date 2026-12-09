@@ -760,7 +760,7 @@ The precedent is already in the tree and is deliberate. `EmbeddingProfile.depend
 docstring says a `fastembed` upgrade costs a re embed on purpose, "because ONNX runtime changes are
 free to move the last bits of a vector and a cache cannot tell". **The identical argument applies to
 `pdfplumber` and to LibreOffice**, and extraction has no equivalent:
-`STRUCTURED_DOCUMENT_VERSION` (`recall/extraction.py:150`) versions recall's own block shape and
+`STRUCTURED_DOCUMENT_VERSION` (`recall/extracted_document.py:14`) versions recall's own block shape and
 says nothing about the libraries.
 
 So record, per extracted source:

@@ -306,7 +306,7 @@ Turn files into chunks and vectors: reading documents, front matter, chunking, b
 
 - **Kind:** command-and-tool
 - **Entry points:** `recall index`, `recall_index`, `recall_ingest`, `recall_job_status`
-- **Files:** `recall/index.py`, `recall/chunking.py`, `recall/index_discovery.py`, `recall/index_fingerprint.py`, `recall/index_budget.py`, `recall/index_lock.py`, `recall/document.py`, `recall/index_pruning.py`, `recall/frontmatter.py`, `recall/frontmatter_validity.py`, `recall/extraction.py`, `recall/context.py`, `recall/chunk_records.py`, `recall/uploads.py`, `recall/cli_commands/index_search.py#def _cmd_index`, `recall_mcp/indexing.py`, `recall_mcp/server_ingest.py`, `recall_mcp/desktop_ingest.py`, `scripts/attest_corpus.py`, `scripts/check_libreoffice_msg.py`, `scripts/bench_libreoffice_profile.py`
+- **Files:** `recall/index.py`, `recall/chunking.py`, `recall/index_discovery.py`, `recall/index_fingerprint.py`, `recall/index_budget.py`, `recall/index_lock.py`, `recall/document.py`, `recall/index_pruning.py`, `recall/frontmatter.py`, `recall/frontmatter_validity.py`, `recall/extraction.py`, `recall/extracted_document.py`, `recall/context.py`, `recall/chunk_records.py`, `recall/uploads.py`, `recall/cli_commands/index_search.py#def _cmd_index`, `recall_mcp/indexing.py`, `recall_mcp/server_ingest.py`, `recall_mcp/desktop_ingest.py`, `scripts/attest_corpus.py`, `scripts/check_libreoffice_msg.py`, `scripts/bench_libreoffice_profile.py`
 - **Tests:** `tests/test_index*.py`, `tests/test_context*.py`, `tests/test_document*.py`, `tests/test_frontmatter*.py`, `tests/test_extraction.py`, `tests/test_legacy_document_extraction.py`, `tests/test_extracted_block_nul.py`, `tests/test_libreoffice_profile_pool.py`, `tests/test_prune_guard.py`, `tests/test_analyze_after_index.py`, `tests/test_attest_corpus.py`, `tests/test_corpus_rewrite_contract.py`, `tests/test_pr289_280_regressions.py`, `tests/test_pr29_20_regressions.py`, `tests/test_validity_empty_window.py`, `tests/test_validity_instants.py`, `tests/test_validity_frontmatter_2_0.py`, `tests/test_memo_value_writers.py`
 - **Docs:** `docs/HOW_IT_WORKS.md`
 - **Verify:** [`docs/verify/indexing.md`](../docs/verify/indexing.md)
@@ -434,7 +434,7 @@ Opt-in multi-hop reasoning over trusted evidence: projections, inference proposa
 
 - **Kind:** command-and-tool
 - **Entry points:** `recall reasoning`, `recall_reasoning_query`, `recall_reasoning_projection`, `recall_reasoning_proposals`, `recall_reasoning_audit`, `recall_query_construction_challenge`, `recall_rewrite_plan`
-- **Files:** `recall/reasoning.py`, `recall/reasoning_result.py`, `recall/reasoning_expansion.py`, `recall/reasoning_expansion_service.py`, `recall/reasoning_graph.py`, `recall/reasoning_graph_service.py`, `recall/reasoning_planner.py`, `recall/reasoning_planner_cache.py`, `recall/reasoning_planner_indexes.py`, `recall/reasoning_response.py`, `recall/reasoning_proposals/*`, `recall/proof_obligations.py`, `recall/proof_provider.py`, `recall/query_construction.py`, `recall/answer_provider.py`, `recall/provider_metadata.py`, `recall/_chat_content.py`, `recall/cli_commands/reasoning_cmd.py`, `recall_mcp/reasoning_*.py`, `recall_mcp/query_construction_api.py`, `recall_mcp/server_reasoning.py`
+- **Files:** `recall/reasoning.py`, `recall/reasoning_result.py`, `recall/reasoning_expansion.py`, `recall/reasoning_expansion_service.py`, `recall/reasoning_graph.py`, `recall/reasoning_graph_model.py`, `recall/reasoning_graph_service.py`, `recall/reasoning_planner.py`, `recall/reasoning_planner_cache.py`, `recall/reasoning_planner_indexes.py`, `recall/reasoning_response.py`, `recall/reasoning_proposals/*`, `recall/proof_obligations.py`, `recall/proof_provider.py`, `recall/query_construction.py`, `recall/answer_provider.py`, `recall/provider_metadata.py`, `recall/_chat_content.py`, `recall/cli_commands/reasoning_cmd.py`, `recall_mcp/reasoning_*.py`, `recall_mcp/query_construction_api.py`, `recall_mcp/server_reasoning.py`
 - **Tests:** `tests/test_reasoning*.py`, `tests/test_answer_*.py`, `tests/test_proof_*.py`, `tests/test_proposal_metrics.py`
 - **Docs:** `docs/REASONING_API.md`, `docs/REASONING_CONTRACT.md`, `docs/REASONING_OPERATIONS.md`, `docs/INFERENCE_PROPOSALS.md`, `docs/REASONING_RELEASE_NOTES.md`
 - **Verify:** [`docs/verify/reasoning.md`](../docs/verify/reasoning.md)
@@ -486,7 +486,7 @@ Erase a memo and what it told the fact ledger, or withdraw it so it can be given
 
 - **Kind:** command-and-tool, the example to copy for this kind
 - **Entry points:** `recall forget`, `recall withdraw`, `recall_forget`, `recall_withdraw`
-- **Files:** `recall/fact_redaction.py`, `recall/fact_retraction.py`, `recall/cli_commands/index_search.py#def _cmd_remove`, `recall_mcp/server_memory_admin.py#async def recall_forget`
+- **Files:** `recall/fact_redaction.py`, `recall/fact_retraction.py`, `recall/cli_commands/erasure.py`, `recall_mcp/server_memory_admin.py#async def recall_forget`
 - **Tests:** `tests/test_forget*.py`, `tests/test_erasure*.py`, `tests/test_withdraw*.py`
 - **Docs:** `docs/API.md`
 - **Verify:** [`docs/verify/forget.md`](../docs/verify/forget.md)

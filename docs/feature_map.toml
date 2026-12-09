@@ -190,7 +190,8 @@ mcp = ["recall_index", "recall_ingest", "recall_job_status"]
 modules = [
     "recall/index.py", "recall/chunking.py", "recall/index_discovery.py", "recall/index_fingerprint.py", "recall/index_budget.py", "recall/index_lock.py", "recall/document.py",
     "recall/index_pruning.py",
-    "recall/frontmatter.py", "recall/frontmatter_validity.py", "recall/extraction.py", "recall/context.py", "recall/chunk_records.py",
+    "recall/frontmatter.py", "recall/frontmatter_validity.py", "recall/extraction.py", "recall/extracted_document.py",
+    "recall/context.py", "recall/chunk_records.py",
     "recall/uploads.py", "recall/cli_commands/index_search.py#def _cmd_index",
     "recall_mcp/indexing.py", "recall_mcp/server_ingest.py", "recall_mcp/desktop_ingest.py",
     "scripts/attest_corpus.py", "scripts/check_libreoffice_msg.py", "scripts/bench_libreoffice_profile.py",
@@ -418,7 +419,7 @@ mcp = [
 ]
 modules = [
     "recall/reasoning.py", "recall/reasoning_result.py", "recall/reasoning_expansion.py", "recall/reasoning_expansion_service.py",
-    "recall/reasoning_graph.py", "recall/reasoning_graph_service.py", "recall/reasoning_planner.py",
+    "recall/reasoning_graph.py", "recall/reasoning_graph_model.py", "recall/reasoning_graph_service.py", "recall/reasoning_planner.py",
     "recall/reasoning_planner_cache.py", "recall/reasoning_planner_indexes.py",
     "recall/reasoning_response.py", "recall/reasoning_proposals/*", "recall/proof_obligations.py",
     "recall/proof_provider.py", "recall/query_construction.py", "recall/answer_provider.py",
@@ -506,7 +507,7 @@ exemplar = true
 verify = "docs/verify/forget.md"
 cli = ["forget", "withdraw"]
 mcp = ["recall_forget", "recall_withdraw"]
-modules = ["recall/fact_redaction.py", "recall/fact_retraction.py", "recall/cli_commands/index_search.py#def _cmd_remove", "recall_mcp/server_memory_admin.py#async def recall_forget"]
+modules = ["recall/fact_redaction.py", "recall/fact_retraction.py", "recall/cli_commands/erasure.py", "recall_mcp/server_memory_admin.py#async def recall_forget"]
 tests = ["tests/test_forget*.py", "tests/test_erasure*.py", "tests/test_withdraw*.py"]
 docs = ["docs/API.md"]
 change = ["docs/verify/forget.md"]

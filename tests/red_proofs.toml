@@ -67,6 +67,18 @@ tests = [
 recorded = "2026-11-29"
 
 [[proof]]
+id = "anchor-gate-honours-frozen-citations"
+label = "the anchor gate freezes a citation the policy pins, in that document only"
+target = "scripts/check_citation_anchors.py"
+symbol = "collect"
+find = "if (frozen or str(citation) in pinned_here) and result.status != OK:"
+replace = "if frozen and result.status != OK:"
+tests = [
+    "tests/test_citation_anchors.py::test_a_frozen_citation_entry_freezes_that_citation_in_that_document_only",
+]
+recorded = "2026-12-09"
+
+[[proof]]
 id = "answer-check-unconfirmed"
 label = "any measured near-miss report counts as covered, so a provisional calibration confirms an ok hit"
 target = "recall/support.py"
@@ -890,8 +902,8 @@ id = "citation-scan-freezes-ok-verdicts"
 label = "the citation scan freezes OK verdicts in frozen documents too"
 target = "scripts/check_citation_anchors.py"
 symbol = "collect"
-find = "if frozen and result.status != OK:"
-replace = "if frozen:"
+find = "if (frozen or str(citation) in pinned_here) and result.status != OK:"
+replace = "if frozen or str(citation) in pinned_here:"
 tests = [
     "tests/test_citation_anchors.py::test_planting_a_stale_citation_in_a_real_document_is_detected",
 ]
@@ -1114,7 +1126,7 @@ recorded = "2026-11-29"
 [[proof]]
 id = "cli-forget-passes-no-embedder"
 label = "recall forget hands no embedder to the erasure, so a lite store is not refitted"
-target = "recall/cli_commands/index_search.py"
+target = "recall/cli_commands/erasure.py"
 symbol = "_cmd_remove"
 find = """                    embedder=embedder,
 """
@@ -1199,7 +1211,7 @@ recorded = "2026-12-04"
 [[proof]]
 id = "cli-preview-skips-erasure-authorization"
 label = "preview offers a source whose identity has not been verified"
-target = "recall/cli_commands/index_search.py"
+target = "recall/cli_commands/erasure.py"
 symbol = "_cmd_remove"
 find = '''authorize_erasure_sources(
                         store, None, erasable, security_policy, security_context,
@@ -2096,8 +2108,8 @@ id = "erasure-trace-patch-undone"
 label = "the definition site is patched before the CLI copy is first imported"
 target = "tests/test_erasure_leaves_no_trace.py"
 symbol = "_derive_everything"
-find = "for module in (\"recall.cli_commands.index_search\", \"recall.cli_commands._shared\"):"
-replace = "for module in (\"recall.cli_commands._shared\", \"recall.cli_commands.index_search\"):"
+find = "for module in (\"recall.cli_commands.index_search\", \"recall.cli_commands.erasure\", \"recall.cli_commands._shared\"):"
+replace = "for module in (\"recall.cli_commands._shared\", \"recall.cli_commands.index_search\", \"recall.cli_commands.erasure\"):"
 tests = ["tests/test_erasure_leaves_no_trace.py::test_the_cli_embedder_patch_does_not_outlive_the_test"]
 recorded = "2026-11-30"
 
@@ -2450,7 +2462,7 @@ recorded = "2026-12-02"
 [[proof]]
 id = "forget-preview-counts-aliases"
 label = "preview counts both spellings of one source"
-target = "recall/cli_commands/index_search.py"
+target = "recall/cli_commands/erasure.py"
 symbol = "_cmd_remove"
 find = "preview.setdefault(resolved[name][0], name)"
 replace = "preview.setdefault(name, name)"
@@ -2460,7 +2472,7 @@ recorded = "2026-12-03"
 [[proof]]
 id = "forget-preview-matches-source-only"
 label = "the forget preview matches a name against the absolute source only, so the name a search shows previews as a typo"
-target = "recall/cli_commands/index_search.py"
+target = "recall/cli_commands/erasure.py"
 symbol = "_cmd_remove"
 find = "resolved = resolve_erasure_sources(store, requested, withdraw=withdraw)"
 replace = "resolved = {s: [s] for s in store.sources_present(requested)}"
@@ -2470,7 +2482,7 @@ recorded = "2026-12-03"
 [[proof]]
 id = "forget-preview-skips-ambiguity"
 label = "the forget preview offers a name two memos share, and --yes then fails on it with a traceback"
-target = "recall/cli_commands/index_search.py"
+target = "recall/cli_commands/erasure.py"
 symbol = "_cmd_remove"
 find = "refuse_ambiguous_names(resolved, targets)"
 replace = "pass"
@@ -7971,7 +7983,7 @@ recorded = "2026-12-01"
 [[proof]]
 id = "withdraw-rerun-drops-unseen-names"
 label = "a withdraw re-run by the name a search shows, whose chunks the first attempt erased, skips the unfinished fact cleanup"
-target = "recall/cli_commands/index_search.py"
+target = "recall/cli_commands/erasure.py"
 symbol = "_cmd_remove"
 find = "names = [*targets, *unseen]"
 replace = "names = targets if withdraw else [*targets, *unseen]"
