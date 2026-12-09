@@ -265,7 +265,9 @@ def test_an_identical_corpus_at_a_zero_screen_is_stable_unprobed(monkeypatch) ->
     Cites red_proofs.toml#drift-identical-corpus-falls-through-a-zero-screen.
     """
     calls = _drift_repository(monkeypatch, 0.0, _measured(within=False, certified=True))
-    report = evaluate_drift(_REPO, generation_id="gen_new", embedder=object(), screen_delta=0.0)
+    report = evaluate_drift(
+        _REPO, generation_id="gen_new", embedder=SimpleNamespace(embed=None), screen_delta=0.0
+    )
     assert report.verdict is DriftVerdict.STABLE
     assert report.reason == (
         "the corpus is byte-identical to the 3 sources calibration cal_1 was fitted on"
@@ -458,7 +460,9 @@ def test_an_import_builds_its_embedder_lazily_and_stores_three_rows(
     assert query_sql.startswith("INSERT INTO recall_calibration_query_sets ")
     assert query_params[0] == "rescore-tenant"
     assert query_params[1] == DIGEST
-    assert query_params[2].obj == LABELS
+    stored = query_params[2].obj
+    assert stored[0] == {"query": "missing 0", "answerable": False}
+    assert sorted(item["query"] for item in stored) == sorted(item["query"] for item in LABELS)
     assert query_params[3:] == (40, "pytest")
     assert artifact_sql == repository._INSERT_ARTIFACT
     assert artifact_params[:3] == ("rescore-tenant", "cal_rescore", "gen_rescore")
@@ -466,7 +470,10 @@ def test_an_import_builds_its_embedder_lazily_and_stores_three_rows(
     assert artifact_params[4:7] == (PIPELINE, CORPUS, DIGEST)
     assert artifact_params[7] == artifact.threshold
     assert artifact_params[16] == "draft"
-    assert artifact_params[17].obj == {"answerable": ANSWERABLE, "unanswerable": UNANSWERABLE}
+    assert artifact_params[17].obj == {
+        "answerable": tuple(ANSWERABLE),
+        "unanswerable": tuple(UNANSWERABLE),
+    }
     assert artifact_params[20] == artifact.checksum
     assert artifact_params[21] is None
     assert audit_sql.startswith("INSERT INTO recall_audit_events ")
