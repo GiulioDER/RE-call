@@ -63,10 +63,11 @@ def test_a_certified_resolution_runs_the_gate_and_reports_trusted() -> None:
     store = _Store()
     store.resolve_calibration = lambda: SimpleNamespace(
         status=CalibrationStatus.CERTIFIED,
-        artifact=SimpleNamespace(runtime=Calibration(embedder="fixture", threshold=0.5)),
+        artifact=SimpleNamespace(runtime=Calibration(embedder="fixture", threshold=0.0)),
     )
     result = trusted_related(store, "seed", policy=TrustPolicy.development(), now=NOW)
     assert _ids(result) == ["neighbor"]
+    assert [item.confidence for item in result.items] == [0.5]
     assert (result.trust_state, result.failure_code, result.rejected_count) == ("trusted", None, 0)
 
 
