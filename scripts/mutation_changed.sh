@@ -111,6 +111,7 @@ declare -A REACHED_THROUGH=(
   [recall_mcp.trusted_retrieval]=recall_mcp.retrieval
   [recall_hooks.command_parsing]=recall_hooks.general_knowledge
   [recall.provenance_ledger]=recall.provenance_controller
+  [recall.reasoning_graph_model]=recall.reasoning_graph
   [recall.reasoning_planner_cache]=recall.reasoning_planner
   [recall.reasoning_planner_indexes]=recall.reasoning_planner
   [recall.reasoning_result]=recall.reasoning

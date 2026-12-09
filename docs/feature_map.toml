@@ -419,7 +419,7 @@ mcp = [
 ]
 modules = [
     "recall/reasoning.py", "recall/reasoning_result.py", "recall/reasoning_expansion.py", "recall/reasoning_expansion_service.py",
-    "recall/reasoning_graph.py", "recall/reasoning_graph_service.py", "recall/reasoning_planner.py",
+    "recall/reasoning_graph.py", "recall/reasoning_graph_model.py", "recall/reasoning_graph_service.py", "recall/reasoning_planner.py",
     "recall/reasoning_planner_cache.py", "recall/reasoning_planner_indexes.py",
     "recall/reasoning_response.py", "recall/reasoning_proposals/*", "recall/proof_obligations.py",
     "recall/proof_provider.py", "recall/query_construction.py", "recall/answer_provider.py",
