@@ -210,6 +210,7 @@ def test_import_with_labels_passes_the_loaded_set(repository, capsys) -> None:
 @pytest.mark.parametrize(
     ("action", "published", "exit_code", "rescued"),
     [("carried", True, None, ["gen_auto"]), ("failed", False, 1, []), ("skipped", False, None, [])],
+    ids=["carried", "failed", "skipped"],
 )
 def test_auto_prints_its_outcome_as_text(
     repository, monkeypatch, capsys, action, published, exit_code, rescued
