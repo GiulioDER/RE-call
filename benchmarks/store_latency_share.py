@@ -100,7 +100,7 @@ from recall.eval.synthetic import generate
 from recall.observability import HISTOGRAM_CAPACITY, METRICS, percentile
 from recall.rerank import CrossEncoderReranker, Reranker
 from recall.retriever import DEFAULT_CANDIDATE_K, HybridRetriever
-from recall.sparse import SPARSE_DEVICES, assert_sparse_coverage, backfill_learned_sparse
+from recall.sparse import SPARSE_DEVICES, SparseEncoderProtocol, assert_sparse_coverage, backfill_learned_sparse
 from recall.store import (
     LEG_DENSE,
     LEG_LEARNED_SPARSE,
@@ -299,7 +299,7 @@ def measure(
     repeats: int = 1,
     k: int = 5,
     sparse_backend: str = "lexical",
-    sparse_encoder: object | None = None,
+    sparse_encoder: SparseEncoderProtocol | None = None,
 ) -> LegSplit:
     if not queries:
         raise ValueError("no queries to time")

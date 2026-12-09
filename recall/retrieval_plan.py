@@ -24,6 +24,10 @@ DATA_GATED_ROUTE_ID = "data-gated-tenant-v1"
 MAX_RETRIEVAL_FANOUT = 2
 MAX_RETRIEVAL_LEG_LIMIT = 50
 MAX_RETRIEVAL_LATENCY_BUDGET_MS = 60_000
+MAX_RETRIEVAL_ROUTES = 64
+DEFAULT_PRIMARY_LIMIT = 5
+DEFAULT_RESCUE_LIMIT = 2
+DEFAULT_LATENCY_BUDGET_MS = 1_000
 
 Modality = Literal["text", "image", "multimodal", "unknown"]
 _MODALITIES: frozenset[str] = frozenset(get_args(Modality))
@@ -133,10 +137,10 @@ class RetrievalPlan:
     primary_tenant: str
     allowed_tenants: frozenset[str]
     rescue_tenant: str | None = None
-    primary_limit: int = 5
+    primary_limit: int = DEFAULT_PRIMARY_LIMIT
     rescue_limit: int = 0
     max_fanout: int = 1
-    latency_budget_ms: int = 1_000
+    latency_budget_ms: int = DEFAULT_LATENCY_BUDGET_MS
     selection_reason: str = "configured_route"
     selected_legs: tuple[RetrievalLeg, ...] = ()
     schema_version: int = RETRIEVAL_PLAN_SCHEMA_VERSION
@@ -264,9 +268,12 @@ class _RouteSpec:
     query_any: tuple[str, ...]
 
 
-def _validate_identifier(value: str, field_name: str) -> None:
+def _validate_identifier(
+    value: Any, field_name: str, error: type[RetrievalPlanError] = RetrievalPlanError
+) -> str:
     if not isinstance(value, str) or not _IDENTIFIER.fullmatch(value):
-        raise RetrievalPlanError(f"{field_name} must be a bounded identifier")
+        raise error(f"{field_name} must be a bounded identifier")
+    return value
 
 
 def _bounded_int(value: Any, name: str, maximum: int) -> int:
@@ -275,12 +282,16 @@ def _bounded_int(value: Any, name: str, maximum: int) -> int:
     return value
 
 
-def _string_set(value: Any, name: str) -> frozenset[str]:
+def _stripped_strings(value: Any, name: str) -> list[str]:
     if value is None:
-        return frozenset()
+        return []
     if not isinstance(value, list) or not value or not all(isinstance(item, str) and item.strip() for item in value):
         raise RetrievalPlanConfigurationError(f"{name} must be a non-empty list of non-empty strings")
-    return frozenset(item.strip().casefold() for item in value)
+    return [item.strip() for item in value]
+
+
+def _string_set(value: Any, name: str) -> frozenset[str]:
+    return frozenset(item.casefold() for item in _stripped_strings(value, name))
 
 
 def _normalize_signal(text: str) -> str:
@@ -288,11 +299,7 @@ def _normalize_signal(text: str) -> str:
 
 
 def _string_tuple(value: Any, name: str) -> tuple[str, ...]:
-    if value is None:
-        return ()
-    if not isinstance(value, list) or not value or not all(isinstance(item, str) and item.strip() for item in value):
-        raise RetrievalPlanConfigurationError(f"{name} must be a non-empty list of non-empty strings")
-    return tuple(item.strip() for item in value)
+    return tuple(_stripped_strings(value, name))
 
 
 def _modality_set(value: Any) -> frozenset[Modality]:
@@ -304,9 +311,7 @@ def _modality_set(value: Any) -> frozenset[Modality]:
 
 
 def _required_identifier(value: Any, field_name: str) -> str:
-    if not isinstance(value, str) or not _IDENTIFIER.fullmatch(value):
-        raise RetrievalPlanConfigurationError(f"{field_name} must be a bounded identifier")
-    return value
+    return _validate_identifier(value, field_name, RetrievalPlanConfigurationError)
 
 
 def _parse_spec(payload: Any, index: int) -> _RouteSpec:
@@ -344,16 +349,16 @@ def _parse_spec(payload: Any, index: int) -> _RouteSpec:
             raise RetrievalPlanConfigurationError(
                 f"routes[{index}].rescue_tenant must be in allowed_tenants"
             )
-    primary_limit = _bounded_int(payload.get("primary_limit", 5), "primary_limit", MAX_RETRIEVAL_LEG_LIMIT)
-    rescue_limit = payload.get("rescue_limit", 2 if rescue else 0)
-    if rescue is None and rescue_limit != 0:
+    primary_limit = _bounded_int(payload.get("primary_limit", DEFAULT_PRIMARY_LIMIT), "primary_limit", MAX_RETRIEVAL_LEG_LIMIT)
+    rescue_limit = payload.get("rescue_limit", DEFAULT_RESCUE_LIMIT if rescue else 0)
+    if rescue is None and not _is_int(rescue_limit, 0):
         raise RetrievalPlanConfigurationError(
             f"routes[{index}].rescue_limit must be zero without rescue_tenant"
         )
     if rescue is not None:
         rescue_limit = _bounded_int(rescue_limit, "rescue_limit", MAX_RETRIEVAL_LEG_LIMIT)
     latency = _bounded_int(
-        payload.get("latency_budget_ms", 1_000), "latency_budget_ms", MAX_RETRIEVAL_LATENCY_BUDGET_MS
+        payload.get("latency_budget_ms", DEFAULT_LATENCY_BUDGET_MS), "latency_budget_ms", MAX_RETRIEVAL_LATENCY_BUDGET_MS
     )
     return _RouteSpec(
         route_id=route_id,
@@ -368,6 +373,11 @@ def _parse_spec(payload: Any, index: int) -> _RouteSpec:
         source_prefixes=_string_tuple(payload.get("source_prefixes"), "source_prefixes"),
         query_any=tuple(sorted({_normalize_signal(token) for token in _string_set(payload.get("query_any"), "query_any")})),
     )
+
+
+def _is_int(value: Any, expected: int) -> bool:
+    """``value == expected`` for a JSON integer only: ``true`` and ``1.0`` equal ``1`` in Python."""
+    return type(value) is int and value == expected
 
 
 def _unique_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -387,7 +397,7 @@ def _parse_config(raw: str | None) -> tuple[str | None, tuple[_RouteSpec, ...]]:
         payload = json.loads(raw, object_pairs_hook=_unique_keys)
     except json.JSONDecodeError as exc:
         raise RetrievalPlanConfigurationError("RECALL_RETRIEVAL_PLANS_JSON is not valid JSON") from exc
-    if not isinstance(payload, dict) or payload.get("version") != RETRIEVAL_PLAN_SCHEMA_VERSION:
+    if not isinstance(payload, dict) or not _is_int(payload.get("version"), RETRIEVAL_PLAN_SCHEMA_VERSION):
         raise RetrievalPlanConfigurationError(
             f"retrieval plan config must be an object with version={RETRIEVAL_PLAN_SCHEMA_VERSION}"
         )
@@ -395,8 +405,10 @@ def _parse_config(raw: str | None) -> tuple[str | None, tuple[_RouteSpec, ...]]:
     if unknown:
         raise RetrievalPlanConfigurationError(f"retrieval plan config has unknown key(s): {unknown}")
     routes = payload.get("routes")
-    if not isinstance(routes, list) or not routes or len(routes) > 64:
-        raise RetrievalPlanConfigurationError("routes must contain between 1 and 64 entries")
+    if not isinstance(routes, list) or not routes or len(routes) > MAX_RETRIEVAL_ROUTES:
+        raise RetrievalPlanConfigurationError(
+            f"routes must contain between 1 and {MAX_RETRIEVAL_ROUTES} entries"
+        )
     specs = tuple(_parse_spec(item, index) for index, item in enumerate(routes))
     ids = [spec.route_id for spec in specs]
     if len(set(ids)) != len(ids):
@@ -460,39 +472,14 @@ class RetrievalPlanResolver:
             reason = "explicit_route_id"
             specific = True
         else:
-            scored: list[tuple[tuple[int, int, int, int, str], _RouteSpec, list[str]]] = []
-            for spec in self._routes:
-                if not (spec.scopes or spec.modalities or spec.source_prefixes or spec.query_any):
-                    continue
-                reasons: list[str] = []
-                scope_match = bool(spec.scopes and normalized_scope in spec.scopes)
-                modality_match = bool(spec.modalities and selected_modality in spec.modalities)
-                source_match = max(
-                    (len(prefix) for prefix in spec.source_prefixes if source and source.startswith(prefix)),
-                    default=0,
-                )
-                query_matches = sum(token in normalized_query for token in spec.query_any)
-                if spec.scopes and not scope_match:
-                    continue
-                if spec.modalities and not modality_match:
-                    continue
-                if spec.source_prefixes and source_match == 0:
-                    continue
-                if spec.query_any and query_matches == 0:
-                    continue
-                if scope_match:
-                    reasons.append("request_scope")
-                if modality_match:
-                    reasons.append("modality")
-                if source_match:
-                    reasons.append("source_prefix")
-                if query_matches:
-                    reasons.append("query_signal")
-                scored.append(((int(scope_match), int(modality_match), source_match, query_matches, spec.route_id), spec, reasons))
+            scored = [
+                (match, spec)
+                for spec in self._routes
+                if (match := _match(spec, normalized_scope, selected_modality, source, normalized_query))
+            ]
             if scored:
-                scored.sort(key=lambda item: item[0], reverse=True)
-                _, spec, matched = scored[0]
-                reason = "+".join(matched)
+                best, spec = max(scored, key=lambda item: item[0].rank)
+                reason = "+".join(best.reasons)
                 specific = True
             elif self._default_route is not None:
                 spec = next(item for item in self._routes if item.route_id == self._default_route)
@@ -527,12 +514,71 @@ def _normalize_modality(value: str | None) -> Modality:
     return cast(Modality, normalized)
 
 
+@dataclass(frozen=True)
+class _RouteMatch:
+    """How one route matched a request; `rank` orders candidates, highest first."""
+
+    scope: bool
+    modality: bool
+    source_prefix_length: int
+    query_signals: int
+    route_id: str
+
+    @property
+    def rank(self) -> tuple[int, int, int, int, str]:
+        return (
+            int(self.scope),
+            int(self.modality),
+            self.source_prefix_length,
+            self.query_signals,
+            self.route_id,
+        )
+
+    @property
+    def reasons(self) -> list[str]:
+        named = (
+            (self.scope, "request_scope"),
+            (self.modality, "modality"),
+            (self.source_prefix_length, "source_prefix"),
+            (self.query_signals, "query_signal"),
+        )
+        return [name for matched, name in named if matched]
+
+
+def _match(
+    spec: _RouteSpec,
+    normalized_scope: str | None,
+    selected_modality: str,
+    source: str | None,
+    normalized_query: str,
+) -> _RouteMatch | None:
+    """The route's match on this request, or None when it declares no filter or one fails."""
+    if not (spec.scopes or spec.modalities or spec.source_prefixes or spec.query_any):
+        return None
+    scope_match = bool(spec.scopes and normalized_scope in spec.scopes)
+    modality_match = bool(spec.modalities and selected_modality in spec.modalities)
+    source_match = max(
+        (len(prefix) for prefix in spec.source_prefixes if source and source.startswith(prefix)),
+        default=0,
+    )
+    query_matches = sum(token in normalized_query for token in spec.query_any)
+    if spec.scopes and not scope_match:
+        return None
+    if spec.modalities and not modality_match:
+        return None
+    if spec.source_prefixes and source_match == 0:
+        return None
+    if spec.query_any and query_matches == 0:
+        return None
+    return _RouteMatch(scope_match, modality_match, source_match, query_matches, spec.route_id)
+
+
 def _compatibility_plan(current_tenant: str) -> RetrievalPlan:
     return RetrievalPlan(
         route_id=DEFAULT_RETRIEVAL_ROUTE_ID,
         primary_tenant=current_tenant,
         allowed_tenants=frozenset({current_tenant}),
-        primary_limit=5,
+        primary_limit=DEFAULT_PRIMARY_LIMIT,
         rescue_limit=0,
         max_fanout=1,
         selection_reason="compatibility_default",

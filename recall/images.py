@@ -27,6 +27,7 @@ from recall.manifest import ObjectNotAllowed, local_path_for
 from recall.multimodal import (
     DEFAULT_MAX_MEDIA_BYTES,
     MULTIMODAL_TENANT,
+    OBJECT_ROOT_VARIABLE,
     AccessPolicy,
     MediaBudgetExceeded,
     MediaObjectRef,
@@ -332,7 +333,7 @@ def generation_image(
     if not config.enabled or not config.object_root:
         raise MediaValidationError(
             f"{source}: an image object needs RECALL_MULTIMODAL_ENABLED=1 and "
-            "RECALL_MULTIMODAL_OBJECT_ROOT"
+            f"{OBJECT_ROOT_VARIABLE}"
         )
     memory = ImageMemory(payload=payload, media_type=media_type, source=source)
     [ref] = _keep_originals([memory], config.object_root)

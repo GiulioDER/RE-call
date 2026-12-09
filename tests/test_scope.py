@@ -234,6 +234,13 @@ def test_a_weight_too_small_to_cross_a_rank_changes_nothing():
     assert out[-1].chunk.metadata["file"] == "a/11.md"
 
 
+def test_the_bound_is_reached_where_the_float_sum_falls_short_of_a_tie():
+    """`red_proofs.toml#scope-prior-key-rounds-the-tie`."""
+    hits = _hits(["b/x.md"] * 13 + ["a/13.md"] + ["b/x.md"] * 7)
+    out = apply_scope_prior(hits, {"a": 1.0, "b": 0.0}, ScopePrior(weight=0.05))
+    assert [h.chunk.id for h in out].index("13") == 12
+
+
 def test_a_hit_with_no_value_on_the_dimension_gets_no_bonus():
     """A legacy row with no `file` metadata is not assigned a default bucket.
 
