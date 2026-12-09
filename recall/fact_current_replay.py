@@ -159,3 +159,45 @@ def derive_tables(events: Sequence[FactEvent]) -> DerivedTables:
     return DerivedTables(
         tuple(rows), {key: project_key(history) for key, history in groups.items()}, tuple(reasons)
     )
+
+
+@dataclass(frozen=True)
+class Verification:
+    """The tables against what the ledger derives now (`verify_tables`); ids, never values.
+
+    A count can say the tables lag; only this can say they were edited. It proves nothing about
+    the ledger itself, which its triggers and grants keep append-only.
+    """
+
+    tenant_id: str
+    #: Events the ledger derives and the tables do not file, filed with other values, or filed
+    #: but derived by nothing.
+    events_missing: tuple[str, ...]
+    events_changed: tuple[str, ...]
+    events_extra: tuple[str, ...]
+    #: Intervals derived and absent, or stored and not derived (event ids of each, one per interval).
+    intervals_missing: tuple[str, ...]
+    intervals_extra: tuple[str, ...]
+    mode_stored: str
+    mode_derived: str
+
+    @property
+    def matches(self) -> bool:
+        return not (
+            self.events_missing or self.events_changed or self.events_extra
+            or self.intervals_missing or self.intervals_extra
+        ) and self.mode_stored == self.mode_derived
+
+    def to_payload(self, *, examples: int = 20) -> dict[str, object]:
+        def part(ids: tuple[str, ...]) -> dict[str, object]:
+            return {"count": len(ids), "examples": sorted(ids)[:examples]}
+
+        return {
+            "matches": self.matches,
+            "events": {
+                "missing": part(self.events_missing), "changed": part(self.events_changed),
+                "extra": part(self.events_extra),
+            },
+            "intervals": {"missing": part(self.intervals_missing), "extra": part(self.intervals_extra)},
+            "mode": {"stored": self.mode_stored, "derived": self.mode_derived},
+        }

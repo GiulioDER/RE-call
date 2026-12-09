@@ -79,6 +79,21 @@ skipped=()
 # stores, the generation manager and the desktop window, inherits the mixins), so that module's
 # importers are their tests.
 declare -A REACHED_THROUGH=(
+  [recall.fact_current_replay]=recall.fact_current
+  [recall.generation_queries]=recall.generation_store
+  [recall.multimodal_media]=recall.multimodal
+  [recall.rewrite_derived]=recall.rewrite
+  [recall.supersession_references]=recall.supersession
+  [recall.supersession_record_types]=recall.supersession
+  [recall.wizard.stack_recipe]=recall.wizard.stack
+  [recall.wizard.wiring_blocks]=recall.wizard.wiring
+  [recall.wizard.wiring_ownership]=recall.wizard.wiring
+  [recall_hooks.auditor_brief_anchors]=recall_hooks.auditor_brief
+  [recall_hooks.auditor_brief_paths]=recall_hooks.auditor_brief
+  [recall_hooks.auditor_brief_render]=recall_hooks.auditor_brief
+  [recall_hooks.hosted_manifest]=recall_hooks.hosted
+  [recall_mcp.memory_inspection]=recall_mcp.lifecycle
+  [recall_mcp.oidc_config]=recall_mcp.oidc
   [recall.calibration_v2_artifact]=recall.calibration_v2
   [recall.calibration_v2_bounds]=recall.calibration_v2
   [recall.desktop.calibration_page]=recall.desktop.ui
