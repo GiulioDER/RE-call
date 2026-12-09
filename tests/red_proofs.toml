@@ -6497,7 +6497,7 @@ recorded = "2026-12-06"
 id = "trusted-search-degradation-keeps-verdicts"
 label = "development degradation without a calibration keeps the verdicts the uncalibrated floor produced"
 target = "recall/trust.py"
-symbol = "_trusted_search"
+symbol = "_judge"
 find = "        trusted = _degraded(trusted, failure_code, calibration_missing=calibration is None)"
 replace = "        trusted = _degraded(trusted, failure_code, calibration_missing=False)"
 tests = [
@@ -6511,7 +6511,7 @@ recorded = "2026-12-08"
 id = "trusted-search-expansions-swapped"
 label = "structural expansion runs before document expansion"
 target = "recall/trust.py"
-symbol = "_trusted_search"
+symbol = "_retrieve_pool"
 find = '''    if document_expansion is not None:
         result = expand_retrieval_by_source(result, retriever.search, document_expansion)
     if structural_expansion is not None:
@@ -6528,10 +6528,23 @@ tests = [
 recorded = "2026-12-08"
 
 [[proof]]
+id = "trusted-search-graph-note-read-before-search"
+label = "the compiled graph note is copied before the retriever runs, so the step it took is never reported"
+target = "recall/trust.py"
+symbol = "_build_retriever"
+find = "    return retriever, atomic_skipped, graph_outcome"
+replace = "    return retriever, atomic_skipped, replace(graph_outcome)"
+tests = [
+    "tests/test_trusted_search_stages.py::test_a_certified_search_runs_every_stage_in_order",
+    "tests/test_compiled_graph_lite_hooks.py::test_a_trusted_search_on_lite_reports_the_graph_step",
+]
+recorded = "2026-12-09"
+
+[[proof]]
 id = "trusted-search-late-edges-skipped"
 label = "a pool the pre-trust transform filled is judged without the supersession edges"
 target = "recall/trust.py"
-symbol = "_trusted_search"
+symbol = "_retrieve_pool"
 find = "    if result.hits and not edges_read:"
 replace = "    if result.hits and edges_read:"
 tests = [
@@ -6541,11 +6554,11 @@ recorded = "2026-12-08"
 
 [[proof]]
 id = "trusted-search-stemmer-drift-is-not-lineage"
-label = "a stemmer drift drops the calibration without reporting a lineage mismatch"
+label = "a stemmer drift is not a lineage mismatch, so the calibration fitted on the other stemmer still applies"
 target = "recall/trust.py"
-symbol = "_trusted_search"
-find = "    if model_mismatch or stemmer_drift:"
-replace = "    if model_mismatch:"
+symbol = "_lineage_mismatch"
+find = "    return model_mismatch or stemmer_drift"
+replace = "    return model_mismatch"
 tests = [
     "tests/test_trusted_search_stages.py::test_a_stemmer_drift_is_a_lineage_mismatch",
 ]
@@ -7935,7 +7948,7 @@ recorded = "2026-12-01"
 id = "when-missing-search-gate-parses-itself"
 label = "the search gate reads RECALL_ATOMIC_RESCUE_WHEN_MISSING itself"
 target = "recall/trust.py"
-symbol = "_trusted_search"
+symbol = "_build_retriever"
 find = '    when_missing = atomic_rescue_when_missing(environment_source)'
 replace = '    when_missing = environment_source.get("RECALL_ATOMIC_RESCUE_WHEN_MISSING", "refuse").strip().lower()'
 tests = [

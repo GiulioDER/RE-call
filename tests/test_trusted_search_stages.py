@@ -6,8 +6,8 @@ decision state, the trust identity, the stage timing keys, the diagnostics the s
 the order of every call into a collaborator. No database, network or paid API.
 
 Red proof: `red_proofs.toml#trusted-search-degradation-keeps-verdicts`,
-`#trusted-search-expansions-swapped`, `#trusted-search-stemmer-drift-is-not-lineage` and
-`#trusted-search-late-edges-skipped`.
+`#trusted-search-expansions-swapped`, `#trusted-search-stemmer-drift-is-not-lineage`,
+`#trusted-search-late-edges-skipped` and `#trusted-search-graph-note-read-before-search`.
 """
 
 from __future__ import annotations
@@ -23,6 +23,8 @@ from recall import trust
 from recall.atomic_rescue import AtomicRescueArtifactError
 from recall.calibration import Calibration
 from recall.calibration_v2 import CalibrationStatus
+from recall.compiled_graph import search as graph_search
+from recall.compiled_graph.search import GraphOutcome
 from recall.retriever import (
     DocumentExpansionPolicy,
     RetrievalCandidateTrace,
@@ -139,6 +141,9 @@ class _Recorder:
     def __init__(self) -> None:
         self.log: list[tuple[Any, ...]] = []
         self.pools: dict[str, list[ScoredChunk]] = {"main": [], "source": [], "successor": []}
+        #: The note the fake compiled graph step writes while the retriever runs, as the real one
+        #: does; None turns the step off.
+        self.graph_note: str | None = None
 
     def append(self, call: tuple[Any, ...]) -> None:
         self.log.append(call)
@@ -155,18 +160,21 @@ def calls(monkeypatch) -> _Recorder:
     class _Retriever:
         def __init__(self, store, embedder, **kwargs):
             del store
+            self._graph_transform = kwargs["graph_transform"]
             recorder.append(
                 (
                     "retriever",
                     type(embedder).__name__,
                     kwargs["gap_threshold"],
                     kwargs["dense_transform"],
-                    kwargs["graph_transform"],
+                    self._graph_transform is not None,
                 )
             )
 
         def search(self, query, k, source=None, scope=None, **kwargs):
             recorder.append(("search", query, k, source, scope is not None, sorted(kwargs)))
+            if self._graph_transform is not None:
+                self._graph_transform([1.0, 0.0, 0.0], [])
             result = _result(recorder.pools["source" if source else "main"])
             callback = kwargs.get("candidate_trace_callback")
             if callback is not None:
@@ -192,9 +200,16 @@ def calls(monkeypatch) -> _Recorder:
 
     def _graph_step(store, embedder, env, *, scope_is_empty):
         recorder.append(("compiled_graph", scope_is_empty))
-        return None, SimpleNamespace(note="")
+        outcome = GraphOutcome()
+        if recorder.graph_note is None:
+            return None, outcome
 
-    import recall.compiled_graph.search as graph_search
+        def transform(query_vector, ranked):
+            outcome.note = recorder.graph_note
+            return ranked
+
+        return transform, outcome
+
 
     monkeypatch.setattr(trust, "HybridRetriever", _Retriever)
     monkeypatch.setattr(trust, "expand_retrieval_by_source", _by_source)
@@ -221,6 +236,7 @@ def _summary(trusted: TrustedResult) -> dict[str, Any]:
         "stage_ms": sorted(diagnostics.stage_ms),
         "unknown_term": (diagnostics.unknown_term_check, diagnostics.unknown_terms),
         "atomic_rescue_skipped": diagnostics.atomic_rescue_skipped,
+        "compiled_graph": diagnostics.compiled_graph,
         "coverage": trusted.calibration_coverage.status,
     }
 
@@ -231,8 +247,8 @@ def _search(store: _Store, query: str = "what is the policy", **kwargs: Any) -> 
     return trust._trusted_search(store, _Embedder(), query, k=3, **kwargs)
 
 
-_RETRIEVER = ("retriever", "_RequestQueryMemo", 0.5, None, None)
-_UNCALIBRATED_RETRIEVER = ("retriever", "_RequestQueryMemo", trust._UNCALIBRATED.threshold, None, None)
+_RETRIEVER = ("retriever", "_RequestQueryMemo", 0.5, None, False)
+_UNCALIBRATED_RETRIEVER = ("retriever", "_RequestQueryMemo", trust._UNCALIBRATED.threshold, None, False)
 _GATE_CALLS = [
     ("snapshot",),
     ("dependency_invalidation_mode",),
@@ -248,6 +264,7 @@ def test_a_certified_search_runs_every_stage_in_order(calls):
         _hit("d", "d.md", 0.1),
     ]
     calls.pools["successor"] = [_hit("c", "c.md", 0.7)]
+    calls.graph_note = "shadow:would_promote=2"
     store = _Store(calls, supersession={"b.md": "c.md"})
     env = {"RECALL_ATOMIC_RESCUE_MODE": "active"}
 
@@ -279,13 +296,14 @@ def test_a_certified_search_runs_every_stage_in_order(calls):
         "stage_ms": ["trust_evaluation"],
         "unknown_term": ("checked", ()),
         "atomic_rescue_skipped": "missing",
+        "compiled_graph": "shadow:would_promote=2",
         "coverage": "unmeasured",
     }
     assert calls.taken() == [
         *_GATE_CALLS,
         ("atomic_rescue", True, "dense"),
         ("compiled_graph", True),
-        _RETRIEVER,
+        ("retriever", "_RequestQueryMemo", 0.5, None, True),
         ("search", "Where is ZX81Box kept", 3, None, False, []),
         ("expand_source",),
         ("expand_structure",),
@@ -320,6 +338,7 @@ def test_hits_below_the_threshold_abstain(calls):
         "stage_ms": ["trust_evaluation"],
         "unknown_term": ("checked", ()),
         "atomic_rescue_skipped": "",
+        "compiled_graph": "",
         "coverage": "unmeasured",
     }
     assert calls.taken() == [
@@ -397,6 +416,7 @@ def test_development_without_a_calibration_voids_every_verdict(calls):
         "stage_ms": ["trust_evaluation"],
         "unknown_term": ("checked", ()),
         "atomic_rescue_skipped": "",
+        "compiled_graph": "",
         "coverage": "unmeasured",
     }
     assert calls.taken() == [
