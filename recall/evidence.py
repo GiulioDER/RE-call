@@ -698,61 +698,110 @@ def build_evidence_bundle(
 
     Every hit left out is named in ``excluded`` with the step that left it out.
     """
-    diagnostics = result.diagnostics
     if result.abstained:
-        return EvidenceBundle(
-            query=result.query,
-            decision="abstain",
+        return _abstaining_bundle(
+            result,
             reason_code=_reason_code(result),
             decision_state=_decision_state(result, has_supported_hits=False),
-            calibrated=result.calibrated,
-            stale=result.staleness.stale,
-            embedding_profile=diagnostics.embedding_profile,
-            retrieval_profile=diagnostics.retrieval_profile,
-            index_generation=diagnostics.index_generation,
-            items=(),
-            trust_state=result.trust_state,
-            failure_code=result.failure_code,
-            calibration_coverage=result.calibration_coverage,
             excluded=tuple(_left_out(result.hits, (), "abstained")),
         )
     excluded = [Exclusion(hit.chunk.id, f"verdict:{hit.verdict}") for hit in result.hits if hit.verdict != "ok"]
     trusted = [hit for hit in result.hits if hit.verdict == "ok"]
     candidates = trusted
-    missing_slots: tuple[str, ...] = ()
-    if policy.answer_slots:
-        if policy.selection_mode == "beam":
-            trusted = _select_beam_hits(trusted, policy)
-            missing_slots = tuple(
-                slot.name for slot in policy.answer_slots if not _slot_is_covered(slot, trusted)
-            )
-        else:
-            trusted, missing_slots = _select_answer_slot_hits(trusted, policy)
-        if missing_slots:
-            return EvidenceBundle(
-                query=result.query,
-                decision="abstain",
-                reason_code="answer_slot_gap",
-                decision_state="no_supporting_evidence",
-                calibrated=result.calibrated,
-                stale=result.staleness.stale,
-                embedding_profile=diagnostics.embedding_profile,
-                retrieval_profile=diagnostics.retrieval_profile,
-                index_generation=diagnostics.index_generation,
-                items=(),
-                trust_state=result.trust_state,
-                failure_code=result.failure_code,
-                calibration_coverage=result.calibration_coverage,
-                excluded=(*excluded, *_left_out(candidates, (), "answer_slot_gap")),
-            )
+    trusted, missing_slots = _selected_hits(trusted, policy)
+    if missing_slots:
+        return _abstaining_bundle(
+            result,
+            reason_code="answer_slot_gap",
+            decision_state="no_supporting_evidence",
+            excluded=(*excluded, *_left_out(candidates, (), "answer_slot_gap")),
+        )
+    if policy.answer_slots or policy.selection_mode == "beam":
         excluded += _left_out(candidates, trusted, "beam_selection" if policy.selection_mode == "beam" else "answer_slots")
-    elif policy.selection_mode == "beam":
-        trusted = _select_beam_hits(trusted, policy)
-        excluded += _left_out(candidates, trusted, "beam_selection")
     if policy.bundle_mode == "document":
         candidates = trusted
         trusted = _select_document_hits(trusted, policy.max_items, policy.max_documents)
         excluded += _left_out(candidates, trusted, "document_mode")
+    selected = _budgeted_items(result, trusted, policy, excluded)
+    if policy.answer_slots:
+        retained_ids = {item.chunk_id for item in selected}
+        retained_hits = [hit for hit in trusted if hit.chunk.id in retained_ids]
+        missing_slots = tuple(
+            slot.name for slot in policy.answer_slots if not _slot_is_covered(slot, retained_hits)
+        )
+        if missing_slots:
+            excluded += [Exclusion(item.chunk_id, "answer_slot_gap") for item in selected]
+            selected = []
+    decision: BundleDecision = "answer" if selected else "abstain"
+    diagnostics = result.diagnostics
+    return EvidenceBundle(
+        query=result.query,
+        decision=decision,
+        reason_code=_empty_reason(result, missing_slots, selected, trusted),
+        decision_state=("no_supporting_evidence" if missing_slots else
+                        _decision_state(result, has_supported_hits=bool(trusted))),
+        calibrated=result.calibrated,
+        stale=result.staleness.stale,
+        embedding_profile=diagnostics.embedding_profile,
+        retrieval_profile=diagnostics.retrieval_profile,
+        index_generation=diagnostics.index_generation,
+        items=tuple(selected),
+        trust_state=result.trust_state,
+        failure_code=result.failure_code,
+        query_support=_judged_support(result, selected),
+        calibration_coverage=result.calibration_coverage,
+        cards=() if missing_slots else cards_from_trusted_result(result),
+        excluded=tuple(excluded),
+    )
+
+
+def _abstaining_bundle(
+    result: TrustedResult,
+    *,
+    reason_code: str | None,
+    decision_state: DecisionState,
+    excluded: tuple[Exclusion, ...],
+) -> EvidenceBundle:
+    """The empty bundle of a result that abstains before any passage is selected."""
+    diagnostics = result.diagnostics
+    return EvidenceBundle(
+        query=result.query,
+        decision="abstain",
+        reason_code=reason_code,
+        decision_state=decision_state,
+        calibrated=result.calibrated,
+        stale=result.staleness.stale,
+        embedding_profile=diagnostics.embedding_profile,
+        retrieval_profile=diagnostics.retrieval_profile,
+        index_generation=diagnostics.index_generation,
+        items=(),
+        trust_state=result.trust_state,
+        failure_code=result.failure_code,
+        calibration_coverage=result.calibration_coverage,
+        excluded=excluded,
+    )
+
+
+def _selected_hits(
+    trusted: list[TrustedHit], policy: EvidencePolicy
+) -> tuple[list[TrustedHit], tuple[str, ...]]:
+    """The `ok` hits the policy's answer slots or beam keep, and the slots they leave uncovered."""
+    if policy.answer_slots:
+        if policy.selection_mode == "beam":
+            kept = _select_beam_hits(trusted, policy)
+            return kept, tuple(
+                slot.name for slot in policy.answer_slots if not _slot_is_covered(slot, kept)
+            )
+        return _select_answer_slot_hits(trusted, policy)
+    if policy.selection_mode == "beam":
+        return _select_beam_hits(trusted, policy), ()
+    return trusted, ()
+
+
+def _budgeted_items(
+    result: TrustedResult, trusted: list[TrustedHit], policy: EvidencePolicy, excluded: list[Exclusion]
+) -> list[EvidenceItem]:
+    """The prefix of `trusted` within `max_items` and `max_tokens`; the rest is named in `excluded`."""
     selected: list[EvidenceItem] = []
     for position, hit in enumerate(trusted):
         if len(selected) >= policy.max_items:
@@ -776,50 +825,30 @@ def build_evidence_bundle(
                 excluded += _left_out(trusted[position:], (), "token_budget")
                 break
         selected.append(item)
-    if policy.answer_slots:
-        retained_ids = {item.chunk_id for item in selected}
-        retained_hits = [hit for hit in trusted if hit.chunk.id in retained_ids]
-        missing_slots = tuple(
-            slot.name for slot in policy.answer_slots if not _slot_is_covered(slot, retained_hits)
-        )
-        if missing_slots:
-            excluded += [Exclusion(item.chunk_id, "answer_slot_gap") for item in selected]
-            selected = []
-    decision: BundleDecision = "answer" if selected else "abstain"
+    return selected
+
+
+def _empty_reason(
+    result: TrustedResult,
+    missing_slots: tuple[str, ...],
+    selected: list[EvidenceItem],
+    trusted: list[TrustedHit],
+) -> str | None:
+    """Why the bundle holds no passage, or None when it holds some."""
     if missing_slots:
-        empty_reason = "answer_slot_gap"
-    elif selected:
-        empty_reason = None
-    elif trusted:
+        return "answer_slot_gap"
+    if selected:
+        return None
+    if trusted:
         # There WERE trusted candidates and the budget took all of them.
-        empty_reason = "evidence_budget_exhausted"
-    else:
-        # There were none. Several shapes reach here and the bundle cannot tell them apart:
-        # retrieval returned nothing, every candidate was demoted, or the trust gate could not
-        # run (a degraded result forces `abstained` False because abstaining is itself a
-        # judgement nobody licensed). What they share is that no `ok` hit survived, which is
-        # what this code names. Reporting it as a budget problem named a cause that is false
-        # for all of them. An earlier version of this comment claimed 'exactly one path'.
-        empty_reason = _reason_code(result) or "no_supporting_evidence"
-    return EvidenceBundle(
-        query=result.query,
-        decision=decision,
-        reason_code=empty_reason,
-        decision_state=("no_supporting_evidence" if missing_slots else
-                        _decision_state(result, has_supported_hits=bool(trusted))),
-        calibrated=result.calibrated,
-        stale=result.staleness.stale,
-        embedding_profile=diagnostics.embedding_profile,
-        retrieval_profile=diagnostics.retrieval_profile,
-        index_generation=diagnostics.index_generation,
-        items=tuple(selected),
-        trust_state=result.trust_state,
-        failure_code=result.failure_code,
-        query_support=_judged_support(result, selected),
-        calibration_coverage=result.calibration_coverage,
-        cards=() if missing_slots else cards_from_trusted_result(result),
-        excluded=tuple(excluded),
-    )
+        return "evidence_budget_exhausted"
+    # There were none. Several shapes reach here and the bundle cannot tell them apart:
+    # retrieval returned nothing, every candidate was demoted, or the trust gate could not
+    # run (a degraded result forces `abstained` False because abstaining is itself a
+    # judgement nobody licensed). What they share is that no `ok` hit survived, which is
+    # what this code names. Reporting it as a budget problem named a cause that is false
+    # for all of them. An earlier version of this comment claimed 'exactly one path'.
+    return _reason_code(result) or "no_supporting_evidence"
 
 
 def _judged_support(result: TrustedResult, items: list[EvidenceItem]) -> QuerySupport:
