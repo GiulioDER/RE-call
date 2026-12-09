@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from dataclasses import MISSING, dataclass, fields
 from pathlib import Path
+from typing import Any
 
 from recall.wizard.corpora import DEFAULT_PROJECT, RELATIVE_ROOT
 from recall.wizard.pipeline import PipelineRefusal
@@ -100,6 +101,39 @@ class ConfigRefusal(PipelineRefusal):
 def load_config(path: str | Path) -> HeadlessConfig:
     """Read and validate the config, naming the key at fault rather than the line number."""
     location = Path(path)
+    raw = _read_raw(location)
+    _refuse_unknown_keys(raw, location)
+    _refuse_missing_required(raw, location)
+    _refuse_malformed_values(raw)
+    _refuse_unusable_project_root(raw)
+    _refuse_conflicting_database(raw)
+
+    # Stripped once, here, because `tenant_for` strips it to name the tenants while the desktop
+    # profile and every chunk's provenance took the padded value, which names no tenant.
+    project = (raw.get("project") or DEFAULT_PROJECT).strip()
+    if not project:
+        raise ConfigRefusal("project must not be blank", ("project",))
+
+    return HeadlessConfig(
+        embedder=raw["embedder"],
+        corpus_version=raw["corpus_version"],
+        docs_root=Path(raw["docs_root"]),
+        code_root=Path(raw["code_root"]),
+        memory_root=Path(raw["memory_root"]),
+        dsn=raw.get("dsn") or None,
+        # Defaulted to `dsn`, not left None. The ordinary install has one role, and requiring the
+        # same string twice is a way to get them different by typo.
+        migration_dsn=raw.get("migration_dsn") or raw.get("dsn") or None,
+        data_root=Path(raw["data_root"]) if raw.get("data_root") else None,
+        project=project,
+        serving_role=raw.get("serving_role") or None,
+        fact_write_dsn=raw.get("fact_write_dsn") or None,
+        project_root=Path(raw["project_root"]) if raw.get("project_root") else None,
+    )
+
+
+def _read_raw(location: Path) -> dict[str, Any]:
+    """The config file parsed as a JSON object, or a refusal naming why it could not be read."""
     try:
         raw = json.loads(location.read_text(encoding="utf-8"))
     except json.JSONDecodeError as exc:
@@ -118,7 +152,10 @@ def load_config(path: str | Path) -> HeadlessConfig:
         raise ConfigRefusal(
             f"the wizard config {location} must be a JSON object, not {type(raw).__name__}"
         )
+    return raw
 
+
+def _refuse_unknown_keys(raw: dict[str, Any], location: Path) -> None:
     # A typo in a key name was silently discarded, so `"tabel"` looked like it had been applied.
     unknown = tuple(sorted(set(raw) - set(_REQUIRED) - set(_OPTIONAL)))
     if unknown:
@@ -128,6 +165,8 @@ def load_config(path: str | Path) -> HeadlessConfig:
             unknown,
         )
 
+
+def _refuse_missing_required(raw: dict[str, Any], location: Path) -> None:
     # Type-checked, not stringified. `str(raw.get(key, ""))` read `null` as "None", `0` as "0" and
     # `false` as "False", all non-empty, so every non-string JSON value passed this check and was
     # then coerced into that garbage — or reached `Path()` and raised a bare `TypeError` out of the
@@ -144,6 +183,9 @@ def load_config(path: str | Path) -> HeadlessConfig:
             missing,
         )
 
+
+def _refuse_malformed_values(raw: dict[str, Any]) -> None:
+    """Relative roots and non-string optional values, each refused by the key that holds it."""
     for key in _ROOT_KEYS:
         # Checked here as well as in `CorpusSpec`, because that refusal names the PATH and this
         # reader needs to be told which config KEY holds it.
@@ -173,6 +215,8 @@ def load_config(path: str | Path) -> HeadlessConfig:
                 (optional_root,),
             )
 
+
+def _refuse_unusable_project_root(raw: dict[str, Any]) -> None:
     # `project_root` is the one root the wizard WRITES into, and it is checked HERE because the
     # writing happens last. Every corpus is built, calibrated, promoted and registered before
     # `write_project_files` is reached, so a bad value discovered there costs the whole install:
@@ -217,6 +261,8 @@ def load_config(path: str | Path) -> HeadlessConfig:
         if problem is not None:
             raise ConfigRefusal(problem, ("project_root",))
 
+
+def _refuse_conflicting_database(raw: dict[str, Any]) -> None:
     # `dsn` and `data_root` are ALTERNATIVES, and the refusal names both keys.
     #
     # Accepting both would mean silently ignoring one, which is the exact defect already fixed
@@ -244,26 +290,3 @@ def load_config(path: str | Path) -> HeadlessConfig:
             "and owns both credentials, so a DDL address supplied here would be ignored.",
             ("migration_dsn", "data_root"),
         )
-
-    # Stripped once, here, because `tenant_for` strips it to name the tenants while the desktop
-    # profile and every chunk's provenance took the padded value, which names no tenant.
-    project = (raw.get("project") or DEFAULT_PROJECT).strip()
-    if not project:
-        raise ConfigRefusal("project must not be blank", ("project",))
-
-    return HeadlessConfig(
-        embedder=raw["embedder"],
-        corpus_version=raw["corpus_version"],
-        docs_root=Path(raw["docs_root"]),
-        code_root=Path(raw["code_root"]),
-        memory_root=Path(raw["memory_root"]),
-        dsn=raw.get("dsn") or None,
-        # Defaulted to `dsn`, not left None. The ordinary install has one role, and requiring the
-        # same string twice is a way to get them different by typo.
-        migration_dsn=raw.get("migration_dsn") or raw.get("dsn") or None,
-        data_root=Path(raw["data_root"]) if raw.get("data_root") else None,
-        project=project,
-        serving_role=raw.get("serving_role") or None,
-        fact_write_dsn=raw.get("fact_write_dsn") or None,
-        project_root=Path(raw["project_root"]) if raw.get("project_root") else None,
-    )
