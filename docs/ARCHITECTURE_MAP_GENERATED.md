@@ -78,11 +78,11 @@ Cross package edges: 552
 | 21 | `recall_mcp.trusted_retrieval` |
 | 20 | `recall.cli_commands.setup_wizard` |
 | 20 | `recall_mcp.settings` |
+| 19 | `recall.cli_commands.calibration_cmd` |
 | 19 | `recall.doctor` |
 | 19 | `recall.index` |
 | 19 | `recall.wizard.headless_services` |
 | 19 | `recall_mcp.provenance` |
-| 18 | `recall.cli_commands.calibration_cmd` |
 | 18 | `recall.generation_source_build` |
 | 18 | `recall.generation_store` |
 | 18 | `recall.store` |
@@ -699,10 +699,10 @@ They are observations, not automatic failures.
 | `recall.cli_commands._lite` | 3 | 224 |
 | `recall.cli_commands._shared` | 15 | 226 |
 | `recall.cli_commands.backup_cmd` | 1 | 9 |
-| `recall.cli_commands.calibration_cmd` | 18 | 326 |
+| `recall.cli_commands.calibration_cmd` | 19 | 326 |
 | `recall.cli_commands.dashboard_cmd` | 4 | 309 |
 | `recall.cli_commands.doctor_cmd` | 1 | 303 |
-| `recall.cli_commands.erasure` | 9 | 245 |
+| `recall.cli_commands.erasure` | 11 | 245 |
 | `recall.cli_commands.extract_rewrite` | 12 | 228 |
 | `recall.cli_commands.generation_cmd` | 17 | 231 |
 | `recall.cli_commands.graph_cmd` | 16 | 228 |

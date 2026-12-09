@@ -645,6 +645,28 @@ db = true
 recorded = "2026-12-01"
 
 [[proof]]
+id = "calibration-dispatch-auto-rescue-on-publish"
+label = "recall calibration auto rebuilds the atomic rescue for an outcome it did not publish"
+target = "recall/cli_commands/calibration_cmd.py"
+symbol = "_cmd_auto"
+find = "    if outcome.published:\n        _rescue_after_publish(args, args.generation)\n"
+replace = "    if outcome.action != \"failed\":\n        _rescue_after_publish(args, args.generation)\n"
+tests = ["tests/test_calibration_cli_dispatch.py::test_auto_prints_its_outcome_as_text[skipped]"]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "calibration-dispatch-carry-forward-default-error-bound"
+label = "recall calibration carry-forward without --max-error passes no error bound"
+target = "recall/cli_commands/calibration_cmd.py"
+symbol = "_cmd_carry_forward"
+find = "        max_error=error_bound,\n"
+replace = "        max_error=args.max_error,\n"
+tests = [
+    "tests/test_calibration_cli_dispatch.py::test_carry_forward_reports_the_inherited_threshold_under_the_default_bounds",
+]
+recorded = "2026-12-09"
+
+[[proof]]
 id = "calibration-is-ignored-in-favour-of-the-uncalibrated-fallback"
 label = "calibration is ignored in favour of the uncalibrated fallback"
 target = "recall/trust_gate.py"
@@ -660,6 +682,16 @@ tests = [
 ]
 timeout_seconds = 60
 recorded = "2026-11-29"
+
+[[proof]]
+id = "calibration-parser-drift-mutual-exclusion"
+label = "recall calibration drift accepts both --generation and --path, or neither"
+target = "recall/cli_commands/calibration_cmd.py"
+symbol = "_add_drift_parser"
+find = "drift_target = p_cal_drift.add_mutually_exclusive_group(required=True)"
+replace = "drift_target = p_cal_drift.add_argument_group()"
+tests = ["tests/test_calibration_cli_parser_tree.py::test_the_calibration_parser_tree_is_unchanged"]
+recorded = "2026-12-09"
 
 [[proof]]
 id = "candidate-trace-count-unchecked"
@@ -1194,13 +1226,39 @@ tests = ["tests/test_red_proof_cli.py::test_discover_reports_a_did_not_raise_and
 recorded = "2026-11-29"
 
 [[proof]]
+id = "cli-erasure-generation-unseen-note"
+label = "a forget preview on the generation route stops naming the names it will not erase or tombstone"
+target = "recall/cli_commands/erasure.py"
+symbol = "_resolve_on_generations"
+find = "unseen = [s for s in requested if s not in known]"
+replace = "unseen = []"
+tests = [
+    "tests/test_cli_erasure_phases.py::test_the_generation_preview_names_the_typo_and_the_tombstone",
+    "tests/test_cli_erasure_phases.py::test_a_generation_preview_with_nothing_found_prints_none_and_no_tombstone",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "cli-erasure-yes-passes-unseen-after-targets"
+label = "recall forget --yes hands the erasure the unseen names before the found ones"
+target = "recall/cli_commands/erasure.py"
+symbol = "_erase"
+find = "names = [*found.targets, *found.unseen]"
+replace = "names = [*found.unseen, *found.targets]"
+tests = [
+    "tests/test_cli_erasure_phases.py::test_yes_erases_the_targets_then_the_unseen_names_and_repeats_the_note[forget]",
+    "tests/test_cli_erasure_phases.py::test_yes_erases_the_targets_then_the_unseen_names_and_repeats_the_note[withdraw]",
+]
+recorded = "2026-12-09"
+
+[[proof]]
 id = "cli-forget-passes-no-embedder"
 label = "recall forget hands no embedder to the erasure, so a lite store is not refitted"
 target = "recall/cli_commands/erasure.py"
-symbol = "_cmd_remove"
-find = """                    embedder=embedder,
+symbol = "_erase"
+find = """                embedder=embedder,
 """
-replace = """                    embedder=None,
+replace = """                embedder=None,
 """
 tests = ["tests/test_lite_forget_recalibrates.py::test_the_cli_forget_keeps_search_answering"]
 recorded = "2026-12-03"
@@ -1282,11 +1340,11 @@ recorded = "2026-12-04"
 id = "cli-preview-skips-erasure-authorization"
 label = "preview offers a source whose identity has not been verified"
 target = "recall/cli_commands/erasure.py"
-symbol = "_cmd_remove"
+symbol = "_authorize_targets"
 find = '''authorize_erasure_sources(
-                        store, None, erasable, security_policy, security_context,
-                        withdraw=withdraw, requested=requested,
-                    )'''
+                store, None, erasable, security_policy, security_context,
+                withdraw=withdraw, requested=requested,
+            )'''
 replace = "pass"
 tests = [
     "tests/test_erasure_authorization.py::test_cli_preview_requires_verified_source_identity[forget]",
@@ -2798,8 +2856,8 @@ recorded = "2026-12-08"
 id = "forget-preview-counts-aliases"
 label = "preview counts both spellings of one source"
 target = "recall/cli_commands/erasure.py"
-symbol = "_cmd_remove"
-find = "preview.setdefault(resolved[name][0], name)"
+symbol = "_print_preview"
+find = "preview.setdefault(found.resolved[name][0], name)"
 replace = "preview.setdefault(name, name)"
 tests = ["tests/test_lite_cli_forget.py::test_k11_two_names_count_as_one_source[preview]"]
 recorded = "2026-12-03"
@@ -2808,7 +2866,7 @@ recorded = "2026-12-03"
 id = "forget-preview-matches-source-only"
 label = "the forget preview matches a name against the absolute source only, so the name a search shows previews as a typo"
 target = "recall/cli_commands/erasure.py"
-symbol = "_cmd_remove"
+symbol = "_resolve_on_legacy_table"
 find = "resolved = resolve_erasure_sources(store, requested, withdraw=withdraw)"
 replace = "resolved = {s: [s] for s in store.sources_present(requested)}"
 tests = ["tests/test_lite_cli_forget.py::test_k9_forget_by_the_name_a_search_shows"]
@@ -2819,7 +2877,7 @@ id = "forget-preview-skips-ambiguity"
 label = "the forget preview offers a name two memos share, and --yes then fails on it with a traceback"
 target = "recall/cli_commands/erasure.py"
 symbol = "_cmd_remove"
-find = "refuse_ambiguous_names(resolved, targets)"
+find = "refuse_ambiguous_names(found.resolved, found.targets)"
 replace = "pass"
 tests = ["tests/test_lite_cli_forget.py::test_k10_a_name_two_memos_share_is_refused_by_preview_and_delete"]
 recorded = "2026-12-03"
@@ -3747,8 +3805,8 @@ recorded = "2026-12-04"
 id = "image-query-not-forwarded"
 label = "recall_search drops the image before the legs are bound"
 target = "recall_mcp/server_search.py"
-symbol = "_register_search_tools"
-find = "                        image=image,\n"
+symbol = "_execute_retrieval"
+find = "        image=image,\n"
 replace = ""
 tests = [
     "tests/test_image_query.py::test_recall_search_hands_the_image_it_was_asked_with_to_the_execution",
@@ -3784,9 +3842,9 @@ id = "image-query-read-gate-order"
 recorded = "2026-12-04"
 label = "image decoding takes place before the authorized read"
 target = "recall_mcp/server_search.py"
-symbol = "_register_search_tools"
-find = "        store = await _require(SCOPE_READ, ctx)\n        image: MultimodalQuery | None = None\n        if image_data is not None:\n            try:\n                image = await _to_thread(partial(image_query, image_data))\n            except MultimodalError as exc:\n                raise ToolError(f\"image: {exc}\") from exc\n"
-replace = "        image: MultimodalQuery | None = None\n        if image_data is not None:\n            try:\n                image = await _to_thread(partial(image_query, image_data))\n            except MultimodalError as exc:\n                raise ToolError(f\"image: {exc}\") from exc\n        store = await _require(SCOPE_READ, ctx)\n"
+symbol = "_run_retrieval_tool"
+find = "    store = await deps.require(SCOPE_READ, ctx)\n    image: MultimodalQuery | None = None\n    if image_data is not None:\n        try:\n            image = await _to_thread(partial(image_query, image_data))\n        except MultimodalError as exc:\n            raise ToolError(f\"image: {exc}\") from exc\n"
+replace = "    image: MultimodalQuery | None = None\n    if image_data is not None:\n        try:\n            image = await _to_thread(partial(image_query, image_data))\n        except MultimodalError as exc:\n            raise ToolError(f\"image: {exc}\") from exc\n    store = await deps.require(SCOPE_READ, ctx)\n"
 tests = [
     "tests/test_image_query.py::test_image_admission_follows_the_authorized_read",
 ]
@@ -3795,8 +3853,8 @@ tests = [
 id = "image-query-refusal-unreported"
 label = "the unserved image refusal leaves the tool as a bare error"
 target = "recall_mcp/server_search.py"
-symbol = "_register_search_tools"
-find = "            except ImageQueryUnserved as exc:\n                raise ToolError(str(exc)) from exc\n"
+symbol = "_run_retrieval_tool"
+find = "        except ImageQueryUnserved as exc:\n            raise ToolError(str(exc)) from exc\n"
 replace = ""
 tests = [
     "tests/test_image_query.py::test_recall_search_reports_an_image_no_served_tenant_can_embed",
@@ -3912,7 +3970,7 @@ id = "image-reference-authenticated-principal"
 recorded = "2026-12-04"
 label = "image delivery loses the read principal without a source policy"
 target = "recall_mcp/server_search.py"
-symbol = "_register_search_tools"
+symbol = "_register_recall_search"
 find = "                media_principal=_token_principal(token) if token is not None else None,\n"
 replace = ""
 tests = [
@@ -4266,6 +4324,18 @@ find = "\"nothing persists its proposals for it, so include_extracted always ref
 replace = "\"nothing persists its proposals for it; run recall extract run first.\""
 tests = [
     "tests/test_mcp_rewrite_plan.py::test_include_extracted_is_described_as_always_refusing",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "ingest-tools-register-out-of-order"
+label = "the ingest family registers recall_tenants before recall_index"
+target = "recall_mcp/server_ingest.py"
+symbol = "_register_ingest_tools"
+find = "    _register_recall_index(mcp, deps)\n    _register_recall_tenants(mcp, deps)\n"
+replace = "    _register_recall_tenants(mcp, deps)\n    _register_recall_index(mcp, deps)\n"
+tests = [
+    "tests/test_mcp_search_ingest_registration.py::test_search_and_ingest_tools_register_in_their_original_order",
 ]
 recorded = "2026-12-09"
 
@@ -6621,6 +6691,18 @@ tests = ["tests/test_search_evidence.py::test_each_tool_explains_its_selection_t
 recorded = "2026-12-09"
 
 [[proof]]
+id = "search-tool-schema-default-changed"
+label = "recall_search publishes a different default for k"
+target = "recall_mcp/server_search.py"
+symbol = "_register_recall_search"
+find = "        k: int = 5,\n"
+replace = "        k: int = 6,\n"
+tests = [
+    "tests/test_mcp_search_ingest_registration.py::test_search_and_ingest_tool_definitions_are_unchanged",
+]
+recorded = "2026-12-09"
+
+[[proof]]
 id = "select-any-edit-to-the-target"
 label = "any edit to the target file selects the row"
 target = "scripts/red_proof/select.py"
@@ -7214,8 +7296,8 @@ recorded = "2026-11-29"
 id = "supersession-answer-drops-pending"
 label = "a search answer lists no pending proposal while one waits"
 target = "recall_mcp/server_search.py"
-symbol = "_register_search_tools"
-find = "update[\"pending_supersessions\"] = await collect_proposals()"
+symbol = "_run_retrieval_tool"
+find = "update[\"pending_supersessions\"] = await _collect_proposals(state, store)"
 replace = "update[\"pending_supersessions\"] = []"
 tests = ["tests/test_supersession_proposals.py::test_an_answered_search_carries_the_pending_proposal"]
 recorded = "2026-12-03"
@@ -7500,7 +7582,7 @@ recorded = "2026-12-04"
 id = "supersession-refusal-drops-pending"
 label = "a trust refusal on a store too small to certify carries no pending proposal"
 target = "recall_mcp/server_search.py"
-symbol = "_register_search_tools"
+symbol = "_run_retrieval_tool"
 find = "exc, refresh_warning=warning, pending_supersessions=proposals"
 replace = "exc, refresh_warning=warning, pending_supersessions=None"
 tests = ["tests/test_supersession_proposals.py::test_a_refused_search_carries_the_pending_proposal"]
@@ -7562,9 +7644,9 @@ recorded = "2026-12-03"
 id = "supersession-search-depends-on-auto-refresh"
 label = "manual proposals are missing when automatic refresh is disabled"
 target = "recall_mcp/server_search.py"
-symbol = "_register_search_tools"
-find = "update[\"pending_supersessions\"] = await collect_proposals()"
-replace = "update[\"pending_supersessions\"] = await collect_proposals() if refresher is not None else []"
+symbol = "_run_retrieval_tool"
+find = "update[\"pending_supersessions\"] = await _collect_proposals(state, store)"
+replace = "update[\"pending_supersessions\"] = await _collect_proposals(state, store) if refresher is not None else []"
 tests = ["tests/test_supersession_proposals.py::test_manual_proposals_are_visible_without_auto_refresh"]
 recorded = "2026-12-04"
 
@@ -7572,9 +7654,9 @@ recorded = "2026-12-04"
 id = "supersession-search-dispatches-ineligible-worker"
 label = "search dispatches a proposal worker even with proposals disabled"
 target = "recall_mcp/server_search.py"
-symbol = "_register_search_tools"
-find = "            if root is None:\n                return []\n            return await _to_thread(lambda: pending_supersessions(store, root))"
-replace = "            return await _to_thread(lambda: pending_supersessions(store, root) if root is not None else [])"
+symbol = "_collect_proposals"
+find = "    if root is None:\n        return []\n    return await _to_thread(lambda: pending_supersessions(store, root))"
+replace = "    return await _to_thread(lambda: pending_supersessions(store, root) if root is not None else [])"
 tests = ["tests/test_supersession_proposals.py::test_search_does_not_dispatch_disabled_proposal_projection[strict]", "tests/test_supersession_proposals.py::test_search_does_not_dispatch_disabled_proposal_projection[development]"]
 recorded = "2026-12-04"
 
@@ -9295,9 +9377,9 @@ recorded = "2026-12-01"
 id = "withdraw-rerun-drops-unseen-names"
 label = "a withdraw re-run by the name a search shows, whose chunks the first attempt erased, skips the unfinished fact cleanup"
 target = "recall/cli_commands/erasure.py"
-symbol = "_cmd_remove"
-find = "names = [*targets, *unseen]"
-replace = "names = targets if withdraw else [*targets, *unseen]"
+symbol = "_erase"
+find = "names = [*found.targets, *found.unseen]"
+replace = "names = found.targets if withdraw else [*found.targets, *found.unseen]"
 tests = [
     "tests/test_withdraw_retry_by_name.py::test_w1_a_rerun_by_relative_name_finishes_the_withdrawal",
     "tests/test_withdraw_retry_by_name.py::test_w2_a_rerun_by_relative_name_erases_a_receipt_naming_the_source",

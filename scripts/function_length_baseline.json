@@ -7,9 +7,6 @@
  "recall/claude_code.py::hook_entries": 160,
  "recall/cli.py::_main": 135,
  "recall/cli_commands/calibration_cmd.py::_cmd_calibrate": 102,
- "recall/cli_commands/calibration_cmd.py::_cmd_calibration": 173,
- "recall/cli_commands/calibration_cmd.py::register": 191,
- "recall/cli_commands/erasure.py::_cmd_remove": 179,
  "recall/cli_commands/extract_rewrite.py::_run_extract": 177,
  "recall/cli_commands/extract_rewrite.py::_run_rewrite": 209,
  "recall/cli_commands/extract_rewrite.py::register": 133,
@@ -122,8 +119,6 @@
  "recall_mcp/query_construction_api.py::query_construction_challenge": 307,
  "recall_mcp/reasoning_engine.py::_execute_reasoning_query.retrieve": 389,
  "recall_mcp/retrieval.py::_run_pipeline": 108,
- "recall_mcp/server_ingest.py::_register_ingest_tools.recall_ingest": 119,
- "recall_mcp/server_search.py::_register_search_tools.recall_search": 101,
  "recall_mcp/settings.py::_validate_runtime_options": 143,
  "recall_mcp/stale_reports_api.py::report_stale": 122,
  "recall_mcp/stores.py::StoreRegistry._get_generation": 110
