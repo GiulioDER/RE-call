@@ -400,7 +400,7 @@ def test_the_budget_verdict_is_charged_once_not_twice(make_store, monkeypatch):
     from contextlib import contextmanager
     from types import SimpleNamespace
 
-    from recall_mcp import retrieval, service
+    from recall_mcp import retrieval, service, trusted_retrieval
     from tests.test_limits import FakeClock
 
     monkeypatch.setenv("RECALL_RETRIEVAL_PROFILE", "fast")
@@ -418,10 +418,12 @@ def test_the_budget_verdict_is_charged_once_not_twice(make_store, monkeypatch):
         clock.advance(0.15)
         yield
 
-    # Replace the admission boundary and this module's clock, retaining the public request and
+    # Replace the admission boundary and both retrieval clocks, retaining the public request and
     # real cost attribution. Host scheduling cannot change 150 ms queued + 150 ms of work.
     monkeypatch.setattr(service, "_admission", admission)
-    monkeypatch.setattr(retrieval, "time", SimpleNamespace(perf_counter=clock))
+    time = SimpleNamespace(perf_counter=clock)
+    monkeypatch.setattr(retrieval, "time", time)
+    monkeypatch.setattr(trusted_retrieval, "time", time)
 
     class SlowEmbedder(CountingEmbedder):
         def embed(self, texts):

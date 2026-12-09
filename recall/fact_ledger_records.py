@@ -1,0 +1,141 @@
+"""Shared column layout and event serialization for SQL fact ledgers and outboxes."""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Mapping, Sequence
+from datetime import datetime
+from typing import Any
+
+from recall.fact_events import FactEvent, _as_utc, fact_identity
+from recall.provenance_controller import evidence_card_from_payload
+from recall.types import AtomicFact, is_redaction_marker
+
+
+FACT_LEDGER_TABLE = "recall_fact_ledger_events"
+
+
+def _decode_fact(payload: object) -> tuple[AtomicFact | None, str | None, str | None]:
+    """`(fact, fact_id, redaction_id)` for a stored fact payload.
+
+    A payload `recall_forget` erased (`recall.fact_redaction`) has no fact; its id is the fresh one
+    the redaction recorded, which every event naming it was given too: the `retracted`,
+    `withdrawn` and `superseded` events, and every `supersedes_fact_ids` naming the fact, a
+    successor's assertion included.
+    """
+    if isinstance(payload, Mapping):
+        if is_redaction_marker(payload):
+            return None, str(payload["fact_id"]), str(payload["redaction_id"])
+        fact = AtomicFact.from_payload(payload) if payload else None
+        return fact, (fact_identity(fact) if fact else None), None
+    if payload:
+        raise ValueError("a ledger fact payload must be a JSON object")
+    return None, None, None
+
+
+def _parse_time(value: object) -> datetime | None:
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise ValueError("ledger timestamp must be an ISO string")
+    return datetime.fromisoformat(value.replace("Z", "+00:00"))
+
+
+def _event_from_row(row: tuple[Any, ...]) -> FactEvent:
+    (
+        event_id, event_type, tenant_id, generation_id, fact_json, cards_json, supersedes_json,
+        request_id, writer, decision_code, policy_version, controller_version, created_at,
+    ) = row
+    fact, fact_id, redaction_id = _decode_fact(fact_json)
+    cards = tuple(evidence_card_from_payload(item) for item in (cards_json or ()))
+    created = _parse_time(created_at) if isinstance(created_at, str) else created_at
+    if not isinstance(created, datetime):
+        raise ValueError("ledger event timestamp is invalid")
+    return FactEvent(
+        event_id=str(event_id),
+        event_type=str(event_type),
+        tenant_id=str(tenant_id),
+        generation_id=str(generation_id),
+        fact=fact,
+        fact_id=fact_id,
+        evidence_cards=cards,
+        supersedes_fact_ids=tuple(supersedes_json or ()),
+        request_id=str(request_id),
+        writer=str(writer),
+        decision_code=str(decision_code),
+        policy_version=str(policy_version),
+        controller_version=int(controller_version),
+        created_at=_as_utc(created),
+        redaction_id=redaction_id,
+    )
+
+
+def _fact_payload(event: FactEvent) -> dict[str, Any] | None:
+    if event.redaction_id is not None and event.fact is None and event.fact_id is not None:
+        return {"fact_id": event.fact_id, "redacted": True, "redaction_id": event.redaction_id}
+    return event.fact.to_payload() if event.fact else None
+
+
+def _event_to_payload(event: FactEvent) -> dict[str, Any]:
+    return {
+        "event_id": event.event_id,
+        "event_type": event.event_type,
+        "tenant_id": event.tenant_id,
+        "generation_id": event.generation_id,
+        "fact": _fact_payload(event),
+        "evidence_cards": [card.to_payload() for card in event.evidence_cards],
+        "supersedes_fact_ids": list(event.supersedes_fact_ids),
+        "request_id": event.request_id,
+        "writer": event.writer,
+        "decision_code": event.decision_code,
+        "policy_version": event.policy_version,
+        "controller_version": event.controller_version,
+        "created_at": _as_utc(event.created_at).isoformat(),
+    }
+
+
+def _event_from_payload(payload: dict[str, Any]) -> FactEvent:
+    fact, fact_id, redaction_id = _decode_fact(payload.get("fact"))
+    cards = tuple(evidence_card_from_payload(item) for item in payload.get("evidence_cards", ()))
+    created = _parse_time(payload.get("created_at"))
+    if created is None:
+        raise ValueError("materialization event timestamp is invalid")
+    return FactEvent(
+        event_id=str(payload["event_id"]),
+        event_type=str(payload["event_type"]),
+        tenant_id=str(payload["tenant_id"]),
+        generation_id=str(payload["generation_id"]),
+        fact=fact,
+        fact_id=fact_id,
+        redaction_id=redaction_id,
+        evidence_cards=cards,
+        supersedes_fact_ids=tuple(payload.get("supersedes_fact_ids", ())),
+        request_id=str(payload["request_id"]),
+        writer=str(payload["writer"]),
+        decision_code=str(payload["decision_code"]),
+        policy_version=str(payload["policy_version"]),
+        controller_version=int(payload["controller_version"]),
+        created_at=_as_utc(created),
+    )
+
+
+LEDGER_COLUMN_NAMES = (
+    "event_id", "event_type", "tenant_id", "generation_id", "fact", "evidence_cards",
+    "supersedes_fact_ids", "request_id", "writer", "decision_code", "policy_version",
+    "controller_version", "created_at",
+)
+LEDGER_COLUMNS = ", ".join(LEDGER_COLUMN_NAMES)
+# Positions read by index, named so a column added before them cannot silently shift the reads.
+_FACT_AT = LEDGER_COLUMN_NAMES.index("fact")
+_EVIDENCE_CARDS_AT = LEDGER_COLUMN_NAMES.index("evidence_cards")
+_SUPERSEDES_AT = LEDGER_COLUMN_NAMES.index("supersedes_fact_ids")
+CREATED_AT_COLUMN = LEDGER_COLUMN_NAMES.index("created_at")
+
+
+def decode_ledger_row(row: Sequence[Any]) -> FactEvent:
+    """A ledger row whose JSON columns are TEXT (SQLite) rather than decoded JSONB."""
+    values = list(row)
+    values[_FACT_AT] = json.loads(values[_FACT_AT]) if values[_FACT_AT] else None
+    values[_EVIDENCE_CARDS_AT] = json.loads(values[_EVIDENCE_CARDS_AT])
+    values[_SUPERSEDES_AT] = json.loads(values[_SUPERSEDES_AT])
+    return _event_from_row(tuple(values))
