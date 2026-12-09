@@ -765,16 +765,16 @@ kind = "repository"
 exemplar = true
 verify = "docs/verify/repo-gates.md"
 modules = [
-    "scripts/check_public_tree.py", "scripts/public_tree_*", "scripts/check_comment_ratchet.py", "scripts/check_module_size.py",
+    "scripts/check_public_tree.py", "scripts/public_tree_*", "scripts/check_comment_ratchet.py", "scripts/check_module_size.py", "scripts/check_function_length.py",
     "scripts/check_citation_anchors.py", "scripts/check_doc_citations.py", "scripts/check_docs.py",
     "scripts/doc_check_baseline.json", "scripts/check_broad_exception_intent.py", "scripts/check_optional_imports.py",
     "scripts/check_requirements_hashes.py", "scripts/capped_audit_ignores.py", "scripts/generate_env_docs.py",
     "scripts/red_proof*", "scripts/mutation_*", "scripts/mutmut_type_filter.py", "scripts/bounded.py",
     "scripts/release.py", "scripts/changelog_fragments.py", "scripts/verify_release_tag.py", "tools/*", "scripts/check", "scripts/new", "scripts/contract_*.py",
-    ".github/workflows/*", ".github/scripts/*", ".github/requirements/*", ".github/dependabot.yml", "hooks/pre-commit", "sgconfig.yml", "Makefile", "scripts/comment_ratchet_baseline.json", "scripts/module_size_baseline.json", "scripts/upgrade_smoke.py", "scripts/first_run_smoke.py", "scripts/redact_memo_traces.py", ".claude/skills/verify-recall/SKILL.md", ".claude/skills/verify-recall/*.py", "docs/verify/README.md", "docs/citation-policy.toml", "docs/citation_anchor_baseline.txt", "docs/feature_map.toml", "docs/prior_art/*",
+    ".github/workflows/*", ".github/scripts/*", ".github/requirements/*", ".github/dependabot.yml", "hooks/pre-commit", "sgconfig.yml", "Makefile", "scripts/comment_ratchet_baseline.json", "scripts/module_size_baseline.json", "scripts/function_length_baseline.json", "scripts/upgrade_smoke.py", "scripts/first_run_smoke.py", "scripts/redact_memo_traces.py", ".claude/skills/verify-recall/SKILL.md", ".claude/skills/verify-recall/*.py", "docs/verify/README.md", "docs/citation-policy.toml", "docs/citation_anchor_baseline.txt", "docs/feature_map.toml", "docs/prior_art/*",
 ]
 tests = [
-    "tests/test_public_tree*.py", "tests/test_redirect_credentials.py", "tests/test_contract_commands.py", "tests/test_comment_ratchet.py", "tests/test_module_size.py", "tests/test_citation_anchors.py",
+    "tests/test_public_tree*.py", "tests/test_redirect_credentials.py", "tests/test_contract_commands.py", "tests/test_comment_ratchet.py", "tests/test_module_size.py", "tests/test_function_length.py", "tests/test_citation_anchors.py",
     "tests/test_doc_citations.py", "tests/test_check_docs.py", "tests/test_findings_crossrefs.py",
     "tests/test_broad_exception_*.py", "tests/test_optional_import_profiles.py", "tests/test_api_doc_drift.py",
     "tests/test_env_example_parity.py", "tests/test_readme_test_count_is_a_floor.py",
