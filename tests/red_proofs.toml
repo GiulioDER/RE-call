@@ -139,7 +139,7 @@ recorded = "2026-12-01"
 [[proof]]
 id = "answerability-admit-reaches-retrieval"
 label = "the retrieval never applies admit mode"
-target = "recall_mcp/retrieval.py"
+target = "recall_mcp/trusted_retrieval.py"
 symbol = "_retrieve_trusted"
 find = 'if mode != "annotate":'
 replace = "if False:"
@@ -209,7 +209,7 @@ recorded = "2026-12-01"
 [[proof]]
 id = "answerability-gate-reaches-retrieval"
 label = "the retrieval runs gate mode as admit mode"
-target = "recall_mcp/retrieval.py"
+target = "recall_mcp/trusted_retrieval.py"
 symbol = "_retrieve_trusted"
 find = 'veto=mode == "gate")'
 replace = "veto=False)"
@@ -255,6 +255,26 @@ find = 'if support.status != "not_stated" or'
 replace = 'if support.status != "stated" or'
 tests = ["tests/test_answerability.py::test_a34_a_not_stated_verdict_on_passed_evidence_is_logged_without_text"]
 recorded = "2026-12-02"
+
+[[proof]]
+id = "apply-fact-fresh-cards-are-not-marked-retried"
+label = "a pass on the fresh search's cards reports the decision as not retried"
+target = "recall/provenance_controller.py"
+symbol = "ProvenanceController._pass_cards"
+find = "        return tuple(retry), True"
+replace = "        return tuple(retry), False"
+tests = ["tests/test_apply_fact_decision_steps.py::test_fresh_search_runs_between_two_locked_passes"]
+recorded = "2026-12-08"
+
+[[proof]]
+id = "apply-fact-reused-request-id-is-not-refused"
+label = "a request id that already names another fact is not answered REQUEST_ID_REUSED"
+target = "recall/provenance_controller.py"
+symbol = "ProvenanceController._answer_from_prior"
+find = "        if prior.fact_id != fact_identity(request.claim):"
+replace = "        if False:"
+tests = ["tests/test_apply_fact_decision_steps.py::test_reused_request_id_names_the_prior_event"]
+recorded = "2026-12-08"
 
 [[proof]]
 id = "assistant-erasure-refreshes-under-the-receipt-lane"
@@ -864,6 +884,18 @@ find = "text = (root / path).read_text(encoding=\"utf-8\")"
 replace = "text = (root / path).read_text(encoding=\"utf-8\", errors=\"replace\")"
 tests = ["tests/test_check_docs.py::test_a_document_that_is_not_utf8_refuses_a_clean_verdict"]
 recorded = "2026-11-29"
+
+[[proof]]
+id = "citation-scan-freezes-ok-verdicts"
+label = "the citation scan freezes OK verdicts in frozen documents too"
+target = "scripts/check_citation_anchors.py"
+symbol = "collect"
+find = "if frozen and result.status != OK:"
+replace = "if frozen:"
+tests = [
+    "tests/test_citation_anchors.py::test_planting_a_stale_citation_in_a_real_document_is_detected",
+]
+recorded = "2026-12-08"
 
 [[proof]]
 id = "classify-any-failure-matches"
@@ -1517,7 +1549,7 @@ recorded = "2026-12-01"
 id = "contradictions-are-accepted-without-authored-supersession"
 label = "contradictions are accepted without authored supersession"
 target = "recall/provenance_controller.py"
-symbol = "ProvenanceController._apply_fact"
+symbol = "ProvenanceController._superseded_or_refused"
 find = '        if unsettled:'
 replace = '        if False:'
 tests = [
@@ -1576,8 +1608,8 @@ recorded = "2026-11-29"
 [[proof]]
 id = "dashboard-accept-omits-older-version"
 label = "dashboard approval omits the older reviewed version"
-target = "recall/dashboard/server.py"
-symbol = "DashboardApp._decide"
+target = "recall/dashboard/review_pages.py"
+symbol = "ReviewPagesMixin._decide"
 find = "                plan = review.accept(\n                    self.root, item, reviewer=reviewer, note=note, now=now,\n                    shown_digest=digest, shown_stale_digest=stale_digest,\n                )"
 replace = "                plan = review.accept(\n                    self.root, item, reviewer=reviewer, note=note, now=now,\n                    shown_digest=digest, shown_stale_digest=None,\n                )"
 tests = ["tests/test_dashboard_server.py::test_dashboard_refuses_a_decision_after_either_memo_changes[old.md-accept]"]
@@ -1586,8 +1618,8 @@ recorded = "2026-12-04"
 [[proof]]
 id = "dashboard-allows-an-incomplete-review-form"
 label = "dashboard processes forms missing either reviewed version"
-target = "recall/dashboard/server.py"
-symbol = "DashboardApp._decide"
+target = "recall/dashboard/review_pages.py"
+symbol = "ReviewPagesMixin._decide"
 find = "        if not digest or not stale_digest:\n            return self._error(HTTPStatus.CONFLICT, \"Reload the review page to review both current memos.\")\n"
 replace = ""
 tests = ["tests/test_dashboard_server.py::test_dashboard_requires_both_review_digests[digest-accept]", "tests/test_dashboard_server.py::test_dashboard_requires_both_review_digests[digest-reject]", "tests/test_dashboard_server.py::test_dashboard_requires_both_review_digests[stale_digest-accept]", "tests/test_dashboard_server.py::test_dashboard_requires_both_review_digests[stale_digest-reject]"]
@@ -1606,8 +1638,8 @@ recorded = "2026-12-05"
 [[proof]]
 id = "dashboard-reject-omits-reviewed-versions"
 label = "dashboard rejection omits both reviewed versions"
-target = "recall/dashboard/server.py"
-symbol = "DashboardApp._decide"
+target = "recall/dashboard/review_pages.py"
+symbol = "ReviewPagesMixin._decide"
 find = "                review.reject(\n                    self.root, item, reviewer=reviewer, note=note, now=now,\n                    shown_digest=digest, shown_stale_digest=stale_digest,\n                )"
 replace = "                review.reject(\n                    self.root, item, reviewer=reviewer, note=note, now=now,\n                    shown_digest=None, shown_stale_digest=None,\n                )"
 tests = ["tests/test_dashboard_server.py::test_dashboard_refuses_a_decision_after_either_memo_changes[old.md-reject]", "tests/test_dashboard_server.py::test_dashboard_refuses_a_decision_after_either_memo_changes[new.md-reject]"]
@@ -1626,8 +1658,8 @@ recorded = "2026-12-04"
 [[proof]]
 id = "dashboard-renders-a-reread-memo"
 label = "dashboard renders newer bytes than it used for the digest"
-target = "recall/dashboard/server.py"
-symbol = "DashboardApp._review_page"
+target = "recall/dashboard/review_pages.py"
+symbol = "ReviewPagesMixin._review_page"
 find = "            + self._memo_card(\"newer\", item.replacing, item.current_quote, newer)"
 replace = "            + self._memo_card(\"newer\", item.replacing, item.current_quote, review.memo_bytes(self.root, item.replacing))"
 tests = ["tests/test_dashboard_server.py::test_dashboard_renders_the_snapshot_it_hashes"]
@@ -2787,8 +2819,8 @@ recorded = "2026-12-05"
 [[proof]]
 id = "image-generation-build-writes-no-row"
 label = "generation build writes no row for an image object"
-target = "recall/generations.py"
-symbol = "GenerationManager.build"
+target = "recall/generation_build_execution.py"
+symbol = "GenerationBuildExecutionMixin.build"
 find = "                            [image_row],\n                            [image_vector],\n"
 replace = "                            [],\n                            [],\n"
 tests = [
@@ -2799,8 +2831,8 @@ recorded = "2026-12-05"
 [[proof]]
 id = "image-generation-bypasses-source-redaction"
 label = "a generation reads an image requiring source redaction"
-target = "recall/generations.py"
-symbol = "GenerationManager.build"
+target = "recall/generation_build_execution.py"
+symbol = "GenerationBuildExecutionMixin.build"
 find = "                            if decision is not None and decision.redactions:\n                                raise GenerationError(\n                                    f\"image source {relative_source!r} requires redaction\"\n                                )\n"
 replace = ""
 tests = [
@@ -2811,8 +2843,8 @@ recorded = "2026-12-05"
 [[proof]]
 id = "image-generation-calls-disabled-reader-hook"
 label = "generation calls an unset optional reader hook"
-target = "recall/generations.py"
-symbol = "GenerationManager.build"
+target = "recall/generation_build_execution.py"
+symbol = "GenerationBuildExecutionMixin.build"
 find = "                            fetch_image = fetch_original if callable(fetch_original) else reader.fetch\n                            payload = fetch_image(entry).data\n"
 replace = "                            fetch_image = getattr(reader, \"_fetch_original\", reader.fetch)\n                            payload = fetch_image(entry).data\n"
 tests = [
@@ -2823,8 +2855,8 @@ recorded = "2026-12-05"
 [[proof]]
 id = "image-generation-fetches-forgotten-source"
 label = "generation fetches a forgotten image before checking the tombstone"
-target = "recall/generations.py"
-symbol = "GenerationManager.build"
+target = "recall/generation_build_execution.py"
+symbol = "GenerationBuildExecutionMixin.build"
 find = "                if entry.media_type in IMAGE_MEDIA_TYPES:\n                    with self._connect() as conn, ExitStack() as source_transaction:\n                        source_transaction.enter_context(conn.transaction())\n                        self._source_lock(conn, self.tenant_id, entry.uri)\n                        if self._is_tombstoned(conn, entry.uri):\n                            tombstoned += 1\n                            continue\n                        try:\n                            if decision is not None and decision.redactions:\n                                raise GenerationError(\n                                    f\"image source {relative_source!r} requires redaction\"\n                                )\n                            fetch_image = fetch_original if callable(fetch_original) else reader.fetch\n                            payload = fetch_image(entry).data\n"
 replace = "                if entry.media_type in IMAGE_MEDIA_TYPES:\n                    fetch_image = fetch_original if callable(fetch_original) else reader.fetch\n                    payload = fetch_image(entry).data\n                    with self._connect() as conn, ExitStack() as source_transaction:\n                        source_transaction.enter_context(conn.transaction())\n                        self._source_lock(conn, self.tenant_id, entry.uri)\n                        if self._is_tombstoned(conn, entry.uri):\n                            tombstoned += 1\n                            continue\n                        try:\n                            if decision is not None and decision.redactions:\n                                raise GenerationError(\n                                    f\"image source {relative_source!r} requires redaction\"\n                                )\n"
 tests = [
@@ -2860,8 +2892,8 @@ recorded = "2026-12-05"
 [[proof]]
 id = "image-generation-ignores-tombstone"
 label = "a forgotten image object is embedded and kept again"
-target = "recall/generations.py"
-symbol = "GenerationManager.build"
+target = "recall/generation_build_execution.py"
+symbol = "GenerationBuildExecutionMixin.build"
 find = "                        if self._is_tombstoned(conn, entry.uri):\n                            tombstoned += 1\n                            continue\n                        try:\n"
 replace = "                        try:\n"
 tests = [
@@ -2872,8 +2904,8 @@ recorded = "2026-12-05"
 [[proof]]
 id = "image-generation-locks-progress"
 label = "the progress observer runs while holding the image source lock"
-target = "recall/generations.py"
-symbol = "GenerationManager.build"
+target = "recall/generation_build_execution.py"
+symbol = "GenerationBuildExecutionMixin.build"
 find = "                                source_transaction.close()\n                                progress.update(_counters(done), stage=\"embedding\", current=entry.uri)\n"
 replace = "                                progress.update(_counters(done), stage=\"embedding\", current=entry.uri)\n                                source_transaction.close()\n"
 tests = [
@@ -2884,8 +2916,8 @@ recorded = "2026-12-05"
 [[proof]]
 id = "image-generation-omits-source-identity"
 label = "generated image rows lack the identity needed for scoped retrieval"
-target = "recall/generations.py"
-symbol = "GenerationManager.build"
+target = "recall/generation_build_execution.py"
+symbol = "GenerationBuildExecutionMixin.build"
 find = "                        image_row.metadata.update(\n                            file=relative_source,\n                            ord=0,\n                            content_hash=entry.sha256,\n                            object_version_id=entry.version_id,\n                        )\n                        if security_policy_digest is not None:\n                            image_row.metadata[\"security_policy_digest\"] = security_policy_digest\n"
 replace = "                        image_row.metadata[\"ord\"] = 0\n"
 tests = [
@@ -2896,8 +2928,8 @@ recorded = "2026-12-05"
 [[proof]]
 id = "image-generation-resurrects-after-progress"
 label = "an image forgotten during progress reporting is sent to the provider"
-target = "recall/generations.py"
-symbol = "GenerationManager.build"
+target = "recall/generation_build_execution.py"
+symbol = "GenerationBuildExecutionMixin.build"
 find = "                                if self._is_tombstoned(conn, entry.uri):\n                                    tombstoned += 1\n                                    continue\n"
 replace = ""
 tests = [
@@ -2908,8 +2940,8 @@ recorded = "2026-12-05"
 [[proof]]
 id = "image-generation-skips-embedding-stage"
 label = "the image provider is called while build progress still says reading"
-target = "recall/generations.py"
-symbol = "GenerationManager.build"
+target = "recall/generation_build_execution.py"
+symbol = "GenerationBuildExecutionMixin.build"
 find = "                                progress.update(_counters(done), stage=\"embedding\", current=entry.uri)\n"
 replace = ""
 tests = [
@@ -3331,8 +3363,8 @@ recorded = "2026-12-04"
 [[proof]]
 id = "image-source-vanishes-from-general-inventory"
 label = "general source inventory hides retained images"
-target = "recall/store.py"
-symbol = "PgVectorStore._source_content_hashes"
+target = "recall/store_sources.py"
+symbol = "SourceCatalogMixin._source_content_hashes"
 find = "        if for_directory_index:\n"
 replace = "        if True:\n"
 tests = [
@@ -4182,7 +4214,7 @@ recorded = "2026-11-29"
 [[proof]]
 id = "planner-forgets-an-empty-validity-window"
 label = "the reasoning planner treats a known empty window as unknown"
-target = "recall/reasoning_planner.py"
+target = "recall/reasoning_planner_indexes.py"
 symbol = "_lineage"
 find = "            and edge.metadata.get(\"empty_validity_window\") is not True\n"
 replace = ""
@@ -4874,7 +4906,7 @@ recorded = "2026-12-02"
 [[proof]]
 id = "repair-rule-shadow-uses-the-full-trusted-pool"
 label = "a shadow request never captures the trusted prepacking candidates"
-target = "recall_mcp/retrieval.py"
+target = "recall_mcp/trusted_retrieval.py"
 symbol = "_retrieve_trusted"
 find = "capture_trace if capture_candidate_trace or repair_rule_shadow else None"
 replace = "capture_trace if capture_candidate_trace else None"
@@ -5795,6 +5827,31 @@ find = "    prepared = replace(bundle, items=tuple(items), cards=(), excluded=tu
 replace = "    prepared = replace(bundle, items=tuple(items), cards=())"
 tests = ["tests/test_evidence_wiring.py::test_sqlite_snapshot_evidence_corrects_format_and_keeps_other_supported_notes"]
 recorded = "2026-12-05"
+
+[[proof]]
+id = "store-connection-pooled-replays-operation"
+label = "the per-store pool runs the caller's operation a second time after checkout"
+target = "recall/store_connection.py"
+symbol = "StoreConnectionMixin._with_retry_pooled"
+find = "        with pool.connection() as conn:\n            return _observed_db_call(conn, op)"
+replace = "        with pool.connection() as conn:\n            _observed_db_call(conn, op)\n            return _observed_db_call(conn, op)"
+tests = [
+    "tests/test_store_pool_commit_retry.py::test_idle_disconnect_is_recovered_before_the_operation_runs",
+]
+recorded = "2026-12-08"
+
+[[proof]]
+id = "store-connection-schema-too-old-relabels-nothing"
+label = "a missing vector type is swallowed instead of raising SchemaTooOld"
+target = "recall/store_connection.py"
+symbol = "_prepare_connection"
+find = "        raise SchemaTooOld("
+replace = "        return\n        raise SchemaTooOld("
+tests = [
+    "tests/test_cca_storage_core_deferred.py::test_missing_vector_type_raises_schema_too_old",
+]
+expect = "did-not-raise"
+recorded = "2026-12-08"
 
 [[proof]]
 id = "store-holds-any-record-type"
@@ -7647,10 +7704,10 @@ recorded = "2026-12-06"
 [[proof]]
 id = "vision-rerank-not-wired"
 label = "vision is wired before the shared trust and evidence gates"
-target = "recall_mcp/retrieval.py"
+target = "recall_mcp/trusted_retrieval.py"
 symbol = "_retrieve_trusted"
 find = "                reranker = reranker_builder(profile, env=values)\n"
-replace = "                reranker = vision_reranker_for(\n                    getattr(store, \"tenant\", None), values, reranker_builder(profile, env=values)\n                )\n"
+replace = "                from recall.vision_rerank import vision_reranker_for\n\n                reranker = vision_reranker_for(\n                    getattr(store, \"tenant\", None), values, reranker_builder(profile, env=values)\n                )\n"
 tests = [
     "tests/test_vision_rerank.py::test_trusted_retrieval_keeps_the_baseline_reranker",
 ]
@@ -7927,6 +7984,33 @@ tests = [
     "tests/test_withdraw_retry_by_name.py::test_w6_a_reused_chunk_id_keeps_its_new_evidence",
 ]
 recorded = "2026-12-04"
+
+[[proof]]
+id = "wizard-headless-builds-after-indexing"
+label = "the headless run indexes the uncalibrated corpora before building the calibrated ones"
+target = "recall/wizard/headless.py"
+symbol = "run_headless"
+find = "    _build_calibrated(plan, config, wiring, corpora, progress)\n    _index_uncalibrated(plan, config, wiring, corpora, progress)\n"
+replace = "    _index_uncalibrated(plan, config, wiring, corpora, progress)\n    _build_calibrated(plan, config, wiring, corpora, progress)\n"
+tests = [
+    "tests/test_wizard_headless_golden.py::test_the_headless_run_matches_its_golden[dsn_success]",
+    "tests/test_wizard_headless_golden.py::test_the_headless_run_matches_its_golden[stack_success]",
+    "tests/test_wizard_headless_golden.py::test_the_headless_run_matches_its_golden[corpus_refused_and_failed]",
+    "tests/test_wizard_headless_golden.py::test_the_headless_run_matches_its_golden[memory_refused]",
+    "tests/test_wizard_headless_golden.py::test_a_second_run_resumes_from_the_first_ones_state[dsn_success-resumed]",
+    "tests/test_wizard_headless_golden.py::test_a_second_run_resumes_from_the_first_ones_state[dsn_stale-resumed_stale]",
+]
+recorded = "2026-12-08"
+
+[[proof]]
+id = "wizard-headless-skips-the-mcp-refusal"
+label = "the headless run builds for a project_root although the mcp extra is missing"
+target = "recall/wizard/headless.py"
+symbol = "_corpus_plan"
+find = '    if config.project_root is not None and importlib.util.find_spec("mcp") is None:'
+replace = '    if config.project_root is not None and importlib.util.find_spec("mcp") is None and False:'
+tests = ["tests/test_wizard_headless_golden.py::test_the_headless_run_matches_its_golden[refused_mcp_missing]"]
+recorded = "2026-12-08"
 
 [[proof]]
 id = "wizard-promotion-inherits-the-rescue-policy"

@@ -74,7 +74,7 @@ def test_fused_insert_leaves_a_winner_already_in_the_top_five_alone(tmp_path) ->
 
 
 def _trusted(tmp_path, monkeypatch, placement: str) -> tuple[list[str], dict[str, list[object]]]:
-    from recall import trust
+    from recall import trust_rescue
 
     class Artifact:
         def assert_lineage(self, **kwargs):
@@ -90,9 +90,9 @@ def _trusted(tmp_path, monkeypatch, placement: str) -> tuple[list[str], dict[str
         calls["fused"].append([hit.chunk.id for hit in ranked])
         return [*ranked[:5], loader("rescued", 0.75), *ranked[5:]]
 
-    monkeypatch.setattr(trust, "load_atomic_rescue_artifact", lambda path: Artifact())
-    monkeypatch.setattr(trust, "insert_atomic_rescue_dense", dense_insert)
-    monkeypatch.setattr(trust, "insert_atomic_rescue_fused", fused_insert)
+    monkeypatch.setattr(trust_rescue, "load_atomic_rescue_artifact", lambda path: Artifact())
+    monkeypatch.setattr(trust_rescue, "insert_atomic_rescue_dense", dense_insert)
+    monkeypatch.setattr(trust_rescue, "insert_atomic_rescue_fused", fused_insert)
     result = trusted_search(
         _ActiveStore(),
         _Embedder(),

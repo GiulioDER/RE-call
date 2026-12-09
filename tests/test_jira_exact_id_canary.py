@@ -7,7 +7,7 @@ from pytest import MonkeyPatch
 from recall.lite.calibration import CalibrationStatus, auto_calibrate
 from recall.security_policy import AccessContext, SourceRule, SourceSecurityPolicy
 from recall.types import Chunk
-from recall_mcp import retrieval
+from recall_mcp import retrieval, trusted_retrieval
 from tests.test_lite_calibration import ContentWordEmbedder, _store
 
 BASE = "https://jira.example.org"
@@ -38,13 +38,13 @@ def test_exact_jira_connector_permissions_and_fallback(tmp_path: Path, monkeypat
     for chunk in sources:
         chunk.metadata.update(file=chunk.source, security_policy_digest=policy.digest)
     scopes = []
-    original = retrieval.trusted_search
+    original = trusted_retrieval.trusted_search
 
     def observed(*args, **kwargs):
         scopes.append(kwargs.get("source"))
         return original(*args, **kwargs)
 
-    monkeypatch.setattr(retrieval, "trusted_search", observed)
+    monkeypatch.setattr(trusted_retrieval, "trusted_search", observed)
     with closing(_store(tmp_path, 48)) as store:
         store.upsert(sources, embedder.embed([chunk.text for chunk in sources]))
         fit = auto_calibrate(store, embedder)
