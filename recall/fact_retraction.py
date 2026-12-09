@@ -22,9 +22,9 @@ from __future__ import annotations
 
 from collections.abc import Callable, Collection, Mapping
 from contextlib import AbstractContextManager, nullcontext
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
-from functools import cache
+from functools import cache, partial
 import hashlib
 import json
 from typing import TYPE_CHECKING, Any, ParamSpec, TypeVar
@@ -40,6 +40,7 @@ from recall.supersession import SupersessionGraph, store_supersession_graph, win
 
 if TYPE_CHECKING:
     from recall.provenance_controller import ServedSources
+    from recall.stated_facts import StatingRule
     from recall.types import EvidenceCard
 
 _log = get_logger("fact_retraction")
@@ -202,47 +203,19 @@ def prepare_fact_erasure(
     preparing writes as well as reads. A generation store has no prune records and keeps the name
     rule.
     """
-    from recall.types import RedactedEvidenceCard
-
-    cited_cards = [
-        card
-        for event in ledger.events
-        for card in event.evidence_cards
-        if not isinstance(card, RedactedEvidenceCard)
-    ]
-    cited = {card.source for card in cited_cards}
-    if redactor is not None:
-        cited |= set(redactor.card_sources())
+    cited_cards, cited = _cited(ledger, redactor)
     names = sorted(cited)
     # The names the caller used are resolved too, so each is recorded below as an alias of the
     # source it erases: a re-run by a root-relative name finds no rows, and only that record leads
     # it back to the source, its chunks and its other names (issue 1616).
     asked = sorted(cited | set(named))
-    resolved: dict[str, list[str]] = dict(store.sources_for_identifiers(asked)) if asked else {}
-    if shadow_store is not None and asked:
-        for name, values in shadow_store.sources_for_identifiers(asked).items():
-            bucket = resolved.setdefault(name, [])
-            bucket.extend(value for value in values if value not in bucket)
-    known = set(names)
+    resolved = _resolve_before_deletion(store, shadow_store, asked)
     gone_sources = set(erased)
     touched_names = set(named) | gone_sources
     touched_names.update(name for name, values in resolved.items() if set(values) & gone_sources)
-    forgotten_as = getattr(store, "sources_forgotten_as", None)
-    latest_of = getattr(store, "latest_source_records", None)
-
-    def recorded_sources(under: Collection[str]) -> set[str]:
-        """The sources an erasure recorded under these names, less any pruned since an index
-        brought it back: that is a state, not a decision (differential review of CCA run
-        20261107T140808Z); its own latest record decides, cited or not."""
-        found: set[str] = set()
-        if callable(forgotten_as) and under:
-            for sources in forgotten_as(sorted(under)).values():
-                found.update(sources)
-        if callable(latest_of) and found:
-            latest = latest_of(sorted(found))
-            found = {s for s in found if s not in latest or latest[s].kind != PRUNE_SOURCE_CHUNKS}
-        return found
-
+    recorded_sources = partial(
+        _recorded_sources, getattr(store, "sources_forgotten_as", None), getattr(store, "latest_source_records", None)
+    )
     # What an earlier erasure recorded is reached by the names it was recorded under as well as by
     # its sources, so a re-run by the name a search hit shows recovers that erasure's aliases and
     # chunks exactly (issue 1616).
@@ -254,24 +227,123 @@ def prepare_fact_erasure(
     # Keep only source names, never memo text. The mapping must commit before the chunks vanish,
     # so a failed append can be retried with the original absolute source.
     append = getattr(store, "append_audit_event", None)
-
-    def record_aliases(source: str, aliases: list[str]) -> None:
-        if aliases and callable(append):
-            identity = json.dumps([store.tenant, source, aliases], ensure_ascii=False)
-            append(
-                FORGET_SOURCE_ALIASES, {"aliases": aliases}, source_uri=source,
-                event_id="forget_alias_" + hashlib.sha256(identity.encode()).hexdigest(),
-            )
-
     for source in sorted(gone_sources):
-        record_aliases(source, sorted(name for name, values in resolved.items() if source in values))
-
-    # The chunks this deletion erases, so a card citing one is gone although a memo another root
-    # holds under the same root-relative name is still served (owner decision 2026-11-06, CCA
-    # SEC-001). Chunk ids hash the absolute source, so they never name another root's chunk. A
-    # generation store reads chunks per generation only, so there it stays the name rule: a
-    # retraction may fail to happen, never remove a fact that still has evidence.
+        _record_aliases(store, append, source, sorted(name for name, values in resolved.items() if source in values))
     targets = chunk_targets(store, shadow_store)
+    erased_chunks = _record_erased_chunks(targets, append, gone_sources, recalled)
+    # Only what the call names counts, never `touched_names`: that also holds every name a memo
+    # this call erases is served under, so forgetting /A/x.md would decide a pruned /B/x.md (CCA
+    # BUG-001 of run 20261106T212835Z).
+    pruned, decided = _pruned_and_decided(cited_cards, targets, erased_chunks, set(named), gone_sources, resolved)
+    _record_decided(store, append, cited_cards, decided, erased_chunks=erased_chunks, pruned=pruned)
+    # The absolute sources this erasure removes: a tool's receipt (report_use, report_stale, forget)
+    # names a memo by its source, not by its card's root-relative name (CCA BUG-001 of run
+    # 20261107T140808Z). A re-run that deletes nothing reads them back from the forget's records.
+    forgotten = recorded_sources(touched_names) | set(gone_sources) | set(decided)
+    # Look again after deletion, as `remaining` does: a chunk indexed again is evidence again. One
+    # ids-only read per target, on the first card asked about (CCA CODE-001 and PERF-002 of run
+    # 20261106T121445Z).
+    present = _settled(lambda: {cid for target in targets for cid in target.present_chunk_ids(sorted(erased_chunks))})
+    prepared = _PreparedErasure(
+        ledger=ledger, store=store, shadow_store=shadow_store, redactor=redactor, withdraw=withdraw,
+        names=names, known=set(names), touched_names=touched_names, erased_chunks=erased_chunks, pruned=pruned,
+        forgotten=forgotten, targets=targets, present=present,
+    )
+    return FactErasure(retract=prepared.retract, redact=prepared.redact)
+
+
+def _cited(ledger: Any, redactor: Any | None) -> tuple[list[Any], set[str]]:
+    """The unredacted cards every ledger event cites, and the names of every card: theirs and,
+    with a `redactor`, the card table's."""
+    from recall.types import RedactedEvidenceCard
+
+    cited_cards = [
+        card
+        for event in ledger.events
+        for card in event.evidence_cards
+        if not isinstance(card, RedactedEvidenceCard)
+    ]
+    cited = {card.source for card in cited_cards}
+    if redactor is not None:
+        cited |= set(redactor.card_sources())
+    return cited_cards, cited
+
+
+def _record_decided(
+    store: Any, append: Any, cited_cards: list[Any], decided: Mapping[str, set[str]], *,
+    erased_chunks: set[str], pruned: dict[str, ChunkRecord],
+) -> None:
+    """Record each pruned memo this call decides as forgotten, and move its chunks from `pruned`
+    to `erased_chunks`.
+
+    A memo pruned from disk is a state, not a decision (owner decision 2026-11-06, CCA STAKES-001
+    of run 20261105T225204Z): a card whose chunk's latest record is the indexer's prune survives,
+    so a fact it also states is hidden while the memo is away instead of retracted for good. No
+    record means gone, as before: a memo forgotten before these records existed stays forgotten.
+    A pruned memo this call names, by its source or by a root-relative name that stands for it
+    alone (`_pruned_and_decided`), is a decision; it is recorded as forgotten first, with the
+    names it was decided under, so a later forget reads it so even when this call's redaction
+    fails and a bare name stays ambiguous once it stood for it (CCA STAKES-001 of run
+    20261107T124651Z, DOC-001).
+    """
+    for source, chunk_ids in sorted(decided.items()):
+        _record_aliases(store, append, source, sorted({card.source for card in cited_cards if card.chunk_id in chunk_ids}))
+        if callable(append):
+            append(FORGET_SOURCE_CHUNKS, {"chunk_ids": sorted(chunk_ids)}, source_uri=source)
+        erased_chunks.update(chunk_ids)
+        for chunk_id in chunk_ids:
+            pruned.pop(chunk_id, None)
+
+
+def _resolve_before_deletion(store: Any, shadow_store: Any | None, asked: list[str]) -> dict[str, list[str]]:
+    """What each name resolves to in `store` and the shadow while the rows still exist, each
+    source once per name."""
+    resolved: dict[str, list[str]] = dict(store.sources_for_identifiers(asked)) if asked else {}
+    if shadow_store is not None and asked:
+        for name, values in shadow_store.sources_for_identifiers(asked).items():
+            bucket = resolved.setdefault(name, [])
+            bucket.extend(value for value in values if value not in bucket)
+    return resolved
+
+
+def _recorded_sources(forgotten_as: Any, latest_of: Any, under: Collection[str]) -> set[str]:
+    """The sources an erasure recorded under these names, less any pruned since an index
+    brought it back: that is a state, not a decision (differential review of CCA run
+    20261107T140808Z); its own latest record decides, cited or not. `forgotten_as` and
+    `latest_of` are the store's lookups, None where it has none."""
+    found: set[str] = set()
+    if callable(forgotten_as) and under:
+        for sources in forgotten_as(sorted(under)).values():
+            found.update(sources)
+    if callable(latest_of) and found:
+        latest = latest_of(sorted(found))
+        found = {s for s in found if s not in latest or latest[s].kind != PRUNE_SOURCE_CHUNKS}
+    return found
+
+
+def _record_aliases(store: Any, append: Any, source: str, aliases: list[str]) -> None:
+    """Record the names `source` was erased under, through the store's `append` (None where it
+    keeps no audit records); its event id hashes them, so a retry writes the same record."""
+    if aliases and callable(append):
+        identity = json.dumps([store.tenant, source, aliases], ensure_ascii=False)
+        append(
+            FORGET_SOURCE_ALIASES, {"aliases": aliases}, source_uri=source,
+            event_id="forget_alias_" + hashlib.sha256(identity.encode()).hexdigest(),
+        )
+
+
+def _record_erased_chunks(
+    targets: list[Any], append: Any, gone_sources: set[str], recalled: list[str],
+) -> set[str]:
+    """The chunk ids this deletion erases, each source's recorded before its rows vanish, and
+    those an earlier erasure recorded under the `recalled` names.
+
+    A card citing one is gone although a memo another root holds under the same root-relative
+    name is still served (owner decision 2026-11-06, CCA SEC-001). Chunk ids hash the absolute
+    source, so they never name another root's chunk. A generation store reads chunks per
+    generation only, so there it stays the name rule: a retraction may fail to happen, never
+    remove a fact that still has evidence.
+    """
     # Ids only, one read per target, under the erasure lock (CCA PERF-001 of run 20261106T121445Z).
     ids_of: dict[str, set[str]] = {}
     for target in targets:
@@ -291,88 +363,82 @@ def prepare_fact_erasure(
         recover_chunks = getattr(target, "forgotten_source_chunks", None)
         if callable(recover_chunks):
             erased_chunks.update(recover_chunks(recalled))
-    # A memo pruned from disk is a state, not a decision (owner decision 2026-11-06, CCA STAKES-001
-    # of run 20261105T225204Z): a card whose chunk's latest record is the indexer's prune survives,
-    # so a fact it also states is hidden while the memo is away instead of retracted for good. No
-    # record means gone, as before: a memo forgotten before these records existed stays forgotten.
-    # A pruned memo this call names, by its source or by a root-relative name that stands for it
-    # alone (`_pruned_and_decided`), is a decision; it is recorded as forgotten first, with the
-    # names it was decided under, so a later forget reads it so even when this call's redaction
-    # fails and a bare name stays ambiguous once it stood for it (CCA STAKES-001 of run
-    # 20261107T124651Z, DOC-001). Only
-    # what the call names counts, never `touched_names`: that also holds every name a memo this
-    # call erases is served under, so forgetting /A/x.md would decide a pruned /B/x.md (CCA BUG-001
-    # of run 20261106T212835Z).
-    pruned, decided = _pruned_and_decided(cited_cards, targets, erased_chunks, set(named), gone_sources, resolved)
-    for source, chunk_ids in sorted(decided.items()):
-        record_aliases(source, sorted({card.source for card in cited_cards if card.chunk_id in chunk_ids}))
-        if callable(append):
-            append(FORGET_SOURCE_CHUNKS, {"chunk_ids": sorted(chunk_ids)}, source_uri=source)
-        erased_chunks.update(chunk_ids)
-        for chunk_id in chunk_ids:
-            pruned.pop(chunk_id, None)
-    # The absolute sources this erasure removes: a tool's receipt (report_use, report_stale, forget)
-    # names a memo by its source, not by its card's root-relative name (CCA BUG-001 of run
-    # 20261107T140808Z). A re-run that deletes nothing reads them back from the forget's records.
-    forgotten = recorded_sources(touched_names) | set(gone_sources) | set(decided)
-    # Look again after deletion, as `remaining` does: a chunk indexed again is evidence again. One
-    # ids-only read per target, on the first card asked about (CCA CODE-001 and PERF-002 of run
-    # 20261106T121445Z).
-    present = _settled(lambda: {cid for target in targets for cid in target.present_chunk_ids(sorted(erased_chunks))})
+    return erased_chunks
 
-    def chunk_gone(chunk_id: str) -> bool:
-        return chunk_id in erased_chunks and chunk_id not in present()
 
-    def touched(card: EvidenceCard) -> bool:
+@dataclass
+class _PreparedErasure:
+    """The retraction and redaction `prepare_fact_erasure` prepared, run after the chunks are
+    deleted. `names` are the card names known before the deletion; `pruned` the cited chunks
+    whose latest record is the indexer's prune and that this call did not decide."""
+
+    ledger: Any
+    store: Any
+    shadow_store: Any | None
+    redactor: Any | None
+    withdraw: bool
+    names: list[str]
+    known: set[str]
+    touched_names: set[str]
+    erased_chunks: set[str]
+    pruned: dict[str, ChunkRecord]
+    forgotten: set[str]
+    targets: list[Any]
+    present: Callable[[], set[str]]
+    remaining_cache: list[dict[str, list[str]]] = field(default_factory=list)
+
+    def chunk_gone(self, chunk_id: str) -> bool:
+        return chunk_id in self.erased_chunks and chunk_id not in self.present()
+
+    def touched(self, card: EvidenceCard) -> bool:
         # A card whose own chunk this deletion erases is touched by it even when its name, stamped
         # under another root, no longer resolves (CCA SEC-001 of run 20261106T121445Z).
-        return card.source in touched_names or chunk_gone(card.chunk_id)
+        return card.source in self.touched_names or self.chunk_gone(card.chunk_id)
 
-    remaining_cache: list[dict[str, list[str]]] = []
-
-    def remaining() -> dict[str, list[str]]:
+    def remaining(self) -> dict[str, list[str]]:
         # Look again after deletion. Concurrent forgets may each have observed the other's memo
         # before either deletion; the last committer must see that both are now gone.
-        if not remaining_cache:
-            found = dict(store.sources_for_identifiers(names)) if names else {}
-            if shadow_store is not None and names:
-                for name, values in shadow_store.sources_for_identifiers(names).items():
+        if not self.remaining_cache:
+            found = dict(self.store.sources_for_identifiers(self.names)) if self.names else {}
+            if self.shadow_store is not None and self.names:
+                for name, values in self.shadow_store.sources_for_identifiers(self.names).items():
                     found.setdefault(name, []).extend(values)
-            remaining_cache.append(found)
-        return remaining_cache[0]
+            self.remaining_cache.append(found)
+        return self.remaining_cache[0]
 
-    def gone_name(name: str) -> bool:
-        return name in known and not remaining().get(name)
+    def gone_name(self, name: str) -> bool:
+        return name in self.known and not self.remaining().get(name)
 
-    def gone(card: EvidenceCard) -> bool:
-        if isinstance(card, RedactedEvidenceCard) or chunk_gone(card.chunk_id):
+    def gone(self, card: EvidenceCard) -> bool:
+        from recall.types import RedactedEvidenceCard
+
+        if isinstance(card, RedactedEvidenceCard) or self.chunk_gone(card.chunk_id):
             return True
-        return gone_name(card.source) and card.chunk_id not in pruned
+        return self.gone_name(card.source) and card.chunk_id not in self.pruned
 
-    def retract() -> int:
-        append = ledger.withdraw_forgotten if withdraw else ledger.retract_forgotten
-        written = append(tenant_id=store.tenant, touched=touched, gone=gone)
+    def retract(self) -> int:
+        append = self.ledger.withdraw_forgotten if self.withdraw else self.ledger.retract_forgotten
+        written = append(tenant_id=self.store.tenant, touched=self.touched, gone=self.gone)
         return len({fact_id for event in written for fact_id in event.supersedes_fact_ids})
 
-    def redact() -> int:
-        if redactor is None:
+    def redact(self) -> int:
+        if self.redactor is None:
             return 0
         # A name nothing serves is erased, a pruned memo carrying it included: its cards and
         # facts stay, its receipts naming it go, as they do when a served memo of that name is
         # forgotten (owner decision 2026-11-07, "erase").
-        report = redactor.redact(
-            erased=lambda name: name in touched_names and gone_name(name),
-            names=sorted(touched_names),
-            erased_chunk=chunk_gone,
-            chunk_ids=sorted(erased_chunks),
-            kept_chunk=lambda chunk_id: chunk_id in pruned,
-            name_gone=gone_name,
+        targets, forgotten = self.targets, self.forgotten
+        report = self.redactor.redact(
+            erased=lambda name: name in self.touched_names and self.gone_name(name),
+            names=sorted(self.touched_names),
+            erased_chunk=self.chunk_gone,
+            chunk_ids=sorted(self.erased_chunks),
+            kept_chunk=lambda chunk_id: chunk_id in self.pruned,
+            name_gone=self.gone_name,
             # Only a source nothing serves now: a memo indexed again keeps its receipts.
             sources=sorted(forgotten.difference(*(target.chunk_ids_for_sources(sorted(forgotten)) for target in targets))),
         )
         return int(report.facts_redacted)
-
-    return FactErasure(retract=retract, redact=redact)
 
 
 def _settled(fn: Callable[_P, _V]) -> Callable[_P, _V]:
@@ -428,88 +494,116 @@ def served_sources(
     lookup = getattr(store, "served_identifiers", None)
     if not callable(lookup):
         return None
-
-    def failed(what: str) -> None:
-        if failures is not None and what not in failures:
-            failures.append(what)
-
-    def present(names: frozenset[str], look: Callable[[frozenset[str]], Collection[str]]) -> Collection[str]:
-        try:
-            return look(names)
-        except Exception:  # BROAD-CATCH: fail-open  # the ledger's own answer, without hiding
-            _log.exception("serving lookup for %d memo name(s) failed; hiding no fact", len(names))
-            failed("presence")
-            return names
-
-    from recall.generation_store import GenerationStore
     from recall.lite import LiteStore
     from recall.store import PgVectorStore
 
     if not isinstance(store, (LiteStore, PgVectorStore)):
+        return _plain_served(lookup, failures)
+    return _ServedLookups(store, failures=failures, strict=strict).state()
 
-        @cache
-        def plain(names: frozenset[str]) -> Collection[str]:
-            return present(names, lambda wanted: {str(name) for name in lookup(sorted(wanted))})
 
-        return plain
-    from recall.provenance_controller import ServedState
-    from recall.stated_facts import StatingRule, stating_rule
+def _record_failure(failures: list[str] | None, what: str) -> None:
+    """Name the failed lookup `what` in `failures` once (`served_sources`)."""
+    if failures is not None and what not in failures:
+        failures.append(what)
 
-    # The served generation only on a generation store; a lite file or the legacy table has one
-    # set of rows, so its erasure resolver already answers for what it serves, and its
-    # `served_identifiers` is that resolver's keys.
-    resolve = store.served_sources_for_identifiers
-    pin = store.pin_generation if isinstance(store, GenerationStore) else None
 
-    @_settled
-    def generation() -> str:
-        return str(store.generation_id)
+def _present(
+    names: frozenset[str], look: Callable[[frozenset[str]], Collection[str]], failures: list[str] | None,
+) -> Collection[str]:
+    """The names `look` says are served; every name when it fails (presence fails open)."""
+    try:
+        return look(names)
+    except Exception:  # BROAD-CATCH: fail-open  # the ledger's own answer, without hiding
+        _log.exception("serving lookup for %d memo name(s) failed; hiding no fact", len(names))
+        _record_failure(failures, "presence")
+        return names
 
-    def pinned() -> AbstractContextManager[object]:
-        return pin(generation()) if pin is not None else nullcontext()
 
-    @_settled
-    def resolved_names(names: frozenset[str]) -> dict[str, list[str]]:
-        with pinned():
-            return dict(resolve(sorted(names)))
+def _plain_served(lookup: Callable[..., Any], failures: list[str] | None) -> ServedSources:
+    """Presence alone, for a store that is neither lite nor PostgreSQL."""
 
-    @_settled
-    def raw_hashes() -> dict[str, str]:
-        with pinned():
-            return store.source_raw_hashes()
+    @cache
+    def plain(names: frozenset[str]) -> Collection[str]:
+        return _present(names, lambda wanted: {str(name) for name in lookup(sorted(wanted))}, failures)
 
-    @_settled
-    def supersession() -> SupersessionGraph:
-        with pinned():
-            return store_supersession_graph(store)
+    return plain
 
-    # Once per read: the rule resolves every prefix on disk.
-    rule = _settled(lambda: stating_rule(store))
 
-    def admitting_rule() -> StatingRule | None:
+class _ServedLookups:
+    """The lookups one `served_sources` answer makes of a lite or PostgreSQL store, each run once
+    per argument and, on a generation store, pinned to the generation the first one read.
+
+    The served generation only on a generation store; a lite file or the legacy table has one set
+    of rows, so its erasure resolver already answers for what it serves, and its
+    `served_identifiers` is that resolver's keys.
+    """
+
+    def __init__(self, store: Any, *, failures: list[str] | None, strict: bool) -> None:
+        from recall.generation_store import GenerationStore
+        from recall.stated_facts import stating_rule
+
+        self.store = store
+        self.failures = failures
+        self.strict = strict
+        self.resolve = store.served_sources_for_identifiers
+        self.pin = store.pin_generation if isinstance(store, GenerationStore) else None
+        self.generation = _settled(lambda: str(store.generation_id))
+        self.resolved_names = _settled(self._resolved_names)
+        self.raw_hashes = _settled(self._raw_hashes)
+        self.supersession = _settled(self._supersession)
+        # Once per read: the rule resolves every prefix on disk.
+        self.rule = _settled(lambda: stating_rule(store))
+        self.served = cache(self._served)
+        self.content_hashes = cache(self._content_hashes)
+        self.stated_admitted = cache(self._stated_admitted)
+        self.superseded = cache(self._superseded)
+
+    def state(self) -> ServedSources:
+        from recall.provenance_controller import ServedState
+
+        return ServedState(
+            self.served, content_hashes=self.content_hashes, superseded_at=self.superseded,
+            stated_admitted=self.stated_admitted,
+        )
+
+    def pinned(self) -> AbstractContextManager[object]:
+        return self.pin(self.generation()) if self.pin is not None else nullcontext()
+
+    def _resolved_names(self, names: frozenset[str]) -> dict[str, list[str]]:
+        with self.pinned():
+            return dict(self.resolve(sorted(names)))
+
+    def _raw_hashes(self) -> dict[str, str]:
+        with self.pinned():
+            return self.store.source_raw_hashes()
+
+    def _supersession(self) -> SupersessionGraph:
+        with self.pinned():
+            return store_supersession_graph(self.store)
+
+    def admitting_rule(self) -> StatingRule | None:
         """The operator's stating rule, or None while stating is off (the rule is then a reason)."""
-        admits = rule()
+        admits = self.rule()
         return None if isinstance(admits, str) else admits
 
-    @cache
-    def served(names: frozenset[str]) -> Collection[str]:
-        return present(names, lambda wanted: set(resolved_names(wanted)))
+    def _served(self, names: frozenset[str]) -> Collection[str]:
+        return _present(names, lambda wanted: set(self.resolved_names(wanted)), self.failures)
 
-    @cache
-    def content_hashes(names: frozenset[str]) -> dict[str, frozenset[str]]:
+    def _content_hashes(self, names: frozenset[str]) -> dict[str, frozenset[str]]:
         try:
-            admits = admitting_rule()
+            admits = self.admitting_rule()
             if admits is None:
                 return {}
-            resolved = resolved_names(names)
-            raw = raw_hashes()
+            resolved = self.resolved_names(names)
+            raw = self.raw_hashes()
         except Exception:  # BROAD-CATCH: fail-closed  # no stated fact is current on an error
             # Not None, which `card_liveness` reads as "no content check": that brought an edited
             # memo's old value back as current whenever this lookup timed out while admission,
             # computed from the same cached names, still passed.
             _log.exception("content lookup for %d memo name(s) failed; listing no stated fact", len(names))
-            failed("content")
-            if strict:
+            _record_failure(self.failures, "content")
+            if self.strict:
                 raise
             return {}
         return {
@@ -519,27 +613,25 @@ def served_sources(
             for name, sources in resolved.items()
         }
 
-    @cache
-    def stated_admitted(names: frozenset[str]) -> frozenset[str]:
+    def _stated_admitted(self, names: frozenset[str]) -> frozenset[str]:
         """The names whose memos the operator's rule lets state facts now. Fails CLOSED: a rule
         that cannot be computed admits nothing, so no memo states facts on an error."""
         try:
-            admits = admitting_rule()
+            admits = self.admitting_rule()
             if admits is None or not names:
                 return frozenset()
-            resolved = resolved_names(names)
+            resolved = self.resolved_names(names)
         except Exception:  # BROAD-CATCH: fail-closed  # no stated fact is current on an error
             _log.exception("stating rule lookup failed; listing no stated fact")
-            failed("admission")
-            if strict:
+            _record_failure(self.failures, "admission")
+            if self.strict:
                 raise
             return frozenset()
         return frozenset(
             name for name, sources in resolved.items() if any(admits.admits(name, s) for s in sources)
         )
 
-    @cache
-    def superseded(names: frozenset[str], now: datetime | None = None) -> frozenset[str]:
+    def _superseded(self, names: frozenset[str], now: datetime | None = None) -> frozenset[str]:
         """Names a served memo the operator admits supersedes at valid time `now`. A memo that
         may not state facts (an upload, a file outside the prefixes) cannot retire another memo's
         facts either, and an ambiguous reference retires nothing; search's own verdicts are not
@@ -561,69 +653,81 @@ def served_sources(
             # Only admitted memos can retire facts, so with stating off nothing can be retired, and
             # the store's supersession graph is not asked at all: that lookup would otherwise run on
             # every read of every PostgreSQL deployment that never turned stating on.
-            admits = admitting_rule()
+            admits = self.admitting_rule()
             if admits is None:
                 return frozenset()
-            graph = supersession()
+            graph = self.supersession()
             collided = frozenset(name for name in names if name in graph.collided)
-            copies = resolved_names(collided) if collided else {}
+            copies = self.resolved_names(collided) if collided else {}
             keys = {
                 name: tuple(copies.get(name, ())) if name in collided else (name,)
                 for name in names
             }
-            # Resolve reachable claimants once. This structural walk does not grant authority;
-            # the retirement walk below stops at every excluded claimant.
-            claims: dict[str, tuple[str, ...]] = {}
-            pending = [key for group in keys.values() for key in group]
-            while pending:
-                key = pending.pop()
-                if key in claims:
-                    continue
-                claims[key] = graph.live_claimants(key)
-                pending.extend(claimant for claimant in claims[key] if claimant not in claims)
-            wanted = frozenset(claimant for group in claims.values() for claimant in group)
-            claimants = resolved_names(wanted)
-            # A claimant the store no longer serves is a memo forgotten or pruned whose record
-            # still stands in the graph; forget keeps retired what it retired (owner decision
-            # 2026-10-22), so it is admitted by its record's source (CCA BUG-001).
-            unserved = sorted(name for name in wanted if not claimants.get(name))
-            if unserved:
-                with pinned():
-                    recorded = store.recorded_sources_for_identifiers(unserved)
-                claimants = {**claimants, **{name: list(values) for name, values in recorded.items() if values}}
-            # Keep the graph's canonical keys, including source-qualified copies. Admission
-            # must hold for every source a key resolves to, so ambiguous authority retires nothing.
-            admitted = frozenset(
-                name for name, sources in claimants.items()
-                if sources and all(admits.admits(name, source) for source in sources)
+            claims = _reachable_claims(graph, keys)
+            admitted = self._admitted_claimants(admits, claims)
+            return frozenset(
+                name for name, group in keys.items()
+                if any(_retires(key, claims, admitted, graph, now) for key in group)
             )
-
-            def retires(key: str) -> bool:
-                # Each node is visited once per starting copy, without enumerating paths. The
-                # starting copy is already seen, so a cycle cannot make it retire itself.
-                seen = {key}
-                pending = [key]
-                while pending:
-                    for claimant in claims.get(pending.pop(), ()):
-                        if claimant in seen:
-                            continue
-                        seen.add(claimant)
-                        if claimant not in admitted:
-                            continue
-                        if now is None or window_contains(graph.windows.get(claimant), now):
-                            return True
-                        pending.append(claimant)
-                return False
-
-            return frozenset(name for name, group in keys.items() if any(retires(key) for key in group))
         except Exception:  # BROAD-CATCH: fail-open  # no memo's facts are retired
             _log.exception("supersession lookup failed; retiring no memo's facts")
-            failed("supersession")
+            _record_failure(self.failures, "supersession")
             return frozenset()
 
-    return ServedState(
-        served, content_hashes=content_hashes, superseded_at=superseded, stated_admitted=stated_admitted
-    )
+    def _admitted_claimants(self, admits: StatingRule, claims: Mapping[str, tuple[str, ...]]) -> frozenset[str]:
+        """The claimants the rule admits by every source their key resolves to, so ambiguous
+        authority retires nothing; the graph's canonical keys are kept, source-qualified copies
+        included."""
+        wanted = frozenset(claimant for group in claims.values() for claimant in group)
+        claimants = self.resolved_names(wanted)
+        # A claimant the store no longer serves is a memo forgotten or pruned whose record
+        # still stands in the graph; forget keeps retired what it retired (owner decision
+        # 2026-10-22), so it is admitted by its record's source (CCA BUG-001).
+        unserved = sorted(name for name in wanted if not claimants.get(name))
+        if unserved:
+            with self.pinned():
+                recorded = self.store.recorded_sources_for_identifiers(unserved)
+            claimants = {**claimants, **{name: list(values) for name, values in recorded.items() if values}}
+        return frozenset(
+            name for name, sources in claimants.items()
+            if sources and all(admits.admits(name, source) for source in sources)
+        )
+
+
+def _reachable_claims(graph: SupersessionGraph, keys: Mapping[str, tuple[str, ...]]) -> dict[str, tuple[str, ...]]:
+    """The live claimants of every key reachable from `keys`, each resolved once. This structural
+    walk grants no authority; `_retires` stops at every excluded claimant."""
+    claims: dict[str, tuple[str, ...]] = {}
+    pending = [key for group in keys.values() for key in group]
+    while pending:
+        key = pending.pop()
+        if key in claims:
+            continue
+        claims[key] = graph.live_claimants(key)
+        pending.extend(claimant for claimant in claims[key] if claimant not in claims)
+    return claims
+
+
+def _retires(
+    key: str, claims: Mapping[str, tuple[str, ...]], admitted: frozenset[str], graph: SupersessionGraph,
+    now: datetime | None,
+) -> bool:
+    """Whether an admitted claimant valid at `now` retires `key`, through admitted claimants only."""
+    # Each node is visited once per starting copy, without enumerating paths. The
+    # starting copy is already seen, so a cycle cannot make it retire itself.
+    seen = {key}
+    pending = [key]
+    while pending:
+        for claimant in claims.get(pending.pop(), ()):
+            if claimant in seen:
+                continue
+            seen.add(claimant)
+            if claimant not in admitted:
+                continue
+            if now is None or window_contains(graph.windows.get(claimant), now):
+                return True
+            pending.append(claimant)
+    return False
 
 
 __all__ = [
