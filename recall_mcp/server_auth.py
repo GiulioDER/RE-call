@@ -268,7 +268,7 @@ class ProvisionedTenants:
             )
 
 
-def _select_auth_mechanism(e: Mapping[str, str]) -> tuple[bool, bool, bool]:
+def _select_auth_mechanism(e: dict[str, str]) -> tuple[bool, bool, bool]:
     """Which mechanisms are configured, and whether OIDC is the one selected.
 
     Returns `(has_oidc, has_static, use_oidc)`. Raises `AuthConfigError` for a
@@ -375,6 +375,47 @@ def _http_auth_settings(e: Mapping[str, str], validator: OidcValidator | None) -
     )
 
 
+def _build_selected_mechanism(
+    e: dict[str, str],
+    transport: str,
+    *,
+    has_oidc: bool,
+    has_static: bool,
+    use_oidc: bool,
+) -> tuple[OidcValidator | None, TokenRegistry | None]:
+    """Build the selected mechanism: the OIDC validator, or the token registry on HTTP."""
+    # The OIDC block is VALIDATED whenever it is present, even when static is selected, and only
+    # the static side is conditionally loaded. The asymmetry is the point (SEC-002):
+    #
+    # - Loading the token file has a side effect that must not happen when it is standing down:
+    #   `load_token_registry` refuses under RECALL_ENV=production, which would abort the very
+    #   cutover the selector exists to enable.
+    # - Building the OIDC config has NO such effect. It performs no network IO by design, so
+    #   skipping it buys nothing and costs the whole point of cutover step 1, which docs/AUTH.md
+    #   describes as "add every OIDC variable, change nothing. Verify." Unparsed, a malformed
+    #   subject binding or algorithm list would surface only at the step-2 flip, which is the
+    #   moment with the least rollback slack.
+    oidc = oidc_validator_from_env(e) if has_oidc else None
+    validator = oidc if use_oidc else None
+    # Loaded only where it is used. stdio authenticates nobody, so a leftover RECALL_AUTH_TOKENS_FILE
+    # there is inert: it gets the warning below rather than the production refusal (or a "file not
+    # found") from `load_token_registry`, which would stop a server that never reads it (DEF-45).
+    registry = (
+        token_registry_from_env(e) if not use_oidc and transport in HTTP_TRANSPORTS else None
+    )
+
+    if has_oidc and has_static:
+        # Precedence was declared, so the refusal no longer carries the warning. The log has to.
+        inactive = ENV_TOKENS_FILE if use_oidc else ENV_ISSUER
+        _log.warning(
+            "both authentication mechanisms are configured; RECALL_AUTH_MODE=%s is active, so "
+            "%s is set but NOT enforcing anything. Remove it once the cutover has settled.",
+            "oidc" if use_oidc else "static",
+            inactive,
+        )
+    return validator, registry
+
+
 def build_auth(
     transport: str | None = None, env: dict[str, str] | None = None
 ) -> tuple[
@@ -412,35 +453,9 @@ def build_auth(
     transport = transport or e.get("RECALL_TRANSPORT", "stdio")
     has_oidc, has_static, use_oidc = _select_auth_mechanism(e)
 
-    # The OIDC block is VALIDATED whenever it is present, even when static is selected, and only
-    # the static side is conditionally loaded. The asymmetry is the point (SEC-002):
-    #
-    # - Loading the token file has a side effect that must not happen when it is standing down:
-    #   `load_token_registry` refuses under RECALL_ENV=production, which would abort the very
-    #   cutover the selector exists to enable.
-    # - Building the OIDC config has NO such effect. It performs no network IO by design, so
-    #   skipping it buys nothing and costs the whole point of cutover step 1, which docs/AUTH.md
-    #   describes as "add every OIDC variable, change nothing. Verify." Unparsed, a malformed
-    #   subject binding or algorithm list would surface only at the step-2 flip, which is the
-    #   moment with the least rollback slack.
-    oidc = oidc_validator_from_env(e) if has_oidc else None
-    validator = oidc if use_oidc else None
-    # Loaded only where it is used. stdio authenticates nobody, so a leftover RECALL_AUTH_TOKENS_FILE
-    # there is inert: it gets the warning below rather than the production refusal (or a "file not
-    # found") from `load_token_registry`, which would stop a server that never reads it (DEF-45).
-    registry = (
-        token_registry_from_env(e) if not use_oidc and transport in HTTP_TRANSPORTS else None
+    validator, registry = _build_selected_mechanism(
+        e, transport, has_oidc=has_oidc, has_static=has_static, use_oidc=use_oidc
     )
-
-    if has_oidc and has_static:
-        # Precedence was declared, so the refusal no longer carries the warning. The log has to.
-        inactive = ENV_TOKENS_FILE if use_oidc else ENV_ISSUER
-        _log.warning(
-            "both authentication mechanisms are configured; RECALL_AUTH_MODE=%s is active, so "
-            "%s is set but NOT enforcing anything. Remove it once the cutover has settled.",
-            "oidc" if use_oidc else "static",
-            inactive,
-        )
 
     configured = validator is not None or registry is not None
     if transport not in HTTP_TRANSPORTS:
