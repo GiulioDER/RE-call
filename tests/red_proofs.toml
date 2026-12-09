@@ -5625,6 +5625,95 @@ tests = ["tests/test_decision_query_review.py::test_query_review_cli_roundtrip"]
 recorded = "2026-12-05"
 
 [[proof]]
+id = "reasoning-answer-normalization-unreported"
+label = "a reasoning answer whose citations were normalized reports them as unchanged"
+target = "recall/reasoning.py"
+symbol = "_validated_envelope"
+find = "    return envelope, envelope.citations != raw.citations, grounded\n"
+replace = "    return envelope, False, grounded\n"
+tests = ["tests/test_reasoning_exit_table.py::test_each_reasoning_exit_carries_its_own_fields[citations normalized]"]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "reasoning-decoder-citation-source-unchecked"
+label = "the response decoder accepts a citation naming an evidence item under another source"
+target = "recall/reasoning_response.py"
+symbol = "_citations_from_dict"
+find = "        if cited_sources.get(citation.chunk_id) != citation.source:\n"
+replace = "        if citation.chunk_id not in cited_sources:\n"
+tests = ["tests/test_reasoning_response_decoder_fields.py::test_the_decoder_refuses_each_malformed_field[citation names another source]"]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "reasoning-decoder-int-map-unchecked"
+label = "the response decoder keeps a diagnostics count map's values unchecked"
+target = "recall/reasoning_response.py"
+symbol = "_int_map"
+find = "_required_int(value) for name, value"
+replace = "cast(int, value) for name, value"
+tests = [
+    "tests/test_reasoning_response_decoder_fields.py::test_the_decoder_refuses_each_malformed_field[graph_relation_seed_activations not an integer map]",
+    "tests/test_reasoning_response_decoder_fields.py::test_the_decoder_refuses_each_malformed_field[graph_relation_candidates_accepted not an integer map]",
+    "tests/test_reasoning_response_decoder_fields.py::test_the_decoder_refuses_each_malformed_field[graph_relation_new_trusted_evidence not an integer map]",
+    "tests/test_reasoning_response_decoder_fields.py::test_the_decoder_refuses_each_malformed_field[graph_admission_rejections not an integer map]",
+    "tests/test_reasoning_response_decoder_fields.py::test_the_decoder_refuses_each_malformed_field[graph_expansion_refusals not an integer map]",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "reasoning-decoder-reads-rejected-from-discovered"
+label = "the response decoder reads the rejected graph candidates from the discovered count"
+target = "recall/reasoning_response.py"
+symbol = "_diagnostics_from_dict"
+find = "graph_candidates_rejected=_required_int(payload.get(\"graph_candidates_rejected\", 0)),"
+replace = "graph_candidates_rejected=_required_int(payload.get(\"graph_candidates_discovered\", 0)),"
+tests = ["tests/test_reasoning_response_decoder_fields.py::test_the_decoder_reads_every_diagnostics_field_from_its_own_key"]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "reasoning-expansion-depth-evidence-dropped"
+label = "a model round that retrieves nothing after a depth round drops what the depth round accepted"
+target = "recall/reasoning_expansion_service.py"
+symbol = "_expansion_outcome"
+find = "                accepted_chunk_ids=depth_accepted,\n                fallback_reason=\"no_expansion_proposal\",\n"
+replace = "                accepted_chunk_ids=(),\n                fallback_reason=\"no_expansion_proposal\",\n"
+tests = ["tests/test_reasoning_model_expansion_branches.py::test_depth_proposals_are_dropped_after_a_depth_round_and_its_evidence_is_kept"]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "reasoning-expansion-depth-proposals-retrieved-again"
+label = "the model round retrieves its own depth proposals after a depth round already ran"
+target = "recall/reasoning_expansion_service.py"
+symbol = "run_model_expansion"
+find = "        if not (depth_result is not None and proposal.mode == \"depth\")\n"
+replace = "        if not (depth_result is None and proposal.mode == \"depth\")\n"
+tests = [
+    "tests/test_reasoning_model_expansion_branches.py::test_depth_proposals_are_dropped_after_a_depth_round_and_its_evidence_is_kept",
+    "tests/test_reasoning_model_expansion_branches.py::test_a_model_round_after_a_depth_round_merges_both_and_counts_two_rounds",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "reasoning-graph-cycle-id-uses-canonical-reference"
+label = "a cycle diagnostic's identity is hashed from its canonical first member, not the walk's entry"
+target = "recall/reasoning_graph.py"
+symbol = "_cycle_diagnostic"
+find = "            reference=entry,\n"
+replace = "            reference=canonical_cycle[0],\n"
+tests = ["tests/test_reasoning_graph_diagnostic_kinds.py::test_each_graph_diagnostic_kind_keeps_its_identity_members_and_message"]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "reasoning-proposal-stop-drops-failures"
+label = "a reasoning run stopped by a proposal provider failure reports no provider failures"
+target = "recall/reasoning.py"
+symbol = "_proposal_guided_answer"
+find = "        proposals=proposals,\n        provider_failures=provider_failures,\n        generator_invoked=False,\n"
+replace = "        proposals=proposals,\n        generator_invoked=False,\n"
+tests = ["tests/test_reasoning_exit_table.py::test_each_reasoning_exit_carries_its_own_fields[proposal failure after expansion]"]
+recorded = "2026-12-09"
+
+[[proof]]
 id = "reasoning-registration-report-use-loses-assistant-description"
 label = "the assistant surface registers recall_report_use with its plain description"
 target = "recall_mcp/server_reasoning.py"
