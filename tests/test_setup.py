@@ -80,7 +80,7 @@ def test_setup_wizard_writes_env_and_accepts_api_keys(tmp_path, monkeypatch):
         sentence_transformers_available=True,
     )
     monkeypatch.setattr("recall.setup.probe_hardware", lambda: probe)
-    monkeypatch.setattr("recall.setup._module_available", lambda name: True)
+    monkeypatch.setattr("recall.setup_choices._module_available", lambda name: True)
     monkeypatch.setattr(
         "recall.setup.calibrate_from_files",
         lambda **kw: (_ for _ in ()).throw(AssertionError("calibration should be skipped")),
@@ -550,7 +550,7 @@ def test_setup_wizard_scaffolds_claude_md_and_memory_and_indexes(tmp_path, monke
         sentence_transformers_available=True,
     )
     monkeypatch.setattr("recall.setup.probe_hardware", lambda: probe)
-    monkeypatch.setattr("recall.setup._module_available", lambda name: True)
+    monkeypatch.setattr("recall.setup_choices._module_available", lambda name: True)
     monkeypatch.setattr(
         "recall.setup.calibrate_from_files",
         lambda **kw: (_ for _ in ()).throw(AssertionError("calibration should be skipped")),
@@ -604,7 +604,7 @@ def test_setup_wizard_survives_scaffold_failure_and_still_writes_env(tmp_path, m
         sentence_transformers_available=True,
     )
     monkeypatch.setattr("recall.setup.probe_hardware", lambda: probe)
-    monkeypatch.setattr("recall.setup._module_available", lambda name: True)
+    monkeypatch.setattr("recall.setup_choices._module_available", lambda name: True)
     monkeypatch.setattr(
         "recall.setup.calibrate_from_files",
         lambda **kw: (_ for _ in ()).throw(AssertionError("calibration should be skipped")),
@@ -657,7 +657,7 @@ def test_setup_wizard_skips_scaffold_when_declined(tmp_path, monkeypatch):
         sentence_transformers_available=True,
     )
     monkeypatch.setattr("recall.setup.probe_hardware", lambda: probe)
-    monkeypatch.setattr("recall.setup._module_available", lambda name: True)
+    monkeypatch.setattr("recall.setup_choices._module_available", lambda name: True)
     monkeypatch.setattr(
         "recall.setup.calibrate_from_files",
         lambda **kw: (_ for _ in ()).throw(AssertionError("calibration should be skipped")),
@@ -708,7 +708,7 @@ def test_setup_wizard_scaffold_prompt_defaults_to_yes_on_blank_answer(tmp_path, 
         sentence_transformers_available=True,
     )
     monkeypatch.setattr("recall.setup.probe_hardware", lambda: probe)
-    monkeypatch.setattr("recall.setup._module_available", lambda name: True)
+    monkeypatch.setattr("recall.setup_choices._module_available", lambda name: True)
     monkeypatch.setattr(
         "recall.setup.calibrate_from_files",
         lambda **kw: (_ for _ in ()).throw(AssertionError("calibration should be skipped")),
@@ -767,7 +767,7 @@ def test_a_real_choice_is_still_offered_as_a_menu(tmp_path, monkeypatch):
         sentence_transformers_available=True,
     )
     monkeypatch.setattr("recall.setup.probe_hardware", lambda: probe)
-    monkeypatch.setattr("recall.setup._module_available", lambda name: True)
+    monkeypatch.setattr("recall.setup_choices._module_available", lambda name: True)
     answers = iter([
         "n",  # security
         "", "", "",  # the three API keys
@@ -806,7 +806,7 @@ def test_a_sole_embedder_says_what_it_costs_rather_than_offering_a_menu(tmp_path
         sentence_transformers_available=False,
     )
     monkeypatch.setattr("recall.setup.probe_hardware", lambda: probe)
-    monkeypatch.setattr("recall.setup._module_available", lambda name: False)
+    monkeypatch.setattr("recall.setup_choices._module_available", lambda name: False)
     answers = iter([
         "n",  # security
         "", "", "",  # the three API keys, all blank, so no cloud embedder appears
@@ -850,7 +850,7 @@ def test_options_this_machine_cannot_run_are_still_listed_and_marked(tmp_path, m
     appending the unavailable options in `reranker_choices` and the label assertions go red.
     """
     monkeypatch.setattr("recall.setup.probe_hardware", _no_extras_probe)
-    monkeypatch.setattr("recall.setup._module_available", lambda name: False)
+    monkeypatch.setattr("recall.setup_choices._module_available", lambda name: False)
     answers = iter(["n", "", "", "", "1", "1", "n", "n"])
     output = io.StringIO()
 
@@ -877,7 +877,7 @@ def test_picking_an_unavailable_reranker_explains_and_keeps_the_baseline(
     Delete the availability branch in `_choose` and this goes red with RECALL_RERANK=1.
     """
     monkeypatch.setattr("recall.setup.probe_hardware", _no_extras_probe)
-    monkeypatch.setattr("recall.setup._module_available", lambda name: False)
+    monkeypatch.setattr("recall.setup_choices._module_available", lambda name: False)
     answers = iter(["n", "", "", "", "1", "2", "n", "n"])  # reranker 2 is not installed
     output = io.StringIO()
 
@@ -1094,7 +1094,7 @@ def test_picking_a_withheld_embedder_asks_again_instead_of_keeping_hashing(
         "recall.setup.probe_hardware",
         lambda: _roomy_probe(10 * 1024**3, total_ram_bytes=6 * 1024**3),
     )
-    monkeypatch.setattr("recall.setup._module_available", lambda name: False)
+    monkeypatch.setattr("recall.setup_choices._module_available", lambda name: False)
     monkeypatch.setattr("recall.setup._prepare_schema_for_embedder", lambda **kwargs: None)
     answers = iter([
         "n",  # security
@@ -1130,7 +1130,7 @@ def test_setup_refuses_to_replace_an_empty_mismatched_schema(tmp_path, monkeypat
     test fails its refusal assertion on eddfc9179 before passing with the fix.
     """
     monkeypatch.setattr("recall.setup.probe_hardware", lambda: _roomy_probe(10 * 1024**3))
-    monkeypatch.setattr("recall.setup._module_available", lambda name: False)
+    monkeypatch.setattr("recall.setup_choices._module_available", lambda name: False)
     monkeypatch.setattr(
         "recall.setup._schema_prepare_state",
         lambda dsn, dim, table=None: ("conflict", "vector width mismatch"),
@@ -1167,7 +1167,7 @@ def test_an_unreachable_database_is_not_treated_as_a_conflict() -> None:
 
 def test_setup_requires_a_migration_dsn_to_fix_a_dimension_mismatch(tmp_path, monkeypatch):
     monkeypatch.setattr("recall.setup.probe_hardware", lambda: _roomy_probe(10 * 1024**3))
-    monkeypatch.setattr("recall.setup._module_available", lambda name: False)
+    monkeypatch.setattr("recall.setup_choices._module_available", lambda name: False)
     monkeypatch.setattr(
         "recall.setup._schema_prepare_state",
         lambda dsn, dim, table=None: ("needs_apply", "table needs schema migration(s)"),
@@ -1198,7 +1198,7 @@ def test_the_width_check_asks_about_the_table_the_caller_uses(tmp_path, monkeypa
         return "compatible", None
 
     monkeypatch.setattr("recall.setup.probe_hardware", lambda: _roomy_probe(10 * 1024**3))
-    monkeypatch.setattr("recall.setup._module_available", lambda name: False)
+    monkeypatch.setattr("recall.setup_choices._module_available", lambda name: False)
     monkeypatch.setattr("recall.setup._schema_prepare_state", spy)
     answers = iter(["n", "", "", "", "2", "1", "n", "n", "n"])
 
@@ -1215,7 +1215,7 @@ def test_the_width_check_asks_about_the_table_the_caller_uses(tmp_path, monkeypa
 
 def test_setup_refuses_to_rebuild_a_populated_mismatched_table(tmp_path, monkeypatch):
     monkeypatch.setattr("recall.setup.probe_hardware", lambda: _roomy_probe(10 * 1024**3))
-    monkeypatch.setattr("recall.setup._module_available", lambda name: False)
+    monkeypatch.setattr("recall.setup_choices._module_available", lambda name: False)
     monkeypatch.setattr(
         "recall.setup._schema_prepare_state",
         lambda dsn, dim, table=None: ("conflict", "mismatch" if dim == 1024 else None),
@@ -1234,7 +1234,7 @@ def test_setup_refuses_to_rebuild_a_populated_mismatched_table(tmp_path, monkeyp
 
 def test_setup_surfaces_schema_apply_failures(tmp_path, monkeypatch):
     monkeypatch.setattr("recall.setup.probe_hardware", lambda: _roomy_probe(10 * 1024**3))
-    monkeypatch.setattr("recall.setup._module_available", lambda name: False)
+    monkeypatch.setattr("recall.setup_choices._module_available", lambda name: False)
     monkeypatch.setattr(
         "recall.setup._schema_prepare_state",
         lambda dsn, dim, table=None: ("needs_apply", "table needs schema migration(s)"),
@@ -1258,7 +1258,7 @@ def test_reasoning_providers_hide_cloud_when_security_is_required(monkeypatch):
     """Reasoning sends the query AND the retrieved evidence to the provider, which exposes more
     than embedding does. Somebody who said their data must not leave the machine must not be
     walked into a cloud provider three prompts later."""
-    monkeypatch.setattr("recall.setup._module_available", lambda name: True)
+    monkeypatch.setattr("recall.setup_choices._module_available", lambda name: True)
     probe = HardwareProbe(
         cpu_count=8,
         gpu=None,
@@ -1272,7 +1272,7 @@ def test_reasoning_providers_hide_cloud_when_security_is_required(monkeypatch):
 
 
 def test_reasoning_providers_offer_cloud_when_security_is_not_required(monkeypatch):
-    monkeypatch.setattr("recall.setup._module_available", lambda name: True)
+    monkeypatch.setattr("recall.setup_choices._module_available", lambda name: True)
     probe = HardwareProbe(
         cpu_count=8,
         gpu=None,
@@ -1295,7 +1295,7 @@ def test_reasoning_providers_mark_cloud_unavailable_without_the_openai_package(m
     and leaves no way to ask for it. This is the same rule `reranker_choices`
     follows. `embedder_choices` differs: it omits cloud entries conditionally
     rather than offering them marked unavailable."""
-    monkeypatch.setattr("recall.setup._module_available", lambda name: name != "openai")
+    monkeypatch.setattr("recall.setup_choices._module_available", lambda name: name != "openai")
     probe = HardwareProbe(
         cpu_count=8,
         gpu=None,
@@ -1313,7 +1313,7 @@ def test_reasoning_providers_mark_cloud_unavailable_without_the_openai_package(m
 def test_the_first_reasoning_provider_is_always_runnable(monkeypatch):
     """`_choose` raises unless choices[0].available. A local endpoint needs no key and no
     internet, so it is the only entry that can lead the menu unconditionally."""
-    monkeypatch.setattr("recall.setup._module_available", lambda name: False)
+    monkeypatch.setattr("recall.setup_choices._module_available", lambda name: False)
     probe = HardwareProbe(
         cpu_count=1,
         gpu=None,
@@ -1387,7 +1387,7 @@ class _FakeOpenAI:
 def _install_fake_openai(monkeypatch, error: Exception | None = None):
     import openai
 
-    monkeypatch.setattr("recall.setup._module_available", lambda name: True)
+    monkeypatch.setattr("recall.setup_choices._module_available", lambda name: True)
     monkeypatch.setattr(openai, "OpenAI", lambda **kw: _FakeOpenAI(error, **kw))
 
 
@@ -1425,7 +1425,7 @@ def test_the_probe_reports_the_failure_instead_of_raising(monkeypatch):
 
 
 def test_the_probe_declines_without_the_openai_package(monkeypatch):
-    monkeypatch.setattr("recall.setup._module_available", lambda name: False)
+    monkeypatch.setattr("recall.setup_choices._module_available", lambda name: False)
     result = probe_reasoning_model(base_url="x", api_key="k", model="m")
     assert result is not None
     assert "openai" in result
@@ -1463,7 +1463,7 @@ def _run_wizard(tmp_path, monkeypatch, answers, probe=None):
         sentence_transformers_available=False,
     )
     monkeypatch.setattr("recall.setup.probe_hardware", lambda: probe)
-    monkeypatch.setattr("recall.setup._module_available", lambda name: True)
+    monkeypatch.setattr("recall.setup_choices._module_available", lambda name: True)
     it = iter(answers)
     output = io.StringIO()
     run_setup_wizard(
@@ -2321,7 +2321,7 @@ def test_setup_registration_preserves_selected_table(tmp_path, monkeypatch, sele
 
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr("recall.setup.probe_hardware", _no_extras_probe)
-    monkeypatch.setattr("recall.setup._module_available", lambda name: True)
+    monkeypatch.setattr("recall.setup_choices._module_available", lambda name: True)
     monkeypatch.setattr("recall.setup._prepare_schema_for_embedder", lambda **kwargs: None)
     monkeypatch.setattr("recall.setup.claude_code_detected", lambda: True)
     monkeypatch.setattr("recall.setup.install_hooks", lambda **kwargs: None)

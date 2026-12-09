@@ -41,7 +41,6 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
-import textwrap
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -78,6 +77,7 @@ from recall.wizard.stack import (
     write_compose,
 )
 from recall.wizard.state import WizardState, config_digest, load_state, save_state
+from recall.wizard.headless_report import Failure, HeadlessReport, Refusal
 from recall.wizard.headless_services import LegacyIndex, _RealServices, _Services, _failed_smoke
 from recall.wizard.headless_services import _rescue_base_env, _rescue_env  # noqa: F401  # re-exported: public names of this module
 from recall.wizard.wiring import (
@@ -105,333 +105,6 @@ __all__ = [
     "load_config",
     "run_headless",
 ]
-
-#: Width of the tenant column, and the continuation indent derived from it. Both were unnamed
-#: literals repeated six times, which meant a tenant longer than the number silently broke every
-#: column and a reason containing a newline lost its indent entirely.
-_TENANT_COLUMN = 8
-_GUTTER = 2
-
-#: What `recall` resolves when none of these is set: `runtime_route.resolve_runtime_route` takes
-#: development and, under it, the legacy route; `TrustPolicy.from_env` takes strict.
-_CLI_ROUTE_DEFAULTS = (
-    ("RECALL_ENV", "development"),
-    ("RECALL_INDEX_MODE", "legacy"),
-    ("RECALL_TRUST_MODE", "strict"),
-)
-
-
-@dataclass(frozen=True)
-class Refusal:
-    """A corpus the driver could not even attempt, and the reason. Nothing was built."""
-
-    tenant: str
-    reason: str
-
-
-@dataclass(frozen=True)
-class Failure:
-    """A corpus that crashed partway through, and may have left irreversible work behind.
-
-    Distinct from `Refusal` because the two demand different things of the reader: a refusal is a
-    configuration problem with nothing to clean up, while a failure means the run got far enough to
-    build, and possibly far enough to promote an earlier corpus and retire its predecessor.
-    """
-
-    tenant: str
-    error: str
-
-
-@dataclass(frozen=True)
-class HeadlessReport:
-    """What happened to every corpus in the plan."""
-
-    outcomes: tuple[CorpusOutcome, ...] = ()
-    refused: tuple[Refusal, ...] = ()
-    failures: tuple[Failure, ...] = ()
-    #: Uncalibrated corpora, indexed into the legacy `chunks` table. `memory` has no generation, so
-    #: handing it to `run_corpus` would produce a promoted generation nothing can calibrate, but it
-    #: still has to be INDEXED or its server answers nothing.
-    indexed: tuple[LegacyIndex, ...] = ()
-    #: Tenants taken from a previous run's recorded state rather than rebuilt. Reported, because
-    #: "this took four seconds" and "this took eleven minutes" should not look identical, and an
-    #: operator who expected a rebuild needs to see that they did not get one.
-    reused: tuple[str, ...] = ()
-    #: What was done about registering these servers with Claude Code. None when no wiring ran at
-    #: all. Carried on the report because "the servers are configured" and "the servers will load"
-    #: are different claims, and only the second one is what the user wanted.
-    registration: LocalScopeRegistration | None = None
-    #: `(client, line)` for the hooks, skills and Codex servers installed beside the registration.
-    clients: tuple[tuple[str, str], ...] = ()
-    #: MCP servers the wizard registered, and the tenants deliberately left without one.
-    servers: tuple[ServerBlock, ...] = ()
-    unservable: tuple[UnservableTenant, ...] = ()
-    #: One query put through each configured server. This is the difference between "a config was
-    #: written" and "the install answers", and it checks `server_blocks`'s reasoning against the
-    #: database rather than trusting it.
-    smoke: tuple[SmokeResult, ...] = ()
-    #: Every file this run created or edited, from EVERY step, not just the wiring. Named because
-    #: an operator cannot find these by looking: the project edits are block-scoped so they merge
-    #: rather than replace, and a block-scoped edit is invisible in a directory listing, while
-    #: `runtime.json` is written to the user's config directory, outside both `data_root` and
-    #: `project_root`. Each step APPENDS. A step that assigns drops the steps before it, which is
-    #: how the compose file and the desktop profile went unreported on every ordinary install.
-    files_written: tuple[Path, ...] = ()
-    #: Why the atomic rescue is off for every tenant, or "" when it was decided per tenant.
-    atomic_note: str = ""
-    #: Serving decisions are also needed by the desktop when client registration was skipped.
-    unregistered_servers: tuple[ServerBlock, ...] = field(default=(), repr=False)
-
-    @property
-    def unserved(self) -> tuple[str, ...]:
-        """Tenants left unable to answer: not promoted, and with nothing serving before this run."""
-        return tuple(
-            o.tenant for o in self.outcomes if not o.promoted and not o.previously_serving
-        )
-
-    @property
-    def ok(self) -> bool:
-        """True when every corpus in the plan can answer a query.
-
-        A DEGRADED corpus counts as ok only when the tenant has a previous generation still
-        serving. A degraded FIRST install is not a working install with a limitation, it is a
-        tenant that answers nothing, and exit 0 is the only thing CI reads.
-
-        A server whose smoke query RAISED is also not ok, whatever the corpora did. That is the
-        whole point of running one: the corpora can all be built and promoted correctly and the
-        configuration still be unable to reach them.
-
-        **And an install nothing was registered with is not ok either.** The servers go into Claude
-        Code's own config at local scope, and into the project's `.codex/config.toml` for Codex;
-        when neither write happened there is no other place a client will find them: not now, and
-        not after a restart. The corpora would be perfect and
-        the user would meet an assistant with no recall tools and nothing naming the cause, which is
-        this project's recurring failure and the reason the exit code has to carry it.
-        """
-        raised = any(s.error for s in self.smoke)
-        unregistered = self.registration is not None and (
-            (not self.registration.recorded and not self.codex_registered)
-            or bool(self.registration.conflicts)
-        )
-        return not (self.refused or self.failures or self.unserved or raised or unregistered)
-
-    @property
-    def codex_registered(self) -> bool:
-        """Whether the servers went into this project's `.codex/config.toml` for Codex."""
-        return any(client == "codex" and text.startswith("registered ") for client, text in self.clients)
-
-    @property
-    def degraded(self) -> tuple[str, ...]:
-        return tuple(o.tenant for o in self.outcomes if not o.certified)
-
-    def render(self) -> str:
-        """The text a headless caller reads. Every corpus in the plan appears, including skips."""
-        tenants = [
-            *(o.tenant for o in self.outcomes),
-            *(r.tenant for r in self.refused),
-            *(f.tenant for f in self.failures),
-            *(i.tenant for i in self.indexed),
-        ]
-        width = max([_TENANT_COLUMN, *(len(t) for t in tenants)]) if tenants else _TENANT_COLUMN
-        indent = " " * (_GUTTER + width + 1)
-
-        def detail(text: str) -> str:
-            """Wrapped and re-indented, so a multi-sentence reason keeps the column it started in."""
-            return textwrap.indent(textwrap.fill(text, 96), indent)
-
-        lines: list[str] = []
-        for outcome in self.outcomes:
-            head = f"{' ' * _GUTTER}{outcome.tenant:<{width}} "
-            note = "  [reused from a previous run]" if outcome.tenant in self.reused else ""
-            if outcome.certified:
-                lines.append(
-                    f"{head}certified and promoted  "
-                    f"({outcome.answerable} answerable / {outcome.unanswerable} unanswerable, "
-                    f"{outcome.generation_id}){note}"
-                )
-            else:
-                lines.append(f"{head}DEGRADED, not promoted  {outcome.generation_id}")
-                # `degraded_reason` is guaranteed non-empty by `CorpusOutcome.__post_init__`; the
-                # fallback is here so a future producer that bypasses it cannot print "None" as
-                # the operator's advice, which is what shipped before that invariant existed.
-                lines.append(
-                    detail(outcome.degraded_reason or "no reason recorded (this is a defect)")
-                )
-            if outcome.unverified_embedder:
-                lines.append(
-                    detail("note: no verifiable embedder identity, generation is unverified")
-                )
-            if outcome.atomic:
-                lines.append(detail(f"atomic rescue: {outcome.atomic}"))
-        if self.atomic_note:
-            lines.append(f"{' ' * _GUTTER}{self.atomic_note}")
-        for refusal in self.refused:
-            lines.append(f"{' ' * _GUTTER}{refusal.tenant:<{width}} REFUSED")
-            lines.append(detail(refusal.reason))
-        for failure in self.failures:
-            lines.append(f"{' ' * _GUTTER}{failure.tenant:<{width}} FAILED")
-            lines.append(detail(failure.error))
-        for entry in self.indexed:
-            # Counts, because this line used to assert the corpus was "indexed into the legacy
-            # chunks table" while the driver did nothing with it at all. A count cannot be claimed
-            # without doing the work.
-            lines.append(
-                f"{' ' * _GUTTER}{entry.tenant:<{width}} indexed  "
-                f"({entry.chunks} chunks from {entry.files} files, legacy chunks table)"
-            )
-            if not entry.chunks:
-                # Says what is true of the CORPUS, and stops there.
-                #
-                # 🔁 Corrected twice, in opposite directions, which is why it now says less. The
-                # first version claimed this tenant's server "carries RECALL_TRUST_MODE=development"
-                # when the wizard wrote no `.mcp.json` at all. The replacement said the wizard "does
-                # not write that configuration" — true when written, and false by the time Phase 4
-                # landed: the first real install printed that sentence three lines above a server
-                # block showing exactly that setting, so the report contradicted itself.
-                #
-                # The server lines below report themselves, and they report what actually happened
-                # rather than what this line predicts. A sentence about a neighbouring section is a
-                # sentence that goes stale when the neighbour changes.
-                lines.append(
-                    detail(
-                        "the directory was empty, which is normal on a first install: this tenant "
-                        "is writable and fills up as you use it, and it is never calibrated."
-                    )
-                )
-
-        for block in self.servers:
-            # RECALL_DSN is omitted deliberately: it carries the password, and this report is what
-            # a CI job prints into a log. The variables that are shown are the ones an operator
-            # needs to sanity-check, and the DSN is the one they already know.
-            # A hosted embedding profile's API key rides in the block too (the registered server
-            # needs it), so a credential-named variable is shown as set, never by value.
-            shown = ", ".join(
-                f"{k}=<set>" if k.endswith(_CREDENTIAL_SUFFIXES) else f"{k}={v}"
-                for k, v in block.env.items()
-                if k not in {"RECALL_DSN", "RECALL_FACT_WRITE_DSN"}
-            )
-            lines.append(f"{' ' * _GUTTER}{block.name:<{width}} server   ({shown})")
-            lines.append(detail(block.rationale))
-            # The project `.env` carries only the DSN and the embedder, and the CLI defaults to
-            # tenant `default` on the legacy route, so without this line a `recall search` in the
-            # project reads an empty corpus. Only the settings that differ from the CLI's own
-            # defaults are named, which keeps the line short enough to paste.
-            route = " ".join(
-                f"{key}={block.env[key]}"
-                for key, default in _CLI_ROUTE_DEFAULTS
-                if block.env.get(key, default) != default
-            )
-            command = f"recall --tenant {block.tenant} search \"<query>\""
-            lines.append(f"{indent}cli: {route + ' ' if route else ''}{command}")
-        for missing in self.unservable:
-            lines.append(f"{' ' * _GUTTER}{missing.tenant:<{width}} NO SERVER")
-            lines.append(detail(missing.reason))
-        for result in self.smoke:
-            head = f"{' ' * _GUTTER}{result.tenant:<{width}} "
-            if result.error:
-                lines.append(f"{head}SMOKE FAILED")
-                lines.append(
-                    detail(
-                        f"a query through this server's own configuration raised: {result.error}. "
-                        "The corpus may be fine; this server cannot reach it."
-                    )
-                )
-            elif result.empty:
-                lines.append(f"{head}smoke skipped")
-                lines.append(
-                    detail("no indexed rows to draw a query from, which is normal for a fresh tenant")
-                )
-            else:
-                verdict = "abstained" if result.abstained else f"{result.hits} hits"
-                # An abstention is NOT a failure: it is a trust decision the gate is entitled to
-                # make. What the smoke test proves is that the query reached the gate at all.
-                lines.append(
-                    f"{head}smoke ok  ({verdict}, trust={result.trust_state}"
-                    f"{', ' + result.failure_code if result.failure_code else ''})"
-                )
-        for written in self.files_written:
-            lines.append(f"{' ' * _GUTTER}wrote {written}")
-        # ⚠️ Reported ALWAYS, both ways. Servers the client has not been told about load no tools
-        # and explain nothing, so the "registered" line is the one that says the install is actually
-        # usable, and the skip line is the one that stops a user concluding recall is broken when
-        # the client simply never heard of it.
-        if self.registration is not None:
-            if self.registration.recorded:
-                lines.append(
-                    f"{' ' * _GUTTER}registered {', '.join(self.registration.registered)} at local "
-                    f"scope in {self.registration.config_path}"
-                )
-                lines.append(
-                    f"{' ' * _GUTTER}they load in this project only and need no approval; restart "
-                    f"Claude Code to pick them up"
-                )
-                # ⚠️ The path is NAMED because the entry is keyed by it. Moving or renaming the
-                # project orphans the registration silently, which is the same shape as the memory
-                # store this project has already lost to a directory rename.
-                for key in self.registration.project_keys:
-                    lines.append(f"{' ' * _GUTTER}  keyed to {key}")
-            else:
-                lines.append(
-                    detail(
-                        f"the MCP servers were NOT registered with Claude Code: "
-                        f"{self.registration.skipped_reason}. The corpora are built and reachable, "
-                        + (
-                            "and Codex is configured for them (below)."
-                            if self.codex_registered
-                            else "but no client is configured to reach them yet."
-                        )
-                    )
-                )
-            # A refused name is the one thing here a user must act on, so it is never folded into
-            # the success line: their first install keeps working and their second one has no
-            # servers, which looks like the second install silently failing.
-            for name, where in self.registration.conflicts:
-                lines.append(
-                    detail(
-                        f"{name} is already registered by something else ({where}) and was left "
-                        f"alone. Server names are `{{project}}-{{kind}}`, so re-run with a "
-                        f"different `project` in the config to give this install its own."
-                    )
-                )
-        for client, text in self.clients:
-            lines.append(f"{' ' * _GUTTER}{client}: {text}")
-        if self.registration is None and (self.outcomes or self.indexed):
-            lines.append(
-                detail(
-                    "no MCP configuration was written: the config has no `project_root`, so nothing "
-                    "serves these corpora yet. This command will not guess a location to put one "
-                    "in. Set `project_root` and re-run; the corpora are recorded and will be reused."
-                )
-            )
-
-        if self.ok:
-            head = "install complete"
-        elif self.registration is not None and self.registration.conflicts:
-            head = "install incomplete: some MCP servers were not registered"
-        elif (
-            self.registration is not None
-            and not self.registration.recorded
-            and not self.codex_registered
-            and not (self.refused or self.failures or self.unserved)
-        ):
-            # Named separately because every corpus succeeded: blaming one of them would send the
-            # operator to rebuild an index that is already correct.
-            head = (
-                "install incomplete: the corpora are built, but no client was registered, so no "
-                "recall tools will appear"
-            )
-        elif self.unserved and not (self.refused or self.failures):
-            head = (
-                "install incomplete: "
-                f"{', '.join(self.unserved)} has no generation serving and will answer nothing"
-            )
-        else:
-            head = "install incomplete: a corpus was refused or failed"
-        return "\n".join([head, *lines])
-
-
-#: Variable-name endings the install report never prints the value of.
-_CREDENTIAL_SUFFIXES = ("_API_KEY", "_TOKEN", "_SECRET", "_PASSWORD")
 
 
 def _database_identity(dsn: str) -> tuple[str, int | None, str]:
@@ -899,29 +572,41 @@ def _cli_rescue_env(blocks: tuple[ServerBlock, ...]) -> dict[str, str]:
     }
 
 
-def run_headless(
-    config: HeadlessConfig,
-    *,
-    services: _Services | None = None,
-    progress: Callable[[str], None] | None = None,
-    state_path: Path | None = None,
-    fresh: bool = False,
-    profile_path: Path | None = None,
-    #: Claude Code's own config, where the local-scope servers are recorded.
-    #: ⚠️ Threaded rather than defaulted deep inside, for the same reason `profile_path` is: the
-    #: default is a USER-GLOBAL file, and the first test run that reached it wrote five junk
-    #: entries into the real one. A caller that does not want to touch the user's client — every
-    #: test — passes a path of its own.
-    claude_config_path: Path | None = None,
-) -> HeadlessReport:
-    """Apply the schema, then drive every calibrated corpus, reporting rather than aborting.
+@dataclass
+class _Corpora:
+    """What the corpus phases produced, and the resumable state they keep current."""
 
-    `state_path` makes the run resumable: a corpus a previous run promoted under the same
-    configuration is reused instead of rebuilt, and the state is written after EVERY corpus so a run
-    that dies part-way keeps what it finished. `fresh=True` ignores any recorded state. With
-    `state_path` unset the behaviour is exactly as before, which keeps every existing caller and
-    test honest about what they are exercising.
-    """
+    state: WizardState
+    state_path: Path | None
+    progress: Callable[[str], None] | None
+    outcomes: list[CorpusOutcome] = field(default_factory=list)
+    refused: list[Refusal] = field(default_factory=list)
+    failures: list[Failure] = field(default_factory=list)
+    reused: list[str] = field(default_factory=list)
+    indexed: list[LegacyIndex] = field(default_factory=list)
+
+    def remember(self) -> None:
+        """Written after EVERY corpus, not at the end. The end is what a crashed run never reaches.
+
+        A write failure is reported and swallowed. The state file is an OPTIMISATION: losing it
+        costs a rebuild, while raising here would throw away a completed corpus because a directory
+        was read-only, which is the more expensive of the two by a wide margin. The default path
+        sits beside the operator's config, which they may well not own.
+        """
+        if self.state_path is None:
+            return
+        try:
+            save_state(self.state_path, self.state)
+        except OSError as exc:
+            if self.progress:
+                self.progress(
+                    f"note: could not write {self.state_path} ({exc.strerror or exc}); this run cannot "
+                    "be resumed, but nothing already built is lost"
+                )
+
+
+def _corpus_plan(config: HeadlessConfig) -> CorpusPlan:
+    """The corpora this config describes, refused by name before anything is provisioned."""
     try:
         plan = default_plan(
             embedder=config.embedder,
@@ -946,74 +631,22 @@ def run_headless(
             "`mcp` extra they need to start: run pip install \"recall-rag[mcp]\" and re-run.",
             ("project_root",),
         )
+    return plan
 
-    # Remember what existed before provisioning adds temporary service entries.
-    # A caught rebuild failure cannot establish that an installed scope stopped serving.
-    preexisting_tenants = (
-        frozenset(existing_tenants(config.data_root / COMPOSE_NAME))
-        if config.data_root is not None else frozenset()
-    )
-    wiring = services if services is not None else _RealServices(config)
-    # Resolved BEFORE provisioning, so a host without the embedder's extra is refused before a
-    # compose file is written, an image pulled or a database started.
-    _embedder_dim(config, wiring)
-    # The database, at the user's chosen location, before anything tries to reach one.
-    config = _provision(config, plan, progress)
-    if isinstance(wiring, _RealServices):
-        # Re-pointed rather than rebuilt, so the embedder resolved above is the one that indexes.
-        wiring.config = config
-    _prepare(config, wiring)
-    # Before any corpus is built, so a profile the servers could not reproduce is refused by name
-    # rather than after the whole build.
-    try:
-        embedding_env = wiring.server_embedding_env()
-    except ValueError as exc:
-        raise ConfigRefusal(
-            f"RECALL_EMBED_PROFILE cannot be reproduced in the registered servers: {exc}",
-            ("embedder",),
-        ) from exc
-    atomic_env, atomic_note = _atomic_rescue_env(config)
-    if isinstance(wiring, _RealServices):
-        wiring.atomic_env = atomic_env
 
-    # Resumable state, keyed on a digest of the config fields that would invalidate finished work.
-    # `WizardState(digest=...)` with no recorded corpora is the no-state case, so the loops below do
-    # not branch on whether resuming is enabled.
-    digest = config_digest(config)
-    state = (
-        WizardState(digest=digest)
-        if fresh or state_path is None
-        else load_state(state_path, digest=digest)
-    )
-
-    def _remember() -> None:
-        """Written after EVERY corpus, not at the end. The end is what a crashed run never reaches.
-
-        A write failure is reported and swallowed. The state file is an OPTIMISATION: losing it
-        costs a rebuild, while raising here would throw away a completed corpus because a directory
-        was read-only, which is the more expensive of the two by a wide margin. The default path
-        sits beside the operator's config, which they may well not own.
-        """
-        if state_path is None:
-            return
-        try:
-            save_state(state_path, state)
-        except OSError as exc:
-            if progress:
-                progress(
-                    f"note: could not write {state_path} ({exc.strerror or exc}); this run cannot "
-                    "be resumed, but nothing already built is lost"
-                )
-
-    outcomes: list[CorpusOutcome] = []
-    refused: list[Refusal] = []
-    failures: list[Failure] = []
-    reused: list[str] = []
+def _build_calibrated(
+    plan: CorpusPlan,
+    config: HeadlessConfig,
+    wiring: _Services,
+    corpora: _Corpora,
+    progress: Callable[[str], None] | None,
+) -> None:
+    """Build, calibrate and promote each calibrated corpus, or reuse what a previous run promoted."""
     for spec in plan.calibrated:
         # Inside the try, because asking the database can fail too, and by then an earlier corpus
         # of this run may already be promoted: that report is the one that must not be lost.
         try:
-            recorded = state.outcome_for(spec.tenant)
+            recorded = corpora.state.outcome_for(spec.tenant)
             if recorded is not None and wiring.active_generation(spec.tenant) != recorded.generation_id:
                 # The state file says what a previous run promoted, not what the database holds
                 # now. A purged volume, a recreated database or a later promote all keep the config
@@ -1054,19 +687,19 @@ def run_headless(
                                 f"{spec.tenant}: atomic rescue not rebuilt ({type(exc).__name__}); {consequence}"
                             )
                     recorded = replace(recorded, atomic=atomic)
-                outcomes.append(recorded)
-                reused.append(spec.tenant)
+                corpora.outcomes.append(recorded)
+                corpora.reused.append(spec.tenant)
                 if progress:
                     progress(f"{spec.tenant}: reused from a previous run")
                 continue
             outcome = wiring.run(spec, progress=_step_reporter(spec.tenant, progress))
-            outcomes.append(outcome)
-            state = state.with_outcome(outcome)
-            _remember()
+            corpora.outcomes.append(outcome)
+            corpora.state = corpora.state.with_outcome(outcome)
+            corpora.remember()
         except PipelineRefusal as exc:
             # Reported, not raised. The remaining corpora are independent and a user with one
             # working corpus is better off than a user with a traceback.
-            refused.append(
+            corpora.refused.append(
                 Refusal(tenant=spec.tenant, reason=scrub_dsn_secrets(str(exc), config.resolved_dsn, config.resolved_migration_dsn))
             )
         except Exception as exc:  # noqa: BLE001 - see below  # BROAD-CATCH: fail-open
@@ -1077,7 +710,7 @@ def run_headless(
             #
             # Scrubbed: this is the path a psycopg error takes, and a psycopg error can quote the
             # password back at you.
-            failures.append(
+            corpora.failures.append(
                 Failure(
                     tenant=spec.tenant,
                     error=scrub_dsn_secrets(
@@ -1086,14 +719,22 @@ def run_headless(
                 )
             )
 
+
+def _index_uncalibrated(
+    plan: CorpusPlan,
+    config: HeadlessConfig,
+    wiring: _Services,
+    corpora: _Corpora,
+    progress: Callable[[str], None] | None,
+) -> None:
+    """Index each uncalibrated corpus into the legacy table, or reuse what a previous run indexed."""
     # The uncalibrated corpora. Driven, not skipped: `memory` is a third of the install, and a
     # report that says "skipped" for it describes an install nobody finished.
-    indexed: list[LegacyIndex] = []
     for spec in plan.corpora:
         if spec.calibrated:
             continue
         try:
-            previous = state.indexed_for(spec.tenant)
+            previous = corpora.state.indexed_for(spec.tenant)
             # The database is asked, as the calibrated loop asks it, because a removed volume keeps
             # the digest. Services without the probe (test doubles) keep the record as before.
             has_rows = getattr(wiring, "has_legacy_rows", None)
@@ -1104,26 +745,26 @@ def run_headless(
                     progress(f"{spec.tenant}: the recorded index has no rows in the database; re-indexing")
                 previous = None
             if previous is not None:
-                indexed.append(previous)
-                reused.append(spec.tenant)
+                corpora.indexed.append(previous)
+                corpora.reused.append(spec.tenant)
                 if progress:
                     progress(f"{spec.tenant}: reused from a previous run")
                 continue
             if progress:
                 progress(f"{spec.tenant}: index")
             entry = wiring.index_legacy(spec)
-            indexed.append(entry)
-            state = state.with_indexed(entry)
-            _remember()
+            corpora.indexed.append(entry)
+            corpora.state = corpora.state.with_indexed(entry)
+            corpora.remember()
         except PipelineRefusal as exc:
-            refused.append(
+            corpora.refused.append(
                 Refusal(
                     tenant=spec.tenant,
                     reason=scrub_dsn_secrets(str(exc), config.resolved_dsn, config.resolved_migration_dsn),
                 )
             )
         except Exception as exc:  # noqa: BLE001 - same reasoning as the calibrated loop above  # BROAD-CATCH: fail-open
-            failures.append(
+            corpora.failures.append(
                 Failure(
                     tenant=spec.tenant,
                     error=scrub_dsn_secrets(
@@ -1132,13 +773,22 @@ def run_headless(
                 )
             )
 
+
+def _serve(
+    plan: CorpusPlan,
+    config: HeadlessConfig,
+    corpora: _Corpora,
+    embedding_env: dict[str, str],
+    atomic_env: dict[str, str],
+) -> tuple[tuple[ServerBlock, ...], tuple[UnservableTenant, ...]]:
+    """The server for each tenant that can answer, and the tenants left without one."""
     # The wiring. Written from what ACTUALLY happened, not from the plan: a tenant with nothing
     # promoted and nothing serving gets no server, because a production server over it would raise
     # `NoActiveGeneration` on every query rather than refuse with a failure code.
-    promoted = frozenset(o.tenant for o in outcomes if o.promoted)
+    promoted = frozenset(o.tenant for o in corpora.outcomes if o.promoted)
     serving = promoted | frozenset(
-        o.tenant for o in outcomes if o.previously_serving
-    ) | frozenset(i.tenant for i in indexed)
+        o.tenant for o in corpora.outcomes if o.previously_serving
+    ) | frozenset(i.tenant for i in corpora.indexed)
     blocks, unservable = server_blocks(
         plan,
         dsn=config.resolved_dsn,
@@ -1147,7 +797,20 @@ def run_headless(
         fact_write_dsn=config.fact_write_dsn,
         embedding_env=embedding_env,
     )
-    _with_rescue(blocks, outcomes, atomic_env)
+    _with_rescue(blocks, corpora.outcomes, atomic_env)
+    return blocks, unservable
+
+
+def _rewrite_stack(
+    config: HeadlessConfig,
+    plan: CorpusPlan,
+    blocks: tuple[ServerBlock, ...],
+    corpora: _Corpora,
+    preexisting_tenants: frozenset[str],
+    profile_path: Path | None,
+    progress: Callable[[str], None] | None,
+) -> tuple[Path, ...]:
+    """The final stack and the desktop profile, when this run provisioned one; the files written."""
     files: tuple[Path, ...] = ()
 
     # Rewrite the stack with the REAL trust posture, now that it is known, and hand the desktop UI
@@ -1160,8 +823,8 @@ def run_headless(
         compose_project = compose_project_for(config.data_root, config.project)
         try:
             port = existing_port(compose_path) or choose_port()
-            failed_tenants = {entry.tenant for entry in refused} | {
-                entry.tenant for entry in failures
+            failed_tenants = {entry.tenant for entry in corpora.refused} | {
+                entry.tenant for entry in corpora.failures
             }
             preserve_failed = preexisting_tenants & failed_tenants
             _write_stack(
@@ -1196,98 +859,116 @@ def run_headless(
             # a profile could not be written would be the expensive half of the trade. The install
             # works from the CLI and the agent either way; only the UI handoff is missing. A
             # ValueError (an undecodable file, a profile that fails validation) is the same case.
-            failures.append(
+            corpora.failures.append(
                 Failure(
                     tenant="desktop",
                     error=f"could not write {getattr(exc, 'filename', None) or 'the desktop profile'}: "
                     f"{getattr(exc, 'strerror', None) or exc}",
                 )
             )
+    return files
 
-    # Bound before the branch, not inside the `try`: the failure path and the no-`project_root`
-    # path both reach the report, and an unbound name there would turn a written install into a
-    # NameError at the moment it reports success.
+
+def _register(
+    config: HeadlessConfig,
+    plan: CorpusPlan,
+    blocks: tuple[ServerBlock, ...],
+    files: tuple[Path, ...],
+    failures: list[Failure],
+    claude_config_path: Path | None,
+    progress: Callable[[str], None] | None,
+) -> tuple[LocalScopeRegistration | None, tuple[tuple[str, str], ...], tuple[Path, ...]]:
+    """Register the servers with every client and write the project files.
+
+    Returns the registration, the client report lines, and `files` with the project files appended.
+    """
+    assert config.project_root is not None
+    # Bound before the `try`: its failure path asks whether registration itself raised.
     registration: LocalScopeRegistration | None = None
-    clients: tuple[tuple[str, str], ...] = ()
-    unregistered_servers: tuple[ServerBlock, ...] = ()
-    if config.project_root is not None:
-        if progress:
-            progress("wiring: MCP servers (local scope)")
-        # ⚠️ **LOCAL scope, and deliberately no `.mcp.json`.** Project-scoped servers are gated: the
-        # client asks for approval in an interactive session and the tools are silently absent
-        # until it is answered — measured, 2 of 310 tracked projects had any approval recorded.
-        # This installer exists for people who are not Claude Code experts, so an invisible gate
-        # between "the installer said it worked" and "the tools are there" is the product failing.
-        #
-        # Writing BOTH would be worse than either. Precedence is local, then project, then user,
-        # ordered HIGHEST FIRST, and entries are not merged, so the local entry written here already
-        # beats a `.mcp.json` of the same name: that file would be inert weight that still has to be
-        # trusted, explained and kept in step, and whoever later found the tools missing would delete
-        # it and see nothing change.
-        #
-        # 🔁 This comment said the opposite until the local-scope switch was audited. It was written
-        # for USER scope, where a project file genuinely does win (2 beats 3), and stayed behind when
-        # the code moved to local (1). Correct sentence, wrong scope, and nothing failed.
-        #
-        # A missing `mcp` extra is refused at the top of this function, before the build.
-        try:
-            registration = register_local_scope(
-                blocks,
-                project_root=config.project_root,
-                config_path=claude_config_path,
-            )
-            wrote = write_project_files(
-                project_root=config.project_root,
-                dsn=config.resolved_dsn,
-                embedder=config.embedder,
-                memory_dir=config.memory_root,
-                rescue_env=_cli_rescue_env(blocks),
-            )
-            # APPENDED, never assigned. This line read `files = tuple(wrote)` from the commit that
-            # introduced it, when the wiring was the only thing that wrote anything and replacing an
-            # empty tuple was the same as extending it. `eab977ac` then added the stack and desktop
-            # branch ABOVE it, correctly appending, and this assignment silently threw both away on
-            # every install that sets `data_root` and `project_root`, which is exactly the ordinary
-            # install the `clean-install` job drives.
-            #
-            # What was lost is the half the operator cannot recover by looking: `runtime.json` is
-            # written to `%APPDATA%/RE-call` or `~/.recall`, outside `data_root` and outside
-            # `project_root` both, so the report naming it is the ONLY thing that says where the
-            # desktop UI was pointed. A directory listing of the install does not contain it.
-            files = (*files, *wrote)
-        except (OSError, ValueError) as exc:
-            # Reported, not raised. Every corpus is already built and promoted by now; throwing that
-            # away because a directory is read-only would be the expensive half of the trade. A
-            # ValueError is the same case: a CLAUDE.md saved in a legacy codepage fails to decode.
-            #
-            # The FAILING FILE is named from the exception rather than assumed. This block covers
-            # `~/.claude.json`, `.env`, `CLAUDE.md` and `MEMORY.md`, and an earlier version of
-            # this message blamed one of them for all four, which would have sent an operator to
-            # check a file that was written correctly.
-            blamed = getattr(exc, "filename", None) or f"the project files in {config.project_root}"
-            error = f"could not write {blamed}: {getattr(exc, 'strerror', None) or exc}"
-            failures.append(Failure(tenant="wiring", error=error))
-            if registration is None:
-                # `register_local_scope` itself raised. Recorded as a skipped registration, so the
-                # report says why nothing was registered instead of claiming `project_root` is unset.
-                registration = LocalScopeRegistration(
-                    config_path=claude_config_path or _default_claude_config_path(),
-                    skipped_reason=error,
-                )
-        if progress:
-            progress("wiring: hooks, skills and Codex")
-        # The hooks read the writable memory tenant, the one `recall setup` points them at.
-        writable = {spec.tenant for spec in plan.corpora if spec.writable}
-        clients = install_client_extras(
+    if progress:
+        progress("wiring: MCP servers (local scope)")
+    # ⚠️ **LOCAL scope, and deliberately no `.mcp.json`.** Project-scoped servers are gated: the
+    # client asks for approval in an interactive session and the tools are silently absent
+    # until it is answered — measured, 2 of 310 tracked projects had any approval recorded.
+    # This installer exists for people who are not Claude Code experts, so an invisible gate
+    # between "the installer said it worked" and "the tools are there" is the product failing.
+    #
+    # Writing BOTH would be worse than either. Precedence is local, then project, then user,
+    # ordered HIGHEST FIRST, and entries are not merged, so the local entry written here already
+    # beats a `.mcp.json` of the same name: that file would be inert weight that still has to be
+    # trusted, explained and kept in step, and whoever later found the tools missing would delete
+    # it and see nothing change.
+    #
+    # 🔁 This comment said the opposite until the local-scope switch was audited. It was written
+    # for USER scope, where a project file genuinely does win (2 beats 3), and stayed behind when
+    # the code moved to local (1). Correct sentence, wrong scope, and nothing failed.
+    #
+    # A missing `mcp` extra is refused by `_corpus_plan`, before the build.
+    try:
+        registration = register_local_scope(
             blocks,
             project_root=config.project_root,
-            hook_block=next((block for block in blocks if block.tenant in writable), None),
-            write_time=True,
-            memory_root=config.memory_root,
+            config_path=claude_config_path,
         )
-    else:
-        unregistered_servers, blocks = blocks, ()
+        wrote = write_project_files(
+            project_root=config.project_root,
+            dsn=config.resolved_dsn,
+            embedder=config.embedder,
+            memory_dir=config.memory_root,
+            rescue_env=_cli_rescue_env(blocks),
+        )
+        # APPENDED, never assigned. This line read `files = tuple(wrote)` from the commit that
+        # introduced it, when the wiring was the only thing that wrote anything and replacing an
+        # empty tuple was the same as extending it. `eab977ac` then added the stack and desktop
+        # branch ABOVE it, correctly appending, and this assignment silently threw both away on
+        # every install that sets `data_root` and `project_root`, which is exactly the ordinary
+        # install the `clean-install` job drives.
+        #
+        # What was lost is the half the operator cannot recover by looking: `runtime.json` is
+        # written to `%APPDATA%/RE-call` or `~/.recall`, outside `data_root` and outside
+        # `project_root` both, so the report naming it is the ONLY thing that says where the
+        # desktop UI was pointed. A directory listing of the install does not contain it.
+        files = (*files, *wrote)
+    except (OSError, ValueError) as exc:
+        # Reported, not raised. Every corpus is already built and promoted by now; throwing that
+        # away because a directory is read-only would be the expensive half of the trade. A
+        # ValueError is the same case: a CLAUDE.md saved in a legacy codepage fails to decode.
+        #
+        # The FAILING FILE is named from the exception rather than assumed. This block covers
+        # `~/.claude.json`, `.env`, `CLAUDE.md` and `MEMORY.md`, and an earlier version of
+        # this message blamed one of them for all four, which would have sent an operator to
+        # check a file that was written correctly.
+        blamed = getattr(exc, "filename", None) or f"the project files in {config.project_root}"
+        error = f"could not write {blamed}: {getattr(exc, 'strerror', None) or exc}"
+        failures.append(Failure(tenant="wiring", error=error))
+        if registration is None:
+            # `register_local_scope` itself raised. Recorded as a skipped registration, so the
+            # report says why nothing was registered instead of claiming `project_root` is unset.
+            registration = LocalScopeRegistration(
+                config_path=claude_config_path or _default_claude_config_path(),
+                skipped_reason=error,
+            )
+    if progress:
+        progress("wiring: hooks, skills and Codex")
+    # The hooks read the writable memory tenant, the one `recall setup` points them at.
+    writable = {spec.tenant for spec in plan.corpora if spec.writable}
+    clients = install_client_extras(
+        blocks,
+        project_root=config.project_root,
+        hook_block=next((block for block in blocks if block.tenant in writable), None),
+        write_time=True,
+        memory_root=config.memory_root,
+    )
+    return registration, clients, files
 
+
+def _smoke(
+    config: HeadlessConfig,
+    wiring: _Services,
+    blocks: tuple[ServerBlock, ...],
+    progress: Callable[[str], None] | None,
+) -> tuple[SmokeResult, ...]:
+    """One query through each server the wiring produced."""
     # The verification half. Run for every block the wiring produced, and deliberately NOT gated on
     # the registration: whether a client has been told about a server is a different question from
     # whether the corpus behind it answers, and the moment registration is refused is exactly when
@@ -1305,13 +986,99 @@ def run_headless(
                 # it is still a report about this server rather than a reason to lose the run.
                 results.append(_failed_smoke(config, block.tenant, "", exc))
         smoke = tuple(results)
+    return smoke
+
+
+def run_headless(
+    config: HeadlessConfig,
+    *,
+    services: _Services | None = None,
+    progress: Callable[[str], None] | None = None,
+    state_path: Path | None = None,
+    fresh: bool = False,
+    profile_path: Path | None = None,
+    #: Claude Code's own config, where the local-scope servers are recorded.
+    #: ⚠️ Threaded rather than defaulted deep inside, for the same reason `profile_path` is: the
+    #: default is a USER-GLOBAL file, and the first test run that reached it wrote five junk
+    #: entries into the real one. A caller that does not want to touch the user's client — every
+    #: test — passes a path of its own.
+    claude_config_path: Path | None = None,
+) -> HeadlessReport:
+    """Apply the schema, then drive every calibrated corpus, reporting rather than aborting.
+
+    `state_path` makes the run resumable: a corpus a previous run promoted under the same
+    configuration is reused instead of rebuilt, and the state is written after EVERY corpus so a run
+    that dies part-way keeps what it finished. `fresh=True` ignores any recorded state. With
+    `state_path` unset the behaviour is exactly as before, which keeps every existing caller and
+    test honest about what they are exercising.
+    """
+    plan = _corpus_plan(config)
+
+    # Remember what existed before provisioning adds temporary service entries.
+    # A caught rebuild failure cannot establish that an installed scope stopped serving.
+    preexisting_tenants = (
+        frozenset(existing_tenants(config.data_root / COMPOSE_NAME))
+        if config.data_root is not None else frozenset()
+    )
+    wiring = services if services is not None else _RealServices(config)
+    # Resolved BEFORE provisioning, so a host without the embedder's extra is refused before a
+    # compose file is written, an image pulled or a database started.
+    _embedder_dim(config, wiring)
+    # The database, at the user's chosen location, before anything tries to reach one.
+    config = _provision(config, plan, progress)
+    if isinstance(wiring, _RealServices):
+        # Re-pointed rather than rebuilt, so the embedder resolved above is the one that indexes.
+        wiring.config = config
+    _prepare(config, wiring)
+    # Before any corpus is built, so a profile the servers could not reproduce is refused by name
+    # rather than after the whole build.
+    try:
+        embedding_env = wiring.server_embedding_env()
+    except ValueError as exc:
+        raise ConfigRefusal(
+            f"RECALL_EMBED_PROFILE cannot be reproduced in the registered servers: {exc}",
+            ("embedder",),
+        ) from exc
+    atomic_env, atomic_note = _atomic_rescue_env(config)
+    if isinstance(wiring, _RealServices):
+        wiring.atomic_env = atomic_env
+
+    # Resumable state, keyed on a digest of the config fields that would invalidate finished work.
+    # `WizardState(digest=...)` with no recorded corpora is the no-state case, so the loops below do
+    # not branch on whether resuming is enabled.
+    digest = config_digest(config)
+    state = (
+        WizardState(digest=digest)
+        if fresh or state_path is None
+        else load_state(state_path, digest=digest)
+    )
+    corpora = _Corpora(state=state, state_path=state_path, progress=progress)
+    _build_calibrated(plan, config, wiring, corpora, progress)
+    _index_uncalibrated(plan, config, wiring, corpora, progress)
+
+    blocks, unservable = _serve(plan, config, corpora, embedding_env, atomic_env)
+    files =_rewrite_stack(config, plan, blocks, corpora, preexisting_tenants, profile_path, progress)
+
+    # Bound before the branch: the no-`project_root` path reaches the report too, and an unbound
+    # name there would turn a written install into a NameError at the moment it reports success.
+    registration: LocalScopeRegistration | None = None
+    clients: tuple[tuple[str, str], ...] = ()
+    unregistered_servers: tuple[ServerBlock, ...] = ()
+    if config.project_root is not None:
+        registration, clients, files = _register(
+            config, plan, blocks, files, corpora.failures, claude_config_path, progress
+        )
+    else:
+        unregistered_servers, blocks = blocks, ()
+
+    smoke = _smoke(config, wiring, blocks, progress)
 
     return HeadlessReport(
-        outcomes=tuple(outcomes),
-        refused=tuple(refused),
-        failures=tuple(failures),
-        indexed=tuple(indexed),
-        reused=tuple(reused),
+        outcomes=tuple(corpora.outcomes),
+        refused=tuple(corpora.refused),
+        failures=tuple(corpora.failures),
+        indexed=tuple(corpora.indexed),
+        reused=tuple(corpora.reused),
         servers=blocks,
         registration=registration,
         clients=clients,
