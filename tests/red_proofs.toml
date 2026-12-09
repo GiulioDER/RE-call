@@ -3890,8 +3890,8 @@ recorded = "2026-12-04"
 id = "image-query-not-forwarded"
 label = "recall_search drops the image before the legs are bound"
 target = "recall_mcp/server_search.py"
-symbol = "_register_search_tools"
-find = "                        image=image,\n"
+symbol = "_execute_retrieval"
+find = "        image=image,\n"
 replace = ""
 tests = [
     "tests/test_image_query.py::test_recall_search_hands_the_image_it_was_asked_with_to_the_execution",
@@ -3927,9 +3927,9 @@ id = "image-query-read-gate-order"
 recorded = "2026-12-04"
 label = "image decoding takes place before the authorized read"
 target = "recall_mcp/server_search.py"
-symbol = "_register_search_tools"
-find = "        store = await _require(SCOPE_READ, ctx)\n        image: MultimodalQuery | None = None\n        if image_data is not None:\n            try:\n                image = await _to_thread(partial(image_query, image_data))\n            except MultimodalError as exc:\n                raise ToolError(f\"image: {exc}\") from exc\n"
-replace = "        image: MultimodalQuery | None = None\n        if image_data is not None:\n            try:\n                image = await _to_thread(partial(image_query, image_data))\n            except MultimodalError as exc:\n                raise ToolError(f\"image: {exc}\") from exc\n        store = await _require(SCOPE_READ, ctx)\n"
+symbol = "_run_retrieval_tool"
+find = "    store = await deps.require(SCOPE_READ, ctx)\n    image: MultimodalQuery | None = None\n    if image_data is not None:\n        try:\n            image = await _to_thread(partial(image_query, image_data))\n        except MultimodalError as exc:\n            raise ToolError(f\"image: {exc}\") from exc\n"
+replace = "    image: MultimodalQuery | None = None\n    if image_data is not None:\n        try:\n            image = await _to_thread(partial(image_query, image_data))\n        except MultimodalError as exc:\n            raise ToolError(f\"image: {exc}\") from exc\n    store = await deps.require(SCOPE_READ, ctx)\n"
 tests = [
     "tests/test_image_query.py::test_image_admission_follows_the_authorized_read",
 ]
@@ -3938,8 +3938,8 @@ tests = [
 id = "image-query-refusal-unreported"
 label = "the unserved image refusal leaves the tool as a bare error"
 target = "recall_mcp/server_search.py"
-symbol = "_register_search_tools"
-find = "            except ImageQueryUnserved as exc:\n                raise ToolError(str(exc)) from exc\n"
+symbol = "_run_retrieval_tool"
+find = "        except ImageQueryUnserved as exc:\n            raise ToolError(str(exc)) from exc\n"
 replace = ""
 tests = [
     "tests/test_image_query.py::test_recall_search_reports_an_image_no_served_tenant_can_embed",
@@ -4055,7 +4055,7 @@ id = "image-reference-authenticated-principal"
 recorded = "2026-12-04"
 label = "image delivery loses the read principal without a source policy"
 target = "recall_mcp/server_search.py"
-symbol = "_register_search_tools"
+symbol = "_register_recall_search"
 find = "                media_principal=_token_principal(token) if token is not None else None,\n"
 replace = ""
 tests = [
@@ -4399,6 +4399,18 @@ find = "    if (\n        manager.certification_required\n        or not rescue_
 replace = "    if manager.certification_required or (\n        rescue_active(manager.tenant_id, env) and manager.calibration_status_for(generation_id) == \"certified\"\n    ):"
 tests = ["tests/test_generation_promotion.py::test_development_preparation_reports_graph_diagnostics_with_rescue_off"]
 recorded = "2026-12-02"
+
+[[proof]]
+id = "ingest-tools-register-out-of-order"
+label = "the ingest family registers recall_tenants before recall_index"
+target = "recall_mcp/server_ingest.py"
+symbol = "_register_ingest_tools"
+find = "    _register_recall_index(mcp, deps)\n    _register_recall_tenants(mcp, deps)\n"
+replace = "    _register_recall_tenants(mcp, deps)\n    _register_recall_index(mcp, deps)\n"
+tests = [
+    "tests/test_mcp_search_ingest_registration.py::test_search_and_ingest_tools_register_in_their_original_order",
+]
+recorded = "2026-12-09"
 
 [[proof]]
 id = "label-date-prefilter-misses-a-form"
@@ -6715,6 +6727,18 @@ tests = ["tests/test_search_evidence.py::test_each_tool_explains_its_selection_t
 recorded = "2026-12-09"
 
 [[proof]]
+id = "search-tool-schema-default-changed"
+label = "recall_search publishes a different default for k"
+target = "recall_mcp/server_search.py"
+symbol = "_register_recall_search"
+find = "        k: int = 5,\n"
+replace = "        k: int = 6,\n"
+tests = [
+    "tests/test_mcp_search_ingest_registration.py::test_search_and_ingest_tool_definitions_are_unchanged",
+]
+recorded = "2026-12-09"
+
+[[proof]]
 id = "select-any-edit-to-the-target"
 label = "any edit to the target file selects the row"
 target = "scripts/red_proof/select.py"
@@ -7308,8 +7332,8 @@ recorded = "2026-11-29"
 id = "supersession-answer-drops-pending"
 label = "a search answer lists no pending proposal while one waits"
 target = "recall_mcp/server_search.py"
-symbol = "_register_search_tools"
-find = "update[\"pending_supersessions\"] = await collect_proposals()"
+symbol = "_run_retrieval_tool"
+find = "update[\"pending_supersessions\"] = await _collect_proposals(state, store)"
 replace = "update[\"pending_supersessions\"] = []"
 tests = ["tests/test_supersession_proposals.py::test_an_answered_search_carries_the_pending_proposal"]
 recorded = "2026-12-03"
@@ -7594,7 +7618,7 @@ recorded = "2026-12-04"
 id = "supersession-refusal-drops-pending"
 label = "a trust refusal on a store too small to certify carries no pending proposal"
 target = "recall_mcp/server_search.py"
-symbol = "_register_search_tools"
+symbol = "_run_retrieval_tool"
 find = "exc, refresh_warning=warning, pending_supersessions=proposals"
 replace = "exc, refresh_warning=warning, pending_supersessions=None"
 tests = ["tests/test_supersession_proposals.py::test_a_refused_search_carries_the_pending_proposal"]
@@ -7656,9 +7680,9 @@ recorded = "2026-12-03"
 id = "supersession-search-depends-on-auto-refresh"
 label = "manual proposals are missing when automatic refresh is disabled"
 target = "recall_mcp/server_search.py"
-symbol = "_register_search_tools"
-find = "update[\"pending_supersessions\"] = await collect_proposals()"
-replace = "update[\"pending_supersessions\"] = await collect_proposals() if refresher is not None else []"
+symbol = "_run_retrieval_tool"
+find = "update[\"pending_supersessions\"] = await _collect_proposals(state, store)"
+replace = "update[\"pending_supersessions\"] = await _collect_proposals(state, store) if refresher is not None else []"
 tests = ["tests/test_supersession_proposals.py::test_manual_proposals_are_visible_without_auto_refresh"]
 recorded = "2026-12-04"
 
@@ -7666,9 +7690,9 @@ recorded = "2026-12-04"
 id = "supersession-search-dispatches-ineligible-worker"
 label = "search dispatches a proposal worker even with proposals disabled"
 target = "recall_mcp/server_search.py"
-symbol = "_register_search_tools"
-find = "            if root is None:\n                return []\n            return await _to_thread(lambda: pending_supersessions(store, root))"
-replace = "            return await _to_thread(lambda: pending_supersessions(store, root) if root is not None else [])"
+symbol = "_collect_proposals"
+find = "    if root is None:\n        return []\n    return await _to_thread(lambda: pending_supersessions(store, root))"
+replace = "    return await _to_thread(lambda: pending_supersessions(store, root) if root is not None else [])"
 tests = ["tests/test_supersession_proposals.py::test_search_does_not_dispatch_disabled_proposal_projection[strict]", "tests/test_supersession_proposals.py::test_search_does_not_dispatch_disabled_proposal_projection[development]"]
 recorded = "2026-12-04"
 
