@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from benchmarks import enterprise_rag
+from benchmarks import enterprise_rag, enterprise_rag_retrieval
 from benchmarks.enterprise_rag import (
     EnterpriseDoc,
     EnterpriseQuestion,
@@ -634,7 +634,7 @@ def test_closed_loop_skips_cheap_provider_after_depth_resolves_gap(
         calls.append(_args[2])
         return ["dsid_2"], [depth], False, enterprise_rag.RetrievalDiagnostics()
 
-    monkeypatch.setattr(enterprise_rag, "retrieve_docs_with_diagnostics", fake_retrieve)
+    monkeypatch.setattr(enterprise_rag_retrieval, "retrieve_docs_with_diagnostics", fake_retrieve)
     ids, _, diagnostics = expand_retrieval_hits(
         question,
         _Store(),
@@ -876,6 +876,7 @@ def test_capture_accounts_for_actual_retrieval_work(monkeypatch, arm, equal_dept
             ))
 
     monkeypatch.setattr(enterprise_rag, "retrieve_docs_with_diagnostics", retrieve)
+    monkeypatch.setattr(enterprise_rag_retrieval, "retrieve_docs_with_diagnostics", retrieve)
     monkeypatch.setattr(enterprise_rag, "retrieve_docs", lambda *a, **kw: retrieve(*a, **kw)[:3])
     rows = list(enterprise_rag._answers(
         [EnterpriseQuestion("q1", "Q", {})],

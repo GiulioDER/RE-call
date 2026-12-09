@@ -1,4 +1,4 @@
-"""Generation-bound atomic fact rescue artifacts and exact candidate selection.
+"""Generation-bound atomic fact rescue artifacts and their lifecycle.
 
 The module deliberately imports NumPy only while an explicitly configured artifact is loaded.
 An ordinary RE-call process with atomic rescue disabled therefore keeps its original import,
@@ -19,20 +19,34 @@ import secrets
 import shutil
 import threading
 import time
-from typing import Any, Callable, Iterable, Literal, Mapping, Sequence
+from typing import Any, Iterable, Literal, Mapping, Sequence
 
+from recall.atomic_rescue_ranking import (
+    ATOMIC_RESCUE_BLAS_THREADS as ATOMIC_RESCUE_BLAS_THREADS,
+    ATOMIC_RESCUE_PLACEMENTS,
+    RESCUE_PROTECTED_TOP as RESCUE_PROTECTED_TOP,
+    AtomicRescueSelection,
+    AtomicRescueSelectionError,
+    GatedAtomicRescueSelection,
+    atomic_rescue_reference_parity,
+    insert_atomic_rescue_dense,
+    insert_atomic_rescue_fused,
+    insert_gated_atomic_rescue_dense,
+    insert_view_gated_atomic_rescue_dense,
+    place_atomic_selection_dense,
+    place_atomic_selection_fused,
+    select_atomic_rescue,
+    select_gated_atomic_rescue,
+    select_view_gated_atomic_rescue,
+)
+from recall.atomic_rescue_types import AtomicRescueArtifactError, AtomicRescueView
 from recall.atomic_write import _flush_directory
 from recall.embeddings import Embedder, embedding_profile, embedding_profile_id
 from recall.lineage import is_sha256_hex
-from recall.errors import RecallError
-from recall.types import ScoredChunk, TrustedResult, metadata_ordinal
+from recall.types import TrustedResult, metadata_ordinal
 
 
 ATOMIC_RESCUE_SCHEMA_VERSION = 1
-
-
-class AtomicRescueArtifactError(ValueError, RecallError):
-    """The configured atomic rescue artifact is absent, malformed, or stale."""
 
 
 AtomicRescueWhenMissing = Literal["refuse", "skip"]
@@ -55,31 +69,6 @@ def atomic_rescue_when_missing(source: Mapping[str, str]) -> AtomicRescueWhenMis
 
 class AtomicRescueLineageError(AtomicRescueArtifactError):
     """The artifact is valid but does not match the serving lineage."""
-
-
-class AtomicRescueSelectionError(RuntimeError, RecallError):
-    """A valid artifact could not produce a bounded rescue selection."""
-
-
-@dataclass(frozen=True)
-class AtomicRescueView:
-    """The nontext identity of one embedded atomic view."""
-
-    chunk_id: str
-    source: str
-    parent_ordinal: int
-    view_ordinal: int
-
-
-@dataclass(frozen=True)
-class AtomicRescueSelection:
-    """One exact nonexcluded parent selected from the atomic matrix."""
-
-    chunk_id: str
-    source: str
-    parent_ordinal: int
-    view_ordinal: int
-    score: float
 
 
 @dataclass(frozen=True)
@@ -244,36 +233,6 @@ _ARTIFACT_LOAD_LOCKS: dict[Path, threading.Lock] = {}
 # Upper bound on the matrix bytes one load-time validation step reads at once, and so on the
 # temporaries it builds. 16 MiB is 4,096 rows of a 1024-dimension float32 matrix.
 _VALIDATION_BLOCK_BYTES = 16 * 1024 * 1024
-_SELECTION_LOCK = threading.Lock()
-
-#: BLAS threads for one view-matrix product. The product is memory-bound, so extra threads mostly
-#: wait, and under a CPU quota they exhaust the period's budget and stall until the next one.
-#: Measured 2026-09-23 on the serving host with a 76,572 x 1024 float32 matrix on a loaded 12-core host: twelve
-#: OpenBLAS threads under a 150% quota gave p95 201.8 ms, two gave 54.9, and two with no quota 38.6.
-ATOMIC_RESCUE_BLAS_THREADS = 2
-_THREADPOOL_CONTROLLER: Any = None
-# The limit is process-wide and restores what it saved on exit, so two overlapping limits can
-# restore out of order and leave the pool pinned. Not every caller holds `_SELECTION_LOCK`.
-_BLAS_LIMIT_LOCK = threading.Lock()
-
-
-def _view_scores(artifact: "AtomicRescueArtifact", query: Any) -> Any:
-    """Score every view against a normalised query with a bounded BLAS thread pool."""
-
-    global _THREADPOOL_CONTROLLER
-    try:
-        from threadpoolctl import ThreadpoolController
-    except ImportError as exc:  # pragma: no cover
-        raise AtomicRescueArtifactError(
-            "atomic rescue requires the recall-rag[atomic] optional dependency"
-        ) from exc
-    with _BLAS_LIMIT_LOCK:
-        if _THREADPOOL_CONTROLLER is None:
-            _THREADPOOL_CONTROLLER = ThreadpoolController()
-        with _THREADPOOL_CONTROLLER.limit(limits=ATOMIC_RESCUE_BLAS_THREADS, user_api="blas"):
-            return artifact.matrix @ query
-
-
 # Keyed by path and stamped with the SHA256 of the receipt's bytes. A stat stamp missed a rewrite
 # of the same size within one mtime tick (BUG-002); the owner chose the hash on 2026-11-06.
 _EXPECTATION_CACHE: dict[Path, tuple[str, Mapping[str, tuple[str, int, float]]]] = {}
@@ -589,404 +548,6 @@ def _cached_artifact(resolved: Path, stamp: str | None) -> AtomicRescueArtifact 
 
 #: How many distinct dense parents a rescue may never displace: it places its parent at the rank
 #: after them, so a corpus of this many chunks or fewer has nothing to rescue (CCA CODE-015).
-RESCUE_PROTECTED_TOP = 5
-
-
-def _protected_parent_ids(dense: Sequence[ScoredChunk]) -> list[str]:
-    """The five distinct dense parents a rescue may never displace."""
-
-    if len(dense) < RESCUE_PROTECTED_TOP:
-        raise AtomicRescueSelectionError("atomic rescue requires five dense candidates")
-    ids = [hit.chunk.id for hit in dense[:RESCUE_PROTECTED_TOP]]
-    if len(set(ids)) != RESCUE_PROTECTED_TOP:
-        raise AtomicRescueSelectionError("atomic rescue dense prefix repeats a parent")
-    return ids
-
-
-def _query_view_scores(np: Any, artifact: AtomicRescueArtifact, query_vector: Sequence[float]) -> Any:
-    """Every view's cosine with one admitted query vector."""
-
-    query: Any = np.asarray(query_vector, dtype=np.float32).astype(np.float64)
-    if query.ndim != 1 or query.shape[0] != artifact.dimension:
-        raise AtomicRescueSelectionError("atomic rescue query dimension mismatch")
-    norm = float(np.linalg.norm(query))
-    if not math.isfinite(norm) or norm == 0.0:
-        raise AtomicRescueSelectionError("atomic rescue query has nonfinite or zero norm")
-    scores = _view_scores(artifact, np.ascontiguousarray(query / norm, dtype=np.float32))
-    if not np.all(np.isfinite(scores)):
-        raise AtomicRescueSelectionError("atomic rescue produced nonfinite scores")
-    return scores
-
-
-def _excluded_views(np: Any, artifact: AtomicRescueArtifact, chunk_ids: Sequence[str]) -> Any:
-    """A mask of every view whose parent is one of ``chunk_ids``."""
-
-    excluded: Any = np.zeros(artifact.view_count, dtype=np.bool_)
-    for chunk_id in chunk_ids:
-        code = artifact.code_by_chunk_id.get(chunk_id)
-        if code is not None:
-            excluded |= artifact.parent_codes == code
-    return excluded
-
-
-def select_atomic_rescue(
-    artifact: AtomicRescueArtifact,
-    query_vector: Sequence[float],
-    dense: Sequence[ScoredChunk],
-) -> AtomicRescueSelection:
-    """Select one exact winner while bounding concurrent matrix CPU contention."""
-
-    with _SELECTION_LOCK:
-        return _select_atomic_rescue_unlocked(artifact, query_vector, dense)
-
-
-def _select_atomic_rescue_unlocked(
-    artifact: AtomicRescueArtifact,
-    query_vector: Sequence[float],
-    dense: Sequence[ScoredChunk],
-) -> AtomicRescueSelection:
-    """Select the exact best atomic parent outside the first five dense parents."""
-
-    try:
-        import numpy as np
-    except ImportError as exc:  # pragma: no cover
-        raise AtomicRescueArtifactError(
-            "atomic rescue requires the recall-rag[atomic] optional dependency"
-        ) from exc
-    dense_ids = _protected_parent_ids(dense)
-    scores = _query_view_scores(np, artifact, query_vector)
-    valid = ~_excluded_views(np, artifact, dense_ids)
-    if not np.any(valid):
-        raise AtomicRescueSelectionError("atomic rescue has no parent outside dense top five")
-    best_score = np.max(scores[valid])
-    tied = np.flatnonzero(valid & (scores == best_score))
-    winner = min(
-        (int(index) for index in tied),
-        key=lambda index: (
-            artifact.views[index].source,
-            artifact.views[index].parent_ordinal,
-            artifact.views[index].view_ordinal,
-        ),
-    )
-    view = artifact.views[winner]
-    return AtomicRescueSelection(
-        view.chunk_id,
-        view.source,
-        view.parent_ordinal,
-        view.view_ordinal,
-        float(scores[winner]),
-    )
-
-
-def atomic_rescue_reference_parity(
-    artifact: AtomicRescueArtifact,
-    query_vector: Sequence[float],
-    dense: Sequence[ScoredChunk],
-    selection: AtomicRescueSelection,
-) -> tuple[bool, bool]:
-    """Compare the fast selection with a deterministic same-vector full sort.
-
-    Returns ``(identity_matches, score_matches)``: whether the selection's ``(source,
-    parent_ordinal, view_ordinal)`` is the full sort's winner, and whether its score equals that
-    winner's score exactly (the same float32 product, so no tolerance applies).
-    """
-
-    try:
-        import numpy as np
-    except ImportError as exc:  # pragma: no cover
-        raise AtomicRescueArtifactError(
-            "atomic rescue requires the recall-rag[atomic] optional dependency"
-        ) from exc
-    dense_ids = _protected_parent_ids(dense)
-    scores = _query_view_scores(np, artifact, query_vector)
-
-    # Excluded by chunk id with a full sort, not through the selectors' parent-code mask, so the
-    # oracle stays an independent check of the selection; only input validation is shared.
-    excluded = set(dense_ids)
-    order = sorted(
-        range(artifact.view_count),
-        key=lambda index: (
-            -float(scores[index]),
-            artifact.views[index].source,
-            artifact.views[index].parent_ordinal,
-            artifact.views[index].view_ordinal,
-        ),
-    )
-    for index in order:
-        view = artifact.views[index]
-        if view.chunk_id in excluded:
-            continue
-        return (
-            (selection.source, selection.parent_ordinal, selection.view_ordinal)
-            == (view.source, view.parent_ordinal, view.view_ordinal),
-            selection.score == float(scores[index]),
-        )
-    raise AtomicRescueSelectionError("atomic rescue has no parent outside dense top five")
-
-
-def insert_atomic_rescue_dense(
-    artifact: AtomicRescueArtifact,
-    query_vector: Sequence[float],
-    dense: Sequence[ScoredChunk],
-    hit_loader: Callable[[str, float], ScoredChunk | None],
-) -> list[ScoredChunk]:
-    """Move the exact atomic winner to dense rank six and retain every other parent."""
-
-    selection = select_atomic_rescue(artifact, query_vector, dense)
-    return place_atomic_selection_dense(selection, dense, hit_loader)
-
-
-def place_atomic_selection_dense(
-    selection: AtomicRescueSelection,
-    dense: Sequence[ScoredChunk],
-    hit_loader: Callable[[str, float], ScoredChunk | None],
-) -> list[ScoredChunk]:
-    """Place an already selected parent at dense rank six, whatever store selected it.
-
-    A selection whose parent is already in the dense top five leaves the ranking unchanged, as
-    the fused placement does, rather than listing that parent twice.
-    """
-
-    if any(hit.chunk.id == selection.chunk_id for hit in dense[:5]):
-        return list(dense)
-    rescue = hit_loader(selection.chunk_id, selection.score)
-    if rescue is None or rescue.chunk.id != selection.chunk_id:
-        raise AtomicRescueSelectionError("atomic rescue selected parent is unavailable")
-    later = [hit for hit in dense[5:] if hit.chunk.id != selection.chunk_id]
-    return [*dense[:5], rescue, *later]
-
-
-ATOMIC_RESCUE_PLACEMENTS = ("dense", "fused")
-
-
-def insert_atomic_rescue_fused(
-    artifact: AtomicRescueArtifact,
-    query_vector: Sequence[float],
-    dense: Sequence[ScoredChunk],
-    ranked: Sequence[ScoredChunk],
-    hit_loader: Callable[[str, float], ScoredChunk | None],
-) -> list[ScoredChunk]:
-    """Place the exact atomic winner at FINAL rank six, after fusion, leaving the top five fixed.
-
-    ``insert_atomic_rescue_dense`` inserts at dense rank six before fusion, where the rescued
-    parent receives a full fusion vote and can climb into the final top five, including rank one.
-    Measured on C8/CAMBench 2026-09-22 and 2026-09-23: that placement lost 2 of 34 task prompts at
-    exact rank one. Inserting after fusion keeps the final top five byte-identical by construction.
-    The selection itself is unchanged: the winner is chosen from the unmodified dense ranking,
-    excluding the dense top-five parents.
-    """
-
-    selection = select_atomic_rescue(artifact, query_vector, dense)
-    return place_atomic_selection_fused(selection, ranked, hit_loader)
-
-
-def place_atomic_selection_fused(
-    selection: AtomicRescueSelection,
-    ranked: Sequence[ScoredChunk],
-    hit_loader: Callable[[str, float], ScoredChunk | None],
-) -> list[ScoredChunk]:
-    """Place an already selected parent at final rank six, leaving the fused top five fixed."""
-
-    protected = list(ranked[:5])
-    if any(hit.chunk.id == selection.chunk_id for hit in protected):
-        return list(ranked)
-    rescue = next((hit for hit in ranked if hit.chunk.id == selection.chunk_id), None)
-    if rescue is None:
-        rescue = hit_loader(selection.chunk_id, selection.score)
-    if rescue is None or rescue.chunk.id != selection.chunk_id:
-        raise AtomicRescueSelectionError("atomic rescue selected parent is unavailable")
-    later = [hit for hit in ranked[5:] if hit.chunk.id != selection.chunk_id]
-    return [*protected, rescue, *later]
-
-
-@dataclass(frozen=True)
-class GatedAtomicRescueSelection:
-    """A rescue admitted by a gate, with the evidence for admitting it.
-
-    Both gates return it. From the window-rank gate, ``probe_index`` is the winning probe and
-    ``margin`` the view score minus that probe's ``gate_rank``-th dense window score. From the
-    view gate, ``probe_index`` is always 0 and ``margin`` the view score minus the weakest best
-    view score among the protected parents. The two margins are on different scales.
-    """
-
-    selection: AtomicRescueSelection
-    probe_index: int
-    margin: float
-
-
-def select_gated_atomic_rescue(
-    artifact: AtomicRescueArtifact,
-    probes: Sequence[tuple[Sequence[float], Sequence[ScoredChunk]]],
-    protected: Sequence[ScoredChunk],
-    *,
-    gate_rank: int = 5,
-) -> GatedAtomicRescueSelection | None:
-    """Admit the best atomic parent only when it beats a whole window under the same vector.
-
-    ``protected`` is the served query's dense ranking; its first five parents are never
-    rescued. Each probe is one query vector (the query itself, then any decomposed
-    sub-questions) with that vector's own dense ranking. For every probe the best view outside
-    the protected parents is compared with the probe's ``gate_rank``-th best whole window, and
-    the probe with the largest non-negative margin wins. Comparing a view only against windows
-    scored by the same vector keeps the gate free of cross-query score comparisons.
-
-    Returns None when no probe clears its gate, which callers must treat as "leave the dense
-    ranking unchanged", not as a failure.
-    """
-
-    with _SELECTION_LOCK:
-        return _select_gated_unlocked(artifact, probes, protected, gate_rank=gate_rank)
-
-
-def _select_gated_unlocked(
-    artifact: AtomicRescueArtifact,
-    probes: Sequence[tuple[Sequence[float], Sequence[ScoredChunk]]],
-    protected: Sequence[ScoredChunk],
-    *,
-    gate_rank: int,
-) -> GatedAtomicRescueSelection | None:
-    try:
-        import numpy as np
-    except ImportError as exc:  # pragma: no cover
-        raise AtomicRescueArtifactError(
-            "atomic rescue requires the recall-rag[atomic] optional dependency"
-        ) from exc
-    if not probes:
-        raise AtomicRescueSelectionError("gated atomic rescue requires at least one probe")
-    if gate_rank < 1:
-        raise AtomicRescueSelectionError("gated atomic rescue gate rank must be positive")
-    protected_ids = _protected_parent_ids(protected)
-    valid = ~_excluded_views(np, artifact, protected_ids)
-    if not np.any(valid):
-        raise AtomicRescueSelectionError("atomic rescue has no parent outside dense top five")
-
-    best: tuple[float, int, int, float] | None = None  # margin, probe, view index, score
-    for probe_index, (vector, dense) in enumerate(probes):
-        if len(dense) < gate_rank:
-            raise AtomicRescueSelectionError("gated atomic rescue probe lacks its gate window")
-        # A NaN gate score makes a NaN margin, which neither beats nor loses to anything, so it
-        # would hold `best` and pass the refusal below: the gate cannot decide, so refuse.
-        if not math.isfinite(float(dense[gate_rank - 1].score)):
-            raise AtomicRescueSelectionError("gated atomic rescue gate score is nonfinite")
-        scores = _query_view_scores(np, artifact, vector)
-        best_score = np.max(scores[valid])
-        tied = np.flatnonzero(valid & (scores == best_score))
-        winner = min(
-            (int(index) for index in tied),
-            key=lambda index: (
-                artifact.views[index].source,
-                artifact.views[index].parent_ordinal,
-                artifact.views[index].view_ordinal,
-            ),
-        )
-        margin = float(best_score) - float(dense[gate_rank - 1].score)
-        if best is None or margin > best[0]:
-            best = (margin, probe_index, winner, float(best_score))
-    assert best is not None
-    margin, probe_index, winner, score = best
-    if margin < 0.0:
-        return None
-    view = artifact.views[winner]
-    return GatedAtomicRescueSelection(
-        AtomicRescueSelection(
-            view.chunk_id, view.source, view.parent_ordinal, view.view_ordinal, score
-        ),
-        probe_index,
-        margin,
-    )
-
-
-def insert_gated_atomic_rescue_dense(
-    artifact: AtomicRescueArtifact,
-    probes: Sequence[tuple[Sequence[float], Sequence[ScoredChunk]]],
-    dense: Sequence[ScoredChunk],
-    hit_loader: Callable[[str, float], ScoredChunk | None],
-    *,
-    gate_rank: int = 5,
-) -> tuple[list[ScoredChunk], GatedAtomicRescueSelection | None]:
-    """Insert an admitted rescue at dense rank six; return the ranking unchanged otherwise."""
-
-    gated = select_gated_atomic_rescue(artifact, probes, dense, gate_rank=gate_rank)
-    if gated is None:
-        return list(dense), None
-    return place_atomic_selection_dense(gated.selection, dense, hit_loader), gated
-
-
-def select_view_gated_atomic_rescue(
-    artifact: AtomicRescueArtifact,
-    query_vector: Sequence[float],
-    dense: Sequence[ScoredChunk],
-) -> GatedAtomicRescueSelection | None:
-    """Admit the best outside view only if it matches like the protected parents' own views.
-
-    The window-rank gate compares a short view with a 160-word window, and short texts score
-    systematically higher under the same query, so it admitted about 99% of probes (measured
-    2026-09-22). This gate compares views with views: the reference is the weakest of the
-    protected parents' best view scores, so a rescue is admitted only when its best fact matches
-    the query at least as well as the facts already in the protected top five do. Protected
-    parents without views do not contribute; if none has a view there is no like-for-like
-    reference and the rescue is refused. None means leave the dense ranking unchanged.
-    """
-
-    with _SELECTION_LOCK:
-        try:
-            import numpy as np
-        except ImportError as exc:  # pragma: no cover
-            raise AtomicRescueArtifactError(
-                "atomic rescue requires the recall-rag[atomic] optional dependency"
-            ) from exc
-        protected_ids = _protected_parent_ids(dense)
-        scores = _query_view_scores(np, artifact, query_vector)
-        excluded: Any = np.zeros(artifact.view_count, dtype=np.bool_)
-        protected_best: list[float] = []
-        for chunk_id in protected_ids:
-            code = artifact.code_by_chunk_id.get(chunk_id)
-            if code is None:
-                continue
-            mask = artifact.parent_codes == code
-            excluded |= mask
-            protected_best.append(float(np.max(scores[mask])))
-        valid = ~excluded
-        if not protected_best or not np.any(valid):
-            return None
-        reference = min(protected_best)
-        best_score = np.max(scores[valid])
-        tied = np.flatnonzero(valid & (scores == best_score))
-        winner = min(
-            (int(index) for index in tied),
-            key=lambda index: (
-                artifact.views[index].source,
-                artifact.views[index].parent_ordinal,
-                artifact.views[index].view_ordinal,
-            ),
-        )
-        margin = float(best_score) - reference
-        if margin < 0.0:
-            return None
-        view = artifact.views[winner]
-        return GatedAtomicRescueSelection(
-            AtomicRescueSelection(
-                view.chunk_id, view.source, view.parent_ordinal, view.view_ordinal, float(best_score)
-            ),
-            0,
-            margin,
-        )
-
-
-def insert_view_gated_atomic_rescue_dense(
-    artifact: AtomicRescueArtifact,
-    query_vector: Sequence[float],
-    dense: Sequence[ScoredChunk],
-    hit_loader: Callable[[str, float], ScoredChunk | None],
-) -> tuple[list[ScoredChunk], GatedAtomicRescueSelection | None]:
-    """Insert a view-gated rescue at dense rank six; return the ranking unchanged otherwise."""
-
-    gated = select_view_gated_atomic_rescue(artifact, query_vector, dense)
-    if gated is None:
-        return list(dense), None
-    return place_atomic_selection_dense(gated.selection, dense, hit_loader), gated
-
-
 def atomic_rescue_expectation_parity(
     path: str | Path,
     *,
