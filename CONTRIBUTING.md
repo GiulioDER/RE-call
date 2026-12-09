@@ -132,7 +132,7 @@ uv lock
 Commit the updated `uv.lock` alongside the `pyproject.toml` change.
 
 The required branch protection check is `Merge gate (complete suite, coverage, audit)`. It depends
-on the complete test suite, the 70 percent coverage floor, the minimum dependency matrix, type
+on the complete test suite, the 85 percent coverage floor, the minimum dependency matrix, type
 checking, the database and infrastructure contracts, and the dependency audit. Do not replace it
 with the targeted `audit` job or the targeted audit subset. A pull request is mergeable only when
 the complete gate succeeds.
