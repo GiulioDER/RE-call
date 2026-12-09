@@ -2096,8 +2096,8 @@ id = "erasure-trace-patch-undone"
 label = "the definition site is patched before the CLI copy is first imported"
 target = "tests/test_erasure_leaves_no_trace.py"
 symbol = "_derive_everything"
-find = "for module in (\"recall.cli_commands.index_search\", \"recall.cli_commands._shared\"):"
-replace = "for module in (\"recall.cli_commands._shared\", \"recall.cli_commands.index_search\"):"
+find = "for module in (\"recall.cli_commands.index_search\", \"recall.cli_commands.erasure\", \"recall.cli_commands._shared\"):"
+replace = "for module in (\"recall.cli_commands._shared\", \"recall.cli_commands.index_search\", \"recall.cli_commands.erasure\"):"
 tests = ["tests/test_erasure_leaves_no_trace.py::test_the_cli_embedder_patch_does_not_outlive_the_test"]
 recorded = "2026-11-30"
 
