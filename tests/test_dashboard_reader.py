@@ -16,7 +16,7 @@ restored and green:
 - K1 (R1) `recall/dashboard/markdown.py` `_anchor_for` linking any target, not only http(s):
   a `javascript:` href reached the page.
 - K2 (R2) an unresolved wiki link rendered as an anchor: no broken-link span.
-- K3 (R3) `recall/dashboard/server.py` `_read_page` without the replaced banner: the notice was
+- K3 (R3) `recall/dashboard/memo_pages.py` `_read_page` without the replaced banner: the notice was
   missing.
 - K4 (R4) `_read_page` rendering the raw file instead of `human_body`: the frontmatter showed.
 - K5 (R5) a code span passed through `inline` instead of being escaped as is: `<strong>` inside
