@@ -329,13 +329,13 @@ recorded = "2026-12-05"
 id = "authorised-tenant-is-replaced-by-the-process-default"
 label = "authorised tenant is replaced by the process default"
 target = "recall_mcp/server.py"
-symbol = "build_server"
+symbol = "_require"
 find = '''
-        store = await _to_thread(lambda: registry.get(tenant))
-        if scope != SCOPE_READ and idempotency_key:'''
+    store = await _to_thread(lambda: registry.get(tenant))
+    if scope != SCOPE_READ and idempotency_key:'''
 replace = '''
-        store = state["store"]
-        if scope != SCOPE_READ and idempotency_key:'''
+    store = state["store"]
+    if scope != SCOPE_READ and idempotency_key:'''
 tests = [
     "tests/test_mcp_tool_authorization.py::test_a_tool_resolves_every_store_it_touches_for_the_callers_own_tenant[recall_current_facts]",
     "tests/test_mcp_tool_authorization.py::test_a_tool_uses_the_store_require_handed_back[recall_index]",
@@ -3912,8 +3912,8 @@ tests = [
 id = "image-tenant-primary-readiness-probe"
 label = "readiness compares the first image tenant against the text embedder"
 target = "recall_mcp/server_lifespan.py"
-symbol = "_make_lifespan"
-find = "                if (\n                    config.enterprise and multimodal.enabled and probe_tenants[0] == multimodal.tenant_id\n                    and embedding_profile_id(backend.embedder) != multimodal.embedding_profile\n                ):\n                    primary = min(registry.allowed_tenants - {multimodal.tenant_id}, default=probe_tenants[0])\n                    probe_tenants = (primary, *(tenant for tenant in probe_tenants if tenant != primary))[\n                        :readiness_tenant_probes\n                    ]\n"
+symbol = "_check_schema_and_probes"
+find = "            if (\n                config.enterprise and multimodal.enabled and probe_tenants[0] == multimodal.tenant_id\n                and embedding_profile_id(backend.embedder) != multimodal.embedding_profile\n            ):\n                primary = min(registry.allowed_tenants - {multimodal.tenant_id}, default=probe_tenants[0])\n                probe_tenants = (primary, *(tenant for tenant in probe_tenants if tenant != primary))[\n                    :readiness_tenant_probes\n                ]\n"
 replace = ""
 recorded = "2026-12-04"
 tests = [
@@ -4131,6 +4131,119 @@ find = "UPDATE recall_generations SET state = 'retired', "
 replace = "UPDATE recall_generations SET state = 'ready', "
 tests = ["tests/test_generation_lifecycle.py::test_lifecycle_destinations_match_generation_sql"]
 recorded = "2026-12-02"
+
+[[proof]]
+id = "lifespan-migration-gap-is-not-refused"
+label = "a database with pending migrations is served instead of refused at startup"
+target = "recall_mcp/server_lifespan.py"
+symbol = "_require_migrated_schema"
+find = '    if schema is not None and not schema.compatible:'
+replace = '    if False:'
+tests = [
+    "tests/test_mcp_lifespan_order.py::test_a_migration_gap_refuses_before_any_store_opens",
+]
+timeout_seconds = 60
+recorded = "2026-12-09"
+
+[[proof]]
+id = "lifespan-open-failure-is-not-reported"
+label = "a backend that cannot open is not reported to the health controller"
+target = "recall_mcp/server_lifespan.py"
+symbol = "_open_serving_backend"
+find = '''
+    except Exception as exc:  # BROAD-CATCH: fail-closed
+        if health is not None:
+            health.mark_failed(exc)
+'''
+replace = '''
+    except Exception as exc:  # BROAD-CATCH: fail-closed
+        if health is not None:
+            pass
+'''
+tests = [
+    "tests/test_mcp_lifespan_order.py::test_a_store_that_cannot_open_leaves_the_clock_installed",
+]
+timeout_seconds = 60
+recorded = "2026-12-09"
+
+[[proof]]
+id = "lifespan-readiness-failure-keeps-the-clock"
+label = "a readiness refusal leaves the evaluation clock installed"
+target = "recall_mcp/server_lifespan.py"
+symbol = "_gate_readiness"
+find = '''
+        if clock_installed:
+            eval_clock.uninstall()
+        raise
+'''
+replace = '''
+        if clock_installed:
+            pass
+        raise
+'''
+tests = [
+    "tests/test_mcp_lifespan_order.py::test_a_readiness_failure_closes_the_store_and_then_the_clock",
+    "tests/test_mcp_lifespan_order.py::test_a_readiness_failure_closes_the_limiter_before_the_registry",
+]
+timeout_seconds = 60
+recorded = "2026-12-09"
+
+[[proof]]
+id = "lifespan-readiness-failure-leaks-the-limiter"
+label = "a readiness refusal after the limiter is built leaves the limiter open"
+target = "recall_mcp/server_lifespan.py"
+symbol = "_gate_readiness"
+find = '''
+        if limiter is not None:
+            await limiter.close()
+        if store is not None:
+'''
+replace = '''
+        if limiter is not None:
+            pass
+        if store is not None:
+'''
+tests = [
+    "tests/test_mcp_lifespan_order.py::test_a_readiness_failure_closes_the_limiter_before_the_registry",
+]
+timeout_seconds = 60
+recorded = "2026-12-09"
+
+[[proof]]
+id = "lifespan-schema-failure-leaks-the-store"
+label = "a store whose schema check fails is left open"
+target = "recall_mcp/server_lifespan.py"
+symbol = "_check_schema_and_probes"
+find = '''
+            store.close()
+        if registry is not None:
+            registry.close()
+        _log.error("schema check failed", exc_info=True)
+'''
+replace = '''
+            pass
+        if registry is not None:
+            registry.close()
+        _log.error("schema check failed", exc_info=True)
+'''
+tests = [
+    "tests/test_mcp_lifespan_order.py::test_a_schema_check_failure_closes_the_store_only",
+]
+timeout_seconds = 60
+recorded = "2026-12-09"
+
+[[proof]]
+id = "lifespan-teardown-stops-the-refresher"
+label = "the lite refresher is not stopped when the lifespan exits"
+target = "recall_mcp/server_lifespan.py"
+symbol = "_make_lifespan"
+find = '                await _to_thread(lite_refresher.stop)'
+replace = '                pass'
+tests = [
+    "tests/test_mcp_lifespan_order.py::test_a_served_lifespan_tears_down_in_its_fixed_order",
+]
+timeout_seconds = 60
+recorded = "2026-12-09"
 
 [[proof]]
 id = "lite-background-refit-rebuild-uses-overtaken-binding"
@@ -4597,12 +4710,12 @@ recorded = "2026-12-06"
 id = "per-tenant-rate-limit-check-is-removed-assertion"
 label = "per tenant rate limit check is removed"
 target = "recall_mcp/server.py"
-symbol = "build_server"
+symbol = "_charge_tenant_budget"
 find = '''
-                await _check_limiter_async(limiter, tenant, _SCOPE_BUDGETS[scope], 1.0)
+        await _check_limiter_async(limiter, tenant, _SCOPE_BUDGETS[scope], 1.0)
 '''
 replace = '''
-                pass
+        pass
 '''
 tests = [
     "tests/test_mcp_tool_authorization.py::test_a_tool_debits_its_own_budget_for_the_callers_own_tenant[recall_records]",
@@ -4621,12 +4734,12 @@ recorded = "2026-11-29"
 id = "per-tenant-rate-limit-check-is-removed-did-not-raise"
 label = "per tenant rate limit check is removed"
 target = "recall_mcp/server.py"
-symbol = "build_server"
+symbol = "_charge_tenant_budget"
 find = '''
-                await _check_limiter_async(limiter, tenant, _SCOPE_BUDGETS[scope], 1.0)
+        await _check_limiter_async(limiter, tenant, _SCOPE_BUDGETS[scope], 1.0)
 '''
 replace = '''
-                pass
+        pass
 '''
 tests = [
     "tests/test_mcp_tool_authorization.py::test_a_tool_propagates_the_rate_limit_refusal[recall_reasoning_query]",
@@ -5374,9 +5487,9 @@ recorded = "2026-12-02"
 id = "requested-tenant-binding-is-removed"
 label = "requested tenant binding is removed"
 target = "recall_mcp/server.py"
-symbol = "build_server"
-find = '        if requested_tenant is not None and requested_tenant != tenant:'
-replace = '        if False:'
+symbol = "_require"
+find = '    if requested_tenant is not None and requested_tenant != tenant:'
+replace = '    if False:'
 tests = [
     "tests/test_mcp_tool_authorization.py::test_a_read_tool_refuses_an_explicit_foreign_tenant",
 ]
@@ -6006,9 +6119,9 @@ recorded = "2026-11-29"
 id = "scope-argument-is-replaced-with-read-scope"
 label = "scope argument is replaced with read scope"
 target = "recall_mcp/server.py"
-symbol = "build_server"
-find = '            tenant = authorize(token.scopes, token.claims, scope)'
-replace = '            tenant = authorize(token.scopes, token.claims, SCOPE_READ)'
+symbol = "_require"
+find = '        tenant = authorize(token.scopes, token.claims, scope)'
+replace = '        tenant = authorize(token.scopes, token.claims, SCOPE_READ)'
 tests = [
     "tests/test_mcp_tool_authorization.py::test_a_tool_refuses_a_token_carrying_no_tenant[recall_index]",
     "tests/test_mcp_tool_authorization.py::test_a_tool_refuses_a_token_carrying_no_tenant[recall_calibration_run]",
@@ -6626,7 +6739,7 @@ recorded = "2026-12-03"
 id = "supersession-decide-tool-offered-on-postgres"
 label = "a PostgreSQL server offers the lite-only decide tool"
 target = "recall_mcp/server.py"
-symbol = "build_server"
+symbol = "_served_tool_surface"
 find = "surface = surface - LITE_ONLY_TOOLS"
 replace = "surface = surface"
 tests = ["tests/test_supersession_proposals.py::test_a_postgres_server_does_not_offer_the_decide_tool"]
