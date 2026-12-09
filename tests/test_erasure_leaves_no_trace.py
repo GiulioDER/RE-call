@@ -113,11 +113,11 @@ def _derive_everything(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple
     inputs.mkdir()
     (inputs / "cards.json").write_text(json.dumps([c.to_payload() for c in cards]), encoding="utf-8")
     (inputs / "claim.json").write_text(json.dumps(CLAIM), encoding="utf-8")
-    # `forget` imports `_make_embedder` by name, so the CLI's own copy is patched as well; without
-    # it forget builds the default embedder, which needs an extra CI does not install. The copy is
+    # `forget` imports `_make_embedder` by name, so the CLI's own copies are patched as well; without
+    # it forget builds the default embedder, which needs an extra CI does not install. The copies are
     # patched first: resolving it may be its first import, which must bind the real factory, not
     # this patch (`test_the_cli_embedder_patch_does_not_outlive_the_test`).
-    for module in ("recall.cli_commands.index_search", "recall.cli_commands._shared"):
+    for module in ("recall.cli_commands.index_search", "recall.cli_commands.erasure", "recall.cli_commands._shared"):
         monkeypatch.setattr(f"{module}._make_embedder", lambda *_a, **_k: ContentWordEmbedder())
     dsn = "sqlite:///" + store_path.as_posix()
     applied = _run(["--dsn", dsn, "provenance", "apply", "--claim", str(inputs / "claim.json"),

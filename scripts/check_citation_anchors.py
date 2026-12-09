@@ -594,6 +594,22 @@ def exempt_documents(root: Path) -> list[str]:
     return [rule["path"] for rule in data.get("exempt", [])]
 
 
+def frozen_citations(root: Path) -> dict[str, frozenset[str]]:
+    """Individual citations the shared policy pins to a moment, keyed by document path.
+
+    The `[[frozen_citations]]` entries `scripts/check_doc_citations.py` already honours. Without
+    them here the two gates disagreed on one citation: this one called it STALE and demanded the
+    edit, and that one refused the edited record because the policy entry no longer matched.
+    """
+    path = root / POLICY_PATH
+    if not path.is_file():
+        return {}
+    pinned: dict[str, set[str]] = {}
+    for rule in tomllib.loads(path.read_text(encoding="utf-8")).get("frozen_citations", []):
+        pinned.setdefault(rule["path"], set()).update(rule.get("citations", []))
+    return {doc: frozenset(citations) for doc, citations in pinned.items()}
+
+
 def is_external(lines: list[str]) -> bool:
     """Whether a document has opted its citations out, given its FENCE-STRIPPED lines.
 
@@ -611,6 +627,7 @@ def collect(root: Path) -> list[Result]:
     """Verify every citation in every scanned document."""
     results: list[Result] = []
     exempt = exempt_documents(root)
+    pinned = frozen_citations(root)
     for path in sorted(root.glob(DOC_GLOB)):
         doc = path.relative_to(root).as_posix()
         # A policy exemption makes a document FROZEN here, not invisible.
@@ -632,6 +649,7 @@ def collect(root: Path) -> list[Result]:
         lines = strip_fenced_blocks(text.splitlines())
         external = is_external(lines)
         frozen = doc.startswith(FROZEN_PREFIXES) or policy_frozen
+        pinned_here = pinned.get(doc, frozenset())
         for citation in extract_citations(doc, lines):
             if external:
                 # Not verified at all, rather than verified and excused. Reading somebody else's
@@ -640,7 +658,7 @@ def collect(root: Path) -> list[Result]:
                 continue
             context = context_lines(lines, citation.doc_line - 1)
             result = verify(citation, context, root)
-            if frozen and result.status != OK:
+            if (frozen or str(citation) in pinned_here) and result.status != OK:
                 # EVERY non-OK verdict in a frozen document, not only the failing ones.
                 # UNVERIFIABLE used to survive freezing and still count against the ratchet, which
                 # is incoherent once the document may not be edited: the ceiling is supposed to be

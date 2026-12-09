@@ -342,7 +342,7 @@ def test_the_forget_preview_warns_of_the_tombstone_on_the_generation_route(
     so a developer on the generation route barred a URI from every later build unwarned.
     Target: `index_search._cmd_remove`."""
     import recall.generation_store as generation_store
-    from recall.cli_commands import index_search
+    from recall.cli_commands import erasure, index_search
 
     _quiet_environment(monkeypatch)
     monkeypatch.setenv("RECALL_INDEX_MODE", "generation")
@@ -370,7 +370,7 @@ def test_the_forget_preview_warns_of_the_tombstone_on_the_generation_route(
             return set()
 
     monkeypatch.setattr(generation_store, "GenerationStore", _GenerationStore)
-    monkeypatch.setattr(index_search, "_make_embedder", lambda name: SimpleNamespace(dim=8))
+    monkeypatch.setattr(erasure, "_make_embedder", lambda name: SimpleNamespace(dim=8))
     index_search._cmd_forget(
         argparse.Namespace(
             dsn="postgresql://u:p@127.0.0.1:1/recall", tenant="t", table="chunks",
