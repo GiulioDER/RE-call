@@ -272,6 +272,28 @@ def test_mcp_opt_in_never_uses_a_neighbour_from_a_different_generation(monkeypat
     assert response.items[1].cosine is None and response.items[1].confidence is None
 
 
+def test_a_refused_neighbour_read_is_named_and_packs_the_ranked_hits(monkeypatch) -> None:
+    """red_proofs.toml#query-aware-neighbour-refusal-unnamed"""
+    anchor = _hit("anchor", "guitar recommendations")
+    profile = SimpleNamespace(enforced_budget_ms=None)
+    monkeypatch.setattr(retrieval, "_query_aware_tokenizer", _Characters)
+
+    def refuse(_store, seed, *, relation, **_kwargs):
+        raise PermissionError(seed)
+
+    _patch_evidence_calls(monkeypatch, refuse)
+    response = retrieval.evidence_memory(
+        object(), object(), "guitar", env={"RECALL_QUERY_AWARE_EVIDENCE": "on"}, explain=True,
+        retrieve=lambda *_args, **_kwargs: SimpleNamespace(
+            result=_result([anchor]), profile=profile, effective_k=5,
+            related_seed_in_store=True, native_jira_items=(), paged_depth=None,
+        ),
+    )
+    assert [item.chunk_id for item in response.items] == ["anchor"]
+    assert response.related_diagnostics == ["related_refused:PermissionError"]
+    assert response.explanation["selection_reason"] == "query_aware_evidence"
+
+
 def test_a_candidate_that_cannot_fit_is_refused_without_pricing_the_whole_packet() -> None:
     """PERF-001: a candidate over the remaining budget never re-tokenizes the joined packet.
 

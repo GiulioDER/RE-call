@@ -622,6 +622,16 @@ timeout_seconds = 60
 recorded = "2026-11-29"
 
 [[proof]]
+id = "candidate-trace-count-unchecked"
+label = "a sampled shadow that kept no candidate trace returns without one"
+target = "recall_mcp/trusted_retrieval.py"
+symbol = "_retrieve_trusted"
+find = "if capture_candidate_trace and len(candidate_traces) != 1:"
+replace = "if False:"
+tests = ["tests/test_search_evidence.py::test_a_sampled_shadow_that_kept_no_candidate_trace_refuses"]
+recorded = "2026-12-09"
+
+[[proof]]
 id = "carry-provenance-drops-parent-separability"
 label = "a carried artifact stops recording the parent's separability on either store"
 target = "recall/calibration_v2_bounds.py"
@@ -2298,6 +2308,16 @@ tests = [
 recorded = "2026-12-01"
 
 [[proof]]
+id = "evidence-explanation-related-seed-dropped"
+label = "the evidence explanation drops the related expansion's seed"
+target = "recall_mcp/retrieval.py"
+symbol = "evidence_memory"
+find = "related_seed_chunk_id=(related_result.seed_chunk_id if related_result else None),"
+replace = "related_seed_chunk_id=None,"
+tests = ["tests/test_search_evidence.py::test_each_tool_explains_its_selection_trust_and_related_expansion"]
+recorded = "2026-12-09"
+
+[[proof]]
 id = "explicit-falsey-retriever"
 label = "an explicitly supplied falsey callable is replaced by the built-in retriever"
 target = "recall_mcp/retrieval.py"
@@ -2985,6 +3005,36 @@ tests = [
     "tests/test_graph_expansion_steps.py::test_no_trusted_seed_refuses_with_the_retrieval_unchanged",
 ]
 recorded = "2026-12-08"
+
+[[proof]]
+id = "graph-first-argument-check-skipped"
+label = "a blank graph-first query is not refused"
+target = "recall_mcp/graph_first_api.py"
+symbol = "graph_first_retrieval"
+find = "if not query.strip():"
+replace = "if False:"
+tests = ["tests/test_graph_first_service.py::test_graph_first_refuses_each_invalid_argument_before_reading_the_store"]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "graph-first-candidate-failure-dropped"
+label = "a failed candidate retrieval is not counted"
+target = "recall_mcp/graph_first_api.py"
+symbol = "graph_first_retrieval"
+find = "failures.append(type(exc).__name__)"
+replace = "pass"
+tests = ["tests/test_graph_first_service.py::test_graph_first_payload_counts_failed_candidates_and_fills_the_store_identity"]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "graph-first-graph-checks-skipped"
+label = "a semantic graph of another tenant seeds graph-first candidates"
+target = "recall_mcp/graph_first_api.py"
+symbol = "graph_first_retrieval"
+find = "elif semantic.tenant_id != store.tenant:"
+replace = "elif False:"
+tests = ["tests/test_graph_first_service.py::test_graph_first_names_why_the_semantic_graph_was_not_used"]
+recorded = "2026-12-09"
 
 [[proof]]
 id = "graph-old-validity-parser-still-current"
@@ -4939,6 +4989,21 @@ tests = ["tests/test_query_aware_evidence.py::test_neighbour_reads_ask_for_exact
 recorded = "2026-12-01"
 
 [[proof]]
+id = "query-aware-neighbour-refusal-unnamed"
+label = "a refused neighbour read leaves no diagnostic"
+target = "recall_mcp/retrieval.py"
+symbol = "evidence_memory"
+find = """
+                related_diagnostics.append(f"related_refused:{type(exc).__name__}")
+                return ()
+"""
+replace = """
+                return ()
+"""
+tests = ["tests/test_query_aware_evidence.py::test_a_refused_neighbour_read_is_named_and_packs_the_ranked_hits"]
+recorded = "2026-12-09"
+
+[[proof]]
 id = "query-aware-precheck-counts-array-overhead-twice"
 label = "the packet precheck rejects a candidate that fits when array overhead is counted once"
 target = "recall/evidence.py"
@@ -6021,6 +6086,16 @@ tests = [
 ]
 timeout_seconds = 60
 recorded = "2026-11-29"
+
+[[proof]]
+id = "search-explanation-reasons-swapped"
+label = "an abstaining search explains no trust reason"
+target = "recall_mcp/retrieval.py"
+symbol = "search_memory"
+find = "trust_reason=None if not result.abstained else result.reason,"
+replace = "trust_reason=None,"
+tests = ["tests/test_search_evidence.py::test_each_tool_explains_its_selection_trust_and_related_expansion"]
+recorded = "2026-12-09"
 
 [[proof]]
 id = "select-any-edit-to-the-target"

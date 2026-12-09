@@ -464,3 +464,83 @@ def test_both_tools_take_the_same_related_expansion_decision(
         assert [item.chunk_id for item in response.related_items] == (["c5"] if expands else [])
         packed = "textual_packing" in response.explanation["details"]
         assert packed is not expands, f"{tool.__name__} packed while expanding, or neither"
+
+
+def test_a_sampled_shadow_that_kept_no_candidate_trace_refuses() -> None:
+    """red_proofs.toml#candidate-trace-count-unchecked"""
+    caught: str | None = None
+    try:
+        retrieval._retrieve_trusted(
+            _Store(), _Embedder(), "q", None, 5, None, None, env={},  # type: ignore[arg-type]  # stand-ins: the fake search never reads them
+            capture_candidate_trace=True,
+            reranker_builder=lambda *_a, **_k: None,
+            admission_factory=lambda _profile: contextlib.nullcontext(),
+            trusted_search_fn=_FakeSearch(["ok"]),
+        )
+    except RuntimeError as exc:
+        caught = str(exc)
+    assert caught == "sampled shadow did not retain exactly one candidate trace"
+
+
+def _explained(monkeypatch: pytest.MonkeyPatch, abstained: bool) -> list[tuple[object, ...]]:
+    """Each tool's explanation and related fields for one expanded, explained request."""
+    from time import perf_counter
+    from types import SimpleNamespace
+
+    from recall.profiles import resolve_retrieval_profile
+    from recall.related import RelatedEvidenceResult
+    from recall.timing import TimedEmbedder
+
+    trusted = TrustedResult(
+        "q", [_hit(0, "ok"), _hit(1, "superseded")], False, "", False, _STALE, diagnostics=_DIAG,
+        calibration_id="cal", calibration_status="certified", tenant_id="t1", generation_id=None,
+    )
+    if abstained:
+        trusted = replace(trusted, hits=[_hit(1, "superseded")], abstained=True, reason="gap")
+
+    def related(_store: object, seed: str, *, relation: str, **_kwargs: object) -> RelatedEvidenceResult:
+        return RelatedEvidenceResult(seed, relation, (_hit(5, "ok"),), 2, "g1")
+
+    def retrieve(*_args: object, **_kwargs: object) -> retrieval._Retrieval:
+        return retrieval._Retrieval(
+            trusted, TimedEmbedder(object()), resolve_retrieval_profile({}), perf_counter(), 0, 5
+        )
+
+    monkeypatch.setattr(retrieval, "trusted_related", related)
+    monkeypatch.setattr(retrieval, "register_evidence_cards", lambda *_a, **_k: None)
+    observed: list[tuple[object, ...]] = []
+    for tool in (retrieval.search_memory, retrieval.evidence_memory):
+        response: Any = tool(
+            SimpleNamespace(tenant="t1"), _Embedder(), "q", k=5, env={}, explain=True,
+            include_related=True, retrieve=retrieve,
+        )
+        explanation = response.explanation
+        audit = explanation["details"]["memory_audit"]
+        observed.append((
+            explanation["selection_reason"], explanation["trust_reason"],
+            explanation["abstention_reason"], explanation["generation_id"],
+            explanation["related_seed_chunk_id"], explanation["related_relation"],
+            audit["retrieved_count"], audit["context"]["selected_count"],
+            response.related_diagnostics, [item.chunk_id for item in response.related_items],
+        ))
+    return observed
+
+
+def test_each_tool_explains_its_selection_trust_and_related_expansion(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """red_proofs.toml#search-explanation-reasons-swapped
+    red_proofs.toml#evidence-explanation-related-seed-dropped
+    """
+    assert _explained(monkeypatch, abstained=False) == [
+        ("retrieval_order_preserved", None, None, "legacy", None, None, 2, None,
+         ["rejected_related:2"], ["c5"]),
+        ("evidence_bundle_prefix", "trusted", None, "gen-7", "c0", "source", 3, 2,
+         ["rejected_related:2"], ["c5"]),
+    ]
+    assert _explained(monkeypatch, abstained=True) == [
+        ("retrieval_order_preserved", "gap", "gap", "legacy", None, None, 1, None,
+         ["rejected_related:2"], ["c5"]),
+        ("evidence_bundle_prefix", "trusted", None, "gen-7", "c1", "source", 2, 0,
+         ["rejected_related:2"], ["c5"]),
+    ]
