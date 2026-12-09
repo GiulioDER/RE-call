@@ -341,7 +341,6 @@ class CandidateMaterialization:
     candidates_by_chunk: Mapping[str, GraphCandidate]
     chunks_by_id: Mapping[str, Chunk]
     candidate_count: int
-    scorable_ids: tuple[str, ...]
     metadata_only: bool = False
 
 
@@ -586,12 +585,10 @@ def _retain_loaded_candidates(
                 len(indexes.chunks_by_entity.get(neighbor, ())),
             )
         admitted_candidates[chunk_id] = candidate
-    scorable_ids = tuple(chunk_id for chunk_id in admitted_candidates if chunk_id in retained_chunks)
     return CandidateMaterialization(
         admitted_candidates,
         retained_chunks,
         len(admitted_candidates),
-        scorable_ids,
     )
 
 
@@ -689,7 +686,7 @@ def _materialize_candidates(
         stats.reject("budget", len(candidate_ids) - fetch_budget)
         candidate_ids = candidate_ids[:fetch_budget]
     if not candidate_ids:
-        return CandidateMaterialization({}, {}, 0, ())
+        return CandidateMaterialization({}, {}, 0)
 
     candidates_by_chunk: dict[str, GraphCandidate] = {
         chunk_id: GraphCandidate() for chunk_id in candidate_ids
@@ -1092,7 +1089,7 @@ def _score_materialized(
         store=store,
         request=request,
         embedder=embedder,
-        scorable_ids=materialized.scorable_ids,
+        scorable_ids=tuple(materialized.candidates_by_chunk),
         candidates_by_chunk=dict(materialized.candidates_by_chunk),
         chunks_by_id=dict(materialized.chunks_by_id),
         active_calibration=active_calibration,
@@ -1231,11 +1228,6 @@ def expand_semantic_graph(
             candidates=0, gate_reason="graph_gate_not_met",
         )
     candidates = materialized.candidate_count
-    if not materialized.scorable_ids:
-        return run.finish(
-            result=retrieval, readiness="ready", entities=entities, relations=relations,
-            candidates=candidates, gate_reason="missing_chunk",
-        )
 
     active_calibration = dependencies.resolve_graph_calibration(store, request, calibration)
     scored_candidates = _score_materialized(

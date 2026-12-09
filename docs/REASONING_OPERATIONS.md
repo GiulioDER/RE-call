@@ -74,7 +74,7 @@ Those counters are **two fields, and reading them as one gives the wrong answer*
   corpus changed during the read.
   `graph_gate_reason` carries the same name, except that `selective_gate` is reported as
   `graph_gate_not_met`; it is also set without a refusal, to `graph_gate_not_met` when no
-  relation was eligible and to `missing_chunk` when no candidate could be scored. Non-zero here
+  relation was eligible or no eligible candidate's chunk could be loaded. Non-zero here
   means expansion never started, so the admission criteria had nothing to do with the outcome.
 * A source security policy filters the graph before candidate discovery. If a discovered chunk
   becomes unavailable during the request, the response can count it as `missing_chunk`.
