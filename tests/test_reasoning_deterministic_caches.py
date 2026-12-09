@@ -179,14 +179,12 @@ def test_planner_indexes_are_built_once_per_graph_and_policy_scope(monkeypatch) 
     two identical scopes and one changed scope. The production boundary is
     ``recall.reasoning_planner.plan_multi_hop_evidence``.
     """
-    import recall.reasoning_planner as planner
+    import recall.reasoning_planner_cache as planner_cache
 
-    reset = getattr(planner, "_reset_planner_index_cache", None)
-    if reset is not None:
-        reset()
+    planner_cache._reset_planner_index_cache()
     graph = _proposal_graph()
     proposals = deterministic_inference_proposals(graph)
-    original = planner._build_indexes
+    original = planner_cache._build_indexes
     calls = 0
 
     def counted(graph_arg, proposals_arg):
@@ -194,7 +192,7 @@ def test_planner_indexes_are_built_once_per_graph_and_policy_scope(monkeypatch) 
         calls += 1
         return original(graph_arg, proposals_arg)
 
-    monkeypatch.setattr(planner, "_build_indexes", counted)
+    monkeypatch.setattr(planner_cache, "_build_indexes", counted)
 
     seed = _chunk("old", "policy_v1.md", "decision: policy. Status: active.")
     plan_multi_hop_evidence(

@@ -8,7 +8,7 @@ import time
 from types import SimpleNamespace
 
 from recall.types import Chunk, Provenance, StalenessReport, TrustedHit, TrustedResult, Validity
-from recall_mcp import retrieval
+from recall_mcp import retrieval, trusted_retrieval
 from recall_mcp.repair_rules import repair_rule_shadow_warnings, select_repair_rule
 
 
@@ -117,13 +117,13 @@ def test_search_observes_prepacking_rule_without_changing_client_evidence(monkey
             candidate_trace_callback(None, candidates, None)
         return served
 
-    monkeypatch.setattr(retrieval, "trusted_search", trusted_search)
+    monkeypatch.setattr(trusted_retrieval, "trusted_search", trusted_search)
 
     def record(metric, **labels):
         if metric == "recall_repair_rule_shadow_total":
             events.append(labels)
 
-    monkeypatch.setattr(retrieval.METRICS, "increment", record)
+    monkeypatch.setattr(trusted_retrieval.METRICS, "increment", record)
     store = SimpleNamespace(tenant="test-tenant", generation_id="test-generation")
     embedder = SimpleNamespace(dim=1, name="stub")
     shadow = {"RECALL_REPAIR_RULES": "shadow", "RECALL_REPAIR_RULES_TENANT": "test-tenant"}

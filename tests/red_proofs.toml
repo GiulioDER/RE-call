@@ -67,6 +67,18 @@ tests = [
 recorded = "2026-11-29"
 
 [[proof]]
+id = "anchor-gate-honours-frozen-citations"
+label = "the anchor gate freezes a citation the policy pins, in that document only"
+target = "scripts/check_citation_anchors.py"
+symbol = "collect"
+find = "if (frozen or str(citation) in pinned_here) and result.status != OK:"
+replace = "if frozen and result.status != OK:"
+tests = [
+    "tests/test_citation_anchors.py::test_a_frozen_citation_entry_freezes_that_citation_in_that_document_only",
+]
+recorded = "2026-12-09"
+
+[[proof]]
 id = "answer-check-unconfirmed"
 label = "any measured near-miss report counts as covered, so a provisional calibration confirms an ok hit"
 target = "recall/support.py"
@@ -139,7 +151,7 @@ recorded = "2026-12-01"
 [[proof]]
 id = "answerability-admit-reaches-retrieval"
 label = "the retrieval never applies admit mode"
-target = "recall_mcp/retrieval.py"
+target = "recall_mcp/trusted_retrieval.py"
 symbol = "_retrieve_trusted"
 find = 'if mode != "annotate":'
 replace = "if False:"
@@ -209,7 +221,7 @@ recorded = "2026-12-01"
 [[proof]]
 id = "answerability-gate-reaches-retrieval"
 label = "the retrieval runs gate mode as admit mode"
-target = "recall_mcp/retrieval.py"
+target = "recall_mcp/trusted_retrieval.py"
 symbol = "_retrieve_trusted"
 find = 'veto=mode == "gate")'
 replace = "veto=False)"
@@ -255,6 +267,26 @@ find = 'if support.status != "not_stated" or'
 replace = 'if support.status != "stated" or'
 tests = ["tests/test_answerability.py::test_a34_a_not_stated_verdict_on_passed_evidence_is_logged_without_text"]
 recorded = "2026-12-02"
+
+[[proof]]
+id = "apply-fact-fresh-cards-are-not-marked-retried"
+label = "a pass on the fresh search's cards reports the decision as not retried"
+target = "recall/provenance_controller.py"
+symbol = "ProvenanceController._pass_cards"
+find = "        return tuple(retry), True"
+replace = "        return tuple(retry), False"
+tests = ["tests/test_apply_fact_decision_steps.py::test_fresh_search_runs_between_two_locked_passes"]
+recorded = "2026-12-08"
+
+[[proof]]
+id = "apply-fact-reused-request-id-is-not-refused"
+label = "a request id that already names another fact is not answered REQUEST_ID_REUSED"
+target = "recall/provenance_controller.py"
+symbol = "ProvenanceController._answer_from_prior"
+find = "        if prior.fact_id != fact_identity(request.claim):"
+replace = "        if False:"
+tests = ["tests/test_apply_fact_decision_steps.py::test_reused_request_id_names_the_prior_event"]
+recorded = "2026-12-08"
 
 [[proof]]
 id = "assistant-erasure-refreshes-under-the-receipt-lane"
@@ -870,8 +902,8 @@ id = "citation-scan-freezes-ok-verdicts"
 label = "the citation scan freezes OK verdicts in frozen documents too"
 target = "scripts/check_citation_anchors.py"
 symbol = "collect"
-find = "if frozen and result.status != OK:"
-replace = "if frozen:"
+find = "if (frozen or str(citation) in pinned_here) and result.status != OK:"
+replace = "if frozen or str(citation) in pinned_here:"
 tests = [
     "tests/test_citation_anchors.py::test_planting_a_stale_citation_in_a_real_document_is_detected",
 ]
@@ -1094,7 +1126,7 @@ recorded = "2026-11-29"
 [[proof]]
 id = "cli-forget-passes-no-embedder"
 label = "recall forget hands no embedder to the erasure, so a lite store is not refitted"
-target = "recall/cli_commands/index_search.py"
+target = "recall/cli_commands/erasure.py"
 symbol = "_cmd_remove"
 find = """                    embedder=embedder,
 """
@@ -1179,7 +1211,7 @@ recorded = "2026-12-04"
 [[proof]]
 id = "cli-preview-skips-erasure-authorization"
 label = "preview offers a source whose identity has not been verified"
-target = "recall/cli_commands/index_search.py"
+target = "recall/cli_commands/erasure.py"
 symbol = "_cmd_remove"
 find = '''authorize_erasure_sources(
                         store, None, erasable, security_policy, security_context,
@@ -1529,7 +1561,7 @@ recorded = "2026-12-01"
 id = "contradictions-are-accepted-without-authored-supersession"
 label = "contradictions are accepted without authored supersession"
 target = "recall/provenance_controller.py"
-symbol = "ProvenanceController._apply_fact"
+symbol = "ProvenanceController._superseded_or_refused"
 find = '        if unsettled:'
 replace = '        if False:'
 tests = [
@@ -1588,8 +1620,8 @@ recorded = "2026-11-29"
 [[proof]]
 id = "dashboard-accept-omits-older-version"
 label = "dashboard approval omits the older reviewed version"
-target = "recall/dashboard/server.py"
-symbol = "DashboardApp._decide"
+target = "recall/dashboard/review_pages.py"
+symbol = "ReviewPagesMixin._decide"
 find = "                plan = review.accept(\n                    self.root, item, reviewer=reviewer, note=note, now=now,\n                    shown_digest=digest, shown_stale_digest=stale_digest,\n                )"
 replace = "                plan = review.accept(\n                    self.root, item, reviewer=reviewer, note=note, now=now,\n                    shown_digest=digest, shown_stale_digest=None,\n                )"
 tests = ["tests/test_dashboard_server.py::test_dashboard_refuses_a_decision_after_either_memo_changes[old.md-accept]"]
@@ -1598,8 +1630,8 @@ recorded = "2026-12-04"
 [[proof]]
 id = "dashboard-allows-an-incomplete-review-form"
 label = "dashboard processes forms missing either reviewed version"
-target = "recall/dashboard/server.py"
-symbol = "DashboardApp._decide"
+target = "recall/dashboard/review_pages.py"
+symbol = "ReviewPagesMixin._decide"
 find = "        if not digest or not stale_digest:\n            return self._error(HTTPStatus.CONFLICT, \"Reload the review page to review both current memos.\")\n"
 replace = ""
 tests = ["tests/test_dashboard_server.py::test_dashboard_requires_both_review_digests[digest-accept]", "tests/test_dashboard_server.py::test_dashboard_requires_both_review_digests[digest-reject]", "tests/test_dashboard_server.py::test_dashboard_requires_both_review_digests[stale_digest-accept]", "tests/test_dashboard_server.py::test_dashboard_requires_both_review_digests[stale_digest-reject]"]
@@ -1618,8 +1650,8 @@ recorded = "2026-12-05"
 [[proof]]
 id = "dashboard-reject-omits-reviewed-versions"
 label = "dashboard rejection omits both reviewed versions"
-target = "recall/dashboard/server.py"
-symbol = "DashboardApp._decide"
+target = "recall/dashboard/review_pages.py"
+symbol = "ReviewPagesMixin._decide"
 find = "                review.reject(\n                    self.root, item, reviewer=reviewer, note=note, now=now,\n                    shown_digest=digest, shown_stale_digest=stale_digest,\n                )"
 replace = "                review.reject(\n                    self.root, item, reviewer=reviewer, note=note, now=now,\n                    shown_digest=None, shown_stale_digest=None,\n                )"
 tests = ["tests/test_dashboard_server.py::test_dashboard_refuses_a_decision_after_either_memo_changes[old.md-reject]", "tests/test_dashboard_server.py::test_dashboard_refuses_a_decision_after_either_memo_changes[new.md-reject]"]
@@ -1638,8 +1670,8 @@ recorded = "2026-12-04"
 [[proof]]
 id = "dashboard-renders-a-reread-memo"
 label = "dashboard renders newer bytes than it used for the digest"
-target = "recall/dashboard/server.py"
-symbol = "DashboardApp._review_page"
+target = "recall/dashboard/review_pages.py"
+symbol = "ReviewPagesMixin._review_page"
 find = "            + self._memo_card(\"newer\", item.replacing, item.current_quote, newer)"
 replace = "            + self._memo_card(\"newer\", item.replacing, item.current_quote, review.memo_bytes(self.root, item.replacing))"
 tests = ["tests/test_dashboard_server.py::test_dashboard_renders_the_snapshot_it_hashes"]
@@ -2076,8 +2108,8 @@ id = "erasure-trace-patch-undone"
 label = "the definition site is patched before the CLI copy is first imported"
 target = "tests/test_erasure_leaves_no_trace.py"
 symbol = "_derive_everything"
-find = "for module in (\"recall.cli_commands.index_search\", \"recall.cli_commands._shared\"):"
-replace = "for module in (\"recall.cli_commands._shared\", \"recall.cli_commands.index_search\"):"
+find = "for module in (\"recall.cli_commands.index_search\", \"recall.cli_commands.erasure\", \"recall.cli_commands._shared\"):"
+replace = "for module in (\"recall.cli_commands._shared\", \"recall.cli_commands.index_search\", \"recall.cli_commands.erasure\"):"
 tests = ["tests/test_erasure_leaves_no_trace.py::test_the_cli_embedder_patch_does_not_outlive_the_test"]
 recorded = "2026-11-30"
 
@@ -2430,7 +2462,7 @@ recorded = "2026-12-02"
 [[proof]]
 id = "forget-preview-counts-aliases"
 label = "preview counts both spellings of one source"
-target = "recall/cli_commands/index_search.py"
+target = "recall/cli_commands/erasure.py"
 symbol = "_cmd_remove"
 find = "preview.setdefault(resolved[name][0], name)"
 replace = "preview.setdefault(name, name)"
@@ -2440,7 +2472,7 @@ recorded = "2026-12-03"
 [[proof]]
 id = "forget-preview-matches-source-only"
 label = "the forget preview matches a name against the absolute source only, so the name a search shows previews as a typo"
-target = "recall/cli_commands/index_search.py"
+target = "recall/cli_commands/erasure.py"
 symbol = "_cmd_remove"
 find = "resolved = resolve_erasure_sources(store, requested, withdraw=withdraw)"
 replace = "resolved = {s: [s] for s in store.sources_present(requested)}"
@@ -2450,7 +2482,7 @@ recorded = "2026-12-03"
 [[proof]]
 id = "forget-preview-skips-ambiguity"
 label = "the forget preview offers a name two memos share, and --yes then fails on it with a traceback"
-target = "recall/cli_commands/index_search.py"
+target = "recall/cli_commands/erasure.py"
 symbol = "_cmd_remove"
 find = "refuse_ambiguous_names(resolved, targets)"
 replace = "pass"
@@ -2553,7 +2585,7 @@ recorded = "2026-12-05"
 id = "graph-point-supersession-dropped"
 label = "a memo-derived supersession loses its inclusive equal bounds"
 target = "recall/semantic_graph/_build.py"
-symbol = "build_semantic_graph"
+symbol = "_project_supersessions"
 find = "_relation_temporal_fields(raw_temporal, inclusive=True)"
 replace = "_relation_temporal_fields(raw_temporal)"
 tests = ["tests/test_validity_instants.py::test_a_memo_supersession_at_one_instant_survives_graph_storage"]
@@ -2562,7 +2594,7 @@ recorded = "2026-12-05"
 [[proof]]
 id = "graph-relation-validity-whitespace-rejected"
 label = "otherwise valid relation timestamps lose outer whitespace compatibility"
-target = "recall/frontmatter.py"
+target = "recall/frontmatter_validity.py"
 symbol = "_parse_bound"
 find = "    text = text.strip()\n"
 replace = ""
@@ -2799,8 +2831,8 @@ recorded = "2026-12-05"
 [[proof]]
 id = "image-generation-build-writes-no-row"
 label = "generation build writes no row for an image object"
-target = "recall/generations.py"
-symbol = "GenerationManager.build"
+target = "recall/generation_build_execution.py"
+symbol = "GenerationBuildExecutionMixin.build"
 find = "                            [image_row],\n                            [image_vector],\n"
 replace = "                            [],\n                            [],\n"
 tests = [
@@ -2811,8 +2843,8 @@ recorded = "2026-12-05"
 [[proof]]
 id = "image-generation-bypasses-source-redaction"
 label = "a generation reads an image requiring source redaction"
-target = "recall/generations.py"
-symbol = "GenerationManager.build"
+target = "recall/generation_build_execution.py"
+symbol = "GenerationBuildExecutionMixin.build"
 find = "                            if decision is not None and decision.redactions:\n                                raise GenerationError(\n                                    f\"image source {relative_source!r} requires redaction\"\n                                )\n"
 replace = ""
 tests = [
@@ -2823,8 +2855,8 @@ recorded = "2026-12-05"
 [[proof]]
 id = "image-generation-calls-disabled-reader-hook"
 label = "generation calls an unset optional reader hook"
-target = "recall/generations.py"
-symbol = "GenerationManager.build"
+target = "recall/generation_build_execution.py"
+symbol = "GenerationBuildExecutionMixin.build"
 find = "                            fetch_image = fetch_original if callable(fetch_original) else reader.fetch\n                            payload = fetch_image(entry).data\n"
 replace = "                            fetch_image = getattr(reader, \"_fetch_original\", reader.fetch)\n                            payload = fetch_image(entry).data\n"
 tests = [
@@ -2835,8 +2867,8 @@ recorded = "2026-12-05"
 [[proof]]
 id = "image-generation-fetches-forgotten-source"
 label = "generation fetches a forgotten image before checking the tombstone"
-target = "recall/generations.py"
-symbol = "GenerationManager.build"
+target = "recall/generation_build_execution.py"
+symbol = "GenerationBuildExecutionMixin.build"
 find = "                if entry.media_type in IMAGE_MEDIA_TYPES:\n                    with self._connect() as conn, ExitStack() as source_transaction:\n                        source_transaction.enter_context(conn.transaction())\n                        self._source_lock(conn, self.tenant_id, entry.uri)\n                        if self._is_tombstoned(conn, entry.uri):\n                            tombstoned += 1\n                            continue\n                        try:\n                            if decision is not None and decision.redactions:\n                                raise GenerationError(\n                                    f\"image source {relative_source!r} requires redaction\"\n                                )\n                            fetch_image = fetch_original if callable(fetch_original) else reader.fetch\n                            payload = fetch_image(entry).data\n"
 replace = "                if entry.media_type in IMAGE_MEDIA_TYPES:\n                    fetch_image = fetch_original if callable(fetch_original) else reader.fetch\n                    payload = fetch_image(entry).data\n                    with self._connect() as conn, ExitStack() as source_transaction:\n                        source_transaction.enter_context(conn.transaction())\n                        self._source_lock(conn, self.tenant_id, entry.uri)\n                        if self._is_tombstoned(conn, entry.uri):\n                            tombstoned += 1\n                            continue\n                        try:\n                            if decision is not None and decision.redactions:\n                                raise GenerationError(\n                                    f\"image source {relative_source!r} requires redaction\"\n                                )\n"
 tests = [
@@ -2872,8 +2904,8 @@ recorded = "2026-12-05"
 [[proof]]
 id = "image-generation-ignores-tombstone"
 label = "a forgotten image object is embedded and kept again"
-target = "recall/generations.py"
-symbol = "GenerationManager.build"
+target = "recall/generation_build_execution.py"
+symbol = "GenerationBuildExecutionMixin.build"
 find = "                        if self._is_tombstoned(conn, entry.uri):\n                            tombstoned += 1\n                            continue\n                        try:\n"
 replace = "                        try:\n"
 tests = [
@@ -2884,8 +2916,8 @@ recorded = "2026-12-05"
 [[proof]]
 id = "image-generation-locks-progress"
 label = "the progress observer runs while holding the image source lock"
-target = "recall/generations.py"
-symbol = "GenerationManager.build"
+target = "recall/generation_build_execution.py"
+symbol = "GenerationBuildExecutionMixin.build"
 find = "                                source_transaction.close()\n                                progress.update(_counters(done), stage=\"embedding\", current=entry.uri)\n"
 replace = "                                progress.update(_counters(done), stage=\"embedding\", current=entry.uri)\n                                source_transaction.close()\n"
 tests = [
@@ -2896,8 +2928,8 @@ recorded = "2026-12-05"
 [[proof]]
 id = "image-generation-omits-source-identity"
 label = "generated image rows lack the identity needed for scoped retrieval"
-target = "recall/generations.py"
-symbol = "GenerationManager.build"
+target = "recall/generation_build_execution.py"
+symbol = "GenerationBuildExecutionMixin.build"
 find = "                        image_row.metadata.update(\n                            file=relative_source,\n                            ord=0,\n                            content_hash=entry.sha256,\n                            object_version_id=entry.version_id,\n                        )\n                        if security_policy_digest is not None:\n                            image_row.metadata[\"security_policy_digest\"] = security_policy_digest\n"
 replace = "                        image_row.metadata[\"ord\"] = 0\n"
 tests = [
@@ -2908,8 +2940,8 @@ recorded = "2026-12-05"
 [[proof]]
 id = "image-generation-resurrects-after-progress"
 label = "an image forgotten during progress reporting is sent to the provider"
-target = "recall/generations.py"
-symbol = "GenerationManager.build"
+target = "recall/generation_build_execution.py"
+symbol = "GenerationBuildExecutionMixin.build"
 find = "                                if self._is_tombstoned(conn, entry.uri):\n                                    tombstoned += 1\n                                    continue\n"
 replace = ""
 tests = [
@@ -2920,8 +2952,8 @@ recorded = "2026-12-05"
 [[proof]]
 id = "image-generation-skips-embedding-stage"
 label = "the image provider is called while build progress still says reading"
-target = "recall/generations.py"
-symbol = "GenerationManager.build"
+target = "recall/generation_build_execution.py"
+symbol = "GenerationBuildExecutionMixin.build"
 find = "                                progress.update(_counters(done), stage=\"embedding\", current=entry.uri)\n"
 replace = ""
 tests = [
@@ -4194,7 +4226,7 @@ recorded = "2026-11-29"
 [[proof]]
 id = "planner-forgets-an-empty-validity-window"
 label = "the reasoning planner treats a known empty window as unknown"
-target = "recall/reasoning_planner.py"
+target = "recall/reasoning_planner_indexes.py"
 symbol = "_lineage"
 find = "            and edge.metadata.get(\"empty_validity_window\") is not True\n"
 replace = ""
@@ -4886,7 +4918,7 @@ recorded = "2026-12-02"
 [[proof]]
 id = "repair-rule-shadow-uses-the-full-trusted-pool"
 label = "a shadow request never captures the trusted prepacking candidates"
-target = "recall_mcp/retrieval.py"
+target = "recall_mcp/trusted_retrieval.py"
 symbol = "_retrieve_trusted"
 find = "capture_trace if capture_candidate_trace or repair_rule_shadow else None"
 replace = "capture_trace if capture_candidate_trace else None"
@@ -5713,6 +5745,101 @@ tests = ["tests/test_red_proof_select.py::test_an_unreadable_ledger_at_base_sele
 recorded = "2026-11-29"
 
 [[proof]]
+id = "semantic-graph-build-alias-mentions-on-unfiled-chunks"
+label = "a chunk whose source names no single file gains alias mentions"
+target = "recall/semantic_graph/_build.py"
+symbol = "_project_alias_mentions"
+find = '''        if len(file_entities_by_source.get(chunk.source, set())) != 1:
+            continue
+        for alias, entity in alias_text_by_chunk'''
+replace = "        for alias, entity in alias_text_by_chunk"
+tests = [
+    "tests/test_semantic_graph_build_steps.py::test_the_build_writes_the_recorded_graph_for_a_corpus_that_reaches_every_step",
+    "tests/test_semantic_graph_build_steps.py::test_the_build_does_not_depend_on_the_order_chunks_arrive_in",
+]
+recorded = "2026-12-08"
+
+[[proof]]
+id = "semantic-graph-build-alias-mentions-skipped"
+label = "a declared alias is never mentioned on the chunk that declares it"
+target = "recall/semantic_graph/_build.py"
+symbol = "_project_alias_mentions"
+find = "alias_text_by_chunk.get(chunk.id, ())"
+replace = "()"
+tests = [
+    "tests/test_semantic_graph_build_steps.py::test_the_build_writes_the_recorded_graph_for_a_corpus_that_reaches_every_step",
+    "tests/test_semantic_graph_build_steps.py::test_the_build_does_not_depend_on_the_order_chunks_arrive_in",
+]
+recorded = "2026-12-08"
+
+[[proof]]
+id = "semantic-graph-build-chunks-not-ordered"
+label = "the graph follows the order chunks arrive in"
+target = "recall/semantic_graph/_build.py"
+symbol = "build_semantic_graph"
+find = "tuple(sorted(chunks, key=lambda chunk: chunk.id))"
+replace = "tuple(chunks)"
+tests = ["tests/test_semantic_graph_build_steps.py::test_the_build_does_not_depend_on_the_order_chunks_arrive_in"]
+recorded = "2026-12-08"
+
+[[proof]]
+id = "semantic-graph-build-dependencies-read-every-chunk"
+label = "frontmatter dependencies copied to every chunk of a file each add an edge"
+target = "recall/semantic_graph/_build.py"
+symbol = "_project_dependencies"
+find = '''        if first_chunk_by_source.get(chunk.source) is not chunk:
+            continue
+'''
+replace = ""
+tests = [
+    "tests/test_semantic_graph_build_steps.py::test_the_build_writes_the_recorded_graph_for_a_corpus_that_reaches_every_step",
+    "tests/test_semantic_graph_build_steps.py::test_the_build_does_not_depend_on_the_order_chunks_arrive_in",
+]
+recorded = "2026-12-08"
+
+[[proof]]
+id = "semantic-graph-build-kind-conflict-counts-unknown"
+label = "a label with an explicit kind and an unknown one is diagnosed as a kind conflict"
+target = "recall/semantic_graph/_build.py"
+symbol = "_diagnose_kind_conflicts"
+find = '''if len(kinds) > 1 and "unknown" not in kinds:'''
+replace = "if len(kinds) > 1:"
+tests = [
+    "tests/test_semantic_graph_build_steps.py::test_the_build_writes_the_recorded_graph_for_a_corpus_that_reaches_every_step",
+    "tests/test_semantic_graph_build_steps.py::test_the_build_does_not_depend_on_the_order_chunks_arrive_in",
+]
+recorded = "2026-12-08"
+
+[[proof]]
+id = "semantic-graph-build-relation-diagnostics-dropped"
+label = "a declared relation that does not decode leaves no diagnostic"
+target = "recall/semantic_graph/_build.py"
+symbol = "_project_explicit_relations"
+find = '''                diagnostics.append(decoded)
+'''
+replace = '''                pass
+'''
+tests = [
+    "tests/test_semantic_graph_build_steps.py::test_the_build_writes_the_recorded_graph_for_a_corpus_that_reaches_every_step",
+    "tests/test_semantic_graph_build_steps.py::test_the_build_does_not_depend_on_the_order_chunks_arrive_in",
+]
+recorded = "2026-12-08"
+
+[[proof]]
+id = "semantic-graph-build-supersession-edge-kind-dropped"
+label = "a supersession edge loses its edge kind"
+target = "recall/semantic_graph/_build.py"
+symbol = "_project_supersessions"
+find = '''                    "edge_kind": "supersession",
+'''
+replace = ""
+tests = [
+    "tests/test_semantic_graph_build_steps.py::test_the_build_writes_the_recorded_graph_for_a_corpus_that_reaches_every_step",
+    "tests/test_semantic_graph_build_steps.py::test_the_build_does_not_depend_on_the_order_chunks_arrive_in",
+]
+recorded = "2026-12-08"
+
+[[proof]]
 id = "semantic-graph-headings-only-from-markdown"
 label = "a `#` comment in a Python file is read as a Markdown heading"
 target = "recall/semantic_graph/_build.py"
@@ -5915,6 +6042,43 @@ find = "    prepared = replace(bundle, items=tuple(items), cards=(), excluded=tu
 replace = "    prepared = replace(bundle, items=tuple(items), cards=())"
 tests = ["tests/test_evidence_wiring.py::test_sqlite_snapshot_evidence_corrects_format_and_keeps_other_supported_notes"]
 recorded = "2026-12-05"
+
+[[proof]]
+id = "store-borrowed-narrowed-return-type"
+label = "the connection mixin's _borrowed declares a return type its sibling mixins' stubs do not"
+target = "recall/store_connection.py"
+symbol = "StoreConnectionMixin._borrowed"
+find = "    def _borrowed(self) -> \"AbstractContextManager[psycopg.Connection]\":"
+replace = "    def _borrowed(self) -> \"Iterator[psycopg.Connection]\":"
+tests = [
+    "tests/test_store_borrowed_contract.py::test_every_borrowed_declaration_names_the_same_return_type",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "store-connection-pooled-replays-operation"
+label = "the per-store pool runs the caller's operation a second time after checkout"
+target = "recall/store_connection.py"
+symbol = "StoreConnectionMixin._with_retry_pooled"
+find = "        with pool.connection() as conn:\n            return _observed_db_call(conn, op)"
+replace = "        with pool.connection() as conn:\n            _observed_db_call(conn, op)\n            return _observed_db_call(conn, op)"
+tests = [
+    "tests/test_store_pool_commit_retry.py::test_idle_disconnect_is_recovered_before_the_operation_runs",
+]
+recorded = "2026-12-08"
+
+[[proof]]
+id = "store-connection-schema-too-old-relabels-nothing"
+label = "a missing vector type is swallowed instead of raising SchemaTooOld"
+target = "recall/store_connection.py"
+symbol = "_prepare_connection"
+find = "        raise SchemaTooOld("
+replace = "        return\n        raise SchemaTooOld("
+tests = [
+    "tests/test_cca_storage_core_deferred.py::test_missing_vector_type_raises_schema_too_old",
+]
+expect = "did-not-raise"
+recorded = "2026-12-08"
 
 [[proof]]
 id = "store-holds-any-record-type"
@@ -6699,7 +6863,7 @@ recorded = "2026-12-01"
 [[proof]]
 id = "validity-bare-until-loses-its-day"
 label = "a bare valid_until date ends at its midnight instead of running through the day"
-target = "recall/frontmatter.py"
+target = "recall/frontmatter_validity.py"
 symbol = "_parse_bound"
 find = "time.max if end_of_day else time.min"
 replace = "time.min"
@@ -6713,7 +6877,7 @@ recorded = "2026-12-05"
 [[proof]]
 id = "validity-bound-basic-date-unread"
 label = "a basic date such as 20261205 is refused"
-target = "recall/frontmatter.py"
+target = "recall/frontmatter_validity.py"
 symbol = "_parse_bound"
 find = "|([0-9]{4})([0-9]{2})([0-9]{2})\""
 replace = "|([0-9]{4})-([0-9]{2})-([0-9]{2})\""
@@ -6727,7 +6891,7 @@ recorded = "2026-12-05"
 [[proof]]
 id = "validity-bound-basic-offset-unread"
 label = "a basic offset such as +0100 is refused"
-target = "recall/frontmatter.py"
+target = "recall/frontmatter_validity.py"
 symbol = "_parse_bound"
 find = "|[0-9]{2}(?:[0-9]{2})?)?)\", rest[1:])"
 replace = ")?)\", rest[1:])"
@@ -6740,7 +6904,7 @@ recorded = "2026-12-05"
 [[proof]]
 id = "validity-bound-basic-time-unread"
 label = "a basic time such as 003000 is refused"
-target = "recall/frontmatter.py"
+target = "recall/frontmatter_validity.py"
 symbol = "_parse_bound"
 find = "        rf\"|([0-9]{{2}})(?:([0-9]{{2}})(?:{second_and_fraction})?)?)\"\n"
 replace = "        rf\"|([0-9]{{2}})(?::([0-9]{{2}})(?::{second_and_fraction})?)?)\"\n"
@@ -6754,7 +6918,7 @@ recorded = "2026-12-05"
 [[proof]]
 id = "validity-bound-basic-week-unread"
 label = "a basic week date such as 2026W496 is refused"
-target = "recall/frontmatter.py"
+target = "recall/frontmatter_validity.py"
 symbol = "_parse_bound"
 find = "|([0-9]{4})W([0-9]{2})([0-9])\","
 replace = "|([0-9]{4})w([0-9]{2})([0-9])\","
@@ -6767,7 +6931,7 @@ recorded = "2026-12-05"
 [[proof]]
 id = "validity-bound-calendar-needs-padding"
 label = "an unpadded date such as 2026-2-1 is refused"
-target = "recall/frontmatter.py"
+target = "recall/frontmatter_validity.py"
 symbol = "_parse_bound"
 find = "r\"([0-9]{4})-([0-9]{1,2})-([0-9]{1,2})|"
 replace = "r\"([0-9]{4})-([0-9]{2})-([0-9]{2})|"
@@ -6781,7 +6945,7 @@ recorded = "2026-12-05"
 [[proof]]
 id = "validity-bound-comma-fraction-unread"
 label = "a fraction after a comma is refused"
-target = "recall/frontmatter.py"
+target = "recall/frontmatter_validity.py"
 symbol = "_parse_bound"
 find = "    second_and_fraction = r\"([0-9]{2})(?:[.,]([0-9]+))?\""
 replace = "    second_and_fraction = r\"([0-9]{2})(?:[.]([0-9]+))?\""
@@ -6793,7 +6957,7 @@ recorded = "2026-12-05"
 [[proof]]
 id = "validity-bound-date-found-anywhere"
 label = "a date is read wherever it starts in the value"
-target = "recall/frontmatter.py"
+target = "recall/frontmatter_validity.py"
 symbol = "_parse_bound"
 find = "    found = re.match("
 replace = "    found = re.search("
@@ -6805,7 +6969,7 @@ recorded = "2026-12-05"
 [[proof]]
 id = "validity-bound-day-clamped-to-month"
 label = "a day or month past the calendar is clamped rather than refused"
-target = "recall/frontmatter.py"
+target = "recall/frontmatter_validity.py"
 symbol = "_bound_day"
 find = "            return date(int(parts[0]), int(parts[1]), int(parts[2]))"
 replace = "            return date(int(parts[0]), min(int(parts[1]), 12), min(int(parts[2]), 28))"
@@ -6822,7 +6986,7 @@ recorded = "2026-12-05"
 [[proof]]
 id = "validity-bound-empty-fraction-read"
 label = "a decimal sign with no digits is read"
-target = "recall/frontmatter.py"
+target = "recall/frontmatter_validity.py"
 symbol = "_parse_bound"
 find = "    second_and_fraction = r\"([0-9]{2})(?:[.,]([0-9]+))?\""
 replace = "    second_and_fraction = r\"([0-9]{2})(?:[.,]([0-9]*))?\""
@@ -6834,7 +6998,7 @@ recorded = "2026-12-05"
 [[proof]]
 id = "validity-bound-end-of-day-refused"
 label = "24:00 is refused as the end of a day"
-target = "recall/frontmatter.py"
+target = "recall/frontmatter_validity.py"
 symbol = "_parse_bound"
 find = "    if hours > 24 or minutes"
 replace = "    if hours > 23 or minutes"
@@ -6847,7 +7011,7 @@ recorded = "2026-12-05"
 [[proof]]
 id = "validity-bound-fine-end-rounded-up"
 label = "an end finer than a microsecond rounds up and widens the window"
-target = "recall/frontmatter.py"
+target = "recall/frontmatter_validity.py"
 symbol = "_parse_bound"
 find = "    if not end_of_day and remainder:"
 replace = "    if remainder:"
@@ -6859,7 +7023,7 @@ recorded = "2026-12-05"
 [[proof]]
 id = "validity-bound-fine-start-not-rounded-up"
 label = "a start finer than a microsecond rounds down and widens the window"
-target = "recall/frontmatter.py"
+target = "recall/frontmatter_validity.py"
 symbol = "_parse_bound"
 find = "        projected += _VALIDITY_TICK"
 replace = "        projected += timedelta(0)"
@@ -6871,7 +7035,7 @@ recorded = "2026-12-05"
 [[proof]]
 id = "validity-bound-fraction-on-a-minute"
 label = "a fraction is read after the minutes"
-target = "recall/frontmatter.py"
+target = "recall/frontmatter_validity.py"
 symbol = "_parse_bound"
 find = "        rf\"(?:([0-9]{{2}})(?::([0-9]{{2}})(?::{second_and_fraction})?)?\"\n"
 replace = "        rf\"(?:([0-9]{{2}})(?::([0-9]{{2}})(?:[.,]([0-9]+))?(?::([0-9]{{2}}))?)?\"\n"
@@ -6892,7 +7056,7 @@ recorded = "2026-12-05"
 [[proof]]
 id = "validity-bound-from-date-starts-at-day-end"
 label = "a valid_from date starts at the end of its day"
-target = "recall/frontmatter.py"
+target = "recall/frontmatter_validity.py"
 symbol = "_parse_bound"
 find = "time.max if end_of_day else time.min"
 replace = "time.max"
@@ -6912,7 +7076,7 @@ recorded = "2026-12-05"
 [[proof]]
 id = "validity-bound-lower-case-z-unread"
 label = "a lower case z offset is refused"
-target = "recall/frontmatter.py"
+target = "recall/frontmatter_validity.py"
 symbol = "_parse_bound"
 find = "clock + r\"(Z|z|"
 replace = "clock + r\"(Z|"
@@ -6924,7 +7088,7 @@ recorded = "2026-12-05"
 [[proof]]
 id = "validity-bound-milliseconds-only"
 label = "a fraction is read only to the millisecond"
-target = "recall/frontmatter.py"
+target = "recall/frontmatter_validity.py"
 symbol = "_parse_bound"
 find = "    micros = int(digits[:6].ljust(6, \"0\"))"
 replace = "    micros = int(digits[:3].ljust(3, \"0\")) * 1000"
@@ -6937,7 +7101,7 @@ recorded = "2026-12-05"
 [[proof]]
 id = "validity-bound-offset-fraction-read"
 label = "a fraction on the offset is read"
-target = "recall/frontmatter.py"
+target = "recall/frontmatter_validity.py"
 symbol = "_parse_bound"
 find = "[+-][0-9]{2}(?::[0-9]{2}(?::[0-9]{2})?|"
 replace = "[+-][0-9]{2}(?::[0-9]{2}(?::[0-9]{2}(?:[.,][0-9]+)?)?|"
@@ -6949,7 +7113,7 @@ recorded = "2026-12-05"
 [[proof]]
 id = "validity-bound-offset-hour-24"
 label = "an offset of 24 hours is read"
-target = "recall/frontmatter.py"
+target = "recall/frontmatter_validity.py"
 symbol = "_parse_bound"
 find = "        if shift_hours > 23 or shift_minutes"
 replace = "        if shift_hours > 24 or shift_minutes"
@@ -6961,7 +7125,7 @@ recorded = "2026-12-05"
 [[proof]]
 id = "validity-bound-offset-hour-only-unread"
 label = "an offset of hours alone such as +01 is refused"
-target = "recall/frontmatter.py"
+target = "recall/frontmatter_validity.py"
 symbol = "_parse_bound"
 find = "(?::[0-9]{2}(?::[0-9]{2})?|[0-9]{2}(?:[0-9]{2})?)?)\", rest[1:])"
 replace = "(?::[0-9]{2}(?::[0-9]{2})?|[0-9]{2}(?:[0-9]{2})?))\", rest[1:])"
@@ -6973,7 +7137,7 @@ recorded = "2026-12-05"
 [[proof]]
 id = "validity-bound-offset-on-a-date-read"
 label = "an offset after a date alone is read"
-target = "recall/frontmatter.py"
+target = "recall/frontmatter_validity.py"
 symbol = "_parse_bound"
 find = "    if not rest:\n"
 replace = "    if not rest or rest[0] in \"+-Zz\":\n"
@@ -6986,7 +7150,7 @@ recorded = "2026-12-05"
 [[proof]]
 id = "validity-bound-offset-seconds-unread"
 label = "an offset with seconds is refused"
-target = "recall/frontmatter.py"
+target = "recall/frontmatter_validity.py"
 symbol = "_parse_bound"
 find = "(?::[0-9]{2}(?::[0-9]{2})?|[0-9]{2}(?:[0-9]{2})?)?)\", rest[1:])"
 replace = "(?::[0-9]{2}|[0-9]{2})?)\", rest[1:])"
@@ -6999,7 +7163,7 @@ recorded = "2026-12-05"
 [[proof]]
 id = "validity-bound-offset-sign-ignored"
 label = "a negative offset is read as positive"
-target = "recall/frontmatter.py"
+target = "recall/frontmatter_validity.py"
 symbol = "_parse_bound"
 find = "            shift = -shift"
 replace = "            shift = shift"
@@ -7014,7 +7178,7 @@ recorded = "2026-12-05"
 [[proof]]
 id = "validity-bound-one-digit-hour"
 label = "a one digit hour is read"
-target = "recall/frontmatter.py"
+target = "recall/frontmatter_validity.py"
 symbol = "_parse_bound"
 find = "        rf\"(?:([0-9]{{2}})(?::"
 replace = "        rf\"(?:([0-9]{{1,2}})(?::"
@@ -7026,7 +7190,7 @@ recorded = "2026-12-05"
 [[proof]]
 id = "validity-bound-one-digit-offset-hour"
 label = "a one digit offset hour is read"
-target = "recall/frontmatter.py"
+target = "recall/frontmatter_validity.py"
 symbol = "_parse_bound"
 find = "|[+-][0-9]{2}(?::"
 replace = "|[+-][0-9]{1,2}(?::"
@@ -7038,7 +7202,7 @@ recorded = "2026-12-05"
 [[proof]]
 id = "validity-bound-past-end-of-day-read"
 label = "a time past 24:00 is read"
-target = "recall/frontmatter.py"
+target = "recall/frontmatter_validity.py"
 symbol = "_parse_bound"
 find = "(hours == 24 and (minutes or seconds or digits.strip(\"0\")))"
 replace = "(hours == 24 and False)"
@@ -7052,7 +7216,7 @@ recorded = "2026-12-05"
 [[proof]]
 id = "validity-bound-seconds-required"
 label = "a time without its seconds is refused"
-target = "recall/frontmatter.py"
+target = "recall/frontmatter_validity.py"
 symbol = "_parse_bound"
 find = "        rf\"(?:([0-9]{{2}})(?::([0-9]{{2}})(?::{second_and_fraction})?)?\"\n        rf\"|([0-9]{{2}})(?:([0-9]{{2}})(?:{second_and_fraction})?)?)\"\n"
 replace = "        rf\"(?:([0-9]{{2}})(?::([0-9]{{2}})(?::{second_and_fraction}))\"\n        rf\"|([0-9]{{2}})(?:([0-9]{{2}})(?:{second_and_fraction})))\"\n"
@@ -7067,7 +7231,7 @@ recorded = "2026-12-05"
 [[proof]]
 id = "validity-bound-separator-upper-t-only"
 label = "a lower case t or a space between date and time is refused"
-target = "recall/frontmatter.py"
+target = "recall/frontmatter_validity.py"
 symbol = "_parse_bound"
 find = "    if rest[0] not in \"Tt \":"
 replace = "    if rest[0] not in \"T\":"
@@ -7080,7 +7244,7 @@ recorded = "2026-12-05"
 [[proof]]
 id = "validity-bound-separator-widened"
 label = "a slash or an underscore between date and time is read"
-target = "recall/frontmatter.py"
+target = "recall/frontmatter_validity.py"
 symbol = "_parse_bound"
 find = "    if rest[0] not in \"Tt \":"
 replace = "    if rest[0] not in \"Tt /_\":"
@@ -7093,7 +7257,7 @@ recorded = "2026-12-05"
 [[proof]]
 id = "validity-bound-sixty-read"
 label = "a minute or second of 60 is read"
-target = "recall/frontmatter.py"
+target = "recall/frontmatter_validity.py"
 symbol = "_parse_bound"
 find = "minutes > 59 or seconds > 59 or (hours"
 replace = "minutes > 60 or seconds > 60 or (hours"
@@ -7106,7 +7270,7 @@ recorded = "2026-12-05"
 [[proof]]
 id = "validity-bound-space-before-offset"
 label = "a space before the offset is read"
-target = "recall/frontmatter.py"
+target = "recall/frontmatter_validity.py"
 symbol = "_parse_bound"
 find = "clock + r\"(Z|z|"
 replace = "clock + r\" ?(Z|z|"
@@ -7118,7 +7282,7 @@ recorded = "2026-12-05"
 [[proof]]
 id = "validity-bound-two-digit-year-read"
 label = "a two digit year is read"
-target = "recall/frontmatter.py"
+target = "recall/frontmatter_validity.py"
 symbol = "_parse_bound"
 find = "r\"([0-9]{4})-([0-9]{1,2})-([0-9]{1,2})|"
 replace = "r\"([0-9]{2,4})-([0-9]{1,2})-([0-9]{1,2})|"
@@ -7130,7 +7294,7 @@ recorded = "2026-12-05"
 [[proof]]
 id = "validity-bound-typographic-minus-read"
 label = "a typographic minus sign on the offset is read"
-target = "recall/frontmatter.py"
+target = "recall/frontmatter_validity.py"
 symbol = "_parse_bound"
 find = "|[+-][0-9]{2}(?::"
 replace = "|[+\u2212-][0-9]{2}(?::"
@@ -7142,7 +7306,7 @@ recorded = "2026-12-05"
 [[proof]]
 id = "validity-bound-week-counted-from-new-year"
 label = "a week date is counted from 1 January rather than the ISO week year"
-target = "recall/frontmatter.py"
+target = "recall/frontmatter_validity.py"
 symbol = "_bound_day"
 find = "            return date.fromisocalendar(int(parts[6]), int(parts[7]), int(parts[8]))"
 replace = "            return date(int(parts[6]), 1, 1) + timedelta(weeks=int(parts[7]) - 1, days=int(parts[8]) - 1)"
@@ -7158,7 +7322,7 @@ recorded = "2026-12-05"
 [[proof]]
 id = "validity-bound-week-mixed-form-read"
 label = "a week date mixing extended and basic forms is read"
-target = "recall/frontmatter.py"
+target = "recall/frontmatter_validity.py"
 symbol = "_parse_bound"
 find = "|([0-9]{4})-W([0-9]{2})-([0-9])|"
 replace = "|([0-9]{4})-W([0-9]{2})-?([0-9])|"
@@ -7170,7 +7334,7 @@ recorded = "2026-12-05"
 [[proof]]
 id = "validity-clock-ceiling-becomes-unknown"
 label = "a window beyond the last UTC tick is treated as unknown"
-target = "recall/frontmatter.py"
+target = "recall/frontmatter_validity.py"
 symbol = "parse_validity_window"
 find = "        raise NoRepresentableValidityInstant(_LAST_VALIDITY_TICK, _LAST_VALIDITY_TICK - _VALIDITY_TICK)"
 replace = "        raise ValueError(\"outside the supported UTC range\")"
@@ -7180,7 +7344,7 @@ recorded = "2026-12-05"
 [[proof]]
 id = "validity-empty-window-loses-recall-error"
 label = "an ordered window containing no UTC tick raises an error outside the package hierarchy"
-target = "recall/frontmatter.py"
+target = "recall/frontmatter_validity.py"
 symbol = "parse_validity_window"
 find = "        raise NoRepresentableValidityInstant(start, end)"
 replace = "        raise ValueError(\"validity window contains no representable UTC instant\")"
@@ -7190,7 +7354,7 @@ recorded = "2026-12-05"
 [[proof]]
 id = "validity-empty-window-read"
 label = "a window whose valid_until is before its valid_from is read"
-target = "recall/frontmatter.py"
+target = "recall/frontmatter_validity.py"
 symbol = "parse_validity_window"
 find = "        if exact_start > exact_end:\n            raise ValueError(\n                f\"empty validity window: valid_until {valid_until!s} is before \"\n                f\"valid_from {valid_from!s}\"\n            )\n"
 replace = "        if exact_start > exact_end:\n            return first[0], last[0]\n"
@@ -7231,7 +7395,7 @@ recorded = "2026-12-05"
 [[proof]]
 id = "validity-instant-cut-to-its-day"
 label = "a validity date-time is cut to its written calendar day, read as UTC"
-target = "recall/frontmatter.py"
+target = "recall/frontmatter_validity.py"
 symbol = "_parse_bound"
 find = "        return _FIRST_VALIDITY_TICK + projected, exact\n"
 replace = "        bound = datetime.combine(day, time.max if end_of_day else time.min, timezone.utc)\n        return bound, (bound - _FIRST_VALIDITY_TICK, \"\")\n"
@@ -7283,7 +7447,7 @@ recorded = "2026-12-05"
 [[proof]]
 id = "validity-instant-cut-to-its-utc-day"
 label = "a date-time is cut to the UTC day of its instant"
-target = "recall/frontmatter.py"
+target = "recall/frontmatter_validity.py"
 symbol = "_parse_bound"
 find = "        return _FIRST_VALIDITY_TICK + projected, exact\n"
 replace = "        bound = (_FIRST_VALIDITY_TICK + projected).replace(hour=0, minute=0, second=0, microsecond=0)\n        return bound, (bound - _FIRST_VALIDITY_TICK, \"\")\n"
@@ -7335,7 +7499,7 @@ recorded = "2026-12-05"
 [[proof]]
 id = "validity-instant-offset-ignored"
 label = "a validity date-time's offset is dropped and its wall clock read as UTC"
-target = "recall/frontmatter.py"
+target = "recall/frontmatter_validity.py"
 symbol = "_parse_bound"
 find = "        return _FIRST_VALIDITY_TICK + projected, exact\n"
 replace = "        return _FIRST_VALIDITY_TICK + projected + shift, (floor + shift, remainder)\n"
@@ -7371,7 +7535,7 @@ recorded = "2026-12-05"
 [[proof]]
 id = "validity-instant-until-runs-to-day-end"
 label = "a valid_until date-time runs to the end of its UTC day"
-target = "recall/frontmatter.py"
+target = "recall/frontmatter_validity.py"
 symbol = "_parse_bound"
 find = "        return _FIRST_VALIDITY_TICK + projected, exact\n"
 replace = "        if end_of_day:\n            bound = datetime.combine(day, time.max, timezone.utc)\n            return bound, (bound - _FIRST_VALIDITY_TICK, \"\")\n        return _FIRST_VALIDITY_TICK + projected, exact\n"
@@ -7390,7 +7554,7 @@ recorded = "2026-12-05"
 [[proof]]
 id = "validity-naive-date-time-read-as-utc"
 label = "a validity date-time without an offset is read as UTC"
-target = "recall/frontmatter.py"
+target = "recall/frontmatter_validity.py"
 symbol = "_parse_bound"
 find = "            raise ValueError(f\"bad {key} date {value!r} (a date-time needs its offset, such as Z or +01:00)\")"
 replace = "            return _parse_bound(f\"{text}Z\", key, end_of_day=end_of_day)"
@@ -7421,7 +7585,7 @@ recorded = "2026-12-05"
 [[proof]]
 id = "validity-offset-minutes-normalized"
 label = "invalid offset minute components are accepted"
-target = "recall/frontmatter.py"
+target = "recall/frontmatter_validity.py"
 symbol = "_parse_bound"
 find = "        if shift_hours > 23 or shift_minutes > 59 or shift_seconds > 59:"
 replace = "        if shift_hours > 23:"
@@ -7434,7 +7598,7 @@ recorded = "2026-12-05"
 [[proof]]
 id = "validity-scalar-guard-skipped"
 label = "validity values bypass the existing scalar guard"
-target = "recall/frontmatter.py"
+target = "recall/frontmatter_validity.py"
 symbol = "_parse_bound"
 find = "    if has_line_break(text):"
 replace = "    if False:"
@@ -7457,7 +7621,7 @@ recorded = "2026-12-05"
 [[proof]]
 id = "validity-utc-normalization-overflows-before-offset"
 label = "the local clock overflows before its offset is applied"
-target = "recall/frontmatter.py"
+target = "recall/frontmatter_validity.py"
 symbol = "_parse_bound"
 find = "        return _FIRST_VALIDITY_TICK + projected, exact\n"
 replace = "        local = datetime.combine(day, time.min, timezone.utc) + clock_time\n        if not end_of_day and remainder:\n            local += _VALIDITY_TICK\n        return local - shift, exact\n"
@@ -7467,7 +7631,7 @@ recorded = "2026-12-05"
 [[proof]]
 id = "validity-utc-overflow-escapes-refusal"
 label = "UTC conversion overflow escapes the validity refusal path"
-target = "recall/frontmatter.py"
+target = "recall/frontmatter_validity.py"
 symbol = "_parse_bound"
 find = "        raise ValueError(f\"bad {key} date {value!r} (outside the supported UTC range)\") from exc"
 replace = "        raise"
@@ -7767,10 +7931,10 @@ recorded = "2026-12-06"
 [[proof]]
 id = "vision-rerank-not-wired"
 label = "vision is wired before the shared trust and evidence gates"
-target = "recall_mcp/retrieval.py"
+target = "recall_mcp/trusted_retrieval.py"
 symbol = "_retrieve_trusted"
 find = "                reranker = reranker_builder(profile, env=values)\n"
-replace = "                reranker = vision_reranker_for(\n                    getattr(store, \"tenant\", None), values, reranker_builder(profile, env=values)\n                )\n"
+replace = "                from recall.vision_rerank import vision_reranker_for\n\n                reranker = vision_reranker_for(\n                    getattr(store, \"tenant\", None), values, reranker_builder(profile, env=values)\n                )\n"
 tests = [
     "tests/test_vision_rerank.py::test_trusted_retrieval_keeps_the_baseline_reranker",
 ]
@@ -8034,7 +8198,7 @@ recorded = "2026-12-01"
 [[proof]]
 id = "withdraw-rerun-drops-unseen-names"
 label = "a withdraw re-run by the name a search shows, whose chunks the first attempt erased, skips the unfinished fact cleanup"
-target = "recall/cli_commands/index_search.py"
+target = "recall/cli_commands/erasure.py"
 symbol = "_cmd_remove"
 find = "names = [*targets, *unseen]"
 replace = "names = targets if withdraw else [*targets, *unseen]"
@@ -8047,6 +8211,33 @@ tests = [
     "tests/test_withdraw_retry_by_name.py::test_w6_a_reused_chunk_id_keeps_its_new_evidence",
 ]
 recorded = "2026-12-04"
+
+[[proof]]
+id = "wizard-headless-builds-after-indexing"
+label = "the headless run indexes the uncalibrated corpora before building the calibrated ones"
+target = "recall/wizard/headless.py"
+symbol = "run_headless"
+find = "    _build_calibrated(plan, config, wiring, corpora, progress)\n    _index_uncalibrated(plan, config, wiring, corpora, progress)\n"
+replace = "    _index_uncalibrated(plan, config, wiring, corpora, progress)\n    _build_calibrated(plan, config, wiring, corpora, progress)\n"
+tests = [
+    "tests/test_wizard_headless_golden.py::test_the_headless_run_matches_its_golden[dsn_success]",
+    "tests/test_wizard_headless_golden.py::test_the_headless_run_matches_its_golden[stack_success]",
+    "tests/test_wizard_headless_golden.py::test_the_headless_run_matches_its_golden[corpus_refused_and_failed]",
+    "tests/test_wizard_headless_golden.py::test_the_headless_run_matches_its_golden[memory_refused]",
+    "tests/test_wizard_headless_golden.py::test_a_second_run_resumes_from_the_first_ones_state[dsn_success-resumed]",
+    "tests/test_wizard_headless_golden.py::test_a_second_run_resumes_from_the_first_ones_state[dsn_stale-resumed_stale]",
+]
+recorded = "2026-12-08"
+
+[[proof]]
+id = "wizard-headless-skips-the-mcp-refusal"
+label = "the headless run builds for a project_root although the mcp extra is missing"
+target = "recall/wizard/headless.py"
+symbol = "_corpus_plan"
+find = '    if config.project_root is not None and importlib.util.find_spec("mcp") is None:'
+replace = '    if config.project_root is not None and importlib.util.find_spec("mcp") is None and False:'
+tests = ["tests/test_wizard_headless_golden.py::test_the_headless_run_matches_its_golden[refused_mcp_missing]"]
+recorded = "2026-12-08"
 
 [[proof]]
 id = "wizard-promotion-inherits-the-rescue-policy"

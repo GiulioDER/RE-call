@@ -176,7 +176,7 @@
    ],
    [
     "call",
-    "_module_available",
+    "module_available",
     [
      "voyageai"
     ],
@@ -184,7 +184,7 @@
    ],
    [
     "call",
-    "_module_available",
+    "module_available",
     [
      "openai"
     ],
@@ -318,7 +318,7 @@
    ],
    [
     "call",
-    "_module_available",
+    "module_available",
     [
      "openai"
     ],
@@ -658,7 +658,7 @@
    ],
    [
     "call",
-    "_module_available",
+    "module_available",
     [
      "mcp"
     ],
@@ -1103,7 +1103,7 @@
    ],
    [
     "call",
-    "_module_available",
+    "module_available",
     [
      "mcp"
     ],
@@ -1436,7 +1436,7 @@
    ],
    [
     "call",
-    "_module_available",
+    "module_available",
     [
      "mcp"
     ],
@@ -1945,7 +1945,7 @@
    ],
    [
     "call",
-    "_module_available",
+    "module_available",
     [
      "mcp"
     ],

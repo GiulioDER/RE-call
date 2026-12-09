@@ -22,6 +22,7 @@ from typing import Any
 import pytest
 
 import recall.setup as recall_setup
+from recall import setup_choices
 from recall.seed import SeedPlan
 from recall.setup import HardwareProbe, run_setup_wizard
 
@@ -206,7 +207,7 @@ def record(name: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[s
     if scenario.existing_env is not None:
         env_path.write_text(scenario.existing_env, encoding="utf-8")
 
-    def stub(attr: str, result: Any = None) -> None:
+    def stub(attr: str, result: Any = None, module: Any = recall_setup) -> None:
         def call(*args: Any, **kwargs: Any) -> Any:
             kwargs.pop("print_fn", None)
             events.append(["call", attr, _plain(list(args), tmp_path), _plain(kwargs, tmp_path)])
@@ -214,13 +215,13 @@ def record(name: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[s
                 raise RuntimeError(f"{attr} failed at {DSN}")
             return result(*args, **kwargs) if callable(result) else result
 
-        monkeypatch.setattr(recall_setup, attr, call)
+        monkeypatch.setattr(module, attr, call)
 
     skill_sources = {"re-call": root / "plugin" / "skills" / "re-call",
                      "forget": root / "plugin" / "skills" / "forget"} if scenario.skills else {}
     files = tuple(root / f"note{i}.md" for i in range(scenario.seed_files))
     stub("probe_hardware", scenario.probe)
-    stub("_module_available", lambda name: scenario.mcp_installed or name != "mcp")
+    stub("module_available", lambda name: scenario.mcp_installed or name != "mcp", setup_choices)
     stub("_prepare_schema_for_embedder")
     stub("probe_reasoning_model")
     stub("claude_code_detected", scenario.claude)
