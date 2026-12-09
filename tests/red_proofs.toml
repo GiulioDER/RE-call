@@ -2453,6 +2453,163 @@ tests = [
 recorded = "2026-12-05"
 
 [[proof]]
+id = "fact-erasure-step-plan-everything"
+label = "a tenant erase keeps the cards of a pruned chunk, so it erases nothing a pruned memo supplied"
+target = "recall/fact_redaction.py"
+symbol = "_CardRule.erasable"
+find = "        if not self.everything and self.kept_chunk is not None"
+replace = "        if self.kept_chunk is not None"
+tests = [
+    "tests/test_fact_erasure_steps.py::test_everything_erases_every_value_and_card_whatever_its_chunk",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "fact-erasure-step-plan-follows-withdrawal"
+label = "a withdrawal keeps naming the assertion a redaction renamed"
+target = "recall/fact_redaction.py"
+symbol = "_IdMap.new_ids"
+find = "        prefix = _NAMING_PREFIXES.get(event_type)"
+replace = "        prefix = _NAMING_PREFIXES.get(\"retracted\")"
+tests = [
+    "tests/test_fact_erasure_steps.py::test_a_forget_plan_takes_every_card_and_event_rule_in_token_order",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "fact-erasure-step-plan-kept-chunk"
+label = "a forget erases the value a card of a pruned chunk supplied"
+target = "recall/fact_redaction.py"
+symbol = "_CardRule.erasable"
+find = "and self.kept_chunk(str(card.get(\"chunk_id\", \"\"))):\n            return False"
+replace = "and False:\n            return False"
+tests = [
+    "tests/test_fact_erasure_steps.py::test_a_forget_plan_takes_every_card_and_event_rule_in_token_order",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "fact-erasure-step-plan-name-needle"
+label = "a card erased by its chunk makes its still served name a receipt needle"
+target = "recall/fact_redaction.py"
+symbol = "_CardRule.name_erased"
+find = "        return by_chunk and self.name_gone is not None and self.name_gone(name)"
+replace = "        return by_chunk"
+tests = [
+    "tests/test_fact_erasure_steps.py::test_a_forget_plan_takes_every_card_and_event_rule_in_token_order",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "fact-erasure-step-plan-token-order"
+label = "card ids are drawn before value ids, so a fixed token gives another plan"
+target = "recall/fact_redaction.py"
+symbol = "_IdMap.mint"
+find = "        fact_map = {value: \"fact_\" + token() for value in sorted(erased_facts)}\n        card_map = {card_id: \"card_\" + token() for card_id in sorted(cards_now)}\n"
+replace = "        card_map = {card_id: \"card_\" + token() for card_id in sorted(cards_now)}\n        fact_map = {value: \"fact_\" + token() for value in sorted(erased_facts)}\n"
+tests = [
+    "tests/test_fact_erasure_steps.py::test_a_forget_plan_takes_every_card_and_event_rule_in_token_order",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "fact-erasure-step-prepare-remaining-after-deletion"
+label = "a name still served after the deletion counts as gone, so its fact is retracted"
+target = "recall/fact_retraction.py"
+symbol = "_PreparedErasure.gone_name"
+find = "        return name in self.known and not self.remaining().get(name)"
+replace = "        return name in self.known"
+tests = [
+    "tests/test_fact_erasure_steps.py::test_prepare_on_a_store_that_keeps_no_records_records_nothing",
+    "tests/test_fact_erasure_steps.py::test_prepare_reads_and_records_in_order_with_a_shadow_store",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "fact-erasure-step-prepare-remaining-reads-shadow"
+label = "after the deletion a name only the shadow serves counts as gone"
+target = "recall/fact_retraction.py"
+symbol = "_PreparedErasure.remaining"
+find = "            if self.shadow_store is not None and self.names:"
+replace = "            if False:"
+tests = [
+    "tests/test_fact_erasure_steps.py::test_prepare_reads_and_records_in_order_with_a_shadow_store",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "fact-erasure-step-prepare-shadow-resolution"
+label = "the names the shadow store serves are not resolved before the deletion"
+target = "recall/fact_retraction.py"
+symbol = "_resolve_before_deletion"
+find = "    if shadow_store is not None and asked:"
+replace = "    if False:"
+tests = [
+    "tests/test_fact_erasure_steps.py::test_prepare_reads_and_records_in_order_with_a_shadow_store",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "fact-erasure-step-served-admission-fails-closed"
+label = "a strict read hides stated facts when admission cannot be computed instead of raising"
+target = "recall/fact_retraction.py"
+symbol = "_ServedLookups._stated_admitted"
+find = "            _record_failure(self.failures, \"admission\")\n            if self.strict:\n                raise\n"
+replace = "            _record_failure(self.failures, \"admission\")\n"
+tests = [
+    "tests/test_fact_erasure_steps.py::test_every_lookup_failure_is_named_once_and_fails_open_or_closed",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "fact-erasure-step-served-content-by-rule"
+label = "a memo the rule does not admit still lends its content hash to a stated card"
+target = "recall/fact_retraction.py"
+symbol = "_ServedLookups._content_hashes"
+find = "for source in sources if raw.get(source) and admits.admits(name, source))"
+replace = "for source in sources if raw.get(source))"
+tests = [
+    "tests/test_fact_erasure_steps.py::test_admission_and_content_follow_the_rule_per_source",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "fact-erasure-step-served-cycle-stops"
+label = "an expired claimant retires the memo it claims at an instant outside its window"
+target = "recall/fact_retraction.py"
+symbol = "_retires"
+find = "            if now is None or window_contains(graph.windows.get(claimant), now):"
+replace = "            if True:"
+tests = [
+    "tests/test_fact_erasure_steps.py::test_a_supersession_cycle_retires_only_through_an_admitted_claimant_valid_now",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "fact-erasure-step-served-no-lookup"
+label = "a store with no serving lookup is read as one with served sources"
+target = "recall/fact_retraction.py"
+symbol = "served_sources"
+find = "    if not callable(lookup):\n        return None\n"
+replace = "    if not callable(lookup):\n        return _plain_served(lambda names: names, failures)\n"
+tests = [
+    "tests/test_fact_erasure_steps.py::test_a_store_without_a_serving_lookup_has_no_served_sources",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "fact-erasure-step-served-plain-presence"
+label = "a failed presence lookup on a plain store hides every fact"
+target = "recall/fact_retraction.py"
+symbol = "_present"
+find = "        _record_failure(failures, \"presence\")\n        return names\n"
+replace = "        _record_failure(failures, \"presence\")\n        return frozenset()\n"
+tests = [
+    "tests/test_fact_erasure_steps.py::test_a_plain_store_answers_presence_once_and_fails_open",
+]
+recorded = "2026-12-09"
+
+[[proof]]
 id = "fact-ledger-connects-per-operation"
 label = "the fact stores open a new connection for every operation"
 target = "recall/fact_ledger.py"
@@ -5727,7 +5884,7 @@ recorded = "2026-12-09"
 id = "recorded-sources-keep-pruned-ones"
 label = "a bare name reads an earlier forget of a namesake pruned since as this erasure's evidence and withdraws its fact"
 target = "recall/fact_retraction.py"
-symbol = "prepare_fact_erasure"
+symbol = "_recorded_sources"
 find = "found = {s for s in found if s not in latest or latest[s].kind != PRUNE_SOURCE_CHUNKS}"
 replace = "found = found"
 tests = ["tests/test_withdraw_retry_by_name.py::test_w8_a_bare_name_never_revives_the_forget_of_a_pruned_namesake"]
@@ -6060,9 +6217,9 @@ recorded = "2026-11-29"
 id = "rerun-chunk-ignores-reindex"
 label = "an erased chunk id served again counts as gone, so the fact a reused chunk supports is withdrawn"
 target = "recall/fact_retraction.py"
-symbol = "prepare_fact_erasure"
-find = "return chunk_id in erased_chunks and chunk_id not in present()"
-replace = "return chunk_id in erased_chunks"
+symbol = "_PreparedErasure.chunk_gone"
+find = "return chunk_id in self.erased_chunks and chunk_id not in self.present()"
+replace = "return chunk_id in self.erased_chunks"
 tests = ["tests/test_withdraw_retry_by_name.py::test_w6_a_reused_chunk_id_keeps_its_new_evidence"]
 recorded = "2026-12-04"
 
