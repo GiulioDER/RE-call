@@ -5251,6 +5251,18 @@ tests = [
 recorded = "2026-12-09"
 
 [[proof]]
+id = "records-lookup-step-unreadable-record-skipped"
+label = "a row whose record cannot be read is reported as an empty record of its own"
+target = "recall/records.py"
+symbol = "_record_candidates"
+find = "        if parsed is None:\n            continue\n"
+replace = "        if parsed is None:\n            parsed = _ParsedRecord(chunk.id, {}, \"lesson\", [])\n"
+tests = [
+    "tests/test_records_lookup_steps.py::test_a_row_whose_record_cannot_be_read_is_not_a_record",
+]
+recorded = "2026-12-10"
+
+[[proof]]
 id = "refusal-decisions-are-marked-allowed"
 label = "refusal decisions are marked allowed"
 target = "recall/provenance_controller.py"

@@ -59,6 +59,15 @@ def test_a_malformed_limit_or_policy_is_refused_with_its_reason() -> None:
     assert [r["id"] for r in lookup_records(_store(), ids=["C"], limit=1)["records"]] == ["C"]
 
 
+def test_a_row_whose_record_cannot_be_read_is_not_a_record() -> None:
+    """red_proofs.toml#records-lookup-step-unreadable-record-skipped"""
+    good = Chunk("c", "/corpus/c.md", "", {"file": "c.md", "recall_record": {**BUG, "id": "C"}})
+    unreadable = Chunk("u", "/corpus/u.md", "", {"file": "u.md", "recall_record": {**BUG, "id": 7}})
+    store = _store(record_chunks=lambda **_kwargs: [unreadable, good])
+    found = lookup_records(store, all_records=True)
+    assert [(r["id"], r["chunk_ids"]) for r in found["records"]] == [("C", ["c"])]
+
+
 def test_a_successor_outside_the_record_rows_is_read_through_iter_chunks() -> None:
     """A store with no scoped reader is read whole for the successor a policy must decide on.
 
