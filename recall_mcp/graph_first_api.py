@@ -14,6 +14,7 @@ from recall.graph_first import (
     MAX_GRAPH_FIRST_CANDIDATES,
     build_graph_first_candidates,
 )
+from recall.reasoning import GenerationSelection
 from recall.reasoning_expansion import merge_trusted_results, validate_expansion_binding
 from recall.semantic_graph import SemanticGraphProjection
 from recall.trust import is_trusted
@@ -50,6 +51,17 @@ def _cached_semantic_graph(
     from recall_mcp import semantic_graph_cache
 
     return semantic_graph_cache._cached_semantic_graph(store, generation_id, readiness, policy_fingerprint)
+
+
+def _stamp_lineage(
+    result: TrustedResult, store: PgVectorStore, generation: GenerationSelection
+) -> TrustedResult:
+    """Fill a result's tenant and generation from the store when retrieval left them empty."""
+    return replace(
+        result,
+        tenant_id=result.tenant_id or store.tenant,
+        generation_id=result.generation_id or generation.generation_id,
+    )
 
 
 @_in_one_snapshot
@@ -167,11 +179,7 @@ def graph_first_retrieval(
         )
 
     baseline = retrieve(query)
-    baseline = replace(
-        baseline,
-        tenant_id=baseline.tenant_id or store.tenant,
-        generation_id=baseline.generation_id or generation.generation_id,
-    )
+    baseline = _stamp_lineage(baseline, store, generation)
     _same_generation(generation, baseline)
 
     candidate_results: list[TrustedResult] = []
@@ -179,11 +187,7 @@ def graph_first_retrieval(
     for candidate in graph_candidates:
         try:
             result = retrieve(candidate.query)
-            result = replace(
-                result,
-                tenant_id=result.tenant_id or store.tenant,
-                generation_id=result.generation_id or generation.generation_id,
-            )
+            result = _stamp_lineage(result, store, generation)
             _same_generation(generation, result)
             validate_expansion_binding(baseline, result)
             candidate_results.append(result)
@@ -191,11 +195,7 @@ def graph_first_retrieval(
             failures.append(type(exc).__name__)
 
     merged = merge_trusted_results(baseline, candidate_results, original_query=query)
-    merged = replace(
-        merged,
-        tenant_id=merged.tenant_id or store.tenant,
-        generation_id=merged.generation_id or generation.generation_id,
-    )
+    merged = _stamp_lineage(merged, store, generation)
     baseline_ids = {hit.chunk.id for hit in baseline.hits if is_trusted(hit)}
     merged_ids = {hit.chunk.id for hit in merged.hits if is_trusted(hit)}
     return {
