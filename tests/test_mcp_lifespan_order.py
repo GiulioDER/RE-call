@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 from datetime import datetime, timezone
 from types import SimpleNamespace
+from typing import Any, cast
 
 import pytest
 
@@ -179,8 +180,10 @@ def _start(events: list[str], token_registry: object | None = None) -> BaseExcep
     """Run the lifespan to its yield and back out; return what it raised, or None."""
 
     async def _drive() -> None:
-        lifespan = server_lifespan._make_lifespan(token_registry, _Health(events), _settings())  # type: ignore[arg-type]
-        async with lifespan(None):  # type: ignore[arg-type]
+        lifespan = server_lifespan._make_lifespan(
+            cast(Any, token_registry), cast(Any, _Health(events)), _settings()
+        )
+        async with lifespan(cast(Any, None)):
             events.append("yield")
 
     try:
