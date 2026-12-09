@@ -399,6 +399,26 @@ tests = [
 recorded = "2026-11-29"
 
 [[proof]]
+id = "beam-wiring-fixture-patches-search-at-source"
+label = "the BEAM wiring fixture patches research_search at its source module"
+target = "tests/test_beam_calibration_wiring.py"
+symbol = "captured"
+find = 'monkeypatch.setattr(systems_mod, "research_search", _fake_research_search)'
+replace = 'monkeypatch.setattr("recall.eval._research_trust.research_search", _fake_research_search)'
+tests = ["tests/test_beam_calibration_wiring.py::test_a_first_import_under_the_fixture_binds_the_real_names"]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "beam-wiring-fixture-patches-store-at-source"
+label = "the BEAM wiring fixture patches PgVectorStore at its source module"
+target = "tests/test_beam_calibration_wiring.py"
+symbol = "captured"
+find = 'monkeypatch.setattr(systems_mod, "PgVectorStore", _FakeStore)'
+replace = 'monkeypatch.setattr("recall.store.PgVectorStore", _FakeStore)'
+tests = ["tests/test_beam_calibration_wiring.py::test_a_first_import_under_the_fixture_binds_the_real_names"]
+recorded = "2026-12-09"
+
+[[proof]]
 id = "bench-trust-reimport-package-attribute"
 label = "a fresh import of benchmarks._trust leaves its copy bound on the benchmarks package"
 target = "tests/test_bench_trust_helper.py"
