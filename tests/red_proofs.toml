@@ -2585,7 +2585,7 @@ recorded = "2026-12-05"
 id = "graph-point-supersession-dropped"
 label = "a memo-derived supersession loses its inclusive equal bounds"
 target = "recall/semantic_graph/_build.py"
-symbol = "build_semantic_graph"
+symbol = "_project_supersessions"
 find = "_relation_temporal_fields(raw_temporal, inclusive=True)"
 replace = "_relation_temporal_fields(raw_temporal)"
 tests = ["tests/test_validity_instants.py::test_a_memo_supersession_at_one_instant_survives_graph_storage"]
@@ -5743,6 +5743,101 @@ find = "return list(rows), ALL_UNREADABLE"
 replace = 'return list(rows), "changed"'
 tests = ["tests/test_red_proof_select.py::test_an_unreadable_ledger_at_base_selects_every_row"]
 recorded = "2026-11-29"
+
+[[proof]]
+id = "semantic-graph-build-alias-mentions-on-unfiled-chunks"
+label = "a chunk whose source names no single file gains alias mentions"
+target = "recall/semantic_graph/_build.py"
+symbol = "_project_alias_mentions"
+find = '''        if len(file_entities_by_source.get(chunk.source, set())) != 1:
+            continue
+        for alias, entity in alias_text_by_chunk'''
+replace = "        for alias, entity in alias_text_by_chunk"
+tests = [
+    "tests/test_semantic_graph_build_steps.py::test_the_build_writes_the_recorded_graph_for_a_corpus_that_reaches_every_step",
+    "tests/test_semantic_graph_build_steps.py::test_the_build_does_not_depend_on_the_order_chunks_arrive_in",
+]
+recorded = "2026-12-08"
+
+[[proof]]
+id = "semantic-graph-build-alias-mentions-skipped"
+label = "a declared alias is never mentioned on the chunk that declares it"
+target = "recall/semantic_graph/_build.py"
+symbol = "_project_alias_mentions"
+find = "alias_text_by_chunk.get(chunk.id, ())"
+replace = "()"
+tests = [
+    "tests/test_semantic_graph_build_steps.py::test_the_build_writes_the_recorded_graph_for_a_corpus_that_reaches_every_step",
+    "tests/test_semantic_graph_build_steps.py::test_the_build_does_not_depend_on_the_order_chunks_arrive_in",
+]
+recorded = "2026-12-08"
+
+[[proof]]
+id = "semantic-graph-build-chunks-not-ordered"
+label = "the graph follows the order chunks arrive in"
+target = "recall/semantic_graph/_build.py"
+symbol = "build_semantic_graph"
+find = "tuple(sorted(chunks, key=lambda chunk: chunk.id))"
+replace = "tuple(chunks)"
+tests = ["tests/test_semantic_graph_build_steps.py::test_the_build_does_not_depend_on_the_order_chunks_arrive_in"]
+recorded = "2026-12-08"
+
+[[proof]]
+id = "semantic-graph-build-dependencies-read-every-chunk"
+label = "frontmatter dependencies copied to every chunk of a file each add an edge"
+target = "recall/semantic_graph/_build.py"
+symbol = "_project_dependencies"
+find = '''        if first_chunk_by_source.get(chunk.source) is not chunk:
+            continue
+'''
+replace = ""
+tests = [
+    "tests/test_semantic_graph_build_steps.py::test_the_build_writes_the_recorded_graph_for_a_corpus_that_reaches_every_step",
+    "tests/test_semantic_graph_build_steps.py::test_the_build_does_not_depend_on_the_order_chunks_arrive_in",
+]
+recorded = "2026-12-08"
+
+[[proof]]
+id = "semantic-graph-build-kind-conflict-counts-unknown"
+label = "a label with an explicit kind and an unknown one is diagnosed as a kind conflict"
+target = "recall/semantic_graph/_build.py"
+symbol = "_diagnose_kind_conflicts"
+find = '''if len(kinds) > 1 and "unknown" not in kinds:'''
+replace = "if len(kinds) > 1:"
+tests = [
+    "tests/test_semantic_graph_build_steps.py::test_the_build_writes_the_recorded_graph_for_a_corpus_that_reaches_every_step",
+    "tests/test_semantic_graph_build_steps.py::test_the_build_does_not_depend_on_the_order_chunks_arrive_in",
+]
+recorded = "2026-12-08"
+
+[[proof]]
+id = "semantic-graph-build-relation-diagnostics-dropped"
+label = "a declared relation that does not decode leaves no diagnostic"
+target = "recall/semantic_graph/_build.py"
+symbol = "_project_explicit_relations"
+find = '''                diagnostics.append(decoded)
+'''
+replace = '''                pass
+'''
+tests = [
+    "tests/test_semantic_graph_build_steps.py::test_the_build_writes_the_recorded_graph_for_a_corpus_that_reaches_every_step",
+    "tests/test_semantic_graph_build_steps.py::test_the_build_does_not_depend_on_the_order_chunks_arrive_in",
+]
+recorded = "2026-12-08"
+
+[[proof]]
+id = "semantic-graph-build-supersession-edge-kind-dropped"
+label = "a supersession edge loses its edge kind"
+target = "recall/semantic_graph/_build.py"
+symbol = "_project_supersessions"
+find = '''                    "edge_kind": "supersession",
+'''
+replace = ""
+tests = [
+    "tests/test_semantic_graph_build_steps.py::test_the_build_writes_the_recorded_graph_for_a_corpus_that_reaches_every_step",
+    "tests/test_semantic_graph_build_steps.py::test_the_build_does_not_depend_on_the_order_chunks_arrive_in",
+]
+recorded = "2026-12-08"
 
 [[proof]]
 id = "semantic-graph-headings-only-from-markdown"
