@@ -4028,6 +4028,30 @@ tests = ["tests/test_generation_promotion.py::test_development_preparation_repor
 recorded = "2026-12-02"
 
 [[proof]]
+id = "label-date-prefilter-misses-a-form"
+label = "the label index's date prefilter reads fewer date forms than the parser"
+target = "recall/query_entity_resolution.py"
+symbol = "_build_label_index"
+find = "may_hold_date = any(pattern.search(label) for pattern, _parser in _DATE_PARSERS)"
+replace = "may_hold_date = any(pattern.search(label) for pattern, _parser in _DATE_PARSERS[:-1])"
+tests = [
+    "tests/test_query_entity_resolution.py::test_every_date_form_the_parser_reads_also_resolves_a_dated_label[year]",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "label-dates-parsed-per-query"
+label = "a dated graph label is parsed again on every dated query"
+target = "recall/query_entity_resolution.py"
+symbol = "_match_label"
+find = "    if label_dates is None or remaining is None:"
+replace = "    if True:"
+tests = [
+    "tests/test_query_entity_resolution.py::test_a_dated_label_is_parsed_once_per_graph_not_per_query",
+]
+recorded = "2026-12-09"
+
+[[proof]]
 id = "ledger-valid-sees-the-anchor-count"
 label = "every anchor found once is reported as a problem"
 target = "scripts/red_proof/rows.py"
@@ -5071,6 +5095,18 @@ tests = ["tests/test_query_aware_evidence.py::test_cold_tokenizer_cache_refuses_
 recorded = "2026-12-01"
 
 [[proof]]
+id = "query-frame-artifact-cap-drifts-from-prompt"
+label = "the frame parser accepts fewer artifacts than the challenge asks for"
+target = "recall/query_construction.py"
+symbol = "parse_query_frame"
+find = "len(raw_artifacts) > MAX_FRAME_ARTIFACTS:"
+replace = "len(raw_artifacts) > MAX_FRAME_ARTIFACTS - 1:"
+tests = [
+    "tests/test_query_construction.py::test_the_challenge_asks_for_exactly_the_bounds_the_frame_parser_enforces",
+]
+recorded = "2026-12-09"
+
+[[proof]]
 id = "query-review-drops-credential-text"
 label = "a recognized credential never reaches query review"
 target = "recall/decision_ledger.py"
@@ -5121,6 +5157,20 @@ timeout_seconds = 60
 recorded = "2026-11-29"
 
 [[proof]]
+id = "related-drops-trust-state"
+label = "trusted_related computes a degraded trust state and returns it as trusted"
+target = "recall/related.py"
+symbol = "trusted_related"
+find = "        trust_state=trusted.trust_state,\n        failure_code=trusted.failure_code,\n"
+replace = ""
+tests = [
+    "tests/test_related_evidence.py::test_related_evidence_reports_an_unavailable_gate_as_degraded_not_as_rejections",
+    "tests/test_related_evidence.py::test_related_evidence_marks_items_from_an_uncertified_calibration_degraded",
+    "tests/test_related_evidence.py::test_related_memory_carries_the_trust_state_to_the_tool_result",
+]
+recorded = "2026-12-09"
+
+[[proof]]
 id = "related-expansion-ignores-active-routing"
 label = "active routing no longer expands a causal query's related evidence in either tool"
 target = "recall_mcp/retrieval.py"
@@ -5129,6 +5179,31 @@ find = "expand_related = include_related or (active_routing and route.related_ex
 replace = "expand_related = include_related"
 tests = ["tests/test_search_evidence.py::test_both_tools_take_the_same_related_expansion_decision[causal-active]"]
 recorded = "2026-12-01"
+
+[[proof]]
+id = "related-tool-drops-trust-state"
+label = "the recall_related body drops the trust state trusted_related returns"
+target = "recall_mcp/related_api.py"
+symbol = "related_memory"
+find = "        trust_state=result.trust_state,\n        failure_code=result.failure_code,\n"
+replace = ""
+tests = [
+    "tests/test_related_evidence.py::test_related_memory_carries_the_trust_state_to_the_tool_result",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "related-unverified-counted-as-rejected"
+label = "related candidates the gate never judged are counted as trust rejections"
+target = "recall/related.py"
+symbol = "trusted_related"
+find = "if hit.verdict not in (\"ok\", \"unverified\"))"
+replace = "if hit.verdict != \"ok\")"
+tests = [
+    "tests/test_related_evidence.py::test_related_evidence_reports_an_unavailable_gate_as_degraded_not_as_rejections",
+    "tests/test_related_evidence.py::test_related_memory_carries_the_trust_state_to_the_tool_result",
+]
+recorded = "2026-12-09"
 
 [[proof]]
 id = "relation-time-without-offset-read-as-utc"
@@ -5735,6 +5810,18 @@ tests = [
     "tests/test_settings_parsed_once.py::test_only_the_parser_reads_the_variable[RECALL_ROUTING_MODE]",
 ]
 recorded = "2026-12-01"
+
+[[proof]]
+id = "routing-temporal-cues-drift-from-graph-activation"
+label = "graph activation reads a temporal list the routing classifier does not"
+target = "recall/query_class.py"
+symbol = "classify_graph_activation"
+find = "        (\"temporal\", _TEMPORAL_PATTERNS),"
+replace = "        (\"temporal\", _TEMPORAL_PATTERNS[1:]),"
+tests = [
+    "tests/test_query_class.py::test_routing_and_graph_activation_agree_on_temporal_and_comparative_cues[when-did-it-ship]",
+]
+recorded = "2026-12-09"
 
 [[proof]]
 id = "rows-anchor-found-twice"
@@ -6917,6 +7004,18 @@ find = "reject_item(root, item, reviewer=decided_by, note=note, now=now, commit_
 replace = "pass"
 tests = ["tests/test_supersession_proposals.py::test_a_rejected_claim_is_never_proposed_again"]
 recorded = "2026-12-03"
+
+[[proof]]
+id = "supersession-related-scans-the-corpus"
+label = "supersession related evidence reads every chunk's text to find a lineage"
+target = "recall/related.py"
+symbol = "trusted_related"
+find = "        elif candidates_iter is None:\n            candidates_iter = _supersession_candidates(store, graph, linked)\n"
+replace = ""
+tests = [
+    "tests/test_retrieval_duplicate_work.py::test_supersession_with_an_edge_reads_text_for_the_lineage_only",
+]
+recorded = "2026-12-09"
 
 [[proof]]
 id = "supersession-render-skips-terminal-filter"

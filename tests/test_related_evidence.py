@@ -83,6 +83,47 @@ def test_related_evidence_does_not_return_stale_redaction_rows() -> None:
     assert [item.chunk.id for item in result.items] == ["current"]
 
 
+def test_related_evidence_reports_an_unavailable_gate_as_degraded_not_as_rejections() -> None:
+    """With no calibration the gate never ran: the result says so, and counts no rejection.
+
+    red_proofs.toml#related-unverified-counted-as-rejected and
+    red_proofs.toml#related-drops-trust-state
+    """
+    result = trusted_related(
+        Store(), "seed", relation="source", policy=TrustPolicy.development(),
+        now=datetime(2026, 8, 24, tzinfo=UTC),
+    )
+    assert result.items == ()
+    assert result.rejected_count == 0
+    assert (result.trust_state, result.failure_code) == ("degraded", "CALIBRATION_MISSING")
+
+
+def test_related_evidence_marks_items_from_an_uncertified_calibration_degraded() -> None:
+    """Items kept under a calibration not bound to this generation are not plainly trusted.
+
+    red_proofs.toml#related-drops-trust-state
+    """
+    result = trusted_related(
+        Store(), "seed", relation="source",
+        calibration=Calibration(embedder="fixture", threshold=0.5),
+        now=datetime(2026, 8, 24, tzinfo=UTC),
+    )
+    assert [item.chunk.id for item in result.items] == ["neighbor"]
+    assert (result.trust_state, result.failure_code) == ("degraded", "CALIBRATION_UNCERTIFIED")
+
+
+def test_related_memory_carries_the_trust_state_to_the_tool_result() -> None:
+    """The `recall_related` body reports the degraded state it is given.
+
+    red_proofs.toml#related-tool-drops-trust-state
+    """
+    from recall_mcp.related_api import related_memory
+
+    result = related_memory(Store(), "seed", policy=TrustPolicy.development())
+    assert (result.trust_state, result.failure_code) == ("degraded", "CALIBRATION_MISSING")
+    assert result.rejected_count == 0
+
+
 def test_related_evidence_rejects_unbounded_item_limit() -> None:
     with pytest.raises(ValueError, match="<= 50"):
         trusted_related(Store(), "seed", max_items=51)
