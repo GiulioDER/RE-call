@@ -500,8 +500,7 @@ def test_a_frozen_citation_entry_freezes_that_citation_in_that_document_only(rep
 
     `scripts/check_doc_citations.py` honours these entries; this gate once ignored them, so a split
     that moved a pinned line made this gate demand an edit to the record and that gate refuse it.
-    The same stale citation in another document must still fail. Red proof: ledger row
-    `anchor-gate-honours-frozen-citations`.
+    The same stale citation in another document must still fail.
     """
     citation = f"recall/widget.py:{LINE_IMPORT}"
     (repo / "docs" / "citation-policy.toml").write_text(
