@@ -1106,6 +1106,22 @@ jobs:
       - name: Refuse module growth
         run: python scripts/check_module_size.py
 
+  function-length:
+    # No function in the shipped packages may grow past 100 lines of its own, or past its count in
+    # scripts/function_length_baseline.json when it was already longer.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Refuse function growth
+        run: python scripts/check_function_length.py
+
   docs:
     # Live documents name only what exists, records carry their banner, and the dash count of a
     # live document matches scripts/doc_check_baseline.json. AGENTS.md defines the three kinds.
@@ -1784,6 +1800,7 @@ jobs:
       - public-tree
       - comment-ratchet
       - module-size
+      - function-length
       - docs
       - typecheck
       - floor
@@ -1820,6 +1837,7 @@ jobs:
             "${{ needs.public-tree.result }}" \
             "${{ needs.comment-ratchet.result }}" \
             "${{ needs.module-size.result }}" \
+            "${{ needs.function-length.result }}" \
             "${{ needs.docs.result }}" \
             "${{ needs.typecheck.result }}" \
             "${{ needs.floor.result }}" \
