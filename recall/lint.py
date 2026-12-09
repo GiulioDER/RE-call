@@ -443,7 +443,7 @@ def lint_corpus(path: str | Path, glob: str = DEFAULT_GLOB) -> list[LintIssue]:
     return sorted(issues, key=lambda i: (order[i.level], i.file, i.code))
 
 
-def _lint_fields(name: str, derived_text: str, meta: Mapping[str, object], issues: list[LintIssue]) -> None:
+def _lint_fields(name: str, derived_text: str, meta: dict[str, object], issues: list[LintIssue]) -> None:
     """The checks on one file's own fields: its derived block, its dates and its authority."""
     # The derived block is machine-owned and regenerable, so a malformed one is a defect in a
     # tool rather than in the author's prose — but it is still an ERROR, because a block the
