@@ -6,6 +6,7 @@ import threading
 import urllib.error
 import urllib.parse
 import urllib.request
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Literal, Mapping, Sequence
 
@@ -25,7 +26,7 @@ from recall.claude_code import (
 )
 from recall.codex import codex_code_detected, install_codex_integration
 from recall import setup_choices
-from recall.seed import plan_seed, seed_corpus
+from recall.seed import SeedPlan, plan_seed, seed_corpus
 from recall.setup_choices import (
     LOCAL_PROVIDER as LOCAL_PROVIDER,
     MANUAL_MODEL as MANUAL_MODEL,
@@ -625,6 +626,19 @@ def _choose(
         print_fn(f"Choose one of 1..{len(choices)}.")
 
 
+@dataclass(frozen=True)
+class _ClientAnswers:
+    """What the interview decided about wiring Claude Code and Codex, after the MCP check."""
+
+    claude_detected: bool
+    claude_wiring: bool
+    codex_wiring: bool
+    write_time: bool
+    prompt_time: bool
+    skill_sources: dict[str, Path]
+    skill_copy: bool
+
+
 def run_setup_wizard(
     *,
     dsn: str,
@@ -637,55 +651,26 @@ def run_setup_wizard(
     print_fn: Callable[..., None] = print,
 ) -> dict[str, str]:
     _refuse_removed_entailment_in(env_path)
-    probe = probe_hardware()
-    print_fn(
-        "Hardware check: "
-        f"cpu={probe.cpu_count or 'unknown'}, "
-        f"gpu={probe.gpu or 'none'}, "
-        f"free_disk={probe.free_bytes // (1024 * 1024 * 1024)} GB, "
-        f"internet={'yes' if probe.internet else 'no'}"
-    )
+    probe = _report_hardware(print_fn)
     security_required = _ask_yes_no(
         input_fn, print_fn, "Is data security necessary for this installation?", default=True
     )
-    cloud_keys: dict[str, str] = {}
-    if not security_required:
-        print_fn("Step 1b, optional API keys. Leave blank to skip.")
-        for key in ("VOYAGE_API_KEY", "OPENAI_API_KEY", "OPENROUTER_API_KEY"):
-            value = _prompt(input_fn, print_fn, f"{key}: ")
-            if value:
-                cloud_keys[key] = value
-    embedders = embedder_choices(
-        probe, security_required=security_required, cloud_keys=cloud_keys
+    cloud_keys = {} if security_required else _ask_cloud_keys(input_fn, print_fn)
+    embedder = _choose_embedder(
+        input_fn,
+        print_fn,
+        probe,
+        security_required=security_required,
+        cloud_keys=cloud_keys,
+        dsn=dsn,
+        migration_dsn=migration_dsn,
+        table=table,
     )
-    while True:
-        embedder = _choose(
-            input_fn,
-            print_fn,
-            "Choose the embedder you want to use:",
-            embedders,
-            sole_note=(
-                "Embedder: hashing, the only one this machine can use. It needs no download and "
-                "no network, and it retrieves noticeably worse than a real model. Install one "
-                'with pip install "recall-rag[fastembed]", or set an API key above, then rerun '
-                "setup."
-            ),
-            ask_again_when_unavailable=True,
-        )
-        _prepare_schema_for_embedder(
-            dsn=dsn,
-            migration_dsn=migration_dsn,
-            table=table,
-            embedder=embedder,
-            print_fn=print_fn,
-        )
-        break
-    rerankers = reranker_choices(probe, security_required=security_required)
     reranker = _choose(
         input_fn,
         print_fn,
         "Choose whether to enable reranking:",
-        rerankers,
+        reranker_choices(probe, security_required=security_required),
     )
     reasoning_values = _reasoning_interview(
         input_fn,
@@ -694,39 +679,166 @@ def run_setup_wizard(
         security_required=security_required,
         cloud_keys=cloud_keys,
     )
-
     scaffold_requested = _ask_yes_no(
         input_fn,
         print_fn,
         "Scaffold CLAUDE.md and a memory/ directory for this project?",
         default=True,
     )
-
     project_root = Path.cwd().resolve()
     seed_plan = plan_seed(project_root)
-    seed_requested = False
-    if not seed_plan.is_empty:
-        seed_requested = _ask_yes_no(
-            input_fn,
-            print_fn,
-            f"Seed the corpus now from this project ({seed_plan.describe()})?",
-            default=True,
+    seed_requested = _ask_seed(input_fn, print_fn, seed_plan)
+    clients = _ask_client_wiring(input_fn, print_fn)
+
+    # Every step that can download a model or open a connection runs after `.env` is written:
+    # run before, an interruption during a long model download loses the whole completed
+    # interview, not just that step.
+    values = _env_values(dsn, embedder, reranker, reasoning_values, cloud_keys)
+    _write_env(env_path, values, security_required=security_required, print_fn=print_fn)
+    if clients.claude_wiring or clients.codex_wiring:
+        warning = _retrieval_profile_warning(_server_settings(values), os.environ)
+        if warning:
+            print_fn(warning)
+    if scaffold_requested:
+        _run_scaffold(
+            claude_md_path=claude_md_path,
+            memory_dir=memory_dir,
+            dsn=dsn,
+            embedder=embedder,
+            table=table,
+            cloud_keys=cloud_keys,
+            print_fn=print_fn,
         )
+    if seed_requested:
+        _run_seed(
+            dsn=dsn,
+            embedder=embedder,
+            plan=seed_plan,
+            table=table,
+            cloud_keys=cloud_keys,
+            print_fn=print_fn,
+        )
+    # Prompt-time search reads this folder, the one the scaffolded CLAUDE.md tells the agent to
+    # write to, rather than the client's own project memory folder (#1426).
+    memory_root = memory_dir if scaffold_requested else None
+    if clients.claude_wiring:
+        _run_claude_wiring(
+            dsn=dsn,
+            embedder=embedder,
+            table=table,
+            values=values,
+            clients=clients,
+            project_root=project_root,
+            memory_root=memory_root,
+            print_fn=print_fn,
+        )
+    if clients.codex_wiring:
+        _run_codex_wiring(
+            dsn=dsn,
+            embedder=embedder,
+            table=table,
+            values=values,
+            clients=clients,
+            project_root=project_root,
+            memory_root=memory_root,
+            print_fn=print_fn,
+        )
+    _run_plugin_step(clients, print_fn)
+    return values
+
+
+def _report_hardware(print_fn: Callable[..., None]) -> HardwareProbe:
+    probe = probe_hardware()
+    print_fn(
+        "Hardware check: "
+        f"cpu={probe.cpu_count or 'unknown'}, "
+        f"gpu={probe.gpu or 'none'}, "
+        f"free_disk={probe.free_bytes // (1024 * 1024 * 1024)} GB, "
+        f"internet={'yes' if probe.internet else 'no'}"
+    )
+    return probe
+
+
+def _ask_cloud_keys(
+    input_fn: Callable[[str], str], print_fn: Callable[..., None]
+) -> dict[str, str]:
+    """The API keys given, blank answers left out. Asked only when data security is not required."""
+    print_fn("Step 1b, optional API keys. Leave blank to skip.")
+    cloud_keys: dict[str, str] = {}
+    for key in ("VOYAGE_API_KEY", "OPENAI_API_KEY", "OPENROUTER_API_KEY"):
+        value = _prompt(input_fn, print_fn, f"{key}: ")
+        if value:
+            cloud_keys[key] = value
+    return cloud_keys
+
+
+def _choose_embedder(
+    input_fn: Callable[[str], str],
+    print_fn: Callable[..., None],
+    probe: HardwareProbe,
+    *,
+    security_required: bool,
+    cloud_keys: dict[str, str],
+    dsn: str,
+    migration_dsn: str | None,
+    table: str | None,
+) -> Choice:
+    """The embedder picked, with the schema made ready for its width before anything else is asked."""
+    embedder = _choose(
+        input_fn,
+        print_fn,
+        "Choose the embedder you want to use:",
+        embedder_choices(probe, security_required=security_required, cloud_keys=cloud_keys),
+        sole_note=(
+            "Embedder: hashing, the only one this machine can use. It needs no download and "
+            "no network, and it retrieves noticeably worse than a real model. Install one "
+            'with pip install "recall-rag[fastembed]", or set an API key above, then rerun '
+            "setup."
+        ),
+        ask_again_when_unavailable=True,
+    )
+    _prepare_schema_for_embedder(
+        dsn=dsn,
+        migration_dsn=migration_dsn,
+        table=table,
+        embedder=embedder,
+        print_fn=print_fn,
+    )
+    return embedder
+
+
+def _ask_seed(
+    input_fn: Callable[[str], str], print_fn: Callable[..., None], seed_plan: SeedPlan
+) -> bool:
+    if seed_plan.is_empty:
+        return False
+    return _ask_yes_no(
+        input_fn,
+        print_fn,
+        f"Seed the corpus now from this project ({seed_plan.describe()})?",
+        default=True,
+    )
+
+
+def _ask_client_wiring(
+    input_fn: Callable[[str], str], print_fn: Callable[..., None]
+) -> _ClientAnswers:
+    """Ask about each client detected, then drop both wirings when the mcp extra is missing."""
     claude_detected = claude_code_detected()
-    claude_wiring_requested = False
+    claude_wiring = False
     codex_detected = codex_code_detected()
-    codex_wiring_requested = False
-    write_time_requested = True
-    prompt_time_requested = True
+    codex_wiring = False
+    write_time = True
+    prompt_time = True
     if claude_detected:
-        claude_wiring_requested = _ask_yes_no(
+        claude_wiring = _ask_yes_no(
             input_fn,
             print_fn,
             "Register the recall MCP server with Claude Code and install session hooks?",
             default=True,
         )
-    if claude_wiring_requested:
-        write_time_requested = _ask_yes_no(
+    if claude_wiring:
+        write_time = _ask_yes_no(
             input_fn,
             print_fn,
             "Search memory on every write and inject what matches?\n"
@@ -734,7 +846,7 @@ def run_setup_wizard(
             "  Measured benefit: 6 task rescues against 1 regression, p = 0.125, not significant.",
             default=True,
         )
-        prompt_time_requested = _ask_yes_no(
+        prompt_time = _ask_yes_no(
             input_fn,
             print_fn,
             "Search project memory with each prompt, before Claude answers?\n"
@@ -744,152 +856,43 @@ def run_setup_wizard(
             default=True,
         )
     if codex_detected:
-        codex_wiring_requested = _ask_yes_no(
+        codex_wiring = _ask_yes_no(
             input_fn,
             print_fn,
             "Register the recall MCP server with Codex and install its plugin and session hooks?",
             default=True,
         )
-    if (claude_wiring_requested or codex_wiring_requested) and not setup_choices.module_available("mcp"):
+    if (claude_wiring or codex_wiring) and not setup_choices.module_available("mcp"):
         print_fn('MCP registration skipped. Install "recall-rag[mcp]" and rerun setup to register.')
-        claude_wiring_requested = codex_wiring_requested = False
+        claude_wiring = codex_wiring = False
     skill_sources = plugin_skill_sources() if claude_detected else {}
-    skill_copy_requested = False
+    skill_copy = False
     if skill_sources:
         listed = ", ".join(sorted(skill_sources))
-        skill_copy_requested = _ask_yes_no(
+        skill_copy = _ask_yes_no(
             input_fn,
             print_fn,
             f"Copy the {listed} skill(s) into {user_skill_dir()} for a user-level install?",
             default=False,
         )
+    return _ClientAnswers(
+        claude_detected=claude_detected,
+        claude_wiring=claude_wiring,
+        codex_wiring=codex_wiring,
+        write_time=write_time,
+        prompt_time=prompt_time,
+        skill_sources=skill_sources,
+        skill_copy=skill_copy,
+    )
 
-    # Deferred to right before each return, after `.env` is written: `scaffold_claude_md` and
-    # `index_memory_directory` can resolve/download an embedder model and open a DB connection,
-    # and running that BEFORE the answers just gathered are persisted means an interruption
-    # during a long model download loses the whole completed interview, not just the scaffold.
-    def _run_scaffold() -> None:
-        try:
-            scaffold_claude_md(claude_md_path)
-            print_fn(f"Updated {claude_md_path}")
-            if scaffold_memory_index(memory_dir):
-                print_fn(f"Wrote {memory_dir / 'MEMORY.md'}")
-            else:
-                print_fn(f"{memory_dir / 'MEMORY.md'} already exists, left unchanged.")
-            index_memory_directory(
-                dsn=dsn,
-                embedder_name=embedder.value,
-                memory_dir=memory_dir,
-                table=table,
-                env=cloud_keys,
-                print_fn=print_fn,
-            )
-        except Exception as exc:  # BROAD-CATCH: fail-open
-            print_fn(f"Could not scaffold CLAUDE.md/memory: {exc}")
 
-    def _run_seed() -> None:
-        try:
-            seed_corpus(
-                dsn=dsn,
-                embedder_name=embedder.value,
-                plan=seed_plan,
-                table=table,
-                env=cloud_keys,
-                print_fn=print_fn,
-            )
-        except Exception as exc:  # BROAD-CATCH: fail-open
-            print_fn(f"Could not seed the corpus: {_safe_error(exc, dsn)}")
-
-    # Prompt-time search reads this folder, the one the scaffolded CLAUDE.md tells the agent to
-    # write to, rather than the client's own project memory folder (#1426).
-    memory_root = memory_dir if scaffold_requested else None
-
-    def _run_claude_wiring() -> None:
-        try:
-            registration = register_mcp_server(
-                dsn=dsn,
-                embedder=embedder.value,
-                table=table or DEFAULT_TABLE,
-                trust_mode=SETUP_TRUST_MODE,
-                settings=_server_settings(values),
-                project_root=project_root,
-                print_fn=print_fn,
-            )
-            if registration in ("skipped", "already-registered"):
-                print_fn(
-                    "Claude Code wiring is incomplete because MCP registration was refused. "
-                    "Existing hooks were left unchanged."
-                )
-                return
-            install_hooks(
-                dsn=dsn,
-                embedder=embedder.value,
-                table=table or DEFAULT_TABLE,
-                write_time=write_time_requested,
-                prompt_time=prompt_time_requested,
-                project_root=project_root,
-                memory_root=memory_root,
-                print_fn=print_fn,
-            )
-            print_fn(
-                "Claude Code is wired up. The tools appear in the NEXT session, not this one."
-            )
-        except Exception as exc:  # BROAD-CATCH: fail-open
-            print_fn(
-                f"Could not wire up Claude Code: {_safe_error(exc, dsn)}\n"
-                "Register it by hand with the block in docs/USING_WITH_CLAUDE.md."
-            )
-
-    def _run_codex_wiring() -> None:
-        try:
-            install_codex_integration(
-                dsn=dsn,
-                tenant="default",
-                embedder=embedder.value,
-                table=table or DEFAULT_TABLE,
-                write_time=write_time_requested,
-                prompt_time=prompt_time_requested,
-                project_root=project_root,
-                memory_root=memory_root,
-                server_env={**_server_settings(values), "RECALL_TRUST_MODE": SETUP_TRUST_MODE},
-                print_fn=print_fn,
-            )
-            print_fn(
-                "Codex is wired up. Restart Codex so it refreshes the personal marketplace and "
-                "loads the RE-call plugin."
-            )
-        except Exception as exc:  # BROAD-CATCH: fail-open
-            print_fn(f"Could not wire up Codex: {_safe_error(exc, dsn)}")
-
-    def _run_plugin_step() -> None:
-        if not claude_detected:
-            return
-        print_fn(
-            "The RE-call plugin for Claude Code bundles the MCP server, the session hooks and "
-            f"the {', '.join(sorted(skill_sources))} skills. Install it from inside Claude Code "
-            "with:"
-        )
-        for line in PLUGIN_INSTALL_LINES:
-            print_fn(f"  {line}")
-        if not skill_sources:
-            print_fn(
-                "The skills ship inside that plugin; installing it is how this install gets them."
-            )
-        elif skill_copy_requested:
-            try:
-                installed = install_user_skills(skill_sources, print_fn=print_fn)
-                missing = sorted(set(skill_sources) - set(installed))
-                if missing:
-                    print_fn(
-                        f"Not installed: {', '.join(missing)}. Copy them into {user_skill_dir()} "
-                        "by hand, or install the plugin with the lines above."
-                    )
-            except Exception as exc:  # BROAD-CATCH: fail-open
-                print_fn(
-                    f"Could not install the skills: {_safe_error(exc, str(user_skill_dir()))}\n"
-                    f"Copy them into {user_skill_dir()} by hand."
-                )
-
+def _env_values(
+    dsn: str,
+    embedder: Choice,
+    reranker: Choice,
+    reasoning_values: Mapping[str, str],
+    cloud_keys: Mapping[str, str],
+) -> dict[str, str]:
     # The security answer is not saved: it only filtered the choices above, and nothing reads it
     # after setup (#1396). RECALL_SPARSE is not written either: nothing reads it (#1398).
     values: dict[str, str] = {
@@ -909,7 +912,16 @@ def run_setup_wizard(
 
     values.update(reasoning_values)
     values.update(cloud_keys)
+    return values
 
+
+def _write_env(
+    env_path: Path,
+    values: dict[str, str],
+    *,
+    security_required: bool,
+    print_fn: Callable[..., None],
+) -> None:
     _update_env_block(env_path, values)
     print_fn(f"Wrote {env_path}")
     print_fn(
@@ -923,17 +935,164 @@ def run_setup_wizard(
         "Search threshold: not calibrated by setup. Run recall wizard to build, calibrate and "
         "publish a generation, which is the calibration search uses."
     )
-    if claude_wiring_requested or codex_wiring_requested:
-        warning = _retrieval_profile_warning(_server_settings(values), os.environ)
-        if warning:
-            print_fn(warning)
-    if scaffold_requested:
-        _run_scaffold()
-    if seed_requested:
-        _run_seed()
-    if claude_wiring_requested:
-        _run_claude_wiring()
-    if codex_wiring_requested:
-        _run_codex_wiring()
-    _run_plugin_step()
-    return values
+
+
+def _run_scaffold(
+    *,
+    claude_md_path: Path,
+    memory_dir: Path,
+    dsn: str,
+    embedder: Choice,
+    table: str | None,
+    cloud_keys: dict[str, str],
+    print_fn: Callable[..., None],
+) -> None:
+    try:
+        scaffold_claude_md(claude_md_path)
+        print_fn(f"Updated {claude_md_path}")
+        if scaffold_memory_index(memory_dir):
+            print_fn(f"Wrote {memory_dir / 'MEMORY.md'}")
+        else:
+            print_fn(f"{memory_dir / 'MEMORY.md'} already exists, left unchanged.")
+        index_memory_directory(
+            dsn=dsn,
+            embedder_name=embedder.value,
+            memory_dir=memory_dir,
+            table=table,
+            env=cloud_keys,
+            print_fn=print_fn,
+        )
+    except Exception as exc:  # BROAD-CATCH: fail-open
+        print_fn(f"Could not scaffold CLAUDE.md/memory: {exc}")
+
+
+def _run_seed(
+    *,
+    dsn: str,
+    embedder: Choice,
+    plan: SeedPlan,
+    table: str | None,
+    cloud_keys: dict[str, str],
+    print_fn: Callable[..., None],
+) -> None:
+    try:
+        seed_corpus(
+            dsn=dsn,
+            embedder_name=embedder.value,
+            plan=plan,
+            table=table,
+            env=cloud_keys,
+            print_fn=print_fn,
+        )
+    except Exception as exc:  # BROAD-CATCH: fail-open
+        print_fn(f"Could not seed the corpus: {_safe_error(exc, dsn)}")
+
+
+def _run_claude_wiring(
+    *,
+    dsn: str,
+    embedder: Choice,
+    table: str | None,
+    values: Mapping[str, str],
+    clients: _ClientAnswers,
+    project_root: Path,
+    memory_root: Path | None,
+    print_fn: Callable[..., None],
+) -> None:
+    try:
+        registration = register_mcp_server(
+            dsn=dsn,
+            embedder=embedder.value,
+            table=table or DEFAULT_TABLE,
+            trust_mode=SETUP_TRUST_MODE,
+            settings=_server_settings(values),
+            project_root=project_root,
+            print_fn=print_fn,
+        )
+        if registration in ("skipped", "already-registered"):
+            print_fn(
+                "Claude Code wiring is incomplete because MCP registration was refused. "
+                "Existing hooks were left unchanged."
+            )
+            return
+        install_hooks(
+            dsn=dsn,
+            embedder=embedder.value,
+            table=table or DEFAULT_TABLE,
+            write_time=clients.write_time,
+            prompt_time=clients.prompt_time,
+            project_root=project_root,
+            memory_root=memory_root,
+            print_fn=print_fn,
+        )
+        print_fn(
+            "Claude Code is wired up. The tools appear in the NEXT session, not this one."
+        )
+    except Exception as exc:  # BROAD-CATCH: fail-open
+        print_fn(
+            f"Could not wire up Claude Code: {_safe_error(exc, dsn)}\n"
+            "Register it by hand with the block in docs/USING_WITH_CLAUDE.md."
+        )
+
+
+def _run_codex_wiring(
+    *,
+    dsn: str,
+    embedder: Choice,
+    table: str | None,
+    values: Mapping[str, str],
+    clients: _ClientAnswers,
+    project_root: Path,
+    memory_root: Path | None,
+    print_fn: Callable[..., None],
+) -> None:
+    try:
+        install_codex_integration(
+            dsn=dsn,
+            tenant="default",
+            embedder=embedder.value,
+            table=table or DEFAULT_TABLE,
+            write_time=clients.write_time,
+            prompt_time=clients.prompt_time,
+            project_root=project_root,
+            memory_root=memory_root,
+            server_env={**_server_settings(values), "RECALL_TRUST_MODE": SETUP_TRUST_MODE},
+            print_fn=print_fn,
+        )
+        print_fn(
+            "Codex is wired up. Restart Codex so it refreshes the personal marketplace and "
+            "loads the RE-call plugin."
+        )
+    except Exception as exc:  # BROAD-CATCH: fail-open
+        print_fn(f"Could not wire up Codex: {_safe_error(exc, dsn)}")
+
+
+def _run_plugin_step(clients: _ClientAnswers, print_fn: Callable[..., None]) -> None:
+    if not clients.claude_detected:
+        return
+    skill_sources = clients.skill_sources
+    print_fn(
+        "The RE-call plugin for Claude Code bundles the MCP server, the session hooks and "
+        f"the {', '.join(sorted(skill_sources))} skills. Install it from inside Claude Code "
+        "with:"
+    )
+    for line in PLUGIN_INSTALL_LINES:
+        print_fn(f"  {line}")
+    if not skill_sources:
+        print_fn(
+            "The skills ship inside that plugin; installing it is how this install gets them."
+        )
+    elif clients.skill_copy:
+        try:
+            installed = install_user_skills(skill_sources, print_fn=print_fn)
+            missing = sorted(set(skill_sources) - set(installed))
+            if missing:
+                print_fn(
+                    f"Not installed: {', '.join(missing)}. Copy them into {user_skill_dir()} "
+                    "by hand, or install the plugin with the lines above."
+                )
+        except Exception as exc:  # BROAD-CATCH: fail-open
+            print_fn(
+                f"Could not install the skills: {_safe_error(exc, str(user_skill_dir()))}\n"
+                f"Copy them into {user_skill_dir()} by hand."
+            )
