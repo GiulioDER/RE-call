@@ -12,7 +12,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from recall import generations
+from recall import generation_build_execution
 from recall.cache import EmbeddingCache, cache_key, text_digest
 from recall.embeddings import embedding_profile
 from recall.generations import GenerationManager
@@ -82,7 +82,7 @@ def build_case(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):  # noqa: ANN201
     monkeypatch.setattr(manager, "_build_semantic_graph", lambda *args: (graph, {}))
     monkeypatch.setattr(manager, "_mark_validating", lambda *args, **kwargs: None)
     monkeypatch.setattr(manager, "_refresh_chunk_statistics", lambda: True)
-    monkeypatch.setattr(generations, "open_default_cache", lambda: EmbeddingCache(cache_path))
+    monkeypatch.setattr(generation_build_execution, "open_default_cache", lambda: EmbeddingCache(cache_path))
     monkeypatch.setattr(EmbeddingCache, "put_many", record_publication)
     state.build = lambda: manager.build("gen-test", _reader(manifest, data), embedder, lambda text: [text])
     state.embedder, state.cache_path = embedder, cache_path
