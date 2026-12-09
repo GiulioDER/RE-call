@@ -8,12 +8,13 @@ from contextlib import contextmanager
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
+from recall.graph_first import MAX_GRAPH_FIRST_CANDIDATES
 from recall.semantic_graph import build_semantic_graph
 from recall.reasoning_graph import build_reasoning_graph
 from recall.security_policy import AccessContext, SourceRule, SourceSecurityPolicy
 from recall.trust_policy import TrustPolicy
 from recall.types import Chunk, Provenance, StalenessReport, TrustedHit, TrustedResult, Validity
-from recall_mcp import service
+from recall_mcp import graph_first_api, service
 from scripts.summarize_graph_first_batch import _hits
 
 
@@ -336,6 +337,166 @@ def test_reasoning_proposals_receive_an_authorized_graph(monkeypatch):
         security_policy=policy,
         access_context=context,
     ) == ()
+
+
+def _raised(call) -> BaseException | None:
+    try:
+        call()
+    except Exception as exc:
+        return exc
+    return None
+
+
+def test_graph_first_refuses_each_invalid_argument_before_reading_the_store():
+    """red_proofs.toml#graph-first-argument-check-skipped"""
+
+    class Untouched:
+        def __getattr__(self, name):
+            raise AssertionError(f"store read {name}")
+
+    def run(**kwargs):
+        return lambda: graph_first_api.graph_first_retrieval(Untouched(), object(), **kwargs)
+
+    observed = [
+        (type(exc).__name__, str(exc))
+        for exc in (
+            _raised(run(query="q", mode="graph")),
+            _raised(run(query="q", max_candidates=0)),
+            _raised(run(query="q", max_candidates=MAX_GRAPH_FIRST_CANDIDATES + 1)),
+            _raised(run(query="   ")),
+        )
+        if exc is not None
+    ]
+    assert observed == [
+        ("ValueError", "mode must be 'entity', 'relation', or 'hybrid'"),
+        ("ValueError", f"max_candidates must be between 1 and {MAX_GRAPH_FIRST_CANDIDATES}"),
+        ("ValueError", f"max_candidates must be between 1 and {MAX_GRAPH_FIRST_CANDIDATES}"),
+        ("ValueError", "query must be non-empty"),
+    ]
+
+
+class _NotReady:
+    ready = False
+
+
+def _graph_reason(semantic_fn, store=None, store_graph_fn=None):
+    def retrieve(_store, _embedder, query, *_args, **_kwargs):
+        return type("Wrapper", (), {"result": _result(query, ("c1",))})()
+
+    extra = {} if store_graph_fn is None else {"_store_graph_fn": store_graph_fn}
+    response = graph_first_api.graph_first_retrieval(
+        store or _Store(),
+        object(),
+        "release procedure",
+        policy=TrustPolicy.development(),
+        _retrieve_trusted_fn=retrieve,
+        _cached_semantic_graph_fn=semantic_fn,
+        **extra,
+    )
+    graph = response["diagnostics"]["graph"]
+    return graph["readiness"], graph["reason"], len(response["candidate_queries"])
+
+
+def test_graph_first_names_why_the_semantic_graph_was_not_used():
+    """red_proofs.toml#graph-first-graph-checks-skipped"""
+
+    def fails(*_args):
+        raise RuntimeError("graph store down")
+
+    class NotReadyStore(_Store):
+        def graph_readiness(self):
+            return _NotReady()
+
+    class LoaderlessStore:
+        tenant = "tenant-a"
+        generation_id = "generation-a"
+        generation_binding = _Store.generation_binding
+        graph_readiness = _Store.graph_readiness
+
+    store_graph = type("Projection", (), {"semantic_graph": _graph()})()
+    observed = [
+        _graph_reason(lambda *_args: _graph()),
+        _graph_reason(lambda *_args: None),
+        _graph_reason(lambda *_args: _graph(), store=NotReadyStore()),
+        _graph_reason(lambda *_args: replace(_graph(), tenant_id="tenant-b")),
+        _graph_reason(lambda *_args: replace(_graph(), generation_id="generation-b")),
+        _graph_reason(lambda *_args: replace(_graph(), pipeline_fingerprint="q" * 64)),
+        _graph_reason(lambda *_args: replace(_graph(), corpus_fingerprint="d" * 64)),
+        _graph_reason(fails),
+        _graph_reason(fails, store=LoaderlessStore(), store_graph_fn=lambda *_a, **_k: store_graph),
+    ]
+    assert observed == [
+        ("ready", None, 2),
+        ("not_ready", "graph_not_ready", 0),
+        ("not_ready", "graph_not_ready", 0),
+        ("not_ready", "tenant_mismatch", 0),
+        ("not_ready", "generation_mismatch", 0),
+        ("not_ready", "pipeline_mismatch", 0),
+        ("not_ready", "corpus_mismatch", 0),
+        ("not_ready", "RuntimeError", 0),
+        ("ready", None, 2),
+    ]
+
+
+def test_graph_first_payload_counts_failed_candidates_and_fills_the_store_identity():
+    """red_proofs.toml#graph-first-candidate-failure-dropped"""
+
+    def retrieve(_store, _embedder, query, *_args, **_kwargs):
+        if query != "release procedure":
+            raise LookupError("candidate retrieval down")
+        result = replace(_result(query, ("c1",)), tenant_id=None, generation_id=None)
+        return type("Wrapper", (), {"result": result})()
+
+    response = graph_first_api.graph_first_retrieval(
+        _Store(),
+        object(),
+        "release procedure",
+        policy=TrustPolicy.development(),
+        _retrieve_trusted_fn=retrieve,
+        _cached_semantic_graph_fn=lambda *_args: _graph(),
+    )
+    graph = response["diagnostics"]["graph"]
+    assert isinstance(graph.pop("latency_ms"), float)
+    assert list(response) == [
+        "status", "mode", "generation", "baseline_retrieval", "candidate_queries",
+        "candidate_retrievals", "retrieval", "new_trusted_chunk_ids", "diagnostics",
+    ]
+    assert response["status"] == "complete"
+    assert response["mode"] == "hybrid"
+    assert response["generation"] == {
+        "generation_id": "generation-a",
+        "pipeline_fingerprint": "p" * 64,
+        "corpus_fingerprint": "c" * 64,
+    }
+    assert [query["query"] for query in response["candidate_queries"]] == [
+        "release procedure Release",
+        "release procedure Deploy supports",
+    ]
+    assert response["candidate_retrievals"] == []
+    for key in ("baseline_retrieval", "retrieval"):
+        assert response[key]["tenant_id"] == "tenant-a"
+        assert response[key]["generation_id"] == "generation-a"
+        assert [hit["chunk_id"] for hit in response[key]["hits"]] == ["c1"]
+    assert response["new_trusted_chunk_ids"] == []
+    assert response["diagnostics"] == {
+        "retrieval_calls": 1,
+        "model_calls": 0,
+        "token_cost": 0,
+        "graph": {
+            "readiness": "ready",
+            "reason": None,
+            "entities_inspected": 4,
+            "mentions_inspected": 5,
+            "relations_inspected": 1,
+            "diagnostics_encountered": 0,
+            "candidates_discovered": 2,
+            "candidates_accepted": 2,
+            "candidates_rejected": 0,
+            "candidate_retrieval_failures": 2,
+        },
+        "new_trusted_items": 0,
+        "provider_failures": ["LookupError", "LookupError"],
+    }
 
 
 def test_graph_first_summary_scores_direct_baseline_retrieval():
