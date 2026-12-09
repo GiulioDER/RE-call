@@ -8699,6 +8699,78 @@ tests = [
 recorded = "2026-12-04"
 
 [[proof]]
+id = "wizard-config-escape-hint-dropped"
+label = "a config with a single backslash path is refused without the Windows hint"
+target = "recall/wizard/headless_config.py"
+symbol = "_read_raw"
+find = 'raise ConfigRefusal(f"cannot read the wizard config {location}: {exc}.{hint}") from exc'
+replace = 'raise ConfigRefusal(f"cannot read the wizard config {location}: {exc}.") from exc'
+tests = [
+    "tests/test_wizard_split_characterisation.py::test_a_single_backslash_path_is_refused_with_the_windows_hint",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "wizard-config-migration-dsn-with-data-root"
+label = "a migration_dsn beside a data_root is accepted and ignored"
+target = "recall/wizard/headless_config.py"
+symbol = "_refuse_conflicting_database"
+find = '    if has_data_root and raw.get("migration_dsn"):'
+replace = '    if False and has_data_root and raw.get("migration_dsn"):'
+tests = [
+    "tests/test_wizard_split_characterisation.py::test_a_migration_dsn_beside_a_data_root_is_refused",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "wizard-config-optional-type-unchecked"
+label = "a non-string optional config value is accepted"
+target = "recall/wizard/headless_config.py"
+symbol = "_refuse_malformed_values"
+find = "        if key in raw and raw[key] is not None and not isinstance(raw[key], str):"
+replace = "        if False and key in raw and raw[key] is not None and not isinstance(raw[key], str):"
+tests = [
+    "tests/test_wizard_split_characterisation.py::test_a_non_string_optional_value_is_refused_by_its_key",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "wizard-extras-codex-report-drops-kept"
+label = "the Codex report line leaves out the servers an earlier run registered"
+target = "recall/wizard/wiring.py"
+symbol = "_codex_servers"
+find = "    if reg.kept:"
+replace = "    if False and reg.kept:"
+tests = [
+    "tests/test_wizard_split_characterisation.py::test_client_extras_without_a_store_install_no_hooks",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "wizard-extras-frozen-installs-hooks"
+label = "a frozen installer registers hooks it cannot run"
+target = "recall/wizard/wiring.py"
+symbol = "install_client_extras"
+find = '    if not hookless and not interpreter and getattr(sys, "frozen", False):'
+replace = "    if False:"
+tests = [
+    "tests/test_wizard_split_characterisation.py::test_a_frozen_installer_installs_no_hooks",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "wizard-extras-plugin-hooks-installed-anyway"
+label = "Claude Code hooks are installed into settings although the plugin registers them"
+target = "recall/wizard/wiring.py"
+symbol = "_claude_hooks"
+find = "    if claude_plugin_installed(extras.project_root):\n        # The plugin registers"
+replace = "    if False:\n        # The plugin registers"
+tests = [
+    "tests/test_wizard_split_characterisation.py::test_client_extras_through_the_plugins_report_each_step",
+]
+recorded = "2026-12-09"
+
+[[proof]]
 id = "wizard-headless-builds-after-indexing"
 label = "the headless run indexes the uncalibrated corpora before building the calibrated ones"
 target = "recall/wizard/headless.py"
@@ -8726,6 +8798,54 @@ tests = ["tests/test_wizard_headless_golden.py::test_the_headless_run_matches_it
 recorded = "2026-12-08"
 
 [[proof]]
+id = "wizard-pipeline-abandon-error-escapes"
+label = "an abandon that errors replaces the failure that caused it"
+target = "recall/wizard/pipeline.py"
+symbol = "_fail_generation"
+find = "        manager.abandon(generation_id, reason)\n    except Exception:  # noqa: BLE001 - the original failure is what matters  # BROAD-CATCH: error-translation\n        pass\n"
+replace = "        manager.abandon(generation_id, reason)\n    except InvalidGenerationTransition:\n        pass\n"
+tests = [
+    "tests/test_wizard_split_characterisation.py::test_an_abandon_that_errors_leaves_the_original_failure",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "wizard-pipeline-fail-error-abandons"
+label = "a fail that errors for another reason still abandons the generation"
+target = "recall/wizard/pipeline.py"
+symbol = "_fail_generation"
+find = "    except Exception:  # noqa: BLE001 - the original failure is what matters  # BROAD-CATCH: error-translation\n        return\n"
+replace = "    except Exception:  # noqa: BLE001 - the original failure is what matters  # BROAD-CATCH: error-translation\n        pass\n"
+tests = [
+    "tests/test_wizard_split_characterisation.py::test_a_fail_that_errors_otherwise_skips_the_abandon",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "wizard-pipeline-fail-then-abandons"
+label = "a generation the manager failed is then also abandoned"
+target = "recall/wizard/pipeline.py"
+symbol = "_fail_generation"
+find = "        manager.fail(generation_id, reason)\n        return\n"
+replace = "        manager.fail(generation_id, reason)\n"
+tests = [
+    "tests/test_wizard_split_characterisation.py::test_a_generation_the_manager_can_fail_is_not_also_abandoned",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "wizard-pipeline-reserved-prefix-admitted"
+label = "a reserved corpus_version with leading spaces is built"
+target = "recall/wizard/pipeline.py"
+symbol = "_refuse_unbuildable"
+find = "    if corpus_version.strip().startswith(_RESERVED_CORPUS_PREFIX):"
+replace = "    if corpus_version.startswith(_RESERVED_CORPUS_PREFIX):"
+tests = [
+    "tests/test_wizard_split_characterisation.py::test_a_reserved_corpus_version_is_refused_before_anything_is_created[padded]",
+]
+recorded = "2026-12-09"
+
+[[proof]]
 id = "wizard-promotion-inherits-the-rescue-policy"
 label = "wizard promotion inherits an ambient policy different from server registration"
 target = "recall/wizard/headless_services.py"
@@ -8744,3 +8864,63 @@ find = '        block.env[WHEN_MISSING_ENV] = when_missing'
 replace = '        block.env[WHEN_MISSING_ENV] = atomic_env.get(WHEN_MISSING_ENV, "refuse")'
 tests = ["tests/test_generation_rescue.py::test_wizard_writes_the_shared_rescue_policy_default"]
 recorded = "2026-12-02"
+
+[[proof]]
+id = "wizard-uninstall-plan-blank-container-name"
+label = "a blank line of the container query is planned as a container"
+target = "recall/wizard/uninstall.py"
+symbol = "_container_items"
+find = "            if name:\n"
+replace = "            if True:\n"
+tests = [
+    "tests/test_wizard_split_characterisation.py::test_the_plan_lists_every_kind_in_its_order",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "wizard-uninstall-snapshot-descriptor-leaked"
+label = "a snapshot that cannot be opened leaks its descriptor"
+target = "recall/wizard/uninstall.py"
+symbol = "_down_from_snapshot"
+find = "        except BaseException:\n            os.close(descriptor)\n            raise\n"
+replace = "        except BaseException:\n            raise\n"
+tests = [
+    "tests/test_wizard_split_characterisation.py::test_a_snapshot_that_cannot_be_opened_closes_and_removes_it",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "wizard-uninstall-unlink-failure-counted-removed"
+label = "a planned file that cannot be unlinked is reported removed"
+target = "recall/wizard/uninstall.py"
+symbol = "_remove_files"
+find = "        except OSError as exc:\n            report.failed.append((item, str(exc)))\n"
+replace = "        except OSError:\n            report.removed.append(item)\n"
+tests = [
+    "tests/test_wizard_split_characterisation.py::test_a_file_that_cannot_be_unlinked_is_reported_and_stops_the_retry_files",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "wizard-uninstall-unreadable-stack-planned"
+label = "an unreadable stack file is planned as an empty one"
+target = "recall/wizard/uninstall.py"
+symbol = "plan_uninstall"
+find = "        raise UninstallRefusal(f\"cannot read the stack file at {compose_path}: {exc}\") from exc\n"
+replace = "        compose_content = b\"{}\"\n"
+tests = [
+    "tests/test_wizard_split_characterisation.py::test_an_unreadable_stack_file_refuses_the_plan",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "wizard-uninstall-volume-failure-counted-removed"
+label = "a volume docker would not remove is reported removed"
+target = "recall/wizard/uninstall.py"
+symbol = "_remove_volumes"
+find = '        if status == 0 or "no such volume" in output.lower():'
+replace = "        if True:"
+tests = [
+    "tests/test_wizard_split_characterisation.py::test_a_volume_that_will_not_go_keeps_the_retry_files",
+]
+recorded = "2026-12-09"

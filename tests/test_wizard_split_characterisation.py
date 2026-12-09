@@ -250,7 +250,7 @@ def _runner(volume: tuple[int, str] = (0, "")) -> Any:
             return volume
         return 0, ""
 
-    run.calls = calls  # type: ignore[attr-defined]
+    run.calls = calls  # type: ignore[attr-defined]  (a function attribute the fake docker records into)
     return run
 
 

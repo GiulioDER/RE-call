@@ -306,7 +306,77 @@ def run_corpus(
     hung one.
     """
     announce = progress or (lambda _step: None)
+    _refuse_unbuildable(spec, manager, corpus_version)
 
+    request = _identified_request(spec, embedder, project)
+    # The SAME callable the build will bind, so the queries describe chunks that exist in the index.
+    chunker = chunker_for(request)[0]
+
+    announce("queries")
+    entries, _used = _labelled_set(spec, chunker, per_class=per_class, seed=seed)
+    answerable, unanswerable = _counts(spec, entries)
+
+    announce("manifest")
+    manifest = _manifest_for(spec, corpus_version)
+    # Constructed from the corpus root, NOT from `RECALL_LOCAL_ALLOWLIST`.
+    reader = reader if reader is not None else LocalObjectReader([spec.root])
+
+    steps: list[str] = []
+    announce("build")
+    stats = build_generation(manager, manifest, reader, embedder, request)
+    steps.append("build")
+    generation_id = stats.generation_id
+
+    try:
+        announce("validate")
+        manager.validate(generation_id)
+        steps.append("validate")
+
+        announce("calibrate")
+        artifact = calibrations.calibrate(generation_id, entries, embedder)
+        steps.append("calibrate")
+    except BaseException as exc:
+        _fail_generation(manager, generation_id, "validate/calibrate", exc)
+        raise
+
+    certified = _publish(manager, calibrations, generation_id, artifact.calibration_id, announce)
+    if certified:
+        steps.append("publish")
+    previously_serving = _previously_serving(manager, generation_id)
+
+    atomic = ""
+    if certified:
+        atomic = _promote(manager, generation_id, embedder, announce)
+        if atomic:
+            steps.append("rescue")
+        steps.append("promote")
+
+    return CorpusOutcome(
+        tenant=spec.tenant,
+        generation_id=generation_id,
+        calibration_id=artifact.calibration_id,
+        certified=certified,
+        promoted=certified,
+        degraded_reason=(
+            None
+            if certified
+            else _degraded_reason(
+                spec, generation_id, artifact.certification_reason, previously_serving
+            )
+        ),
+        unverified_embedder=request.unverified,
+        previously_serving=previously_serving,
+        answerable=answerable,
+        unanswerable=unanswerable,
+        steps=tuple(steps),
+        atomic=atomic,
+    )
+
+
+def _refuse_unbuildable(
+    spec: CorpusSpec, manager: GenerationManager, corpus_version: str
+) -> None:
+    """Refuse a corpus this run must not build, before anything is read or built."""
     if not spec.calibrated:
         raise PipelineRefusal(
             f"corpus {spec.tenant!r} is not calibrated, so it has no generation to build: it is "
@@ -342,15 +412,9 @@ def run_corpus(
             "builds by matching on it. Use an ISO date, which is the convention."
         )
 
-    request = _identified_request(spec, embedder, project)
-    # The SAME callable the build will bind, so the queries describe chunks that exist in the index.
-    chunker = chunker_for(request)[0]
 
-    announce("queries")
-    entries, _used = _labelled_set(spec, chunker, per_class=per_class, seed=seed)
-    answerable, unanswerable = _counts(spec, entries)
-
-    announce("manifest")
+def _manifest_for(spec: CorpusSpec, corpus_version: str) -> IndexManifestV1:
+    """The manifest of the corpus as it stands on disk, refused when it changed under the read."""
     inventory = build_inventory_report(spec.root, spec.glob)
     if inventory.vanished:
         # Refused rather than built short. The query set above came from an earlier read that
@@ -361,7 +425,7 @@ def run_corpus(
             f"{inventory.vanished} file(s) disappeared between the walk and the read. Nothing was "
             "built; run the install again once the folder is not being edited or synced."
         )
-    manifest = IndexManifestV1.from_dict(
+    return IndexManifestV1.from_dict(
         {
             "schema_version": MANIFEST_SCHEMA_VERSION,
             "tenant_id": spec.tenant,
@@ -369,118 +433,96 @@ def run_corpus(
             "objects": inventory.entries,
         }
     )
-    # Constructed from the corpus root, NOT from `RECALL_LOCAL_ALLOWLIST`.
-    reader = reader if reader is not None else LocalObjectReader([spec.root])
 
-    steps: list[str] = []
-    announce("build")
-    stats = build_generation(manager, manifest, reader, embedder, request)
-    steps.append("build")
-    generation_id = stats.generation_id
 
-    def _fail(step: str, exc: BaseException) -> None:
-        """Mark the generation failed so `gc` can reclaim it, then let the caller re-raise.
+def _fail_generation(
+    manager: GenerationManager, generation_id: str, step: str, exc: BaseException
+) -> None:
+    """Mark the generation failed so `gc` can reclaim it, then let the caller re-raise.
 
-        Without this an abort after `validate` leaves the generation READY, and `gc` collects only
-        `retired` and `failed`, so every failed attempt leaks a full copy of the corpus's chunk rows
-        that nothing will ever reclaim.
+    Without this an abort after `validate` leaves the generation READY, and `gc` collects only
+    `retired` and `failed`, so every failed attempt leaks a full copy of the corpus's chunk rows
+    that nothing will ever reclaim.
 
-        ⚠️ For most of this module's life the paragraph above was false, and it was false on the
-        path it was written for. `validate` sets the state to READY, and `GenerationManager.fail`
-        refuses READY outright; the `InvalidGenerationTransition` landed in a bare `except
-        Exception: pass` directly below, so the leak this guard exists to prevent happened every
-        time, silently. The test that pinned it asserted against a fake whose `fail` succeeds from
-        any state, so the guard could not be observed failing. Hence `abandon`, which is the
-        READY-only reclaim route, and hence the real-manager test alongside the fake one.
-        """
-        reason = f"wizard pipeline failed at {step}: {exc}"
-        try:
-            manager.fail(generation_id, reason)
-            return
-        except InvalidGenerationTransition:
-            pass
-        except Exception:  # noqa: BLE001 - the original failure is what matters  # BROAD-CATCH: error-translation
-            return
-        try:
-            manager.abandon(generation_id, reason)
-        except Exception:  # noqa: BLE001 - the original failure is what matters  # BROAD-CATCH: error-translation
-            pass
-
+    ⚠️ For most of this module's life the paragraph above was false, and it was false on the
+    path it was written for. `validate` sets the state to READY, and `GenerationManager.fail`
+    refuses READY outright; the `InvalidGenerationTransition` landed in a bare `except
+    Exception: pass` directly below, so the leak this guard exists to prevent happened every
+    time, silently. The test that pinned it asserted against a fake whose `fail` succeeds from
+    any state, so the guard could not be observed failing. Hence `abandon`, which is the
+    READY-only reclaim route, and hence the real-manager test alongside the fake one.
+    """
+    reason = f"wizard pipeline failed at {step}: {exc}"
     try:
-        announce("validate")
-        manager.validate(generation_id)
-        steps.append("validate")
+        manager.fail(generation_id, reason)
+        return
+    except InvalidGenerationTransition:
+        pass
+    except Exception:  # noqa: BLE001 - the original failure is what matters  # BROAD-CATCH: error-translation
+        return
+    try:
+        manager.abandon(generation_id, reason)
+    except Exception:  # noqa: BLE001 - the original failure is what matters  # BROAD-CATCH: error-translation
+        pass
 
-        announce("calibrate")
-        artifact = calibrations.calibrate(generation_id, entries, embedder)
-        steps.append("calibrate")
-    except BaseException as exc:
-        _fail("validate/calibrate", exc)
-        raise
 
+def _publish(
+    manager: GenerationManager,
+    calibrations: CalibrationRepository,
+    generation_id: str,
+    calibration_id: str,
+    announce: Callable[[str], None],
+) -> bool:
+    """Publish the calibration; True when it certified, False when it did not."""
     try:
         announce("publish")
-        calibrations.publish(artifact.calibration_id)
-        certified = True
-        steps.append("publish")
+        calibrations.publish(calibration_id)
+        return True
     except CalibrationUncertified:
         # NOT an error. The artifact is kept as evidence and the generation is left unpromoted.
         # `publish` raises rather than returning an uncertified artifact, which is why the earlier
         # version of this module never reached its own degraded branch against the real repository.
-        certified = False
+        return False
     except BaseException as exc:
-        _fail("publish", exc)
+        _fail_generation(manager, generation_id, "publish", exc)
         raise
 
-    # Read BEFORE promoting, because promoting is what replaces it. Its absence is the whole
-    # difference between a degraded upgrade and a degraded first install, and only one of those is
-    # an install that answers anything.
+
+def _previously_serving(manager: GenerationManager, generation_id: str) -> str | None:
+    """The generation this tenant serves before promotion, or None on a first install.
+
+    Read BEFORE promoting, because promoting is what replaces it. Its absence is the whole
+    difference between a degraded upgrade and a degraded first install, and only one of those is
+    an install that answers anything.
+    """
     try:
-        previously_serving: str | None = manager.active_generation_id()
+        return manager.active_generation_id()
     except NoActiveGeneration:
-        previously_serving = None
+        return None
     except BaseException as exc:
-        _fail("active generation lookup", exc)
+        _fail_generation(manager, generation_id, "active generation lookup", exc)
         raise
 
-    atomic = ""
-    if certified:
-        from recall import generation_promotion
 
-        failed_at = ["rescue"]
+def _promote(
+    manager: GenerationManager,
+    generation_id: str,
+    embedder: Embedder,
+    announce: Callable[[str], None],
+) -> str:
+    """Build the rescue artifact and promote, returning what the rescue build reported."""
+    from recall import generation_promotion
 
-        def on_step(step: str, _generation_id: str) -> None:
-            failed_at[0] = step
-            announce(step)
+    failed_at = ["rescue"]
 
-        try:
-            atomic = generation_promotion.promote(
-                manager, generation_id, lambda: embedder, on_step=on_step
-            )
-        except BaseException as exc:
-            _fail(failed_at[0], exc)
-            raise
-        if atomic:
-            steps.append("rescue")
-        steps.append("promote")
+    def on_step(step: str, _generation_id: str) -> None:
+        failed_at[0] = step
+        announce(step)
 
-    return CorpusOutcome(
-        tenant=spec.tenant,
-        generation_id=generation_id,
-        calibration_id=artifact.calibration_id,
-        certified=certified,
-        promoted=certified,
-        degraded_reason=(
-            None
-            if certified
-            else _degraded_reason(
-                spec, generation_id, artifact.certification_reason, previously_serving
-            )
-        ),
-        unverified_embedder=request.unverified,
-        previously_serving=previously_serving,
-        answerable=answerable,
-        unanswerable=unanswerable,
-        steps=tuple(steps),
-        atomic=atomic,
-    )
+    try:
+        return generation_promotion.promote(
+            manager, generation_id, lambda: embedder, on_step=on_step
+        )
+    except BaseException as exc:
+        _fail_generation(manager, generation_id, failed_at[0], exc)
+        raise
