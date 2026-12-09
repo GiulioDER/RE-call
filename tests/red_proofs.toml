@@ -4,6 +4,46 @@
 # its sorted place; `check` names a row that is out of place.
 
 [[proof]]
+id = "admin-tool-registration-apply-fact-meta"
+label = "recall_apply_fact registers without the scope it requires in its meta"
+target = "recall_mcp/server_facts.py"
+symbol = "_register_recall_apply_fact"
+find = "        meta={_META_REQUIRED_SCOPE: SCOPE_FACT_WRITE},\n"
+replace = ""
+tests = ["tests/test_mcp_admin_tool_registration.py::test_each_family_registers_its_pinned_tools_in_order"]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "admin-tool-registration-erasure-order"
+label = "the memory admin family registers recall_withdraw before recall_forget"
+target = "recall_mcp/server_memory_admin.py"
+symbol = "_register_memory_admin_tools"
+find = "    _register_recall_forget(mcp, deps)\n    _register_recall_withdraw(mcp, deps)\n"
+replace = "    _register_recall_withdraw(mcp, deps)\n    _register_recall_forget(mcp, deps)\n"
+tests = ["tests/test_mcp_admin_tool_registration.py::test_each_family_registers_its_pinned_tools_in_order"]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "admin-tool-registration-repair-checks-title"
+label = "recall_repair_checks registers under another title"
+target = "recall_mcp/server_caller_model.py"
+symbol = "_register_recall_repair_checks"
+find = 'title="Select repair checks",'
+replace = 'title="Select repair check",'
+tests = ["tests/test_mcp_admin_tool_registration.py::test_each_family_registers_its_pinned_tools_in_order"]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "admin-tool-registration-withdraw-description"
+label = "recall_withdraw keeps its own docstring beside the assistant surface"
+target = "recall_mcp/server_memory_admin.py"
+symbol = "_register_recall_withdraw"
+find = "        description=None if deps.assistant is None else WITHDRAW_DESCRIPTION,"
+replace = "        description=None,"
+tests = ["tests/test_mcp_admin_tool_registration.py::test_each_family_registers_its_pinned_tools_in_order"]
+recorded = "2026-12-09"
+
+[[proof]]
 id = "admission-client-retries-connections"
 label = "the shared admission client retries connections"
 target = "recall/rerank.py"
@@ -292,13 +332,13 @@ recorded = "2026-12-08"
 id = "assistant-erasure-refreshes-under-the-receipt-lane"
 label = "recall_forget refreshes an assistant memo's folder under the write lane, before its receipt, so it waits on the provider"
 target = "recall_mcp/server_memory_admin.py"
-symbol = "_register_memory_admin_tools"
-find = """                if result is None:
-                    rest.append(str(assistant.path_of(memo)))"""
-replace = """                if result is not None:
-                    assistant.refresh(store, state["embedder"])
-                if result is None:
-                    rest.append(str(assistant.path_of(memo)))"""
+symbol = "_erase"
+find = """            if result is None:
+                rest.append(str(assistant.path_of(memo)))"""
+replace = """            if result is not None:
+                assistant.refresh(store, state["embedder"])
+            if result is None:
+                rest.append(str(assistant.path_of(memo)))"""
 tests = ["tests/test_lite_forget_recalibrates.py::test_a_keyed_forget_of_an_assistant_memo_answers_before_its_upkeep_waits_on_the_provider"]
 recorded = "2026-12-04"
 
@@ -2839,6 +2879,132 @@ tests = ["tests/test_forget_erasure_steps.py::test_a_forget_that_finds_nothing_d
 recorded = "2026-12-08"
 
 [[proof]]
+id = "function-length-at-limit-fails"
+label = "a function at the limit is refused"
+target = "scripts/check_function_length.py"
+symbol = "over_baseline"
+find = "        if n > max(LIMIT, baseline.get(key, 0))\n"
+replace = "        if n >= max(LIMIT, baseline.get(key, 0))\n"
+tests = [
+    "tests/test_function_length.py::test_a_function_at_the_limit_passes",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "function-length-baseline-ignored"
+label = "a recorded function is held to the limit, not its count"
+target = "scripts/check_function_length.py"
+symbol = "over_baseline"
+find = "        if n > max(LIMIT, baseline.get(key, 0))\n"
+replace = "        if n > LIMIT\n"
+tests = [
+    "tests/test_function_length.py::test_a_recorded_function_at_or_below_its_count_passes_and_shrinkage_is_reported",
+    "tests/test_function_length.py::test_the_command_fails_on_a_probe_one_line_over_and_passes_once_it_is_removed",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "function-length-growth-by-one-allowed"
+label = "a function may grow one line past what it is allowed"
+target = "scripts/check_function_length.py"
+symbol = "over_baseline"
+find = "        if n > max(LIMIT, baseline.get(key, 0))\n"
+replace = "        if n > max(LIMIT, baseline.get(key, 0)) + 1\n"
+tests = [
+    "tests/test_function_length.py::test_an_unrecorded_function_over_the_limit_fails",
+    "tests/test_function_length.py::test_a_recorded_function_may_not_grow_past_its_count",
+    "tests/test_function_length.py::test_the_command_fails_on_a_probe_one_line_over_and_passes_once_it_is_removed",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "function-length-growth-exits-zero"
+label = "the command exits 0 when a function grew"
+target = "scripts/check_function_length.py"
+symbol = "main"
+find = "        return 1\n"
+replace = "        return 0\n"
+tests = [
+    "tests/test_function_length.py::test_the_command_fails_on_a_probe_one_line_over_and_passes_once_it_is_removed",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "function-length-nested-counted-toward-parent"
+label = "a parent is charged with the lines of its nested functions"
+target = "scripts/check_function_length.py"
+symbol = "_functions"
+find = "_span(child) - sum(_span(fn) for fn in inner)"
+replace = "_span(child)"
+tests = [
+    "tests/test_function_length.py::test_a_nested_function_counts_toward_itself_only",
+    "tests/test_function_length.py::test_methods_and_classes_inside_functions_are_named_and_counted_apart",
+    "tests/test_function_length.py::test_the_command_fails_on_a_probe_one_line_over_and_passes_once_it_is_removed",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "function-length-repeated-name-overwritten"
+label = "a second function with the same qualified name replaces the first"
+target = "scripts/check_function_length.py"
+symbol = "function_lengths"
+find = "key = f\"{path}::{name}\" if seen[name] == 1 else f\"{path}::{name}[{seen[name]}]\""
+replace = "key = f\"{path}::{name}\""
+tests = [
+    "tests/test_function_length.py::test_a_repeated_qualified_name_is_keyed_by_occurrence",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "function-length-test-code-counted"
+label = "test code inside a package is counted"
+target = "scripts/check_function_length.py"
+symbol = "is_test_code"
+find = "    return \"tests\" in parts[:-1] or name.startswith(\"test_\") or name == \"conftest.py\""
+replace = "    return False"
+tests = [
+    "tests/test_function_length.py::test_the_command_fails_on_a_probe_one_line_over_and_passes_once_it_is_removed",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "function-length-unread-file-dropped"
+label = "an unreadable or unparsable file is skipped silently"
+target = "scripts/check_function_length.py"
+symbol = "measure"
+find = "            unread.append(path)"
+replace = "            continue"
+tests = [
+    "tests/test_function_length.py::test_unreadable_and_unparsable_files_are_named",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "function-length-unrecorded-function-unchecked"
+label = "a function not in the baseline is never checked"
+target = "scripts/check_function_length.py"
+symbol = "over_baseline"
+find = "        if n > max(LIMIT, baseline.get(key, 0))\n"
+replace = "        if key in baseline and n > baseline[key]\n"
+tests = [
+    "tests/test_function_length.py::test_an_unrecorded_function_over_the_limit_fails",
+    "tests/test_function_length.py::test_the_command_fails_on_a_probe_one_line_over_and_passes_once_it_is_removed",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "function-length-vanished-function-not-reported"
+label = "a recorded function that was deleted is not reported as shrunk"
+target = "scripts/check_function_length.py"
+symbol = "over_baseline"
+find = "if lengths.get(key, 0) < recorded]"
+replace = "if key in lengths and lengths[key] < recorded]"
+tests = [
+    "tests/test_function_length.py::test_a_recorded_function_at_or_below_its_count_passes_and_shrinkage_is_reported",
+]
+recorded = "2026-12-09"
+
+[[proof]]
 id = "generation-build-step-counters-follow-each-branch"
 label = "a source that chunks to nothing is not counted empty"
 target = "recall/generation_build_execution.py"
@@ -4212,9 +4378,9 @@ recorded = "2026-12-03"
 id = "lite-erasure-skips-ordinary-receipt-limit"
 label = "an ordinary keyed erasure bypasses the reconciliation receipt fallback"
 target = "recall_mcp/server_memory_admin.py"
-symbol = "_register_memory_admin_tools"
-find = "                    check_result_size(result)"
-replace = "                    if memos:\n                        check_result_size(result)"
+symbol = "_keyed_lite_erasure"
+find = "            check_result_size(result)"
+replace = "            if memos:\n                check_result_size(result)"
 tests = ["tests/test_lite_forget_recalibrates.py::test_keyed_mcp_erasure_records_bounded_receipt"]
 recorded = "2026-12-03"
 
@@ -4467,12 +4633,12 @@ recorded = "2026-12-04"
 id = "mcp-erasure-upkeep-under-the-receipt-lane"
 label = "the keyed MCP erasure runs its upkeep under the write lane, before its receipt, so it waits on the provider"
 target = "recall_mcp/server_memory_admin.py"
-symbol = "_register_memory_admin_tools"
-find = """                name_rescue_roots=registry is None,
-            )"""
-replace = """                name_rescue_roots=registry is None,
-                embedder=state.get("embedder"),
-            )"""
+symbol = "_erase"
+find = """            name_rescue_roots=registry is None,
+        )"""
+replace = """            name_rescue_roots=registry is None,
+            embedder=state.get("embedder"),
+        )"""
 tests = ["tests/test_lite_forget_recalibrates.py::test_a_keyed_mcp_forget_answers_before_its_upkeep_waits_on_the_provider"]
 recorded = "2026-12-04"
 
@@ -4582,6 +4748,90 @@ tests = [
     "tests/test_module_size.py::test_a_recorded_file_at_or_below_its_count_passes_and_shrinkage_is_reported",
 ]
 recorded = "2026-12-07"
+
+[[proof]]
+id = "oidc-config-claim-names-after-tenants"
+label = "the claim names are checked after the tenant allowlist"
+target = "recall_mcp/oidc_config.py"
+symbol = "OidcConfig.__post_init__"
+find = "        if not self.tenant_claim.strip() or not self.scope_claim.strip():\n            raise ValueError(\"tenant_claim and scope_claim must be non-empty\")\n        if self.allowed_tenants is not None:\n            self._validate_allowed_tenants(self.allowed_tenants)\n"
+replace = "        if self.allowed_tenants is not None:\n            self._validate_allowed_tenants(self.allowed_tenants)\n        if not self.tenant_claim.strip() or not self.scope_claim.strip():\n            raise ValueError(\"tenant_claim and scope_claim must be non-empty\")\n"
+tests = [
+    "tests/test_oidc_refusal_characterisation.py::test_config_refuses_with_the_exact_message[claim names answer before the tenant allowlist]",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "oidc-config-clearance-egress-unchecked"
+label = "a clearance grant whose egress flag is not a bool is accepted"
+target = "recall_mcp/oidc_config.py"
+symbol = "OidcConfig._validate_subject_clearance"
+find = "                or grant[0] not in CLEARANCE_LEVELS\n                or not isinstance(grant[1], bool)\n"
+replace = "                or grant[0] not in CLEARANCE_LEVELS\n"
+tests = [
+    "tests/test_oidc_refusal_characterisation.py::test_config_refuses_with_the_exact_message[egress flag that is not a bool]",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "oidc-config-subject-values-before-keys"
+label = "the tenants of each subject are checked before every subject key is"
+target = "recall_mcp/oidc_config.py"
+symbol = "OidcConfig.__post_init__"
+find = "        if self.subject_tenants is not None:\n            self._validate_subject_tenant_keys()\n"
+replace = "        if self.subject_tenants is not None:\n            self._validate_subject_tenant_values(self.subject_tenants)\n            self._validate_subject_tenant_keys()\n"
+tests = [
+    "tests/test_oidc_refusal_characterisation.py::test_config_refuses_with_the_exact_message[subject key checked for every subject before any tenant set]",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "oidc-validate-broad-catch-removed"
+label = "a library error outside InvalidTokenError escapes validate"
+target = "recall_mcp/oidc.py"
+symbol = "OidcValidator._verified_claims"
+find = "            # something new in a future version must not turn a 401 into a 500.\n            raise TokenRejected(\"invalid\", \"token failed validation\") from exc\n"
+replace = "            # something new in a future version must not turn a 401 into a 500.\n            raise\n"
+tests = [
+    "tests/test_oidc_refusal_characterisation.py::test_a_library_error_outside_invalid_token_is_still_a_refusal",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "oidc-validate-lifetime-after-tenant"
+label = "the token lifetime is checked after the tenant claim"
+target = "recall_mcp/oidc.py"
+symbol = "OidcValidator.validate"
+find = "        self._check_token_lifetime(claims)\n        raw_tenant = self._admitted_tenant(claims)\n"
+replace = "        raw_tenant = self._admitted_tenant(claims)\n        self._check_token_lifetime(claims)\n"
+tests = [
+    "tests/test_oidc_refusal_characterisation.py::test_validate_refuses_with_the_exact_class_and_message[lifetime answers before the tenant]",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "oidc-validate-padded-tenant-reworded"
+label = "the padded tenant refusal names a different cause"
+target = "recall_mcp/oidc.py"
+symbol = "OidcValidator._admitted_tenant"
+find = "\"malformed_tenant\", \"tenant claim has leading or trailing whitespace\""
+replace = "\"malformed_tenant\", \"tenant claim is malformed\""
+tests = [
+    "tests/test_oidc_refusal_characterisation.py::test_validate_refuses_with_the_exact_class_and_message[padded tenant]",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "oidc-validate-subject-binding-after-expiry"
+label = "the subject binding is checked after the expiry is converted"
+target = "recall_mcp/oidc.py"
+symbol = "OidcValidator.validate"
+find = "        self._check_subject_binding(subject, raw_tenant)\n        expires_at = _representable_expiry(claims)\n"
+replace = "        expires_at = _representable_expiry(claims)\n        self._check_subject_binding(subject, raw_tenant)\n"
+tests = [
+    "tests/test_oidc_refusal_characterisation.py::test_validate_refuses_with_the_exact_class_and_message[subject binding answers before the expiry representation]",
+]
+recorded = "2026-12-09"
 
 [[proof]]
 id = "out-of-scope-advised-as-abstention"
