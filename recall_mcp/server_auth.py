@@ -268,6 +268,154 @@ class ProvisionedTenants:
             )
 
 
+def _select_auth_mechanism(e: dict[str, str]) -> tuple[bool, bool, bool]:
+    """Which mechanisms are configured, and whether OIDC is the one selected.
+
+    Returns `(has_oidc, has_static, use_oidc)`. Raises `AuthConfigError` for a
+    `RECALL_AUTH_MODE` outside oidc and static, for a mode naming a mechanism that is not
+    configured, and for both mechanisms configured with no mode declared.
+    """
+    # Presence is decided from the ENV KEYS, before either mechanism is built, because building
+    # one can raise for its own reasons: `load_token_registry` refuses under RECALL_ENV=production,
+    # and that fired before the selector could say "we are not using the token file", which is
+    # exactly the state a production cutover passes through.
+    # `oidc_env_present` rather than a raw key read: it also refuses a PARTIAL block, and that
+    # check must not depend on whether we go on to build a validator (SEC-001).
+    has_oidc = oidc_env_present(e)
+    has_static = bool(e.get(ENV_TOKENS_FILE, "").strip())
+
+    mode = e.get("RECALL_AUTH_MODE", "").strip().lower()
+    if mode and mode not in {"oidc", "static"}:
+        raise AuthConfigError(
+            f"RECALL_AUTH_MODE={mode!r} is not a valid mode; expected one of oidc, static"
+        )
+    if mode == "oidc" and not has_oidc:
+        raise AuthConfigError(f"RECALL_AUTH_MODE=oidc but {ENV_ISSUER} is not set")
+    if mode == "static" and not has_static:
+        raise AuthConfigError(f"RECALL_AUTH_MODE=static but {ENV_TOKENS_FILE} is not set")
+
+    if has_oidc and has_static and not mode:
+        # The ambiguity guard, narrowed rather than removed. Refusing was right when nobody chose;
+        # it also made the cutover atomic, because the intermediate state of a staged rollout is
+        # precisely "both configured". Declaring precedence is a choice, so it is allowed; leaving
+        # it undeclared still is not.
+        raise AuthConfigError(
+            f"{ENV_ISSUER} and {ENV_TOKENS_FILE} are both set, and this server will not "
+            f"guess between them. They are two trust models: one where the IdP owns revocation, "
+            f"expiry and rotation, and one where a static shared secret is valid until somebody "
+            f"edits a file. Set RECALL_AUTH_MODE=oidc or =static to declare which is active "
+            f"(that is the supported way to stage a cutover), or unset one of them."
+        )
+
+    use_oidc = has_oidc and mode != "static"
+    return has_oidc, has_static, use_oidc
+
+
+def _warn_unused_stdio_auth(
+    e: Mapping[str, str],
+    transport: str,
+    *,
+    has_static: bool,
+    use_oidc: bool,
+    validator: OidcValidator | None,
+) -> None:
+    """Warn about each configured mechanism that a non-HTTP transport leaves unused."""
+    if has_static and not use_oidc:
+        _log.warning(
+            "%s is set but transport is %r — stdio has no remote "
+            "caller to authenticate, so the tokens are unused and the single tenant "
+            "RECALL_TENANT=%r applies. Set RECALL_TRANSPORT=streamable-http to use them.",
+            ENV_TOKENS_FILE,
+            transport,
+            e.get("RECALL_TENANT", "default"),
+        )
+    if validator is not None:
+        _log.warning(
+            "%s is set but transport is %r — stdio has no remote caller to authenticate, so "
+            "the OIDC configuration is unused and the single tenant RECALL_TENANT=%r "
+            "applies. Set RECALL_TRANSPORT=streamable-http to use it.",
+            ENV_ISSUER,
+            transport,
+            e.get("RECALL_TENANT", "default"),
+        )
+
+
+def _http_auth_settings(e: Mapping[str, str], validator: OidcValidator | None) -> AuthSettings:
+    """The protected-resource metadata an HTTP transport publishes: issuer and resource URLs."""
+    # With an IdP there is exactly one right answer for the metadata issuer, and requiring an
+    # operator to restate it is a chance to state it differently — at which point clients are
+    # directed to a provider that did not sign the tokens this server accepts.
+    # Defaulted from the OIDC block ONLY when OIDC is the selected mechanism. Defaulting whenever
+    # a block was merely present (the first attempt at DEPLOY-004's rollback asymmetry) advertised
+    # the IdP as this resource's authorization server while static bearer tokens were the thing
+    # actually enforcing — sending clients to a provider whose tokens this server would refuse,
+    # which is the exact misdirection the paragraph below exists to prevent. The rollback
+    # asymmetry is real and is answered in docs/AUTH.md by keeping RECALL_AUTH_ISSUER_URL set
+    # explicitly for the duration of a cutover; a wrong default is worse than a required value.
+    issuer = e.get("RECALL_AUTH_ISSUER_URL") or (
+        validator.config.issuer if validator is not None else ""
+    )
+    resource = e.get("RECALL_AUTH_RESOURCE_URL")
+    if not issuer or not resource:
+        raise AuthConfigError(
+            "RECALL_AUTH_ISSUER_URL and RECALL_AUTH_RESOURCE_URL are required for an HTTP "
+            "transport. They are published in this server's protected-resource metadata so a "
+            "client knows where to get a token and which audience it is for; set both to this "
+            "server's own public URL if you are provisioning tokens by hand. With "
+            f"{ENV_ISSUER} set, the issuer defaults to the provider and only "
+            "RECALL_AUTH_RESOURCE_URL is required."
+        )
+    return AuthSettings(
+        issuer_url=AnyHttpUrl(issuer),
+        resource_server_url=AnyHttpUrl(resource),
+        # Left empty on purpose: a global required_scope would reject a principal provisioned for
+        # exactly one capability (a forget-only retention job holds recall:forget and nothing
+        # else). Scope is enforced per tool in `_require`, against what that tool actually does.
+        required_scopes=[],
+    )
+
+
+def _build_selected_mechanism(
+    e: dict[str, str],
+    transport: str,
+    *,
+    has_oidc: bool,
+    has_static: bool,
+    use_oidc: bool,
+) -> tuple[OidcValidator | None, TokenRegistry | None]:
+    """Build the selected mechanism: the OIDC validator, or the token registry on HTTP."""
+    # The OIDC block is VALIDATED whenever it is present, even when static is selected, and only
+    # the static side is conditionally loaded. The asymmetry is the point (SEC-002):
+    #
+    # - Loading the token file has a side effect that must not happen when it is standing down:
+    #   `load_token_registry` refuses under RECALL_ENV=production, which would abort the very
+    #   cutover the selector exists to enable.
+    # - Building the OIDC config has NO such effect. It performs no network IO by design, so
+    #   skipping it buys nothing and costs the whole point of cutover step 1, which docs/AUTH.md
+    #   describes as "add every OIDC variable, change nothing. Verify." Unparsed, a malformed
+    #   subject binding or algorithm list would surface only at the step-2 flip, which is the
+    #   moment with the least rollback slack.
+    oidc = oidc_validator_from_env(e) if has_oidc else None
+    validator = oidc if use_oidc else None
+    # Loaded only where it is used. stdio authenticates nobody, so a leftover RECALL_AUTH_TOKENS_FILE
+    # there is inert: it gets the warning below rather than the production refusal (or a "file not
+    # found") from `load_token_registry`, which would stop a server that never reads it (DEF-45).
+    registry = (
+        token_registry_from_env(e) if not use_oidc and transport in HTTP_TRANSPORTS else None
+    )
+
+    if has_oidc and has_static:
+        # Precedence was declared, so the refusal no longer carries the warning. The log has to.
+        inactive = ENV_TOKENS_FILE if use_oidc else ENV_ISSUER
+        _log.warning(
+            "both authentication mechanisms are configured; RECALL_AUTH_MODE=%s is active, so "
+            "%s is set but NOT enforcing anything. Remove it once the cutover has settled.",
+            "oidc" if use_oidc else "static",
+            inactive,
+        )
+    return validator, registry
+
+
 def build_auth(
     transport: str | None = None, env: dict[str, str] | None = None
 ) -> tuple[
@@ -303,69 +451,11 @@ def build_auth(
     """
     e = env if env is not None else dict(os.environ)
     transport = transport or e.get("RECALL_TRANSPORT", "stdio")
-    # Presence is decided from the ENV KEYS, before either mechanism is built, because building
-    # one can raise for its own reasons: `load_token_registry` refuses under RECALL_ENV=production,
-    # and that fired before the selector could say "we are not using the token file", which is
-    # exactly the state a production cutover passes through.
-    # `oidc_env_present` rather than a raw key read: it also refuses a PARTIAL block, and that
-    # check must not depend on whether we go on to build a validator (SEC-001).
-    has_oidc = oidc_env_present(e)
-    has_static = bool(e.get(ENV_TOKENS_FILE, "").strip())
+    has_oidc, has_static, use_oidc = _select_auth_mechanism(e)
 
-    mode = e.get("RECALL_AUTH_MODE", "").strip().lower()
-    if mode and mode not in {"oidc", "static"}:
-        raise AuthConfigError(
-            f"RECALL_AUTH_MODE={mode!r} is not a valid mode; expected one of oidc, static"
-        )
-    if mode == "oidc" and not has_oidc:
-        raise AuthConfigError(f"RECALL_AUTH_MODE=oidc but {ENV_ISSUER} is not set")
-    if mode == "static" and not has_static:
-        raise AuthConfigError(f"RECALL_AUTH_MODE=static but {ENV_TOKENS_FILE} is not set")
-
-    if has_oidc and has_static and not mode:
-        # The ambiguity guard, narrowed rather than removed. Refusing was right when nobody chose;
-        # it also made the cutover atomic, because the intermediate state of a staged rollout is
-        # precisely "both configured". Declaring precedence is a choice, so it is allowed; leaving
-        # it undeclared still is not.
-        raise AuthConfigError(
-            f"{ENV_ISSUER} and {ENV_TOKENS_FILE} are both set, and this server will not "
-            f"guess between them. They are two trust models: one where the IdP owns revocation, "
-            f"expiry and rotation, and one where a static shared secret is valid until somebody "
-            f"edits a file. Set RECALL_AUTH_MODE=oidc or =static to declare which is active "
-            f"(that is the supported way to stage a cutover), or unset one of them."
-        )
-
-    use_oidc = has_oidc and mode != "static"
-
-    # The OIDC block is VALIDATED whenever it is present, even when static is selected, and only
-    # the static side is conditionally loaded. The asymmetry is the point (SEC-002):
-    #
-    # - Loading the token file has a side effect that must not happen when it is standing down:
-    #   `load_token_registry` refuses under RECALL_ENV=production, which would abort the very
-    #   cutover the selector exists to enable.
-    # - Building the OIDC config has NO such effect. It performs no network IO by design, so
-    #   skipping it buys nothing and costs the whole point of cutover step 1, which docs/AUTH.md
-    #   describes as "add every OIDC variable, change nothing. Verify." Unparsed, a malformed
-    #   subject binding or algorithm list would surface only at the step-2 flip, which is the
-    #   moment with the least rollback slack.
-    oidc = oidc_validator_from_env(e) if has_oidc else None
-    validator = oidc if use_oidc else None
-    # Loaded only where it is used. stdio authenticates nobody, so a leftover RECALL_AUTH_TOKENS_FILE
-    # there is inert: it gets the warning below rather than the production refusal (or a "file not
-    # found") from `load_token_registry`, which would stop a server that never reads it (DEF-45).
-    registry = (
-        token_registry_from_env(e) if not use_oidc and transport in HTTP_TRANSPORTS else None
+    validator, registry = _build_selected_mechanism(
+        e, transport, has_oidc=has_oidc, has_static=has_static, use_oidc=use_oidc
     )
-
-    if has_oidc and has_static:
-        # Precedence was declared, so the refusal no longer carries the warning. The log has to.
-        inactive = ENV_TOKENS_FILE if use_oidc else ENV_ISSUER
-        _log.warning(
-            "both authentication mechanisms are configured; RECALL_AUTH_MODE=%s is active, so "
-            "%s is set but NOT enforcing anything. Remove it once the cutover has settled.",
-            "oidc" if use_oidc else "static",
-            inactive,
-        )
 
     configured = validator is not None or registry is not None
     if transport not in HTTP_TRANSPORTS:
@@ -373,24 +463,9 @@ def build_auth(
         # access-controlled when the pipe itself is the only boundary. Two messages rather than
         # one generic one: an operator needs to know WHICH knob is inert, and "authentication is
         # unused" leaves them checking both.
-        if has_static and not use_oidc:
-            _log.warning(
-                "%s is set but transport is %r — stdio has no remote "
-                "caller to authenticate, so the tokens are unused and the single tenant "
-                "RECALL_TENANT=%r applies. Set RECALL_TRANSPORT=streamable-http to use them.",
-                ENV_TOKENS_FILE,
-                transport,
-                e.get("RECALL_TENANT", "default"),
-            )
-        if validator is not None:
-            _log.warning(
-                "%s is set but transport is %r — stdio has no remote caller to authenticate, so "
-                "the OIDC configuration is unused and the single tenant RECALL_TENANT=%r "
-                "applies. Set RECALL_TRANSPORT=streamable-http to use it.",
-                ENV_ISSUER,
-                transport,
-                e.get("RECALL_TENANT", "default"),
-            )
+        _warn_unused_stdio_auth(
+            e, transport, has_static=has_static, use_oidc=use_oidc, validator=validator
+        )
         return None, None, None
 
     if not configured:
@@ -402,37 +477,7 @@ def build_auth(
             f"single-client pipe."
         )
 
-    # With an IdP there is exactly one right answer for the metadata issuer, and requiring an
-    # operator to restate it is a chance to state it differently — at which point clients are
-    # directed to a provider that did not sign the tokens this server accepts.
-    # Defaulted from the OIDC block ONLY when OIDC is the selected mechanism. Defaulting whenever
-    # a block was merely present (the first attempt at DEPLOY-004's rollback asymmetry) advertised
-    # the IdP as this resource's authorization server while static bearer tokens were the thing
-    # actually enforcing — sending clients to a provider whose tokens this server would refuse,
-    # which is the exact misdirection the paragraph below exists to prevent. The rollback
-    # asymmetry is real and is answered in docs/AUTH.md by keeping RECALL_AUTH_ISSUER_URL set
-    # explicitly for the duration of a cutover; a wrong default is worse than a required value.
-    issuer = e.get("RECALL_AUTH_ISSUER_URL") or (
-        validator.config.issuer if validator is not None else ""
-    )
-    resource = e.get("RECALL_AUTH_RESOURCE_URL")
-    if not issuer or not resource:
-        raise AuthConfigError(
-            "RECALL_AUTH_ISSUER_URL and RECALL_AUTH_RESOURCE_URL are required for an HTTP "
-            "transport. They are published in this server's protected-resource metadata so a "
-            "client knows where to get a token and which audience it is for; set both to this "
-            "server's own public URL if you are provisioning tokens by hand. With "
-            f"{ENV_ISSUER} set, the issuer defaults to the provider and only "
-            "RECALL_AUTH_RESOURCE_URL is required."
-        )
-    settings = AuthSettings(
-        issuer_url=AnyHttpUrl(issuer),
-        resource_server_url=AnyHttpUrl(resource),
-        # Left empty on purpose: a global required_scope would reject a principal provisioned for
-        # exactly one capability (a forget-only retention job holds recall:forget and nothing
-        # else). Scope is enforced per tool in `_require`, against what that tool actually does.
-        required_scopes=[],
-    )
+    settings = _http_auth_settings(e, validator)
     if validator is not None:
         allowed = validator.config.allowed_tenants
         if allowed is None:
