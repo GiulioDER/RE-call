@@ -120,7 +120,6 @@
  "recall_mcp/federation_adapter.py::prepare_federated_execution.retrieve_trusted": 106,
  "recall_mcp/graph_expansion.py::_admit_relations": 128,
  "recall_mcp/graph_expansion.py::_materialize_candidates": 156,
- "recall_mcp/graph_first_api.py::graph_first_retrieval": 162,
  "recall_mcp/indexing.py::_index_memory_unlocked": 238,
  "recall_mcp/limits.py::RedisRateLimiter.check": 132,
  "recall_mcp/oidc.py::OidcValidator.validate": 171,
@@ -129,8 +128,6 @@
  "recall_mcp/query_construction_api.py::query_construction_challenge": 312,
  "recall_mcp/reasoning_engine.py::_execute_reasoning_query.retrieve": 389,
  "recall_mcp/retrieval.py::_run_pipeline": 108,
- "recall_mcp/retrieval.py::evidence_memory": 177,
- "recall_mcp/retrieval.py::search_memory": 180,
  "recall_mcp/server.py::build_server._require": 130,
  "recall_mcp/server_auth.py::build_auth": 181,
  "recall_mcp/server_ingest.py::_register_ingest_tools.recall_ingest": 119,
@@ -139,6 +136,5 @@
  "recall_mcp/server_search.py::_register_search_tools.recall_search": 101,
  "recall_mcp/settings.py::_validate_runtime_options": 143,
  "recall_mcp/stale_reports_api.py::report_stale": 122,
- "recall_mcp/stores.py::StoreRegistry._get_generation": 110,
- "recall_mcp/trusted_retrieval.py::_retrieve_trusted": 158
+ "recall_mcp/stores.py::StoreRegistry._get_generation": 110
 }
