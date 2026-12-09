@@ -267,7 +267,7 @@ Say which part of an install is wrong, and which optional models and extras are 
 
 - **Kind:** command, the example to copy for this kind
 - **Entry points:** `recall doctor`
-- **Files:** `recall/doctor.py`, `recall/capabilities.py`, `recall/cli_commands/doctor_cmd.py`
+- **Files:** `recall/doctor.py`, `recall/doctor_corpus.py`, `recall/doctor_result.py`, `recall/capabilities.py`, `recall/cli_commands/doctor_cmd.py`
 - **Tests:** `tests/test_doctor*.py`, `tests/test_capabilities*.py`
 - **Docs:** `docs/INSTALLATION.md`
 - **Verify:** [`docs/verify/doctor.md`](../docs/verify/doctor.md)

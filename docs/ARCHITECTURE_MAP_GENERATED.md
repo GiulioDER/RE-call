@@ -8,7 +8,7 @@ design violation.
 ## Scope
 
 Packages: `recall`, `recall_mcp`, `recall_agent`, `recall_hooks`, `recall_interop`, `recall_consistency`
-Modules: 461
+Modules: 463
 Cross package edges: 545
 
 ## Highest fan in modules
@@ -24,11 +24,11 @@ Cross package edges: 545
 | 290 | `recall.desktop.main_window` |
 | 282 | `recall.cli_commands.dashboard_cmd` |
 | 282 | `recall.desktop.settings_page` |
+| 281 | `recall.cli_commands.doctor_cmd` |
 | 281 | `recall.dashboard.server` |
-| 279 | `recall.cli_commands.doctor_cmd` |
+| 280 | `recall.doctor` |
 | 279 | `recall.cli_commands.lite_cmd` |
 | 279 | `recall.desktop.install_ui` |
-| 278 | `recall.doctor` |
 | 275 | `recall.dashboard.config` |
 | 275 | `recall.wizard.llm` |
 | 275 | `recall.wizard.projects` |
@@ -78,6 +78,7 @@ Cross package edges: 545
 | 21 | `recall_mcp.trusted_retrieval` |
 | 20 | `recall.cli_commands.setup_wizard` |
 | 20 | `recall_mcp.settings` |
+| 19 | `recall.doctor` |
 | 19 | `recall.index` |
 | 19 | `recall.wizard.headless_services` |
 | 19 | `recall_mcp.provenance` |
@@ -87,7 +88,6 @@ Cross package edges: 545
 | 18 | `recall_mcp.assistant` |
 | 17 | `recall.cli_commands.generation_cmd` |
 | 17 | `recall.compiled_graph.service` |
-| 17 | `recall.doctor` |
 | 17 | `recall.generations` |
 | 17 | `recall_mcp.semantic_graph_cache` |
 | 17 | `recall_mcp.server_memory_admin` |
@@ -694,7 +694,7 @@ They are observations, not automatic failures.
 | `recall.cli_commands.backup_cmd` | 1 | 8 |
 | `recall.cli_commands.calibration_cmd` | 18 | 303 |
 | `recall.cli_commands.dashboard_cmd` | 4 | 282 |
-| `recall.cli_commands.doctor_cmd` | 1 | 279 |
+| `recall.cli_commands.doctor_cmd` | 1 | 281 |
 | `recall.cli_commands.extract_rewrite` | 12 | 215 |
 | `recall.cli_commands.generation_cmd` | 17 | 218 |
 | `recall.cli_commands.graph_cmd` | 16 | 215 |
@@ -768,7 +768,9 @@ They are observations, not automatic failures.
 | `recall.desktop.ui` | 3 | 291 |
 | `recall.desktop.updates` | 2 | 3 |
 | `recall.desktop.uploads` | 4 | 20 |
-| `recall.doctor` | 17 | 278 |
+| `recall.doctor` | 19 | 280 |
+| `recall.doctor_corpus` | 1 | 1 |
+| `recall.doctor_result` | 0 | 0 |
 | `recall.document` | 2 | 17 |
 | `recall.drift` | 6 | 212 |
 | `recall.dsn_security` | 1 | 1 |
