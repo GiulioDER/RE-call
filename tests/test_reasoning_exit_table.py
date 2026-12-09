@@ -189,7 +189,11 @@ def _fingerprint(response: ReasoningResponse) -> tuple[object, ...]:
 def test_each_reasoning_exit_carries_its_own_fields(
     build: Callable[[], ReasoningRequest], expected: tuple[object, ...]
 ) -> None:
-    """Characterisation: one exit of the reasoning run per case."""
+    """Characterisation: one exit of the reasoning run per case.
+
+    Red proof: `red_proofs.toml#reasoning-answer-normalization-unreported` and
+    `red_proofs.toml#reasoning-proposal-stop-drops-failures`.
+    """
     assert _fingerprint(reason(build())) == expected
 
 

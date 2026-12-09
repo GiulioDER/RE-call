@@ -20,7 +20,10 @@ def _chunk(cid: str, file: str, supersedes: str | list[str] | None = None) -> Ch
 
 
 def test_each_graph_diagnostic_kind_keeps_its_identity_members_and_message() -> None:
-    """Characterisation: the full diagnostic list of a graph holding every kind."""
+    """Characterisation: the full diagnostic list of a graph holding every kind.
+
+    Red proof: `red_proofs.toml#reasoning-graph-cycle-id-uses-canonical-reference`.
+    """
     chunks = [
         _chunk("a", "one/x.md"),
         _chunk("b", "two/x.md"),

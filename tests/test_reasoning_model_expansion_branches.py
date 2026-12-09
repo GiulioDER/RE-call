@@ -215,7 +215,11 @@ def test_an_empty_report_without_a_depth_round_keeps_the_initial_evidence() -> N
 
 
 def test_depth_proposals_are_dropped_after_a_depth_round_and_its_evidence_is_kept() -> None:
-    """Characterisation: the model's own depth proposal is not retrieved again."""
+    """Characterisation: the model's own depth proposal is not retrieved again.
+
+    Red proof: `red_proofs.toml#reasoning-expansion-depth-evidence-dropped` and
+    `red_proofs.toml#reasoning-expansion-depth-proposals-retrieved-again`.
+    """
     response = _expand(
         _result(_hit(FIRST), gap_warning=True),
         lambda _request: ExpansionReport(proposals=(ExpansionProposal("d1", "depth", "q-depth"),)),
@@ -236,7 +240,10 @@ def test_depth_proposals_are_dropped_after_a_depth_round_and_its_evidence_is_kep
 
 
 def test_a_model_round_after_a_depth_round_merges_both_and_counts_two_rounds() -> None:
-    """Characterisation: the depth proposal leads the trace, the model's follow."""
+    """Characterisation: the depth proposal leads the trace, the model's follow.
+
+    Red proof: `red_proofs.toml#reasoning-expansion-depth-proposals-retrieved-again`.
+    """
 
     def retriever(_request: object, proposal: ExpansionProposal, _initial: object) -> TrustedResult:
         if proposal.mode == "depth":

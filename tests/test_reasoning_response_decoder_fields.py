@@ -171,7 +171,10 @@ def test_the_decoder_reads_every_top_level_field_from_its_own_key() -> None:
 
 
 def test_the_decoder_reads_every_diagnostics_field_from_its_own_key() -> None:
-    """Characterisation: each diagnostics field comes from its own key, with its own type."""
+    """Characterisation: each diagnostics field comes from its own key, with its own type.
+
+    Red proof: `red_proofs.toml#reasoning-decoder-reads-rejected-from-discovered`.
+    """
     diagnostics = reasoning_response_from_dict(_full_payload()).diagnostics
 
     assert diagnostics.latency_ms == 17
@@ -528,15 +531,27 @@ _REFUSALS: list[tuple[str, Callable[[dict[str, Any]], None], type[Exception], st
 def test_the_decoder_refuses_each_malformed_field(
     mutate: Callable[[dict[str, Any]], None], error: type[Exception], message: str
 ) -> None:
-    """Characterisation: each malformed field is refused with its own type and message."""
+    """Characterisation: each malformed field is refused with its own type and message.
+
+    Red proof: `red_proofs.toml#reasoning-decoder-citation-source-unchecked` and
+    `red_proofs.toml#reasoning-decoder-int-map-unchecked`.
+    """
     payload = _full_payload()
     mutate(payload)
 
-    with pytest.raises(error) as raised:
-        reasoning_response_from_dict(payload)
+    refused_with, text = _refusal(payload)
 
-    assert type(raised.value) is error
-    assert message in str(raised.value)
+    assert refused_with is error, text
+    assert message in text
+
+
+def _refusal(payload: dict[str, Any]) -> tuple[type[Exception] | None, str]:
+    """The type and text of the decoder's refusal, or None and "accepted" when it decodes."""
+    try:
+        reasoning_response_from_dict(payload)
+    except Exception as exc:
+        return type(exc), str(exc)
+    return None, "accepted"
 
 
 _ORDERINGS: list[tuple[str, tuple[Callable[[dict[str, Any]], None], ...], str]] = [
@@ -585,7 +600,7 @@ def test_the_first_malformed_field_in_reading_order_is_the_one_refused(
     for mutate in mutations:
         mutate(payload)
 
-    with pytest.raises(EvidenceValidationError) as raised:
-        reasoning_response_from_dict(payload)
+    refused_with, text = _refusal(payload)
 
-    assert message in str(raised.value)
+    assert refused_with is EvidenceValidationError, text
+    assert message in text
