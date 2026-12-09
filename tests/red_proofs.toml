@@ -7986,6 +7986,33 @@ tests = [
 recorded = "2026-12-04"
 
 [[proof]]
+id = "wizard-headless-builds-after-indexing"
+label = "the headless run indexes the uncalibrated corpora before building the calibrated ones"
+target = "recall/wizard/headless.py"
+symbol = "run_headless"
+find = "    _build_calibrated(plan, config, wiring, corpora, progress)\n    _index_uncalibrated(plan, config, wiring, corpora, progress)\n"
+replace = "    _index_uncalibrated(plan, config, wiring, corpora, progress)\n    _build_calibrated(plan, config, wiring, corpora, progress)\n"
+tests = [
+    "tests/test_wizard_headless_golden.py::test_the_headless_run_matches_its_golden[dsn_success]",
+    "tests/test_wizard_headless_golden.py::test_the_headless_run_matches_its_golden[stack_success]",
+    "tests/test_wizard_headless_golden.py::test_the_headless_run_matches_its_golden[corpus_refused_and_failed]",
+    "tests/test_wizard_headless_golden.py::test_the_headless_run_matches_its_golden[memory_refused]",
+    "tests/test_wizard_headless_golden.py::test_a_second_run_resumes_from_the_first_ones_state[dsn_success-resumed]",
+    "tests/test_wizard_headless_golden.py::test_a_second_run_resumes_from_the_first_ones_state[dsn_stale-resumed_stale]",
+]
+recorded = "2026-12-08"
+
+[[proof]]
+id = "wizard-headless-skips-the-mcp-refusal"
+label = "the headless run builds for a project_root although the mcp extra is missing"
+target = "recall/wizard/headless.py"
+symbol = "_corpus_plan"
+find = '    if config.project_root is not None and importlib.util.find_spec("mcp") is None:'
+replace = '    if config.project_root is not None and importlib.util.find_spec("mcp") is None and False:'
+tests = ["tests/test_wizard_headless_golden.py::test_the_headless_run_matches_its_golden[refused_mcp_missing]"]
+recorded = "2026-12-08"
+
+[[proof]]
 id = "wizard-promotion-inherits-the-rescue-policy"
 label = "wizard promotion inherits an ambient policy different from server registration"
 target = "recall/wizard/headless_services.py"
