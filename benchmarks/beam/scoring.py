@@ -1,4 +1,8 @@
-"""Answer generation, rubric judging, and metrics for the BEAM benchmark."""
+"""Answer generation, rubric judging, and metrics for the BEAM benchmark.
+
+Prior work: Mem0's BEAM harness, whose answerer, judge and rubric this module reuses unchanged
+(moved here from ``benchmarks.beam.run``, which declares the same source).
+"""
 
 from __future__ import annotations
 
