@@ -1147,10 +1147,10 @@ recorded = "2026-11-29"
 id = "cli-forget-passes-no-embedder"
 label = "recall forget hands no embedder to the erasure, so a lite store is not refitted"
 target = "recall/cli_commands/erasure.py"
-symbol = "_cmd_remove"
-find = """                    embedder=embedder,
+symbol = "_erase"
+find = """                embedder=embedder,
 """
-replace = """                    embedder=None,
+replace = """                embedder=None,
 """
 tests = ["tests/test_lite_forget_recalibrates.py::test_the_cli_forget_keeps_search_answering"]
 recorded = "2026-12-03"
@@ -1232,11 +1232,11 @@ recorded = "2026-12-04"
 id = "cli-preview-skips-erasure-authorization"
 label = "preview offers a source whose identity has not been verified"
 target = "recall/cli_commands/erasure.py"
-symbol = "_cmd_remove"
+symbol = "_authorize_targets"
 find = '''authorize_erasure_sources(
-                        store, None, erasable, security_policy, security_context,
-                        withdraw=withdraw, requested=requested,
-                    )'''
+                store, None, erasable, security_policy, security_context,
+                withdraw=withdraw, requested=requested,
+            )'''
 replace = "pass"
 tests = [
     "tests/test_erasure_authorization.py::test_cli_preview_requires_verified_source_identity[forget]",
@@ -2724,8 +2724,8 @@ recorded = "2026-12-08"
 id = "forget-preview-counts-aliases"
 label = "preview counts both spellings of one source"
 target = "recall/cli_commands/erasure.py"
-symbol = "_cmd_remove"
-find = "preview.setdefault(resolved[name][0], name)"
+symbol = "_print_preview"
+find = "preview.setdefault(found.resolved[name][0], name)"
 replace = "preview.setdefault(name, name)"
 tests = ["tests/test_lite_cli_forget.py::test_k11_two_names_count_as_one_source[preview]"]
 recorded = "2026-12-03"
@@ -2734,7 +2734,7 @@ recorded = "2026-12-03"
 id = "forget-preview-matches-source-only"
 label = "the forget preview matches a name against the absolute source only, so the name a search shows previews as a typo"
 target = "recall/cli_commands/erasure.py"
-symbol = "_cmd_remove"
+symbol = "_resolve_on_legacy_table"
 find = "resolved = resolve_erasure_sources(store, requested, withdraw=withdraw)"
 replace = "resolved = {s: [s] for s in store.sources_present(requested)}"
 tests = ["tests/test_lite_cli_forget.py::test_k9_forget_by_the_name_a_search_shows"]
@@ -2745,7 +2745,7 @@ id = "forget-preview-skips-ambiguity"
 label = "the forget preview offers a name two memos share, and --yes then fails on it with a traceback"
 target = "recall/cli_commands/erasure.py"
 symbol = "_cmd_remove"
-find = "refuse_ambiguous_names(resolved, targets)"
+find = "refuse_ambiguous_names(found.resolved, found.targets)"
 replace = "pass"
 tests = ["tests/test_lite_cli_forget.py::test_k10_a_name_two_memos_share_is_refused_by_preview_and_delete"]
 recorded = "2026-12-03"
@@ -8685,9 +8685,9 @@ recorded = "2026-12-01"
 id = "withdraw-rerun-drops-unseen-names"
 label = "a withdraw re-run by the name a search shows, whose chunks the first attempt erased, skips the unfinished fact cleanup"
 target = "recall/cli_commands/erasure.py"
-symbol = "_cmd_remove"
-find = "names = [*targets, *unseen]"
-replace = "names = targets if withdraw else [*targets, *unseen]"
+symbol = "_erase"
+find = "names = [*found.targets, *found.unseen]"
+replace = "names = found.targets if withdraw else [*found.targets, *found.unseen]"
 tests = [
     "tests/test_withdraw_retry_by_name.py::test_w1_a_rerun_by_relative_name_finishes_the_withdrawal",
     "tests/test_withdraw_retry_by_name.py::test_w2_a_rerun_by_relative_name_erases_a_receipt_naming_the_source",
