@@ -5555,6 +5555,16 @@ tests = ["tests/test_decision_query_review.py::test_query_review_cli_roundtrip"]
 recorded = "2026-12-05"
 
 [[proof]]
+id = "reasoning-registration-report-use-loses-assistant-description"
+label = "the assistant surface registers recall_report_use with its plain description"
+target = "recall_mcp/server_reasoning.py"
+symbol = "_register_report_use"
+find = "description=None if deps.assistant is None else REPORT_USE_DESCRIPTION,"
+replace = "description=None,"
+tests = ["tests/test_mcp_reasoning_registration.py::test_the_reasoning_tools_register_in_order_with_their_declarations"]
+recorded = "2026-12-09"
+
+[[proof]]
 id = "recorded-sources-keep-pruned-ones"
 label = "a bare name reads an earlier forget of a namesake pruned since as this erasure's evidence and withdraws its fact"
 target = "recall/fact_retraction.py"
@@ -7174,7 +7184,7 @@ recorded = "2026-12-03"
 id = "supersession-dialog-answer-inverted"
 label = "the decide tool records the opposite of what the person answered"
 target = "recall_mcp/server_reasoning.py"
-symbol = "_register_reasoning_tools"
+symbol = "_register_decide_supersession"
 find = "accept=answer.data.accept,"
 replace = "accept=not answer.data.accept,"
 tests = ["tests/test_supersession_proposals.py::test_the_decide_tool_writes_only_what_the_person_answers"]
@@ -7184,7 +7194,7 @@ recorded = "2026-12-03"
 id = "supersession-dialog-reopens-configured-root"
 label = "the tool reopens a different proposal directory after the decision dialog"
 target = "recall_mcp/server_reasoning.py"
-symbol = "_register_reasoning_tools"
+symbol = "_register_decide_supersession"
 find = "review_root, claim, accept=answer.data.accept, decided_by=decided_by, note=note,"
 replace = "root, claim, accept=answer.data.accept, decided_by=decided_by, note=note,"
 tests = ["tests/test_supersession_proposals.py::test_the_decide_tool_keeps_the_reviewed_directory_through_the_dialog"]
