@@ -5829,6 +5829,31 @@ tests = ["tests/test_evidence_wiring.py::test_sqlite_snapshot_evidence_corrects_
 recorded = "2026-12-05"
 
 [[proof]]
+id = "store-connection-pooled-replays-operation"
+label = "the per-store pool runs the caller's operation a second time after checkout"
+target = "recall/store_connection.py"
+symbol = "StoreConnectionMixin._with_retry_pooled"
+find = "        with pool.connection() as conn:\n            return _observed_db_call(conn, op)"
+replace = "        with pool.connection() as conn:\n            _observed_db_call(conn, op)\n            return _observed_db_call(conn, op)"
+tests = [
+    "tests/test_store_pool_commit_retry.py::test_idle_disconnect_is_recovered_before_the_operation_runs",
+]
+recorded = "2026-12-08"
+
+[[proof]]
+id = "store-connection-schema-too-old-relabels-nothing"
+label = "a missing vector type is swallowed instead of raising SchemaTooOld"
+target = "recall/store_connection.py"
+symbol = "_prepare_connection"
+find = "        raise SchemaTooOld("
+replace = "        return\n        raise SchemaTooOld("
+tests = [
+    "tests/test_cca_storage_core_deferred.py::test_missing_vector_type_raises_schema_too_old",
+]
+expect = "did-not-raise"
+recorded = "2026-12-08"
+
+[[proof]]
 id = "store-holds-any-record-type"
 label = "holds_record_type answers for the rows of every other type"
 target = "recall/store.py"

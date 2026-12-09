@@ -73,8 +73,9 @@ def test_idle_disconnect_is_recovered_before_the_operation_runs(pooled_store, mo
 
     Red on e5f7892b8: count() enters the operation twice after an idle socket
     is terminated. The checkout check must replace it before the first attempt.
+    Retargeted from `recall.store`: red_proofs.toml#store-connection-pooled-replays-operation
     """
-    from recall import store as module
+    from recall import store_connection as module
 
     store = PgVectorStore(TEST_DSN, dim=8, table=pooled_store.table, pool_size=1)
     try:

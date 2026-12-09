@@ -675,6 +675,7 @@ cli = ["schema", "idempotency"]
 modules = [
     "recall/store.py", "recall/store_mutation.py", "recall/store_receipts.py", "recall/store_sparse.py", "recall/store_dense.py",
     "recall/store_chunks.py", "recall/store_sources.py", "recall/store_sql.py",
+    "recall/store_connection.py", "recall/store_scope.py",
     "recall/idempotency_receipts.py",
     "recall/pool.py", "recall/db_constants.py", "recall/sql_identifiers.py", "recall/types.py",
     "recall/schema.py", "recall/schema_migration_files.py", "recall/migrations/*", "recall/cli_commands/schema_cmd.py",
