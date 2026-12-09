@@ -327,6 +327,163 @@ def _body_rule_changed(media_type: str, text: str) -> bool:
     )
 
 
+def _source_metadata(
+    inputs: _BuildInputs, entry: ManifestObjectV1, verified: VerifiedObject, text: str
+) -> tuple[dict[str, Any], str]:
+    """The metadata every chunk of a source carries, and the body its pieces are cut from."""
+    metadata: dict[str, Any] = dict(verified.metadata)
+    body = text
+    if entry.media_type in _MARKDOWN_MEDIA_TYPES:
+        # Not optional. `recall index` is refused under RECALL_ENV=production
+        # (`resolve_runtime_route` forces the generation route there, which `_cmd_index` in
+        # `recall.cli_commands.index_search` refuses), so hooking only the index path would
+        # leave the one build path that runs in production reading derived blocks as evidence.
+        document = parse_document(text)
+        metadata = {**metadata, **admit_record(document.meta, entry.uri)}
+        body = document.human_body
+        try:
+            validity_bounds(metadata)
+        except ValueError as exc:
+            raise GenerationError(f"{entry.uri}: {exc}") from exc
+    # Stamped here, after frontmatter has been read and before any chunk is built,
+    # so every chunk of every document carries it and no document can override it.
+    metadata = with_provenance(metadata, inputs.provenance or {})
+    metadata[_METADATA_RULE_VERSION_KEY] = _METADATA_RULE_VERSION
+    return metadata, body
+
+
+def _source_pieces(
+    inputs: _BuildInputs,
+    entry: ManifestObjectV1,
+    verified: VerifiedObject,
+    text: str,
+    body: str,
+    metadata: dict[str, Any],
+    redacted_blocks: Any,
+) -> tuple[list[str], list[dict[str, Any]]]:
+    """Cut a source into pieces: by its tables, by the anchored chunker, or by the plain one."""
+    chunker = inputs.chunker
+    has_structured_tables = (
+        entry.media_type not in _MARKDOWN_MEDIA_TYPES
+        and bool(verified.blocks)
+        and any(block.kind == "table" for block in verified.blocks)
+    )
+    if has_structured_tables:
+        configuration = inputs.pipeline.chunker.configuration
+        max_chars = configuration.get("max_chars", DEFAULT_TABLE_MAX_CHARS)
+        overlap = configuration.get("overlap", DEFAULT_TABLE_OVERLAP)
+        if type(max_chars) is not int or type(overlap) is not int:
+            raise GenerationError("chunker configuration has non integer table bounds")
+        extracted_document = ExtractedDocument(
+            text,
+            str(metadata.get("media_type", entry.media_type)),
+            metadata,
+            redacted_blocks,
+        )
+        typed_chunks = chunk_extracted_document(
+            extracted_document,
+            max_chars=max_chars,
+            overlap=overlap,
+        )
+        return [piece for piece, _ in typed_chunks], [chunk_meta for _, chunk_meta in typed_chunks]
+    if callable(getattr(chunker, "pieces", None)):
+        # The anchored code chunker needs the file and the repository, which the text does
+        # not carry. The path is the one `_source_chunk` stores as `file`, decoded, since a
+        # manifest URI is percent-encoded and an anchor names the path as the repository
+        # spells it.
+        typed_pieces = chunker.pieces(  # type: ignore[attr-defined]
+            body,
+            file=unquote(inputs.relative_paths[entry.uri]),
+            repo=(inputs.provenance or {}).get("project"),
+        )
+        return [piece for piece, _ in typed_pieces], [piece_meta for _, piece_meta in typed_pieces]
+    pieces = chunker(body)
+    return pieces, [{} for _ in pieces]
+
+
+def _source_chunk(
+    inputs: _BuildInputs,
+    entry: ManifestObjectV1,
+    ordinal: int,
+    piece: str,
+    piece_metadata: dict[str, Any],
+    structured_chunk: StructuredChunk | None,
+    embedding_text: str,
+    body_rule_changed: bool,
+) -> Chunk:
+    """One chunk of a source: its content-addressed id and the metadata the build stamps on it."""
+    pipeline = inputs.pipeline
+    security_policy_digest = inputs.security_policy_digest
+    chunk_id = hashlib.sha256(
+        canonical_json(
+            {
+                "source_uri": entry.uri,
+                "source_sha256": entry.sha256,
+                "pipeline_fingerprint": pipeline.fingerprint,
+                "ordinal": ordinal,
+                "text": piece,
+            }
+        )
+    ).hexdigest()
+    return Chunk(
+        id=chunk_id,
+        source=entry.uri,
+        text=piece,
+        metadata={
+            **piece_metadata,
+            **(
+                {_BODY_RULE_VERSION_KEY: _BODY_RULE_VERSION}
+                if body_rule_changed
+                else {}
+            ),
+            "file": inputs.relative_paths[entry.uri],
+            "ord": ordinal,
+            "content_hash": entry.sha256,
+            **(
+                {"security_policy_digest": security_policy_digest}
+                if security_policy_digest is not None
+                else {}
+            ),
+            "object_version_id": entry.version_id,
+            "context_mode": inputs.context_policy.mode,
+            "context_version": pipeline.embedder.context_version,
+            "text_start": (
+                structured_chunk.start if structured_chunk is not None else None
+            ),
+            "text_end": (
+                structured_chunk.end if structured_chunk is not None else None
+            ),
+            "heading_hierarchy": (
+                list(structured_chunk.headings)
+                if structured_chunk is not None
+                else []
+            ),
+            # What a forget erases the cache entry by, when the vector was not
+            # embedded from the chunk text (`recall.cache.EMBEDDING_TEXT_DIGEST_KEY`).
+            **(
+                {EMBEDDING_TEXT_DIGEST_KEY: text_digest(embedding_text)}
+                if embedding_text != piece
+                else {}
+            ),
+            **(
+                {"embedding_profile": pipeline.embedder.profile_id}
+                if pipeline.embedder.profile_id is not None
+                else {}
+            ),
+            **(
+                {
+                    "context_group_id": inputs.group_keys[entry.uri],
+                    "context_group_fingerprint": inputs.group_fingerprints[
+                        inputs.group_keys[entry.uri]
+                    ],
+                }
+                if inputs.grouped_passages
+                else {}
+            ),
+        },
+    )
+
+
 class GenerationSourceBuildMixin:
     if TYPE_CHECKING:
         tenant_id: str
@@ -681,72 +838,10 @@ class GenerationSourceBuildMixin:
         body_rule_changed: bool,
     ) -> tuple[list[Chunk], list[str]] | None:
         """The chunks of one fetched source and the texts to embed for them; None when empty."""
-        pipeline = inputs.pipeline
-        chunker = inputs.chunker
-        context_policy = inputs.context_policy
-        provenance = inputs.provenance
-        relative_paths = inputs.relative_paths
-        security_policy_digest = inputs.security_policy_digest
-        grouped_passages = inputs.grouped_passages
-        group_keys = inputs.group_keys
-        group_fingerprints = inputs.group_fingerprints
-        metadata: dict[str, Any] = dict(verified.metadata)
-        body = text
-        if entry.media_type in _MARKDOWN_MEDIA_TYPES:
-            # Not optional. `recall index` is refused under RECALL_ENV=production
-            # (`resolve_runtime_route` forces the generation route there, which `_cmd_index` in
-            # `recall.cli_commands.index_search` refuses), so hooking only the index path would
-            # leave the one build path that runs in production reading derived blocks as evidence.
-            document = parse_document(text)
-            metadata = {**metadata, **admit_record(document.meta, entry.uri)}
-            body = document.human_body
-            try:
-                validity_bounds(metadata)
-            except ValueError as exc:
-                raise GenerationError(f"{entry.uri}: {exc}") from exc
-        # Stamped here, after frontmatter has been read and before any chunk is built,
-        # so every chunk of every document carries it and no document can override it.
-        metadata = with_provenance(metadata, provenance or {})
-        metadata[_METADATA_RULE_VERSION_KEY] = _METADATA_RULE_VERSION
-        piece_metadata: list[dict[str, Any]] = []
-        has_structured_tables = (
-            entry.media_type not in _MARKDOWN_MEDIA_TYPES
-            and bool(verified.blocks)
-            and any(block.kind == "table" for block in verified.blocks)
+        metadata, body = _source_metadata(inputs, entry, verified, text)
+        pieces, piece_metadata = _source_pieces(
+            inputs, entry, verified, text, body, metadata, redacted_blocks
         )
-        if has_structured_tables:
-            configuration = pipeline.chunker.configuration
-            max_chars = configuration.get("max_chars", DEFAULT_TABLE_MAX_CHARS)
-            overlap = configuration.get("overlap", DEFAULT_TABLE_OVERLAP)
-            if type(max_chars) is not int or type(overlap) is not int:
-                raise GenerationError("chunker configuration has non integer table bounds")
-            extracted_document = ExtractedDocument(
-                text,
-                str(metadata.get("media_type", entry.media_type)),
-                metadata,
-                redacted_blocks,
-            )
-            typed_chunks = chunk_extracted_document(
-                extracted_document,
-                max_chars=max_chars,
-                overlap=overlap,
-            )
-            pieces = [piece for piece, _ in typed_chunks]
-            piece_metadata = [chunk_meta for _, chunk_meta in typed_chunks]
-        elif callable(getattr(chunker, "pieces", None)):
-            # The anchored code chunker needs the file and the repository, which the text does
-            # not carry. The path is the one stored as `file` below, decoded, since a manifest URI
-            # is percent-encoded and an anchor names the path as the repository spells it.
-            typed_pieces = chunker.pieces(  # type: ignore[attr-defined]
-                body,
-                file=unquote(relative_paths[entry.uri]),
-                repo=(provenance or {}).get("project"),
-            )
-            pieces = [piece for piece, _ in typed_pieces]
-            piece_metadata = [piece_meta for _, piece_meta in typed_pieces]
-        else:
-            pieces = chunker(body)
-            piece_metadata = [{} for _ in pieces]
         if not pieces:
             return None
         structured: list[StructuredChunk] = []
@@ -757,80 +852,20 @@ class GenerationSourceBuildMixin:
                 body,
                 pieces,
                 _context_source(entry.uri),
-                context_policy,
+                inputs.context_policy,
             )
         chunks: list[Chunk] = []
         for ordinal, piece in enumerate(pieces):
-            structured_chunk = structured[ordinal] if structured else None
-            chunk_id = hashlib.sha256(
-                canonical_json(
-                    {
-                        "source_uri": entry.uri,
-                        "source_sha256": entry.sha256,
-                        "pipeline_fingerprint": pipeline.fingerprint,
-                        "ordinal": ordinal,
-                        "text": piece,
-                    }
-                )
-            ).hexdigest()
             chunks.append(
-                Chunk(
-                    id=chunk_id,
-                    source=entry.uri,
-                    text=piece,
-                    metadata={
-                        **metadata,
-                        **piece_metadata[ordinal],
-                        **(
-                            {_BODY_RULE_VERSION_KEY: _BODY_RULE_VERSION}
-                            if body_rule_changed
-                            else {}
-                        ),
-                        "file": relative_paths[entry.uri],
-                        "ord": ordinal,
-                        "content_hash": entry.sha256,
-                        **(
-                            {"security_policy_digest": security_policy_digest}
-                            if security_policy_digest is not None
-                            else {}
-                        ),
-                        "object_version_id": entry.version_id,
-                        "context_mode": context_policy.mode,
-                        "context_version": pipeline.embedder.context_version,
-                        "text_start": (
-                            structured_chunk.start if structured_chunk is not None else None
-                        ),
-                        "text_end": (
-                            structured_chunk.end if structured_chunk is not None else None
-                        ),
-                        "heading_hierarchy": (
-                            list(structured_chunk.headings)
-                            if structured_chunk is not None
-                            else []
-                        ),
-                        # What a forget erases the cache entry by, when the vector was not
-                        # embedded from the chunk text (`recall.cache.EMBEDDING_TEXT_DIGEST_KEY`).
-                        **(
-                            {EMBEDDING_TEXT_DIGEST_KEY: text_digest(embedding_texts[ordinal])}
-                            if embedding_texts[ordinal] != piece
-                            else {}
-                        ),
-                        **(
-                            {"embedding_profile": pipeline.embedder.profile_id}
-                            if pipeline.embedder.profile_id is not None
-                            else {}
-                        ),
-                        **(
-                            {
-                                "context_group_id": group_keys[entry.uri],
-                                "context_group_fingerprint": group_fingerprints[
-                                    group_keys[entry.uri]
-                                ],
-                            }
-                            if grouped_passages
-                            else {}
-                        ),
-                    },
+                _source_chunk(
+                    inputs,
+                    entry,
+                    ordinal,
+                    piece,
+                    {**metadata, **piece_metadata[ordinal]},
+                    structured[ordinal] if structured else None,
+                    embedding_texts[ordinal],
+                    body_rule_changed,
                 )
             )
         return chunks, embedding_texts
