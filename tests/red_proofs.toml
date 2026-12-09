@@ -2534,6 +2534,70 @@ tests = ["tests/test_lite_forget_erases_atomic_rescue.py::test_a_failed_root_doe
 recorded = "2026-12-02"
 
 [[proof]]
+id = "generation-build-step-counters-follow-each-branch"
+label = "a source that chunks to nothing is not counted empty"
+target = "recall/generation_build_execution.py"
+symbol = "GenerationBuildExecutionMixin._build_text_source"
+find = "        if source_chunks is None:\n            run.empty += 1\n            return\n"
+replace = "        if source_chunks is None:\n            return\n"
+tests = [
+    "tests/test_generation_build_steps.py::test_an_ungrouped_build_takes_each_branch_in_manifest_order",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "generation-build-step-failure-cleanup"
+label = "a build that ends, failed or not, leaves its embedding cache open"
+target = "recall/generation_build_execution.py"
+symbol = "GenerationBuildExecutionMixin.build"
+find = "            if run.cache is not None:\n                run.cache.close()\n"
+replace = "            pass\n"
+tests = [
+    "tests/test_generation_build_steps.py::test_a_failure_at_each_step_fails_the_generation_and_releases_the_cache[reading]",
+    "tests/test_generation_build_steps.py::test_a_failure_at_each_step_fails_the_generation_and_releases_the_cache[embedding]",
+    "tests/test_generation_build_steps.py::test_a_failure_at_each_step_fails_the_generation_and_releases_the_cache[group encoding]",
+    "tests/test_generation_build_steps.py::test_a_failure_at_each_step_fails_the_generation_and_releases_the_cache[semantic graph]",
+    "tests/test_generation_build_steps.py::test_a_failure_at_each_step_fails_the_generation_and_releases_the_cache[mark validating]",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "generation-build-step-group-refuses-moved-corpus"
+label = "a context group is encoded after its corpus moved"
+target = "recall/generation_build_execution.py"
+symbol = "GenerationBuildExecutionMixin._encode_context_group"
+find = "            if current.corpus_fingerprint != record.corpus_fingerprint:\n"
+replace = "            if False:\n"
+tests = [
+    "tests/test_generation_build_steps.py::test_a_group_whose_corpus_changed_before_encoding_is_refused",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "generation-build-step-group-taken-back-whole"
+label = "reused group members taken back are never queued again"
+target = "recall/generation_build_execution.py"
+symbol = "GenerationBuildExecutionMixin._take_back_reused_members"
+find = "                run.work.append((position, sibling))\n"
+replace = ""
+tests = [
+    "tests/test_generation_build_steps.py::test_a_group_member_that_cannot_be_reused_takes_its_siblings_back",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "generation-build-step-precondition-leaves-state"
+label = "a refused build precondition fails the generation it refused"
+target = "recall/generation_build_execution.py"
+symbol = "GenerationBuildExecutionMixin.build"
+find = "        except _StepPrecondition:\n            raise\n"
+replace = ""
+tests = [
+    "tests/test_generation_build_steps.py::test_a_generation_that_is_not_building_is_refused_and_left_as_it_was",
+]
+recorded = "2026-12-09"
+
+[[proof]]
 id = "gk-claim-unserialized"
 label = "two claims of one session read and write the state without the session lock"
 target = "recall_hooks/general_knowledge.py"
@@ -2832,9 +2896,9 @@ recorded = "2026-12-05"
 id = "image-generation-build-writes-no-row"
 label = "generation build writes no row for an image object"
 target = "recall/generation_build_execution.py"
-symbol = "GenerationBuildExecutionMixin.build"
-find = "                            [image_row],\n                            [image_vector],\n"
-replace = "                            [],\n                            [],\n"
+symbol = "GenerationBuildExecutionMixin._build_image_source"
+find = "                [image_row],\n                [image_vector],\n"
+replace = "                [],\n                [],\n"
 tests = [
     "tests/test_image_generation.py::test_generation_build_writes_an_image_object_as_an_image_row",
 ]
@@ -2844,8 +2908,8 @@ recorded = "2026-12-05"
 id = "image-generation-bypasses-source-redaction"
 label = "a generation reads an image requiring source redaction"
 target = "recall/generation_build_execution.py"
-symbol = "GenerationBuildExecutionMixin.build"
-find = "                            if decision is not None and decision.redactions:\n                                raise GenerationError(\n                                    f\"image source {relative_source!r} requires redaction\"\n                                )\n"
+symbol = "GenerationBuildExecutionMixin._build_image_source"
+find = "                if decision is not None and decision.redactions:\n                    raise GenerationError(\n                        f\"image source {relative_source!r} requires redaction\"\n                    )\n"
 replace = ""
 tests = [
     "tests/test_image_generation.py::test_image_requiring_redaction_is_refused_before_fetch",
@@ -2856,9 +2920,9 @@ recorded = "2026-12-05"
 id = "image-generation-calls-disabled-reader-hook"
 label = "generation calls an unset optional reader hook"
 target = "recall/generation_build_execution.py"
-symbol = "GenerationBuildExecutionMixin.build"
-find = "                            fetch_image = fetch_original if callable(fetch_original) else reader.fetch\n                            payload = fetch_image(entry).data\n"
-replace = "                            fetch_image = getattr(reader, \"_fetch_original\", reader.fetch)\n                            payload = fetch_image(entry).data\n"
+symbol = "GenerationBuildExecutionMixin._build_image_source"
+find = "                fetch_image = fetch_original if callable(fetch_original) else reader.fetch\n                payload = fetch_image(entry).data\n"
+replace = "                fetch_image = getattr(reader, \"_fetch_original\", reader.fetch)\n                payload = fetch_image(entry).data\n"
 tests = [
     "tests/test_image_generation.py::test_image_build_uses_reader_protocol_when_optional_hook_is_disabled",
 ]
@@ -2868,9 +2932,9 @@ recorded = "2026-12-05"
 id = "image-generation-fetches-forgotten-source"
 label = "generation fetches a forgotten image before checking the tombstone"
 target = "recall/generation_build_execution.py"
-symbol = "GenerationBuildExecutionMixin.build"
-find = "                if entry.media_type in IMAGE_MEDIA_TYPES:\n                    with self._connect() as conn, ExitStack() as source_transaction:\n                        source_transaction.enter_context(conn.transaction())\n                        self._source_lock(conn, self.tenant_id, entry.uri)\n                        if self._is_tombstoned(conn, entry.uri):\n                            tombstoned += 1\n                            continue\n                        try:\n                            if decision is not None and decision.redactions:\n                                raise GenerationError(\n                                    f\"image source {relative_source!r} requires redaction\"\n                                )\n                            fetch_image = fetch_original if callable(fetch_original) else reader.fetch\n                            payload = fetch_image(entry).data\n"
-replace = "                if entry.media_type in IMAGE_MEDIA_TYPES:\n                    fetch_image = fetch_original if callable(fetch_original) else reader.fetch\n                    payload = fetch_image(entry).data\n                    with self._connect() as conn, ExitStack() as source_transaction:\n                        source_transaction.enter_context(conn.transaction())\n                        self._source_lock(conn, self.tenant_id, entry.uri)\n                        if self._is_tombstoned(conn, entry.uri):\n                            tombstoned += 1\n                            continue\n                        try:\n                            if decision is not None and decision.redactions:\n                                raise GenerationError(\n                                    f\"image source {relative_source!r} requires redaction\"\n                                )\n"
+symbol = "GenerationBuildExecutionMixin._build_image_source"
+find = "        with self._connect() as conn, ExitStack() as source_transaction:\n            source_transaction.enter_context(conn.transaction())\n            self._source_lock(conn, self.tenant_id, entry.uri)\n            if self._is_tombstoned(conn, entry.uri):\n                run.tombstoned += 1\n                return\n            try:\n                if decision is not None and decision.redactions:\n                    raise GenerationError(\n                        f\"image source {relative_source!r} requires redaction\"\n                    )\n                fetch_image = fetch_original if callable(fetch_original) else reader.fetch\n                payload = fetch_image(entry).data\n"
+replace = "        fetch_image = fetch_original if callable(fetch_original) else reader.fetch\n        payload = fetch_image(entry).data\n        with self._connect() as conn, ExitStack() as source_transaction:\n            source_transaction.enter_context(conn.transaction())\n            self._source_lock(conn, self.tenant_id, entry.uri)\n            if self._is_tombstoned(conn, entry.uri):\n                run.tombstoned += 1\n                return\n            try:\n                if decision is not None and decision.redactions:\n                    raise GenerationError(\n                        f\"image source {relative_source!r} requires redaction\"\n                    )\n"
 tests = [
     "tests/test_image_generation.py::test_generation_skips_forgotten_image_with_missing_source",
 ]
@@ -2905,9 +2969,9 @@ recorded = "2026-12-05"
 id = "image-generation-ignores-tombstone"
 label = "a forgotten image object is embedded and kept again"
 target = "recall/generation_build_execution.py"
-symbol = "GenerationBuildExecutionMixin.build"
-find = "                        if self._is_tombstoned(conn, entry.uri):\n                            tombstoned += 1\n                            continue\n                        try:\n"
-replace = "                        try:\n"
+symbol = "GenerationBuildExecutionMixin._build_image_source"
+find = "            if self._is_tombstoned(conn, entry.uri):\n                run.tombstoned += 1\n                return\n            try:\n"
+replace = "            try:\n"
 tests = [
     "tests/test_image_generation.py::test_a_forgotten_image_is_neither_sent_nor_kept_again",
 ]
@@ -2917,9 +2981,9 @@ recorded = "2026-12-05"
 id = "image-generation-locks-progress"
 label = "the progress observer runs while holding the image source lock"
 target = "recall/generation_build_execution.py"
-symbol = "GenerationBuildExecutionMixin.build"
-find = "                                source_transaction.close()\n                                progress.update(_counters(done), stage=\"embedding\", current=entry.uri)\n"
-replace = "                                progress.update(_counters(done), stage=\"embedding\", current=entry.uri)\n                                source_transaction.close()\n"
+symbol = "GenerationBuildExecutionMixin._build_image_source"
+find = "                    source_transaction.close()\n                    run.report(done, \"embedding\", entry.uri)\n"
+replace = "                    run.report(done, \"embedding\", entry.uri)\n                    source_transaction.close()\n"
 tests = [
     "tests/test_image_generation.py::test_image_progress_leaves_source_unlocked_and_rechecks_erasure",
 ]
@@ -2929,9 +2993,9 @@ recorded = "2026-12-05"
 id = "image-generation-omits-source-identity"
 label = "generated image rows lack the identity needed for scoped retrieval"
 target = "recall/generation_build_execution.py"
-symbol = "GenerationBuildExecutionMixin.build"
-find = "                        image_row.metadata.update(\n                            file=relative_source,\n                            ord=0,\n                            content_hash=entry.sha256,\n                            object_version_id=entry.version_id,\n                        )\n                        if security_policy_digest is not None:\n                            image_row.metadata[\"security_policy_digest\"] = security_policy_digest\n"
-replace = "                        image_row.metadata[\"ord\"] = 0\n"
+symbol = "GenerationBuildExecutionMixin._build_image_source"
+find = "            image_row.metadata.update(\n                file=relative_source,\n                ord=0,\n                content_hash=entry.sha256,\n                object_version_id=entry.version_id,\n            )\n            if inputs.security_policy_digest is not None:\n                image_row.metadata[\"security_policy_digest\"] = inputs.security_policy_digest\n"
+replace = "            image_row.metadata[\"ord\"] = 0\n"
 tests = [
     "tests/test_image_generation.py::test_policy_and_folder_scope_recognize_generated_image",
 ]
@@ -2941,8 +3005,8 @@ recorded = "2026-12-05"
 id = "image-generation-resurrects-after-progress"
 label = "an image forgotten during progress reporting is sent to the provider"
 target = "recall/generation_build_execution.py"
-symbol = "GenerationBuildExecutionMixin.build"
-find = "                                if self._is_tombstoned(conn, entry.uri):\n                                    tombstoned += 1\n                                    continue\n"
+symbol = "GenerationBuildExecutionMixin._build_image_source"
+find = "                    if self._is_tombstoned(conn, entry.uri):\n                        run.tombstoned += 1\n                        return\n"
 replace = ""
 tests = [
     "tests/test_image_generation.py::test_image_progress_leaves_source_unlocked_and_rechecks_erasure",
@@ -2953,8 +3017,8 @@ recorded = "2026-12-05"
 id = "image-generation-skips-embedding-stage"
 label = "the image provider is called while build progress still says reading"
 target = "recall/generation_build_execution.py"
-symbol = "GenerationBuildExecutionMixin.build"
-find = "                                progress.update(_counters(done), stage=\"embedding\", current=entry.uri)\n"
+symbol = "GenerationBuildExecutionMixin._build_image_source"
+find = "                    run.report(done, \"embedding\", entry.uri)\n"
 replace = ""
 tests = [
     "tests/test_image_generation.py::test_image_build_reports_embedding_before_calling_provider",
