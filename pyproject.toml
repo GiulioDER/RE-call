@@ -172,7 +172,7 @@ voyage = ["voyageai>=0.2.2", "requests>=2.33", "pillow>=13"]
 # Operators enabling the generation-bound atomic rescue artifact install this extra explicitly.
 # NumPy is also a core dependency now (LiteStore); it stays listed here so the extra states what
 # atomic rescue needs on its own.
-# threadpoolctl bounds the BLAS pool of the view-matrix product (`recall.atomic_rescue._view_scores`).
+# threadpoolctl bounds the BLAS pool of the view-matrix product (`recall.atomic_rescue_ranking._view_scores`).
 atomic = ["numpy>=1.26", "threadpoolctl>=3.1"]
 # OpenAI-compatible embeddings, including OpenRouter-hosted models.
 # >=1.58: `recall.reasoning_expansion` passes `reasoning_effort=` to chat.completions.create, which

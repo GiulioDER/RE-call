@@ -15,10 +15,10 @@ Invariants and the failure each one catches:
 
 Red proof, 2026-10-07, each mutation alone against `recall/dashboard/server.py`, failing in the
 named assertion (JUnit XML), then restored and green:
-- S1 (H1) `if pending:` in `_home_page` made `if False:`: the review card was missing.
-- S2 (H2) the decision redirect sent back to "/": Location was not /queue.
-- S3 (H3) the `wrong` filter in `_control_page` removed: an unreported memory was listed.
-- S4 (H4) `_e(r['task'])` on the memory page rendered raw: `<script>` reached the page.
+- S1 (H1) `if pending:` in `_home_page` (now `home_page.py`) made `if False:`: the review card was missing.
+- S2 (H2) the decision redirect (now `review_pages.py`) sent back to "/": Location was not /queue.
+- S3 (H3) the `wrong` filter in `_control_page` (now `control_pages.py`) removed: an unreported memory was listed.
+- S4 (H4) `_e(r['task'])` on the memory page (now `control_pages.py`) rendered raw: `<script>` reached the page.
 - S5 (H5) the name-first sort key made constant: a text match came before the name match.
 - S6 (H5) the find snippet rendered raw: `<b>` reached the page.
 """

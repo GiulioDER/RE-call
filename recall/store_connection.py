@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator, Mapping
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager
 from contextvars import ContextVar
 from functools import partial
 from typing import TYPE_CHECKING, Any, TypeVar
@@ -279,6 +279,37 @@ class StoreConnectionMixin:
             conn.close()
             raise
         return conn
+
+    def _borrowed(self) -> "AbstractContextManager[psycopg.Connection]":
+        """Hold ONE connection for the whole of a streaming read.
+
+        `_with_retry` borrows per operation, which is right for a single statement and wrong for
+        a server-side cursor: the cursor lives in the session that declared it, so returning the
+        connection to the pool between `FETCH`es would invalidate it.
+
+        Typed as the store mixins declare it, so their `_borrowed` stubs agree with this base.
+        """
+        return self._borrowed_session()
+
+    @contextmanager
+    def _borrowed_session(self) -> "Iterator[psycopg.Connection]":
+        if self._closed:
+            raise RuntimeError("store is closed")
+        pinned = (_INDEX_CONNECTIONS.get() or {}).get(self)
+        if pinned is not None:
+            yield pinned
+        elif self._shared is not None:
+            # One transaction spanning the whole iteration, deliberately. A server-side cursor
+            # lives in the transaction that declared it, so the tenant `SET LOCAL` and the cursor
+            # have exactly the same lifetime here — which is what a streaming read needs, and is
+            # why this cannot go through `_with_retry_shared`'s per-operation transaction.
+            with self._shared.tenant_transaction(self._tenant) as conn:
+                yield conn
+        elif self._pool is not None:
+            with self._pool.connection() as conn:
+                yield conn
+        else:
+            yield self._direct
 
     def _with_retry(self, op: Callable[["psycopg.Connection"], _T]) -> _T:
         """Run ``op(conn)``; on a broken-connection error, reconnect once and retry.

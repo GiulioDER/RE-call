@@ -13,7 +13,7 @@ from recall.reasoning_proposals import InferenceProposal
 
 _PLANNER_INDEX_CACHE_LOCK = threading.Lock()
 _PLANNER_INDEX_CACHE: OrderedDict[
-    tuple[str, str, str, str, str, frozenset[str], tuple[tuple[object, ...], ...]], _PlannerIndexes
+    tuple[str, str, str, str, str, tuple[tuple[object, ...], ...]], _PlannerIndexes
 ] = OrderedDict()
 _PLANNER_INDEX_CACHE_MAX = 16
 
@@ -27,7 +27,6 @@ def _planner_indexes(
     graph: ReasoningGraphProjection,
     proposals: Sequence[InferenceProposal],
     policy_scope: str | None,
-    blocking_diagnostic_kinds: frozenset[str],
 ) -> _PlannerIndexes:
     """Return immutable planner indexes partitioned by the serving identity.
 
@@ -52,7 +51,6 @@ def _planner_indexes(
         graph.fingerprint,
         graph.pipeline_fingerprint or "legacy",
         policy_scope or "default",
-        blocking_diagnostic_kinds,
         proposal_identity,
     )
     with _PLANNER_INDEX_CACHE_LOCK:
@@ -62,7 +60,7 @@ def _planner_indexes(
             return cached
     # Build outside the lock. The graph is immutable, and the second check below preserves
     # single-writer cache correctness without holding a process-wide lock during a full scan.
-    indexes = _build_indexes(graph, proposals, blocking_diagnostic_kinds)
+    indexes = _build_indexes(graph, proposals)
     with _PLANNER_INDEX_CACHE_LOCK:
         cached = _PLANNER_INDEX_CACHE.get(key)
         if cached is not None:

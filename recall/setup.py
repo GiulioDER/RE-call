@@ -211,8 +211,8 @@ def probe_hardware(path: Path | None = None) -> HardwareProbe:
         gpu=_probe_gpu(),
         free_bytes=free_bytes,
         internet=_probe_internet(),
-        fastembed_available=setup_choices._module_available("fastembed"),
-        sentence_transformers_available=setup_choices._module_available("sentence_transformers"),
+        fastembed_available=setup_choices.module_available("fastembed"),
+        sentence_transformers_available=setup_choices.module_available("sentence_transformers"),
         total_ram_bytes=_probe_total_ram(),
     )
 
@@ -363,7 +363,7 @@ def probe_reasoning_model(
     the total call. A slow endpoint that trickles bytes could otherwise keep resetting that timer
     forever. The thread is a daemon so a call that never returns cannot block interpreter exit.
     """
-    if not setup_choices._module_available("openai"):
+    if not setup_choices.module_available("openai"):
         return 'the openai package is not installed, install "recall-rag[extract]"'
 
     outcome: str | None = f"no response within {timeout:.0f}s"
@@ -750,7 +750,7 @@ def run_setup_wizard(
             "Register the recall MCP server with Codex and install its plugin and session hooks?",
             default=True,
         )
-    if (claude_wiring_requested or codex_wiring_requested) and not setup_choices._module_available("mcp"):
+    if (claude_wiring_requested or codex_wiring_requested) and not setup_choices.module_available("mcp"):
         print_fn('MCP registration skipped. Install "recall-rag[mcp]" and rerun setup to register.')
         claude_wiring_requested = codex_wiring_requested = False
     skill_sources = plugin_skill_sources() if claude_detected else {}

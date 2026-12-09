@@ -4,7 +4,7 @@ Each view vector is built so that its cosine with the query (axis 0) is exactly 
 in the test, which makes the reference arithmetic visible.
 
 Red proofs (2026-09-23, each mutation applied to ``select_view_gated_atomic_rescue`` in
-``recall/atomic_rescue.py`` and reverted):
+``recall/atomic_rescue_ranking.py`` and reverted):
 
 * ``test_reference_is_the_weakest_protected_parents_best_view`` failed on its admitted case when
   the reference was the strongest protected parent's best view (``min(protected_best)`` changed

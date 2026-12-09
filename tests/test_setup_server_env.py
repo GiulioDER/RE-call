@@ -12,7 +12,7 @@ and reasoning test failed on its first assertion (`resolve_reranker` returned No
 registered environment) and the API key test failed on `KeyError: 'VOYAGE_API_KEY'`; the bge
 test's red run is recorded in its own docstring. The negative control passed there, as it must.
 Production symbols targeted: `recall.setup.run_setup_wizard` (`_run_claude_wiring`),
-`recall.claude_code.server_env` and `recall.setup.reranker_choices`.
+`recall.claude_code.server_env` and `recall.setup_choices.reranker_choices`.
 
 The interview is answered by the prompt just printed, so a question added later does not shift
 every answer. Registration is captured before it writes any client configuration, and no network
@@ -61,7 +61,7 @@ def _registered_env(
     )
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr("recall.setup.probe_hardware", lambda: probe)
-    monkeypatch.setattr("recall.setup_choices._module_available", lambda name: True)
+    monkeypatch.setattr("recall.setup_choices.module_available", lambda name: True)
     monkeypatch.setattr("recall.setup._prepare_schema_for_embedder", lambda **kw: None)
     monkeypatch.setattr("recall.setup.claude_code_detected", lambda: True)
     monkeypatch.setattr("recall.setup.codex_code_detected", lambda: codex_home is not None)
@@ -409,7 +409,7 @@ def test_the_bge_reranker_reaches_the_registered_server_pinned(
 
     Red proof, 2026-11-19, on the test host: against `63b7c3ea2` it failed on the `spec ==`
     assertion (`None`, nothing reached the server); with the fix but the revision dropped from
-    the bge choice in `recall.setup.reranker_choices` it failed on `pytest.fail`, the server
+    the bge choice in `recall.setup_choices.reranker_choices` it failed on `pytest.fail`, the server
     refusing the unpinned model. Restored, it passes."""
     from recall_mcp.factories import resolve_reranker
 
