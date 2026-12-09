@@ -1,12 +1,12 @@
-"""Qt table header and focus delegate shared by the desktop pages."""
+"""Qt table header, focus delegate and watermarks shared by the desktop pages."""
 
 from __future__ import annotations
 
 from typing import Any
 
-from PySide6.QtCore import QPoint, Qt
-from PySide6.QtGui import QColor, QPolygon
-from PySide6.QtWidgets import QHeaderView, QStyle, QStyleOptionHeader, QStyledItemDelegate, QWidget
+from PySide6.QtCore import QEvent, QObject, QPoint, Qt
+from PySide6.QtGui import QColor, QPixmap, QPolygon
+from PySide6.QtWidgets import QHeaderView, QLabel, QStyle, QStyleOptionHeader, QStyledItemDelegate, QWidget
 
 
 class _FocuslessItemDelegate(QStyledItemDelegate):
@@ -64,3 +64,40 @@ class _FileHeader(QHeaderView):
             )
         )
         painter.restore()
+
+
+class _TableWatermark(QLabel):
+    """Scale a table watermark to the available cell without cropping it."""
+
+    def __init__(self, source: QPixmap) -> None:
+        super().__init__()
+        self._source = source
+        self.setAlignment(Qt.AlignmentFlag.AlignCenter)
+
+    def resizeEvent(self, event: Any) -> None:
+        available = min(max(0, self.width() - 40), max(0, self.height() - 40), 420)
+        if available > 0:
+            self.setPixmap(
+                self._source.scaled(
+                    available,
+                    available,
+                    Qt.AspectRatioMode.KeepAspectRatio,
+                    Qt.TransformationMode.SmoothTransformation,
+                )
+            )
+        super().resizeEvent(event)
+
+
+class _PageWatermark(_TableWatermark):
+    """Keep a centered watermark fitted to a full tab page."""
+
+    def __init__(self, page: QWidget, source: QPixmap) -> None:
+        super().__init__(source)
+        self._page = page
+        page.installEventFilter(self)
+        self.setGeometry(page.rect())
+
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:
+        if watched is self._page and event.type() == QEvent.Type.Resize:
+            self.setGeometry(self._page.rect())
+        return bool(super().eventFilter(watched, event))

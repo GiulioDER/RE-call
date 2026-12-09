@@ -21,17 +21,21 @@ QApplication: Any = getattr(_qt_widgets, "QApplication", None)
 
 
 if QApplication is not None:
-    from recall.desktop.main_window import (  # re-exported: moved out of this module
-        _project_name as _project_name,
+    from recall.desktop.files_page import (  # re-exported: moved out of this module
         _format_summary as _format_summary,
         _DropZone as _DropZone,
-        _FocuslessItemDelegate as _FocuslessItemDelegate,
-        _FileHeader as _FileHeader,
         _HiddenSortItem as _HiddenSortItem,
-        _TableWatermark as _TableWatermark,
-        _PageWatermark as _PageWatermark,
+    )
+    from recall.desktop.main_window import (  # re-exported: moved out of this module
+        _project_name as _project_name,
         _CLOSE_WAIT_MS as _CLOSE_WAIT_MS,
         MainWindow as MainWindow,
+    )
+    from recall.desktop.table_widgets import (  # re-exported: moved out of this module
+        _FocuslessItemDelegate as _FocuslessItemDelegate,
+        _FileHeader as _FileHeader,
+        _TableWatermark as _TableWatermark,
+        _PageWatermark as _PageWatermark,
     )
 
 
