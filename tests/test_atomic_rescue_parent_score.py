@@ -11,7 +11,7 @@ Red proofs (2026-09-23, each mutation applied and reverted):
   ``load`` read ``parent_cosines(...).get(chunk_id, view_score)``, falling back to the view score
   for a parent ``cosines_for`` did not return, so the rescue was served instead of refused.
 * ``test_the_view_product_runs_inside_a_bounded_blas_pool`` failed when ``_view_scores`` in
-  ``recall.atomic_rescue`` computed ``artifact.matrix @ query`` outside the ``limit`` context.
+  ``recall.atomic_rescue_ranking`` computed ``artifact.matrix @ query`` outside the ``limit`` context.
 * ``test_a_parent_already_in_the_dense_candidates_costs_no_lookup`` failed when ``load`` skipped
   the ``known`` dense-candidate check (the store was queried for ``dense-7``).
 * ``test_the_one_query_loader_is_preferred`` failed when ``load`` ignored ``scored_chunk_for_query``
@@ -23,7 +23,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from recall import atomic_rescue
+from recall import atomic_rescue, atomic_rescue_ranking
 from recall.atomic_rescue import AtomicRescueSelectionError, select_atomic_rescue
 from recall.calibration import Calibration
 from recall.trust import TrustPolicy, trusted_search
@@ -135,7 +135,7 @@ def test_the_view_product_runs_inside_a_bounded_blas_pool(monkeypatch, tmp_path)
             seen.append((atomic_rescue.ATOMIC_RESCUE_BLAS_THREADS, "blas", state["inside"]))
             return self.inner @ other
 
-    monkeypatch.setattr(atomic_rescue, "_THREADPOOL_CONTROLLER", Controller())
+    monkeypatch.setattr(atomic_rescue_ranking, "_THREADPOOL_CONTROLLER", Controller())
     object.__setattr__(artifact, "matrix", Matrix(np.asarray(artifact.matrix)))
     dense = [ScoredChunk(Chunk(f"d{index}", "d.md", "d", {}), 1.0) for index in range(1, 8)]
     selection = select_atomic_rescue(artifact, [1.0, 0.0], dense)

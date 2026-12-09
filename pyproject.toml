@@ -172,7 +172,7 @@ voyage = ["voyageai>=0.2.2", "requests>=2.33", "pillow>=13"]
 # Operators enabling the generation-bound atomic rescue artifact install this extra explicitly.
 # NumPy is also a core dependency now (LiteStore); it stays listed here so the extra states what
 # atomic rescue needs on its own.
-# threadpoolctl bounds the BLAS pool of the view-matrix product (`recall.atomic_rescue._view_scores`).
+# threadpoolctl bounds the BLAS pool of the view-matrix product (`recall.atomic_rescue_ranking._view_scores`).
 atomic = ["numpy>=1.26", "threadpoolctl>=3.1"]
 # OpenAI-compatible embeddings, including OpenRouter-hosted models.
 # >=1.58: `recall.reasoning_expansion` passes `reasoning_effort=` to chat.completions.create, which
@@ -492,7 +492,7 @@ type = "forbidden"
 source_modules = ["recall"]
 forbidden_modules = ["recall_mcp"]
 ignore_imports = [
-    "recall.cli_commands.index_search -> recall_mcp.lifecycle",
+    "recall.cli_commands.erasure -> recall_mcp.lifecycle",
     "recall.cli_commands.index_search -> recall_mcp.translation",
     "recall.cli_commands.calibration_cmd -> recall_mcp.service",
     "recall.cli_commands.provenance_cmd -> recall_mcp.provenance",
@@ -526,7 +526,7 @@ source_modules = [
     "recall_mcp.graph_expansion", "recall_mcp.graph_first_api", "recall_mcp.graph_projection",
     "recall_mcp.graph_ranking",
     "recall_mcp.indexing", "recall_mcp.jira_native", "recall_mcp.lifecycle", "recall_mcp.limits", "recall_mcp.lite_refresh",
-    "recall_mcp.models", "recall_mcp.oidc", "recall_mcp.provenance",
+    "recall_mcp.memory_inspection", "recall_mcp.models", "recall_mcp.oidc", "recall_mcp.oidc_config", "recall_mcp.provenance",
     "recall_mcp.query_construction_api", "recall_mcp.reasoning_admin", "recall_mcp.reasoning_api",
     "recall_mcp.reasoning_common", "recall_mcp.reasoning_diagnostics",
     "recall_mcp.reasoning_engine", "recall_mcp.related_api", "recall_mcp.repair_rules",
@@ -691,6 +691,8 @@ extend-immutable-calls = [
 "recall/store_sparse.py" = ["S608"]
 "recall/store_dense.py" = ["S608"]
 "recall/store_chunks.py" = ["S608"]
+"recall/store_connection.py" = ["S608"]
+"recall/store_scope.py" = ["S608"]
 "recall/store_sources.py" = ["S608"]
 "recall/store_supersession.py" = ["S608"]
 "recall/generation_store.py" = ["S608"]

@@ -286,7 +286,7 @@ class _VanishingStore(FakeStore):
     """Like `FakeStore`, but `cosines_for` omits one id, simulating a chunk deleted between
     retrieval and the final rescore.
 
-    `cosines_for`'s own docstring (`recall/store.py`) says ids that no longer exist are OMITTED
+    `cosines_for`'s own docstring (`recall/store_scope.py`) says ids that no longer exist are OMITTED
     rather than reported as 0.0 cosine, "so the caller can tell". This fake makes that omission
     reproducible without a real database race.
     """

@@ -16,13 +16,13 @@ Invariants and the failure each one catches:
 
 Red proof, 2026-10-06, each mutation alone against `recall/dashboard/server.py`, failing in the
 named assertion (JUnit XML), then restored and green:
-- M1 (D2) `_e(r['query'][:220])` in `_retrieval_page` rendered raw: `<script>` reached the page.
+- M1 (D2) `_e(r['query'][:220])` in `_retrieval_page` (now `database_pages.py`) rendered raw: `<script>` reached the page.
 - M2 (D3) the `Set-Cookie` for the chosen tenant dropped: "the chosen tenant was not remembered".
 - M3 (D4) the `TENANT_NAME.fullmatch` check on the query removed: the bad name was queried.
-- M4 (D5) `_retrieval_event_page` passed DEFAULT_TENANT instead of the current tenant: 200, not 404.
-- M5 (D6) `except dbq.DatabaseUnavailable` in `_overview_page` narrowed to `KeyError`:
+- M4 (D5) `_retrieval_event_page` (now `database_pages.py`) passed DEFAULT_TENANT instead of the current tenant: 200, not 404.
+- M5 (D6) `except dbq.DatabaseUnavailable` in `_overview_page` (now `database_pages.py`) narrowed to `KeyError`:
   `DatabaseUnavailable` escaped `handle`, which is the defect itself (a 500 for a dead tunnel).
-- M6 (D7) the lifecycle merge in `_activity_page` skipped: the corpus event was missing.
+- M6 (D7) the lifecycle merge in `_activity_page` (now `activity_health_pages.py`) skipped: the corpus event was missing.
 """
 
 from __future__ import annotations

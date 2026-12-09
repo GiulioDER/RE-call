@@ -153,7 +153,7 @@ def _register_through_setup(
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(config_dir))
     monkeypatch.chdir(project)
     monkeypatch.setattr("recall.setup.probe_hardware", _probe)
-    monkeypatch.setattr("recall.setup._module_available", lambda name: True)
+    monkeypatch.setattr("recall.setup_choices.module_available", lambda name: True)
     monkeypatch.setattr("recall.setup._schema_prepare_state", lambda *a, **k: ("compatible", None))
     monkeypatch.setattr("recall.setup.claude_code_detected", lambda: True)
     monkeypatch.setattr("recall.setup.codex_code_detected", lambda: False)

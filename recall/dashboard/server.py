@@ -20,7 +20,6 @@ Safety, each enforced in `DashboardApp.handle` and each covered by a test:
 
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import re
@@ -30,7 +29,6 @@ import threading
 import time
 from collections.abc import Callable, Mapping
 from typing import Any
-from datetime import UTC, datetime
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -38,14 +36,21 @@ from urllib.parse import parse_qs, quote, unquote, urlencode, urlsplit
 
 from recall import db_constants
 from recall.dashboard import db as dbq
-from recall.dashboard import edit, review
-from recall.dashboard import triage
+from recall.dashboard import review
 from recall.frontmatter import encodable_name
+from recall.dashboard.activity_health_pages import ActivityHealthPagesMixin
+from recall.dashboard.activity_health_pages import MAX_ISSUES_LISTED  # noqa: F401  # re-exported: public names of this module
+from recall.dashboard.config_page import ConfigPageMixin
+from recall.dashboard.control_pages import ControlPagesMixin
 from recall.dashboard.database_pages import DatabasePagesMixin
 from recall.dashboard.database_pages import MAX_CHUNK_CHARS, MAX_COUNTED_SEARCHES, MAX_SWITCH_CORPORA  # noqa: F401  # re-exported: public names of this module
 from recall.dashboard.db import DashboardDB
+from recall.dashboard.home_page import HomePageMixin
 from recall.dashboard.memo_pages import MemoPagesMixin
 from recall.dashboard.response import Response, _e
+from recall.dashboard.response import EXCERPT_CHARS, excerpt, highlight  # noqa: F401  # re-exported: public names of this module
+from recall.dashboard.review_pages import MAX_MEMO_CHARS  # noqa: F401  # re-exported: public names of this module
+from recall.dashboard.review_pages import ReviewPagesMixin
 from recall.multimodal import MULTIMODAL_TENANT
 
 REVIEWER_COOKIE = "recall_reviewer"
@@ -63,9 +68,6 @@ MAX_CACHED_CORPUS_GRAPHS = 8
 TENANT_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}")
 # Labels for tenant names RE-call itself defines; a user's own tenants show by name unless pinned.
 KNOWN_LABELS = {MULTIMODAL_TENANT: "multimodal"}
-#: Display caps, each used both to cut a list and to say that it was cut.
-MAX_ISSUES_LISTED = 60
-MAX_MEMO_CHARS = 20_000
 #: A failed tenant listing is remembered this long, so a role that can never list tenants (or a
 #: database that is down) costs one connection attempt per interval rather than one per page.
 TENANT_FAILURE_CACHE_SECONDS = 15
@@ -104,41 +106,6 @@ def parse_cookies(header: str) -> dict[str, str]:
 def _set_cookie(name: str, value: str) -> tuple[str, str]:
     """A Set-Cookie header for a page preference: percent-encoded, so any name is a valid Latin-1 header."""
     return ("Set-Cookie", f"{name}={quote(value, safe='')}; SameSite=Strict; Path=/")
-
-
-EXCERPT_CHARS = 600
-
-
-def excerpt(text: str, evidence: str) -> str:
-    """The lines around the quote, escaped and marked, so the evidence is on screen without scrolling.
-
-    Whole lines, at most about EXCERPT_CHARS either side; an ellipsis line marks what was cut. Falls
-    back to the opening of the memo when the quote is not found.
-    """
-    words = evidence.split()
-    match = re.search(r"\s+".join(re.escape(word) for word in words), text) if words else None
-    newline = "\n"
-    if match is None:
-        cut = len(text) > EXCERPT_CHARS * 2
-        return _e(text[: EXCERPT_CHARS * 2]) + (newline + "…" if cut else "")
-    start = text.rfind(newline, 0, max(0, match.start() - EXCERPT_CHARS)) + 1
-    end = text.find(newline, min(len(text), match.end() + EXCERPT_CHARS))
-    end = len(text) if end == -1 else end
-    window = text[start:end]
-    head = "…" + newline if start > 0 else ""
-    tail = newline + "…" if end < len(text) else ""
-    return head + highlight(window, evidence) + tail
-
-
-def highlight(text: str, evidence: str) -> str:
-    """`text` escaped, with the first whitespace-insensitive match of `evidence` wrapped in <mark>."""
-    words = evidence.split()
-    if not words:
-        return _e(text)
-    match = re.search(r"\s+".join(re.escape(word) for word in words), text)
-    if match is None:
-        return _e(text)
-    return _e(text[: match.start()]) + "<mark>" + _e(match.group(0)) + "</mark>" + _e(text[match.end() :])
 
 
 # The look follows RE-call's site: a green-black ground, warm cream ink, one amber signal, and
@@ -188,7 +155,10 @@ def _shell(*, title: str, active: str, root: Path, pending: int, eyebrow: str, h
     return page.encode("utf-8")
 
 
-class DashboardApp(DatabasePagesMixin, MemoPagesMixin):
+class DashboardApp(
+    DatabasePagesMixin, MemoPagesMixin, HomePageMixin, ControlPagesMixin, ReviewPagesMixin,
+    ActivityHealthPagesMixin, ConfigPageMixin,
+):
     """Routing, authentication and rendering, independent of the socket so tests can drive it."""
 
     def __init__(
@@ -514,570 +484,13 @@ class DashboardApp(DatabasePagesMixin, MemoPagesMixin):
             return self._decide(path[1:], form)
         return self._error(HTTPStatus.NOT_FOUND, "No such page.")
 
-    # ------------------------------------------------------------------ pages
-
-    def _home_page(self) -> Response:
-        from recall.dashboard.graph import build_graph
-
-        pending = len(self._queue().items)
-        # The queue is built once, above; the graph is only asked for its counts.
-        counts = build_graph(self.root, include_queue=False)["counts"]
-        tenant = self._current_tenant()
-        label = self._label(tenant)
-        attention: list[tuple[str, str, str, str]] = []
-        if pending:
-            attention.append(("signal", f"{pending} change{'s' if pending != 1 else ''} waiting for your review",
-                              "Someone thinks one memo replaces another. Nothing changes until you accept it.", "/queue"))
-        if counts.get("issues"):
-            attention.append(("warn", f"{counts['issues']} memo{'s have' if counts['issues'] != 1 else ' has'} problems",
-                              "Broken links, missing dates and similar, found by the linter.", "/health"))
-        if counts.get("isolated"):
-            attention.append(("quiet", f"{counts['isolated']} memo{'s' if counts['isolated'] != 1 else ''} nothing links to",
-                              "Only an index page points at them, so they are easy to lose.", "/health"))
-        usage = ""
-        if self.db is None:
-            attention.append(("quiet", "Searches and agent reports are not shown",
-                              "Start the dashboard with --db-dsn-file to read the corpus database (read-only).", "/overview"))
-        else:
-            try:
-                # The home page shows the summary and reported-wrong memos, never retrieval counts.
-                data = dbq.control(self.db, tenant, retrievals=False)
-                chosen = next((t for t in self._tenants() if t["tenant"] == tenant), None)
-            except dbq.DatabaseUnavailable:
-                attention.append(("warn", "The corpus database did not answer", "Searches and agent reports cannot be shown right now.", "/overview"))
-            else:
-                summary = data["summary"]
-                wrong = sum(1 for m in data["memos"] if m["wrong"])
-                if wrong:
-                    attention.append(("warn", f"{wrong} memo{'s were' if wrong != 1 else ' was'} reported wrong by agents",
-                                      "An agent used it for a task and said it was wrong or misleading.", "/control?sort=wrong"))
-                if summary["answered"] and not summary["reports"]:
-                    attention.append(("quiet", "No agent has said yet whether memory helped",
-                                      f"{summary['answered']} answered searches, no reports. Agents report with recall_report_use.", "/control"))
-                if chosen and not (chosen["calibration"] or {}).get("certified"):
-                    attention.append(("warn", f"The {label} corpus is not certified",
-                                      "Its trust threshold has not been fitted, so verdicts use defaults.", "/overview"))
-                usage = (
-                    f"<div class='card tile'><span class='eyebrow'>searches · {_e(label)}</span><b>{summary['searches']}</b><span class='muted'>recorded</span></div>"
-                    f"<div class='card tile'><span class='eyebrow'>agent reports</span><b>{summary['reports']}</b><span class='muted'>{summary['helped']} said memory helped</span></div>"
-                )
-        cards = "".join(
-            f"<a class='card attention tone-{tone}' href='{href}'><b>{_e(title)}</b><span>{_e(detail)}</span><span class='go'>open →</span></a>"
-            for tone, title, detail, href in attention
-        ) or "<div class='card attention tone-ok'><b>Nothing needs you right now</b><span>No pending reviews, no memo problems, nothing reported wrong.</span></div>"
-        strip = (
-            "<div class='tiles'>"
-            f"<div class='card tile'><span class='eyebrow'>memos</span><b>{counts['memos']}</b><span class='muted'>in {_e(self.root.name)}</span></div>"
-            f"<div class='card tile'><span class='eyebrow'>replaced</span><b>{counts['superseded']}</b><span class='muted'>superseded by a newer memo</span></div>"
-            f"{usage}</div>"
-        )
-        places = (
-            ("/queue", "Review queue", "Accept or reject claims that one memo replaces another."),
-            ("/graph", "Memory graph", "Every memo and its links in 3D; travel back in time, colour by health."),
-            ("/health", "Memory health", "Memos with problems, and memos nothing links to."),
-            ("/activity", "Activity", "What changed recently, and who changed it."),
-            ("/retrieval", "Searches", "Every search an agent made and what came back."),
-            ("/control", "Control", "How often each memo is retrieved, and whether it helped."),
-            ("/overview", "Corpus status", "Each corpus's embedder, size and certification."),
-        )
-        goto = "".join(f"<a class='card goto' href='{href}'><b>{_e(name)}</b><span class='muted'>{_e(text)}</span></a>" for href, name, text in places)
-        body = f"<h2 class='sec'>Needs your attention</h2><div class='attention-list'>{cards}</div>{strip}<h2 class='sec'>Where to go</h2><div class='gotogrid'>{goto}</div>"
-        return self._html(self._shell(
-            title="RE-call · home", active="home", root=self.root, pending=pending,
-            eyebrow="home", heading="Your memory at a glance",
-            lede="What needs a decision from you, and where to look next. Nothing on this page changes anything.",
-            body=body,
-        ))
-
-    def _source_cell(self, source: str) -> str:
-        name = source.replace("\\", "/").rstrip("/").rsplit("/", 1)[-1]
-        detail = f"<a href='/control/memo?{_e(urlencode({'source': source}))}' title='{_e(source)}'>{_e(name)}</a>"
-        local = self._memo_for_source(source)
-        return detail + (f" <a class='muted small' href='/memo?{_e(urlencode({'path': local}))}'>edit</a>" if local else "")
-
-    _CONTROL_SORTS = {
-        "retrieved": ("most retrieved", lambda m: (-m["retrieved"], m["source"])),
-        "used": ("most used", lambda m: (-m["used"], -m["retrieved"], m["source"])),
-        "helped": ("most helpful", lambda m: (-m["helped"], -m["used"], m["source"])),
-        "wrong": ("reported wrong", lambda m: (-m["wrong"], -m["misled"], m["source"])),
-        "unused": ("retrieved, never used", lambda m: (-m["retrieved"], m["source"])),
-    }
-
-    def _control_page(self, sort: str) -> Response:
-        if self.db is None:
-            return self._not_connected("RE-call · control", "control", "Control")
-        tenant = self._current_tenant()
-        try:
-            data = dbq.control(self.db, tenant)
-        except dbq.DatabaseUnavailable as exc:
-            return self._not_connected("RE-call · control", "control", "Control", detail=str(exc))
-        summary = data["summary"]
-        sort = sort if sort in self._CONTROL_SORTS else "retrieved"
-        memos = list(data["memos"])
-        if sort == "wrong":
-            memos = [m for m in memos if m["wrong"]]
-        if sort == "unused":
-            memos = [m for m in memos if m["retrieved"] and not m["used"]]
-        memos.sort(key=self._CONTROL_SORTS[sort][1])
-        # A report is per task, not per search, so the two counts are shown side by side, never as a share.
-        share = f"{summary['answered']} answered search(es)" if summary["answered"] else "no searches yet"
-        tiles = "".join(
-            f"<div class='card tile'><span class='eyebrow'>{_e(a)}</span><b>{_e(b)}</b><span class='muted'>{_e(c)}</span></div>"
-            for a, b, c in (
-                ("searches", summary["searches"], f"{summary['answered']} answered, {summary['memos_retrieved']} memos returned"),
-                ("agent reports", summary["reports"], f"one per task · beside {share}"),
-                ("memory helped", summary["helped"], f"{summary['no_difference']} no difference · {summary['misled']} misled"),
-                ("task succeeded", summary["succeeded"], f"{summary['failed']} failed · the rest did not say"),
-            )
-        )
-        explain = (
-            "<details class='card explain'><summary><b>Where these numbers come from</b></summary><ul>"
-            "<li><b>Retrieved</b> and <b>ranked 1st</b> are counted from the searches RE-call recorded: facts, one per search however many pieces of the memo came back.</li>"
-            "<li><b>Used</b>, <b>wrong</b>, <b>helped</b> and <b>misled</b> are what agents said after a task, with <code>recall_report_use</code>. "
-            "They are the agent's judgement, not a measurement, and a search nobody reported on counts toward none of them.</li>"
-            "<li>So a memo retrieved often and never used is a candidate for a better title or for retirement; one reported wrong deserves a look first.</li>"
-            "</ul></details>"
-        )
-        chips = "".join(
-            f"<a class='chip {'on' if key == sort else ''}' href='/control?{_e(urlencode({'sort': key}))}'>{_e(name)}</a>"
-            for key, (name, _) in self._CONTROL_SORTS.items()
-        )
-        rows = "".join(
-            f"<tr><td>{self._source_cell(m['source'])}</td><td class='num'>{m['retrieved']}</td><td class='num'>{m['first']}</td>"
-            f"<td class='num'>{m['used']}</td><td class='num {'warn-text' if m['wrong'] else ''}'>{m['wrong']}</td>"
-            f"<td class='num {'ok-text' if m['helped'] else ''}'>{m['helped']}</td><td class='num {'warn-text' if m['misled'] else ''}'>{m['misled']}</td>"
-            f"<td class='muted'>{_e(self._when(m['last_retrieved']))}</td></tr>"
-            for m in memos[:300]
-        )
-        table = (
-            "<div class='card'><table class='grid'><tr><th>memory</th><th class='num' title='searches that returned it'>retrieved</th>"
-            "<th class='num' title='searches where it was the top result'>ranked 1st</th><th class='num' title='agents said they relied on it'>used</th>"
-            "<th class='num' title='agents said it was wrong or outdated'>wrong</th><th class='num' title='used, in a task where memory helped'>helped</th>"
-            "<th class='num' title='wrong, in a task memory misled'>misled</th><th>last retrieved</th></tr>"
-            f"{rows}</table></div>"
-        ) if rows else (
-            "<div class='card empty'><b>Nothing to show yet</b>No search returned a memory in this corpus, or none matches this view. "
-            "Searches are recorded when the server runs with RECALL_DECISION_LEDGER=1.</div>"
-        )
-        body = f"<div class='tiles'>{tiles}</div>{explain}<div class='chips sortbar'>{chips}</div>{table}"
-        return self._html(self._shell(
-            title="RE-call · control", active="control", root=self.root, pending=0,
-            eyebrow=f"control · {self._label(tenant)}", heading="Is memory doing its job?",
-            lede="For each memory: how often search returned it, and what agents said it did for their task.",
-            body=body,
-        ))
-
-    def _control_memo_page(self, source: str) -> Response:
-        if self.db is None:
-            return self._not_connected("RE-call · one memory", "control", "One memory")
-        tenant = self._current_tenant()
-        try:
-            data, reports = dbq.control_for_memo(self.db, tenant, source, report_limit=100)
-        except dbq.DatabaseUnavailable as exc:
-            return self._not_connected("RE-call · one memory", "control", "One memory", detail=str(exc))
-        found = next((m for m in data["memos"] if m["source"] == source), None)
-        if found is None:
-            return self._error(HTTPStatus.NOT_FOUND, "No search or report in this corpus mentions that memory.")
-        facts = (
-            "<dl class='values'>"
-            f"<dt>retrieved</dt><dd>{found['retrieved']} search{'es' if found['retrieved'] != 1 else ''}, ranked first in {found['first']}; last {_e(self._when(found['last_retrieved']) or 'never')}</dd>"
-            f"<dt>RE-call's verdict</dt><dd>current {found['ok']} · superseded {found['superseded']} · low confidence {found['low_confidence']}</dd>"
-            f"<dt>agents said</dt><dd>used {found['used']} · wrong {found['wrong']} · helped {found['helped']} · misled {found['misled']}</dd>"
-            f"<dt>tasks</dt><dd>succeeded {found['succeeded']} · failed {found['failed']} (only where an agent used it and said)</dd></dl>"
-        )
-        local = self._memo_for_source(source)
-        corpus_link = self._corpus_source_link(source, "this source in the corpus")
-        links = "<a href='/control'>← all memories</a>" + (f" · {corpus_link}" if corpus_link else "") + (
-            f" · <a href='/memo?{_e(urlencode({'path': local}))}'>edit this memo</a> · <a href='/graph#memo={_e(quote(local, safe=''))}'>see it in the graph</a>" if local else ""
-        )
-        cards = "".join(
-            f"<div class='card report'><div class='tags'><span class='tag effect-{_e(r['effect'])}'>{_e(str(r['effect']).replace('_', ' '))}</span>"
-            f"<span class='tag'>{'used it' if source in r['used'] else 'said it was wrong'}</span>"
-            + (f"<span class='tag'>task {'succeeded' if r['task_succeeded'] else 'failed'}</span>" if isinstance(r["task_succeeded"], bool) else "")
-            + f"<time>{_e(self._when(r['created_at']))}</time></div>"
-            f"<div class='names'>{_e(r['task'])}</div>"
-            + (f"<div class='muted'>searched for: {_e(r['query'])}</div>" if r["query"] else "")
-            + (f"<div class='muted'>note: {_e(r['note'])}</div>" if r["note"] else "")
-            + "</div>"
-            for r in reports
-        ) or "<div class='card empty'><b>No agent has reported on this memory</b>It was retrieved, but no report names it as used or wrong.</div>"
-        name = source.replace("\\", "/").rstrip("/").rsplit("/", 1)[-1]
-        body = f"<div class='muted'>{links}</div><div class='card'><div class='names big' title='{_e(source)}'>{_e(name)}</div>{facts}</div><h2 class='sec'>What agents reported · {len(reports)}</h2>{cards}"
-        return self._html(self._shell(
-            title="RE-call · one memory", active="control", root=self.root, pending=0,
-            eyebrow="control · one memory", heading="One memory, in use",
-            lede="Every search that returned it is counted; every report an agent made about it is listed.",
-            body=body,
-        ))
-
-    def _queue_page(self, done: str | None) -> Response:
-        queue = self._queue()
-        rows = []
-        for item in queue.items:
-            tags = "".join(f"<span class='tag'>{_e(o)}</span>" for o in item.origins)
-            rows.append(
-                f"<a class='card claim' href='/review?{_e(urlencode({'claim': item.claim}))}'>"
-                "<span class='arrow'>⟶</span>"
-                f"<div><div class='tags'>{tags}</div><div class='names'>{_e(item.replacing)} <em>replaces</em> {_e(item.stale)}</div></div>"
-                "<span class='go'>review →</span>"
-                f"<div class='quote'><s>{_e(item.stale_quote[:180])}</s><br>{_e(item.current_quote[:180])}</div>"
-                "</a>"
-            )
-        notes = "".join(f"<div>{_e(note)}</div>" for note in queue.notes) or "<div>agent reports only</div>"
-        flash = f"<div class='card ok'>{_e(done)}</div>" if done else ""
-        empty = (
-            ""
-            if rows
-            else "<div class='card empty'><b>Nothing to review</b>When an agent reports a memo that another replaces, or the arbiter has judged a pair, it appears here.</div>"
-        )
-        body = f"{flash}{''.join(rows)}{empty}<h2 class='sec'>Sources</h2><div class='notes'>{notes}</div>"
-        return self._html(
-            self._shell(
-                title="RE-call · review queue", active="queue", root=self.root, pending=len(rows),
-                eyebrow=f"01 · review · {len(rows)} pending", heading="Review queue",
-                lede="Claims that one memo replaces another. Accepting writes the declaration into the newer memo; rejecting keeps the claim from coming back.",
-                body=body,
-            )
-        )
-
-    def _find(self, claim: str) -> review.QueueItem | None:
-        return next((i for i in self._queue().items if i.claim == claim), None)
-
-    def _review_page(self, claim: str, cookies: Mapping[str, str]) -> Response:
-        item = self._find(claim)
-        if item is None:
-            return self._error(HTTPStatus.NOT_FOUND, "That claim is no longer pending.")
-        try:
-            older = review.memo_bytes(self.root, item.stale)
-            newer = review.memo_bytes(self.root, item.replacing)
-        except review.ReviewRefused as exc:
-            return self._error(HTTPStatus.CONFLICT, str(exc))
-        try:
-            plan = review.preview(self.root, item, datetime.now(UTC))
-            can_accept = True
-            planned = f"<div class='diff'>{_e(plan.edit_file)} <ins>+ {_e(plan.key)}: {_e(plan.value)}</ins></div>"
-        except review.ReviewRefused as exc:
-            can_accept, planned = False, f"<div class='card error'>Cannot be applied: {_e(exc)}</div>"
-        reviewer = self._reviewer(cookies)
-        details = "".join(f"<div class='muted'>{_e(d)}</div>" for d in item.details)
-        tags = "".join(f"<span class='tag'>{_e(o)}</span>" for o in item.origins)
-        common = (
-            f"<input type='hidden' name='csrf' value='{_e(self.csrf)}'>"
-            f"<input type='hidden' name='claim' value='{_e(item.claim)}'>"
-            f"<input type='hidden' name='digest' value='{hashlib.sha256(newer).hexdigest()}'>"
-            f"<input type='hidden' name='stale_digest' value='{hashlib.sha256(older).hexdigest()}'>"
-            f"<label>Your name</label><input name='reviewer' value='{_e(reviewer)}' required>"
-            "<label>Note (why)</label><textarea name='note' rows='2' required></textarea>"
-        )
-        accept = (
-            f"<form method='post' action='/accept'>{common}"
-            "<button class='accept' type='submit'>Accept and write the declaration</button></form>"
-            if can_accept
-            else "<p class='muted'>This claim cannot be applied as it stands.</p>"
-        )
-        reject = f"<form method='post' action='/reject'>{common}<button class='reject' type='submit'>Reject</button></form>"
-        body = (
-            f"<div class='tags'>{tags}</div>{details}"
-            "<div class='pair'>"
-            + self._memo_card("older", item.stale, item.stale_quote, older)
-            + self._memo_card("newer", item.replacing, item.current_quote, newer)
-            + "</div>"
-            f"<h2 class='sec'>What accepting writes</h2>{planned}"
-            "<p class='muted'>Search serves the change after the next index build.</p>"
-            f"<div class='decide'><div class='card'>{accept}</div><div class='card'>{reject}</div></div>"
-        )
-        return self._html(
-            self._shell(
-                title="RE-call · review a claim", active="queue", root=self.root, pending=0,
-                eyebrow="01 · review · one claim", heading=f"{item.replacing} replaces {item.stale}?",
-                lede="Read both memos. The highlighted lines are the evidence the report or the arbiter gave.",
-                body="<div class='muted'><a href='/queue'>← back to the queue</a></div>" + body,
-            )
-        )
-
-    def _memo_card(self, side: str, name: str, evidence: str, raw: bytes) -> str:
-        text = raw.decode("utf-8", errors="replace").replace("\r\n", "\n").replace("\r", "\n")
-        full = text[:MAX_MEMO_CHARS]
-        cut = f"<p class='muted'>Shown up to {MAX_MEMO_CHARS} characters of {len(text)}.</p>" if len(text) > MAX_MEMO_CHARS else ""
-        return (
-            f"<div class='card memo-card {side}'><header><b>{_e(name)}</b><span class='tag'>{side}</span></header>"
-            f"<pre>{excerpt(text, evidence)}</pre>"
-            f"<details class='full'><summary>Full memo</summary><pre>{highlight(full, evidence)}</pre>{cut}</details></div>"
-        )
-
     def _memo_names(self) -> list[str]:
         return [encodable_name(p.relative_to(self.root).as_posix()) for p in review.memo_files(self.root)]
-
-    # ------------------------------------------------------------------ activity and health
 
     def _memo_link(self, name: str | None) -> str:
         if not name:
             return ""
         return f"<a href='/read?{_e(urlencode({'path': name}))}'>{_e(name)}</a>"
-
-    def _activity_page(self) -> Response:
-        from recall.dashboard.activity import Event, instant, recent_activity
-
-        try:
-            events = recent_activity(self.root)
-            edits_note = ""
-        except edit.EditRefused as exc:
-            events = []
-            edits_note = f"<div class='card error'>{_e(exc)}</div>"
-        corpus_note = "Index builds, calibrations and searches come from the corpus database and appear once it is connected."
-        if self.db is not None:
-            tenant = self._current_tenant()
-            try:
-                for item in dbq.lifecycle_events(self.db, tenant, limit=60):
-                    at = item["created_at"].astimezone(UTC).isoformat() if hasattr(item["created_at"], "astimezone") else str(item["created_at"])
-                    detail = f"generation {item['generation']}" if item["generation"] else (item["source"] or "")
-                    events.append(Event(at, "corpus", f"{tenant}: {str(item['event']).replace('_', ' ')}", detail, item["actor"] or ""))
-                corpus_note = f"Corpus events are the {_e(tenant)} tenant's, read from the database; searches are under Retrieval."
-            except dbq.DatabaseUnavailable:
-                corpus_note = "The corpus database did not answer, so its events are missing from this list."
-            events.sort(key=lambda event: instant(event.at), reverse=True)
-        rows = []
-        for event in events:
-            when = event.at[:16].replace("T", " ")
-            who = f" · {_e(event.who)}" if event.who else ""
-            memo = f"<div class='muted'>{self._memo_link(event.memo)}</div>" if event.memo and event.kind != "changed" else ""
-            title = self._memo_link(event.memo) if event.kind == "changed" else _e(event.title)
-            rows.append(
-                f"<div class='card event kind-{_e(event.kind)}'><span class='tag'>{_e(event.kind)}</span>"
-                f"<div><div class='names'>{title}</div>{memo}<div class='muted'>{_e(event.detail)}{who}</div></div>"
-                f"<time>{_e(when)}</time></div>"
-            )
-        body = edits_note + (
-            "".join(rows)
-            or "<div class='card empty'><b>Nothing yet</b>Edits, review decisions, agent reports and changed memos appear here.</div>"
-        ) + f"<p class='muted'>Memo events come from the files and the dashboard's own records. {corpus_note}</p>"
-        return self._html(
-            self._shell(
-                title="RE-call · activity", active="activity", root=self.root, pending=0,
-                eyebrow="03 · activity · newest first", heading="Recent activity",
-                lede="What changed in the memory and who changed it: edits made here, review decisions, agent reports, and memos changed on disk.",
-                body=body,
-            )
-        )
-
-    def _triage_section(self, cookies: Mapping[str, str], issues: list[Any] | None = None) -> tuple[str, int]:
-        findings = triage.closure_findings(self.root, issues)
-        reviewer = self._reviewer(cookies)
-        token = f"<input type='hidden' name='csrf' value='{_e(self.csrf)}'>"
-
-        def declare(edit_file: str, target: str, primary: bool) -> str:
-            href = "/memo?" + urlencode({"path": edit_file, "add": target})
-            label = f"Declare: {edit_file} supersedes {target}"
-            return f"<a class='{'button' if primary else 'muted small'}' href='{_e(href)}'>{_e(label if primary else 'or the other way round')}</a>"
-
-        cards = []
-        for f in findings:
-            if f.dismissed:
-                continue
-            if f.index_page:
-                links = ", ".join(self._memo_link(c) for c in f.candidates) or "the memo it links to"
-                action = f"<p class='muted'>This is an index page, so the edge never goes here. The line describes {links}; open it and decide there.</p>"
-            elif f.candidates:
-                rows = []
-                for c in f.candidates:
-                    edit_file, target = (c, f.file) if f.passive else (f.file, c)
-                    rows.append(f"<div class='declare'>{declare(edit_file, target, True)} {declare(target, edit_file, False)}</div>")
-                action = (
-                    "<p class='muted'>Declare only if the WHOLE older memo is replaced. If only part of it is, it is not a supersession.</p>"
-                    + "".join(rows)
-                )
-            else:
-                action = "<p class='muted'>The sentence names no memo this store holds under that name (a broken link, or a file elsewhere).</p>"
-            cards.append(
-                f"<div class='card triage'><div class='names'>{self._memo_link(f.file)} <a class='muted small' href='/graph#memo={_e(quote(f.file, safe=''))}'>graph</a></div>"
-                f"<blockquote>{highlight(f.sentence, f.marker)}</blockquote>{action}"
-                f"<form method='post' action='/lint/dismiss' class='dismiss'>{token}"
-                f"<input type='hidden' name='file' value='{_e(f.file)}'><input type='hidden' name='sha' value='{_e(f.sentence_sha)}'>"
-                f"<input name='reviewer' value='{_e(reviewer)}' placeholder='your name' required>"
-                "<input name='note' placeholder='why (optional)'><button type='submit'>Not a supersession</button></form></div>"
-            )
-        dismissed = [f for f in findings if f.dismissed]
-        restored = "".join(
-            f"<li>{self._memo_link(f.file)}: <span class='muted'>{_e(f.sentence[:160])}</span>"
-            f"<form method='post' action='/lint/restore' class='inline'>{token}<input type='hidden' name='file' value='{_e(f.file)}'>"
-            f"<input type='hidden' name='sha' value='{_e(f.sentence_sha)}'>"
-            f"<input name='reviewer' value='{_e(reviewer)}' placeholder='your name' required>"
-            "<input name='note' placeholder='why (optional)'><button type='submit' class='link'>show again</button></form></li>"
-            for f in dismissed
-        )
-        intro = (
-            "<p class='muted'>Each of these memos says “replaces” or “supersedes” in a sentence that names another memo, "
-            "but declares nothing. Declaring makes search treat the older memo as replaced; a wrong declaration buries a good memo, so declare only a whole replacement.</p>"
-        )
-        section = intro + ("".join(cards) or "<div class='card muted'>Nothing left to triage.</div>")
-        if dismissed:
-            section += f"<details class='card'><summary>Marked not a supersession · {len(dismissed)}</summary><ul class='plain'>{restored}</ul></details>"
-        return section, len(cards)
-
-    def _lint_action(self, action: str, form: Mapping[str, str]) -> Response:
-        file, sha = form.get("file", ""), form.get("sha", "")
-        if action == "dismiss":
-            try:
-                triage.dismiss(self.root, file, sha, reviewer=form.get("reviewer", ""), note=form.get("note", ""), now=datetime.now(UTC))
-            except triage.TriageRefused as exc:
-                return self._error(HTTPStatus.CONFLICT, f"Nothing was recorded: {exc}")
-            return Response(HTTPStatus.SEE_OTHER, b"", (("Location", "/health"), self._reviewer_header(form.get("reviewer", ""))))
-        if action == "restore":
-            try:
-                restored = triage.restore(
-                    self.root, file, sha, reviewer=form.get("reviewer", ""), note=form.get("note", ""), now=datetime.now(UTC)
-                )
-            except triage.TriageRefused as exc:
-                return self._error(HTTPStatus.CONFLICT, f"Nothing was recorded: {exc}")
-            if not restored:
-                return self._error(HTTPStatus.CONFLICT, "Nothing to show again: that decision is not on record.")
-            return Response(HTTPStatus.SEE_OTHER, b"", (("Location", "/health"), self._reviewer_header(form.get("reviewer", ""))))
-        return self._error(HTTPStatus.NOT_FOUND, "No such action.")
-
-    def _health_page(self, cookies: Mapping[str, str]) -> Response:
-        from recall.dashboard.graph import build_graph
-
-        from recall.lint import lint_corpus
-
-        issues = lint_corpus(self.root)  # once, for the graph and for triage: linting is this page's cost
-        graph = build_graph(self.root, include_queue=True, database_reports=self._reports_source(), issues=issues)
-        nodes = graph["nodes"]
-        counts = graph["counts"]
-        tiles = "".join(
-            f"<div class='card tile'><span class='eyebrow'>{_e(label)}</span><b>{_e(value)}</b><span class='muted'>{_e(note)}</span></div>"
-            for label, value, note in (
-                ("memos", counts["memos"], f"{counts['hubs']} of them index pages"),
-                ("superseded", counts["superseded"], "declared replaced by a newer memo"),
-                ("pending review", counts["pending"], "claims waiting in the queue"),
-                # One state per memo, ranked as search ranks them: a replaced memo counts as superseded.
-                ("expired", counts["expired"], "past their valid_until, not replaced"),
-                ("lint issues", counts["issues"], "see below"),
-                ("linked only from index pages", counts["isolated"], "nothing else points at them"),
-            )
-        )
-        by_code: dict[str, list[tuple[str, str, str]]] = {}
-        for node in nodes:
-            for issue in node["issues"]:
-                if issue["code"] == triage.CODE:
-                    continue
-                by_code.setdefault(issue["code"], []).append((node["id"], issue["level"], issue["message"]))
-        sections: list[str] = []
-        for code, found in sorted(by_code.items(), key=lambda item: -len(item[1])):
-            items = "".join(
-                f"<li>{self._memo_link(name)} <a class='muted' href='/graph#memo={_e(quote(name, safe=''))}'>graph</a></li>" for name, _level, _msg in found[:MAX_ISSUES_LISTED]
-            )
-            more = f"<li class='muted'>and {len(found) - MAX_ISSUES_LISTED} more</li>" if len(found) > MAX_ISSUES_LISTED else ""
-            sections.append(
-                f"<details class='card' {'open' if len(sections) == 0 else ''}><summary><span class='tag'>{_e(found[0][1])}</span> "
-                f"<b>{_e(code)}</b> · {len(found)}</summary><p class='muted'>{_e(found[0][2])}</p><ul class='plain'>{items}{more}</ul></details>"
-            )
-        isolated = [n["id"] for n in nodes if n["isolated"]]
-        isolated_list = "".join(f"<li>{self._memo_link(name)}</li>" for name in isolated[:80])
-        triage_html, open_findings = self._triage_section(cookies, issues)
-        body = (
-            f"<div class='tiles'>{tiles}</div>"
-            f"<h2 class='sec'>Prose that may name a supersession · {open_findings}</h2>{triage_html}"
-            f"<h2 class='sec'>Other lint issues · {sum(len(v) for v in by_code.values())}</h2>"
-            + ("".join(sections) or "<div class='card muted'>No other lint issue found.</div>")
-            + f"<h2 class='sec'>Linked only from index pages · {len(isolated)}</h2>"
-            + f"<details class='card'><summary>Show the memos nothing else links to</summary><ul class='plain'>{isolated_list}</ul></details>"
-            + "<p class='muted'>Lint is <code>recall lint</code> on the memo files.</p>"
-        )
-        return self._html(
-            self._shell(
-                title="RE-call · memory health", active="health", root=self.root, pending=counts["pending"],
-                eyebrow="04 · health · the memo files", heading="Memory health",
-                lede="Problems the memory files carry today: broken or ambiguous supersessions, cycles, prose that declares nothing, and memos nothing links to.",
-                body=body,
-            )
-        )
-
-    # ------------------------------------------------------------------ configuration
-
-    @staticmethod
-    def _config_report_html(label: str, report: Mapping[str, Any], *, show_all: bool) -> str:
-        """One redacted report as a card. Values arrive redacted; everything is still escaped."""
-        problem = report.get("problem")
-        launcher = report.get("launched_through")
-        if launcher:
-            # Its settings are read where the command runs, often another host's environment file,
-            # so a verdict on the registered env block would be a verdict on the wrong thing.
-            status = (
-                f"<p class='warn-text'>Not checked: this server is launched through {_e(launcher)}, so it reads its "
-                "settings where that command runs. Shown here: only the env block and command as registered. "
-                "For a server on another host, start the dashboard with <code>--config-host</code>.</p>"
-            )
-        elif problem:
-            status = f"<p class='warn-text'>The server would refuse to start: {_e(problem)}</p>"
-        else:
-            status = "<p class='ok-text'>Valid: the server's settings validation passes.</p>"
-        argv = report.get("argv")
-        command = f"<p class='muted'>launch command</p><pre>{_e(' '.join(str(a) for a in argv))}</pre>" if argv else ""
-        unknown = report.get("unknown_recall_variables") or []
-        unknown_html = (
-            "<p class='muted'>Set, but not in the MCP server's settings schema (a typo, or a variable "
-            "another part of RE-call reads, such as the CLI or this dashboard): "
-            + ", ".join(f"<code>{_e(name)}</code>" for name in unknown) + "</p>"
-        ) if unknown else ""
-        rows: list[str] = []
-        section = ""
-        for entry in report.get("entries", []):
-            if not isinstance(entry, Mapping) or (entry.get("state") != "set" and not show_all):
-                continue
-            if entry.get("section") != section:
-                section = str(entry.get("section", ""))
-                rows.append(f"<tr><th colspan='3' class='sec'>{_e(section)}</th></tr>")
-            if entry.get("state") == "set":
-                value = f"<code>{_e(entry.get('value'))}</code>"
-            else:
-                default = entry.get("default")
-                value = f"<span class='muted'>unset{' · default ' + _e(default) if default else ''}</span>"
-            rows.append(
-                f"<tr><td><code>{_e(entry.get('name'))}</code></td><td>{value}</td>"
-                f"<td class='muted'>{_e(entry.get('description'))}</td></tr>"
-            )
-        table = f"<table class='plain'>{''.join(rows)}</table>" if rows else "<p class='muted'>Nothing is set here.</p>"
-        return f"<div class='card'><h3>{_e(label)}</h3>{status}{unknown_html}{command}{table}</div>"
-
-    def _config_page(self, show_all: bool) -> Response:
-        from recall.dashboard import config
-
-        def attempt(label: str, produce: Any) -> str:
-            try:
-                return self._config_report_html(label, produce(), show_all=show_all)
-            except config.ConfigUnavailable as exc:
-                return f"<div class='card'><h3>{_e(label)}</h3><p class='warn-text'>Not available: {_e(exc)}</p></div>"
-
-        servers = config.registered_servers(self.project_root)
-        cards = [attempt("This machine: the environment the recall CLI and dashboard run in", config.local_report)]
-        cards += [
-            attempt(f"MCP server {server.name} ({server.scope} scope)", lambda server=server: config.server_report(server))
-            for server in servers
-        ]
-        if not servers:
-            cards.append(f"<div class='card muted'>No RE-call MCP server is registered for {_e(self.project_root)}.</div>")
-        if self.config_host:
-            cards.append(attempt(
-                f"Remote: {self.config_host}",
-                lambda: config.remote_report(self.config_host, self.config_command or config.DEFAULT_REMOTE_COMMAND),
-            ))
-        toggle = "<a href='/config'>show only what is set</a>" if show_all else "<a href='/config?all=1'>show every setting, with defaults</a>"
-        body = (
-            f"<p>{toggle}</p>" + "".join(cards)
-            + "<p class='muted'>Each report comes from <code>python -m recall_mcp.config_report</code>, run where the values "
-            "live. It withholds a value whose key is flagged secret or named like a credential, and replaces "
-            "credential shapes it recognises in the values it shows (URL userinfo, credential query parameters, "
-            "keyword passwords, authorization values); a credential in any other shape is shown. "
-            "Read-only: change settings where they are set.</p>"
-        )
-        return self._html(
-            self._shell(
-                title="RE-call · configuration", active="config", root=self.root, pending=0,
-                eyebrow="system · configuration", heading="Configuration",
-                lede="What RE-call runs with here, in each registered MCP server, and on the remote host, with credential values withheld.",
-                body=body,
-            )
-        )
 
     # ------------------------------------------------------------------ database pages (read-only)
 
@@ -1136,37 +549,6 @@ class DashboardApp(DatabasePagesMixin, MemoPagesMixin):
                     del self._corpus_graphs[oldest]
                 self._corpus_graphs[corpus] = (now, body)
         return Response(HTTPStatus.OK, body, headers)
-
-    def _decide(self, action: str, form: Mapping[str, str]) -> Response:
-        item = self._find(form.get("claim", ""))
-        if item is None:
-            return self._error(HTTPStatus.CONFLICT, "That claim is no longer pending.")
-        digest, stale_digest = form.get("digest", ""), form.get("stale_digest", "")
-        if not digest or not stale_digest:
-            return self._error(HTTPStatus.CONFLICT, "Reload the review page to review both current memos.")
-        reviewer, note, now = form.get("reviewer", ""), form.get("note", ""), datetime.now(UTC)
-        try:
-            if action == "accept":
-                plan = review.accept(
-                    self.root, item, reviewer=reviewer, note=note, now=now,
-                    shown_digest=digest, shown_stale_digest=stale_digest,
-                )
-                done = f"Declared: {plan.edit_file} now supersedes {plan.value}."
-            else:
-                review.reject(
-                    self.root, item, reviewer=reviewer, note=note, now=now,
-                    shown_digest=digest, shown_stale_digest=stale_digest,
-                )
-                done = f"Rejected: {item.replacing} does not replace {item.stale}."
-        except review.ReviewRefused as exc:
-            return self._error(HTTPStatus.CONFLICT, f"Nothing was written: {exc}")
-        except review.DecisionRecorded as exc:
-            done = f"{'Declared' if action == 'accept' else 'Rejected'}: {exc}."
-        return Response(
-            HTTPStatus.SEE_OTHER,
-            b"",
-            (("Location", "/queue?" + urlencode({"done": done})), self._reviewer_header(reviewer)),
-        )
 
     # ------------------------------------------------------------------ helpers
 

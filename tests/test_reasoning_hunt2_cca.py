@@ -129,7 +129,7 @@ def test_bug004_malformed_trust_state_and_date_raise_the_decoders_error() -> Non
 def test_stakes003_decoder_refuses_a_citation_outside_the_trusted_evidence() -> None:
     """STAKES-003: a stored response citing evidence outside its bundle decoded cleanly.
 
-    The producer (`recall.reasoning._citations`) refuses such a citation; the decoder did not.
+    The producer (`recall.reasoning_result._citations`) refuses such a citation; the decoder did not.
     Red on the pre-fix tree: the forged payload decoded without error.
     """
     payload = _retrieval_only_payload()
