@@ -328,7 +328,10 @@ def test_a_generation_that_is_not_building_is_refused_and_left_as_it_was(fixed_m
 
 @requires_db
 def test_a_group_whose_corpus_changed_before_encoding_is_refused(fixed_manager, monkeypatch) -> None:
-    """The fingerprint check before each group raises GenerationError and fails the generation."""
+    """The fingerprint check before each group raises GenerationError and fails the generation.
+
+    Red proof: `red_proofs.toml#generation-build-step-group-refuses-moved-corpus`.
+    """
     manager = fixed_manager
     manifest, reader = _corpus(manager.tenant_id, {"a": b"alpha", "b": b"beta"}, {"a": "g", "b": "g"})
     generation = manager.create(manifest, _pipeline("model-a"))
