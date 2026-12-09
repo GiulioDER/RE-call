@@ -8,7 +8,7 @@ import posixpath
 import re
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
-from dataclasses import replace
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import Any
 from urllib.parse import urlsplit
@@ -274,6 +274,54 @@ def _file_target_indexes(
     return file_targets, file_entity_by_name, ambiguous_file_names
 
 
+@dataclass
+class _EntityRegistry:
+    """The entities discovered so far, keyed by normalized name and kind, with their indexes."""
+
+    tenant_id: str
+    generation_id: str
+    entity_by_key: dict[tuple[str, EntityKind], SemanticEntity] = field(default_factory=dict)
+    entity_keys_by_name: dict[str, list[tuple[str, EntityKind]]] = field(
+        default_factory=lambda: defaultdict(list)
+    )
+    entity_key_by_id: dict[str, tuple[str, EntityKind]] = field(default_factory=dict)
+    labels_by_key: dict[str, set[EntityKind]] = field(default_factory=lambda: defaultdict(set))
+
+    def get_entity(self, label: str, kind: EntityKind, method: ExtractionMethod) -> SemanticEntity:
+        """The entity for `label` and `kind`, created on first sight, with `label` as an alias."""
+        normalized = normalize_entity_name(label)
+        key = (normalized, kind)
+        self.labels_by_key[normalized].add(kind)
+        entity = self.entity_by_key.get(key)
+        if entity is None:
+            entity = SemanticEntity(
+                id=_identity(
+                    "entity",
+                    {
+                        "schema_version": SEMANTIC_GRAPH_SCHEMA_VERSION,
+                        "tenant_id": self.tenant_id,
+                        "generation_id": self.generation_id,
+                        "normalized_name": normalized,
+                        "kind": kind,
+                    },
+                ),
+                tenant_id=self.tenant_id,
+                generation_id=self.generation_id,
+                canonical_name=label,
+                normalized_name=normalized,
+                kind=kind,
+                aliases=(label,),
+                extraction_method=method,
+            )
+            self.entity_by_key[key] = entity
+            self.entity_keys_by_name[normalized].append(key)
+            self.entity_key_by_id[entity.id] = key
+        elif label not in entity.aliases:
+            entity = replace(entity, aliases=(*entity.aliases, label))
+            self.entity_by_key[key] = entity
+        return entity
+
+
 def _discover_entities(
     ordered_chunks: Sequence[Chunk],
     *,
@@ -281,11 +329,7 @@ def _discover_entities(
     generation_id: str,
 ) -> _EntityBuildResult:
     """Discover entities, aliases, and mentions before relation projection."""
-    entity_by_key: dict[tuple[str, EntityKind], SemanticEntity] = {}
-    entity_keys_by_name: dict[str, list[tuple[str, EntityKind]]] = defaultdict(list)
-    entity_key_by_id: dict[str, tuple[str, EntityKind]] = {}
-    labels_by_key: dict[str, set[EntityKind]] = defaultdict(set)
-    mentions: list[SemanticMention] = []
+    registry = _EntityRegistry(tenant_id=tenant_id, generation_id=generation_id)
     diagnostics: list[SemanticGraphDiagnostic] = []
     declared_aliases = {
         normalize_entity_name(alias)
@@ -293,51 +337,53 @@ def _discover_entities(
         for _canonical, alias in _chunk_alias_specs(chunk)
     }
 
-    def get_entity(label: str, kind: EntityKind, method: ExtractionMethod) -> SemanticEntity:
-        normalized = normalize_entity_name(label)
-        key = (normalized, kind)
-        labels_by_key[normalized].add(kind)
-        entity = entity_by_key.get(key)
-        if entity is None:
-            entity = SemanticEntity(
-                id=_identity(
-                    "entity",
-                    {
-                        "schema_version": SEMANTIC_GRAPH_SCHEMA_VERSION,
-                        "tenant_id": tenant_id,
-                        "generation_id": generation_id,
-                        "normalized_name": normalized,
-                        "kind": kind,
-                    },
-                ),
-                tenant_id=tenant_id,
-                generation_id=generation_id,
-                canonical_name=label,
-                normalized_name=normalized,
-                kind=kind,
-                aliases=(label,),
-                extraction_method=method,
-            )
-            entity_by_key[key] = entity
-            entity_keys_by_name[normalized].append(key)
-            entity_key_by_id[entity.id] = key
-        elif label not in entity.aliases:
-            entity = replace(entity, aliases=(*entity.aliases, label))
-            entity_by_key[key] = entity
-        return entity
-
     # Compute entity specs once because the same values feed entity discovery and mentions.
     specs_per_chunk = [_entity_specs(chunk) for chunk in ordered_chunks]
+    entity_ids_by_chunk, file_entities_by_source = _register_chunk_entities(
+        ordered_chunks, specs_per_chunk, declared_aliases, registry
+    )
+    alias_candidates, alias_text_by_chunk = _resolve_declared_aliases(
+        ordered_chunks, registry, diagnostics
+    )
+    ambiguous_names = _diagnose_ambiguous_aliases(alias_candidates, registry, diagnostics)
+    mentions, mention_ids = _collect_mentions(
+        ordered_chunks,
+        specs_per_chunk,
+        registry,
+        entity_ids_by_chunk,
+        alias_candidates,
+        ambiguous_names,
+    )
+    return _EntityBuildResult(
+        entity_by_key=registry.entity_by_key,
+        entity_key_by_id=registry.entity_key_by_id,
+        labels_by_key=registry.labels_by_key,
+        mentions=mentions,
+        diagnostics=diagnostics,
+        entity_ids_by_chunk=entity_ids_by_chunk,
+        file_entities_by_source=file_entities_by_source,
+        mention_ids=mention_ids,
+        alias_text_by_chunk=alias_text_by_chunk,
+        ambiguous_names=ambiguous_names,
+    )
+
+
+def _register_chunk_entities(
+    ordered_chunks: Sequence[Chunk],
+    specs_per_chunk: list[list[tuple[str, EntityKind, ExtractionMethod]]],
+    declared_aliases: set[str],
+    registry: _EntityRegistry,
+) -> tuple[dict[str, dict[str, SemanticEntity]], dict[str, set[str]]]:
+    """Each chunk's own entities by normalized name, and the file entities of each source."""
     entity_ids_by_chunk: dict[str, dict[str, SemanticEntity]] = {}
     file_entities_by_source: dict[str, set[str]] = defaultdict(set)
-    mention_ids: set[str] = set()
     for chunk, chunk_specs in zip(ordered_chunks, specs_per_chunk, strict=True):
         by_normalized: dict[str, SemanticEntity] = {}
         for label, kind, method in chunk_specs:
             normalized = normalize_entity_name(label)
             if not normalized or normalized in declared_aliases:
                 continue
-            entity = get_entity(label, kind, method)
+            entity = registry.get_entity(label, kind, method)
             # Only the chunk's own `file` metadata names its file. An authored `file` entity
             # names another document; counting it here gave the source two file identities,
             # which silently dropped every per-document edge it declares.
@@ -345,22 +391,31 @@ def _discover_entities(
                 file_entities_by_source[chunk.source].add(entity.id)
             by_normalized.setdefault(normalized, entity)
         entity_ids_by_chunk[chunk.id] = by_normalized
+    return entity_ids_by_chunk, file_entities_by_source
 
+
+def _resolve_declared_aliases(
+    ordered_chunks: Sequence[Chunk],
+    registry: _EntityRegistry,
+    diagnostics: list[SemanticGraphDiagnostic],
+) -> tuple[dict[str, set[str]], dict[str, list[tuple[str, SemanticEntity]]]]:
+    """Attach each declared alias to its one canonical entity, or diagnose the ambiguity."""
     alias_candidates: dict[str, set[str]] = defaultdict(set)
     alias_text_by_chunk: dict[str, list[tuple[str, SemanticEntity]]] = defaultdict(list)
     for chunk in ordered_chunks:
         for canonical, alias in _chunk_alias_specs(chunk):
             canonical_key = normalize_entity_name(canonical)
             candidates = [
-                entity_by_key[key] for key in entity_keys_by_name.get(canonical_key, [])
+                registry.entity_by_key[key]
+                for key in registry.entity_keys_by_name.get(canonical_key, [])
             ]
             if not candidates:
-                candidates = [get_entity(canonical, "unknown", "metadata")]
+                candidates = [registry.get_entity(canonical, "unknown", "metadata")]
             if len(candidates) != 1:
                 diagnostics.append(
                     _diagnostic(
-                        tenant_id=tenant_id,
-                        generation_id=generation_id,
+                        tenant_id=registry.tenant_id,
+                        generation_id=registry.generation_id,
                         kind="ambiguous_entity",
                         reference=normalize_entity_name(alias),
                         message="entity alias resolves to multiple canonical entities",
@@ -374,31 +429,52 @@ def _discover_entities(
             alias_candidates[alias_key].add(entity.id)
             alias_text_by_chunk[chunk.id].append((alias, entity))
             entity = replace(entity, aliases=tuple(sorted(set((*entity.aliases, alias)))) )
-            entity_by_key[(normalize_entity_name(entity.canonical_name), entity.kind)] = entity
+            registry.entity_by_key[(normalize_entity_name(entity.canonical_name), entity.kind)] = entity
+    return alias_candidates, alias_text_by_chunk
 
+
+def _diagnose_ambiguous_aliases(
+    alias_candidates: dict[str, set[str]],
+    registry: _EntityRegistry,
+    diagnostics: list[SemanticGraphDiagnostic],
+) -> set[str]:
+    """The alias names claimed by more than one entity, each diagnosed once in sorted order."""
     ambiguous_names = {
         normalized for normalized, entity_ids in alias_candidates.items() if len(entity_ids) > 1
     }
     for normalized in sorted(ambiguous_names):
         diagnostics.append(
             _diagnostic(
-                tenant_id=tenant_id,
-                generation_id=generation_id,
+                tenant_id=registry.tenant_id,
+                generation_id=registry.generation_id,
                 kind="ambiguous_entity",
                 reference=normalized,
                 message="entity alias resolves to multiple canonical entities",
                 entity_ids=tuple(sorted(alias_candidates[normalized])),
             )
         )
+    return ambiguous_names
 
+
+def _collect_mentions(
+    ordered_chunks: Sequence[Chunk],
+    specs_per_chunk: list[list[tuple[str, EntityKind, ExtractionMethod]]],
+    registry: _EntityRegistry,
+    entity_ids_by_chunk: dict[str, dict[str, SemanticEntity]],
+    alias_candidates: dict[str, set[str]],
+    ambiguous_names: set[str],
+) -> tuple[list[SemanticMention], set[str]]:
+    """One mention per entity, chunk and text, resolving unambiguous aliases to their entity."""
+    mentions: list[SemanticMention] = []
+    mention_ids: set[str] = set()
     for chunk, chunk_specs in zip(ordered_chunks, specs_per_chunk, strict=True):
         by_normalized = entity_ids_by_chunk[chunk.id]
         for label, _kind, method in chunk_specs:
             normalized = normalize_entity_name(label)
             resolved_entity: SemanticEntity | None
             if normalized in alias_candidates and normalized not in ambiguous_names:
-                resolved_entity = entity_by_key[
-                    entity_key_by_id[next(iter(alias_candidates[normalized]))]
+                resolved_entity = registry.entity_by_key[
+                    registry.entity_key_by_id[next(iter(alias_candidates[normalized]))]
                 ]
                 by_normalized[normalized] = resolved_entity
             else:
@@ -409,8 +485,8 @@ def _discover_entities(
                 "mention",
                 {
                     "schema_version": SEMANTIC_GRAPH_SCHEMA_VERSION,
-                    "tenant_id": tenant_id,
-                    "generation_id": generation_id,
+                    "tenant_id": registry.tenant_id,
+                    "generation_id": registry.generation_id,
                     "entity_id": resolved_entity.id,
                     "chunk_id": chunk.id,
                     "mention_text": label,
@@ -422,8 +498,8 @@ def _discover_entities(
             mentions.append(
                 SemanticMention(
                     id=mention_id,
-                    tenant_id=tenant_id,
-                    generation_id=generation_id,
+                    tenant_id=registry.tenant_id,
+                    generation_id=registry.generation_id,
                     entity_id=resolved_entity.id,
                     chunk_id=chunk.id,
                     mention_text=label,
@@ -431,18 +507,7 @@ def _discover_entities(
                     metadata=_chunk_temporal_metadata(chunk),
                 )
             )
-    return _EntityBuildResult(
-        entity_by_key=entity_by_key,
-        entity_key_by_id=entity_key_by_id,
-        labels_by_key=labels_by_key,
-        mentions=mentions,
-        diagnostics=diagnostics,
-        entity_ids_by_chunk=entity_ids_by_chunk,
-        file_entities_by_source=file_entities_by_source,
-        mention_ids=mention_ids,
-        alias_text_by_chunk=alias_text_by_chunk,
-        ambiguous_names=ambiguous_names,
-    )
+    return mentions, mention_ids
 
 
 def _decode_explicit_relation(

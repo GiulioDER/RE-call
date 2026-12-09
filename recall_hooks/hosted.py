@@ -23,7 +23,7 @@ import hashlib
 import os
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from .hosted_manifest import (
     manifest_path as manifest_path,
@@ -777,13 +777,78 @@ def sync_memory_roots(
     exercise it, and no test did. See `[[guards-that-cannot-fail]]`: a guard nobody has watched
     fail has not been tested.
     """
-    import math  # noqa: PLC0415 - stdlib, kept off the SessionStart import path
     import time as _time  # noqa: PLC0415 - stdlib, kept off the SessionStart import path
 
     from . import credentials as _cred  # noqa: PLC0415 - only hosted mode pays for this
 
     tick = clock if callable(clock) else _time.time
     started = tick()
+    deadline = _sync_deadline(config)
+
+    endpoint = str(config.get("endpoint") or "")
+    if not endpoint:
+        return SyncOutcome(kind="refusal", message="hosted config names no endpoint")
+    manifest = read_manifest(config)
+    scheme_problem = insecure_endpoint_reason(endpoint)
+    if scheme_problem:
+        # ⛔ RECORDED, not merely returned. `_index_and_refresh` discards the outcome, so the
+        # salvaged version refused a plaintext endpoint on every session and told nobody: hosted
+        # memory simply never filled. `blocked` is what SessionStart reads for this, and it is a
+        # fixed sentence, so the endpoint (which may carry userinfo) never reaches the manifest.
+        manifest["blocked"] = scheme_problem
+        write_manifest(config, manifest)
+        return SyncOutcome(kind="refusal", message=scheme_problem)
+
+    limits = limits or Limits()
+    screened = _screen_roots(roots, limits, manifest)
+    local, withheld, skipped = screened.local, screened.withheld, screened.skipped
+
+    try:
+        head = _cred.headers(config)
+    except Exception as exc:  # noqa: BLE001 - classified below, never raised into a session  # BROAD-CATCH: error-translation
+        message = legible(exc)
+        manifest["last_error"] = {"kind": "auth", "message": message}
+        write_manifest(config, manifest)
+        return SyncOutcome(
+            kind="auth", pending=len(local), withheld=len(withheld), skipped=len(skipped),
+            oversize=len(screened.oversize), message=message,
+        )
+
+    decided = _plan_against_remote(endpoint, head, config, manifest, screened, limits)
+    if isinstance(decided, SyncOutcome):
+        return decided
+    # The endpoint was accepted and the transport answered, so nothing is blocking any more.
+    manifest.pop("blocked", None)
+
+    # ⛔ Oversize files are RECORDED. `plan` has always computed them, with a docstring saying
+    # "Named rather than silently dropped ... a sync that quietly omits one leaves the user
+    # believing content is stored that is not" — and the caller then read the field nowhere at
+    # all, so a memo over the per-file cap vanished from the corpus and from every count.
+    oversize = sorted(set(screened.oversize).union(decided.oversize))
+    manifest["oversize"] = oversize
+
+    if not decided.upload:
+        manifest.pop("last_error", None)
+        manifest["pending"] = {}
+        write_manifest(config, manifest)
+        return SyncOutcome(
+            kind="noop",
+            unchanged=decided.unchanged,
+            withheld=len(withheld),
+            oversize=len(oversize),
+            skipped=len(skipped),
+        )
+
+    return _upload_batches(
+        endpoint, head, config, manifest, decided,
+        counts=(len(withheld), len(oversize), len(skipped)),
+        out_of_time=lambda: tick() - started > deadline,
+    )
+
+
+def _sync_deadline(config: dict[str, Any]) -> float:
+    """The `sync.timeout_s` bound in seconds: 120 when absent or unusable, never negative."""
+    import math  # noqa: PLC0415 - stdlib, kept off the SessionStart import path
 
     # ⚠️ Read defensively. Nothing in this repository WRITES a `sync` block, so every value here
     # is hand-supplied, and `{"sync": null}` or `{"timeout_s": "2m"}` used to raise out of a
@@ -801,21 +866,25 @@ def sync_memory_roots(
         deadline = 120.0
     if deadline <= 0:
         deadline = 0.0
+    return deadline
 
-    endpoint = str(config.get("endpoint") or "")
-    if not endpoint:
-        return SyncOutcome(kind="refusal", message="hosted config names no endpoint")
-    manifest = read_manifest(config)
-    scheme_problem = insecure_endpoint_reason(endpoint)
-    if scheme_problem:
-        # ⛔ RECORDED, not merely returned. `_index_and_refresh` discards the outcome, so the
-        # salvaged version refused a plaintext endpoint on every session and told nobody: hosted
-        # memory simply never filled. `blocked` is what SessionStart reads for this, and it is a
-        # fixed sentence, so the endpoint (which may carry userinfo) never reaches the manifest.
-        manifest["blocked"] = scheme_problem
-        write_manifest(config, manifest)
-        return SyncOutcome(kind="refusal", message=scheme_problem)
 
+@dataclass(frozen=True)
+class _ScreenedRoots:
+    """What the scan and the credential screen let through, keyed for the wire and for display."""
+
+    local: dict[str, Change]
+    withheld: dict[str, list]
+    skipped: dict[str, str]
+    oversize: list[str]
+    qualified: dict[str, Change]
+    original: dict[str, Change]
+
+
+def _screen_roots(
+    roots: list[tuple[str, Path]], limits: Limits, manifest: dict[str, Any]
+) -> _ScreenedRoots:
+    """Scan and screen every root, qualify each wire name by its root, and record the findings."""
     # ⛔ The screen runs FIRST: before the credential, before the network, and before `plan`.
     #
     # Before `plan`, because a withheld file must never enter a batch: `plan` sizes batches
@@ -828,7 +897,6 @@ def sync_memory_roots(
     # `withheld` unreported, and the one finding that needs a person would be the one silently
     # dropped.
     skipped: dict[str, str] = {}
-    limits = limits or Limits()
     oversize: list[str] = []
     local, withheld, screen_error = _screened(scan(
         roots, skipped=skipped, max_file_bytes=limits.max_file_bytes, oversize=oversize,
@@ -861,25 +929,25 @@ def sync_memory_roots(
 
     # Before inventory answers, every eligible file remains unverified on early failures.
     manifest["pending"] = {name: "" for name in local}
+    return _ScreenedRoots(local, withheld, skipped, oversize, qualified, original)
 
-    try:
-        head = _cred.headers(config)
-    except Exception as exc:  # noqa: BLE001 - classified below, never raised into a session  # BROAD-CATCH: error-translation
-        message = legible(exc)
-        manifest["last_error"] = {"kind": "auth", "message": message}
-        write_manifest(config, manifest)
-        return SyncOutcome(
-            kind="auth", pending=len(local), withheld=len(withheld), skipped=len(skipped),
-            oversize=len(oversize), message=message,
-        )
 
+def _plan_against_remote(
+    endpoint: str,
+    head: dict[str, str],
+    config: dict[str, Any],
+    manifest: dict[str, Any],
+    screened: _ScreenedRoots,
+    limits: Limits,
+) -> SyncPlan | SyncOutcome:
+    """The upload plan against what the tenant holds, in display names, or the recorded failure."""
     try:
         remote = remote_inventory(endpoint, head)
-        wire_plan = plan(qualified, remote, limits)
-        decided = replace(
+        wire_plan = plan(screened.qualified, remote, limits)
+        return replace(
             wire_plan,
-            upload=[[original[change.name] for change in batch] for batch in wire_plan.upload],
-            oversize=[original[name].name for name in wire_plan.oversize],
+            upload=[[screened.original[change.name] for change in batch] for batch in wire_plan.upload],
+            oversize=[screened.original[name].name for name in wire_plan.oversize],
         )
     except SyncError as exc:
         manifest["last_error"] = {"kind": exc.kind, "message": exc.message}
@@ -887,37 +955,33 @@ def sync_memory_roots(
             manifest["blocked"] = exc.message
         write_manifest(config, manifest)
         return SyncOutcome(
-            kind=exc.kind, pending=len(local), withheld=len(withheld), skipped=len(skipped),
-            oversize=len(oversize), message=exc.message,
-        )
-    # The endpoint was accepted and the transport answered, so nothing is blocking any more.
-    manifest.pop("blocked", None)
-
-    # ⛔ Oversize files are RECORDED. `plan` has always computed them, with a docstring saying
-    # "Named rather than silently dropped ... a sync that quietly omits one leaves the user
-    # believing content is stored that is not" — and the caller then read the field nowhere at
-    # all, so a memo over the per-file cap vanished from the corpus and from every count.
-    oversize = sorted(set(oversize).union(decided.oversize))
-    manifest["oversize"] = oversize
-
-    if not decided.upload:
-        manifest.pop("last_error", None)
-        manifest["pending"] = {}
-        write_manifest(config, manifest)
-        return SyncOutcome(
-            kind="noop",
-            unchanged=decided.unchanged,
-            withheld=len(withheld),
-            oversize=len(oversize),
-            skipped=len(skipped),
+            kind=exc.kind, pending=len(screened.local), withheld=len(screened.withheld),
+            skipped=len(screened.skipped), oversize=len(screened.oversize), message=exc.message,
         )
 
+
+def _upload_batches(
+    endpoint: str,
+    head: dict[str, str],
+    config: dict[str, Any],
+    manifest: dict[str, Any],
+    decided: SyncPlan,
+    *,
+    counts: tuple[int, int, int],
+    out_of_time: Callable[[], bool],
+) -> SyncOutcome:
+    """Send each planned batch until time runs out, and record what is still pending.
+
+    `counts` is `(withheld, oversize, skipped)` for the outcome; `out_of_time` is asked before
+    each batch starts.
+    """
     import base64 as _b64
 
+    withheld, oversize, skipped = counts
     uploaded = 0
     pending: dict[str, str] = {c.name: "" for batch in decided.upload for c in batch}
     for batch in decided.upload:
-        if tick() - started > deadline:
+        if out_of_time():
             # Out of time. Everything not yet confirmed stays pending and the next run continues.
             break
         files = []
@@ -952,8 +1016,8 @@ def sync_memory_roots(
             write_manifest(config, manifest)
             return SyncOutcome(
                 kind=exc.kind, uploaded=uploaded, unchanged=decided.unchanged,
-                pending=len(pending), withheld=len(withheld),
-                oversize=len(oversize), skipped=len(skipped),
+                pending=len(pending), withheld=withheld,
+                oversize=oversize, skipped=skipped,
                 message=exc.message,
             )
         # Confirmed. ⛔ Over `sent`, never over `batch`: a file that could not be re-read was
@@ -975,7 +1039,7 @@ def sync_memory_roots(
         uploaded=uploaded,
         unchanged=decided.unchanged,
         pending=len(pending),
-        withheld=len(withheld),
-        oversize=len(oversize),
-        skipped=len(skipped),
+        withheld=withheld,
+        oversize=oversize,
+        skipped=skipped,
     )
