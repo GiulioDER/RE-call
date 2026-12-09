@@ -2641,6 +2641,54 @@ tests = ["tests/test_validity_instants.py::test_an_authored_relation_with_one_re
 recorded = "2026-12-05"
 
 [[proof]]
+id = "graph-expansion-candidate-budget-off-by-one"
+label = "the graph expansion admits one candidate past the node budget the trusted seeds leave"
+target = "recall_mcp/graph_expansion.py"
+symbol = "_materialize_admitted"
+find = "candidate_budget=max(0, request.budget.max_graph_nodes - len(trusted_seed_ids)),"
+replace = "candidate_budget=max(0, request.budget.max_graph_nodes - len(trusted_seed_ids) + 1),"
+tests = [
+    "tests/test_graph_expansion_steps.py::test_the_trusted_expansion_adds_budgeted_neighbours_and_drops_the_expired_one",
+]
+recorded = "2026-12-08"
+
+[[proof]]
+id = "graph-expansion-metadata-first-ignores-exclusions"
+label = "the metadata first graph expansion fetches text for excluded candidates"
+target = "recall_mcp/graph_expansion.py"
+symbol = "_score_materialized"
+find = "        for hit in scored_candidates.scored\n        if hit.chunk.id not in excluded_chunk_ids\n    )[:GRAPH_FIRST_CONTEXT_K]"
+replace = "        for hit in scored_candidates.scored\n    )[:GRAPH_FIRST_CONTEXT_K]"
+tests = [
+    "tests/test_graph_expansion_steps.py::test_the_metadata_first_expansion_fetches_text_only_for_ranked_unexcluded_ids",
+]
+recorded = "2026-12-08"
+
+[[proof]]
+id = "graph-expansion-pipeline-binding-unchecked"
+label = "the graph expansion serves a graph built by another pipeline"
+target = "recall_mcp/graph_expansion.py"
+symbol = "_lineage_refusal"
+find = "        return \"pipeline_mismatch\"\n"
+replace = "        pass\n"
+tests = [
+    "tests/test_graph_expansion_steps.py::test_a_graph_bound_to_another_lineage_refuses[pipeline]",
+]
+recorded = "2026-12-08"
+
+[[proof]]
+id = "graph-expansion-selective-gate-needs-three-seeds"
+label = "the selective graph gate holds back only for three trusted seeds"
+target = "recall_mcp/graph_expansion.py"
+symbol = "_selective_gate_holds"
+find = "and len(trusted_seed_ids) >= 2"
+replace = "and len(trusted_seed_ids) >= 3"
+tests = [
+    "tests/test_graph_expansion_steps.py::test_two_trusted_seeds_without_a_gap_meet_no_selective_gate",
+]
+recorded = "2026-12-08"
+
+[[proof]]
 id = "graph-expansion-time-without-offset-read-as-utc"
 label = "the graph expansion reads a date-time without an offset as UTC"
 target = "recall_mcp/graph_expansion.py"
@@ -2654,6 +2702,18 @@ tests = [
     "tests/test_validity_instants.py::test_relations_and_graph_expansion_read_dates_as_the_front_matter_does",
 ]
 recorded = "2026-12-05"
+
+[[proof]]
+id = "graph-expansion-untrusted-hit-seeds-the-graph"
+label = "an untrusted retrieval hit seeds the graph expansion"
+target = "recall_mcp/graph_expansion.py"
+symbol = "expand_semantic_graph"
+find = "trusted_seed_ids = {hit.chunk.id for hit in retrieval.hits if is_trusted(hit)}"
+replace = "trusted_seed_ids = {hit.chunk.id for hit in retrieval.hits}"
+tests = [
+    "tests/test_graph_expansion_steps.py::test_no_trusted_seed_refuses_with_the_retrieval_unchanged",
+]
+recorded = "2026-12-08"
 
 [[proof]]
 id = "graph-old-validity-parser-still-current"
