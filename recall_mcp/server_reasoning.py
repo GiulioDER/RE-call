@@ -582,10 +582,10 @@ def _register_reasoning_tools(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
     ) -> str:
         """List side effect free inference proposals for human review.
 
-        `include_extracted` adds proposals replayed from prose extraction recorded at ingest.
-        It defaults to False so existing behaviour is byte identical, mirroring `include_text`
-        on the projection tool, and it refuses when nothing was recorded rather than returning
-        an empty list that reads as "the extractor found nothing".
+        `include_extracted` asks for proposals replayed from prose extraction. No extraction
+        record is persisted where this tool can read it, so it always refuses rather than
+        returning an empty list that reads as "the extractor found nothing". It defaults to
+        False, mirroring `include_text` on the projection tool.
         """
         state = _state(ctx)
         store = await _require(SCOPE_READ, ctx)

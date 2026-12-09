@@ -49,8 +49,8 @@ def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     p_reasoning_proposals.add_argument(
         "--include-extracted",
         action="store_true",
-        help="also list proposals replayed from prose extraction recorded at ingest. Refuses "
-        "if nothing was recorded: extraction never runs on the query path.",
+        help="ask for proposals replayed from prose extraction. Always refuses: no extraction "
+        "record is persisted where the query path can read it.",
     )
     p_reasoning_query = reasoning_sub.add_parser("query", help="run a bounded reasoning query")
     p_reasoning_query.add_argument("query")
@@ -158,8 +158,8 @@ def _cmd_reasoning(args: argparse.Namespace) -> None:
                     access_context=source_access_context,
                 )
             except ValueError as exc:
-                # `--include-extracted` refuses when nothing was recorded at ingest. Left
-                # raw it was the flag's only reachable outcome AND a traceback, where every
+                # `--include-extracted` always refuses. Left raw it was the flag's only
+                # reachable outcome AND a traceback, where every
                 # neighbouring refusal in this CLI prints one line and exits 2.
                 print(f"recall reasoning: {exc}", file=sys.stderr)
                 raise SystemExit(2) from exc

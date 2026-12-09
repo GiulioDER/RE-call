@@ -2298,6 +2298,20 @@ tests = [
 recorded = "2026-12-01"
 
 [[proof]]
+id = "expansion-binding-ignores-trust-state"
+label = "an expansion judged under another trust state than the initial retrieval is merged under the initial one"
+target = "recall/reasoning_expansion.py"
+symbol = "validate_expansion_binding"
+find = "        \"trust_state\",\n"
+replace = ""
+tests = [
+    "tests/test_reasoning_expansion.py::test_expansion_judged_under_another_trust_state_is_refused",
+    "tests/test_query_construction_service.py::test_a_candidate_judged_under_another_trust_state_is_not_merged",
+    "tests/test_graph_first_service.py::test_graph_first_drops_a_candidate_judged_under_another_trust_state",
+]
+recorded = "2026-12-09"
+
+[[proof]]
 id = "explicit-falsey-retriever"
 label = "an explicitly supplied falsey callable is replaced by the built-in retriever"
 target = "recall_mcp/retrieval.py"
@@ -4028,6 +4042,18 @@ tests = ["tests/test_generation_promotion.py::test_development_preparation_repor
 recorded = "2026-12-02"
 
 [[proof]]
+id = "include-extracted-described-as-conditional"
+label = "the include_extracted refusal names a remedy that cannot change it"
+target = "recall_mcp/reasoning_admin.py"
+symbol = "_stored_extracted_proposals"
+find = "\"nothing persists its proposals for it, so include_extracted always refuses.\""
+replace = "\"nothing persists its proposals for it; run recall extract run first.\""
+tests = [
+    "tests/test_mcp_rewrite_plan.py::test_include_extracted_is_described_as_always_refusing",
+]
+recorded = "2026-12-09"
+
+[[proof]]
 id = "ledger-valid-sees-the-anchor-count"
 label = "every anchor found once is reported as a problem"
 target = "scripts/red_proof/rows.py"
@@ -5069,6 +5095,43 @@ find = 'if "://" in blobpath:'
 replace = "if False:"
 tests = ["tests/test_query_aware_evidence.py::test_cold_tokenizer_cache_refuses_startup_without_a_request"]
 recorded = "2026-12-01"
+
+[[proof]]
+id = "query-construction-deferred-graph-drops-relation-counts"
+label = "a construction round with no new trusted seed reports fewer graph diagnostic keys"
+target = "recall_mcp/query_construction_api.py"
+symbol = "query_construction_challenge"
+find = "        graph_diagnostics = _empty_graph_diagnostics(\"deferred_until_trusted_seed\")"
+replace = "        graph_diagnostics = {\"readiness\": \"deferred_until_trusted_seed\"}"
+tests = [
+    "tests/test_query_construction_service.py::test_every_graph_readiness_reports_the_same_diagnostic_keys",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "query-construction-graph-drops-source"
+label = "query construction expands the graph over the whole store when a source is set"
+target = "recall_mcp/query_construction_api.py"
+symbol = "_query_construction_graph"
+find = "            source=source,\n        )\n    except Exception as exc:"
+replace = "        )\n    except Exception as exc:"
+tests = [
+    "tests/test_query_construction_service.py::test_a_source_scoped_construction_scopes_its_graph_hop",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "query-construction-reads-without-one-snapshot"
+label = "query construction and graph first read each retrieval in its own snapshot"
+target = "recall_mcp/reasoning_common.py"
+symbol = "_in_one_snapshot"
+find = "        with snapshot():"
+replace = "        if snapshot:"
+tests = [
+    "tests/test_graph_first_service.py::test_graph_first_keeps_one_generation_through_a_promotion",
+    "tests/test_query_construction_service.py::test_a_promotion_during_the_call_does_not_split_its_generation",
+]
+recorded = "2026-12-09"
 
 [[proof]]
 id = "query-review-drops-credential-text"

@@ -28,7 +28,7 @@ from recall.reasoning import (
     ReasoningRequest,
     SemanticGraphExpansionResult,
 )
-from recall.reasoning_expansion import merge_trusted_results
+from recall.reasoning_expansion import merge_trusted_results, validate_expansion_binding
 from recall.reasoning_planner import ReasoningBudget
 from recall.security_policy import AccessContext, SourceSecurityPolicy
 from recall.semantic_graph import RELATION_KINDS
@@ -36,6 +36,7 @@ from recall.trust import is_trusted
 from recall.trust_policy import TrustPolicy
 from recall.types import TrustedResult
 from recall_mcp.reasoning_common import (
+    _in_one_snapshot,
     _query_construction_anchors,
     _query_construction_evidence,
     _query_construction_generation,
@@ -56,6 +57,7 @@ def _expand_semantic_graph(
     access_context: AccessContext | None = None,
     defer_trust_evaluation: bool = False,
     excluded_chunk_ids: frozenset[str] = frozenset(),
+    source: str | None = None,
 ) -> SemanticGraphExpansionResult:
     """Resolve graph expansion lazily, keeping module loading acyclic."""
     from recall_mcp import semantic_graph_cache
@@ -70,6 +72,7 @@ def _expand_semantic_graph(
         access_context=access_context,
         defer_trust_evaluation=defer_trust_evaluation,
         excluded_chunk_ids=excluded_chunk_ids,
+        source=source,
     )
 
 if TYPE_CHECKING:
@@ -84,6 +87,21 @@ MAX_QUERY_CONSTRUCTION_PROMPT_CHARS = 4_000
 MAX_QUERY_CONSTRUCTION_GRAPH_NODES = 128
 
 
+def _empty_graph_diagnostics(readiness: str) -> dict[str, object]:
+    return {
+        "readiness": readiness,
+        "entities_inspected": 0,
+        "relations_inspected": 0,
+        "candidates_discovered": 0,
+        "candidates_rejected": 0,
+        "relation_seed_activations": {relation: 0 for relation in RELATION_KINDS},
+        "relation_candidates_accepted": {relation: 0 for relation in RELATION_KINDS},
+        "relation_new_trusted_evidence": {relation: 0 for relation in RELATION_KINDS},
+        "diagnostics_encountered": 0,
+        "latency_ms": 0.0,
+    }
+
+
 def _query_construction_graph(
     store: PgVectorStore,
     embedder: Embedder,
@@ -96,21 +114,11 @@ def _query_construction_graph(
     security_policy: SourceSecurityPolicy | None = None,
     access_context: AccessContext | None = None,
     *,
+    source: str | None = None,
     _expand_semantic_graph_fn: Callable[..., SemanticGraphExpansionResult] = _expand_semantic_graph,
 ) -> tuple[TrustedResult, dict[str, object]]:
     if graph_expansion == "off":
-        return retrieval, {
-            "readiness": "not_requested",
-            "entities_inspected": 0,
-            "relations_inspected": 0,
-            "candidates_discovered": 0,
-            "candidates_rejected": 0,
-            "relation_seed_activations": {relation: 0 for relation in RELATION_KINDS},
-            "relation_candidates_accepted": {relation: 0 for relation in RELATION_KINDS},
-            "relation_new_trusted_evidence": {relation: 0 for relation in RELATION_KINDS},
-            "diagnostics_encountered": 0,
-            "latency_ms": 0.0,
-        }
+        return retrieval, _empty_graph_diagnostics("not_requested")
     graph_request = ReasoningRequest(
         query=query,
         tenant_id=store.tenant,
@@ -128,20 +136,12 @@ def _query_construction_graph(
             embedder,
             security_policy=security_policy,
             access_context=access_context,
+            source=source,
         )
     except Exception as exc:  # BROAD-CATCH: fail-open
         return retrieval, {
-            "readiness": "GRAPH_PROVIDER_ERROR",
+            **_empty_graph_diagnostics("GRAPH_PROVIDER_ERROR"),
             "error": type(exc).__name__,
-            "entities_inspected": 0,
-            "relations_inspected": 0,
-            "candidates_discovered": 0,
-            "candidates_rejected": 0,
-            "relation_seed_activations": {relation: 0 for relation in RELATION_KINDS},
-            "relation_candidates_accepted": {relation: 0 for relation in RELATION_KINDS},
-            "relation_new_trusted_evidence": {relation: 0 for relation in RELATION_KINDS},
-            "diagnostics_encountered": 0,
-            "latency_ms": 0.0,
         }
     return expanded.retrieval, {
         "readiness": expanded.readiness,
@@ -159,6 +159,7 @@ def _query_construction_graph(
 
 
 
+@_in_one_snapshot
 def query_construction_challenge(
     store: PgVectorStore,
     embedder: Embedder,
@@ -275,7 +276,7 @@ def query_construction_challenge(
                 "accepted_candidate_count": 0,
                 "rejected_candidate_count": 0,
                 "original_model_calls": 1,
-                "graph": {"readiness": "deferred_until_trusted_seed"},
+                "graph": _empty_graph_diagnostics("deferred_until_trusted_seed"),
             },
         }
 
@@ -358,6 +359,7 @@ def query_construction_challenge(
                 generation_id=candidate.generation_id or generation.generation_id,
             )
             _same_generation(generation, candidate)
+            validate_expansion_binding(baseline, candidate)
             expanded_results.append(candidate)
         except Exception as exc:  # BROAD-CATCH: fail-open
             failures.append(type(exc).__name__)
@@ -382,6 +384,7 @@ def query_construction_challenge(
                 calibration,
                 graph_expansion,
                 max_graph_nodes,
+                source=source,
             )
         else:
             graph_result, graph_diagnostics = _query_construction_graph_fn(
@@ -395,18 +398,11 @@ def query_construction_challenge(
                 max_graph_nodes,
                 security_policy=security_policy,
                 access_context=access_context,
+                source=source,
             )
     else:
         graph_result = merged
-        graph_diagnostics = {
-            "readiness": "deferred_until_trusted_seed",
-            "entities_inspected": 0,
-            "relations_inspected": 0,
-            "candidates_discovered": 0,
-            "candidates_rejected": 0,
-            "diagnostics_encountered": 0,
-            "latency_ms": 0.0,
-        }
+        graph_diagnostics = _empty_graph_diagnostics("deferred_until_trusted_seed")
     signal = RetrievalSignal(
         trusted_items=len([hit for hit in graph_result.hits if is_trusted(hit)]),
         new_trusted_items=len(new_ids),

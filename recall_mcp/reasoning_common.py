@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
-from typing import TYPE_CHECKING
+from collections.abc import Callable, Mapping
+from functools import wraps
+from typing import TYPE_CHECKING, Concatenate, ParamSpec, TypeVar
 
 from recall.reasoning import GenerationSelection
 from recall.trust import decision_state_for, is_trusted
@@ -11,6 +12,31 @@ from recall.types import TrustedHit, TrustedResult
 
 if TYPE_CHECKING:
     from recall.store import PgVectorStore
+
+_Arguments = ParamSpec("_Arguments")
+_Response = TypeVar("_Response")
+
+
+def _in_one_snapshot(
+    run: Callable[Concatenate[PgVectorStore, _Arguments], _Response],
+) -> Callable[Concatenate[PgVectorStore, _Arguments], _Response]:
+    """Run every read of one call against one generation, as `reasoning_query` does.
+
+    Each retrieval pins only its own snapshot, so a promotion between the generation the call
+    reads first and a later retrieval would otherwise split the call across two generations.
+    """
+
+    @wraps(run)
+    def pinned(
+        store: PgVectorStore, *args: _Arguments.args, **kwargs: _Arguments.kwargs
+    ) -> _Response:
+        snapshot = getattr(store, "snapshot", None)
+        if not callable(snapshot):
+            return run(store, *args, **kwargs)
+        with snapshot():
+            return run(store, *args, **kwargs)
+
+    return pinned
 
 
 def _reasoning_generation(store: PgVectorStore) -> GenerationSelection:

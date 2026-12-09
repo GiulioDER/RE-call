@@ -982,7 +982,7 @@
       "readOnlyHint": true,
       "title": "Inspect reasoning proposals"
     },
-    "description": "List side effect free inference proposals for human review.\n\n`include_extracted` adds proposals replayed from prose extraction recorded at ingest.\nIt defaults to False so existing behaviour is byte identical, mirroring `include_text`\non the projection tool, and it refuses when nothing was recorded rather than returning\nan empty list that reads as \"the extractor found nothing\".",
+    "description": "List side effect free inference proposals for human review.\n\n`include_extracted` asks for proposals replayed from prose extraction. No extraction\nrecord is persisted where this tool can read it, so it always refuses rather than\nreturning an empty list that reads as \"the extractor found nothing\". It defaults to\nFalse, mirroring `include_text` on the projection tool.",
     "inputSchema": {
       "properties": {
         "include_extracted": {

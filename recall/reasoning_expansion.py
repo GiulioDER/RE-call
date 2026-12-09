@@ -418,8 +418,19 @@ class RetrievalExpansionTrace:
 
 
 def validate_expansion_binding(initial: TrustedResult, expanded: TrustedResult) -> None:
-    """Reject expansion evidence whose actual lineage differs from the initial retrieval."""
-    for name in ("tenant_id", "generation_id", "pipeline_fingerprint", "corpus_fingerprint"):
+    """Reject expansion evidence whose lineage or trust state differs from the initial retrieval.
+
+    `merge_trusted_results` reports the initial retrieval's trust state for every merged hit, so
+    evidence judged under another state would be promoted to it. A different calibration is
+    accepted: `merge_calibration_coverage` already reports the mixed coverage.
+    """
+    for name in (
+        "tenant_id",
+        "generation_id",
+        "pipeline_fingerprint",
+        "corpus_fingerprint",
+        "trust_state",
+    ):
         if getattr(expanded, name) != getattr(initial, name):
             raise ValueError(f"expanded retrieval {name} does not match initial retrieval")
 

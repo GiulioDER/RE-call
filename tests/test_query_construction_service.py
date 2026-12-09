@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from recall_mcp import reasoning_engine as _s5b_reasoning_engine
 
+from contextlib import contextmanager
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 import inspect
 
@@ -126,7 +128,7 @@ def test_pyramid_is_bounded_and_graph_runs_after_trusted_seed(monkeypatch) -> No
 
     observed: list[set[str]] = []
 
-    def fake_graph(_store, _embedder, _query, retrieval, _generation, _calibration, _mode, _nodes):
+    def fake_graph(_store, _embedder, _query, retrieval, _generation, _calibration, _mode, _nodes, **_kwargs):
         observed.append({hit.chunk.id for hit in retrieval.hits})
         return retrieval, {"readiness": "ready", "candidates_discovered": 1}
 
@@ -243,3 +245,133 @@ def test_reasoning_query_uses_category_graph_budget_defaults(monkeypatch) -> Non
     assert [budget.max_graph_nodes for budget in budgets] == [64, 12, 32]
     assert [budget.max_graph_entities for budget in budgets] == [16, 4, 12]
     assert [budget.max_steps for budget in budgets] == [8, 4, 16]
+
+
+def _one_hop_challenge(monkeypatch, retrieve, **kwargs):
+    monkeypatch.setattr(service, "_retrieve_trusted", retrieve)
+    return service.query_construction_challenge(
+        kwargs.pop("store", _Store()),
+        object(),
+        "User asks for the release procedure.",
+        "original query",
+        arm="original_loop",
+        frame=kwargs.pop("frame", _frame("refined release procedure")),
+        graph_expansion="one_hop",
+        policy=TrustPolicy.development(),
+        **kwargs,
+    )
+
+
+def test_a_source_scoped_construction_scopes_its_graph_hop(monkeypatch) -> None:
+    """The graph hop must receive the caller's source, or neighbours from other files come back.
+
+    Red proof: red_proofs.toml#query-construction-graph-drops-source.
+    """
+    seen: list[object] = []
+
+    def fake_expand(*_args, **kwargs):
+        seen.append(kwargs.get("source"))
+        raise RuntimeError("expansion stub")
+
+    def fake_retrieve(*args, **_kwargs):
+        query = args[2]
+        return type("Wrapper", (), {"result": _result(query, ("c1",) if query != "original query" else ("c0",))})()
+
+    monkeypatch.setattr(service, "_expand_semantic_graph", fake_expand)
+    _one_hop_challenge(monkeypatch, fake_retrieve, source="release.md")
+
+    assert seen == ["release.md"]
+
+
+def test_every_graph_readiness_reports_the_same_diagnostic_keys(monkeypatch) -> None:
+    """A round with no new trusted seed reports the relation counts every other round reports.
+
+    Red proof: red_proofs.toml#query-construction-deferred-graph-drops-relation-counts.
+    """
+
+    def same_hits(*args, **_kwargs):
+        return type("Wrapper", (), {"result": _result(args[2], ("c0",))})()
+
+    deferred = _one_hop_challenge(monkeypatch, same_hits)["diagnostics"]["graph"]
+    _, off = service._query_construction_graph(
+        _Store(), object(), "q", _result("q", ("c0",)), None, None, "off", 8
+    )
+
+    assert deferred["readiness"] == "deferred_until_trusted_seed"
+    assert set(deferred) == set(off)
+
+
+def test_a_candidate_judged_under_another_trust_state_is_not_merged(monkeypatch) -> None:
+    """The merge reports the baseline's trust state, so a candidate must carry the same one.
+
+    Red proof: red_proofs.toml#expansion-binding-ignores-trust-state.
+    """
+
+    def fake_retrieve(*args, **_kwargs):
+        query = args[2]
+        if query == "original query":
+            return type("Wrapper", (), {"result": _result(query, ("c0",))})()
+        return type("Wrapper", (), {"result": replace(_result(query, ("c1",)), trust_state="degraded")})()
+
+    response = _one_hop_challenge(monkeypatch, fake_retrieve)
+
+    assert response["new_trusted_chunk_ids"] == []
+    assert response["diagnostics"]["provider_failures"] == ["ValueError"]
+
+
+class _PromotingStore:
+    """A store whose active generation moves on right after the call first reads it."""
+
+    tenant = "acme"
+
+    def __init__(self) -> None:
+        self.active = "generation-a"
+        self.pinned: str | None = None
+        self.promoted = False
+
+    @contextmanager
+    def snapshot(self):
+        if self.pinned is not None:
+            yield self.pinned
+            return
+        self.pinned = self.active
+        try:
+            yield self.pinned
+        finally:
+            self.pinned = None
+
+    def generation_binding(self) -> dict[str, object]:
+        generation_id = self.pinned or self.active
+        if not self.promoted:
+            self.promoted = True
+            self.active = "generation-b"
+        return {"generation_id": generation_id}
+
+
+def test_a_promotion_during_the_call_does_not_split_its_generation(monkeypatch) -> None:
+    """Every read of one construction call sees the generation the call started on.
+
+    Red proof: red_proofs.toml#query-construction-reads-without-one-snapshot.
+    """
+    store = _PromotingStore()
+
+    def pinned_retrieve(*args, **_kwargs):
+        with store.snapshot() as generation_id:
+            result = replace(_result(args[2], ("c0",)), generation_id=generation_id)
+        return type("Wrapper", (), {"result": result})()
+
+    monkeypatch.setattr(service, "_retrieve_trusted", pinned_retrieve)
+    try:
+        response = service.query_construction_challenge(
+            store,
+            object(),
+            "User asks for the release procedure.",
+            "original query",
+            policy=TrustPolicy.development(),
+        )
+    except ValueError as exc:
+        response = {"escaped_error": str(exc)}
+
+    assert "escaped_error" not in response
+    assert response["status"] == "challenge"
+    assert response["generation"]["generation_id"] == "generation-a"

@@ -14,7 +14,7 @@ from recall.graph_first import (
     MAX_GRAPH_FIRST_CANDIDATES,
     build_graph_first_candidates,
 )
-from recall.reasoning_expansion import merge_trusted_results
+from recall.reasoning_expansion import merge_trusted_results, validate_expansion_binding
 from recall.semantic_graph import SemanticGraphProjection
 from recall.trust import is_trusted
 from recall.trust_policy import TrustPolicy
@@ -25,6 +25,7 @@ from recall_mcp.graph_projection import (
     _validate_security_context,
 )
 from recall_mcp.reasoning_common import (
+    _in_one_snapshot,
     _query_construction_generation,
     _query_construction_retrieval,
     _reasoning_generation,
@@ -51,6 +52,7 @@ def _cached_semantic_graph(
     return semantic_graph_cache._cached_semantic_graph(store, generation_id, readiness, policy_fingerprint)
 
 
+@_in_one_snapshot
 def graph_first_retrieval(
     store: PgVectorStore,
     embedder: Embedder,
@@ -183,6 +185,7 @@ def graph_first_retrieval(
                 generation_id=result.generation_id or generation.generation_id,
             )
             _same_generation(generation, result)
+            validate_expansion_binding(baseline, result)
             candidate_results.append(result)
         except Exception as exc:  # BROAD-CATCH: fail-open
             failures.append(type(exc).__name__)

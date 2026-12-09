@@ -568,6 +568,8 @@ def _query_construction_graph(
     max_graph_nodes: int,
     security_policy: SourceSecurityPolicy | None = None,
     access_context: AccessContext | None = None,
+    *,
+    source: str | None = None,
 ) -> tuple[TrustedResult, dict[str, object]]:
     """Compatibility wrapper for query graph orchestration owned by query_construction_api."""
     return _query_construction_api._query_construction_graph(
@@ -581,6 +583,7 @@ def _query_construction_graph(
         max_graph_nodes,
         security_policy=security_policy,
         access_context=access_context,
+        source=source,
         _expand_semantic_graph_fn=_expand_semantic_graph,
     )
 

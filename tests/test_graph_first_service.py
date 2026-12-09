@@ -4,6 +4,8 @@ from recall_mcp import graph_projection as _s5b_graph_projection
 from recall_mcp import reasoning_engine as _s5b_reasoning_engine
 from recall_mcp import retrieval as _s5b_retrieval
 
+from contextlib import contextmanager
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 from recall.semantic_graph import build_semantic_graph
@@ -151,6 +153,93 @@ def test_graph_first_reuses_semantic_graph_for_one_generation(monkeypatch):
 
     assert store.load_calls == 1  # Failure reason under mutation: direct loader runs twice.
 
+
+def test_graph_first_drops_a_candidate_judged_under_another_trust_state(monkeypatch):
+    """The merge reports the baseline's trust state, so a candidate must carry the same one.
+
+    Red proof: red_proofs.toml#expansion-binding-ignores-trust-state.
+    """
+
+    def fake_retrieve(_store, _embedder, query, _source, _k, _calibration, _policy):
+        if query == "release procedure":
+            return type("Wrapper", (), {"result": _result(query, ("c1",))})()
+        result = replace(_result(query, ("c2",)), trust_state="degraded")
+        return type("Wrapper", (), {"result": result})()
+
+    monkeypatch.setattr(service, "_retrieve_trusted", fake_retrieve)
+    response = service.graph_first_retrieval(
+        _Store(),
+        object(),
+        "release procedure",
+        mode="hybrid",
+        expected_generation_id="generation-a",
+        policy=TrustPolicy.development(),
+    )
+
+    assert response["new_trusted_chunk_ids"] == []
+    assert set(response["diagnostics"]["provider_failures"]) == {"ValueError"}
+
+
+
+class _PromotingStore(_Store):
+    """A store whose active generation moves on right after the call first reads it."""
+
+    def __init__(self):
+        super().__init__()
+        self.pinned: str | None = None
+        self.promoted = False
+
+    @contextmanager
+    def snapshot(self):
+        if self.pinned is not None:
+            yield self.pinned
+            return
+        self.pinned = self.generation_id
+        try:
+            yield self.pinned
+        finally:
+            self.pinned = None
+
+    def generation_binding(self):
+        binding = {**super().generation_binding(), "generation_id": self.pinned or self.generation_id}
+        if not self.promoted:
+            self.promoted = True
+            self.generation_id = "generation-b"
+        return binding
+
+    def load_semantic_graph(self, generation_id=None):
+        self.load_calls += 1
+        return _graph()
+
+
+def test_graph_first_keeps_one_generation_through_a_promotion(monkeypatch):
+    """Every retrieval of one graph-first call sees the generation the call started on.
+
+    Red proof: red_proofs.toml#query-construction-reads-without-one-snapshot.
+    """
+    store = _PromotingStore()
+
+    def pinned_retrieve(_store, _embedder, query, _source, _k, _calibration, _policy):
+        ids = ("c1",) if query == "release procedure" else ("c2",)
+        with store.snapshot() as generation_id:
+            result = replace(_result(query, ids), generation_id=generation_id)
+        return type("Wrapper", (), {"result": result})()
+
+    monkeypatch.setattr(service, "_retrieve_trusted", pinned_retrieve)
+    try:
+        response = service.graph_first_retrieval(
+            store,
+            object(),
+            "release procedure",
+            mode="hybrid",
+            policy=TrustPolicy.development(),
+        )
+    except ValueError as exc:
+        response = {"escaped_error": str(exc)}
+
+    assert "escaped_error" not in response
+    assert response["new_trusted_chunk_ids"] == ["c2"]
+    assert response["diagnostics"]["provider_failures"] == []
 
 def test_graph_first_fails_closed_on_generation_mismatch(monkeypatch):
     called = False

@@ -20,10 +20,10 @@ def apply_command_for(claim: str) -> str:
 
 
 def _stored_extracted_proposals(graph: object) -> tuple[object, ...]:
-    """Refuse when no persisted extraction record is available on the query path."""
+    """Refuse always: no extraction record is persisted where the query path can read it."""
     raise ValueError(
-        "no extraction record exists for this generation. Run `recall extract run <path>` on "
-        "the ingest side first; extraction never runs on the query path."
+        "no extraction record is readable on the query path: extraction never runs there and "
+        "nothing persists its proposals for it, so include_extracted always refuses."
     )
 
 
