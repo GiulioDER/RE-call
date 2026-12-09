@@ -337,10 +337,24 @@ def extract_edges(body: str) -> tuple[list[str], list[str]]:
     return [r for r, _e in active], [r for r, _e in passive]
 
 
-def propose_fixes(
-    path: str | Path, glob: str = DEFAULT_GLOB
-) -> tuple[list[Proposal], list[Unfixable]]:
-    """Scan a corpus and return the edges that can be declared, plus what needs a human."""
+@dataclass(frozen=True)
+class _Declarations:
+    """What `propose_fixes` reads from a corpus before it judges a single edge."""
+
+    #: Resolution key -> every root-relative file carrying it.
+    by_key: dict[str, list[str]]
+    #: What each memo already declares, as resolution keys. The key holds several references,
+    #: so a memo that declares one is NOT closed to a second: only the same edge is skipped.
+    existing: dict[str, set[str]]
+    #: Memos carrying `supersedes:` with no reference, which is a human saying "supersedes
+    #: nothing". Filling that in is the human's call, never this tool's.
+    declares_nothing: set[str]
+    #: Each readable memo's human body, in corpus order.
+    bodies: dict[str, str]
+
+
+def _read_declarations(path: str | Path, glob: str) -> _Declarations:
+    """Every memo `glob` selects under `path`, with what it declares. Unreadable ones are left out."""
     root = Path(path)
     files = sorted(root.glob(glob)) if root.is_dir() else [root]
     rel = {f: (f.relative_to(root).as_posix() if root.is_dir() else f.name) for f in files}
@@ -349,11 +363,7 @@ def propose_fixes(
     for f in files:
         by_key.setdefault(supersedes_key(f.name), []).append(rel[f])
 
-    #: What each memo already declares, as resolution keys. The key holds several references,
-    #: so a memo that declares one is NOT closed to a second: only the same edge is skipped.
     existing: dict[str, set[str]] = {}
-    #: Memos carrying `supersedes:` with no reference, which is a human saying "supersedes
-    #: nothing". Filling that in is the human's call, never this tool's.
     declares_nothing: set[str] = set()
     bodies: dict[str, str] = {}
     for f in files:
@@ -369,7 +379,14 @@ def propose_fixes(
                 existing[rel[f]] = {supersedes_key(item) for item in declared}
             else:
                 declares_nothing.add(rel[f])
+    return _Declarations(by_key, existing, declares_nothing, bodies)
 
+
+def propose_fixes(
+    path: str | Path, glob: str = DEFAULT_GLOB
+) -> tuple[list[Proposal], list[Unfixable]]:
+    """Scan a corpus and return the edges that can be declared, plus what needs a human."""
+    corpus = _read_declarations(path, glob)
     proposals: list[Proposal] = []
     unfixable: list[Unfixable] = []
     seen: set[tuple[str, str]] = set()
@@ -381,7 +398,7 @@ def propose_fixes(
     #: of one source naming the same edge twice, which is the case that is genuinely one report.
     refused: dict[tuple[tuple[str, str], str], tuple[str, str, str]] = {}
 
-    for name, body in bodies.items():
+    for name, body in corpus.bodies.items():
         if _is_index(name):
             # An index ENUMERATES closed decisions; it does not supersede them. On the real
             # corpus `closed_hypotheses_index.md` listing an archived memo was read as
@@ -393,60 +410,10 @@ def propose_fixes(
         for ref, edit_file, target_name, evidence in (
             [(r, name, r, e) for r, e in active] + [(r, None, r, e) for r, e in passive]
         ):
-            key = supersedes_key(ref)
-            candidates = by_key.get(key, [])
-            if len(candidates) != 1:
-                unfixable.append(Unfixable(
-                    name,
-                    f"names {ref!r}, which matches {len(candidates)} files in the corpus"
-                    if candidates else f"names {ref!r}, which is not a file in the corpus",
-                ))
+            edge = _writable_edge(corpus, name, ref, edit_file, target_name, unfixable)
+            if edge is None:
                 continue
-            resolved = candidates[0]
-            if resolved == name:
-                continue  # self-reference: lint reports it separately
-            if edit_file is not None:
-                writer, value = edit_file, target_name
-            else:
-                # Passive voice: the OTHER file is the one that supersedes this memo, so the
-                # value is THIS memo's own corpus path. That makes this the only branch whose
-                # value is a corpus NAME rather than a reference read out of a body this
-                # package has already decoded as UTF-8, and so the only one that needs the
-                # boundary the sibling commands share. A POSIX filename is bytes: one that is
-                # not valid UTF-8 arrives as a lone surrogate through `Path.glob`, and
-                # `insert_frontmatter_line` encodes the value as UTF-8 — which raised out of
-                # the apply loop, uncaught, after earlier memos in the same run had already
-                # been rewritten. `writer` is a path this package OPENS, so it stays exactly as
-                # the filesystem handed it over.
-                writer = resolved
-                value = writable_reference(encodable_name(name))
-                if NAME_STAND_IN_MARK in value:
-                    # `writable_reference` has already dropped the directories no reader
-                    # compares, so a marker still here is on the FILE's own name and no
-                    # spelling is left: the raw name cannot enter a UTF-8 memo, and `lint`,
-                    # `check`, `fix`, `store` and the reasoning graph all resolve a declared
-                    # edge by comparing raw filenames, so the stand-in would read as an edge to
-                    # a human and as an unresolved one to every reader here. Refused at PROPOSE
-                    # time, so the dry run says so before `--apply` has written anything.
-                    unfixable.append(Unfixable(
-                        name,
-                        f"has a name that is not valid UTF-8, so the edge {writer} would "
-                        f"declare names a file no reader of the corpus resolves. Rename it "
-                        f"first; the edge can be declared once it has a name a memo can hold",
-                    ))
-                    continue
-            if writer in declares_nothing:
-                unfixable.append(Unfixable(
-                    writer,
-                    "declares `supersedes:` with no reference, which says it supersedes "
-                    "nothing — refusing to overwrite",
-                ))
-                continue
-            if supersedes_key(value) in existing.get(writer, ()):
-                # This exact edge is already declared: nothing to propose, but reported, so
-                # re-running after an apply shows the edge rather than silently dropping it.
-                unfixable.append(Unfixable(writer, f"already declares supersedes: {value!r}"))
-                continue
+            writer, value = edge
             pair = (writer, supersedes_key(value))
             if pair in seen:
                 continue
@@ -487,6 +454,72 @@ def propose_fixes(
             f"names {value!r}, which contains a line break; it would be written into {writer}",
         ))
     return proposals, unfixable
+
+
+def _writable_edge(
+    corpus: _Declarations, name: str, ref: str, edit_file: str | None, target_name: str,
+    unfixable: list[Unfixable],
+) -> tuple[str, str] | None:
+    """The (writer, value) the reference `ref` in memo `name` declares, else None.
+
+    None when the edge cannot be written: a refusal a human must see is added to `unfixable`
+    first, and a self reference, which lint reports separately, is dropped silently.
+    """
+    key = supersedes_key(ref)
+    candidates = corpus.by_key.get(key, [])
+    if len(candidates) != 1:
+        unfixable.append(Unfixable(
+            name,
+            f"names {ref!r}, which matches {len(candidates)} files in the corpus"
+            if candidates else f"names {ref!r}, which is not a file in the corpus",
+        ))
+        return None
+    resolved = candidates[0]
+    if resolved == name:
+        return None  # self-reference: lint reports it separately
+    if edit_file is not None:
+        writer, value = edit_file, target_name
+    else:
+        # Passive voice: the OTHER file is the one that supersedes this memo, so the
+        # value is THIS memo's own corpus path. That makes this the only branch whose
+        # value is a corpus NAME rather than a reference read out of a body this
+        # package has already decoded as UTF-8, and so the only one that needs the
+        # boundary the sibling commands share. A POSIX filename is bytes: one that is
+        # not valid UTF-8 arrives as a lone surrogate through `Path.glob`, and
+        # `insert_frontmatter_line` encodes the value as UTF-8 — which raised out of
+        # the apply loop, uncaught, after earlier memos in the same run had already
+        # been rewritten. `writer` is a path this package OPENS, so it stays exactly as
+        # the filesystem handed it over.
+        writer = resolved
+        value = writable_reference(encodable_name(name))
+        if NAME_STAND_IN_MARK in value:
+            # `writable_reference` has already dropped the directories no reader
+            # compares, so a marker still here is on the FILE's own name and no
+            # spelling is left: the raw name cannot enter a UTF-8 memo, and `lint`,
+            # `check`, `fix`, `store` and the reasoning graph all resolve a declared
+            # edge by comparing raw filenames, so the stand-in would read as an edge to
+            # a human and as an unresolved one to every reader here. Refused at PROPOSE
+            # time, so the dry run says so before `--apply` has written anything.
+            unfixable.append(Unfixable(
+                name,
+                f"has a name that is not valid UTF-8, so the edge {writer} would "
+                f"declare names a file no reader of the corpus resolves. Rename it "
+                f"first; the edge can be declared once it has a name a memo can hold",
+            ))
+            return None
+    if writer in corpus.declares_nothing:
+        unfixable.append(Unfixable(
+            writer,
+            "declares `supersedes:` with no reference, which says it supersedes "
+            "nothing — refusing to overwrite",
+        ))
+        return None
+    if supersedes_key(value) in corpus.existing.get(writer, ()):
+        # This exact edge is already declared: nothing to propose, but reported, so
+        # re-running after an apply shows the edge rather than silently dropping it.
+        unfixable.append(Unfixable(writer, f"already declares supersedes: {value!r}"))
+        return None
+    return writer, value
 
 
 def apply_proposal(root: Path, p: Proposal, *, glob: str = DEFAULT_GLOB) -> None:
