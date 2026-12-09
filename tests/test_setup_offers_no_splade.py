@@ -31,7 +31,7 @@ def test_setup_neither_offers_nor_writes_splade_on_a_machine_that_could_run_it(
         sentence_transformers_available=True,
     )
     monkeypatch.setattr("recall.setup.probe_hardware", lambda: probe)
-    monkeypatch.setattr("recall.setup._module_available", lambda name: True)
+    monkeypatch.setattr("recall.setup_choices.module_available", lambda name: True)
     output = io.StringIO()
     last = {"text": ""}
 

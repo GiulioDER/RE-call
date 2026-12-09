@@ -580,39 +580,18 @@ def _decode_explicit_relation(
     )
 
 
-def build_semantic_graph(
-    chunks: Sequence[Chunk],
+def _project_supersessions(
+    ordered_chunks: Sequence[Chunk],
     *,
+    file_entities_by_source: Mapping[str, set[str]],
+    relations: dict[str, SemanticRelation],
+    diagnostics: list[SemanticGraphDiagnostic],
     tenant_id: str,
     generation_id: str,
-    pipeline_fingerprint: str | None = None,
-    corpus_fingerprint: str | None = None,
-) -> SemanticGraphProjection:
-    """Build a deterministic graph from explicit metadata and conservative headings."""
-    ordered_chunks = tuple(sorted(chunks, key=lambda chunk: chunk.id))
-    entity_state = _discover_entities(
-        ordered_chunks,
-        tenant_id=tenant_id,
-        generation_id=generation_id,
-    )
-    entity_by_key = entity_state.entity_by_key
-    entity_key_by_id = entity_state.entity_key_by_id
-    labels_by_key = entity_state.labels_by_key
-    mentions = entity_state.mentions
-    diagnostics = entity_state.diagnostics
-    entity_ids_by_chunk = entity_state.entity_ids_by_chunk
-    file_entities_by_source = entity_state.file_entities_by_source
-    mention_ids = entity_state.mention_ids
-    alias_text_by_chunk = entity_state.alias_text_by_chunk
-    ambiguous_names = entity_state.ambiguous_names
-
-    relations: dict[str, SemanticRelation] = {}
-    file_targets, file_entity_by_name, ambiguous_file_names = _file_target_indexes(
-        file_entities_by_source=file_entities_by_source,
-        entity_by_key=entity_by_key,
-        entity_key_by_id=entity_key_by_id,
-    )
-
+    pipeline_fingerprint: str | None,
+    corpus_fingerprint: str | None,
+) -> None:
+    """Add a `supersedes` edge, old document to replacement, for each claim that resolves."""
     # A supersession claim is an authored semantic edge as well as a trust-layer verdict.  Its
     # direction is old document to replacement, so a traversal can move from a stale hit to the
     # document that replaced it.  The trust layer still decides which of the two may be evidence.
@@ -716,6 +695,20 @@ def build_semantic_graph(
                 valid_until=valid_until,
             )
 
+
+def _project_dependencies(
+    ordered_chunks: Sequence[Chunk],
+    *,
+    file_entities_by_source: Mapping[str, set[str]],
+    file_targets: Mapping[str, set[tuple[str, str]]],
+    relations: dict[str, SemanticRelation],
+    diagnostics: list[SemanticGraphDiagnostic],
+    tenant_id: str,
+    generation_id: str,
+    pipeline_fingerprint: str | None,
+    corpus_fingerprint: str | None,
+) -> None:
+    """Add a `depends_on` edge for each `recall_graph.depends_on` target naming one file."""
     # `recall_graph.depends_on` is an existing authored dependency contract used by the
     # invalidation and lint layers. Project it into the typed graph as a provenance backed edge,
     # but inspect only the first chunk for each source because frontmatter is copied to every
@@ -797,6 +790,22 @@ def build_semantic_graph(
                 },
             )
 
+
+def _project_references(
+    ordered_chunks: Sequence[Chunk],
+    *,
+    file_entities_by_source: Mapping[str, set[str]],
+    file_targets: Mapping[str, set[tuple[str, str]]],
+    relations: dict[str, SemanticRelation],
+    mentions: list[SemanticMention],
+    mention_ids: set[str],
+    diagnostics: list[SemanticGraphDiagnostic],
+    tenant_id: str,
+    generation_id: str,
+    pipeline_fingerprint: str | None,
+    corpus_fingerprint: str | None,
+) -> None:
+    """Add a mention and a `references` edge for each link in a chunk's text naming one file."""
     # Markdown and wikilinks are authored source references. They are safe to project as
     # `references` only when the target resolves to exactly one file entity. External URLs,
     # missing files, and duplicate basenames are deliberately skipped and diagnosed.
@@ -873,6 +882,26 @@ def build_semantic_graph(
                 corpus_fingerprint=corpus_fingerprint,
                 metadata={"source": chunk.source, "target": target},
             )
+
+
+def _project_alias_mentions(
+    ordered_chunks: Sequence[Chunk],
+    *,
+    file_entities_by_source: Mapping[str, set[str]],
+    alias_text_by_chunk: Mapping[str, list[tuple[str, SemanticEntity]]],
+    mentions: list[SemanticMention],
+    mention_ids: set[str],
+    tenant_id: str,
+    generation_id: str,
+) -> None:
+    """Add a mention for each declared alias, on the chunk that declares it.
+
+    Only a chunk whose source names exactly one file, as for link references: the two were one
+    loop until 2026-12-08 and this keeps the output that loop wrote.
+    """
+    for chunk in ordered_chunks:
+        if len(file_entities_by_source.get(chunk.source, set())) != 1:
+            continue
         for alias, entity in alias_text_by_chunk.get(chunk.id, ()):
             mention_id = _identity(
                 "mention",
@@ -901,6 +930,16 @@ def build_semantic_graph(
                 )
             )
 
+
+def _diagnose_kind_conflicts(
+    *,
+    labels_by_key: Mapping[str, set[EntityKind]],
+    entity_by_key: Mapping[tuple[str, EntityKind], SemanticEntity],
+    diagnostics: list[SemanticGraphDiagnostic],
+    tenant_id: str,
+    generation_id: str,
+) -> None:
+    """Diagnose a label given two or more explicit kinds; an `unknown` kind is no conflict."""
     for normalized, kinds in sorted(labels_by_key.items()):
         if len(kinds) > 1 and "unknown" not in kinds:
             kind_entity_ids = tuple(
@@ -917,6 +956,22 @@ def build_semantic_graph(
                 )
             )
 
+
+def _project_explicit_relations(
+    ordered_chunks: Sequence[Chunk],
+    *,
+    entity_ids_by_chunk: Mapping[str, dict[str, SemanticEntity]],
+    file_entity_by_name: Mapping[str, SemanticEntity],
+    ambiguous_names: set[str],
+    ambiguous_file_names: set[str],
+    relations: dict[str, SemanticRelation],
+    diagnostics: list[SemanticGraphDiagnostic],
+    tenant_id: str,
+    generation_id: str,
+    pipeline_fingerprint: str | None,
+    corpus_fingerprint: str | None,
+) -> None:
+    """Add each declared relation that decodes, and a diagnostic for each that does not."""
     for chunk in ordered_chunks:
         local_entities = entity_ids_by_chunk.get(chunk.id, {})
         for raw in _chunk_relation_specs(chunk):
@@ -937,13 +992,99 @@ def build_semantic_graph(
             else:
                 relations[decoded.id] = decoded
 
-    return _finalize_graph(
-        entity_by_key=entity_by_key,
+
+def build_semantic_graph(
+    chunks: Sequence[Chunk],
+    *,
+    tenant_id: str,
+    generation_id: str,
+    pipeline_fingerprint: str | None = None,
+    corpus_fingerprint: str | None = None,
+) -> SemanticGraphProjection:
+    """Build a deterministic graph from explicit metadata and conservative headings.
+
+    The steps run in this order and each adds to the shared relations, mentions and
+    diagnostics; `_finalize_graph` sorts them, so only a step's first-wins mention dedup and the
+    first chunk per source depend on the chunk order fixed here.
+    """
+    ordered_chunks = tuple(sorted(chunks, key=lambda chunk: chunk.id))
+    state = _discover_entities(ordered_chunks, tenant_id=tenant_id, generation_id=generation_id)
+    file_targets, file_entity_by_name, ambiguous_file_names = _file_target_indexes(
+        file_entities_by_source=state.file_entities_by_source,
+        entity_by_key=state.entity_by_key,
+        entity_key_by_id=state.entity_key_by_id,
+    )
+    relations: dict[str, SemanticRelation] = {}
+    _project_supersessions(
+        ordered_chunks,
+        file_entities_by_source=state.file_entities_by_source,
+        relations=relations,
+        diagnostics=state.diagnostics,
         tenant_id=tenant_id,
         generation_id=generation_id,
         pipeline_fingerprint=pipeline_fingerprint,
         corpus_fingerprint=corpus_fingerprint,
-        mentions=mentions,
+    )
+    _project_dependencies(
+        ordered_chunks,
+        file_entities_by_source=state.file_entities_by_source,
+        file_targets=file_targets,
         relations=relations,
-        diagnostics=diagnostics,
+        diagnostics=state.diagnostics,
+        tenant_id=tenant_id,
+        generation_id=generation_id,
+        pipeline_fingerprint=pipeline_fingerprint,
+        corpus_fingerprint=corpus_fingerprint,
+    )
+    _project_references(
+        ordered_chunks,
+        file_entities_by_source=state.file_entities_by_source,
+        file_targets=file_targets,
+        relations=relations,
+        mentions=state.mentions,
+        mention_ids=state.mention_ids,
+        diagnostics=state.diagnostics,
+        tenant_id=tenant_id,
+        generation_id=generation_id,
+        pipeline_fingerprint=pipeline_fingerprint,
+        corpus_fingerprint=corpus_fingerprint,
+    )
+    _project_alias_mentions(
+        ordered_chunks,
+        file_entities_by_source=state.file_entities_by_source,
+        alias_text_by_chunk=state.alias_text_by_chunk,
+        mentions=state.mentions,
+        mention_ids=state.mention_ids,
+        tenant_id=tenant_id,
+        generation_id=generation_id,
+    )
+    _diagnose_kind_conflicts(
+        labels_by_key=state.labels_by_key,
+        entity_by_key=state.entity_by_key,
+        diagnostics=state.diagnostics,
+        tenant_id=tenant_id,
+        generation_id=generation_id,
+    )
+    _project_explicit_relations(
+        ordered_chunks,
+        entity_ids_by_chunk=state.entity_ids_by_chunk,
+        file_entity_by_name=file_entity_by_name,
+        ambiguous_names=state.ambiguous_names,
+        ambiguous_file_names=ambiguous_file_names,
+        relations=relations,
+        diagnostics=state.diagnostics,
+        tenant_id=tenant_id,
+        generation_id=generation_id,
+        pipeline_fingerprint=pipeline_fingerprint,
+        corpus_fingerprint=corpus_fingerprint,
+    )
+    return _finalize_graph(
+        entity_by_key=state.entity_by_key,
+        mentions=state.mentions,
+        relations=relations,
+        diagnostics=state.diagnostics,
+        tenant_id=tenant_id,
+        generation_id=generation_id,
+        pipeline_fingerprint=pipeline_fingerprint,
+        corpus_fingerprint=corpus_fingerprint,
     )

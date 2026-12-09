@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 
-from recall_hooks import auditor_brief
+from recall_hooks import auditor_brief, auditor_brief_paths
 
 
 @pytest.mark.parametrize(
@@ -116,10 +116,9 @@ def test_decoded_git_path_is_confined_before_filesystem_access(
         raise AssertionError(f"scope unexpectedly logged a failure: {reason}")
 
     monkeypatch.setattr(auditor_brief, "Path", WindowsPathDouble)
-    monkeypatch.setattr(
-        auditor_brief, "os",
-        SimpleNamespace(name="nt", lstat=lambda path: filesystem("lstat", path)),
-    )
+    windows_os = SimpleNamespace(name="nt", lstat=lambda path: filesystem("lstat", path))
+    monkeypatch.setattr(auditor_brief, "os", windows_os)
+    monkeypatch.setattr(auditor_brief_paths, "os", windows_os)
     monkeypatch.setattr(auditor_brief, "_start_git", start_git)
     monkeypatch.setattr(auditor_brief, "_log", unexpected_log)
 

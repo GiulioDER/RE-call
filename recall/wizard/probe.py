@@ -29,6 +29,11 @@ from pathlib import Path
 from typing import Any
 
 from recall.setup import HardwareProbe, probe_hardware
+from recall.setup_choices import (
+    COMFORTABLE_RAM_BYTES as COMFORTABLE_RAM_BYTES,
+    RAM_REPORTING_SLACK_BYTES as RAM_REPORTING_SLACK_BYTES,
+    heavy_local_models_are_feasible as heavy_local_models_are_feasible,
+)
 from recall.wizard.stack import _no_current_directory_search
 
 #: The bound on the Docker daemon probe. Preflight is allowed to be wrong about Docker; it is not
@@ -45,22 +50,6 @@ MIN_COMPOSE_VERSION = (2, 3, 3)
 #: Below this the install is refused rather than merely warned about: PostgreSQL in a container,
 #: an embedder and the OS do not coexist under it.
 MIN_RAM_BYTES = 4 * 1024**3
-
-#: Below this the install proceeds but the two heaviest local models are withheld: the bge-large
-#: embedder (~1.2 GB of weights) and the bge reranker (~1.1 GB). Either one, resident beside
-#: PostgreSQL in a container and the OS, leaves a 4 to 8 GB machine no headroom. The ms marco
-#: reranker (~90 MB) and bge-base (~210 MB) stay offered. Read through
-#: `heavy_local_models_are_feasible`, which `recall.setup` asks before those menus are shown.
-COMFORTABLE_RAM_BYTES = 8 * 1024**3
-
-#: How far under its nominal size a machine may report and still count as that size. The OS
-#: reports total physical memory net of firmware, kernel and integrated-GPU reservations, so a
-#: machine sold with 8 GB reads as somewhat less than 8 GiB, and a strict `>= 8 GiB` would
-#: withhold the heavy models from the machines this gate means to keep. One GiB keeps an 8 GB
-#: machine in and a 6 GB one out. The size of the shortfall varies by machine and only one point
-#: is measured: 2026-09-27, a 16 GiB Windows workstation reported 15.99 GiB through `probe_ram`
-#: (`python -c "from recall.wizard.probe import probe_ram; print(probe_ram()[0] / 1024**3)"`).
-RAM_REPORTING_SLACK_BYTES = 1 * 1024**3
 
 #: Path fragments that identify the Microsoft Store interpreter. Matched case-insensitively
 #: against `sys.executable`. `WindowsApps` covers both the per-user shim directory and the
@@ -301,20 +290,6 @@ def probe_store_python() -> bool:
     return any(marker in executable for marker in _STORE_PYTHON_MARKERS)
 
 
-def heavy_local_models_are_feasible(*, total_ram_bytes: int | None) -> bool:
-    """Whether the bge-large embedder and the bge reranker are worth offering as selectable.
-
-    Asked before the menu is shown, and unknown
-    memory counts as NOT feasible: a false "feasible" gives the user a selectable model that
-    exhausts memory at index or query time. This is deliberately the opposite of `blockers`, where
-    unknown never refuses the install: withholding one option on a diagnostic costs a user a
-    choice, refusing the install on one costs them the product.
-    """
-    if total_ram_bytes is None:
-        return False
-    return total_ram_bytes >= COMFORTABLE_RAM_BYTES - RAM_REPORTING_SLACK_BYTES
-
-
 def probe_system(path: Path | None = None) -> SystemProbe:
     """Everything above, in one call. Never raises."""
     total, available = probe_ram()
@@ -358,7 +333,7 @@ def _compose_fields(docker_running: bool) -> dict[str, Any]:
 def blockers(system: SystemProbe, *, needs_docker: bool = True) -> list[str]:
     """Every condition that would stop the install, each naming its own remedy.
 
-    Reports all of them rather than the first. `_why_unavailable` in `recall/setup.py` exists
+    Reports all of them rather than the first. `_why_unavailable` in `recall/setup_choices.py` exists
     because a note naming the usual blocker, to somebody whose real blocker is different, sends
     them to fix the wrong thing; the same applies here and more expensively, because these are
     fixed before the install rather than during it.

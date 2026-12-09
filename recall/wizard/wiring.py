@@ -49,17 +49,30 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import sys
 import tempfile
 from collections.abc import Callable, Mapping
 from contextlib import ExitStack
 from dataclasses import dataclass
-from typing import Any
 from pathlib import Path, PureWindowsPath
+from typing import Any
 
-from recall.wizard.corpora import CorpusPlan, CorpusSpec
 from recall.wizard.config_lock import configuration_lock
+
+from .wiring_blocks import (
+    ServerBlock as ServerBlock,
+    UnservableTenant as UnservableTenant,
+    _generation_block as _generation_block,
+    _legacy_block as _legacy_block,
+    server_blocks as server_blocks,
+)
+from .wiring_ownership import (
+    _describe_owner as _describe_owner,
+    _project_keys as _project_keys,
+    _resolves_to as _resolves_to,
+    _written_by_this_project as _written_by_this_project,
+    registered_server_dsn as registered_server_dsn,
+)
 
 __all__ = [
     "ServerBlock",
@@ -76,18 +89,6 @@ __all__ = [
     "write_project_files",
     "write_runtime_profile",
 ]
-
-
-@dataclass(frozen=True)
-class ServerBlock:
-    """One MCP server, its tenant, and the reason it is configured the way it is."""
-
-    name: str
-    tenant: str
-    env: dict[str, str]
-    #: Why this block looks like this, carried so the report can say it and a reader of the JSON is
-    #: not left guessing why one tenant is strict and another is not.
-    rationale: str
 
 
 @dataclass(frozen=True)
@@ -120,170 +121,6 @@ class SmokeResult:
     def answered(self) -> bool:
         """Reached the trust gate without raising. Abstaining still counts as answering."""
         return self.error is None and not self.empty
-
-
-@dataclass(frozen=True)
-class UnservableTenant:
-    """A tenant deliberately given no server, and why. Reported, never silently omitted."""
-
-    tenant: str
-    reason: str
-
-
-def server_blocks(
-    plan: CorpusPlan,
-    *,
-    dsn: str,
-    promoted: frozenset[str],
-    serving: frozenset[str],
-    fact_write_dsn: str | None = None,
-    embedding_env: Mapping[str, str] | None = None,
-) -> tuple[tuple[ServerBlock, ...], tuple[UnservableTenant, ...]]:
-    """The blocks to write, and the tenants deliberately left out.
-
-    `embedding_env` is what reproduces the embedder that built the corpora (a selected
-    `RECALL_EMBED_PROFILE` and the settings it needs); every block carries it, because a server
-    whose client environment lacks it would resolve a different model than the one that indexed.
-
-    `promoted` is the tenants whose freshly built generation went live. `serving` is the tenants that
-    have SOME active generation, which includes a predecessor left in place by a degraded run. The
-    two are different questions and collapsing them is what produces a server that raises.
-    """
-    blocks: list[ServerBlock] = []
-    unservable: list[UnservableTenant] = []
-
-    for spec in plan.corpora:
-        if not spec.calibrated:
-            blocks.append(
-                _legacy_block(
-                    spec,
-                    dsn=dsn,
-                    embedder=plan.embedder,
-                    fact_write_dsn=fact_write_dsn,
-                )
-            )
-            continue
-        if spec.tenant in promoted:
-            blocks.append(
-                _generation_block(
-                    spec,
-                    dsn=dsn,
-                    embedder=plan.embedder,
-                    trust="strict",
-                    fact_write_dsn=fact_write_dsn,
-                    rationale=(
-                        "certified and promoted, so the published calibration backs strict trust"
-                    ),
-                )
-            )
-            continue
-        if spec.tenant in serving:
-            blocks.append(
-                _generation_block(
-                    spec,
-                    dsn=dsn,
-                    embedder=plan.embedder,
-                    trust="development",
-                    fact_write_dsn=fact_write_dsn,
-                    rationale=(
-                        "certification fell short, so an EARLIER generation is what serves this "
-                        "tenant. Trust is relaxed for this server only, because the calibration "
-                        "that is published no longer describes the corpus on disk. Re-run once the "
-                        "corpus can certify, then tighten this back to strict."
-                    ),
-                )
-            )
-            continue
-        unservable.append(
-            UnservableTenant(
-                tenant=spec.tenant,
-                reason=(
-                    "certification fell short and this tenant has no earlier generation, so nothing "
-                    "is promoted and nothing can answer. A production server would raise "
-                    "NoActiveGeneration from outside the trust gate, with no failure code and no "
-                    "advice, so no server is configured for it. Add content and re-run, or promote "
-                    "the built generation deliberately to serve it uncertified."
-                ),
-            )
-        )
-
-    for block in blocks:
-        block.env.update(embedding_env or {})
-    return tuple(blocks), tuple(unservable)
-
-
-def _base_env(spec: CorpusSpec, *, dsn: str, embedder: str) -> dict[str, str]:
-    return {
-        "RECALL_DSN": dsn,
-        # Clear an inherited override; settings then use the selected (or Docker-translated) DSN.
-        "RECALL_SERVING_DSN": "",
-        "RECALL_EMBEDDER": embedder,
-        "RECALL_TENANT": spec.tenant,
-        # The wizard indexes under this shell's embedding cache settings; the server's own index
-        # calls must too, or a cache the user switched off or moved comes back at the default, as
-        # `recall.lite.setup` records. `stack.tenant_service` drops them inside a container.
-        **{
-            key: os.environ[key]
-            for key in ("RECALL_EMBED_CACHE", "RECALL_EMBED_CACHE_MAX_MB")
-            if key in os.environ
-        },
-    }
-
-
-def _generation_block(
-    spec: CorpusSpec,
-    *,
-    dsn: str,
-    embedder: str,
-    trust: str,
-    fact_write_dsn: str | None,
-    rationale: str,
-) -> ServerBlock:
-    env = _base_env(spec, dsn=dsn, embedder=embedder)
-    # The runtime route selects `GenerationStore`, from RECALL_INDEX_MODE or, when that is unset,
-    # the RECALL_ENV=production default, so this block pins both. Without the route the server
-    # would read the legacy `chunks` table, which a generation build never wrote to, and answer
-    # nothing while looking configured.
-    env["RECALL_ENV"] = "production"
-    # Pinned for the same reason the legacy block pins its own: the client lays this block over
-    # its environment, and an inherited RECALL_INDEX_MODE=legacy beside production is refused by
-    # `resolve_runtime_route`, which leaves the server with no tools.
-    env["RECALL_INDEX_MODE"] = "generation"
-    env["RECALL_TRUST_MODE"] = trust
-    if fact_write_dsn:
-        env["RECALL_FACT_WRITE_DSN"] = fact_write_dsn
-    return ServerBlock(
-        name=spec.tenant, tenant=spec.tenant, env=env, rationale=rationale
-    )
-
-
-def _legacy_block(
-    spec: CorpusSpec,
-    *,
-    dsn: str,
-    embedder: str,
-    fact_write_dsn: str | None,
-) -> ServerBlock:
-    env = _base_env(spec, dsn=dsn, embedder=embedder)
-    # Override the client's inherited route: memory was indexed into the legacy table.
-    env["RECALL_ENV"] = "development"
-    env["RECALL_INDEX_MODE"] = "legacy"
-    env["RECALL_TRUST_MODE"] = "development"
-    # The MCP index path only writes under RECALL_INDEX_ROOT, defaulting to the server's working
-    # directory, so without this the agent could not index the memory folder this block serves.
-    env["RECALL_INDEX_ROOT"] = str(spec.root)
-    if fact_write_dsn:
-        env["RECALL_FACT_WRITE_DSN"] = fact_write_dsn
-    return ServerBlock(
-        name=spec.tenant,
-        tenant=spec.tenant,
-        env=env,
-        rationale=(
-            "writable and never calibrated, so it has no generation and no calibration to be "
-            "strict about. A fresh memory directory cannot meet the certification floor, and this "
-            "is the one corpus that must accept writes after install, which production mode refuses."
-        ),
-    )
 
 
 #: What a server needs from the OS when a client starts it with ONLY its registered `env`.
@@ -636,93 +473,6 @@ class LocalScopeRegistration:
     @property
     def recorded(self) -> bool:
         return bool(self.registered)
-
-
-def _project_keys(projects: dict[str, object], project_root: Path) -> tuple[str, ...]:
-    """Which `projects` keys this install belongs under, preferring the client's own spelling.
-
-    ⚠️ **The client does NOT normalise this key, and one project can hold several spellings.**
-    Measured 2026-08-19 on a real config with 313 project keys: the same directory appeared as both
-    `C:\\Users\\...\\my project` and `C:/Users/.../my project`, which is
-    what a native launch and a Git Bash launch produce. A local-scope entry written under a spelling
-    the client does not use is invisible, with no error, which is the failure this whole change is
-    removing.
-
-    So every existing key that resolves to this directory is used, rather than one invented one. A
-    project the user has never opened has no key at all, and only then is one invented from the
-    resolved path.
-
-    This runs under the configuration lock, so only keys whose last folder name matches this
-    project's (as typed or as resolved, ignoring case) are resolved at all: resolving every key, one
-    of which may name an offline network share, could hold the lock past the 30 s other writers
-    wait. A spelling that reaches this folder under another final name (a junction or symlink named
-    differently) is therefore not found; that is the accepted cost (owner decision 2026-11-06).
-    """
-    root = project_root.resolve()
-    names = {project_root.name.casefold(), root.name.casefold()}
-    matches = [
-        key
-        for key in projects
-        if (_final_component(key) in names or "" in names) and _resolves_to(key, root)
-    ]
-    return tuple(matches) if matches else (str(root),)
-
-
-def _final_component(key: str) -> str:
-    """The last folder name of a key in either separator style, compared without case."""
-    return re.split(r"[\\/]+", key.rstrip("\\/"))[-1].casefold()
-
-
-def _resolves_to(key: str, resolved_root: Path) -> bool:
-    try:
-        return Path(key).resolve() == resolved_root
-    except (OSError, ValueError):
-        return False
-
-
-def _written_by_this_project(existing: object, project_root: Path) -> bool:
-    """Whether an entry already under this name came from an install of THIS project.
-
-    Two judgements, and both were wrong in the first version of this function.
-
-    **A missing `cwd` means the entry is NOT ours.** Every block this module writes carries one, so
-    an entry without it was written by somebody else, by hand or by another tool. Treating "no cwd"
-    as ours would silently replace a server the operator configured themselves, which is precisely
-    the harm the conflict path exists to prevent.
-
-    **Paths are compared RESOLVED.** A config that named the project relatively on one run and
-    absolutely on the next would otherwise have its own previous install reported as a stranger, and
-    the user would be told to rename a project that was already theirs.
-    """
-    if not isinstance(existing, dict):
-        return False
-    cwd = existing.get("cwd")
-    if not isinstance(cwd, str):
-        return False
-    try:
-        return Path(cwd).resolve() == project_root.resolve()
-    except (OSError, ValueError):
-        # A path the platform will not even parse cannot be shown to be ours, and guessing in the
-        # permissive direction here overwrites somebody's configuration.
-        return cwd == str(project_root)
-
-
-def registered_server_dsn(entry: object) -> str | None:
-    """The database selected by an MCP server definition, if it names one."""
-    env = entry.get("env") if isinstance(entry, dict) else None
-    if not isinstance(env, dict):
-        return None
-    dsn = env.get("RECALL_SERVING_DSN") or env.get("RECALL_DSN")
-    return dsn if isinstance(dsn, str) else None
-
-
-def _describe_owner(existing: object) -> str:
-    """What to tell the user about the entry that is in the way, without pretending to know more."""
-    if isinstance(existing, dict):
-        cwd = existing.get("cwd")
-        if isinstance(cwd, str):
-            return f"cwd {cwd}"
-    return "no cwd, so it was not written by this wizard"
 
 
 def register_local_scope(
