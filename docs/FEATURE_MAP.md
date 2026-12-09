@@ -448,7 +448,7 @@ Which memo replaced which: the resolution rule, the arbiter that proposes missin
 - **Kind:** command-and-tool
 - **Entry points:** `recall lint`, `recall check`, `recall_current_state`
 - **Files:** `recall/supersession.py`, `recall/supersession_references.py`, `recall/supersession_record_types.py`, `recall/supersession_arbiter.py`, `recall/supersession_cues.py`, `recall/supersession_records.py`, `recall/store_supersession.py`, `recall/lint.py`, `recall/semantic_lint.py`, `recall/check.py`, `recall/fix.py`, `recall/derived_block.py`, `recall/dependency_invalidation.py`, `recall/current_state.py`, `recall/cli_commands/lint_check.py`
-- **Tests:** `tests/test_supersession*.py`, `tests/test_lint*.py`, `tests/test_check.py`, `tests/test_fix.py`, `tests/test_semantic_lint.py`, `tests/test_current_state.py`, `tests/test_dependency_invalidation.py`, `tests/test_derived_block*.py`, `tests/test_multi_supersedes.py`, `tests/test_pr39_30_regressions.py`, `tests/test_pr543_dependency_walk.py`, `tests/test_refs_cycles.py`
+- **Tests:** `tests/test_supersession*.py`, `tests/test_lint*.py`, `tests/test_check.py`, `tests/test_fix.py`, `tests/test_semantic_lint.py`, `tests/test_current_state.py`, `tests/test_dependency_invalidation.py`, `tests/test_dependency_projection_steps.py`, `tests/test_derived_block*.py`, `tests/test_multi_supersedes.py`, `tests/test_pr39_30_regressions.py`, `tests/test_pr543_dependency_walk.py`, `tests/test_refs_cycles.py`
 - **Docs:** `docs/MEMO_CORRECTIONS.md`, `docs/DERIVED_BLOCK_DESIGN.md`, `docs/ENTAILMENT_SUPERSESSION_STUDY.md`
 - **Verify:** [`docs/verify/supersession.md`](../docs/verify/supersession.md)
 - **Change also:** the command-and-tool recipe, and `docs/MEMO_CORRECTIONS.md`, `docs/verify/supersession.md`
