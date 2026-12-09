@@ -452,7 +452,7 @@ _REFUSALS: list[tuple[str, Callable[[dict[str, Any]], None], type[Exception], st
         "provider metadata without a provider",
         _set("diagnostics", "provider_metadata", value=[{"provider_id": "", "model_id": "m", "model_revision": None, "monetary_cost_usd": None}]),
         EvidenceValidationError,
-        "provider_id must be a non-empty string",
+        "expected non-empty string",
     ),
     (
         "retrieval_expansion not an object",
