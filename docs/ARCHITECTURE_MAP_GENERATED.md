@@ -8,7 +8,7 @@ design violation.
 ## Scope
 
 Packages: `recall`, `recall_mcp`, `recall_agent`, `recall_hooks`, `recall_interop`, `recall_consistency`
-Modules: 468
+Modules: 473
 Cross package edges: 545
 
 ## Highest fan in modules
@@ -22,13 +22,14 @@ Cross package edges: 545
 | 296 | `recall.desktop.ui` |
 | 296 | `recall_mcp.server` |
 | 295 | `recall.desktop.main_window` |
-| 286 | `recall.cli_commands.dashboard_cmd` |
+| 291 | `recall.cli_commands.dashboard_cmd` |
+| 290 | `recall.dashboard.server` |
 | 286 | `recall.desktop.settings_page` |
 | 285 | `recall.cli_commands.doctor_cmd` |
-| 285 | `recall.dashboard.server` |
 | 284 | `recall.doctor` |
 | 283 | `recall.cli_commands.lite_cmd` |
 | 283 | `recall.desktop.install_ui` |
+| 281 | `recall.dashboard.config_page` |
 | 279 | `recall.dashboard.config` |
 | 279 | `recall.wizard.llm` |
 | 279 | `recall.wizard.projects` |
@@ -54,7 +55,6 @@ Cross package edges: 545
 | 278 | `recall_hooks.hosted` |
 | 278 | `recall_hooks.knowledge_failure` |
 | 278 | `recall_hooks.memory_refresh` |
-| 278 | `recall_hooks.prompt_time` |
 
 ## Modules with the most direct imports
 
@@ -693,7 +693,7 @@ They are observations, not automatic failures.
 | `recall.cli_commands._shared` | 14 | 217 |
 | `recall.cli_commands.backup_cmd` | 1 | 9 |
 | `recall.cli_commands.calibration_cmd` | 18 | 307 |
-| `recall.cli_commands.dashboard_cmd` | 4 | 286 |
+| `recall.cli_commands.dashboard_cmd` | 4 | 291 |
 | `recall.cli_commands.doctor_cmd` | 1 | 285 |
 | `recall.cli_commands.extract_rewrite` | 12 | 219 |
 | `recall.cli_commands.generation_cmd` | 17 | 222 |
@@ -732,18 +732,23 @@ They are observations, not automatic failures.
 | `recall.current_state` | 5 | 27 |
 | `recall.dashboard` | 0 | 0 |
 | `recall.dashboard.activity` | 5 | 215 |
+| `recall.dashboard.activity_health_pages` | 7 | 217 |
 | `recall.dashboard.config` | 2 | 279 |
+| `recall.dashboard.config_page` | 2 | 281 |
+| `recall.dashboard.control_pages` | 2 | 216 |
 | `recall.dashboard.corpus` | 6 | 214 |
 | `recall.dashboard.database_pages` | 5 | 216 |
 | `recall.dashboard.db` | 5 | 214 |
 | `recall.dashboard.edit` | 10 | 214 |
 | `recall.dashboard.graph` | 6 | 214 |
+| `recall.dashboard.home_page` | 4 | 216 |
 | `recall.dashboard.lite_db` | 13 | 214 |
 | `recall.dashboard.markdown` | 0 | 0 |
 | `recall.dashboard.memo_pages` | 9 | 217 |
 | `recall.dashboard.response` | 0 | 0 |
 | `recall.dashboard.review` | 11 | 214 |
-| `recall.dashboard.server` | 16 | 285 |
+| `recall.dashboard.review_pages` | 2 | 216 |
+| `recall.dashboard.server` | 16 | 290 |
 | `recall.dashboard.triage` | 6 | 214 |
 | `recall.db_constants` | 1 | 1 |
 | `recall.decision_ledger` | 3 | 214 |
