@@ -1,17 +1,13 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Iterator
 from contextlib import contextmanager
-from contextvars import ContextVar
 from datetime import datetime
-from functools import partial
-from typing import TYPE_CHECKING, Any, TypeVar
-from uuid import uuid4
+from typing import TYPE_CHECKING, Any
 
 import psycopg
 from pgvector import Vector
-from pgvector.psycopg import register_vector
 
 from recall.supersession import (  # noqa: F401  # re-exported: public names of this module
     EdgeCandidates,
@@ -23,11 +19,6 @@ from recall.supersession import (  # noqa: F401  # re-exported: public names of 
     SUPERSEDES_TARGET_ROWS_SQL,
     resolve_supersession_candidates,
 )
-from recall.supersession_records import (
-    erasure_subjects,
-    pg_records,
-    records_matching,
-)
 from recall.db_constants import (  # noqa: F401  # re-exported: public names of this module
     _PG_MAX_INT,
     DEFAULT_SCHEMA_LOCK_TIMEOUT_MS,
@@ -37,9 +28,9 @@ from recall.db_constants import (  # noqa: F401  # re-exported: public names of 
     TENANT_GUC,
     _schema_lock_timeout_ms,
 )
-from recall.observability import METRICS, _payload_bytes, current_performance_trace, get_logger
-from recall.scope import Scope, coerce_scope, group_expression
-from recall.types import IMAGE_RECORD_TYPE, Chunk, ScoredChunk
+from recall.observability import METRICS, get_logger
+from recall.scope import Scope, coerce_scope
+from recall.types import Chunk, ScoredChunk
 from recall.dsn_security import (  # noqa: F401  # re-exported: public names of this module
     _DEFAULT_CREDS,
     _LOCAL_HOSTS,
@@ -53,6 +44,14 @@ from recall.dsn_security import (  # noqa: F401  # re-exported: public names of 
     warn_if_insecure_dsn,
     _env_opt_out,
     require_secure_dsn,
+)
+from recall.store_chunks import ChunkReadMixin
+from recall.store_connection import (  # noqa: F401  # re-exported: imported from recall.store by recall.pool and tests
+    _INDEX_CONNECTIONS,
+    StoreConnectionMixin,
+    _observed_db_call,
+    _prepare_connection,
+    register_vector,
 )
 from recall.store_dense import (  # noqa: F401  # re-exported: public names of this module
     DEFAULT_HNSW_EF_SEARCH_FILTERED,
@@ -68,6 +67,8 @@ from recall.store_dense import (  # noqa: F401  # re-exported: public names of t
 )
 from recall.store_mutation import SourceMutationMixin, _chunk_identity  # noqa: F401
 from recall.store_receipts import ReceiptsAuditMixin
+from recall.store_scope import ScopeAnalyticsMixin
+from recall.store_sources import SourceCatalogMixin
 from recall.store_sparse import (  # noqa: F401  # re-exported: public names of this module
     _GROUPED_NUMBER_RE,
     _NUMERIC_TOKEN_RE,
@@ -85,8 +86,10 @@ from recall.store_sql import (  # noqa: F401  # re-exported: public names of thi
     _RAISE_ONLY_EF_SEARCH_SQL,
     LEG_DENSE,
     LEG_LEARNED_SPARSE,
+    LEG_RESCORE,
     LEG_SPARSE,
     STORE_QUERY_METRIC,
+    _first_write_sql,
     _integer_ord_sql,
     _lexical_tie_order,
     _ord_rank_sql,
@@ -94,113 +97,7 @@ from recall.store_sql import (  # noqa: F401  # re-exported: public names of thi
 from recall.store_supersession import SupersessionMixin
 
 if TYPE_CHECKING:  # the pool extra is optional; the annotation must not require it at runtime
-    from psycopg_pool import ConnectionPool
-
     from recall.pool import SharedPool
-
-# An indexing operation must write on the session holding its advisory lock. A
-# context-local map supports nested stores without sharing bindings with tenant
-# views or unrelated threads. Each context installs a new map, never mutating it.
-_INDEX_CONNECTIONS: ContextVar[Mapping[PgVectorStore, psycopg.Connection] | None] = ContextVar(
-    "recall_index_connections", default=None
-)
-
-
-class _CountingCursor:
-    """Small cursor proxy for request-local statement and result byte accounting."""
-
-    def __init__(self, cursor: Any, trace: Any) -> None:
-        self._cursor = cursor
-        self._trace = trace
-
-    def __enter__(self) -> "_CountingCursor":
-        self._cursor.__enter__()
-        return self
-
-    def __exit__(self, *args: Any) -> Any:
-        return self._cursor.__exit__(*args)
-
-    def _record(self, value: Any) -> Any:
-        self._trace.add("db_result_bytes", _payload_bytes(value))
-        return value
-
-    def fetchone(self) -> Any:
-        return self._record(self._cursor.fetchone())
-
-    def fetchmany(self, size: int | None = None) -> Any:
-        result = self._cursor.fetchmany() if size is None else self._cursor.fetchmany(size)
-        return self._record(result)
-
-    def fetchall(self) -> Any:
-        return self._record(self._cursor.fetchall())
-
-    def __iter__(self) -> Iterator[Any]:
-        for row in self._cursor:
-            yield self._record(row)
-
-    def __getattr__(self, name: str) -> Any:
-        return getattr(self._cursor, name)
-
-
-class _CountingConnection:
-    """Duck typed psycopg connection proxy used only while a performance trace is active."""
-
-    def __init__(self, connection: Any, trace: Any) -> None:
-        self._connection = connection
-        self._trace = trace
-
-    def execute(self, query: Any, params: Any = None, *args: Any, **kwargs: Any) -> _CountingCursor:
-        self._trace.add("db_statement_count")
-        self._trace.add("db_parameter_bytes", _payload_bytes(params))
-        cursor = self._connection.execute(query, params, *args, **kwargs)
-        return _CountingCursor(cursor, self._trace)
-
-    def cursor(self, *args: Any, **kwargs: Any) -> _CountingCursor:
-        return _CountingCursor(self._connection.cursor(*args, **kwargs), self._trace)
-
-    @contextmanager
-    def transaction(self, *args: Any, **kwargs: Any) -> Iterator[Any]:
-        """Count transaction-control statements, which `execute` never sees.
-
-        psycopg sends `BEGIN` and `COMMIT` (or `SAVEPOINT` and `RELEASE` when nested) for every
-        `conn.transaction()`. Leaving them out made `db_statement_count` report a filtered dense
-        query as three statements when it was five round trips.
-        A nested rollback sends both `ROLLBACK TO` and `RELEASE`, including when
-        requested by `force_rollback` or `psycopg.Rollback`.
-        """
-        status = getattr(
-            getattr(self._connection, "info", None),
-            "transaction_status",
-            psycopg.pq.TransactionStatus.IDLE,
-        )
-        nested = status != psycopg.pq.TransactionStatus.IDLE
-        self._trace.add("db_statement_count")
-        try:
-            with self._connection.transaction(*args, **kwargs) as tx:
-                failed = False
-                try:
-                    yield tx
-                except BaseException:
-                    failed = True
-                    raise
-                finally:
-                    if nested and (failed or getattr(tx, "force_rollback", False)):
-                        self._trace.add("db_statement_count")  # RELEASE after ROLLBACK TO
-        finally:  # COMMIT, ROLLBACK, or the nested block's RELEASE/ROLLBACK TO
-            self._trace.add("db_statement_count")
-
-    def __getattr__(self, name: str) -> Any:
-        return getattr(self._connection, name)
-
-
-def _observed_db_call(connection: Any, operation: Callable[[Any], _T]) -> _T:
-    trace = current_performance_trace()
-    if trace is None:
-        return operation(connection)
-    return operation(_CountingConnection(connection, trace))
-
-
-_T = TypeVar("_T")
 
 #: The THIRD store round trip on the search path, and the one an attribution silently misses.
 #: `HybridRetriever.search` calls `newest_indexed_at()` once per query for its staleness report,
@@ -214,11 +111,6 @@ _T = TypeVar("_T")
 #: correspond one-to-one with queries and would break the per-query denominator that lets a
 #: caller assert "one sample per leg per query".
 LEG_META = "meta"
-
-#: Re-scoring specific ids against a query vector. Its own leg rather than folded into
-#: `LEG_META`: it is on the query path only for fused searches, so an operator comparing
-#: `search` against `search_fused` needs to see it separately to know what fusion costs.
-LEG_RESCORE = "rescore"
 
 #: EVERY leg label `STORE_QUERY_METRIC` is emitted under, for callers that must drain all of them.
 #:
@@ -281,60 +173,18 @@ AUTOANALYZE_THRESHOLD = 50
 AUTOANALYZE_SCALE_FACTOR = 0.1
 
 
-def _first_write_sql(alias: str = "") -> str:
-    """SQL for a row's first write: `first_indexed_at`, or `indexed_at` where it is NULL.
-
-    The one definition both chunk tables read that date through when they need the fallback:
-    `recall.generation_store` imports it, and the iterator the two stores share uses it. A
-    generation row's `indexed_at` is the build that wrote or copied it, so a read that served it in
-    place of `first_indexed_at` dated the whole corpus to the last rebuild (#835); one definition
-    keeps a new read path from doing that again.
-    """
-    return f"COALESCE({alias}first_indexed_at, {alias}indexed_at)"
-
-
-def _prepare_connection(
-    conn: "psycopg.Connection", tenant: str, statement_timeout_ms: int | None
-) -> None:
-    """Per-connection setup, as a FREE function so a pool's `configure` need not hold the store.
-
-    `ConnectionPool` keeps its `configure` callable for the pool's whole life. Passing a bound
-    method here made `store -> _pool -> configure -> store` a reference cycle, so refcounting
-    alone could never free a store and its connections; release waited on the cyclic collector.
-    That is invisible while stores are long-lived and shows up when they are not: a store built
-    and then rejected (a schema mismatch, say) held a live backend and its pool threads until a
-    generational collection happened to run.
-
-    Both values a connection needs are fixed at construction, so capturing them costs nothing and
-    keeps the pool from pinning the store.
-    """
-    try:
-        register_vector(conn)
-    except psycopg.ProgrammingError as exc:
-        # pgvector's own wording when the extension is absent: the database has not had even the
-        # first migration, which is what `check_schema` would report if it got the chance.
-        if "vector type not found" not in str(exc):
-            raise
-        from recall.schema import SchemaTooOld
-
-        raise SchemaTooOld(
-            "the database has no `vector` type: the pgvector extension and RE-call's schema "
-            "migrations have not been applied. Run `recall schema apply`."
-        ) from exc
-    # Per-connection tenant for the RLS policy. Safe to set once at connection setup because a
-    # store is bound to ONE tenant: the pool belongs to the store, so no connection is ever shared
-    # between tenants. A server handling many tenants opens a store per tenant.
-    conn.execute(f"SELECT set_config('{TENANT_GUC}', %s, false)", (tenant,))
-    if statement_timeout_ms is not None:
-        conn.execute(f"SET statement_timeout = {int(statement_timeout_ms)}")
-
-
-class PgVectorStore(SourceMutationMixin, SupersessionMixin, ReceiptsAuditMixin, SparseSearchMixin, DenseSearchMixin):
+class PgVectorStore(
+    SourceMutationMixin,
+    SupersessionMixin,
+    ReceiptsAuditMixin,
+    SparseSearchMixin,
+    DenseSearchMixin,
+    ChunkReadMixin,
+    SourceCatalogMixin,
+    StoreConnectionMixin,
+    ScopeAnalyticsMixin,
+):
     """The single, production-grade vector store: PostgreSQL + pgvector."""
-
-    #: Errors that mean the connection itself is broken (dropped socket, server restart, idle
-    #: timeout) — as opposed to a query/data error. These trigger a reconnect-and-retry.
-    _CONN_ERRORS = (psycopg.OperationalError, psycopg.InterfaceError)
 
     #: Class-level default so `_pool` always exists, including on an instance built without
     #: __init__ (the store tests do this to exercise the retry logic against a fake connection).
@@ -437,216 +287,6 @@ class PgVectorStore(SourceMutationMixin, SupersessionMixin, ReceiptsAuditMixin, 
             self._pool = self._open_pool(pool_size) if pool_size else None
             self._conn = None if self._pool is not None else self._connect()
 
-    def _connect_kwargs(self) -> dict:
-        kw: dict = {"autocommit": True}
-        if self._connect_timeout_s is not None:
-            # Without this a dead host hangs the caller on the TCP handshake indefinitely.
-            kw["connect_timeout"] = self._connect_timeout_s
-        return kw
-
-    def _open_pool(self, size: int) -> "ConnectionPool":
-        try:
-            from psycopg_pool import ConnectionPool
-        except ImportError as exc:  # pragma: no cover - exercised only without the extra
-            raise ImportError(
-                'pool_size requires the pool extra: pip install "recall-rag[pool]"'
-            ) from exc
-
-        # `configure` runs on every connection the pool creates, not just the first — the vector
-        # type registration is per-connection state, so a pool that skipped it would work until
-        # it opened its second connection and then fail on a Vector parameter.
-        pool = ConnectionPool(
-            self._dsn,
-            min_size=1,
-            max_size=size,
-            kwargs=self._connect_kwargs(),
-            # `partial` over a free function, NOT `self._prepare`: a bound method would make the
-            # pool hold the store (`store -> _pool -> configure -> store`), a cycle only the
-            # collector can break. See `_prepare_connection`.
-            configure=partial(
-                _prepare_connection,
-                tenant=self._tenant,
-                statement_timeout_ms=self._statement_timeout_ms,
-            ),
-            # Recover idle disconnects before an operation can commit. This pool is
-            # autocommit, so the checker probes the connection without changing its attributes.
-            check=partial(_observed_db_call, operation=ConnectionPool.check_connection),
-            open=False,
-        )
-        pool.open(wait=True, timeout=self._connect_timeout_s or 30)
-        return pool
-
-    def _prepare(self, conn: "psycopg.Connection") -> None:
-        """Per-connection setup: vector codec, tenant context and statement timeout.
-
-        Deliberately contains no DDL. A missing pgvector extension is a pending migration, not
-        something a serving credential is allowed to repair during startup.
-        """
-        _prepare_connection(conn, self._tenant, self._statement_timeout_ms)
-
-    def _connect(self) -> "psycopg.Connection":
-        """Open one autocommit serving connection and prepare its session state."""
-        conn = psycopg.connect(self._dsn, **self._connect_kwargs())
-        try:
-            self._prepare(conn)  # same per-connection setup the pool applies via `configure`
-        except Exception:  # BROAD-CATCH: fail-closed
-            conn.close()
-            raise
-        return conn
-
-    @property
-    def _direct(self) -> "psycopg.Connection":
-        """The single long-lived connection, for the non-pooled mode only.
-
-        `__init__` establishes the invariant "`_conn` is not None exactly when `_pool` is None",
-        and every caller below is already on the non-pooled branch — but that is a correlation
-        between two attributes, which no type checker can follow. This accessor states it once
-        and turns a violation into a named error instead of `AttributeError: 'NoneType'`.
-        """
-        if self._conn is None:  # pragma: no cover - unreachable while the invariant holds
-            raise RuntimeError("no direct connection: this store is in pooled mode")
-        return self._conn
-
-    def _reconnect(self) -> None:
-        """Discard the (broken) connection and open a fresh, prepared one."""
-        try:
-            self._direct.close()
-        except Exception:  # BROAD-CATCH: fail-open
-            pass
-        self._conn = self._connect()
-
-    @contextmanager
-    def _indexing_session(self, conn: "psycopg.Connection") -> Iterator[None]:
-        """Use the lock-owning session for this indexing call, without reconnecting."""
-        token = _INDEX_CONNECTIONS.set({**(_INDEX_CONNECTIONS.get() or {}), self: conn})
-        try:
-            yield
-        finally:
-            _INDEX_CONNECTIONS.reset(token)
-
-    def _index_connection(self) -> "psycopg.Connection":
-        """Open a dedicated guard/write session with the normal store policy."""
-        if self._closed:
-            raise RuntimeError("store is closed")
-        if self._shared is None:
-            return self._connect()
-        conn = self._shared._connect_dedicated()
-        try:
-            # The shared pool's timeout and transport settings remain authoritative.
-            # This session is dedicated to one tenant and is never returned to it.
-            conn.execute("SELECT set_config(%s, %s, false)", (TENANT_GUC, self._tenant))
-        except Exception:  # BROAD-CATCH: fail-closed
-            conn.close()
-            raise
-        return conn
-
-    def _with_retry(self, op: Callable[["psycopg.Connection"], _T]) -> _T:
-        """Run ``op(conn)``; on a broken-connection error, reconnect once and retry.
-
-        Per-store pools recover idle connections during checkout and execute the operation
-        once: an operation error cannot establish whether its writes committed.
-
-        A single long-lived autocommit connection can be severed by the server (idle timeout,
-        restart, transient network blip). Rather than failing every subsequent call, transparently
-        reconnect and retry the operation exactly once — a second failure propagates. Safe because
-        every ``op`` here is a single self-contained statement or an atomic transaction that rolls
-        back cleanly, so re-running it on a fresh connection cannot double-apply.
-
-        The retry is deliberately narrow. ``OperationalError`` is NOT a synonym for "the
-        connection is gone" — ``QueryCanceled`` (statement_timeout), ``DeadlockDetected`` and
-        ``SerializationFailure`` are all subclasses raised on a perfectly LIVE connection.
-        Retrying those re-runs the statement on a fresh session that no longer carries the
-        setting which killed it, i.e. silently escapes the very guard that fired. So the retry
-        additionally requires the connection to be observably dead.
-
-        A reconnect is REPORTED to stderr: a silent one hides an outage behind a process that
-        still looks healthy, which is how a dead dependency goes unnoticed for days.
-        """
-        if self._closed:
-            raise RuntimeError("store is closed")
-        pinned = (_INDEX_CONNECTIONS.get() or {}).get(self)
-        if pinned is not None:
-            # Reconnecting here would resume writes after losing the writer lock.
-            return _observed_db_call(pinned, op)
-        if self._shared is not None:
-            return self._with_retry_shared(op)
-        if self._pool is not None:
-            return self._with_retry_pooled(op)
-        try:
-            return _observed_db_call(self._direct, op)
-        except self._CONN_ERRORS:
-            # getattr: `broken` only exists from psycopg 3.2 and the declared floor is 3.1 —
-            # without the default this except-block would raise AttributeError and mask the
-            # original database error on an older install.
-            if not (self._direct.closed or getattr(self._direct, "broken", False)):
-                raise
-            _log.warning("database connection lost — reconnecting")
-            METRICS.increment("recall_db_reconnects_total")
-            self._reconnect()
-            return _observed_db_call(self._direct, op)
-
-    def _with_retry_pooled(self, op: Callable[["psycopg.Connection"], _T]) -> _T:
-        """Borrow a checked connection and execute the operation exactly once.
-
-        Checkout replaces idle connections that fail the pool's health check. Once an operation
-        begins, a connection error may mean its COMMIT succeeded but the acknowledgement was
-        lost. Replaying it could overwrite a newer concurrent write. Propagate that unknown
-        outcome, and live-connection timeouts, without replaying the operation.
-        """
-        pool = self._pool
-        assert pool is not None  # caller checked; restates the mode invariant for the checker
-        with pool.connection() as conn:
-            return _observed_db_call(conn, op)
-
-    def _with_retry_shared(self, op: Callable[["psycopg.Connection"], _T]) -> _T:
-        """Shared-pool variant: one transaction per operation, tenant scoped to that transaction.
-
-        Unlike the execute-once per-store pool, this mode can retry a dead connection inside
-        its transaction body, before COMMIT. A per-tenant pool could set the tenant once per
-        CONNECTION because no other tenant would
-        ever use it. A shared pool cannot, so the tenant is set per TRANSACTION with `SET LOCAL`
-        and the database discards it at COMMIT or ROLLBACK. `recall.pool` explains why that is the
-        property that makes sharing safe at all.
-
-        The retry predicate is deliberately the same narrow one as single-connection mode: an
-        `OperationalError` is only retried when the connection is observably dead. `QueryCanceled`
-        from `statement_timeout` is an `OperationalError` on a perfectly live connection, and
-        retrying it would silently escape the guard that fired.
-        """
-        shared = self._shared
-        assert shared is not None  # caller checked; restates the mode invariant for the checker
-        for attempt in (0, 1):
-            # Decided INSIDE the lease, deliberately. Reading `conn.closed` after the context
-            # manager exits inspects an object the pool has already taken back — and because a
-            # pool configured with a `reset` hook returns connections on a background worker
-            # thread, that read is a race in both directions: a genuinely dead connection usually
-            # still reports alive, and if the worker wins, a `QueryCanceled` from
-            # `statement_timeout` gets judged "dead" and re-run on a fresh transaction, which is
-            # exactly the escape from the timeout this predicate exists to prevent.
-            retryable = False
-            try:
-                with shared.tenant_transaction(self._tenant) as conn:
-                    trace = current_performance_trace()
-                    if trace is not None:
-                        # BEGIN, the tenant `set_config` and COMMIT, sent by
-                        # `tenant_transaction` outside the counted proxy.
-                        trace.add("db_statement_count", 3)
-                    try:
-                        return _observed_db_call(conn, op)
-                    except self._CONN_ERRORS:
-                        retryable = conn.closed or getattr(conn, "broken", False)
-                        raise
-            except self._CONN_ERRORS:
-                # The COMMIT happens in `tenant_transaction.__exit__`, i.e. OUTSIDE the inner try,
-                # so a failure there leaves `retryable` False and propagates unretried. That is
-                # required, not incidental: a connection error at commit time has an indeterminate
-                # outcome, and re-running the whole mutation could double-apply it.
-                if not retryable or attempt == 1:
-                    raise
-                _log.warning("shared-pool database connection lost — retrying on another")
-                METRICS.increment("recall_db_reconnects_total", pooled="true")
-        raise AssertionError("unreachable: the loop either returns or raises")  # pragma: no cover
-
     def for_tenant(self, tenant: str) -> "PgVectorStore":
         """A view of this store bound to another tenant, sharing the same pool.
 
@@ -712,168 +352,6 @@ class PgVectorStore(SourceMutationMixin, SupersessionMixin, ReceiptsAuditMixin, 
     def dsn(self) -> str:
         """Connection string used by tenant-bound ledger adapters."""
         return self._dsn
-
-    def chunk_by_id(self, chunk_id: str) -> Chunk | None:
-        """Return one tenant and generation bound chunk without exposing its embedding."""
-        if not isinstance(chunk_id, str) or not chunk_id:
-            raise ValueError("chunk_id must be a non-empty string")
-        row = self._with_retry(
-            lambda conn: conn.execute(
-                f"SELECT id, source, text, metadata FROM {self._table} "
-                "WHERE tenant_id = %s AND id = %s",
-                (self._tenant, chunk_id),
-            ).fetchone()
-        )
-        if row is None:
-            return None
-        return Chunk(id=row[0], source=row[1], text=row[2], metadata=row[3] or {})
-
-    def chunks_by_ids(self, chunk_ids: Sequence[str]) -> dict[str, Chunk]:
-        """Return a tenant scoped batch of chunks without exposing embeddings.
-
-        Serving paths often have a bounded set of opaque candidate ids after ranking. Fetching
-        that set in one statement keeps database round trips constant and keeps text transfer
-        proportional to the admitted candidates rather than the corpus.
-        """
-        if isinstance(chunk_ids, (str, bytes, bytearray)):
-            raise ValueError("chunk_ids must be a sequence of strings")
-        wanted = list(dict.fromkeys(chunk_ids))
-        if any(not isinstance(chunk_id, str) or not chunk_id for chunk_id in wanted):
-            raise ValueError("chunk_ids must contain only non-empty strings")
-        if not wanted:
-            return {}
-        scope, scope_args = self._row_scope_args()
-        rows = self._with_retry(
-            lambda conn: conn.execute(
-                f"SELECT {self._ID_COL}, {self._SOURCE_COL}, text, metadata FROM {self._table} "
-                f"WHERE tenant_id = %s{scope} AND {self._ID_COL} = ANY(%s)",
-                (self._tenant, *scope_args, wanted),
-            ).fetchall()
-        )
-        found = {
-            str(row[0]): Chunk(id=row[0], source=row[1], text=row[2], metadata=row[3] or {})
-            for row in rows
-        }
-        return {chunk_id: found[chunk_id] for chunk_id in wanted if chunk_id in found}
-
-    def chunk_metadata_by_ids(self, chunk_ids: Sequence[str]) -> dict[str, Chunk]:
-        """Return candidate identity and metadata without transferring passage text."""
-        if isinstance(chunk_ids, (str, bytes, bytearray)):
-            raise ValueError("chunk_ids must be a sequence of strings")
-        wanted = list(dict.fromkeys(chunk_ids))
-        if any(not isinstance(chunk_id, str) or not chunk_id for chunk_id in wanted):
-            raise ValueError("chunk_ids must contain only non-empty strings")
-        if not wanted:
-            return {}
-        scope, scope_args = self._row_scope_args()
-        rows = self._with_retry(
-            lambda conn: conn.execute(
-                f"SELECT {self._ID_COL}, {self._SOURCE_COL}, metadata FROM {self._table} "
-                f"WHERE tenant_id = %s{scope} AND {self._ID_COL} = ANY(%s)",
-                (self._tenant, *scope_args, wanted),
-            ).fetchall()
-        )
-        found = {
-            str(row[0]): Chunk(id=row[0], source=row[1], text="", metadata=row[2] or {})
-            for row in rows
-        }
-        return {chunk_id: found[chunk_id] for chunk_id in wanted if chunk_id in found}
-
-    def chunks_for_source(self, source: str) -> list[Chunk]:
-        """Return all chunks for one exact source in stable ingestion order.
-
-        Hosted ingestion uses one opaque source per session.  This bounded read gives a compiler
-        the earlier records for that session without weakening the tenant boundary or searching
-        unrelated memories.
-        """
-        if not isinstance(source, str) or not source:
-            raise ValueError("source must be a non-empty string")
-        rows = self._with_retry(
-            lambda conn: conn.execute(
-                f"SELECT id, source, text, metadata FROM {self._table} "
-                "WHERE tenant_id = %s AND source = %s ORDER BY indexed_at, id",
-                (self._tenant, source),
-            ).fetchall()
-        )
-        return [Chunk(id=row[0], source=row[1], text=row[2], metadata=row[3] or {}) for row in rows]
-
-    def texts_for_sources(self, sources: Sequence[str]) -> list[tuple[str, dict[str, Any]]]:
-        """`(text, metadata)` of every chunk of these exact sources in this tenant, in one read:
-        what a forget digests to erase their vectors from the embedding cache."""
-        if not sources:
-            return []
-        rows = self._with_retry(
-            lambda conn: conn.execute(
-                f"SELECT text, metadata FROM {self._table} WHERE tenant_id = %s AND source = ANY(%s)",
-                (self._tenant, list(sources)),
-            ).fetchall()
-        )
-        return [(str(row[0]), row[1] or {}) for row in rows]
-
-    def chunk_ids_for_sources(self, sources: Sequence[str]) -> dict[str, list[str]]:
-        """`{source: [chunk id, ...]}` of these exact sources in this tenant, ids only, in one
-        read: what the indexer's prune records (CCA PERF-001 of run 20261106T212835Z)."""
-        found: dict[str, list[str]] = {}
-        if not sources:
-            return found
-        rows = self._with_retry(
-            lambda conn: conn.execute(
-                f"SELECT source, id FROM {self._table} "
-                "WHERE tenant_id = %s AND source = ANY(%s) ORDER BY source, id",
-                (self._tenant, list(sources)),
-            ).fetchall()
-        )
-        for source, chunk_id in rows:
-            found.setdefault(str(source), []).append(str(chunk_id))
-        return found
-
-    def present_chunk_ids(self, chunk_ids: Sequence[str]) -> set[str]:
-        """Which of these chunk ids exist in this tenant, ids only, in one read: what a forget
-        asks after deletion, where `chunk_by_id` per id read every text (CCA PERF-002 of run
-        20261106T121445Z)."""
-        if not chunk_ids:
-            return set()
-        rows = self._with_retry(
-            lambda conn: conn.execute(
-                f"SELECT id FROM {self._table} WHERE tenant_id = %s AND id = ANY(%s)",
-                (self._tenant, list(chunk_ids)),
-            ).fetchall()
-        )
-        return {str(row[0]) for row in rows}
-
-    def compiled_chunks_for_source_newest_first(
-        self,
-        source: str,
-        *,
-        limit: int,
-        before: tuple[datetime, str] | None = None,
-    ) -> list[tuple[datetime, Chunk]]:
-        """One page of a source's compiled chunks, newest first, with each row's ``indexed_at``.
-
-        The order is exactly ``chunks_for_source`` reversed (``indexed_at, id``), restricted to rows
-        whose ``record_type`` is ``compiled``. ``before`` is the ``(indexed_at, id)`` of the last
-        row of the previous page, so a caller that only needs a session's latest records can page
-        backwards instead of reading every row the session ever wrote.
-        """
-        if not isinstance(source, str) or not source:
-            raise ValueError("source must be a non-empty string")
-        if limit <= 0:
-            raise ValueError("limit must be positive")
-        cursor = "" if before is None else " AND (indexed_at, id) < (%s, %s)"
-        params: tuple[Any, ...] = (self._tenant, source, *(before or ()), limit)
-        rows = self._with_retry(
-            lambda conn: conn.execute(
-                f"SELECT id, source, text, metadata, indexed_at FROM {self._table} "  # noqa: S608
-                "WHERE tenant_id = %s AND source = %s "
-                f"AND metadata->>'record_type' = 'compiled'{cursor} "
-                "ORDER BY indexed_at DESC, id DESC LIMIT %s",
-                params,
-            ).fetchall()
-        )
-        return [
-            (row[4], Chunk(id=row[0], source=row[1], text=row[2], metadata=row[3] or {}))
-            for row in rows
-        ]
 
     def delete_tenant_data(self) -> int:
         """Delete this tenant's hosted chunks and idempotency receipts atomically.
@@ -1294,305 +772,15 @@ class PgVectorStore(SourceMutationMixin, SupersessionMixin, ReceiptsAuditMixin, 
         with METRICS.timer(STORE_QUERY_METRIC, leg=LEG_DENSE):
             return self._query_dense_exact(vector, k, source, scope)
 
-    def scope_inventory(self, dimension: str = "folder") -> list[tuple[str, int, int]]:
-        """``[(value, chunk_count, document_count)]`` for one dimension, largest first.
-
-        The cheap counterpart to `scope_centroids`: no vectors are read, so this is what a
-        "what can I filter on" listing should call.
-
-        It exists because the alternative to knowing is guessing, and guessing at a scope fails
-        SILENTLY. A folder that does not exist and a facet that has not been indexed both return
-        an empty result set, which is the same thing a corpus with no answer returns. An operator
-        who can list the values gets a wrong guess back as "that is not in this list" instead of
-        as "your memory does not contain this", and those are very different conclusions.
-
-        A row with a NULL value is excluded for the same reason it is in `scope_centroids`: no
-        facet is not a facet. The count of documents carrying none is therefore not in this
-        listing, and `recall scopes` reports it separately so it cannot be mistaken for a value.
-        """
-        t = self._table
-        value_sql = group_expression(dimension, "c")
-        rows_scope, rows_params = self._row_scope("c.")
-        sql = f"""
-            SELECT {value_sql} AS scope_value,
-                   count(*) AS chunks,
-                   count(DISTINCT COALESCE(c.metadata->>'file', c.{self._SOURCE_COL})) AS documents
-            FROM {t} c
-            WHERE c.tenant_id = %(tenant)s{rows_scope} AND {value_sql} IS NOT NULL
-            GROUP BY {value_sql}
-            ORDER BY chunks DESC, scope_value
-        """
-        params = {"tenant": self._tenant, **rows_params}
-        rows = self._with_retry(lambda conn: conn.execute(sql, params).fetchall())
-        return [(str(value), int(chunks), int(documents)) for value, chunks, documents in rows]
-
-    def scope_undeclared_count(self, dimension: str = "folder") -> int:
-        """How many chunks have NO value on `dimension`.
-
-        Reported beside the inventory rather than folded into it. On the facet dimension this is
-        the number that answers the question an empty facet listing actually raises: is this
-        corpus un-faceted because nobody declares one, or because it was indexed before facets
-        were read? A large count here with an empty inventory means the second, and the fix is a
-        rebuild rather than an authoring convention.
-        """
-        t = self._table
-        value_sql = group_expression(dimension, "c")
-        rows_scope, rows_params = self._row_scope("c.")
-        sql = f"""
-            SELECT count(*) FROM {t} c
-            WHERE c.tenant_id = %(tenant)s{rows_scope} AND {value_sql} IS NULL
-        """
-        params = {"tenant": self._tenant, **rows_params}
-        row = self._with_retry(lambda conn: conn.execute(sql, params).fetchone())
-        return 0 if row is None else int(row[0])
-
-    def scope_centroids(
-        self, dimension: str = "folder", min_chunks: int = 1
-    ) -> list[tuple[str, int, list[float]]]:
-        """``[(value, chunk_count, centroid)]`` for one scope dimension, over this tenant.
-
-        The centroid is the MEAN of the chunk embeddings already stored, so building it costs one
-        aggregate scan and **no embedding calls**. That is the whole reason the folder prior is
-        cheap enough to consider: the folder vectors are not a new representation of the corpus,
-        they are a summary of the one it already has.
-
-        ⚠️ **Centroid quality tracks folder size and the caller must weigh that.** A folder of
-        three chunks has a centroid that is nearly one chunk; a folder holding most of the corpus
-        has one that is nearly the corpus mean, and a cosine against the corpus mean discriminates
-        nothing. `chunk_count` is returned beside the vector rather than hidden so a caller can
-        refuse the degenerate ends, and `min_chunks` refuses the small one here.
-
-        Rows whose dimension value is NULL (a facet nobody declared) are excluded: "no facet" is
-        not a facet, and letting it aggregate would build a centroid of the corpus's leftovers and
-        then rank against it as though it meant something.
-        """
-        if min_chunks < 1:
-            raise ValueError(f"min_chunks must be >= 1, got {min_chunks}")
-        t = self._table
-        # `group_expression` looks the dimension up in a fixed table and raises on anything else,
-        # so no caller string reaches the statement. The tenant travels as a bound parameter.
-        value_sql = group_expression(dimension, "c")
-        rows_scope, rows_params = self._row_scope("c.")
-        sql = f"""
-            SELECT {value_sql} AS scope_value, count(*) AS n, AVG(c.embedding) AS centroid
-            FROM {t} c
-            WHERE c.tenant_id = %(tenant)s{rows_scope} AND {value_sql} IS NOT NULL
-            GROUP BY {value_sql}
-            HAVING count(*) >= %(min_chunks)s
-            ORDER BY n DESC
-        """
-        params = {"tenant": self._tenant, **rows_params, "min_chunks": min_chunks}
-        rows = self._with_retry(lambda conn: conn.execute(sql, params).fetchall())
-        # `AVG(vector)` comes back as a pgvector `Vector` here and as a numpy array where
-        # `register_vector` has been applied to the connection. Neither is a plain list and only
-        # one of them is iterable, so the conversion asks for `to_list` before falling back.
-        return [
-            (
-                str(value),
-                int(n),
-                [
-                    float(x)
-                    for x in (centroid.to_list() if hasattr(centroid, "to_list") else centroid)
-                ],
-            )
-            for value, n, centroid in rows
-        ]
-
     # `supersession_dates()` deliberately does NOT exist. It was a second accessor onto the same
     # cache, and its own docstring had to warn that pairing it with `supersession()` reintroduced
     # the two-validation race `supersession_all()` was written to close. An API whose
     # documentation is a warning against using it is better deleted; it had no callers.
 
-    def sources_for_identifiers(self, identifiers: list[str]) -> dict[str, list[str]]:
-        """Resolve caller-facing identifiers to the DB `source` value(s) to delete, this tenant only.
-
-        A ``recall_search`` hit's ``source`` field is the root-relative ``metadata['file']`` for an
-        indexed chunk (or the raw ``source`` for a legacy row that predates ``file`` metadata),
-        while deletion keys on the absolute ``source`` column. So a caller-supplied identifier
-        matches a row by EITHER its ``file`` metadata or its ``source``. Returns
-        ``{identifier: [source, ...]}`` for the identifiers that resolved to at least one row;
-        identifiers that matched nothing are simply absent (the caller reports them not-found).
-        """
-        if not identifiers:
-            return {}
-        rows = self._with_retry(
-            lambda conn: conn.execute(
-                f"""
-                SELECT DISTINCT source, metadata->>'file' AS file
-                FROM {self._table}
-                WHERE tenant_id = %s AND (metadata->>'file' = ANY(%s) OR source = ANY(%s))
-                """,
-                (self._tenant, identifiers, identifiers),
-            ).fetchall()
-        )
-        requested = set(identifiers)
-        resolved: dict[str, list[str]] = {}
-        for source, file in rows:
-            for ident in {file, source} & requested:
-                bucket = resolved.setdefault(ident, [])
-                if source not in bucket:
-                    bucket.append(source)
-        return resolved
-
     #: The chunk table a `SupersessionRecord` of this store is scoped to.
     @property
     def record_scope(self) -> str:
         return self._table
-
-    def recorded_sources_for_identifiers(self, identifiers: list[str]) -> dict[str, list[str]]:
-        """`sources_for_identifiers` for memos that are no longer indexed but that a
-        `SupersessionRecord` still stands for: what a withdrawal of a memo forgotten or pruned
-        earlier names. Matches every record's `file` or `source`; a memo indexed again under
-        the same name is found by `sources_for_identifiers` as well."""
-        if not identifiers:
-            return {}
-        records = self._with_retry(lambda conn: pg_records(conn, self._tenant, self.record_scope))
-        return records_matching(records, identifiers)
-
-    def erasure_subjects(self, sources: list[str], *, recorded: bool = False) -> dict[str, set[str]]:
-        """`{source: {name, ...}}`: every name a source security policy decides `sources` by
-        (`recall.supersession_records.erasure_subjects` states the rule).
-
-        What an erasure must authorize after `sources_for_identifiers` resolved the names it was
-        asked for: a name matches a row by its `file` OR its `source`, so the rows it reaches can
-        be authorized by names the caller never gave. With `recorded`, the names of the
-        `SupersessionRecord`s standing for `sources` count too, as a withdrawal reaches them.
-        """
-        if not sources:
-            return {}
-        rows = self._erasure_subject_rows(sources)
-        records = (
-            self._with_retry(lambda conn: pg_records(conn, self._tenant, self.record_scope, sources))
-            if recorded
-            else []
-        )
-        return erasure_subjects([(source, file) for source, file, _digest in rows], records)
-
-    def _erasure_subject_rows(self, sources: list[str]) -> list[tuple[Any, ...]]:
-        """`(source, file, policy_digest)` for every row of `sources` in this tenant."""
-        return list(
-            self._with_retry(
-                lambda conn: conn.execute(
-                    f"SELECT DISTINCT source, metadata->>'file', metadata->>'security_policy_digest' "
-                    f"FROM {self._table} WHERE tenant_id = %s AND source = ANY(%s)",
-                    (self._tenant, sources),
-                ).fetchall()
-            )
-        )
-
-    def served_sources_for_identifiers(self, identifiers: list[str]) -> dict[str, list[str]]:
-        """`sources_for_identifiers`: every row of this table is served, so the erasure resolver
-        is also the read-time one (`recall.fact_retraction.served_sources`); `GenerationStore`
-        narrows it to its pinned generation."""
-        return self.sources_for_identifiers(list(identifiers))
-
-    def served_identifiers(self, identifiers: list[str]) -> set[str]:
-        """The identifiers (a row's `file` or its `source`) this store serves now.
-
-        What `recall_current_facts` asks to hide a fact whose every memo is gone
-        (`recall.provenance_controller.absent_fact_ids`). Here every row is served, so it is the
-        keys of `sources_for_identifiers`; `GenerationStore` narrows it to its pinned generation.
-        """
-        return set(self.sources_for_identifiers(list(identifiers)))
-
-    def project_file_hashes(self, project: str) -> dict[str, str]:
-        """`{root-relative file: content hash}` for one declared project.
-
-        ⛔ **Machine-independent, which `source` is not.** `source_content_hashes` keys on the
-        absolute path, so the same memo indexed from `/home/.../memory/acme/note.md` and from
-        `C:\\Users\\...\\memstores\\acme\\note.md` looks like two different files: the skip test
-        misses, every file is re-embedded, and `replace_sources` deletes nothing because it too
-        keys on `source`. Measured on a live corpus: 452 duplicate rows in one project, 615 in
-        another, and a search returning the same chunk twice.
-
-        Scoped to a DECLARED project. Without one, two roots indexed into a single tenant may be
-        different corpora that happen to share relative paths, and merging them is not a guess this
-        layer may make. `metadata->>'file'` is already the root-relative path and already documents
-        itself as the thing that identifies a file; it simply was not what the decisions used.
-        """
-        rows = self._with_retry(
-            lambda conn: conn.execute(
-                f"SELECT DISTINCT metadata->>'file', "
-                f"coalesce(metadata->>'index_fingerprint', metadata->>'content_hash', '') "
-                f"FROM {self._table} "
-                f"WHERE tenant_id = %s AND metadata->>'project' = %s "
-                f"AND metadata->>'file' IS NOT NULL",
-                (self._tenant, project),
-            ).fetchall()
-        )
-        return {name: digest for name, digest in rows}
-
-    def sources_present(self, sources: Sequence[str]) -> set[str]:
-        """Which of `sources` this tenant holds, by an indexed lookup of the named sources only.
-
-        What `recall forget` and `recall withdraw` ask; `source_content_hashes` answers it too, but
-        by listing every source of the tenant (with a jsonb extraction per row) to check a few.
-        """
-        if not sources:
-            return set()
-        rows = self._with_retry(
-            lambda conn: conn.execute(
-                f"SELECT DISTINCT source FROM {self._table} WHERE tenant_id = %s AND source = ANY(%s)",
-                (self._tenant, list(sources)),
-            ).fetchall()
-        )
-        return {str(row[0]) for row in rows}
-
-    def source_content_hashes(self) -> dict[str, str]:
-        """Return the content hashes of all sources stored for this tenant.
-
-        One row per source: the hash is a property of the file, so every chunk of it carries the
-        same value and `DISTINCT` collapses them. A source indexed before content hashing existed
-        has no hash and is reported as `""`, which can never equal a real sha256 — so it is
-        re-indexed once and then skipped like everything else.
-
-        """
-        return self._source_content_hashes(for_directory_index=False)
-
-    def directory_source_content_hashes(self) -> dict[str, str]:
-        """Return hashes for directory indexing and pruning, excluding retained image originals."""
-        return self._source_content_hashes(for_directory_index=True)
-
-    def _source_content_hashes(self, *, for_directory_index: bool) -> dict[str, str]:
-        query = (
-            f"SELECT DISTINCT source, coalesce(metadata->>'index_fingerprint', "
-            f"metadata->>'content_hash', '') FROM {self._table} WHERE tenant_id = %s"
-        )
-        params: tuple[str, ...] = (self._tenant,)
-        if for_directory_index:
-            query += " AND metadata->>'record_type' IS DISTINCT FROM %s"
-            params = (self._tenant, IMAGE_RECORD_TYPE)
-        rows = self._with_retry(
-            lambda conn: conn.execute(query, params).fetchall()
-        )
-        return {source: content_hash for source, content_hash in rows}
-
-    def indexed_via_for(self, sources: Sequence[str]) -> dict[str, str]:
-        """`{source: indexed_via}` for the `sources` a write is about to replace: the channel each
-        first entered the index through, which `Indexer._flush` keeps across the re-index."""
-        if not sources:
-            return {}
-        scope, scope_args = self._row_scope_args()
-        rows = self._with_retry(
-            lambda conn: conn.execute(
-                f"SELECT DISTINCT {self._SOURCE_COL}, metadata->>'indexed_via' FROM {self._table} "
-                f"WHERE tenant_id = %s{scope} AND {self._SOURCE_COL} = ANY(%s) "
-                f"AND metadata->>'indexed_via' IS NOT NULL",
-                (self._tenant, *scope_args, list(sources)),
-            ).fetchall()
-        )
-        return {str(source): str(via) for source, via in rows}
-
-    def source_raw_hashes(self) -> dict[str, str]:
-        """Raw content hashes by source, independent of embedding profile or context mode."""
-        rows = self._with_retry(
-            lambda conn: conn.execute(
-                f"SELECT DISTINCT source, coalesce(metadata->>'content_hash', '') "
-                f"FROM {self._table} WHERE tenant_id = %s",
-                (self._tenant,),
-            ).fetchall()
-        )
-        return {source: content_hash for source, content_hash in rows}
 
     def newest_indexed_at(self) -> datetime | None:
         """Newest `indexed_at` for this tenant. Timed: `HybridRetriever` calls it EVERY search.
@@ -1613,24 +801,6 @@ class PgVectorStore(SourceMutationMixin, SupersessionMixin, ReceiptsAuditMixin, 
             ).fetchone()
         )
         return row[0] if row else None
-
-    def cosines_for(self, ids: Sequence[str], vec: list[float]) -> dict[str, float]:
-        """Cosine similarity between `vec` and each of `ids`, for ids that exist.
-
-        `search_fused` retrieves with two query embeddings, so a hit surfaced only by the history
-        variant carries a cosine against the HISTORY, not the query. `hit.score` is not
-        decorative: `trust.py` thresholds on it and feeds it to `cal.confidence()`, a calibration
-        fitted on cosines against the query. This puts every returned hit back on that one basis.
-
-        Ids that do not exist are OMITTED rather than returned as 0.0. Zero is a real cosine and
-        would read as a genuine poor match; absence is a different fact and the caller can tell.
-
-        Subclasses override `_cosines_for`, not this; see `TIMED_PUBLIC_METHODS`.
-        """
-        if not ids:
-            return {}
-        with METRICS.timer(STORE_QUERY_METRIC, leg=LEG_RESCORE):
-            return self._cosines_for(ids, vec)
 
     def count(self) -> int:
         scope, scope_args = self._row_scope_args()
@@ -1702,190 +872,3 @@ class PgVectorStore(SourceMutationMixin, SupersessionMixin, ReceiptsAuditMixin, 
                 yield conn
         else:
             yield self._direct
-
-    def iter_chunks(self, batch_size: int = 1000) -> "Iterator[Chunk]":
-        """Yield every chunk for this tenant, text and metadata but NOT the embedding.
-
-        Streams through a server-side cursor so a corpus larger than memory does not have to be
-        materialised client-side — the same reason `Indexer` writes in batches.
-
-        Embeddings are deliberately excluded: the callers are text-side (the lexical baseline in
-        `recall.eval.bm25`, corpus export, audit), the vector column is the overwhelming majority
-        of each row's bytes, and returning it would make the bounded-memory cursor pointless.
-
-        Snapshot-consistent for the life of the iterator: rows written after it opened are not
-        seen. Nothing here mutates, so a concurrent index run is safe — merely not fully visible.
-
-        `batch_size` must be >= 1; it is the FETCH size, so 0 would ask the server for nothing
-        and hang the iteration rather than raising.
-        """
-        if not isinstance(batch_size, int) or batch_size < 1:
-            raise ValueError("batch_size must be a positive int")
-        # Deliberately NOT wrapped in `_with_retry`. A reconnect halfway through a cursor scan
-        # would restart it from the top on the new session and yield the earlier rows a second
-        # time; a caller building an index over the result would silently double-count. A lost
-        # connection raises here instead, which is the honest outcome.
-        scope, scope_args = self._row_scope_args()
-        with self._borrowed() as conn:
-            # An explicit transaction even though the connection is autocommit: a server-side
-            # cursor is transaction-scoped, and under autocommit each FETCH would otherwise land
-            # in its own transaction, where the cursor no longer exists.
-            with conn.transaction():
-                with conn.cursor(name=f"recall_iter_{uuid4().hex[:12]}") as cur:
-                    cur.itersize = batch_size
-                    cur.execute(
-                        f"SELECT {self._ID_COL}, {self._SOURCE_COL}, text, metadata "
-                        f"FROM {self._table} "
-                        f"WHERE tenant_id = %s{scope} ORDER BY {self._ID_COL}",
-                        (self._tenant, *scope_args),
-                    )
-                    for cid, source, text, metadata in cur:
-                        yield Chunk(id=cid, source=source, text=text, metadata=metadata or {})
-
-    def iter_scoped_chunks(
-        self, scope: Scope, *, sources: Sequence[str] | None = None,
-        basenames: Sequence[str] = (), include_text: bool = True,
-    ) -> "Iterator[Chunk]":
-        """Stream only serving rows within a source scope, optionally for specific names."""
-        policy_sql, policy_args = scope.predicate("c", self._SOURCE_COL)
-        row_sql, row_args = self._row_scope("c.")
-        text_column = "c.text" if include_text else "''"
-        source_sql = ""
-        params: dict[str, object] = {"tenant": self._tenant, **policy_args, **row_args}
-        if sources is not None:
-            source_column = f"c.{self._SOURCE_COL}"
-            source_sql = f" AND ({source_column} = ANY(%(sources)s)"
-            params["sources"] = list(sources)
-            if basenames:
-                source_sql += (
-                    f" OR regexp_replace(rtrim(replace({source_column}, chr(92), '/'), '/'), '^.*/', '')"
-                    " = ANY(%(basenames)s)"
-                )
-                params["basenames"] = list(basenames)
-            source_sql += ")"
-        with self._borrowed() as conn, conn.transaction():
-            with conn.cursor(name=f"recall_scoped_{uuid4().hex[:12]}") as cur:
-                cur.itersize = 1000
-                cur.execute(
-                    f"SELECT c.{self._ID_COL}, c.{self._SOURCE_COL}, {text_column}, c.metadata "
-                    f"FROM {self._table} AS c WHERE c.tenant_id = %(tenant)s{row_sql} {policy_sql}{source_sql} "
-                    f"ORDER BY c.{self._ID_COL}",
-                    params,
-                )
-                for cid, source, text, metadata in cur:
-                    yield Chunk(id=cid, source=source, text=text, metadata=metadata or {})
-
-    def iter_chunks_with_times(
-        self, batch_size: int = 1000
-    ) -> "Iterator[tuple[Chunk, datetime | None]]":
-        """Yield chunks with their first transaction-time visibility instant.
-
-        Dependency replay needs the same first-write timestamp used by supersession and trust.
-        The timestamp is returned beside the chunk rather than injected into corpus metadata, so
-        the authored document remains the only source of metadata values.
-        """
-        yield from self._iter_chunks_with_times(batch_size, include_text=True)
-
-    def _iter_chunks_with_times(
-        self, batch_size: int, *, include_text: bool
-    ) -> "Iterator[tuple[Chunk, datetime | None]]":
-        """`iter_chunks_with_times`, optionally without transferring chunk text (yielded as "").
-
-        The current state projection reads every chunk of the corpus and never its text, which is
-        most of the bytes a row carries.
-        """
-        if not isinstance(batch_size, int) or batch_size < 1:
-            raise ValueError("batch_size must be a positive int")
-        text_column = "text" if include_text else "''"
-        scope, scope_args = self._row_scope_args()
-        with self._borrowed() as conn:
-            with conn.transaction():
-                with conn.cursor(name=f"recall_iter_times_{uuid4().hex[:12]}") as cur:
-                    cur.itersize = batch_size
-                    cur.execute(
-                        f"SELECT {self._ID_COL}, {self._SOURCE_COL}, {text_column}, metadata, "
-                        f"{_first_write_sql()} FROM {self._table} "
-                        f"WHERE tenant_id = %s{scope} ORDER BY {self._ID_COL}",
-                        (self._tenant, *scope_args),
-                    )
-                    for cid, source, text, metadata, first_indexed_at in cur:
-                        yield (
-                            Chunk(id=cid, source=source, text=text, metadata=metadata or {}),
-                            first_indexed_at,
-                        )
-
-    def related_chunks(
-        self, seed_chunk_id: str, relation: str, max_items: int
-    ) -> tuple[Chunk, list[Chunk]] | None:
-        """Fetch bounded source or ordinal neighbors without materializing the corpus.
-
-        Supersession relations still use the shared lineage resolver because that relation must
-        inspect every authored edge. Returning ``None`` for that relation keeps the generic
-        fallback explicit while making the common source and ordinal paths bounded at the store.
-
-        ``source`` keeps the ``max_items`` chunks that ``recall.related.trusted_related`` would
-        rank first over the whole source, by its own key ``(abs(rank - centre), id)``: rank is
-        ``_ord_rank_sql()`` and centre the seed's integer ord, else 0. Ordering by ordinal
-        ascending before the LIMIT returned a long memo's first chunks for a seed deep inside it.
-        ``ordinal`` keeps only what the resolver calls adjacent, an integer ord (``_integer_ord_sql``)
-        within ``recall.types.ORDINAL_WINDOW`` of the seed's, by the same key: a string ``"2"``
-        used to take a LIMIT slot the resolver then dropped. Ties order by ``id COLLATE "C"``, which is Python's code point order for a UTF-8 database
-        only; under another server encoding a tie at the cut can keep a different chunk.
-        """
-        if relation not in {"source", "ordinal"}:
-            return None
-        if isinstance(max_items, bool) or not isinstance(max_items, int) or max_items < 1:
-            raise ValueError("max_items must be a positive int")
-
-        seed_row = self._with_retry(
-            lambda conn: conn.execute(
-                f"SELECT id, source, text, metadata FROM {self._table} "
-                "WHERE tenant_id = %s AND id = %s",
-                (self._tenant, seed_chunk_id),
-            ).fetchone()
-        )
-        if seed_row is None:
-            raise ValueError(f"seed chunk not found: {seed_chunk_id!r}")
-        seed_id, seed_source, seed_text, seed_metadata = seed_row
-        seed_metadata = seed_metadata or {}
-        from recall.types import ORDINAL_WINDOW, metadata_ordinal
-
-        seed_ord = metadata_ordinal(seed_metadata)
-
-        source_match = "source = %s"
-        if relation == "source":
-            where = source_match
-            params: tuple[object, ...] = (self._tenant, seed_source, seed_id, seed_ord or 0, max_items)
-            order = f"abs({_ord_rank_sql()} - %s), id COLLATE \"C\""
-        else:
-            if seed_ord is None:
-                return (
-                    Chunk(seed_id, seed_source, seed_text, seed_metadata),
-                    [],
-                )
-            # The resolver's window, not a copy of it, so the LIMIT cannot drift from it (CCA CODE-001).
-            where = (
-                f"{source_match} AND {_integer_ord_sql()} AND abs({_ord_rank_sql()} - %s) <= {ORDINAL_WINDOW}"
-            )
-            order = f"abs({_ord_rank_sql()} - %s), id COLLATE \"C\""
-            params = (
-                self._tenant,
-                seed_source,
-                seed_ord,
-                seed_id,
-                seed_ord,
-                max_items,
-            )
-
-        rows = self._with_retry(
-            lambda conn: conn.execute(
-                f"SELECT id, source, text, metadata FROM {self._table} "
-                f"WHERE tenant_id = %s AND {where} AND id <> %s "
-                f"ORDER BY {order} LIMIT %s",
-                params,
-            ).fetchall()
-        )
-        seed = Chunk(seed_id, seed_source, seed_text, seed_metadata)
-        return seed, [
-            Chunk(cid, source, text, metadata or {}) for cid, source, text, metadata in rows
-        ]

@@ -26,6 +26,7 @@ from pathlib import Path
 import pytest
 
 import recall.evidence as evidence_module
+import recall.evidence_contract as evidence_contract
 from recall.evidence import (
     EVIDENCE_CLOSE,
     EVIDENCE_OPEN,
@@ -258,7 +259,7 @@ def test_identical_text_is_not_semantically_deduplicated() -> None:
 def test_the_bundle_cannot_contain_a_passage_that_was_not_retrieved() -> None:
     """No automatic neighbour retrieval, enforced structurally rather than by inspection.
 
-    The strong form of "it does not fetch neighbours" is that it CANNOT: the module holds no store,
+    The strong form of "it does not fetch neighbours" is that it CANNOT: the evidence modules hold no store,
     no connection and no retriever, and `build_evidence_bundle` takes no argument through which one
     could be supplied. Asserted on the source and the signature, because a behavioural test can
     only show that it did not happen on one input.
@@ -268,7 +269,10 @@ def test_the_bundle_cannot_contain_a_passage_that_was_not_retrieved() -> None:
     it did: adding a comment explaining how the trust layer degrades turned this red for a reason
     that has nothing to do with the property. A guard that fires on prose is not guarding the code.
     """
-    source = Path(evidence_module.__file__).read_text(encoding="utf-8")
+    source = "\n".join(
+        Path(module.__file__).read_text(encoding="utf-8")
+        for module in (evidence_module, evidence_contract)
+    )
     imported: set[str] = set()
     for node in ast.walk(ast.parse(source)):
         if isinstance(node, ast.Import):
@@ -291,7 +295,7 @@ def test_the_bundle_cannot_contain_a_passage_that_was_not_retrieved() -> None:
     # `recall.errors` is admitted deliberately: it defines the RecallError base and imports
     # nothing itself, so it cannot smuggle a store in under this allowlist's nose.
     assert imported <= {"__future__", "json", "collections.abc", "dataclasses", "datetime",
-                        "re", "typing", "recall.types", "recall.errors"}, (
+                        "re", "typing", "recall.types", "recall.errors", "recall.evidence_contract"}, (
         f"unexpected import: {imported}"
     )
     # The one thing an AST import walk cannot see, and the only thing the old denylist caught

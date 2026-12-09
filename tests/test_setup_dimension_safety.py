@@ -36,7 +36,7 @@ def _role():
 
 def _run_conflict(dsn, table, tmp_path, monkeypatch, *, migration_dsn=None, print_fn=None):
     monkeypatch.setattr(setup, "probe_hardware", lambda: _roomy_probe(10 * 1024**3))
-    monkeypatch.setattr(setup, "_module_available", lambda name: False)
+    monkeypatch.setattr("recall.setup_choices._module_available", lambda name: False)
     answers = iter(["n", "", "", "", "4"])
     try:
         setup.run_setup_wizard(

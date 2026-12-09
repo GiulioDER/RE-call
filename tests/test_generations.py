@@ -200,7 +200,7 @@ def test_grouped_build_releases_completed_buffers(manager, monkeypatch, buffer_k
     lifetime assertions in GenerationManager.build, at the next encoding boundary
     or before the real graph builder. No RSS, timing or peak-memory claim is made.
     """
-    import recall.generations as generations
+    import recall.generation_build_execution as build_execution
 
     class Buffer(list):
         pass
@@ -214,7 +214,7 @@ def test_grouped_build_releases_completed_buffers(manager, monkeypatch, buffer_k
     vector_refs = []
     encoding_calls = 0
     original_chunks = manager._chunks_for_source
-    original_encode = generations.embed_document_groups
+    original_encode = build_execution.embed_document_groups
     original_graph = manager._build_semantic_graph
 
     def tracked_chunks(*args, **kwargs):
@@ -253,7 +253,7 @@ def test_grouped_build_releases_completed_buffers(manager, monkeypatch, buffer_k
         return original_graph(*args, **kwargs)
 
     monkeypatch.setattr(manager, "_chunks_for_source", tracked_chunks)
-    monkeypatch.setattr(generations, "embed_document_groups", tracked_encode)
+    monkeypatch.setattr(build_execution, "embed_document_groups", tracked_encode)
     monkeypatch.setattr(manager, "_build_semantic_graph", checked_graph)
     embedder = _ContextGroupEmbedder()
     generation = manager.create(manifest, _pipeline("model-a"))
@@ -2916,7 +2916,7 @@ def test_a_failed_statistics_refresh_never_fails_a_correct_build(
     """
     import logging
 
-    import recall.generations as generations_module
+    import recall.generation_build_execution as build_execution
 
     # `recall.observability` sets `propagate = False` on the package logger once logging is
     # configured, so caplog's root handler cannot be relied on to see this module's records.
@@ -2924,7 +2924,7 @@ def test_a_failed_statistics_refresh_never_fails_a_correct_build(
     monkeypatch.setattr(logger, "handlers", [*logger.handlers, caplog.handler])
     monkeypatch.setattr(logger, "level", logging.WARNING)
     monkeypatch.setattr(
-        generations_module, "CHUNK_STATISTICS_SQL", "ANALYZE recall_no_such_table_for_this_test"
+        build_execution, "CHUNK_STATISTICS_SQL", "ANALYZE recall_no_such_table_for_this_test"
     )
     data = b"---\nstatus: current\n---\na build whose statistics refresh fails"
     manifest = _manifest(manager.tenant_id, data)

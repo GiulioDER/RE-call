@@ -129,11 +129,11 @@ REDACTORS: dict[str, tuple[Callable[[Shape], str], frozenset[str], tuple[str, ..
         ("recall_mcp.config_report:_scrub_message",),
     ),
     "general_knowledge._redact": (
-        _general_knowledge_redact, frozenset({"assignment", "header", "url"}), ("recall_hooks.general_knowledge:_redact",)
+        _general_knowledge_redact, frozenset({"assignment", "header", "url"}), ("recall_hooks.knowledge_failure:_redact",)
     ),
     "general_knowledge._redact_credential_pairs": (
         _general_knowledge_pairs, frozenset({"assignment"}),
-        ("recall_hooks.general_knowledge:_redact_credential_pairs",),
+        ("recall_hooks.knowledge_failure:_redact_credential_pairs",),
     ),
     "security_policy secret rule": (_policy_secret_rule, frozenset({"assignment", "header"}), ()),
 }
@@ -152,7 +152,7 @@ NOT_CREDENTIAL: dict[str, str] = {
         "applies a policy's rules; the secret rule is registered"
     ),
     "recall_mcp.indexing:_scrub_paths": "hides filesystem paths, not credentials",
-    "recall_hooks.general_knowledge:_redact_emails": "hides mailboxes; credentials are `_redact`'s",
+    "recall_hooks.knowledge_failure:_redact_emails": "hides mailboxes; credentials are `_redact`'s",
 }
 
 
