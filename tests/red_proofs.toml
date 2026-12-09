@@ -192,7 +192,7 @@ recorded = "2026-12-01"
 id = "answerability-admit-reaches-retrieval"
 label = "the retrieval never applies admit mode"
 target = "recall_mcp/trusted_retrieval.py"
-symbol = "_retrieve_trusted"
+symbol = "_served_retrieval"
 find = 'if mode != "annotate":'
 replace = "if False:"
 tests = ["tests/test_answerability.py::test_a33_admit_mode_reaches_search_and_evidence_once_each"]
@@ -262,7 +262,7 @@ recorded = "2026-12-01"
 id = "answerability-gate-reaches-retrieval"
 label = "the retrieval runs gate mode as admit mode"
 target = "recall_mcp/trusted_retrieval.py"
-symbol = "_retrieve_trusted"
+symbol = "_served_retrieval"
 find = 'veto=mode == "gate")'
 replace = "veto=False)"
 tests = ["tests/test_answerability.py::test_a39_gate_mode_reaches_search_and_evidence_once_each"]
@@ -660,6 +660,16 @@ tests = [
 ]
 timeout_seconds = 60
 recorded = "2026-11-29"
+
+[[proof]]
+id = "candidate-trace-count-unchecked"
+label = "a sampled shadow that kept no candidate trace returns without one"
+target = "recall_mcp/trusted_retrieval.py"
+symbol = "_served_retrieval"
+find = "if capture_candidate_trace and len(candidate_traces) != 1:"
+replace = "if False:"
+tests = ["tests/test_search_evidence.py::test_a_sampled_shadow_that_kept_no_candidate_trace_refuses"]
+recorded = "2026-12-09"
 
 [[proof]]
 id = "carry-provenance-drops-parent-separability"
@@ -1419,7 +1429,7 @@ recorded = "2026-12-01"
 id = "compact-yields-to-query-aware"
 label = "query-aware packing replaces the approved tenant's compact evidence in recall_evidence"
 target = "recall_mcp/retrieval.py"
-symbol = "evidence_memory"
+symbol = "_evidence_bundle"
 find = "    if compact is not None:\n        bundle = compact\n"
 replace = "    if compact is not None and not query_aware:\n        bundle = compact\n"
 tests = [
@@ -1813,7 +1823,7 @@ recorded = "2026-12-05"
 id = "delivery-disabled-mcp-evidence"
 label = "MCP evidence assembles delivery payloads even with INFO disabled"
 target = "recall_mcp/retrieval.py"
-symbol = "evidence_memory"
+symbol = "_record_evidence_delivery"
 find = "    if delivery_logging_enabled():\n        by_id = {hit.chunk.id: hit for hit in result.hits}"
 replace = "    if True:\n        by_id = {hit.chunk.id: hit for hit in result.hits}"
 tests = ["tests/test_delivery_record.py::test_mcp_skips_delivery_assembly_when_info_is_disabled[mcp-evidence]"]
@@ -1823,7 +1833,7 @@ recorded = "2026-12-05"
 id = "delivery-disabled-mcp-search"
 label = "MCP search assembles delivery payloads even with INFO disabled"
 target = "recall_mcp/retrieval.py"
-symbol = "search_memory"
+symbol = "_delivered_search_hits"
 find = "    if delivery_logging_enabled():\n        record_delivery(\n            surface=\"mcp_search\","
 replace = "    if True:\n        record_delivery(\n            surface=\"mcp_search\","
 tests = ["tests/test_delivery_record.py::test_mcp_skips_delivery_assembly_when_info_is_disabled[mcp-search]"]
@@ -1833,7 +1843,7 @@ recorded = "2026-12-05"
 id = "delivery-evidence-abstention-from-retrieval"
 label = "evidence logs the retrieval flag in place of its own abstention"
 target = "recall_mcp/retrieval.py"
-symbol = "evidence_memory"
+symbol = "_record_evidence_delivery"
 find = "            abstained=bundle.decision == \"abstain\", trust_state=bundle.trust_state,"
 replace = "            abstained=ranked_result.abstained, trust_state=bundle.trust_state,"
 tests = ["tests/test_delivery_record.py::test_delivery_uses_the_evidence_response_abstention"]
@@ -1843,7 +1853,7 @@ recorded = "2026-12-04"
 id = "delivery-evidence-exit-unrecorded"
 label = "recall_evidence returns without a delivery record"
 target = "recall_mcp/retrieval.py"
-symbol = "evidence_memory"
+symbol = "_record_evidence_delivery"
 find = "        record_delivery(\n            surface=\"mcp_evidence\","
 replace = "        (lambda **_: None)(\n            surface=\"mcp_evidence\","
 tests = [
@@ -1855,7 +1865,7 @@ recorded = "2026-12-04"
 id = "delivery-evidence-reasons-lost"
 label = "recall_evidence records the bundle's exclusions without their reasons"
 target = "recall_mcp/retrieval.py"
-symbol = "evidence_memory"
+symbol = "_record_evidence_delivery"
 find = "            reasons={exclusion.chunk_id: exclusion.reason for exclusion in bundle.excluded},\n"
 replace = "            reasons={},\n"
 tests = [
@@ -1867,7 +1877,7 @@ recorded = "2026-12-04"
 id = "delivery-federation-cuts-lost"
 label = "omissions from accepted federation legs are lost before logging"
 target = "recall_mcp/retrieval.py"
-symbol = "search_memory"
+symbol = "_delivered_search_hits"
 find = "            omitted=federation.omitted if federation else (),"
 replace = "            omitted=(),"
 tests = ["tests/test_delivery_record.py::test_delivery_records_federation_and_retriever_cuts"]
@@ -1877,7 +1887,7 @@ recorded = "2026-12-04"
 id = "delivery-federation-identity-collapsed"
 label = "the log attributes all returned federated hits to the primary tenant"
 target = "recall_mcp/retrieval.py"
-symbol = "search_memory"
+symbol = "_delivered_search_hits"
 find = "    hit_tenants = federation.hit_tenants if federation else (result.tenant_id,) * len(result.hits)"
 replace = "    hit_tenants = (result.tenant_id,) * len(result.hits)"
 tests = ["tests/test_delivery_record.py::test_delivery_keeps_same_chunk_ids_from_distinct_tenants"]
@@ -2042,7 +2052,7 @@ recorded = "2026-12-04"
 id = "delivery-related-items-missing"
 label = "the evidence log omits separately returned related items"
 target = "recall_mcp/retrieval.py"
-symbol = "evidence_memory"
+symbol = "_record_evidence_delivery"
 find = "                *(delivered_hit(hit) for hit in related_hits),\n"
 replace = ""
 tests = ["tests/test_delivery_record.py::test_delivery_includes_separately_returned_related_captions[mcp_evidence]"]
@@ -2052,7 +2062,7 @@ recorded = "2026-12-04"
 id = "delivery-related-search-items-missing"
 label = "the search log omits separately returned related hits"
 target = "recall_mcp/retrieval.py"
-symbol = "search_memory"
+symbol = "_delivered_search_hits"
 find = "                for (hit, tenant), model in zip([*ranked_hits, *related_hits], [*hits, *related_items], strict=True)"
 replace = "                for (hit, tenant), model in zip(ranked_hits, hits, strict=True)"
 tests = ["tests/test_delivery_record.py::test_delivery_includes_separately_returned_related_captions[mcp_search]"]
@@ -2062,7 +2072,7 @@ recorded = "2026-12-04"
 id = "delivery-search-exit-unrecorded"
 label = "recall_search returns without a delivery record"
 target = "recall_mcp/retrieval.py"
-symbol = "search_memory"
+symbol = "_delivered_search_hits"
 find = "        record_delivery(\n            surface=\"mcp_search\","
 replace = "        (lambda **_: None)(\n            surface=\"mcp_search\","
 tests = [
@@ -2336,6 +2346,16 @@ tests = [
     "tests/test_evidence_textual_compact.py::test_admission_counts_each_item_once_when_the_cap_binds",
 ]
 recorded = "2026-12-01"
+
+[[proof]]
+id = "evidence-explanation-related-seed-dropped"
+label = "the evidence explanation drops the related expansion's seed"
+target = "recall_mcp/retrieval.py"
+symbol = "_evidence_explanation"
+find = "related_seed_chunk_id=(related_result.seed_chunk_id if related_result else None),"
+replace = "related_seed_chunk_id=None,"
+tests = ["tests/test_search_evidence.py::test_each_tool_explains_its_selection_trust_and_related_expansion"]
+recorded = "2026-12-09"
 
 [[proof]]
 id = "explicit-falsey-retriever"
@@ -3151,6 +3171,36 @@ tests = [
     "tests/test_graph_expansion_steps.py::test_no_trusted_seed_refuses_with_the_retrieval_unchanged",
 ]
 recorded = "2026-12-08"
+
+[[proof]]
+id = "graph-first-argument-check-skipped"
+label = "a blank graph-first query is not refused"
+target = "recall_mcp/graph_first_api.py"
+symbol = "_check_graph_first_arguments"
+find = "if not query.strip():"
+replace = "if False:"
+tests = ["tests/test_graph_first_service.py::test_graph_first_refuses_each_invalid_argument_before_reading_the_store"]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "graph-first-candidate-failure-dropped"
+label = "a failed candidate retrieval is not counted"
+target = "recall_mcp/graph_first_api.py"
+symbol = "graph_first_retrieval"
+find = "failures.append(type(exc).__name__)"
+replace = "pass"
+tests = ["tests/test_graph_first_service.py::test_graph_first_payload_counts_failed_candidates_and_fills_the_store_identity"]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "graph-first-graph-checks-skipped"
+label = "a semantic graph of another tenant seeds graph-first candidates"
+target = "recall_mcp/graph_first_api.py"
+symbol = "_graph_mismatch"
+find = "if semantic.tenant_id != store.tenant:"
+replace = "if False:"
+tests = ["tests/test_graph_first_service.py::test_graph_first_names_why_the_semantic_graph_was_not_used"]
+recorded = "2026-12-09"
 
 [[proof]]
 id = "graph-old-validity-parser-still-current"
@@ -4724,7 +4774,7 @@ recorded = "2026-11-29"
 id = "mcp-answer-check"
 label = "recall_search leaves answer_check at its default, so an unconfirmed answer reads not_applicable"
 target = "recall_mcp/retrieval.py"
-symbol = "search_memory"
+symbol = "_search_result"
 find = "calibration_coverage=result.calibration_coverage,\n        answer_check=check,"
 replace = "calibration_coverage=result.calibration_coverage,"
 tests = ["tests/test_search_outcome.py::TestMcp::test_search_and_evidence_carry_the_check_and_say_so_in_advice"]
@@ -4734,7 +4784,7 @@ recorded = "2026-12-03"
 id = "mcp-answer-check-requires-citations"
 label = "raw ok hits make the answer check applicable even when the response cites nothing"
 target = "recall_mcp/retrieval.py"
-symbol = "search_memory"
+symbol = "_search_advice_and_evidence"
 find = "evidence is not None and bool(evidence.citable),"
 replace = 'not result.abstained and any(hit.verdict == "ok" for hit in result.hits),'
 tests = ["tests/test_evidence_textual_compact.py::test_compact_search_without_citations_has_no_answer_check", "tests/test_search_outcome.py::TestMcp::test_search_with_evidence_off_has_no_answer_check"]
@@ -5239,7 +5289,7 @@ recorded = "2026-12-02"
 id = "query-aware-audit-counts-related-expansion"
 label = "the query-aware memory audit counts related expansion hits the packer never saw"
 target = "recall_mcp/retrieval.py"
-symbol = "evidence_memory"
+symbol = "_evidence_bundle"
 find = "result = replace(ranked_result, hits=ranked_result.hits + new_hits)"
 replace = "result = replace(result, hits=result.hits + new_hits)"
 tests = ["tests/test_query_aware_evidence.py::test_query_aware_audit_counts_only_the_pool_it_packed"]
@@ -5299,7 +5349,7 @@ recorded = "2026-12-01"
 id = "query-aware-neighbour-ignores-generation"
 label = "an independently trusted neighbour from another generation enters the bundle"
 target = "recall_mcp/retrieval.py"
-symbol = "evidence_memory"
+symbol = "_evidence_bundle"
 find = "if related.generation_id != generation:"
 replace = "if False:"
 tests = ["tests/test_query_aware_evidence.py::test_mcp_opt_in_never_uses_a_neighbour_from_a_different_generation"]
@@ -5319,11 +5369,26 @@ recorded = "2026-12-01"
 id = "query-aware-neighbour-read-fetches-past-the-adjacent-pair"
 label = "a neighbour read asks for more than the two chunks at ordinal plus and minus one"
 target = "recall_mcp/retrieval.py"
-symbol = "evidence_memory"
+symbol = "_evidence_bundle"
 find = "max_items=_ORDINAL_NEIGHBOUR_FETCH"
 replace = "max_items=4"
 tests = ["tests/test_query_aware_evidence.py::test_neighbour_reads_ask_for_exactly_the_two_adjacent_ordinals"]
 recorded = "2026-12-01"
+
+[[proof]]
+id = "query-aware-neighbour-refusal-unnamed"
+label = "a refused neighbour read leaves no diagnostic"
+target = "recall_mcp/retrieval.py"
+symbol = "_evidence_bundle"
+find = """
+                related_diagnostics.append(f"related_refused:{type(exc).__name__}")
+                return ()
+"""
+replace = """
+                return ()
+"""
+tests = ["tests/test_query_aware_evidence.py::test_a_refused_neighbour_read_is_named_and_packs_the_ranked_hits"]
+recorded = "2026-12-09"
 
 [[proof]]
 id = "query-aware-precheck-counts-array-overhead-twice"
@@ -6471,6 +6536,16 @@ tests = [
 ]
 timeout_seconds = 60
 recorded = "2026-11-29"
+
+[[proof]]
+id = "search-explanation-reasons-swapped"
+label = "an abstaining search explains no trust reason"
+target = "recall_mcp/retrieval.py"
+symbol = "_search_explanation"
+find = "trust_reason=None if not result.abstained else result.reason,"
+replace = "trust_reason=None,"
+tests = ["tests/test_search_evidence.py::test_each_tool_explains_its_selection_trust_and_related_expansion"]
+recorded = "2026-12-09"
 
 [[proof]]
 id = "select-any-edit-to-the-target"
@@ -8962,7 +9037,7 @@ recorded = "2026-12-06"
 id = "vision-rerank-presentation-skipped"
 label = "a configured image search never applies vision ordering"
 target = "recall_mcp/retrieval.py"
-symbol = "search_memory"
+symbol = "_delivered_search_hits"
 find = "        _rank_delivered_images(query, ranked_hits, media_env, principal)\n"
 replace = "        pass\n"
 tests = [
