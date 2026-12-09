@@ -2602,10 +2602,76 @@ tests = ["tests/test_lite_forget_erases_atomic_rescue.py::test_unreadable_rescue
 recorded = "2026-12-02"
 
 [[proof]]
+id = "forget-accepts-an-ambiguous-name"
+label = "an erasure deletes every source a name two memos share resolves to"
+target = "recall_mcp/lifecycle.py"
+symbol = "_erasure_targets"
+find = "    refuse_ambiguous_names(resolved, found)\n    return _ErasureTargets"
+replace = "    return _ErasureTargets"
+tests = ["tests/test_forget_erasure_steps.py::test_an_ambiguous_name_is_refused_before_any_step"]
+recorded = "2026-12-08"
+
+[[proof]]
+id = "forget-cache-erasure-skipped"
+label = "a forget leaves the deleted text's vectors in the embedding cache"
+target = "recall_mcp/lifecycle.py"
+symbol = "_erase_embedding_cache"
+find = "        return erase_cached_digests(digests)"
+replace = "        return 0, 0"
+tests = [
+    "tests/test_forget_erasure_steps.py::test_a_forget_runs_every_step_in_order_and_reports_each",
+    "tests/test_forget_erasure_steps.py::test_a_shadow_store_is_read_and_deleted_with_the_primary",
+]
+recorded = "2026-12-08"
+
+[[proof]]
+id = "forget-deletes-after-a-failed-fact-plan"
+label = "a fact plan that fails is swallowed and the chunks are deleted without their retraction"
+target = "recall_mcp/lifecycle.py"
+symbol = "_prepared_fact_erasure"
+find = "        # irrecoverable. A preparation failure therefore leaves the chunks in place.\n        raise"
+replace = "        # irrecoverable. A preparation failure therefore leaves the chunks in place.\n        return None"
+tests = ["tests/test_forget_erasure_steps.py::test_a_failed_fact_plan_deletes_nothing"]
+recorded = "2026-12-08"
+
+[[proof]]
+id = "forget-drops-withdraw-on-delete"
+label = "a withdrawal deletes as a forget does, so what the memo superseded stays retired"
+target = "recall_mcp/lifecycle.py"
+symbol = "_delete_chunks"
+find = "    return store.delete_sources(to_delete, withdraw=withdraw) if to_delete else 0"
+replace = "    return store.delete_sources(to_delete, withdraw=False) if to_delete else 0"
+tests = [
+    "tests/test_forget_erasure_steps.py::test_a_withdrawal_passes_withdraw_to_every_step_and_says_withdrew",
+    "tests/test_forget_erasure_steps.py::test_a_withdrawal_reaches_a_memo_gone_earlier_by_its_recorded_name",
+]
+recorded = "2026-12-08"
+
+[[proof]]
+id = "forget-journals-memos-after-the-delete"
+label = "assistant memos are journaled after their rows go, so a failed delete leaves no record a re-run can use"
+target = "recall_mcp/lifecycle.py"
+symbol = "_forget_memory_unlocked"
+find = "        _record_memo_journals(store, targets.to_delete, shadow_store)\n    chunks_removed = _delete_chunks(\n        store, shadow_store, targets.to_delete, withdraw=withdraw, erased=erased, roots=roots\n    )"
+replace = "        pass\n    chunks_removed = _delete_chunks(\n        store, shadow_store, targets.to_delete, withdraw=withdraw, erased=erased, roots=roots\n    )\n    if erase_memo_requests:\n        _record_memo_journals(store, targets.to_delete, shadow_store)"
+tests = ["tests/test_forget_erasure_steps.py::test_assistant_memos_are_journaled_before_the_delete_and_their_requests_erased_after"]
+recorded = "2026-12-08"
+
+[[proof]]
+id = "forget-lite-delete-does-not-mark-forgotten"
+label = "a lite forget does not mark the file forgotten, so the next folder refresh indexes it again"
+target = "recall_mcp/lifecycle.py"
+symbol = "_delete_chunks"
+find = "withdraw=withdraw, mark_forgotten=True)"
+replace = "withdraw=withdraw)"
+tests = ["tests/test_forget_erasure_steps.py::test_a_lite_forget_marks_the_file_forgotten_and_erases_its_rescue"]
+recorded = "2026-12-08"
+
+[[proof]]
 id = "forget-loses-the-recorded-root-notice"
 label = "the forget report loses recorded rescue-root provenance"
 target = "recall_mcp/lifecycle.py"
-symbol = "_forget_memory_unlocked"
+symbol = "_rescue_notes"
 find = "                message += f\" NOTE: an atomic rescue may have been built under {where}, which this process cannot reach. \""
 replace = "                message += f\" NOTE: this process cannot reach {where} for atomic rescue erasure. \""
 tests = ["tests/test_atomic_rescue_deferred_cca.py::test_a_postgres_forget_names_a_recorded_root_it_cannot_reach"]
@@ -2615,21 +2681,44 @@ recorded = "2026-12-02"
 id = "forget-masks-a-disconnected-root"
 label = "a prior usable probe masks a root that disconnected"
 target = "recall_mcp/lifecycle.py"
-symbol = "_forget_memory_unlocked"
+symbol = "_RescueRoots.refresh"
 find = "        unavailable.update({Path(raw): (raw, True) for raw in found.unreached})"
-replace = "        unavailable.update({Path(raw): (raw, True) for raw in found.unreached if Path(raw) not in rescue_roots})"
+replace = "        unavailable.update({Path(raw): (raw, True) for raw in found.unreached if Path(raw) not in self.usable})"
 tests = ["tests/test_lite_forget_erases_atomic_rescue.py::test_forget_uses_current_rescue_root_status[disconnect]"]
 recorded = "2026-12-02"
+
+[[proof]]
+id = "forget-misses-late-committed-generation-text"
+label = "a generation forget erases only the text it read before the delete, not what the delete committed"
+target = "recall_mcp/lifecycle.py"
+symbol = "_delete_generation_sources"
+find = "    erased.digests.update(text_digests(erased_texts))\n    erased.rescue_texts.extend(text for text, _ in erased_texts)"
+replace = "    pass"
+tests = ["tests/test_forget_erasure_steps.py::test_a_generation_forget_erases_the_text_its_delete_committed"]
+recorded = "2026-12-08"
 
 [[proof]]
 id = "forget-overstates-unreachable-root-status"
 label = "forget asserts deleted vectors exist under an unresolved configuration"
 target = "recall_mcp/lifecycle.py"
-symbol = "_forget_memory_unlocked"
+symbol = "_rescue_notes"
 find = "\"Erasure could not check for deleted vectors there, so they may remain. \""
 replace = "\"Rescue files there still hold deleted vectors. \""
 tests = ["tests/test_lite_forget_erases_atomic_rescue.py::test_unreadable_rescue_root_does_not_stop_forget[setting]"]
 recorded = "2026-12-02"
+
+[[proof]]
+id = "forget-partial-generation-delete-keeps-cache"
+label = "a generation delete that fails part way leaves the committed rows' vectors in the embedding cache"
+target = "recall_mcp/lifecycle.py"
+symbol = "_delete_generation_sources"
+find = "            try:\n                erase_cached_digests(text_digests(erased_texts))"
+replace = "            try:\n                pass"
+tests = [
+    "tests/test_forget_erasure_steps.py::test_a_generation_delete_that_fails_part_way_cleans_what_committed_and_raises[cleanups-run]",
+    "tests/test_forget_erasure_steps.py::test_a_generation_delete_that_fails_part_way_cleans_what_committed_and_raises[cleanups-fail]",
+]
+recorded = "2026-12-08"
 
 [[proof]]
 id = "forget-preview-counts-aliases"
@@ -2665,11 +2754,31 @@ recorded = "2026-12-03"
 id = "forget-receipt-counts-aliases"
 label = "the apply receipt counts spellings of the same source twice"
 target = "recall_mcp/lifecycle.py"
-symbol = "_forget_memory_unlocked"
-find = "source_count = len(to_delete)"
-replace = "source_count = len(found)"
+symbol = "_erasure_summary"
+find = "source_count = len(targets.to_delete)"
+replace = "source_count = len(targets.found)"
 tests = ["tests/test_lite_cli_forget.py::test_k11_two_names_count_as_one_source[apply]"]
 recorded = "2026-12-03"
+
+[[proof]]
+id = "forget-redacts-after-a-failed-retraction"
+label = "fact values are redacted although their retraction failed, leaving it nothing to pair with"
+target = "recall_mcp/lifecycle.py"
+symbol = "_erase_facts"
+find = "    if facts_retracted < 0:\n        # A value erased"
+replace = "    if False:\n        # A value erased"
+tests = ["tests/test_forget_erasure_steps.py::test_every_failure_after_the_delete_is_reported_and_the_later_steps_still_run"]
+recorded = "2026-12-08"
+
+[[proof]]
+id = "forget-rescue-failure-loses-its-type"
+label = "a failed rescue erasure no longer names the artifact error's type"
+target = "recall_mcp/lifecycle.py"
+symbol = "_erase_rescue"
+find = "        if isinstance(exc, AtomicRescueArtifactError):"
+replace = "        if False:"
+tests = ["tests/test_forget_erasure_steps.py::test_a_failed_rescue_erasure_is_reported_without_its_text[artifact-error]"]
+recorded = "2026-12-08"
 
 [[proof]]
 id = "forget-skips-the-store-rescue-erasure"
@@ -2690,8 +2799,8 @@ id = "forget-skips-views-at-a-reconnected-root"
 label = "a rescue root not usable before deletion loses its view-erasure keys"
 target = "recall_mcp/lifecycle.py"
 symbol = "_forget_memory_unlocked"
-find = "        refresh_rescue_roots(rescue_store)\n    if erase_memo_requests:"
-replace = "        refresh_rescue_roots(rescue_store)\n        if not rescue_roots:\n            rescue_texts.clear()\n    if erase_memo_requests:"
+find = "        roots.refresh(rescue_store)\n    if erase_memo_requests:"
+replace = "        roots.refresh(rescue_store)\n        if not roots.usable:\n            erased.rescue_texts.clear()\n    if erase_memo_requests:"
 tests = ["tests/test_lite_forget_erases_atomic_rescue.py::test_forget_uses_current_rescue_root_status[reconnect]"]
 recorded = "2026-12-02"
 
@@ -2704,6 +2813,16 @@ find = "        except OSError as exc:\n            failures.append(f\"could not
 replace = "        except OSError:\n            raise"
 tests = ["tests/test_lite_forget_erases_atomic_rescue.py::test_a_failed_root_does_not_stop_erasure_of_later_roots"]
 recorded = "2026-12-02"
+
+[[proof]]
+id = "forget-sweeps-only-the-resolved-names"
+label = "the outbox and the compiled graph are swept by the resolved sources only, so a re-run by name finds nothing"
+target = "recall_mcp/lifecycle.py"
+symbol = "_forget_memory_unlocked"
+find = "    names = sorted({*targets.requested, *targets.to_delete})"
+replace = "    names = sorted(targets.to_delete)"
+tests = ["tests/test_forget_erasure_steps.py::test_a_forget_that_finds_nothing_deletes_nothing_and_still_sweeps_by_name"]
+recorded = "2026-12-08"
 
 [[proof]]
 id = "generation-build-step-counters-follow-each-branch"
