@@ -8,6 +8,7 @@ loaded and no network is touched; each constructor is replaced by a recorder.
 from __future__ import annotations
 
 import re
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -316,4 +317,22 @@ def test_a_spelling_it_cannot_honour_is_refused_with_its_message(
         assert str(exc) == message
     else:
         raise AssertionError(f"{name!r} was accepted")
+    assert record == []
+
+
+def test_a_local_path_shadowing_the_sfr_code_model_is_refused(
+    record: list[tuple[Any, ...]], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Cites red_proofs.toml#resolve-embedder-sfr-code-shadow-ignored."""
+    (tmp_path / "Salesforce" / "SFR-Embedding-Code-2B_R").mkdir(parents=True)
+    monkeypatch.chdir(tmp_path)
+    try:
+        resolve_embedder("sfr-code", env=dict(_OPT_IN))
+    except ValueError as exc:
+        assert str(exc) == (
+            "a local path named 'Salesforce/SFR-Embedding-Code-2B_R' would shadow the pinned hub "
+            "revision; move or rename that path before loading sfr-code"
+        )
+    else:
+        raise AssertionError("a shadowing local path was loaded")
     assert record == []

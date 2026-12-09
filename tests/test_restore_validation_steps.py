@@ -231,3 +231,24 @@ def test_without_a_tenant_the_generation_is_read_from_the_session_setting() -> N
     ]
     assert connection.trace[-1] == ("active_generation", None)
     assert len(connection.trace) == 8
+
+
+def test_a_tenant_without_a_representative_chunk_runs_no_search() -> None:
+    """Cites red_proofs.toml#restore-validation-search-without-a-chunk."""
+    connection = _Connection(active_generation="gen-a")
+    result = validate_restored_database(
+        connection, expected_schema_version="0023", expected_tenant="tenant-a"
+    )
+    assert result.passed
+    assert list(result.checks) == [
+        "role",
+        "grants",
+        "schema",
+        "pgvector",
+        "rls",
+        "indexes",
+        "tenant",
+        "active_generation",
+        "calibration",
+    ]
+    assert [kind for kind, _params in connection.trace][-2:] == ["active_generation", "calibration"]
