@@ -212,6 +212,28 @@ def _generation_binding(store: RelatedStore) -> dict[str, str]:
     }
 
 
+def _explanation(
+    seed_chunk_id: str,
+    relation: str,
+    candidate_count: int,
+    trusted_count: int,
+    rejected: int,
+    binding: dict[str, str],
+) -> dict[str, object]:
+    return {
+        "reason_code": "structural_relatedness",
+        "seed_chunk_id": seed_chunk_id,
+        "relation": relation,
+        "candidate_count": candidate_count,
+        "trusted_count": trusted_count,
+        "rejected_count": rejected,
+        "generation_id": binding.get("generation_id", "legacy"),
+        "explanation_id": "rx_" + canonical_sha256(
+            {"seed": seed_chunk_id, "relation": relation, "generation": binding}
+        )[:24],
+    }
+
+
 def trusted_related(
     store: RelatedStore,
     seed_chunk_id: str,
@@ -427,20 +449,10 @@ def trusted_related(
     ok = tuple(hit for hit in trusted.hits if hit.verdict == "ok")[:max_items]
     # An `unverified` hit was never judged (the gate could not run), so it is not a rejection.
     rejected = sum(1 for hit in trusted.hits if hit.verdict not in ("ok", "unverified"))
-    explanation = None
-    if explain:
-        explanation = {
-            "reason_code": "structural_relatedness",
-            "seed_chunk_id": seed_chunk_id,
-            "relation": relation,
-            "candidate_count": len(related),
-            "trusted_count": len(ok),
-            "rejected_count": rejected,
-            "generation_id": binding.get("generation_id", "legacy"),
-            "explanation_id": "rx_" + canonical_sha256(
-                {"seed": seed_chunk_id, "relation": relation, "generation": binding}
-            )[:24],
-        }
+    explanation = (
+        _explanation(seed_chunk_id, relation, len(related), len(ok), rejected, binding)
+        if explain else None
+    )
     return RelatedEvidenceResult(
         seed_chunk_id=seed_chunk_id,
         relation=relation,
