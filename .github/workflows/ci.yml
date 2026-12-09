@@ -265,8 +265,9 @@ jobs:
       # the audit that added it to both. Measured 2026-08-27 with the DB and e2e tests skipped:
       # 241 statements at 73%, so it carries its own weight rather than borrowing headroom.
       #
-      # The floor is 70, measured against ~75% in exactly this environment (the `[dev]` extra,
-      # no fastembed/voyage/rerank — the model-backed tests self-skip here, so their modules read
+      # The floor is 85, measured against 87.04% (lines and branches) in this job on master
+      # `a4e92e381`, 2026-12-09. It was 70 before, set against ~75% in exactly this environment
+      # (the `[dev]` extra, no fastembed/voyage/rerank — the model-backed tests self-skip here, so their modules read
       # lower than a local run with the extras installed). It is a RATCHET, not a target: set
       # below the observed number so a normal PR never trips it on noise, and raised deliberately
       # when a real jump lands. A gate nobody fails on drifts down one PR at a time; a gate pinned
@@ -287,10 +288,11 @@ jobs:
       #
       # `--cov-branch` since 2026-10-01: line coverage counts an `if` as covered when only one arm
       # ran, and the refusal arm is usually the one that matters here. The reported total becomes
-      # lines and branches combined, so it reads lower than the old line-only number; the floor
-      # stays 70 until a branch-inclusive run on this job is the measured baseline.
+      # lines and branches combined, so it reads lower than the old line-only number. The 85 floor
+      # above is that branch-inclusive measurement. Re-measure: the `TOTAL` line of this step's
+      # log on the latest green master run.
       - name: Test (pytest on real pgvector, with coverage)
-        run: pytest -q -n auto --cov=recall --cov=recall_mcp --cov=recall_agent --cov-branch --cov-report=term-missing --cov-report=xml --cov-fail-under=70
+        run: pytest -q -n auto --cov=recall --cov=recall_mcp --cov=recall_agent --cov-branch --cov-report=term-missing --cov-report=xml --cov-fail-under=85
 
       # Coverage of the lines THIS change touched, against master, written to the job summary.
       # Report only, no threshold: a changed-line floor is a policy decision that wants a few weeks
