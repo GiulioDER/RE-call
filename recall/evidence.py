@@ -760,7 +760,7 @@ def _abstaining_bundle(
     *,
     reason_code: str | None,
     decision_state: DecisionState,
-    excluded: tuple[Exclusion, ...],
+    excluded: tuple[Exclusion, ...] = (),
 ) -> EvidenceBundle:
     """The empty bundle of a result that abstains before any passage is selected."""
     diagnostics = result.diagnostics
