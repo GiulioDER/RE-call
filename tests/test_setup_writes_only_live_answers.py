@@ -38,7 +38,7 @@ def _hermetic(monkeypatch: pytest.MonkeyPatch) -> None:
         sentence_transformers_available=True,
     )
     monkeypatch.setattr("recall.setup.probe_hardware", lambda: probe)
-    monkeypatch.setattr("recall.setup_choices._module_available", lambda name: True)
+    monkeypatch.setattr("recall.setup_choices.module_available", lambda name: True)
     monkeypatch.setattr("recall.setup.claude_code_detected", lambda: False)
     monkeypatch.setattr("recall.setup.codex_code_detected", lambda: False)
     monkeypatch.setattr("recall.setup.plugin_skill_sources", lambda: {})
