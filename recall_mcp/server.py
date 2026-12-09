@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping
+from typing import Any
 from urllib.parse import urlsplit
 
 from mcp.server.auth.middleware.auth_context import get_access_token
@@ -289,6 +290,295 @@ _ASSISTANT_VIEWS: frozenset[str] = frozenset(
 _ASSISTANT_HELD = _ASSISTANT_VIEWS
 
 
+def _current_tenant(state: dict) -> str | None:
+    """The authenticated caller's tenant, or None when running unauthenticated (stdio).
+
+    Read from the access token rather than threaded down from `_require`, so it cannot go
+    stale or be passed the wrong value by a future caller.
+    """
+    if state.get("stores") is None:
+        return None
+    token = get_access_token()
+    if token is None:  # pragma: no cover - `_require` has already rejected this
+        return None
+    return (token.claims or {}).get("tenant")
+
+
+def _access_context(
+    state: dict, store: PgVectorStore, *, purpose: str = "retrieval"
+) -> AccessContext | None:
+    policy = state.get("source_security_policy")
+    if not isinstance(policy, SourceSecurityPolicy):
+        return None
+    token = get_access_token()
+    claims = token.claims if token is not None else {}
+    principal = str(
+        (claims or {}).get("principal")
+        or (token.client_id if token is not None else "local")
+    )
+    tenant = str((claims or {}).get("tenant") or getattr(store, "tenant", ""))
+    clearance = str((claims or {}).get("clearance", "internal"))
+    if clearance not in CLEARANCE_LEVELS:
+        raise PermissionError("authenticated principal carries an invalid clearance")
+    # Only a real True grants egress: a string such as "false" is truthy under bool().
+    egress_allowed = (claims or {}).get("egress_allowed", False) is True
+    return AccessContext(
+        principal=principal,
+        tenant=tenant,
+        purpose=purpose,
+        clearance=clearance,  # type: ignore[arg-type]
+        egress_allowed=egress_allowed,
+    )
+
+
+def _state(ctx: Context[dict, object]) -> dict:
+    state = ctx.request_context.lifespan_context
+    if not isinstance(state, dict) or "embedder" not in state:
+        raise RuntimeError(
+            "recall_mcp lifespan context is not initialized — tools must be invoked within "
+            "the running server (store/embedder are opened in the lifespan)."
+        )
+    return state
+
+
+async def _require_single_tenant(
+    state: dict,
+    scope: str,
+    requested_tenant: str | None,
+    idempotency_key: str | None,
+    idempotency_operation: str | None,
+    idempotency_fingerprint: str | None,
+) -> PgVectorStore:
+    """`_require` on an unauthenticated server: the one store, if the call names no other tenant."""
+    # Unauthenticated stdio: one caller, one tenant, a private pipe. There is no principal
+    # to charge and no one to protect the local user from but themselves, so the budget
+    # does not apply — matching how auth itself is scoped.
+    store: PgVectorStore = state["store"]
+    served = getattr(store, "tenant", None)
+    if requested_tenant is not None and requested_tenant != served:
+        raise PermissionError(
+            f"this single-tenant server serves tenant {served!r}, not {requested_tenant!r}"
+        )
+    if scope != SCOPE_READ and idempotency_key:
+        durable = await _durable_replay(
+            store, idempotency_key, idempotency_operation, idempotency_fingerprint
+        )
+        if durable is not None:
+            raise IdempotencyReplay(durable)
+    return store
+
+
+async def _charge_tenant_budget(
+    limiter: Any,
+    registry: StoreRegistry,
+    tenant: str,
+    scope: str,
+    idempotency_key: str | None,
+    idempotency_operation: str | None,
+    idempotency_fingerprint: str | None,
+) -> None:
+    """Debit `tenant`'s budget for `scope`, enforcing idempotency where the limiter requires it.
+
+    Raises `IdempotencyReplay` or `IdempotencyReconciliation` for a mutation whose reservation
+    has no cached result, and a `ToolError` for an idempotency conflict.
+    """
+    if scope != SCOPE_READ and getattr(limiter, "requires_idempotency", False) and not idempotency_key:
+        raise IdempotencyKeyRequired(
+            "idempotency_key is required for retryable write, forget, and admin operations"
+        )
+    if getattr(limiter, "requires_idempotency", False):
+        try:
+            await limiter.check(
+                tenant,
+                _SCOPE_BUDGETS[scope],
+                idempotency_key=idempotency_key,
+                idempotency_operation=idempotency_operation,
+                idempotency_fingerprint=idempotency_fingerprint,
+                read_only=scope == SCOPE_READ,
+            )
+        except IdempotencyResultMissing as missing:
+            if scope == SCOPE_READ:
+                raise
+            store = await _to_thread(lambda: registry.get(tenant))
+            durable = await _durable_replay(
+                store,
+                missing.idempotency_key,
+                idempotency_operation,
+                idempotency_fingerprint,
+            )
+            if durable is not None:
+                raise IdempotencyReplay(durable) from missing
+            raise IdempotencyReconciliation(
+                missing.idempotency_key,
+                operation=idempotency_operation,
+                request_fingerprint=idempotency_fingerprint,
+            ) from missing
+        except IdempotencyConflict as conflict:
+            raise ToolError(
+                json.dumps(
+                    {"error": "idempotency_conflict", "message": str(conflict)},
+                    sort_keys=True,
+                )
+            ) from conflict
+    else:
+        # Keep compatibility with the small synchronous test doubles and host supplied
+        # local limiters. The Redis implementation is the only backend that needs the
+        # richer idempotency and fallback arguments.
+        await _check_limiter_async(limiter, tenant, _SCOPE_BUDGETS[scope], 1.0)
+
+
+async def _require(
+    scope: str,
+    ctx: Context[dict, object],
+    requested_tenant: str | None = None,
+    idempotency_key: str | None = None,
+    idempotency_operation: str | None = None,
+    idempotency_fingerprint: str | None = None,
+) -> PgVectorStore:
+    """Authorise this call and return the store for the caller's OWN tenant.
+
+    Every tool body goes through here. The store it hands back is the caller's own tenant's.
+    The one other route to another tenant's store is federated retrieval, which reaches the
+    registry through `_retrieval_plan_for` and is gated there by `recall:federate`, not here;
+    any new use of `state["stores"]` must repeat that check.
+
+    This is also where the per-tenant call budget is debited, for the same reason: one choke
+    point that a new tool cannot forget to call, because it cannot get a store without it.
+
+    On HTTP it also writes the access line (`recall_mcp.access_log`): `denied` on a scope or
+    tenant refusal, `allowed` once both pass and before the budget and idempotency checks,
+    which write none.
+    """
+    state = _state(ctx)
+    registry: StoreRegistry | None = state.get("stores")
+    if registry is None:
+        return await _require_single_tenant(
+            state, scope, requested_tenant, idempotency_key, idempotency_operation,
+            idempotency_fingerprint,
+        )
+
+    token = get_access_token()
+    if token is None:
+        # The SDK's bearer middleware rejects unauthenticated HTTP requests before a tool
+        # runs, so this is unreachable through the normal path. It stays because the
+        # alternative — falling through to some default store — would turn any future gap in
+        # that middleware into a silent full-corpus read.
+        raise PermissionError("this server requires authentication")
+    idempotency_fingerprint = _principal_bound_fingerprint(idempotency_fingerprint)
+    principal = _token_principal(token)
+    session, client, tool = caller_identity(ctx)
+    try:
+        tenant = authorize(token.scopes, token.claims, scope)
+    except PermissionError:
+        await _to_thread(
+            lambda: record_access(principal=principal, tenant=(token.claims or {}).get("tenant"),
+                                  scope=scope, tool=tool, session=session, client=client,
+                                  outcome="denied")
+        )
+        raise
+    if requested_tenant is not None and requested_tenant != tenant:
+        await _to_thread(
+            lambda: record_access(principal=principal, tenant=tenant, scope=scope, tool=tool,
+                                  session=session, client=client, outcome="denied")
+        )
+        raise PermissionError(
+            f"the authenticated token is scoped to tenant {tenant!r}, not {requested_tenant!r}"
+        )
+    await _to_thread(
+        lambda: record_access(principal=principal, tenant=tenant, scope=scope, tool=tool,
+                              session=session, client=client, outcome="allowed")
+    )
+    # After authorisation, so an unauthorised caller cannot burn the tenant's budget by
+    # hammering a scope it does not hold.
+    limiter = state.get("limiter")
+    if limiter is not None:
+        await _charge_tenant_budget(
+            limiter, registry, tenant, scope, idempotency_key, idempotency_operation,
+            idempotency_fingerprint,
+        )
+    # StoreRegistry.get holds a process-wide lock across synchronous PostgreSQL work (a
+    # control-plane route refresh, a lazy tenant's store open), so it runs in a worker.
+    store = await _to_thread(lambda: registry.get(tenant))
+    if scope != SCOPE_READ and idempotency_key:
+        durable = await _durable_replay(
+            store, idempotency_key, idempotency_operation, idempotency_fingerprint
+        )
+        if durable is not None:
+            raise IdempotencyReplay(durable)
+    return store
+
+
+async def _require_mutation(
+    scope: str,
+    ctx: Context[dict, object],
+    requested_tenant: str | None = None,
+    idempotency_key: str | None = None,
+    idempotency_operation: str | None = None,
+    idempotency_fingerprint: str | None = None,
+) -> tuple[PgVectorStore | None, str | None]:
+    """Authorize a mutation or return its durable replay response or status."""
+    try:
+        return (
+            await _require(
+                scope,
+                ctx,
+                requested_tenant,
+                idempotency_key,
+                idempotency_operation,
+                idempotency_fingerprint,
+            ),
+            None,
+        )
+    except IdempotencyReplay as replay:
+        return None, replay.result
+    except IdempotencyReconciliation as reconciliation:
+        return None, reconciliation.result
+
+
+def _register_health_routes(mcp: MCPServer, health: HealthController) -> None:
+    """Serve the three health probes, each read from `health` in a worker thread."""
+
+    @mcp.custom_route("/livez", methods=["GET"], name="livez", include_in_schema=False)
+    async def livez(_request: Request) -> JSONResponse:
+        status, payload = await _to_thread(lambda: route_response(health, "livez"))
+        return JSONResponse(payload, status_code=status)
+
+    @mcp.custom_route("/readyz", methods=["GET"], name="readyz", include_in_schema=False)
+    async def readyz(_request: Request) -> JSONResponse:
+        status, payload = await _to_thread(lambda: route_response(health, "readyz"))
+        return JSONResponse(payload, status_code=status)
+
+    @mcp.custom_route("/startupz", methods=["GET"], name="startupz", include_in_schema=False)
+    async def startupz(_request: Request) -> JSONResponse:
+        status, payload = await _to_thread(lambda: route_response(health, "startupz"))
+        return JSONResponse(payload, status_code=status)
+
+
+def _served_tool_surface(
+    runtime_env: Mapping[str, str],
+    serving_dsn: str,
+    assistant: object | None,
+    caller_model_off: frozenset[str],
+) -> frozenset[str]:
+    """The tools this server registers: the configured surface less every tool it cannot serve."""
+    surface = resolve_tool_surface(runtime_env)
+    if is_lite_dsn(serving_dsn):
+        surface = surface - LITE_UNSERVED_TOOLS
+    else:
+        surface = surface - LITE_ONLY_TOOLS
+    if assistant is None:
+        surface = surface - ASSISTANT_TOOLS
+    surface = surface - caller_model_off
+    if not surface:
+        raise ToolSurfaceError(
+            f"{TOOL_SURFACE_ENV} keeps no tool once the tools this server does not serve are removed: "
+            "those a lite store never serves, the assistant tools without RECALL_ASSISTANT_MEMOS, and "
+            "recall_sql_plan or recall_repair_checks without their settings. Name a tool it serves, or "
+            f"unset {TOOL_SURFACE_ENV}."
+        )
+    return surface
+
+
 def build_server(settings: Settings | None = None) -> MCPServer:
     """Construct the recall_mcp MCP server with its tools registered."""
     runtime_settings = settings if settings is not None else bootstrap_settings()
@@ -316,226 +606,7 @@ def build_server(settings: Settings | None = None) -> MCPServer:
         token_verifier=verifier,
         auth=auth_settings,
     )
-
-    @mcp.custom_route("/livez", methods=["GET"], name="livez", include_in_schema=False)
-    async def livez(_request: Request) -> JSONResponse:
-        status, payload = await _to_thread(lambda: route_response(health, "livez"))
-        return JSONResponse(payload, status_code=status)
-
-    @mcp.custom_route("/readyz", methods=["GET"], name="readyz", include_in_schema=False)
-    async def readyz(_request: Request) -> JSONResponse:
-        status, payload = await _to_thread(lambda: route_response(health, "readyz"))
-        return JSONResponse(payload, status_code=status)
-
-    @mcp.custom_route("/startupz", methods=["GET"], name="startupz", include_in_schema=False)
-    async def startupz(_request: Request) -> JSONResponse:
-        status, payload = await _to_thread(lambda: route_response(health, "startupz"))
-        return JSONResponse(payload, status_code=status)
-
-    def _current_tenant(state: dict) -> str | None:
-        """The authenticated caller's tenant, or None when running unauthenticated (stdio).
-
-        Read from the access token rather than threaded down from `_require`, so it cannot go
-        stale or be passed the wrong value by a future caller.
-        """
-        if state.get("stores") is None:
-            return None
-        token = get_access_token()
-        if token is None:  # pragma: no cover - `_require` has already rejected this
-            return None
-        return (token.claims or {}).get("tenant")
-
-    def _access_context(
-        state: dict, store: PgVectorStore, *, purpose: str = "retrieval"
-    ) -> AccessContext | None:
-        policy = state.get("source_security_policy")
-        if not isinstance(policy, SourceSecurityPolicy):
-            return None
-        token = get_access_token()
-        claims = token.claims if token is not None else {}
-        principal = str(
-            (claims or {}).get("principal")
-            or (token.client_id if token is not None else "local")
-        )
-        tenant = str((claims or {}).get("tenant") or getattr(store, "tenant", ""))
-        clearance = str((claims or {}).get("clearance", "internal"))
-        if clearance not in CLEARANCE_LEVELS:
-            raise PermissionError("authenticated principal carries an invalid clearance")
-        # Only a real True grants egress: a string such as "false" is truthy under bool().
-        egress_allowed = (claims or {}).get("egress_allowed", False) is True
-        return AccessContext(
-            principal=principal,
-            tenant=tenant,
-            purpose=purpose,
-            clearance=clearance,  # type: ignore[arg-type]
-            egress_allowed=egress_allowed,
-        )
-
-    def _state(ctx: Context[dict, object]) -> dict:
-        state = ctx.request_context.lifespan_context
-        if not isinstance(state, dict) or "embedder" not in state:
-            raise RuntimeError(
-                "recall_mcp lifespan context is not initialized — tools must be invoked within "
-                "the running server (store/embedder are opened in the lifespan)."
-            )
-        return state
-
-    async def _require(
-        scope: str,
-        ctx: Context[dict, object],
-        requested_tenant: str | None = None,
-        idempotency_key: str | None = None,
-        idempotency_operation: str | None = None,
-        idempotency_fingerprint: str | None = None,
-    ) -> PgVectorStore:
-        """Authorise this call and return the store for the caller's OWN tenant.
-
-        Every tool body goes through here. The store it hands back is the caller's own tenant's.
-        The one other route to another tenant's store is federated retrieval, which reaches the
-        registry through `_retrieval_plan_for` and is gated there by `recall:federate`, not here;
-        any new use of `state["stores"]` must repeat that check.
-
-        This is also where the per-tenant call budget is debited, for the same reason: one choke
-        point that a new tool cannot forget to call, because it cannot get a store without it.
-
-        On HTTP it also writes the access line (`recall_mcp.access_log`): `denied` on a scope or
-        tenant refusal, `allowed` once both pass and before the budget and idempotency checks,
-        which write none.
-        """
-        state = _state(ctx)
-        registry: StoreRegistry | None = state.get("stores")
-        if registry is None:
-            # Unauthenticated stdio: one caller, one tenant, a private pipe. There is no principal
-            # to charge and no one to protect the local user from but themselves, so the budget
-            # does not apply — matching how auth itself is scoped.
-            store: PgVectorStore = state["store"]
-            served = getattr(store, "tenant", None)
-            if requested_tenant is not None and requested_tenant != served:
-                raise PermissionError(
-                    f"this single-tenant server serves tenant {served!r}, not {requested_tenant!r}"
-                )
-            if scope != SCOPE_READ and idempotency_key:
-                durable = await _durable_replay(
-                    store, idempotency_key, idempotency_operation, idempotency_fingerprint
-                )
-                if durable is not None:
-                    raise IdempotencyReplay(durable)
-            return store
-
-        token = get_access_token()
-        if token is None:
-            # The SDK's bearer middleware rejects unauthenticated HTTP requests before a tool
-            # runs, so this is unreachable through the normal path. It stays because the
-            # alternative — falling through to some default store — would turn any future gap in
-            # that middleware into a silent full-corpus read.
-            raise PermissionError("this server requires authentication")
-        idempotency_fingerprint = _principal_bound_fingerprint(idempotency_fingerprint)
-        principal = _token_principal(token)
-        session, client, tool = caller_identity(ctx)
-        try:
-            tenant = authorize(token.scopes, token.claims, scope)
-        except PermissionError:
-            await _to_thread(
-                lambda: record_access(principal=principal, tenant=(token.claims or {}).get("tenant"),
-                                      scope=scope, tool=tool, session=session, client=client,
-                                      outcome="denied")
-            )
-            raise
-        if requested_tenant is not None and requested_tenant != tenant:
-            await _to_thread(
-                lambda: record_access(principal=principal, tenant=tenant, scope=scope, tool=tool,
-                                      session=session, client=client, outcome="denied")
-            )
-            raise PermissionError(
-                f"the authenticated token is scoped to tenant {tenant!r}, not {requested_tenant!r}"
-            )
-        await _to_thread(
-            lambda: record_access(principal=principal, tenant=tenant, scope=scope, tool=tool,
-                                  session=session, client=client, outcome="allowed")
-        )
-        # After authorisation, so an unauthorised caller cannot burn the tenant's budget by
-        # hammering a scope it does not hold.
-        limiter = state.get("limiter")
-        if limiter is not None:
-            if scope != SCOPE_READ and getattr(limiter, "requires_idempotency", False) and not idempotency_key:
-                raise IdempotencyKeyRequired(
-                    "idempotency_key is required for retryable write, forget, and admin operations"
-                )
-            if getattr(limiter, "requires_idempotency", False):
-                try:
-                    await limiter.check(
-                        tenant,
-                        _SCOPE_BUDGETS[scope],
-                        idempotency_key=idempotency_key,
-                        idempotency_operation=idempotency_operation,
-                        idempotency_fingerprint=idempotency_fingerprint,
-                        read_only=scope == SCOPE_READ,
-                    )
-                except IdempotencyResultMissing as missing:
-                    if scope == SCOPE_READ:
-                        raise
-                    store = await _to_thread(lambda: registry.get(tenant))
-                    durable = await _durable_replay(
-                        store,
-                        missing.idempotency_key,
-                        idempotency_operation,
-                        idempotency_fingerprint,
-                    )
-                    if durable is not None:
-                        raise IdempotencyReplay(durable) from missing
-                    raise IdempotencyReconciliation(
-                        missing.idempotency_key,
-                        operation=idempotency_operation,
-                        request_fingerprint=idempotency_fingerprint,
-                    ) from missing
-                except IdempotencyConflict as conflict:
-                    raise ToolError(
-                        json.dumps(
-                            {"error": "idempotency_conflict", "message": str(conflict)},
-                            sort_keys=True,
-                        )
-                    ) from conflict
-            else:
-                # Keep compatibility with the small synchronous test doubles and host supplied
-                # local limiters. The Redis implementation is the only backend that needs the
-                # richer idempotency and fallback arguments.
-                await _check_limiter_async(limiter, tenant, _SCOPE_BUDGETS[scope], 1.0)
-        # StoreRegistry.get holds a process-wide lock across synchronous PostgreSQL work (a
-        # control-plane route refresh, a lazy tenant's store open), so it runs in a worker.
-        store = await _to_thread(lambda: registry.get(tenant))
-        if scope != SCOPE_READ and idempotency_key:
-            durable = await _durable_replay(
-                store, idempotency_key, idempotency_operation, idempotency_fingerprint
-            )
-            if durable is not None:
-                raise IdempotencyReplay(durable)
-        return store
-
-    async def _require_mutation(
-        scope: str,
-        ctx: Context[dict, object],
-        requested_tenant: str | None = None,
-        idempotency_key: str | None = None,
-        idempotency_operation: str | None = None,
-        idempotency_fingerprint: str | None = None,
-    ) -> tuple[PgVectorStore | None, str | None]:
-        """Authorize a mutation or return its durable replay response or status."""
-        try:
-            return (
-                await _require(
-                    scope,
-                    ctx,
-                    requested_tenant,
-                    idempotency_key,
-                    idempotency_operation,
-                    idempotency_fingerprint,
-                ),
-                None,
-            )
-        except IdempotencyReplay as replay:
-            return None, replay.result
-        except IdempotencyReconciliation as reconciliation:
-            return None, reconciliation.result
+    _register_health_routes(mcp, health)
 
     deps = _ToolDeps(
         require=_require,
@@ -547,21 +618,9 @@ def build_server(settings: Settings | None = None) -> MCPServer:
         answer_backend_configured=_answer_backend_configured(runtime_env),
         assistant=assistant,
     )
-    surface = resolve_tool_surface(runtime_env)
-    if is_lite_dsn(runtime_settings.serving_dsn):
-        surface = surface - LITE_UNSERVED_TOOLS
-    else:
-        surface = surface - LITE_ONLY_TOOLS
-    if assistant is None:
-        surface = surface - ASSISTANT_TOOLS
-    surface = surface - caller_model_off
-    if not surface:
-        raise ToolSurfaceError(
-            f"{TOOL_SURFACE_ENV} keeps no tool once the tools this server does not serve are removed: "
-            "those a lite store never serves, the assistant tools without RECALL_ASSISTANT_MEMOS, and "
-            "recall_sql_plan or recall_repair_checks without their settings. Name a tool it serves, or "
-            f"unset {TOOL_SURFACE_ENV}."
-        )
+    surface = _served_tool_surface(
+        runtime_env, runtime_settings.serving_dsn, assistant, caller_model_off
+    )
     registrar = FilteredToolRegistrar(mcp, surface)
     # With the assistant surface on, four tools are registered in another form by
     # `_register_assistant_tools`, which reuses the held declarations' annotations and descriptions.
