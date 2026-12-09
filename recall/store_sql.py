@@ -61,6 +61,10 @@ LEG_SPARSE = "sparse"
 #: Two different retrievers that are both "sparse"; collapsing them into one metric label would
 #: make a latency or error-rate regression in either one unattributable.
 LEG_LEARNED_SPARSE = "learned_sparse"
+#: Re-scoring specific ids against a query vector. Its own leg rather than folded into
+#: `LEG_META`: it is on the query path only for fused searches, so an operator comparing
+#: `search` against `search_fused` needs to see it separately to know what fusion costs.
+LEG_RESCORE = "rescore"
 
 
 def _lexical_tie_order(alias: str, source_col: str = "source", id_col: str = "id") -> str:

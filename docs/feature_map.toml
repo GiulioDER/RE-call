@@ -113,7 +113,8 @@ verify = "docs/verify/install.md"
 scripts = ["recall-install", "recall-uninstall"]
 cli = ["setup", "wizard", "uninstall", "quickstart"]
 modules = [
-    "recall/wizard/*", "recall/setup.py", "recall/setup_files.py", "recall/quickstart.py", "recall/seed.py",
+    "recall/wizard/*", "recall/setup.py", "recall/setup_choices.py", "recall/setup_files.py",
+    "recall/quickstart.py", "recall/seed.py",
     "recall/claude_code.py", "recall/codex.py", "recall/cli_commands/setup_wizard.py",
     "packaging/*",
 ]
@@ -134,7 +135,13 @@ kind = "command"
 exemplar = true
 verify = "docs/verify/doctor.md"
 cli = ["doctor"]
-modules = ["recall/doctor.py", "recall/capabilities.py", "recall/cli_commands/doctor_cmd.py"]
+modules = [
+  "recall/doctor.py",
+  "recall/doctor_corpus.py",
+  "recall/doctor_result.py",
+  "recall/capabilities.py",
+  "recall/cli_commands/doctor_cmd.py",
+]
 tests = ["tests/test_doctor*.py", "tests/test_capabilities*.py"]
 docs = ["docs/INSTALLATION.md"]
 change = ["docs/INSTALLATION.md", "docs/verify/doctor.md"]
@@ -366,7 +373,8 @@ summary = "Small word-window views built per generation, so a fact buried in a l
 kind = "library"
 verify = "docs/verify/atomic-rescue.md"
 modules = [
-    "recall/atomic_rescue.py", "recall/atomic_view_store.py", "recall/atomizer.py",
+    "recall/atomic_rescue.py", "recall/atomic_rescue_ranking.py", "recall/atomic_rescue_types.py",
+    "recall/atomic_view_store.py", "recall/atomizer.py",
     "recall/trust_rescue.py",
     "recall/generation_rescue.py", "recall/rescue_build.py", "recall_mcp/rescue_builder.py",
     "scripts/build_atomic_micro_artifact.py",
@@ -409,8 +417,9 @@ mcp = [
     "recall_reasoning_audit", "recall_query_construction_challenge", "recall_rewrite_plan",
 ]
 modules = [
-    "recall/reasoning.py", "recall/reasoning_expansion.py", "recall/reasoning_expansion_service.py",
+    "recall/reasoning.py", "recall/reasoning_result.py", "recall/reasoning_expansion.py", "recall/reasoning_expansion_service.py",
     "recall/reasoning_graph.py", "recall/reasoning_graph_service.py", "recall/reasoning_planner.py",
+    "recall/reasoning_planner_cache.py", "recall/reasoning_planner_indexes.py",
     "recall/reasoning_response.py", "recall/reasoning_proposals/*", "recall/proof_obligations.py",
     "recall/proof_provider.py", "recall/query_construction.py", "recall/answer_provider.py",
     "recall/provider_metadata.py", "recall/_chat_content.py", "recall/cli_commands/reasoning_cmd.py",
@@ -666,9 +675,10 @@ cli = ["schema", "idempotency"]
 modules = [
     "recall/store.py", "recall/store_mutation.py", "recall/store_receipts.py", "recall/store_sparse.py", "recall/store_dense.py",
     "recall/store_chunks.py", "recall/store_sources.py", "recall/store_sql.py",
+    "recall/store_connection.py", "recall/store_scope.py",
     "recall/idempotency_receipts.py",
     "recall/pool.py", "recall/db_constants.py", "recall/sql_identifiers.py", "recall/types.py",
-    "recall/schema.py", "recall/migrations/*", "recall/cli_commands/schema_cmd.py",
+    "recall/schema.py", "recall/schema_migration_files.py", "recall/migrations/*", "recall/cli_commands/schema_cmd.py",
     "recall/cli_commands/idempotency_cmd.py", "scripts/check_hnsw_recall.py",
     "recall/sql/*", ".squawk.toml", "scripts/lint_migrations.sh",
 ]

@@ -254,7 +254,7 @@ Take a machine from nothing to a calibrated corpus wired into Claude Code or Cod
 
 - **Kind:** command
 - **Entry points:** `recall-install` (script), `recall-uninstall` (script), `recall setup`, `recall wizard`, `recall uninstall`, `recall quickstart`
-- **Files:** `recall/wizard/*`, `recall/setup.py`, `recall/setup_files.py`, `recall/quickstart.py`, `recall/seed.py`, `recall/claude_code.py`, `recall/codex.py`, `recall/cli_commands/setup_wizard.py`, `packaging/*`
+- **Files:** `recall/wizard/*`, `recall/setup.py`, `recall/setup_choices.py`, `recall/setup_files.py`, `recall/quickstart.py`, `recall/seed.py`, `recall/claude_code.py`, `recall/codex.py`, `recall/cli_commands/setup_wizard.py`, `packaging/*`
 - **Tests:** `tests/test_wizard*.py`, `tests/test_setup*.py`, `tests/test_quickstart*.py`, `tests/test_codex*.py`, `tests/test_claude_code*.py`, `tests/test_seed.py`, `tests/test_directory_plugin.py`, `tests/test_pr409_400_regressions.py`, `tests/test_pr419_wizard_regressions.py`, `tests/test_pr439_install_regressions.py`, `tests/test_pr449_440_config_concurrency.py`, `tests/test_pr449_440_installer_report.py`, `tests/test_pr449_440_review_regressions.py`, `tests/test_pr449_440_safety.py`, `tests/test_entailment_removed.py`
 - **Docs:** `docs/INSTALLATION.md`, `docs/GETTING_STARTED.md`, `docs/WIZARD.md`, `docs/CODEX_RECALL_INTEGRATION.md`
 - **Verify:** [`docs/verify/install.md`](../docs/verify/install.md)
@@ -267,7 +267,7 @@ Say which part of an install is wrong, and which optional models and extras are 
 
 - **Kind:** command, the example to copy for this kind
 - **Entry points:** `recall doctor`
-- **Files:** `recall/doctor.py`, `recall/capabilities.py`, `recall/cli_commands/doctor_cmd.py`
+- **Files:** `recall/doctor.py`, `recall/doctor_corpus.py`, `recall/doctor_result.py`, `recall/capabilities.py`, `recall/cli_commands/doctor_cmd.py`
 - **Tests:** `tests/test_doctor*.py`, `tests/test_capabilities*.py`
 - **Docs:** `docs/INSTALLATION.md`
 - **Verify:** [`docs/verify/doctor.md`](../docs/verify/doctor.md)
@@ -408,7 +408,7 @@ Fit, publish and carry forward the per-embedder abstention threshold, watch drif
 Small word-window views built per generation, so a fact buried in a long chunk can still pass the trust gate.
 
 - **Kind:** library
-- **Files:** `recall/atomic_rescue.py`, `recall/atomic_view_store.py`, `recall/atomizer.py`, `recall/trust_rescue.py`, `recall/generation_rescue.py`, `recall/rescue_build.py`, `recall_mcp/rescue_builder.py`, `scripts/build_atomic_micro_artifact.py`
+- **Files:** `recall/atomic_rescue.py`, `recall/atomic_rescue_ranking.py`, `recall/atomic_rescue_types.py`, `recall/atomic_view_store.py`, `recall/atomizer.py`, `recall/trust_rescue.py`, `recall/generation_rescue.py`, `recall/rescue_build.py`, `recall_mcp/rescue_builder.py`, `scripts/build_atomic_micro_artifact.py`
 - **Tests:** `tests/test_atomic*.py`, `tests/test_atomizer.py`, `tests/test_rescue*.py`, `tests/test_016_deferred_fixes.py`
 - **Docs:** `docs/DESKTOP_ATOMIC_RESCUE_DESIGN.md`
 - **Verify:** [`docs/verify/atomic-rescue.md`](../docs/verify/atomic-rescue.md)
@@ -434,7 +434,7 @@ Opt-in multi-hop reasoning over trusted evidence: projections, inference proposa
 
 - **Kind:** command-and-tool
 - **Entry points:** `recall reasoning`, `recall_reasoning_query`, `recall_reasoning_projection`, `recall_reasoning_proposals`, `recall_reasoning_audit`, `recall_query_construction_challenge`, `recall_rewrite_plan`
-- **Files:** `recall/reasoning.py`, `recall/reasoning_expansion.py`, `recall/reasoning_expansion_service.py`, `recall/reasoning_graph.py`, `recall/reasoning_graph_service.py`, `recall/reasoning_planner.py`, `recall/reasoning_response.py`, `recall/reasoning_proposals/*`, `recall/proof_obligations.py`, `recall/proof_provider.py`, `recall/query_construction.py`, `recall/answer_provider.py`, `recall/provider_metadata.py`, `recall/_chat_content.py`, `recall/cli_commands/reasoning_cmd.py`, `recall_mcp/reasoning_*.py`, `recall_mcp/query_construction_api.py`, `recall_mcp/server_reasoning.py`
+- **Files:** `recall/reasoning.py`, `recall/reasoning_result.py`, `recall/reasoning_expansion.py`, `recall/reasoning_expansion_service.py`, `recall/reasoning_graph.py`, `recall/reasoning_graph_service.py`, `recall/reasoning_planner.py`, `recall/reasoning_planner_cache.py`, `recall/reasoning_planner_indexes.py`, `recall/reasoning_response.py`, `recall/reasoning_proposals/*`, `recall/proof_obligations.py`, `recall/proof_provider.py`, `recall/query_construction.py`, `recall/answer_provider.py`, `recall/provider_metadata.py`, `recall/_chat_content.py`, `recall/cli_commands/reasoning_cmd.py`, `recall_mcp/reasoning_*.py`, `recall_mcp/query_construction_api.py`, `recall_mcp/server_reasoning.py`
 - **Tests:** `tests/test_reasoning*.py`, `tests/test_answer_*.py`, `tests/test_proof_*.py`, `tests/test_proposal_metrics.py`
 - **Docs:** `docs/REASONING_API.md`, `docs/REASONING_CONTRACT.md`, `docs/REASONING_OPERATIONS.md`, `docs/INFERENCE_PROPOSALS.md`, `docs/REASONING_RELEASE_NOTES.md`
 - **Verify:** [`docs/verify/reasoning.md`](../docs/verify/reasoning.md)
@@ -627,7 +627,7 @@ The pgvector store, its mutations and idempotency receipts, the connection pool,
 
 - **Kind:** command
 - **Entry points:** `recall schema`, `recall idempotency`
-- **Files:** `recall/store.py`, `recall/store_mutation.py`, `recall/store_receipts.py`, `recall/store_sparse.py`, `recall/store_dense.py`, `recall/store_chunks.py`, `recall/store_sources.py`, `recall/store_sql.py`, `recall/idempotency_receipts.py`, `recall/pool.py`, `recall/db_constants.py`, `recall/sql_identifiers.py`, `recall/types.py`, `recall/schema.py`, `recall/migrations/*`, `recall/cli_commands/schema_cmd.py`, `recall/cli_commands/idempotency_cmd.py`, `scripts/check_hnsw_recall.py`, `recall/sql/*`, `.squawk.toml`, `scripts/lint_migrations.sh`
+- **Files:** `recall/store.py`, `recall/store_mutation.py`, `recall/store_receipts.py`, `recall/store_sparse.py`, `recall/store_dense.py`, `recall/store_chunks.py`, `recall/store_sources.py`, `recall/store_sql.py`, `recall/store_connection.py`, `recall/store_scope.py`, `recall/idempotency_receipts.py`, `recall/pool.py`, `recall/db_constants.py`, `recall/sql_identifiers.py`, `recall/types.py`, `recall/schema.py`, `recall/schema_migration_files.py`, `recall/migrations/*`, `recall/cli_commands/schema_cmd.py`, `recall/cli_commands/idempotency_cmd.py`, `scripts/check_hnsw_recall.py`, `recall/sql/*`, `.squawk.toml`, `scripts/lint_migrations.sh`
 - **Tests:** `tests/test_store*.py`, `tests/test_schema*.py`, `tests/test_idempotency*.py`, `tests/test_tenancy*.py`, `tests/test_shared_pool_tenant_isolation.py`, `tests/test_hnsw_filtered_recall.py`, `tests/test_check_hnsw_recall_*.py`, `tests/test_registry_schema_check.py`, `tests/test_tsv_recompute_doc.py`, `tests/test_cca_hunt_storage_core.py`, `tests/test_cca_storage_core_deferred.py`, `tests/test_owner_decisions_index_storage.py`, `tests/test_pr29_20_security.py`, `tests/test_pr29_20_services.py`, `tests/test_pr499_490_db.py`
 - **Docs:** `docs/MIGRATIONS.md`, `docs/COMPATIBILITY.md`
 - **Verify:** [`docs/verify/storage.md`](../docs/verify/storage.md)
