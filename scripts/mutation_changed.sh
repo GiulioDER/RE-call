@@ -107,6 +107,7 @@ declare -A REACHED_THROUGH=(
   [recall.provenance_ledger]=recall.provenance_controller
   [recall.reasoning_planner_cache]=recall.reasoning_planner
   [recall.reasoning_planner_indexes]=recall.reasoning_planner
+  [recall.reasoning_result]=recall.reasoning
   [recall.wizard.headless_services]=recall.wizard.headless
   [recall.chunking]=recall.index
   [recall.dashboard.database_pages]=recall.dashboard.server
