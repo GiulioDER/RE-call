@@ -103,6 +103,7 @@ declare -A REACHED_THROUGH=(
   [recall.index_discovery]=recall.index
   [recall.index_fingerprint]=recall.index
   [recall.cli_commands.erasure]=recall.cli_commands.index_search
+  [recall.extracted_document]=recall.extraction
   [recall.frontmatter_validity]=recall.frontmatter
   [recall.setup_files]=recall.setup
   [recall.setup_choices]=recall.setup
