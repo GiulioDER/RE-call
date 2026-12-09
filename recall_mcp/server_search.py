@@ -395,6 +395,13 @@ def _register_recall_search(
     mcp: ToolRegistrar, deps: _ToolDeps, reasoning_can_answer: bool
 ) -> None:
     _access_context = deps.access_context
+    run_retrieval_tool = partial(
+        _run_retrieval_tool,
+        deps,
+        tool="search",
+        federation_config=_federation_config_for,
+        render=render_search_response,
+    )
 
     @mcp.tool(
         name="recall_search",
@@ -514,25 +521,24 @@ def _register_recall_search(
                 media_principal=_token_principal(token) if token is not None else None,
             )
 
-        return await _run_retrieval_tool(
-            deps,
+        return await run_retrieval_tool(
             ctx,
-            tool="search",
             query=query,
             scope=scope,
             source=source,
             modality=modality,
             route_id=route_id,
             locale=locale,
-            federation_config=_federation_config_for,
             run=run,
-            render=render_search_response,
             image_data=image,
         )
 
 
 def _register_recall_evidence(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
     _access_context = deps.access_context
+    run_retrieval_tool = partial(
+        _run_retrieval_tool, deps, tool="evidence", render=render_evidence_response
+    )
 
     @mcp.tool(
         name="recall_evidence",
@@ -649,10 +655,8 @@ def _register_recall_evidence(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
             # tenant so a rescue hit cannot be revalidated as belonging to the primary tenant.
             return replace(_federation_config_for(state), mode="off")
 
-        return await _run_retrieval_tool(
-            deps,
+        return await run_retrieval_tool(
             ctx,
-            tool="evidence",
             query=query,
             scope=scope,
             source=source,
@@ -661,5 +665,4 @@ def _register_recall_evidence(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
             locale=locale,
             federation_config=single_tenant,
             run=run,
-            render=render_evidence_response,
         )
