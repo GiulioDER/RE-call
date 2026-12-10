@@ -26,6 +26,12 @@ from recall.cli_commands._shared import _make_embedder, _refuse_removed_entailme
 
 
 def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    _register_setup(sub)
+    _register_wizard(sub)
+    _register_uninstall(sub)
+
+
+def _register_setup(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     # Deliberately does NOT say "wizard": `recall wizard` is a different command, and `recall
     # --help` listed both describing themselves as the install wizard with no way to tell which.
     p_setup = sub.add_parser(
@@ -76,6 +82,8 @@ def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
         ),
     )
 
+
+def _register_wizard(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     # The headless installer path. Separate from `setup`, which is the interactive configuration
     # interview: this one takes a corpus from a directory to a calibrated, promoted generation and
     # is what CI drives against a throwaway container.
@@ -141,6 +149,8 @@ def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
         "file, same engine; needs the desktop extra. `recall-install` opens it directly.",
     )
 
+
+def _register_uninstall(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     p_uninstall = sub.add_parser(
         "uninstall",
         help="remove an install's containers, stack files and MCP registrations. Never removes the "

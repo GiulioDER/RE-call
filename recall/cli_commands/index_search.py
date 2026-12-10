@@ -21,7 +21,7 @@ from recall.answerability import (
 from recall.cache import default_cache
 from recall.context import context_policy_for_profile
 from recall.delivery import delivered_hit, delivery_logging_enabled, record_delivery
-from recall.embeddings import embedding_profile_id
+from recall.embeddings import Embedder, embedding_profile_id
 from recall.index import (
     DEFAULT_INDEX_GLOB,
     IndexStats,
@@ -33,6 +33,7 @@ from recall.index import (
 )
 from recall.index_lock import ConcurrentIndex
 from recall.retriever import DocumentExpansionPolicy
+from recall.runtime_route import RuntimeRoute
 from recall.scope import Scope
 from recall.backends import lite_route_refusal, open_legacy_store, write_session
 from recall.lite import LiteStore, LiteWriterBusy, is_lite_dsn, lite_dsn_path
@@ -535,49 +536,57 @@ def _cmd_index(args: argparse.Namespace) -> None:
                     if stated.enabled:
                         print(stated.render())
                     return
-                # A lite install has nobody to run a calibration by hand, so indexing fits one
-                # whenever the corpus changed, and says whether strict search can now answer.
-                from recall.lite.upkeep import ATOMIC_RESCUE, Upkeep, after_write
-
-                progress_error: Exception | None = None
-
-                def show_progress(results: Upkeep) -> None:
-                    nonlocal progress_error
-                    if progress_error is not None:
-                        return
-                    try:
-                        if results.stated is not None:
-                            print(results.stated.render())
-                        elif results.calibration is not None:
-                            calibration = results.calibration
-                            print(f"calibration: {calibration.status.value}: {calibration.reason}")
-                    except Exception as exc:  # BROAD-CATCH: error-translation  # re-raise the output error after upkeep
-                        progress_error = exc
-
-                upkeep = after_write(
-                    store,
-                    embedder,
-                    # Also on a store this command built, so the next plain index or refresh
-                    # resolves this embedder and refuses a different one (CCA ENV-003).
-                    record_spec=name if switched or recorded is None or meta.get("embedder_profile") is None else None,
-                    record_profile=profile,
-                    progress=show_progress,
-                )
-                if progress_error is not None:
-                    raise progress_error
-                if upkeep.failure is not None:
-                    stage, error = upkeep.failure
-                    if stage != ATOMIC_RESCUE:
-                        raise error
-                    # Refused with a message, since the index has committed.
-                    raise SystemExit(
-                        f"recall index: the index committed, but its atomic rescue artifact was not built "
-                        f"({type(error).__name__}: {error}); active searches refuse until `recall index` builds it"
-                    ) from error
-                if upkeep.atomic is not None:
-                    print(upkeep.atomic.render())
+                # Also on a store this command built, so the next plain index or refresh
+                # resolves this embedder and refuses a different one (CCA ENV-003).
+                record_spec = name if switched or recorded is None or meta.get("embedder_profile") is None else None
+                _lite_index_upkeep(store, embedder, record_spec, profile)
         except LiteWriterBusy as exc:
             raise SystemExit(str(exc)) from exc
+
+
+def _lite_index_upkeep(
+    store: LiteStore, embedder: Embedder, record_spec: str | None, profile: str
+) -> None:
+    """Fit a lite store after `recall index` wrote to it, printing each stage as it lands."""
+    # A lite install has nobody to run a calibration by hand, so indexing fits one
+    # whenever the corpus changed, and says whether strict search can now answer.
+    from recall.lite.upkeep import ATOMIC_RESCUE, Upkeep, after_write
+
+    progress_error: Exception | None = None
+
+    def show_progress(results: Upkeep) -> None:
+        nonlocal progress_error
+        if progress_error is not None:
+            return
+        try:
+            if results.stated is not None:
+                print(results.stated.render())
+            elif results.calibration is not None:
+                calibration = results.calibration
+                print(f"calibration: {calibration.status.value}: {calibration.reason}")
+        except Exception as exc:  # BROAD-CATCH: error-translation  # re-raise the output error after upkeep
+            progress_error = exc
+
+    upkeep = after_write(
+        store,
+        embedder,
+        record_spec=record_spec,
+        record_profile=profile,
+        progress=show_progress,
+    )
+    if progress_error is not None:
+        raise progress_error
+    if upkeep.failure is not None:
+        stage, error = upkeep.failure
+        if stage != ATOMIC_RESCUE:
+            raise error
+        # Refused with a message, since the index has committed.
+        raise SystemExit(
+            f"recall index: the index committed, but its atomic rescue artifact was not built "
+            f"({type(error).__name__}: {error}); active searches refuse until `recall index` builds it"
+        ) from error
+    if upkeep.atomic is not None:
+        print(upkeep.atomic.render())
 
 
 def refusal_message(exc: TrustRefusal) -> str:
@@ -795,17 +804,7 @@ def _cmd_search(args: argparse.Namespace) -> None:
     calibration = None
     if (refusal := lite_route_refusal(args.dsn, route)) is not None:
         raise SystemExit(refusal)
-    if route.uses_generation:
-        from recall.generation_store import GenerationStore
-
-        store_context: PgVectorStore = GenerationStore(
-            args.dsn, embedder.dim, tenant=args.tenant
-        )
-    else:
-        store_context = open_legacy_store(
-            args.dsn, dim=embedder.dim, table=args.table, tenant=args.tenant
-        )
-    with store_context as store:
+    with _search_store(args, route, embedder.dim) as store:
         store.check_schema()
         policy, search_calibration = _cli_trust(embedder, calibration)
         source_security_policy = load_source_policy()
@@ -856,29 +855,45 @@ def _cmd_search(args: argparse.Namespace) -> None:
             )
             _exit_for(snapshot_abstained, result.decision_state)
             return
-        # The listing's verdict covers what a retrieval bundle of `-k` cites; `--evidence` prints
-        # that same bundle, except in document mode, which selects other passages and is judged
-        # again on them.
-        result = judged(result, max(1, args.k), judge)
-        print(f"  route: {route.describe()}")
-        _print_result(result)
-        if delivery_logging_enabled():
-            record_delivery(
-                surface="cli_search", query=result.query, tenant=result.tenant_id or args.tenant,
-                candidates=result.hits, rank_cut=result.diagnostics.rank_cut_ids,
-                delivered=[delivered_hit(hit) for hit in result.hits], reasons={}, otherwise="not_delivered",
-                abstained=result.abstained, trust_state=result.trust_state,
-            )
-        if args.locale:
-            _print_localized_result(result, args.locale)
-        if args.evidence:
-            _print_evidence(
-                result,
-                max_items=args.k,
-                document_mode=args.expand_documents,
-                judge=judge if args.expand_documents else None,
-            )
-        _exit_for(result.abstained, result.decision_state)
+        _print_search_listing(args, route, result, judge)
+
+
+def _search_store(args: argparse.Namespace, route: RuntimeRoute, dim: int) -> PgVectorStore:
+    """The store `recall search` reads: the generation route's, or the legacy table's."""
+    if route.uses_generation:
+        from recall.generation_store import GenerationStore
+
+        return GenerationStore(args.dsn, dim, tenant=args.tenant)
+    return open_legacy_store(args.dsn, dim=dim, table=args.table, tenant=args.tenant)
+
+
+def _print_search_listing(
+    args: argparse.Namespace, route: RuntimeRoute, result: TrustedResult, judge: Transport | None
+) -> None:
+    """Print the judged search listing, record its delivery, and exit by its decision."""
+    # The listing's verdict covers what a retrieval bundle of `-k` cites; `--evidence` prints
+    # that same bundle, except in document mode, which selects other passages and is judged
+    # again on them.
+    result = judged(result, max(1, args.k), judge)
+    print(f"  route: {route.describe()}")
+    _print_result(result)
+    if delivery_logging_enabled():
+        record_delivery(
+            surface="cli_search", query=result.query, tenant=result.tenant_id or args.tenant,
+            candidates=result.hits, rank_cut=result.diagnostics.rank_cut_ids,
+            delivered=[delivered_hit(hit) for hit in result.hits], reasons={}, otherwise="not_delivered",
+            abstained=result.abstained, trust_state=result.trust_state,
+        )
+    if args.locale:
+        _print_localized_result(result, args.locale)
+    if args.evidence:
+        _print_evidence(
+            result,
+            max_items=args.k,
+            document_mode=args.expand_documents,
+            judge=judge if args.expand_documents else None,
+        )
+    _exit_for(result.abstained, result.decision_state)
 
 
 def _exit_for(abstained: bool, decision_state: str | None) -> None:

@@ -1533,9 +1533,9 @@ recorded = "2026-12-10"
 id = "cli-reasoning-answer-setting-refused"
 label = "a bad reasoning answer setting escapes as a traceback"
 target = "recall/cli_commands/reasoning_cmd.py"
-symbol = "_cmd_reasoning"
-find = "                answer_profile = resolve_answer_profile()\n            except ValueError as exc:\n"
-replace = "                answer_profile = resolve_answer_profile()\n            except KeyError as exc:\n"
+symbol = "_reasoning_query_or_trace"
+find = "        answer_profile = resolve_answer_profile()\n    except ValueError as exc:\n"
+replace = "        answer_profile = resolve_answer_profile()\n    except KeyError as exc:\n"
 tests = ["tests/test_cli_command_branches.py::test_reasoning_query_refuses_a_bad_answer_setting_in_one_line"]
 recorded = "2026-12-10"
 
@@ -1593,9 +1593,9 @@ recorded = "2026-12-10"
 id = "cli-reasoning-query-prints-response"
 label = "recall reasoning query prints something other than the response"
 target = "recall/cli_commands/reasoning_cmd.py"
-symbol = "_cmd_reasoning"
-find = "            print(json.dumps(response.to_dict(), indent=2, default=str))\n"
-replace = "            print(json.dumps({}, indent=2, default=str))\n"
+symbol = "_reasoning_query_or_trace"
+find = "    print(json.dumps(response.to_dict(), indent=2, default=str))\n"
+replace = "    print(json.dumps({}, indent=2, default=str))\n"
 tests = ["tests/test_cli_command_branches.py::test_reasoning_query_prints_the_whole_response"]
 recorded = "2026-12-10"
 
@@ -1623,7 +1623,7 @@ recorded = "2026-11-29"
 id = "cli-schema-grants-opens-no-database"
 label = "recall schema grants is held to the credential guard of a command that connects"
 target = "recall/cli.py"
-symbol = "_main"
+symbol = "_command_opens_db"
 find = "        opens_db = False  # prints SQL for an operator to run; opens nothing\n"
 replace = "        pass  # prints SQL for an operator to run; opens nothing\n"
 tests = ["tests/test_cli_command_branches.py::test_schema_grants_on_an_insecure_remote_dsn_prints_sql"]
@@ -1653,9 +1653,9 @@ recorded = "2026-12-03"
 id = "cli-search-prints-localized-listing"
 label = "recall search --locale prints no localized listing"
 target = "recall/cli_commands/index_search.py"
-symbol = "_cmd_search"
-find = "        if args.locale:\n            _print_localized_result(result, args.locale)\n"
-replace = "        if False:\n            _print_localized_result(result, args.locale)\n"
+symbol = "_print_search_listing"
+find = "    if args.locale:\n        _print_localized_result(result, args.locale)\n"
+replace = "    if False:\n        _print_localized_result(result, args.locale)\n"
 tests = ["tests/test_cli_command_branches.py::test_search_prints_the_localized_listing"]
 recorded = "2026-12-10"
 
@@ -1693,7 +1693,7 @@ recorded = "2026-12-04"
 id = "cli-stderr-without-reconfigure"
 label = "the CLI reconfigures a stderr that has no reconfigure"
 target = "recall/cli.py"
-symbol = "_main"
+symbol = "_reconfigure_stdio"
 find = "    if hasattr(sys.stderr, \"reconfigure\"):\n"
 replace = "    if True:\n"
 tests = ["tests/test_cli_command_branches.py::test_a_stderr_without_reconfigure_is_left_alone"]
@@ -2132,9 +2132,9 @@ recorded = "2026-12-04"
 id = "delivery-cli-exit-unrecorded"
 label = "recall search returns without a delivery record"
 target = "recall/cli_commands/index_search.py"
-symbol = "_cmd_search"
-find = "            record_delivery(\n                surface=\"cli_search\","
-replace = "            (lambda **_: None)(\n                surface=\"cli_search\","
+symbol = "_print_search_listing"
+find = "        record_delivery(\n            surface=\"cli_search\","
+replace = "        (lambda **_: None)(\n            surface=\"cli_search\","
 tests = [
     "tests/test_delivery_record.py::test_recall_search_on_the_cli_records_what_it_listed_and_what_the_cut_left_out",
 ]
@@ -2144,9 +2144,9 @@ recorded = "2026-12-04"
 id = "delivery-disabled-cli"
 label = "CLI assembles delivery payloads even with INFO disabled"
 target = "recall/cli_commands/index_search.py"
-symbol = "_cmd_search"
-find = "        if delivery_logging_enabled():\n            record_delivery(\n                surface=\"cli_search\","
-replace = "        if True:\n            record_delivery(\n                surface=\"cli_search\","
+symbol = "_print_search_listing"
+find = "    if delivery_logging_enabled():\n        record_delivery(\n            surface=\"cli_search\","
+replace = "    if True:\n        record_delivery(\n            surface=\"cli_search\","
 tests = ["tests/test_delivery_record.py::test_cli_skips_delivery_assembly_when_info_is_disabled"]
 recorded = "2026-12-05"
 
@@ -5719,7 +5719,7 @@ recorded = "2026-12-03"
 id = "lite-index-finishes-upkeep-after-stdout-error"
 label = "a progress write error can stop Lite upkeep before rescue"
 target = "recall/cli_commands/index_search.py"
-symbol = "_cmd_index"
+symbol = "_lite_index_upkeep"
 find = "progress_error = exc"
 replace = "raise"
 tests = ["tests/test_lite_cli.py::test_lite_index_finishes_upkeep_before_raising_a_stdout_write_error"]
@@ -5729,15 +5729,15 @@ recorded = "2026-12-02"
 id = "lite-index-preserves-stdout-buffering"
 label = "explicit stdout flushing can stop Lite upkeep before rescue"
 target = "recall/cli_commands/index_search.py"
-symbol = "_cmd_index"
-find = '''                            print(results.stated.render())
-                        elif results.calibration is not None:
-                            calibration = results.calibration
-                            print(f"calibration: {calibration.status.value}: {calibration.reason}")'''
-replace = '''                            print(results.stated.render(), flush=True)
-                        elif results.calibration is not None:
-                            calibration = results.calibration
-                            print(f"calibration: {calibration.status.value}: {calibration.reason}", flush=True)'''
+symbol = "_lite_index_upkeep"
+find = '''                print(results.stated.render())
+            elif results.calibration is not None:
+                calibration = results.calibration
+                print(f"calibration: {calibration.status.value}: {calibration.reason}")'''
+replace = '''                print(results.stated.render(), flush=True)
+            elif results.calibration is not None:
+                calibration = results.calibration
+                print(f"calibration: {calibration.status.value}: {calibration.reason}", flush=True)'''
 tests = ["tests/test_lite_cli.py::test_lite_index_does_not_force_a_stdout_flush_before_rescue"]
 recorded = "2026-12-02"
 
@@ -5745,9 +5745,9 @@ recorded = "2026-12-02"
 id = "lite-index-prints-rescue-artifact"
 label = "lite index does not print the rescue artifact it built"
 target = "recall/cli_commands/index_search.py"
-symbol = "_cmd_index"
-find = "                    print(upkeep.atomic.render())\n"
-replace = "                    pass\n"
+symbol = "_lite_index_upkeep"
+find = "        print(upkeep.atomic.render())\n"
+replace = "        pass\n"
 tests = ["tests/test_cli_command_branches.py::test_lite_index_prints_the_rescue_artifact_it_built"]
 recorded = "2026-12-10"
 
@@ -5755,7 +5755,7 @@ recorded = "2026-12-10"
 id = "lite-index-progress-before-rescue"
 label = "the CLI does not receive upkeep results before an interrupted rescue"
 target = "recall/cli_commands/index_search.py"
-symbol = "_cmd_index"
+symbol = "_lite_index_upkeep"
 find = "progress=show_progress,"
 replace = "progress=None,"
 tests = ["tests/test_lite_cli.py::test_lite_index_reports_progress_before_an_interrupted_rescue"]
@@ -5765,9 +5765,9 @@ recorded = "2026-12-02"
 id = "lite-index-progress-without-calibration"
 label = "lite index progress reads a calibration outcome that is absent"
 target = "recall/cli_commands/index_search.py"
-symbol = "_cmd_index"
-find = "                        elif results.calibration is not None:\n"
-replace = "                        else:\n"
+symbol = "_lite_index_upkeep"
+find = "            elif results.calibration is not None:\n"
+replace = "            else:\n"
 tests = ["tests/test_cli_command_branches.py::test_lite_index_prints_no_calibration_line_without_an_outcome"]
 recorded = "2026-12-10"
 
@@ -5775,9 +5775,9 @@ recorded = "2026-12-10"
 id = "lite-index-reraises-other-upkeep-failure"
 label = "lite index turns a calibration failure into the rescue message"
 target = "recall/cli_commands/index_search.py"
-symbol = "_cmd_index"
-find = "                    if stage != ATOMIC_RESCUE:\n"
-replace = "                    if stage == ATOMIC_RESCUE:\n"
+symbol = "_lite_index_upkeep"
+find = "        if stage != ATOMIC_RESCUE:\n"
+replace = "        if stage == ATOMIC_RESCUE:\n"
 tests = ["tests/test_cli_command_branches.py::test_lite_index_raises_a_calibration_failure_as_it_is"]
 recorded = "2026-12-10"
 
@@ -5785,9 +5785,9 @@ recorded = "2026-12-10"
 id = "lite-index-rescue-failure-message"
 label = "lite index raises a rescue failure instead of refusing with a message"
 target = "recall/cli_commands/index_search.py"
-symbol = "_cmd_index"
-find = "                    if stage != ATOMIC_RESCUE:\n"
-replace = "                    if stage:\n"
+symbol = "_lite_index_upkeep"
+find = "        if stage != ATOMIC_RESCUE:\n"
+replace = "        if stage:\n"
 tests = ["tests/test_cli_command_branches.py::test_lite_index_refuses_by_message_when_the_rescue_artifact_fails"]
 recorded = "2026-12-10"
 
