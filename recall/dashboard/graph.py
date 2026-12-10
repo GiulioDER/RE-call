@@ -74,7 +74,7 @@ def _display(text: str, stem: str) -> tuple[str, str]:
     return title[:160], description[:MAX_DESCRIPTION]
 
 
-def _validity_state(meta: Mapping[str, Any], now: datetime) -> tuple[str, datetime | None, datetime | None]:
+def _validity_state(meta: dict[str, object], now: datetime) -> tuple[str, datetime | None, datetime | None]:
     """A memo's state from its validity dates alone, with the bounds it was read from."""
     state = "current"
     start = end = None

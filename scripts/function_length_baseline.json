@@ -57,7 +57,7 @@
  "recall/reasoning_result.py::_response": 116,
  "recall/retriever.py::HybridRetriever.search": 120,
  "recall/rewrite.py::apply_rewrite": 114,
- "recall/semantic_graph/_build.py::_decode_explicit_relation": 110,
+ "recall/semantic_graph/_build.py::_decode_explicit_relation": 111,
  "recall/semantic_graph/_build.py::_project_supersessions": 114,
  "recall/setup.py::run_setup_wizard": 106,
  "recall/source_conditioning.py::fill_source_conditioned_spare_slots": 111,

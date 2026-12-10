@@ -510,32 +510,10 @@ def _collect_mentions(
     return mentions, mention_ids
 
 
-def _relation_field_diagnostic(
-    raw: Mapping[str, Any],
-    chunk: Chunk,
-    values: tuple[Any, Any, Any, Any],
-    *,
-    tenant_id: str,
-    generation_id: str,
+def _confidence_diagnostic(
+    confidence_value: object, chunk: Chunk, *, tenant_id: str, generation_id: str
 ) -> SemanticGraphDiagnostic | None:
-    """The diagnostic for a declaration whose relation, endpoints or confidence is malformed.
-
-    `values` is the declaration's relation, subject, object and confidence, as read from `raw`.
-    """
-    relation, subject, object_value, confidence_value = values
-    if (
-        relation not in RELATION_KINDS
-        or not isinstance(subject, str)
-        or not isinstance(object_value, str)
-    ):
-        return _diagnostic(
-            tenant_id=tenant_id,
-            generation_id=generation_id,
-            kind="invalid_relation",
-            reference=chunk.id,
-            message="relation metadata must name a supported relation and two strings",
-            identity={"value": raw},
-        )
+    """The diagnostic for a declared confidence that is not a finite number in [0, 1]."""
     if (
         isinstance(confidence_value, bool)
         or not isinstance(confidence_value, (int, float))
@@ -549,6 +527,26 @@ def _relation_field_diagnostic(
             reference=chunk.id,
             message="relation confidence must be a finite number between 0.0 and 1.0",
             identity={"field": "confidence", "value": repr(confidence_value)},
+        )
+    return None
+
+
+def _uncertainty_diagnostic(
+    uncertainty: object, chunk: Chunk, *, tenant_id: str, generation_id: str
+) -> SemanticGraphDiagnostic | None:
+    """The diagnostic for a declared uncertainty that is not a sequence of strings."""
+    if (
+        not isinstance(uncertainty, Sequence)
+        or isinstance(uncertainty, (str, bytes, bytearray))
+        or not all(isinstance(item, str) for item in uncertainty)
+    ):
+        return _diagnostic(
+            tenant_id=tenant_id,
+            generation_id=generation_id,
+            kind="invalid_relation",
+            reference=chunk.id,
+            message="relation uncertainty must be a sequence of strings",
+            identity={"field": "uncertainty", "value": repr(uncertainty)},
         )
     return None
 
@@ -588,13 +586,22 @@ def _decode_explicit_relation(
     relation = raw.get("relation")
     subject = raw.get("subject")
     object_value = raw.get("object")
+    if (
+        relation not in RELATION_KINDS
+        or not isinstance(subject, str)
+        or not isinstance(object_value, str)
+    ):
+        return _diagnostic(
+            tenant_id=tenant_id,
+            generation_id=generation_id,
+            kind="invalid_relation",
+            reference=chunk.id,
+            message="relation metadata must name a supported relation and two strings",
+            identity={"value": raw},
+        )
     confidence_value = raw.get("confidence", 1.0)
-    invalid = _relation_field_diagnostic(
-        raw,
-        chunk,
-        (relation, subject, object_value, confidence_value),
-        tenant_id=tenant_id,
-        generation_id=generation_id,
+    invalid = _confidence_diagnostic(
+        confidence_value, chunk, tenant_id=tenant_id, generation_id=generation_id
     )
     if invalid is not None:
         return invalid
@@ -629,19 +636,11 @@ def _decode_explicit_relation(
             identity={"field": "temporal", "value": repr(raw)},
         )
     uncertainty = raw.get("uncertainty", ())
-    if (
-        not isinstance(uncertainty, Sequence)
-        or isinstance(uncertainty, (str, bytes, bytearray))
-        or not all(isinstance(item, str) for item in uncertainty)
-    ):
-        return _diagnostic(
-            tenant_id=tenant_id,
-            generation_id=generation_id,
-            kind="invalid_relation",
-            reference=chunk.id,
-            message="relation uncertainty must be a sequence of strings",
-            identity={"field": "uncertainty", "value": repr(uncertainty)},
-        )
+    invalid = _uncertainty_diagnostic(
+        uncertainty, chunk, tenant_id=tenant_id, generation_id=generation_id
+    )
+    if invalid is not None:
+        return invalid
     structural_type = raw.get("structural_type")
     relation_id = _identity(
         "relation",
