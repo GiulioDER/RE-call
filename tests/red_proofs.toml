@@ -568,6 +568,26 @@ tests = ["tests/test_query_construction_batch.py::test_resume_rejects_checkpoint
 recorded = "2026-12-03"
 
 [[proof]]
+id = "benchmark-sparse-encoder-factory-typed-as-object"
+label = "the benchmark encoder factory returns object, so assigning it to a retriever-typed encoder is a type error"
+target = "benchmarks/enterprise_rag_corpus.py"
+symbol = "build_sparse_encoder"
+find = ") -> SparseEncoderProtocol | None:"
+replace = ") -> object | None:"
+tests = ["tests/test_benchmark_sparse_encoder_types.py::test_the_benchmark_encoder_factory_returns_the_retriever_type"]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "benchmark-sparse-encoder-typed-as-object"
+label = "a benchmark forwards an encoder typed object into the retriever's SparseEncoderProtocol parameter"
+target = "benchmarks/store_latency_share.py"
+symbol = "measure"
+find = "    sparse_encoder: SparseEncoderProtocol | None = None,"
+replace = "    sparse_encoder: object | None = None,"
+tests = ["tests/test_benchmark_sparse_encoder_types.py::test_a_benchmark_forwards_the_encoder_type_the_retriever_declares[benchmarks.store_latency_share.measure]"]
+recorded = "2026-12-09"
+
+[[proof]]
 id = "benchmark-tty-host-ignores-config"
 label = "the TTY command ignores the configured SSH destination"
 target = "scripts/run_live_tty_graph_precision.py"
@@ -3399,6 +3419,56 @@ tests = ["tests/test_forget_erasure_steps.py::test_a_forget_that_finds_nothing_d
 recorded = "2026-12-08"
 
 [[proof]]
+id = "frontmatter-bare-title-reads-indented-lines"
+label = "a bare title reads its indented lines with a comment stripping regex"
+target = "recall/context.py"
+symbol = "_frontmatter_title"
+find = "    return _clean(value.strip(\"'\\\"\"), TITLE_MAX_CHARS)\n"
+replace = "    return _clean(value.strip(\"'\\\"\") or re.sub(r\"\\s+#.*\", \"\", \" \".join(_indented_text(following))), TITLE_MAX_CHARS)\n"
+tests = [
+    "tests/test_context_modes.py::test_a_quoted_key_under_a_bare_title_is_not_read_as_the_title",
+    "tests/test_context_modes.py::test_a_long_space_run_under_a_bare_title_is_read_in_linear_time",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "frontmatter-block-title-strips-quotes"
+label = "a block scalar title loses its literal quotes"
+target = "recall/context.py"
+symbol = "_frontmatter_title"
+find = "        return _clean(\" \".join(_indented_text(following)), TITLE_MAX_CHARS)\n"
+replace = "        return _clean(\" \".join(_indented_text(following)).strip(\"'\\\"\"), TITLE_MAX_CHARS)\n"
+tests = [
+    "tests/test_context_modes.py::test_a_block_scalar_title_keeps_its_quotes_and_allows_a_comment",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "frontmatter-title-block-indicator"
+label = "a block scalar title is returned as its indicator"
+target = "recall/context.py"
+symbol = "_frontmatter_title"
+find = "    if _BLOCK_SCALAR.fullmatch(value):"
+replace = "    if False:"
+tests = [
+    "tests/test_context_modes.py::test_a_block_scalar_title_is_read_from_its_indented_lines[>]",
+    "tests/test_context_modes.py::test_a_block_scalar_title_is_read_from_its_indented_lines[|+]",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "frontmatter-title-empty-wins"
+label = "an empty frontmatter title becomes the document's title"
+target = "recall/context.py"
+symbol = "document_title"
+find = "                if title:\n                    return title\n                break\n"
+replace = "                return title\n"
+tests = [
+    "tests/test_context_modes.py::test_an_empty_frontmatter_title_falls_back_to_the_first_h1[\"\"]",
+]
+recorded = "2026-12-09"
+
+[[proof]]
 id = "function-length-at-limit-fails"
 label = "a function at the limit is refused"
 target = "scripts/check_function_length.py"
@@ -3846,6 +3916,30 @@ symbol = "_graph_mismatch"
 find = "if semantic.tenant_id != store.tenant:"
 replace = "if False:"
 tests = ["tests/test_graph_first_service.py::test_graph_first_names_why_the_semantic_graph_was_not_used"]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "graph-first-matches-a-shared-label"
+label = "graph first matches a label two entities share"
+target = "recall/graph_first.py"
+symbol = "build_graph_first_candidates"
+find = "    matched_ids = entities_named_in(semantic, query)\n"
+replace = "    matched_ids = frozenset(\n        entity_id for entity_id, entity in entities.items()\n        if any(\n            normalize_entity_name(label)\n            and f\" {normalize_entity_name(label)} \" in f\" {normalize_entity_name(query)} \"\n            for label in (entity.canonical_name, *entity.aliases)\n        )\n    )\n"
+tests = [
+    "tests/test_graph_first.py::test_graph_first_drops_a_shared_label_as_the_entity_resolver_does",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "graph-first-normalizes-the-query-per-label"
+label = "the query is normalized again for every label"
+target = "recall/query_entity_resolution.py"
+symbol = "entities_named_in"
+find = "        if f\" {entry.normalized} \" in normalized_query\n"
+replace = "        if f\" {entry.normalized} \" in f\" {normalize_entity_name(query)} \"\n"
+tests = [
+    "tests/test_graph_first.py::test_graph_first_normalizes_the_query_once_whatever_the_graph_size",
+]
 recorded = "2026-12-09"
 
 [[proof]]
@@ -5094,6 +5188,18 @@ tests = [
 recorded = "2026-12-09"
 
 [[proof]]
+id = "iso-date-reads-a-space-as-a-separator"
+label = "a space separates an ISO year from its month"
+target = "recall/query_entity_resolution.py"
+symbol = "extract_query_dates"
+find = "        for match in pattern.finditer(value):\n"
+replace = "        for match in (re.compile(pattern.pattern.replace(\"[/.-]\", \"[/. -]\")) if pattern is _ISO_DATE_RE else pattern).finditer(value):\n"
+tests = [
+    "tests/test_query_entity_resolution.py::test_a_year_followed_by_a_count_is_a_year_not_a_month",
+]
+recorded = "2026-12-09"
+
+[[proof]]
 id = "label-date-prefilter-misses-a-form"
 label = "the label index's date prefilter reads fewer date forms than the parser"
 target = "recall/query_entity_resolution.py"
@@ -5808,6 +5914,18 @@ tests = [
     "tests/test_module_size.py::test_a_recorded_file_at_or_below_its_count_passes_and_shrinkage_is_reported",
 ]
 recorded = "2026-12-07"
+
+[[proof]]
+id = "near-miss-embeds-each-probe-alone"
+label = "near miss coverage embeds every probe in its own call"
+target = "recall/near_miss.py"
+symbol = "near_miss_coverage"
+find = "    vectors = embed_queries(embedder, [query for _name, query in scored]) if scored else []\n"
+replace = "    vectors = [embed_queries(embedder, [query])[0] for _name, query in scored]\n"
+tests = [
+    "tests/test_near_miss.py::test_coverage_embeds_every_scored_probe_in_one_call",
+]
+recorded = "2026-12-09"
 
 [[proof]]
 id = "oidc-config-claim-names-after-tenants"
@@ -6611,6 +6729,18 @@ tests = ["tests/test_quickstart_transcript.py::test_remove_with_nothing_to_remov
 recorded = "2026-12-09"
 
 [[proof]]
+id = "qwen-reranker-truncates-the-suffix"
+label = "the reranker cuts the joined prompt, losing the assistant turn"
+target = "recall/rerank.py"
+symbol = "QwenYesNoReranker._encode"
+find = "        budget = self._max_length - len(prefix_ids) - len(suffix_ids)\n"
+replace = "        budget = self._max_length\n"
+tests = [
+    "tests/test_rerank.py::test_qwen_yes_no_reranker_cuts_a_long_document_not_the_assistant_suffix",
+]
+recorded = "2026-12-09"
+
+[[proof]]
 id = "reasoning-answer-normalization-unreported"
 label = "a reasoning answer whose citations were normalized reports them as unchanged"
 target = "recall/reasoning.py"
@@ -6824,6 +6954,18 @@ tests = ["tests/test_search_evidence.py::test_both_tools_take_the_same_related_e
 recorded = "2026-12-01"
 
 [[proof]]
+id = "related-seed-scope-reveals-existence"
+label = "an out of scope related seed is refused apart from a missing one"
+target = "recall/related.py"
+symbol = "_authorized_window"
+find = "        raise ValueError(f\"seed chunk not found: {seed.id!r}\")\n"
+replace = "        raise PermissionError(\"related seed is outside the authorized source scope\")\n"
+tests = [
+    "tests/test_related_evidence.py::test_an_out_of_scope_seed_is_refused_as_a_missing_seed_is",
+]
+recorded = "2026-12-09"
+
+[[proof]]
 id = "related-split-bounded-lineage-rescanned"
 label = "a bounded supersession window is ignored and the corpus is scanned"
 target = "recall/related.py"
@@ -6863,7 +7005,7 @@ recorded = "2026-12-10"
 id = "related-split-missing-context-admitted"
 label = "a security policy without an access context is not refused by name"
 target = "recall/related.py"
-symbol = "_authorized_window"
+symbol = "_refuse_foreign_context"
 find = "    if access_context is None:\n        raise ValueError(\"access_context is required when security_policy is configured\")\n"
 replace = ""
 tests = [
@@ -6911,7 +7053,7 @@ recorded = "2026-12-10"
 id = "related-split-tenant-mismatch-admitted"
 label = "an access context for another tenant is served"
 target = "recall/related.py"
-symbol = "_authorized_window"
+symbol = "_refuse_foreign_context"
 find = "    if isinstance(store_tenant, str) and store_tenant != access_context.tenant:\n"
 replace = "    if False:\n"
 tests = [
@@ -6923,8 +7065,8 @@ recorded = "2026-12-10"
 id = "related-split-unknown-seed-not-refused"
 label = "an unknown seed fails on an attribute instead of a refusal by name"
 target = "recall/related.py"
-symbol = "_seed_and_window"
-find = "        if seed is None:\n            raise ValueError(f\"seed chunk not found: {seed_chunk_id!r}\")\n"
+symbol = "_seed_by_id"
+find = "    if seed is None:\n        raise ValueError(f\"seed chunk not found: {seed_chunk_id!r}\")\n"
 replace = ""
 tests = [
     "tests/test_related_split_characterisation.py::test_an_unknown_seed_is_refused_by_name",
@@ -7466,9 +7608,9 @@ recorded = "2026-12-06"
 id = "retrieval-plan-config-accepts-empty-filter-list"
 label = "an empty filter list is read as no filter"
 target = "recall/retrieval_plan.py"
-symbol = "_string_set"
-find = "        return frozenset()\n    if not isinstance(value, list) or not value or not all("
-replace = "        return frozenset()\n    if not isinstance(value, list) or not all("
+symbol = "_stripped_strings"
+find = "        return []\n    if not isinstance(value, list) or not value or not all("
+replace = "        return []\n    if not isinstance(value, list) or not all("
 tests = [
     "tests/test_retrieval_plan.py::test_empty_filter_list_fails_at_startup",
 ]
@@ -7520,8 +7662,8 @@ id = "retrieval-plan-config-identifier-error-is-base-class"
 label = "a malformed configured identifier raises the base error, not the configuration error"
 target = "recall/retrieval_plan.py"
 symbol = "_required_identifier"
-find = "    if not isinstance(value, str) or not _IDENTIFIER.fullmatch(value):\n        raise RetrievalPlanConfigurationError(f\"{field_name} must be a bounded identifier\")\n    return value"
-replace = "    if not isinstance(value, str):\n        raise RetrievalPlanConfigurationError(f\"{field_name} must be a bounded identifier\")\n    _validate_identifier(value, field_name)\n    return value"
+find = "    return _validate_identifier(value, field_name, RetrievalPlanConfigurationError)"
+replace = "    return _validate_identifier(value, field_name)"
 tests = [
     "tests/test_retrieval_plan.py::test_malformed_config_identifier_is_a_configuration_error[route_id]",
     "tests/test_retrieval_plan.py::test_malformed_config_identifier_is_a_configuration_error[primary_tenant]",
@@ -7557,6 +7699,21 @@ expect = "did-not-raise"
 recorded = "2026-12-06"
 
 [[proof]]
+id = "retrieval-plan-config-integers-are-json-integers"
+label = "a JSON true, 1.0 or false passes the version and rescue_limit checks because it equals the integer"
+target = "recall/retrieval_plan.py"
+symbol = "_is_int"
+find = "    return type(value) is int and value == expected"
+replace = "    return value == expected"
+tests = [
+    "tests/test_retrieval_plan.py::test_a_value_equal_to_the_integer_but_not_one_fails_at_startup[version_true]",
+    "tests/test_retrieval_plan.py::test_a_value_equal_to_the_integer_but_not_one_fails_at_startup[version_float]",
+    "tests/test_retrieval_plan.py::test_a_value_equal_to_the_integer_but_not_one_fails_at_startup[rescue_limit_false]",
+]
+expect = "did-not-raise"
+recorded = "2026-12-09"
+
+[[proof]]
 id = "retrieval-plan-config-unhashable-allowed-tenant"
 label = "an object or list in allowed_tenants raises TypeError, not the configuration error"
 target = "recall/retrieval_plan.py"
@@ -7573,9 +7730,9 @@ recorded = "2026-12-07"
 id = "retrieval-plan-filterless-route-matches-every-request"
 label = "a route with no filters outranks default_route as a second catch-all"
 target = "recall/retrieval_plan.py"
-symbol = "RetrievalPlanResolver.resolve"
-find = "                if not (spec.scopes or spec.modalities or spec.source_prefixes or spec.query_any):\n                    continue\n                reasons: list[str] = []\n                scope_match = bool(spec.scopes and normalized_scope in spec.scopes)\n                modality_match = bool(spec.modalities and selected_modality in spec.modalities)\n                source_match = max(\n                    (len(prefix) for prefix in spec.source_prefixes if source and source.startswith(prefix)),\n                    default=0,\n                )\n                query_matches = sum(token in normalized_query for token in spec.query_any)\n                if spec.scopes and not scope_match:\n                    continue\n                if spec.modalities and not modality_match:\n                    continue\n                if spec.source_prefixes and source_match == 0:\n                    continue\n                if spec.query_any and query_matches == 0:\n                    continue\n                if scope_match:\n                    reasons.append(\"request_scope\")\n                if modality_match:\n                    reasons.append(\"modality\")\n                if source_match:\n                    reasons.append(\"source_prefix\")\n                if query_matches:\n                    reasons.append(\"query_signal\")\n                scored.append(((int(scope_match), int(modality_match), source_match, query_matches, spec.route_id), spec, reasons))\n            if scored:\n                scored.sort(key=lambda item: item[0], reverse=True)\n                _, spec, matched = scored[0]\n                reason = \"+\".join(matched)\n                specific = True\n"
-replace = "                reasons: list[str] = []\n                scope_match = bool(spec.scopes and normalized_scope in spec.scopes)\n                modality_match = bool(spec.modalities and selected_modality in spec.modalities)\n                source_match = max(\n                    (len(prefix) for prefix in spec.source_prefixes if source and source.startswith(prefix)),\n                    default=0,\n                )\n                query_matches = sum(token in normalized_query for token in spec.query_any)\n                if spec.scopes and not scope_match:\n                    continue\n                if spec.modalities and not modality_match:\n                    continue\n                if spec.source_prefixes and source_match == 0:\n                    continue\n                if spec.query_any and query_matches == 0:\n                    continue\n                if scope_match:\n                    reasons.append(\"request_scope\")\n                if modality_match:\n                    reasons.append(\"modality\")\n                if source_match:\n                    reasons.append(\"source_prefix\")\n                if query_matches:\n                    reasons.append(\"query_signal\")\n                scored.append(((int(scope_match), int(modality_match), source_match, query_matches, spec.route_id), spec, reasons))\n            if scored:\n                scored.sort(key=lambda item: item[0], reverse=True)\n                _, spec, matched = scored[0]\n                reason = \"+\".join(matched) if matched else \"configured_default\"\n                specific = bool(matched)\n"
+symbol = "_match"
+find = "    if not (spec.scopes or spec.modalities or spec.source_prefixes or spec.query_any):\n        return None\n"
+replace = "    if not (spec.scopes or spec.modalities or spec.source_prefixes or spec.query_any):\n        return _RouteMatch(scope=False, modality=False, source_prefix_length=0, query_signals=1, route_id=spec.route_id)\n"
 tests = [
     "tests/test_retrieval_plan.py::test_filterless_route_is_not_a_second_catch_all_beside_the_default",
 ]
@@ -7604,6 +7761,42 @@ tests = [
     "tests/test_retrieval_plan.py::test_query_signal_with_inner_whitespace_matches_the_collapsed_query",
 ]
 recorded = "2026-12-06"
+
+[[proof]]
+id = "retriever-fused-blank-history-accepted"
+label = "fused search runs on a history that stripped to no usable text"
+target = "recall/retriever.py"
+symbol = "HybridRetriever._fused_history_query"
+find = "        if not history_query:\n"
+replace = "        if history_query is None:\n"
+tests = [
+    "tests/test_search_fused_characterisation.py::test_a_history_with_no_usable_text_is_refused",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "retriever-fused-bytes-history-accepted"
+label = "fused search iterates a bare bytes history instead of refusing it"
+target = "recall/retriever.py"
+symbol = "HybridRetriever._fused_history_query"
+find = "        if isinstance(history, (str, bytes)):\n"
+replace = "        if isinstance(history, str):\n"
+tests = [
+    "tests/test_search_fused_characterisation.py::test_a_bare_bytes_history_is_refused_and_named",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "retriever-fused-outer-ranking-reversed"
+label = "fused search hands the reranker the outer fusion worst first"
+target = "recall/retriever.py"
+symbol = "_fused_rerank_pool"
+find = "    ranked_ids = sorted(outer, key=lambda cid: outer[cid], reverse=True)\n"
+replace = "    ranked_ids = sorted(outer, key=lambda cid: outer[cid])\n"
+tests = [
+    "tests/test_search_fused_characterisation.py::test_one_fused_result_end_to_end",
+]
+recorded = "2026-12-10"
 
 [[proof]]
 id = "retriever-fused-rank-cut-unrecorded"
@@ -8017,6 +8210,16 @@ tests = [
 ]
 timeout_seconds = 60
 recorded = "2026-11-29"
+
+[[proof]]
+id = "scope-prior-key-rounds-the-tie"
+label = "the prior's float sort key falls one ulp short of a tie, so the affinity tie-break never runs"
+target = "recall/scope_prior.py"
+symbol = "apply_scope_prior"
+find = "        return round(base + prior.weight * affinity, 12), affinity"
+replace = "        return base + prior.weight * affinity, affinity"
+tests = ["tests/test_scope.py::test_the_bound_is_reached_where_the_float_sum_falls_short_of_a_tie"]
+recorded = "2026-12-09"
 
 [[proof]]
 id = "scope-source-only-counts-every-constraint"
@@ -10407,6 +10610,16 @@ tests = [
 recorded = "2026-12-06"
 
 [[proof]]
+id = "vision-rerank-asks-the-rate-gate-before-decoding"
+label = "a search the rate gate refuses still reads and decodes every original first"
+target = "recall/vision_rerank.py"
+symbol = "VisionReranker.reorder"
+find = "        if not _RATE_GATE.has_room(self.orders):"
+replace = "        if False:"
+tests = ["tests/test_vision_rerank.py::test_a_search_the_rate_gate_refuses_reads_no_original"]
+recorded = "2026-12-09"
+
+[[proof]]
 id = "vision-rerank-borda-unranked-reversed"
 label = "candidates no answer ranked follow the merged top in reverse order"
 target = "recall/vision_rerank.py"
@@ -10514,7 +10727,7 @@ id = "vision-rerank-nonlocal-root-accepted"
 label = "a configuration may defer unsupported root validation to a search"
 target = "recall/vision_rerank.py"
 symbol = "VisionReranker.__post_init__"
-find = "        try:\n            self._root = local_path_for(self.object_root, resolve=False)\n        except ObjectNotAllowed as exc:\n            raise ValueError(f\"{ENABLE_VARIABLE} requires RECALL_MULTIMODAL_OBJECT_ROOT to be a file:// URI\") from exc\n"
+find = "        try:\n            self._root = local_path_for(self.object_root, resolve=False)\n        except ObjectNotAllowed as exc:\n            raise ValueError(f\"{ENABLE_VARIABLE} requires {OBJECT_ROOT_VARIABLE} to be a file:// URI\") from exc\n"
 replace = "        self._root = Path(self.object_root)\n"
 tests = [
     "tests/test_vision_rerank.py::test_nonlocal_root_is_rejected_at_startup",
@@ -10736,6 +10949,18 @@ tests = [
     "tests/test_vision_rerank.py::test_text_hits_are_never_sent_and_keep_their_place",
 ]
 recorded = "2026-12-06"
+
+[[proof]]
+id = "voyage-embeds-each-query-alone"
+label = "Voyage embeds several queries one request each"
+target = "recall/embedding_providers/voyage.py"
+symbol = "VoyageEmbedder.embed_queries"
+find = "        return self._embed_typed(texts, input_type=\"query\" if mode == \"query\" else None)\n"
+replace = "        return [\n            self._embed_typed([text], input_type=\"query\" if mode == \"query\" else None)[0]\n            for text in texts\n        ]\n"
+tests = [
+    "tests/test_embeddings_cloud.py::test_voyage_embeds_several_queries_in_one_request",
+]
+recorded = "2026-12-09"
 
 [[proof]]
 id = "when-missing-publish-report-parses-itself"

@@ -30,14 +30,14 @@ because of a measurement it cannot act on.
 
 from __future__ import annotations
 
-import os
 import random
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
-from recall.embeddings import Embedder, embed_query
+from recall.embeddings import Embedder, embed_queries
 from recall.eval.vocab import word_tokens
 from recall.observability import get_logger
+from recall.security_policy import source_policy_configured
 from recall.unknown_terms import check_unknown_terms, gate_enabled
 from recall.support import (
     CLASSES as CLASSES,
@@ -45,19 +45,17 @@ from recall.support import (
     PROVISIONAL_BAR as PROVISIONAL_BAR,
 )
 from recall.wizard.queryset import (
-    _ANSWERABLE_TEMPLATES,
-    _STOPWORDS,
-    _distinctive_terms,
-    _document_frequency,
-    _heading_of,
+    ANSWERABLE_TEMPLATES,
+    STOPWORDS,
+    distinctive_terms,
+    document_frequency,
+    heading_of,
 )
 
 #: What status says when a calibration has no readable coverage report, lite and PostgreSQL alike.
 UNAVAILABLE_MESSAGE = "near-miss coverage unavailable; provisional for in-vocabulary near-misses"
 
 _log = get_logger("near_miss")
-#: Read by `recall.security_policy.load_source_policy`; set, it scopes every served request.
-_SOURCE_POLICY_ENV = "RECALL_SOURCE_POLICY_FILE"
 
 
 def coverage_summary(
@@ -94,7 +92,7 @@ def _serving_gate_note(report: dict[str, Any]) -> str:
         return ""
     if not gate_enabled():
         state = "disabled"
-    elif os.environ.get(_SOURCE_POLICY_ENV, "").strip():
+    elif source_policy_configured():
         state = "unavailable"
     else:
         return ""
@@ -119,10 +117,10 @@ def _base_words(chunk: str, df: Any, total: int) -> str:
     gave zero probes, so the corpus that most needed the warning got none; and a heading with one
     prose word ("AR25: lesson 1" yields only "lesson") gave probes that all read alike.
     """
-    heading = _heading_of(chunk)
+    heading = heading_of(chunk)
     if len(heading.split()) >= 2:
         return heading
-    terms = _distinctive_terms(chunk, df, total, 2)
+    terms = distinctive_terms(chunk, df, total, 2)
     return " ".join(terms) if len(terms) == 2 else ""
 
 
@@ -136,7 +134,7 @@ def near_miss_probes(
     codes = _invented_codes(corpus_words, rng, len(base))
     unknown = [f"{q.rstrip(' ?')} in {code}?" for q, code in zip(base, codes, strict=True)]
 
-    df = _document_frequency(chunks)
+    df = document_frequency(chunks)
     total = len(chunks)
     chunk_words = [set(word_tokens([c])) for c in chunks]
     word_chunks: dict[str, set[int]] = {}
@@ -156,16 +154,16 @@ def near_miss_probes(
         if j == i:
             continue
         own = set(about.split())
-        term = next((t for t in _distinctive_terms(chunks[j], df, total, 3)
+        term = next((t for t in distinctive_terms(chunks[j], df, total, 3)
                      if t not in own and t not in chunk_words[i]), None)
         if term is None:
             continue
         subject = f"{about} {term}"
-        content = {w for w in word_tokens([subject]) if w not in _STOPWORDS}
+        content = {w for w in word_tokens([subject]) if w not in STOPWORDS}
         if subject in seen or _has_joint_chunk(content, word_chunks, total):
             continue
         seen.add(subject)
-        template = _ANSWERABLE_TEMPLATES[len(in_vocab) % len(_ANSWERABLE_TEMPLATES)]
+        template = ANSWERABLE_TEMPLATES[len(in_vocab) % len(ANSWERABLE_TEMPLATES)]
         in_vocab.append(template.format(terms=subject))
     return {"unknown_entity": unknown, "in_vocabulary": in_vocab}
 
@@ -185,17 +183,27 @@ def near_miss_coverage(
     """How many probes of each class the trust gate rejects at `threshold`."""
     report: dict[str, Any] = {}
     gate = "unavailable"
+    refused: dict[str, int] = {}
+    scored: list[tuple[str, str]] = []
     for name in CLASSES:
-        queries = probes.get(name, [])
-        rejected = 0
-        for query in queries:
+        refused[name] = 0
+        for query in probes.get(name, []):
             check = check_unknown_terms(store, query)
             gate = check.status
             # A probe the vocabulary check refuses is rejected whatever its score, so it needs
             # neither an embedding nor an exact scan.
-            rejected += bool(check.unknown) or (
-                float(store.top_cosine(embed_query(embedder, query))) < threshold
-            )
+            if check.unknown:
+                refused[name] += 1
+            else:
+                scored.append((name, query))
+    # Every probe the check let through, embedded in one call where the embedder batches.
+    vectors = embed_queries(embedder, [query for _name, query in scored]) if scored else []
+    below = dict.fromkeys(CLASSES, 0)
+    for (name, _query), vector in zip(scored, vectors):
+        below[name] += float(store.top_cosine(vector)) < threshold
+    for name in CLASSES:
+        queries = probes.get(name, [])
+        rejected = refused[name] + below[name]
         n = len(queries)
         report[name] = {
             "n": n, "rejected": rejected, "rate": round(rejected / n, 3) if n else None,

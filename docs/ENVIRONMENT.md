@@ -29,6 +29,7 @@ read the MCP registration, so apply those settings when running CLI searches or 
 | `RECALL_STATED_FACT_SOURCES` | Unset: the folders refresh follows | Prefixes of the stored memo names whose stated facts are recorded, comma or space separated; `none` records none. On PostgreSQL it names URIs, absolute paths or paths under `RECALL_INDEX_ROOT`, and unset records none. An absolute path is matched after its symlinks are resolved, so name the folder the memos are stored under; a prefix that resolves elsewhere is logged as a warning. |
 | `RECALL_INDEX_MAX_FILES` | `2000` | File budget for automatic refresh and MCP indexing. |
 | `RECALL_INDEX_MAX_BYTES` | `20000000` bytes | Byte budget for automatic refresh and MCP indexing. |
+| `RECALL_EVAL_CLOCK` | Unset (wall clock) | For an evaluation that replays simulated days: a file holding one ISO 8601 time with an offset, re-read on every call as the server's "now". Lite stores only; a PostgreSQL store refuses it, and a missing or offset-less time fails the call. See [API](API.md). |
 
 Both waits take seconds; `0` (or a negative number) tries once. An empty value, `nan` or `inf`
 means the default, with a warning for the last two, and text that is not a number is refused. Set refresh overrides in the MCP server environment and restart the client. Manual

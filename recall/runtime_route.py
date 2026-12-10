@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass
-from typing import Literal, Mapping
+from typing import Literal, Mapping, cast, get_args
 
 from recall.db_constants import DEFAULT_TABLE, DEFAULT_TENANT
 from recall.errors import RecallError
@@ -90,8 +90,10 @@ def resolve_runtime_route(
 
     ``RECALL_INDEX_MODE`` is the explicit operator setting.  Its absence retains the historical
     development default for compatibility, but the returned object marks that decision as
-    implicit.  Production and enterprise deployments
-    are always generation based and refuse an explicit legacy request.
+    implicit.  Production and enterprise deployments are always generation based: production
+    refuses an explicit legacy request, and an enterprise process refuses any legacy route,
+    the implicit development default included, so outside production it needs
+    ``RECALL_INDEX_MODE=generation``.
     """
 
     source = os.environ if env is None else env
@@ -104,13 +106,13 @@ def resolve_runtime_route(
 
     raw_mode = requested_mode or source.get("RECALL_INDEX_MODE", "").strip().lower()
     explicit = bool(raw_mode)
-    if raw_mode and raw_mode not in {"legacy", "generation"}:
+    if raw_mode and raw_mode not in get_args(RouteMode):
         raise RouteConfigurationError(
             f"RECALL_INDEX_MODE={raw_mode!r} is invalid; expected legacy or generation"
         )
 
     if raw_mode:
-        mode: RouteMode = raw_mode  # type: ignore[assignment]
+        mode: RouteMode = cast(RouteMode, raw_mode)
     else:
         mode = "generation" if environment == "production" else "legacy"
 
@@ -129,7 +131,7 @@ def resolve_runtime_route(
         mode=mode,
         environment=environment,
         source="RECALL_INDEX_MODE" if explicit else "RECALL_ENV compatibility default",
-        table=source.get("RECALL_TABLE", "chunks"),
+        table=source.get("RECALL_TABLE", DEFAULT_TABLE),
         explicit=explicit,
         enterprise=enterprise,
     )

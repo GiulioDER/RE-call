@@ -78,6 +78,11 @@ def group_expression(dimension: str, alias: str) -> str:
     return template.format(a=alias)
 
 
+def _normalize_path(path: str) -> str:
+    """`path` with posix separators and no outer slashes, the form the indexer writes."""
+    return path.replace("\\", "/").strip("/")
+
+
 def folder_of(file: str) -> str:
     """The folder a root-relative `file` sits in: ``'python/notes.md'`` to ``'python'``.
 
@@ -85,13 +90,7 @@ def folder_of(file: str) -> str:
     the indexer writes posix separators (`Path.as_posix`) while a caller on Windows may well have
     assembled a path by hand, and a mismatch there addresses a folder that does not exist.
     """
-    normalized = file.replace("\\", "/").strip("/")
-    return posixpath.dirname(normalized)
-
-
-def _escape_like_prefix(value: str) -> str:
-    """Escape a path prefix for a SQL LIKE predicate."""
-    return _escape_like(value) + "/%"
+    return posixpath.dirname(_normalize_path(file))
 
 
 def _escape_like(value: str) -> str:
@@ -106,13 +105,12 @@ def _like_prefix(folder: str) -> str:
     ``draft_1`` matches ``draft_1/...`` and NOT ``draftX1/...``. The predicate declares the escape
     character explicitly rather than relying on the server default.
     """
-    return _escape_like_prefix(folder)
+    return _escape_like(folder) + "/%"
 
 
 def _source_prefix_regex_pattern(prefix: str) -> str:
     """Build one literal exact or descendant source regex for a policy prefix."""
-    normalized = prefix.replace("\\", "/").strip("/")
-    return rf"^{re.escape(normalized)}(?:/.*)?$"
+    return rf"^{re.escape(_normalize_path(prefix))}(?:/.*)?$"
 
 
 @dataclass(frozen=True)
@@ -182,7 +180,7 @@ class Scope:
         """`folder` with separators normalized and outer slashes removed; ``'/'`` becomes ``''``."""
         if self.folder is None:
             return None
-        return self.folder.replace("\\", "/").strip("/")
+        return _normalize_path(self.folder)
 
     @property
     def normalized_facet(self) -> str | None:

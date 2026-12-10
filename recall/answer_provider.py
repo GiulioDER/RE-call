@@ -102,6 +102,15 @@ class CallRateGate:
                 self._calls = 1
                 self._window = 60.0 / calls_per_min
 
+    def has_room(self, calls: int) -> bool:
+        """Whether `calls` more would be admitted now, debiting nothing; `take` still decides."""
+        with self._lock:
+            if self._rate is None:
+                return True
+            now = max(time.monotonic(), self._latest)
+            live = sum(1 for admitted in self._admitted if admitted > now - self._window)
+            return live + calls <= self._calls
+
     def take(self) -> None:
         """Debit one call, or raise the gate's error naming the wait."""
         with self._lock:

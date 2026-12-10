@@ -17,6 +17,7 @@ from recall.calibration_v2 import (
     DEFAULT_MAX_CORPUS_DELTA,
 )
 from recall.drift import DRIFT_SCREEN_DELTA
+from recall.security_policy import source_policy_configured
 from recall.setup import CalibrationResult
 
 from recall.cli_commands._shared import CALIBRATION_DOC_URL, _make_embedder, _rescue_embedder
@@ -607,7 +608,7 @@ def _cmd_served_gap(args: argparse.Namespace, repository: CalibrationRepository)
             f"calibration {calibration_id} is bound to {generation_id}, which is not the active "
             "generation; serving searches only the active one, so the two would not be comparable"
         )
-    if os.environ.get("RECALL_SOURCE_POLICY_FILE", "").strip():
+    if source_policy_configured():
         raise SystemExit(
             "recall calibration served-gap: RECALL_SOURCE_POLICY_FILE is set, and a served search "
             "under a source policy depends on the caller's access context, which a CLI run does not "

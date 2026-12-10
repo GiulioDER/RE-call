@@ -20,6 +20,7 @@ from recall.reasoning_expansion import (
     OpenAIExpansionProvider,
 )
 from recall.retriever import HybridRetriever
+from recall.sparse import SparseEncoderProtocol
 from recall.store import PgVectorStore
 from recall.types import RetrievalDiagnostics, ScoredChunk
 
@@ -32,7 +33,7 @@ def retrieve_docs_with_diagnostics(
     k: int,
     candidate_k: int,
     sparse_backend: str,
-    sparse_encoder: object | None,
+    sparse_encoder: SparseEncoderProtocol | None,
     reranker: object | None,
     gap_threshold: float,
 ) -> tuple[list[str], list[ScoredChunk], bool, RetrievalDiagnostics]:
@@ -66,7 +67,7 @@ def retrieve_docs(
     k: int,
     candidate_k: int,
     sparse_backend: str,
-    sparse_encoder: object | None,
+    sparse_encoder: SparseEncoderProtocol | None,
     reranker: object | None,
     gap_threshold: float,
 ) -> tuple[list[str], list[ScoredChunk], bool]:
@@ -223,7 +224,7 @@ def expand_retrieval_hits(
     k: int,
     candidate_k: int,
     sparse_backend: str,
-    sparse_encoder: object | None,
+    sparse_encoder: SparseEncoderProtocol | None,
     reranker: object | None,
     gap_threshold: float,
     arm: str,

@@ -35,6 +35,7 @@ from recall.embedding_core import (  # re-exported: this module is their public 
     embedding_profile_id as embedding_profile_id,
     resolve_registered_embedder as resolve_registered_embedder,
     embed_query as embed_query,
+    embed_queries as embed_queries,
     embed_passages as embed_passages,
     embed_document_groups as embed_document_groups,
     artifact_tree_sha256 as artifact_tree_sha256,

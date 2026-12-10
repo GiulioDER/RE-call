@@ -14,6 +14,7 @@ from recall.observability import get_logger
 from recall.rerank import Reranker
 from recall.scope import Scope, coerce_scope
 from recall.scope_prior import ScopePrior, affinities, apply_scope_prior
+from recall.sparse import SparseEncoderProtocol
 from recall.store import PgVectorStore
 from recall.types import GraphTransform, RetrievalDiagnostics, RetrievalResult, ScoredChunk
 
@@ -41,10 +42,18 @@ def _rescored(hit: ScoredChunk, score: float) -> ScoredChunk:
 
 #: Default candidate pool per retrieval leg before fusion. Exposed as a module constant (not only a
 #: signature default) so the eval harness references the SAME number instead of a hardcoded copy:
-#: this value BINDS the depth curve — the fused pool holds at most ``2 * candidate_k`` distinct
-#: chunks before truncation to k, so hit@k stops rising once k reaches the pool. A curve run past it
+#: this value BINDS the depth curve — the fused pool holds at most ``legs * candidate_k`` distinct
+#: chunks before truncation to k (two legs, or three with ``sparse_backend="both"``), so hit@k
+#: stops rising once k reaches the pool. A curve run past it
 #: measures the pool, not the depth, so the eval must use exactly this default.
 DEFAULT_CANDIDATE_K = 20
+
+
+def _check_expansion_bounds(max_sources: int, chunks_per_source: int) -> None:
+    if max_sources < 1:
+        raise ValueError("max_sources must be positive")
+    if chunks_per_source < 1:
+        raise ValueError("chunks_per_source must be positive")
 
 
 @dataclass(frozen=True)
@@ -57,15 +66,15 @@ class DocumentExpansionPolicy:
     relational_query_only: bool = True
 
     def __post_init__(self) -> None:
-        if self.max_sources < 1:
-            raise ValueError("max_sources must be positive")
-        if self.chunks_per_source < 1:
-            raise ValueError("chunks_per_source must be positive")
+        _check_expansion_bounds(self.max_sources, self.chunks_per_source)
 
 
 @dataclass(frozen=True)
 class StructuralExpansionPolicy:
-    """Filter source-scoped candidates by seed neighbors and greatest retrieved ordinal."""
+    """Filter source-scoped candidates by seed neighbors and greatest retrieved ordinal.
+
+    A source whose seed hits carry no integer ``ord`` is not filtered: its whole pool is added.
+    """
 
     enabled: bool = False
     max_sources: int = 2
@@ -74,10 +83,7 @@ class StructuralExpansionPolicy:
     relational_query_only: bool = True
 
     def __post_init__(self) -> None:
-        if self.max_sources < 1:
-            raise ValueError("max_sources must be positive")
-        if self.chunks_per_source < 1:
-            raise ValueError("chunks_per_source must be positive")
+        _check_expansion_bounds(self.max_sources, self.chunks_per_source)
         if self.radius < 0:
             raise ValueError("radius must not be negative")
 
@@ -92,10 +98,7 @@ class SuccessorExpansionPolicy:
     ordering: Literal["pool", "promoted_first", "inherit"] = "pool"
 
     def __post_init__(self) -> None:
-        if self.max_sources < 1:
-            raise ValueError("max_sources must be positive")
-        if self.chunks_per_source < 1:
-            raise ValueError("chunks_per_source must be positive")
+        _check_expansion_bounds(self.max_sources, self.chunks_per_source)
         if self.ordering not in {"pool", "promoted_first", "inherit"}:
             raise ValueError("ordering must be one of ['inherit', 'pool', 'promoted_first']")
 
@@ -147,6 +150,18 @@ def expand_retrieval_by_source(
         expanded.extend(scoped.hits)
         reranking_ran = reranking_ran or scoped.diagnostics.reranking_ran
 
+    return _merge_expanded(result, expanded, reranking_ran, "document_expansion", len(sources), started)
+
+
+def _merge_expanded(
+    result: RetrievalResult,
+    expanded: list[ScoredChunk],
+    reranking_ran: bool,
+    stage: str,
+    sources: int,
+    started: float,
+) -> RetrievalResult:
+    """Append the expanded hits not already in `result`, timing the stage under `stage`."""
     by_id = {hit.chunk.id: hit for hit in result.hits}
     merged = list(result.hits)
     for hit in expanded:
@@ -155,8 +170,8 @@ def expand_retrieval_by_source(
             merged.append(hit)
 
     timings = dict(result.diagnostics.stage_ms)
-    timings["document_expansion"] = round((time.perf_counter() - started) * 1000.0, 3)
-    timings["document_expansion_sources"] = float(len(sources))
+    timings[stage] = round((time.perf_counter() - started) * 1000.0, 3)
+    timings[f"{stage}_sources"] = float(sources)
     diagnostics = replace(
         result.diagnostics,
         reranking_ran=reranking_ran,
@@ -174,6 +189,8 @@ def expand_retrieval_by_structure(
 
     Candidates come from relevance-ranked retrieval; the document's actual final
     section and every ordinal neighbor are not guaranteed to be in that pool.
+    When no seed hit of a source carries an integer ``ord``, there is nothing to measure
+    distance from, and every candidate of that source's pool is added.
     """
     if not policy.enabled or not result.hits:
         return result
@@ -216,22 +233,7 @@ def expand_retrieval_by_structure(
             if near_seed or is_terminal or not seeds:
                 expanded.append(hit)
 
-    by_id = {hit.chunk.id: hit for hit in result.hits}
-    merged = list(result.hits)
-    for hit in expanded:
-        if hit.chunk.id not in by_id:
-            by_id[hit.chunk.id] = hit
-            merged.append(hit)
-
-    timings = dict(result.diagnostics.stage_ms)
-    timings["structural_expansion"] = round((time.perf_counter() - started) * 1000.0, 3)
-    timings["structural_expansion_sources"] = float(len(sources))
-    diagnostics = replace(
-        result.diagnostics,
-        reranking_ran=reranking_ran,
-        stage_ms=timings,
-    )
-    return replace(result, hits=merged, diagnostics=diagnostics)
+    return _merge_expanded(result, expanded, reranking_ran, "structural_expansion", len(sources), started)
 
 
 def expand_retrieval_by_successor(
@@ -273,22 +275,7 @@ def expand_retrieval_by_successor(
         expanded.extend(scoped.hits)
         reranking_ran = reranking_ran or scoped.diagnostics.reranking_ran
 
-    by_id = {hit.chunk.id: hit for hit in result.hits}
-    merged = list(result.hits)
-    for hit in expanded:
-        if hit.chunk.id not in by_id:
-            by_id[hit.chunk.id] = hit
-            merged.append(hit)
-
-    timings = dict(result.diagnostics.stage_ms)
-    timings["successor_expansion"] = round((time.perf_counter() - started) * 1000.0, 3)
-    timings["successor_expansion_sources"] = float(len(targets))
-    diagnostics = replace(
-        result.diagnostics,
-        reranking_ran=reranking_ran,
-        stage_ms=timings,
-    )
-    return replace(result, hits=merged, diagnostics=diagnostics)
+    return _merge_expanded(result, expanded, reranking_ran, "successor_expansion", len(targets), started)
 
 
 #: Which retriever fills the sparse leg.
@@ -299,6 +286,8 @@ def expand_retrieval_by_successor(
 #: `both` fuses three legs; it is declared here rather than discovered later so that running it is
 #: a pre-registered arm and not a post-hoc rescue after seeing the scores.
 SPARSE_BACKENDS = frozenset({"lexical", "splade", "both"})
+_LEXICAL_BACKENDS = frozenset({"lexical", "both"})
+_LEARNED_BACKENDS = frozenset({"splade", "both"})
 
 #: The most distinct chunks a fused search hands the cross-encoder.
 #:
@@ -383,6 +372,10 @@ class _Legs:
     learned: list[ScoredChunk]
     timings: dict[str, float]
 
+    def fused(self) -> dict[str, float]:
+        """The legs' RRF scores, unsorted, as `_rrf` returns them."""
+        return _rrf([[h.chunk.id for h in leg] for leg in (self.dense, self.sparse, self.learned)])
+
 
 @dataclass(frozen=True)
 class RetrievalCandidateTrace:
@@ -397,14 +390,15 @@ class RetrievalCandidateTrace:
 class HybridRetriever:
     """Hybrid dense + sparse retrieval with the self-recall honesty guards.
 
-    Fuses pgvector cosine search (dense) and Postgres full-text search (sparse) via
+    Fuses pgvector cosine search (dense) and a sparse leg (Postgres full-text search by
+    default, learned sparse with ``sparse_backend="splade"``, or both as a third leg) via
     Reciprocal Rank Fusion, then annotates the result with a corpus-gap warning and a
     staleness report.
 
     Tunables:
       gap_threshold: dense cosine below which the corpus is treated as lacking an answer.
       max_age:       index age beyond which results are flagged stale.
-      candidate_k:   how many candidates each of dense/sparse contributes before fusion.
+      candidate_k:   how many candidates each leg contributes before fusion.
       use_sparse:    include the sparse full-text leg in fusion; False = dense-only (ablations).
       use_dense:     include the dense vector leg in fusion; False = sparse-only (ablations).
 
@@ -429,7 +423,7 @@ class HybridRetriever:
         use_sparse: bool = True,
         use_dense: bool = True,
         sparse_backend: str = "lexical",
-        sparse_encoder: object | None = None,
+        sparse_encoder: SparseEncoderProtocol | None = None,
         retrieval_profile: str = "legacy",
         index_generation: str = "legacy",
         scope_prior: ScopePrior | None = None,
@@ -450,7 +444,7 @@ class HybridRetriever:
             raise ValueError(
                 f"sparse_backend must be one of {sorted(SPARSE_BACKENDS)}, got {sparse_backend!r}"
             )
-        wants_learned = sparse_backend in ("splade", "both")
+        wants_learned = sparse_backend in _LEARNED_BACKENDS
         if wants_learned and sparse_encoder is None:
             raise ValueError(
                 f"sparse_backend={sparse_backend!r} needs a sparse_encoder to encode queries. "
@@ -576,7 +570,7 @@ class HybridRetriever:
         # the point of the arm — MTRAGEval's rank 1 reports that adding retrievers HURT once the
         # strong one worked, because unique documents from the weak leg land at ranks 37-54 and
         # inject fusion noise. So this is a swap by default, not an addition.
-        wants_lexical = self._use_sparse and self._sparse_backend in ("lexical", "both")
+        wants_lexical = self._use_sparse and self._sparse_backend in _LEXICAL_BACKENDS
         sparse = (
             self._store.query_sparse(query, k=self._candidate_k, vec=reporting, **legs_scope)
             if wants_lexical
@@ -586,15 +580,15 @@ class HybridRetriever:
 
         started = time.perf_counter()
         learned: list[ScoredChunk] = []
-        if self._use_sparse and self._sparse_backend in ("splade", "both"):
+        if self._use_sparse and self._sparse_backend in _LEARNED_BACKENDS:
             encoder = self._sparse_encoder
             assert encoder is not None  # guaranteed by __init__; re-stated for the type checker
-            weights = encoder.encode([query])[0]  # type: ignore[attr-defined]
+            weights = encoder.encode([query])[0]
             if weights:
                 learned = self._store.query_learned_sparse(
                     weights,
                     k=self._candidate_k,
-                    profile_id=encoder.profile.profile_id,  # type: ignore[attr-defined]
+                    profile_id=encoder.profile.profile_id,
                     vec=reporting,
                     **legs_scope,
                 )
@@ -639,13 +633,7 @@ class HybridRetriever:
         dense, sparse, learned = legs.dense, legs.sparse, legs.learned
 
         started = time.perf_counter()
-        fused = _rrf(
-            [
-                [h.chunk.id for h in dense],
-                [h.chunk.id for h in sparse],
-                [h.chunk.id for h in learned],
-            ]
-        )
+        fused = legs.fused()
         by_id = {h.chunk.id: h for h in dense}
         for h in sparse:
             by_id.setdefault(h.chunk.id, h)  # sparse hits carry their true cosine (vec=qvec)
@@ -753,43 +741,7 @@ class HybridRetriever:
         the final rescore is omitted by `cosines_for`, and that hit is dropped rather than served
         a stale score that could still be on the history's basis rather than the query's.
         """
-        if k < 1:
-            raise ValueError(f"k must be >= 1, got {k}")
-        if self._reranker is None:
-            raise ValueError(
-                "search_fused requires a reranker: the fused arm was measured at +0.0084 nDCG@5 "
-                "WITH one and at -0.0447 WITHOUT one, so serving it unreranked would be a "
-                "measurably worse system than search(). Pass a reranker, or call search()."
-            )
-        # A bare `str` satisfies `Sequence[str]` at runtime, so the type annotation alone does
-        # not stop a caller from passing one turn as a string instead of a one-element list.
-        # Without this guard, `build_history_query` would iterate the string character by
-        # character and join each character with a newline, and mypy would not catch it at a
-        # call site that types the argument loosely: the failure is silent, not loud, so it is
-        # refused here instead. `bytes` is refused alongside it for the same reason a caller
-        # could pass one by mistake, even though its elements are `int`, not `str`, so it does
-        # not itself satisfy `Sequence[str]`.
-        if isinstance(history, (str, bytes)):
-            raise ValueError(
-                f"history must be a list or other sequence of turns, not a bare {type(history).__name__}; "
-                f"wrap a single turn as [history] to pass it"
-            )
-        if not history:
-            raise ValueError(
-                "search_fused requires a non-empty history; call search() for single-query "
-                "retrieval rather than passing an empty history and getting it implicitly"
-            )
-        history_query = build_history_query(history)
-        if len(history_query) > FUSED_HISTORY_MAX_CHARS:
-            raise ValueError(
-                f"history concatenation is {len(history_query)} characters, over the "
-                f"{FUSED_HISTORY_MAX_CHARS} budget. It is refused rather than truncated: a "
-                f"truncated history is a configuration that was never measured. Send fewer turns."
-            )
-        if not history_query:
-            raise ValueError(
-                "history contained no usable text after stripping speaker tags and blank turns"
-            )
+        history_query = self._fused_history_query(k, history)
         effective = coerce_scope(scope, source)
         primary = self._retrieve_legs(query, None, scope=effective)
         started = time.perf_counter()
@@ -799,42 +751,16 @@ class HybridRetriever:
         history_ms = (time.perf_counter() - started) * 1000.0
 
         started = time.perf_counter()
-
-        def _inner(legs: _Legs) -> list[str]:
-            scores = _rrf(
-                [
-                    [h.chunk.id for h in legs.dense],
-                    [h.chunk.id for h in legs.sparse],
-                    [h.chunk.id for h in legs.learned],
-                ]
-            )
-            return sorted(scores, key=lambda cid: scores[cid], reverse=True)
-
-        # Nested, not flat: contrast T1 found the two topologies indistinguishable on R@100 with
-        # flat nominally ahead, but the arm that was MEASURED and won is the nested one. Shipping
-        # the nominally better arm from a non-significant contrast is reading noise.
-        outer = _rrf([_inner(primary), _inner(secondary)])
-        ranked_ids = sorted(outer, key=lambda cid: outer[cid], reverse=True)
-        realised_pool = len(ranked_ids)
-        ranked_ids = ranked_ids[:FUSED_RERANK_POOL_CAP]
-
-        # `primary` first so that where both variants surfaced a chunk, the hit carrying the
-        # QUERY's cosine wins.
-        by_id: dict[str, ScoredChunk] = {}
-        for legs in (primary, secondary):
-            for group in (legs.dense, legs.sparse, legs.learned):
-                for hit in group:
-                    by_id.setdefault(hit.chunk.id, hit)
-        dense_score = {h.chunk.id: h.score for h in primary.dense}
-        hits = [_rescored(by_id[cid], dense_score.get(cid, by_id[cid].score)) for cid in ranked_ids]
+        hits, realised_pool, dense_score = _fused_rerank_pool(primary, secondary)
         outer_ms = (time.perf_counter() - started) * 1000.0
 
         started = time.perf_counter()
-        # Bound locally so mypy keeps the narrowing from the refusal above. Deliberately NOT an
-        # `assert`: asserts are stripped under `python -O`, which would turn the guaranteed
-        # ValueError into an AttributeError exactly when optimisation is on.
+        # Bound locally so mypy narrows it here, since the refusal in `_fused_history_query` does
+        # not narrow it for this method. Deliberately NOT an `assert`: asserts are stripped under
+        # `python -O`, which would turn the guaranteed ValueError into an AttributeError exactly
+        # when optimisation is on.
         reranker = self._reranker
-        if reranker is None:  # pragma: no cover: the refusal above already returned
+        if reranker is None:  # pragma: no cover: `_fused_history_query` already refused it
             raise ValueError("search_fused requires a reranker")
         hits = reranker.rerank(query, hits)
         rerank_ms = (time.perf_counter() - started) * 1000.0
@@ -881,3 +807,77 @@ class HybridRetriever:
                 rank_cut_ids=rank_cut_ids,
             ),
         )
+
+    def _fused_history_query(self, k: int, history: "Sequence[str]") -> str:
+        """Refuse what `search_fused` refuses, in its order; return the history concatenation."""
+        if k < 1:
+            raise ValueError(f"k must be >= 1, got {k}")
+        if self._reranker is None:
+            raise ValueError(
+                "search_fused requires a reranker: the fused arm was measured at +0.0084 nDCG@5 "
+                "WITH one and at -0.0447 WITHOUT one, so serving it unreranked would be a "
+                "measurably worse system than search(). Pass a reranker, or call search()."
+            )
+        # A bare `str` satisfies `Sequence[str]` at runtime, so the type annotation alone does
+        # not stop a caller from passing one turn as a string instead of a one-element list.
+        # Without this guard, `build_history_query` would iterate the string character by
+        # character and join each character with a newline, and mypy would not catch it at a
+        # call site that types the argument loosely: the failure is silent, not loud, so it is
+        # refused here instead. `bytes` is refused alongside it for the same reason a caller
+        # could pass one by mistake, even though its elements are `int`, not `str`, so it does
+        # not itself satisfy `Sequence[str]`.
+        if isinstance(history, (str, bytes)):
+            raise ValueError(
+                f"history must be a list or other sequence of turns, not a bare {type(history).__name__}; "
+                f"wrap a single turn as [history] to pass it"
+            )
+        if not history:
+            raise ValueError(
+                "search_fused requires a non-empty history; call search() for single-query "
+                "retrieval rather than passing an empty history and getting it implicitly"
+            )
+        history_query = build_history_query(history)
+        if len(history_query) > FUSED_HISTORY_MAX_CHARS:
+            raise ValueError(
+                f"history concatenation is {len(history_query)} characters, over the "
+                f"{FUSED_HISTORY_MAX_CHARS} budget. It is refused rather than truncated: a "
+                f"truncated history is a configuration that was never measured. Send fewer turns."
+            )
+        if not history_query:
+            raise ValueError(
+                "history contained no usable text after stripping speaker tags and blank turns"
+            )
+        return history_query
+
+
+def _fused_rerank_pool(
+    primary: _Legs, secondary: _Legs
+) -> tuple[list[ScoredChunk], int, dict[str, float]]:
+    """Nest the two variants' fusions, cap the pool and put each hit on the query's dense score.
+
+    Returns the hits to rerank, the realised pool size before the cap, and the query's dense
+    scores by chunk id.
+    """
+
+    def _inner(legs: _Legs) -> list[str]:
+        scores = legs.fused()
+        return sorted(scores, key=lambda cid: scores[cid], reverse=True)
+
+    # Nested, not flat: contrast T1 found the two topologies indistinguishable on R@100 with
+    # flat nominally ahead, but the arm that was MEASURED and won is the nested one. Shipping
+    # the nominally better arm from a non-significant contrast is reading noise.
+    outer = _rrf([_inner(primary), _inner(secondary)])
+    ranked_ids = sorted(outer, key=lambda cid: outer[cid], reverse=True)
+    realised_pool = len(ranked_ids)
+    ranked_ids = ranked_ids[:FUSED_RERANK_POOL_CAP]
+
+    # `primary` first so that where both variants surfaced a chunk, the hit carrying the
+    # QUERY's cosine wins.
+    by_id: dict[str, ScoredChunk] = {}
+    for legs in (primary, secondary):
+        for group in (legs.dense, legs.sparse, legs.learned):
+            for hit in group:
+                by_id.setdefault(hit.chunk.id, hit)
+    dense_score = {h.chunk.id: h.score for h in primary.dense}
+    hits = [_rescored(by_id[cid], dense_score.get(cid, by_id[cid].score)) for cid in ranked_ids]
+    return hits, realised_pool, dense_score

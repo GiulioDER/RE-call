@@ -7,6 +7,7 @@ import json
 import os
 import re
 from dataclasses import dataclass, field, replace
+from collections.abc import Mapping
 from typing import TYPE_CHECKING, Literal
 
 from recall._env import strict_bool
@@ -322,11 +323,21 @@ class SourceSecurityPolicy:
         )
 
 
+#: Names the source policy file; set, it scopes every served request.
+SOURCE_POLICY_ENV = "RECALL_SOURCE_POLICY_FILE"
+
+
+def source_policy_configured(env: Mapping[str, str] | None = None) -> bool:
+    """Whether a source policy is configured, without reading or validating its file."""
+    values = os.environ if env is None else env
+    return bool(values.get(SOURCE_POLICY_ENV, "").strip())
+
+
 def load_source_policy(env: dict[str, str] | None = None) -> SourceSecurityPolicy | None:
     """Load the optional JSON policy without importing or constructing any heavy dependency."""
 
     values = os.environ if env is None else env
-    path = values.get("RECALL_SOURCE_POLICY_FILE", "").strip()
+    path = values.get(SOURCE_POLICY_ENV, "").strip()
     if not path:
         return None
     with open(path, encoding="utf-8") as handle:
@@ -410,7 +421,9 @@ __all__ = [
     "Classification",
     "PolicyDecision",
     "SourceRule",
+    "SOURCE_POLICY_ENV",
     "SourceSecurityPolicy",
     "access_context_from_environment",
     "load_source_policy",
+    "source_policy_configured",
 ]
