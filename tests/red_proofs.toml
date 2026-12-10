@@ -9042,6 +9042,56 @@ tests = [
 recorded = "2026-12-09"
 
 [[proof]]
+id = "ratchet-rise-fall-counted"
+label = "a lowered count is reported as a rise"
+target = "scripts/check_ratchet_rise.py"
+symbol = "rises"
+find = "        if key not in before or count > before[key]\n"
+replace = "        if key not in before or count != before[key]\n"
+tests = [
+    "tests/test_ratchet_rise.py::test_an_added_or_raised_entry_rises_and_a_lowered_or_removed_one_does_not",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "ratchet-rise-new-entry-ignored"
+label = "an entry the base did not record passes unreported"
+target = "scripts/check_ratchet_rise.py"
+symbol = "rises"
+find = "        if key not in before or count > before[key]\n"
+replace = "        if key in before and count > before[key]\n"
+tests = [
+    "tests/test_ratchet_rise.py::test_an_added_or_raised_entry_rises_and_a_lowered_or_removed_one_does_not",
+    "tests/test_ratchet_rise.py::test_the_command_fails_on_a_rise_passes_when_approved_and_passes_a_fall",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "ratchet-rise-raised-count-ignored"
+label = "a raised count passes unreported"
+target = "scripts/check_ratchet_rise.py"
+symbol = "rises"
+find = "        if key not in before or count > before[key]\n"
+replace = "        if key not in before\n"
+tests = [
+    "tests/test_ratchet_rise.py::test_an_added_or_raised_entry_rises_and_a_lowered_or_removed_one_does_not",
+    "tests/test_ratchet_rise.py::test_the_command_fails_on_a_rise_passes_when_approved_and_passes_a_fall",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "ratchet-rise-unapproved-passes"
+label = "an unapproved rise exits zero"
+target = "scripts/check_ratchet_rise.py"
+symbol = "main"
+find = "        return 1\n"
+replace = "        return 0\n"
+tests = [
+    "tests/test_ratchet_rise.py::test_the_command_fails_on_a_rise_passes_when_approved_and_passes_a_fall",
+]
+recorded = "2026-12-10"
+
+[[proof]]
 id = "readiness-older-probe-overwrites-cache"
 label = "an earlier readiness observation replaces a newer result"
 target = "recall/ops/health.py"

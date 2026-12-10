@@ -1128,6 +1128,40 @@ jobs:
       - name: Refuse function growth
         run: python scripts/check_function_length.py
 
+  ratchet-rise:
+    # A size baseline may not record a new entry or a higher count than at the pull request's base
+    # unless the pull request carries the owner's label ratchet-rise-approved
+    # (scripts/check_ratchet_rise.py). The label is read from the API when the step runs, so adding
+    # it and re-running the failed jobs passes the gate; the event's own label list would be stale.
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Refuse unapproved ratchet rises
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        shell: bash
+        run: |
+          approved=()
+          if gh api "repos/$REPO/issues/$PR_NUMBER/labels" --jq '.[].name' | grep -qx ratchet-rise-approved; then
+            approved=(--approved)
+          fi
+          python scripts/check_ratchet_rise.py --base "$BASE_SHA" "${approved[@]}"
+
   docs:
     # Live documents name only what exists, records carry their banner, and the dash count of a
     # live document matches scripts/doc_check_baseline.json. AGENTS.md defines the three kinds.
@@ -1807,6 +1841,7 @@ jobs:
       - comment-ratchet
       - module-size
       - function-length
+      - ratchet-rise
       - docs
       - typecheck
       - floor
@@ -1844,6 +1879,7 @@ jobs:
             "${{ needs.comment-ratchet.result }}" \
             "${{ needs.module-size.result }}" \
             "${{ needs.function-length.result }}" \
+            "${{ needs.ratchet-rise.result }}" \
             "${{ needs.docs.result }}" \
             "${{ needs.typecheck.result }}" \
             "${{ needs.floor.result }}" \
