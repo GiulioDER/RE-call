@@ -65,8 +65,8 @@ Cross package edges: 554
 | 31 | `recall.cli_commands.index_search` |
 | 29 | `recall_mcp.retrieval` |
 | 28 | `recall_mcp.server` |
+| 28 | `recall_mcp.server_reasoning` |
 | 27 | `recall_mcp.lifecycle` |
-| 27 | `recall_mcp.server_reasoning` |
 | 25 | `recall.trust` |
 | 24 | `recall_mcp.server_search` |
 | 23 | `recall_mcp.reasoning_engine` |
@@ -87,11 +87,11 @@ Cross package edges: 554
 | 18 | `recall.generation_store` |
 | 18 | `recall.store` |
 | 18 | `recall_mcp.assistant` |
+| 18 | `recall_mcp.semantic_graph_cache` |
 | 18 | `recall_mcp.server_memory_admin` |
 | 17 | `recall.cli_commands.generation_cmd` |
 | 17 | `recall.compiled_graph.service` |
 | 17 | `recall.generations` |
-| 17 | `recall_mcp.semantic_graph_cache` |
 | 17 | `recall_mcp.server_caller_model` |
 | 16 | `recall.cli_commands.graph_cmd` |
 | 16 | `recall.cli_commands.provenance_cmd` |
@@ -1136,7 +1136,7 @@ They are observations, not automatic failures.
 | `recall_mcp.rescue_builder` | 7 | 224 |
 | `recall_mcp.response_shaping` | 4 | 11 |
 | `recall_mcp.retrieval` | 29 | 248 |
-| `recall_mcp.semantic_graph_cache` | 17 | 239 |
+| `recall_mcp.semantic_graph_cache` | 18 | 239 |
 | `recall_mcp.server` | 28 | 307 |
 | `recall_mcp.server_assistant` | 11 | 259 |
 | `recall_mcp.server_auth` | 5 | 244 |
@@ -1147,7 +1147,7 @@ They are observations, not automatic failures.
 | `recall_mcp.server_ingest` | 21 | 282 |
 | `recall_mcp.server_lifespan` | 34 | 269 |
 | `recall_mcp.server_memory_admin` | 18 | 259 |
-| `recall_mcp.server_reasoning` | 27 | 283 |
+| `recall_mcp.server_reasoning` | 28 | 283 |
 | `recall_mcp.server_search` | 24 | 264 |
 | `recall_mcp.service` | 59 | 273 |
 | `recall_mcp.settings` | 20 | 239 |
