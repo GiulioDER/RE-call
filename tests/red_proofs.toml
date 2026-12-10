@@ -667,6 +667,18 @@ tests = [
 recorded = "2026-12-09"
 
 [[proof]]
+id = "calibration-import-stores-the-bundle-lifecycle"
+label = "an imported calibration is stored as published rather than as its draft or rejected state"
+target = "recall/calibration_v2.py"
+symbol = "CalibrationRepository._store_imported"
+find = "                        artifact.lifecycle_state,\n                        Jsonb(dict(artifact.scores)),"
+replace = "                        LifecycleState.PUBLISHED.value,\n                        Jsonb(dict(artifact.scores)),"
+tests = [
+    "tests/test_calibration_trust_split.py::test_an_import_builds_its_embedder_lazily_and_stores_three_rows",
+]
+recorded = "2026-12-09"
+
+[[proof]]
 id = "calibration-is-ignored-in-favour-of-the-uncalibrated-fallback"
 label = "calibration is ignored in favour of the uncalibrated fallback"
 target = "recall/trust_gate.py"
@@ -2347,6 +2359,30 @@ tests = [
     "tests/test_generation_promotion.py::test_a_development_promotion_builds_the_rescue_only_for_a_certified_generation[certified-expected_builds0-built]",
 ]
 recorded = "2026-12-01"
+
+[[proof]]
+id = "drift-identical-corpus-falls-through-a-zero-screen"
+label = "a byte-identical corpus under a zero screen is probed instead of reported stable"
+target = "recall/drift.py"
+symbol = "evaluate_drift"
+find = "    if magnitude == 0.0 or magnitude < screen_delta:"
+replace = "    if magnitude < screen_delta:"
+tests = [
+    "tests/test_calibration_trust_split.py::test_an_identical_corpus_at_a_zero_screen_is_stable_unprobed",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "drift-lost-separability-reads-stable"
+label = "a probe within the error bound but without separation reads stable"
+target = "recall/drift.py"
+symbol = "_probed_report"
+find = "    if not measured[\"still_certified\"]:"
+replace = "    if False:"
+tests = [
+    "tests/test_calibration_trust_split.py::test_lost_separability_is_required",
+]
+recorded = "2026-12-09"
 
 [[proof]]
 id = "env-loader-test-leaks-loaded-key"
@@ -8269,6 +8305,54 @@ find = "if all(header.get(key) == value for key, value in binding.items()):"
 replace = "if False:"
 tests = ["tests/test_generation_rescue.py::test_a_direct_transition_accepts_its_rescue_manifest[legacy-promote]","tests/test_generation_rescue.py::test_a_direct_transition_accepts_its_rescue_manifest[legacy-rollback]","tests/test_generation_rescue.py::test_a_direct_transition_accepts_its_rescue_manifest[keyed-promote]","tests/test_generation_rescue.py::test_a_direct_transition_accepts_its_rescue_manifest[keyed-rollback]"]
 recorded = "2026-12-02"
+
+[[proof]]
+id = "trust-gate-dependency-enforced-in-warn-mode"
+label = "dependency invalidation demotes hits in warn mode as well as enforce"
+target = "recall/trust_gate.py"
+symbol = "_judge_hit"
+find = "        and dependency_mode == \"enforce\""
+replace = "        and dependency_mode in (\"enforce\", \"warn\")"
+tests = [
+    "tests/test_calibration_trust_split.py::test_dependency_enforcement_by_path_and_by_node",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "trust-gate-legacy-unbound-reads-missing"
+label = "a calibration passed without a status reads missing instead of legacy_unbound"
+target = "recall/trust_gate.py"
+symbol = "_trusted_result"
+find = "            else (\"legacy_unbound\" if calibration is not None else \"missing\")"
+replace = "            else \"missing\""
+tests = [
+    "tests/test_calibration_trust_split.py::test_calibration_status_and_binding_defaults",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "trust-gate-malformed-authority-is-served"
+label = "a hit whose authored authority is malformed keeps its verdict"
+target = "recall/trust_gate.py"
+symbol = "_judge_hit"
+find = "        metadata_error = True\n        verdict = \"invalid_metadata\"\n"
+replace = "        metadata_error = True\n"
+tests = [
+    "tests/test_calibration_trust_split.py::test_a_malformed_authority_is_invalid_metadata",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "trust-gate-successor-promoted-below-threshold"
+label = "a successor is promoted even when the superseded hit scored below the threshold"
+target = "recall/trust_gate.py"
+symbol = "_promote_successors"
+find = "        if h.verdict == \"superseded\" and h.cosine >= threshold\n"
+replace = "        if h.verdict == \"superseded\"\n"
+tests = [
+    "tests/test_calibration_trust_split.py::test_successor_promotion_follows_the_stale_hits_score",
+]
+recorded = "2026-12-09"
 
 [[proof]]
 id = "trust-guard-every-tenant"
