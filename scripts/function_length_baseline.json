@@ -74,13 +74,9 @@
  "recall/wizard/queryset.py::generate_offline": 111,
  "recall_hooks/mcp_cleanup.py::close_own_mcp_transports": 112,
  "recall_hooks/relay.py::_serve": 132,
- "recall_mcp/desktop_ingest.py::generation_ingest": 148,
- "recall_mcp/graph_expansion.py::_admit_relations": 128,
- "recall_mcp/limits.py::RedisRateLimiter.check": 132,
- "recall_mcp/oidc.py::oidc_validator_from_env": 118,
- "recall_mcp/query_construction_api.py::query_construction_challenge": 139,
+ "recall_mcp/desktop_ingest.py::generation_ingest": 104,
+ "recall_mcp/graph_expansion.py::_admit_relations": 104,
+ "recall_mcp/query_construction_api.py::query_construction_challenge": 103,
  "recall_mcp/retrieval.py::_run_pipeline": 108,
- "recall_mcp/settings.py::_validate_runtime_options": 143,
- "recall_mcp/stale_reports_api.py::report_stale": 122,
  "recall_mcp/stores.py::StoreRegistry._get_generation": 110
 }

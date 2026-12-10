@@ -93,6 +93,26 @@ tests = [
 recorded = "2026-12-01"
 
 [[proof]]
+id = "admit-relations-directional-accepts-reversed-edge"
+label = "a directional expansion reads an edge into the seed as unseeded rather than reversed"
+target = "recall_mcp/graph_expansion.py"
+symbol = "_relation_seed_entity"
+find = "if relation.object_id in seed_entities:"
+replace = "if False:"
+tests = ["tests/test_admit_relations_characterisation.py::test_directional_admission_refuses_types_and_reversed_edges"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "admit-relations-expired-reads-as-not-yet-valid"
+label = "graph admission compares a relation's end of validity the wrong way round"
+target = "recall_mcp/graph_expansion.py"
+symbol = "_relation_rejection"
+find = "relation.valid_until is not None and as_of > relation.valid_until"
+replace = "relation.valid_until is not None and relation.valid_until > as_of"
+tests = ["tests/test_admit_relations_characterisation.py::test_undirected_admission_names_each_rule_once"]
+recorded = "2026-12-10"
+
+[[proof]]
 id = "ambiguous-supersession-is-served-as-ordinary-memory"
 label = "ambiguous supersession is served as ordinary memory"
 target = "recall/trust_gate.py"
@@ -309,6 +329,16 @@ tests = ["tests/test_answerability.py::test_a34_a_not_stated_verdict_on_passed_e
 recorded = "2026-12-02"
 
 [[proof]]
+id = "apply-fact-card-permitted-admits-every-card"
+label = "under a source policy every cited card counts as the caller's"
+target = "recall_mcp/provenance.py"
+symbol = "apply_fact_memory"
+find = "return _readable_whole(source_policy, context, card.source)"
+replace = "return True"
+tests = ["tests/test_apply_fact_revalidation_characterisation.py::test_policy_admits_only_cards_whose_memo_is_readable_whole"]
+recorded = "2026-12-10"
+
+[[proof]]
 id = "apply-fact-chunk-memo-spans-both-passes"
 label = "recall_apply_fact revalidates its second pass from a chunk read before a forget erased it"
 target = "recall_mcp/provenance.py"
@@ -351,6 +381,26 @@ find = "        if prior.fact_id != fact_identity(request.claim):"
 replace = "        if False:"
 tests = ["tests/test_apply_fact_decision_steps.py::test_reused_request_id_names_the_prior_event"]
 recorded = "2026-12-08"
+
+[[proof]]
+id = "apply-fact-revalidation-string-link-dropped"
+label = "a link written as one string is dropped from a revalidated card"
+target = "recall_mcp/provenance.py"
+symbol = "_metadata_links"
+find = "raw = (raw,)"
+replace = "continue"
+tests = ["tests/test_apply_fact_revalidation_characterisation.py::test_revalidation_refuses_unreadable_chunks_and_reads_links"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "apply-fact-unpoliced-call-filters-cards"
+label = "a fact call with no source policy hands the controller a card filter"
+target = "recall_mcp/provenance.py"
+symbol = "apply_fact_memory"
+find = "    card_permitted = None\n"
+replace = "    card_permitted = lambda _card: True\n"
+tests = ["tests/test_apply_fact_revalidation_characterisation.py::test_no_policy_hands_the_controller_no_card_filter"]
+recorded = "2026-12-10"
 
 [[proof]]
 id = "assistant-erasure-refreshes-under-the-receipt-lane"
@@ -2399,6 +2449,66 @@ tests = [
     "tests/test_dependency_projection_steps.py::test_the_projection_is_pinned[self_reference]",
 ]
 recorded = "2026-12-08"
+
+[[proof]]
+id = "desktop-ingest-empty-upload-reaches-manager"
+label = "an upload with no files reaches the generation manager"
+target = "recall_mcp/desktop_ingest.py"
+symbol = "generation_ingest"
+find = "    if not job_files:\n        raise ValueError(\"the staged upload contains no files\")\n"
+replace = ""
+tests = ["tests/test_desktop_ingest_characterisation.py::test_an_upload_with_no_files_is_refused_before_any_generation"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "desktop-ingest-foreign-policy-root-accepted"
+label = "a policy upload over a build from another policy root is accepted"
+target = "recall_mcp/desktop_ingest.py"
+symbol = "_require_upload_policy"
+find = "if base.corpus_version.startswith(_POLICY_UPLOAD_PREFIX) or any("
+replace = "if any("
+tests = ["tests/test_desktop_ingest_characterisation.py::test_policy_upload_over_another_policy_root_is_refused"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "desktop-ingest-missing-context-admitted"
+label = "a policy upload with no access context is admitted"
+target = "recall_mcp/desktop_ingest.py"
+symbol = "_require_upload_policy"
+find = "if security_context is None or any("
+replace = "if security_context is not None and any("
+tests = ["tests/test_desktop_ingest_characterisation.py::test_policy_upload_without_an_access_context_is_refused"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "desktop-ingest-namespace-error-escapes"
+label = "a policy upload whose paths cannot be named escapes as a ValueError"
+target = "recall_mcp/desktop_ingest.py"
+symbol = "_require_upload_policy"
+find = "except (OSError, ValueError, ObjectNotAllowed) as exc:"
+replace = "except (OSError, ObjectNotAllowed) as exc:"
+tests = ["tests/test_desktop_ingest_characterisation.py::test_policy_upload_whose_paths_cannot_be_named_is_refused"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "desktop-ingest-policy-location-unchecked"
+label = "a policy upload outside its tenant's upload directory is not refused for its location"
+target = "recall_mcp/desktop_ingest.py"
+symbol = "_upload_namespace"
+find = "if tenant_root.name != store.tenant or "
+replace = "if "
+tests = ["tests/test_desktop_ingest_characterisation.py::test_policy_upload_outside_its_tenant_directory_is_refused"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "desktop-ingest-unsafe-promotion-fails-upload"
+label = "a promotion refused after the build fails the upload instead of leaving it ready"
+target = "recall_mcp/desktop_ingest.py"
+symbol = "generation_ingest"
+find = "refused = str(exc)"
+replace = "raise"
+tests = ["tests/test_desktop_ingest_characterisation.py::test_refused_promotion_leaves_the_build_ready_and_says_why"]
+recorded = "2026-12-10"
 
 [[proof]]
 id = "desktop-refusal-reclaims-nothing"
@@ -5964,6 +6074,46 @@ tests = [
 recorded = "2026-12-09"
 
 [[proof]]
+id = "oidc-from-env-audience-optional"
+label = "an OIDC block without an audience is not refused by name"
+target = "recall_mcp/oidc.py"
+symbol = "oidc_validator_from_env"
+find = "    if not audience:\n"
+replace = "    if audience is None:\n"
+tests = ["tests/test_oidc_from_env_characterisation.py::test_missing_audience_is_refused"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "oidc-from-env-empty-algorithms-default"
+label = "an algorithm list that names nothing is not refused by name"
+target = "recall_mcp/oidc.py"
+symbol = "_oidc_algorithms"
+find = "if not algorithms:"
+replace = "if algorithms is None:"
+tests = ["tests/test_oidc_from_env_characterisation.py::test_algorithm_list_naming_nothing_is_refused"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "oidc-from-env-unconfigured-builds-validator"
+label = "an environment with no OIDC block is treated as a configured one"
+target = "recall_mcp/oidc.py"
+symbol = "oidc_validator_from_env"
+find = "    if not oidc_env_present(source):\n        return None\n"
+replace = "    oidc_env_present(source)\n"
+tests = ["tests/test_oidc_from_env_characterisation.py::test_no_oidc_block_builds_no_validator"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "oidc-from-env-zero-accepted"
+label = "a numeric OIDC setting of zero is accepted as a positive integer"
+target = "recall_mcp/oidc.py"
+symbol = "_env_positive_int"
+find = "if value <= 0:"
+replace = "if value < 0:"
+tests = ["tests/test_oidc_from_env_characterisation.py::test_numeric_setting_must_be_a_positive_integer[RECALL_OIDC_JWKS_REFRESH_SECONDS-0]"]
+recorded = "2026-12-10"
+
+[[proof]]
 id = "oidc-validate-broad-catch-removed"
 label = "a library error outside InvalidTokenError escapes validate"
 target = "recall_mcp/oidc.py"
@@ -6577,7 +6727,7 @@ recorded = "2026-12-01"
 id = "query-construction-baseline-keeps-a-blank-tenant"
 label = "a baseline retrieved without a tenant is returned without the store's tenant"
 target = "recall_mcp/query_construction_api.py"
-symbol = "query_construction_challenge"
+symbol = "_baseline_request"
 find = "tenant_id=baseline.tenant_id or store.tenant,"
 replace = "tenant_id=baseline.tenant_id,"
 tests = [
@@ -7376,6 +7526,86 @@ replace = "        if parsed is None:\n            parsed = _ParsedRecord(chunk.
 tests = [
     "tests/test_records_lookup_steps.py::test_a_row_whose_record_cannot_be_read_is_not_a_record",
 ]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "redis-check-fallback-never-spent"
+label = "the bounded read fallback admits reads without spending its budget"
+target = "recall_mcp/limits.py"
+symbol = "RedisRateLimiter._read_fallback"
+find = "self._fallback.check(tenant, \"read\")"
+replace = "pass"
+tests = ["tests/test_redis_limiter_check_characterisation.py::test_unavailable_redis_falls_back_for_a_read_until_the_fallback_is_spent"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "redis-check-forgotten-script-is-fatal"
+label = "a script Redis no longer holds makes the limiter unavailable instead of loading it again"
+target = "recall_mcp/limits.py"
+symbol = "RedisRateLimiter._evaluate_reservation"
+find = "if type(exc).__name__ != \"NoScriptError\":"
+replace = "if True:"
+tests = ["tests/test_redis_limiter_check_characterisation.py::test_a_forgotten_script_is_loaded_again_once"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "redis-check-free-request-reaches-redis"
+label = "a zero cost request reaches Redis"
+target = "recall_mcp/limits.py"
+symbol = "RedisRateLimiter.check"
+find = "if rate is None or cost <= 0:"
+replace = "if rate is None or cost < 0:"
+tests = ["tests/test_redis_limiter_check_characterisation.py::test_unlimited_budget_and_free_request_never_reach_redis"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "redis-check-keyless-duplicate-delay"
+label = "a keyless duplicate reservation is refused with another message"
+target = "recall_mcp/limits.py"
+symbol = "RedisRateLimiter._refuse_used_key"
+find = "f\"idempotency key for {key!r} was already used; replay the original result \""
+replace = "f\"idempotency key for {key!r} was already used; retry later \""
+tests = ["tests/test_redis_limiter_check_characterisation.py::test_used_reservation_without_a_key_is_refused_with_no_delay"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "redis-check-mutation-falls-back"
+label = "a mutation falls back to the local read budget when Redis is unavailable"
+target = "recall_mcp/limits.py"
+symbol = "RedisRateLimiter.check"
+find = "if read_only:"
+replace = "if True:"
+tests = ["tests/test_redis_limiter_check_characterisation.py::test_unavailable_redis_refuses_a_mutation_naming_the_error_type"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "redis-check-negative-wait-retries"
+label = "a negative wait from the script is read as a short retry"
+target = "recall_mcp/limits.py"
+symbol = "RedisRateLimiter.check"
+find = "if wait_ms < 0:"
+replace = "if wait_ms < -1:"
+tests = ["tests/test_redis_limiter_check_characterisation.py::test_negative_wait_is_the_permanent_oversized_refusal"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "redis-check-replay-counted-as-reserved"
+label = "an admitted replay is counted as a fresh reservation"
+target = "recall_mcp/limits.py"
+symbol = "RedisRateLimiter.check"
+find = "result=\"idempotent_replay\""
+replace = "result=\"reserved\""
+tests = ["tests/test_redis_limiter_check_characterisation.py::test_admitted_replay_is_counted_as_idempotent_replay"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "redis-check-unreadable-reservation-conflicts"
+label = "reservation metadata that is not JSON is read as a conflicting request"
+target = "recall_mcp/limits.py"
+symbol = "RedisRateLimiter._refuse_used_key"
+find = "metadata = None"
+replace = "metadata = {}"
+tests = ["tests/test_redis_limiter_check_characterisation.py::test_used_key_with_unreadable_reservation_replays_the_stored_result"]
 recorded = "2026-12-10"
 
 [[proof]]
@@ -8373,7 +8603,7 @@ recorded = "2026-12-01"
 id = "routing-mode-startup-parses-itself"
 label = "startup validation parses RECALL_ROUTING_MODE with its own lower() check instead of the search path's parser"
 target = "recall_mcp/settings.py"
-symbol = "_validate_runtime_options"
+symbol = "_validate_feature_options"
 find = '    configured_routing_mode(source)'
 replace = '    if source.get("RECALL_ROUTING_MODE", "shadow").strip().lower() not in {"shadow", "active"}: raise ValueError("RECALL_ROUTING_MODE must be shadow or active")'
 tests = [
@@ -8659,6 +8889,26 @@ find = "os.killpg(proc.pid, signal.SIGKILL)"
 replace = "proc.kill()"
 tests = ["tests/test_red_proof_run.py::test_a_timeout_kills_the_processes_the_test_started"]
 recorded = "2026-11-29"
+
+[[proof]]
+id = "runtime-options-numbers-checked-first"
+label = "startup validates the numeric limits before the options it used to check first"
+target = "recall_mcp/settings.py"
+symbol = "_validate_runtime_options"
+find = "    _validate_feature_options(source)\n"
+replace = "    _validate_numeric_limits(source)\n    _validate_feature_options(source)\n"
+tests = ["tests/test_runtime_options_characterisation.py::test_invalid_options_are_reported_one_at_a_time_in_order"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "runtime-options-packing-encoding-unchecked"
+label = "startup loads the token encoding only when textual evidence packing is off"
+target = "recall_mcp/settings.py"
+symbol = "_validate_feature_options"
+find = "if textual_packing_config(source)[0] != \"off\":"
+replace = "if textual_packing_config(source)[0] == \"off\":"
+tests = ["tests/test_runtime_options_characterisation.py::test_textual_packing_loads_its_encoding_only_when_on"]
+recorded = "2026-12-10"
 
 [[proof]]
 id = "scope-argument-is-replaced-with-read-scope"
@@ -9135,7 +9385,7 @@ recorded = "2026-12-01"
 id = "source-conditioning-startup-parses-itself"
 label = "startup validation parses RECALL_SOURCE_CONDITIONING_MODE with its own check"
 target = "recall_mcp/settings.py"
-symbol = "_validate_runtime_options"
+symbol = "_validate_feature_options"
 find = '    source_conditioning_mode(source)'
 replace = '    if source.get("RECALL_SOURCE_CONDITIONING_MODE", "off").strip().lower() not in {"off", "shadow"}: raise ValueError("RECALL_SOURCE_CONDITIONING_MODE must be off or shadow")'
 tests = [
@@ -11220,7 +11470,7 @@ recorded = "2026-12-06"
 id = "vision-rerank-not-checked-at-startup"
 label = "a half configured vision re-rank passes startup and fails on the first image search"
 target = "recall_mcp/settings.py"
-symbol = "_validate_runtime_options"
+symbol = "_validate_feature_options"
 find = "    vision_reranker_for(MULTIMODAL_TENANT, source, None)\n"
 replace = ""
 tests = [
@@ -11473,7 +11723,7 @@ recorded = "2026-12-01"
 id = "when-missing-startup-parses-itself"
 label = "startup validation parses RECALL_ATOMIC_RESCUE_WHEN_MISSING with its own check"
 target = "recall_mcp/settings.py"
-symbol = "_validate_runtime_options"
+symbol = "_validate_atomic_rescue_options"
 find = '    atomic_rescue_when_missing(source)'
 replace = '    if source.get("RECALL_ATOMIC_RESCUE_WHEN_MISSING", "refuse").strip().lower() not in {"refuse", "skip"}: raise ValueError("RECALL_ATOMIC_RESCUE_WHEN_MISSING must be refuse or skip")'
 tests = [

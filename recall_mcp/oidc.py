@@ -856,6 +856,98 @@ def oidc_env_present(env: dict[str, str] | None = None) -> bool:
     return False
 
 
+def _oidc_tenants(source: dict[str, str]) -> frozenset[str]:
+    """The provisioned tenants of `RECALL_OIDC_TENANTS`, which OIDC requires."""
+    raw_tenants = source.get(ENV_TENANTS, "").strip()
+    if not raw_tenants:
+        raise AuthConfigError(
+            f"{ENV_TENANTS} is required with {ENV_ISSUER}: a comma-separated list of the tenants "
+            f"this deployment serves. Absent is not 'every tenant' — the IdP vouches for identity "
+            f"and knows nothing about this deployment's topology, so without the list any tenant "
+            f"claim it signs would open a store no operator provisioned."
+        )
+    return frozenset(_csv(raw_tenants))
+
+
+def _oidc_algorithms(source: dict[str, str]) -> tuple[str, ...]:
+    """The configured signing algorithm allowlist, or the defaults when it is unset."""
+    raw_algorithms = source.get(ENV_ALGORITHMS, "").strip()
+    if raw_algorithms:
+        # Present-but-unparseable is refused rather than falling back (SEC-006, ENV-003). A bare
+        # `or DEFAULT_ALGORITHMS` cannot tell "unset" from "set to something meaningless", so an
+        # operator NARROWING the allowlist and mistyping it silently got the WIDEST one. An entry
+        # outside the serviceable set (`EdDSA`, a typo) is refused by `OidcConfig` itself, and the
+        # ValueError rewrap below turns that into an AuthConfigError.
+        algorithms = tuple(a.upper() for a in _csv(raw_algorithms))
+        if not algorithms:
+            raise AuthConfigError(
+                f"{ENV_ALGORITHMS} is set but names no algorithm. Unset it to accept the "
+                f"defaults ({', '.join(DEFAULT_ALGORITHMS)}); an empty list rejects every token."
+            )
+    else:
+        algorithms = DEFAULT_ALGORITHMS
+    return algorithms
+
+
+def _require_tenant_binding(
+    subject_tenants: dict[str, frozenset[str]] | None,
+    trusts_claim: bool,
+    issuer: str,
+    audience: str,
+) -> None:
+    """Refuse unless exactly one of the subject mapping and the trusted tenant claim is set."""
+    if subject_tenants is not None and trusts_claim:
+        raise AuthConfigError(
+            f"{ENV_SUBJECT_TENANTS} and {ENV_TRUST_TENANT_CLAIM} are both set, and they answer "
+            f"the same question differently: one pins which tenants a subject may name, the other "
+            f"declares the IdP authoritative for that. Whichever won, the other would sit in the "
+            f"configuration looking effective. Unset one."
+        )
+    if subject_tenants is None and not trusts_claim:
+        # The unsafe path is opt-IN and loud (SEC-004). A tenant allowlist bounds WHICH tenants
+        # exist, not WHO may name one, so without a binding any subject holding a token from this
+        # issuer reaches any provisioned tenant. That is a legitimate deployment when the IdP
+        # derives the claim from an authoritative mapping — but it is a decision, and a warning
+        # about it lands in a startup journal nobody reads.
+        raise AuthConfigError(
+            f"neither {ENV_SUBJECT_TENANTS} nor {ENV_TRUST_TENANT_CLAIM} is set. The tenant "
+            f"allowlist bounds WHICH tenants exist, not WHO may name one: without one of these, "
+            f"any subject that can obtain a token from {issuer} for audience {audience!r} reaches "
+            f"every tenant in {ENV_TENANTS}. Either pin the mapping "
+            f"({ENV_SUBJECT_TENANTS}=sub:tenant,...), or set {ENV_TRUST_TENANT_CLAIM}=1 to "
+            f"declare that your IdP mints `tenant` from an authoritative subject-to-organisation "
+            f"mapping and never from a user-editable attribute."
+        )
+
+
+def _env_positive_int(source: dict[str, str], name: str, default: int) -> int:
+    """`name` from `source` as a positive integer, `default` when unset."""
+    raw = source.get(name, str(default)).strip()
+    try:
+        value = int(raw)
+    except ValueError as exc:
+        raise AuthConfigError(f"{name} must be a positive integer") from exc
+    if value <= 0:
+        raise AuthConfigError(f"{name} must be a positive integer")
+    return value
+
+
+def _jwks_refresh_seconds(source: dict[str, str]) -> int:
+    """The JWKS refresh interval, refused above the stale-key ceiling it could never beat."""
+    jwks_refresh_s = _env_positive_int(source, ENV_JWKS_REFRESH_SECONDS, DEFAULT_JWKS_REFRESH_S)
+    if jwks_refresh_s > DEFAULT_MAX_STALE_KEY_S:
+        # The stale-key window is not configurable from the environment, and it must be at least
+        # the refresh interval. Naming the variable here beats OidcConfig's generic message about
+        # `max_stale_key_s`, a field the operator never set; widening the window instead would let
+        # a withdrawn key keep working for longer.
+        raise AuthConfigError(
+            f"{ENV_JWKS_REFRESH_SECONDS}={jwks_refresh_s} exceeds the {DEFAULT_MAX_STALE_KEY_S} s "
+            f"ceiling: cached keys may be served at most {DEFAULT_MAX_STALE_KEY_S} s after the "
+            f"last successful fetch, so a longer refresh interval could never take effect."
+        )
+    return jwks_refresh_s
+
+
 def oidc_validator_from_env(env: dict[str, str] | None = None) -> OidcValidator | None:
     """Build a validator from `RECALL_OIDC_*`, or None when the issuer is unset.
 
@@ -880,78 +972,14 @@ def oidc_validator_from_env(env: dict[str, str] | None = None) -> OidcValidator 
             f"here, and that token's tenant claim would become this server's isolation boundary."
         )
 
-    raw_tenants = source.get(ENV_TENANTS, "").strip()
-    if not raw_tenants:
-        raise AuthConfigError(
-            f"{ENV_TENANTS} is required with {ENV_ISSUER}: a comma-separated list of the tenants "
-            f"this deployment serves. Absent is not 'every tenant' — the IdP vouches for identity "
-            f"and knows nothing about this deployment's topology, so without the list any tenant "
-            f"claim it signs would open a store no operator provisioned."
-        )
-    tenants = frozenset(_csv(raw_tenants))
-
-    raw_algorithms = source.get(ENV_ALGORITHMS, "").strip()
-    if raw_algorithms:
-        # Present-but-unparseable is refused rather than falling back (SEC-006, ENV-003). A bare
-        # `or DEFAULT_ALGORITHMS` cannot tell "unset" from "set to something meaningless", so an
-        # operator NARROWING the allowlist and mistyping it silently got the WIDEST one. An entry
-        # outside the serviceable set (`EdDSA`, a typo) is refused by `OidcConfig` itself, and the
-        # ValueError rewrap below turns that into an AuthConfigError.
-        algorithms = tuple(a.upper() for a in _csv(raw_algorithms))
-        if not algorithms:
-            raise AuthConfigError(
-                f"{ENV_ALGORITHMS} is set but names no algorithm. Unset it to accept the "
-                f"defaults ({', '.join(DEFAULT_ALGORITHMS)}); an empty list rejects every token."
-            )
-    else:
-        algorithms = DEFAULT_ALGORITHMS
+    tenants = _oidc_tenants(source)
+    algorithms = _oidc_algorithms(source)
 
     subject_tenants = _parse_subject_tenants(source.get(ENV_SUBJECT_TENANTS, "").strip())
     trusts_claim = truthy(source.get(ENV_TRUST_TENANT_CLAIM))
-    if subject_tenants is not None and trusts_claim:
-        raise AuthConfigError(
-            f"{ENV_SUBJECT_TENANTS} and {ENV_TRUST_TENANT_CLAIM} are both set, and they answer "
-            f"the same question differently: one pins which tenants a subject may name, the other "
-            f"declares the IdP authoritative for that. Whichever won, the other would sit in the "
-            f"configuration looking effective. Unset one."
-        )
-    if subject_tenants is None and not trusts_claim:
-        # The unsafe path is opt-IN and loud (SEC-004). A tenant allowlist bounds WHICH tenants
-        # exist, not WHO may name one, so without a binding any subject holding a token from this
-        # issuer reaches any provisioned tenant. That is a legitimate deployment when the IdP
-        # derives the claim from an authoritative mapping — but it is a decision, and a warning
-        # about it lands in a startup journal nobody reads.
-        raise AuthConfigError(
-            f"neither {ENV_SUBJECT_TENANTS} nor {ENV_TRUST_TENANT_CLAIM} is set. The tenant "
-            f"allowlist bounds WHICH tenants exist, not WHO may name one: without one of these, "
-            f"any subject that can obtain a token from {issuer} for audience {audience!r} reaches "
-            f"every tenant in {ENV_TENANTS}. Either pin the mapping "
-            f"({ENV_SUBJECT_TENANTS}=sub:tenant,...), or set {ENV_TRUST_TENANT_CLAIM}=1 to "
-            f"declare that your IdP mints `tenant` from an authoritative subject-to-organisation "
-            f"mapping and never from a user-editable attribute."
-        )
+    _require_tenant_binding(subject_tenants, trusts_claim, issuer, audience)
 
-    def _positive_int(name: str, default: int) -> int:
-        raw = source.get(name, str(default)).strip()
-        try:
-            value = int(raw)
-        except ValueError as exc:
-            raise AuthConfigError(f"{name} must be a positive integer") from exc
-        if value <= 0:
-            raise AuthConfigError(f"{name} must be a positive integer")
-        return value
-
-    jwks_refresh_s = _positive_int(ENV_JWKS_REFRESH_SECONDS, DEFAULT_JWKS_REFRESH_S)
-    if jwks_refresh_s > DEFAULT_MAX_STALE_KEY_S:
-        # The stale-key window is not configurable from the environment, and it must be at least
-        # the refresh interval. Naming the variable here beats OidcConfig's generic message about
-        # `max_stale_key_s`, a field the operator never set; widening the window instead would let
-        # a withdrawn key keep working for longer.
-        raise AuthConfigError(
-            f"{ENV_JWKS_REFRESH_SECONDS}={jwks_refresh_s} exceeds the {DEFAULT_MAX_STALE_KEY_S} s "
-            f"ceiling: cached keys may be served at most {DEFAULT_MAX_STALE_KEY_S} s after the "
-            f"last successful fetch, so a longer refresh interval could never take effect."
-        )
+    jwks_refresh_s = _jwks_refresh_seconds(source)
 
     try:
         config = OidcConfig(
@@ -966,7 +994,7 @@ def oidc_validator_from_env(env: dict[str, str] | None = None) -> OidcValidator 
             jwks_refresh_s=jwks_refresh_s,
             # Opt-in: unset applies no lifetime cap, and the schema documents no default.
             max_token_lifetime_s=(
-                _positive_int(ENV_MAX_LIFETIME_SECONDS, 0)
+                _env_positive_int(source, ENV_MAX_LIFETIME_SECONDS, 0)
                 if source.get(ENV_MAX_LIFETIME_SECONDS)
                 else None
             ),

@@ -428,9 +428,8 @@ def query_aware_evidence_enabled(source: Mapping[str, str]) -> bool:
     return selected == "on"
 
 
-def _validate_runtime_options(source: Mapping[str, str]) -> None:
-    """Validate scalar MCP options before any stores, providers, or listeners are created."""
-    from recall.atomic_rescue import atomic_rescue_when_missing
+def _validate_feature_options(source: Mapping[str, str]) -> None:
+    """Route plans, federation, providers and feature switches, as a request parses them."""
     from recall.query_class import configured_routing_mode
     from recall.retrieval_plan import RetrievalPlanResolver
     from recall.source_conditioning import source_conditioning_mode
@@ -483,6 +482,10 @@ def _validate_runtime_options(source: Mapping[str, str]) -> None:
     # The request path's own parser, so startup admits exactly what a request accepts.
     paged_evidence_mode(source.get("RECALL_PAGED_EVIDENCE"))
     query_aware_evidence_enabled(source)
+
+
+def _validate_source_link_options(source: Mapping[str, str]) -> None:
+    """Repair rules, Jira exact ids and links, graph precision and the dense search path."""
     from recall_mcp.repair_rules import repair_rule_shadow_tenant
 
     repair_rule_shadow_tenant(source)
@@ -500,6 +503,12 @@ def _validate_runtime_options(source: Mapping[str, str]) -> None:
     # Likewise for the generation store's dense path: a bad value used to pass startup and then
     # fail every search, which federation's default `omit` records only as a failed leg.
     parse_generation_dense_search(source.get("RECALL_GENERATION_DENSE_SEARCH"))
+
+
+def _validate_atomic_rescue_options(source: Mapping[str, str]) -> None:
+    """Atomic rescue, the compiled graph and the shadow sample rates."""
+    from recall.atomic_rescue import atomic_rescue_when_missing
+
     atomic_mode = source.get("RECALL_ATOMIC_RESCUE_MODE", "off").strip().lower()
     if atomic_mode not in _ATOMIC_RESCUE_MODES:
         raise ValueError("RECALL_ATOMIC_RESCUE_MODE must be off, shadow, or active")
@@ -545,6 +554,10 @@ def _validate_runtime_options(source: Mapping[str, str]) -> None:
             "RECALL_ATOMIC_RESCUE_SHADOW_SAMPLE_RATE is out of range; "
             "expected a finite number between 0 and 1"
         )
+
+
+def _validate_numeric_limits(source: Mapping[str, str]) -> None:
+    """Index, translation, Redis, rerank and rate limit numbers."""
     for name, default_int in (
         ("RECALL_INDEX_MAX_FILES", 2000),
         ("RECALL_INDEX_MAX_BYTES", 20_000_000),
@@ -571,6 +584,14 @@ def _validate_runtime_options(source: Mapping[str, str]) -> None:
         ("RECALL_INDEX_BYTES_PER_HOUR", 209_715_200.0),
     ):
         _number_or_off(source, name, off_default)
+
+
+def _validate_runtime_options(source: Mapping[str, str]) -> None:
+    """Validate scalar MCP options before any stores, providers, or listeners are created."""
+    _validate_feature_options(source)
+    _validate_source_link_options(source)
+    _validate_atomic_rescue_options(source)
+    _validate_numeric_limits(source)
 
 
 _RUNTIME_SETTINGS: ContextVar["Settings | None"] = ContextVar(

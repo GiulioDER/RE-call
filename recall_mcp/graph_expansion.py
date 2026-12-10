@@ -204,6 +204,56 @@ class RelationAdmission:
     llm_only_chunk_ids: frozenset[str] = frozenset()
 
 
+def _relation_rejection(
+    relation: Any,
+    *,
+    as_of: datetime,
+    ambiguous_entities: Any,
+    seed_entities: set[str],
+    trusted_seed_ids: set[str],
+    use_directional: bool,
+    graph_directional_relations: frozenset[str],
+    graph_diagnostic_only_relations: frozenset[str],
+) -> str | None:
+    """The first rule that refuses `relation` as a graph edge, or None when every rule admits it."""
+    if relation.status != "authored":
+        return "relation_non_authored"
+    if relation.effective_at is not None and relation.effective_at > as_of:
+        return "relation_not_yet_effective"
+    if relation.valid_from is not None and as_of < relation.valid_from:
+        return "relation_not_yet_valid"
+    if relation.valid_until is not None and as_of > relation.valid_until:
+        return "relation_expired"
+    if relation.subject_id in ambiguous_entities or relation.object_id in ambiguous_entities:
+        return "ambiguous_entity"
+    if use_directional and relation.relation in graph_diagnostic_only_relations:
+        return "relation_type"
+    if use_directional and relation.relation not in graph_directional_relations:
+        return "relation_type"
+    if relation.relation == "supersedes" and relation.subject_id not in seed_entities:
+        return "relation_direction"
+    if not set(relation.evidence_chunk_ids).intersection(trusted_seed_ids):
+        return "relation_evidence_not_trusted"
+    return None
+
+
+def _relation_seed_entity(
+    relation: Any, seed_entities: set[str], use_directional: bool
+) -> tuple[str | None, str | None]:
+    """The seed entity a relation activates from, or the reason it is not seeded."""
+    if use_directional:
+        if relation.subject_id not in seed_entities:
+            if relation.object_id in seed_entities:
+                return None, "relation_direction"
+            return None, "relation_not_seeded"
+        return relation.subject_id, None
+    if relation.subject_id not in seed_entities and relation.object_id not in seed_entities:
+        return None, "relation_not_seeded"
+    return (
+        relation.subject_id if relation.subject_id in seed_entities else relation.object_id
+    ), None
+
+
 def _admit_relations(
     *,
     store: PgVectorStore,
@@ -250,49 +300,25 @@ def _admit_relations(
     )
     for relation_index in relation_indexes:
         relation = semantic.relations[relation_index]
-        if relation.status != "authored":
-            stats.reject("relation_non_authored")
+        rejection = _relation_rejection(
+            relation,
+            as_of=as_of,
+            ambiguous_entities=ambiguous_entities,
+            seed_entities=seed_entities,
+            trusted_seed_ids=trusted_seed_ids,
+            use_directional=use_directional,
+            graph_directional_relations=graph_directional_relations,
+            graph_diagnostic_only_relations=graph_diagnostic_only_relations,
+        )
+        if rejection is not None:
+            stats.reject(rejection)
             continue
-        if relation.effective_at is not None and relation.effective_at > as_of:
-            stats.reject("relation_not_yet_effective")
+        seed_entity_for_relation, rejection = _relation_seed_entity(
+            relation, seed_entities, use_directional
+        )
+        if rejection is not None:
+            stats.reject(rejection)
             continue
-        if relation.valid_from is not None and as_of < relation.valid_from:
-            stats.reject("relation_not_yet_valid")
-            continue
-        if relation.valid_until is not None and as_of > relation.valid_until:
-            stats.reject("relation_expired")
-            continue
-        if relation.subject_id in ambiguous_entities or relation.object_id in ambiguous_entities:
-            stats.reject("ambiguous_entity")
-            continue
-        if use_directional and relation.relation in graph_diagnostic_only_relations:
-            stats.reject("relation_type")
-            continue
-        if use_directional and relation.relation not in graph_directional_relations:
-            stats.reject("relation_type")
-            continue
-        if relation.relation == "supersedes" and relation.subject_id not in seed_entities:
-            stats.reject("relation_direction")
-            continue
-        if not set(relation.evidence_chunk_ids).intersection(trusted_seed_ids):
-            stats.reject("relation_evidence_not_trusted")
-            continue
-        seed_entity_for_relation: str | None = None
-        if use_directional:
-            if relation.subject_id not in seed_entities:
-                if relation.object_id in seed_entities:
-                    stats.reject("relation_direction")
-                else:
-                    stats.reject("relation_not_seeded")
-                continue
-            seed_entity_for_relation = relation.subject_id
-        elif relation.subject_id not in seed_entities and relation.object_id not in seed_entities:
-            stats.reject("relation_not_seeded")
-            continue
-        else:
-            seed_entity_for_relation = (
-                relation.subject_id if relation.subject_id in seed_entities else relation.object_id
-            )
         if (
             use_hub_suppression
             and seed_entity_for_relation is not None
