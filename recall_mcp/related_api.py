@@ -41,6 +41,16 @@ class RelatedResult(BaseModel):
     explanation: dict[str, object] | None = Field(
         default=None, description="Optional structured explanation when explain=true."
     )
+    trust_state: str = Field(
+        default="trusted",
+        description="trusted | degraded. 'degraded' means the trust gate could not certify these "
+        "items; a strict-mode server refuses instead of returning this.",
+    )
+    failure_code: str | None = Field(
+        default=None,
+        description="Stable machine-readable reason the gate could not certify this answer, as in "
+        "recall_search. Null when trusted.",
+    )
 
 
 def related_memory(
@@ -88,6 +98,8 @@ def related_memory(
         items=items,
         rejected_count=result.rejected_count,
         explanation=result.explanation,
+        trust_state=result.trust_state,
+        failure_code=result.failure_code,
     )
 
 

@@ -112,6 +112,36 @@ def _require_runtime_embedder(pipeline: PipelineIdentity, embedder: Embedder) ->
         raise CalibrationBindingError(f"{mismatch} in the generation pipeline identity")
 
 
+def _artifact_from_bundle(artifact_raw: Mapping[str, Any]) -> CalibrationArtifactV2:
+    """The artifact a v2 bundle carries, arriving as `draft` when certified and `rejected`
+    otherwise, refused unless its checksum verifies and its scores support its statistics."""
+    immutable_keys = CalibrationArtifactV2.__dataclass_fields__.keys()
+    # Validated by name BEFORE construction: a missing key would otherwise surface as a bare
+    # KeyError (from the separability_ci coercion) or TypeError (from the constructor), both
+    # of which escape the CLI's `except CalibrationError` as an unnamed crash.
+    optional_keys = {"artifact_version", "carry_forward", "lifecycle_state"}
+    for key in immutable_keys:
+        if key not in optional_keys and key not in artifact_raw:
+            raise CalibrationBindingError(f"bundle is malformed: missing {key!r}")
+    values = {key: artifact_raw[key] for key in immutable_keys if key in artifact_raw}
+    # A list of two floats by now: `_require_bundle_field_types` checked its shape and the
+    # loop above its presence.
+    values["separability_ci"] = tuple(values["separability_ci"])
+    values["lifecycle_state"] = (
+        LifecycleState.DRAFT.value if values.get("certified") else LifecycleState.REJECTED.value
+    )
+    try:
+        artifact = CalibrationArtifactV2(**values)
+    except (TypeError, ValueError) as exc:
+        raise CalibrationBindingError(f"bundle is malformed: {exc}") from exc
+    artifact.verify_checksum()
+    # The checksum above only proves internal consistency; it is unkeyed, so a forger can
+    # recompute it over any content. The recorded statistics and the certification verdict
+    # must also FOLLOW from the scores the bundle carries.
+    _require_scores_support_certification(artifact)
+    return artifact
+
+
 class _GenerationLineage(NamedTuple):
     """What `CalibrationRepository._generation` reads: the identity and the two fingerprints."""
 
@@ -1156,30 +1186,7 @@ class CalibrationRepository:
             or artifact_raw.get("corpus_fingerprint") != lineage.corpus_fingerprint
         ):
             raise CalibrationBindingError("imported calibration does not match generation lineage")
-        immutable_keys = CalibrationArtifactV2.__dataclass_fields__.keys()
-        # Validated by name BEFORE construction: a missing key would otherwise surface as a bare
-        # KeyError (from the separability_ci coercion) or TypeError (from the constructor), both
-        # of which escape the CLI's `except CalibrationError` as an unnamed crash.
-        optional_keys = {"artifact_version", "carry_forward", "lifecycle_state"}
-        for key in immutable_keys:
-            if key not in optional_keys and key not in artifact_raw:
-                raise CalibrationBindingError(f"bundle is malformed: missing {key!r}")
-        values = {key: artifact_raw[key] for key in immutable_keys if key in artifact_raw}
-        # A list of two floats by now: `_require_bundle_field_types` checked its shape and the
-        # loop above its presence.
-        values["separability_ci"] = tuple(values["separability_ci"])
-        values["lifecycle_state"] = (
-            LifecycleState.DRAFT.value if values.get("certified") else LifecycleState.REJECTED.value
-        )
-        try:
-            artifact = CalibrationArtifactV2(**values)
-        except (TypeError, ValueError) as exc:
-            raise CalibrationBindingError(f"bundle is malformed: {exc}") from exc
-        artifact.verify_checksum()
-        # The checksum above only proves internal consistency; it is unkeyed, so a forger can
-        # recompute it over any content. The recorded statistics and the certification verdict
-        # must also FOLLOW from the scores the bundle carries.
-        _require_scores_support_certification(artifact)
+        artifact = _artifact_from_bundle(artifact_raw)
         generation_embedder = identity.get("embedder")
         if not isinstance(generation_embedder, Mapping) or canonical_sha256(
             artifact.embedder_identity
@@ -1201,6 +1208,19 @@ class CalibrationRepository:
         )
         _require_scores_reproduce(artifact, fresh_answerable, fresh_unanswerable)
         _require_fresh_certification(artifact, fresh_answerable, fresh_unanswerable)
+        self._store_imported(artifact, generation_id, identity, digest, operator_labels)
+        return artifact.calibration_id
+
+    def _store_imported(
+        self,
+        artifact: CalibrationArtifactV2,
+        generation_id: str,
+        identity: Mapping[str, Any],
+        digest: str,
+        operator_labels: Sequence[Mapping[str, Any]],
+    ) -> None:
+        """Store an authenticated import: its query set, its artifact row and its audit event, in
+        one transaction."""
         with self._connect() as conn, conn.transaction():
             conn.execute(
                 "INSERT INTO recall_calibration_query_sets "
@@ -1256,7 +1276,6 @@ class CalibrationRepository:
                     f"calibration already imported: {artifact.calibration_id}"
                 ) from exc
             self._audit(conn, "calibration_imported", artifact.calibration_id, generation_id)
-        return artifact.calibration_id
 
     def _import_legacy(self, data: Any, raw: bytes) -> str:
         if not isinstance(data, Mapping):

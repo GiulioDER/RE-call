@@ -1049,6 +1049,62 @@ def _trusted_search(
                 candidate_trace_callback=candidate_trace_callback,
                 _generation_snapshot=False,
             )
+    return _run_trusted_stages(
+        store,
+        embedder,
+        query,
+        k,
+        source,
+        scope,
+        calibration,
+        reranker,
+        now,
+        known_as_of,
+        candidate_k,
+        retrieval_profile,
+        index_generation,
+        policy,
+        document_expansion,
+        structural_expansion,
+        successor_expansion,
+        dependency_mode,
+        security_policy,
+        access_context,
+        env,
+        pre_trust_transform,
+        candidate_trace_callback,
+    )
+
+
+def _run_trusted_stages(
+    store: PgVectorStore,
+    embedder: Embedder,
+    query: str,
+    k: int,
+    source: str | None,
+    scope: Scope | None,
+    calibration: Calibration | None,
+    reranker: Reranker | None,
+    now: datetime | None,
+    known_as_of: datetime | None,
+    candidate_k: int,
+    retrieval_profile: str,
+    index_generation: str,
+    policy: TrustPolicy | None,
+    document_expansion: DocumentExpansionPolicy | None,
+    structural_expansion: StructuralExpansionPolicy | None,
+    successor_expansion: SuccessorExpansionPolicy | None,
+    dependency_mode: str | None,
+    security_policy: SourceSecurityPolicy | None,
+    access_context: AccessContext | None,
+    env: Mapping[str, str] | None,
+    pre_trust_transform: Callable[[RetrievalResult], RetrievalResult] | None,
+    candidate_trace_callback: (
+        Callable[[RetrievalCandidateTrace, TrustedResult, Calibration], None] | None
+    ),
+) -> TrustedResult:
+    """The stages of `_trusted_search` once its request guards have passed, inside the
+    generation snapshot when the store has one."""
     environment_source = os.environ if env is None else env
     gate = _resolve_gate(
         store,

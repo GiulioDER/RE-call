@@ -451,8 +451,46 @@ def plan_uninstall(
     services_spec = json.loads(compose_content)["services"]
 
     items: list[Removable] = []
+    items.extend(_container_items(run, project_name))
+    items.extend(_volume_items(project_name, declared_volumes, declares_volumes, purge_data))
+    items.extend(_installer_file_items(data_root))
+    items.extend(_recipe_and_image_items(data_root, services_spec))
 
-    # Containers, asked of Docker by compose PROJECT LABEL rather than by name pattern.
+    profile = _profile_for(data_root, profile_path)
+    if profile is not None:
+        items.append(Removable("file", str(profile), _PROFILE_DETAIL))
+
+    project_root = _configured_project_root(wizard)
+    owned = frozenset(existing_tenants(compose_path))
+    port = existing_port(compose_path)
+    dsn = host_dsn(port) if port is not None else None
+    codex_removal = _plan_client_removal(items, project_root=project_root, tenants=owned,
+                                        dsn=dsn, claude_config_path=claude_config_path)
+
+    # ⛔ Listed as KEPT, loudly. These are the user's own files, and on a default install they sit
+    # inside `data_root`, which is the directory somebody would otherwise expect to be deleted.
+    for key, root in _corpus_roots(wizard):
+        items.append(
+            Removable("file", str(root), f"{key}: your own content, never removed", removing=False)
+        )
+
+    return UninstallPlan(
+        data_root=data_root,
+        project_name=project_name,
+        items=tuple(items),
+        project_root=project_root,
+        purge_data=purge_data,
+        compose_content=compose_content,
+        registration_dsn=dsn,
+        codex_removal=codex_removal,
+    )
+
+
+def _container_items(
+    run: Callable[[Sequence[str]], tuple[int, str]], project_name: str
+) -> list[Removable]:
+    """The stack's containers, asked of Docker by compose PROJECT LABEL rather than by name pattern."""
+    items: list[Removable] = []
     status, output = run(
         [
             "docker",
@@ -483,7 +521,17 @@ def plan_uninstall(
                 removing=False,
             )
         )
+    return items
 
+
+def _volume_items(
+    project_name: str,
+    declared_volumes: tuple[str, ...],
+    declares_volumes: bool,
+    purge_data: bool,
+) -> list[Removable]:
+    """The index volumes, removed only when the plan was built to purge them."""
+    items: list[Removable] = []
     # The derived name is the fallback for a LEGACY stack only. See `_compose_project`: a stack
     # that declared volumes and had them all excluded as external must not have one guessed back.
     fallback = () if declares_volumes else (f"{project_name}_{DB_VOLUME}",)
@@ -498,7 +546,12 @@ def plan_uninstall(
                 removing=purge_data,
             )
         )
+    return items
 
+
+def _installer_file_items(data_root: Path) -> list[Removable]:
+    """The fixed installer files present under `data_root`, keeping a Dockerfile not ours."""
+    items: list[Removable] = []
     for filename in _INSTALLER_FILES:
         path = data_root / filename
         if not path.exists():
@@ -512,7 +565,12 @@ def plan_uninstall(
             )
             continue
         items.append(Removable("file", str(path), "written by the installer"))
+    return items
 
+
+def _recipe_and_image_items(data_root: Path, services_spec: dict[str, object]) -> list[Removable]:
+    """The generated recipes the services build from, and the images they name, listed as kept."""
+    items: list[Removable] = []
     # ⛔ **The recipes and images the services NAME, read from the stack file.** After a completed
     # install every service builds from `Dockerfile.recall-<digest>`, not the fixed `Dockerfile`
     # above, so the fixed list alone removed an orphaned stub and left the live recipe. Only a bare
@@ -549,35 +607,7 @@ def plan_uninstall(
                 removing=False,
             )
         )
-
-    profile = _profile_for(data_root, profile_path)
-    if profile is not None:
-        items.append(Removable("file", str(profile), _PROFILE_DETAIL))
-
-    project_root = _configured_project_root(wizard)
-    owned = frozenset(existing_tenants(compose_path))
-    port = existing_port(compose_path)
-    dsn = host_dsn(port) if port is not None else None
-    codex_removal = _plan_client_removal(items, project_root=project_root, tenants=owned,
-                                        dsn=dsn, claude_config_path=claude_config_path)
-
-    # ⛔ Listed as KEPT, loudly. These are the user's own files, and on a default install they sit
-    # inside `data_root`, which is the directory somebody would otherwise expect to be deleted.
-    for key, root in _corpus_roots(wizard):
-        items.append(
-            Removable("file", str(root), f"{key}: your own content, never removed", removing=False)
-        )
-
-    return UninstallPlan(
-        data_root=data_root,
-        project_name=project_name,
-        items=tuple(items),
-        project_root=project_root,
-        purge_data=purge_data,
-        compose_content=compose_content,
-        registration_dsn=dsn,
-        codex_removal=codex_removal,
-    )
+    return items
 
 
 def _plan_existing_database(
@@ -649,6 +679,24 @@ def execute(
     report = UninstallReport()
 
     compose_path = plan.data_root / COMPOSE_NAME
+    compose_failed = _tear_down_stack(plan, compose_path, purge_data, run, report)
+    _remove_volumes(plan, run, report)
+    _remove_registrations(plan, claude_config_path, report)
+    _remove_codex_registrations(plan, report)
+    _remove_files(plan, compose_path, compose_failed, report)
+
+    report.kept.extend(plan.keeping())
+    return report
+
+
+def _tear_down_stack(
+    plan: UninstallPlan,
+    compose_path: Path,
+    purge_data: bool,
+    run: Callable[[Sequence[str]], tuple[int, str]],
+    report: UninstallReport,
+) -> bool:
+    """Bring the stack down from the reviewed stack file; True when the teardown failed."""
     # ⛔ **Bound before the branch, because it is READ after it.** This was assigned only inside
     # the `exists()` branch and read unconditionally below, so `execute` raised `UnboundLocalError`
     # when the stack file was gone — which is reachable as a TOCTOU (plan, then a confirmation
@@ -673,23 +721,7 @@ def execute(
             # `-v` removes the named volume compose declares. Only here: without `--purge-data`
             # the indexes are kept deliberately.
             command.append("-v")
-        # Docker reads the reviewed bytes, even if the original changes after the check.
-        descriptor, snapshot_name = tempfile.mkstemp(
-            dir=compose_path.parent, prefix=".recall-uninstall-", suffix=".json"
-        )
-        try:
-            try:
-                snapshot = os.fdopen(descriptor, "wb")
-            except BaseException:
-                os.close(descriptor)
-                raise
-            with snapshot:
-                snapshot.write(plan.compose_content)
-            command[3] = snapshot_name
-            status, output = run(command)
-        finally:
-            with suppress(OSError):
-                os.unlink(snapshot_name)
+        status, output = _down_from_snapshot(run, command, compose_path, plan.compose_content)
         # ⛔ **The teardown status is captured HERE, not inferred from the container items.** It used
         # to be recorded only by looping over `plan.removing("container")`, and the sibling fix that
         # stopped reporting an unqueryable docker as a removal sets `removing=False` on exactly that
@@ -718,7 +750,40 @@ def execute(
                     output[-200:] or "docker compose down failed",
                 )
             )
+    return compose_failed
 
+
+def _down_from_snapshot(
+    run: Callable[[Sequence[str]], tuple[int, str]],
+    command: list[str],
+    compose_path: Path,
+    content: bytes,
+) -> tuple[int, str]:
+    """Run `command` against a private copy of the reviewed stack bytes, then delete the copy."""
+    # Docker reads the reviewed bytes, even if the original changes after the check.
+    descriptor, snapshot_name = tempfile.mkstemp(
+        dir=compose_path.parent, prefix=".recall-uninstall-", suffix=".json"
+    )
+    try:
+        try:
+            snapshot = os.fdopen(descriptor, "wb")
+        except BaseException:
+            os.close(descriptor)
+            raise
+        with snapshot:
+            snapshot.write(content)
+        command[3] = snapshot_name
+        return run(command)
+    finally:
+        with suppress(OSError):
+            os.unlink(snapshot_name)
+
+
+def _remove_volumes(
+    plan: UninstallPlan,
+    run: Callable[[Sequence[str]], tuple[int, str]],
+    report: UninstallReport,
+) -> None:
     for item in plan.removing("volume"):
         # `compose down -v` above already removed it; this is the belt-and-braces path for a volume
         # left behind by an earlier partial removal. A missing volume is a success, not a failure.
@@ -728,6 +793,10 @@ def execute(
         else:
             report.failed.append((item, output[-200:]))
 
+
+def _remove_registrations(
+    plan: UninstallPlan, claude_config_path: Path | None, report: UninstallReport
+) -> None:
     if plan.project_root is not None:
         names = tuple(item.name for item in plan.removing("registration"))
         if names:
@@ -741,6 +810,8 @@ def execute(
                 else:
                     report.failed.append((item, failure))
 
+
+def _remove_codex_registrations(plan: UninstallPlan, report: UninstallReport) -> None:
     if plan.codex_removal is not None:
         codex_items = plan.removing("codex-registration")
         try:
@@ -750,6 +821,11 @@ def execute(
         else:
             report.removed.extend(codex_items)
 
+
+def _remove_files(
+    plan: UninstallPlan, compose_path: Path, compose_failed: bool, report: UninstallReport
+) -> None:
+    """Remove the planned files, keeping the ones a retry needs when anything above failed."""
     # ⛔ **Two files are kept, and each for its own reason.** The stack file is the only thing that
     # identifies this install's containers and volumes, and `plan_uninstall` refuses without it —
     # so deleting it after a failed teardown leaves resources nothing can name, and the refusal
@@ -799,9 +875,6 @@ def execute(
             report.failed.append((item, str(exc)))
         else:
             report.removed.append(item)
-
-    report.kept.extend(plan.keeping())
-    return report
 
 
 def _unregister(

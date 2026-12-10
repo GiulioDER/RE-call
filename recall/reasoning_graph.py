@@ -541,51 +541,95 @@ def _graph_diagnostics(
     unresolved: frozenset[str],
     supersession: SupersessionGraph,
 ) -> list[ReasoningGraphDiagnostic]:
-    diagnostics: list[ReasoningGraphDiagnostic] = []
+    return [
+        *_ambiguous_reference_diagnostics(
+            tenant_id=tenant_id,
+            generation_id=generation_id,
+            source_nodes=source_nodes,
+            unresolved=unresolved,
+            supersession=supersession,
+        ),
+        *_unresolved_reference_diagnostics(
+            tenant_id=tenant_id, generation_id=generation_id, authored_edges=authored_edges
+        ),
+        *_cycle_diagnostics(
+            tenant_id=tenant_id, generation_id=generation_id, authored_edges=authored_edges
+        ),
+        *_orphaned_node_diagnostics(
+            tenant_id=tenant_id,
+            generation_id=generation_id,
+            source_nodes=source_nodes,
+            authored_edges=authored_edges,
+        ),
+        *_duplicate_entity_diagnostics(
+            tenant_id=tenant_id, generation_id=generation_id, source_nodes=source_nodes
+        ),
+    ]
+
+
+def _ambiguous_reference_diagnostics(
+    *,
+    tenant_id: str,
+    generation_id: str,
+    source_nodes: tuple[ReasoningGraphNode, ...],
+    unresolved: frozenset[str],
+    supersession: SupersessionGraph,
+) -> list[ReasoningGraphDiagnostic]:
     node_by_file = {
         supersession.key(node.file, node.source): node.id
         for node in source_nodes if node.file is not None
     }
-
-    for file in sorted(unresolved):
-        diagnostics.append(
-            ReasoningGraphDiagnostic(
-                id=_diagnostic_id(
-                    tenant_id=tenant_id,
-                    generation_id=generation_id,
-                    kind="ambiguous_reference",
-                    node_ids=(node_by_file[file],) if file in node_by_file else (),
-                    reference=file,
-                ),
-                kind="ambiguous_reference",
+    return [
+        ReasoningGraphDiagnostic(
+            id=_diagnostic_id(
                 tenant_id=tenant_id,
                 generation_id=generation_id,
+                kind="ambiguous_reference",
                 node_ids=(node_by_file[file],) if file in node_by_file else (),
                 reference=file,
-                message=f"supersession reference to {file} is ambiguous",
-            )
+            ),
+            kind="ambiguous_reference",
+            tenant_id=tenant_id,
+            generation_id=generation_id,
+            node_ids=(node_by_file[file],) if file in node_by_file else (),
+            reference=file,
+            message=f"supersession reference to {file} is ambiguous",
         )
+        for file in sorted(unresolved)
+    ]
 
-    for edge in authored_edges:
-        if edge.from_node_id == "":
-            diagnostics.append(
-                ReasoningGraphDiagnostic(
-                    id=_diagnostic_id(
-                        tenant_id=tenant_id,
-                        generation_id=generation_id,
-                        kind="unresolved_reference",
-                        edge_ids=(edge.id,),
-                        reference=edge.from_file,
-                    ),
-                    kind="unresolved_reference",
-                    tenant_id=tenant_id,
-                    generation_id=generation_id,
-                    edge_ids=(edge.id,),
-                    reference=edge.from_file,
-                    message=f"supersession target {edge.from_file} is not a projected source node",
-                )
-            )
 
+def _unresolved_reference_diagnostics(
+    *,
+    tenant_id: str,
+    generation_id: str,
+    authored_edges: tuple[ReasoningGraphEdge, ...],
+) -> list[ReasoningGraphDiagnostic]:
+    return [
+        ReasoningGraphDiagnostic(
+            id=_diagnostic_id(
+                tenant_id=tenant_id,
+                generation_id=generation_id,
+                kind="unresolved_reference",
+                edge_ids=(edge.id,),
+                reference=edge.from_file,
+            ),
+            kind="unresolved_reference",
+            tenant_id=tenant_id,
+            generation_id=generation_id,
+            edge_ids=(edge.id,),
+            reference=edge.from_file,
+            message=f"supersession target {edge.from_file} is not a projected source node",
+        )
+        for edge in authored_edges
+        if edge.from_node_id == ""
+    ]
+
+
+def _supersession_adjacency(
+    authored_edges: tuple[ReasoningGraphEdge, ...],
+) -> tuple[dict[str, list[str]], dict[tuple[str, str], list[str]]]:
+    """Each file's sorted distinct successors, and the sorted edge ids behind each pair."""
     outgoing: dict[str, list[str]] = {}
     edge_ids_by_pair: dict[tuple[str, str], list[str]] = {}
     for edge in authored_edges:
@@ -597,6 +641,17 @@ def _graph_diagnostics(
         outgoing[from_file] = sorted(set(outgoing[from_file]))
     for pair in edge_ids_by_pair:
         edge_ids_by_pair[pair].sort()
+    return outgoing, edge_ids_by_pair
+
+
+def _cycle_diagnostics(
+    *,
+    tenant_id: str,
+    generation_id: str,
+    authored_edges: tuple[ReasoningGraphEdge, ...],
+) -> list[ReasoningGraphDiagnostic]:
+    diagnostics: list[ReasoningGraphDiagnostic] = []
+    outgoing, edge_ids_by_pair = _supersession_adjacency(authored_edges)
     state: dict[str, str] = {}
     emitted_cycles: set[tuple[str, ...]] = set()
 
@@ -621,27 +676,14 @@ def _graph_diagnostics(
                     )
                     if canonical_cycle not in emitted_cycles:
                         emitted_cycles.add(canonical_cycle)
-                        pairs = zip(cycle, (*cycle[1:], cycle[0]), strict=True)
-                        edge_ids = tuple(
-                            edge_id
-                            for pair in pairs
-                            for edge_id in edge_ids_by_pair.get(pair, [])
-                        )
                         diagnostics.append(
-                            ReasoningGraphDiagnostic(
-                                id=_diagnostic_id(
-                                    tenant_id=tenant_id,
-                                    generation_id=generation_id,
-                                    kind="cycle",
-                                    edge_ids=edge_ids,
-                                    reference=nxt,
-                                ),
-                                kind="cycle",
+                            _cycle_diagnostic(
                                 tenant_id=tenant_id,
                                 generation_id=generation_id,
-                                edge_ids=edge_ids,
-                                reference=canonical_cycle[0] if canonical_cycle else nxt,
-                                message=f"authored supersession cycle includes {', '.join(cycle)}",
+                                cycle=cycle,
+                                canonical_cycle=canonical_cycle,
+                                entry=nxt,
+                                edge_ids_by_pair=edge_ids_by_pair,
                             )
                         )
                 elif state.get(nxt) is None:
@@ -660,29 +702,78 @@ def _graph_diagnostics(
     for start in sorted(outgoing):
         if state.get(start) is None:
             walk_cycle(start, [], {})
+    return diagnostics
 
+
+def _cycle_diagnostic(
+    *,
+    tenant_id: str,
+    generation_id: str,
+    cycle: tuple[str, ...],
+    canonical_cycle: tuple[str, ...],
+    entry: str,
+    edge_ids_by_pair: dict[tuple[str, str], list[str]],
+) -> ReasoningGraphDiagnostic:
+    pairs = zip(cycle, (*cycle[1:], cycle[0]), strict=True)
+    edge_ids = tuple(
+        edge_id
+        for pair in pairs
+        for edge_id in edge_ids_by_pair.get(pair, [])
+    )
+    return ReasoningGraphDiagnostic(
+        id=_diagnostic_id(
+            tenant_id=tenant_id,
+            generation_id=generation_id,
+            kind="cycle",
+            edge_ids=edge_ids,
+            reference=entry,
+        ),
+        kind="cycle",
+        tenant_id=tenant_id,
+        generation_id=generation_id,
+        edge_ids=edge_ids,
+        reference=canonical_cycle[0] if canonical_cycle else entry,
+        message=f"authored supersession cycle includes {', '.join(cycle)}",
+    )
+
+
+def _orphaned_node_diagnostics(
+    *,
+    tenant_id: str,
+    generation_id: str,
+    source_nodes: tuple[ReasoningGraphNode, ...],
+    authored_edges: tuple[ReasoningGraphEdge, ...],
+) -> list[ReasoningGraphDiagnostic]:
     touched = {edge.from_node_id for edge in authored_edges if edge.from_node_id}
     touched.update(edge.to_node_id for edge in authored_edges if edge.to_node_id)
-    for node in source_nodes:
-        if node.id not in touched:
-            diagnostics.append(
-                ReasoningGraphDiagnostic(
-                    id=_diagnostic_id(
-                        tenant_id=tenant_id,
-                        generation_id=generation_id,
-                        kind="orphaned_node",
-                        node_ids=(node.id,),
-                        reference=node.file,
-                    ),
-                    kind="orphaned_node",
-                    tenant_id=tenant_id,
-                    generation_id=generation_id,
-                    node_ids=(node.id,),
-                    reference=node.file,
-                    message=f"{node.file or node.source} has no authored graph edges",
-                )
-            )
+    return [
+        ReasoningGraphDiagnostic(
+            id=_diagnostic_id(
+                tenant_id=tenant_id,
+                generation_id=generation_id,
+                kind="orphaned_node",
+                node_ids=(node.id,),
+                reference=node.file,
+            ),
+            kind="orphaned_node",
+            tenant_id=tenant_id,
+            generation_id=generation_id,
+            node_ids=(node.id,),
+            reference=node.file,
+            message=f"{node.file or node.source} has no authored graph edges",
+        )
+        for node in source_nodes
+        if node.id not in touched
+    ]
 
+
+def _duplicate_entity_diagnostics(
+    *,
+    tenant_id: str,
+    generation_id: str,
+    source_nodes: tuple[ReasoningGraphNode, ...],
+) -> list[ReasoningGraphDiagnostic]:
+    diagnostics: list[ReasoningGraphDiagnostic] = []
     # Grouped the way the resolver matches a reference (case-folded, NFC), so files that collide
     # for it are reported here too; the reference stays the stem as the first file spells it.
     stems: dict[str, list[tuple[str, str]]] = {}
