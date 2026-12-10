@@ -82,6 +82,22 @@ def test_one_memory_cannot_be_both_used_and_wrong(store: FakeStore) -> None:
     assert store.rows == [], "a contradictory report was written"
 
 
+def test_a_source_free_use_report_skips_inventory(store: FakeStore, monkeypatch: pytest.MonkeyPatch) -> None:
+    """red_proofs.toml#use-report-source-free-enumerates-inventory"""
+    inventory_reads: list[bool] = []
+
+    def source_content_hashes() -> dict[str, str]:
+        inventory_reads.append(True)
+        return SOURCES
+
+    monkeypatch.setattr(store, "source_content_hashes", source_content_hashes)
+    result = report_use(store, task="check the docs", effect="no_difference")
+
+    assert result["recorded"] and result["used"] == result["wrong"] == []
+    assert len(store.rows) == 1
+    assert inventory_reads == []
+
+
 def test_the_row_is_a_bounded_use_report(store: FakeStore) -> None:
     report_use(
         store, task="x" * (MAX_TASK_CHARS + 50), effect="misled", used=["port-is-9090.md"],

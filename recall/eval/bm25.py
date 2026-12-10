@@ -140,11 +140,12 @@ class BM25Retriever:
 
     def __init__(self, store: PgVectorStore, k1: float = K1, b: float = B) -> None:
         self._chunks: list[Chunk] = list(store.iter_chunks())
-        # One formula, two callers. The chunk id is positional here because `search` maps back by
-        # index; `BM25Index` only needs the ids to be unique and orderable.
-        self._index = BM25Index(
-            ((str(i), chunk.text) for i, chunk in enumerate(self._chunks)), k1=k1, b=b
-        )
+        # One formula and one ranking, two callers: the index is keyed by chunk id, so `search`
+        # breaks a tie by id as `BM25Index.rank` does, whatever order the store yielded the rows.
+        self._by_id: dict[str, Chunk] = {chunk.id: chunk for chunk in self._chunks}
+        if len(self._by_id) != len(self._chunks):
+            raise ValueError("chunk ids must be unique: the BM25 ranking breaks ties by id")
+        self._index = BM25Index(((chunk.id, chunk.text) for chunk in self._chunks), k1=k1, b=b)
 
     def __len__(self) -> int:
         return len(self._chunks)
@@ -154,7 +155,7 @@ class BM25Retriever:
         return self._index.score(query)
 
     def search(self, query: str, k: int = 5, source: str | None = None) -> RetrievalResult:
-        """Top-`k` chunks by BM25.
+        """Top-`k` chunks by BM25, in `BM25Index.rank` order: ties by chunk id ascending.
 
         `source` filters after scoring — this is a benchmark baseline, not a serving path, so
         it optimises for being obviously correct rather than for latency.
@@ -168,10 +169,10 @@ class BM25Retriever:
         """
         if k < 1:
             raise ValueError("k must be >= 1")
-        scored: list[tuple[Chunk, float]] = list(zip(self._chunks, self.score(query)))
+        ranked = [(self._by_id[doc_id], s) for doc_id, s in self._index.rank(query)]
         if source is not None:
-            scored = [(c, s) for c, s in scored if c.source == source]
-        ranked = sorted(scored, key=lambda cs: cs[1], reverse=True)[:k]
+            ranked = [(c, s) for c, s in ranked if c.source == source]
+        ranked = ranked[:k]
         return RetrievalResult(
             query=query,
             # `score` here is a BM25 score, NOT a cosine. It is unbounded above and not

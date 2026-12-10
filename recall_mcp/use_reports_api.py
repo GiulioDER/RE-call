@@ -193,7 +193,7 @@ def report_use(
     if effect not in EFFECTS:
         raise UseReportRefused(f"effect must be one of {', '.join(EFFECTS)}")
     if security_policy is None:
-        known = set(store.source_content_hashes())
+        known = set(store.source_content_hashes()) if used or wrong else set()
     elif access_context is None:
         raise UseReportRefused("source policy requires an access context")
     else:

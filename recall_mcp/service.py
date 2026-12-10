@@ -243,7 +243,7 @@ from recall_mcp.retrieval import (
     startup_retrieval_profile,  # noqa: F401  # legacy public import
 )
 
-# Implementations moved out of this module in S5 (2026-10). Every name stays importable here.
+# Compatibility re-exports for the graph implementation moved out in S5 (2026-10).
 from recall_mcp.semantic_graph_cache import (  # noqa: E402,F401  # re-exported
     GRAPH_COSINE_MARGIN,
     GRAPH_DIAGNOSTIC_ONLY_RELATIONS,

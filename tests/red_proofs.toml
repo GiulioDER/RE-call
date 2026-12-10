@@ -239,6 +239,16 @@ tests = ["tests/test_answerability.py::test_a34_a_not_stated_verdict_on_passed_e
 recorded = "2026-12-02"
 
 [[proof]]
+id = "answerability-gate-evidence-advice-misstates-abstention"
+label = "evidence advice cites a cause it cannot establish"
+target = "recall_mcp/response_shaping.py"
+symbol = "_evidence_advice"
+find = "\"no_supporting_evidence\": _NO_SUPPORTING_EVIDENCE_ADVICE,"
+replace = "\"no_supporting_evidence\": \"Candidates were below the confidence threshold.\","
+tests = ["tests/test_answerability.py::test_answerability_veto_advice_describes_unsupported_evidence"]
+recorded = "2026-12-10"
+
+[[proof]]
 id = "answerability-gate-keeps-unjudged-ok"
 label = "a veto abstains although an ok hit the judge did not read remains"
 target = "recall/answerability.py"
@@ -287,6 +297,16 @@ find = 'veto=mode == "gate")'
 replace = "veto=False)"
 tests = ["tests/test_answerability.py::test_a39_gate_mode_reaches_search_and_evidence_once_each"]
 recorded = "2026-12-01"
+
+[[proof]]
+id = "answerability-gate-search-advice-misstates-abstention"
+label = "search advice attributes every non-gap abstention to low confidence"
+target = "recall_mcp/response_shaping.py"
+symbol = "_search_advice"
+find = "else _NO_SUPPORTING_EVIDENCE_ADVICE"
+replace = "else \"Candidates were below the confidence threshold.\""
+tests = ["tests/test_answerability.py::test_answerability_veto_advice_describes_unsupported_evidence"]
+recorded = "2026-12-10"
 
 [[proof]]
 id = "answerability-gate-vetoes-not-stated"
@@ -656,6 +676,27 @@ find = "RECALL_INDEX_ROOT={shlex.quote(index_root)}"
 replace = "RECALL_INDEX_ROOT={index_root}"
 tests = ["tests/test_live_retrieval_leg_audit.py::test_tty_command_preserves_index_root_as_one_shell_word"]
 recorded = "2026-12-03"
+
+[[proof]]
+id = "bm25-retriever-accepts-duplicate-ids"
+label = "the BM25 baseline indexes a store whose chunk ids repeat"
+target = "recall/eval/bm25.py"
+symbol = "BM25Retriever.__init__"
+find = "        if len(self._by_id) != len(self._chunks):\n            raise ValueError(\"chunk ids must be unique: the BM25 ranking breaks ties by id\")\n"
+replace = ""
+expect = "did-not-raise"
+tests = ["tests/test_eval_bm25.py::test_bm25_refuses_a_store_with_a_repeated_chunk_id"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "bm25-search-ties-by-store-order"
+label = "the BM25 baseline's search sorts by score alone, so ties keep the store's row order"
+target = "recall/eval/bm25.py"
+symbol = "BM25Retriever.search"
+find = "ranked = [(self._by_id[doc_id], s) for doc_id, s in self._index.rank(query)]"
+replace = "ranked = sorted(zip(self._chunks, self.score(query)), key=lambda cs: cs[1], reverse=True)"
+tests = ["tests/test_eval_bm25.py::test_bm25_search_orders_tied_chunks_by_id_whatever_order_the_store_yields"]
+recorded = "2026-12-10"
 
 [[proof]]
 id = "bundle-exclusion-abstained-unnamed"
@@ -4073,6 +4114,16 @@ tests = ["tests/test_validity_instants.py::test_a_memo_supersession_at_one_insta
 recorded = "2026-12-05"
 
 [[proof]]
+id = "graph-precision-ignores-server-snapshot"
+label = "precision policy selection ignores the active settings snapshot"
+target = "recall_mcp/semantic_graph_cache.py"
+symbol = "_graph_precision_settings"
+find = "values = _settings.runtime_environment() if env is None else env"
+replace = "values = {} if env is None else env"
+tests = ["tests/test_authorized_graph_cache.py::test_graph_precision_uses_the_active_server_snapshot"]
+recorded = "2026-12-10"
+
+[[proof]]
 id = "graph-relation-validity-whitespace-rejected"
 label = "otherwise valid relation timestamps lose outer whitespace compatibility"
 target = "recall/frontmatter_validity.py"
@@ -4081,6 +4132,40 @@ find = "    text = text.strip()\n"
 replace = ""
 tests = ["tests/test_validity_instants.py::test_graph_relation_values_keep_horizontal_whitespace_compatibility"]
 recorded = "2026-12-05"
+
+[[proof]]
+id = "graph-request-ignores-server-snapshot"
+label = "graph-capable MCP workers run without settings carried by the request"
+target = "recall_mcp/server_reasoning.py"
+symbol = "_graph_request_settings"
+find = "    token = activate_runtime_settings(_runtime_settings_for(state))\n    try:\n        yield\n    finally:\n        reset_runtime_settings(token)"
+replace = "    yield"
+tests = [
+    "tests/test_authorized_graph_cache.py::test_graph_tool_workers_read_request_settings[recall_reasoning_query-arguments0]",
+    "tests/test_authorized_graph_cache.py::test_graph_tool_workers_read_request_settings[recall_query_construction_challenge-arguments1]",
+    "tests/test_authorized_graph_cache.py::test_graph_tool_workers_read_request_settings[recall_reasoning_audit-arguments2]",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "graph-scoped-cap-refusal-not-cached"
+label = "an oversized scoped projection refusal is never saved"
+target = "recall_mcp/semantic_graph_cache.py"
+symbol = "_scoped_semantic_graph"
+find = "if cacheable:"
+replace = "if cacheable and flight.result is not None:"
+tests = ["tests/test_graph_expansion_steps.py::test_oversized_scope_reuses_the_refusal_until_the_corpus_changes"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "graph-tail-margin-ignores-server-snapshot"
+label = "graph tail replacement ignores the active settings snapshot"
+target = "recall_mcp/semantic_graph_cache.py"
+symbol = "_graph_tail_replacement_margin"
+find = "source = _settings.runtime_environment() if env is None else env"
+replace = "source = {} if env is None else env"
+tests = ["tests/test_authorized_graph_cache.py::test_graph_precision_uses_the_active_server_snapshot"]
+recorded = "2026-12-10"
 
 [[proof]]
 id = "graph-validity-2-0-uses-old-schema"
@@ -7441,14 +7526,17 @@ tests = [
 recorded = "2026-12-09"
 
 [[proof]]
-id = "reasoning-graph-cycle-id-uses-canonical-reference"
-label = "a cycle diagnostic's identity is hashed from its canonical first member, not the walk's entry"
+id = "reasoning-graph-cycle-diagnostic-from-canonical-rotation"
+label = "a cycle diagnostic is built from the walk's view of the cycle, so its id, edge order and message depend on where the walk entered it"
 target = "recall/reasoning_graph.py"
-symbol = "_cycle_diagnostic"
-find = "            reference=entry,\n"
-replace = "            reference=canonical_cycle[0],\n"
-tests = ["tests/test_reasoning_graph_diagnostic_kinds.py::test_each_graph_diagnostic_kind_keeps_its_identity_members_and_message"]
-recorded = "2026-12-09"
+symbol = "_cycle_diagnostics"
+find = "                                canonical_cycle=canonical_cycle,\n"
+replace = "                                canonical_cycle=cycle,\n"
+tests = [
+    "tests/test_reasoning_graph_diagnostic_kinds.py::test_each_graph_diagnostic_kind_keeps_its_identity_members_and_message",
+    "tests/test_reasoning_graph_diagnostic_kinds.py::test_a_cycle_diagnostic_is_the_same_whichever_member_the_walk_enters",
+]
+recorded = "2026-12-10"
 
 [[proof]]
 id = "reasoning-proposal-stop-drops-failures"
@@ -8961,6 +9049,16 @@ tests = ["tests/test_search_evidence.py::test_each_tool_explains_its_selection_t
 recorded = "2026-12-09"
 
 [[proof]]
+id = "search-materializes-unused-provenance-cards"
+label = "search and its judge build provenance cards they discard"
+target = "recall/evidence.py"
+symbol = "build_evidence_bundle"
+find = "cards=() if missing_slots or not policy.include_cards else cards_from_trusted_result(result),"
+replace = "cards=() if missing_slots else cards_from_trusted_result(result),"
+tests = ["tests/test_answerability.py::test_search_and_its_judge_skip_provenance_cards"]
+recorded = "2026-12-10"
+
+[[proof]]
 id = "search-tool-schema-default-changed"
 label = "recall_search publishes a different default for k"
 target = "recall_mcp/server_search.py"
@@ -9419,6 +9517,16 @@ find = "    prepared = replace(bundle, items=tuple(items), cards=(), excluded=tu
 replace = "    prepared = replace(bundle, items=tuple(items), cards=())"
 tests = ["tests/test_evidence_wiring.py::test_sqlite_snapshot_evidence_corrects_format_and_keeps_other_supported_notes"]
 recorded = "2026-12-05"
+
+[[proof]]
+id = "stale-report-queue-task-normalization"
+label = "the stale report queue receives the task without storage normalization"
+target = "recall_mcp/stale_reports_api.py"
+symbol = "report_stale"
+find = 'task = _UNSTORABLE.sub("\ufffd", task[:MAX_TASK_CHARS]) if task else None'
+replace = 'task = task[:MAX_TASK_CHARS] if task else None'
+tests = ["tests/test_mcp_report_stale_ledger.py::test_both_report_stores_persist_the_same_normalized_task"]
+recorded = "2026-12-10"
 
 [[proof]]
 id = "store-borrowed-narrowed-return-type"
@@ -10399,6 +10507,16 @@ tests = [
     "tests/test_lite_upkeep.py::test_the_steps_run_in_order_and_the_first_failure_stops_the_rest[semantic graph]",
 ]
 recorded = "2026-12-01"
+
+[[proof]]
+id = "use-report-source-free-enumerates-inventory"
+label = "a use report without source names reads the full inventory"
+target = "recall_mcp/use_reports_api.py"
+symbol = "report_use"
+find = "known = set(store.source_content_hashes()) if used or wrong else set()"
+replace = "known = set(store.source_content_hashes())"
+tests = ["tests/test_mcp_report_use.py::test_a_source_free_use_report_skips_inventory"]
+recorded = "2026-12-10"
 
 [[proof]]
 id = "validity-bare-until-loses-its-day"
