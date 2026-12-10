@@ -151,7 +151,7 @@ def test_asking_for_extracted_proposals_refuses_rather_than_returning_an_empty_l
     nothing" when the truth is "nothing was ever recorded". Those call for opposite responses.
     """
     with pytest.raises(ValueError, match="no extraction record"):
-        _stored_extracted_proposals(object())
+        _stored_extracted_proposals()
 
 
 def test_include_extracted_is_described_as_always_refusing():
@@ -160,7 +160,7 @@ def test_include_extracted_is_described_as_always_refusing():
     Red proof: red_proofs.toml#include-extracted-described-as-conditional.
     """
     with pytest.raises(ValueError) as refusal:
-        _stored_extracted_proposals(object())
+        _stored_extracted_proposals()
     source = server_source()
     start = source.index("async def recall_reasoning_proposals")
     description = source[start : source.index("state = _state(ctx)", start)]

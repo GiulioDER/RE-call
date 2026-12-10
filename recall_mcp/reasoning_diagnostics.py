@@ -1,7 +1,7 @@
 """Benchmark and shadow diagnostics attached to reasoning queries. Every one of them is
 environment gated and off by default.
 
-Moved out of `recall_mcp.service`, which re-exports every name defined here. A name imported
+Moved out of `recall_mcp.service`, which re-exports most names defined here, not all of them. A name imported
 here by name is patched on THIS module; a collaborator called as an attribute of the module
 that owns it (`_factories._build_reranker`) is patched on that module, its one patch point.
 """
@@ -32,7 +32,6 @@ from recall.evidence import (
     EvidencePolicy,
     build_evidence_bundle,
 )
-from recall.observability import get_logger as _get_logger
 from recall.profiles import RetrievalProfile
 from recall.retriever import (
     DocumentExpansionPolicy,
@@ -50,7 +49,7 @@ from recall.source_conditioning import (
     source_conditioning_mode,
 )
 from recall.store import PgVectorStore
-from recall.trust import trusted_search
+from recall.trust import is_trusted, trusted_search
 from recall.trust_policy import TrustPolicy
 from recall.types import (
     RetrievalResult,
@@ -60,10 +59,6 @@ from recall.types import (
 )
 from recall_mcp import factories as _factories
 from recall_mcp.settings import runtime_environment, tenant_retrieval_environment
-
-_log = _get_logger("mcp.service")
-
-
 
 BENCHMARK_RETRIEVAL_LEG_DEPTH = 100
 BENCHMARK_DOCUMENT_EXPANSION_SOURCES = 2
@@ -101,53 +96,47 @@ def _source_conditioning_reuse_benchmark_audit_enabled() -> bool:
     return _benchmark_audit_enabled("RECALL_BENCHMARK_SOURCE_CONDITIONING_REUSE_AUDIT")
 
 
-def _source_conditioning_shadow_sampled(query: str, env: Mapping[str, str] | None = None) -> bool:
+def _shadow_sampled(query: str, raw_rate: str, label: str, error: type[ValueError]) -> bool:
+    """Sample a query deterministically at the rate `raw_rate` names, from zero to one."""
+    try:
+        rate = float(raw_rate.strip())
+    except ValueError as exc:
+        raise error(f"{label} shadow sample rate must be numeric") from exc
+    if not 0.0 <= rate <= 1.0:
+        raise error(f"{label} shadow sample rate must be between zero and one")
+    if rate == 0.0:
+        return False
+    if rate == 1.0:
+        return True
+    sample = int.from_bytes(hashlib.sha256(query.encode("utf-8")).digest()[:8], "big")
+    return sample < int(rate * (1 << 64))
+
+
+def _source_conditioning_shadow_sampled(query: str, values: Mapping[str, str]) -> bool:
     """Resolve the off by default deterministic source conditioning shadow sample."""
-    values = os.environ if env is None else env
     if source_conditioning_mode(values) == "off":
         return False
-    raw_rate = values.get("RECALL_SOURCE_CONDITIONING_SHADOW_SAMPLE_RATE", "0").strip()
-    try:
-        rate = float(raw_rate)
-    except ValueError as exc:
-        raise SourceConditioningArtifactError(
-            "source conditioning shadow sample rate must be numeric"
-        ) from exc
-    if not 0.0 <= rate <= 1.0:
-        raise SourceConditioningArtifactError(
-            "source conditioning shadow sample rate must be between zero and one"
-        )
-    if rate == 0.0:
-        return False
-    if rate == 1.0:
-        return True
-    sample = int.from_bytes(hashlib.sha256(query.encode("utf-8")).digest()[:8], "big")
-    return sample < int(rate * (1 << 64))
+    return _shadow_sampled(
+        query,
+        values.get("RECALL_SOURCE_CONDITIONING_SHADOW_SAMPLE_RATE", "0"),
+        "source conditioning",
+        SourceConditioningArtifactError,
+    )
 
 
-def _atomic_rescue_shadow_sampled(query: str, env: Mapping[str, str] | None = None) -> bool:
-    """Resolve the off by default deterministic atomic rescue shadow sample."""
-    values = os.environ if env is None else env
-    mode = values.get("RECALL_ATOMIC_RESCUE_MODE", "off").strip().lower()
-    if mode == "off":
+def _atomic_rescue_shadow_sampled(query: str, values: Mapping[str, str]) -> bool:
+    """Resolve the off by default deterministic atomic rescue shadow sample.
+
+    Only `shadow` samples: `off` and `active` run no shadow, and startup refuses any other value.
+    """
+    if values.get("RECALL_ATOMIC_RESCUE_MODE", "off").strip().lower() != "shadow":
         return False
-    if mode != "shadow":
-        raise AtomicRescueArtifactError("RECALL_ATOMIC_RESCUE_MODE must be off or shadow")
-    raw_rate = values.get("RECALL_ATOMIC_RESCUE_SHADOW_SAMPLE_RATE", "0").strip()
-    try:
-        rate = float(raw_rate)
-    except ValueError as exc:
-        raise AtomicRescueArtifactError("atomic rescue shadow sample rate must be numeric") from exc
-    if not 0.0 <= rate <= 1.0:
-        raise AtomicRescueArtifactError(
-            "atomic rescue shadow sample rate must be between zero and one"
-        )
-    if rate == 0.0:
-        return False
-    if rate == 1.0:
-        return True
-    sample = int.from_bytes(hashlib.sha256(query.encode("utf-8")).digest()[:8], "big")
-    return sample < int(rate * (1 << 64))
+    return _shadow_sampled(
+        query,
+        values.get("RECALL_ATOMIC_RESCUE_SHADOW_SAMPLE_RATE", "0"),
+        "atomic rescue",
+        AtomicRescueArtifactError,
+    )
 
 
 def _atomic_rescue_shadow_payload(
@@ -250,7 +239,7 @@ def _source_conditioning_shadow_payload(
             dense,
             sparse,
         )
-    baseline_ids = [hit.chunk.id for hit in baseline.hits if hit.verdict == "ok"][
+    baseline_ids = [hit.chunk.id for hit in baseline.hits if is_trusted(hit)][
         : artifact.item_budget
     ]
     base_selected_ids = [str(item["chunk_id"]) for item in base_selected]
@@ -514,7 +503,7 @@ def _benchmark_trusted_pool_payload(result: TrustedResult) -> list[dict[str, obj
             "confidence": float(hit.confidence),
         }
         for hit in result.hits
-        if hit.verdict == "ok"
+        if is_trusted(hit)
     ]
 
 

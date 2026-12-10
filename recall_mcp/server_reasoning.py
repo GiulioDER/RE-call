@@ -509,7 +509,10 @@ def _register_reasoning_tools(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
         The first call omits `frame` and returns a challenge prompt. The original model answers
         that prompt with the documented JSON frame, then calls this tool again with `frame`. The
         server validates the frame, runs either the loop or pyramid controller, and returns trusted
-        retrieval plus an optional next challenge. Model text is never evidence.
+        retrieval plus an optional next challenge. Model text is never evidence. A stale
+        `expected_generation_id` returns status `refused` with refusal_reason
+        `generation_mismatch` before any retrieval; a frame that does not parse returns status
+        `fallback` with refusal_reason `invalid_frame` and the baseline retrieval only.
         """
         state = _state(ctx)
         store = await _require(SCOPE_READ, ctx)

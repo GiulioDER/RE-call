@@ -94,7 +94,6 @@ from recall_mcp.reasoning_diagnostics import (
     _atomic_rescue_shadow_payload,
     _atomic_rescue_shadow_sampled,
     _document_expansion_benchmark_audit_enabled,
-    _document_expansion_benchmark_audit_payload,
     _retrieval_leg_benchmark_audit_enabled,
     _source_admission_benchmark_audit_enabled,
     _source_conditioning_reuse_benchmark_audit_enabled,
@@ -372,16 +371,18 @@ def _execute_reasoning_query(
                         "document expansion benchmark audit did not capture a query vector"
                     )
                 with performance.span("document_expansion_benchmark_audit_ms"):
-                    document_audit = _document_expansion_benchmark_audit_payload(
-                        store,
-                        embedder,
-                        query,
-                        query_vector,
-                        source,
-                        k,
-                        calibration,
-                        policy,
-                        executed.profile,
+                    document_audit = (
+                        _reasoning_diagnostics._document_expansion_benchmark_audit_payload(
+                            store,
+                            embedder,
+                            query,
+                            query_vector,
+                            source,
+                            k,
+                            calibration,
+                            policy,
+                            executed.profile,
+                        )
                     )
                 performance.set("document_expansion_benchmark_audit", document_audit)
             if performance is not None and _source_admission_benchmark_audit_enabled():
@@ -570,11 +571,7 @@ def _execute_reasoning_query(
             if performance is not None and atomic_mode == "shadow":
                 atomic_payload: dict[str, object] | None = None
                 atomic_started = time.perf_counter()
-                benchmark_result = (
-                    copy.deepcopy(executed.result)
-                    if benchmark_pin
-                    else None
-                )
+                benchmark_result: TrustedResult | None = None
                 if atomic_configuration_error:
                     atomic_payload = {"status": "error", "error_code": "configuration_error"}
                 elif not atomic_sampled:
@@ -584,6 +581,7 @@ def _execute_reasoning_query(
                 elif security_policy is not None or access_context is not None:
                     atomic_payload = {"status": "skipped", "reason_code": "security_scope"}
                 else:
+                    benchmark_result = copy.deepcopy(executed.result) if benchmark_pin else None
                     artifact_path = shadow_values.get("RECALL_ATOMIC_RESCUE_ARTIFACT", "").strip()
                     try:
                         if not artifact_path:
@@ -631,20 +629,19 @@ def _execute_reasoning_query(
                 performance.set_span("atomic_rescue_shadow_ms", atomic_ms)
                 performance.set("atomic_rescue_shadow", atomic_payload)
                 status = str(atomic_payload.get("status", "error"))
-                reason = atomic_payload.get("reason_code") or atomic_payload.get("error_code")
+                outcome_code = atomic_payload.get("reason_code") or atomic_payload.get("error_code")
                 METRICS.increment(
                     "recall_atomic_rescue_shadow_total",
-                    status=str(reason) if reason is not None else status,
+                    status=str(outcome_code) if outcome_code is not None else status,
                 )
                 selector_ms = atomic_payload.get("selector_ms")
                 if isinstance(selector_ms, (int, float)) and not isinstance(selector_ms, bool):
                     METRICS.observe("recall_atomic_rescue_selector_ms", float(selector_ms))
             result = executed.result
-            generation_id = result.generation_id or str(getattr(store, "generation_id", "legacy"))
             retrieval_cache["result"] = replace(
                 result,
                 tenant_id=result.tenant_id or store.tenant,
-                generation_id=generation_id,
+                generation_id=result.generation_id or generation.generation_id,
             )
             retrieval_context["query_vector"] = getattr(executed, "query_vector", None)
         request._context.query_vector = retrieval_context.get("query_vector")

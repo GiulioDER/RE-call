@@ -366,6 +366,7 @@
  "tests/test_reasoning_expansion.py": 2,
  "tests/test_reasoning_graph_validation_once.py": 1,
  "tests/test_reasoning_hunt2_cca.py": 3,
+ "tests/test_reasoning_hunt3_cca.py": 1,
  "tests/test_reasoning_hunt_cca.py": 1,
  "tests/test_reasoning_owner_decisions.py": 9,
  "tests/test_reasoning_planner.py": 5,

@@ -5,6 +5,7 @@ import json
 import pytest
 
 from recall.query_construction import (
+    MAX_QUERY_CONSTRUCTION_ROUNDS,
     QueryConstructionRequest,
     QueryProposal,
     RetrievalSignal,
@@ -133,3 +134,16 @@ def test_refinement_is_bounded_to_one_followup_round() -> None:
 def test_query_request_rejects_invalid_round() -> None:
     with pytest.raises(ValueError, match="round_index"):
         QueryConstructionRequest(original_prompt="task", original_query="query", round_index=2)
+
+
+def test_query_request_round_error_names_the_configured_round_limit() -> None:
+    """red_proofs.toml#query-request-round-index-message-hard-coded"""
+    try:
+        QueryConstructionRequest(
+            original_prompt="task", original_query="query", round_index=MAX_QUERY_CONSTRUCTION_ROUNDS
+        )
+        message = "accepted"
+    except ValueError as exc:
+        message = str(exc)
+
+    assert message == f"round_index must be between 0 and {MAX_QUERY_CONSTRUCTION_ROUNDS - 1}"

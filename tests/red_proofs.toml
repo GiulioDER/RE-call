@@ -309,6 +309,18 @@ tests = ["tests/test_answerability.py::test_a34_a_not_stated_verdict_on_passed_e
 recorded = "2026-12-02"
 
 [[proof]]
+id = "apply-fact-chunk-memo-spans-both-passes"
+label = "recall_apply_fact revalidates its second pass from a chunk read before a forget erased it"
+target = "recall_mcp/provenance.py"
+symbol = "apply_fact_memory"
+find = "        chunks.clear()\n"
+replace = ""
+tests = [
+    "tests/test_provenance_apply_fact_reads.py::test_a_memo_forgotten_between_the_passes_is_not_cited",
+]
+recorded = "2026-12-10"
+
+[[proof]]
 id = "apply-fact-fresh-cards-are-not-marked-retried"
 label = "a pass on the fresh search's cards reports the decision as not retried"
 target = "recall/provenance_controller.py"
@@ -317,6 +329,18 @@ find = "        return tuple(retry), True"
 replace = "        return tuple(retry), False"
 tests = ["tests/test_apply_fact_decision_steps.py::test_fresh_search_runs_between_two_locked_passes"]
 recorded = "2026-12-08"
+
+[[proof]]
+id = "apply-fact-reads-each-chunk-twice"
+label = "recall_apply_fact read each cited card's chunk twice per call"
+target = "recall_mcp/provenance.py"
+symbol = "apply_fact_memory"
+find = "if card.chunk_id not in chunks:"
+replace = "if True:"
+tests = [
+    "tests/test_provenance_apply_fact_reads.py::test_each_cited_chunk_is_read_once_per_call",
+]
+recorded = "2026-12-10"
 
 [[proof]]
 id = "apply-fact-reused-request-id-is-not-refused"
@@ -341,6 +365,30 @@ replace = """            if result is not None:
                 rest.append(str(assistant.path_of(memo)))"""
 tests = ["tests/test_lite_forget_recalibrates.py::test_a_keyed_forget_of_an_assistant_memo_answers_before_its_upkeep_waits_on_the_provider"]
 recorded = "2026-12-04"
+
+[[proof]]
+id = "atomic-sampler-refuses-active-mode"
+label = "the atomic rescue shadow sampler does not answer False for the documented mode active"
+target = "recall_mcp/reasoning_diagnostics.py"
+symbol = "_atomic_rescue_shadow_sampled"
+find = "    if values.get(\"RECALL_ATOMIC_RESCUE_MODE\", \"off\").strip().lower() != \"shadow\":"
+replace = "    if values.get(\"RECALL_ATOMIC_RESCUE_MODE\", \"off\").strip().lower() == \"off\":"
+tests = [
+    "tests/test_reasoning_hunt3_cca.py::test_atomic_rescue_active_mode_is_not_sampled_as_a_shadow",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "atomic-shadow-copies-unsampled-result"
+label = "the atomic rescue shadow deep copies the result for a query it does not sample"
+target = "recall_mcp/reasoning_engine.py"
+symbol = "_execute_reasoning_query"
+find = "                benchmark_result: TrustedResult | None = None\n"
+replace = "                benchmark_result: TrustedResult | None = (\n                    copy.deepcopy(executed.result) if benchmark_pin else None\n                )\n"
+tests = [
+    "tests/test_reasoning_hunt3_cca.py::test_unsampled_atomic_shadow_does_not_copy_the_result",
+]
+recorded = "2026-12-10"
 
 [[proof]]
 id = "auditor-brief-launching-run-decides"
@@ -2336,6 +2384,18 @@ tests = [
     "tests/test_evidence_textual_compact.py::test_admission_counts_each_item_once_when_the_cap_binds",
 ]
 recorded = "2026-12-01"
+
+[[proof]]
+id = "evidence-card-resolve-connects-per-card"
+label = "resolving several evidence cards opens one database connection per card"
+target = "recall/provenance_cards.py"
+symbol = "PostgresEvidenceCardStore._reader"
+find = "        if self._held is not None:\n            yield self._held\n            return\n"
+replace = ""
+tests = [
+    "tests/test_provenance_card_connections.py::test_cards_resolved_under_one_connection_open_it_once",
+]
+recorded = "2026-12-10"
 
 [[proof]]
 id = "expansion-binding-ignores-trust-state"
@@ -4925,6 +4985,18 @@ tests = ["tests/test_validity_instants.py::test_a_supersession_between_ticks_nev
 recorded = "2026-12-05"
 
 [[proof]]
+id = "primary-retrieval-generation-from-store-attribute"
+label = "the primary reasoning retrieval stamps generation_id from the store attribute instead of the bound generation"
+target = "recall_mcp/reasoning_engine.py"
+symbol = "_execute_reasoning_query"
+find = "generation_id=result.generation_id or generation.generation_id,"
+replace = "generation_id=result.generation_id or str(getattr(store, \"generation_id\", \"legacy\")),"
+tests = [
+    "tests/test_reasoning_hunt3_cca.py::test_primary_retrieval_stamps_the_bound_generation",
+]
+recorded = "2026-12-10"
+
+[[proof]]
 id = "production-calibration-gate-is-removed"
 label = "production calibration gate is removed"
 target = "recall/generations.py"
@@ -5371,17 +5443,53 @@ tests = [
 recorded = "2026-12-09"
 
 [[proof]]
+id = "query-construction-pins-before-validating"
+label = "query construction reads the store before it refuses an invalid argument"
+target = "recall_mcp/query_construction_api.py"
+symbol = "query_construction_challenge"
+find = "    if arm not in {\"original_loop\", \"pyramid\"}:"
+replace = "    _reasoning_generation(store)\n    if arm not in {\"original_loop\", \"pyramid\"}:"
+tests = [
+    "tests/test_query_construction_service.py::test_an_invalid_argument_is_refused_before_the_store_is_read",
+]
+recorded = "2026-12-10"
+
+[[proof]]
 id = "query-construction-reads-without-one-snapshot"
 label = "query construction and graph first read each retrieval in its own snapshot"
 target = "recall_mcp/reasoning_common.py"
-symbol = "_in_one_snapshot"
-find = "        with snapshot():"
-replace = "        if snapshot:"
+symbol = "_one_snapshot"
+find = "    with snapshot() if callable(snapshot) else nullcontext():"
+replace = "    with nullcontext():"
 tests = [
     "tests/test_graph_first_service.py::test_graph_first_keeps_one_generation_through_a_promotion",
     "tests/test_query_construction_service.py::test_a_promotion_during_the_call_does_not_split_its_generation",
 ]
 recorded = "2026-12-09"
+
+[[proof]]
+id = "query-construction-round-index-message-hard-coded"
+label = "the round_index refusal states a hard-coded range instead of the configured round limit"
+target = "recall_mcp/query_construction_api.py"
+symbol = "query_construction_challenge"
+find = "f\"round_index must be between 0 and {MAX_QUERY_CONSTRUCTION_ROUNDS - 1}\""
+replace = "\"round_index must be 0 or 1\""
+tests = [
+    "tests/test_query_construction_service.py::test_round_index_error_names_the_configured_round_limit",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "query-request-round-index-message-hard-coded"
+label = "the query construction request states a hard-coded round range instead of the configured limit"
+target = "recall/query_construction.py"
+symbol = "QueryConstructionRequest.__post_init__"
+find = "f\"round_index must be between 0 and {MAX_QUERY_CONSTRUCTION_ROUNDS - 1}\""
+replace = "\"round_index must be 0 or 1\""
+tests = [
+    "tests/test_query_construction.py::test_query_request_round_error_names_the_configured_round_limit",
+]
+recorded = "2026-12-10"
 
 [[proof]]
 id = "query-review-drops-credential-text"
@@ -5402,6 +5510,30 @@ find = "COALESCE(r.payload->>'label', 'unreviewed') AS answerability_label"
 replace = "'unreviewed' AS answerability_label"
 tests = ["tests/test_decision_query_review.py::test_query_review_cli_roundtrip"]
 recorded = "2026-12-05"
+
+[[proof]]
+id = "reasoning-audit-reads-three-generations"
+label = "reasoning_audit reads its projection, proposals and query each outside one snapshot"
+target = "recall_mcp/reasoning_api.py"
+symbol = "reasoning_audit"
+find = "@_in_one_snapshot\ndef reasoning_audit("
+replace = "def reasoning_audit("
+tests = [
+    "tests/test_reasoning_audit_snapshot.py::test_a_promotion_during_the_audit_does_not_split_its_generation",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "reasoning-query-pins-before-validating"
+label = "reasoning_query reads the store before it refuses an invalid graph_expansion"
+target = "recall_mcp/reasoning_api.py"
+symbol = "reasoning_query"
+find = "def reasoning_query("
+replace = "@_in_one_snapshot\ndef reasoning_query("
+tests = [
+    "tests/test_reasoning_audit_snapshot.py::test_reasoning_query_refuses_an_invalid_expansion_before_reading_the_store",
+]
+recorded = "2026-12-10"
 
 [[proof]]
 id = "recorded-sources-keep-pruned-ones"

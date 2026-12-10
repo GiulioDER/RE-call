@@ -375,3 +375,44 @@ def test_a_promotion_during_the_call_does_not_split_its_generation(monkeypatch) 
     assert "escaped_error" not in response
     assert response["status"] == "challenge"
     assert response["generation"]["generation_id"] == "generation-a"
+
+
+def test_round_index_error_names_the_configured_round_limit(monkeypatch) -> None:
+    """The refusal of an out of range round states the bound the check enforces.
+
+    Red proof: red_proofs.toml#query-construction-round-index-message-hard-coded.
+    """
+    from recall_mcp import query_construction_api
+
+    monkeypatch.setattr(query_construction_api, "MAX_QUERY_CONSTRUCTION_ROUNDS", 3)
+    try:
+        service.query_construction_challenge(
+            _Store(),
+            object(),
+            "User asks for the release procedure.",
+            "original query",
+            round_index=3,
+            policy=TrustPolicy.development(),
+        )
+    except ValueError as exc:
+        message = str(exc)
+    else:
+        message = "no error"
+
+    assert message == "round_index must be between 0 and 2"
+
+
+def test_an_invalid_argument_is_refused_before_the_store_is_read():
+    """red_proofs.toml#query-construction-pins-before-validating"""
+
+    class Untouched:
+        def __getattr__(self, name):
+            raise AssertionError(f"store read {name}")
+
+    try:
+        service.query_construction_challenge(Untouched(), object(), "prompt", "q", arm="sideways")
+        outcome = "returned"
+    except (ValueError, AssertionError) as exc:
+        outcome = f"{type(exc).__name__}: {exc}"
+
+    assert outcome == "ValueError: arm must be 'original_loop' or 'pyramid'"
