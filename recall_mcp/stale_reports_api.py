@@ -157,7 +157,7 @@ def _record_served(
         "current_quote_chars": current_chars,
         "claim_key": key,
         "client": client,
-        "task": _UNSTORABLE.sub("\ufffd", task) if task else None,
+        "task": task,
     }
     # One row per claim per day in this tenant: the append is ON CONFLICT DO NOTHING on the id.
     event_id = "evt_stale_" + hashlib.sha256(f"{key}|{day}".encode()).hexdigest()[:32]
@@ -204,7 +204,7 @@ def report_stale(
     values = os.environ if env is None else env
     root = Path(values.get("RECALL_INDEX_ROOT", ".")).resolve()
     client = "mcp:" + str(getattr(store, "tenant", None) or "local")
-    task = task[:MAX_TASK_CHARS] if task else None
+    task = _UNSTORABLE.sub("\ufffd", task[:MAX_TASK_CHARS]) if task else None
     reported_at = now or datetime.now(UTC)
     if reported_at.tzinfo is None:
         reported_at = reported_at.replace(tzinfo=UTC)  # a naive instant is UTC, as everywhere in RE-call

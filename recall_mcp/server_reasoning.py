@@ -13,8 +13,8 @@ from __future__ import annotations
 import json
 import sqlite3
 import threading
-from collections.abc import Callable, Sequence
-from contextlib import AbstractContextManager, ExitStack, nullcontext
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from contextlib import AbstractContextManager, ExitStack, contextmanager, nullcontext
 from dataclasses import asdict
 from functools import partial
 from pathlib import Path
@@ -57,6 +57,7 @@ from recall_mcp.use_reports_api import (
 # Through the service facade on purpose: this wrapper injects the service-level retrieval seams.
 from recall_mcp.service import query_construction_challenge
 from recall_mcp.reasoning_api import reasoning_audit, reasoning_query
+from recall_mcp.settings import activate_runtime_settings, reset_runtime_settings
 from recall_mcp.threads import _to_thread
 from recall_mcp.tool_surface import ToolRegistrar
 from recall_mcp.server_common import (
@@ -66,6 +67,7 @@ from recall_mcp.server_common import (
     _parse_as_of,
     _release_mutation_reservation,
     _runtime_env_for,
+    _runtime_settings_for,
     _tool_error_for_trust_refusal,
     _trust_policy_for,
 )
@@ -88,6 +90,15 @@ class SupersessionDecision(BaseModel):
 async def _proof_to_thread(fn: Callable[[], _T]) -> _T:
     """Run one evidence proof without consuming a general worker token."""
     return await anyio.to_thread.run_sync(fn, limiter=PROOF_THREAD_LIMITER)
+
+
+@contextmanager
+def _graph_request_settings(state: Mapping[str, object]) -> Iterator[None]:
+    token = activate_runtime_settings(_runtime_settings_for(state))
+    try:
+        yield
+    finally:
+        reset_runtime_settings(token)
 
 
 def _proof_payload(proof: ProofRun) -> dict[str, object]:
@@ -469,7 +480,7 @@ def _register_reasoning_query(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
         state = _state(ctx)
         as_of_instant = _parse_as_of(as_of)
         store = await _require(SCOPE_READ, ctx)
-        with METRICS.timer("recall_tool_latency_ms", tool="reasoning_query"):
+        with METRICS.timer("recall_tool_latency_ms", tool="reasoning_query"), _graph_request_settings(state):
             def execute_reasoning(mode_name: str, question: str) -> ReasoningResponse:
                 return reasoning_query(
                     store,
@@ -547,7 +558,7 @@ def _register_query_construction_challenge(mcp: ToolRegistrar, deps: _ToolDeps) 
         """
         state = _state(ctx)
         store = await _require(SCOPE_READ, ctx)
-        with METRICS.timer("recall_tool_latency_ms", tool="query_construction"):
+        with METRICS.timer("recall_tool_latency_ms", tool="query_construction"), _graph_request_settings(state):
             try:
                 return await _to_thread(
                     lambda: json.dumps(
@@ -1048,7 +1059,7 @@ def _register_reasoning_audit(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
         """Run the bounded integration audit without disclosing corpus or query text in errors."""
         state = _state(ctx)
         store = await _require(SCOPE_READ, ctx)
-        with METRICS.timer("recall_tool_latency_ms", tool="reasoning_audit"):
+        with METRICS.timer("recall_tool_latency_ms", tool="reasoning_audit"), _graph_request_settings(state):
             return await _to_thread(
                 lambda: reasoning_audit(
                     store,

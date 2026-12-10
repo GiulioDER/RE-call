@@ -27,6 +27,7 @@ from recall.evidence_contract import (
 from recall.types import (
     AtomicFact,
     CalibrationCoverage as CalibrationCoverage,
+    Chunk,
     QuerySupport,
     DecisionState,
     EvidenceCard,
@@ -68,6 +69,7 @@ class EvidencePolicy:
     answer_slots: tuple[AnswerSlot, ...] = ()
     selection_mode: Literal["prefix", "beam"] = "prefix"
     beam_width: int = 4
+    include_cards: bool = True
 
     def __post_init__(self) -> None:
         if self.max_items < 1:
@@ -140,6 +142,13 @@ def _structured_facts(raw: object) -> tuple[AtomicFact, ...]:
     return tuple(facts)
 
 
+def evidence_source_digest(chunk: Chunk) -> str:
+    """Use the declared source digest when present, falling back to the chunk's text."""
+    metadata = chunk.metadata or {}
+    declared = metadata.get("content_hash") or metadata.get("source_digest")
+    return str(declared) if isinstance(declared, str) and declared else source_content_digest(chunk.text)
+
+
 def cards_from_trusted_result(result: TrustedResult) -> tuple[EvidenceCard, ...]:
     """Project trusted hits into compact cards without adding a retrieval dependency."""
     cards: list[EvidenceCard] = []
@@ -154,17 +163,11 @@ def cards_from_trusted_result(result: TrustedResult) -> tuple[EvidenceCard, ...]
             graph = {}
         facts = _structured_facts(graph.get("facts", metadata.get("facts", ())))
 
-        raw_digest = metadata.get("content_hash") or metadata.get("source_digest")
-        digest = (
-            str(raw_digest)
-            if isinstance(raw_digest, str) and raw_digest
-            else source_content_digest(hit.chunk.text)
-        )
         card = EvidenceCard(
             card_id="",
             chunk_id=hit.chunk.id,
             source=hit.provenance.file or hit.chunk.source,
-            source_digest=digest,
+            source_digest=evidence_source_digest(hit.chunk),
             valid_from=hit.validity.valid_from,
             valid_until=hit.validity.valid_until,
             first_indexed_at=hit.provenance.first_indexed_at or hit.provenance.indexed_at,
@@ -697,6 +700,7 @@ def build_evidence_bundle(
       holds no store and issues no query, so an item that was not retrieved cannot appear.
 
     Every hit left out is named in ``excluded`` with the step that left it out.
+    Set ``policy.include_cards=False`` to skip provenance-card construction while preserving selection.
     """
     if result.abstained:
         return _abstaining_bundle(
@@ -750,7 +754,7 @@ def build_evidence_bundle(
         failure_code=result.failure_code,
         query_support=_judged_support(result, selected),
         calibration_coverage=result.calibration_coverage,
-        cards=() if missing_slots else cards_from_trusted_result(result),
+        cards=() if missing_slots or not policy.include_cards else cards_from_trusted_result(result),
         excluded=tuple(excluded),
     )
 

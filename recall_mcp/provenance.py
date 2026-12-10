@@ -10,7 +10,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 from recall import eval_clock
-from recall.evidence import cards_from_trusted_result
+from recall.evidence import cards_from_trusted_result, evidence_source_digest
 from recall.fact_ledger import PostgresFactLedger
 from recall.fact_retraction import served_sources
 from recall.frontmatter import validity_bounds
@@ -24,7 +24,6 @@ from recall.provenance_controller import (
     ProvenanceController,
     current_fact_listing,
     listing_payload,
-    source_digest,
 )
 from recall.trust_policy import TrustPolicy
 from recall.types import AtomicFact, Chunk, EvidenceCard
@@ -136,13 +135,6 @@ def _readable_whole(policy: SourceSecurityPolicy, context: AccessContext, name: 
     return decision.allowed and not decision.redactions
 
 
-def _chunk_digest(chunk: Chunk) -> str:
-    """The chunk's declared content hash, else the digest of its text."""
-    metadata = chunk.metadata or {}
-    declared = metadata.get("content_hash") or metadata.get("source_digest")
-    return str(declared) if isinstance(declared, str) and declared else source_digest(chunk.text)
-
-
 def apply_fact_memory(
     store: PgVectorStore,
     embedder: Embedder,
@@ -214,7 +206,7 @@ def apply_fact_memory(
             card,
             card_id="",
             source=source,
-            source_digest=_chunk_digest(chunk),
+            source_digest=evidence_source_digest(chunk),
             valid_from=valid_from,
             valid_until=valid_until,
             structured_facts=tuple(structured_facts),
@@ -225,7 +217,7 @@ def apply_fact_memory(
 
     def current_digest(card: EvidenceCard) -> str | None:
         chunk = chunk_for(card)
-        return None if chunk is None else _chunk_digest(chunk)
+        return None if chunk is None else evidence_source_digest(chunk)
 
     def fresh_search(_fact: AtomicFact, _request: FactApplicationRequest) -> Sequence[str]:
         from recall_mcp.retrieval import _retrieve_trusted
@@ -246,7 +238,7 @@ def apply_fact_memory(
             access_context=access_context,
         )
         cards = cards_from_trusted_result(retrieval.result)
-        register_evidence_cards(cards, store=store)
+        register_evidence_cards(cards, store=store, controller_ledger=ledger)
         return tuple(card.card_id for card in cards)
 
     card_permitted = None

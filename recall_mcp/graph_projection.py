@@ -269,7 +269,8 @@ def _filter_graph(
     diagnostics = tuple(
         diagnostic
         for diagnostic in graph.diagnostics
-        if set(diagnostic.node_ids) <= visible_node_ids
+        if (diagnostic.node_ids or diagnostic.edge_ids)
+        and set(diagnostic.node_ids) <= visible_node_ids
         and set(diagnostic.edge_ids) <= visible_edge_ids
     )
     return replace(

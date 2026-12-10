@@ -224,7 +224,8 @@ Evidence Graph V1 metrics:
 * `recall_graph_build_total` and `recall_graph_build_failure_total` count generation graph builds.
 * `recall_graph_query_total`, `recall_graph_expansion_total`, `recall_graph_candidates_total`,
   `recall_graph_rejected_candidates_total`, and `recall_graph_diagnostics_total` describe query
-  expansion work.
+  expansion work. The candidate rejection total counts candidate-stage events. Relation refusals
+  and the `no_eligible_relation` gate marker remain in the admission diagnostics.
 * `recall_graph_relations_rejected_total{reason}` and
   `recall_graph_candidates_rejected_total{reason}` count sanitized admission refusals.
 * `recall_graph_gate_refused_total{reason}` counts selective gate refusals, and

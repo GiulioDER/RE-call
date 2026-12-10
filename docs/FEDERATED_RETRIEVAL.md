@@ -6,7 +6,9 @@ route, and retrieval callback. The callback must return that tenant's already tr
 `TrustedResult`.
 
 The first leg is the primary control leg. Federation executes at most
-`RECALL_FEDERATION_MAX_LEGS` legs with at most `RECALL_FEDERATION_MAX_CONCURRENCY` workers. Each
+`RECALL_FEDERATION_MAX_LEGS` legs with at most `RECALL_FEDERATION_MAX_CONCURRENCY` workers. The process-wide
+worker pool also bounds admitted work across requests. A cancelled leg keeps its admission
+slot until the executor retires it. Each
 leg is independently checked for tenant, generation, embedding, certified calibration, trusted
 state, and a clear tenant gap check. Invalid legs are omitted by default. Set
 `RECALL_FEDERATION_INVALID_LEG=fail_closed` when omission is not acceptable.
@@ -44,7 +46,7 @@ route names another primary tenant, so `retrieval_plan` is advisory until the mo
 `active`. The primary leg is sized to cover the request's `k`. Under the default
 `RECALL_FEDERATION_INVALID_LEG=omit`, a primary leg that raises keeps its own error type
 (`fail_closed` wraps it in `FederationLegRejected`); in `shadow`, a primary leg that overruns the plan's latency budget falls back
-to the control retrieval instead of failing the request.
+to the control retrieval instead of failing the request. Shadow mode preserves the primary retrieval's abstention, reason, and decision state.
 
 ## Handoff
 
@@ -52,7 +54,7 @@ The route planner puts the primary leg first, and the serving adapter binds each
 own `StoreRegistry` store. `recall_search` responses include bounded federation diagnostics
 inside `retrieval_plan`; in `active` mode its `served` list gives each served chunk's tenant,
 generation, embedding profile and calibration, because a rescued hit is served inside the
-primary result. `recall_evidence` always runs single tenant (federation off), because evidence
+primary result. The list is limited to the hits delivered in the response. `recall_evidence` always runs single tenant (federation off), because evidence
 cards persist through the primary store's provenance controller, so it carries no federation
 diagnostics. Keep `RECALL_FEDERATION_MODE=off` for deployments without independently
 certified specialist generations; use `shadow` to observe bounded fanout before an approved

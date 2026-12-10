@@ -1,15 +1,14 @@
 """Semantic graph serving for MCP: graph-first candidates, precision policy, the bounded
 semantic graph and proposal caches, and graph expansion.
 
-Moved out of `recall_mcp.service`, which re-exports every name defined here. A name imported
-here by name is patched on THIS module; a collaborator called as an attribute of the module
-that owns it (`_graph_projection._store_graph`) is patched on that module, its one patch point.
+`recall_mcp.service` re-exports selected names for compatibility. Patch direct imports on this
+module. Patch calls through a collaborator module, such as `_graph_projection._store_graph`,
+on the module that defines them.
 """
 
 from __future__ import annotations
 
 import hashlib
-import os
 import random
 import threading
 import weakref
@@ -20,6 +19,7 @@ from collections.abc import (
 )
 from contextlib import (
     AbstractContextManager,
+    ExitStack,
     nullcontext,
 )
 from dataclasses import (
@@ -40,7 +40,6 @@ from recall.embeddings import (
     Embedder,
     embed_query,
 )
-from recall.frontmatter import supersedes_key
 from recall.observability import (
     METRICS,
     PerformanceTrace,
@@ -71,7 +70,7 @@ from recall.semantic_graph import (
     build_semantic_graph,
 )
 from recall.store import PgVectorStore
-from recall.trust import evaluate, resolve_successor
+from recall.trust import evaluate
 from recall.types import (
     Chunk,
     Provenance,
@@ -86,6 +85,9 @@ from recall_mcp import (
 )
 from recall_mcp import (
     graph_projection as _graph_projection,
+)
+from recall_mcp import (
+    settings as _settings,
 )
 from recall_mcp.graph_projection import (
     _authorization_scope,
@@ -574,7 +576,7 @@ def _cached_semantic_graph(
 
 
 _ScopedKey = tuple[str, str, str, str, str, tuple[str, ...]]
-_SCOPED_SEMANTIC_GRAPHS: OrderedDict[_ScopedKey, SemanticGraphProjection] = OrderedDict()
+_SCOPED_SEMANTIC_GRAPHS: OrderedDict[_ScopedKey, SemanticGraphProjection | None] = OrderedDict()
 _SCOPED_SEMANTIC_FLIGHTS: dict[_ScopedKey, _SemanticGraphFlight] = {}
 _MAX_SCOPED_GRAPH_ROWS = 100_000
 _MAX_SCOPED_GRAPH_TEXT_BYTES = 64 * 1024 * 1024
@@ -602,13 +604,21 @@ def _scoped_semantic_graph(
     scope = policy.scope_for(access)
     prefixes = scope.source_prefixes or ()
 
-    def project() -> SemanticGraphProjection | None:
+    def project() -> tuple[SemanticGraphProjection | None, bool]:
         rows: list[Chunk] = []
         text_bytes = 0
-        with performance_trace_scope(PerformanceTrace()), _generation_scope(store, generation):
+        limit_exceeded = False
+        with (
+            performance_trace_scope(PerformanceTrace()),
+            _generation_scope(store, generation),
+            ExitStack() as cleanup,
+        ):
             if prefixes:
                 scoped_reader = getattr(store, "iter_scoped_chunks", None)
                 chunks = scoped_reader(scope) if callable(scoped_reader) else store.iter_chunks()
+                close = getattr(chunks, "close", None)
+                if callable(close):
+                    cleanup.callback(close)
                 for chunk in chunks:
                     file = chunk.metadata.get("file")
                     if not scope.matches_source_policy(
@@ -619,23 +629,27 @@ def _scoped_semantic_graph(
                     rows.append(chunk)
                     text_bytes += len(chunk.text.encode("utf-8"))
                     if len(rows) > _MAX_SCOPED_GRAPH_ROWS or text_bytes > _MAX_SCOPED_GRAPH_TEXT_BYTES:
-                        return None
+                        limit_exceeded = True
+                        break
         if not still_current():
-            return None
-        return build_semantic_graph(
+            return None, False
+        if limit_exceeded:
+            return None, True
+        projection = build_semantic_graph(
             rows, tenant_id=semantic.tenant_id, generation_id=generation,
             pipeline_fingerprint=semantic.pipeline_fingerprint,
             corpus_fingerprint=semantic.corpus_fingerprint,
         )
+        return projection, True
 
     if corpus is None:
-        return project()
+        projection, _ = project()
+        return projection
     key = (store.tenant, generation, corpus, semantic.graph_id, policy.digest, prefixes)
     with _GRAPH_PROJECTION_LOCK:
-        cached = _SCOPED_SEMANTIC_GRAPHS.get(key)
-        if cached is not None:
+        if key in _SCOPED_SEMANTIC_GRAPHS:
             _SCOPED_SEMANTIC_GRAPHS.move_to_end(key)
-            return cached
+            return _SCOPED_SEMANTIC_GRAPHS[key]
         flight = _SCOPED_SEMANTIC_FLIGHTS.get(key)
         owner = flight is None
         if flight is None:
@@ -646,8 +660,9 @@ def _scoped_semantic_graph(
         if flight.error is not None:
             raise flight.error
         return flight.result
+    cacheable = False
     try:
-        flight.result = project()
+        flight.result, cacheable = project()
     except BaseException as exc:
         flight.error = exc
         raise
@@ -655,7 +670,7 @@ def _scoped_semantic_graph(
         with _GRAPH_PROJECTION_LOCK:
             if _SCOPED_SEMANTIC_FLIGHTS.get(key) is flight:
                 _SCOPED_SEMANTIC_FLIGHTS.pop(key)
-                if flight.result is not None:
+                if cacheable:
                     _SCOPED_SEMANTIC_GRAPHS[key] = flight.result
                     if len(_SCOPED_SEMANTIC_GRAPHS) > _SEMANTIC_GRAPH_CACHE_MAX:
                         _SCOPED_SEMANTIC_GRAPHS.popitem(last=False)
@@ -687,7 +702,7 @@ def _graph_precision_settings(
     `validate_graph_precision_environment`, so a request only refuses when the server was never
     validated.
     """
-    values = os.environ if env is None else env
+    values = _settings.runtime_environment() if env is None else env
 
     def setting(name: str, default: str) -> str:
         # A blank value means the default, as it did before these were validated.
@@ -736,7 +751,7 @@ def _graph_precision_settings(
 
 def _graph_tail_replacement_margin(env: Mapping[str, str] | None = None) -> float | None:
     """Read the opt-in calibrated margin for replacing one direct tail item."""
-    source = os.environ if env is None else env
+    source = _settings.runtime_environment() if env is None else env
     raw = source.get("RECALL_GRAPH_TAIL_REPLACEMENT_MARGIN", "off").strip().lower()
     if raw in {"", "off", "none", "0", "false", "no"}:
         return None
@@ -870,15 +885,12 @@ def _graph_expansion_dependencies() -> _graph_expansion.GraphExpansionDependenci
         graph_tail_replacement_margin=_graph_tail_replacement_margin,
         resolve_graph_calibration=_resolve_graph_calibration,
         semantic_graph_indexes=_semantic_graph_indexes,
-        shuffle_graph_relation_endpoints=_shuffle_graph_relation_endpoints,
         controlled_semantic_graph=_controlled_semantic_graph,
         store_graph=_graph_projection._store_graph,
         validate_security_context=_validate_security_context,
         embed_query=embed_query,
         evaluate=evaluate,
         resolve_query_entities=resolve_query_entities,
-        resolve_successor=resolve_successor,
-        supersedes_key=supersedes_key,
         metrics=METRICS,
         graph_directional_relations=GRAPH_DIRECTIONAL_RELATIONS,
         graph_diagnostic_only_relations=GRAPH_DIAGNOSTIC_ONLY_RELATIONS,

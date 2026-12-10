@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -11,6 +12,18 @@ Status = Literal["ok", "warn", "fail", "skip"]
 #: box-drawing character that renders as a replacement glyph in a Windows console makes a
 #: diagnostic look broken at the exact moment its credibility matters.
 MARKERS: dict[Status, str] = {"ok": "OK  ", "warn": "WARN", "fail": "FAIL", "skip": "----"}
+
+
+def repair_command(
+    command: str, *, before: tuple[tuple[str, str], ...] = (), after: tuple[tuple[str, str], ...] = ()
+) -> str:
+    """Display a portable command when every dynamic argument has a safe literal form."""
+    arguments = (*before, *after)
+    if all(re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]*", value) for _, value in arguments):
+        return " ".join(("recall", *(part for pair in before for part in pair),
+                         command, *(part for pair in after for part in pair)))
+    values = ", ".join(f"{flag} set to {value!r}" for flag, value in arguments)
+    return f"Run recall {command} with {values}, passing each value as one argument."
 
 
 @dataclass(frozen=True)
