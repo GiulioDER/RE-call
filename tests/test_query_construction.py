@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 
 import pytest
 
@@ -147,3 +148,28 @@ def test_query_request_round_error_names_the_configured_round_limit() -> None:
         message = str(exc)
 
     assert message == f"round_index must be between 0 and {MAX_QUERY_CONSTRUCTION_ROUNDS - 1}"
+
+
+def test_the_challenge_asks_for_exactly_the_bounds_the_frame_parser_enforces() -> None:
+    """red_proofs.toml#query-frame-artifact-cap-drifts-from-prompt"""
+    prompt = build_original_model_challenge(_request()).prompt
+    chars = int(re.search(r"under (\d+) characters", prompt).group(1))
+    items = int(re.search(r"artifacts to (\d+) items", prompt).group(1))
+
+    def frame(artifacts: int, length: int) -> dict[str, object]:
+        text = "x" * length
+        return {
+            "task_object": text, "intended_action": text, "failure_or_risk": text,
+            "memory_need": text, "query": text, "artifacts": [text] * artifacts,
+        }
+
+    def accepted(payload: dict[str, object]) -> bool:
+        try:
+            parse_query_frame(payload)
+        except ValueError:
+            return False
+        return True
+
+    assert accepted(frame(items, chars - 1))
+    assert not accepted(frame(items + 1, chars - 1))
+    assert not accepted(frame(items, chars + 1))
