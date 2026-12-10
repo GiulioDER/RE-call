@@ -4789,6 +4789,19 @@ tests = [
 recorded = "2026-12-09"
 
 [[proof]]
+id = "labelled-evaluate-step-mrr-rounding"
+label = "an arm's MRR is published at three decimals instead of four"
+target = "recall/eval/labelled.py"
+symbol = "_score_arm"
+find = '        "mrr": round(statistics.mean(reciprocal), 4) if reciprocal else float("nan"),'
+replace = '        "mrr": round(statistics.mean(reciprocal), 3) if reciprocal else float("nan"),'
+tests = [
+    "tests/test_eval_labelled_steps.py::test_every_step_reports_what_it_reported_before_the_split",
+]
+db = true
+recorded = "2026-12-09"
+
+[[proof]]
 id = "ledger-valid-sees-the-anchor-count"
 label = "every anchor found once is reported as a problem"
 target = "scripts/red_proof/rows.py"
@@ -5004,6 +5017,18 @@ tests = [
     "tests/test_mcp_lifespan_order.py::test_a_served_lifespan_tears_down_in_its_fixed_order",
 ]
 timeout_seconds = 60
+recorded = "2026-12-09"
+
+[[proof]]
+id = "lint-corpus-step-dangling-dependency"
+label = "a dependency on a source the corpus lacks is not reported"
+target = "recall/lint.py"
+symbol = "_lint_dependencies"
+find = "        elif dependency not in sources:"
+replace = "        elif False:"
+tests = [
+    "tests/test_lint_corpus_steps.py::test_every_check_reports_its_issues_in_the_published_order",
+]
 recorded = "2026-12-09"
 
 [[proof]]
@@ -5768,6 +5793,18 @@ find = "_valid_from_day(valid_from.group(1))"
 replace = "valid_from.group(1)[:10]"
 tests = ["tests/test_prompt_time_hook.py::test_validity_stamp_reads_the_entire_timestamp"]
 recorded = "2026-12-05"
+
+[[proof]]
+id = "propose-fixes-step-declares-nothing"
+label = "an edge is proposed into a memo that declares it supersedes nothing"
+target = "recall/fix.py"
+symbol = "_writable_edge"
+find = "    if writer in corpus.declares_nothing:"
+replace = "    if False:"
+tests = [
+    "tests/test_fix_propose_steps.py::test_each_edge_is_proposed_or_refused_by_the_step_that_owns_it",
+]
+recorded = "2026-12-09"
 
 [[proof]]
 id = "prose-ledger-reference-counted"
@@ -8558,6 +8595,18 @@ find = "    if known:\n        added = set(store.source_content_hashes()) - know
 replace = "    if False and known:\n        added = set(store.source_content_hashes()) - known"
 tests = ["tests/test_supersession_proposals.py::test_upkeep_failure_preserves_the_committed_proposal"]
 recorded = "2026-12-04"
+
+[[proof]]
+id = "synthetic-generate-step-successor-draw-order"
+label = "a supersession pair draws its two values from the seed in the other order"
+target = "recall/eval/synthetic.py"
+symbol = "_write_successor_pairs"
+find = "        old, new = rng.randint(2, 400), rng.randint(401, 900)"
+replace = "        new, old = rng.randint(401, 900), rng.randint(2, 400)"
+tests = [
+    "tests/test_eval_synthetic_steps.py::test_every_step_writes_the_corpus_it_wrote_before_the_split",
+]
+recorded = "2026-12-09"
 
 [[proof]]
 id = "temporal-question-joins-image-tenant"
