@@ -312,24 +312,29 @@ def cycle_refusal(documents: Sequence[tuple[str, Mapping[str, object]]], superse
     return None if chain is None else _describe(start, goal, chain)
 
 
-def corpus_files(root: Path, glob: str) -> Iterable[tuple[Path, Path]]:
+def corpus_files(root: Path, glob: str | tuple[str, ...]) -> Iterable[tuple[Path, Path]]:
     """Yield each admitted memo's logical path and the path to use for I/O."""
     if not root.is_dir():
         yield root, root
         return
-    for path in sorted(root.glob(glob)):
+    patterns = (glob,) if isinstance(glob, str) else glob
+    for path in sorted({path for pattern in patterns for path in root.glob(pattern)}):
         resolved = confinement.within(root, path)
         if resolved is not None:
             yield path, resolved
 
 
-def corpus_frontmatter(path: str | Path, glob: str = DEFAULT_GLOB) -> list[tuple[Path, dict[str, object]]]:
-    """Read frontmatter of the corpus files admitted under `path`."""
+def corpus_frontmatter(
+    path: str | Path, glob: str | tuple[str, ...] = DEFAULT_GLOB, *, include_unreadable: bool = False,
+) -> list[tuple[Path, dict[str, object]]]:
+    """Read admitted frontmatter, optionally retaining unreadable names with an empty mapping."""
     found: list[tuple[Path, dict[str, object]]] = []
     for f, resolved in corpus_files(Path(path), glob):
         try:
             text = resolved.read_text(encoding="utf-8-sig")
         except (UnicodeDecodeError, OSError):
+            if include_unreadable:
+                found.append((f, {}))
             continue
         found.append((f, dict(parse_document(text).meta)))
     return found

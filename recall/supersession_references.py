@@ -6,50 +6,10 @@ before it is written. The index knows the source roots, retained identities and 
 
 from __future__ import annotations
 
-import posixpath
-import unicodedata
 from collections.abc import Iterable
 
-from recall.frontmatter import MARKDOWN_SUFFIXES
+from recall.frontmatter import reference_path_key as reference_path_key
 from recall.source_identity import source_identity
-
-#: Extensions a reference may omit, compared case-insensitively. Only the markdown family the
-#: indexer reads as documents: stripping every extension would make `foo` name both `foo.md` and
-#: `foo.py` in a code corpus, and `release-1.2` would lose its `.2`.
-#: Longest first, so `foo.markdown` is not read as `foo.markdown` minus `.md`.
-_DOCUMENT_EXTENSIONS = tuple(sorted(MARKDOWN_SUFFIXES, key=len, reverse=True))
-
-
-def _fold(value: str) -> str:
-    """How two spellings of one name are compared: NFC, then case-folded."""
-    return unicodedata.normalize("NFC", value).casefold()
-
-
-def _strip_document_extension(value: str) -> str:
-    lowered = value.lower()
-    for extension in _DOCUMENT_EXTENSIONS:
-        if lowered.endswith(extension) and len(value) > len(extension):
-            return value[: -len(extension)]
-    return value
-
-
-def reference_path_key(value: str) -> str:
-    """A reference or a root-relative file as a folded path, for the exact-path match.
-
-    Wikilink brackets and surrounding space are stripped, a backslash is read as a separator, a
-    leading ``./`` or ``/`` is dropped and so is a markdown-family extension, so `[[a/Notes]]`,
-    `a\\notes.md` and `./a/notes.MD` all name `a/notes.md`.
-    """
-    v = value.strip()
-    while len(v) >= 2 and v[0] == "[" and v[-1] == "]":
-        v = v[1:-1].strip()
-    v = v.replace("\\", "/")
-    while v.startswith("./"):
-        v = v[2:]
-    v = v.lstrip("/")
-    normalised = posixpath.normpath(v) if v else v
-    return _fold(_strip_document_extension(normalised if normalised != "." else ""))
-
 
 def reference_stem_key(value: str) -> str:
     """The folded stem of a reference or file: its last path segment without the extension."""

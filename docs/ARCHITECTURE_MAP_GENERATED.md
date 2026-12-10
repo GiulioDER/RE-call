@@ -694,7 +694,7 @@ They are observations, not automatic failures.
 | `recall.calibration_v2_bounds` | 2 | 20 |
 | `recall.calibration_v2_bundle` | 3 | 21 |
 | `recall.capabilities` | 0 | 0 |
-| `recall.check` | 5 | 63 |
+| `recall.check` | 5 | 65 |
 | `recall.chunk_records` | 0 | 0 |
 | `recall.chunking` | 2 | 6 |
 | `recall.claude_code` | 7 | 296 |
@@ -857,7 +857,7 @@ They are observations, not automatic failures.
 | `recall.fact_retraction` | 11 | 223 |
 | `recall.federation` | 4 | 223 |
 | `recall.file_lock` | 0 | 0 |
-| `recall.fix` | 10 | 40 |
+| `recall.fix` | 11 | 40 |
 | `recall.fix_selection` | 3 | 59 |
 | `recall.frontmatter` | 2 | 2 |
 | `recall.frontmatter_validity` | 1 | 1 |
