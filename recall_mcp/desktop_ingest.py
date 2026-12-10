@@ -1,6 +1,6 @@
 """Desktop and MCP generation ingest, and calibration of the uploaded corpus.
 
-Moved out of `recall_mcp.service`, which re-exports every name defined here. Collaborators are
+`recall_mcp.service` re-exports selected names for compatibility. Collaborators are
 imported from the modules that own them, so a test patches a collaborator on THIS module.
 """
 

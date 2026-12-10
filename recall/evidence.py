@@ -671,7 +671,10 @@ def _evidence_item(hit: TrustedHit) -> EvidenceItem:
 
 
 def build_evidence_bundle(
-    result: TrustedResult, policy: EvidencePolicy = EvidencePolicy()
+    result: TrustedResult,
+    policy: EvidencePolicy = EvidencePolicy(),
+    *,
+    include_cards: bool = True,
 ) -> EvidenceBundle:
     """Build an ordered, trusted evidence set with exact optional token budgeting.
 
@@ -697,6 +700,7 @@ def build_evidence_bundle(
       holds no store and issues no query, so an item that was not retrieved cannot appear.
 
     Every hit left out is named in ``excluded`` with the step that left it out.
+    Set ``include_cards=False`` to skip provenance-card construction while preserving selection.
     """
     if result.abstained:
         return _abstaining_bundle(
@@ -750,7 +754,7 @@ def build_evidence_bundle(
         failure_code=result.failure_code,
         query_support=_judged_support(result, selected),
         calibration_coverage=result.calibration_coverage,
-        cards=() if missing_slots else cards_from_trusted_result(result),
+        cards=() if missing_slots or not include_cards else cards_from_trusted_result(result),
         excluded=tuple(excluded),
     )
 

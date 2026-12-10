@@ -121,6 +121,7 @@ from pathlib import Path
 import pytest
 
 from recall import answerability
+from recall import evidence as evidence_core
 from recall.answer_provider import OPENROUTER_BASE_URL, CallRateGate
 from recall.cli_commands import index_search
 from recall.cli_commands._shared import EXIT_ABSTAINED
@@ -129,6 +130,7 @@ from recall.reasoning_expansion import merge_trusted_results
 from recall.reasoning_response import reasoning_response_from_dict
 from recall.support import QuerySupport
 from recall.trust_verdicts import NOT_STATED_REASON
+from recall.types import EvidenceCard, TrustedResult
 from recall_mcp.settings import _validate_runtime_options
 from tests.test_query_support_reasoning import _response
 from tests import test_search_evidence
@@ -926,6 +928,36 @@ def test_a39_gate_mode_reaches_search_and_evidence_once_each(opener) -> None:
     assert search.evidence is not None and search.evidence.citable == []
     assert evidence.decision == "abstain" and list(evidence.items) == []
     assert len(fake.bodies) == 2, f"{len(fake.bodies)} judge calls for two retrievals"
+
+
+def test_search_and_its_judge_skip_provenance_cards(opener, monkeypatch: pytest.MonkeyPatch) -> None:
+    """red_proofs.toml#search-materializes-unused-provenance-cards"""
+    built = evidence_core.cards_from_trusted_result
+    card_builds: list[TrustedResult] = []
+
+    def record_build(result: TrustedResult) -> tuple[EvidenceCard, ...]:
+        card_builds.append(result)
+        return built(result)
+
+    def with_facts(result: TrustedResult) -> TrustedResult:
+        facts = [{"subject": "project", "predicate": "status", "object": "open"}]
+        hits = [
+            replace(hit, chunk=replace(hit.chunk, metadata={**hit.chunk.metadata, "facts": facts}))
+            for hit in result.hits
+        ]
+        return replace(result, hits=hits)
+
+    test_search_evidence._transform_fake_result(monkeypatch, with_facts)
+    monkeypatch.setattr(evidence_core, "cards_from_trusted_result", record_build)
+    transport = opener('{"stated": true, "confidence": 95}', '{"stated": true, "confidence": 95}')
+    search, evidence = _both(["ok", "superseded", "ok"], env=ON)
+
+    assert search.evidence is not None
+    assert search.evidence.citable == [item.chunk_id for item in evidence.items] == ["c0", "c2"]
+    assert [card.chunk_id for card in evidence.cards] == ["c0", "c2"]
+    assert search.query_support.status == evidence.query_support.status == "stated"
+    assert len(transport.bodies) == 2
+    assert len(card_builds) == 1
 
 
 def test_answerability_veto_advice_describes_unsupported_evidence(opener) -> None:

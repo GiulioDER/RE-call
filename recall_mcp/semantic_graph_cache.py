@@ -1,9 +1,9 @@
 """Semantic graph serving for MCP: graph-first candidates, precision policy, the bounded
 semantic graph and proposal caches, and graph expansion.
 
-Moved out of `recall_mcp.service`, which re-exports every name defined here. A name imported
-here by name is patched on THIS module; a collaborator called as an attribute of the module
-that owns it (`_graph_projection._store_graph`) is patched on that module, its one patch point.
+`recall_mcp.service` re-exports selected names for compatibility. Patch direct imports on this
+module. Patch calls through a collaborator module, such as `_graph_projection._store_graph`,
+on the module that defines them.
 """
 
 from __future__ import annotations

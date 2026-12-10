@@ -1,8 +1,8 @@
 """How a trusted result becomes the search and evidence responses.
 
 The hit, item and card models, the citable search evidence, and the advice text both tools
-return. Moved verbatim from `recall_mcp.retrieval`, which re-exports every name; it never imports
-that module.
+return. `recall_mcp.retrieval` re-exports selected names for compatibility.
+This module does not import it.
 """
 
 from __future__ import annotations
@@ -176,7 +176,7 @@ def _search_evidence(result: TrustedResult, limit: int) -> SearchEvidence:
     that is a write, and search is read only.
     """
     policy = EvidencePolicy(max_items=limit)
-    bundle = build_evidence_bundle(result, policy)
+    bundle = build_evidence_bundle(result, policy, include_cards=False)
     return SearchEvidence(decision=bundle.decision, reason_code=bundle.reason_code,
                           citable=[item.chunk_id for item in bundle.items])
 

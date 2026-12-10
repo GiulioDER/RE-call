@@ -32,6 +32,10 @@ Compatibility and upgrade rules for this surface are in [COMPATIBILITY.md](COMPA
 The expected application pattern is to call `trusted_search`, check `result.abstained`, and answer
 only from returned hits whose verdict and provenance satisfy the caller's policy.
 
+Callers that need only an evidence bundle's selection and decision can pass `include_cards=False`
+to `build_evidence_bundle`. The bundle still contains the selected items and
+decision, with an empty `cards` tuple. The default includes provenance cards.
+
 ## Unknown-term vocabulary check
 
 `trusted_search` checks entity-like query tokens when the store supports a global vocabulary
