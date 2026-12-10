@@ -1,15 +1,7 @@
-<p align="center">
-  <picture>
-    <source media="(prefers-reduced-motion: no-preference)" srcset="docs/banner.gif">
-    <source media="(prefers-reduced-motion: reduce)" srcset="docs/banner.png">
-    <img src="https://raw.githubusercontent.com/GiulioDER/RE-call/master/docs/banner.png" alt="RE-call. One memory, every agent." width="900">
-  </picture>
-</p>
-
 <!-- mcp-name: io.github.GiulioDER/re-call -->
 
 <h3 align="center">
-  <a href="https://re-call.dev/"><img src="docs/assets/re_call_logo.png" alt="RE-call" width="56" height="56" align="absmiddle"> official site</a>
+  <a href="https://re-call.dev/"><img src="docs/assets/re_call_logo.png" alt="RE-call" width="39" height="39" align="absmiddle"> official site</a>
 </h3>
 
 # RE-call gives your agent a real brain.
@@ -250,3 +242,11 @@ Open source under the [GNU Affero General Public License v3.0](LICENSE) (AGPL-3.
 source product or a proprietary hosted service, a commercial license is available: see
 [COMMERCIAL_LICENSE.md](COMMERCIAL_LICENSE.md). Preserve [NOTICE](NOTICE) when redistributing.
 Contributions are accepted under the [Contributor License Agreement](CLA.md).
+
+<p align="center">
+  <picture>
+    <source media="(prefers-reduced-motion: no-preference)" srcset="docs/banner.gif">
+    <source media="(prefers-reduced-motion: reduce)" srcset="docs/banner.png">
+    <img src="https://raw.githubusercontent.com/GiulioDER/RE-call/master/docs/banner.png" alt="RE-call. One memory, every agent." width="900">
+  </picture>
+</p>
