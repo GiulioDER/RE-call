@@ -231,10 +231,14 @@ def test_recheck_without_cache_does_not_read_the_corpus(corpus, monkeypatch, cap
         return real_read_documents(paths, corpus_root)
 
     monkeypatch.setattr(extract_cmd, "_read_documents", track_read_documents)
-    with pytest.raises(SystemExit) as exc:
+    refusal = None
+    try:
         main(["extract", "run", str(corpus), "--recheck"])
+    except SystemExit as exc:
+        refusal = exc
 
-    assert exc.value.code == 2
+    assert refusal is not None
+    assert refusal.code == 2
     assert "--recheck needs --cache" in capsys.readouterr().err
     assert reads == [], "invalid arguments should be refused before reading any memo"
 

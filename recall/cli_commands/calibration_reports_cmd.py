@@ -10,6 +10,7 @@ from recall.security_policy import source_policy_configured
 
 if TYPE_CHECKING:
     from recall.calibration_v2 import CalibrationRepository
+    from recall.embeddings import Embedder
 
 SERVED_GAP_DEFAULT_K = 5
 
@@ -51,7 +52,9 @@ def tolerance(value: str) -> float:
 
 
 def register_served_gap(
-    commands: argparse._SubParsersAction[argparse.ArgumentParser], *, tolerance_type=tolerance
+    commands: argparse._SubParsersAction[argparse.ArgumentParser],
+    *,
+    tolerance_type: Callable[[str], float] = tolerance,
 ) -> None:
     """Register the served-gap report command."""
     parser = commands.add_parser(
@@ -113,7 +116,7 @@ def cmd_served_gap(
     args: argparse.Namespace,
     repository: CalibrationRepository,
     *,
-    make_embedder,
+    make_embedder: Callable[[str], Embedder],
     get_active_generation: Callable[[argparse.Namespace], str],
     get_serving_calibration_id: Callable[..., str],
 ) -> None:
@@ -177,7 +180,7 @@ def cmd_near_miss(
     args: argparse.Namespace,
     repository: CalibrationRepository,
     *,
-    make_embedder,
+    make_embedder: Callable[[str], Embedder],
     get_serving_calibration_id: Callable[..., str],
 ) -> None:
     """Measure or print the near-miss certificate; this is never a gate."""
@@ -188,7 +191,7 @@ def cmd_near_miss(
     if args.query_file is None:
         try:
             report = repository.near_miss_report(calibration_id)
-        except Exception as exc:  # BROAD-CATCH: optional report failures are reported fail-open
+        except Exception as exc:  # BROAD-CATCH: fail-open when the optional report is unavailable
             if args.json:
                 print(json.dumps({"calibration_id": calibration_id, "near_miss_certificate": None,
                                   "error": type(exc).__name__}, indent=2))

@@ -5,10 +5,12 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from recall.calibration_v2 import CalibrationRepository
+    from recall.embeddings import Embedder
 
 
 def register_admin(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
@@ -68,7 +70,7 @@ def cmd_import(
     args: argparse.Namespace,
     repository: CalibrationRepository,
     *,
-    make_embedder,
+    make_embedder: Callable[[str], Embedder],
 ) -> None:
     """Store a bundle only after the supplied labels re-score against it."""
     from recall.calibration_v2 import load_query_set

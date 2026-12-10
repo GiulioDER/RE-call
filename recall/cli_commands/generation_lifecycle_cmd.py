@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, TypeVar
 from recall.cli_commands._shared import _rescue_embedder
 
 if TYPE_CHECKING:
+    from recall.embeddings import Embedder
     from recall.generations import GenerationManager
 
 T = TypeVar("T")
@@ -85,7 +86,7 @@ def _serve(
 def _cmd_rescue(
     args: argparse.Namespace,
     manager: GenerationManager,
-    make_embedder: Callable[[str], object],
+    make_embedder: Callable[[str], Embedder],
 ) -> None:
     from recall.atomic_rescue import AtomicRescueArtifactError
     from recall.generation_rescue import build_artifact
@@ -143,7 +144,7 @@ def _cmd_release(args: argparse.Namespace, manager: GenerationManager) -> None:
 def _cmd_rollback(
     args: argparse.Namespace,
     manager: GenerationManager,
-    rescue_embedder: Callable[[str], object] = _rescue_embedder,
+    rescue_embedder: Callable[[str], Callable[[], Embedder]] = _rescue_embedder,
     report_stated_facts: Callable[[int], None] = _report_stated_facts,
 ) -> None:
     from recall.generation_types import InvalidGenerationTransition, NoActiveGeneration
@@ -209,7 +210,7 @@ def _cmd_validate(args: argparse.Namespace, manager: GenerationManager) -> None:
 def _cmd_promote(
     args: argparse.Namespace,
     manager: GenerationManager,
-    rescue_embedder: Callable[[str], object] = _rescue_embedder,
+    rescue_embedder: Callable[[str], Callable[[], Embedder]] = _rescue_embedder,
     report_stated_facts: Callable[[int], None] = _report_stated_facts,
 ) -> None:
     from recall import generation_promotion as promotion
