@@ -759,24 +759,20 @@ def _token_digest(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
-def _serve(state_path_value: Path, expected_token_digest: str | None = None) -> int:
-    """Run the child process.  It owns the socket and one PostgreSQL connection.
-
-    ``expected_token_digest`` names the token this child was spawned for. A child that starts
-    late, after its spawner timed out and another hook wrote a replacement state, must exit rather
-    than adopt the replacement's token and serve under it.
-    """
-
+def _startup_state(
+    state_path_value: Path, expected_token_digest: str | None
+) -> tuple[RelayState, dict[str, Any], dict[str, Any]] | None:
+    """The claimed state, hook config and query options, or None when this child must not serve."""
     state = _read(state_path_value)
     if not state or not state.get("token"):
-        return 0
+        return None
     if expected_token_digest is not None and not hmac.compare_digest(
         _token_digest(str(state["token"])), expected_token_digest
     ):
-        return 0
+        return None
     config = load_config()
     if not config.get("dsn"):
-        return 0
+        return None
     from .write_time import settings
 
     options = settings(config)
@@ -787,7 +783,55 @@ def _serve(state_path_value: Path, expected_token_digest: str | None = None) -> 
         options = {**options, "k": startup_options["k"],
                    "connect_timeout": startup_options["connect_timeout"]}
     if state.get("fingerprint") != _fingerprint(config, options):
+        return None
+    return state, config, options
+
+
+def _accept_client(listener: socket.socket, pending: dict[socket.socket, _Handshake]) -> None:
+    """Accept one waiting client into the handshake table, or close it when the table is full."""
+    try:
+        incoming, _ = listener.accept()
+    except (BlockingIOError, ConnectionAbortedError):
+        return
+    if len(pending) >= MAX_PENDING_HANDSHAKES:
+        incoming.close()
+    else:
+        incoming.setblocking(False)
+        pending[incoming] = _Handshake(time.monotonic() + HANDSHAKE_TIMEOUT_SECONDS)
+
+
+def _should_stop(state_path_value: Path, state: RelayState, token: str) -> bool:
+    """Whether the state is gone, this token was told to stop, or the helper sat idle too long."""
+    if not state_path_value.exists():
+        return True
+    stopping = _read(_stop_marker_path(state_path_value))
+    if isinstance(stopping, dict) and stopping.get("token") == token:
+        return True
+    if time.time() - float(state.get("last_used", state.get("created_at", time.time()))) > IDLE_TIMEOUT_SECONDS:
+        return True
+    return False
+
+
+def _expire_handshakes(pending: dict[socket.socket, _Handshake], now: float) -> None:
+    """Close every client whose handshake deadline has passed."""
+    for client, handshake in list(pending.items()):
+        if handshake.deadline <= now:
+            del pending[client]
+            client.close()
+
+
+def _serve(state_path_value: Path, expected_token_digest: str | None = None) -> int:
+    """Run the child process.  It owns the socket and one PostgreSQL connection.
+
+    ``expected_token_digest`` names the token this child was spawned for. A child that starts
+    late, after its spawner timed out and another hook wrote a replacement state, must exit rather
+    than adopt the replacement's token and serve under it.
+    """
+
+    started = _startup_state(state_path_value, expected_token_digest)
+    if started is None:
         return 0
+    state, config, options = started
     token = str(state["token"])
     connection: ConnectionLike | None = None
     next_connect = 0.0
@@ -822,31 +866,15 @@ def _serve(state_path_value: Path, expected_token_digest: str | None = None) -> 
 
     try:
         while not stop_requested:
-            if not state_path_value.exists():
-                break
-            stopping = _read(_stop_marker_path(state_path_value))
-            if isinstance(stopping, dict) and stopping.get("token") == token:
-                break
-            if time.time() - float(state.get("last_used", state.get("created_at", time.time()))) > IDLE_TIMEOUT_SECONDS:
+            if _should_stop(state_path_value, state, token):
                 break
             now = time.monotonic()
-            for client, handshake in list(pending.items()):
-                if handshake.deadline <= now:
-                    del pending[client]
-                    client.close()
+            _expire_handshakes(pending, now)
             wait = min((handshake.deadline - now for handshake in pending.values()), default=1.0)
             ready, _, _ = select([listener, *pending], [], [], min(wait, 1.0))
             for client in ready:
                 if client is listener:
-                    try:
-                        incoming, _ = listener.accept()
-                    except (BlockingIOError, ConnectionAbortedError):
-                        continue
-                    if len(pending) >= MAX_PENDING_HANDSHAKES:
-                        incoming.close()
-                    else:
-                        incoming.setblocking(False)
-                        pending[incoming] = _Handshake(time.monotonic() + HANDSHAKE_TIMEOUT_SECONDS)
+                    _accept_client(listener, pending)
                     continue
                 handshake = pending[client]
                 try:

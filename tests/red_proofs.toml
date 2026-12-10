@@ -3879,6 +3879,46 @@ timeout_seconds = 60
 recorded = "2026-12-01"
 
 [[proof]]
+id = "fastembed-declared-width-not-checked"
+label = "a FastEmbed profile whose declared width the artifact does not produce is built"
+target = "recall/embedding_providers/local.py"
+symbol = "FastEmbedEmbedder.__init__"
+find = "if identity is not None and self._dim != identity.dimension:"
+replace = "if False:"
+tests = ["tests/test_embedding_fastembed_constructor_characterisation.py::test_a_profile_whose_width_the_artifact_does_not_produce_is_refused"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "fastembed-providers-not-forwarded"
+label = "the requested ONNX providers are not passed to fastembed"
+target = "recall/embedding_providers/local.py"
+symbol = "FastEmbedEmbedder.__init__"
+find = "            kwargs[\"providers\"] = list(providers)\n"
+replace = "            pass\n"
+tests = ["tests/test_embedding_fastembed_constructor_characterisation.py::test_threads_and_providers_are_forwarded_to_fastembed"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "fastembed-threads-not-forwarded"
+label = "the FastEmbed thread budget is not passed to fastembed"
+target = "recall/embedding_providers/local.py"
+symbol = "FastEmbedEmbedder.__init__"
+find = "            kwargs[\"threads\"] = threads\n"
+replace = "            pass\n"
+tests = ["tests/test_embedding_fastembed_constructor_characterisation.py::test_threads_and_providers_are_forwarded_to_fastembed"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "fastembed-unnamed-default-cache-passed"
+label = "fastembed is given a cache_dir of None when no default can be named"
+target = "recall/embedding_providers/local.py"
+symbol = "FastEmbedEmbedder.__init__"
+find = "            if default_cache is not None:\n                kwargs[\"cache_dir\"] = str(default_cache)\n"
+replace = "            if True:\n                kwargs[\"cache_dir\"] = str(default_cache)\n"
+tests = ["tests/test_embedding_fastembed_constructor_characterisation.py::test_no_cache_dir_is_passed_when_no_default_can_be_named"]
+recorded = "2026-12-10"
+
+[[proof]]
 id = "feature-map-anchor-text-must-exist"
 label = "a path#text claim passes when the text is not in the file"
 target = "tools/feature_map.py"
@@ -7683,6 +7723,156 @@ tests = [
 recorded = "2026-12-09"
 
 [[proof]]
+id = "openai-compat-bad-port-message-changed"
+label = "a malformed base_url port is refused under another message"
+target = "recall/embedding_providers/openai_compat.py"
+symbol = "_approved_base_url"
+find = "raise ValueError(\"base_url must be a valid absolute HTTP(S) URL\") from exc"
+replace = "raise ValueError(\"base_url is not a valid absolute HTTP(S) URL\") from exc"
+tests = ["tests/test_embedding_openai_compat_characterisation.py::test_each_unapproved_base_url_is_refused_with_its_own_reason[bad-port]"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "openai-compat-blank-base-url-accepted"
+label = "a blank OpenAI-compatible base_url is not refused as empty"
+target = "recall/embedding_providers/openai_compat.py"
+symbol = "_approved_base_url"
+find = "raise ValueError(\"base_url must be a non-empty URL\")"
+replace = "pass"
+tests = ["tests/test_embedding_openai_compat_characterisation.py::test_each_unapproved_base_url_is_refused_with_its_own_reason[blank]"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "openai-compat-control-character-accepted"
+label = "a control character in the base_url is not refused before parsing"
+target = "recall/embedding_providers/openai_compat.py"
+symbol = "_approved_base_url"
+find = "raise ValueError(\"base_url must not contain control characters\")"
+replace = "pass"
+tests = ["tests/test_embedding_openai_compat_characterisation.py::test_each_unapproved_base_url_is_refused_with_its_own_reason[control-character]"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "openai-compat-credentials-accepted"
+label = "a base_url carrying credentials is approved"
+target = "recall/embedding_providers/openai_compat.py"
+symbol = "_approved_base_url"
+find = "or parsed_base_url.username is not None\n"
+replace = "or False\n"
+tests = ["tests/test_embedding_openai_compat_characterisation.py::test_each_unapproved_base_url_is_refused_with_its_own_reason[credentials]"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "openai-compat-deep-path-accepted"
+label = "a base_url path deeper than the segment limit is approved"
+target = "recall/embedding_providers/openai_compat.py"
+symbol = "_approved_base_url"
+find = "or len(path_segments) > _OPENAI_COMPAT_MAX_PATH_SEGMENTS\n"
+replace = "or len(path_segments) > _OPENAI_COMPAT_MAX_PATH_SEGMENTS + 8\n"
+tests = ["tests/test_embedding_openai_compat_characterisation.py::test_each_unapproved_base_url_is_refused_with_its_own_reason[too-deep]"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "openai-compat-dot-segments-accepted"
+label = "a base_url path with dot segments or a doubled separator is approved"
+target = "recall/embedding_providers/openai_compat.py"
+symbol = "_approved_base_url"
+find = "if bounded_raw_path != normalized_path:"
+replace = "if False:"
+tests = ["tests/test_embedding_openai_compat_characterisation.py::test_each_unapproved_base_url_is_refused_with_its_own_reason[dot-segment]","tests/test_embedding_openai_compat_characterisation.py::test_each_unapproved_base_url_is_refused_with_its_own_reason[double-separator]"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "openai-compat-empty-key-accepted"
+label = "an empty provider key builds a client"
+target = "recall/embedding_providers/openai_compat.py"
+symbol = "OpenAICompatEmbedder.__init__"
+find = "        if not key:\n"
+replace = "        if key is None:\n"
+tests = ["tests/test_embedding_openai_compat_characterisation.py::test_an_empty_provider_key_is_refused"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "openai-compat-ftp-scheme-accepted"
+label = "an ftp base_url passes the shape check"
+target = "recall/embedding_providers/openai_compat.py"
+symbol = "_approved_base_url"
+find = "parsed_base_url.scheme not in {\"http\", \"https\"}\n"
+replace = "parsed_base_url.scheme not in {\"http\", \"https\", \"ftp\"}\n"
+tests = ["tests/test_embedding_openai_compat_characterisation.py::test_each_unapproved_base_url_is_refused_with_its_own_reason[ftp-scheme]"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "openai-compat-long-base-url-accepted"
+label = "an over-long OpenAI-compatible base_url is not refused for its length"
+target = "recall/embedding_providers/openai_compat.py"
+symbol = "_approved_base_url"
+find = "if len(candidate_base_url) > _OPENAI_COMPAT_MAX_BASE_URL_LENGTH:"
+replace = "if False:"
+tests = ["tests/test_embedding_openai_compat_characterisation.py::test_each_unapproved_base_url_is_refused_with_its_own_reason[too-long]"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "openai-compat-query-accepted"
+label = "a base_url carrying a query is approved"
+target = "recall/embedding_providers/openai_compat.py"
+symbol = "_approved_base_url"
+find = "or parsed_base_url.query\n"
+replace = "or False\n"
+tests = ["tests/test_embedding_openai_compat_characterisation.py::test_each_unapproved_base_url_is_refused_with_its_own_reason[query]"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "openai-compat-remote-path-accepted"
+label = "an approved remote host on a non-canonical path is approved"
+target = "recall/embedding_providers/openai_compat.py"
+symbol = "_approved_base_url"
+find = "if is_approved_remote and normalized_path != _OPENAI_COMPAT_REMOTE_PATHS[hostname]:"
+replace = "if False:"
+tests = ["tests/test_embedding_openai_compat_characterisation.py::test_each_unapproved_base_url_is_refused_with_its_own_reason[remote-path]"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "openai-compat-remote-port-accepted"
+label = "an approved remote host on a port other than 443 is approved"
+target = "recall/embedding_providers/openai_compat.py"
+symbol = "_approved_base_url"
+find = "parsed_base_url.port not in {None, 443}:"
+replace = "parsed_base_url.port not in {None, 443, 8443}:"
+tests = ["tests/test_embedding_openai_compat_characterisation.py::test_each_unapproved_base_url_is_refused_with_its_own_reason[remote-port]"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "openai-compat-unapproved-host-accepted"
+label = "a base_url host outside the allowlist is approved"
+target = "recall/embedding_providers/openai_compat.py"
+symbol = "_approved_base_url"
+find = "if not (is_approved_remote or is_approved_local):"
+replace = "if False:"
+tests = ["tests/test_embedding_openai_compat_characterisation.py::test_each_unapproved_base_url_is_refused_with_its_own_reason[unapproved-host]","tests/test_embedding_openai_compat_characterisation.py::test_each_unapproved_base_url_is_refused_with_its_own_reason[plain-http-remote]"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "openai-compat-unrecognised-host-key-not-required"
+label = "a loopback base_url without a key is refused under another message"
+target = "recall/embedding_providers/openai_compat.py"
+symbol = "OpenAICompatEmbedder.__init__"
+find = "\"OpenAICompatEmbedder requires an explicit api_key for an unrecognized base_url\""
+replace = "\"OpenAICompatEmbedder requires an api_key for this base_url\""
+tests = ["tests/test_embedding_openai_compat_characterisation.py::test_a_loopback_server_needs_an_explicit_key"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "openai-compat-zero-dimensions-accepted"
+label = "an OpenAI-compatible width of zero is accepted"
+target = "recall/embedding_providers/openai_compat.py"
+symbol = "OpenAICompatEmbedder.__init__"
+find = "if dimensions is not None and dimensions < 1:"
+replace = "if dimensions is not None and dimensions < 0:"
+tests = ["tests/test_embedding_openai_compat_characterisation.py::test_a_non_positive_width_is_refused_after_the_client_is_built"]
+recorded = "2026-12-10"
+
+[[proof]]
 id = "out-of-scope-advised-as-abstention"
 label = "a search set aside as out of scope is advised as an ordinary abstention"
 target = "recall_mcp/response_shaping.py"
@@ -9573,6 +9763,116 @@ tests = [
 recorded = "2026-12-05"
 
 [[proof]]
+id = "relay-accept-ignores-pending-limit"
+label = "the relay child accepts clients past its pending handshake limit"
+target = "recall_hooks/relay.py"
+symbol = "_accept_client"
+find = "if len(pending) >= MAX_PENDING_HANDSHAKES:"
+replace = "if False:"
+tests = ["tests/test_write_time_relay_serve_characterisation.py::test_a_client_beyond_the_pending_limit_is_closed_at_once"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "relay-serve-connection-left-open"
+label = "the relay child exits without closing its database connection"
+target = "recall_hooks/relay.py"
+symbol = "_serve"
+find = "            try:\n                connection.close()\n            except Exception:  # BROAD-CATCH: cleanup-only\n                pass\n        listener.close()\n"
+replace = "            pass\n        listener.close()\n"
+tests = ["tests/test_write_time_relay_serve_characterisation.py::test_a_query_records_its_use_and_the_connection_is_closed_at_exit"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "relay-serve-dispatch-error-not-answered"
+label = "a dispatch that raises is answered without the error name"
+target = "recall_hooks/relay.py"
+symbol = "_serve"
+find = "response = {\"status\": \"error\", \"error\": type(exc).__name__}"
+replace = "response = {\"status\": \"error\", \"error\": \"internal\"}"
+tests = ["tests/test_write_time_relay_serve_characterisation.py::test_a_dispatch_that_raises_answers_with_the_error_name"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "relay-serve-handshake-never-expires"
+label = "the relay child keeps a handshake past its deadline"
+target = "recall_hooks/relay.py"
+symbol = "_expire_handshakes"
+find = "if handshake.deadline <= now:"
+replace = "if False:"
+tests = ["tests/test_write_time_relay_serve_characterisation.py::test_a_handshake_past_its_deadline_is_closed_while_the_child_serves"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "relay-serve-idle-timeout-ignored"
+label = "the relay child never reaches its idle timeout"
+target = "recall_hooks/relay.py"
+symbol = "_should_stop"
+find = ")))) > IDLE_TIMEOUT_SECONDS:"
+replace = ")))) > IDLE_TIMEOUT_SECONDS * 1000:"
+tests = ["tests/test_write_time_relay_serve_characterisation.py::test_an_idle_child_exits_on_its_first_tick"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "relay-serve-ignores-removed-state"
+label = "the relay child keeps serving after its state file is removed"
+target = "recall_hooks/relay.py"
+symbol = "_should_stop"
+find = "if not state_path_value.exists():"
+replace = "if False:"
+tests = ["tests/test_write_time_relay_serve_characterisation.py::test_a_removed_state_file_ends_the_child_and_closes_waiting_clients"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "relay-serve-query-use-not-recorded"
+label = "an authenticated query is not recorded as use of the relay"
+target = "recall_hooks/relay.py"
+symbol = "_serve"
+find = "                        if request.get(\"op\") == \"query\":\n"
+replace = "                        if request.get(\"op\") == \"ping\":\n"
+tests = ["tests/test_write_time_relay_serve_characterisation.py::test_a_query_records_its_use_and_the_connection_is_closed_at_exit"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "relay-serve-starts-without-dsn"
+label = "the relay child serves with no database configured"
+target = "recall_hooks/relay.py"
+symbol = "_startup_state"
+find = "    if not config.get(\"dsn\"):\n"
+replace = "    if False:\n"
+tests = ["tests/test_write_time_relay_serve_characterisation.py::test_a_child_with_no_token_or_no_dsn_opens_no_listener[no-dsn]"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "relay-serve-starts-without-token"
+label = "the relay child serves a claim that carries no token"
+target = "recall_hooks/relay.py"
+symbol = "_startup_state"
+find = "    if not state or not state.get(\"token\"):\n"
+replace = "    if not state:\n"
+tests = ["tests/test_write_time_relay_serve_characterisation.py::test_a_child_with_no_token_or_no_dsn_opens_no_listener[no-token]"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "relay-serve-stop-during-dispatch-ignored"
+label = "a stop marker written during dispatch does not stop the relay child"
+target = "recall_hooks/relay.py"
+symbol = "_serve"
+find = "                        stop_requested = True\n"
+replace = "                        stop_requested = False\n"
+tests = ["tests/test_write_time_relay_serve_characterisation.py::test_a_stop_marker_written_during_dispatch_ends_the_child_after_answering"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "relay-serve-unauthorised-request-recorded"
+label = "an unauthenticated query is recorded as use of the relay"
+target = "recall_hooks/relay.py"
+symbol = "_serve"
+find = "if authenticated and not stop_requested:"
+replace = "if not stop_requested:"
+tests = ["tests/test_write_time_relay_serve_characterisation.py::test_an_unauthenticated_request_is_refused_and_not_recorded"]
+recorded = "2026-12-10"
+
+[[proof]]
 id = "release-breaking-fragment-ignored"
 label = "a BREAKING changelog fragment ships as a patch bump"
 target = "scripts/release.py"
@@ -11003,6 +11303,76 @@ find = "return list(rows), ALL_UNREADABLE"
 replace = 'return list(rows), "changed"'
 tests = ["tests/test_red_proof_select.py::test_an_unreadable_ledger_at_base_selects_every_row"]
 recorded = "2026-11-29"
+
+[[proof]]
+id = "selftest-empty-vector-accepted"
+label = "the installer self-test accepts an embedder of width zero"
+target = "recall/desktop/main.py"
+symbol = "_selftest_embedder"
+find = "            if dim <= 0:\n"
+replace = "            if dim < 0:\n"
+tests = ["tests/test_desktop_selftest_characterisation.py::test_a_non_positive_dimension_is_a_failure"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "selftest-frozen-branch-skipped"
+label = "the installer self-test skips the frozen bundle checks"
+target = "recall/desktop/main.py"
+symbol = "_selftest"
+find = "    if getattr(sys, \"frozen\", False):\n"
+replace = "    if False:\n"
+tests = ["tests/test_desktop_selftest_characterisation.py::test_a_frozen_bundle_checks_the_docker_pins_and_mcp_stdio","tests/test_desktop_selftest_characterisation.py::test_a_frozen_bundle_reports_a_working_mcp_stdio"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "selftest-frozen-success-not-printed"
+label = "the installer self-test passes frozen MCP stdio without saying so"
+target = "recall/desktop/main.py"
+symbol = "_selftest_frozen"
+find = "print(\"selftest: frozen MCP stdio started from the client configuration; recall_stats passed\")"
+replace = "pass"
+tests = ["tests/test_desktop_selftest_characterisation.py::test_a_frozen_bundle_reports_a_working_mcp_stdio"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "selftest-missing-config-key-dropped"
+label = "the installer self-test accepts a config missing a required key"
+target = "recall/desktop/main.py"
+symbol = "_selftest"
+find = "                        failures.append(f\"the config it builds is missing {key}\")\n"
+replace = "                        pass\n"
+tests = ["tests/test_desktop_selftest_characterisation.py::test_each_missing_config_key_is_named"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "selftest-question-plan-mismatch-dropped"
+label = "the installer self-test accepts a form that does not render the question plan"
+target = "recall/desktop/main.py"
+symbol = "_selftest"
+find = "            failures.append(\"the form does not render the question plan\")\n"
+replace = "            pass\n"
+tests = ["tests/test_desktop_selftest_characterisation.py::test_a_form_that_does_not_render_the_question_plan_fails"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "selftest-vanished-cache-not-refused"
+label = "the installer self-test loads a model cache that vanished after the check"
+target = "recall/desktop/main.py"
+symbol = "_selftest_embedder"
+find = "raise RuntimeError(\"the default model cache is no longer available\")"
+replace = "pass"
+tests = ["tests/test_desktop_selftest_characterisation.py::test_a_model_cache_that_vanishes_is_a_failure"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "selftest-window-failure-not-reported"
+label = "the installer self-test reports a window failure without the exception type"
+target = "recall/desktop/main.py"
+symbol = "_selftest"
+find = "print(f\"selftest: building the window failed: {type(exc).__name__}: {exc}\", file=sys.stderr)"
+replace = "print(f\"selftest: building the window failed: {exc}\", file=sys.stderr)"
+tests = ["tests/test_desktop_selftest_characterisation.py::test_a_window_that_cannot_be_built_stops_the_selftest"]
+recorded = "2026-12-10"
 
 [[proof]]
 id = "semantic-graph-build-alias-mentions-on-unfiled-chunks"
