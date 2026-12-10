@@ -777,7 +777,7 @@ recorded = "2026-12-09"
 id = "calibration-publish-drops-calibration-id"
 label = "recall_calibration_publish publishes without the calibration the caller named"
 target = "recall_mcp/server_calibration.py"
-symbol = "_register_calibration_tools"
+symbol = "_register_calibration_publish"
 find = "store, calibration_id, embedder=state[\"embedder\"]"
 replace = "store, None, embedder=state[\"embedder\"]"
 tests = ["tests/test_mcp_calibration_erasure_bodies.py::test_calibration_publish_records_what_it_published"]
@@ -787,7 +787,7 @@ recorded = "2026-12-10"
 id = "calibration-publish-ignores-replay"
 label = "recall_calibration_publish publishes again instead of answering a replay with its receipt"
 target = "recall_mcp/server_calibration.py"
-symbol = "_register_calibration_tools"
+symbol = "_register_calibration_publish"
 find = """        if replay is not None:
             return replay
         assert store is not None
@@ -803,7 +803,7 @@ recorded = "2026-12-10"
 id = "calibration-run-drops-queries"
 label = "recall_calibration_run fits without the caller's queries"
 target = "recall_mcp/server_calibration.py"
-symbol = "_register_calibration_tools"
+symbol = "_register_calibration_run"
 find = "generation_id, queries, env=_runtime_env_for(state)"
 replace = "generation_id, None, env=_runtime_env_for(state)"
 tests = ["tests/test_mcp_calibration_erasure_bodies.py::test_calibration_run_records_what_it_ran"]
@@ -813,7 +813,7 @@ recorded = "2026-12-10"
 id = "calibration-run-ignores-replay"
 label = "recall_calibration_run fits again instead of answering a replay with its receipt"
 target = "recall_mcp/server_calibration.py"
-symbol = "_register_calibration_tools"
+symbol = "_register_calibration_run"
 find = """        if replay is not None:
             return replay
         assert store is not None
@@ -4773,8 +4773,8 @@ id = "image-reference-authenticated-principal"
 recorded = "2026-12-04"
 label = "image delivery loses the read principal without a source policy"
 target = "recall_mcp/server_search.py"
-symbol = "_register_recall_search"
-find = "                media_principal=_token_principal(token) if token is not None else None,\n"
+symbol = "_search_memory_run"
+find = "        media_principal=_token_principal(token) if token is not None else None,\n"
 replace = ""
 tests = [
     "tests/test_image_query.py::test_image_search_passes_the_verified_read_principal",

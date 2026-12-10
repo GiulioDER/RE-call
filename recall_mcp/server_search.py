@@ -391,6 +391,84 @@ async def _run_retrieval_tool(
         )
 
 
+def _search_memory_run(
+    access_context: Callable[..., AccessContext | None],
+    reasoning_can_answer: bool,
+    execution: Any,
+    state: dict,
+    *,
+    query: str,
+    source: str | None,
+    k: int,
+    explain: bool,
+    include_related: bool,
+    related_relation: str,
+    related_max_items: int,
+) -> SearchResult:
+    """`recall_search`'s retrieval, run on one federated execution."""
+    token = get_access_token()
+    return search_memory(
+        store=execution.store,
+        embedder=execution.embedder,
+        query=query,
+        source=source,
+        k=k,
+        policy=_trust_policy_for(state),
+        explain=explain,
+        include_related=include_related,
+        related_relation=related_relation,
+        related_max_items=related_max_items,
+        reasoning_available=reasoning_can_answer,
+        security_policy=state.get("source_security_policy"),
+        access_context=access_context(state, execution.store),
+        env=_runtime_env_for(state),
+        retrieve=execution.retrieve_trusted,
+        media_tenants=execution.tenants,
+        media_principal=_token_principal(token) if token is not None else None,
+    )
+
+
+def _evidence_memory_run(
+    access_context: Callable[..., AccessContext | None],
+    execution: Any,
+    state: dict,
+    *,
+    query: str,
+    source: str | None,
+    k: int | None,
+    max_items: int | None,
+    explain: bool,
+    include_related: bool,
+    related_relation: str,
+    related_max_items: int,
+) -> EvidenceResult:
+    """`recall_evidence`'s retrieval, run on one federated execution."""
+    return evidence_memory(
+        store=execution.store,
+        embedder=execution.embedder,
+        query=query,
+        source=source,
+        k=k,
+        max_items=max_items,
+        policy=_trust_policy_for(state),
+        explain=explain,
+        include_related=include_related,
+        related_relation=related_relation,
+        related_max_items=related_max_items,
+        security_policy=state.get("source_security_policy"),
+        access_context=access_context(state, execution.store),
+        env=_runtime_env_for(state),
+        retrieve=execution.retrieve_trusted,
+    )
+
+
+def _single_tenant_federation_config(state: dict) -> FederationConfig:
+    # Evidence cards are persisted through the primary store's provenance controller.
+    # Until cards carry an independently persisted store binding, keep this path single
+    # tenant so a rescue hit cannot be revalidated as belonging to the primary tenant.
+    return replace(_federation_config_for(state), mode="off")
+
+
 def _register_recall_search(
     mcp: ToolRegistrar, deps: _ToolDeps, reasoning_can_answer: bool
 ) -> None:
@@ -499,38 +577,14 @@ def _register_recall_search(
                 latency budget. Retryable and free: nothing was embedded and no state changed.
                 Carries `reason` (`queue_full` | `budget_exhausted`) and `retry_after_seconds`.
         """
-        def run(execution: Any, state: dict) -> SearchResult:
-            token = get_access_token()
-            return search_memory(
-                store=execution.store,
-                embedder=execution.embedder,
-                query=query,
-                source=source,
-                k=k,
-                policy=_trust_policy_for(state),
-                explain=explain,
-                include_related=include_related,
-                related_relation=related_relation,
-                related_max_items=related_max_items,
-                reasoning_available=reasoning_can_answer,
-                security_policy=state.get("source_security_policy"),
-                access_context=_access_context(state, execution.store),
-                env=_runtime_env_for(state),
-                retrieve=execution.retrieve_trusted,
-                media_tenants=execution.tenants,
-                media_principal=_token_principal(token) if token is not None else None,
-            )
-
+        run = partial(
+            _search_memory_run, _access_context, reasoning_can_answer, query=query, source=source,
+            k=k, explain=explain, include_related=include_related,
+            related_relation=related_relation, related_max_items=related_max_items,
+        )
         return await run_retrieval_tool(
-            ctx,
-            query=query,
-            scope=scope,
-            source=source,
-            modality=modality,
-            route_id=route_id,
-            locale=locale,
-            run=run,
-            image_data=image,
+            ctx, query=query, scope=scope, source=source, modality=modality, route_id=route_id,
+            locale=locale, run=run, image_data=image,
         )
 
 
@@ -630,39 +684,12 @@ def _register_recall_evidence(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
                 embedded and nothing was read. Carries `reason` (`queue_full` | `budget_exhausted`)
                 and `retry_after_seconds`.
         """
-        def run(execution: Any, state: dict) -> EvidenceResult:
-            return evidence_memory(
-                store=execution.store,
-                embedder=execution.embedder,
-                query=query,
-                source=source,
-                k=k,
-                max_items=max_items,
-                policy=_trust_policy_for(state),
-                explain=explain,
-                include_related=include_related,
-                related_relation=related_relation,
-                related_max_items=related_max_items,
-                security_policy=state.get("source_security_policy"),
-                access_context=_access_context(state, execution.store),
-                env=_runtime_env_for(state),
-                retrieve=execution.retrieve_trusted,
-            )
-
-        def single_tenant(state: dict) -> FederationConfig:
-            # Evidence cards are persisted through the primary store's provenance controller.
-            # Until cards carry an independently persisted store binding, keep this path single
-            # tenant so a rescue hit cannot be revalidated as belonging to the primary tenant.
-            return replace(_federation_config_for(state), mode="off")
-
+        run = partial(
+            _evidence_memory_run, _access_context, query=query, source=source, k=k,
+            max_items=max_items, explain=explain, include_related=include_related,
+            related_relation=related_relation, related_max_items=related_max_items,
+        )
         return await run_retrieval_tool(
-            ctx,
-            query=query,
-            scope=scope,
-            source=source,
-            modality=modality,
-            route_id=route_id,
-            locale=locale,
-            federation_config=single_tenant,
-            run=run,
+            ctx, query=query, scope=scope, source=source, modality=modality, route_id=route_id,
+            locale=locale, federation_config=_single_tenant_federation_config, run=run,
         )

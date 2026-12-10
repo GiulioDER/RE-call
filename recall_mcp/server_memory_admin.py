@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable
+from functools import partial
 from pathlib import PurePath
 
 from mcp.server.mcpserver import Context
@@ -168,6 +169,13 @@ def _keyed_lite_erasure(
         return result, True
 
 
+def _folder_memos(assistant: AssistantMemos | None, sources: list[str]) -> dict[str, str]:
+    """The requested sources that name a memo of the assistant folder, with that memo."""
+    if assistant is None:
+        return {}
+    return {source: memo for source in sources if (memo := assistant.folder_memo(source)) is not None}
+
+
 async def _erase(
     deps: _ToolDeps,
     ctx: Context[dict, object],
@@ -217,10 +225,7 @@ async def _erase(
             name_rescue_roots=registry is None,
         )
 
-    def folder_memos() -> dict[str, str]:
-        if assistant is None:
-            return {}
-        return {source: memo for source in sources if (memo := assistant.folder_memo(source)) is not None}
+    folder_memos = partial(_folder_memos, assistant, sources)
 
     def erase_request(memos: dict[str, str]) -> str:
         if not memos or assistant is None:
