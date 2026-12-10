@@ -3407,6 +3407,18 @@ tests = [
 recorded = "2026-12-08"
 
 [[proof]]
+id = "graph-expansion-materialize-not-yet-valid-admitted"
+label = "a neighbour not yet valid at the query time takes a candidate slot"
+target = "recall_mcp/graph_expansion.py"
+symbol = "_eligible_candidate_ids"
+find = "            if valid_from is not None and as_of < valid_from:\n                stats.reject(\"temporal_not_yet_valid\")\n                continue\n"
+replace = ""
+tests = [
+    "tests/test_graph_expansion_materialize.py::test_metadata_only_materialization_filters_scope_time_and_missing_chunks",
+]
+recorded = "2026-12-09"
+
+[[proof]]
 id = "graph-expansion-metadata-first-ignores-exclusions"
 label = "the metadata first graph expansion fetches text for excluded candidates"
 target = "recall_mcp/graph_expansion.py"
@@ -3560,6 +3572,66 @@ tests = [
     "integrations/hermes/tests/test_provider.py::test_a_prefetch_before_any_start_starts_the_server_however_long_the_host_has_been_up",
 ]
 recorded = "2026-12-05"
+
+[[proof]]
+id = "hook-entries-default-interpreter-not-the-running-one"
+label = "hooks installed without an interpreter name a bare python"
+target = "recall/claude_code.py"
+symbol = "hook_entries"
+find = "    python_executable = python_executable or sys.executable\n"
+replace = "    python_executable = python_executable or \"python\"\n"
+tests = [
+    "tests/test_claude_code_hook_entries.py::test_no_interpreter_means_the_running_one",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "hook-entries-pre-compact-blocks"
+label = "the pre-compact hook runs synchronously and can block compaction"
+target = "recall/claude_code.py"
+symbol = "_pre_compact_group"
+find = "                \"async\": True,\n                \"statusMessage\": \"Saving memory before compaction\",\n"
+replace = "                \"statusMessage\": \"Saving memory before compaction\",\n"
+tests = [
+    "tests/test_claude_code_hook_entries.py::test_the_hook_table_is_pinned_key_for_key_and_in_order",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "hosted-sync-negative-deadline-kept"
+label = "a negative sync deadline is kept and no batch is ever sent"
+target = "recall_hooks/hosted.py"
+symbol = "_sync_deadline"
+find = "    if deadline <= 0:\n        deadline = 0.0\n"
+replace = ""
+tests = [
+    "tests/test_hosted_sync_steps.py::test_a_negative_deadline_is_read_as_zero_and_a_still_clock_sends_every_batch",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "hosted-sync-no-endpoint-not-refused"
+label = "a config without an endpoint reads the manifest and refuses for another reason"
+target = "recall_hooks/hosted.py"
+symbol = "sync_memory_roots"
+find = "    if not endpoint:\n        return SyncOutcome(kind=\"refusal\", message=\"hosted config names no endpoint\")\n"
+replace = ""
+tests = [
+    "tests/test_hosted_sync_steps.py::test_a_config_without_an_endpoint_is_refused_before_anything_is_read",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "hosted-sync-refused-batch-counted-as-sent"
+label = "a batch the server refused is removed from pending"
+target = "recall_hooks/hosted.py"
+symbol = "_upload_batches"
+find = "            manifest[\"pending\"] = pending\n            manifest[\"last_error\"] = {\"kind\": exc.kind, \"message\": exc.message}\n"
+replace = "            for change in sent:\n                pending.pop(change.name, None)\n            manifest[\"pending\"] = pending\n            manifest[\"last_error\"] = {\"kind\": exc.kind, \"message\": exc.message}\n"
+tests = [
+    "tests/test_hosted_sync_steps.py::test_an_ingest_refused_mid_sync_keeps_the_rest_pending",
+]
+recorded = "2026-12-09"
 
 [[proof]]
 id = "http-server-is-built-without-a-token-verifier"
@@ -6713,6 +6785,116 @@ tests = ["tests/test_generation_rescue_release.py::test_recalibration_detaches_t
 recorded = "2026-12-02"
 
 [[proof]]
+id = "resolve-embedder-openai-direct-ignores-openrouter"
+label = "an openai spelling goes to OpenAI even when an OpenRouter key is set"
+target = "recall/embeddings.py"
+symbol = "_resolve_openai_embedder"
+find = "        and not (source.get(\"OPENROUTER_API_KEY\") or os.environ.get(\"OPENROUTER_API_KEY\"))\n"
+replace = ""
+tests = [
+    "tests/test_embedding_resolve_routes.py::test_each_spelling_builds_its_pinned_embedder[16-openai]",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "resolve-embedder-profile-ignored"
+label = "RECALL_EMBED_PROFILE no longer decides the embedder"
+target = "recall/embeddings.py"
+symbol = "resolve_embedder"
+find = "    if profile:\n        return _resolve_profile_embedder(name, profile, source)\n"
+replace = ""
+tests = [
+    "tests/test_embedding_resolve_routes.py::test_a_profile_decides_the_embedder_when_the_name_matches_its_backend[bge-small-symmetric-v1-fastembed]",
+    "tests/test_embedding_resolve_routes.py::test_a_profile_decides_the_embedder_when_the_name_matches_its_backend[voyage-4-v1-voyage]",
+    "tests/test_embedding_resolve_routes.py::test_a_profile_decides_the_embedder_when_the_name_matches_its_backend[not-a-registered-profile-hashing]",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "resolve-embedder-sfr-code-shadow-ignored"
+label = "a local directory shadowing the pinned sfr-code model is loaded"
+target = "recall/embeddings.py"
+symbol = "_resolve_local_embedder"
+find = "        if Path(SFR_CODE_EMBEDDER_MODEL).exists():\n"
+replace = "        if False:\n"
+tests = [
+    "tests/test_embedding_resolve_routes.py::test_a_local_path_shadowing_the_sfr_code_model_is_refused",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "resolve-embedder-unknown-name-built-as-hashing"
+label = "an unknown embedder name silently builds the hashing embedder"
+target = "recall/embeddings.py"
+symbol = "resolve_embedder"
+find = "    raise ValueError(\n        f\"unknown embedder: {name!r}"
+replace = "    return HashingEmbedder(dim=64)\n    raise ValueError(\n        f\"unknown embedder: {name!r}"
+tests = [
+    "tests/test_embedding_resolve_routes.py::test_a_spelling_it_cannot_honour_is_refused_with_its_message[7-nomic]",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "restore-validation-calibration-check-ignored"
+label = "an injected calibration check is skipped for the built in SQL"
+target = "recall/ops/restore.py"
+symbol = "_check_calibration"
+find = "            if calibration_check is not None:\n"
+replace = "            if False:\n"
+tests = [
+    "tests/test_restore_validation_steps.py::test_injected_checks_replace_the_sql_and_a_wrong_role_fails",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "restore-validation-grants-error-passes"
+label = "a grants probe that raises is reported as passing"
+target = "recall/ops/restore.py"
+symbol = "_check_structure"
+find = "    except Exception:  # BROAD-CATCH: fail-closed\n        checks[\"grants\"] = False\n"
+replace = "    except Exception:  # BROAD-CATCH: fail-closed\n        checks[\"grants\"] = True\n"
+tests = [
+    "tests/test_restore_validation_steps.py::test_catalog_probes_that_raise_fail_closed_and_the_rest_still_run",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "restore-validation-search-without-a-chunk"
+label = "the direct search runs with no representative chunk"
+target = "recall/ops/restore.py"
+symbol = "validate_restored_database"
+find = "        if representative_chunk_id:\n"
+replace = "        if True:\n"
+tests = [
+    "tests/test_restore_validation_steps.py::test_a_tenant_without_a_representative_chunk_runs_no_search",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "restore-validation-tenant-context-ignored"
+label = "a tenant whose session setting failed still passes the tenant checks"
+target = "recall/ops/restore.py"
+symbol = "validate_restored_database"
+find = "            tenant_context = False\n"
+replace = "            pass\n"
+tests = [
+    "tests/test_restore_validation_steps.py::test_a_tenant_whose_context_cannot_be_set_fails_every_tenant_check",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "restore-validation-untenanted-generation-unchecked"
+label = "without a tenant the expected generation is not compared"
+target = "recall/ops/restore.py"
+symbol = "validate_restored_database"
+find = "    elif expected_generation is not None:\n        checks[\"active_generation\"] = active_generation == expected_generation\n"
+replace = ""
+tests = [
+    "tests/test_restore_validation_steps.py::test_without_a_tenant_the_generation_is_read_from_the_session_setting",
+]
+recorded = "2026-12-09"
+
+[[proof]]
 id = "retrieval-plan-accepts-leg-limit-mismatch"
 label = "a plan carries legs whose limits differ from its declared limits"
 target = "recall/retrieval_plan.py"
@@ -7512,6 +7694,18 @@ tests = [
     "tests/test_semantic_graph_build_steps.py::test_the_build_does_not_depend_on_the_order_chunks_arrive_in",
 ]
 recorded = "2026-12-08"
+
+[[proof]]
+id = "semantic-graph-discover-ambiguous-alias-undiagnosed"
+label = "an alias two entities claim is neither diagnosed nor held back"
+target = "recall/semantic_graph/_build.py"
+symbol = "_diagnose_ambiguous_aliases"
+find = "if len(entity_ids) > 1"
+replace = "if len(entity_ids) > 2"
+tests = [
+    "tests/test_semantic_graph_discover_entities.py::test_declared_aliases_resolve_once_and_ambiguity_is_diagnosed",
+]
+recorded = "2026-12-09"
 
 [[proof]]
 id = "semantic-graph-headings-only-from-markdown"
