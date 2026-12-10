@@ -401,7 +401,7 @@ modules = [
     "recall_mcp/graph_ranking.py",
     "recall_mcp/semantic_graph_cache.py", "recall_mcp/related_api.py",
 ]
-tests = ["tests/test_graph*.py", "tests/test_related*.py", "tests/test_compiled_graph*.py", "tests/test_semantic_graph*.py", "tests/test_pr499_490_regressions.py"]
+tests = ["tests/test_graph*.py", "tests/test_related*.py", "tests/test_compiled_graph*.py", "tests/test_semantic_graph*.py", "tests/test_pr499_490_regressions.py", "tests/test_admit_relations_characterisation.py"]
 docs = ["docs/REASONING_GRAPH.md", "docs/COMPILED_GRAPH.md"]
 change = ["docs/REASONING_GRAPH.md", "docs/verify/graph.md"]
 
@@ -449,7 +449,7 @@ modules = [
     "recall/dependency_invalidation.py", "recall/current_state.py", "recall/cli_commands/lint_check.py",
 ]
 tests = [
-    "tests/test_supersession*.py", "tests/test_lint*.py", "tests/test_check.py", "tests/test_fix.py",
+    "tests/test_supersession*.py", "tests/test_lint*.py", "tests/test_check.py", "tests/test_fix.py", "tests/test_fix_confinement.py", "tests/test_fix_maintenance.py", "tests/test_deferred_corpus_references.py",
     "tests/test_fix_propose_steps.py", "tests/test_semantic_lint.py", "tests/test_current_state.py", "tests/test_dependency_invalidation.py",
     "tests/test_dependency_projection_steps.py",
     "tests/test_derived_block*.py", "tests/test_multi_supersedes.py",
@@ -574,8 +574,8 @@ modules = [
 ]
 tests = [
     "tests/test_mcp*.py", "tests/test_tool_surface.py", "tests/test_limits.py", "tests/test_rate_limit_http.py",
-    "tests/test_redis_rate_limiter_live.py", "tests/test_access_log.py", "tests/test_translation.py",
-    "tests/test_settings*.py", "tests/test_server_env_validation.py", "tests/test_service_*.py",
+    "tests/test_redis_rate_limiter_live.py", "tests/test_redis_limiter_check_characterisation.py", "tests/test_access_log.py", "tests/test_translation.py",
+    "tests/test_settings*.py", "tests/test_runtime_options_characterisation.py", "tests/test_server_env_validation.py", "tests/test_service_*.py",
     "tests/test_input_bounds.py", "tests/test_error_path_disclosure.py",
     "tests/test_cca_pr629_620.py", "tests/test_memory_audit.py", "tests/test_pinned_code_models.py", "tests/test_pr479_470_regressions.py", "tests/test_pr519_510_regressions.py", "tests/test_refs_phase4.py", "tests/test_release_mcp_reports.py", "tests/test_performance_attribution.py",
 ]
@@ -706,7 +706,7 @@ modules = [
     "recall/cli_commands/secret_cmd.py",
     "infra/aws/*",
 ]
-tests = ["tests/test_restore*.py", "tests/test_enterprise_readiness.py", "tests/test_rotation*.py", "tests/test_db_retry.py", "tests/test_production_resilience.py", "tests/test_aws_deploy_contract.py", "tests/test_tenant_readiness.py"]
+tests = ["tests/test_restore*.py", "tests/test_cca_restore_requests.py", "tests/test_ops_health.py", "tests/test_enterprise_readiness.py", "tests/test_rotation*.py", "tests/test_db_retry.py", "tests/test_production_resilience.py", "tests/test_aws_deploy_contract.py", "tests/test_tenant_readiness.py"]
 docs = ["docs/PRODUCTION.md", "docs/AWS_OPERATIONS.md", "docs/OPERATING_MODES.md"]
 change = ["docs/PRODUCTION.md", "docs/verify/operations.md"]
 
@@ -718,7 +718,7 @@ summary = "Logging, metrics, timing, and the append-only witness of what the tru
 kind = "library"
 verify = "docs/verify/observability.md"
 modules = ["recall/observability.py", "recall/timing.py", "recall/decision_ledger.py"]
-tests = ["tests/test_observability*.py", "tests/test_decision*.py", "tests/test_timing.py"]
+tests = ["tests/test_observability*.py", "tests/test_decision*.py", "tests/test_timing.py", "tests/test_mcp_stats_metrics_scope.py"]
 docs = ["docs/MEMORY_OBSERVABILITY.md", "docs/DECISION_LEDGER.md"]
 change = ["docs/MEMORY_OBSERVABILITY.md", "docs/verify/observability.md"]
 

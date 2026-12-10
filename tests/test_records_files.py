@@ -406,8 +406,7 @@ def test_an_empty_validity_window_is_skipped(tmp_path: Path) -> None:
 
 
 def test_memo_suffixes_match_the_indexer() -> None:
-    """Control, not a behaviour test (CCA CODE-013): the restated suffix set equals the indexer's
-    markdown family, so the walk reads the same documents."""
-    from recall.supersession_references import _DOCUMENT_EXTENSIONS
+    """Control (CCA CODE-013): the records walk uses the shared Markdown suffixes."""
+    from recall.frontmatter import MARKDOWN_SUFFIXES
 
-    assert records_files._MEMO_SUFFIXES == frozenset(_DOCUMENT_EXTENSIONS)
+    assert records_files._MEMO_SUFFIXES == MARKDOWN_SUFFIXES

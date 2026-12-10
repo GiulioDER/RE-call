@@ -51,6 +51,7 @@ from recall.stale_reports import (
     MAX_QUOTE_CHARS,
     MIN_QUOTE_CHARS,
     STALE_REPORT_EVENT,
+    StaleReport,
     StaleReportQueue,
     StaleReportRefused,
     default_queue_path,
@@ -172,6 +173,55 @@ def _chunk_order(chunk: Chunk) -> tuple[int, str]:
     return (ordinal if isinstance(ordinal, int) else 0, chunk.id)
 
 
+def _sidecar_refusal(
+    root: Path,
+    stale_source: str,
+    replacing_source: str,
+    sidecar: bool,
+    security_policy: SourceSecurityPolicy | None,
+) -> StaleReportRefused | None:
+    """Why the local queue cannot take this report, or None when both memos are files under root."""
+    if not sidecar or security_policy is not None:
+        return StaleReportRefused("this server records stale reports only in the tenant's audit ledger")
+    try:
+        resolve_memo(root, stale_source)
+        resolve_memo(root, replacing_source)
+    except StaleReportRefused as exc:
+        return exc
+    return None
+
+
+def _report_result(
+    report: StaleReport | None,
+    served: tuple[str, str] | None,
+    event_id: str | None,
+    ledger_refusal: str | None,
+) -> dict[str, Any]:
+    """The reply for a report recorded in the sidecar, the ledger, or both."""
+    recorded = (["sidecar"] if report is not None else []) + (["audit_ledger"] if served is not None else [])
+    if report is not None:
+        stale_name, replacing_name, key, count = report.stale_source, report.replacing_source, report.claim_key, report.report_count
+    else:
+        assert served is not None
+        stale_name, replacing_name = served
+        key, count = claim_key("supersedes", stale_name, replacing_name), None
+    result: dict[str, Any] = {
+        "queued": True,
+        "recorded_in": recorded,
+        "claim_key": key,
+        "stale_source": stale_name,
+        "replacing_source": replacing_name,
+        "report_count": count,
+        "status": "pending",
+        "message": "Queued for a person to review. Nothing in memory changed.",
+    }
+    if event_id is not None:
+        result["event_id"] = event_id
+    if ledger_refusal is not None:
+        result["audit_ledger"] = f"not recorded: {ledger_refusal}"
+    return result
+
+
 def report_stale(
     store: Any,
     *,
@@ -211,15 +261,7 @@ def report_stale(
 
     # Resolve before opening the queue: opening it creates `.recall/` under the root, and on a
     # server whose root holds no memos (a serving checkout) that would only leave litter behind.
-    local_refusal: StaleReportRefused | None = None
-    if not sidecar or security_policy is not None:
-        local_refusal = StaleReportRefused("this server records stale reports only in the tenant's audit ledger")
-    else:
-        try:
-            resolve_memo(root, stale_source)
-            resolve_memo(root, replacing_source)
-        except StaleReportRefused as exc:
-            local_refusal = exc
+    local_refusal = _sidecar_refusal(root, stale_source, replacing_source, sidecar, security_policy)
     report = None
     if local_refusal is None:
         with StaleReportQueue(default_queue_path(root)) as queue:
@@ -271,26 +313,4 @@ def report_stale(
     if report is None and served is None:
         assert local_refusal is not None
         raise local_refusal
-
-    recorded = (["sidecar"] if report is not None else []) + (["audit_ledger"] if served is not None else [])
-    if report is not None:
-        stale_name, replacing_name, key, count = report.stale_source, report.replacing_source, report.claim_key, report.report_count
-    else:
-        assert served is not None
-        stale_name, replacing_name = served
-        key, count = claim_key("supersedes", stale_name, replacing_name), None
-    result: dict[str, Any] = {
-        "queued": True,
-        "recorded_in": recorded,
-        "claim_key": key,
-        "stale_source": stale_name,
-        "replacing_source": replacing_name,
-        "report_count": count,
-        "status": "pending",
-        "message": "Queued for a person to review. Nothing in memory changed.",
-    }
-    if event_id is not None:
-        result["event_id"] = event_id
-    if ledger_refusal is not None:
-        result["audit_ledger"] = f"not recorded: {ledger_refusal}"
-    return result
+    return _report_result(report, served, event_id, ledger_refusal)

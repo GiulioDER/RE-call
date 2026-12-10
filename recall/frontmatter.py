@@ -19,8 +19,10 @@ every consumer calls it rather than scanning for the next ``---`` itself.
 from __future__ import annotations
 
 import json
+import posixpath
 import re
-from collections.abc import Mapping, Sequence
+import unicodedata
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any, Literal, get_args
 
 from recall.errors import RecallError
@@ -70,6 +72,44 @@ _AUTHORED_AUTHORITY_VALUES: tuple[Authority, ...] = tuple(
 #: parses their frontmatter, record admission and supersession read them as memos. One set, because
 #: four copies let a new suffix be markdown to one and plain text to another (CCA CODE-021).
 MARKDOWN_SUFFIXES = frozenset({".md", ".markdown", ".mdx"})
+
+
+#: Extensions a reference may omit, compared case-insensitively. Only the markdown family the
+#: indexer reads as documents: stripping every extension would make `foo` name both `foo.md` and
+#: `foo.py` in a code corpus, and `release-1.2` would lose its `.2`.
+#: Longest first, so `foo.markdown` is not read as `foo.markdown` minus `.md`.
+_DOCUMENT_EXTENSIONS = tuple(sorted(MARKDOWN_SUFFIXES, key=len, reverse=True))
+
+
+def _fold(value: str) -> str:
+    """How two spellings of one name are compared: NFC, then case-folded."""
+    return unicodedata.normalize("NFC", value).casefold()
+
+
+def _strip_document_extension(value: str) -> str:
+    lowered = value.lower()
+    for extension in _DOCUMENT_EXTENSIONS:
+        if lowered.endswith(extension) and len(value) > len(extension):
+            return value[: -len(extension)]
+    return value
+
+
+def reference_path_key(value: str) -> str:
+    """A reference or a root-relative file as a folded path, for the exact-path match.
+
+    Wikilink brackets and surrounding space are stripped, a backslash is read as a separator, a
+    leading ``./`` or ``/`` is dropped and so is a markdown-family extension, so `[[a/Notes]]`,
+    `a\\notes.md` and `./a/notes.MD` all name `a/notes.md`.
+    """
+    v = value.strip()
+    while len(v) >= 2 and v[0] == "[" and v[-1] == "]":
+        v = v[1:-1].strip()
+    v = v.replace("\\", "/")
+    while v.startswith("./"):
+        v = v[2:]
+    v = v.lstrip("/")
+    normalised = posixpath.normpath(v) if v else v
+    return _fold(_strip_document_extension(normalised if normalised != "." else ""))
 
 
 def _recall_graph_metadata(metadata: Mapping[str, Any]) -> Mapping[str, Any] | None:
@@ -489,13 +529,14 @@ def _supersedes_value(targets: Sequence[str]) -> str | list[str]:
     One reference stays a plain string ON PURPOSE. It is what every memo declared before this
     key could hold more than one, and chunk metadata is copied from here into the index, so a
     list there would change the stored metadata of every chunk of every memo that declares a
-    single edge. Duplicates (the same document spelled twice) are dropped, first spelling kept.
+    single edge. Equivalent spellings keep the first spelling. Folder-qualified names remain
+    distinct because the parser has no corpus in which to compare their identities.
     Read the value through `supersedes_targets`, never by its type.
     """
     unique: list[str] = []
     seen: set[str] = set()
     for target in targets:
-        key = supersedes_key(target)
+        key = reference_path_key(target)
         if target and key not in seen:
             seen.add(key)
             unique.append(target)
@@ -651,18 +692,6 @@ class SupersedesDeclaresNothing(ValueError, RecallError):
     """The memo carries `supersedes:` with no reference: a human saying it supersedes nothing."""
 
 
-def _reference_folder(value: str) -> str:
-    """The folder part of a `supersedes:` reference, folded, or "" for a bare name."""
-    v = value.strip()
-    while len(v) >= 2 and v[0] == "[" and v[-1] == "]":
-        v = v[1:-1].strip()
-    v = v.replace("\\", "/")
-    while v.startswith("./"):
-        v = v[2:]
-    v = v.lstrip("/")
-    return v.rsplit("/", 1)[0].casefold() if "/" in v else ""
-
-
 def _same_reference(a: str, b: str) -> bool:
     """Whether two `supersedes:` references name the same memo, with no corpus to ask.
 
@@ -670,15 +699,17 @@ def _same_reference(a: str, b: str) -> bool:
     `a/notes.md` and `b/notes.md` are two memos (search resolves each by path), while `notes` and
     `a/notes.md` may be one, so adding the second would only repeat a reference.
     """
-    if supersedes_key(a) != supersedes_key(b):
-        return False
-    folder_a, folder_b = _reference_folder(a), _reference_folder(b)
-    return not (folder_a and folder_b) or folder_a == folder_b
+    folder_a, _, stem_a = reference_path_key(a).rpartition("/")
+    folder_b, _, stem_b = reference_path_key(b).rpartition("/")
+    return stem_a == stem_b and (not (folder_a and folder_b) or folder_a == folder_b)
 
 
-def add_supersedes_target(raw: bytes, target: str) -> bytes | None:
+def add_supersedes_target(
+    raw: bytes, target: str, *, same_reference: Callable[[str, str], bool] = _same_reference,
+) -> bytes | None:
     """Declare one more `supersedes` reference in `raw`, or return None if it already declares it.
 
+    Callers with access to the corpus can compare resolved identities with `same_reference`.
     The key holds several references (Validity Frontmatter 1.0, section 5), so a second edge is
     an addition rather than a conflict. Three shapes, each edited in place on bytes for the
     reason `insert_frontmatter_line` gives:
@@ -704,7 +735,7 @@ def add_supersedes_target(raw: bytes, target: str) -> bytes | None:
     existing = supersedes_targets(meta[SUPERSEDES])
     if not existing:
         raise SupersedesDeclaresNothing("the memo declares `supersedes:` with no reference")
-    if any(_same_reference(target, item) for item in existing):
+    if any(same_reference(target, item) for item in existing):
         return None
 
     span = frontmatter_span(text)
@@ -757,7 +788,8 @@ def remove_supersedes_target(raw: bytes, target: str) -> bytes | None:
     the references that remain, at the first key's indent and with its line terminator: a single
     remaining reference as a scalar, several as a block sequence. When none remain the key is
     removed outright, never left empty, because an empty `supersedes:` declares that the memo
-    supersedes nothing, which is a different statement from not declaring anything.
+    supersedes nothing, which is a different statement from not declaring anything. A qualified
+    target selects its exact path. A bare target without an exact match may select a unique alias.
     """
     bom, body = split_bom(raw)
     text = body.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
@@ -765,10 +797,16 @@ def remove_supersedes_target(raw: bytes, target: str) -> bytes | None:
     if SUPERSEDES not in meta:
         return None
     existing = supersedes_targets(meta[SUPERSEDES])
-    wanted = supersedes_key(target)
-    remaining = [item for item in existing if supersedes_key(item) != wanted]
-    if len(remaining) == len(existing):
-        return None
+    keys = [reference_path_key(item) for item in existing]
+    wanted = reference_path_key(target)
+    if wanted not in keys:
+        if "/" in wanted:
+            return None
+        aliases = [key for key in keys if key.rsplit("/", 1)[-1] == wanted]
+        if len(aliases) != 1:
+            return None
+        wanted = aliases[0]
+    remaining = [item for item, key in zip(existing, keys, strict=True) if key != wanted]
     span = frontmatter_span(text)
     assert span is not None  # the parser found the key, so there is a block
     text_lines = text.split("\n")

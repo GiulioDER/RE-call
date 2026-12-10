@@ -49,7 +49,7 @@ and [WIZARD.md](WIZARD.md).
 | `RECALL_ATOMIC_RESCUE_SHADOW_SAMPLE_RATE` | `0` | Fraction of queries, from `0` to `1`, that `shadow` samples, chosen by a hash of the query; at `0` the shadow never runs. |
 | `RECALL_ATOMIC_RESCUE_ARTIFACT` | Unset | Artifact manifest a sampled `shadow` query selects from; a sampled query without it reports an artifact error. |
 | `RECALL_ATOMIC_RESCUE_ARTIFACT_ROOT` | Unset; Lite setup writes a folder beside the store, the wizard `<project_root>/.recall/atomic` | Absolute folder holding the artifacts; `active` refuses without it. |
-| `RECALL_ATOMIC_RESCUE_MODE_BY_TENANT` | Unset | `tenant:mode,...` for a server that serves several tenants; a tenant it does not name keeps `RECALL_ATOMIC_RESCUE_MODE`. |
+| `RECALL_ATOMIC_RESCUE_MODE_BY_TENANT` | Unset | `tenant:mode,...` for a server that serves several tenants; the same modes apply here and in `RECALL_ATOMIC_RESCUE_MODE`. A tenant it does not name keeps the global mode. |
 | `RECALL_ATOMIC_RESCUE_WHEN_MISSING` | `refuse`; the wizard writes `skip` beside the desktop app's Docker services | `skip` answers as with the rescue off when the artifact is missing, for another calibration or damaged, reports why in `atomic_rescue_skipped`, and lets a PostgreSQL server of one tenant build it in the background (a server of several tenants builds nothing, warns at startup, and needs `recall generation rescue`). |
 
 ## Live benchmark runners
@@ -164,6 +164,10 @@ OPENROUTER_API_KEY=
 # RECALL_ENV=development
 # RECALL_INDEX_MODE=legacy          # legacy or generation; one process uses one route
 
+# Logging to stderr (defaults shown): standard Python logging level, with text or JSON output.
+# RECALL_LOG_LEVEL=INFO
+# RECALL_LOG_FORMAT=text
+
 # Optional overrides (defaults shown):
 # The serving/migration credential split (docs/MIGRATIONS.md): RECALL_SERVING_DSN is the
 # unprivileged credential used by indexing, search, forget and MCP; RECALL_MIGRATION_DSN is
@@ -200,7 +204,8 @@ OPENROUTER_API_KEY=
 # Content-addressed embedding cache, ON by default, under the platform cache directory
 # (%LOCALAPPDATA%\recall\ or $XDG_CACHE_HOME/recall/, else ~/.cache/recall/). Every indexing entry
 # point consults it before embedding: `recall index`, `generation build`, the MCP write path, the
-# setup wizard and seeding. An entry is keyed on the sha256 of the chunk text together with the
+# setup wizard and seeding. Semantic lint also looks up matching passage vectors in the existing
+# cache without storing misses. An entry is keyed on the sha256 of the chunk text together with the
 # COMPLETE embedder identity (profile fingerprint, dimension) and the encoder purpose, so it is
 # correct across tenants, generations, corpora and machines by construction, and a re-index pays
 # only for text that actually changed. Deleting the file costs one re-embed and nothing else.
@@ -410,7 +415,7 @@ OPENROUTER_API_KEY=
 # RECALL_FEDERATION_MODE=off                  # off | shadow | active
 # RECALL_FEDERATION_MAX_LEGS=2                # hard fanout bound
 # RECALL_FEDERATION_MAX_CONCURRENCY=2         # worker bound, never above MAX_LEGS
-# RECALL_FEDERATION_CANDIDATE_K=20            # candidates requested independently per leg
+# RECALL_FEDERATION_CANDIDATE_K=20            # MCP routes use primary_limit and rescue_limit
 # RECALL_FEDERATION_RESULT_K=5                # maximum merged candidates
 # RECALL_FEDERATION_PRIMARY_PREFIX=3          # protected primary result prefix
 # RECALL_FEDERATION_RESCUE_SLOTS=1            # maximum secondary tail candidates

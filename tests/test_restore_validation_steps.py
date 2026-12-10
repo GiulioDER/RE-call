@@ -9,7 +9,72 @@ from __future__ import annotations
 
 from typing import Any
 
-from recall.ops.restore import validate_restored_database
+import pytest
+from psycopg.conninfo import conninfo_to_dict
+
+from recall.ops import restore_drill
+from recall.ops.restore import CutoverGuard, validate_restored_database
+from recall.ops.restore_drill import _validation_dsn
+from recall.ops.restore_smoke import ApplicationSmokeError
+
+_TENANT_POLICY = "(tenant_id = current_setting('recall.tenant_id'::text, true))"
+
+
+@pytest.mark.parametrize(
+    "template",
+    ["postgresql://{host}/fixture", "host={host} dbname=fixture"],
+    ids=["uri", "keywords"],
+)
+def test_restore_validation_dsn_uses_writer_port_when_template_omits_it(
+    monkeypatch: pytest.MonkeyPatch, template: str
+) -> None:
+    """Cites red_proofs.toml#restore-validation-dsn-loses-writer-port."""
+    monkeypatch.setenv("RECALL_RESTORE_VALIDATION_DSN", template)
+    monkeypatch.delenv("PGHOSTADDR", raising=False)
+    monkeypatch.delenv("PGSERVICE", raising=False)
+    parts = conninfo_to_dict(_validation_dsn({"endpoint": "writer.example", "port": 6543}))
+
+    assert (parts.get("host"), parts.get("port"), parts.get("dbname")) == (
+        "writer.example",
+        "6543",
+        "fixture",
+    )
+
+def test_restore_drill_checks_smoke_timeout_before_constructing_aws_manager(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Cites red_proofs.toml#restore-drill-validates-smoke-timeout-too-late."""
+    for name in ("PGHOSTADDR", "PGSERVICE", "RECALL_RESTORE_TARGET_CLUSTER",
+                 "RECALL_RESTORE_TARGET_INSTANCE"):
+        monkeypatch.delenv(name, raising=False)
+    for name, value in {
+        "RECALL_RESTORE_SOURCE_CLUSTER": "source",
+        "RECALL_RESTORE_SUBNET_GROUP": "subnet",
+        "RECALL_RESTORE_KMS_KEY_ID": "key",
+        "RECALL_RESTORE_INSTANCE_CLASS": "instance",
+        "RECALL_RESTORE_SECURITY_GROUP_IDS": "group",
+        "RECALL_RESTORE_VALIDATION_DSN": "host={host} dbname=fixture",
+        "RECALL_RESTORE_EXPECTED_CHECKSUMS": (
+            '{"recall_chunks_v1":"0123456789abcdef0123456789abcdef",'
+            '"recall_generations":"0123456789abcdef0123456789abcdef"}'
+        ),
+        "RECALL_RESTORE_CHECKSUM_MODE": "full",
+        "RECALL_RESTORE_SCHEMA_VERSION": "1",
+        "RECALL_RESTORE_EXPECTED_GENERATION": "generation",
+        "RECALL_RESTORE_EXPECTED_ROLE": "role",
+        "RECALL_RESTORE_TENANT": "tenant",
+        "RECALL_RESTORE_REPRESENTATIVE_CHUNK_ID": "chunk",
+        "RECALL_RESTORE_SMOKE_TIMEOUT_SECONDS": "nan",
+    }.items():
+        monkeypatch.setenv(name, value)
+
+    def reject_manager(**_kwargs: object) -> None:
+        raise AssertionError("restore manager was reached before timeout validation")
+
+    monkeypatch.setattr(restore_drill, "BackupManager", reject_manager)
+    with pytest.raises(ApplicationSmokeError, match="timeout must be finite and positive"):
+        restore_drill.run()
+
 
 _KINDS = (
     ("set_config", "set_config"),
@@ -106,7 +171,7 @@ def test_a_tenant_whose_context_cannot_be_set_fails_every_tenant_check() -> None
         ("grants", None),
         ("schema", None),
         ("pgvector", None),
-        ("rls", None),
+        ("rls", (_TENANT_POLICY, _TENANT_POLICY)),
         ("indexes", None),
         ("active_generation", ("tenant-a",)),
     ]
@@ -154,7 +219,7 @@ def test_catalog_probes_that_raise_fail_closed_and_the_rest_still_run() -> None:
         ("grants", None),
         ("schema", None),
         ("pgvector", None),
-        ("rls", None),
+        ("rls", (_TENANT_POLICY, _TENANT_POLICY)),
         ("indexes", None),
         ("active_generation", ("tenant-a",)),
         ("calibration", ("tenant-a", "gen-a")),
@@ -200,7 +265,7 @@ def test_injected_checks_replace_the_sql_and_a_wrong_role_fails() -> None:
         ("grants", None),
         ("schema", None),
         ("pgvector", None),
-        ("rls", None),
+        ("rls", (_TENANT_POLICY, _TENANT_POLICY)),
         ("indexes", None),
         ("active_generation", ("tenant-a",)),
         ("search", ("tenant-a", "gen-a", "tenant-a", "chunk-a")),
@@ -252,3 +317,39 @@ def test_a_tenant_without_a_representative_chunk_runs_no_search() -> None:
         "calibration",
     ]
     assert [kind for kind, _params in connection.trace][-2:] == ["active_generation", "calibration"]
+
+
+def test_restore_catalog_validation_verifies_the_full_isolation_contract() -> None:
+    """Cites red_proofs.toml#restore-verifies-tenant-policy-contract."""
+    queries: list[str] = []
+
+    class Cursor(_Cursor):
+        def execute(self, sql: str, params: tuple[object, ...] | None = None) -> None:
+            queries.append(sql)
+            super().execute(sql, params)
+
+    class Connection(_Connection):
+        def cursor(self) -> _Cursor:
+            return Cursor(self)
+
+    assert validate_restored_database(Connection(), expected_schema_version="0023").passed
+    statement = next(sql for sql in queries if "relforcerowsecurity" in sql)
+    assert "p.polname = c.relname || '_tenant_isolation'" in statement
+    assert "p.polpermissive" in statement
+    assert "p.polqual, p.polrelid) = " in statement
+    assert "p.polwithcheck, p.polrelid) = " in statement
+    assert "NOT EXISTS" in statement and "pg_has_role" in statement
+
+
+
+def test_repeated_cutover_to_active_target_retains_original_rollback_target() -> None:
+    """Cites red_proofs.toml#restore-cutover-replay-preserves-rollback."""
+    guard = CutoverGuard(active_target="original")
+    guard.freeze_writes()
+    guard.cutover("restored", confirmation="CUTOVER_RESTORED_CLUSTER")
+    guard.cutover("restored", confirmation="CUTOVER_RESTORED_CLUSTER")
+
+    guard.rollback(confirmation="ROLLBACK_RESTORE")
+    assert guard.active_target == "original"
+    assert guard.previous_target == "restored"
+    assert guard.events == ["writes_frozen", "cutover", "rollback"]

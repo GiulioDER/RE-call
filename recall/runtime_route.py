@@ -159,10 +159,11 @@ def generations_table_refusal(table: str | None, command: str) -> str | None:
 def throwaway_table_refusal(table: str | None, tenant: str | None, command: str) -> str | None:
     """Why `--table` or `--tenant` would be ignored by a command that embeds into its own table, or None.
 
-    `recall calibrate` and `recall lint --semantic` create, use and drop a throwaway table
-    (`cal_<uuid>`, `semlint_<uuid>`) and read neither flag (#1441). The table is compared
-    case-folded, as in `generations_table_refusal`. None is a caller that named no value, as when a
-    handler is called with a namespace the CLI parser did not build.
+    `recall calibrate` uses a throwaway `cal_<uuid>` table. `recall lint --semantic` uses a
+    throwaway `semlint_<uuid>` table when there is an eligible closed decision. Both commands
+    ignore these flags, so this check rejects non-default values even without candidates (#1441).
+    The table is compared case-folded, as in `generations_table_refusal`. None is a caller that
+    named no value, as when a handler is called with a namespace the CLI parser did not build.
     """
     for flag, value, ignored in (
         ("--table", table, table is not None and table.casefold() != DEFAULT_TABLE),

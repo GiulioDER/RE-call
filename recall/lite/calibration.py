@@ -68,6 +68,7 @@ from recall.calibration_v2 import (
     CalibrationError,
     CalibrationResolution,
     CalibrationStatus,
+    InheritedThresholdVerdict,
     QuerySetChanged,
     canonical_query_set,
     carried_provenance,
@@ -309,23 +310,10 @@ def carry_forward(
     fit_identity = (str(fit.embedder_identity.get("model")), width)
     if embedder is not None and _identity(embedder.name, embedder.dim) != fit_identity:
         return refuse("the embedder is not the one the fit used, and a threshold binds to one model")
-    stored = store.calibration_evidence(fit.calibration_id)
-    if stored is None:
-        return refuse("this calibration was fitted before its test questions were kept, so it is refitted")
-    import numpy as np
-
-    try:
-        labels = stored_query_set(json.loads(stored[0]), fit.query_set_digest)
-        vectors: Any = np.frombuffer(stored[1], dtype=np.float32)
-        if vectors.size != len(labels) * fit_identity[1]:
-            return refuse("the stored test-question vectors do not match the questions")
-        fitted_sources = json.loads(stored[2])
-        if not isinstance(fitted_sources, dict):
-            return refuse("the stored source manifest does not read")
-    except QuerySetChanged:
-        return refuse("the stored test questions no longer match the calibration's digest")
-    except (CalibrationError, ValueError, TypeError) as exc:
-        return refuse(f"the stored evidence does not read: {exc}")
+    evidence = _stored_evidence(store, fit, fit_identity[1])
+    if isinstance(evidence, str):
+        return refuse(evidence)
+    labels, vectors, fitted_sources = evidence
     fingerprint = store.corpus_fingerprint()
     delta = corpus_delta(_manifest_objects(fitted_sources), _manifest_objects(store.source_manifest()))
     moved = float(delta["corpus_delta"])
@@ -366,6 +354,54 @@ def carry_forward(
     }
     if not verdict.certified:
         return refuse(f"the fit's threshold does not pass on the memory as it is now: {verdict.reason}", provenance)
+    artifact = _carried_artifact(store, fit, verdict, fingerprint, answerable, unanswerable, provenance, now)
+    errors = verdict.errors
+    return CarryForward(
+        artifact,
+        f"carried forward: the memory changed by {moved:.1%} of its sources since the fit ({changes}) and "
+        f"the fit's threshold {fit.threshold:.4f} still decides its test questions (false abstain "
+        f"{errors['false_abstain_rate']:.1%}, false confirm {errors['false_confirm_rate']:.1%})",
+        refit_due=moved > max_corpus_delta,
+        origin=fit,
+        provenance=provenance,
+    )
+
+
+def _stored_evidence(
+    store: CarrySource, fit: CalibrationArtifactV2, width: int
+) -> tuple[tuple[dict[str, Any], ...], Any, dict[str, Any]] | str:
+    """The fit's kept test questions, their vectors and its source manifest, or why they do not read."""
+    stored = store.calibration_evidence(fit.calibration_id)
+    if stored is None:
+        return "this calibration was fitted before its test questions were kept, so it is refitted"
+    import numpy as np
+
+    try:
+        labels = stored_query_set(json.loads(stored[0]), fit.query_set_digest)
+        vectors: Any = np.frombuffer(stored[1], dtype=np.float32)
+        if vectors.size != len(labels) * width:
+            return "the stored test-question vectors do not match the questions"
+        fitted_sources = json.loads(stored[2])
+        if not isinstance(fitted_sources, dict):
+            return "the stored source manifest does not read"
+    except QuerySetChanged:
+        return "the stored test questions no longer match the calibration's digest"
+    except (CalibrationError, ValueError, TypeError) as exc:
+        return f"the stored evidence does not read: {exc}"
+    return labels, vectors, fitted_sources
+
+
+def _carried_artifact(
+    store: CarrySource,
+    fit: CalibrationArtifactV2,
+    verdict: InheritedThresholdVerdict,
+    fingerprint: str,
+    answerable: list[float],
+    unanswerable: list[float],
+    provenance: dict[str, Any],
+    now: datetime | None,
+) -> CalibrationArtifactV2:
+    """The carried artifact `carry_forward` returns for a threshold that still passes."""
     runtime = verdict.runtime
     draft = CalibrationArtifactV2(
         # One id per (fit, corpus), so every process serving this corpus names the same calibration.
@@ -391,17 +427,7 @@ def carry_forward(
         checksum=_PLACEHOLDER_CHECKSUM,
         carry_forward=provenance,
     )
-    artifact = dataclasses.replace(draft, checksum=canonical_sha256(draft.immutable_payload()))
-    errors = verdict.errors
-    return CarryForward(
-        artifact,
-        f"carried forward: the memory changed by {moved:.1%} of its sources since the fit ({changes}) and "
-        f"the fit's threshold {fit.threshold:.4f} still decides its test questions (false abstain "
-        f"{errors['false_abstain_rate']:.1%}, false confirm {errors['false_confirm_rate']:.1%})",
-        refit_due=moved > max_corpus_delta,
-        origin=fit,
-        provenance=provenance,
-    )
+    return dataclasses.replace(draft, checksum=canonical_sha256(draft.immutable_payload()))
 
 
 def _fit_width(fit: CalibrationArtifactV2) -> int | None:

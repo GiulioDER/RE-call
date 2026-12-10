@@ -1462,7 +1462,7 @@ jobs:
           restore_expected_generation = "ci-generation"
           restore_expected_role = "recall_server"
           restore_representative_chunk_id = "ci-chunk"
-          restore_expected_checksums = "{\"recall_chunks_v1\":\"fixture-chunks\",\"recall_generations\":\"fixture-generations\"}"
+          restore_expected_checksums = "{\"recall_chunks_v1\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"recall_generations\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"}"
           EOF
           terraform fmt ci.tfvars
 
@@ -1728,7 +1728,7 @@ jobs:
 
       - name: Install
         run: |
-          bash .github/scripts/locked_install.sh dev documents
+          bash .github/scripts/locked_install.sh dev documents s3
           pip show mcp | grep -E '^(Name|Version):'
 
       - name: Check the ledger and collect its nodes
