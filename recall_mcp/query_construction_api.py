@@ -220,31 +220,9 @@ def query_construction_challenge(
         if expected_generation_id is not None and expected_generation_id != generation.generation_id:
             return _generation_mismatch_response(arm, round_index, generation)
 
-        baseline = _retrieve_trusted_fn(
-            store,
-            embedder,
-            query,
-            source,
-            k,
-            calibration,
-            policy,
-            security_policy=security_policy,
-            access_context=access_context,
-        ).result
-        baseline = replace(
-            baseline,
-            tenant_id=baseline.tenant_id or store.tenant,
-            generation_id=baseline.generation_id or generation.generation_id,
-        )
-        _same_generation(generation, baseline)
-        baseline_evidence = _query_construction_evidence(baseline)
-        request = QueryConstructionRequest(
-            original_prompt=original_prompt,
-            original_query=query,
-            trusted_evidence=baseline_evidence,
-            graph_anchors=_query_construction_anchors(baseline),
-            gap_reason=baseline.reason or "retrieval_gap",
-            round_index=round_index,
+        baseline, baseline_evidence, request = _baseline_request(
+            store, embedder, original_prompt, query, round_index, generation, source, k,
+            calibration, policy, security_policy, access_context, _retrieve_trusted_fn,
         )
 
         if frame is None:
@@ -281,24 +259,90 @@ def query_construction_challenge(
         else:
             graph_result = merged
             graph_diagnostics = _empty_graph_diagnostics("deferred_until_trusted_seed")
-        needs_followup = _needs_followup(graph_result, new_ids, parsed_frame, round_index)
-        response = _round_response(
-            arm,
-            round_index,
-            parsed_frame,
-            generation,
-            graph_result,
-            new_ids,
-            proposals,
-            validation,
-            retrieval_calls,
-            needs_followup,
-            failures,
-            graph_diagnostics,
+        return _finish_round(
+            arm, round_index, original_prompt, parsed_frame, generation, graph_result, new_ids,
+            proposals, validation, retrieval_calls, failures, graph_diagnostics,
         )
-        if needs_followup:
-            _attach_followup(response, original_prompt, parsed_frame, graph_result, round_index)
-        return response
+
+
+def _baseline_request(
+    store: PgVectorStore,
+    embedder: Embedder,
+    original_prompt: str,
+    query: str,
+    round_index: int,
+    generation: GenerationSelection,
+    source: str | None,
+    k: int,
+    calibration: Calibration | None,
+    policy: TrustPolicy | None,
+    security_policy: SourceSecurityPolicy | None,
+    access_context: AccessContext | None,
+    _retrieve_trusted_fn: Callable[..., _Retrieval],
+) -> tuple[TrustedResult, tuple[Mapping[str, object], ...], QueryConstructionRequest]:
+    """Retrieve the original query in `generation`, and the request that challenges the model."""
+    baseline = _retrieve_trusted_fn(
+        store,
+        embedder,
+        query,
+        source,
+        k,
+        calibration,
+        policy,
+        security_policy=security_policy,
+        access_context=access_context,
+    ).result
+    baseline = replace(
+        baseline,
+        tenant_id=baseline.tenant_id or store.tenant,
+        generation_id=baseline.generation_id or generation.generation_id,
+    )
+    _same_generation(generation, baseline)
+    baseline_evidence = _query_construction_evidence(baseline)
+    request = QueryConstructionRequest(
+        original_prompt=original_prompt,
+        original_query=query,
+        trusted_evidence=baseline_evidence,
+        graph_anchors=_query_construction_anchors(baseline),
+        gap_reason=baseline.reason or "retrieval_gap",
+        round_index=round_index,
+    )
+    return baseline, baseline_evidence, request
+
+
+def _finish_round(
+    arm: QueryConstructionArm,
+    round_index: int,
+    original_prompt: str,
+    parsed_frame: QueryFrame,
+    generation: GenerationSelection,
+    graph_result: TrustedResult,
+    new_ids: tuple[str, ...],
+    proposals: tuple[QueryProposal, ...],
+    validation: QueryValidation,
+    retrieval_calls: int,
+    failures: list[str],
+    graph_diagnostics: dict[str, object],
+) -> dict[str, object]:
+    """The round's reply, carrying the next challenge when the model should refine again."""
+    needs_followup = _needs_followup(graph_result, new_ids, parsed_frame, round_index)
+    response = _round_response(
+        arm,
+        round_index,
+        parsed_frame,
+        generation,
+        graph_result,
+        new_ids,
+        proposals,
+        validation,
+        retrieval_calls,
+        needs_followup,
+        failures,
+        graph_diagnostics,
+    )
+    if needs_followup:
+        _attach_followup(response, original_prompt, parsed_frame, graph_result, round_index)
+    return response
 
 
 def _generation_mismatch_response(

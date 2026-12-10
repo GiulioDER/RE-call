@@ -204,7 +204,8 @@ OPENROUTER_API_KEY=
 # Content-addressed embedding cache, ON by default, under the platform cache directory
 # (%LOCALAPPDATA%\recall\ or $XDG_CACHE_HOME/recall/, else ~/.cache/recall/). Every indexing entry
 # point consults it before embedding: `recall index`, `generation build`, the MCP write path, the
-# setup wizard and seeding. An entry is keyed on the sha256 of the chunk text together with the
+# setup wizard and seeding. Semantic lint also looks up matching passage vectors in the existing
+# cache without storing misses. An entry is keyed on the sha256 of the chunk text together with the
 # COMPLETE embedder identity (profile fingerprint, dimension) and the encoder purpose, so it is
 # correct across tenants, generations, corpora and machines by construction, and a re-index pays
 # only for text that actually changed. Deleting the file costs one re-embed and nothing else.

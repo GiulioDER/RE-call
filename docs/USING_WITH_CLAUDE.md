@@ -367,8 +367,11 @@ since it walks the whole directory. On a fresh scaffold that means the starter f
 frontmatter/format instructions are indexed as a chunk — harmless (the trust layer scores generic
 boilerplate low), but if `recall_search` surfaces it, that's what happened.
 
-The scaffold/index step runs only after `.env` is written, so an interruption during a slow model
-download or DB connection never loses the answers you already gave earlier in the interview.
+During the interview, the wizard checks the database schema and attempts to prepare it when
+needed. If the database is unreachable, the wizard warns you and skips schema preparation.
+It also probes the reasoning provider if enabled. The wizard writes your answers to `.env`
+before scaffolding and indexing. If a slow model download or database connection interrupts
+indexing, your answers are already saved.
 
 Decline the prompt to skip scaffolding entirely, or answer it again on a later `recall setup` run
 to refresh the `CLAUDE.md` block.

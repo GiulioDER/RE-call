@@ -407,6 +407,67 @@ def _publish(
             number += 1
 
 
+def _request_keys(
+    folder: Path, body: str, entry: Any, target: tuple[Path, str] | None, *, kind: str, author: str,
+    supersedes: str | None, expected_revision: str | None,
+) -> tuple[bytes, str, str, str]:
+    """The memo's bytes, digest, identity and content keys, for `body` or the form `entry` journalled."""
+    bodies = [body]
+    if entry is not None and target is not None and target[0].parent == folder:
+        # v0.15.0 journalled a local correction with a bare frontmatter target.
+        bodies.append(body.replace(f"supersedes: {target[1]}\n",
+                                   f"supersedes: {target[0].name}\n", 1))
+    for candidate in bodies:
+        data = candidate.encode("utf-8")
+        digest = hashlib.sha256(data).hexdigest()
+        identity = hashlib.sha256(json.dumps(
+            [digest, kind, author, supersedes, expected_revision], separators=(",", ":"),
+        ).encode()).hexdigest()
+        content = hashlib.sha256(json.dumps(
+            [digest, kind, author, supersedes], separators=(",", ":"),
+        ).encode()).hexdigest()
+        if entry is None or (isinstance(entry, dict) and (
+            entry.get("content") == content if entry.get("target_forgotten") else entry.get("identity") == identity
+        )):
+            break
+    return data, digest, identity, content
+
+
+def _republish(
+    folder: Path, ledger_path: Path, ledger: dict[str, Any], data: bytes, entry: dict[str, Any], memo_id: str,
+    path: Path, current: bytes | None, state: str, *, kind: str, author: str, supersedes: str | None,
+    expected_revision: str | None, has_successor: Callable[[str, str | None], bool] | None,
+    target: tuple[Path, str] | None, successor_folders: Sequence[Path], validity_error: str | None,
+) -> dict[str, Any] | str:
+    """Publish a reservation that never confirmed its file: the new memo id, or the refusal."""
+    if validity_error is not None:
+        return {"refused": validity_error}
+    # Never confirmed: the file under the reserved name, if any, is not provably ours, so
+    # it is left alone and the reservation moves to the next free id.
+    conflict = _target_conflict(
+        folder, supersedes, expected_revision, has_successor,
+        # Rows under the reserved name are the request's own memo only while no file
+        # holds that name; a file there is somebody else's, and so is any claim it makes.
+        own=memo_id if current is None and not path.is_symlink() else None, located=target,
+        successor_folders=successor_folders,
+    )
+    if conflict:
+        return conflict
+    folder.mkdir(parents=True, exist_ok=True)
+    if current is not None and len(current) < len(data) and data.startswith(current):
+        # The start of this very memo: an exclusive create cut short (the fallback where
+        # links are missing). Publishing again would leave a second, partial copy.
+        return _conflict("memo_changed", "the request's memo was left incomplete; retry cannot overwrite it")
+    authors = ledger["authors"]
+    free = not path.exists() and not path.is_symlink()
+    if not free and state == _PREPARED and authors.get(memo_id) == author:
+        # A ledger from before this module wrote `authors` only after the create recorded
+        # the reservation as authored; the file there is not ours, so that row goes too.
+        del authors[memo_id]
+    number = _memo_number(memo_id) if free else _next_number(folder, ledger)
+    return _publish(folder, ledger_path, ledger, data, kind=kind, number=number, entry=entry)
+
+
 def write_memo(
     folder: Path, ledger_path: Path, body: str, *, kind: str, author: str,
     supersedes: str | None, request_id: str | None, expected_revision: str | None,
@@ -443,24 +504,10 @@ def write_memo(
     entry = requests.get(request_id) if request_id is not None else None
     if validity_error is not None and entry is None:
         return {"refused": validity_error}
-    bodies = [body]
-    if entry is not None and target is not None and target[0].parent == folder:
-        # v0.15.0 journalled a local correction with a bare frontmatter target.
-        bodies.append(body.replace(f"supersedes: {target[1]}\n",
-                                   f"supersedes: {target[0].name}\n", 1))
-    for candidate in bodies:
-        data = candidate.encode("utf-8")
-        digest = hashlib.sha256(data).hexdigest()
-        identity = hashlib.sha256(json.dumps(
-            [digest, kind, author, supersedes, expected_revision], separators=(",", ":"),
-        ).encode()).hexdigest()
-        content = hashlib.sha256(json.dumps(
-            [digest, kind, author, supersedes], separators=(",", ":"),
-        ).encode()).hexdigest()
-        if entry is None or (isinstance(entry, dict) and (
-            entry.get("content") == content if entry.get("target_forgotten") else entry.get("identity") == identity
-        )):
-            break
+    data, digest, identity, content = _request_keys(
+        folder, body, entry, target, kind=kind, author=author, supersedes=supersedes,
+        expected_revision=expected_revision,
+    )
     replayed = entry is not None
     changed = True
     if entry is not None:
@@ -492,31 +539,14 @@ def write_memo(
                 return _conflict("memo_missing", "the request's memo was removed; retry cannot recreate it")
             changed = False  # a pure replay of a completed write rewrites nothing
         elif not ours:
-            if validity_error is not None:
-                return {"refused": validity_error}
-            # Never confirmed: the file under the reserved name, if any, is not provably ours, so
-            # it is left alone and the reservation moves to the next free id.
-            conflict = _target_conflict(
-                folder, supersedes, expected_revision, has_successor,
-                # Rows under the reserved name are the request's own memo only while no file
-                # holds that name; a file there is somebody else's, and so is any claim it makes.
-                own=memo_id if current is None and not path.is_symlink() else None, located=target,
-                successor_folders=successor_folders,
+            republished = _republish(
+                folder, ledger_path, ledger, data, entry, memo_id, path, current, state, kind=kind, author=author,
+                supersedes=supersedes, expected_revision=expected_revision, has_successor=has_successor,
+                target=target, successor_folders=successor_folders, validity_error=validity_error,
             )
-            if conflict:
-                return conflict
-            folder.mkdir(parents=True, exist_ok=True)
-            if current is not None and len(current) < len(data) and data.startswith(current):
-                # The start of this very memo: an exclusive create cut short (the fallback where
-                # links are missing). Publishing again would leave a second, partial copy.
-                return _conflict("memo_changed", "the request's memo was left incomplete; retry cannot overwrite it")
-            free = not path.exists() and not path.is_symlink()
-            if not free and state == _PREPARED and authors.get(memo_id) == author:
-                # A ledger from before this module wrote `authors` only after the create recorded
-                # the reservation as authored; the file there is not ours, so that row goes too.
-                del authors[memo_id]
-            number = _memo_number(memo_id) if free else _next_number(folder, ledger)
-            memo_id = _publish(folder, ledger_path, ledger, data, kind=kind, number=number, entry=entry)
+            if isinstance(republished, dict):
+                return republished
+            memo_id = republished
     else:
         conflict = _target_conflict(
             folder, supersedes, expected_revision, has_successor, located=target,

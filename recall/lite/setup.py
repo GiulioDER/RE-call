@@ -252,25 +252,45 @@ def run_lite_setup(
         report.calibration, report.calibration_reason = refreshed.calibration, refreshed.calibration_reason
         report.atomic = atomic_note or refreshed.atomic or "off: RECALL_ATOMIC_RESCUE_MODE is not active"
     if register:
-        from recall.wizard.wiring import ServerBlock, install_client_extras, register_local_scope
+        _register(report, local_env, project_root=project_root, memory=memory,
+                  config_path=config_path, interpreter=interpreter)
+    _gitignore_notes(report, path, project_root)
+    return report
 
-        block = ServerBlock(
-            name=SERVER_NAME,
-            tenant="default",
-            env=dict(local_env),
-            rationale="a lite store: one SQLite file in this project, calibrated by indexing",
-        )
-        report.registration = register_local_scope(
-            (block,), project_root=project_root, config_path=config_path, interpreter=interpreter
-        )
-        report.clients = install_client_extras(
-            (block,),
-            project_root=project_root,
-            hook_block=block,
-            write_time=False,
-            memory_root=memory,
-            interpreter=interpreter,
-        )
+
+def _register(
+    report: LiteSetupReport,
+    local_env: dict[str, str],
+    *,
+    project_root: Path,
+    memory: Path,
+    config_path: Path | None,
+    interpreter: str | None,
+) -> None:
+    """Register the server for this project only, and give each client found its extras."""
+    from recall.wizard.wiring import ServerBlock, install_client_extras, register_local_scope
+
+    block = ServerBlock(
+        name=SERVER_NAME,
+        tenant="default",
+        env=dict(local_env),
+        rationale="a lite store: one SQLite file in this project, calibrated by indexing",
+    )
+    report.registration = register_local_scope(
+        (block,), project_root=project_root, config_path=config_path, interpreter=interpreter
+    )
+    report.clients = install_client_extras(
+        (block,),
+        project_root=project_root,
+        hook_block=block,
+        write_time=False,
+        memory_root=memory,
+        interpreter=interpreter,
+    )
+
+
+def _gitignore_notes(report: LiteSetupReport, path: Path, project_root: Path) -> None:
+    """Note on `report` what to add to .gitignore for a store inside the project."""
     # Classifies where a configured store lives; no file is read.
     # ast-grep-ignore: containment-via-confined
     if path.is_relative_to(project_root):
@@ -301,4 +321,3 @@ def run_lite_setup(
             state = state_path(path).relative_to(project_root).as_posix()
             if not ignored & {state, f"/{state}"}:
                 report.notes.append(f"also add `{state}` to .gitignore: it is the store's refresh state")
-    return report

@@ -32,6 +32,10 @@ Compatibility and upgrade rules for this surface are in [COMPATIBILITY.md](COMPA
 The expected application pattern is to call `trusted_search`, check `result.abstained`, and answer
 only from returned hits whose verdict and provenance satisfy the caller's policy.
 
+Offset-aware validity bounds on structured facts and evidence cards are ordered by the instants
+they represent. Their payloads retain each supplied offset. If a custom Python timezone returns
+no UTC offset for either bound, the bounds follow Python's native datetime comparison rules.
+
 Callers that need only an evidence bundle's selection and decision can pass `EvidencePolicy(include_cards=False)`
 to `build_evidence_bundle`. The bundle still contains the selected items and
 decision, with an empty `cards` tuple. The default includes provenance cards.
@@ -93,7 +97,7 @@ removal.
 | `recall demo` | Index the sample corpus and run example searches. |
 | `recall code` | Index RE-call source code and run example code searches. |
 | `recall image` | `add` remembers `.png`, `.jpg` and `.webp` files in the `re-call-multimodal` tenant on PostgreSQL ([MULTIMODAL.md](MULTIMODAL.md)): each original is written once under its SHA256 digest below the `file://` `RECALL_MULTIMODAL_OBJECT_ROOT`, and one row holds its reference, the text given with `--text`, `--caption` and `--ocr`, and the multimodal vector of image and text. Refused unless `RECALL_MULTIMODAL_ENABLED=1`, `--tenant re-call-multimodal` and `--embedder voyage-multimodal`; refused on a lite store and on the generation route. |
-| `recall lint` | Validate memo frontmatter and corpus shape. Repair proposals use prose and resolve qualified paths within the corpus. Applying reviewed proposals serializes the graph check and write. |
+| `recall lint` | Validate memo frontmatter and corpus shape. Repair proposals use prose and resolve qualified paths within the corpus. Applying reviewed proposals serializes the graph check and write. `--semantic` checks for missing supersession links using a temporary PostgreSQL index. It skips indexing and retrieval when there are no eligible closed decisions. It can reuse matching passage embeddings from the configured cache without adding entries. |
 | `recall check` | Validate one memo, optionally in strict mode. Prompts name memo identifiers safely and offer only candidates whose identifiers can be displayed unchanged. Each candidate appears once, in order of its first reference. |
 | `recall calibrate` | Fit an abstention threshold from a labeled query file (legacy single-shot form). |
 | `recall calibration` | Calibration artifact lifecycle (`calibrate`, `carry-forward`, `drift`, `auto`, `list`, `show`, `export`, `import`), the reported near-miss certificate (`near-miss`), and the served versus exact maximum diagnostic (`served-gap`). `query-review` samples captured cases and records human reviews. |

@@ -237,6 +237,71 @@ def _release_superseded(manager: GenerationManager, keep: str) -> int:
     return reclaimed
 
 
+def _stage_job_files(
+    active_objects: dict[str, ManifestObjectV1], job_files: Sequence[Path], category: str
+) -> None:
+    """Add one manifest entry per staged file, replacing a carried entry at the same URI."""
+    for path in job_files:
+        data = path.read_bytes()
+        digest = hashlib.sha256(data).hexdigest()
+        media_type = (
+            "text/x-code"
+            if category == "code"
+            else mimetypes.guess_type(path.name)[0] or "text/plain"
+        )
+        entry = ManifestObjectV1(
+            uri=path.resolve().as_uri(),
+            version_id=digest,
+            media_type=media_type,
+            size=len(data),
+            sha256=digest,
+        )
+        active_objects[entry.uri] = entry
+
+
+def _upload_namespace(
+    store: PgVectorStore,
+    tenant_root: Path,
+    security_policy: SourceSecurityPolicy | None,
+) -> tuple[Path | None, str]:
+    """The policy source root and the corpus version prefix of one upload."""
+    policy_root = None
+    prefix = _DESKTOP_CORPUS_PREFIX
+    if security_policy is not None:
+        # Staging fixes this layout before the request reaches the generation builder.
+        if tenant_root.name != store.tenant or tenant_root.parent.name.casefold() != "uploads":
+            raise IndexPreflightError("invalid policy-protected upload location")
+        policy_root = tenant_root.parent.parent.resolve()
+        root_id = hashlib.sha256(os.fsencode(policy_root)).hexdigest()[:16]
+        prefix = _POLICY_UPLOAD_PREFIX + root_id + "-"
+    return policy_root, prefix
+
+
+def _require_upload_policy(
+    manifest: IndexManifestV1,
+    base: IndexManifestV1 | None,
+    prefix: str,
+    policy_root: Path | None,
+    security_policy: SourceSecurityPolicy,
+    security_context: AccessContext | None,
+) -> None:
+    """Refuse an upload outside the source policy, or one that renames existing sources."""
+    try:
+        paths = manifest_relative_paths(manifest, local_root=policy_root)
+    except (OSError, ValueError, ObjectNotAllowed) as exc:
+        raise IndexPreflightError("upload requires a compatible source policy namespace") from exc
+    if base is not None and not base.corpus_version.startswith(prefix):
+        prior_paths = manifest_relative_paths(base)
+        if base.corpus_version.startswith(_POLICY_UPLOAD_PREFIX) or any(
+            paths[uri] != prior_paths[uri] for uri in paths.keys() & prior_paths.keys()
+        ):
+            raise IndexPreflightError("upload would change existing source identities")
+    if security_context is None or any(
+        not security_policy.decide(path, security_context).allowed for path in paths.values()
+    ):
+        raise IndexPreflightError("upload is outside the source security policy")
+
+
 def generation_ingest(
     store: PgVectorStore,
     embedder: Embedder,
@@ -272,22 +337,7 @@ def generation_ingest(
             base = None
             active_objects, carried_roots, vanished, restamped = {}, (), 0, 0
 
-        for path in job_files:
-            data = path.read_bytes()
-            digest = hashlib.sha256(data).hexdigest()
-            media_type = (
-                "text/x-code"
-                if category == "code"
-                else mimetypes.guess_type(path.name)[0] or "text/plain"
-            )
-            entry = ManifestObjectV1(
-                uri=path.resolve().as_uri(),
-                version_id=digest,
-                media_type=media_type,
-                size=len(data),
-                sha256=digest,
-            )
-            active_objects[entry.uri] = entry
+        _stage_job_files(active_objects, job_files, category)
 
         from recall.generation_build import BuildRequest, pipeline_for
 
@@ -300,35 +350,16 @@ def generation_ingest(
                 unverified=artifact_digest is None,
             ),
         )
-        policy_root = None
-        prefix = _DESKTOP_CORPUS_PREFIX
-        if security_policy is not None:
-            # Staging fixes this layout before the request reaches the generation builder.
-            if tenant_root.name != store.tenant or tenant_root.parent.name.casefold() != "uploads":
-                raise IndexPreflightError("invalid policy-protected upload location")
-            policy_root = tenant_root.parent.parent.resolve()
-            root_id = hashlib.sha256(os.fsencode(policy_root)).hexdigest()[:16]
-            prefix = _POLICY_UPLOAD_PREFIX + root_id + "-"
+        policy_root, prefix = _upload_namespace(store, tenant_root, security_policy)
         manifest = IndexManifestV1(
             tenant_id=store.tenant,
             corpus_version=prefix + hashlib.sha256(job_root.name.encode()).hexdigest()[:12],
             objects=tuple(sorted(active_objects.values(), key=lambda entry: entry.uri)),
         )
         if security_policy is not None:
-            try:
-                paths = manifest_relative_paths(manifest, local_root=policy_root)
-            except (OSError, ValueError, ObjectNotAllowed) as exc:
-                raise IndexPreflightError("upload requires a compatible source policy namespace") from exc
-            if base is not None and not base.corpus_version.startswith(prefix):
-                prior_paths = manifest_relative_paths(base)
-                if base.corpus_version.startswith(_POLICY_UPLOAD_PREFIX) or any(
-                    paths[uri] != prior_paths[uri] for uri in paths.keys() & prior_paths.keys()
-                ):
-                    raise IndexPreflightError("upload would change existing source identities")
-            if security_context is None or any(
-                not security_policy.decide(path, security_context).allowed for path in paths.values()
-            ):
-                raise IndexPreflightError("upload is outside the source security policy")
+            _require_upload_policy(
+                manifest, base, prefix, policy_root, security_policy, security_context
+            )
         generation = manager.create(manifest, pipeline, allow_unverified=not pipeline.verified)
         try:
             stats = manager.build(

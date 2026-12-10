@@ -401,7 +401,7 @@ modules = [
     "recall_mcp/graph_ranking.py",
     "recall_mcp/semantic_graph_cache.py", "recall_mcp/related_api.py",
 ]
-tests = ["tests/test_graph*.py", "tests/test_related*.py", "tests/test_compiled_graph*.py", "tests/test_semantic_graph*.py", "tests/test_pr499_490_regressions.py"]
+tests = ["tests/test_graph*.py", "tests/test_related*.py", "tests/test_compiled_graph*.py", "tests/test_semantic_graph*.py", "tests/test_pr499_490_regressions.py", "tests/test_admit_relations_characterisation.py"]
 docs = ["docs/REASONING_GRAPH.md", "docs/COMPILED_GRAPH.md"]
 change = ["docs/REASONING_GRAPH.md", "docs/verify/graph.md"]
 
@@ -574,8 +574,8 @@ modules = [
 ]
 tests = [
     "tests/test_mcp*.py", "tests/test_tool_surface.py", "tests/test_limits.py", "tests/test_rate_limit_http.py",
-    "tests/test_redis_rate_limiter_live.py", "tests/test_access_log.py", "tests/test_translation.py",
-    "tests/test_settings*.py", "tests/test_server_env_validation.py", "tests/test_service_*.py",
+    "tests/test_redis_rate_limiter_live.py", "tests/test_redis_limiter_check_characterisation.py", "tests/test_access_log.py", "tests/test_translation.py",
+    "tests/test_settings*.py", "tests/test_runtime_options_characterisation.py", "tests/test_server_env_validation.py", "tests/test_service_*.py",
     "tests/test_input_bounds.py", "tests/test_error_path_disclosure.py",
     "tests/test_cca_pr629_620.py", "tests/test_memory_audit.py", "tests/test_pinned_code_models.py", "tests/test_pr479_470_regressions.py", "tests/test_pr519_510_regressions.py", "tests/test_refs_phase4.py", "tests/test_release_mcp_reports.py", "tests/test_performance_attribution.py",
 ]

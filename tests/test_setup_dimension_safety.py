@@ -14,7 +14,7 @@ from psycopg.conninfo import make_conninfo
 import pytest
 
 from recall import setup
-from recall.schema import apply_migrations
+from recall.schema import SUPERSESSION_REVISION_TABLES, apply_migrations, serving_grants
 from tests.conftest import TEST_DSN, requires_db
 from tests.test_schema_migrations import _fresh_database
 from tests.test_setup import _roomy_probe
@@ -47,6 +47,123 @@ def _run_conflict(dsn, table, tmp_path, monkeypatch, *, migration_dsn=None, prin
     except (SystemExit, StopIteration) as exc:
         return str(exc)
     return ""
+
+
+def test_schema_preparation_requires_a_shared_database_target(monkeypatch):
+    """red_proofs.toml#setup-migration-ignores-database-target"""
+    serving = "postgresql://reader@database.example:5432/recall"
+    matching = "host=database.example port=5432 dbname=recall user=owner"
+    migration_attempts = []
+    refusals = []
+    monkeypatch.delenv("PGSERVICE", raising=False)
+
+    def schema_state(*args):
+        state = "compatible" if len(migration_attempts) > attempts_before_case else "needs_apply"
+        return state, None
+
+    monkeypatch.setattr(setup, "_schema_prepare_state", schema_state)
+    monkeypatch.setattr(
+        "recall.schema.apply_migrations",
+        lambda dsn, **kwargs: migration_attempts.append(dsn) or (),
+    )
+    # The pre-fix snapshot does not yet have the privilege helper.
+    monkeypatch.setattr(setup, "_require_schema_serving_access", lambda *args: None, raising=False)
+
+    for migration in (
+        matching,
+        "host=database.example port=5432 dbname=other user=owner",
+        "postgresql://owner@database.example:5433/recall",
+    ):
+        attempts_before_case = len(migration_attempts)
+        try:
+            setup._prepare_schema_for_embedder(
+                dsn=serving,
+                migration_dsn=migration,
+                table="setup_target",
+                embedder=setup.Choice("Fixture", "fixture", "Offline", dim=64),
+                print_fn=lambda *_: None,
+            )
+        except SystemExit as exc:
+            refusals.append(str(exc))
+
+    assert migration_attempts == [matching]
+    assert refusals == [
+        "The serving DSN and --migration-dsn must identify the same PostgreSQL database.",
+        "The serving DSN and --migration-dsn must identify the same PostgreSQL database.",
+    ]
+
+
+def test_schema_preparation_rechecks_serving_schema_after_migration(monkeypatch):
+    """red_proofs.toml#setup-migration-skips-serving-schema-recheck"""
+    serving = "postgresql://reader@database.example:5432/recall"
+    migration = "postgresql://owner@database.example:5432/recall"
+    migration_attempts = []
+    messages = []
+    monkeypatch.delenv("PGSERVICE", raising=False)
+    monkeypatch.setattr(setup, "_schema_prepare_state", lambda *args: ("needs_apply", None))
+    monkeypatch.setattr(setup, "_require_schema_serving_access", lambda *args: None)
+    monkeypatch.setattr(
+        "recall.schema.apply_migrations",
+        lambda dsn, **kwargs: migration_attempts.append(dsn) or ("migration",),
+    )
+
+    with pytest.raises(SystemExit, match="serving schema"):
+        setup._prepare_schema_for_embedder(
+            dsn=serving,
+            migration_dsn=migration,
+            table="chunks",
+            embedder=setup.Choice("Fixture", "fixture", "Offline", dim=64),
+            print_fn=messages.append,
+        )
+
+    assert migration_attempts == [migration]
+    assert not any(message.startswith(("Prepared ", "Verified ")) for message in messages)
+
+
+@requires_db
+def test_schema_preparation_checks_serving_privileges_after_migration():
+    """red_proofs.toml#setup-migration-skips-serving-grants-check"""
+    table = "Chunks"
+    messages = []
+    with _role() as server, _fresh_database("setup_serving_") as owner_dsn:
+        serving_dsn = make_conninfo(owner_dsn, options=f"-c role={server}")
+
+        def prepare():
+            return setup._prepare_schema_for_embedder(
+                dsn=serving_dsn,
+                migration_dsn=owner_dsn,
+                table=table,
+                embedder=setup.Choice("Fixture", "fixture", "Offline", dim=64),
+                print_fn=messages.append,
+            )
+
+        # A fresh apply and a retry must both stop until the grants are in place.
+        for _ in range(2):
+            with pytest.raises(SystemExit, match="recall schema grants"):
+                prepare()
+        assert not any(message.startswith(("Prepared ", "Verified ")) for message in messages)
+
+        with psycopg.connect(owner_dsn, autocommit=True) as conn:
+            for statement in serving_grants(server, table=table, strict=True):
+                conn.execute(statement)
+            conn.execute(sql.SQL("REVOKE INSERT ON recall_idempotency_receipts FROM {}").format(
+                sql.Identifier(server)
+            ))
+            with pytest.raises(SystemExit, match="recall schema grants"):
+                prepare()
+            conn.execute(sql.SQL("GRANT INSERT ON recall_idempotency_receipts TO {}").format(
+                sql.Identifier(server)
+            ))
+            for revision_table in SUPERSESSION_REVISION_TABLES:
+                conn.execute(sql.SQL("REVOKE UPDATE ON {} FROM {}").format(
+                    sql.Identifier(revision_table), sql.Identifier(server)
+                ))
+                with pytest.raises(SystemExit, match="recall schema grants"):
+                    prepare()
+                conn.execute(sql.SQL("GRANT UPDATE ON {} TO {}").format(
+                    sql.Identifier(revision_table), sql.Identifier(server)
+                ))
+        prepare()
 
 
 @requires_db
