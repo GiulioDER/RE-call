@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -31,7 +31,10 @@ def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     create.add_argument("--cluster", required=True, dest="cluster_identifier")
     create.add_argument("--snapshot", required=True, dest="snapshot_identifier")
     create.add_argument("--region", default=None)
-    create.add_argument("--receipt-bucket", default=None)
+    create.add_argument(
+        "--receipt-bucket", default=None,
+        help="destination S3 bucket for the receipt. Configure default Object Lock retention for immutability.",
+    )
     create.add_argument(
         "--receipt-key",
         default=None,
@@ -108,8 +111,6 @@ def _cmd_backup(args: argparse.Namespace) -> None:
         restore_time = None
         if args.restore_time:
             restore_time = datetime.fromisoformat(args.restore_time.replace("Z", "+00:00"))
-            if restore_time.tzinfo is None:
-                restore_time = restore_time.replace(tzinfo=UTC)
         result = _manager(args.region).restore_pitr(
             args.source_cluster,
             args.target_cluster,

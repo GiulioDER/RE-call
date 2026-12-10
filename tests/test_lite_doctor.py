@@ -189,3 +189,108 @@ def test_the_doctor_hashes_the_corpus_as_the_store_does(tmp_path: Path, monkeypa
         expected = store.corpus_fingerprint()
     assert expected.startswith("changed-"), "the store does not hash through corpus_fingerprint_of"
     assert inspect_lite_file(db).fingerprint == expected, "the doctor hashes the corpus its own way"
+
+
+
+def test_doctor_preserves_a_multiword_tenant_in_the_remediation(tmp_path):
+    """red_proofs.toml#doctor-remediation-keeps-argument-boundaries"""
+    db = tmp_path / "memory.db"
+    with LiteStore(db, dim=DIM, tenant="team alpha"):
+        pass
+    report = run_checks(dsn="sqlite:///" + db.as_posix(), embedder="hashing")
+    check = next(check for check in report.checks if check.name == "corpus")
+    assert check.status == "fail"
+    assert "'team alpha'" in check.detail
+    assert check.fix and "as one argument" in check.fix
+
+
+def test_doctor_resolves_mcp_tenant_default_independently(tmp_path, monkeypatch):
+    """red_proofs.toml#doctor-mcp-pair-independent-defaults"""
+    monkeypatch.setenv("RECALL_TABLE", "chunks")
+    monkeypatch.delenv("RECALL_TENANT", raising=False)
+    report = run_checks(
+        dsn="sqlite:///" + (tmp_path / "missing.db").as_posix(),
+        embedder="hashing", tenant="another", project_root=tmp_path,
+    )
+    warnings = [check for check in report.checks if check.name == "server config"]
+    assert warnings and "'chunks'/'default'" in warnings[0].detail
+
+
+def test_doctor_reports_malformed_mcp_arguments_without_aborting(tmp_path, monkeypatch):
+    """red_proofs.toml#doctor-mcp-args-shape"""
+    import json
+
+    from recall import claude_code
+
+    config = tmp_path / "client.json"
+    config.write_text(json.dumps({
+        "projects": {str(tmp_path): {"mcpServers": {"recall": {"command": "python", "args": 17}}}}
+    }), encoding="utf-8")
+    monkeypatch.setattr(claude_code, "claude_code_detected", lambda: True)
+    monkeypatch.setattr(claude_code, "client_config_path", lambda: config)
+
+    try:
+        report = run_checks(
+            dsn="sqlite:///" + (tmp_path / "missing.db").as_posix(),
+            embedder="hashing", project_root=tmp_path,
+        )
+    except TypeError:
+        report = None
+
+    assert report is not None, "malformed MCP args prevented a doctor report"
+    assert any(
+        check.name == "claude code" and check.status == "warn" and "args" in check.detail
+        for check in report.checks
+    )
+
+
+def test_doctor_reports_an_invalid_postgres_route(monkeypatch, tmp_path):
+    """red_proofs.toml#doctor-invalid-postgres-route"""
+    from recall.runtime_route import RouteConfigurationError
+
+    monkeypatch.setenv("RECALL_INDEX_MODE", "invalid-mode")
+    try:
+        report = run_checks(
+            dsn="postgresql://localhost:1/example", embedder="hashing", project_root=tmp_path
+        )
+    except RouteConfigurationError:
+        report = None
+
+    assert report is not None, "invalid routing prevented a doctor report"
+    assert any(check.name == "index route" and check.status == "fail" for check in report.checks)
+
+
+def test_doctor_refuses_a_python_patch_below_the_package_floor(monkeypatch):
+    """red_proofs.toml#doctor-python-patch-floor"""
+    from types import SimpleNamespace
+
+    from recall import doctor
+
+    monkeypatch.setattr(doctor, "sys", SimpleNamespace(version_info=(3, 11, 4), executable="python"))
+    check = doctor._python_check()
+    assert check.status == "fail"
+    assert check.fix and "3.11.5" in check.fix
+
+
+def test_doctor_only_snapshots_watched_folders_after_a_failed_refresh(monkeypatch, tmp_path):
+    """red_proofs.toml#doctor-refresh-snapshot-only-on-failure"""
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    from recall.doctor import _lite_refresh_check
+    from recall.lite import refresh
+
+    last = {"outcome": "refreshed"}
+    state = {"last": last, "last_success": {"fingerprint": "current"}, "roots": [str(tmp_path)]}
+    snapshot = Mock(return_value=SimpleNamespace(fingerprint="current"))
+    monkeypatch.setattr(refresh, "read_state", lambda path: state)
+    monkeypatch.setattr(refresh, "snapshot", snapshot)
+
+    assert _lite_refresh_check(tmp_path / "memory.db").status == "ok"
+    snapshot.assert_not_called()
+
+    last["outcome"] = "failed"
+    assert _lite_refresh_check(tmp_path / "memory.db").status == "ok"
+    snapshot.assert_called_once_with(state["roots"])
+    snapshot.return_value.fingerprint = "different"
+    assert _lite_refresh_check(tmp_path / "memory.db").status == "warn"

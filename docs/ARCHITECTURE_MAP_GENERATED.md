@@ -78,8 +78,8 @@ Cross package edges: 557
 | 21 | `recall_mcp.trusted_retrieval` |
 | 20 | `recall.cli_commands.calibration_cmd` |
 | 20 | `recall.cli_commands.setup_wizard` |
+| 20 | `recall.doctor` |
 | 20 | `recall_mcp.settings` |
-| 19 | `recall.doctor` |
 | 19 | `recall.index` |
 | 19 | `recall.wizard.headless_services` |
 | 19 | `recall_mcp.provenance` |
@@ -694,7 +694,7 @@ They are observations, not automatic failures.
 | `recall.calibration_v2_bounds` | 2 | 20 |
 | `recall.calibration_v2_bundle` | 3 | 21 |
 | `recall.capabilities` | 0 | 0 |
-| `recall.check` | 4 | 39 |
+| `recall.check` | 5 | 65 |
 | `recall.chunk_records` | 0 | 0 |
 | `recall.chunking` | 2 | 6 |
 | `recall.claude_code` | 7 | 296 |
@@ -788,8 +788,8 @@ They are observations, not automatic failures.
 | `recall.desktop.updates` | 2 | 3 |
 | `recall.desktop.uploads` | 4 | 24 |
 | `recall.digests` | 0 | 0 |
-| `recall.doctor` | 19 | 302 |
-| `recall.doctor_corpus` | 1 | 1 |
+| `recall.doctor` | 20 | 302 |
+| `recall.doctor_corpus` | 2 | 6 |
 | `recall.doctor_result` | 0 | 0 |
 | `recall.document` | 2 | 20 |
 | `recall.drift` | 6 | 225 |
@@ -857,7 +857,7 @@ They are observations, not automatic failures.
 | `recall.fact_retraction` | 11 | 223 |
 | `recall.federation` | 4 | 223 |
 | `recall.file_lock` | 0 | 0 |
-| `recall.fix` | 7 | 38 |
+| `recall.fix` | 11 | 40 |
 | `recall.fix_selection` | 3 | 59 |
 | `recall.frontmatter` | 2 | 2 |
 | `recall.frontmatter_validity` | 1 | 1 |
@@ -887,7 +887,7 @@ They are observations, not automatic failures.
 | `recall.integrations.langchain` | 10 | 225 |
 | `recall.integrations.llamaindex` | 10 | 225 |
 | `recall.lineage` | 4 | 16 |
-| `recall.lint` | 5 | 35 |
+| `recall.lint` | 6 | 35 |
 | `recall.lite` | 2 | 223 |
 | `recall.lite.assistant_memos` | 8 | 223 |
 | `recall.lite.atomic` | 10 | 223 |
@@ -922,7 +922,7 @@ They are observations, not automatic failures.
 | `recall.ops.backup` | 2 | 8 |
 | `recall.ops.db_retry` | 1 | 1 |
 | `recall.ops.health` | 1 | 1 |
-| `recall.ops.restore` | 0 | 0 |
+| `recall.ops.restore` | 1 | 2 |
 | `recall.ops.restore_drill` | 4 | 229 |
 | `recall.ops.restore_smoke` | 1 | 1 |
 | `recall.ops.rotation` | 1 | 3 |

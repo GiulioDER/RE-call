@@ -50,7 +50,7 @@ jobs:
 
       # `dev` carries the MCP client the `mcp` recipes drive.
       - name: Install
-        run: bash .github/scripts/locked_install.sh dev
+        run: bash .github/scripts/locked_install.sh dev s3
 
       # Every platform's temporary directory set to the runner's, so the runs land where the
       # artifact step looks (macOS puts TMPDIR under /var/folders, Windows uses TEMP).

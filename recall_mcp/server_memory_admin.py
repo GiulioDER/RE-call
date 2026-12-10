@@ -506,7 +506,7 @@ def _register_recall_stats(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
                 else:
                     payload["serving_lineage"] = "unverified"
                 return json.dumps(payload, indent=2)
-            result = memory_stats(store)
+            result = memory_stats(store, include_metrics=state.get("stores") is None)
             if isinstance(store, LiteStore):
                 # The last automatic refresh, so an agent can see why a memo it just wrote is not
                 # found yet (failed, over the budget, or a calibration still below its floor).
