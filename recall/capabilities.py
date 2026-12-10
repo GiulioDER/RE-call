@@ -83,7 +83,7 @@ def requirements_for(
                 ),
             ]
         )
-    elif backend in {"st", "sfr-code"}:
+    elif backend in {"st", "st-prompted", "sfr-code"}:
         requirements.append(
             CapabilityRequirement(
                 "sentence transformers", "python", "sentence_transformers", "rerank", 'pip install "recall-rag[rerank]"'
@@ -95,7 +95,7 @@ def requirements_for(
                 "voyageai", "python", "voyageai", "voyage", 'pip install "recall-rag[voyage]"'
             )
         )
-    elif backend in {"openai", "openrouter"}:
+    elif backend in {"openai", "openrouter", "gemini-embedding-2"}:
         requirements.append(
             CapabilityRequirement(
                 "openai", "python", "openai", "openai", 'pip install "recall-rag[openai]"'

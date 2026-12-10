@@ -25,10 +25,13 @@ from recall_mcp.server_common import (
 
 
 def _register_calibration_tools(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
+    _register_calibration_status(mcp, deps)
+    _register_calibration_run(mcp, deps)
+    _register_calibration_publish(mcp, deps)
+
+
+def _register_calibration_status(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
     _require = deps.require
-    _require_mutation = deps.require_mutation
-    _record_mutation_result = deps.record_mutation_result
-    _state = deps.state
 
     @mcp.tool(
         name="recall_calibration_status",
@@ -47,6 +50,12 @@ def _register_calibration_tools(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
         store = await _require(SCOPE_READ, ctx, tenant)
         result = await _to_thread(lambda: calibration_status(store))
         return json.dumps(result, indent=2, default=str)
+
+
+def _register_calibration_run(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
+    _require_mutation = deps.require_mutation
+    _record_mutation_result = deps.record_mutation_result
+    _state = deps.state
 
     @mcp.tool(
         name="recall_calibration_run",
@@ -101,6 +110,12 @@ def _register_calibration_tools(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
             idempotency_fingerprint=fingerprint,
         )
         return payload
+
+
+def _register_calibration_publish(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
+    _require_mutation = deps.require_mutation
+    _record_mutation_result = deps.record_mutation_result
+    _state = deps.state
 
     @mcp.tool(
         name="recall_calibration_publish",

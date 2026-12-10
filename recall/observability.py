@@ -333,12 +333,13 @@ class Metrics:
         """
         with self._lock:
             counters = dict(self._counters)
-            histograms = {k: sorted(v) for k, v in self._histograms.items()}
+            histograms = {k: tuple(v) for k, v in self._histograms.items()}
             totals = dict(self._histogram_totals)
         summary: dict[str, Any] = {}
-        for key, samples in histograms.items():
-            if not samples:
+        for key, retained in histograms.items():
+            if not retained:
                 continue
+            samples = sorted(retained)
             observed = totals.get(key, len(samples))
             summary[key] = {
                 "count": len(samples),
