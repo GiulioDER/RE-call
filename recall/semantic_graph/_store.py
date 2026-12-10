@@ -288,11 +288,11 @@ def _load_relation_rows(
     return tuple(loaded_relations), tuple(load_diagnostics)
 
 
-def load_semantic_graph(conn: Any, tenant_id: str, generation_id: str) -> SemanticGraphProjection | None:
-    """Load a generation graph, returning ``None`` when no graph has been built."""
+def _fetch_graph_rows(conn: Any, tenant_id: str, generation_id: str) -> tuple[Any, Any, Any, Any]:
+    """The generation's marker row and its entity, mention and relation rows, in one read."""
     # One statement gives every member and the marker the same PostgreSQL snapshot,
     # including when the caller already has a READ COMMITTED transaction open.
-    generation_row, entity_rows, mention_rows, relation_rows = conn.execute(
+    row: tuple[Any, Any, Any, Any] = conn.execute(
         """
         SELECT
           (SELECT jsonb_build_array(pipeline_fingerprint, corpus_fingerprint, validation_summary)
@@ -329,6 +329,12 @@ def load_semantic_graph(conn: Any, tenant_id: str, generation_id: str) -> Semant
         """,
         {"tenant": tenant_id, "generation": generation_id},
     ).fetchone()
+    return row
+
+
+def load_semantic_graph(conn: Any, tenant_id: str, generation_id: str) -> SemanticGraphProjection | None:
+    """Load a generation graph, returning ``None`` when no graph has been built."""
+    generation_row, entity_rows, mention_rows, relation_rows = _fetch_graph_rows(conn, tenant_id, generation_id)
     marker = generation_row[2].get("semantic_graph") if generation_row and isinstance(generation_row[2], dict) else None
     if not entity_rows and not mention_rows and not relation_rows and not isinstance(marker, dict):
         return None

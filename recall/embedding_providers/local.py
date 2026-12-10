@@ -416,6 +416,20 @@ class FastEmbedEmbedder:
                 f"the provisioned artifact embeds at {self._dim}; this artifact is not that "
                 f"profile"
             )
+        self._profile = self._build_profile(
+            identity, profile_id, model_name, asymmetric, artifact_sha256, context_version
+        )
+
+    def _build_profile(
+        self,
+        identity: EmbeddingProfile | None,
+        profile_id: str | None,
+        model_name: str,
+        asymmetric: bool,
+        artifact_sha256: str | None,
+        context_version: str,
+    ) -> EmbeddingProfile:
+        """The profile this embedder reports, once its session and width are known."""
         # Applied to BOTH branches. `identity or EmbeddingProfile(...)` short-circuits, so building
         # the provider pair only inside the right-hand side left every REGISTERED profile carrying
         # fastembed's version and nothing else. A fingerprint fix that skips the registered path
@@ -430,7 +444,7 @@ class FastEmbedEmbedder:
         # a generation recorded without a profile fingerprint (before that field existed, or for
         # an embedder with no profile) still binds on model and dimension alone. 🔁 Corrected
         # 2026-10-31 (CCA DOC-003): this said the v2 binding never sees the providers.
-        self._profile = (
+        return (
             _with_provider_dependency(identity, self.session_providers)
             if identity
             else EmbeddingProfile(

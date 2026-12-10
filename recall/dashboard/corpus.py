@@ -301,6 +301,56 @@ class _CorpusGraph(dict[str, Any]):
     time_sensitive: bool = False
 
 
+def _corpus_nodes(
+    files: Any, graph: SupersessionGraph, now: datetime, day: str,
+) -> tuple[dict[str, dict[str, Any]], dict[str, set[str]], bool]:
+    """`assemble_graph`'s nodes, keyed by node, the node keys of each path, and whether a file's
+    validity carries a time of day."""
+    nodes: dict[str, dict[str, Any]] = {}
+    path_keys: dict[str, set[str]] = defaultdict(set)
+    time_sensitive = False
+    for file, chunks, first, kind, valid_from, valid_until, hierarchy, *sources in files:
+        key = graph.key(file, str(sources[0]) if sources else None)
+        path_keys[file].add(key)
+        time_sensitive = time_sensitive or any(
+            value is not None and len(str(value).strip()) > 10 for value in (valid_from, valid_until)
+        )
+        nodes[key] = {
+            "id": key, "title": _title(file, hierarchy), "description": f"{chunks} chunk(s)", "type": kind or "",
+            "state": _state(key, graph, valid_from, valid_until, now), "born": _day(first) or day,
+            # ISO dates, as the memo graph sends: the page compares them as strings, and an
+            # unpadded `2026-9-30` would sort after `2026-10-05`.
+            "valid_from": _iso_day(valid_from), "valid_until": _iso_day(valid_until),
+            "folder": file.split("/", 1)[0] if "/" in file else "", "issues": [], "chunks": chunks,
+            "indexed_via": sources[1] if len(sources) > 1 else None,
+        }
+    return nodes, path_keys, time_sensitive
+
+
+def _mutual_shares(by_entity: dict[Any, set[str]]) -> list[tuple[str, str, int]]:
+    """The `shares` edges `assemble_graph` draws, in order, each with the number of entities its pair shares."""
+    pair_weight: Counter[tuple[str, str]] = Counter()
+    for members in by_entity.values():
+        if 2 <= len(members) <= SHARE_MAX_FILES:
+            ordered = sorted(members)
+            for i, a in enumerate(ordered):
+                for b in ordered[i + 1:]:
+                    pair_weight[(a, b)] += 1
+    partners: dict[str, list[tuple[int, str]]] = defaultdict(list)
+    for (a, b), weight in pair_weight.items():
+        partners[a].append((weight, b))
+        partners[b].append((weight, a))
+    # Mutual: an edge survives only when each file ranks the other among its strongest, so no file
+    # ends up with more than SHARE_PER_FILE of them. Keeping an edge either end ranks would let a
+    # file that is the only partner of many small files collect them all, the hub this prevents.
+    best = {
+        file: {other for _weight, other in sorted(found, key=lambda item: (-item[0], item[1]))[:SHARE_PER_FILE]}
+        for file, found in partners.items()
+    }
+    kept = {(min(a, b), max(a, b)) for a, mine in best.items() for b in mine if a in best.get(b, ())}
+    return [(a, b, pair_weight[(a, b)]) for a, b in sorted(kept)]
+
+
 def assemble_graph(
     files: Any,
     winner: SupersessionGraph | dict[str, str],
@@ -333,23 +383,9 @@ def assemble_graph(
         for start, end in graph.windows.values()
     )
     replaced_by = graph.edges
-    nodes: dict[str, dict[str, Any]] = {}
-    path_keys: dict[str, set[str]] = defaultdict(set)
-    for file, chunks, first, kind, valid_from, valid_until, hierarchy, *sources in files:
-        key = graph.key(file, str(sources[0]) if sources else None)
-        path_keys[file].add(key)
-        time_sensitive = time_sensitive or any(
-            value is not None and len(str(value).strip()) > 10 for value in (valid_from, valid_until)
-        )
-        nodes[key] = {
-            "id": key, "title": _title(file, hierarchy), "description": f"{chunks} chunk(s)", "type": kind or "",
-            "state": _state(key, graph, valid_from, valid_until, now), "born": _day(first) or day,
-            # ISO dates, as the memo graph sends: the page compares them as strings, and an
-            # unpadded `2026-9-30` would sort after `2026-10-05`.
-            "valid_from": _iso_day(valid_from), "valid_until": _iso_day(valid_until),
-            "folder": file.split("/", 1)[0] if "/" in file else "", "issues": [], "chunks": chunks,
-            "indexed_via": sources[1] if len(sources) > 1 else None,
-        }
+    nodes, path_keys, dated_instant = _corpus_nodes(files, graph, now, day)
+    time_sensitive = time_sensitive or dated_instant
+
     def node_of(path: str, source: str | None = None) -> str | None:
         """The node a path (and, when known, its source) is drawn as; None when ambiguous."""
         if source:
@@ -380,27 +416,8 @@ def assemble_graph(
         member = node_of(str(file), str(source[0]) if source and source[0] else None)
         if member is not None:
             by_entity[entity].add(member)
-    pair_weight: Counter[tuple[str, str]] = Counter()
-    for members in by_entity.values():
-        if 2 <= len(members) <= SHARE_MAX_FILES:
-            ordered = sorted(members)
-            for i, a in enumerate(ordered):
-                for b in ordered[i + 1:]:
-                    pair_weight[(a, b)] += 1
-    partners: dict[str, list[tuple[int, str]]] = defaultdict(list)
-    for (a, b), weight in pair_weight.items():
-        partners[a].append((weight, b))
-        partners[b].append((weight, a))
-    # Mutual: an edge survives only when each file ranks the other among its strongest, so no file
-    # ends up with more than SHARE_PER_FILE of them. Keeping an edge either end ranks would let a
-    # file that is the only partner of many small files collect them all, the hub this prevents.
-    best = {
-        file: {other for _weight, other in sorted(found, key=lambda item: (-item[0], item[1]))[:SHARE_PER_FILE]}
-        for file, found in partners.items()
-    }
-    kept = {(min(a, b), max(a, b)) for a, mine in best.items() for b in mine if a in best.get(b, ())}
-    for a, b in sorted(kept):
-        add(a, b, "shares", weight=pair_weight[(a, b)])
+    for a, b, weight in _mutual_shares(by_entity):
+        add(a, b, "shares", weight=weight)
 
     out_links: Counter[str] = Counter(e["source"] for e in edges if e["kind"] == "link")
     degree: Counter[str] = Counter()

@@ -723,26 +723,7 @@ class CalibrationRepository:
             raise CalibrationBindingError("max_error must be a fraction in [0, 1]")
         parent = self._carry_parent(generation_id, parent_calibration_id)
 
-        with self._connect() as conn, conn.transaction():
-            conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
-            lineage = self._generation(conn, generation_id)
-            if lineage.pipeline_fingerprint != parent.pipeline_fingerprint:
-                raise CalibrationBindingError(
-                    f"generation {generation_id!r} has a different pipeline fingerprint from "
-                    f"calibration {parent.calibration_id!r}; a threshold cannot be carried across "
-                    f"a pipeline change, recalibrate instead"
-                )
-            if lineage.corpus_fingerprint == parent.corpus_fingerprint:
-                raise CalibrationBindingError(
-                    f"generation {generation_id!r} has the same corpus fingerprint as "
-                    f"calibration {parent.calibration_id!r}; carry-forward is for a CHANGED "
-                    f"corpus, and an identical one means the wrong generation was named"
-                )
-            delta = corpus_delta(
-                self._manifest_objects(conn, parent.generation_id),
-                self._manifest_objects(conn, generation_id),
-            )
-            query_rows = self._query_set_rows(conn, parent.query_set_digest)
+        lineage, delta, query_rows = self._carry_inputs(generation_id, parent)
         cumulative = _carried_cumulative_delta(parent, delta, max_corpus_delta)
         if query_rows is None:
             raise CalibrationBindingError(
@@ -784,6 +765,50 @@ class CalibrationRepository:
             carry_forward=provenance,
         )
         calibration_id = artifact.calibration_id
+        self._save_carried(artifact, payload, checksum, parent, delta, generation_id, certified=certified)
+        return self.get(calibration_id)
+
+    def _carry_inputs(
+        self, generation_id: str, parent: CalibrationArtifactV2
+    ) -> tuple[_GenerationLineage, dict[str, Any], list[Any] | None]:
+        """`generation_id`'s lineage, its corpus delta from `parent`, and `parent`'s query set rows.
+
+        Read in one repeatable read snapshot; refused for a different pipeline or the same corpus.
+        """
+        with self._connect() as conn, conn.transaction():
+            conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+            lineage = self._generation(conn, generation_id)
+            if lineage.pipeline_fingerprint != parent.pipeline_fingerprint:
+                raise CalibrationBindingError(
+                    f"generation {generation_id!r} has a different pipeline fingerprint from "
+                    f"calibration {parent.calibration_id!r}; a threshold cannot be carried across "
+                    f"a pipeline change, recalibrate instead"
+                )
+            if lineage.corpus_fingerprint == parent.corpus_fingerprint:
+                raise CalibrationBindingError(
+                    f"generation {generation_id!r} has the same corpus fingerprint as "
+                    f"calibration {parent.calibration_id!r}; carry-forward is for a CHANGED "
+                    f"corpus, and an identical one means the wrong generation was named"
+                )
+            delta = corpus_delta(
+                self._manifest_objects(conn, parent.generation_id),
+                self._manifest_objects(conn, generation_id),
+            )
+            query_rows = self._query_set_rows(conn, parent.query_set_digest)
+        return lineage, delta, query_rows
+
+    def _save_carried(
+        self,
+        artifact: CalibrationArtifactV2,
+        payload: dict[str, Any],
+        checksum: str,
+        parent: CalibrationArtifactV2,
+        delta: Mapping[str, Any],
+        generation_id: str,
+        *,
+        certified: bool,
+    ) -> None:
+        """Insert the carried artifact and its audit events in one transaction."""
         with self._connect() as conn, conn.transaction():
             self._insert_payload_row(
                 conn, payload, artifact.lifecycle_state, checksum, carried=True
@@ -791,7 +816,7 @@ class CalibrationRepository:
             self._audit(
                 conn,
                 "calibration_carried_forward",
-                calibration_id,
+                artifact.calibration_id,
                 generation_id,
                 {
                     "parent_calibration_id": parent.calibration_id,
@@ -801,7 +826,6 @@ class CalibrationRepository:
                 },
             )
             self._audit_if_rejected(conn, artifact)
-        return self.get(calibration_id)
 
     def get(self, calibration_id: str) -> CalibrationArtifactV2:
         """One v2 artifact by id, with its checksum verified.

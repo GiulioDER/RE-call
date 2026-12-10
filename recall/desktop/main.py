@@ -137,7 +137,6 @@ def _selftest() -> int:
     builder, and the engine's own entry points. It stops short of `app.exec()`, so it can run
     unattended in CI, and short of provisioning anything, so it changes nothing.
     """
-    import asyncio
     import os
     import tempfile
     from pathlib import Path
@@ -198,23 +197,43 @@ def _selftest() -> int:
         return 1
 
     if getattr(sys, "frozen", False):
-        from recall.wizard.stack import _FASTEMBED_RUNTIME_PACKAGES, dockerfile_text
+        _selftest_frozen(failures)
 
-        recipe = dockerfile_text()
-        if any(f'"{name}==' not in recipe for name in _FASTEMBED_RUNTIME_PACKAGES):
-            failures.append("the wizard Docker recipe is missing the bundled FastEmbed runtime versions")
+    _selftest_embedder(failures)
 
-        # A source install can omit the MCP extra. The frozen bundle ships it.
-        try:
-            with tempfile.TemporaryDirectory(prefix="recall installer ") as raw:
-                asyncio.run(_selftest_mcp(Path(raw)))
-        except Exception as exc:  # noqa: BLE001  # BROAD-CATCH: error-translation
-            from recall.desktop.runtime import _legible
+    if failures:
+        for failure in failures:
+            print(f"selftest: {failure}", file=sys.stderr)
+        return 1
+    print("selftest: ok")
+    return 0
 
-            failures.append(f"frozen MCP stdio failed: {_legible(exc)}")
-        else:
-            print("selftest: frozen MCP stdio started from the client configuration; recall_stats passed")
 
+def _selftest_frozen(failures: list[str]) -> None:
+    """In a frozen bundle, check the Docker recipe pins and start MCP over real stdio."""
+    import asyncio
+    import tempfile
+
+    from recall.wizard.stack import _FASTEMBED_RUNTIME_PACKAGES, dockerfile_text
+
+    recipe = dockerfile_text()
+    if any(f'"{name}==' not in recipe for name in _FASTEMBED_RUNTIME_PACKAGES):
+        failures.append("the wizard Docker recipe is missing the bundled FastEmbed runtime versions")
+
+    # A source install can omit the MCP extra. The frozen bundle ships it.
+    try:
+        with tempfile.TemporaryDirectory(prefix="recall installer ") as raw:
+            asyncio.run(_selftest_mcp(Path(raw)))
+    except Exception as exc:  # noqa: BLE001  # BROAD-CATCH: error-translation
+        from recall.desktop.runtime import _legible
+
+        failures.append(f"frozen MCP stdio failed: {_legible(exc)}")
+    else:
+        print("selftest: frozen MCP stdio started from the client configuration; recall_stats passed")
+
+
+def _selftest_embedder(failures: list[str]) -> None:
+    """Load the default model from its local cache only, or say why it was not loaded."""
     # Load and probe the same native backend as the installer, but explicitly prohibit downloads.
     # The string resolver cannot express local_files_only. Only an absent TARGET cache skips;
     # an incomplete target or broken native runtime must fail, even on an offline machine.
@@ -242,13 +261,6 @@ def _selftest() -> int:
             "onnxruntime and tokenizers imports above are what covered the engine here",
             file=sys.stderr,
         )
-
-    if failures:
-        for failure in failures:
-            print(f"selftest: {failure}", file=sys.stderr)
-        return 1
-    print("selftest: ok")
-    return 0
 
 
 def _qt_confirm(title: str, text: str, detail: str) -> bool:
