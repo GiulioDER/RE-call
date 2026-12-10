@@ -586,27 +586,9 @@ def run_checks(
     report.add(_embedder_check(embedder))
     from recall.lite import is_lite_dsn
 
-    # ⚠️ **Read the server's variables, but do NOT let them steer this CLI (F02).** Defaulting
-    # `--table`/`--tenant` from the environment in `recall/cli.py` was the obvious fix and is
-    # dangerous: the same defaults feed `recall index`, which PRUNES, and `recall forget`, which is
-    # irreversible, so anyone with `RECALL_TABLE` exported would have those silently redirected.
-    # The diagnostic reports the divergence instead of inheriting it, which is also strictly more
-    # informative: "you are looking at a different corpus from the one being served" is the answer,
-    # not a step toward it.
-    server_table = os.environ.get("RECALL_TABLE", "").strip()
-    server_tenant = os.environ.get("RECALL_TENANT", "").strip()
-    if (server_table and server_table != table) or (server_tenant and server_tenant != tenant):
-        report.add(
-            Check(
-                "server config",
-                "warn",
-                f"this report is for {table!r}/{tenant!r}, but RECALL_TABLE/RECALL_TENANT in this "
-                f"environment point the MCP server at "
-                f"{(server_table or table)!r}/{(server_tenant or tenant)!r}",
-                f"recall --table {server_table or table} --tenant {server_tenant or tenant} "
-                "doctor   (to diagnose the corpus the server actually opens)",
-            )
-        )
+    server_config = _server_config_check(table=table, tenant=tenant)
+    if server_config is not None:
+        report.add(server_config)
 
     if is_lite_dsn(dsn):
         # One SQLite file: no Docker, no server, no migrations, no row-level security. The file
@@ -614,27 +596,75 @@ def run_checks(
         report.add(Check("docker", "skip", "not needed: the lite store is one SQLite file"))
         for check in _lite_checks(dsn, tenant=tenant, table=table):
             report.add(check)
-        report.add(
-            Check(
-                "trust mode",
-                "ok",
-                "strict (refuses an uncalibrated corpus)"
-                if policy.strict
-                else "development (answers an uncalibrated corpus as DEGRADED)",
-            )
-        )
+        report.add(_trust_mode_check(policy.strict))
         for check in _claude_code_checks(Path(project_root or Path.cwd()).resolve()):
             report.add(check)
         return report
     report.add(_docker_check())
 
-    # ONE connection for the server facts and the corpus counts both, opened here so an unreachable
-    # database is reported once and waited for once. See `_database_checks`.
     # The route the server resolves (`recall.runtime_route`): only on the generation route does it
     # serve from the active generation and its database calibration.
     from recall.runtime_route import resolve_runtime_route
 
     uses_generation = resolve_runtime_route().uses_generation
+    generation = _add_database_report(
+        report, dsn, table=table, tenant=tenant, uses_generation=uses_generation
+    )
+
+    report.add(_trust_mode_check(policy.strict))
+    if generation is not None:
+        report.add(_generation_calibration_check(dsn, tenant, generation[0], strict=policy.strict))
+    else:
+        report.add(_calibration_check(embedder, strict=policy.strict, dsn=dsn))
+    for check in _claude_code_checks(Path(project_root or Path.cwd()).resolve()):
+        report.add(check)
+    return report
+
+
+def _trust_mode_check(strict: bool) -> Check:
+    return Check(
+        "trust mode",
+        "ok",
+        "strict (refuses an uncalibrated corpus)"
+        if strict
+        else "development (answers an uncalibrated corpus as DEGRADED)",
+    )
+
+
+def _server_config_check(*, table: str, tenant: str) -> Check | None:
+    """Warn when the MCP server's environment opens another table or tenant than this report.
+
+    ⚠️ **Read the server's variables, but do NOT let them steer this CLI (F02).** Defaulting
+    `--table`/`--tenant` from the environment in `recall/cli.py` was the obvious fix and is
+    dangerous: the same defaults feed `recall index`, which PRUNES, and `recall forget`, which is
+    irreversible, so anyone with `RECALL_TABLE` exported would have those silently redirected.
+    The diagnostic reports the divergence instead of inheriting it, which is also strictly more
+    informative: "you are looking at a different corpus from the one being served" is the answer,
+    not a step toward it.
+    """
+    server_table = os.environ.get("RECALL_TABLE", "").strip()
+    server_tenant = os.environ.get("RECALL_TENANT", "").strip()
+    if (server_table and server_table != table) or (server_tenant and server_tenant != tenant):
+        return Check(
+            "server config",
+            "warn",
+            f"this report is for {table!r}/{tenant!r}, but RECALL_TABLE/RECALL_TENANT in this "
+            f"environment point the MCP server at "
+            f"{(server_table or table)!r}/{(server_tenant or tenant)!r}",
+            f"recall --table {server_table or table} --tenant {server_tenant or tenant} "
+            "doctor   (to diagnose the corpus the server actually opens)",
+        )
+    return None
+
+
+def _add_database_report(
+    report: Report, dsn: str, *, table: str, tenant: str, uses_generation: bool
+) -> tuple[str, int] | None:
+    """Add the database, corpus and migration checks and return the active generation, if any.
+
+    ONE connection for the server facts and the corpus counts both, opened here so an unreachable
+    database is reported once and waited for once. See `_database_checks`.
+    """
     generation: tuple[str, int] | None = None
     try:
         conn = _connect(dsn, tenant=tenant)
@@ -684,23 +714,7 @@ def run_checks(
                     "re-run with --json for the checks that did complete, and report this message",
                 )
             )
-
-    report.add(
-        Check(
-            "trust mode",
-            "ok",
-            "strict (refuses an uncalibrated corpus)"
-            if policy.strict
-            else "development (answers an uncalibrated corpus as DEGRADED)",
-        )
-    )
-    if generation is not None:
-        report.add(_generation_calibration_check(dsn, tenant, generation[0], strict=policy.strict))
-    else:
-        report.add(_calibration_check(embedder, strict=policy.strict, dsn=dsn))
-    for check in _claude_code_checks(Path(project_root or Path.cwd()).resolve()):
-        report.add(check)
-    return report
+    return generation
 
 
 def _lite_checks(dsn: str, *, tenant: str, table: str = DEFAULT_TABLE) -> Iterator[Check]:

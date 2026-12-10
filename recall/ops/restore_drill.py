@@ -21,7 +21,7 @@ from time import monotonic
 from datetime import UTC, datetime, timedelta
 
 from recall.ops.backup import DRILL_TAG, BackupManager
-from recall.ops.restore import validate_restored_database
+from recall.ops.restore import RestoreValidation, validate_restored_database
 from recall.ops.restore_smoke import run_application_smoke
 
 
@@ -210,13 +210,29 @@ def _calibration_check(dsn: str, tenant: str, generation: str) -> Callable[[obje
     return check
 
 
-def run() -> dict[str, object]:
-    """Restore, validate and delete one drill copy of the source cluster, then print a receipt.
+@dataclass(frozen=True)
+class _DrillSettings:
+    """Every setting a drill needs, read before anything is created."""
 
-    Every required setting is read before the restore is started, so a misconfigured drill fails
-    without creating a cluster. Targets must carry the ``<source>-drill-`` prefix, which is the
-    only name the drill task role may delete.
-    """
+    source: str
+    target: str
+    instance: str
+    drill_prefix: str
+    subnet_group: str
+    kms_key_id: str
+    instance_class: str
+    security_group_ids: list[str]
+    expected_checksums: dict[str, str]
+    checksum_policy: ChecksumPolicy
+    schema_version: str
+    expected_generation: str
+    expected_role: str
+    tenant: str
+    representative_chunk_id: str
+
+
+def _drill_settings() -> _DrillSettings:
+    """Read and check every drill setting, so a misconfigured drill fails before any restore."""
     source = os.environ["RECALL_RESTORE_SOURCE_CLUSTER"]
     target = os.environ.get(
         "RECALL_RESTORE_TARGET_CLUSTER", f"{source}-drill-{uuid.uuid4().hex[:10]}"
@@ -256,18 +272,96 @@ def run() -> dict[str, object]:
     representative_chunk_id = _required_env(
         "RECALL_RESTORE_REPRESENTATIVE_CHUNK_ID", "representative retrieval validation"
     )
+    return _DrillSettings(
+        source=source,
+        target=target,
+        instance=instance,
+        drill_prefix=drill_prefix,
+        subnet_group=subnet_group,
+        kms_key_id=kms_key_id,
+        instance_class=instance_class,
+        security_group_ids=security_group_ids,
+        expected_checksums=expected_checksums,
+        checksum_policy=checksum_policy,
+        schema_version=schema_version,
+        expected_generation=expected_generation,
+        expected_role=expected_role,
+        tenant=tenant,
+        representative_chunk_id=representative_chunk_id,
+    )
+
+
+def _validate_restore(
+    dsn: str, settings: _DrillSettings
+) -> tuple[RestoreValidation, dict[str, float]]:
+    """Validate the restored database, raising when it fails; return it and the checksum timings."""
+    import psycopg
+
+    expected_checksums = settings.expected_checksums
+    with psycopg.connect(dsn, connect_timeout=10, autocommit=True) as connection:
+        checksum_durations_ms: dict[str, float] = {}
+        validation = validate_restored_database(
+            connection,
+            expected_schema_version=settings.schema_version,
+            expected_tenant=settings.tenant,
+            expected_generation=settings.expected_generation,
+            expected_role=settings.expected_role,
+            representative_chunk_id=settings.representative_chunk_id,
+            expected_checksums=expected_checksums,
+            checksum_provider=(
+                _checksum_provider(
+                    connection,
+                    expected_checksums,
+                    policy=settings.checksum_policy,
+                    durations_ms=checksum_durations_ms,
+                )
+                if expected_checksums
+                else None
+            ),
+            calibration_check=_calibration_check(
+                dsn, settings.tenant, settings.expected_generation
+            ),
+        )
+    if not validation.passed:
+        raise RuntimeError(f"restore validation failed: {', '.join(validation.failures)}")
+    return validation, checksum_durations_ms
+
+
+def _delete_drill_resources(
+    manager: Any, settings: _DrillSettings, *, created: bool, instance_created: bool
+) -> None:
+    """Delete the drill instance and cluster that exist, the cluster even if the instance fails."""
+    if instance_created:
+        try:
+            manager.delete_instance(settings.instance, confirmation="DELETE_RESTORE_DRILL_INSTANCE")
+        finally:
+            if created:
+                manager.delete_cluster(settings.target, confirmation="DELETE_RESTORE_DRILL_CLUSTER")
+    elif created:
+        manager.delete_cluster(settings.target, confirmation="DELETE_RESTORE_DRILL_CLUSTER")
+
+
+def run() -> dict[str, object]:
+    """Restore, validate and delete one drill copy of the source cluster, then print a receipt.
+
+    Every required setting is read before the restore is started, so a misconfigured drill fails
+    without creating a cluster. Targets must carry the ``<source>-drill-`` prefix, which is the
+    only name the drill task role may delete.
+    """
+    settings = _drill_settings()
+    target = settings.target
     manager = BackupManager(region=os.environ.get("RECALL_AWS_REGION"))
     previous_sigterm = _exit_on_sigterm()
     created = False
     instance_created = False
     try:
-        reaped = _reap_stale_drills(manager, drill_prefix)
+        reaped = _reap_stale_drills(manager, settings.drill_prefix)
         result = manager.restore_pitr(
-            source,
+            settings.source,
             target,
-            subnet_group_name=subnet_group,
-            kms_key_id=kms_key_id,
-            vpc_security_group_ids=security_group_ids,
+            subnet_group_name=settings.subnet_group,
+            kms_key_id=settings.kms_key_id,
+            vpc_security_group_ids=settings.security_group_ids,
             tags=[DRILL_TAG],
             confirmation="RESTORE_NEW_CLUSTER",
         )
@@ -275,69 +369,39 @@ def run() -> dict[str, object]:
         manager.wait_for_cluster_available(target)
         manager.create_restore_instance(
             target,
-            instance,
-            instance_class=instance_class,
-            subnet_group_name=subnet_group,
+            settings.instance,
+            instance_class=settings.instance_class,
+            subnet_group_name=settings.subnet_group,
         )
         instance_created = True
-        restored_writer = manager.wait_for_instance_available(instance)
+        restored_writer = manager.wait_for_instance_available(settings.instance)
         dsn = _validation_dsn(restored_writer)
-        import psycopg
-
-        with psycopg.connect(dsn, connect_timeout=10, autocommit=True) as connection:
-            checksum_durations_ms: dict[str, float] = {}
-            validation = validate_restored_database(
-                connection,
-                expected_schema_version=schema_version,
-                expected_tenant=tenant,
-                expected_generation=expected_generation,
-                expected_role=expected_role,
-                representative_chunk_id=representative_chunk_id,
-                expected_checksums=expected_checksums,
-                checksum_provider=(
-                    _checksum_provider(
-                        connection,
-                        expected_checksums,
-                        policy=checksum_policy,
-                        durations_ms=checksum_durations_ms,
-                    )
-                    if expected_checksums
-                    else None
-                ),
-                calibration_check=_calibration_check(dsn, tenant, expected_generation),
-            )
-        if not validation.passed:
-            raise RuntimeError(f"restore validation failed: {', '.join(validation.failures)}")
+        validation, checksum_durations_ms = _validate_restore(dsn, settings)
         application_smoke = run_application_smoke(
             dsn=dsn,
-            tenant=tenant,
-            expected_generation=expected_generation,
-            representative_chunk_id=representative_chunk_id,
+            tenant=settings.tenant,
+            expected_generation=settings.expected_generation,
+            representative_chunk_id=settings.representative_chunk_id,
         )
         receipt = {
             "drill": True,
-            "source": source,
+            "source": settings.source,
             "target": target,
             "restore": result,
             "reaped_stale_drills": reaped,
             "validation": validation.to_dict(),
             "checksum_validation": {
-                "mode": checksum_policy.mode,
-                "max_rows_per_table": checksum_policy.max_rows_per_table,
+                "mode": settings.checksum_policy.mode,
+                "max_rows_per_table": settings.checksum_policy.max_rows_per_table,
                 "durations_ms": checksum_durations_ms,
             },
             "application_smoke": application_smoke,
         }
     finally:
         try:
-            if instance_created:
-                try:
-                    manager.delete_instance(instance, confirmation="DELETE_RESTORE_DRILL_INSTANCE")
-                finally:
-                    if created:
-                        manager.delete_cluster(target, confirmation="DELETE_RESTORE_DRILL_CLUSTER")
-            elif created:
-                manager.delete_cluster(target, confirmation="DELETE_RESTORE_DRILL_CLUSTER")
+            _delete_drill_resources(
+                manager, settings, created=created, instance_created=instance_created
+            )
         finally:
             if previous_sigterm is not None:
                 signal.signal(signal.SIGTERM, previous_sigterm)

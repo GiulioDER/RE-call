@@ -160,6 +160,90 @@ def process_readiness(
     )
 
 
+def _check_control_plane(
+    control_plane: ControlPlane,
+    store: PgVectorStore,
+    embedder: Embedder,
+    failures: list[str],
+    warnings: list[str],
+) -> None:
+    """Check the tenant route against the acquired store, and the control plane schema ledger."""
+    try:
+        route = control_plane.route(store.tenant)
+    except Exception as exc:  # BROAD-CATCH: fail-open
+        # An unreachable control plane used to propagate out of `check_enterprise_readiness`, so
+        # the caller got a traceback instead of `ready=False`. Startup treats a readiness FAILURE
+        # and an exception differently, and "the database is down" is the readiness question, not
+        # an unexpected condition.
+        route = None
+        failures.append(f"control plane query failed: {type(exc).__name__}")
+    else:
+        if route is None:
+            failures.append("tenant route is missing")
+    if route is not None:
+        if route.active.generation_id != store.generation_id:
+            failures.append("acquired store does not match the active tenant generation")
+        if route.active.embedding_profile != embedding_profile_id(embedder):
+            failures.append("active generation embedding profile does not match runtime")
+        if route.active.dimension != embedder.dim:
+            failures.append("active generation vector dimension does not match runtime")
+        if route.active.state not in SERVABLE_ACTIVE_STATES:
+            failures.append(
+                f"active generation is {route.active.state} and cannot serve requests"
+            )
+    # The SECOND ledger. `store.check_schema` covers `recall_schema_migrations`, which is
+    # scoped per chunk table; `recall_schema_versions` is database-global and nothing checked
+    # it, so an enterprise process could boot against a control plane that was behind, or
+    # whose applied SQL no longer matched the bytes this package ships. The two ledgers stay
+    # separate by decision (docs/MIGRATIONS.md); readiness is where that decision is made
+    # safe, by verifying both rather than one.
+    try:
+        ledger = control_plane.ledger_state()
+    except Exception as exc:  # BROAD-CATCH: fail-open
+        # `str(exc)` for catalog and permission errors, which name a TABLE and are the
+        # ones an operator can act on ("InsufficientPrivilege" alone does not say which
+        # GRANT is missing). NOT for a connection failure: psycopg puts the host, port and
+        # role into that message, and this string is joined into a startup RuntimeError.
+        # The earlier version of this comment claimed the whole class was DSN-free, which
+        # is false, and it was written in the same commit that corrected three other
+        # comments for overclaiming.
+        detail = "" if isinstance(exc, psycopg.OperationalError) else f": {exc}"
+        failures.append(f"control plane ledger query failed: {type(exc).__name__}{detail}")
+    else:
+        if not ledger.current:
+            failures.append(f"control plane schema is not current: {ledger.describe()}")
+        elif ledger.ahead:
+            # Reported through the EXISTING degraded channel, which the server's lifespan
+            # (`recall_mcp/server_lifespan.py`) already logs. Making `unknown` non-fatal without wiring this left a database
+            # ahead of its package booting in total silence, which is worse than the fatal
+            # behaviour it replaced: the operator loses the one signal that a rollback is in
+            # progress.
+            warnings.append(
+                f"control plane schema is AHEAD of this package: {ledger.describe()}. "
+                f"Serving continues; upgrade the package rather than rolling the schema back."
+            )
+
+
+def _check_database(
+    store: PgVectorStore, embedder: Embedder, allow_legacy_profile: bool, failures: list[str]
+) -> None:
+    """Check row level security, the indexes, the vector width and the row profiles."""
+    try:
+        facts = store.readiness_facts()
+        rls_effective = facts["rls_enabled"] and store.check_rls_effective()
+    except Exception as exc:  # BROAD-CATCH: fail-open
+        failures.append(f"database readiness query failed: {type(exc).__name__}")
+    else:
+        if not rls_effective:
+            failures.append("row level security is ineffective for the runtime database role")
+        if not facts["indexes_valid"]:
+            failures.append("required HNSW or full text index is missing or invalid")
+        if facts["dimension"] != embedder.dim:
+            failures.append("physical table vector dimension does not match runtime")
+        if facts["rows"] and facts["rows_without_profile"] and not allow_legacy_profile:
+            failures.append("table has rows without an explicit embedding profile")
+
+
 def check_enterprise_readiness(
     store: PgVectorStore,
     embedder: Embedder,
@@ -212,74 +296,8 @@ def check_enterprise_readiness(
         else:
             failures.append("model artifact is not pinned by an immutable digest")
     if control_plane is not None:
-        try:
-            route = control_plane.route(store.tenant)
-        except Exception as exc:  # BROAD-CATCH: fail-open
-            # An unreachable control plane used to propagate out of this function, so the caller
-            # got a traceback instead of `ready=False`. Startup treats a readiness FAILURE and an
-            # exception differently, and "the database is down" is the readiness question, not an
-            # unexpected condition.
-            route = None
-            failures.append(f"control plane query failed: {type(exc).__name__}")
-        else:
-            if route is None:
-                failures.append("tenant route is missing")
-        if route is not None:
-            if route.active.generation_id != store.generation_id:
-                failures.append("acquired store does not match the active tenant generation")
-            if route.active.embedding_profile != embedding_profile_id(embedder):
-                failures.append("active generation embedding profile does not match runtime")
-            if route.active.dimension != embedder.dim:
-                failures.append("active generation vector dimension does not match runtime")
-            if route.active.state not in SERVABLE_ACTIVE_STATES:
-                failures.append(
-                    f"active generation is {route.active.state} and cannot serve requests"
-                )
-        # The SECOND ledger. `check_schema` below covers `recall_schema_migrations`, which is
-        # scoped per chunk table; `recall_schema_versions` is database-global and nothing checked
-        # it, so an enterprise process could boot against a control plane that was behind, or
-        # whose applied SQL no longer matched the bytes this package ships. The two ledgers stay
-        # separate by decision (docs/MIGRATIONS.md); readiness is where that decision is made
-        # safe, by verifying both rather than one.
-        try:
-            ledger = control_plane.ledger_state()
-        except Exception as exc:  # BROAD-CATCH: fail-open
-            # `str(exc)` for catalog and permission errors, which name a TABLE and are the
-            # ones an operator can act on ("InsufficientPrivilege" alone does not say which
-            # GRANT is missing). NOT for a connection failure: psycopg puts the host, port and
-            # role into that message, and this string is joined into a startup RuntimeError.
-            # The earlier version of this comment claimed the whole class was DSN-free, which
-            # is false, and it was written in the same commit that corrected three other
-            # comments for overclaiming.
-            detail = "" if isinstance(exc, psycopg.OperationalError) else f": {exc}"
-            failures.append(f"control plane ledger query failed: {type(exc).__name__}{detail}")
-        else:
-            if not ledger.current:
-                failures.append(f"control plane schema is not current: {ledger.describe()}")
-            elif ledger.ahead:
-                # Reported through the EXISTING degraded channel, which the server's lifespan
-                # (`recall_mcp/server_lifespan.py`) already logs. Making `unknown` non-fatal without wiring this left a database
-                # ahead of its package booting in total silence, which is worse than the fatal
-                # behaviour it replaced: the operator loses the one signal that a rollback is in
-                # progress.
-                warnings.append(
-                    f"control plane schema is AHEAD of this package: {ledger.describe()}. "
-                    f"Serving continues; upgrade the package rather than rolling the schema back."
-                )
-    try:
-        facts = store.readiness_facts()
-        rls_effective = facts["rls_enabled"] and store.check_rls_effective()
-    except Exception as exc:  # BROAD-CATCH: fail-open
-        failures.append(f"database readiness query failed: {type(exc).__name__}")
-    else:
-        if not rls_effective:
-            failures.append("row level security is ineffective for the runtime database role")
-        if not facts["indexes_valid"]:
-            failures.append("required HNSW or full text index is missing or invalid")
-        if facts["dimension"] != embedder.dim:
-            failures.append("physical table vector dimension does not match runtime")
-        if facts["rows"] and facts["rows_without_profile"] and not allow_legacy_profile:
-            failures.append("table has rows without an explicit embedding profile")
+        _check_control_plane(control_plane, store, embedder, failures, warnings)
+    _check_database(store, embedder, allow_legacy_profile, failures)
     try:
         store.check_schema()
     except Exception as exc:  # BROAD-CATCH: fail-open
