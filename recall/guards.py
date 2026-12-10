@@ -24,10 +24,18 @@ def staleness(
     now: datetime,
     max_age: timedelta,
 ) -> StalenessReport:
-    """Report whether the most recent indexing is older than `max_age`."""
+    """Report whether the most recent indexing is older than `max_age`.
+
+    For aware timestamps, age is elapsed time across clock offset changes.
+    """
     if newest_indexed_at is None:
         return StalenessReport(stale=True, newest_indexed_at=None, age=None, max_age=max_age)
     age = now - newest_indexed_at
+    if now.tzinfo is newest_indexed_at.tzinfo:
+        now_offset = now.utcoffset()
+        indexed_offset = newest_indexed_at.utcoffset()
+        if now_offset is not None and indexed_offset is not None:
+            age += indexed_offset - now_offset
     return StalenessReport(
         stale=age > max_age,
         newest_indexed_at=newest_indexed_at,

@@ -310,10 +310,13 @@ class CutoverGuard:
         self.events.append("writes_frozen")
 
     def cutover(self, restored_target: str, *, confirmation: str) -> None:
+        """Activate the restored target once and preserve rollback state on repeat calls."""
         if not self.write_frozen:
             raise RuntimeError("writes must be frozen before restore cutover")
         if confirmation != "CUTOVER_RESTORED_CLUSTER":
             raise ValueError("restore cutover requires confirmation=CUTOVER_RESTORED_CLUSTER")
+        if restored_target == self.active_target:
+            return
         self.previous_target = self.active_target
         self.active_target = restored_target
         self.events.append("cutover")

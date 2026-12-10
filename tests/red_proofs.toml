@@ -2120,6 +2120,17 @@ tests = ["tests/test_validity_instants.py::test_lite_dashboard_updates_around_an
 recorded = "2026-12-05"
 
 [[proof]]
+id = "db-retry-rejects-nonfinite-backoff"
+label = "retry allows a nonfinite backoff before it invokes the operation"
+target = "recall/ops/db_retry.py"
+symbol = "run_read"
+find = "    if attempts < 1 or not 0 <= backoff_seconds < inf:\n"
+replace = "    if attempts < 1 or backoff_seconds < 0:\n"
+tests = ["tests/test_db_retry.py::test_retry_refuses_nonfinite_backoff_before_running_operation[read-1-nan]", "tests/test_db_retry.py::test_retry_refuses_nonfinite_backoff_before_running_operation[write-3-positive-infinity]"]
+expect = "did-not-raise"
+recorded = "2026-12-10"
+
+[[proof]]
 id = "decision-ledger-out-of-scope-outcome"
 label = "scope skips are counted as ordinary abstentions"
 target = "recall/decision_ledger.py"
@@ -2128,6 +2139,46 @@ find = "if result.decision_state == \"out_of_scope\":"
 replace = "if False and result.decision_state == \"out_of_scope\":"
 tests = ["tests/test_dashboard_outcome_counts.py::test_lite_counts_canonical_outcomes", "tests/test_dashboard_outcome_counts.py::test_postgres_counts_canonical_outcomes"]
 recorded = "2026-12-06"
+
+[[proof]]
+id = "deferred-lint-advisory-retains-case-distinct-paths"
+label = "lint advisories collapse separate paths to the same cycle graph key"
+target = "recall/lint.py"
+symbol = "lint_corpus"
+find = "    superseded_files = {f for f in readable if rel[f] in edges.superseded_names}\n"
+replace = "    superseded_files = {f for f in readable if edges.keys[rel[f]] in edges.superseders}\n"
+tests = ["tests/test_deferred_corpus_references.py::test_version_advisory_survives_case_distinct_graph_keys"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "deferred-lint-advisory-uses-resolved-predecessor"
+label = "lint advisories compare a resolved predecessor with a basename"
+target = "recall/lint.py"
+symbol = "lint_corpus"
+find = "    superseded_files = {f for f in readable if rel[f] in edges.superseded_names}\n"
+replace = "    superseded_files = {f for f in readable if supersedes_key(f.name) in edges.superseders}\n"
+tests = ["tests/test_deferred_corpus_references.py::test_advisory_uses_the_declared_namesakes_identity", "tests/test_deferred_corpus_references.py::test_version_advisory_checks_the_resolved_predecessor[b/notes_v1.md]"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "deferred-lint-reuses-dependency-source-index"
+label = "lint scans a dictionary values view per dependency edge instead of sharing one membership index"
+target = "recall/lint.py"
+symbol = "lint_corpus"
+find = "        dependency_graph[rel[f]] = _lint_dependencies(rel[f], meta, dependency_sources, issues)\n"
+replace = "        dependency_graph[rel[f]] = _lint_dependencies(rel[f], meta, rel.values(), issues)\n"
+tests = ["tests/test_deferred_corpus_references.py::test_lint_reuses_a_membership_index_across_memos"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "deferred-lint-version-siblings-must-increase"
+label = "lint accepts equal version numbers as evidence of succession"
+target = "recall/lint.py"
+symbol = "_version_sibling_issues"
+find = "            if older_version < newer_version and older not in superseded_files:\n"
+replace = "            if older not in superseded_files:\n"
+tests = ["tests/test_deferred_corpus_references.py::test_equal_version_spellings_do_not_imply_succession"]
+recorded = "2026-12-10"
 
 [[proof]]
 id = "delivery-caption-misuses-exclusion"
@@ -3428,6 +3479,26 @@ symbol = "_submit_leg"
 find = "    if not acquired:\n        return None"
 replace = "    if not acquired:\n        return _LEG_EXECUTOR.submit(_run_leg, leg, query, candidate_k)"
 tests = ["tests/test_federation.py::test_timed_out_legs_keep_admission_until_the_executor_retires_them"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "federation-primary-content-key-recomputed"
+label = "the federated merge recomputes primary content hashes"
+target = "recall/federation.py"
+symbol = "_merge_by_rank"
+find = "primary_candidates = [primary_by_key[key] for key in primary_keys]"
+replace = "primary_candidates = [primary_by_key[_candidate_keys(hit)] for hit in valid_hits.get(0, [])]"
+tests = ["tests/test_federation.py::test_federation_hashes_each_accepted_hit_once"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "federation-secondary-duplicate-loses-best-lineage"
+label = "the last exact specialist duplicate replaces a better-ranked representative"
+target = "recall/federation.py"
+symbol = "_merge_by_rank"
+find = "                previous_secondary = secondary_by_key.get(secondary_key)\n                if previous_secondary is None or _rescue_order(candidate) < _rescue_order(previous_secondary):\n                    secondary_by_key[secondary_key] = candidate\n"
+replace = "                secondary_by_key[secondary_key] = candidate\n"
+tests = ["tests/test_federation.py::test_secondary_rescue_retains_best_ranked_duplicate_lineage"]
 recorded = "2026-12-10"
 
 [[proof]]
@@ -6307,6 +6378,16 @@ tests = ["tests/test_mcp_stats_metrics_scope.py::test_stats_keeps_global_observa
 recorded = "2026-12-10"
 
 [[proof]]
+id = "metrics-snapshot-sorts-outside-writer-lock"
+label = "metrics snapshots block writes while sorting retained histogram samples"
+target = "recall/observability.py"
+symbol = "Metrics.snapshot"
+find = "            histograms = {k: tuple(v) for k, v in self._histograms.items()}\n            totals = dict(self._histogram_totals)\n        summary: dict[str, Any] = {}\n        for key, retained in histograms.items():\n            if not retained:\n                continue\n            samples = sorted(retained)\n"
+replace = "            histograms = {k: sorted(v) for k, v in self._histograms.items()}\n            totals = dict(self._histogram_totals)\n        summary: dict[str, Any] = {}\n        for key, samples in histograms.items():\n            if not samples:\n                continue\n"
+tests = ["tests/test_observability.py::test_snapshot_sorts_captured_histograms_outside_writer_lock"]
+recorded = "2026-12-10"
+
+[[proof]]
 id = "module-size-at-limit-fails"
 label = "a file at the limit is refused"
 target = "scripts/check_module_size.py"
@@ -8578,6 +8659,16 @@ tests = [
 recorded = "2026-12-09"
 
 [[proof]]
+id = "restore-cutover-replay-preserves-rollback"
+label = "a repeated cutover overwrites the original rollback target"
+target = "recall/ops/restore.py"
+symbol = "CutoverGuard.cutover"
+find = "        if restored_target == self.active_target:\n            return\n"
+replace = ""
+tests = ["tests/test_restore_validation_steps.py::test_repeated_cutover_to_active_target_retains_original_rollback_target"]
+recorded = "2026-12-10"
+
+[[proof]]
 id = "restore-validation-calibration-check-ignored"
 label = "an injected calibration check is skipped for the built in SQL"
 target = "recall/ops/restore.py"
@@ -9799,6 +9890,16 @@ symbol = "report_stale"
 find = 'task = _UNSTORABLE.sub("\ufffd", task[:MAX_TASK_CHARS]) if task else None'
 replace = 'task = task[:MAX_TASK_CHARS] if task else None'
 tests = ["tests/test_mcp_report_stale_ledger.py::test_both_report_stores_persist_the_same_normalized_task"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "staleness-accounts-for-clock-offset-changes"
+label = "staleness ignores different UTC offsets during the repeated hour"
+target = "recall/guards.py"
+symbol = "staleness"
+find = "    age = now - newest_indexed_at\n    if now.tzinfo is newest_indexed_at.tzinfo:\n        now_offset = now.utcoffset()\n        indexed_offset = newest_indexed_at.utcoffset()\n        if now_offset is not None and indexed_offset is not None:\n            age += indexed_offset - now_offset\n"
+replace = "    age = now - newest_indexed_at\n"
+tests = ["tests/test_guards.py::test_staleness_uses_elapsed_time_during_clock_change"]
 recorded = "2026-12-10"
 
 [[proof]]

@@ -123,4 +123,3 @@ def test_receipt_upload_requests_checksum():
     BackupManager(rds_client=object(), s3_client=S3()).put_receipt("fixture-bucket", "receipt.json", receipt)
     assert requests[0].get("ChecksumAlgorithm") == "SHA256"
     assert requests[0]["Body"] == receipt.json().encode("utf-8")
-

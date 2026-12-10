@@ -301,6 +301,86 @@ def test_secondary_same_chunk_id_is_scoped_to_its_tenant() -> None:
     ]
     assert result.diagnostics.fused_candidate_count == 2
 
+
+def test_secondary_rescue_retains_best_ranked_duplicate_lineage() -> None:
+    """Cites red_proofs.toml#federation-secondary-duplicate-loses-best-lineage."""
+    primary = _leg(
+        "memory", "primary-profile",
+        _result(
+            "memory", "memory-generation", "primary-profile", "memory-calibration",
+            [_hit("p", "primary.md", "primary text", 0.9), _hit("q", "other.md", "other text", 0.8)],
+        ),
+        route="primary",
+    )
+    higher_ranked = _hit("shared", "shared.md", "specialist answer", 0.7)
+    docs = _leg(
+        "docs", "docs-profile",
+        _result("docs", "docs-generation", "docs-profile", "docs-calibration", [higher_ranked]),
+        route="docs",
+    )
+    filler = _hit("extra", "extra.md", "another specialist answer", 0.8)
+    lower_ranked = _hit("shared", "shared.md", "specialist answer", 0.99)
+    specialist = _leg(
+        "specialist", "specialist-profile",
+        _result(
+            "specialist", "specialist-generation", "specialist-profile", "specialist-calibration",
+            [filler, lower_ranked],
+        ),
+        route="specialist",
+    )
+
+    result = federate(
+        "query", [primary, docs, specialist],
+        FederationConfig(mode="active", max_legs=3, result_k=3, primary_prefix=1, rescue_slots=2),
+    )
+
+    assert [candidate.hit.chunk.id for candidate in result.served] == ["p", "shared", "extra"]
+    rescued_duplicate = result.served[1]
+    assert rescued_duplicate.hit == higher_ranked
+    assert rescued_duplicate.tenant_id == "docs"
+    assert rescued_duplicate.generation_id == "docs-generation"
+    assert rescued_duplicate.route == "docs"
+    assert rescued_duplicate.pipeline_fingerprint == "docs-pipeline"
+    assert result.diagnostics.rescue_count == 2
+
+
+def test_federation_hashes_each_accepted_hit_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Cites red_proofs.toml#federation-primary-content-key-recomputed."""
+    primary_hits = [
+        _hit("p", "primary.md", "repeated primary text", 0.9),
+        _hit("q", "primary.md", "other primary text", 0.8),
+        _hit("p", "primary.md", "repeated primary text", 0.7),
+    ]
+    specialist_hit = _hit("s", "specialist.md", "specialist text", 0.9)
+    primary = _leg(
+        "memory", "primary-profile",
+        _result("memory", "memory-generation", "primary-profile", "memory-calibration", primary_hits),
+        route="primary",
+    )
+    specialist = _leg(
+        "docs", "docs-profile",
+        _result("docs", "docs-generation", "docs-profile", "docs-calibration", [specialist_hit]),
+        route="docs",
+    )
+    hashed_texts: list[str] = []
+    candidate_keys = federation._candidate_keys
+
+    def record_hash(hit: TrustedHit) -> tuple[str, tuple[str, str]]:
+        hashed_texts.append(hit.chunk.text)
+        return candidate_keys(hit)
+
+    monkeypatch.setattr(federation, "_candidate_keys", record_hash)
+    result = federate(
+        "query", [primary, specialist],
+        FederationConfig(mode="active", result_k=4, primary_prefix=2, rescue_slots=1),
+    )
+
+    assert [candidate.hit for candidate in result.served] == [
+        primary_hits[2], primary_hits[1], primary_hits[2], specialist_hit,
+    ]
+    assert sorted(hashed_texts) == sorted(hit.chunk.text for hit in [*primary_hits, specialist_hit])
+
+
 def test_concurrency_is_bounded_by_configuration() -> None:
     """Federation never starts more worker legs than its configured bound."""
     active = 0

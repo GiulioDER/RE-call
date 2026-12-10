@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from recall.ops.restore import validate_restored_database
+from recall.ops.restore import CutoverGuard, validate_restored_database
 
 _TENANT_POLICY = "(tenant_id = current_setting('recall.tenant_id'::text, true))"
 
@@ -276,3 +276,17 @@ def test_restore_catalog_validation_verifies_the_full_isolation_contract() -> No
     assert "p.polqual, p.polrelid) = " in statement
     assert "p.polwithcheck, p.polrelid) = " in statement
     assert "NOT EXISTS" in statement and "pg_has_role" in statement
+
+
+
+def test_repeated_cutover_to_active_target_retains_original_rollback_target() -> None:
+    """Cites red_proofs.toml#restore-cutover-replay-preserves-rollback."""
+    guard = CutoverGuard(active_target="original")
+    guard.freeze_writes()
+    guard.cutover("restored", confirmation="CUTOVER_RESTORED_CLUSTER")
+    guard.cutover("restored", confirmation="CUTOVER_RESTORED_CLUSTER")
+
+    guard.rollback(confirmation="ROLLBACK_RESTORE")
+    assert guard.active_target == "original"
+    assert guard.previous_target == "restored"
+    assert guard.events == ["writes_frozen", "cutover", "rollback"]

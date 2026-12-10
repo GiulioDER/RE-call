@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import time
 from collections.abc import Callable
+from math import inf
 from typing import TypeVar
 
 from recall.observability import METRICS, get_logger
@@ -31,8 +32,8 @@ def _is_transient(exc: BaseException) -> bool:
 
 def run_read(operation: Callable[[], _T], *, attempts: int = 3, backoff_seconds: float = 0.1) -> _T:
     """Retry only a caller supplied read operation after a transient connection failure."""
-    if attempts < 1 or backoff_seconds < 0:
-        raise ValueError("attempts must be positive and backoff_seconds must be nonnegative")
+    if attempts < 1 or not 0 <= backoff_seconds < inf:
+        raise ValueError("attempts must be positive and backoff_seconds must be finite and nonnegative")
     for attempt in range(attempts):
         try:
             return operation()

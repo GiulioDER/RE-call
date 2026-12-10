@@ -164,6 +164,10 @@ OPENROUTER_API_KEY=
 # RECALL_ENV=development
 # RECALL_INDEX_MODE=legacy          # legacy or generation; one process uses one route
 
+# Logging to stderr (defaults shown): standard Python logging level, with text or JSON output.
+# RECALL_LOG_LEVEL=INFO
+# RECALL_LOG_FORMAT=text
+
 # Optional overrides (defaults shown):
 # The serving/migration credential split (docs/MIGRATIONS.md): RECALL_SERVING_DSN is the
 # unprivileged credential used by indexing, search, forget and MCP; RECALL_MIGRATION_DSN is

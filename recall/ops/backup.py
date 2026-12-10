@@ -50,8 +50,9 @@ def _is_drill_resource(resource: Mapping[str, Any]) -> bool:
 class BackupManager:
     """Use native RDS APIs and upload receipts to S3 with the bucket's default retention.
 
-    The manager is deliberately lazy. Constructing it performs no AWS call, and restore methods
-    require an explicit confirmation token before they mutate cloud state.
+    The manager creates AWS clients lazily. ``restore_pitr``, ``delete_cluster`` and
+    ``delete_instance`` require an explicit confirmation token. Callers authorize writer
+    creation before invoking ``create_restore_instance``.
     """
 
     def __init__(self, *, region: str | None = None, rds_client: Any | None = None, s3_client: Any | None = None) -> None:
@@ -118,7 +119,11 @@ class BackupManager:
         }
 
     def wait_for_cluster_available(self, cluster_identifier: str) -> dict[str, object]:
-        """Wait for a restored cluster to become usable before reporting drill success."""
+        """Wait for RDS to report the cluster available, then return its control-plane status.
+
+        For a restored cluster, provision the writer, wait for instance availability, then
+        connect to the database and validate it separately.
+        """
         rds, _ = self._clients()
         rds.get_waiter("db_cluster_available").wait(DBClusterIdentifier=cluster_identifier)
         return self.status(cluster_identifier)

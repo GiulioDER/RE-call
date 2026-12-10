@@ -621,11 +621,11 @@ def _leg_candidate(
     leg_rank: int,
     id_key: str,
     fused_scores: Mapping[tuple[str, str], float],
-    fused_order: Sequence[tuple[str, str]],
     fused_rank: Mapping[tuple[str, str], int],
 ) -> FederatedCandidate:
     """Carry one accepted hit with its leg's complete lineage and its fused rank."""
 
+    fused_key = (leg.tenant_id, id_key)
     return FederatedCandidate(
         hit=hit,
         tenant_id=leg.tenant_id,
@@ -635,10 +635,8 @@ def _leg_candidate(
         calibration_status=leg.calibration_status,
         route=leg.route,
         leg_rank=leg_rank,
-        fused_rank=fused_rank.get(
-            (leg.tenant_id, id_key), len(fused_order) + leg_rank
-        ),
-        fused_score=fused_scores.get((leg.tenant_id, id_key), 0.0),
+        fused_rank=fused_rank[fused_key],
+        fused_score=fused_scores[fused_key],
         pipeline_fingerprint=leg.pipeline_fingerprint,
         corpus_fingerprint=leg.corpus_fingerprint,
         query_set_digest=leg.query_set_digest,
@@ -655,6 +653,10 @@ class _Merge:
     fused_count: int
 
 
+def _rescue_order(candidate: FederatedCandidate) -> tuple[int, int, str, str]:
+    return candidate.fused_rank, candidate.leg_rank, candidate.tenant_id, candidate.hit.chunk.id
+
+
 def _merge_by_rank(
     legs: tuple[FederationLeg, ...],
     valid_hits: Mapping[int, list[TrustedHit]],
@@ -662,20 +664,20 @@ def _merge_by_rank(
 ) -> _Merge:
     """Merge the accepted legs by fused rank, keeping only secondaries novel to the primary."""
 
-    primary_hits = valid_hits.get(0, [])
-    primary_content = {_candidate_keys(hit)[1] for hit in primary_hits}
     fused_scores, fused_order = _fuse(legs, valid_hits, settings.rrf_k)
     fused_rank = {candidate_id: rank for rank, candidate_id in enumerate(fused_order, start=1)}
 
     by_key: dict[tuple[str, tuple[str, str]], FederatedCandidate] = {}
     primary_by_key: dict[tuple[str, tuple[str, str]], FederatedCandidate] = {}
-    secondary_candidates: list[FederatedCandidate] = []
+    primary_keys: list[tuple[str, tuple[str, str]]] = []
+    primary_content: set[tuple[str, str]] = set()
+    secondary_by_key: dict[tuple[str, str, str], FederatedCandidate] = {}
     for index in sorted(valid_hits):
         leg = legs[index]
         for leg_rank, hit in enumerate(valid_hits[index], start=1):
             id_key, content_key = _candidate_keys(hit)
             candidate = _leg_candidate(
-                leg, hit, leg_rank, id_key, fused_scores, fused_order, fused_rank
+                leg, hit, leg_rank, id_key, fused_scores, fused_rank
             )
             key = (id_key, content_key)
             previous = by_key.get(key)
@@ -685,31 +687,22 @@ def _merge_by_rank(
             ):
                 by_key[key] = candidate
             if index == 0:
+                # Sorted leg indices put the primary before every novelty check.
+                primary_keys.append(key)
+                primary_content.add(content_key)
                 primary_by_key[key] = candidate
             if (
                 index != 0
                 and 0 in valid_hits
                 and content_key not in primary_content
             ):
-                secondary_candidates.append(candidate)
+                secondary_key = (hit.chunk.id, hit.chunk.source, hit.chunk.text)
+                previous_secondary = secondary_by_key.get(secondary_key)
+                if previous_secondary is None or _rescue_order(candidate) < _rescue_order(previous_secondary):
+                    secondary_by_key[secondary_key] = candidate
 
-    secondary_candidates = sorted(
-        {(
-            candidate.hit.chunk.id,
-            candidate.hit.chunk.source,
-            candidate.hit.chunk.text,
-        ): candidate for candidate in secondary_candidates}.values(),
-        key=lambda candidate: (
-            candidate.fused_rank,
-            candidate.leg_rank,
-            candidate.tenant_id,
-            candidate.hit.chunk.id,
-        ),
-    )
-    primary_candidates = [
-        primary_by_key[(_candidate_keys(hit)[0], _candidate_keys(hit)[1])]
-        for hit in primary_hits
-    ]
+    secondary_candidates = sorted(secondary_by_key.values(), key=_rescue_order)
+    primary_candidates = [primary_by_key[key] for key in primary_keys]
     return _Merge(by_key, primary_candidates, secondary_candidates, len(fused_order))
 
 

@@ -432,6 +432,7 @@ def lint_corpus(path: str | Path, glob: str = DEFAULT_GLOB) -> list[LintIssue]:
         key = supersedes_key(f.name)
         name_count[key] = name_count.get(key, 0) + 1
     every_file = list(rel.values())
+    dependency_sources = frozenset(every_file)
     edges = _SupersedesEdges(name_count, cycle_keys(every_file), _reference_index(every_file))
     dependency_graph: dict[str, list[str]] = {}
     issues: list[LintIssue] = []
@@ -450,13 +451,13 @@ def lint_corpus(path: str | Path, glob: str = DEFAULT_GLOB) -> list[LintIssue]:
         meta, body = document.meta, document.human_body
         metas[rel[f]], bodies[rel[f]] = meta, body
         _lint_fields(rel[f], document.derived_text, meta, issues)
-        dependency_graph[rel[f]] = _lint_dependencies(rel[f], meta, rel.values(), issues)
+        dependency_graph[rel[f]] = _lint_dependencies(rel[f], meta, dependency_sources, issues)
         edges.lint(f, rel[f], meta, issues)
 
     issues.extend(_cycle_issues(edges.superseders, dependency_graph))
-    superseded_targets = set(edges.superseders)  # basenames some file claims to supersede
-    issues.extend(_version_sibling_issues(readable, superseded_targets))
-    issues.extend(_closure_marker_issues(readable, rel, metas, bodies, superseded_targets))
+    superseded_files = {f for f in readable if rel[f] in edges.superseded_names}
+    issues.extend(_version_sibling_issues(readable, superseded_files))
+    issues.extend(_closure_marker_issues(readable, rel, metas, bodies, superseded_files))
 
     order = {"error": 0, "warning": 1}
     return sorted(issues, key=lambda i: (order[i.level], i.file, i.code))
@@ -487,7 +488,7 @@ def _lint_fields(name: str, derived_text: str, meta: dict[str, object], issues: 
 
 
 def _lint_dependencies(
-    name: str, meta: Mapping[str, object], sources: Iterable[str], issues: list[LintIssue]
+    name: str, meta: Mapping[str, object], sources: frozenset[str], issues: list[LintIssue]
 ) -> list[str]:
     """One file's `recall_graph.depends_on` checks; returns its edges for the cycle search."""
     try:
@@ -538,6 +539,7 @@ class _SupersedesEdges:
         self.name_count = name_count
         self.keys = keys
         self.index = index
+        self.superseded_names: set[str] = set()
         # superseded basename -> ALL files claiming to supersede it (a single-valued map would
         # drop edges on fan-in and could hide a declared cycle behind a third superseder)
         self.superseders: dict[str, list[str]] = {}
@@ -579,7 +581,9 @@ class _SupersedesEdges:
                                   f"unambiguously; write it with the folder of the one meant")
                     )
                 if status == "resolved":
-                    self.superseders.setdefault(self.keys[found[0]], []).append(self.keys[name])
+                    predecessor = found[0]
+                    self.superseded_names.add(predecessor)
+                    self.superseders.setdefault(self.keys[predecessor], []).append(self.keys[name])
 
 
 def _cycle_issues(
@@ -605,7 +609,7 @@ def _cycle_issues(
     return issues
 
 
-def _version_sibling_issues(readable: list[Path], superseded_targets: set[str]) -> list[LintIssue]:
+def _version_sibling_issues(readable: list[Path], superseded_files: set[Path]) -> list[LintIssue]:
     """`x_v1.md` and `x_v2.md` with no edge into the older one."""
     issues: list[LintIssue] = []
     # group version siblings by (stem, parsed int) — reconstructing "stem_v{n+1}" as a string
@@ -617,8 +621,8 @@ def _version_sibling_issues(readable: list[Path], superseded_targets: set[str]) 
             by_stem.setdefault((m["stem"], f.suffix), []).append((int(m["num"]), f))
     for versions in by_stem.values():
         versions.sort(key=lambda t: t[0])
-        for (_, older), (_, newer) in zip(versions, versions[1:]):
-            if supersedes_key(older.name) not in superseded_targets:
+        for (older_version, older), (newer_version, newer) in zip(versions, versions[1:]):
+            if older_version < newer_version and older not in superseded_files:
                 issues.append(
                     LintIssue(newer.name, "warning", "version-sibling-unlinked",
                               f"{newer.name} looks like the successor of {older.name} but no "
@@ -630,7 +634,7 @@ def _version_sibling_issues(readable: list[Path], superseded_targets: set[str]) 
 
 def _closure_marker_issues(
     readable: list[Path], rel: Mapping[Path, str], metas: Mapping[str, Mapping[str, object]],
-    bodies: Mapping[str, str], superseded_targets: set[str],
+    bodies: Mapping[str, str], superseded_files: set[Path],
 ) -> list[LintIssue]:
     """A body that states a supersession in prose while its frontmatter declares none."""
     issues: list[LintIssue] = []
@@ -638,7 +642,7 @@ def _closure_marker_issues(
         meta = metas[rel[f]]
         declares_relation = (
             "supersedes" in meta or "valid_until" in meta
-            or supersedes_key(f.name) in superseded_targets
+            or f in superseded_files
         )
         if declares_relation:
             continue

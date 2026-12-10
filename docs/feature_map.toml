@@ -449,7 +449,7 @@ modules = [
     "recall/dependency_invalidation.py", "recall/current_state.py", "recall/cli_commands/lint_check.py",
 ]
 tests = [
-    "tests/test_supersession*.py", "tests/test_lint*.py", "tests/test_check.py", "tests/test_fix.py", "tests/test_fix_confinement.py", "tests/test_fix_maintenance.py",
+    "tests/test_supersession*.py", "tests/test_lint*.py", "tests/test_check.py", "tests/test_fix.py", "tests/test_fix_confinement.py", "tests/test_fix_maintenance.py", "tests/test_deferred_corpus_references.py",
     "tests/test_fix_propose_steps.py", "tests/test_semantic_lint.py", "tests/test_current_state.py", "tests/test_dependency_invalidation.py",
     "tests/test_dependency_projection_steps.py",
     "tests/test_derived_block*.py", "tests/test_multi_supersedes.py",
