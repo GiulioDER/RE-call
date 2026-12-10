@@ -8,8 +8,9 @@ Secrets Manager, and versioned S3 backup receipts. Terraform lives in `infra/aws
 
 The production target is an RPO of at most five minutes and an RTO of at most thirty minutes.
 Aurora continuous backups retain thirty five days. Daily snapshots, weekly retained snapshots, and
-cross region copies are environment policies. Backup receipts record only identifiers,
-timestamps, the code's latest schema version, and a configuration fingerprint. The generation, row
+cross region copies are environment policies. Receipt uploads include a checksum and inherit default
+Object Lock retention from the destination bucket. Configure default retention for custom receipt
+buckets. Backup receipts record only identifiers, timestamps, the code's latest schema version, and a configuration fingerprint. The generation, row
 count, and checksum fields exist but `recall backup create` leaves them empty, so do not take
 `RECALL_RESTORE_EXPECTED_CHECKSUMS` from a backup receipt.
 
@@ -22,11 +23,13 @@ count, and checksum fields exist but `recall backup create` leaves them empty, s
 3. Run the dedicated `restore-drill` ECS task definition against the isolated cluster. It is
    scheduled by EventBridge in the production stack and may also be started manually with the
    same task definition for an incident recovery check. Run schema, extension, role, grant, RLS,
-   generation, calibration, checksum, index, and tenant bound representative database search
+   generation, calibration, checksum, index, and representative database search
    checks. The validator discovers every public tenant scoped table, identified by its
-   `tenant_id` column, and requires forced RLS, a tenant policy, and `SELECT` for the serving role.
+   `tenant_id` column, and requires forced RLS, the canonical tenant policy, and `SELECT` for the
+   serving role. It checks that applicable permissive policies preserve tenant isolation.
    After the database checks pass, the same task starts the shipped MCP application against the
-   restored writer. It waits for `/readyz`, completes an authenticated streamable HTTP MCP
+   restored writer. It requires `/readyz` to succeed within `RECALL_RESTORE_SMOKE_TIMEOUT_SECONDS`
+   (180 seconds by default), then completes an authenticated streamable HTTP MCP
    handshake, verifies the configured search tool surface, and executes `recall_search` using the
    representative chunk identifier. The receipt is not successful unless this application smoke
    passes too. The smoke uses a task local static token only for the isolated drill; it does not
@@ -35,14 +38,16 @@ count, and checksum fields exist but `recall backup create` leaves them empty, s
    because the drill task role may delete only resources under that prefix. It reads every required
    setting before it starts the restore, so a misconfigured drill creates nothing.
    The secret named by `restore_validation_dsn_secret_arn` holds `RECALL_RESTORE_VALIDATION_DSN`,
-   a DSN template that must contain `{host}` and may contain `{port}`; the drill replaces them with
-   the restored writer's endpoint and port, and leaves every other character, braces included, as is.
+   a DSN template with `{host}` as its sole PostgreSQL host. The drill uses the restored writer's
+   port when the template omits a port or uses `{port}`, and checks that any literal port matches
+   the writer. PostgreSQL service and address overrides are refused for this connection.
    A stopped drill task starts its cleanup and has 120 seconds to finish it. Deleting an Aurora
    instance can take longer, so a stopped drill can leave its `<source>-drill-*` cluster behind.
    Every drill tags what it creates `recall:restore-drill=true`, and before restoring it deletes
    drill clusters that carry the tag, the `<source>-drill-` prefix, and are older than six hours,
    recording each in `reaped_stale_drills` in its receipt. A leftover is therefore removed by the
-   next scheduled drill; the drill role may list clusters but delete only drill-named ones.
+   next scheduled drill. Cleanup checks the restore drill tag before deleting a cluster or writer.
+   The drill role may list clusters and can delete only drill-named ones.
    `RECALL_RESTORE_SECURITY_GROUP_IDS` lists the security groups attached to the restored cluster;
    the stack sets it to the data security group, which admits the drill task on 5432. The drill
    task role may use only the stack's data key (`kms_key_arn`, or the key the stack creates), so
@@ -50,10 +55,11 @@ count, and checksum fields exist but `recall backup create` leaves them empty, s
    The validation task must set `RECALL_RESTORE_TENANT`, `RECALL_RESTORE_EXPECTED_GENERATION`,
    `RECALL_RESTORE_EXPECTED_ROLE`, and `RECALL_RESTORE_REPRESENTATIVE_CHUNK_ID`. The latter names
    a known chunk in that tenant and makes the database search check prove tenant bound vector
-   search and representative retrieval. The calibration check resolves the published artifact against
+   search and representative retrieval. A representative chunk qualifies when it is among the nearest
+   cosine matches in that tenant and generation. The calibration check resolves the published artifact against
    the tenant and generation, including its query set and artifact checksum.
-   `RECALL_RESTORE_EXPECTED_CHECKSUMS` must contain checksums for both `recall_chunks_v1` and
-   `recall_generations`. The production task defaults to `RECALL_RESTORE_CHECKSUM_MODE=bounded`
+   `RECALL_RESTORE_EXPECTED_CHECKSUMS` must contain 32 lowercase hexadecimal characters per digest
+   for both `recall_chunks_v1` and `recall_generations`. The production task defaults to `RECALL_RESTORE_CHECKSUM_MODE=bounded`
    and hashes at most `RECALL_RESTORE_CHECKSUM_LIMIT` rows per table, ordered by each table's
    primary key. This bounds checksum work as the corpus grows, but it cannot detect corruption
    outside that deterministic prefix. Generate the expected checksums with the same mode and

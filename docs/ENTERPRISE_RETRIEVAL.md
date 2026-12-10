@@ -414,6 +414,14 @@ green verdict would certify a credential that never serves a request.
 `route.active`, so run before cutover it certifies the **outgoing** generation, not the shadow you
 are about to promote. Nothing in steps 7 to 9 runs the startup checks against the incoming one.
 
+A live dual write, replay, erasure, and the final cutover swap take the same tenant outbox lock.
+Live indexing refuses to publish a later batch while earlier work is pending. Erasure can void
+an entire pending batch. Voiding leaves the publication timestamp empty, allowing earlier work
+to replay. If an older release completed events out of order, replay refuses the ambiguous
+ledger before writing. Use `recall-enterprise status --tenant TENANT` to identify the pending
+events and reconcile the generations
+against the source corpus before resuming the migration.
+
 ### 10. Cutover, then verify
 
 ```console
@@ -543,7 +551,7 @@ recall-enterprise replay acme
 recall-enterprise parity acme
 ```
 
-`replay` opens only the generations the pending events name, resolving each physical table from `recall_index_generations`, and exits non-zero if anything is still pending afterwards. `parity` exits non-zero when the generations disagree on sources, raw content hashes or chunk counts, when either generation has an invalid required index or does not have row level security forced, and when both generations are empty (two empty generations cannot disagree, so the comparison would be vacuous). The step table above is the single authoritative list. `status` reports generations, the tenant's route and the outbox depth; it never prints a pending event's payload, which holds corpus text and vectors. It also lists any registry row whose `physical_table` the identifier allowlist rejects, rather than failing on it: such a row cannot serve, and the command an operator uses to find it must not be the command that dies on it. Run `recall-enterprise status` before upgrading.
+`replay` opens only the generations the pending events name, resolving each physical table from `recall_index_generations`, and exits non-zero if anything is still pending afterwards. It reads one full event payload at a time in sequence. `parity` exits non-zero when the generations disagree on sources, raw content hashes or chunk counts, when either generation has an invalid required index or does not have row level security forced, and when both generations are empty (two empty generations cannot disagree, so the comparison would be vacuous). The step table above is the single authoritative list. `status` reports generations, the tenant's route and the outbox depth; it never prints a pending event's payload, which holds corpus text and vectors. It also lists any registry row whose `physical_table` the identifier allowlist rejects, rather than failing on it: such a row cannot serve, and the command an operator uses to find it must not be the command that dies on it. Run `recall-enterprise status` before upgrading.
 
 `readiness` runs the startup checks for one tenant without starting a server, and exits non-zero when any of them fails. Run it with `RECALL_SERVING_DSN` set: its row level security verdict is about the role it connects as, and it prints that role so the result names its own subject.
 

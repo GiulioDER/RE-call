@@ -613,3 +613,19 @@ def test_retire_refuses_a_routed_generation_and_accepts_an_unrouted_one(cli) -> 
 def test_retire_reports_an_unknown_generation(cli) -> None:
     with pytest.raises(KeyError):
         cli.run("retire", "g_does_not_exist", "--tenant", cli.tenant)
+
+
+
+def test_documented_replay_recovery_lists_pending_events(cli, capsys):
+    """red_proofs.toml#enterprise-recovery-status-selects-tenant"""
+    from pathlib import Path
+
+    cli.control.append_event(cli.tenant, "pending-status", "index", {})
+    docs = (Path(__file__).resolve().parents[1] / "docs" / "ENTERPRISE_RETRIEVAL.md").read_text(
+        encoding="utf-8"
+    )
+    section = docs.split("older release completed events out of order", 1)[1].split("\n\n", 1)[0]
+    command = section.split("`", 2)[1]
+    args = [cli.tenant if value == "TENANT" else value for value in command.split()[1:]]
+    assert cli.run(*args) == 0
+    assert "pending events: 1" in capsys.readouterr().out

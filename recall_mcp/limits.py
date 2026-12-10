@@ -35,7 +35,7 @@ import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any, Mapping, Protocol
+from typing import Any, Mapping, NoReturn, Protocol
 
 from mcp.server.mcpserver.exceptions import ToolError
 from recall.constants import (
@@ -447,6 +447,117 @@ class RedisRateLimiter:
         )
         return self._redis
 
+    @staticmethod
+    def _reservation_args(
+        rate: Rate,
+        cost: float,
+        idempotency_key: str | None,
+        idempotency_operation: str | None,
+        idempotency_fingerprint: str | None,
+        read_only: bool,
+    ) -> list[Any]:
+        """The ARGV of one token bucket reservation, in the order the Lua script reads them."""
+        ttl_ms = max(
+            _MIN_BUCKET_TTL_MS,
+            int((rate.capacity / rate.per_second) * _BUCKET_TTL_REFILL_WINDOWS * 1000),
+        )
+        reservation = ""
+        if idempotency_key:
+            reservation = json.dumps(
+                {
+                    "operation": idempotency_operation,
+                    "request_fingerprint": idempotency_fingerprint,
+                },
+                ensure_ascii=False,
+                separators=(",", ":"),
+            )
+        return [
+            rate.capacity,
+            rate.per_second,
+            cost,
+            ttl_ms,
+            1 if read_only else 0,
+            reservation,
+            # A mutation's reservation lives as long as the durable receipt it guards, not as
+            # long as the bucket: a retry after a crash or during a long mutation must
+            # reconcile, not execute again. A read writes no receipt and keeps the bucket TTL.
+            ttl_ms if read_only else IDEMPOTENCY_RECEIPT_RETENTION_SECONDS * 1000,
+        ]
+
+    async def _evaluate_reservation(
+        self, client: Any, bucket: str, idem: str, args: list[Any]
+    ) -> Any:
+        """Run the reservation script, loading it again once when Redis has forgotten it."""
+        try:
+            if self._script_sha is None:
+                self._script_sha = await client.script_load(_token_bucket_lua())
+            return await client.evalsha(self._script_sha, 2, bucket, idem, *args)
+        except Exception as exc:  # BROAD-CATCH: error-translation
+            if type(exc).__name__ != "NoScriptError":
+                raise
+            self._script_sha = await client.script_load(_token_bucket_lua())
+            return await client.evalsha(self._script_sha, 2, bucket, idem, *args)
+
+    async def _refuse_used_key(
+        self,
+        client: Any,
+        tenant: str,
+        key: str,
+        idem: str,
+        idempotency_key: str | None,
+        idempotency_operation: str | None,
+        idempotency_fingerprint: str | None,
+    ) -> NoReturn:
+        """Raise the outcome of a reservation whose idempotency key was already used."""
+        if idempotency_key:
+            stored, cached_result = await client.mget(
+                [idem, self._result_key(tenant, idempotency_key)]
+            )
+            if stored is not None:
+                try:
+                    metadata = json.loads(
+                        stored.decode("utf-8")
+                        if isinstance(stored, bytes)
+                        else str(stored)
+                    )
+                except (TypeError, ValueError):
+                    metadata = None
+                if isinstance(metadata, dict) and (
+                    metadata.get("operation") != idempotency_operation
+                    or metadata.get("request_fingerprint") != idempotency_fingerprint
+                ):
+                    raise IdempotencyConflict()
+            replay = self._decode_idempotency_result(
+                cached_result,
+                request_fingerprint=idempotency_fingerprint,
+            )
+            if replay is not None:
+                raise IdempotencyReplay(replay)
+            raise IdempotencyResultMissing(idempotency_key)
+        raise RateLimited(
+            f"idempotency key for {key!r} was already used; replay the original result "
+            "instead of executing the mutation again",
+            retry_after_seconds=0.0,
+        )
+
+    def _read_fallback(self, tenant: str, key: str, exc: Exception) -> None:
+        """Admit a read through the bounded local fallback, or refuse it as unavailable."""
+        if self._fallback_read_budget <= 0:
+            self._metric("limiter_refused", budget=key, result="fallback_disabled")
+            raise RateLimiterUnavailable(
+                "centralized rate limiter is unavailable and read fallback is disabled",
+                retry_after_seconds=1.0,
+            ) from exc
+        try:
+            self._fallback.check(tenant, "read")
+        except RateLimited:
+            self._metric("limiter_refused", budget=key, result="fallback_exhausted")
+            raise RateLimiterUnavailable(
+                "centralized rate limiter is unavailable and the bounded read fallback is exhausted",
+                retry_after_seconds=1.0,
+            ) from exc
+        self._metric("limiter_fallback", budget=key)
+
     async def check(
         self,
         tenant: str,
@@ -468,72 +579,15 @@ class RedisRateLimiter:
         try:
             client = await self._client()
             bucket, idem = self._keys(tenant, key, idempotency_key)
-            ttl_ms = max(
-                _MIN_BUCKET_TTL_MS,
-                int((rate.capacity / rate.per_second) * _BUCKET_TTL_REFILL_WINDOWS * 1000),
+            args = self._reservation_args(
+                rate, cost, idempotency_key, idempotency_operation, idempotency_fingerprint, read_only
             )
-            reservation = ""
-            if idempotency_key:
-                reservation = json.dumps(
-                    {
-                        "operation": idempotency_operation,
-                        "request_fingerprint": idempotency_fingerprint,
-                    },
-                    ensure_ascii=False,
-                    separators=(",", ":"),
-                )
-            args = [
-                rate.capacity,
-                rate.per_second,
-                cost,
-                ttl_ms,
-                1 if read_only else 0,
-                reservation,
-                # A mutation's reservation lives as long as the durable receipt it guards, not as
-                # long as the bucket: a retry after a crash or during a long mutation must
-                # reconcile, not execute again. A read writes no receipt and keeps the bucket TTL.
-                ttl_ms if read_only else IDEMPOTENCY_RECEIPT_RETENTION_SECONDS * 1000,
-            ]
-            try:
-                if self._script_sha is None:
-                    self._script_sha = await client.script_load(_token_bucket_lua())
-                result = await client.evalsha(self._script_sha, 2, bucket, idem, *args)
-            except Exception as exc:  # BROAD-CATCH: error-translation
-                if type(exc).__name__ != "NoScriptError":
-                    raise
-                self._script_sha = await client.script_load(_token_bucket_lua())
-                result = await client.evalsha(self._script_sha, 2, bucket, idem, *args)
+            result = await self._evaluate_reservation(client, bucket, idem, args)
             allowed, wait_ms, duplicate = (int(value) for value in result)
             if duplicate == 2:
-                if idempotency_key:
-                    stored, cached_result = await client.mget(
-                        [idem, self._result_key(tenant, idempotency_key)]
-                    )
-                    if stored is not None:
-                        try:
-                            metadata = json.loads(
-                                stored.decode("utf-8")
-                                if isinstance(stored, bytes)
-                                else str(stored)
-                            )
-                        except (TypeError, ValueError):
-                            metadata = None
-                        if isinstance(metadata, dict) and (
-                            metadata.get("operation") != idempotency_operation
-                            or metadata.get("request_fingerprint") != idempotency_fingerprint
-                        ):
-                            raise IdempotencyConflict()
-                    replay = self._decode_idempotency_result(
-                        cached_result,
-                        request_fingerprint=idempotency_fingerprint,
-                    )
-                    if replay is not None:
-                        raise IdempotencyReplay(replay)
-                    raise IdempotencyResultMissing(idempotency_key)
-                raise RateLimited(
-                    f"idempotency key for {key!r} was already used; replay the original result "
-                    "instead of executing the mutation again",
-                    retry_after_seconds=0.0,
+                await self._refuse_used_key(
+                    client, tenant, key, idem,
+                    idempotency_key, idempotency_operation, idempotency_fingerprint,
                 )
             if allowed != 1:
                 if wait_ms < 0:
@@ -556,21 +610,7 @@ class RedisRateLimiter:
         except Exception as exc:  # BROAD-CATCH: error-translation
             self._metric("limiter_errors", budget=key)
             if read_only:
-                if self._fallback_read_budget <= 0:
-                    self._metric("limiter_refused", budget=key, result="fallback_disabled")
-                    raise RateLimiterUnavailable(
-                        "centralized rate limiter is unavailable and read fallback is disabled",
-                        retry_after_seconds=1.0,
-                    ) from exc
-                try:
-                    self._fallback.check(tenant, "read")
-                except RateLimited:
-                    self._metric("limiter_refused", budget=key, result="fallback_exhausted")
-                    raise RateLimiterUnavailable(
-                        "centralized rate limiter is unavailable and the bounded read fallback is exhausted",
-                        retry_after_seconds=1.0,
-                    ) from exc
-                self._metric("limiter_fallback", budget=key)
+                self._read_fallback(tenant, key, exc)
                 return
             raise RateLimiterUnavailable(
                 f"centralized rate limiter is unavailable ({type(exc).__name__})",

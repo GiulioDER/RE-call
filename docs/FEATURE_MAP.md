@@ -422,7 +422,7 @@ The derived evidence graph, the opt-in compiled graph an LLM builds from a tenan
 - **Kind:** command-and-tool
 - **Entry points:** `recall graph`, `recall_related`
 - **Files:** `recall/semantic_graph/*`, `recall/compiled_graph/*`, `recall/graph_first.py`, `recall/query_entity_resolution.py`, `recall/related.py`, `recall/cli_commands/graph_cmd.py`, `recall_mcp/graph_expansion.py`, `recall_mcp/graph_first_api.py`, `recall_mcp/graph_projection.py`, `recall_mcp/graph_ranking.py`, `recall_mcp/semantic_graph_cache.py`, `recall_mcp/related_api.py`
-- **Tests:** `tests/test_graph*.py`, `tests/test_related*.py`, `tests/test_compiled_graph*.py`, `tests/test_semantic_graph*.py`, `tests/test_pr499_490_regressions.py`
+- **Tests:** `tests/test_graph*.py`, `tests/test_related*.py`, `tests/test_compiled_graph*.py`, `tests/test_semantic_graph*.py`, `tests/test_pr499_490_regressions.py`, `tests/test_admit_relations_characterisation.py`
 - **Docs:** `docs/REASONING_GRAPH.md`, `docs/COMPILED_GRAPH.md`
 - **Verify:** [`docs/verify/graph.md`](../docs/verify/graph.md)
 - **Change also:** the command-and-tool recipe, and `docs/REASONING_GRAPH.md`, `docs/verify/graph.md`
@@ -448,7 +448,7 @@ Which memo replaced which: the resolution rule, the arbiter that proposes missin
 - **Kind:** command-and-tool
 - **Entry points:** `recall lint`, `recall check`, `recall_current_state`
 - **Files:** `recall/supersession.py`, `recall/supersession_references.py`, `recall/supersession_record_types.py`, `recall/supersession_arbiter.py`, `recall/supersession_cues.py`, `recall/supersession_records.py`, `recall/store_supersession.py`, `recall/lint.py`, `recall/semantic_lint.py`, `recall/check.py`, `recall/fix.py`, `recall/derived_block.py`, `recall/dependency_invalidation.py`, `recall/current_state.py`, `recall/cli_commands/lint_check.py`
-- **Tests:** `tests/test_supersession*.py`, `tests/test_lint*.py`, `tests/test_check.py`, `tests/test_fix.py`, `tests/test_fix_propose_steps.py`, `tests/test_semantic_lint.py`, `tests/test_current_state.py`, `tests/test_dependency_invalidation.py`, `tests/test_dependency_projection_steps.py`, `tests/test_derived_block*.py`, `tests/test_multi_supersedes.py`, `tests/test_pr39_30_regressions.py`, `tests/test_pr543_dependency_walk.py`, `tests/test_refs_cycles.py`
+- **Tests:** `tests/test_supersession*.py`, `tests/test_lint*.py`, `tests/test_check.py`, `tests/test_fix.py`, `tests/test_fix_confinement.py`, `tests/test_fix_maintenance.py`, `tests/test_deferred_corpus_references.py`, `tests/test_fix_propose_steps.py`, `tests/test_semantic_lint.py`, `tests/test_current_state.py`, `tests/test_dependency_invalidation.py`, `tests/test_dependency_projection_steps.py`, `tests/test_derived_block*.py`, `tests/test_multi_supersedes.py`, `tests/test_pr39_30_regressions.py`, `tests/test_pr543_dependency_walk.py`, `tests/test_refs_cycles.py`
 - **Docs:** `docs/MEMO_CORRECTIONS.md`, `docs/DERIVED_BLOCK_DESIGN.md`, `docs/ENTAILMENT_SUPERSESSION_STUDY.md`
 - **Verify:** [`docs/verify/supersession.md`](../docs/verify/supersession.md)
 - **Change also:** the command-and-tool recipe, and `docs/MEMO_CORRECTIONS.md`, `docs/verify/supersession.md`
@@ -539,7 +539,7 @@ The server agents call: tool registration and surfaces, lifespan, settings, per-
 - **Kind:** tool
 - **Entry points:** `recall-mcp` (script), `recall-codex-mcp` (script), `recall_stats`, `recall_tenants`, `recall_inventory`, `recall_resolve_reference`
 - **Files:** `recall_mcp/__init__.py`, `recall_mcp/server.py`, `recall_mcp/server_common.py`, `recall_mcp/server_lifespan.py`, `recall_mcp/server_memory_admin.py#async def recall_stats`, `recall_mcp/settings.py`, `recall_mcp/stores.py`, `recall_mcp/threads.py`, `recall_mcp/tool_surface.py`, `recall_mcp/models.py`, `recall_mcp/compat.py`, `recall_mcp/status.py`, `recall_mcp/lifecycle.py`, `recall_mcp/memory_inspection.py`, `recall_mcp/limits.py`, `recall_mcp/config_report.py`, `recall_mcp/translation.py`, `recall_mcp/codex_server.py`, `recall_mcp/service.py`, `recall_mcp/access_log.py`, `.mcp.json.example`, `recall_mcp/py.typed`, `scripts/mcp_headers_helper.py`
-- **Tests:** `tests/test_mcp*.py`, `tests/test_tool_surface.py`, `tests/test_limits.py`, `tests/test_rate_limit_http.py`, `tests/test_redis_rate_limiter_live.py`, `tests/test_access_log.py`, `tests/test_translation.py`, `tests/test_settings*.py`, `tests/test_server_env_validation.py`, `tests/test_service_*.py`, `tests/test_input_bounds.py`, `tests/test_error_path_disclosure.py`, `tests/test_cca_pr629_620.py`, `tests/test_memory_audit.py`, `tests/test_pinned_code_models.py`, `tests/test_pr479_470_regressions.py`, `tests/test_pr519_510_regressions.py`, `tests/test_refs_phase4.py`, `tests/test_release_mcp_reports.py`, `tests/test_performance_attribution.py`
+- **Tests:** `tests/test_mcp*.py`, `tests/test_tool_surface.py`, `tests/test_limits.py`, `tests/test_rate_limit_http.py`, `tests/test_redis_rate_limiter_live.py`, `tests/test_redis_limiter_check_characterisation.py`, `tests/test_access_log.py`, `tests/test_translation.py`, `tests/test_settings*.py`, `tests/test_runtime_options_characterisation.py`, `tests/test_server_env_validation.py`, `tests/test_service_*.py`, `tests/test_input_bounds.py`, `tests/test_error_path_disclosure.py`, `tests/test_cca_pr629_620.py`, `tests/test_memory_audit.py`, `tests/test_pinned_code_models.py`, `tests/test_pr479_470_regressions.py`, `tests/test_pr519_510_regressions.py`, `tests/test_refs_phase4.py`, `tests/test_release_mcp_reports.py`, `tests/test_performance_attribution.py`
 - **Docs:** `docs/API.md`, `docs/USING_WITH_CLAUDE.md`, `docs/FOR_AGENTS.md`
 - **Verify:** [`docs/verify/mcp-server.md`](../docs/verify/mcp-server.md)
 - **Change also:** the tool recipe, and `docs/verify/mcp-server.md`
@@ -641,7 +641,7 @@ Aurora backup and restore drills, staged secret rotation, health controllers and
 - **Kind:** command
 - **Entry points:** `recall backup`, `recall secret`
 - **Files:** `recall/ops/*`, `recall/readiness.py`, `recall/cli_commands/backup_cmd.py`, `recall/cli_commands/secret_cmd.py`, `infra/aws/*`
-- **Tests:** `tests/test_restore*.py`, `tests/test_enterprise_readiness.py`, `tests/test_rotation*.py`, `tests/test_db_retry.py`, `tests/test_production_resilience.py`, `tests/test_aws_deploy_contract.py`, `tests/test_tenant_readiness.py`
+- **Tests:** `tests/test_restore*.py`, `tests/test_cca_restore_requests.py`, `tests/test_ops_health.py`, `tests/test_enterprise_readiness.py`, `tests/test_rotation*.py`, `tests/test_db_retry.py`, `tests/test_production_resilience.py`, `tests/test_aws_deploy_contract.py`, `tests/test_tenant_readiness.py`
 - **Docs:** `docs/PRODUCTION.md`, `docs/AWS_OPERATIONS.md`, `docs/OPERATING_MODES.md`
 - **Verify:** [`docs/verify/operations.md`](../docs/verify/operations.md)
 - **Change also:** the command recipe, and `docs/PRODUCTION.md`, `docs/verify/operations.md`
@@ -653,7 +653,7 @@ Logging, metrics, timing, and the append-only witness of what the trust layer de
 
 - **Kind:** library
 - **Files:** `recall/observability.py`, `recall/timing.py`, `recall/decision_ledger.py`
-- **Tests:** `tests/test_observability*.py`, `tests/test_decision*.py`, `tests/test_timing.py`
+- **Tests:** `tests/test_observability*.py`, `tests/test_decision*.py`, `tests/test_timing.py`, `tests/test_mcp_stats_metrics_scope.py`
 - **Docs:** `docs/MEMORY_OBSERVABILITY.md`, `docs/DECISION_LEDGER.md`
 - **Verify:** [`docs/verify/observability.md`](../docs/verify/observability.md)
 - **Change also:** the library recipe, and `docs/MEMORY_OBSERVABILITY.md`, `docs/verify/observability.md`

@@ -1,4 +1,6 @@
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone, tzinfo
+
+import pytest
 
 from recall.guards import gap_warning, staleness
 
@@ -39,3 +41,35 @@ def test_staleness_stale_when_never_indexed():
     r = staleness(None, now, timedelta(days=2))
     assert r.stale is True
     assert r.newest_indexed_at is None
+
+
+def test_gap_warning_requires_a_finite_score_at_the_floor():
+    """Cites red_proofs.toml#gap-warning-ignores-undefined-scores."""
+    assert gap_warning([float("nan"), 0.4]) is True
+    assert gap_warning([float("inf"), 0.4]) is True
+    assert gap_warning([float("nan"), 0.5]) is False
+
+
+def test_staleness_uses_elapsed_time_during_clock_change():
+    """Cites red_proofs.toml#staleness-accounts-for-clock-offset-changes."""
+    class RepeatedHour(tzinfo):
+        def utcoffset(self, instant: datetime | None) -> timedelta | None:
+            return timedelta(hours=-4 - instant.fold) if instant is not None else None
+
+    zone = RepeatedHour()
+    indexed = datetime(2026, 11, 1, 1, 25, tzinfo=zone)
+    now = indexed.replace(fold=1)
+
+    report = staleness(indexed, now, timedelta(minutes=30))
+
+    assert report.age == timedelta(hours=1)
+    assert report.stale is True
+
+
+def test_staleness_keeps_naive_arithmetic_and_rejects_mixed_timestamps():
+    indexed = datetime(2026, 11, 1, 1, 25)
+    now = indexed + timedelta(minutes=30)
+
+    assert staleness(indexed, now, timedelta(hours=1)).age == timedelta(minutes=30)
+    with pytest.raises(TypeError):
+        staleness(indexed, now.replace(tzinfo=timezone.utc), timedelta(hours=1))

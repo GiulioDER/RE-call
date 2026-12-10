@@ -6,7 +6,9 @@ route, and retrieval callback. The callback must return that tenant's already tr
 `TrustedResult`.
 
 The first leg is the primary control leg. Federation executes at most
-`RECALL_FEDERATION_MAX_LEGS` legs with at most `RECALL_FEDERATION_MAX_CONCURRENCY` workers. Each
+`RECALL_FEDERATION_MAX_LEGS` legs with at most `RECALL_FEDERATION_MAX_CONCURRENCY` workers. The process-wide
+worker pool also bounds admitted work across requests. A cancelled leg keeps its admission
+slot until the executor retires it. Each
 leg is independently checked for tenant, generation, embedding, certified calibration, trusted
 state, and a clear tenant gap check. Invalid legs are omitted by default. Set
 `RECALL_FEDERATION_INVALID_LEG=fail_closed` when omission is not acceptable.

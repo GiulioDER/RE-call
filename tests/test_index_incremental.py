@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import json
 import uuid
-from unittest.mock import Mock
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -110,7 +110,7 @@ def _explicit_group_indexer(store, shadow_store, grouped_role):
         active,
         batch_chunks=1,
         context_group_for_file=lambda path: path.stem.split("-")[1],
-        shadow=ShadowIndexTarget(shadow_store, shadow, Mock(spec=ControlPlane)),
+        shadow=ShadowIndexTarget(shadow_store, shadow, MagicMock(spec=ControlPlane)),
     )
     return indexer, active, shadow
 

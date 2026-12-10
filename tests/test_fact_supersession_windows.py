@@ -14,13 +14,16 @@ names another baseline or a production mutation.
 
 from __future__ import annotations
 
+import json
 import tracemalloc
 import unicodedata
 from collections.abc import Callable
 from dataclasses import replace
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, tzinfo
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -56,6 +59,121 @@ def city(value: str, *, start: datetime | None = None, end: datetime | None = No
         namespace="memory", subject="person:alice", predicate="city", object=value,
         valid_from=start, valid_until=end,
     )
+
+
+def test_atomic_fact_orders_validity_by_instant_across_a_daylight_saving_fold() -> None:
+    """red_proofs.toml#atomic-fact-validity-compares-local-wall-time"""
+    zone = ZoneInfo("Europe/Rome")
+    earlier = datetime(2026, 10, 25, 2, 45, tzinfo=zone, fold=0)
+    later = datetime(2026, 10, 25, 2, 15, tzinfo=zone, fold=1)
+    accepted = []
+
+    for start, end in [(earlier, later), (later, earlier)]:
+        try:
+            fact = city("Rome", start=start, end=end)
+        except ValueError:
+            accepted.append(False)
+        else:
+            assert fact.to_payload()["valid_from"] == start.isoformat()
+            assert fact.to_payload()["valid_until"] == end.isoformat()
+            accepted.append(True)
+
+    assert accepted == [True, False]
+
+
+def test_evidence_card_orders_validity_by_instant_across_a_daylight_saving_fold() -> None:
+    """red_proofs.toml#evidence-card-validity-compares-local-wall-time"""
+    card = evidence_card(city("Rome"), tenant=TENANT, generation=GEN, chunk="fold", source="fixture")
+    zone = ZoneInfo("Europe/Rome")
+    earlier = datetime(2026, 10, 25, 2, 45, tzinfo=zone, fold=0)
+    later = datetime(2026, 10, 25, 2, 15, tzinfo=zone, fold=1)
+
+    def accepts(start: datetime, end: datetime) -> bool:
+        try:
+            dated = replace(card, card_id="", valid_from=start, valid_until=end)
+        except ValueError as exc:
+            assert str(exc) == "evidence card validity window is invalid"
+            return False
+        assert dated.to_payload()["valid_from"] == start.isoformat()
+        assert dated.to_payload()["valid_until"] == end.isoformat()
+        return True
+
+    assert accepts(earlier.astimezone(UTC), later.astimezone(UTC))
+    assert accepts(earlier, later)
+    assert not accepts(later, earlier)
+    assert not accepts(earlier, earlier)
+
+
+def test_evidence_card_validity_preserves_offsetless_wall_time() -> None:
+    """red_proofs.toml#evidence-card-validity-requires-an-offset"""
+
+    class OffsetlessZone(tzinfo):
+        def utcoffset(self, dt: datetime | None) -> None:
+            return None
+
+    zone = OffsetlessZone()
+    earlier = datetime(2026, 10, 25, 2, 15, tzinfo=zone)
+    later = datetime(2026, 10, 25, 2, 45, tzinfo=zone)
+    card = evidence_card(city("Rome"), tenant=TENANT, generation=GEN, chunk="wall", source="fixture")
+
+    try:
+        dated = replace(card, card_id="", valid_from=earlier, valid_until=later)
+    except TypeError as exc:
+        raise AssertionError(f"offsetless validity bounds could not be compared: {exc}") from exc
+
+    assert dated.to_payload()["valid_from"] == "2026-10-25T02:15:00"
+    assert dated.to_payload()["valid_until"] == "2026-10-25T02:45:00"
+    with pytest.raises(ValueError, match="evidence card validity window is invalid"):
+        replace(card, card_id="", valid_from=later, valid_until=earlier)
+
+
+def test_atomic_fact_accepts_immutable_payload_mappings() -> None:
+    """red_proofs.toml#atomic-fact-factory-refuses-mapping"""
+    expected = city("Rome")
+    try:
+        decoded = AtomicFact.from_payload(MappingProxyType(expected.to_payload()))
+    except ValueError:
+        decoded = None
+    assert decoded == expected
+
+
+@pytest.mark.parametrize("field", ["namespace", "subject", "predicate"])
+def test_atomic_fact_payload_refuses_nontext_identity(field: str) -> None:
+    """red_proofs.toml#atomic-fact-factory-stringifies-identity"""
+    payload = city("Rome").to_payload()
+    payload[field] = None
+    try:
+        decoded = AtomicFact.from_payload(payload)
+    except ValueError:
+        decoded = None
+    assert decoded is None
+
+
+def test_atomic_fact_refuses_colliding_normalized_keys() -> None:
+    """red_proofs.toml#atomic-fact-normalization-discards-colliding-key"""
+    distinct_keys = {"\u00e9": "one", "e\u0301": "two"}
+    try:
+        fact = AtomicFact("memory", "fixture", "relates", distinct_keys)
+    except ValueError:
+        fact = None
+    assert fact is None
+
+
+@pytest.mark.parametrize("field", ["object", "context"])
+def test_atomic_fact_refuses_colliding_keys_in_nested_mappings(field: str) -> None:
+    """red_proofs.toml#atomic-fact-normalization-skips-general-mappings"""
+    names = MappingProxyType({"\u00e9": "short", "e\u0301": "long"})
+    with pytest.raises(ValueError, match="fact mapping keys collide after NFC normalization"):
+        replace(city("Rome"), **{field: {"names": [names]}})
+
+
+def test_atomic_fact_rebuilds_nested_mappings_as_normalized_json_objects() -> None:
+    """red_proofs.toml#atomic-fact-normalization-skips-mapping-json"""
+    value = MappingProxyType({"places": [MappingProxyType({"name": "Que\u0301bec"})]})
+    payload = replace(city("Rome"), object=value).to_payload()
+
+    assert payload["object"] == {"places": [{"name": "Qu\u00e9bec"}]}
+    assert json.loads(json.dumps(payload)) == payload
 
 
 class Env:

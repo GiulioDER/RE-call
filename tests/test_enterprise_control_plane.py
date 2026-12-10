@@ -13,6 +13,9 @@ from recall.types import Chunk
 from recall_mcp import stores as stores_module
 from recall_mcp.stores import StoreRegistry
 from tests.conftest import TEST_DSN, requires_db
+from tests.test_enterprise_integration import DIM as ENTERPRISE_DIM
+from tests.test_enterprise_integration import enterprise as enterprise
+from tests.test_enterprise_integration import suffix as suffix
 from tests.server_modules import setattr_on_server
 
 
@@ -619,3 +622,220 @@ def test_serving_control_plane_inherits_the_configured_query_timeout(monkeypatch
     assert observed["application"] == "route-timeout-test"
     assert observed["cancelled"], "the serving timeout must govern actual PostgreSQL statements"
     assert observed["timeout"] == "73ms"
+
+
+
+def _tenant_outbox_is_locked(control, tenant):
+    with psycopg.connect(TEST_DSN, autocommit=True) as observer:
+        return not observer.execute(
+            "SELECT pg_try_advisory_lock(hashtextextended(%s, 0))",
+            (control._outbox_lock_key(tenant),),
+        ).fetchone()[0]
+
+
+@requires_db
+def test_final_cutover_check_holds_the_tenant_outbox_lock(enterprise, monkeypatch):
+    """red_proofs.toml#cutover-check-holds-outbox-lock"""
+    control = enterprise.control
+    control.set_generation_state(enterprise.shadow_id, "ready")
+    control.set_route(enterprise.tenant, enterprise.active_id, enterprise.shadow_id)
+    original = control._require_no_pending_events
+    observed = []
+
+    def observe(conn, tenant):
+        original(conn, tenant)
+        observed.append(_tenant_outbox_is_locked(control, tenant))
+
+    monkeypatch.setattr(control, "_require_no_pending_events", observe)
+    monkeypatch.setattr(control, "_require_non_empty_shadow", lambda *args: None)
+
+    control.cutover(enterprise.tenant, allow_divergent_corpus=True)
+
+    assert observed == [False, True]
+
+
+@requires_db
+def test_live_index_writes_hold_the_tenant_outbox_lock(enterprise, monkeypatch, tmp_path):
+    """red_proofs.toml#live-index-holds-erasure-exclusion"""
+    from recall.embeddings import HashingEmbedder
+    from recall.index import Indexer, ShadowIndexTarget
+
+    (tmp_path / "note.md").write_text("ordinary synthetic memory", encoding="utf-8")
+    embedder = HashingEmbedder(dim=ENTERPRISE_DIM)
+    observed = []
+
+    with (
+        enterprise.store(enterprise.active_id, enterprise.active_table) as active,
+        enterprise.store(enterprise.shadow_id, enterprise.shadow_table) as shadow,
+    ):
+        original = active.replace_sources
+
+        def observe(*args, **kwargs):
+            observed.append(_tenant_outbox_is_locked(enterprise.control, enterprise.tenant))
+            return original(*args, **kwargs)
+
+        monkeypatch.setattr(active, "replace_sources", observe)
+        Indexer(active, embedder, shadow=ShadowIndexTarget(shadow, embedder, enterprise.control)).index_path(tmp_path)
+
+    assert observed == [True]
+
+
+@requires_db
+@pytest.mark.parametrize(("wire_source", "source"), [(7, "7"), (True, "True")])
+def test_erasure_removes_records_using_the_replay_source_identity(enterprise, wire_source, source):
+    """red_proofs.toml#outbox-scrub-normalizes-source"""
+    control = enterprise.control
+    control.append_event(
+        enterprise.tenant, "mixed-sources", "index",
+        {
+            "sources": ["keep"],
+            "active_chunks": [{"source": wire_source}, {"source": "keep"}],
+            "chunks": [{"source": wire_source}, {"source": "keep"}],
+        },
+    )
+
+    assert control.erase_sources_from_pending(enterprise.tenant, [source]) == 1
+    [event] = control.pending_events(enterprise.tenant)
+    assert event.payload == {
+        "sources": ["keep"],
+        "active_chunks": [{"source": "keep"}],
+        "chunks": [{"source": "keep"}],
+    }
+
+
+@requires_db
+@pytest.mark.parametrize("kind", ["index", "forget"])
+def test_replay_checks_tenant_before_mutating_a_store(enterprise, kind):
+    """red_proofs.toml#outbox-replay-checks-store-tenant
+    red_proofs.toml#outbox-replay-checks-delete-tenant
+    """
+    from unittest.mock import Mock
+
+    control = enterprise.control
+    selected = Mock(spec=PgVectorStore, tenant="separate", **{
+        "replace_sources.return_value": 0, "delete_sources.return_value": 0,
+    })
+    correct = Mock(spec=PgVectorStore, tenant=enterprise.tenant, **{
+        "replace_sources.return_value": 0,
+    })
+    active = correct if kind == "index" else selected
+    control.append_event(
+        enterprise.tenant, "replay-with-mismatched-store", kind,
+        {"sources": ["ordinary.md"], "active_generation": enterprise.active_id,
+         "shadow_generation": enterprise.shadow_id},
+    )
+    try:
+        control.replay_pending(
+            enterprise.tenant, {enterprise.active_id: active, enterprise.shadow_id: selected}
+        )
+    except ValueError:
+        pass
+
+    assert not active.replace_sources.called
+    assert not selected.replace_sources.called
+    assert not selected.delete_sources.called
+    assert control.pending_count(enterprise.tenant) == 1
+
+
+@requires_db
+def test_a_generation_cannot_fill_both_route_slots(enterprise):
+    """red_proofs.toml#control-plane-distinct-route-slots"""
+    control = enterprise.control
+    active = enterprise.active_id
+    control.set_generation_state(active, "ready")
+    control.set_route(enterprise.tenant, active, enterprise.shadow_id)
+    try:
+        control.set_route(enterprise.tenant, active, active)
+    except ValueError:
+        pass
+
+    route = control.route(enterprise.tenant)
+    assert route is not None and route.shadow is not None
+    assert route.shadow.generation_id == enterprise.shadow_id
+
+
+
+
+@requires_db
+@pytest.mark.parametrize("operation", ["assign", "retire"])
+def test_route_assignment_and_retirement_share_tenant_exclusion(enterprise, monkeypatch, operation):
+    """red_proofs.toml#control-plane-set-route-lock
+    red_proofs.toml#control-plane-retire-route-lock
+    """
+    from contextlib import contextmanager
+    from unittest.mock import Mock
+
+    control = enterprise.control
+    control.set_route(enterprise.tenant, enterprise.active_id)
+    connect = control._connect
+    observed = []
+
+    @contextmanager
+    def track_lock():
+        with connect() as conn:
+            wrapper = Mock(wraps=conn)
+
+            def execute(query, params=None):
+                if query.startswith("SELECT generation_id, state") or (
+                    "FROM recall_tenant_routes" in query and "FOR UPDATE" in query
+                ):
+                    observed.append(_tenant_outbox_is_locked(control, enterprise.tenant))
+                return conn.execute(query, params)
+
+            wrapper.execute.side_effect = execute
+            yield wrapper
+
+    monkeypatch.setattr(control, "_connect", track_lock)
+    if operation == "assign":
+        control.set_route(enterprise.tenant, enterprise.active_id, enterprise.shadow_id)
+    else:
+        control.retire_generation(enterprise.shadow_id, enterprise.tenant)
+
+    assert observed == [True]
+
+
+@requires_db
+def test_replay_fetches_one_payload_at_a_time_in_sequence(enterprise, monkeypatch):
+    """red_proofs.toml#outbox-replay-bounds-payload-query
+    red_proofs.toml#outbox-replay-resumes-after-completed-sequence
+    """
+    from unittest.mock import Mock
+
+    control = enterprise.control
+    tenant = enterprise.tenant
+    sources = ["first.md", "second.md", "third.md"]
+    sequences = [
+        control.append_event(
+            tenant, source, "forget",
+            {"sources": [source], "active_generation": enterprise.active_id},
+        )
+        for source in sources
+    ]
+    connect = control._connect
+    payload_rowcounts = []
+    sequence_bounds = []
+
+    class ObservedCursor(psycopg.Cursor):
+        def execute(self, query, params=None, *, prepare=None, binary=None):
+            result = super().execute(query, params, prepare=prepare, binary=binary)
+            if isinstance(query, str) and query.startswith(
+                "SELECT sequence_id, tenant_id, operation_id, operation_kind, status, payload, "
+            ):
+                payload_rowcounts.append(result.rowcount)
+                sequence_bounds.append(params[1] if "AND sequence_id > %s" in query else None)
+            return result
+
+    def observed_connect():
+        conn = connect()
+        conn.cursor_factory = ObservedCursor
+        return conn
+
+    store = Mock(spec=PgVectorStore, tenant=tenant)
+    store.delete_sources.return_value = 0
+    monkeypatch.setattr(control, "_connect", observed_connect)
+
+    assert control.replay_pending(tenant, {enterprise.active_id: store}) == len(sources)
+    assert [call.args[0] for call in store.delete_sources.call_args_list] == [[s] for s in sources]
+    assert [count for count in payload_rowcounts if count] == [1, 1, 1]
+    assert sequence_bounds == [None, *sequences]
+    assert control.pending_count(tenant) == 0
