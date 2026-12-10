@@ -34,6 +34,7 @@ from recall.images import image_ref
 from recall.manifest import local_path_for
 from recall.multimodal import (
     MULTIMODAL_TENANT,
+    OBJECT_ROOT_VARIABLE,
     MediaAccessDenied,
     MediaBudgetExceeded,
     MultimodalError,
@@ -564,7 +565,7 @@ def _delivered_search_hits(
     images = _ImageDelivery(
         media_tenants | ({result.tenant_id} if result.tenant_id else frozenset()),
         principal,
-        media_env.get("RECALL_MULTIMODAL_OBJECT_ROOT", "").strip() or None,
+        media_env.get(OBJECT_ROOT_VARIABLE, "").strip() or None,
     )
     federation = retrieval.federation_delivery
     hit_tenants = federation.hit_tenants if federation else (result.tenant_id,) * len(result.hits)

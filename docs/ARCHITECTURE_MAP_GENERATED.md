@@ -804,7 +804,7 @@ They are observations, not automatic failures.
 | `recall.eval._research_trust` | 3 | 224 |
 | `recall.eval._scoring` | 0 | 0 |
 | `recall.eval._show_ids` | 1 | 224 |
-| `recall.eval.arm_check` | 5 | 60 |
+| `recall.eval.arm_check` | 5 | 61 |
 | `recall.eval.beir` | 0 | 0 |
 | `recall.eval.bm25` | 2 | 56 |
 | `recall.eval.calibrate` | 6 | 223 |
@@ -969,7 +969,7 @@ They are observations, not automatic failures.
 | `recall.rescue_build` | 7 | 223 |
 | `recall.retrieval_plan` | 1 | 1 |
 | `recall.retrieval_slo` | 0 | 0 |
-| `recall.retriever` | 8 | 59 |
+| `recall.retriever` | 9 | 60 |
 | `recall.rewrite` | 21 | 223 |
 | `recall.rewrite_derived` | 3 | 4 |
 | `recall.runtime_route` | 2 | 3 |
@@ -1035,7 +1035,7 @@ They are observations, not automatic failures.
 | `recall.truth_extraction.extract` | 5 | 31 |
 | `recall.truth_extraction.types` | 1 | 1 |
 | `recall.types` | 3 | 4 |
-| `recall.unknown_terms` | 3 | 57 |
+| `recall.unknown_terms` | 4 | 57 |
 | `recall.uploads` | 3 | 23 |
 | `recall.version` | 0 | 0 |
 | `recall.vision_rerank` | 9 | 64 |
@@ -1060,7 +1060,7 @@ They are observations, not automatic failures.
 | `recall.wizard.stack_recipe` | 1 | 224 |
 | `recall.wizard.state` | 4 | 296 |
 | `recall.wizard.uninstall` | 8 | 296 |
-| `recall.wizard.wiring` | 12 | 296 |
+| `recall.wizard.wiring` | 13 | 296 |
 | `recall.wizard.wiring_blocks` | 1 | 226 |
 | `recall.wizard.wiring_ownership` | 0 | 0 |
 | `recall_agent` | 1 | 258 |

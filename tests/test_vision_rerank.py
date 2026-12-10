@@ -404,6 +404,24 @@ def test_vision_rate_setting_cannot_reset_process_history(root: Path, monkeypatc
 
 
 
+def test_a_search_the_rate_gate_refuses_reads_no_original(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """`red_proofs.toml#vision-rerank-asks-the-rate-gate-before-decoding`."""
+    import recall.vision_rerank as vision
+
+    gate = vision.CallRateGate(vision.RATE_VARIABLE, "vision", VisionRerankRateLimited)
+    gate.configure(1)
+    gate.take()
+    monkeypatch.setattr(vision, "_RATE_GATE", gate)
+    read: list[object] = []
+    monkeypatch.setattr(vision, "_jpeg_data_url", lambda hit, *_args: read.append(hit))
+    hits = [_image_hit(root, i, 0.9) for i in range(2)]
+    fake = _Fake('{"ranking": [2, 1]}')
+
+    assert VisionReranker(model="m", transport=fake, object_root=root.as_uri()).rerank("q", hits) == hits
+    assert read == []
+    assert fake.bodies == []
+
+
 def test_nonregular_original_is_skipped(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Red proof: red_proofs.toml#vision-rerank-nonregular-descriptor-admitted."""
     from types import SimpleNamespace

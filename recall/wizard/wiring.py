@@ -57,6 +57,7 @@ from dataclasses import dataclass
 from pathlib import Path, PureWindowsPath
 from typing import Any
 
+from recall.db_constants import DEFAULT_TABLE
 from recall.wizard.config_lock import configuration_lock
 
 from .wiring_blocks import (
@@ -819,7 +820,7 @@ def _hook_args(extras: _ClientExtras, config: Path) -> dict[str, Any]:
         "dsn": extras.dsn,
         "tenant": extras.hook_block.tenant if extras.hook_block is not None else "default",
         "embedder": extras.env.get("RECALL_EMBEDDER", "fastembed"),
-        "table": extras.env.get("RECALL_TABLE", "chunks"),
+        "table": extras.env.get("RECALL_TABLE", DEFAULT_TABLE),
         "write_time": extras.write_time and write_on,
         "write_time_connection_mode": mode,
         "prompt_time": prompt_on,

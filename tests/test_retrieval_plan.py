@@ -204,6 +204,19 @@ def test_contradictory_route_fails_at_startup(route: dict[str, object]) -> None:
         RetrievalPlanResolver.from_env(_config_with(route))
 
 
+@pytest.mark.parametrize(
+    ("route", "top"),
+    [({}, {"version": True}), ({}, {"version": 1.0}), ({"rescue_limit": False}, {})],
+    ids=["version_true", "version_float", "rescue_limit_false"],
+)
+def test_a_value_equal_to_the_integer_but_not_one_fails_at_startup(
+    route: dict[str, object], top: dict[str, object]
+) -> None:
+    """`red_proofs.toml#retrieval-plan-config-integers-are-json-integers`."""
+    with pytest.raises(RetrievalPlanConfigurationError):
+        RetrievalPlanResolver.from_env(_config_with({"scopes": ["memory"], **route}, **top))
+
+
 def test_misspelled_route_filter_key_fails_at_startup() -> None:
     with pytest.raises(RetrievalPlanConfigurationError, match="scope"):
         RetrievalPlanResolver.from_env(_config_with({"scope": ["memory"]}))

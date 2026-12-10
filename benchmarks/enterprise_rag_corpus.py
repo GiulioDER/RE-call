@@ -13,6 +13,7 @@ from typing import Any, cast
 
 from recall.embeddings import Embedder
 from recall.index import chunk_text
+from recall.sparse import SparseEncoderProtocol
 from recall.store import PgVectorStore
 from recall.types import Chunk
 
@@ -336,7 +337,7 @@ def build_sparse_encoder(
     model: str,
     accept_noncommercial_license: bool,
     device: str,
-) -> object | None:
+) -> SparseEncoderProtocol | None:
     if sparse_backend not in ("splade", "both"):
         return None
     from recall.sparse import SpladeEncoder, resolve_sparse_device

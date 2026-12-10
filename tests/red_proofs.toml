@@ -520,6 +520,26 @@ tests = ["tests/test_query_construction_batch.py::test_resume_rejects_checkpoint
 recorded = "2026-12-03"
 
 [[proof]]
+id = "benchmark-sparse-encoder-factory-typed-as-object"
+label = "the benchmark encoder factory returns object, so assigning it to a retriever-typed encoder is a type error"
+target = "benchmarks/enterprise_rag_corpus.py"
+symbol = "build_sparse_encoder"
+find = ") -> SparseEncoderProtocol | None:"
+replace = ") -> object | None:"
+tests = ["tests/test_benchmark_sparse_encoder_types.py::test_the_benchmark_encoder_factory_returns_the_retriever_type"]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "benchmark-sparse-encoder-typed-as-object"
+label = "a benchmark forwards an encoder typed object into the retriever's SparseEncoderProtocol parameter"
+target = "benchmarks/store_latency_share.py"
+symbol = "measure"
+find = "    sparse_encoder: SparseEncoderProtocol | None = None,"
+replace = "    sparse_encoder: object | None = None,"
+tests = ["tests/test_benchmark_sparse_encoder_types.py::test_a_benchmark_forwards_the_encoder_type_the_retriever_declares[benchmarks.store_latency_share.measure]"]
+recorded = "2026-12-09"
+
+[[proof]]
 id = "benchmark-tty-host-ignores-config"
 label = "the TTY command ignores the configured SSH destination"
 target = "scripts/run_live_tty_graph_precision.py"
@@ -7271,9 +7291,9 @@ recorded = "2026-12-06"
 id = "retrieval-plan-config-accepts-empty-filter-list"
 label = "an empty filter list is read as no filter"
 target = "recall/retrieval_plan.py"
-symbol = "_string_set"
-find = "        return frozenset()\n    if not isinstance(value, list) or not value or not all("
-replace = "        return frozenset()\n    if not isinstance(value, list) or not all("
+symbol = "_stripped_strings"
+find = "        return []\n    if not isinstance(value, list) or not value or not all("
+replace = "        return []\n    if not isinstance(value, list) or not all("
 tests = [
     "tests/test_retrieval_plan.py::test_empty_filter_list_fails_at_startup",
 ]
@@ -7325,8 +7345,8 @@ id = "retrieval-plan-config-identifier-error-is-base-class"
 label = "a malformed configured identifier raises the base error, not the configuration error"
 target = "recall/retrieval_plan.py"
 symbol = "_required_identifier"
-find = "    if not isinstance(value, str) or not _IDENTIFIER.fullmatch(value):\n        raise RetrievalPlanConfigurationError(f\"{field_name} must be a bounded identifier\")\n    return value"
-replace = "    if not isinstance(value, str):\n        raise RetrievalPlanConfigurationError(f\"{field_name} must be a bounded identifier\")\n    _validate_identifier(value, field_name)\n    return value"
+find = "    return _validate_identifier(value, field_name, RetrievalPlanConfigurationError)"
+replace = "    return _validate_identifier(value, field_name)"
 tests = [
     "tests/test_retrieval_plan.py::test_malformed_config_identifier_is_a_configuration_error[route_id]",
     "tests/test_retrieval_plan.py::test_malformed_config_identifier_is_a_configuration_error[primary_tenant]",
@@ -7362,6 +7382,21 @@ expect = "did-not-raise"
 recorded = "2026-12-06"
 
 [[proof]]
+id = "retrieval-plan-config-integers-are-json-integers"
+label = "a JSON true, 1.0 or false passes the version and rescue_limit checks because it equals the integer"
+target = "recall/retrieval_plan.py"
+symbol = "_is_int"
+find = "    return type(value) is int and value == expected"
+replace = "    return value == expected"
+tests = [
+    "tests/test_retrieval_plan.py::test_a_value_equal_to_the_integer_but_not_one_fails_at_startup[version_true]",
+    "tests/test_retrieval_plan.py::test_a_value_equal_to_the_integer_but_not_one_fails_at_startup[version_float]",
+    "tests/test_retrieval_plan.py::test_a_value_equal_to_the_integer_but_not_one_fails_at_startup[rescue_limit_false]",
+]
+expect = "did-not-raise"
+recorded = "2026-12-09"
+
+[[proof]]
 id = "retrieval-plan-config-unhashable-allowed-tenant"
 label = "an object or list in allowed_tenants raises TypeError, not the configuration error"
 target = "recall/retrieval_plan.py"
@@ -7378,9 +7413,9 @@ recorded = "2026-12-07"
 id = "retrieval-plan-filterless-route-matches-every-request"
 label = "a route with no filters outranks default_route as a second catch-all"
 target = "recall/retrieval_plan.py"
-symbol = "RetrievalPlanResolver.resolve"
-find = "                if not (spec.scopes or spec.modalities or spec.source_prefixes or spec.query_any):\n                    continue\n                reasons: list[str] = []\n                scope_match = bool(spec.scopes and normalized_scope in spec.scopes)\n                modality_match = bool(spec.modalities and selected_modality in spec.modalities)\n                source_match = max(\n                    (len(prefix) for prefix in spec.source_prefixes if source and source.startswith(prefix)),\n                    default=0,\n                )\n                query_matches = sum(token in normalized_query for token in spec.query_any)\n                if spec.scopes and not scope_match:\n                    continue\n                if spec.modalities and not modality_match:\n                    continue\n                if spec.source_prefixes and source_match == 0:\n                    continue\n                if spec.query_any and query_matches == 0:\n                    continue\n                if scope_match:\n                    reasons.append(\"request_scope\")\n                if modality_match:\n                    reasons.append(\"modality\")\n                if source_match:\n                    reasons.append(\"source_prefix\")\n                if query_matches:\n                    reasons.append(\"query_signal\")\n                scored.append(((int(scope_match), int(modality_match), source_match, query_matches, spec.route_id), spec, reasons))\n            if scored:\n                scored.sort(key=lambda item: item[0], reverse=True)\n                _, spec, matched = scored[0]\n                reason = \"+\".join(matched)\n                specific = True\n"
-replace = "                reasons: list[str] = []\n                scope_match = bool(spec.scopes and normalized_scope in spec.scopes)\n                modality_match = bool(spec.modalities and selected_modality in spec.modalities)\n                source_match = max(\n                    (len(prefix) for prefix in spec.source_prefixes if source and source.startswith(prefix)),\n                    default=0,\n                )\n                query_matches = sum(token in normalized_query for token in spec.query_any)\n                if spec.scopes and not scope_match:\n                    continue\n                if spec.modalities and not modality_match:\n                    continue\n                if spec.source_prefixes and source_match == 0:\n                    continue\n                if spec.query_any and query_matches == 0:\n                    continue\n                if scope_match:\n                    reasons.append(\"request_scope\")\n                if modality_match:\n                    reasons.append(\"modality\")\n                if source_match:\n                    reasons.append(\"source_prefix\")\n                if query_matches:\n                    reasons.append(\"query_signal\")\n                scored.append(((int(scope_match), int(modality_match), source_match, query_matches, spec.route_id), spec, reasons))\n            if scored:\n                scored.sort(key=lambda item: item[0], reverse=True)\n                _, spec, matched = scored[0]\n                reason = \"+\".join(matched) if matched else \"configured_default\"\n                specific = bool(matched)\n"
+symbol = "_match"
+find = "    if not (spec.scopes or spec.modalities or spec.source_prefixes or spec.query_any):\n        return None\n"
+replace = "    if not (spec.scopes or spec.modalities or spec.source_prefixes or spec.query_any):\n        return _RouteMatch(scope=False, modality=False, source_prefix_length=0, query_signals=1, route_id=spec.route_id)\n"
 tests = [
     "tests/test_retrieval_plan.py::test_filterless_route_is_not_a_second_catch_all_beside_the_default",
 ]
@@ -7822,6 +7857,16 @@ tests = [
 ]
 timeout_seconds = 60
 recorded = "2026-11-29"
+
+[[proof]]
+id = "scope-prior-key-rounds-the-tie"
+label = "the prior's float sort key falls one ulp short of a tie, so the affinity tie-break never runs"
+target = "recall/scope_prior.py"
+symbol = "apply_scope_prior"
+find = "        return round(base + prior.weight * affinity, 12), affinity"
+replace = "        return base + prior.weight * affinity, affinity"
+tests = ["tests/test_scope.py::test_the_bound_is_reached_where_the_float_sum_falls_short_of_a_tie"]
+recorded = "2026-12-09"
 
 [[proof]]
 id = "scope-source-only-counts-every-constraint"
@@ -10212,6 +10257,16 @@ tests = [
 recorded = "2026-12-06"
 
 [[proof]]
+id = "vision-rerank-asks-the-rate-gate-before-decoding"
+label = "a search the rate gate refuses still reads and decodes every original first"
+target = "recall/vision_rerank.py"
+symbol = "VisionReranker.reorder"
+find = "        if not _RATE_GATE.has_room(self.orders):"
+replace = "        if False:"
+tests = ["tests/test_vision_rerank.py::test_a_search_the_rate_gate_refuses_reads_no_original"]
+recorded = "2026-12-09"
+
+[[proof]]
 id = "vision-rerank-borda-unranked-reversed"
 label = "candidates no answer ranked follow the merged top in reverse order"
 target = "recall/vision_rerank.py"
@@ -10319,7 +10374,7 @@ id = "vision-rerank-nonlocal-root-accepted"
 label = "a configuration may defer unsupported root validation to a search"
 target = "recall/vision_rerank.py"
 symbol = "VisionReranker.__post_init__"
-find = "        try:\n            self._root = local_path_for(self.object_root, resolve=False)\n        except ObjectNotAllowed as exc:\n            raise ValueError(f\"{ENABLE_VARIABLE} requires RECALL_MULTIMODAL_OBJECT_ROOT to be a file:// URI\") from exc\n"
+find = "        try:\n            self._root = local_path_for(self.object_root, resolve=False)\n        except ObjectNotAllowed as exc:\n            raise ValueError(f\"{ENABLE_VARIABLE} requires {OBJECT_ROOT_VARIABLE} to be a file:// URI\") from exc\n"
 replace = "        self._root = Path(self.object_root)\n"
 tests = [
     "tests/test_vision_rerank.py::test_nonlocal_root_is_rejected_at_startup",
