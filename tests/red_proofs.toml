@@ -8138,6 +8138,16 @@ tests = [
 recorded = "2026-12-10"
 
 [[proof]]
+id = "rotation-describe-batch-omits-version-tags"
+label = "ECS rotation verification omits version tags from batched task descriptions"
+target = "recall/ops/rotation.py"
+symbol = "EcsSecretRotator.verify_tasks"
+find = "response = ecs.describe_tasks(cluster=cluster, tasks=batch, include=[\"TAGS\"])"
+replace = "response = ecs.describe_tasks(cluster=cluster, tasks=batch)"
+tests = ["tests/test_rotation_task_health.py::test_rotation_reads_version_tags_from_each_describe_batch"]
+recorded = "2026-12-10"
+
+[[proof]]
 id = "rotation-region-ignores-recall-setting"
 label = "ECS rotation ignores the canonical Recall region"
 target = "recall/ops/rotation.py"
@@ -8783,6 +8793,16 @@ tests = [
 recorded = "2026-12-10"
 
 [[proof]]
+id = "semantic-lint-ignores-warm-passage-cache"
+label = "semantic lint recomputes passages already available in the shared cache"
+target = "recall/semantic_lint.py"
+symbol = "semantic_lint"
+find = "        with default_cache(read_only=True) as cache:\n            Indexer(store, embedder, cache=cache).index_path(corpus_dir, glob=glob)\n"
+replace = "        Indexer(store, embedder).index_path(corpus_dir, glob=glob)\n"
+tests = ["tests/test_semantic_lint.py::test_semantic_lint_reuses_passages_without_writing_cache"]
+recorded = "2026-12-10"
+
+[[proof]]
 id = "semantic-lint-keeps-the-default-candidate-pool"
 label = "semantic lint truncates candidates before the final self-hit allowance"
 target = "recall/semantic_lint.py"
@@ -8792,6 +8812,16 @@ replace = "            retr = HybridRetriever(store, embedder)"
 tests = [
     "tests/test_semantic_lint.py::test_semantic_lint_expands_candidate_pool_before_fusion",
 ]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "semantic-lint-opens-store-without-eligible-decision"
+label = "semantic lint opens a temporary store without an eligible closed decision"
+target = "recall/semantic_lint.py"
+symbol = "semantic_lint"
+find = "    if not any(closed.values()):\n        return []\n\n"
+replace = ""
+tests = ["tests/test_semantic_lint.py::test_semantic_lint_skips_the_store_without_an_eligible_closed_decision"]
 recorded = "2026-12-10"
 
 [[proof]]

@@ -70,7 +70,7 @@ class EcsSecretRotator:
         descriptions: dict[str, dict[str, Any]] = {}
         for start in range(0, len(task_arns), _DESCRIBE_TASKS_LIMIT):
             batch = task_arns[start : start + _DESCRIBE_TASKS_LIMIT]
-            response = ecs.describe_tasks(cluster=cluster, tasks=batch)
+            response = ecs.describe_tasks(cluster=cluster, tasks=batch, include=["TAGS"])
             tasks = response.get("tasks", [])
             if (
                 response.get("failures")
@@ -91,7 +91,7 @@ class EcsSecretRotator:
                 continue
             # ECS propagates the identifiers from the version-pinned task definition at creation.
             # Matching tags alone therefore do not prove that the replacement is running healthy.
-            tags = ecs.list_tags_for_resource(resourceArn=arn).get("tags", [])
+            tags = task.get("tags", [])
             observed = {
                 str(tag["key"]).removeprefix(SECRET_VERSION_TAG_PREFIX): str(tag["value"])
                 for tag in tags

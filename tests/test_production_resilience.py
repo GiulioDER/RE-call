@@ -577,7 +577,6 @@ def test_restore_checksum_defaults_to_bounded_primary_key_prefix(monkeypatch: py
     connection = Connection()
     durations: dict[str, float] = {}
     result = _checksum_provider(
-        connection,
         {"recall_chunks_v1": "digest"},
         policy=_checksum_policy(),
         durations_ms=durations,

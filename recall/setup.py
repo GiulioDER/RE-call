@@ -247,37 +247,6 @@ def _probe_total_ram() -> int | None:
         return None
 
 
-def _schema_dim_conflict(dsn: str, expected_dim: int, table: str | None = None) -> str | None:
-    """The library's own incompatibility message if `table` disagrees on width, else None.
-
-    Asks `check_schema` rather than reading `pg_attribute` here, so there is one authority on
-    what "compatible" means and this cannot drift from it.
-
-    `table` matters: the wizard must check the table the caller actually uses. Checking a
-    hard-coded `chunks` would report a conflict against a leftover table a `--table` user does
-    not care about, and stay silent about the one they do.
-
-    Only `SchemaIncompatible` is a conflict. Every other failure returns None on purpose: no
-    database yet, no table yet, no psycopg, no permission, and migrations pending, none of which
-    mean the width is wrong, and the wizard has always been runnable before a schema exists.
-    A table that is behind on migrations has an unknown width rather than a wrong one, so it is
-    not grounds for refusing a choice.
-    """
-    try:
-        from recall.schema import SchemaIncompatible
-        from recall.store import DEFAULT_TABLE, PgVectorStore
-    except Exception:  # BROAD-CATCH: fail-open
-        return None
-    try:
-        with PgVectorStore(dsn, dim=expected_dim, table=table or DEFAULT_TABLE) as store:
-            store.check_schema()
-    except SchemaIncompatible as exc:
-        return str(exc)
-    except Exception:  # BROAD-CATCH: fail-open
-        return None
-    return None
-
-
 def _schema_prepare_state(
     dsn: str,
     expected_dim: int,
@@ -580,7 +549,7 @@ def _reasoning_interview(
 ) -> dict[str, str]:
     """Ask yes or no, then provider, then model. Returns the keys to write.
 
-    Always returns `RECALL_REASONING`, so that switched off and never configured stay
+    Always returns `RECALL_REASONING_EXPANSION`, so that switched off and never configured stay
     distinguishable in the file. `cloud_keys` may gain a provider key the user supplies here,
     which is why it is taken as a mutable dict rather than a mapping.
     """
@@ -827,9 +796,8 @@ def run_setup_wizard(
     seed_requested = _ask_seed(input_fn, print_fn, seed_plan)
     clients = _ask_client_wiring(input_fn, print_fn)
 
-    # Every step that can download a model or open a connection runs after `.env` is written:
-    # run before, an interruption during a long model download loses the whole completed
-    # interview, not just that step.
+    # Schema preparation and the optional reasoning probe run during the interview.
+    # Save the answers before scaffolding, indexing, and client wiring begin.
     values = _env_values(dsn, embedder, reranker, reasoning_values, cloud_keys)
     _write_env(env_path, values, security_required=security_required, print_fn=print_fn)
     if clients.claude_wiring or clients.codex_wiring:

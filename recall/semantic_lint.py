@@ -26,6 +26,7 @@ import uuid
 from dataclasses import dataclass
 from pathlib import Path
 
+from recall.cache import default_cache
 from recall.embeddings import Embedder
 from recall.document import parse_document
 from recall.frontmatter import supersedes_targets
@@ -98,7 +99,8 @@ def semantic_lint(
     glob: str = DEFAULT_GLOB, k: int = 10,
 ) -> list[UnlinkedChain]:
     """Sweep a corpus: for each memo, retrieve and report unreferenced high-similarity closed
-    decisions (candidate missing `supersedes:` edges). Indexes into a throwaway table.
+    decisions (candidate missing `supersedes:` edges). Indexes into a throwaway table only when
+    the corpus has an unambiguous closed decision.
 
     A pair already linked in EITHER direction (M references C, or C references M) is skipped —
     the chain is complete regardless of which way the edge points.
@@ -130,12 +132,16 @@ def semantic_lint(
         body_text[f.name] = body
         self_chunks[f.name] = max(1, len(chunk_text(body)))
 
+    if not any(closed.values()):
+        return []
+
     table = "semlint_" + uuid.uuid4().hex[:8]
     store = PgVectorStore(dsn, dim=embedder.dim, table=table)
     findings: list[UnlinkedChain] = []
     try:
         store.ensure_schema()
-        Indexer(store, embedder).index_path(corpus_dir, glob=glob)
+        with default_cache(read_only=True) as cache:
+            Indexer(store, embedder, cache=cache).index_path(corpus_dir, glob=glob)
         for f in files:
             name = f.name
             if reference_stem_key(name) in ambiguous:

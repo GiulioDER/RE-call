@@ -237,6 +237,16 @@ class AtomicFact:
         )
 
 
+def _is_trusted_calibration(
+    calibration_status: str, calibration_id: str | None, trust_state: str
+) -> bool:
+    return (
+        calibration_status == "certified"
+        and calibration_id is not None
+        and trust_state == "trusted"
+    )
+
+
 @dataclass(frozen=True)
 class EvidenceCard:
     """Immutable server-created evidence projection used by the provenance controller."""
@@ -303,10 +313,8 @@ class EvidenceCard:
 
     @property
     def calibrated(self) -> bool:
-        return (
-            self.calibration_status == "certified"
-            and self.calibration_id is not None
-            and self.trust_state == "trusted"
+        return _is_trusted_calibration(
+            self.calibration_status, self.calibration_id, self.trust_state
         )
 
     @property
@@ -549,8 +557,6 @@ class TrustedResult:
         would otherwise report as calibrated, which is precisely the failure this session exists
         to make unrepresentable.
         """
-        return (
-            self.calibration_status == "certified"
-            and self.calibration_id is not None
-            and self.trust_state == "trusted"
+        return _is_trusted_calibration(
+            self.calibration_status, self.calibration_id, self.trust_state
         )

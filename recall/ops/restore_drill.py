@@ -15,7 +15,7 @@ import sys
 import threading
 import uuid
 from collections.abc import Callable
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from dataclasses import dataclass
 from time import monotonic
 
@@ -24,6 +24,9 @@ from datetime import UTC, datetime, timedelta
 from recall.ops.backup import DRILL_TAG, BackupManager
 from recall.ops.restore import validate_restored_database
 from recall.ops.restore_smoke import _smoke_timeout_seconds, run_application_smoke
+
+if TYPE_CHECKING:
+    from psycopg import Connection
 
 
 _CHECKSUM_QUERIES = {
@@ -209,19 +212,18 @@ def _expected_checksums() -> dict[str, str] | None:
 
 
 def _checksum_provider(
-    connection: object,
     expected: dict[str, str],
     *,
     policy: ChecksumPolicy | None = None,
     durations_ms: dict[str, float] | None = None,
-) -> Callable[[object], dict[str, str]]:
+) -> Callable[[Connection], dict[str, str]]:
     selected_policy = policy or ChecksumPolicy(mode="full", max_rows_per_table=None)
 
-    def checksum(_connection: object) -> dict[str, str]:
+    def checksum(connection: Connection) -> dict[str, str]:
         result: dict[str, str] = {}
         for table in expected:
             started = monotonic()
-            with connection.cursor() as cursor:  # type: ignore[attr-defined]
+            with connection.cursor() as cursor:
                 if selected_policy.mode == "bounded":
                     cursor.execute(
                         _BOUNDED_CHECKSUM_QUERIES[table],
@@ -335,7 +337,6 @@ def run() -> dict[str, object]:
                 expected_checksums=expected_checksums,
                 checksum_provider=(
                     _checksum_provider(
-                        connection,
                         expected_checksums,
                         policy=checksum_policy,
                         durations_ms=checksum_durations_ms,

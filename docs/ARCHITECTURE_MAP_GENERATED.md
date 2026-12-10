@@ -985,7 +985,7 @@ They are observations, not automatic failures.
 | `recall.semantic_graph._build` | 4 | 34 |
 | `recall.semantic_graph._model` | 3 | 20 |
 | `recall.semantic_graph._store` | 1 | 21 |
-| `recall.semantic_lint` | 8 | 224 |
+| `recall.semantic_lint` | 9 | 224 |
 | `recall.served_gap` | 0 | 0 |
 | `recall.setup` | 14 | 296 |
 | `recall.setup_choices` | 3 | 23 |

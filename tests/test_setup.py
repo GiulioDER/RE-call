@@ -1158,13 +1158,6 @@ def test_setup_refuses_to_replace_an_empty_mismatched_schema(tmp_path, monkeypat
     assert not (tmp_path / ".env").exists()
 
 
-def test_an_unreachable_database_is_not_treated_as_a_conflict() -> None:
-    """The wizard has always run before the schema exists, and must keep doing so."""
-    from recall.setup import _schema_dim_conflict
-
-    assert _schema_dim_conflict("postgresql://nobody@127.0.0.1:1/nothing", 384) is None
-
-
 def test_setup_requires_a_migration_dsn_to_fix_a_dimension_mismatch(tmp_path, monkeypatch):
     monkeypatch.setattr("recall.setup.probe_hardware", lambda: _roomy_probe(10 * 1024**3))
     monkeypatch.setattr("recall.setup_choices.module_available", lambda name: False)
