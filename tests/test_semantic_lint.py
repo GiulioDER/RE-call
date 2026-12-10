@@ -12,6 +12,11 @@ orphan corpus (requires_db).
 """
 from __future__ import annotations
 
+from types import SimpleNamespace
+from unittest.mock import Mock
+
+import pytest
+
 from recall.semantic_lint import (
     ChainCandidate,
     UnlinkedChain,
@@ -112,6 +117,151 @@ def _planted_corpus(tmp_path):
            "# Backups\nDatabase backups run every six hours with thirty-day retention. "
            "Status: adopted.")
     return d
+
+
+@pytest.fixture
+def semantic_fixture_retriever(monkeypatch):
+    class Store:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def ensure_schema(self):
+            pass
+
+        def drop_table(self):
+            pass
+
+        def close(self):
+            pass
+
+    def hit(path):
+        return SimpleNamespace(chunk=SimpleNamespace(metadata={"file": path}), score=0.9)
+
+    monkeypatch.setattr("recall.semantic_lint.PgVectorStore", Store)
+    monkeypatch.setattr(
+        "recall.semantic_lint.Indexer",
+        lambda *args, **kwargs: SimpleNamespace(index_path=lambda *args, **kwargs: None),
+    )
+    return hit
+
+
+
+def test_semantic_lint_reuses_passages_without_writing_cache(
+    tmp_path, monkeypatch, semantic_fixture_retriever,
+):
+    """red_proofs.toml#semantic-lint-ignores-warm-passage-cache"""
+    from recall.cache import EmbeddingCache, embed_with_cache
+    from recall.semantic_lint import semantic_lint
+
+    warm = "A settled choice. Status: adopted."
+    cold = "A new open note."
+    _write(tmp_path, "prior.md", warm)
+    _write(tmp_path, "revision.md", cold)
+    embedded = []
+
+    def embed(texts):
+        embedded.extend(texts)
+        return [[float(len(text)), 1.0] for text in texts]
+
+    embedder = SimpleNamespace(name="lint-cache-fixture", dim=2, embed=embed)
+    cache_path = tmp_path / "passages #1.sqlite"
+    monkeypatch.setenv("RECALL_EMBED_CACHE", str(cache_path))
+    with EmbeddingCache(cache_path) as cache:
+        embed_with_cache(embedder, [warm], cache, purpose="passage")
+    original_cache = cache_path.read_bytes()
+    embedded.clear()
+
+    def indexer(_store, embedder, *, cache=None):
+        def index_path(_corpus_dir, *, glob):
+            embed_with_cache(embedder, [warm, cold], cache, purpose="passage")
+
+        return SimpleNamespace(index_path=index_path)
+
+    monkeypatch.setattr("recall.semantic_lint.Indexer", indexer)
+    monkeypatch.setattr(
+        "recall.semantic_lint.HybridRetriever",
+        lambda *args, **kwargs: SimpleNamespace(search=lambda *args, **kwargs: SimpleNamespace(hits=[])),
+    )
+    assert semantic_lint("fixture", embedder, tmp_path, 0.5) == []
+    assert embedded == [cold]
+    assert cache_path.read_bytes() == original_cache
+
+
+def test_semantic_lint_skips_matching_directories(tmp_path, monkeypatch, semantic_fixture_retriever):
+    """red_proofs.toml#semantic-lint-reads-a-directory"""
+    from recall.semantic_lint import semantic_lint
+
+    (tmp_path / "folder.md").mkdir()
+    monkeypatch.setattr(
+        "recall.semantic_lint.HybridRetriever",
+        lambda *args, **kwargs: SimpleNamespace(search=lambda *args, **kwargs: SimpleNamespace(hits=[])),
+    )
+    try:
+        result = semantic_lint("fixture", SimpleNamespace(dim=2), tmp_path, 0.5)
+    except (IsADirectoryError, PermissionError):
+        result = None
+    assert result == []
+
+
+def test_semantic_lint_counts_equivalent_reference_stems(tmp_path, monkeypatch, semantic_fixture_retriever):
+    """red_proofs.toml#semantic-lint-counts-literal-basenames"""
+    from recall.semantic_lint import semantic_lint
+
+    (tmp_path / "a").mkdir()
+    (tmp_path / "b").mkdir()
+    _write(tmp_path / "a", "Policy.md", "Status: adopted.")
+    _write(tmp_path / "b", "policy.md", "Status: adopted.")
+    _write(tmp_path, "revision.md", "A related open note.")
+    hit = semantic_fixture_retriever("a/Policy.md")
+    monkeypatch.setattr(
+        "recall.semantic_lint.HybridRetriever",
+        lambda *args, **kwargs: SimpleNamespace(search=lambda *args, **kwargs: SimpleNamespace(hits=[hit])),
+    )
+    assert semantic_lint("fixture", SimpleNamespace(dim=2), tmp_path, 0.5) == []
+
+
+def test_semantic_lint_skips_the_store_without_an_eligible_closed_decision(
+    tmp_path, monkeypatch, semantic_fixture_retriever,
+):
+    """red_proofs.toml#semantic-lint-opens-store-without-eligible-decision"""
+    from recall import semantic_lint as lint
+
+    (tmp_path / "archived").mkdir()
+    _write(tmp_path, "policy.md", "Status: adopted.")
+    _write(tmp_path / "archived", "policy.md", "Status: closed.")
+    _write(tmp_path, "investigation.md", "Status: open, collecting data.")
+    store = Mock(wraps=lint.PgVectorStore)
+    monkeypatch.setattr(lint, "PgVectorStore", store)
+    monkeypatch.setattr(
+        lint, "HybridRetriever",
+        lambda *args, **kwargs: SimpleNamespace(
+            search=lambda *args, **kwargs: SimpleNamespace(hits=[]),
+        ),
+    )
+
+    assert lint.semantic_lint("fixture", SimpleNamespace(dim=2), tmp_path, 0.5) == []
+    assert store.call_count == 0
+
+
+def test_semantic_lint_expands_candidate_pool_before_fusion(tmp_path, monkeypatch, semantic_fixture_retriever):
+    """red_proofs.toml#semantic-lint-keeps-the-default-candidate-pool"""
+    from recall.retriever import DEFAULT_CANDIDATE_K
+    from recall.semantic_lint import semantic_lint
+
+    _write(tmp_path, "prior.md", "Status: adopted.")
+    _write(tmp_path, "revision.md", "A related open note.")
+    own = semantic_fixture_retriever("revision.md")
+    prior = semantic_fixture_retriever("prior.md")
+    chunks = DEFAULT_CANDIDATE_K + 1
+    monkeypatch.setattr("recall.semantic_lint.chunk_text", lambda _body: [None] * chunks)
+
+    def retriever(*args, candidate_k=DEFAULT_CANDIDATE_K):
+        candidates = ([own] * chunks + [prior])[:candidate_k]
+        return SimpleNamespace(search=lambda _query, k: SimpleNamespace(hits=candidates[:k]))
+
+    monkeypatch.setattr("recall.semantic_lint.HybridRetriever", retriever)
+    findings = semantic_lint("fixture", SimpleNamespace(dim=2), tmp_path, 0.5)
+    assert [(row.new_memo, row.prior) for row in findings] == [("revision.md", "prior.md")]
 
 
 @requires_db

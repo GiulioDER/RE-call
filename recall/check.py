@@ -24,7 +24,7 @@ from pathlib import Path
 from recall.fix import _REF_MASK_RE, _is_index
 from recall.document import parse_document
 from recall.frontmatter import supersedes_key
-from recall.lint import CLOSURE_MARKERS, DEFAULT_GLOB
+from recall.lint import CLOSURE_MARKERS, DEFAULT_GLOB, _glob_memos
 from recall.trust_verdicts import terminal_safe
 
 #: Any document reference anywhere in the body — no marker proximity required. At write time the
@@ -76,7 +76,7 @@ def check_file(path: str | Path, corpus_names: set[str] | None = None) -> CheckR
 
 def corpus_names(corpus_dir: str | Path, glob: str = DEFAULT_GLOB) -> set[str]:
     root = Path(corpus_dir)
-    return {supersedes_key(f.name) for f in root.glob(glob)}
+    return {supersedes_key(f.name) for f in _glob_memos(root, glob)}
 
 
 def format_prompt(r: CheckResult) -> str:

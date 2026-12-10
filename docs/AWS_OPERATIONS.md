@@ -28,7 +28,8 @@ count, and checksum fields exist but `recall backup create` leaves them empty, s
    `tenant_id` column, and requires forced RLS, the canonical tenant policy, and `SELECT` for the
    serving role. It checks that applicable permissive policies preserve tenant isolation.
    After the database checks pass, the same task starts the shipped MCP application against the
-   restored writer. It waits for `/readyz`, completes an authenticated streamable HTTP MCP
+   restored writer. It requires `/readyz` to succeed within `RECALL_RESTORE_SMOKE_TIMEOUT_SECONDS`
+   (180 seconds by default), then completes an authenticated streamable HTTP MCP
    handshake, verifies the configured search tool surface, and executes `recall_search` using the
    representative chunk identifier. The receipt is not successful unless this application smoke
    passes too. The smoke uses a task local static token only for the isolated drill; it does not
@@ -37,8 +38,9 @@ count, and checksum fields exist but `recall backup create` leaves them empty, s
    because the drill task role may delete only resources under that prefix. It reads every required
    setting before it starts the restore, so a misconfigured drill creates nothing.
    The secret named by `restore_validation_dsn_secret_arn` holds `RECALL_RESTORE_VALIDATION_DSN`,
-   a DSN template that must contain `{host}` and may contain `{port}`; the drill replaces them with
-   the restored writer's endpoint and port, and leaves every other character, braces included, as is.
+   a DSN template with `{host}` as its sole PostgreSQL host. The drill uses the restored writer's
+   port when the template omits a port or uses `{port}`, and checks that any literal port matches
+   the writer. PostgreSQL service and address overrides are refused for this connection.
    A stopped drill task starts its cleanup and has 120 seconds to finish it. Deleting an Aurora
    instance can take longer, so a stopped drill can leave its `<source>-drill-*` cluster behind.
    Every drill tags what it creates `recall:restore-drill=true`, and before restoring it deletes
@@ -56,8 +58,8 @@ count, and checksum fields exist but `recall backup create` leaves them empty, s
    search and representative retrieval. A representative chunk qualifies when it is among the nearest
    cosine matches in that tenant and generation. The calibration check resolves the published artifact against
    the tenant and generation, including its query set and artifact checksum.
-   `RECALL_RESTORE_EXPECTED_CHECKSUMS` must contain checksums for both `recall_chunks_v1` and
-   `recall_generations`. The production task defaults to `RECALL_RESTORE_CHECKSUM_MODE=bounded`
+   `RECALL_RESTORE_EXPECTED_CHECKSUMS` must contain 32 lowercase hexadecimal characters per digest
+   for both `recall_chunks_v1` and `recall_generations`. The production task defaults to `RECALL_RESTORE_CHECKSUM_MODE=bounded`
    and hashes at most `RECALL_RESTORE_CHECKSUM_LIMIT` rows per table, ordered by each table's
    primary key. This bounds checksum work as the corpus grows, but it cannot detect corruption
    outside that deterministic prefix. Generate the expected checksums with the same mode and

@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from recall.ops.secrets import SECRET_VERSION_TAG_PREFIX, RotationReceipt, rotation_receipt
+from recall.ops.secrets import SECRET_VERSION_TAG_PREFIX, RotationReceipt, aws_region, rotation_receipt
 
 _DESCRIBE_TASKS_LIMIT = 100
 
@@ -40,12 +40,14 @@ class EcsSecretRotator:
                 import boto3
             except ImportError as exc:  # pragma: no cover, optional AWS extra
                 raise RuntimeError("boto3 is required for ECS secret rotation") from exc
-            session = boto3.session.Session(region_name=self._region)
+            session = boto3.session.Session(region_name=self._region or aws_region())
             self._ecs = self._ecs or session.client("ecs")
             self._secrets = self._secrets or session.client("secretsmanager")
         return self._ecs, self._secrets
 
     def verify_tasks(self, cluster: str, service: str, expected_versions: dict[str, str]) -> list[TaskSecretCheck]:
+        if not expected_versions:
+            raise ValueError("at least one expected secret version is required")
         ecs, _ = self._clients()
         params = {"cluster": cluster, "serviceName": service, "desiredStatus": "RUNNING"}
         task_arns: list[str] = []
@@ -68,7 +70,7 @@ class EcsSecretRotator:
         descriptions: dict[str, dict[str, Any]] = {}
         for start in range(0, len(task_arns), _DESCRIBE_TASKS_LIMIT):
             batch = task_arns[start : start + _DESCRIBE_TASKS_LIMIT]
-            response = ecs.describe_tasks(cluster=cluster, tasks=batch)
+            response = ecs.describe_tasks(cluster=cluster, tasks=batch, include=["TAGS"])
             tasks = response.get("tasks", [])
             if (
                 response.get("failures")
@@ -89,7 +91,7 @@ class EcsSecretRotator:
                 continue
             # ECS propagates the identifiers from the version-pinned task definition at creation.
             # Matching tags alone therefore do not prove that the replacement is running healthy.
-            tags = ecs.list_tags_for_resource(resourceArn=arn).get("tags", [])
+            tags = task.get("tags", [])
             observed = {
                 str(tag["key"]).removeprefix(SECRET_VERSION_TAG_PREFIX): str(tag["value"])
                 for tag in tags

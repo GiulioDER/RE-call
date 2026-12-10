@@ -312,13 +312,24 @@ def cycle_refusal(documents: Sequence[tuple[str, Mapping[str, object]]], superse
     return None if chain is None else _describe(start, goal, chain)
 
 
+def _glob_memos(root: Path, glob: str) -> Iterable[Path]:
+    """Skip directories and leave unreadable matches for the caller to handle."""
+    for path in root.glob(glob):
+        try:
+            directory = path.is_dir()
+        except OSError:
+            directory = False
+        if not directory:
+            yield path
+
+
 def corpus_files(root: Path, glob: str | tuple[str, ...]) -> Iterable[tuple[Path, Path]]:
     """Yield each admitted memo's logical path and the path to use for I/O."""
     if not root.is_dir():
         yield root, root
         return
     patterns = (glob,) if isinstance(glob, str) else glob
-    for path in sorted({path for pattern in patterns for path in root.glob(pattern)}):
+    for path in sorted({path for pattern in patterns for path in _glob_memos(root, pattern)}):
         resolved = confinement.within(root, path)
         if resolved is not None:
             yield path, resolved
@@ -428,7 +439,7 @@ def lint_corpus(path: str | Path, glob: str = DEFAULT_GLOB) -> list[LintIssue]:
     root = Path(path)
     if not root.exists():
         raise FileNotFoundError(f"corpus path does not exist: {root}")
-    files = sorted(root.glob(glob)) if root.is_dir() else [root]
+    files = sorted(_glob_memos(root, glob)) if root.is_dir() else [root]
     # keys are root-relative paths so same-named files in different directories cannot shadow
     # each other; `supersedes:` targets stay basenames (the frontmatter convention)
     rel = {f: (f.relative_to(root).as_posix() if root.is_dir() else f.name) for f in files}

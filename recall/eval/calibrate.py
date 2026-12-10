@@ -125,17 +125,44 @@ def loo_threshold_rates(
     return fraction_true(fcr_flags), fraction_true(abstain_flags)
 
 
+def load_query_sets(path: Path) -> tuple[list[dict], list[dict]]:
+    """Read labeled and trust-only queries from the same file snapshot."""
+    entries = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(entries, list) or not all(isinstance(entry, dict) for entry in entries):
+        raise ValueError("queries file must contain a JSON array of objects")
+    labeled = [entry for entry in entries if not entry.get("trust")]
+    if any(
+        not isinstance(entry.get("query"), str)
+        or not entry["query"].strip()
+        or not isinstance(entry.get("answerable"), bool)
+        for entry in labeled
+    ):
+        raise ValueError("queries file entries need nonblank 'query' text and boolean 'answerable' labels")
+    return labeled, [entry for entry in entries if entry.get("trust")]
+
+
+def load_labeled_queries(path: Path) -> list[dict]:
+    """Load the validated queries used to fit the threshold."""
+    return load_query_sets(path)[0]
+
+
 def calibrate(
-    dsn: str, embedder: Embedder, corpus_dir: Path | None = None, queries_path: Path | None = None
+    dsn: str, embedder: Embedder, corpus_dir: Path | None = None, queries_path: Path | None = None,
+    *, labeled_queries: list[dict] | None = None,
 ) -> CalibrationReport:
     """Measure the best dense cosine per query (answerable vs unanswerable) and suggest a gap
     threshold that separates them. `CalibrationReport.answerable_max_cos`/`unanswerable_max_cos` are the
     raw per-query top-cosine samples; `fcr_at_050`/`fcr_at_suggested` are the false-confident rates
-    at the default 0.50 vs the suggested threshold.
+    at the default 0.50 vs the suggested threshold. Pass `labeled_queries` to reuse an already
+    validated snapshot instead of reading `queries_path`.
     """
     corpus_dir = corpus_dir or (EVAL_DIR / "corpus")
-    queries = json.loads(
-        Path(queries_path or (EVAL_DIR / "queries.json")).read_text(encoding="utf-8")
+    if queries_path is not None and labeled_queries is not None:
+        raise ValueError("provide either queries_path or labeled_queries")
+    queries = (
+        labeled_queries
+        if labeled_queries is not None
+        else load_labeled_queries(Path(queries_path or (EVAL_DIR / "queries.json")))
     )
     table = "cal_" + uuid.uuid4().hex[:8]
     store = PgVectorStore(dsn, dim=embedder.dim, table=table)

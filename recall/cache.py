@@ -139,7 +139,7 @@ def default_cache_path() -> Path | None:
     return root / "recall" / "embeddings.sqlite"
 
 
-def open_default_cache() -> "EmbeddingCache | None":
+def open_default_cache(*, read_only: bool = False) -> "EmbeddingCache | None":
     """Open the shared cache, or return None if it is disabled or cannot be opened.
 
     Never raises. This is what the indexing entry points call, and a cache is an optimisation: a
@@ -153,24 +153,24 @@ def open_default_cache() -> "EmbeddingCache | None":
         # (a scrubbed service environment), which would otherwise abort the run the cache only
         # speeds up (CCA DEPLOY-002).
         path = default_cache_path()
-        if path is None:
+        if path is None or (read_only and not path.is_file()):
             return None
-        return EmbeddingCache(path)
+        return EmbeddingCache(path, read_only=read_only)
     except (sqlite3.Error, OSError, RuntimeError) as exc:
         _log.warning("embedding cache unavailable at %s (%s); continuing without it", path, exc)
         return None
 
 
 @contextmanager
-def default_cache() -> Iterator["EmbeddingCache | None"]:
+def default_cache(*, read_only: bool = False) -> Iterator["EmbeddingCache | None"]:
     """Hold the shared cache open for one block, closing it however the block ends.
 
     The indexing entry points use this rather than `open_default_cache` directly, so that the one
     thing a caller can get wrong — leaving a SQLite connection open on a file every other recall
     process wants to write — is not something a caller has to remember. Yields None when the cache
-    is disabled or unopenable, which every call site must already handle.
+    is disabled or unopenable. Read-only access also yields None for an absent cache.
     """
-    cache = open_default_cache()
+    cache = open_default_cache(read_only=read_only)
     try:
         yield cache
     finally:
@@ -197,8 +197,10 @@ class EmbeddingCache:
       have succeeded at the cost of embedding.
     """
 
-    def __init__(self, path: str | Path, *, max_bytes: int | None = None) -> None:
-        """Open (creating if needed) the cache at ``path``.
+    def __init__(
+        self, path: str | Path, *, max_bytes: int | None = None, read_only: bool = False
+    ) -> None:
+        """Open the cache at ``path``. Read-only access skips creation and migration.
 
         ``max_bytes`` overrides `RECALL_EMBED_CACHE_MAX_MB`; ``0`` means unbounded. Unlike
         `open_default_cache`, this DOES raise if the file cannot be opened: a caller naming a path
@@ -212,11 +214,14 @@ class EmbeddingCache:
         #: cache file on a read-only mount (a baked CI image, a shared corpus) still answers every
         #: lookup correctly, and turning the whole object off at the first failed write would throw
         #: away the hits it was built to serve.
-        self._writes_disabled = False
+        self._writes_disabled = read_only
         #: Vectors served and vectors computed since this object was opened. Exposed so a caller
         #: can report what the cache actually did rather than assert that it did something.
         self.hits = 0
         self.misses = 0
+        if read_only:
+            self._conn = sqlite3.connect(f"{self._path.absolute().as_uri()}?mode=ro", uri=True)
+            return
         if self._path.parent and not self._path.parent.exists():
             self._path.parent.mkdir(parents=True, exist_ok=True)
         self._conn = sqlite3.connect(str(self._path))
@@ -399,11 +404,12 @@ class EmbeddingCache:
             if texts is not None and not self._writes_disabled
             else {}
         )
-        select = (
-            "SELECT vec, used_at, text_sha256 FROM embeddings WHERE key = ?"
-            if text_of
-            else "SELECT vec, used_at FROM embeddings WHERE key = ?"
-        )
+        if self._writes_disabled:
+            select = "SELECT vec, NULL FROM embeddings WHERE key = ?"
+        elif text_of:
+            select = "SELECT vec, used_at, text_sha256 FROM embeddings WHERE key = ?"
+        else:
+            select = "SELECT vec, used_at FROM embeddings WHERE key = ?"
         unique = list(dict.fromkeys(keys))
         found: dict[str, list[float]] = {}
         stale: list[str] = []
@@ -417,7 +423,7 @@ class EmbeddingCache:
                 vec = self._decode(row[0])
                 if vec is not None:
                     found[key] = vec
-                    if row[1] is None or row[1] < stale_before:
+                    if not self._writes_disabled and (row[1] is None or row[1] < stale_before):
                         stale.append(key)
                     if text_of and row[2] is None:
                         undigested[key] = text_digest(text_of[key])

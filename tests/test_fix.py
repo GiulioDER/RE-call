@@ -92,6 +92,20 @@ def test_an_unresolvable_target_is_reported_not_guessed(tmp_path):
     assert unfixable and "not a file in the corpus" in unfixable[0].reason
 
 
+def test_proposals_ignore_directories_matching_the_corpus_glob(tmp_path):
+    """red_proofs.toml#corpus-glob-directories-are-not-memos"""
+    (tmp_path / "draft_plan_2026.md").mkdir()
+    _write(tmp_path, "real_plan_2026.md", "# The original plan")
+    _write(tmp_path, "new.md", "This supersedes [[draft_plan_2026]].")
+    _write(tmp_path, "replacement.md", "This supersedes [[real_plan_2026]].")
+
+    proposals, unfixable = propose_fixes(tmp_path)
+
+    assert [proposal.edit_file for proposal in proposals] == ["replacement.md"]
+    assert len(unfixable) == 1
+    assert "not a file in the corpus" in unfixable[0].reason
+
+
 def test_an_ambiguous_target_is_reported_not_guessed(tmp_path):
     for sub in ("x", "y"):
         (tmp_path / sub).mkdir()
