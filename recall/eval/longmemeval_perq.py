@@ -38,12 +38,13 @@ import os
 import statistics
 import time
 import uuid
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
 import psycopg
 
-from recall.calibration import from_samples
+from recall.calibration import Calibration, from_samples
 from recall.embeddings import Embedder, embed_query, embedding_profile_id
 from recall.eval._scoring import (
     DEFAULT_SCORE_RETRIEVAL_ON,
@@ -168,6 +169,97 @@ def _assert_master_covers(store: PgVectorStore, master: str, questions: list[dic
     return {"sessions_required": len(required), "sessions_present": len(required)}
 
 
+@dataclass
+class _PerqScores:
+    """The per-question lists `evaluate` fills, each one a metric's scored population."""
+
+    hits: list[bool] = field(default_factory=list)
+    reciprocal: list[float] = field(default_factory=list)
+    latency: list[float] = field(default_factory=list)
+    misses: list[dict] = field(default_factory=list)
+    by_type: dict[str, list[bool]] = field(
+        default_factory=lambda: collections.defaultdict(list)
+    )
+    abstained: list[bool] = field(default_factory=list)
+    false_abstain: list[bool] = field(default_factory=list)
+    haystack_sizes: list[int] = field(default_factory=list)
+
+
+def _score_answerable(
+    scores: _PerqScores, store: PgVectorStore, embedder: Embedder, q: dict, k: int,
+    cal: Calibration, *, is_held: bool,
+) -> None:
+    """Retrieve for one answerable question and record its hit, rank, latency and abstention."""
+    t = time.perf_counter()
+    res = HybridRetriever(store, embedder).search(q["query"], k=k)
+    scores.latency.append((time.perf_counter() - t) * 1000)
+    files, want = [], set(q["relevant_files"])
+    for h in res.hits:
+        f = h.chunk.metadata.get("file")
+        if f and f not in files:
+            files.append(f)
+    rank = next((i for i, f in enumerate(files) if f in want), None)
+    got = rank is not None and rank < k
+    scores.hits.append(got)
+    scores.by_type[q.get("question_type", "?")].append(got)
+    scores.reciprocal.append(1.0 / (rank + 1) if rank is not None else 0.0)
+    if not got:
+        scores.misses.append({"id": q["id"], "query": q["query"],
+                              "expected": sorted(want), "got": files[:k]})
+    # Reuse the hybrid `res` already retrieved above for the abstain decision instead
+    # of a second full retrieval (PERF-003): abstained depends only on the hits +
+    # supersession + threshold, so this equals research_search at the same pool.
+    #
+    # HELD ONLY, in both modes. Widening retrieval must never widen this: the
+    # threshold was fitted on the fit half, so scoring `false_abstain` over a fit
+    # question is fitting and scoring on the same data.
+    if is_held:
+        sup, unres = store.supersession() if res.hits else ({}, frozenset())
+        scores.false_abstain.append(
+            trust_evaluate(res, sup, cal, datetime.now(timezone.utc), unres).abstained
+        )
+
+
+def _perq_report(
+    scores: _PerqScores, *, master: str, coverage: dict, questions: list[dict], held: list[dict],
+    score_retrieval_on: str, cal: Calibration, k: int,
+) -> dict:
+    """The per-question report, every metric read off the list that was actually scored."""
+    sizes = scores.haystack_sizes
+    return {
+        "protocol": "per-question haystack",
+        "master_table": master,
+        # Recorded, not merely checked: a reviewer reading this JSON can see the master was
+        # verified complete rather than assumed to be.
+        "master_coverage": coverage,
+        "haystack_chunks": {
+            # `n` because this population MOVES with `score_retrieval_on` (it is the
+            # retrieval-scored questions plus the held unanswerable ones), and an aggregate
+            # whose population moves while its key does not is two numbers wearing one name.
+            "n": len(sizes),
+            "mean": round(statistics.mean(sizes), 1) if sizes else 0,
+            "min": min(sizes, default=0), "max": max(sizes, default=0),
+        },
+        # FOUR metric families, FOUR denominators, each read off the list that was actually
+        # scored rather than recomputed from a definition — the same contract `labelled`
+        # publishes, so a reader can compare the two artifacts without guessing. The fourth
+        # is `haystack_chunks.n` above, kept beside its aggregate.
+        "questions": {"total": len(questions), "held_out": len(held),
+                      "score_retrieval_on": score_retrieval_on,
+                      "retrieval_scored_on": len(scores.hits),
+                      "false_abstain_scored_on": len(scores.false_abstain),
+                      "abstention_accuracy_scored_on": len(scores.abstained)},
+        "threshold": cal.threshold,
+        f"hit_at_{k}": _rate(scores.hits),
+        "mrr": round(statistics.mean(scores.reciprocal), 4) if scores.reciprocal else float("nan"),
+        "by_type": {t: _rate(v) for t, v in sorted(scores.by_type.items())},
+        "latency_ms": latency_report(scores.latency),
+        "abstention_accuracy": _rate(scores.abstained),
+        "false_abstain": _rate(scores.false_abstain),
+        "misses": scores.misses,
+    }
+
+
 def evaluate(dsn: str, master: str, questions: list[dict], embedder: Embedder,
              k: int = 5, score_retrieval_on: str = DEFAULT_SCORE_RETRIEVAL_ON) -> dict:
     """Score LongMemEval per haystack. `score_retrieval_on` means what it means in `labelled`.
@@ -214,9 +306,7 @@ def evaluate(dsn: str, master: str, questions: list[dict], embedder: Embedder,
             [top_cos_in_haystack(q) for q in fit if not q.get("answerable")],
         )
 
-        hits, reciprocal, latency, misses = [], [], [], []
-        by_type: dict[str, list[bool]] = collections.defaultdict(list)
-        abstained, false_abstain, haystack_sizes = [], [], []
+        scores = _PerqScores()
 
         # Index parity IS the fit/held boundary here, read straight off `enumerate`, and widening
         # the retrieval sample must not change that: selecting the held subset back out BY ID is
@@ -242,73 +332,18 @@ def evaluate(dsn: str, master: str, questions: list[dict], embedder: Embedder,
             # `"all"` that includes the fit half's haystacks. It publishes its own `n` below,
             # because that makes it the fourth population in this report, not the fourth
             # unnamed denominator.
-            haystack_sizes.append(store.count())
+            scores.haystack_sizes.append(store.count())
             if answerable:
-                t = time.perf_counter()
-                res = HybridRetriever(store, embedder).search(q["query"], k=k)
-                latency.append((time.perf_counter() - t) * 1000)
-                files, want = [], set(q["relevant_files"])
-                for h in res.hits:
-                    f = h.chunk.metadata.get("file")
-                    if f and f not in files:
-                        files.append(f)
-                rank = next((i for i, f in enumerate(files) if f in want), None)
-                got = rank is not None and rank < k
-                hits.append(got)
-                by_type[q.get("question_type", "?")].append(got)
-                reciprocal.append(1.0 / (rank + 1) if rank is not None else 0.0)
-                if not got:
-                    misses.append({"id": q["id"], "query": q["query"],
-                                   "expected": sorted(want), "got": files[:k]})
-                # Reuse the hybrid `res` already retrieved above for the abstain decision instead
-                # of a second full retrieval (PERF-003): abstained depends only on the hits +
-                # supersession + threshold, so this equals research_search at the same pool.
-                #
-                # HELD ONLY, in both modes. Widening retrieval must never widen this: the
-                # threshold was fitted on the fit half, so scoring `false_abstain` over a fit
-                # question is fitting and scoring on the same data.
-                if is_held:
-                    sup, unres = store.supersession() if res.hits else ({}, frozenset())
-                    false_abstain.append(
-                        trust_evaluate(res, sup, cal, datetime.now(timezone.utc), unres).abstained
-                    )
+                _score_answerable(scores, store, embedder, q, k, cal, is_held=is_held)
             else:
-                abstained.append(
+                scores.abstained.append(
                     research_search(store, embedder, q["query"], k=k, calibration=cal).abstained
                 )
 
-        return {
-            "protocol": "per-question haystack",
-            "master_table": master,
-            # Recorded, not merely checked: a reviewer reading this JSON can see the master was
-            # verified complete rather than assumed to be.
-            "master_coverage": coverage,
-            "haystack_chunks": {
-                # `n` because this population MOVES with `score_retrieval_on` (it is the
-                # retrieval-scored questions plus the held unanswerable ones), and an aggregate
-                # whose population moves while its key does not is two numbers wearing one name.
-                "n": len(haystack_sizes),
-                "mean": round(statistics.mean(haystack_sizes), 1) if haystack_sizes else 0,
-                "min": min(haystack_sizes, default=0), "max": max(haystack_sizes, default=0),
-            },
-            # FOUR metric families, FOUR denominators, each read off the list that was actually
-            # scored rather than recomputed from a definition — the same contract `labelled`
-            # publishes, so a reader can compare the two artifacts without guessing. The fourth
-            # is `haystack_chunks.n` above, kept beside its aggregate.
-            "questions": {"total": len(questions), "held_out": len(held),
-                          "score_retrieval_on": score_retrieval_on,
-                          "retrieval_scored_on": len(hits),
-                          "false_abstain_scored_on": len(false_abstain),
-                          "abstention_accuracy_scored_on": len(abstained)},
-            "threshold": cal.threshold,
-            f"hit_at_{k}": _rate(hits),
-            "mrr": round(statistics.mean(reciprocal), 4) if reciprocal else float("nan"),
-            "by_type": {t: _rate(v) for t, v in sorted(by_type.items())},
-            "latency_ms": latency_report(latency),
-            "abstention_accuracy": _rate(abstained),
-            "false_abstain": _rate(false_abstain),
-            "misses": misses,
-        }
+        return _perq_report(
+            scores, master=master, coverage=coverage, questions=questions, held=held,
+            score_retrieval_on=score_retrieval_on, cal=cal, k=k,
+        )
     finally:
         store.drop_table()
         store.close()

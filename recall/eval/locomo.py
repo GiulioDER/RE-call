@@ -481,6 +481,48 @@ def run_conversation(
     }
 
 
+def _pooled_depth_curve(
+    per_conversation: list[dict[str, Any]], depths: Sequence[int]
+) -> dict[str, Any]:
+    """Hit rate at every depth in `depths`, overall and per category, pooled over questions."""
+    # The depth curve, pooled as `run` pools its headline. Per-category as well as overall:
+    # §9a's weakest category (cat3, 0.391 at k=5) is the one a reader will ask about, and "does
+    # depth rescue it" is not answerable from an overall rate.
+    scored = [
+        q
+        for res in per_conversation
+        for q in res["questions"]
+        if q.get("hit_by_k") and q["category"] in ANSWERABLE_CATEGORIES
+    ]
+    curve: dict[str, Any] = {}
+    for d in depths:
+        by_cat: dict[str, list[bool]] = {}
+        for q in scored:
+            by_cat.setdefault(CATEGORY_NAMES[q["category"]], []).append(q["hit_by_k"][d])
+        flat = [h for f in by_cat.values() for h in f]
+        curve[str(d)] = {
+            "overall": _rate(flat),
+            "by_category": {c: _rate(f) for c, f in sorted(by_cat.items())},
+        }
+    return curve
+
+
+def _check_curve_coherent(curve: dict[str, Any], k: int, all_hits: list[bool]) -> None:
+    """Refuse a run whose depth curve at `k` disagrees with its pooled headline hit@k."""
+    # Coherence check: the pooled headline hit@k (from q["hit"] = hit_by_k[k]) must equal the
+    # curve's own row at k (from q["hit_by_k"][k]). Both are scored from the SAME single retrieval,
+    # so this does NOT independently re-verify that top-k is a prefix of the fused pool — that is a
+    # property of the retriever, and one retrieval cannot check it. What it guards is the
+    # depth-labeling above: that q["hit"] is recorded at k and not at some other depth. If that
+    # drifts the run fails instead of silently reporting a different metric under the same name.
+    if str(k) in curve and all_hits:
+        primary = curve[str(k)]["overall"]["rate"]
+        assert primary == _rate(all_hits)["rate"], (
+            f"depth curve at k={k} reads {primary} but the pooled headline hit@k reads "
+            f"{_rate(all_hits)['rate']}: q['hit'] is not scored at k"
+        )
+
+
 def run(
     data_path: Path,
     *,
@@ -552,38 +594,8 @@ def run(
     ]
     all_hits = [h for flags in pooled_retrieval.values() for h in flags]
 
-    # The depth curve, pooled the same way. Per-category as well as overall: §9a's weakest
-    # category (cat3, 0.391 at k=5) is the one a reader will ask about, and "does depth rescue
-    # it" is not answerable from an overall rate.
-    scored = [
-        q
-        for res in per_conversation
-        for q in res["questions"]
-        if q.get("hit_by_k") and q["category"] in ANSWERABLE_CATEGORIES
-    ]
-    curve: dict[str, Any] = {}
-    for d in depths:
-        by_cat: dict[str, list[bool]] = {}
-        for q in scored:
-            by_cat.setdefault(CATEGORY_NAMES[q["category"]], []).append(q["hit_by_k"][d])
-        flat = [h for f in by_cat.values() for h in f]
-        curve[str(d)] = {
-            "overall": _rate(flat),
-            "by_category": {c: _rate(f) for c, f in sorted(by_cat.items())},
-        }
-
-    # Coherence check: the pooled headline hit@k (from q["hit"] = hit_by_k[k]) must equal the
-    # curve's own row at k (from q["hit_by_k"][k]). Both are scored from the SAME single retrieval,
-    # so this does NOT independently re-verify that top-k is a prefix of the fused pool — that is a
-    # property of the retriever, and one retrieval cannot check it. What it guards is the
-    # depth-labeling above: that q["hit"] is recorded at k and not at some other depth. If that
-    # drifts the run fails instead of silently reporting a different metric under the same name.
-    if str(k) in curve and all_hits:
-        primary = curve[str(k)]["overall"]["rate"]
-        assert primary == _rate(all_hits)["rate"], (
-            f"depth curve at k={k} reads {primary} but the pooled headline hit@k reads "
-            f"{_rate(all_hits)['rate']}: q['hit'] is not scored at k"
-        )
+    curve = _pooled_depth_curve(per_conversation, depths)
+    _check_curve_coherent(curve, k, all_hits)
 
     return {
         "benchmark": "LOCOMO",
