@@ -581,6 +581,76 @@ def _server_config_check(table: str, tenant: str) -> Check | None:
     )
 
 
+def _trust_mode_check(strict: bool) -> Check:
+    return Check(
+        "trust mode",
+        "ok",
+        "strict (refuses an uncalibrated corpus)"
+        if strict
+        else "development (answers an uncalibrated corpus as DEGRADED)",
+    )
+
+
+def _add_database_report(
+    report: Report, dsn: str, *, table: str, tenant: str, uses_generation: bool, strict: bool
+) -> Check | None:
+    """Add the database, corpus and migration checks; return the generation calibration check.
+
+    ONE connection for the server facts and the corpus counts both, opened here so an unreachable
+    database is reported once and waited for once. See `_database_checks`.
+    """
+    generation_calibration: Check | None = None
+    try:
+        conn = _connect(dsn, tenant=tenant)
+    except Exception as exc:  # BROAD-CATCH: fail-open
+        # ⛔ `scrub_dsn_secrets`, not only `redacted_dsn`, and the difference is a real leak.
+        # `redacted_dsn` cleans the string WE format; the password can be inside the EXCEPTION,
+        # which psycopg builds from the connection string it was handed. `scrub_dsn_secrets`
+        # documents two measured cases: a password containing `%` comes back verbatim inside
+        # `invalid percent-encoded token`, and a malformed DSN is echoed whole. This command's
+        # output is the single most likely thing in this package to be pasted into a bug report.
+        detail = scrub_dsn_secrets(f"{type(exc).__name__}: {exc}", dsn)
+        report.add(
+            Check(
+                "database",
+                "fail",
+                f"cannot connect to {redacted_dsn(dsn)}: {detail}",
+                "start one with `recall quickstart`, or pass --serving-dsn / set "
+                "RECALL_SERVING_DSN",
+            )
+        )
+        report.add(Check("corpus", "skip", "skipped: the database is unreachable"))
+    else:
+        # Post-connect failures still need a scrubbed report, for example on a partial schema.
+        try:
+            with conn:
+                for check in _database_checks(dsn, conn):
+                    report.add(check)
+                if uses_generation:
+                    corpus, generation_id = _generation_corpus_check(conn, tenant)
+                    report.add(corpus)
+                    if generation_id is not None:
+                        report.add(_stemmer_check(conn, tenant, generation_id))
+                        generation_calibration = _generation_calibration_check(
+                            dsn, tenant, generation_id, strict=strict, conn=conn
+                        )
+                else:
+                    for check in _corpus_checks(conn, table=table, tenant=tenant):
+                        report.add(check)
+                report.add(_migration_check_for(conn, dsn, table=table))
+        except Exception as exc:  # BROAD-CATCH: fail-open
+            report.add(
+                Check(
+                    "database",
+                    "fail",
+                    "a check failed against the database: "
+                    + scrub_dsn_secrets(f"{type(exc).__name__}: {exc}", dsn),
+                    "re-run with --json for the checks that did complete, and report this message",
+                )
+            )
+    return generation_calibration
+
+
 def run_checks(
     *,
     dsn: str,
@@ -625,15 +695,7 @@ def run_checks(
         report.add(Check("docker", "skip", "not needed: the lite store is one SQLite file"))
         for check in _lite_checks(dsn, tenant=tenant, table=table):
             report.add(check)
-        report.add(
-            Check(
-                "trust mode",
-                "ok",
-                "strict (refuses an uncalibrated corpus)"
-                if policy.strict
-                else "development (answers an uncalibrated corpus as DEGRADED)",
-            )
-        )
+        report.add(_trust_mode_check(policy.strict))
         for check in _claude_code_checks(Path(project_root or Path.cwd()).resolve()):
             report.add(check)
         return report
@@ -660,65 +722,12 @@ def run_checks(
             f"enterprise physical-table diagnostic for {table!r}/{tenant!r}. "
             "Use recall-enterprise status with --tenant to check the registered route",
         ))
-    generation_calibration: Check | None = None
-    try:
-        conn = _connect(dsn, tenant=tenant)
-    except Exception as exc:  # BROAD-CATCH: fail-open
-        # ⛔ `scrub_dsn_secrets`, not only `redacted_dsn`, and the difference is a real leak.
-        # `redacted_dsn` cleans the string WE format; the password can be inside the EXCEPTION,
-        # which psycopg builds from the connection string it was handed. `scrub_dsn_secrets`
-        # documents two measured cases: a password containing `%` comes back verbatim inside
-        # `invalid percent-encoded token`, and a malformed DSN is echoed whole. This command's
-        # output is the single most likely thing in this package to be pasted into a bug report.
-        detail = scrub_dsn_secrets(f"{type(exc).__name__}: {exc}", dsn)
-        report.add(
-            Check(
-                "database",
-                "fail",
-                f"cannot connect to {redacted_dsn(dsn)}: {detail}",
-                "start one with `recall quickstart`, or pass --serving-dsn / set "
-                "RECALL_SERVING_DSN",
-            )
-        )
-        report.add(Check("corpus", "skip", "skipped: the database is unreachable"))
-    else:
-        # Post-connect failures still need a scrubbed report, for example on a partial schema.
-        try:
-            with conn:
-                for check in _database_checks(dsn, conn):
-                    report.add(check)
-                if uses_generation:
-                    corpus, generation_id = _generation_corpus_check(conn, tenant)
-                    report.add(corpus)
-                    if generation_id is not None:
-                        report.add(_stemmer_check(conn, tenant, generation_id))
-                        generation_calibration = _generation_calibration_check(
-                            dsn, tenant, generation_id, strict=policy.strict, conn=conn
-                        )
-                else:
-                    for check in _corpus_checks(conn, table=table, tenant=tenant):
-                        report.add(check)
-                report.add(_migration_check_for(conn, dsn, table=table))
-        except Exception as exc:  # BROAD-CATCH: fail-open
-            report.add(
-                Check(
-                    "database",
-                    "fail",
-                    "a check failed against the database: "
-                    + scrub_dsn_secrets(f"{type(exc).__name__}: {exc}", dsn),
-                    "re-run with --json for the checks that did complete, and report this message",
-                )
-            )
-
-    report.add(
-        Check(
-            "trust mode",
-            "ok",
-            "strict (refuses an uncalibrated corpus)"
-            if policy.strict
-            else "development (answers an uncalibrated corpus as DEGRADED)",
-        )
+    generation_calibration = _add_database_report(
+        report, dsn, table=table, tenant=tenant, uses_generation=uses_generation,
+        strict=policy.strict,
     )
+
+    report.add(_trust_mode_check(policy.strict))
     if uses_generation:
         report.add(generation_calibration or Check(
             "calibration", "skip", "skipped: the active generation could not be checked",

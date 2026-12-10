@@ -684,7 +684,6 @@ class Indexer(_IndexPruning):
         complete_context_groups: bool,
     ) -> _PreparedIndexFile | Literal["empty", "unchanged", "vanished", "undecodable", "unrepresentable"]:
         """Read a source and prepare the metadata and text needed to queue its chunks."""
-        raw: str | None = None
         is_markdown = f.suffix.lower() in MARKDOWN_SUFFIXES
         try:
             str(f).encode("utf-8")
@@ -693,32 +692,10 @@ class Indexer(_IndexPruning):
                 "skipping %r: its name is not valid UTF-8, so it cannot be stored", str(f)
             )
             return "unrepresentable"
-        try:
-            if is_markdown:
-                raw = _strip_nul(f.read_text(encoding="utf-8-sig"), f)
-                source_bytes = raw.encode("utf-8")
-            else:
-                source_bytes = f.read_bytes()
-            # A hard link gives these bytes a second path that another policy rule may
-            # govern, and no path check can see it. The root's writers are trusted
-            # (docs/SECURITY_MODEL.md), so this is reported, not refused.
-            if f.stat().st_nlink > 1:
-                _log.warning("indexing %s, which has more than one hard link", f)
-        except (FileNotFoundError, NotADirectoryError) as exc:
-            # A file that DISAPPEARED between the walk and this read must not take the rest
-            # of the run down with it: the caller may already have debited a byte budget for
-            # the whole measured set, and earlier batches may already be committed, so
-            # aborting here leaves a partial index AND a spent quota.
-            #
-            # Only ENOENT/ENOTDIR are absorbed — the same classification `gone_from_disk`
-            # uses below, and for the same reason. A permission or I/O error is NOT a file
-            # that went away; swallowing those would turn "I could not read your corpus"
-            # into "indexed 0 files", exit 0. Logged, because the file WAS paid for.
-            _log.warning("skipping %s: it vanished before it could be read (%s)", f, exc)
-            return "vanished"
-        except UnicodeDecodeError as exc:
-            _log.warning("skipping %s: it is not valid UTF-8 (%s)", f, exc)
-            return "undecodable"
+        read = self._read_index_source(f, is_markdown)
+        if isinstance(read, str):
+            return read
+        raw, source_bytes = read
         if is_markdown:
             assert raw is not None
             content_hash = hashlib.sha256(raw.encode("utf-8")).hexdigest()
@@ -808,6 +785,40 @@ class Indexer(_IndexPruning):
             raw, meta, body, content_blocks, content_hash, context_group_id,
             index_fingerprint, shadow_fingerprint,
         )
+
+    @staticmethod
+    def _read_index_source(
+        f: Path, is_markdown: bool
+    ) -> tuple[str | None, bytes] | Literal["vanished", "undecodable"]:
+        """Read a source's text (markdown) and bytes, or name why it could not be read."""
+        raw: str | None = None
+        try:
+            if is_markdown:
+                raw = _strip_nul(f.read_text(encoding="utf-8-sig"), f)
+                source_bytes = raw.encode("utf-8")
+            else:
+                source_bytes = f.read_bytes()
+            # A hard link gives these bytes a second path that another policy rule may
+            # govern, and no path check can see it. The root's writers are trusted
+            # (docs/SECURITY_MODEL.md), so this is reported, not refused.
+            if f.stat().st_nlink > 1:
+                _log.warning("indexing %s, which has more than one hard link", f)
+        except (FileNotFoundError, NotADirectoryError) as exc:
+            # A file that DISAPPEARED between the walk and this read must not take the rest
+            # of the run down with it: the caller may already have debited a byte budget for
+            # the whole measured set, and earlier batches may already be committed, so
+            # aborting here leaves a partial index AND a spent quota.
+            #
+            # Only ENOENT/ENOTDIR are absorbed — the same classification `gone_from_disk`
+            # uses below, and for the same reason. A permission or I/O error is NOT a file
+            # that went away; swallowing those would turn "I could not read your corpus"
+            # into "indexed 0 files", exit 0. Logged, because the file WAS paid for.
+            _log.warning("skipping %s: it vanished before it could be read (%s)", f, exc)
+            return "vanished"
+        except UnicodeDecodeError as exc:
+            _log.warning("skipping %s: it is not valid UTF-8 (%s)", f, exc)
+            return "undecodable"
+        return raw, source_bytes
 
     def _resolve_candidates(
         self, path: str | Path, glob: str | None, files: list[Path] | None

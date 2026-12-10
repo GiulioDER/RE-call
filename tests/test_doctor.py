@@ -608,6 +608,184 @@ def test_a_missing_calibration_is_a_WARNING_in_every_mode(
     assert only_calibration.exit_code() == 0
 
 
+class _ClosingConn:
+    def __enter__(self) -> _ClosingConn:
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        return None
+
+
+def _stub_every_check(
+    monkeypatch: pytest.MonkeyPatch, *, generation_id: str | None, uses_generation: bool
+) -> list[str]:
+    """Replace each check `run_checks` calls with a marker, recording each call in order."""
+    import recall.runtime_route as runtime_route
+
+    called: list[str] = []
+
+    def marker(name: str) -> Any:
+        def check(*_args: object, **_kwargs: object) -> Check:
+            called.append(name)
+            return Check(name, "ok", name)
+
+        return check
+
+    def markers(*names: str) -> Any:
+        def checks(*_args: object, **_kwargs: object) -> Any:
+            for name in names:
+                called.append(name)
+                yield Check(name, "ok", name)
+
+        return checks
+
+    def generation_corpus(_conn: object, _tenant: str) -> tuple[Check, str | None]:
+        called.append("corpus-generation")
+        return Check("corpus-generation", "ok", "corpus-generation"), generation_id
+
+    for name in ("_python_check", "_package_check", "_console_scripts_check", "_embedder_check"):
+        monkeypatch.setattr(doctor, name, marker(name))
+    for name in ("_docker_check", "_migration_check_for", "_stemmer_check"):
+        monkeypatch.setattr(doctor, name, marker(name))
+    for name in ("_generation_calibration_check", "_calibration_check"):
+        monkeypatch.setattr(doctor, name, marker(name))
+    monkeypatch.setattr(doctor, "_database_checks", markers("db-a", "db-b"))
+    monkeypatch.setattr(doctor, "_corpus_checks", markers("corpus-a"))
+    monkeypatch.setattr(doctor, "_generation_corpus_check", generation_corpus)
+    monkeypatch.setattr(doctor, "_lite_checks", markers("lite-a", "lite-b"))
+    monkeypatch.setattr(doctor, "_claude_code_checks", markers("claude-a"))
+    monkeypatch.setattr(doctor, "_connect", lambda _dsn, *, tenant=None: _ClosingConn())
+    route = type("Route", (), {"uses_generation": uses_generation, "enterprise": False})()
+    monkeypatch.setattr(runtime_route, "resolve_runtime_route", lambda **_kwargs: route)
+    for name in ("RECALL_TABLE", "RECALL_TENANT", "RECALL_ENTERPRISE_CONTROL_PLANE"):
+        monkeypatch.delenv(name, raising=False)
+    return called
+
+
+_FIRST = ["_python_check", "_package_check", "_console_scripts_check", "_embedder_check"]
+
+
+@pytest.mark.parametrize(
+    ("dsn", "generation_id", "uses_generation", "expected", "expected_calls"),
+    [
+        pytest.param(
+            "postgresql://u@localhost/db",
+            "gen_abc",
+            True,
+            [
+                *_FIRST, "_docker_check", "db-a", "db-b", "corpus-generation", "_stemmer_check",
+                "_migration_check_for", "trust mode", "_generation_calibration_check", "claude-a",
+            ],
+            [
+                *_FIRST, "_docker_check", "db-a", "db-b", "corpus-generation", "_stemmer_check",
+                "_generation_calibration_check", "_migration_check_for", "claude-a",
+            ],
+            id="generation-route",
+        ),
+        pytest.param(
+            "postgresql://u@localhost/db",
+            "gen_abc",
+            False,
+            [
+                *_FIRST, "_docker_check", "db-a", "db-b", "corpus-a", "_migration_check_for",
+                "trust mode", "_calibration_check", "claude-a",
+            ],
+            [
+                *_FIRST, "_docker_check", "db-a", "db-b", "corpus-a", "_migration_check_for",
+                "_calibration_check", "claude-a",
+            ],
+            id="legacy-route",
+        ),
+        pytest.param(
+            "postgresql://u@localhost/db",
+            None,
+            True,
+            [
+                *_FIRST, "_docker_check", "db-a", "db-b", "corpus-generation",
+                "_migration_check_for", "trust mode", "calibration", "claude-a",
+            ],
+            [
+                *_FIRST, "_docker_check", "db-a", "db-b", "corpus-generation",
+                "_migration_check_for", "claude-a",
+            ],
+            id="no-active-generation",
+        ),
+        pytest.param(
+            "sqlite:///memory.db",
+            None,
+            True,
+            [*_FIRST, "docker", "lite-a", "lite-b", "trust mode", "claude-a"],
+            [*_FIRST, "lite-a", "lite-b", "claude-a"],
+            id="lite",
+        ),
+    ],
+)
+def test_run_checks_reports_every_check_in_its_order(
+    monkeypatch: pytest.MonkeyPatch,
+    dsn: str,
+    generation_id: str | None,
+    uses_generation: bool,
+    expected: list[str],
+    expected_calls: list[str],
+) -> None:
+    """The report lists each check once, in the order the doctor's docstring promises.
+
+    Red proof: red_proofs.toml#doctor-run-checks-stemmer-unreported,
+    red_proofs.toml#doctor-run-checks-legacy-route-reads-generation,
+    red_proofs.toml#doctor-run-checks-missing-generation-reads-file-calibration and
+    red_proofs.toml#doctor-run-checks-lite-drops-checks.
+    """
+    called = _stub_every_check(
+        monkeypatch, generation_id=generation_id, uses_generation=uses_generation
+    )
+    report = run_checks(dsn=dsn, embedder="hashing", trust_mode="strict")
+
+    assert [check.name for check in report.checks] == expected
+    assert called == expected_calls
+    trust = next(check for check in report.checks if check.name == "trust mode")
+    assert (trust.status, trust.detail) == ("ok", "strict (refuses an uncalibrated corpus)")
+    if "calibration" in expected:
+        calibration = next(check for check in report.checks if check.name == "calibration")
+        assert (calibration.status, calibration.detail) == (
+            "skip",
+            "skipped: the active generation could not be checked",
+        )
+
+
+def test_a_check_that_raises_on_the_database_is_reported_after_the_ones_that_completed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A failure after connecting becomes one scrubbed `database` failure, and the report goes on.
+
+    Red proof: red_proofs.toml#doctor-run-checks-post-connect-failure-unscrubbed.
+    """
+    _stub_every_check(monkeypatch, generation_id=None, uses_generation=False)
+
+    def broken(*_args: object, **_kwargs: object) -> Check:
+        raise RuntimeError("relation is gone for postgresql://u:hunter2@localhost/db")
+
+    monkeypatch.setattr(doctor, "_migration_check_for", broken)
+    report = run_checks(
+        dsn="postgresql://u:hunter2@localhost/db", embedder="hashing", trust_mode="development"
+    )
+
+    assert [check.name for check in report.checks] == [
+        *_FIRST, "_docker_check", "db-a", "db-b", "corpus-a", "database", "trust mode",
+        "_calibration_check", "claude-a",
+    ]
+    failed = report.checks[8]
+    assert failed.status == "fail"
+    assert failed.detail == (
+        "a check failed against the database: RuntimeError: relation is gone for "
+        "postgresql://u:***@localhost/db"
+    )
+    assert failed.fix == (
+        "re-run with --json for the checks that did complete, and report this message"
+    )
+    trust = report.checks[9]
+    assert trust.detail == "development (answers an uncalibrated corpus as DEGRADED)"
+
+
 def test_explicit_doctor_trust_mode_keeps_the_production_warning(monkeypatch, caplog, tmp_path):
     """red_proofs.toml#doctor-trust-keeps-production-warning"""
     from recall import doctor

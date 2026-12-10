@@ -595,6 +595,35 @@ class AutoCalibrationOutcome:
         }
 
 
+def _skipped_without_parent(repository: CalibrationRepository, generation_id: str) -> AutoCalibrationOutcome:
+    """Why `auto_recalibrate` skips when no certified published calibration serves the tenant."""
+    superseded = _superseded_on(repository, generation_id)
+    if superseded is not None:
+        # `GenerationManager.forget` supersedes the published calibration of a generation whose
+        # corpus it changed, in place. Saying "no certified published calibration" there read
+        # as "you never calibrated" and sent the operator away from the one command that works
+        # (found by the 0.14.0 upgrade job, `scripts/upgrade_smoke.py`).
+        return AutoCalibrationOutcome(
+            action="skipped",
+            calibration_id=superseded,
+            reason=(
+                f"calibration {superseded} was superseded on {generation_id} itself (a forget "
+                "changes a generation's corpus in place), and auto only carries a calibration "
+                "forward to a new generation; refit it on your labelled queries: recall "
+                f"calibration calibrate --generation {generation_id} --queries <labelled "
+                "queries.json> --publish"
+            ),
+        )
+    return AutoCalibrationOutcome(
+        action="skipped",
+        calibration_id=None,
+        reason=(
+            "no certified published calibration to carry forward from; the first calibration "
+            "on a corpus is a human decision about what the labelled questions should be"
+        ),
+    )
+
+
 def auto_recalibrate(
     repository: CalibrationRepository,
     generation_id: str,
@@ -631,31 +660,7 @@ def auto_recalibrate(
     """
     artifact = _published_calibration(repository)
     if artifact is None:
-        superseded = _superseded_on(repository, generation_id)
-        if superseded is not None:
-            # `GenerationManager.forget` supersedes the published calibration of a generation whose
-            # corpus it changed, in place. Saying "no certified published calibration" there read
-            # as "you never calibrated" and sent the operator away from the one command that works
-            # (found by the 0.14.0 upgrade job, `scripts/upgrade_smoke.py`).
-            return AutoCalibrationOutcome(
-                action="skipped",
-                calibration_id=superseded,
-                reason=(
-                    f"calibration {superseded} was superseded on {generation_id} itself (a forget "
-                    "changes a generation's corpus in place), and auto only carries a calibration "
-                    "forward to a new generation; refit it on your labelled queries: recall "
-                    f"calibration calibrate --generation {generation_id} --queries <labelled "
-                    "queries.json> --publish"
-                ),
-            )
-        return AutoCalibrationOutcome(
-            action="skipped",
-            calibration_id=None,
-            reason=(
-                "no certified published calibration to carry forward from; the first calibration "
-                "on a corpus is a human decision about what the labelled questions should be"
-            ),
-        )
+        return _skipped_without_parent(repository, generation_id)
     if artifact.generation_id == generation_id:
         return AutoCalibrationOutcome(
             action="skipped",

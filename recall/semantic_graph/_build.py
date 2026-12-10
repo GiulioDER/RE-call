@@ -510,6 +510,65 @@ def _collect_mentions(
     return mentions, mention_ids
 
 
+def _confidence_diagnostic(
+    confidence_value: object, chunk: Chunk, *, tenant_id: str, generation_id: str
+) -> SemanticGraphDiagnostic | None:
+    """The diagnostic for a declared confidence that is not a finite number in [0, 1]."""
+    if (
+        isinstance(confidence_value, bool)
+        or not isinstance(confidence_value, (int, float))
+        or not math.isfinite(confidence_value)
+        or not 0.0 <= confidence_value <= 1.0
+    ):
+        return _diagnostic(
+            tenant_id=tenant_id,
+            generation_id=generation_id,
+            kind="invalid_relation",
+            reference=chunk.id,
+            message="relation confidence must be a finite number between 0.0 and 1.0",
+            identity={"field": "confidence", "value": repr(confidence_value)},
+        )
+    return None
+
+
+def _uncertainty_diagnostic(
+    uncertainty: object, chunk: Chunk, *, tenant_id: str, generation_id: str
+) -> SemanticGraphDiagnostic | None:
+    """The diagnostic for a declared uncertainty that is not a sequence of strings."""
+    if (
+        not isinstance(uncertainty, Sequence)
+        or isinstance(uncertainty, (str, bytes, bytearray))
+        or not all(isinstance(item, str) for item in uncertainty)
+    ):
+        return _diagnostic(
+            tenant_id=tenant_id,
+            generation_id=generation_id,
+            kind="invalid_relation",
+            reference=chunk.id,
+            message="relation uncertainty must be a sequence of strings",
+            identity={"field": "uncertainty", "value": repr(uncertainty)},
+        )
+    return None
+
+
+def _relation_endpoints(
+    subject: str,
+    object_value: str,
+    *,
+    local_entities: Mapping[str, SemanticEntity],
+    file_entity_by_name: Mapping[str, SemanticEntity],
+    ambiguous: tuple[set[str], set[str]],
+) -> tuple[SemanticEntity | None, SemanticEntity | None]:
+    """The entities a declaration's endpoints name, or None for both when either is ambiguous."""
+    subject_key = normalize_entity_name(subject)
+    object_key = normalize_entity_name(object_value)
+    subject_entity = local_entities.get(subject_key) or file_entity_by_name.get(subject_key)
+    object_entity = local_entities.get(object_key) or file_entity_by_name.get(object_key)
+    if any(subject_key in names or object_key in names for names in ambiguous):
+        return None, None
+    return subject_entity, object_entity
+
+
 def _decode_explicit_relation(
     raw: Mapping[str, Any],
     chunk: Chunk,
@@ -541,32 +600,18 @@ def _decode_explicit_relation(
             identity={"value": raw},
         )
     confidence_value = raw.get("confidence", 1.0)
-    if (
-        isinstance(confidence_value, bool)
-        or not isinstance(confidence_value, (int, float))
-        or not math.isfinite(confidence_value)
-        or not 0.0 <= confidence_value <= 1.0
-    ):
-        return _diagnostic(
-            tenant_id=tenant_id,
-            generation_id=generation_id,
-            kind="invalid_relation",
-            reference=chunk.id,
-            message="relation confidence must be a finite number between 0.0 and 1.0",
-            identity={"field": "confidence", "value": repr(confidence_value)},
-        )
-    subject_key = normalize_entity_name(subject)
-    object_key = normalize_entity_name(object_value)
-    subject_entity = local_entities.get(subject_key) or file_entity_by_name.get(subject_key)
-    object_entity = local_entities.get(object_key) or file_entity_by_name.get(object_key)
-    if (
-        subject_key in ambiguous_names
-        or object_key in ambiguous_names
-        or subject_key in ambiguous_file_names
-        or object_key in ambiguous_file_names
-    ):
-        subject_entity = None
-        object_entity = None
+    invalid = _confidence_diagnostic(
+        confidence_value, chunk, tenant_id=tenant_id, generation_id=generation_id
+    )
+    if invalid is not None:
+        return invalid
+    subject_entity, object_entity = _relation_endpoints(
+        subject,
+        object_value,
+        local_entities=local_entities,
+        file_entity_by_name=file_entity_by_name,
+        ambiguous=(ambiguous_names, ambiguous_file_names),
+    )
     if subject_entity is None or object_entity is None:
         return _diagnostic(
             tenant_id=tenant_id,
@@ -591,19 +636,11 @@ def _decode_explicit_relation(
             identity={"field": "temporal", "value": repr(raw)},
         )
     uncertainty = raw.get("uncertainty", ())
-    if (
-        not isinstance(uncertainty, Sequence)
-        or isinstance(uncertainty, (str, bytes, bytearray))
-        or not all(isinstance(item, str) for item in uncertainty)
-    ):
-        return _diagnostic(
-            tenant_id=tenant_id,
-            generation_id=generation_id,
-            kind="invalid_relation",
-            reference=chunk.id,
-            message="relation uncertainty must be a sequence of strings",
-            identity={"field": "uncertainty", "value": repr(uncertainty)},
-        )
+    invalid = _uncertainty_diagnostic(
+        uncertainty, chunk, tenant_id=tenant_id, generation_id=generation_id
+    )
+    if invalid is not None:
+        return invalid
     structural_type = raw.get("structural_type")
     relation_id = _identity(
         "relation",

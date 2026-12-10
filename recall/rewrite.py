@@ -101,6 +101,7 @@ from .rewrite_derived import (
 if TYPE_CHECKING:  # the reasoning stack stays off the write path's import graph at runtime
     from collections.abc import Callable
 
+    from recall.reasoning_graph import ReasoningGraphProjection
     from recall.supersession_arbiter import ArbiterRun, SupersessionArbiter
     from recall.truth_extraction._engine import ExtractionEngine
 
@@ -658,31 +659,11 @@ def corpus_proposals(
             arbiter.close()
 
 
-def _corpus_proposals(
-    root: Path,
-    glob: str,
-    *,
-    engine: ExtractionEngine | None,
-    arbiter: SupersessionArbiter | None,
-    on_arbiter_run: Callable[[ArbiterRun], None] | None,
-) -> tuple[InferenceProposal, ...]:
-    from recall.reasoning_graph import build_reasoning_graph
-    from recall.reasoning_proposals._arbiter import ArbiterProposalProvider
-    from recall.reasoning_proposals._extracted import ExtractedClaimProposalProvider
-    from recall.reasoning_proposals._providers import proposal_report
-    from recall.truth_extraction.extract import extract_corpus_claims
-    from recall.types import Chunk
-
-
-    corpus_root = root if root.is_dir() else root.parent
-    try:
-        corpus_paths = sorted(corpus_root.glob(glob))
-    except (ValueError, NotImplementedError, OSError) as exc:
-        raise RewriteRefused(f"--glob {glob!r}: {exc}") from exc
-    # Reading ONE memo still resolves targets against the whole corpus it lives in, matching
-    # `extract show`. Narrowing the corpus to the single file refuses every supersession it
-    # states with "which is not a file in the corpus", about a neighbour sitting right there.
-    read_paths = corpus_paths if root.is_dir() else [root]
+def _read_corpus(
+    corpus_root: Path, corpus_paths: list[Path], read_paths: list[Path]
+) -> tuple[dict[str, str], list[str], dict[str, str]]:
+    """Every corpus file's text by name, the names that could not be read, and the readable
+    texts of `read_paths`, the ones `_corpus_proposals` extracts from."""
 
     def _key(path: Path) -> str:
         # `encodable_name` at the boundary, not at each of the places a name is later hashed,
@@ -722,6 +703,77 @@ def _corpus_proposals(
         for name, text in corpus_documents.items()
         if name in wanted and name not in unreadable
     }
+    return corpus_documents, unreadable, documents
+
+
+def _arbiter_proposals(
+    graph: ReasoningGraphProjection,
+    arbiter: SupersessionArbiter,
+    corpus_documents: dict[str, str],
+    unreadable: list[str],
+    documents: dict[str, str],
+    on_arbiter_run: Callable[[ArbiterRun], None] | None,
+) -> list[InferenceProposal]:
+    """The proposals of one arbiter run over the corpus, for `_corpus_proposals`."""
+    from recall.reasoning_proposals._arbiter import ArbiterProposalProvider
+    from recall.reasoning_proposals._providers import proposal_report
+
+    # The whole readable corpus is judged against, and only `documents` is judged FOR: a
+    # memo named on the command line is paired with its neighbours anywhere in the corpus.
+    run = arbiter.run(
+        {name: text for name, text in corpus_documents.items() if name not in unreadable},
+        focus=documents.keys(),
+    )
+    if on_arbiter_run is not None:
+        on_arbiter_run(run)
+    arbiter_provider = ArbiterProposalProvider(
+        run,
+        provider_id=arbiter.provider_id,
+        model_id=arbiter.model_id,
+        provider_revision=arbiter.provider_revision,
+    )
+    report = proposal_report(graph, model_provider=arbiter_provider)
+    failures = [
+        failure
+        for failure in report.provider_failures
+        if failure.provider_id == arbiter_provider.provider_id
+    ]
+    if failures:
+        # The provider is pure, so a failure here is a defect, not a flaky model. Dropping
+        # its proposals in silence would read as "the arbiter found nothing".
+        raise RewriteRefused(f"arbiter proposals failed validation: {failures[0].message}")
+    return [
+        proposal
+        for proposal in (*report.proposals, *report.rejected_proposals)
+        if proposal.provider_id == arbiter_provider.provider_id
+    ]
+
+
+def _corpus_proposals(
+    root: Path,
+    glob: str,
+    *,
+    engine: ExtractionEngine | None,
+    arbiter: SupersessionArbiter | None,
+    on_arbiter_run: Callable[[ArbiterRun], None] | None,
+) -> tuple[InferenceProposal, ...]:
+    from recall.reasoning_graph import build_reasoning_graph
+    from recall.reasoning_proposals._extracted import ExtractedClaimProposalProvider
+    from recall.reasoning_proposals._providers import proposal_report
+    from recall.truth_extraction.extract import extract_corpus_claims
+    from recall.types import Chunk
+
+
+    corpus_root = root if root.is_dir() else root.parent
+    try:
+        corpus_paths = sorted(corpus_root.glob(glob))
+    except (ValueError, NotImplementedError, OSError) as exc:
+        raise RewriteRefused(f"--glob {glob!r}: {exc}") from exc
+    # Reading ONE memo still resolves targets against the whole corpus it lives in, matching
+    # `extract show`. Narrowing the corpus to the single file refuses every supersession it
+    # states with "which is not a file in the corpus", about a neighbour sitting right there.
+    read_paths = corpus_paths if root.is_dir() else [root]
+    corpus_documents, unreadable, documents = _read_corpus(corpus_root, corpus_paths, read_paths)
     if not documents:
         return ()
 
@@ -754,34 +806,8 @@ def _corpus_proposals(
             if proposal.provider_id == provider.provider_id
         )
     if arbiter is not None:
-        # The whole readable corpus is judged against, and only `documents` is judged FOR: a
-        # memo named on the command line is paired with its neighbours anywhere in the corpus.
-        run = arbiter.run(
-            {name: text for name, text in corpus_documents.items() if name not in unreadable},
-            focus=documents.keys(),
-        )
-        if on_arbiter_run is not None:
-            on_arbiter_run(run)
-        arbiter_provider = ArbiterProposalProvider(
-            run,
-            provider_id=arbiter.provider_id,
-            model_id=arbiter.model_id,
-            provider_revision=arbiter.provider_revision,
-        )
-        report = proposal_report(graph, model_provider=arbiter_provider)
-        failures = [
-            failure
-            for failure in report.provider_failures
-            if failure.provider_id == arbiter_provider.provider_id
-        ]
-        if failures:
-            # The provider is pure, so a failure here is a defect, not a flaky model. Dropping
-            # its proposals in silence would read as "the arbiter found nothing".
-            raise RewriteRefused(f"arbiter proposals failed validation: {failures[0].message}")
         found.extend(
-            proposal
-            for proposal in (*report.proposals, *report.rejected_proposals)
-            if proposal.provider_id == arbiter_provider.provider_id
+            _arbiter_proposals(graph, arbiter, corpus_documents, unreadable, documents, on_arbiter_run)
         )
     return tuple(found)
 

@@ -93,6 +93,26 @@ tests = [
 recorded = "2026-12-01"
 
 [[proof]]
+id = "admit-relations-directional-accepts-reversed-edge"
+label = "a directional expansion reads an edge into the seed as unseeded rather than reversed"
+target = "recall_mcp/graph_expansion.py"
+symbol = "_relation_seed_entity"
+find = "if relation.object_id in seed_entities:"
+replace = "if False:"
+tests = ["tests/test_admit_relations_characterisation.py::test_directional_admission_refuses_types_and_reversed_edges"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "admit-relations-expired-reads-as-not-yet-valid"
+label = "graph admission compares a relation's end of validity the wrong way round"
+target = "recall_mcp/graph_expansion.py"
+symbol = "_relation_rejection"
+find = "relation.valid_until is not None and as_of > relation.valid_until"
+replace = "relation.valid_until is not None and relation.valid_until > as_of"
+tests = ["tests/test_admit_relations_characterisation.py::test_undirected_admission_names_each_rule_once"]
+recorded = "2026-12-10"
+
+[[proof]]
 id = "ambiguous-supersession-is-served-as-ordinary-memory"
 label = "ambiguous supersession is served as ordinary memory"
 target = "recall/trust_gate.py"
@@ -329,6 +349,16 @@ tests = ["tests/test_answerability.py::test_a34_a_not_stated_verdict_on_passed_e
 recorded = "2026-12-02"
 
 [[proof]]
+id = "apply-fact-card-permitted-admits-every-card"
+label = "under a source policy every cited card counts as the caller's"
+target = "recall_mcp/provenance.py"
+symbol = "apply_fact_memory"
+find = "return _readable_whole(source_policy, context, card.source)"
+replace = "return True"
+tests = ["tests/test_apply_fact_revalidation_characterisation.py::test_policy_admits_only_cards_whose_memo_is_readable_whole"]
+recorded = "2026-12-10"
+
+[[proof]]
 id = "apply-fact-chunk-memo-spans-both-passes"
 label = "recall_apply_fact revalidates its second pass from a chunk read before a forget erased it"
 target = "recall_mcp/provenance.py"
@@ -371,6 +401,26 @@ find = "        if prior.fact_id != fact_identity(request.claim):"
 replace = "        if False:"
 tests = ["tests/test_apply_fact_decision_steps.py::test_reused_request_id_names_the_prior_event"]
 recorded = "2026-12-08"
+
+[[proof]]
+id = "apply-fact-revalidation-string-link-dropped"
+label = "a link written as one string is dropped from a revalidated card"
+target = "recall_mcp/provenance.py"
+symbol = "_metadata_links"
+find = "raw = (raw,)"
+replace = "continue"
+tests = ["tests/test_apply_fact_revalidation_characterisation.py::test_revalidation_refuses_unreadable_chunks_and_reads_links"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "apply-fact-unpoliced-call-filters-cards"
+label = "a fact call with no source policy hands the controller a card filter"
+target = "recall_mcp/provenance.py"
+symbol = "apply_fact_memory"
+find = "    card_permitted = None\n"
+replace = "    card_permitted = lambda _card: True\n"
+tests = ["tests/test_apply_fact_revalidation_characterisation.py::test_no_policy_hands_the_controller_no_card_filter"]
+recorded = "2026-12-10"
 
 [[proof]]
 id = "assistant-erasure-refreshes-under-the-receipt-lane"
@@ -687,6 +737,66 @@ tests = [
 ]
 timeout_seconds = 60
 recorded = "2026-11-29"
+
+[[proof]]
+id = "auto-recalibrate-already-bound"
+label = "auto carries a calibration already on the generation"
+target = "recall/drift.py"
+symbol = "auto_recalibrate"
+find = "    if artifact.generation_id == generation_id:\n        return AutoCalibrationOutcome("
+replace = "    if False:\n        return AutoCalibrationOutcome("
+tests = [
+    "tests/test_lite_calibration_split_characterisation.py::test_auto_skips_a_parent_already_on_the_generation",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "auto-recalibrate-carry-unpublished"
+label = "auto publishes a carry when asked not to"
+target = "recall/drift.py"
+symbol = "auto_recalibrate"
+find = "            if publish:\n                carried = repository.publish(carried.calibration_id)"
+replace = "            if True:\n                carried = repository.publish(carried.calibration_id)"
+tests = [
+    "tests/test_lite_calibration_split_characterisation.py::test_auto_carries_without_publishing_when_asked_not_to",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "auto-recalibrate-failures"
+label = "auto publishes a refit that did not certify"
+target = "recall/drift.py"
+symbol = "auto_recalibrate"
+find = "    if not fitted.certified:\n"
+replace = "    if False:\n"
+tests = [
+    "tests/test_lite_calibration_split_characterisation.py::test_auto_fails_when_neither_path_certifies",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "auto-recalibrate-refit-reason"
+label = "auto reports an empty refusal as an empty parenthesis"
+target = "recall/drift.py"
+symbol = "auto_recalibrate"
+find = "({carry_refusal or 'threshold no longer held'})"
+replace = "({carry_refusal})"
+tests = [
+    "tests/test_lite_calibration_split_characterisation.py::test_auto_refits_and_reports_the_threshold_move",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "auto-recalibrate-without-parent"
+label = "auto ignores a calibration superseded on the generation"
+target = "recall/drift.py"
+symbol = "_skipped_without_parent"
+find = "    if superseded is not None:\n"
+replace = "    if False:\n"
+tests = [
+    "tests/test_lite_calibration_split_characterisation.py::test_auto_without_a_parent_skips_and_names_a_superseded_calibration",
+]
+recorded = "2026-12-10"
 
 [[proof]]
 id = "aws-binary-secret-is-decoded-twice"
@@ -3097,6 +3207,66 @@ tests = [
 recorded = "2026-12-08"
 
 [[proof]]
+id = "desktop-ingest-empty-upload-reaches-manager"
+label = "an upload with no files reaches the generation manager"
+target = "recall_mcp/desktop_ingest.py"
+symbol = "generation_ingest"
+find = "    if not job_files:\n        raise ValueError(\"the staged upload contains no files\")\n"
+replace = ""
+tests = ["tests/test_desktop_ingest_characterisation.py::test_an_upload_with_no_files_is_refused_before_any_generation"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "desktop-ingest-foreign-policy-root-accepted"
+label = "a policy upload over a build from another policy root is accepted"
+target = "recall_mcp/desktop_ingest.py"
+symbol = "_require_upload_policy"
+find = "if base.corpus_version.startswith(_POLICY_UPLOAD_PREFIX) or any("
+replace = "if any("
+tests = ["tests/test_desktop_ingest_characterisation.py::test_policy_upload_over_another_policy_root_is_refused"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "desktop-ingest-missing-context-admitted"
+label = "a policy upload with no access context is admitted"
+target = "recall_mcp/desktop_ingest.py"
+symbol = "_require_upload_policy"
+find = "if security_context is None or any("
+replace = "if security_context is not None and any("
+tests = ["tests/test_desktop_ingest_characterisation.py::test_policy_upload_without_an_access_context_is_refused"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "desktop-ingest-namespace-error-escapes"
+label = "a policy upload whose paths cannot be named escapes as a ValueError"
+target = "recall_mcp/desktop_ingest.py"
+symbol = "_require_upload_policy"
+find = "except (OSError, ValueError, ObjectNotAllowed) as exc:"
+replace = "except (OSError, ObjectNotAllowed) as exc:"
+tests = ["tests/test_desktop_ingest_characterisation.py::test_policy_upload_whose_paths_cannot_be_named_is_refused"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "desktop-ingest-policy-location-unchecked"
+label = "a policy upload outside its tenant's upload directory is not refused for its location"
+target = "recall_mcp/desktop_ingest.py"
+symbol = "_upload_namespace"
+find = "if tenant_root.name != store.tenant or "
+replace = "if "
+tests = ["tests/test_desktop_ingest_characterisation.py::test_policy_upload_outside_its_tenant_directory_is_refused"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "desktop-ingest-unsafe-promotion-fails-upload"
+label = "a promotion refused after the build fails the upload instead of leaving it ready"
+target = "recall_mcp/desktop_ingest.py"
+symbol = "generation_ingest"
+find = "refused = str(exc)"
+replace = "raise"
+tests = ["tests/test_desktop_ingest_characterisation.py::test_refused_promotion_leaves_the_build_ready_and_says_why"]
+recorded = "2026-12-10"
+
+[[proof]]
 id = "desktop-refusal-reclaims-nothing"
 label = "a refused desktop upload no longer releases the superseded builds"
 target = "recall_mcp/desktop_ingest.py"
@@ -3188,7 +3358,7 @@ recorded = "2026-12-10"
 id = "doctor-generation-route-counts-legacy"
 label = "the generation route reports a legacy corpus"
 target = "recall/doctor.py"
-symbol = "run_checks"
+symbol = "_add_database_report"
 find = "corpus, generation_id = _generation_corpus_check(conn, tenant)"
 replace = "corpus, generation_id = next(c for c in _corpus_checks(conn, table=table, tenant=tenant) if c.name == \"corpus\"), None"
 tests = ["tests/test_doctor.py::test_generation_route_reports_only_the_active_generation[generation-only]", "tests/test_doctor.py::test_generation_route_reports_only_the_active_generation[legacy-residue]", "tests/test_doctor.py::test_generation_route_reports_only_the_active_generation[missing]"]
@@ -3332,6 +3502,56 @@ symbol = "_lite_checks"
 find = "repair_command(\"doctor\", before=((\"--tenant\", found.tenant),))"
 replace = "f\"recall --tenant {found.tenant} doctor\""
 tests = ["tests/test_lite_doctor.py::test_doctor_preserves_a_multiword_tenant_in_the_remediation"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "doctor-run-checks-legacy-route-reads-generation"
+label = "the doctor reads the active generation on the legacy route"
+target = "recall/doctor.py"
+symbol = "run_checks"
+find = "uses_generation = route.uses_generation and not route.enterprise"
+replace = "uses_generation = not route.enterprise"
+tests = ["tests/test_doctor.py::test_run_checks_reports_every_check_in_its_order[legacy-route]"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "doctor-run-checks-lite-drops-checks"
+label = "the doctor reports only the first lite store check"
+target = "recall/doctor.py"
+symbol = "run_checks"
+find = "for check in _lite_checks(dsn, tenant=tenant, table=table):"
+replace = "for check in list(_lite_checks(dsn, tenant=tenant, table=table))[:1]:"
+tests = ["tests/test_doctor.py::test_run_checks_reports_every_check_in_its_order[lite]"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "doctor-run-checks-missing-generation-reads-file-calibration"
+label = "a generation route with no active generation reads the calibration file"
+target = "recall/doctor.py"
+symbol = "run_checks"
+find = "    if uses_generation:\n        report.add(generation_calibration or Check("
+replace = "    if generation_calibration is not None:\n        report.add(generation_calibration or Check("
+tests = ["tests/test_doctor.py::test_run_checks_reports_every_check_in_its_order[no-active-generation]"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "doctor-run-checks-post-connect-failure-unscrubbed"
+label = "a database check that raises after connecting is reported without scrubbing the password"
+target = "recall/doctor.py"
+symbol = "_add_database_report"
+find = "+ scrub_dsn_secrets(f\"{type(exc).__name__}: {exc}\", dsn),"
+replace = "+ f\"{type(exc).__name__}: {exc}\","
+tests = ["tests/test_doctor.py::test_a_check_that_raises_on_the_database_is_reported_after_the_ones_that_completed"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "doctor-run-checks-stemmer-unreported"
+label = "the stemmer check runs but is not added to the report"
+target = "recall/doctor.py"
+symbol = "_add_database_report"
+find = "report.add(_stemmer_check(conn, tenant, generation_id))"
+replace = "_stemmer_check(conn, tenant, generation_id)"
+tests = ["tests/test_doctor.py::test_run_checks_reports_every_check_in_its_order[generation-route]"]
 recorded = "2026-12-10"
 
 [[proof]]
@@ -3817,6 +4037,46 @@ tests = [
 db = true
 timeout_seconds = 60
 recorded = "2026-12-01"
+
+[[proof]]
+id = "fastembed-declared-width-not-checked"
+label = "a FastEmbed profile whose declared width the artifact does not produce is built"
+target = "recall/embedding_providers/local.py"
+symbol = "FastEmbedEmbedder.__init__"
+find = "if identity is not None and self._dim != identity.dimension:"
+replace = "if False:"
+tests = ["tests/test_embedding_fastembed_constructor_characterisation.py::test_a_profile_whose_width_the_artifact_does_not_produce_is_refused"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "fastembed-providers-not-forwarded"
+label = "the requested ONNX providers are not passed to fastembed"
+target = "recall/embedding_providers/local.py"
+symbol = "FastEmbedEmbedder.__init__"
+find = "            kwargs[\"providers\"] = list(providers)\n"
+replace = "            pass\n"
+tests = ["tests/test_embedding_fastembed_constructor_characterisation.py::test_threads_and_providers_are_forwarded_to_fastembed"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "fastembed-threads-not-forwarded"
+label = "the FastEmbed thread budget is not passed to fastembed"
+target = "recall/embedding_providers/local.py"
+symbol = "FastEmbedEmbedder.__init__"
+find = "            kwargs[\"threads\"] = threads\n"
+replace = "            pass\n"
+tests = ["tests/test_embedding_fastembed_constructor_characterisation.py::test_threads_and_providers_are_forwarded_to_fastembed"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "fastembed-unnamed-default-cache-passed"
+label = "fastembed is given a cache_dir of None when no default can be named"
+target = "recall/embedding_providers/local.py"
+symbol = "FastEmbedEmbedder.__init__"
+find = "            if default_cache is not None:\n                kwargs[\"cache_dir\"] = str(default_cache)\n"
+replace = "            if True:\n                kwargs[\"cache_dir\"] = str(default_cache)\n"
+tests = ["tests/test_embedding_fastembed_constructor_characterisation.py::test_no_cache_dir_is_passed_when_no_default_can_be_named"]
+recorded = "2026-12-10"
 
 [[proof]]
 id = "feature-map-anchor-text-must-exist"
@@ -4889,6 +5149,106 @@ find = "    return effective, valid_from, valid_until"
 replace = "    if not inclusive and valid_from is not None and valid_from == valid_until:\n        raise ValueError(\"relation valid_until must be after valid_from\")\n    return effective, valid_from, valid_until"
 tests = ["tests/test_validity_instants.py::test_an_authored_relation_with_one_representable_instant_round_trips"]
 recorded = "2026-12-05"
+
+[[proof]]
+id = "graph-branches-ambiguous-path-draws-nothing"
+label = "a path two copies hold is drawn to one of them"
+target = "recall/dashboard/corpus.py"
+symbol = "assemble_graph"
+find = "        return next(iter(keys)) if len(keys) == 1 else None\n"
+replace = "        return next(iter(keys)) if keys else None\n"
+tests = ["tests/test_graph_function_branches.py::test_a_relation_naming_a_path_held_by_two_copies_draws_nothing"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "graph-branches-arbiter-failure-refused"
+label = "an arbiter provider failure is dropped in silence"
+target = "recall/rewrite.py"
+symbol = "_arbiter_proposals"
+find = "raise RewriteRefused(f\"arbiter proposals failed validation: {failures[0].message}\")"
+replace = "pass"
+tests = ["tests/test_graph_function_branches.py::test_a_failing_arbiter_provider_is_refused_not_dropped"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "graph-branches-directory-memo-skipped"
+label = "a directory named like a memo is read and counted unreadable"
+target = "recall/rewrite.py"
+symbol = "_read_corpus"
+find = "        if not path.is_file():\n            continue\n        key = _key(path)\n"
+replace = "        key = _key(path)\n"
+tests = ["tests/test_graph_function_branches.py::test_a_directory_named_like_a_memo_is_not_read"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "graph-branches-issue-without-node"
+label = "a lint issue is attached by file name"
+target = "recall/dashboard/graph.py"
+symbol = "build_graph"
+find = "        flagged = nodes.get(issue.file)\n"
+replace = "        flagged = nodes.get(Path(issue.file).name)\n"
+tests = ["tests/test_graph_function_branches.py::test_a_lint_issue_about_a_file_that_is_no_node_is_attached_nowhere"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "graph-branches-link-out-of-corpus"
+label = "a markdown link is resolved by its file name inside the corpus"
+target = "recall/dashboard/graph.py"
+symbol = "build_graph"
+find = "            candidate = within(root, path.parent / match.group(1))\n"
+replace = "            candidate = within(root, root / Path(match.group(1)).name)\n"
+tests = ["tests/test_graph_function_branches.py::test_a_markdown_link_out_of_the_corpus_is_no_edge"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "graph-branches-link-to-non-memo"
+label = "a markdown link is keyed by its file name, not its corpus path"
+target = "recall/dashboard/graph.py"
+symbol = "build_graph"
+find = "                relative = candidate.relative_to(root).as_posix()\n"
+replace = "                relative = candidate.name\n"
+tests = ["tests/test_graph_function_branches.py::test_a_markdown_link_to_a_file_that_is_no_memo_is_no_edge"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "graph-branches-mention-without-node"
+label = "a mention of a file that is no node joins its share group"
+target = "recall/dashboard/corpus.py"
+symbol = "assemble_graph"
+find = "            return key if key in nodes else None\n"
+replace = "            return key\n"
+tests = ["tests/test_graph_function_branches.py::test_a_mention_of_a_file_that_is_no_node_joins_no_share_group"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "graph-branches-no-documents-no-run"
+label = "a selection of no memos still runs the arbiter"
+target = "recall/rewrite.py"
+symbol = "_corpus_proposals"
+find = "    if not documents:\n        return ()\n"
+replace = ""
+tests = ["tests/test_graph_function_branches.py::test_a_glob_that_matches_no_memo_runs_no_arbiter"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "graph-branches-queued-claim-missing-memo"
+label = "a queued claim is drawn when only its replacing memo exists"
+target = "recall/dashboard/graph.py"
+symbol = "build_graph"
+find = "            if item.stale in nodes and item.replacing in nodes:\n"
+replace = "            if item.replacing in nodes:\n"
+tests = ["tests/test_graph_function_branches.py::test_a_queued_claim_naming_a_missing_memo_draws_nothing"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "graph-branches-queued-claim-superseded"
+label = "a queued claim marks a superseded memo pending"
+target = "recall/dashboard/graph.py"
+symbol = "build_graph"
+find = "        if nodes[claim[\"stale\"]][\"state\"] == \"current\":\n"
+replace = "        if nodes[claim[\"stale\"]][\"state\"] in (\"current\", \"superseded\"):\n"
+tests = ["tests/test_graph_function_branches.py::test_a_queued_claim_against_a_superseded_memo_keeps_it_superseded"]
+recorded = "2026-12-10"
 
 [[proof]]
 id = "graph-controls-use-runtime-settings"
@@ -6714,6 +7074,78 @@ tests = ["tests/test_lite_forget_recalibrates.py::test_calibration_report_and_re
 recorded = "2026-12-04"
 
 [[proof]]
+id = "lite-carry-forward-artifact-fields"
+label = "a carried lite artifact keeps the fit's generation"
+target = "recall/lite/calibration.py"
+symbol = "_carried_artifact"
+find = "        generation_id=store.lite_generation_id(),\n        embedder_identity=dict(fit.embedder_identity),"
+replace = "        generation_id=fit.generation_id,\n        embedder_identity=dict(fit.embedder_identity),"
+tests = [
+    "tests/test_lite_calibration_split_characterisation.py::test_a_carried_artifact_is_bound_to_the_corpus_it_measured",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "lite-carry-forward-evidence-refusals"
+label = "a lite carry reads absent stored evidence"
+target = "recall/lite/calibration.py"
+symbol = "_stored_evidence"
+find = "    if stored is None:\n        return "
+replace = "    if False:\n        return "
+tests = [
+    "tests/test_lite_calibration_split_characterisation.py::test_stored_evidence_that_does_not_read_is_refused",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "lite-carry-forward-fit-refusals"
+label = "a lite carry carries a carried calibration again"
+target = "recall/lite/calibration.py"
+symbol = "carry_forward"
+find = "    if fit.carry_forward is not None:\n        return refuse("
+replace = "    if False:\n        return refuse("
+tests = [
+    "tests/test_lite_calibration_split_characterisation.py::test_a_fit_that_cannot_be_carried_is_refused_before_its_evidence",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "lite-carry-forward-moving-corpus"
+label = "a lite carry ignores a write during its re-verify"
+target = "recall/lite/calibration.py"
+symbol = "carry_forward"
+find = "    if store.corpus_fingerprint() != fingerprint:\n"
+replace = "    if False:\n"
+tests = [
+    "tests/test_lite_calibration_split_characterisation.py::test_a_corpus_that_moves_during_the_re_verify_is_refused",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "lite-carry-forward-no-fit-reason"
+label = "a store with no fit is not marked due a refit"
+target = "recall/lite/calibration.py"
+symbol = "carry_forward"
+find = "CarryForward(None, \"no calibration has been fitted yet\", refit_due=True)"
+replace = "CarryForward(None, \"no calibration has been fitted yet\", refit_due=False)"
+tests = [
+    "tests/test_lite_calibration_split_characterisation.py::test_a_store_with_no_fit_is_due_a_refit",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "lite-carry-forward-unjudged-threshold"
+label = "a lite carry drops why its threshold could not be judged"
+target = "recall/lite/calibration.py"
+symbol = "carry_forward"
+find = "cannot be judged on the memory as it is now: {exc}\""
+replace = "cannot be judged on the memory as it is now\""
+tests = [
+    "tests/test_lite_calibration_split_characterisation.py::test_a_threshold_that_cannot_be_judged_is_refused",
+]
+recorded = "2026-12-10"
+
+[[proof]]
 id = "lite-erasure-binding-read-outside-receipt"
 label = "a binding read failure discards the committed result"
 target = "recall_mcp/lifecycle.py"
@@ -6916,10 +7348,22 @@ tests = ["tests/test_lite_forget_recalibrates.py::test_refit_failure_logs_only_e
 recorded = "2026-12-03"
 
 [[proof]]
+id = "lite-refresh-policy-without-context"
+label = "a refresh accepts a policy without its access context"
+target = "recall/lite/refresh.py"
+symbol = "refresh"
+find = "    if security_policy is not None and security_context is None:\n        raise ValueError(\"security_context is required"
+replace = "    if False:\n        raise ValueError(\"security_context is required"
+tests = [
+    "tests/test_lite_calibration_split_characterisation.py::test_a_refresh_with_a_policy_and_no_context_is_refused",
+]
+recorded = "2026-12-10"
+
+[[proof]]
 id = "lite-refresh-resolves-rescue-root-once"
 label = "the unchanged refresh resolves its rescue root a second time"
 target = "recall/lite/refresh.py"
-symbol = "refresh"
+symbol = "_unchanged"
 find = "root=rescue_root)"
 replace = "root=configured_root(store.tenant, upkeep_env))"
 tests = ["tests/test_lite_refresh.py::test_an_unchanged_folder_resolves_rescue_root_once"]
@@ -6973,6 +7417,30 @@ tests = ["tests/test_lite_forget_recalibrates.py::test_forget_below_the_floor_st
 recorded = "2026-12-03"
 
 [[proof]]
+id = "lite-setup-failed-refresh"
+label = "setup reports a refresh that did not index as set up"
+target = "recall/lite/setup.py"
+symbol = "run_lite_setup"
+find = "            if refreshed.outcome is not Outcome.REFRESHED:\n"
+replace = "            if False:\n"
+tests = [
+    "tests/test_lite_calibration_split_characterisation.py::test_setup_refuses_a_refresh_that_did_not_index",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "lite-setup-ignore-advice"
+label = "setup names an ignored refresh state file"
+target = "recall/lite/setup.py"
+symbol = "_gitignore_notes"
+find = "            if not ignored & {state, f\"/{state}\"}:\n"
+replace = "            if True:\n"
+tests = [
+    "tests/test_lite_calibration_split_characterisation.py::test_setup_gives_no_ignore_advice_it_does_not_need",
+]
+recorded = "2026-12-10"
+
+[[proof]]
 id = "lite-setup-omits-proposal-switch"
 label = "setup omits the proposal switch from the registered environment"
 target = "recall/lite/setup.py"
@@ -6986,7 +7454,7 @@ recorded = "2026-12-04"
 id = "lite-setup-skips-preflight-state-read"
 label = "forced setup refresh reads state before recording its result"
 target = "recall/lite/refresh.py"
-symbol = "refresh"
+symbol = "_unchanged"
 find = "state = {} if force else read_state(db)"
 replace = "state = read_state(db)"
 tests = ["tests/test_lite_refresh.py::test_setup_reads_refresh_state_only_when_recording_the_result"]
@@ -7021,6 +7489,36 @@ symbol = "ControlPlane.index_event"
 find = "with self._outbox_session(tenant) as conn:\n            self._require_no_pending_events(conn, tenant, operation=\"indexing\")"
 replace = "with self._connect() as conn:\n            self._set_tenant(conn, tenant)\n            self._require_no_pending_events(conn, tenant, operation=\"indexing\")"
 tests = ["tests/test_enterprise_control_plane.py::test_live_index_writes_hold_the_tenant_outbox_lock"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "locomo-run-coherence-check"
+label = "the depth curve coherence check is skipped whenever the run scored any question"
+target = "recall/eval/locomo.py"
+symbol = "_check_curve_coherent"
+find = "    if str(k) in curve and all_hits:\n"
+replace = "    if str(k) in curve and not all_hits:\n"
+tests = ["tests/test_eval_locomo_run_report.py::test_run_refuses_a_headline_scored_at_another_depth"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "locomo-run-depth-curve-category-order"
+label = "the depth curve lists categories in arrival order instead of sorted"
+target = "recall/eval/locomo.py"
+symbol = "_pooled_depth_curve"
+find = '"by_category": {c: _rate(f) for c, f in sorted(by_cat.items())},'
+replace = '"by_category": {c: _rate(f) for c, f in by_cat.items()},'
+tests = ["tests/test_eval_locomo_run_report.py::test_run_report_is_byte_identical_for_fixed_conversation_results"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "locomo-run-temporary-workspace-removed"
+label = "a run without keep_corpus leaves its temporary workspace behind"
+target = "recall/eval/locomo.py"
+symbol = "run"
+find = "        if keep_corpus is None:\n"
+replace = "        if keep_corpus is not None:\n"
+tests = ["tests/test_eval_locomo_run_report.py::test_run_limit_and_unnamed_reranker_and_temporary_workspace"]
 recorded = "2026-12-10"
 
 [[proof]]
@@ -7297,6 +7795,46 @@ expect = "did-not-raise"
 recorded = "2026-12-10"
 
 [[proof]]
+id = "oidc-from-env-audience-optional"
+label = "an OIDC block without an audience is not refused by name"
+target = "recall_mcp/oidc.py"
+symbol = "oidc_validator_from_env"
+find = "    if not audience:\n"
+replace = "    if audience is None:\n"
+tests = ["tests/test_oidc_from_env_characterisation.py::test_missing_audience_is_refused"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "oidc-from-env-empty-algorithms-default"
+label = "an algorithm list that names nothing is not refused by name"
+target = "recall_mcp/oidc.py"
+symbol = "_oidc_algorithms"
+find = "if not algorithms:"
+replace = "if algorithms is None:"
+tests = ["tests/test_oidc_from_env_characterisation.py::test_algorithm_list_naming_nothing_is_refused"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "oidc-from-env-unconfigured-builds-validator"
+label = "an environment with no OIDC block is treated as a configured one"
+target = "recall_mcp/oidc.py"
+symbol = "oidc_validator_from_env"
+find = "    if not oidc_env_present(source):\n        return None\n"
+replace = "    oidc_env_present(source)\n"
+tests = ["tests/test_oidc_from_env_characterisation.py::test_no_oidc_block_builds_no_validator"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "oidc-from-env-zero-accepted"
+label = "a numeric OIDC setting of zero is accepted as a positive integer"
+target = "recall_mcp/oidc.py"
+symbol = "_env_positive_int"
+find = "if value <= 0:"
+replace = "if value < 0:"
+tests = ["tests/test_oidc_from_env_characterisation.py::test_numeric_setting_must_be_a_positive_integer[RECALL_OIDC_JWKS_REFRESH_SECONDS-0]"]
+recorded = "2026-12-10"
+
+[[proof]]
 id = "oidc-validate-broad-catch-removed"
 label = "a library error outside InvalidTokenError escapes validate"
 target = "recall_mcp/oidc.py"
@@ -7343,6 +7881,156 @@ tests = [
     "tests/test_oidc_refusal_characterisation.py::test_validate_refuses_with_the_exact_class_and_message[subject binding answers before the expiry representation]",
 ]
 recorded = "2026-12-09"
+
+[[proof]]
+id = "openai-compat-bad-port-message-changed"
+label = "a malformed base_url port is refused under another message"
+target = "recall/embedding_providers/openai_compat.py"
+symbol = "_approved_base_url"
+find = "raise ValueError(\"base_url must be a valid absolute HTTP(S) URL\") from exc"
+replace = "raise ValueError(\"base_url is not a valid absolute HTTP(S) URL\") from exc"
+tests = ["tests/test_embedding_openai_compat_characterisation.py::test_each_unapproved_base_url_is_refused_with_its_own_reason[bad-port]"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "openai-compat-blank-base-url-accepted"
+label = "a blank OpenAI-compatible base_url is not refused as empty"
+target = "recall/embedding_providers/openai_compat.py"
+symbol = "_approved_base_url"
+find = "raise ValueError(\"base_url must be a non-empty URL\")"
+replace = "pass"
+tests = ["tests/test_embedding_openai_compat_characterisation.py::test_each_unapproved_base_url_is_refused_with_its_own_reason[blank]"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "openai-compat-control-character-accepted"
+label = "a control character in the base_url is not refused before parsing"
+target = "recall/embedding_providers/openai_compat.py"
+symbol = "_approved_base_url"
+find = "raise ValueError(\"base_url must not contain control characters\")"
+replace = "pass"
+tests = ["tests/test_embedding_openai_compat_characterisation.py::test_each_unapproved_base_url_is_refused_with_its_own_reason[control-character]"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "openai-compat-credentials-accepted"
+label = "a base_url carrying credentials is approved"
+target = "recall/embedding_providers/openai_compat.py"
+symbol = "_approved_base_url"
+find = "or parsed_base_url.username is not None\n"
+replace = "or False\n"
+tests = ["tests/test_embedding_openai_compat_characterisation.py::test_each_unapproved_base_url_is_refused_with_its_own_reason[credentials]"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "openai-compat-deep-path-accepted"
+label = "a base_url path deeper than the segment limit is approved"
+target = "recall/embedding_providers/openai_compat.py"
+symbol = "_approved_base_url"
+find = "or len(path_segments) > _OPENAI_COMPAT_MAX_PATH_SEGMENTS\n"
+replace = "or len(path_segments) > _OPENAI_COMPAT_MAX_PATH_SEGMENTS + 8\n"
+tests = ["tests/test_embedding_openai_compat_characterisation.py::test_each_unapproved_base_url_is_refused_with_its_own_reason[too-deep]"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "openai-compat-dot-segments-accepted"
+label = "a base_url path with dot segments or a doubled separator is approved"
+target = "recall/embedding_providers/openai_compat.py"
+symbol = "_approved_base_url"
+find = "if bounded_raw_path != normalized_path:"
+replace = "if False:"
+tests = ["tests/test_embedding_openai_compat_characterisation.py::test_each_unapproved_base_url_is_refused_with_its_own_reason[dot-segment]","tests/test_embedding_openai_compat_characterisation.py::test_each_unapproved_base_url_is_refused_with_its_own_reason[double-separator]"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "openai-compat-empty-key-accepted"
+label = "an empty provider key builds a client"
+target = "recall/embedding_providers/openai_compat.py"
+symbol = "OpenAICompatEmbedder.__init__"
+find = "        if not key:\n"
+replace = "        if key is None:\n"
+tests = ["tests/test_embedding_openai_compat_characterisation.py::test_an_empty_provider_key_is_refused"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "openai-compat-ftp-scheme-accepted"
+label = "an ftp base_url passes the shape check"
+target = "recall/embedding_providers/openai_compat.py"
+symbol = "_approved_base_url"
+find = "parsed_base_url.scheme not in {\"http\", \"https\"}\n"
+replace = "parsed_base_url.scheme not in {\"http\", \"https\", \"ftp\"}\n"
+tests = ["tests/test_embedding_openai_compat_characterisation.py::test_each_unapproved_base_url_is_refused_with_its_own_reason[ftp-scheme]"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "openai-compat-long-base-url-accepted"
+label = "an over-long OpenAI-compatible base_url is not refused for its length"
+target = "recall/embedding_providers/openai_compat.py"
+symbol = "_approved_base_url"
+find = "if len(candidate_base_url) > _OPENAI_COMPAT_MAX_BASE_URL_LENGTH:"
+replace = "if False:"
+tests = ["tests/test_embedding_openai_compat_characterisation.py::test_each_unapproved_base_url_is_refused_with_its_own_reason[too-long]"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "openai-compat-query-accepted"
+label = "a base_url carrying a query is approved"
+target = "recall/embedding_providers/openai_compat.py"
+symbol = "_approved_base_url"
+find = "or parsed_base_url.query\n"
+replace = "or False\n"
+tests = ["tests/test_embedding_openai_compat_characterisation.py::test_each_unapproved_base_url_is_refused_with_its_own_reason[query]"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "openai-compat-remote-path-accepted"
+label = "an approved remote host on a non-canonical path is approved"
+target = "recall/embedding_providers/openai_compat.py"
+symbol = "_approved_base_url"
+find = "if is_approved_remote and normalized_path != _OPENAI_COMPAT_REMOTE_PATHS[hostname]:"
+replace = "if False:"
+tests = ["tests/test_embedding_openai_compat_characterisation.py::test_each_unapproved_base_url_is_refused_with_its_own_reason[remote-path]"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "openai-compat-remote-port-accepted"
+label = "an approved remote host on a port other than 443 is approved"
+target = "recall/embedding_providers/openai_compat.py"
+symbol = "_approved_base_url"
+find = "parsed_base_url.port not in {None, 443}:"
+replace = "parsed_base_url.port not in {None, 443, 8443}:"
+tests = ["tests/test_embedding_openai_compat_characterisation.py::test_each_unapproved_base_url_is_refused_with_its_own_reason[remote-port]"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "openai-compat-unapproved-host-accepted"
+label = "a base_url host outside the allowlist is approved"
+target = "recall/embedding_providers/openai_compat.py"
+symbol = "_approved_base_url"
+find = "if not (is_approved_remote or is_approved_local):"
+replace = "if False:"
+tests = ["tests/test_embedding_openai_compat_characterisation.py::test_each_unapproved_base_url_is_refused_with_its_own_reason[unapproved-host]","tests/test_embedding_openai_compat_characterisation.py::test_each_unapproved_base_url_is_refused_with_its_own_reason[plain-http-remote]"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "openai-compat-unrecognised-host-key-not-required"
+label = "a loopback base_url without a key is refused under another message"
+target = "recall/embedding_providers/openai_compat.py"
+symbol = "OpenAICompatEmbedder.__init__"
+find = "\"OpenAICompatEmbedder requires an explicit api_key for an unrecognized base_url\""
+replace = "\"OpenAICompatEmbedder requires an api_key for this base_url\""
+tests = ["tests/test_embedding_openai_compat_characterisation.py::test_a_loopback_server_needs_an_explicit_key"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "openai-compat-zero-dimensions-accepted"
+label = "an OpenAI-compatible width of zero is accepted"
+target = "recall/embedding_providers/openai_compat.py"
+symbol = "OpenAICompatEmbedder.__init__"
+find = "if dimensions is not None and dimensions < 1:"
+replace = "if dimensions is not None and dimensions < 0:"
+tests = ["tests/test_embedding_openai_compat_characterisation.py::test_a_non_positive_width_is_refused_after_the_client_is_built"]
+recorded = "2026-12-10"
 
 [[proof]]
 id = "out-of-scope-advised-as-abstention"
@@ -7506,6 +8194,46 @@ timeout_seconds = 60
 recorded = "2026-11-29"
 
 [[proof]]
+id = "perq-evaluate-misses-recorded"
+label = "the miss list records the hits instead of the misses"
+target = "recall/eval/longmemeval_perq.py"
+symbol = "_score_answerable"
+find = "if not got:"
+replace = "if got:"
+tests = [
+    "tests/test_eval_perq_report.py::test_evaluate_report_is_byte_identical_on_a_fixed_master[held]",
+    "tests/test_eval_perq_report.py::test_evaluate_report_is_byte_identical_on_a_fixed_master[all]",
+    "tests/test_eval_perq_report.py::test_a_session_split_into_chunks_counts_once_in_the_miss_report",
+]
+db = true
+recorded = "2026-12-10"
+
+[[proof]]
+id = "perq-evaluate-type-order"
+label = "the report lists question types in arrival order instead of sorted"
+target = "recall/eval/longmemeval_perq.py"
+symbol = "_perq_report"
+find = "for t, v in sorted("
+replace = "for t, v in ("
+tests = [
+    "tests/test_eval_perq_report.py::test_evaluate_report_is_byte_identical_on_a_fixed_master[held]",
+    "tests/test_eval_perq_report.py::test_evaluate_report_is_byte_identical_on_a_fixed_master[all]",
+]
+db = true
+recorded = "2026-12-10"
+
+[[proof]]
+id = "perq-score-answerable-dedupes-files"
+label = "a session split into several chunks is listed once per chunk"
+target = "recall/eval/longmemeval_perq.py"
+symbol = "_score_answerable"
+find = "if f and f not in files:"
+replace = "if f:"
+tests = ["tests/test_eval_perq_report.py::test_a_session_split_into_chunks_counts_once_in_the_miss_report"]
+db = true
+recorded = "2026-12-10"
+
+[[proof]]
 id = "pinned-benchmark-embedder-forwards-the-observed-artifact"
 label = "the benchmark query embedder hides the inner embedder's observed artifact from its fingerprint"
 target = "recall_mcp/reasoning_diagnostics.py"
@@ -7524,6 +8252,30 @@ find = "            and edge.metadata.get(\"empty_validity_window\") is not True
 replace = ""
 tests = ["tests/test_validity_instants.py::test_a_supersession_between_ticks_never_hides_the_predecessor"]
 recorded = "2026-12-05"
+
+[[proof]]
+id = "postgres-carry-forward-bounds"
+label = "the postgres carry accepts a negative error bound"
+target = "recall/calibration_v2.py"
+symbol = "CalibrationRepository.carry_forward"
+find = "        if not 0.0 <= max_error <= 1.0:\n"
+replace = "        if False:\n"
+tests = [
+    "tests/test_lite_calibration_split_characterisation.py::test_the_postgres_carry_refuses_bounds_outside_the_unit_interval",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "postgres-carry-forward-missing-query-set"
+label = "the postgres carry reads its evidence outside one snapshot"
+target = "recall/calibration_v2.py"
+symbol = "CalibrationRepository._carry_inputs"
+find = "            conn.execute(\"SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY\")\n            lineage = self._generation(conn, generation_id)\n            if lineage.pipeline_fingerprint"
+replace = "            lineage = self._generation(conn, generation_id)\n            if lineage.pipeline_fingerprint"
+tests = [
+    "tests/test_lite_calibration_split_characterisation.py::test_the_postgres_carry_refuses_a_missing_query_set",
+]
+recorded = "2026-12-10"
 
 [[proof]]
 id = "primary-retrieval-generation-from-store-attribute"
@@ -8030,7 +8782,7 @@ recorded = "2026-12-01"
 id = "query-construction-baseline-keeps-a-blank-tenant"
 label = "a baseline retrieved without a tenant is returned without the store's tenant"
 target = "recall_mcp/query_construction_api.py"
-symbol = "query_construction_challenge"
+symbol = "_baseline_request"
 find = "tenant_id=baseline.tenant_id or store.tenant,"
 replace = "tenant_id=baseline.tenant_id,"
 tests = [
@@ -8895,6 +9647,86 @@ tests = [
 recorded = "2026-12-10"
 
 [[proof]]
+id = "redis-check-fallback-never-spent"
+label = "the bounded read fallback admits reads without spending its budget"
+target = "recall_mcp/limits.py"
+symbol = "RedisRateLimiter._read_fallback"
+find = "self._fallback.check(tenant, \"read\")"
+replace = "pass"
+tests = ["tests/test_redis_limiter_check_characterisation.py::test_unavailable_redis_falls_back_for_a_read_until_the_fallback_is_spent"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "redis-check-forgotten-script-is-fatal"
+label = "a script Redis no longer holds makes the limiter unavailable instead of loading it again"
+target = "recall_mcp/limits.py"
+symbol = "RedisRateLimiter._evaluate_reservation"
+find = "if type(exc).__name__ != \"NoScriptError\":"
+replace = "if True:"
+tests = ["tests/test_redis_limiter_check_characterisation.py::test_a_forgotten_script_is_loaded_again_once"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "redis-check-free-request-reaches-redis"
+label = "a zero cost request reaches Redis"
+target = "recall_mcp/limits.py"
+symbol = "RedisRateLimiter.check"
+find = "if rate is None or cost <= 0:"
+replace = "if rate is None or cost < 0:"
+tests = ["tests/test_redis_limiter_check_characterisation.py::test_unlimited_budget_and_free_request_never_reach_redis"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "redis-check-keyless-duplicate-delay"
+label = "a keyless duplicate reservation is refused with another message"
+target = "recall_mcp/limits.py"
+symbol = "RedisRateLimiter._refuse_used_key"
+find = "f\"idempotency key for {key!r} was already used; replay the original result \""
+replace = "f\"idempotency key for {key!r} was already used; retry later \""
+tests = ["tests/test_redis_limiter_check_characterisation.py::test_used_reservation_without_a_key_is_refused_with_no_delay"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "redis-check-mutation-falls-back"
+label = "a mutation falls back to the local read budget when Redis is unavailable"
+target = "recall_mcp/limits.py"
+symbol = "RedisRateLimiter.check"
+find = "if read_only:"
+replace = "if True:"
+tests = ["tests/test_redis_limiter_check_characterisation.py::test_unavailable_redis_refuses_a_mutation_naming_the_error_type"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "redis-check-negative-wait-retries"
+label = "a negative wait from the script is read as a short retry"
+target = "recall_mcp/limits.py"
+symbol = "RedisRateLimiter.check"
+find = "if wait_ms < 0:"
+replace = "if wait_ms < -1:"
+tests = ["tests/test_redis_limiter_check_characterisation.py::test_negative_wait_is_the_permanent_oversized_refusal"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "redis-check-replay-counted-as-reserved"
+label = "an admitted replay is counted as a fresh reservation"
+target = "recall_mcp/limits.py"
+symbol = "RedisRateLimiter.check"
+find = "result=\"idempotent_replay\""
+replace = "result=\"reserved\""
+tests = ["tests/test_redis_limiter_check_characterisation.py::test_admitted_replay_is_counted_as_idempotent_replay"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "redis-check-unreadable-reservation-conflicts"
+label = "reservation metadata that is not JSON is read as a conflicting request"
+target = "recall_mcp/limits.py"
+symbol = "RedisRateLimiter._refuse_used_key"
+find = "metadata = None"
+replace = "metadata = {}"
+tests = ["tests/test_redis_limiter_check_characterisation.py::test_used_key_with_unreadable_reservation_replays_the_stored_result"]
+recorded = "2026-12-10"
+
+[[proof]]
 id = "reference-advice-withheld-under-source-policy"
 label = "the reference resolver returns write advice under source policy"
 target = "recall_mcp/memory_inspection.py"
@@ -9119,6 +9951,116 @@ tests = [
     "tests/test_validity_instants.py::test_relations_and_graph_expansion_read_dates_as_the_front_matter_does",
 ]
 recorded = "2026-12-05"
+
+[[proof]]
+id = "relay-accept-ignores-pending-limit"
+label = "the relay child accepts clients past its pending handshake limit"
+target = "recall_hooks/relay.py"
+symbol = "_accept_client"
+find = "if len(pending) >= MAX_PENDING_HANDSHAKES:"
+replace = "if False:"
+tests = ["tests/test_write_time_relay_serve_characterisation.py::test_a_client_beyond_the_pending_limit_is_closed_at_once"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "relay-serve-connection-left-open"
+label = "the relay child exits without closing its database connection"
+target = "recall_hooks/relay.py"
+symbol = "_serve"
+find = "            try:\n                connection.close()\n            except Exception:  # BROAD-CATCH: cleanup-only\n                pass\n        listener.close()\n"
+replace = "            pass\n        listener.close()\n"
+tests = ["tests/test_write_time_relay_serve_characterisation.py::test_a_query_records_its_use_and_the_connection_is_closed_at_exit"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "relay-serve-dispatch-error-not-answered"
+label = "a dispatch that raises is answered without the error name"
+target = "recall_hooks/relay.py"
+symbol = "_serve"
+find = "response = {\"status\": \"error\", \"error\": type(exc).__name__}"
+replace = "response = {\"status\": \"error\", \"error\": \"internal\"}"
+tests = ["tests/test_write_time_relay_serve_characterisation.py::test_a_dispatch_that_raises_answers_with_the_error_name"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "relay-serve-handshake-never-expires"
+label = "the relay child keeps a handshake past its deadline"
+target = "recall_hooks/relay.py"
+symbol = "_expire_handshakes"
+find = "if handshake.deadline <= now:"
+replace = "if False:"
+tests = ["tests/test_write_time_relay_serve_characterisation.py::test_a_handshake_past_its_deadline_is_closed_while_the_child_serves"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "relay-serve-idle-timeout-ignored"
+label = "the relay child never reaches its idle timeout"
+target = "recall_hooks/relay.py"
+symbol = "_should_stop"
+find = ")))) > IDLE_TIMEOUT_SECONDS:"
+replace = ")))) > IDLE_TIMEOUT_SECONDS * 1000:"
+tests = ["tests/test_write_time_relay_serve_characterisation.py::test_an_idle_child_exits_on_its_first_tick"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "relay-serve-ignores-removed-state"
+label = "the relay child keeps serving after its state file is removed"
+target = "recall_hooks/relay.py"
+symbol = "_should_stop"
+find = "if not state_path_value.exists():"
+replace = "if False:"
+tests = ["tests/test_write_time_relay_serve_characterisation.py::test_a_removed_state_file_ends_the_child_and_closes_waiting_clients"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "relay-serve-query-use-not-recorded"
+label = "an authenticated query is not recorded as use of the relay"
+target = "recall_hooks/relay.py"
+symbol = "_serve"
+find = "                        if request.get(\"op\") == \"query\":\n"
+replace = "                        if request.get(\"op\") == \"ping\":\n"
+tests = ["tests/test_write_time_relay_serve_characterisation.py::test_a_query_records_its_use_and_the_connection_is_closed_at_exit"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "relay-serve-starts-without-dsn"
+label = "the relay child serves with no database configured"
+target = "recall_hooks/relay.py"
+symbol = "_startup_state"
+find = "    if not config.get(\"dsn\"):\n"
+replace = "    if False:\n"
+tests = ["tests/test_write_time_relay_serve_characterisation.py::test_a_child_with_no_token_or_no_dsn_opens_no_listener[no-dsn]"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "relay-serve-starts-without-token"
+label = "the relay child serves a claim that carries no token"
+target = "recall_hooks/relay.py"
+symbol = "_startup_state"
+find = "    if not state or not state.get(\"token\"):\n"
+replace = "    if not state:\n"
+tests = ["tests/test_write_time_relay_serve_characterisation.py::test_a_child_with_no_token_or_no_dsn_opens_no_listener[no-token]"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "relay-serve-stop-during-dispatch-ignored"
+label = "a stop marker written during dispatch does not stop the relay child"
+target = "recall_hooks/relay.py"
+symbol = "_serve"
+find = "                        stop_requested = True\n"
+replace = "                        stop_requested = False\n"
+tests = ["tests/test_write_time_relay_serve_characterisation.py::test_a_stop_marker_written_during_dispatch_ends_the_child_after_answering"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "relay-serve-unauthorised-request-recorded"
+label = "an unauthenticated query is recorded as use of the relay"
+target = "recall_hooks/relay.py"
+symbol = "_serve"
+find = "if authenticated and not stop_requested:"
+replace = "if not stop_requested:"
+tests = ["tests/test_write_time_relay_serve_characterisation.py::test_an_unauthenticated_request_is_refused_and_not_recorded"]
+recorded = "2026-12-10"
 
 [[proof]]
 id = "release-breaking-fragment-ignored"
@@ -9538,48 +10480,228 @@ tests = ["tests/test_restore_validation_steps.py::test_repeated_cutover_to_activ
 recorded = "2026-12-10"
 
 [[proof]]
+id = "restore-drill-checksums-one-table"
+label = "the drill accepts expected checksums for one table only"
+target = "recall/ops/restore_drill.py"
+symbol = "_drill_settings"
+find = "if expected_checksums is None or set(expected_checksums) != _CHECKSUM_TABLES:"
+replace = "if expected_checksums is None:"
+tests = ["tests/test_aws_deploy_contract.py::test_a_drill_without_both_expected_checksums_refuses_before_restoring[one-table]"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "restore-drill-checksums-optional"
+label = "the drill restores without any expected checksums"
+target = "recall/ops/restore_drill.py"
+symbol = "_drill_settings"
+find = "if expected_checksums is None or set(expected_checksums) != _CHECKSUM_TABLES:"
+replace = "if expected_checksums is not None and set(expected_checksums) != _CHECKSUM_TABLES:"
+tests = ["tests/test_aws_deploy_contract.py::test_a_drill_without_both_expected_checksums_refuses_before_restoring[unset]"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "restore-drill-cluster-kept-after-instance-failure"
+label = "a drill whose instance deletion raises keeps its cluster"
+target = "recall/ops/restore_drill.py"
+symbol = "_delete_drill_resources"
+find = "    if created:\n"
+replace = "    if created and not instance_created:\n"
+tests = ["tests/test_aws_deploy_contract.py::test_a_drill_whose_instance_cannot_be_deleted_still_deletes_its_cluster"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "restore-drill-cluster-kept-without-instance"
+label = "a drill stopped before its instance exists keeps its cluster"
+target = "recall/ops/restore_drill.py"
+symbol = "_delete_drill_resources"
+find = "elif created:"
+replace = "elif created and instance_created:"
+tests = ["tests/test_aws_deploy_contract.py::test_a_drill_that_fails_before_its_instance_deletes_only_the_cluster"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "restore-drill-receipt-checksum-mode"
+label = "the drill receipt reports full checksums whatever the policy"
+target = "recall/ops/restore_drill.py"
+symbol = "run"
+find = "\"mode\": settings.checksum_policy.mode,"
+replace = "\"mode\": \"full\","
+tests = ["tests/test_aws_deploy_contract.py::test_a_passing_drill_prints_its_receipt_and_deletes_what_it_made"]
+recorded = "2026-12-10"
+
+[[proof]]
 id = "restore-drill-validates-smoke-timeout-too-late"
 label = "Restore drill refuses an invalid smoke timeout before constructing its manager"
 target = "recall/ops/restore_drill.py"
-symbol = "run"
-find = "    _smoke_timeout_seconds()\n    manager = BackupManager(region=os.environ.get(\"RECALL_AWS_REGION\"))"
-replace = "    manager = BackupManager(region=os.environ.get(\"RECALL_AWS_REGION\"))"
+symbol = "_drill_settings"
+find = "    _smoke_timeout_seconds()\n    return _DrillSettings("
+replace = "    return _DrillSettings("
 tests = [
     "tests/test_restore_validation_steps.py::test_restore_drill_checks_smoke_timeout_before_constructing_aws_manager",
 ]
 recorded = "2026-12-10"
 
 [[proof]]
+id = "restore-drill-validation-failure-ignored"
+label = "a drill whose restored database fails validation goes on to the application smoke"
+target = "recall/ops/restore_drill.py"
+symbol = "_validate_restore"
+find = "raise RuntimeError(f\"restore validation failed: {', '.join(validation.failures)}\")"
+replace = "pass"
+tests = ["tests/test_aws_deploy_contract.py::test_a_failed_validation_names_its_failures_and_still_cleans_up"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "restore-smoke-application-error-ignored"
+label = "a recall_search result flagged isError passes the smoke"
+target = "recall/ops/restore_smoke.py"
+symbol = "_search_identity"
+find = "if \"error\" in search_payload or (isinstance(result, dict) and result.get(\"isError\")):"
+replace = "if \"error\" in search_payload:"
+tests = ["tests/test_restore_application_smoke.py::test_restore_smoke_refuses_each_failed_protocol_step[search-application-error]"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "restore-smoke-exited-child"
+label = "a child that exited with status 0 is not noticed before readiness"
+target = "recall/ops/restore_smoke.py"
+symbol = "_wait_until_ready"
+find = "if process.poll() is not None:"
+replace = "if process.poll():"
+tests = ["tests/test_restore_application_smoke.py::test_restore_smoke_refuses_an_app_that_exits_before_readiness"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "restore-smoke-initialize-rpc-error"
+label = "a JSON-RPC error from initialize is ignored"
+target = "recall/ops/restore_smoke.py"
+symbol = "_open_session"
+find = "raise ApplicationSmokeError(\"MCP initialize returned a JSON-RPC error\")"
+replace = "pass"
+tests = ["tests/test_restore_application_smoke.py::test_restore_smoke_refuses_each_failed_protocol_step[initialize-rpc-error]"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "restore-smoke-initialize-status"
+label = "an initialize answered with an HTTP error is accepted"
+target = "recall/ops/restore_smoke.py"
+symbol = "_open_session"
+find = "raise ApplicationSmokeError(f\"MCP initialize returned HTTP {status}\")"
+replace = "status = 200"
+tests = ["tests/test_restore_application_smoke.py::test_restore_smoke_refuses_each_failed_protocol_step[initialize-http]","tests/test_restore_application_smoke.py::test_restore_smoke_kills_an_app_that_ignores_terminate"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "restore-smoke-kill-after-timeout"
+label = "a child that ignores terminate is waited for but never killed"
+target = "recall/ops/restore_smoke.py"
+symbol = "_stop_application"
+find = "process.kill()"
+replace = "pass"
+tests = ["tests/test_restore_application_smoke.py::test_restore_smoke_kills_an_app_that_ignores_terminate"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "restore-smoke-never-ready"
+label = "a smoke whose app never becomes ready goes on to initialize"
+target = "recall/ops/restore_smoke.py"
+symbol = "_wait_until_ready"
+find = "raise ApplicationSmokeError(\"MCP application did not become ready\")"
+replace = "pass"
+tests = ["tests/test_restore_application_smoke.py::test_restore_smoke_gives_up_when_the_app_never_becomes_ready"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "restore-smoke-no-session"
+label = "an initialize that issues no session is accepted"
+target = "recall/ops/restore_smoke.py"
+symbol = "_open_session"
+find = "raise ApplicationSmokeError(\"MCP initialize did not issue a session\")"
+replace = "session_id = \"\""
+tests = ["tests/test_restore_application_smoke.py::test_restore_smoke_refuses_each_failed_protocol_step[no-session]"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "restore-smoke-notification-status"
+label = "a rejected initialized notification is accepted"
+target = "recall/ops/restore_smoke.py"
+symbol = "_open_session"
+find = "if status not in {200, 202}:"
+replace = "if status not in {200, 202, 400}:"
+tests = ["tests/test_restore_application_smoke.py::test_restore_smoke_refuses_each_failed_protocol_step[notification-rejected]"]
+recorded = "2026-12-10"
+
+[[proof]]
 id = "restore-smoke-readiness-ignores-deadline"
 label = "readiness polling can run past its budget and accept a late response"
 target = "recall/ops/restore_smoke.py"
-symbol = "run_application_smoke"
-find = """            while (remaining := deadline - time.monotonic()) > 0:
-                if process.poll() is not None:
-                    raise ApplicationSmokeError("MCP application exited before readiness")
-                try:
-                    status, _, _ = _http_json(f"{base_url}/readyz", timeout=min(3, remaining))
-                except (ApplicationSmokeError, TimeoutError):
-                    status = 0
-                remaining = deadline - time.monotonic()
-                if status == 200 and remaining > 0:
-                    break
-                if remaining > 0:
-                    time.sleep(min(0.5, remaining))"""
-replace = """            while time.monotonic() < deadline:
-                if process.poll() is not None:
-                    raise ApplicationSmokeError("MCP application exited before readiness")
-                try:
-                    status, _, _ = _http_json(f"{base_url}/readyz", timeout=3)
-                except ApplicationSmokeError:
-                    status = 0
-                if status == 200:
-                    break
-                time.sleep(0.5)"""
+symbol = "_wait_until_ready"
+find = """    while (remaining := deadline - time.monotonic()) > 0:
+        if process.poll() is not None:
+            raise ApplicationSmokeError("MCP application exited before readiness")
+        try:
+            status, _, _ = _http_json(f"{base_url}/readyz", timeout=min(3, remaining))
+        except (ApplicationSmokeError, TimeoutError):
+            status = 0
+        remaining = deadline - time.monotonic()
+        if status == 200 and remaining > 0:
+            break
+        if remaining > 0:
+            time.sleep(min(0.5, remaining))"""
+replace = """    while time.monotonic() < deadline:
+        if process.poll() is not None:
+            raise ApplicationSmokeError("MCP application exited before readiness")
+        try:
+            status, _, _ = _http_json(f"{base_url}/readyz", timeout=3)
+        except ApplicationSmokeError:
+            status = 0
+        if status == 200:
+            break
+        time.sleep(0.5)"""
 tests = [
     "tests/test_restore_application_smoke.py::test_restore_smoke_enforces_readiness_deadline[retry-budget]",
     "tests/test_restore_application_smoke.py::test_restore_smoke_enforces_readiness_deadline[late-success]",
 ]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "restore-smoke-readyz-error-is-fatal"
+label = "an unreachable /readyz ends the smoke instead of being polled again"
+target = "recall/ops/restore_smoke.py"
+symbol = "_wait_until_ready"
+find = "            status = 0\n"
+replace = "            raise\n"
+tests = ["tests/test_restore_application_smoke.py::test_restore_smoke_waits_through_an_unready_and_unreachable_app"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "restore-smoke-search-status"
+label = "a recall_search answered with an HTTP error is accepted"
+target = "recall/ops/restore_smoke.py"
+symbol = "_search_identity"
+find = "raise ApplicationSmokeError(\"MCP recall_search was rejected\")"
+replace = "pass"
+tests = ["tests/test_restore_application_smoke.py::test_restore_smoke_refuses_each_failed_protocol_step[search-rejected]"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "restore-smoke-tool-set"
+label = "the smoke accepts any tool set that includes recall_search"
+target = "recall/ops/restore_smoke.py"
+symbol = "_served_tool_names"
+find = "if tool_names != [\"recall_evidence\", \"recall_search\"]:"
+replace = "if \"recall_search\" not in tool_names:"
+tests = ["tests/test_restore_application_smoke.py::test_restore_smoke_refuses_each_failed_protocol_step[unexpected-tools]"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "restore-smoke-tools-list-status"
+label = "a tools/list answered with an HTTP error is accepted"
+target = "recall/ops/restore_smoke.py"
+symbol = "_served_tool_names"
+find = "raise ApplicationSmokeError(\"MCP tools/list was rejected\")"
+replace = "pass"
+tests = ["tests/test_restore_application_smoke.py::test_restore_smoke_refuses_each_failed_protocol_step[tools-list-rejected]"]
 recorded = "2026-12-10"
 
 [[proof]]
@@ -10036,7 +11158,7 @@ recorded = "2026-12-01"
 id = "routing-mode-startup-parses-itself"
 label = "startup validation parses RECALL_ROUTING_MODE with its own lower() check instead of the search path's parser"
 target = "recall_mcp/settings.py"
-symbol = "_validate_runtime_options"
+symbol = "_validate_feature_options"
 find = '    configured_routing_mode(source)'
 replace = '    if source.get("RECALL_ROUTING_MODE", "shadow").strip().lower() not in {"shadow", "active"}: raise ValueError("RECALL_ROUTING_MODE must be shadow or active")'
 tests = [
@@ -10324,6 +11446,26 @@ tests = ["tests/test_red_proof_run.py::test_a_timeout_kills_the_processes_the_te
 recorded = "2026-11-29"
 
 [[proof]]
+id = "runtime-options-numbers-checked-first"
+label = "startup validates the numeric limits before the options it used to check first"
+target = "recall_mcp/settings.py"
+symbol = "_validate_runtime_options"
+find = "    _validate_feature_options(source)\n"
+replace = "    _validate_numeric_limits(source)\n    _validate_feature_options(source)\n"
+tests = ["tests/test_runtime_options_characterisation.py::test_invalid_options_are_reported_one_at_a_time_in_order"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "runtime-options-packing-encoding-unchecked"
+label = "startup loads the token encoding only when textual evidence packing is off"
+target = "recall_mcp/settings.py"
+symbol = "_validate_feature_options"
+find = "if textual_packing_config(source)[0] != \"off\":"
+replace = "if textual_packing_config(source)[0] == \"off\":"
+tests = ["tests/test_runtime_options_characterisation.py::test_textual_packing_loads_its_encoding_only_when_on"]
+recorded = "2026-12-10"
+
+[[proof]]
 id = "scope-argument-is-replaced-with-read-scope"
 label = "scope argument is replaced with read scope"
 target = "recall_mcp/server.py"
@@ -10531,6 +11673,76 @@ find = "return list(rows), ALL_UNREADABLE"
 replace = 'return list(rows), "changed"'
 tests = ["tests/test_red_proof_select.py::test_an_unreadable_ledger_at_base_selects_every_row"]
 recorded = "2026-11-29"
+
+[[proof]]
+id = "selftest-empty-vector-accepted"
+label = "the installer self-test accepts an embedder of width zero"
+target = "recall/desktop/main.py"
+symbol = "_selftest_embedder"
+find = "            if dim <= 0:\n"
+replace = "            if dim < 0:\n"
+tests = ["tests/test_desktop_selftest_characterisation.py::test_a_non_positive_dimension_is_a_failure"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "selftest-frozen-branch-skipped"
+label = "the installer self-test skips the frozen bundle checks"
+target = "recall/desktop/main.py"
+symbol = "_selftest"
+find = "    if getattr(sys, \"frozen\", False):\n"
+replace = "    if False:\n"
+tests = ["tests/test_desktop_selftest_characterisation.py::test_a_frozen_bundle_checks_the_docker_pins_and_mcp_stdio","tests/test_desktop_selftest_characterisation.py::test_a_frozen_bundle_reports_a_working_mcp_stdio"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "selftest-frozen-success-not-printed"
+label = "the installer self-test passes frozen MCP stdio without saying so"
+target = "recall/desktop/main.py"
+symbol = "_selftest_frozen"
+find = "print(\"selftest: frozen MCP stdio started from the client configuration; recall_stats passed\")"
+replace = "pass"
+tests = ["tests/test_desktop_selftest_characterisation.py::test_a_frozen_bundle_reports_a_working_mcp_stdio"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "selftest-missing-config-key-dropped"
+label = "the installer self-test accepts a config missing a required key"
+target = "recall/desktop/main.py"
+symbol = "_selftest"
+find = "                        failures.append(f\"the config it builds is missing {key}\")\n"
+replace = "                        pass\n"
+tests = ["tests/test_desktop_selftest_characterisation.py::test_each_missing_config_key_is_named"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "selftest-question-plan-mismatch-dropped"
+label = "the installer self-test accepts a form that does not render the question plan"
+target = "recall/desktop/main.py"
+symbol = "_selftest"
+find = "            failures.append(\"the form does not render the question plan\")\n"
+replace = "            pass\n"
+tests = ["tests/test_desktop_selftest_characterisation.py::test_a_form_that_does_not_render_the_question_plan_fails"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "selftest-vanished-cache-not-refused"
+label = "the installer self-test loads a model cache that vanished after the check"
+target = "recall/desktop/main.py"
+symbol = "_selftest_embedder"
+find = "raise RuntimeError(\"the default model cache is no longer available\")"
+replace = "pass"
+tests = ["tests/test_desktop_selftest_characterisation.py::test_a_model_cache_that_vanishes_is_a_failure"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "selftest-window-failure-not-reported"
+label = "the installer self-test reports a window failure without the exception type"
+target = "recall/desktop/main.py"
+symbol = "_selftest"
+find = "print(f\"selftest: building the window failed: {type(exc).__name__}: {exc}\", file=sys.stderr)"
+replace = "print(f\"selftest: building the window failed: {exc}\", file=sys.stderr)"
+tests = ["tests/test_desktop_selftest_characterisation.py::test_a_window_that_cannot_be_built_stops_the_selftest"]
+recorded = "2026-12-10"
 
 [[proof]]
 id = "semantic-graph-build-alias-mentions-on-unfiled-chunks"
@@ -10986,7 +12198,7 @@ recorded = "2026-12-01"
 id = "source-conditioning-startup-parses-itself"
 label = "startup validation parses RECALL_SOURCE_CONDITIONING_MODE with its own check"
 target = "recall_mcp/settings.py"
-symbol = "_validate_runtime_options"
+symbol = "_validate_feature_options"
 find = '    source_conditioning_mode(source)'
 replace = '    if source.get("RECALL_SOURCE_CONDITIONING_MODE", "off").strip().lower() not in {"off", "shadow"}: raise ValueError("RECALL_SOURCE_CONDITIONING_MODE must be off or shadow")'
 tests = [
@@ -13165,7 +14377,7 @@ recorded = "2026-12-06"
 id = "vision-rerank-not-checked-at-startup"
 label = "a half configured vision re-rank passes startup and fails on the first image search"
 target = "recall_mcp/settings.py"
-symbol = "_validate_runtime_options"
+symbol = "_validate_feature_options"
 find = "    vision_reranker_for(MULTIMODAL_TENANT, source, None)\n"
 replace = ""
 tests = [
@@ -13418,7 +14630,7 @@ recorded = "2026-12-01"
 id = "when-missing-startup-parses-itself"
 label = "startup validation parses RECALL_ATOMIC_RESCUE_WHEN_MISSING with its own check"
 target = "recall_mcp/settings.py"
-symbol = "_validate_runtime_options"
+symbol = "_validate_atomic_rescue_options"
 find = '    atomic_rescue_when_missing(source)'
 replace = '    if source.get("RECALL_ATOMIC_RESCUE_WHEN_MISSING", "refuse").strip().lower() not in {"refuse", "skip"}: raise ValueError("RECALL_ATOMIC_RESCUE_WHEN_MISSING must be refuse or skip")'
 tests = [
@@ -13792,3 +15004,39 @@ tests = [
     "tests/test_wizard_split_characterisation.py::test_a_volume_that_will_not_go_keeps_the_retry_files",
 ]
 recorded = "2026-12-09"
+
+[[proof]]
+id = "write-memo-journalled-retries"
+label = "a retry of a written request whose memo was removed replays it"
+target = "recall/lite/memo_requests.py"
+symbol = "write_memo"
+find = "            if not path.exists():\n                return _conflict(\"memo_missing\""
+replace = "            if False:\n                return _conflict(\"memo_missing\""
+tests = [
+    "tests/test_lite_calibration_split_characterisation.py::test_a_retry_of_a_journalled_request_that_cannot_complete_is_refused",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "write-memo-malformed-preconditions"
+label = "a memo write accepts a malformed expected revision"
+target = "recall/lite/memo_requests.py"
+symbol = "write_memo"
+find = "    if expected_revision is not None and not _REVISION.fullmatch(expected_revision):\n"
+replace = "    if False:\n"
+tests = [
+    "tests/test_lite_calibration_split_characterisation.py::test_a_malformed_request_id_or_revision_is_refused",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "write-memo-prepared-retry-validity"
+label = "a prepared retry publishes a memo whose validity is refused"
+target = "recall/lite/memo_requests.py"
+symbol = "_republish"
+find = "    if validity_error is not None:\n        return {\"refused\": validity_error}"
+replace = "    if False:\n        return {\"refused\": validity_error}"
+tests = [
+    "tests/test_lite_calibration_split_characterisation.py::test_a_retry_of_a_journalled_request_that_cannot_complete_is_refused",
+]
+recorded = "2026-12-10"

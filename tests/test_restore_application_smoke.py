@@ -319,3 +319,250 @@ def test_restore_smoke_reaches_readyz_in_the_real_application(
     assert result["passed"] is True
     assert result["tenant_id"] == tenant
     assert result["generation_id"] == generation.generation_id
+
+
+_JSON = {"Content-Type": "application/json"}
+_READY = (200, {}, b"")
+_INITIALIZED = (200, {**_JSON, "mcp-session-id": "session"}, json.dumps({"result": {}}).encode())
+_NOTIFIED = (202, {}, b"")
+_TOOLS = (
+    200,
+    _JSON,
+    json.dumps(
+        {"result": {"tools": [{"name": "recall_search"}, {"name": "recall_evidence"}]}}
+    ).encode(),
+)
+
+
+class _SmokeProcess:
+    """A child that stays up, records how it was stopped and can refuse the first wait."""
+
+    def __init__(self, *, exits: bool = False, hangs: bool = False) -> None:
+        self.exits = exits
+        self.hangs = hangs
+        self.stopped: list[object] = []
+
+    def poll(self) -> int | None:
+        return 0 if self.exits else None
+
+    def terminate(self) -> None:
+        self.stopped.append("terminate")
+
+    def kill(self) -> None:
+        self.stopped.append("kill")
+
+    def wait(self, timeout: float | None = None) -> int:
+        self.stopped.append(("wait", timeout))
+        if self.hangs and len(self.stopped) == 2:
+            raise smoke.subprocess.TimeoutExpired("recall_mcp.server", timeout or 0)
+        return 0
+
+
+def _drive_smoke(
+    monkeypatch: pytest.MonkeyPatch, responses: list[object], process: _SmokeProcess
+) -> tuple[object, list[str]]:
+    """Run the smoke against scripted HTTP answers; return its result or error and each method."""
+    answers = iter(responses)
+    methods: list[str] = []
+
+    def fake_http(url, body=None, *, headers=None, timeout=10):
+        methods.append(str(body.get("method")) if body else url.rsplit("/", 1)[-1])
+        answer = next(answers)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    monkeypatch.setattr(smoke, "_free_port", lambda: 8123)
+    monkeypatch.setattr(smoke.subprocess, "Popen", lambda *args, **kwargs: process)
+    monkeypatch.setattr(smoke, "_http_json", fake_http)
+    monkeypatch.setattr(smoke.time, "sleep", lambda _seconds: None)
+    try:
+        outcome: object = smoke.run_application_smoke(
+            dsn="postgresql://restore.example/recall",
+            tenant="tenant-a",
+            expected_generation="generation-a",
+            representative_chunk_id="chunk-a",
+        )
+    except Exception as exc:
+        outcome = exc
+    return outcome, methods
+
+
+_SEARCH_ERROR = {"result": {"isError": True, "content": []}}
+
+
+@pytest.mark.parametrize(
+    ("responses", "expected_methods", "message"),
+    [
+        pytest.param(
+            [_READY, (500, {}, b"")],
+            ["readyz", "initialize"],
+            "MCP initialize returned HTTP 500",
+            id="initialize-http",
+        ),
+        pytest.param(
+            [_READY, (200, _JSON, json.dumps({"error": {"code": -1}}).encode())],
+            ["readyz", "initialize"],
+            "MCP initialize returned a JSON-RPC error",
+            id="initialize-rpc-error",
+        ),
+        pytest.param(
+            [_READY, (200, _JSON, json.dumps({"result": {}}).encode())],
+            ["readyz", "initialize"],
+            "MCP initialize did not issue a session",
+            id="no-session",
+        ),
+        pytest.param(
+            [_READY, _INITIALIZED, (400, {}, b"")],
+            ["readyz", "initialize", "notifications/initialized"],
+            "MCP initialized notification was rejected",
+            id="notification-rejected",
+        ),
+        pytest.param(
+            [_READY, _INITIALIZED, _NOTIFIED, (500, {}, b"")],
+            ["readyz", "initialize", "notifications/initialized", "tools/list"],
+            "MCP tools/list was rejected",
+            id="tools-list-rejected",
+        ),
+        pytest.param(
+            [
+                _READY,
+                _INITIALIZED,
+                _NOTIFIED,
+                (200, _JSON, json.dumps({"result": {"tools": [{"name": "recall_search"}]}}).encode()),
+            ],
+            ["readyz", "initialize", "notifications/initialized", "tools/list"],
+            "restore smoke served unexpected tools: ['recall_search']",
+            id="unexpected-tools",
+        ),
+        pytest.param(
+            [_READY, _INITIALIZED, _NOTIFIED, _TOOLS, (500, {}, b"")],
+            ["readyz", "initialize", "notifications/initialized", "tools/list", "tools/call"],
+            "MCP recall_search was rejected",
+            id="search-rejected",
+        ),
+        pytest.param(
+            [_READY, _INITIALIZED, _NOTIFIED, _TOOLS, (200, _JSON, json.dumps(_SEARCH_ERROR).encode())],
+            ["readyz", "initialize", "notifications/initialized", "tools/list", "tools/call"],
+            'MCP recall_search returned an application error: {"result": {"content": [], "isError": true}}',
+            id="search-application-error",
+        ),
+    ],
+)
+def test_restore_smoke_refuses_each_failed_protocol_step(
+    monkeypatch: pytest.MonkeyPatch,
+    responses: list[object],
+    expected_methods: list[str],
+    message: str,
+) -> None:
+    """Each step of the MCP exchange that the app refuses ends the smoke with its own message.
+
+    Red proof: one row per step, red_proofs.toml#restore-smoke-initialize-status,
+    red_proofs.toml#restore-smoke-initialize-rpc-error, red_proofs.toml#restore-smoke-no-session,
+    red_proofs.toml#restore-smoke-notification-status,
+    red_proofs.toml#restore-smoke-tools-list-status, red_proofs.toml#restore-smoke-tool-set,
+    red_proofs.toml#restore-smoke-search-status and
+    red_proofs.toml#restore-smoke-application-error-ignored.
+    """
+    process = _SmokeProcess()
+    outcome, methods = _drive_smoke(monkeypatch, responses, process)
+
+    assert isinstance(outcome, smoke.ApplicationSmokeError), outcome
+    assert str(outcome) == message
+    assert methods == expected_methods
+    assert process.stopped == ["terminate", ("wait", 15)]
+
+
+def test_restore_smoke_waits_through_an_unready_and_unreachable_app(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A /readyz that fails or is not 200 yet is polled again until it answers 200.
+
+    Red proof: red_proofs.toml#restore-smoke-readyz-error-is-fatal.
+    """
+    process = _SmokeProcess()
+    unreachable = smoke.ApplicationSmokeError("application smoke request failed: refused")
+    search = (
+        200,
+        _JSON,
+        json.dumps(
+            {
+                "result": _search_tool_result(
+                    {"tenant_id": "tenant-a", "generation_id": "generation-a"}
+                )
+            }
+        ).encode(),
+    )
+    outcome, methods = _drive_smoke(
+        monkeypatch,
+        [unreachable, (503, {}, b""), _READY, _INITIALIZED, _NOTIFIED, _TOOLS, search],
+        process,
+    )
+
+    assert outcome == {
+        "passed": True,
+        "transport": "streamable-http",
+        "authenticated": True,
+        "tools": ["recall_evidence", "recall_search"],
+        "search": "recall_search",
+        "tenant_id": "tenant-a",
+        "generation_id": "generation-a",
+    }
+    assert methods == [
+        "readyz",
+        "readyz",
+        "readyz",
+        "initialize",
+        "notifications/initialized",
+        "tools/list",
+        "tools/call",
+    ]
+
+
+def test_restore_smoke_refuses_an_app_that_exits_before_readiness(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A child that has exited is reported as such, before any request is sent.
+
+    Red proof: red_proofs.toml#restore-smoke-exited-child.
+    """
+    process = _SmokeProcess(exits=True)
+    outcome, methods = _drive_smoke(monkeypatch, [], process)
+
+    assert isinstance(outcome, smoke.ApplicationSmokeError), outcome
+    assert str(outcome) == "MCP application exited before readiness"
+    assert methods == []
+    assert process.stopped == ["terminate", ("wait", 15)]
+
+
+def test_restore_smoke_gives_up_when_the_app_never_becomes_ready(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A /readyz that never answers 200 before the deadline ends the smoke.
+
+    Red proof: red_proofs.toml#restore-smoke-never-ready.
+    """
+    monkeypatch.setenv("RECALL_RESTORE_SMOKE_TIMEOUT_SECONDS", "0.05")
+    process = _SmokeProcess()
+    readings = [100.0, 100.01]
+    monkeypatch.setattr(smoke.time, "monotonic", lambda: readings.pop(0) if readings else 100.2)
+    outcome, methods = _drive_smoke(monkeypatch, [(503, {}, b"")], process)
+
+    assert isinstance(outcome, smoke.ApplicationSmokeError), outcome
+    assert str(outcome) == "MCP application did not become ready"
+    assert methods == ["readyz"]
+    assert process.stopped == ["terminate", ("wait", 15)]
+
+
+def test_restore_smoke_kills_an_app_that_ignores_terminate(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A child still running 15 seconds after terminate is killed and waited for again.
+
+    Red proof: red_proofs.toml#restore-smoke-kill-after-timeout.
+    """
+    process = _SmokeProcess(hangs=True)
+    outcome, _methods = _drive_smoke(monkeypatch, [_READY, (500, {}, b"")], process)
+
+    assert str(outcome) == "MCP initialize returned HTTP 500"
+    assert process.stopped == ["terminate", ("wait", 15), "kill", ("wait", 5)]
