@@ -1,9 +1,58 @@
+import json
 import math
+from contextlib import nullcontext
+from types import SimpleNamespace
+
+import pytest
 
 from recall.embeddings import HashingEmbedder
+from recall.eval import harness
 from recall.eval.harness import AblationResult, _mean_or_nan, results_to_markdown, run_ablations
 
 from tests.conftest import TEST_DSN, requires_db
+
+
+@pytest.mark.parametrize("evaluate", [harness.run_nearmiss_eval, harness.run_trust_eval])
+def test_threshold_evaluations_refuse_nonboolean_labels(tmp_path, monkeypatch, evaluate):
+    """red_proofs.toml#threshold-evaluations-accept-malformed-labels"""
+    queries = tmp_path / "queries.json"
+    rows = [
+        {"query": "What is the current limit?", "answerable": "false", "relevant_ids": []},
+        {"query": "What is the delay?", "answerable": False, "relevant_ids": []},
+        {"query": "Which note is current?", "trust": True, "expect": "abstain", "stale_ids": []},
+    ]
+    queries.write_text(json.dumps(rows), encoding="utf-8")
+    measured = []
+
+    def measure(_store, _embedder, plain):
+        measured.extend(plain)
+        return [0.8], [0.2]
+
+    empty_result = SimpleNamespace(hits=[], abstained=True)
+    monkeypatch.setattr(harness, "measure_top_cosines", measure)
+    monkeypatch.setattr(harness, "research_search", lambda *args, **kwargs: empty_result)
+    monkeypatch.setattr(harness, "HybridRetriever", lambda *args: SimpleNamespace(
+        search=lambda *args, **kwargs: empty_result,
+    ))
+
+    def run_evaluation():
+        return evaluate(
+            "unused",
+            [HashingEmbedder(dim=8)],
+            queries_path=queries,
+            store_factory=lambda _: nullcontext(SimpleNamespace(touch_files=lambda _: None)),
+        )
+
+    with pytest.raises(ValueError, match="boolean 'answerable' labels"):
+        run_evaluation()
+    assert not measured
+
+    rows[0]["answerable"] = True
+    queries.write_text(json.dumps(rows), encoding="utf-8")
+    results = run_evaluation()
+    assert measured == rows[:2]
+    if evaluate is harness.run_trust_eval:
+        assert results[0].n_trust_queries == 1
 
 
 @requires_db

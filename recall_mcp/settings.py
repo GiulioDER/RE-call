@@ -22,7 +22,7 @@ from recall.answer_provider import DEFAULT_ANSWER_CALLS_PER_MIN
 from recall.answerability import DEFAULT_CALLS_PER_MIN as DEFAULT_JUDGE_CALLS_PER_MIN
 from recall.answerability import answerability_mode, resolve_answerability_judge
 from recall.multimodal import MULTIMODAL_TENANT, MultimodalTenantConfig
-from recall.ops.secrets import aws_region
+from recall.ops.secrets import SecretValue, aws_region
 from recall.ops.secret_mapping import (  # noqa: F401  # re-exported
     SECRET_DESTINATIONS,
     secret_mapping_from_env,
@@ -723,6 +723,7 @@ def bootstrap_settings(
     source = dict(os.environ if env is None else env)
     mapping = secret_mapping_from_env(source)
     versions: dict[str, str] = {}
+    resolved: Mapping[str, SecretValue] = {}
     if mapping:
         if secret_provider is None:
             from recall.ops.secrets import AwsSecretsManagerProvider
@@ -739,11 +740,10 @@ def bootstrap_settings(
     if source.get("RECALL_SECRET_VERSION_SECRETS", "").strip():
         from recall.ops.secrets import tag_ecs_task_secret_versions
 
-        versions.update(
-            tag_ecs_task_secret_versions(
-                env=source,
-                region_name=aws_region(source),
-            )
+        tag_ecs_task_secret_versions(
+            env=source,
+            region_name=aws_region(source),
+            resolved_secrets=resolved,
         )
     return Settings.from_env(source, secret_versions=versions)
 

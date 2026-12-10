@@ -80,9 +80,7 @@ class AwsSecretsManagerProvider:
         response = self._get_client().get_secret_value(**params)
         value = response.get("SecretString")
         if value is None:
-            import base64
-
-            value = base64.b64decode(response["SecretBinary"]).decode("utf-8")
+            value = response["SecretBinary"].decode("utf-8")
         return SecretValue(
             name=name,
             value=str(value),
@@ -153,9 +151,12 @@ def secret_version_mapping_from_env(env: Mapping[str, str] | None = None) -> dic
 
 
 def tag_ecs_task_secret_versions(
-    *, region_name: str | None = None, env: Mapping[str, str] | None = None
+    *,
+    region_name: str | None = None,
+    env: Mapping[str, str] | None = None,
+    resolved_secrets: Mapping[str, SecretValue] | None = None,
 ) -> dict[str, str]:
-    """Tag the current ECS task with AWSCURRENT version ids, never with secret values.
+    """Tag the current ECS task with the versions loaded by this bootstrap.
 
     The tags are the verification receipt consumed by the rotation runbook. Outside ECS, or
     when no mapping is configured, this is a no-op so local and stdio startup remain unchanged.
@@ -168,6 +169,22 @@ def tag_ecs_task_secret_versions(
     if not mapping or not metadata_url:
         return {}
     try:
+        versions: dict[str, str] = {}
+        loaded = resolved_secrets if resolved_secrets is not None else {}
+        for name, secret_arn in mapping.items():
+            secret = loaded.get(name)
+            if (
+                secret is None
+                or secret.arn != secret_arn
+                or not secret.version_id.strip()
+                or secret.version_id == "unknown"
+            ):
+                raise RuntimeError("ECS secret version tags require matching AWS bootstrap evidence")
+            versions[name] = secret.version_id
+        tags = [
+            {"key": f"{SECRET_VERSION_TAG_PREFIX}{name}", "value": version}
+            for name, version in versions.items()
+        ]
         with urlopen(f"{metadata_url}/task", timeout=2) as response:  # nosec B310, ECS metadata
             task = json.load(response)
         task_arn = str(task["TaskARN"])
@@ -176,24 +193,7 @@ def tag_ecs_task_secret_versions(
         session = boto3.session.Session(
             region_name=region_name or aws_region(source)
         )
-        secrets = session.client("secretsmanager")
         ecs = session.client("ecs")
-        versions: dict[str, str] = {}
-        tags: list[dict[str, str]] = []
-        for name, secret_arn in mapping.items():
-            description = secrets.describe_secret(SecretId=secret_arn)
-            current = next(
-                (
-                    version_id
-                    for version_id, stages in description.get("VersionIdsToStages", {}).items()
-                    if "AWSCURRENT" in stages
-                ),
-                None,
-            )
-            if not current:
-                raise RuntimeError(f"secret {name!r} has no AWSCURRENT version")
-            versions[name] = str(current)
-            tags.append({"key": f"{SECRET_VERSION_TAG_PREFIX}{name}", "value": str(current)})
         ecs.tag_resource(resourceArn=task_arn, tags=tags)
         return versions
     except Exception:  # BROAD-CATCH: fail-closed

@@ -7,6 +7,7 @@ is visible only as a broken deployment. Red proof for each test is recorded in i
 
 from __future__ import annotations
 
+import json
 import re
 from datetime import UTC, datetime
 from pathlib import Path
@@ -91,6 +92,35 @@ def test_drill_role_can_delete_only_drill_resources() -> None:
     for local in ("rds_cluster_arn_pattern", "rds_instance_arn_pattern"):
         line = next(line for line in versions.splitlines() if line.strip().startswith(local))
         assert line.rstrip().endswith('-drill-*"'), line
+
+
+def test_restore_drill_role_patterns_use_the_configured_source() -> None:
+    """The scheduled drill and its role use the same configured source."""
+    restore_task = _block(
+        _tf("restore_drill.tf"), 'resource "aws_ecs_task_definition" "restore_drill"'
+    )
+    assert '{ name = "RECALL_RESTORE_SOURCE_CLUSTER", value = var.restore_source_cluster }' in restore_task
+
+    versions = _tf("versions.tf")
+    for local in ("rds_cluster_arn_pattern", "rds_instance_arn_pattern"):
+        line = next(line for line in versions.splitlines() if line.strip().startswith(local))
+        assert line.rstrip().endswith('${var.restore_source_cluster}-drill-*"'), line
+
+
+def test_restore_stack_validates_runtime_checksum_format() -> None:
+    """The planned checksum map and CI examples satisfy the runtime MD5 contract."""
+    digest_pattern = r"^[0-9a-f]{32}$"
+    variable = _block(_tf("variables.tf"), 'variable "restore_expected_checksums"')
+    assert f'can(regex("{digest_pattern}", checksum))' in variable
+    assert "checksum == tostring(checksum)" in variable
+
+    workflow = (_INFRA.parents[1] / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    for fixture in (_tf("ci.tfvars"), workflow):
+        match = re.search(r"^\s*restore_expected_checksums\s*=\s*(.+)$", fixture, re.M)
+        assert match is not None
+        checksums = json.loads(json.loads(match.group(1)))
+        assert checksums.keys() == {"recall_chunks_v1", "recall_generations"}
+        assert all(re.fullmatch(digest_pattern, checksum) for checksum in checksums.values())
 
 
 def test_drill_role_may_use_the_data_key_through_rds() -> None:
@@ -243,7 +273,10 @@ _DRILL_ENV = {
     "RECALL_RESTORE_INSTANCE_CLASS": "db.r6g.large",
     "RECALL_RESTORE_SECURITY_GROUP_IDS": "sg-data",
     "RECALL_RESTORE_VALIDATION_DSN": "postgresql://u:p@{host}:{port}/recall",
-    "RECALL_RESTORE_EXPECTED_CHECKSUMS": '{"recall_chunks_v1": "a", "recall_generations": "b"}',
+    "RECALL_RESTORE_EXPECTED_CHECKSUMS": (
+        '{"recall_chunks_v1": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", '
+        '"recall_generations": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}'
+    ),
     "RECALL_RESTORE_SCHEMA_VERSION": "0031",
     "RECALL_RESTORE_EXPECTED_GENERATION": "gen-1",
     "RECALL_RESTORE_EXPECTED_ROLE": "recall_server",

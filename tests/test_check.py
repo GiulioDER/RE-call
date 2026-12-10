@@ -57,6 +57,18 @@ def test_candidates_are_filtered_to_real_documents(tmp_path):
     assert r.candidates == ["old_plan_2026-01-01"]
 
 
+def test_candidates_ignore_directories_matching_the_corpus_glob(tmp_path):
+    """red_proofs.toml#corpus-glob-directories-are-not-memos"""
+    _w(tmp_path, "old_plan_2026-01-01.md", "# Old plan")
+    (tmp_path / "draft_plan_2026-02-02.md").mkdir()
+    memo = _w(
+        tmp_path, "new.md",
+        "DEPRECATED. See [[old_plan_2026-01-01]] and [[draft_plan_2026-02-02]].",
+    )
+
+    assert check_file(memo, corpus_names(tmp_path)).candidates == ["old_plan_2026-01-01"]
+
+
 def test_a_memo_never_offers_itself_as_a_candidate(tmp_path):
     f = _w(tmp_path, "self_ref_2026-01-01.md",
            "# self\n\nDEPRECATED. See [[self_ref_2026-01-01]].")
