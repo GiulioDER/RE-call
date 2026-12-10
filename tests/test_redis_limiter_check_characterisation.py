@@ -11,13 +11,9 @@ import asyncio
 import json
 from typing import Any
 
-import pytest
-
 from recall_mcp.limits import (
     IdempotencyReplay,
     Rate,
-    RateLimited,
-    RateLimiterUnavailable,
     RedisRateLimiter,
 )
 
@@ -73,6 +69,15 @@ def _outcome(limiter: RedisRateLimiter, *args: Any, **kwargs: Any) -> str:
     except Exception as exc:  # noqa: BLE001 (the test reports whichever exception the check raised)
         return f"{type(exc).__name__}: {exc}"
     return "admitted"
+
+
+def _refusal(limiter: RedisRateLimiter, *args: Any, **kwargs: Any) -> tuple[str, object]:
+    """The check's outcome and the retry delay its refusal carries, None when it was admitted."""
+    try:
+        asyncio.run(limiter.check(*args, **kwargs))
+    except Exception as exc:  # noqa: BLE001 (the test reports whichever exception the check raised)
+        return f"{type(exc).__name__}: {exc}", getattr(exc, "retry_after_seconds", None)
+    return "admitted", None
 
 
 def test_unlimited_budget_and_free_request_never_reach_redis() -> None:
@@ -137,16 +142,11 @@ def test_used_reservation_without_a_key_is_refused_with_no_delay() -> None:
     red_proofs.toml#redis-check-keyless-duplicate-delay
     """
     limiter, _recorded = _limiter(_Redis([[0, 0, 2]]))
-    try:
-        asyncio.run(limiter.check("tenant", "write"))
-    except RateLimited as exc:
-        assert str(exc) == (
-            "idempotency key for 'write' was already used; replay the original result "
-            "instead of executing the mutation again"
-        )
-        assert exc.retry_after_seconds == 0.0
-    else:
-        pytest.fail("a keyless duplicate was admitted")
+    assert _refusal(limiter, "tenant", "write") == (
+        "RateLimited: idempotency key for 'write' was already used; replay the original result "
+        "instead of executing the mutation again",
+        0.0,
+    )
 
 
 def test_negative_wait_is_the_permanent_oversized_refusal() -> None:
@@ -155,15 +155,11 @@ def test_negative_wait_is_the_permanent_oversized_refusal() -> None:
     red_proofs.toml#redis-check-negative-wait-retries
     """
     limiter, recorded = _limiter(_Redis([[0, -1, 0]]))
-    try:
-        asyncio.run(limiter.check("tenant", "write", 3))
-    except RateLimited as exc:
-        assert str(exc) == (
-            "request costs 3 but the budget holds at most 4; it can never succeed; raise the limit"
-        )
-        assert exc.retry_after_seconds == 0.0
-    else:
-        pytest.fail("a negative wait was admitted")
+    assert _refusal(limiter, "tenant", "write", 3) == (
+        "RateLimited: request costs 3 but the budget holds at most 4; it can never succeed; "
+        "raise the limit",
+        0.0,
+    )
     assert recorded == [("limiter_latency_ms", {"budget": "write"})]
 
 
@@ -205,10 +201,7 @@ def test_unavailable_redis_refuses_a_mutation_naming_the_error_type() -> None:
     red_proofs.toml#redis-check-mutation-falls-back
     """
     limiter, _recorded = _limiter(_Broken(), fallback_read_budget=1)
-    try:
-        asyncio.run(limiter.check("tenant", "write"))
-    except RateLimiterUnavailable as exc:
-        assert str(exc) == "centralized rate limiter is unavailable (OSError)"
-        assert exc.retry_after_seconds == 1.0
-    else:
-        pytest.fail("a mutation was admitted without the centralized limiter")
+    assert _refusal(limiter, "tenant", "write") == (
+        "RateLimiterUnavailable: centralized rate limiter is unavailable (OSError)",
+        1.0,
+    )
