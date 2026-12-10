@@ -179,7 +179,11 @@ def test_an_expanded_retrieval_without_trusted_evidence_is_refused() -> None:
 
 
 def test_an_uncertified_expanded_retrieval_is_refused_under_the_certified_policy() -> None:
-    """Characterisation: trusted hits in a degraded result still end the round."""
+    """Characterisation: trusted hits in a degraded result still end the round.
+
+    The expanded result's trust state differs from the initial retrieval's, so the binding check
+    (`validate_expansion_binding`) refuses it before the certified policy is consulted.
+    """
     degraded = replace(_result(_hit(SECOND)), trust_state="degraded")
 
     response = _expand(
@@ -190,7 +194,7 @@ def test_an_uncertified_expanded_retrieval_is_refused_under_the_certified_policy
 
     assert _observed(response) == (
         ["first"],
-        (_internal("provider_error", "ReasoningValidationError"),),
+        (_internal("provider_error", "ValueError"),),
         True,
         1,
         ["r1"],

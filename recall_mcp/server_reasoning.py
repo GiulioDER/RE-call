@@ -533,7 +533,10 @@ def _register_query_construction_challenge(mcp: ToolRegistrar, deps: _ToolDeps) 
         The first call omits `frame` and returns a challenge prompt. The original model answers
         that prompt with the documented JSON frame, then calls this tool again with `frame`. The
         server validates the frame, runs either the loop or pyramid controller, and returns trusted
-        retrieval plus an optional next challenge. Model text is never evidence.
+        retrieval plus an optional next challenge. Model text is never evidence. A stale
+        `expected_generation_id` returns status `refused` with refusal_reason
+        `generation_mismatch` before any retrieval; a frame that does not parse returns status
+        `fallback` with refusal_reason `invalid_frame` and the baseline retrieval only.
         """
         state = _state(ctx)
         store = await _require(SCOPE_READ, ctx)
@@ -618,10 +621,10 @@ def _register_reasoning_proposals(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
     ) -> str:
         """List side effect free inference proposals for human review.
 
-        `include_extracted` adds proposals replayed from prose extraction recorded at ingest.
-        It defaults to False so existing behaviour is byte identical, mirroring `include_text`
-        on the projection tool, and it refuses when nothing was recorded rather than returning
-        an empty list that reads as "the extractor found nothing".
+        `include_extracted` asks for proposals replayed from prose extraction. No extraction
+        record is persisted where this tool can read it, so it always refuses rather than
+        returning an empty list that reads as "the extractor found nothing". It defaults to
+        False, mirroring `include_text` on the projection tool.
         """
         state = _state(ctx)
         store = await _require(SCOPE_READ, ctx)

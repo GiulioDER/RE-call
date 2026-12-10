@@ -14,7 +14,7 @@ from recall.graph_first import (
     MAX_GRAPH_FIRST_CANDIDATES,
     build_graph_first_candidates,
 )
-from recall.reasoning_expansion import merge_trusted_results
+from recall.reasoning_expansion import merge_trusted_results, validate_expansion_binding
 from recall.semantic_graph import SemanticGraphProjection
 from recall.trust import is_trusted
 from recall.trust_policy import TrustPolicy
@@ -25,6 +25,7 @@ from recall_mcp.graph_projection import (
     _validate_security_context,
 )
 from recall_mcp.reasoning_common import (
+    _one_snapshot,
     _query_construction_generation,
     _query_construction_retrieval,
     _reasoning_generation,
@@ -218,77 +219,80 @@ def graph_first_retrieval(
     """Probe bounded graph-derived query seeds before ordinary trusted retrieval."""
     _check_graph_first_arguments(mode, max_candidates, query)
 
-    generation = _reasoning_generation(store)
-    if expected_generation_id is not None and expected_generation_id != generation.generation_id:
-        return {
-            "status": "refused",
-            "mode": mode,
-            "refusal_reason": "generation_mismatch",
-            "generation": _query_construction_generation(generation),
-            "diagnostics": {"retrieval_calls": 0, "graph": {"readiness": "not_checked"}},
-        }
+    with _one_snapshot(store):
 
-    _validate_security_context_fn(store, security_policy, access_context)
+        generation = _reasoning_generation(store)
+        if expected_generation_id is not None and expected_generation_id != generation.generation_id:
+            return {
+                "status": "refused",
+                "mode": mode,
+                "refusal_reason": "generation_mismatch",
+                "generation": _query_construction_generation(generation),
+                "diagnostics": {"retrieval_calls": 0, "graph": {"readiness": "not_checked"}},
+            }
 
-    graph_started, semantic, graph_reason = _graph_first_semantic(
-        store,
-        generation,
-        security_policy,
-        _store_graph_fn,
-        _cached_semantic_graph_fn,
-        _combined_graph_policy_fingerprint_fn,
-    )
+        _validate_security_context_fn(store, security_policy, access_context)
 
-    def retrieve(candidate_query: str) -> TrustedResult:
-        if security_policy is None and access_context is None:
-            return _retrieve_trusted_fn(
-                store, embedder, candidate_query, source, k, calibration, policy
-            ).result
-        return _retrieve_trusted_fn(
+        graph_started, semantic, graph_reason = _graph_first_semantic(
             store,
-            embedder,
-            candidate_query,
-            source,
-            k,
-            calibration,
-            policy,
-            security_policy=security_policy,
-            access_context=access_context,
-        ).result
-
-    graph_candidates: tuple[GraphFirstCandidate, ...] = ()
-    if semantic is not None and graph_reason is None:
-        graph_candidates = build_graph_first_candidates(
-            semantic, query, mode=mode, max_candidates=max_candidates
+            generation,
+            security_policy,
+            _store_graph_fn,
+            _cached_semantic_graph_fn,
+            _combined_graph_policy_fingerprint_fn,
         )
 
-    baseline = _with_store_identity(retrieve(query), store, generation)
-    _same_generation(generation, baseline)
+        def retrieve(candidate_query: str) -> TrustedResult:
+            if security_policy is None and access_context is None:
+                return _retrieve_trusted_fn(
+                    store, embedder, candidate_query, source, k, calibration, policy
+                ).result
+            return _retrieve_trusted_fn(
+                store,
+                embedder,
+                candidate_query,
+                source,
+                k,
+                calibration,
+                policy,
+                security_policy=security_policy,
+                access_context=access_context,
+            ).result
 
-    candidate_results: list[TrustedResult] = []
-    failures: list[str] = []
-    for candidate in graph_candidates:
-        try:
-            result = _with_store_identity(retrieve(candidate.query), store, generation)
-            _same_generation(generation, result)
-            candidate_results.append(result)
-        except Exception as exc:  # BROAD-CATCH: fail-open
-            failures.append(type(exc).__name__)
+        graph_candidates: tuple[GraphFirstCandidate, ...] = ()
+        if semantic is not None and graph_reason is None:
+            graph_candidates = build_graph_first_candidates(
+                semantic, query, mode=mode, max_candidates=max_candidates
+            )
 
-    merged = merge_trusted_results(baseline, candidate_results, original_query=query)
-    merged = _with_store_identity(merged, store, generation)
-    return _graph_first_payload(
-        mode,
-        generation,
-        baseline,
-        graph_candidates,
-        candidate_results,
-        merged,
-        semantic,
-        graph_reason,
-        failures,
-        graph_started,
-    )
+        baseline = _with_store_identity(retrieve(query), store, generation)
+        _same_generation(generation, baseline)
+
+        candidate_results: list[TrustedResult] = []
+        failures: list[str] = []
+        for candidate in graph_candidates:
+            try:
+                result = _with_store_identity(retrieve(candidate.query), store, generation)
+                _same_generation(generation, result)
+                validate_expansion_binding(baseline, result)
+                candidate_results.append(result)
+            except Exception as exc:  # BROAD-CATCH: fail-open
+                failures.append(type(exc).__name__)
+
+        merged = merge_trusted_results(baseline, candidate_results, original_query=query)
+        merged = _with_store_identity(merged, store, generation)
+        return _graph_first_payload(
+            mode,
+            generation,
+            baseline,
+            graph_candidates,
+            candidate_results,
+            merged,
+            semantic,
+            graph_reason,
+            failures,
+            graph_started,
+        )
 
 
 __all__ = ["graph_first_retrieval"]

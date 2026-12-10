@@ -162,6 +162,12 @@ and refuses a continuation whose generation, pipeline, or corpus binding changed
 reports accepted and rejected candidates, retrieval calls, model calls, graph diagnostics, and
 fallback reasons.
 
+The response `status` is `challenge` (a challenge prompt for the model) or `complete` (final
+trusted retrieval). Two statuses end a call early: `refused`, with `refusal_reason`
+`generation_mismatch`, when `expected_generation_id` is not the active generation, returned before
+any retrieval; and `fallback`, with `refusal_reason` `invalid_frame`, when the frame does not
+parse, returned with the baseline retrieval and no candidate retrieval.
+
 The `original_loop` arm retrieves the model's single revised query. The `pyramid` arm deterministically
 derives up to three literal, intent, anchor, or decomposition candidates from the frame. All model
 text and controller output remains a proposal. Only ordinary trusted retrieval can become evidence.

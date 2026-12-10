@@ -13,7 +13,6 @@ from pydantic import (
 )
 
 from recall.calibration import Calibration
-from recall.observability import get_logger as _get_logger
 from recall.records import RecordsQueryError, lookup_records
 from recall.related import trusted_related
 from recall.security_policy import (
@@ -25,9 +24,6 @@ from recall.trust_policy import TrustPolicy
 
 from recall_mcp.models import EvidenceItemModel
 from recall_mcp.retrieval import _trusted_evidence_item_model
-
-
-_log = _get_logger("mcp.service")
 
 
 class RelatedResult(BaseModel):

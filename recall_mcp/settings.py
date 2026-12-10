@@ -292,6 +292,7 @@ ENVIRONMENT_SCHEMA: tuple[EnvironmentSpec, ...] = (
     EnvironmentSpec("RECALL_BENCHMARK_DOCUMENT_EXPANSION_AUDIT", "Retrieval", "with the benchmark pin, run document expansion arms", "0"),
     EnvironmentSpec("RECALL_BENCHMARK_SOURCE_ADMISSION_AUDIT", "Retrieval", "with the benchmark pin, expose the full trust pool", "0"),
     EnvironmentSpec("RECALL_BENCHMARK_SOURCE_CONDITIONING_REUSE_AUDIT", "Retrieval", "with the benchmark pin, compare reused and repeated source conditioning traces", "0"),
+    EnvironmentSpec("RECALL_BENCHMARK_ATOMIC_RESCUE_EXPECTED", "Retrieval", "with the benchmark pin, expected atomic rescue selections file the shadow is checked against"),
     EnvironmentSpec("RECALL_PINNED_GENERATION_ID", "Retrieval", "pinned benchmark generation"),
     EnvironmentSpec("RECALL_ENTERPRISE_CONTROL_PLANE", "Enterprise", "enable enterprise routing", "0"),
     EnvironmentSpec("RECALL_ALLOW_INSECURE_DSN", "Security", "allow insecure database DSN", "0"),

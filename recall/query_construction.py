@@ -40,7 +40,9 @@ class QueryConstructionRequest:
         if not self.original_query.strip():
             raise ValueError("original_query must be non-empty")
         if not 0 <= self.round_index < MAX_QUERY_CONSTRUCTION_ROUNDS:
-            raise ValueError("round_index must be 0 or 1")
+            raise ValueError(
+                f"round_index must be between 0 and {MAX_QUERY_CONSTRUCTION_ROUNDS - 1}"
+            )
         if not 1 <= self.max_candidates <= MAX_QUERY_CANDIDATES:
             raise ValueError(f"max_candidates must be between 1 and {MAX_QUERY_CANDIDATES}")
 
