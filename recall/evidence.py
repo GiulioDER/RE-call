@@ -68,6 +68,7 @@ class EvidencePolicy:
     answer_slots: tuple[AnswerSlot, ...] = ()
     selection_mode: Literal["prefix", "beam"] = "prefix"
     beam_width: int = 4
+    include_cards: bool = True
 
     def __post_init__(self) -> None:
         if self.max_items < 1:
@@ -697,6 +698,7 @@ def build_evidence_bundle(
       holds no store and issues no query, so an item that was not retrieved cannot appear.
 
     Every hit left out is named in ``excluded`` with the step that left it out.
+    Set ``policy.include_cards=False`` to skip provenance-card construction while preserving selection.
     """
     if result.abstained:
         return _abstaining_bundle(
@@ -750,7 +752,7 @@ def build_evidence_bundle(
         failure_code=result.failure_code,
         query_support=_judged_support(result, selected),
         calibration_coverage=result.calibration_coverage,
-        cards=() if missing_slots else cards_from_trusted_result(result),
+        cards=() if missing_slots or not policy.include_cards else cards_from_trusted_result(result),
         excluded=tuple(excluded),
     )
 

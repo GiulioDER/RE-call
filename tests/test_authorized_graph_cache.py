@@ -20,11 +20,17 @@ Red proofs (2026-09-23, base ``c7f2b9bc``):
 
 from __future__ import annotations
 
+import asyncio
+import json
+from types import SimpleNamespace
+
 from recall_mcp import graph_projection as _s5b_graph_projection
+from recall_mcp import semantic_graph_cache, server_reasoning, settings
 
 import pytest
 
 import recall_mcp.service as service
+from recall_mcp.server import build_server
 from recall.reasoning_graph import build_reasoning_graph
 from recall.security_policy import AccessContext, SourceRule, SourceSecurityPolicy
 from recall.types import Chunk
@@ -88,6 +94,71 @@ def _view(context: AccessContext):
 
 def _sources(graph) -> list[str]:
     return sorted({node.source for node in graph.nodes if node.source})
+
+
+def test_graph_precision_uses_the_active_server_snapshot(monkeypatch: pytest.MonkeyPatch) -> None:
+    """red_proofs.toml#graph-precision-ignores-server-snapshot
+    red_proofs.toml#graph-tail-margin-ignores-server-snapshot
+    """
+    monkeypatch.setenv("RECALL_GRAPH_PRECISION_VARIANT", "combined")
+    monkeypatch.setenv("RECALL_GRAPH_TAIL_REPLACEMENT_MARGIN", "off")
+    snapshot = settings.Settings.from_env(
+        {"RECALL_GRAPH_PRECISION_VARIANT": "directional", "RECALL_GRAPH_TAIL_REPLACEMENT_MARGIN": "0.10"}
+    )
+    token = settings.activate_runtime_settings(snapshot)
+    try:
+        assert semantic_graph_cache._graph_precision_settings()[0] == "directional"
+        assert semantic_graph_cache._graph_tail_replacement_margin() == 0.10
+        assert semantic_graph_cache._graph_precision_settings({})[0] == "combined"
+        assert semantic_graph_cache._graph_tail_replacement_margin({}) is None
+    finally:
+        settings.reset_runtime_settings(token)
+
+
+@pytest.mark.parametrize(
+    ("tool_name", "arguments"),
+    [
+        ("recall_reasoning_query", {"query": "q"}),
+        ("recall_query_construction_challenge", {"original_prompt": "q", "query": "q"}),
+        ("recall_reasoning_audit", {}),
+    ],
+)
+def test_graph_tool_workers_read_request_settings(
+    monkeypatch: pytest.MonkeyPatch, tool_name: str, arguments: dict[str, str]
+) -> None:
+    """red_proofs.toml#graph-request-ignores-server-snapshot"""
+    monkeypatch.setenv("RECALL_GRAPH_PRECISION_VARIANT", "combined")
+    monkeypatch.setenv("RECALL_GRAPH_TAIL_REPLACEMENT_MARGIN", "off")
+    snapshot = settings.Settings.from_env(
+        {"RECALL_GRAPH_PRECISION_VARIANT": "directional", "RECALL_GRAPH_TAIL_REPLACEMENT_MARGIN": "0.10"}
+    )
+    state = {"store": _Store(), "embedder": object(), "settings": snapshot}
+    ctx = SimpleNamespace(request_context=SimpleNamespace(lifespan_context=state))
+    tools = {tool.name: tool for tool in build_server(snapshot)._tool_manager.list_tools()}
+
+    def graph_controls() -> dict[str, object]:
+        return {
+            "precision": semantic_graph_cache._graph_precision_settings()[0],
+            "tail_margin": semantic_graph_cache._graph_tail_replacement_margin(),
+        }
+
+    monkeypatch.setattr(
+        server_reasoning, "reasoning_query", lambda *args, **kwargs: SimpleNamespace(to_dict=graph_controls)
+    )
+    monkeypatch.setattr(server_reasoning, "query_construction_challenge", lambda *args, **kwargs: graph_controls())
+    monkeypatch.setattr(
+        server_reasoning,
+        "reasoning_audit",
+        lambda *args, **kwargs: SimpleNamespace(model_dump_json=lambda **_: json.dumps(graph_controls())),
+    )
+
+    async def invoke() -> dict[str, object]:
+        before = settings.runtime_environment()
+        response = await tools[tool_name].fn(ctx=ctx, **arguments)
+        assert settings.runtime_environment() is before
+        return json.loads(response)
+
+    assert asyncio.run(invoke()) == {"precision": "directional", "tail_margin": 0.10}
 
 
 def test_one_caller_scope_reuses_its_filtered_graph() -> None:
