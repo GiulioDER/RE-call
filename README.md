@@ -14,24 +14,7 @@
 
 # RE-call gives your agent a real brain.
 
-RE-call is open-source persistent memory for AI coding agents: an MCP memory server that
-Claude Code, Codex, OpenCode and Hermes can share, on a local SQLite file or your own PostgreSQL
-with pgvector, with Python retrievers for LangChain.
-
-Your agent forgets everything when the session ends, and Claude Code loads only the first
-200 <!--@ claude_code/claude_code_auto_memory_limit_20261204.json # auto_memory_load_lines --> lines or 25KB <!--@ claude_code/claude_code_auto_memory_limit_20261204.json # auto_memory_load_kb --> of its memory index, whichever comes first. RE-call searches every memo, hands your agent the one that
-answers, and when nothing in memory matches, it says so instead of returning the nearest note.
-
-Two commands. One SQLite database. No Docker, no account, no API key.
-
-Ranked 4th <!--@ aml/aml_cycle2_official_20261119.json # multimodal_closed.rank --> (closed-source Multimodal) and joint 5th <!--@ aml/aml_cycle2_official_20261119.json # coding_open_source.rank --> (open-source Coding) on the
-[Agent Memory Leaderboard, Cycle 2](https://agentmemoryleaderboard.ai/results/cycle-2/) <!--@ aml/aml_cycle2_official_20261119.json # cycle -->, with the PostgreSQL service build.
-
-[Benchmarks and limits](docs/EVIDENCE.md) · [Security policy](SECURITY.md) · [For agents](docs/FOR_AGENTS.md)
-
-<p align="center">
-  <b>Memory that abstains when nothing clears its threshold.</b>
-</p>
+Persistent memory for AI coding agents. Open source.
 
 <p align="center">
   <a href="https://github.com/GiulioDER/RE-call/actions/workflows/ci.yml"><img src="https://github.com/GiulioDER/RE-call/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
@@ -44,6 +27,19 @@ Ranked 4th <!--@ aml/aml_cycle2_official_20261119.json # multimodal_closed.rank 
   <a href="https://mcprush.com/to/re-call-mcp-memory-server?ref=badge"><img src="https://mcprush.com/badge/re-call-mcp-memory-server/score.svg" alt="RE-call MCP Memory Server on mcprush"></a>
 </p>
 
+## Why
+
+- **Your agent forgets.** Every session starts from zero.
+- **Its memory gets cut off.** Claude Code loads only the first 200 <!--@ claude_code/claude_code_auto_memory_limit_20261204.json # auto_memory_load_lines --> lines or 25KB <!--@ claude_code/claude_code_auto_memory_limit_20261204.json # auto_memory_load_kb --> of its memory index.
+- **The nearest note is not an answer.** Plain vector search always returns something, even when nothing fits.
+
+## What RE-call does
+
+- **Searches every memo**, not just the first page.
+- **Hands back the one that answers.**
+- **Says so when nothing matches**, instead of guessing.
+- **One memory, every agent:** Claude Code, Codex, OpenCode and Hermes share one store.
+
 ## Quickstart
 
 ```bash
@@ -51,13 +47,16 @@ python -m pip install "recall-rag[fastembed,mcp]>=0.18.0"
 recall setup --lite --memory ./notes
 ```
 
+- Two commands. One SQLite file.
+- No Docker, no account, no API key.
+- Need more scale? Use your own PostgreSQL with pgvector. LangChain retrievers are included.
+
 Point setup at an existing folder of Markdown notes. It indexes them into `.recall/memory.db`,
 attempts calibration, and reports what it registered for Claude Code and Codex. Check the
 reported calibration and run the printed doctor command. Restart your client. On Codex, review the
 project trust and hook prompts as applicable.
 
-No Docker, no database server, no API key. The default embedder runs on your machine after a
-one-time model download. If the store cannot certify, strict search refuses to serve trusted evidence.
+The default embedder runs on your machine after a one-time model download. If the store cannot certify, strict search refuses to serve trusted evidence.
 
 [Try Lite across two sessions](docs/GETTING_STARTED.md#try-lite-across-two-sessions) with an
 existing decision, a correction and a question your notes leave open.
@@ -69,6 +68,17 @@ license's conditions apply when you distribute RE-call, or a modified version, t
 other people use a modified version over a network: then you must offer them its source under the
 AGPL. A closed source product or a proprietary hosted service needs the
 [commercial license](COMMERCIAL_LICENSE.md).
+
+## Proof
+
+- **Agent Memory Leaderboard, Cycle 2** <!--@ aml/aml_cycle2_official_20261119.json # cycle -->**:** 4th <!--@ aml/aml_cycle2_official_20261119.json # multimodal_closed.rank --> in closed-source Multimodal and joint 5th <!--@ aml/aml_cycle2_official_20261119.json # coding_open_source.rank --> in open-source Coding
+  ([results](https://agentmemoryleaderboard.ai/results/cycle-2/), PostgreSQL service build).
+- **ATM-Bench, official board:** highest Recall@10 on the board, 94.05 <!--@ citation-pending: the vision re-rank row merged into the ATM-Bench board in atmbench/atmbench.github.io#15; its evidence is in that repository and the amb-results-20261125 release, not in results/ --> with the vision re-rank build
+  ([leaderboard](https://atmbench.github.io/leaderboard.html)). Benchmark-tuned on part of the questions; the board notes this.
+- **Agent Memory Benchmark (AMB):** lists the earlier ATM-Bench run at Recall@10 90.10 <!--@ atm/atm_recall_rescore_20261004.json # official_evaluator.recall_at_10_percent -->, second among the published scores it shows
+  ([results](https://agentmemorybenchmark.ai/dataset/atm-bench-retrieval)). AMB's own Hindsight run scores higher.
+
+[Benchmarks and limits](docs/EVIDENCE.md) · [Security policy](SECURITY.md) · [For agents](docs/FOR_AGENTS.md)
 
 ## What changes for your agent
 
