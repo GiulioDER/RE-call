@@ -3515,6 +3515,90 @@ tests = [
 recorded = "2026-12-09"
 
 [[proof]]
+id = "generation-cmd-build-drops-the-security-policy"
+label = "a generation build under a source policy is built without it"
+target = "recall/cli_commands/generation_cmd.py"
+symbol = "_cmd_build"
+find = "        if security_policy is None:\n            generation_stats = build_generation("
+replace = "        if True:\n            generation_stats = build_generation("
+tests = [
+    "tests/test_generation_cmd_output.py::test_a_build_reads_the_manifest_builds_and_then_reports_drift[policy]",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "generation-cmd-gc-hides-a-failed-retraction"
+label = "gc says nothing when retracting the collected generations' facts failed"
+target = "recall/cli_commands/generation_cmd.py"
+symbol = "_cmd_gc"
+find = "    elif retracted < 0:\n"
+replace = "    elif False:\n"
+tests = [
+    "tests/test_generation_cmd_output.py::test_gc_reports_holds_artifacts_and_retractions",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "generation-cmd-list-drops-the-hold"
+label = "generation list no longer says which generations are held"
+target = "recall/cli_commands/generation_cmd.py"
+symbol = "_cmd_list"
+find = "            + (f\" held={holds[generation.generation_id]!r}\" if held else \"\")\n"
+replace = "            + \"\"\n"
+tests = [
+    "tests/test_generation_cmd_output.py::test_the_bookkeeping_subcommands_print_their_lines",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "generation-cmd-local-manifest-takes-a-version-id"
+label = "a version id is refused for an S3 manifest and accepted for a local one"
+target = "recall/cli_commands/generation_cmd.py"
+symbol = "_refuse_before_opening"
+find = "        and not args.manifest.startswith(\"s3://\")\n"
+replace = "        and args.manifest.startswith(\"s3://\")\n"
+tests = [
+    "tests/test_generation_cmd_output.py::test_the_manifest_pins_are_refused_before_anything_is_read",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "generation-cmd-rollback-skips-stated-facts"
+label = "a rollback does not report what recording the stated facts did"
+target = "recall/cli_commands/generation_cmd.py"
+symbol = "_cmd_rollback"
+find = "    print(f\"active generation: {restored}\")\n    _report_stated_facts(manager.last_stated_facts)\n"
+replace = "    print(f\"active generation: {restored}\")\n"
+tests = [
+    "tests/test_generation_cmd_output.py::test_promote_and_rollback_print_the_rescue_the_target_and_the_stated_facts",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "generation-cmd-s3-reader-unwrapped"
+label = "an S3 build reads its objects without format extraction"
+target = "recall/cli_commands/generation_cmd.py"
+symbol = "_read_manifest"
+find = "        reader = ExtractingS3ObjectReader(base_reader)\n"
+replace = "        reader = base_reader\n"
+tests = [
+    "tests/test_generation_cmd_output.py::test_an_s3_build_fetches_the_pinned_manifest_and_wraps_its_reader",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "generation-cmd-stated-facts-prints-a-negative-count"
+label = "a failed stated facts recording prints a negative count"
+target = "recall/cli_commands/generation_cmd.py"
+symbol = "_cmd_stated_facts"
+find = "    print(f\"stated facts: {max(count, 0)} recorded for {generation_id}\")\n"
+replace = "    print(f\"stated facts: {count} recorded for {generation_id}\")\n"
+tests = [
+    "tests/test_generation_cmd_output.py::test_a_refused_release_and_a_failed_stated_facts_exit_with_their_reason",
+]
+recorded = "2026-12-09"
+
+[[proof]]
 id = "generation-source-step-table-bounds"
 label = "a float table bound reaches the table chunker"
 target = "recall/generation_source_build.py"
@@ -7386,6 +7470,42 @@ tests = [
     "tests/test_delivery_record.py::test_recall_search_on_the_cli_records_what_it_listed_and_what_the_cut_left_out",
 ]
 recorded = "2026-12-04"
+
+[[proof]]
+id = "rewrite-apply-preview-ignores-a-rejection"
+label = "the apply preview promises a write for a claim a reviewer already rejected"
+target = "recall/cli_commands/extract_rewrite.py"
+symbol = "_rewrite_apply"
+find = "        if any(key in rejected for key in claim_keys(chosen.proposed_relation, chosen.subject_id, chosen.object_id, shared)):\n"
+replace = "        if False:\n"
+tests = [
+    "tests/test_cli_rewrite_output.py::test_a_claim_is_previewed_rejected_and_then_refused",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "rewrite-plan-blocked-reads-as-review"
+label = "a proposal blocked by a declared value is listed as ordinary review work"
+target = "recall/cli_commands/extract_rewrite.py"
+symbol = "_print_plan_entry"
+find = "        mark = \"BLOCKED \"\n"
+replace = "        mark = \"review  \"\n"
+tests = [
+    "tests/test_cli_rewrite_output.py::test_plan_prints_every_mark_with_its_lines",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "rewrite-verify-hides-an-unreadable-memo"
+label = "rewrite verify skips an unreadable memo without naming it"
+target = "recall/cli_commands/extract_rewrite.py"
+symbol = "_rewrite_verify"
+find = "            print(f\"  UNREADABLE {_rel(path)}: {exc}\")\n            continue\n"
+replace = "            continue\n"
+tests = [
+    "tests/test_cli_rewrite_output.py::test_verify_reports_an_unreadable_memo_and_counts_only_edges",
+]
+recorded = "2026-12-09"
 
 [[proof]]
 id = "rollback-restores-without-building"
