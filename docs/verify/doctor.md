@@ -1,6 +1,10 @@
 # Doctor
 
-`recall doctor` says which part of an install is wrong, and writes nothing.
+`recall doctor` says which part of an install is wrong, and writes nothing. On PostgreSQL it
+checks the resolved route. The immutable generation route reports the active generation and its
+calibration even if the legacy table contains other data. Enterprise mode inspects the selected
+physical table and points to the enterprise commands for route and calibration checks. Catalog,
+migration, and generation calibration reads share the diagnostic session's statement timeout.
 
 **Sub-features:**
 

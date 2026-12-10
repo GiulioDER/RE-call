@@ -7,7 +7,7 @@ right there to pick. A false candidate costs a glance; a missing one costs the e
 """
 from __future__ import annotations
 
-from recall.check import check_file, corpus_names, format_prompt
+from recall.check import CheckResult, check_file, corpus_names, format_prompt
 
 
 def _w(d, name, text):
@@ -75,6 +75,24 @@ def test_the_prompt_offers_the_exact_line_to_paste(tmp_path):
     text = format_prompt(check_file(f, corpus_names(tmp_path)))
     assert "supersedes: old_plan_2026-01-01" in text
     assert "augmenting memo is not a successor" in text, "must not push the author to over-declare"
+
+
+def test_prompt_displays_file_name_as_readable_text():
+    """red_proofs.toml#check-prompt-unsafe-file-display"""
+    result = CheckResult("new\t memo.md", "DEPRECATED", [], False)
+
+    assert format_prompt(result).splitlines()[0].startswith("new memo.md: ")
+
+
+def test_prompt_only_suggests_candidates_that_preserve_identity():
+    """red_proofs.toml#check-prompt-unsafe-candidate-display"""
+    candidates = ["old\t memo", "another_memo"]
+    result = CheckResult("new.md", "DEPRECATED", candidates, False)
+
+    suggested = [line.strip() for line in format_prompt(result).splitlines()
+                 if line.startswith("        supersedes:")]
+    assert suggested == ["supersedes: another_memo"]
+    assert result.candidates == ["old\t memo", "another_memo"]
 
 
 def test_the_prompt_still_helps_when_no_candidate_was_found(tmp_path):

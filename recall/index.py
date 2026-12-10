@@ -1160,15 +1160,12 @@ class Indexer(_IndexPruning):
                 for chunk, vector in zip(shadow_chunks, shadow_embeddings)
             ],
         }
-        self._shadow.control_plane.append_event(
-            self._store.tenant, operation_id, "index", payload,
-            active_count=len(chunks),
-        )
-        self._store.replace_sources(sources, chunks, embeddings)
-        self._shadow.store.replace_sources(sources, shadow_chunks, shadow_embeddings)
-        self._shadow.control_plane.complete_event(
-            self._store.tenant, operation_id, len(shadow_chunks)
-        )
+        with self._shadow.control_plane.index_event(
+            self._store.tenant, operation_id, payload,
+            active_count=len(chunks), shadow_count=len(shadow_chunks),
+        ):
+            self._store.replace_sources(sources, chunks, embeddings)
+            self._shadow.store.replace_sources(sources, shadow_chunks, shadow_embeddings)
         return self._write_sparse(chunks)
 
     def _stamp_indexed_via(self, sources: list[str], chunks: list[Chunk]) -> None:

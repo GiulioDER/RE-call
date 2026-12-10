@@ -77,8 +77,8 @@ Cross package edges: 550
 | 21 | `recall_mcp.server_ingest` |
 | 21 | `recall_mcp.trusted_retrieval` |
 | 20 | `recall.cli_commands.setup_wizard` |
+| 20 | `recall.doctor` |
 | 20 | `recall_mcp.settings` |
-| 19 | `recall.doctor` |
 | 19 | `recall.index` |
 | 19 | `recall.wizard.headless_services` |
 | 19 | `recall_mcp.provenance` |
@@ -687,7 +687,7 @@ They are observations, not automatic failures.
 | `recall.calibration_v2_bounds` | 2 | 20 |
 | `recall.calibration_v2_bundle` | 3 | 21 |
 | `recall.capabilities` | 0 | 0 |
-| `recall.check` | 4 | 39 |
+| `recall.check` | 5 | 61 |
 | `recall.chunk_records` | 0 | 0 |
 | `recall.chunking` | 2 | 6 |
 | `recall.claude_code` | 7 | 296 |
@@ -781,8 +781,8 @@ They are observations, not automatic failures.
 | `recall.desktop.updates` | 2 | 3 |
 | `recall.desktop.uploads` | 4 | 24 |
 | `recall.digests` | 0 | 0 |
-| `recall.doctor` | 19 | 302 |
-| `recall.doctor_corpus` | 1 | 1 |
+| `recall.doctor` | 20 | 302 |
+| `recall.doctor_corpus` | 2 | 6 |
 | `recall.doctor_result` | 0 | 0 |
 | `recall.document` | 2 | 20 |
 | `recall.drift` | 6 | 225 |

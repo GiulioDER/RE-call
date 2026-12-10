@@ -356,3 +356,111 @@ def test_a_role_that_can_read_almost_nothing_still_gets_the_index_command(
             _ddl(conn, "REVOKE ALL ON {} FROM {}", EMPTY_TABLE, blind)
             _ddl(conn, "REVOKE USAGE ON SCHEMA public FROM {}", blind)
             _ddl(conn, "DROP ROLE IF EXISTS {}", blind)
+
+
+
+def test_doctor_preserves_connection_options_and_bounds_statements():
+    """red_proofs.toml#doctor-preserves-dsn-options"""
+    from psycopg.conninfo import make_conninfo
+
+    from recall.doctor import _connect
+
+    dsn = make_conninfo(TEST_DSN, options="-c search_path=pg_catalog,public")
+    with _connect(dsn) as conn:
+        path = conn.execute("SHOW search_path").fetchone()[0]
+        timeout = conn.execute("SHOW statement_timeout").fetchone()[0]
+    assert path.replace(" ", "") == "pg_catalog,public"
+    assert timeout == "5s"
+
+
+def test_doctor_uses_the_bounded_session_for_migration_checks(corpus_with_one_chunk, monkeypatch):
+    """red_proofs.toml#doctor-migrations-use-bounded-connection"""
+    from types import SimpleNamespace
+
+    monkeypatch.setenv("RECALL_ENV", "development")
+    monkeypatch.setenv("RECALL_INDEX_MODE", "legacy")
+    timeouts = []
+
+    def schema_status(dsn, *, table, dim, conn=None):
+        timeouts.append(conn.execute("SHOW statement_timeout").fetchone()[0] if conn else None)
+        return SimpleNamespace(compatible=True)
+
+    monkeypatch.setattr("recall.schema.schema_status", schema_status)
+    _corpus_detail(TEST_DSN, corpus_with_one_chunk)
+    assert timeouts == ["5s"]
+
+
+def test_doctor_folds_a_configured_table_alias_like_the_store(corpus_with_one_chunk, monkeypatch):
+    """red_proofs.toml#doctor-folds-legacy-table-alias"""
+    monkeypatch.setenv("RECALL_ENV", "development")
+    monkeypatch.setenv("RECALL_INDEX_MODE", "legacy")
+    detail = _corpus_detail(TEST_DSN, corpus_with_one_chunk.upper())
+    assert "1 chunk(s)" in detail, detail
+    assert repr(corpus_with_one_chunk) in detail
+
+
+def test_doctor_does_not_use_a_quoted_only_table_as_the_serving_target(
+    corpus_with_one_chunk, monkeypatch
+):
+    """red_proofs.toml#doctor-rejects-quoted-only-target"""
+    from recall.doctor_corpus import _embedding_width
+
+    monkeypatch.setenv("RECALL_ENV", "development")
+    monkeypatch.setenv("RECALL_INDEX_MODE", "legacy")
+    table = "DoctorQuotedOnly"
+    with psycopg.connect(TEST_DSN, autocommit=True) as conn:
+        _ddl(conn, "CREATE TABLE {} AS TABLE {}", table, corpus_with_one_chunk)
+        try:
+            checks = run_checks(
+                dsn=TEST_DSN,
+                embedder="hashing",
+                table=table,
+                tenant=DEFAULT_TENANT,
+                trust_mode="development",
+            ).checks
+            schema = next(check for check in checks if check.name == "schema")
+            corpus = next(check for check in checks if check.name == "corpus")
+            assert schema.status == "fail" and repr(table.lower()) in schema.detail, schema
+            assert corpus.status == "skip" and table in corpus.detail, corpus
+            assert _embedding_width(conn, table) is None
+        finally:
+            _ddl(conn, "DROP TABLE {}", table)
+
+
+def test_doctor_rejects_a_non_vector_embedding_column():
+    """red_proofs.toml#doctor-rejects-nonvector-typmod"""
+    from recall.doctor_corpus import _corpus_checks
+
+    table = "doctor_text_embedding"
+    with psycopg.connect(TEST_DSN, autocommit=True) as conn:
+        _ddl(conn, "CREATE TABLE {} (tenant_id text, source text, embedding varchar(12))", table)
+        try:
+            checks = list(_corpus_checks(conn, table=table, tenant=DEFAULT_TENANT))
+        finally:
+            _ddl(conn, "DROP TABLE {}", table)
+    schema = next(check for check in checks if check.name == "schema")
+    assert schema.status == "fail", schema.detail
+    assert "pgvector" in schema.detail
+
+
+
+
+def test_doctor_rls_guidance_names_the_required_authority(corpus_with_one_chunk):
+    """red_proofs.toml#doctor-cross-tenant-scan-authority"""
+    from recall.doctor_corpus import _scan_caveats
+
+    with psycopg.connect(_dsn_as(PROBE_ROLE, "probe"), autocommit=True) as conn:
+        caveat = next(_scan_caveats(conn, []))
+    assert caveat.name == "rls visibility"
+    assert caveat.fix and "BYPASSRLS" in caveat.fix
+
+
+
+def test_enterprise_doctor_preserves_selected_physical_table(corpus_with_one_chunk, monkeypatch):
+    """red_proofs.toml#doctor-enterprise-physical-table"""
+    monkeypatch.setenv("RECALL_ENV", "development")
+    monkeypatch.setenv("RECALL_INDEX_MODE", "generation")
+    monkeypatch.setenv("RECALL_ENTERPRISE_CONTROL_PLANE", "1")
+    detail = _corpus_detail(TEST_DSN, corpus_with_one_chunk)
+    assert "1 chunk(s)" in detail, detail
+    assert repr(corpus_with_one_chunk) in detail

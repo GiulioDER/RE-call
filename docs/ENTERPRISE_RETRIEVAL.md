@@ -414,6 +414,14 @@ green verdict would certify a credential that never serves a request.
 `route.active`, so run before cutover it certifies the **outgoing** generation, not the shadow you
 are about to promote. Nothing in steps 7 to 9 runs the startup checks against the incoming one.
 
+A live dual write, replay, erasure, and the final cutover swap take the same tenant outbox lock.
+Live indexing refuses to publish a later batch while earlier work is pending. Erasure can void
+an entire pending batch. Voiding leaves the publication timestamp empty, allowing earlier work
+to replay. If an older release completed events out of order, replay refuses the ambiguous
+ledger before writing. Use `recall-enterprise status --tenant TENANT` to identify the pending
+events and reconcile the generations
+against the source corpus before resuming the migration.
+
 ### 10. Cutover, then verify
 
 ```console

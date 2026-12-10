@@ -99,6 +99,8 @@ def load_dotenv(path: str | Path = ".env") -> None:
             continue
         key, _, val = line.partition("=")
         key = key.strip()
+        if os.name == "nt":
+            key = key.upper()
         val = _unquote(val)
         if not key or key in os.environ or key in pending:
             # An exported variable always wins over the file, and so does the file's OWN
@@ -108,8 +110,15 @@ def load_dotenv(path: str | Path = ".env") -> None:
         if "\x00" in key or "\x00" in val:
             raise ValueError(f"{p}: embedded null character in {key!r}")
         pending[key] = val
-    for key, val in pending.items():
-        os.environ[key] = val
+    applied: list[str] = []
+    try:
+        for key, val in pending.items():
+            os.environ[key] = val
+            applied.append(key)
+    except (OSError, ValueError):
+        for key in reversed(applied):
+            del os.environ[key]
+        raise
 
 
 def refuse_current_directory_executables() -> None:

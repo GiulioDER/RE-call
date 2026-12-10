@@ -918,6 +918,26 @@ tests = ["tests/test_check_docs.py::test_a_document_that_is_not_utf8_refuses_a_c
 recorded = "2026-11-29"
 
 [[proof]]
+id = "check-prompt-unsafe-candidate-display"
+label = "the supersession prompt offers altered candidate identities"
+target = "recall/check.py"
+symbol = "format_prompt"
+find = "candidates = [candidate for candidate in r.candidates[:5] if terminal_safe(candidate) == candidate]"
+replace = "candidates = r.candidates[:5]"
+tests = ["tests/test_check.py::test_prompt_only_suggests_candidates_that_preserve_identity"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "check-prompt-unsafe-file-display"
+label = "the supersession prompt displays a raw file name"
+target = "recall/check.py"
+symbol = "format_prompt"
+find = "{terminal_safe(r.file)}"
+replace = "{r.file}"
+tests = ["tests/test_check.py::test_prompt_displays_file_name_as_readable_text"]
+recorded = "2026-12-10"
+
+[[proof]]
 id = "citation-scan-freezes-ok-verdicts"
 label = "the citation scan freezes OK verdicts in frozen documents too"
 target = "scripts/check_citation_anchors.py"
@@ -1591,6 +1611,36 @@ timeout_seconds = 60
 recorded = "2026-11-29"
 
 [[proof]]
+id = "control-plane-distinct-route-slots"
+label = "a single generation can fill the active and shadow slots"
+target = "recall/control_plane.py"
+symbol = "ControlPlane.set_route"
+find = "        if active_generation == shadow_generation:\n            raise ValueError(\"the active and shadow generations must be distinct\")\n"
+replace = ""
+tests = ["tests/test_enterprise_control_plane.py::test_a_generation_cannot_fill_both_route_slots"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "control-plane-retire-route-lock"
+label = "retiring a generation skips tenant exclusion"
+target = "recall/control_plane.py"
+symbol = "ControlPlane.retire_generation"
+find = "with self._outbox_session(tenant) as conn, conn.transaction():\n            row = conn.execute("
+replace = "with self._connect() as conn, conn.transaction():\n            self._set_tenant(conn, tenant)\n            row = conn.execute("
+tests = ["tests/test_enterprise_control_plane.py::test_route_assignment_and_retirement_share_tenant_exclusion[retire]"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "control-plane-set-route-lock"
+label = "assigning a route skips tenant exclusion"
+target = "recall/control_plane.py"
+symbol = "ControlPlane.set_route"
+find = "with self._outbox_session(tenant) as conn, conn.transaction():\n            state_rows = conn.execute("
+replace = "with self._connect() as conn, conn.transaction():\n            self._set_tenant(conn, tenant)\n            state_rows = conn.execute("
+tests = ["tests/test_enterprise_control_plane.py::test_route_assignment_and_retirement_share_tenant_exclusion[assign]"]
+recorded = "2026-12-10"
+
+[[proof]]
 id = "core-voyage-admission"
 label = "original rank overrides Voyage admission inside the trusted bundle"
 target = "recall/evidence.py"
@@ -1638,6 +1688,16 @@ timeout_seconds = 60
 recorded = "2026-11-29"
 
 [[proof]]
+id = "cutover-check-holds-outbox-lock"
+label = "the final cutover check does not exclude outbox writers"
+target = "recall/control_plane.py"
+symbol = "ControlPlane.cutover"
+find = "with self._outbox_session(tenant) as conn, conn.transaction():\n            self._require_no_pending_events(conn, tenant)"
+replace = "with self._connect() as conn, conn.transaction():\n            self._set_tenant(conn, tenant)\n            self._require_no_pending_events(conn, tenant)"
+tests = ["tests/test_enterprise_control_plane.py::test_final_cutover_check_holds_the_tenant_outbox_lock"]
+recorded = "2026-12-10"
+
+[[proof]]
 id = "dashboard-accept-omits-older-version"
 label = "dashboard approval omits the older reviewed version"
 target = "recall/dashboard/review_pages.py"
@@ -1666,6 +1726,16 @@ find = "    time_sensitive = any(\n        (start is not None and start.time() !
 replace = "    time_sensitive = False"
 tests = ["tests/test_validity_instants.py::test_lite_dashboard_updates_around_an_instant_on_the_same_day"]
 recorded = "2026-12-05"
+
+[[proof]]
+id = "dashboard-mcp-args-shape"
+label = "malformed MCP args prevent the dashboard registration inventory"
+target = "recall/dashboard/config.py"
+symbol = "_is_recall_server"
+find = "    if not isinstance(args, (list, tuple)) or any(not isinstance(arg, str) for arg in args):\n        return False\n"
+replace = ""
+tests = ["tests/test_dashboard_config.py::test_registration_inventory_skips_malformed_args_and_keeps_valid_servers"]
+recorded = "2026-12-10"
 
 [[proof]]
 id = "dashboard-reject-omits-reviewed-versions"
@@ -2229,6 +2299,216 @@ tests = [
     "tests/test_generation_promotion.py::test_a_development_promotion_builds_the_rescue_only_for_a_certified_generation[certified-expected_builds0-built]",
 ]
 recorded = "2026-12-01"
+
+[[proof]]
+id = "doctor-cross-tenant-scan-authority"
+label = "doctor mistakes an owner credential for cross-tenant read authority"
+target = "recall/doctor_corpus.py"
+symbol = "_scan_caveats"
+find = "select a known tenant with --tenant, or use an authorized superuser or BYPASSRLS role to scan every tenant"
+replace = "re-run with the migration/owner DSN to see every tenant"
+tests = ["tests/test_doctor_db.py::test_doctor_rls_guidance_names_the_required_authority"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "doctor-enterprise-physical-table"
+label = "doctor treats enterprise physical tables as immutable generations"
+target = "recall/doctor.py"
+symbol = "run_checks"
+find = "uses_generation = route.uses_generation and not route.enterprise"
+replace = "uses_generation = route.uses_generation"
+tests = ["tests/test_doctor_db.py::test_enterprise_doctor_preserves_selected_physical_table"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "doctor-folds-legacy-table-alias"
+label = "doctor reads configured table names without the server's ASCII folding"
+target = "recall/doctor_corpus.py"
+symbol = "_corpus_checks"
+find = "    table = _table_identifier(table)\n"
+replace = ""
+tests = ["tests/test_doctor_db.py::test_doctor_folds_a_configured_table_alias_like_the_store"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "doctor-gemini-capability"
+label = "doctor omits the Gemini embedding capability"
+target = "recall/capabilities.py"
+symbol = "requirements_for"
+find = "{\"openai\", \"openrouter\", \"gemini-embedding-2\"}"
+replace = "{\"openai\", \"openrouter\"}"
+tests = ["tests/test_capabilities.py::test_doctor_checks_the_gemini_embedding_backend"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "doctor-generation-route-counts-legacy"
+label = "the generation route reports a legacy corpus"
+target = "recall/doctor.py"
+symbol = "run_checks"
+find = "corpus, generation_id = _generation_corpus_check(conn, tenant)"
+replace = "corpus, generation_id = next(c for c in _corpus_checks(conn, table=table, tenant=tenant) if c.name == \"corpus\"), None"
+tests = ["tests/test_doctor.py::test_generation_route_reports_only_the_active_generation[generation-only]", "tests/test_doctor.py::test_generation_route_reports_only_the_active_generation[legacy-residue]", "tests/test_doctor.py::test_generation_route_reports_only_the_active_generation[missing]"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "doctor-generation-route-misses-inactive"
+label = "doctor counts a retired generation named by the tenant pointer"
+target = "recall/doctor_corpus.py"
+symbol = "_active_generation"
+find = "WHERE s.tenant_id = %s AND g.state = 'active'"
+replace = "WHERE s.tenant_id = %s"
+tests = ["tests/test_doctor.py::test_generation_route_reports_only_the_active_generation[ineligible]"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "doctor-invalid-postgres-route"
+label = "doctor lets an invalid route escape before writing a report"
+target = "recall/doctor.py"
+symbol = "run_checks"
+find = "except ValueError as exc:\n        report.add(Check(\n            \"index route\""
+replace = "except OSError as exc:\n        report.add(Check(\n            \"index route\""
+tests = ["tests/test_lite_doctor.py::test_doctor_reports_an_invalid_postgres_route"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "doctor-legacy-calibration-measurement"
+label = "doctor does not label the legacy calibration file as a measurement"
+target = "recall/doctor.py"
+symbol = "_calibration_check"
+find = "legacy file measurement, threshold"
+replace = "threshold"
+tests = ["tests/test_calibration_path_reporting.py::test_doctor_labels_legacy_threshold_as_a_file_measurement"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "doctor-mcp-args-shape"
+label = "doctor iterates scalar MCP arguments"
+target = "recall/doctor.py"
+symbol = "_is_recall_server"
+find = "    if not isinstance(argv, (list, tuple)) or any(not isinstance(arg, str) for arg in argv):\n        raise ValueError(\"MCP args must be a sequence of strings\")\n"
+replace = ""
+tests = ["tests/test_lite_doctor.py::test_doctor_reports_malformed_mcp_arguments_without_aborting"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "doctor-mcp-pair-independent-defaults"
+label = "doctor uses the CLI tenant as an MCP default"
+target = "recall/doctor.py"
+symbol = "_server_config_check"
+find = "DEFAULT_TENANT if configured_tenant is None else configured_tenant"
+replace = "tenant if configured_tenant is None else configured_tenant"
+tests = ["tests/test_lite_doctor.py::test_doctor_resolves_mcp_tenant_default_independently"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "doctor-migrations-use-bounded-connection"
+label = "doctor drops its bounded connection when checking migrations"
+target = "recall/doctor.py"
+symbol = "_migration_check_for"
+find = "dim=_embedding_width(conn, table), conn=conn"
+replace = "dim=_embedding_width(conn, table)"
+tests = ["tests/test_doctor_db.py::test_doctor_uses_the_bounded_session_for_migration_checks"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "doctor-preserves-dsn-options"
+label = "doctor overwrites libpq startup options"
+target = "recall/doctor.py"
+symbol = "_connect"
+find = "psycopg.connect(dsn, connect_timeout=5, autocommit=True)"
+replace = "psycopg.connect(dsn, connect_timeout=5, autocommit=True, options=f\"-c statement_timeout={STATEMENT_TIMEOUT_MS}\")"
+tests = ["tests/test_doctor_db.py::test_doctor_preserves_connection_options_and_bounds_statements"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "doctor-prompted-st-capability"
+label = "doctor omits the prompted sentence transformer capability"
+target = "recall/capabilities.py"
+symbol = "requirements_for"
+find = "{\"st\", \"st-prompted\", \"sfr-code\"}"
+replace = "{\"st\", \"sfr-code\"}"
+tests = ["tests/test_capabilities.py::test_doctor_checks_the_prompted_sentence_transformer_backend"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "doctor-python-patch-floor"
+label = "doctor accepts Python releases below the package floor"
+target = "recall/doctor.py"
+symbol = "_python_check"
+find = "sys.version_info < (3, 11, 5)"
+replace = "sys.version_info < (3, 11)"
+tests = ["tests/test_lite_doctor.py::test_doctor_refuses_a_python_patch_below_the_package_floor"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "doctor-rejects-nonvector-typmod"
+label = "doctor treats a non-vector column modifier as a width"
+target = "recall/doctor_corpus.py"
+symbol = "_embedding_width"
+find = "SELECT CASE WHEN t.typname = 'vector' AND e.oid IS NOT NULL THEN a.atttypmod END "
+replace = "SELECT a.atttypmod "
+tests = ["tests/test_doctor_db.py::test_doctor_rejects_a_non_vector_embedding_column"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "doctor-rejects-quoted-only-migration-width"
+label = "doctor accepts a quoted-only spelling as the serving table"
+target = "recall/doctor_corpus.py"
+symbol = "_embedding_width"
+find = "(store_table,),"
+replace = "(table,),"
+tests = ["tests/test_doctor_db.py::test_doctor_does_not_use_a_quoted_only_table_as_the_serving_target"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "doctor-rejects-quoted-only-target"
+label = "doctor accepts a quoted-only spelling as the serving table"
+target = "recall/doctor_corpus.py"
+symbol = "_corpus_checks"
+find = "    table = _table_identifier(table)\n"
+replace = "    table = _table_identifier(table) if _table_identifier(table) in columns else table\n"
+tests = ["tests/test_doctor_db.py::test_doctor_does_not_use_a_quoted_only_table_as_the_serving_target"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "doctor-remediation-keeps-argument-boundaries"
+label = "doctor interpolates the lite tenant into a command argument"
+target = "recall/doctor.py"
+symbol = "_lite_checks"
+find = "repair_command(\"doctor\", before=((\"--tenant\", found.tenant),))"
+replace = "f\"recall --tenant {found.tenant} doctor\""
+tests = ["tests/test_lite_doctor.py::test_doctor_preserves_a_multiword_tenant_in_the_remediation"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "dotenv-assignment-rollback"
+label = "dotenv retains assignments applied before an environment rejection"
+target = "recall/_env.py"
+symbol = "load_dotenv"
+find = "        for key in reversed(applied):\n            del os.environ[key]\n"
+replace = ""
+tests = ["tests/test_env_loader.py::test_dotenv_rolls_back_after_environment_rejection"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "dotenv-windows-key-identity"
+label = "dotenv keeps case variants separate on Windows"
+target = "recall/_env.py"
+symbol = "load_dotenv"
+find = "        if os.name == \"nt\":\n            key = key.upper()\n"
+replace = ""
+tests = ["tests/test_env_loader.py::test_dotenv_uses_windows_environment_key_identity"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "enterprise-recovery-status-selects-tenant"
+label = "the documented recovery command does not list the tenant's pending events"
+target = "recall/enterprise_cli.py"
+symbol = "_cmd_status"
+find = "pending = control.pending_event_summaries(tenant)"
+replace = "pending = []"
+tests = ["tests/test_enterprise_cli.py::test_documented_replay_recovery_lists_pending_events"]
+recorded = "2026-12-10"
 
 [[proof]]
 id = "env-loader-test-leaks-loaded-key"
@@ -4505,6 +4785,16 @@ tests = ["tests/test_lite_forget_recalibrates.py::test_an_erasure_queued_behind_
 recorded = "2026-12-04"
 
 [[proof]]
+id = "live-index-holds-erasure-exclusion"
+label = "live dual writes do not acquire the erasure exclusion"
+target = "recall/control_plane.py"
+symbol = "ControlPlane.index_event"
+find = "with self._outbox_session(tenant) as conn:\n            self._require_no_pending_events(conn, tenant, operation=\"indexing\")"
+replace = "with self._connect() as conn:\n            self._set_tenant(conn, tenant)\n            self._require_no_pending_events(conn, tenant, operation=\"indexing\")"
+tests = ["tests/test_enterprise_control_plane.py::test_live_index_writes_hold_the_tenant_outbox_lock"]
+recorded = "2026-12-10"
+
+[[proof]]
 id = "low-confidence-threshold-guard-is-disabled"
 label = "low confidence threshold guard is disabled"
 target = "recall/trust_gate.py"
@@ -4718,6 +5008,66 @@ tests = [
     "tests/test_temporal_scope.py::test_an_out_of_scope_search_exits_with_its_own_status",
 ]
 recorded = "2026-12-06"
+
+[[proof]]
+id = "outbox-pending-blocks-later-publication"
+label = "live indexing proceeds despite pending work"
+target = "recall/control_plane.py"
+symbol = "ControlPlane.index_event"
+find = "            self._require_no_pending_events(conn, tenant, operation=\"indexing\")\n"
+replace = ""
+tests = ["tests/test_enterprise_integration.py::test_a_pending_batch_prevents_later_dual_writes"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "outbox-replay-checks-delete-tenant"
+label = "replay deletes through a store bound to a different tenant"
+target = "recall/control_plane.py"
+symbol = "ControlPlane._replay_locked"
+find = "                if store.tenant != tenant:\n                    raise ValueError(\"replay store must belong to the outbox tenant\")\n"
+replace = ""
+tests = ["tests/test_enterprise_control_plane.py::test_replay_checks_tenant_before_mutating_a_store[forget]"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "outbox-replay-checks-store-tenant"
+label = "replay writes through a store bound to a different tenant"
+target = "recall/control_plane.py"
+symbol = "ControlPlane._replay_locked"
+find = "                if active_store.tenant != tenant or shadow_store.tenant != tenant:\n                    raise ValueError(\"replay stores must belong to the outbox tenant\")\n"
+replace = ""
+tests = ["tests/test_enterprise_control_plane.py::test_replay_checks_tenant_before_mutating_a_store[index]"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "outbox-replay-refuses-misordered-ledger"
+label = "replay accepts an ambiguously ordered legacy ledger"
+target = "recall/control_plane.py"
+symbol = "ControlPlane._replay_locked"
+find = "        if events:\n            self._require_replayable_order(conn, tenant, events[0].sequence_id)\n"
+replace = ""
+tests = ["tests/test_enterprise_integration.py::test_replay_refuses_a_legacy_ledger_completed_out_of_order"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "outbox-scrub-normalizes-source"
+label = "scrub compares a JSON value with the replay source identifier"
+target = "recall/control_plane.py"
+symbol = "ControlPlane._scrub_locked"
+find = "                            if source in erased:\n"
+replace = "                            if record[\"source\"] in erased:\n"
+tests = ["tests/test_enterprise_control_plane.py::test_erasure_removes_records_using_the_replay_source_identity[7-7]", "tests/test_enterprise_control_plane.py::test_erasure_removes_records_using_the_replay_source_identity[True-True]"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "outbox-voided-event-does-not-block-replay"
+label = "a voided event has an apparent publication timestamp"
+target = "recall/control_plane.py"
+symbol = "ControlPlane._scrub_locked"
+find = "active_count = 0, shadow_count = 0, completed_at = NULL"
+replace = "active_count = 0, shadow_count = 0, completed_at = now()"
+tests = ["tests/test_enterprise_integration.py::test_voiding_a_later_pending_batch_does_not_block_earlier_replay"]
+recorded = "2026-12-10"
 
 [[proof]]
 id = "per-tenant-rate-limit-check-is-removed-assertion"

@@ -193,3 +193,50 @@ def test_load_dotenv_reads_a_value_that_is_only_a_comment_as_empty(tmp_path, mon
 
     assert os.environ["RECALL_DSN"] == "", "a value that is only a comment was read as the comment"
     assert os.environ["RECALL_TAG"] == "#x"
+
+
+
+def test_dotenv_uses_windows_environment_key_identity(tmp_path, monkeypatch):
+    """red_proofs.toml#dotenv-windows-key-identity"""
+    from types import SimpleNamespace
+
+    from recall import _env
+
+    class WindowsEnvironment(dict):
+        def __setitem__(self, key, value):
+            super().__setitem__(key.upper(), value)
+
+    environ = WindowsEnvironment()
+    monkeypatch.setattr(_env, "os", SimpleNamespace(name="nt", environ=environ))
+    path = tmp_path / ".env"
+    path.write_text("Recall_Tag=first\nRECALL_TAG=second\n", encoding="utf-8")
+
+    load_dotenv(path)
+
+    assert environ == {"RECALL_TAG": "first"}
+
+
+def test_dotenv_rolls_back_after_environment_rejection(tmp_path, monkeypatch):
+    """red_proofs.toml#dotenv-assignment-rollback"""
+    from types import SimpleNamespace
+
+    from recall import _env
+
+    class RejectingEnvironment(dict):
+        def __setitem__(self, key, value):
+            if key == "RECALL_REJECT":
+                raise ValueError("the platform rejected this environment assignment")
+            super().__setitem__(key, value)
+
+    environ = RejectingEnvironment(RECALL_EXISTING="exported")
+    monkeypatch.setattr(_env, "os", SimpleNamespace(name="nt", environ=environ))
+    path = tmp_path / ".env"
+    path.write_text(
+        "RECALL_EXISTING=from file\nRECALL_FIRST=added\nRECALL_REJECT=rejected\nRECALL_LAST=unreached\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match="platform rejected"):
+        load_dotenv(path)
+
+    assert environ == {"RECALL_EXISTING": "exported"}

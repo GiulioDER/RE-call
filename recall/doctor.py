@@ -56,15 +56,15 @@ from typing import Any, Iterator
 from recall.capabilities import probe, requirements_for
 from recall.doctor_corpus import (
     STATEMENT_TIMEOUT_MS,
-    _active_generation,
     _corpus_checks,
     _embedding_width,
+    _generation_corpus_check,
 )
 from recall.doctor_corpus import (
     _chunk_tables as _chunk_tables,
 )
 from recall.doctor_result import MARKERS as MARKERS
-from recall.doctor_result import Check, Status
+from recall.doctor_result import Check, Status, repair_command
 from recall.store import (
     DEFAULT_TABLE,
     DEFAULT_TENANT,
@@ -129,12 +129,12 @@ class Report:
 
 def _python_check() -> Check:
     version = ".".join(str(p) for p in sys.version_info[:3])
-    if sys.version_info < (3, 11):
+    if sys.version_info < (3, 11, 5):
         return Check(
             "python",
             "fail",
-            f"{version} at {sys.executable}; recall needs 3.11 or newer",
-            "install recall into a 3.11+ interpreter",
+            f"{version} at {sys.executable}; recall needs 3.11.5 or newer",
+            "install recall into an interpreter running Python 3.11.5 or newer",
         )
     return Check("python", "ok", f"{version} at {sys.executable}")
 
@@ -245,14 +245,14 @@ def _connect(dsn: str, *, tenant: str | None = None) -> Any:
     """
     import psycopg
 
-    conn = psycopg.connect(
-        dsn,
-        connect_timeout=5,
-        autocommit=True,
-        options=f"-c statement_timeout={STATEMENT_TIMEOUT_MS}",
-    )
-    if tenant is not None:
-        conn.execute(f"SELECT set_config('{TENANT_GUC}', %s, false)", (tenant,))
+    conn = psycopg.connect(dsn, connect_timeout=5, autocommit=True)
+    try:
+        conn.execute(f"SET statement_timeout = {STATEMENT_TIMEOUT_MS}")
+        if tenant is not None:
+            conn.execute(f"SELECT set_config('{TENANT_GUC}', %s, false)", (tenant,))
+    except BaseException:  # BROAD-CATCH: cleanup-only
+        conn.close()
+        raise
     return conn
 
 
@@ -340,7 +340,9 @@ def _stemmer_check(conn: Any, tenant: str, generation_id: str) -> Check:
     return Check("text stemmer", "ok", f"this server stems as generation {generation_id} was built")
 
 
-def _generation_calibration_check(dsn: str, tenant: str, generation_id: str, *, strict: bool) -> Check:
+def _generation_calibration_check(
+    dsn: str, tenant: str, generation_id: str, *, strict: bool, conn: Any = None
+) -> Check:
     """The calibration bound to the tenant's active generation, which is what the server serves by.
 
     A generation tenant's calibration lives in the database (`recall calibration calibrate
@@ -350,7 +352,7 @@ def _generation_calibration_check(dsn: str, tenant: str, generation_id: str, *, 
     """
     from recall.generations import GenerationManager
 
-    status = GenerationManager(dsn, tenant).calibration_status_for(generation_id)
+    status = GenerationManager(dsn, tenant).calibration_status_for(generation_id, conn=conn)
     if status == "certified":
         return Check("calibration", "ok", f"certified for active generation {generation_id}")
     return Check(
@@ -362,8 +364,10 @@ def _generation_calibration_check(dsn: str, tenant: str, generation_id: str, *, 
             if strict
             else ", and this server is in development mode, so queries answer as DEGRADED"
         ),
-        f"recall --tenant {tenant} calibration calibrate --generation {generation_id} "
-        "--queries <labelled queries.json> --publish",
+        repair_command(
+            "calibration calibrate --queries <labelled queries.json> --publish",
+            before=(("--tenant", tenant),), after=(("--generation", generation_id),),
+        ),
     )
 
 
@@ -412,11 +416,13 @@ def _calibration_check(embedder_name: str, *, strict: bool, dsn: str) -> Check:
             "recall wizard   (builds, calibrates and publishes a generation)",
         )
     return Check(
-        "calibration", "ok", f"threshold {calibration.threshold:.3f} for {embedder_name} at {where}"
+        "calibration", "ok",
+        f"legacy file measurement, threshold {calibration.threshold:.3f} for {embedder_name} at {where}. "
+        "Strict PostgreSQL retrieval requires a published generation calibration",
     )
 
 
-def _migration_check(dsn: str, *, table: str, dim: int | None) -> Check:
+def _migration_check(dsn: str, *, table: str, dim: int | None, conn: Any = None) -> Check:
     """Ask `schema_status` whether migrations are pending, which is what the server refuses on.
 
     ⛔ **The check named `schema` never asked this, and "migrations are pending" is one of the six
@@ -425,7 +431,7 @@ def _migration_check(dsn: str, *, table: str, dim: int | None) -> Check:
     server with no tools. So a user in exactly that state ran the diagnostic written for it and was
     told the schema was fine.
 
-    `schema_status` is SELECT-only, so this costs one connection and can never change anything.
+    `schema_status` runs only SELECTs on the diagnostic connection.
     """
     from recall.schema import MigrationChecksumMismatch, SchemaError, schema_status
 
@@ -437,7 +443,7 @@ def _migration_check(dsn: str, *, table: str, dim: int | None) -> Check:
             "dimension to ask about",
         )
     try:
-        status = schema_status(dsn, table=table, dim=dim)
+        status = schema_status(dsn, table=table, dim=dim, conn=conn)
     except SchemaError as exc:
         # SchemaTooNew and MigrationChecksumMismatch both land here. The first means the install
         # and the database disagree about who is ahead; the second has its own repair below.
@@ -513,9 +519,13 @@ def _claude_code_checks(project_root: Path) -> Iterator[Check]:
             yield Check("claude code", "warn", f"{config} has an invalid project or mcpServers shape")
             invalid = True
             continue
-        recall_servers.update(
-            k for k, v in project.get("mcpServers", {}).items() if _is_recall_server(v)
-        )
+        for name, block in project.get("mcpServers", {}).items():
+            try:
+                if _is_recall_server(block):
+                    recall_servers.add(name)
+            except ValueError:
+                yield Check("claude code", "warn", f"{config} has invalid MCP args for {name!r}")
+                invalid = True
     if recall_servers:
         yield Check(
             "claude code",
@@ -547,9 +557,28 @@ def _is_recall_server(block: object) -> bool:
     from recall.wizard.wiring import is_frozen_mcp_launcher
 
     command = str(block.get("command", ""))
-    argv = block.get("args", []) or []
-    args = " ".join(str(a) for a in argv)
+    argv = block.get("args", [])
+    if not isinstance(argv, (list, tuple)) or any(not isinstance(arg, str) for arg in argv):
+        raise ValueError("MCP args must be a sequence of strings")
+    args = " ".join(argv)
     return "recall-mcp" in command or "recall_mcp" in args or is_frozen_mcp_launcher(command, argv)
+
+
+def _server_config_check(table: str, tenant: str) -> Check | None:
+    configured_table = os.environ.get("RECALL_TABLE")
+    configured_tenant = os.environ.get("RECALL_TENANT")
+    if configured_table is None and configured_tenant is None:
+        return None
+    server_table = (configured_table or "").strip() or DEFAULT_TABLE
+    server_tenant = DEFAULT_TENANT if configured_tenant is None else configured_tenant
+    if (server_table, server_tenant) == (table, tenant):
+        return None
+    return Check(
+        "server config", "warn",
+        f"this report is for {table!r}/{tenant!r}, but RECALL_TABLE/RECALL_TENANT in this "
+        f"environment point the MCP server at {server_table!r}/{server_tenant!r}",
+        repair_command("doctor", before=(("--table", server_table), ("--tenant", server_tenant))),
+    )
 
 
 def run_checks(
@@ -586,27 +615,9 @@ def run_checks(
     report.add(_embedder_check(embedder))
     from recall.lite import is_lite_dsn
 
-    # ⚠️ **Read the server's variables, but do NOT let them steer this CLI (F02).** Defaulting
-    # `--table`/`--tenant` from the environment in `recall/cli.py` was the obvious fix and is
-    # dangerous: the same defaults feed `recall index`, which PRUNES, and `recall forget`, which is
-    # irreversible, so anyone with `RECALL_TABLE` exported would have those silently redirected.
-    # The diagnostic reports the divergence instead of inheriting it, which is also strictly more
-    # informative: "you are looking at a different corpus from the one being served" is the answer,
-    # not a step toward it.
-    server_table = os.environ.get("RECALL_TABLE", "").strip()
-    server_tenant = os.environ.get("RECALL_TENANT", "").strip()
-    if (server_table and server_table != table) or (server_tenant and server_tenant != tenant):
-        report.add(
-            Check(
-                "server config",
-                "warn",
-                f"this report is for {table!r}/{tenant!r}, but RECALL_TABLE/RECALL_TENANT in this "
-                f"environment point the MCP server at "
-                f"{(server_table or table)!r}/{(server_tenant or tenant)!r}",
-                f"recall --table {server_table or table} --tenant {server_tenant or tenant} "
-                "doctor   (to diagnose the corpus the server actually opens)",
-            )
-        )
+    config_check = _server_config_check(table, tenant)
+    if config_check is not None:
+        report.add(config_check)
 
     if is_lite_dsn(dsn):
         # One SQLite file: no Docker, no server, no migrations, no row-level security. The file
@@ -628,14 +639,28 @@ def run_checks(
         return report
     report.add(_docker_check())
 
-    # ONE connection for the server facts and the corpus counts both, opened here so an unreachable
-    # database is reported once and waited for once. See `_database_checks`.
-    # The route the server resolves (`recall.runtime_route`): only on the generation route does it
-    # serve from the active generation and its database calibration.
+    from recall._env import strict_bool
     from recall.runtime_route import resolve_runtime_route
 
-    uses_generation = resolve_runtime_route().uses_generation
-    generation: tuple[str, int] | None = None
+    enterprise_setting = "RECALL_ENTERPRISE_CONTROL_PLANE"
+    try:
+        enterprise = strict_bool(os.environ.get(enterprise_setting), name=enterprise_setting)
+        route = resolve_runtime_route(enterprise=enterprise)
+    except ValueError as exc:
+        report.add(Check(
+            "index route", "fail", str(exc),
+            "correct RECALL_ENV, RECALL_INDEX_MODE or RECALL_ENTERPRISE_CONTROL_PLANE",
+        ))
+        report.add(Check("corpus", "skip", "skipped: the PostgreSQL route is invalid"))
+        return report
+    uses_generation = route.uses_generation and not route.enterprise
+    if route.enterprise:
+        report.add(Check(
+            "index route", "ok",
+            f"enterprise physical-table diagnostic for {table!r}/{tenant!r}. "
+            "Use recall-enterprise status with --tenant to check the registered route",
+        ))
+    generation_calibration: Check | None = None
     try:
         conn = _connect(dsn, tenant=tenant)
     except Exception as exc:  # BROAD-CATCH: fail-open
@@ -657,23 +682,23 @@ def run_checks(
         )
         report.add(Check("corpus", "skip", "skipped: the database is unreachable"))
     else:
-        # ⛔ F31: this block had NO handler, so any post-connect failure escaped `run_checks` as a
-        # traceback — replacing a curated, secret-scrubbed report with raw exception text, in the
-        # one command whose contract is to explain problems rather than throw them. Two reachable
-        # instances were found by audit (a `::regclass` cast on an odd table name, and a table
-        # without a `tenant_id` column); both are fixed at source, and this catches the next one.
+        # Post-connect failures still need a scrubbed report, for example on a partial schema.
         try:
             with conn:
                 for check in _database_checks(dsn, conn):
                     report.add(check)
-                for check in _corpus_checks(
-                    conn, table=table, tenant=tenant, generation_route=uses_generation
-                ):
-                    report.add(check)
+                if uses_generation:
+                    corpus, generation_id = _generation_corpus_check(conn, tenant)
+                    report.add(corpus)
+                    if generation_id is not None:
+                        report.add(_stemmer_check(conn, tenant, generation_id))
+                        generation_calibration = _generation_calibration_check(
+                            dsn, tenant, generation_id, strict=policy.strict, conn=conn
+                        )
+                else:
+                    for check in _corpus_checks(conn, table=table, tenant=tenant):
+                        report.add(check)
                 report.add(_migration_check_for(conn, dsn, table=table))
-                generation = _active_generation(conn, tenant) if uses_generation else None
-                if generation is not None:
-                    report.add(_stemmer_check(conn, tenant, generation[0]))
         except Exception as exc:  # BROAD-CATCH: fail-open
             report.add(
                 Check(
@@ -694,8 +719,12 @@ def run_checks(
             else "development (answers an uncalibrated corpus as DEGRADED)",
         )
     )
-    if generation is not None:
-        report.add(_generation_calibration_check(dsn, tenant, generation[0], strict=policy.strict))
+    if uses_generation:
+        report.add(generation_calibration or Check(
+            "calibration", "skip", "skipped: the active generation could not be checked",
+        ))
+    elif route.enterprise:
+        report.add(Check("calibration", "skip", "use recall-enterprise readiness to check enterprise calibration"))
     else:
         report.add(_calibration_check(embedder, strict=policy.strict, dsn=dsn))
     for check in _claude_code_checks(Path(project_root or Path.cwd()).resolve()):
@@ -712,7 +741,7 @@ def _lite_checks(dsn: str, *, tenant: str, table: str = DEFAULT_TABLE) -> Iterat
     if table != DEFAULT_TABLE:
         yield Check(
             "database", "fail", f"a lite store has one table, {DEFAULT_TABLE!r}; got {table!r}",
-            f"recall --table {DEFAULT_TABLE} --tenant {tenant} doctor",
+            repair_command("doctor", before=(("--table", DEFAULT_TABLE), ("--tenant", tenant))),
         )
         yield Check("corpus", "skip", "skipped: the requested table is unsupported")
         return
@@ -748,7 +777,7 @@ def _lite_checks(dsn: str, *, tenant: str, table: str = DEFAULT_TABLE) -> Iterat
             "corpus",
             "fail",
             f"the file holds tenant {found.tenant!r}, this command asked for {tenant!r}",
-            f"recall --tenant {found.tenant} doctor",
+            repair_command("doctor", before=(("--tenant", found.tenant),)),
         )
         return
     if not found.chunks:
@@ -853,7 +882,6 @@ def _lite_refresh_check(path: Path) -> Check:
 def _migration_check_for(conn: Any, dsn: str, *, table: str) -> Check:
     """Read the table's declared vector width, then ask `schema_status` about it.
 
-    Split out so the width read happens on the connection that is already open, while
-    `schema_status` opens its own (it takes a DSN, and it is SELECT-only).
+    Reuse the read-only diagnostics session and its per-statement execution bound.
     """
-    return _migration_check(dsn, table=table, dim=_embedding_width(conn, table))
+    return _migration_check(dsn, table=table, dim=_embedding_width(conn, table), conn=conn)

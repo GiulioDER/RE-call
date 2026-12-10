@@ -41,13 +41,7 @@ SERVABLE_ACTIVE_STATES: frozenset[str] = frozenset({"ready", "active"})
 #: other for no reason. Separate ledger, separate lock, both locked.
 CONTROL_PLANE_LOCK_NAME = "recall-control-plane-migrations-v1"
 
-#: Advisory lock guarding one tenant's outbox. Both the replay drain and the erasure scrub take
-#: it, because they are the two writers of `recall_migration_events.payload` and the ONLY thing
-#: that can order them is a lock they share. `SELECT ... FOR UPDATE` cannot: `pending_events` is a
-#: plain non-locking read, and under READ COMMITTED a plain SELECT is never blocked by a row lock,
-#: so the drain would read the pre-scrub snapshot and replay erased text back into both
-#: generations. A comment claiming FOR UPDATE prevented that was wrong, which is the failure mode
-#: this project keeps hitting: a guard that reads as protection and cannot fire.
+#: Tenant outbox operations share this PostgreSQL advisory lock across connections.
 OUTBOX_LOCK_PREFIX = "recall-outbox-v1"
 
 @dataclass(frozen=True)
@@ -391,8 +385,7 @@ class ControlPlane:
         (`SERVABLE_STATES`, enforced in `recall_mcp.stores.StoreRegistry`). That second guard is
         the one that actually protects a request; this one is here to stop the obvious mistake.
         """
-        with self._connect() as conn, conn.transaction():
-            self._set_tenant(conn, tenant)
+        with self._outbox_session(tenant) as conn, conn.transaction():
             row = conn.execute(
                 "SELECT active_generation, shadow_generation FROM recall_tenant_routes "
                 "WHERE tenant_id = %s FOR UPDATE",
@@ -444,47 +437,40 @@ class ControlPlane:
             return scrub(sources)
 
     @contextmanager
-    def erasure_session(self, tenant: str) -> Iterator[Callable[[list[str]], int]]:
-        """Exclude replay through source resolution, deletion and the yielded outbox scrub.
-
-        Call the yielded scrub with the concrete erased sources before leaving this session.
-        Taking exclusion only after deleting rows lets an in-flight replay restore them first.
-        """
-        # The lock, not `FOR UPDATE`, is what excludes a concurrent drain. `pending_events` is a
-        # plain non-locking read, and under READ COMMITTED a plain SELECT is never blocked by a
-        # row lock, so a replay would happily read the pre-scrub payload and write the erased text
-        # back into both generations. `replay_pending` takes this same lock; `FOR UPDATE` below
-        # only orders this scrub against another scrub.
-        #
-        # BLOCKING here, unlike the drain's try-lock: erasure is irreversible and legally loaded,
-        # so waiting for a drain to finish is right and skipping the scrub is not. `lock_timeout`
-        # bounds the wait so a stuck drain surfaces as an error rather than a hang.
+    def _outbox_session(
+        self, tenant: str, *, wait: bool = True
+    ) -> Iterator["psycopg.Connection"]:
+        """Hold the tenant outbox lock until this session closes."""
+        params = (self._outbox_lock_key(tenant),)
         with self._connect() as conn:
-            conn.execute("SET lock_timeout = '30s'")
-            conn.execute(
-                "SELECT pg_advisory_lock(hashtextextended(%s, 0))",
-                (self._outbox_lock_key(tenant),),
-            )
-            try:
-                def scrub(sources: list[str]) -> int:
-                    return self._scrub_locked(conn, tenant, set(sources)) if sources else 0
+            self._set_tenant(conn, tenant)
+            if wait:
+                conn.execute("SET lock_timeout = '30s'")
+                conn.execute("SELECT pg_advisory_lock(hashtextextended(%s, 0))", params)
+            else:
+                got = conn.execute(
+                    "SELECT pg_try_advisory_lock(hashtextextended(%s, 0))", params
+                ).fetchone()
+                if not got or not got[0]:
+                    raise ConcurrentOutboxDrain(
+                        f"another operation is working tenant {tenant!r}'s outbox"
+                    )
+            yield conn
 
-                yield scrub
-            finally:
-                conn.execute(
-                    "SELECT pg_advisory_unlock(hashtextextended(%s, 0))",
-                    (self._outbox_lock_key(tenant),),
-                )
+    @contextmanager
+    def erasure_session(self, tenant: str) -> Iterator[Callable[[list[str]], int]]:
+        """Hold outbox exclusion across source resolution, deletion and scrubbing."""
+        with self._outbox_session(tenant) as conn:
+            def scrub(sources: list[str]) -> int:
+                return self._scrub_locked(conn, tenant, set(sources)) if sources else 0
+
+            yield scrub
 
     def _scrub_locked(
         self, conn: "psycopg.Connection", tenant: str, erased: set[str]
     ) -> int:
         changed = 0
-        # The outbox is an enterprise control-plane table (`recall/sql/001_enterprise_control_plane.sql`),
-        # which `recall schema apply` does not create, while every generation-tenant forget comes
-        # through here. Without the table no event can be pending, so there is nothing to scrub;
-        # querying it anyway made each such forget log an ERROR and warn that the erased text
-        # "may be restored".
+        # Generation-tenant forget also runs on installations without an enterprise outbox.
         outbox = conn.execute("SELECT to_regclass('recall_migration_events')").fetchone()
         if outbox is None or outbox[0] is None:
             return 0
@@ -505,32 +491,41 @@ class ControlPlane:
                 # on the TYPE keeps the optimisation for well-formed arrays while letting
                 # every malformed shape through to be scrubbed.
                 "     OR jsonb_typeof(payload -> 'sources') IS DISTINCT FROM 'array' "
+                # PostgreSQL JSON text can differ from replay's str() for non-string values.
+                "     OR EXISTS (SELECT 1 FROM jsonb_array_elements("
+                "         CASE WHEN jsonb_typeof(payload -> 'sources') = 'array' "
+                "              THEN payload -> 'sources' ELSE '[]'::jsonb END) AS declared(value) "
+                "         WHERE jsonb_typeof(declared.value) <> 'string') "
                 "     OR EXISTS (SELECT 1 FROM jsonb_array_elements("
                 "         CASE WHEN jsonb_typeof(payload -> 'active_chunks') = 'array' "
                 "              THEN payload -> 'active_chunks' ELSE '[]'::jsonb END || "
                 "         CASE WHEN jsonb_typeof(payload -> 'chunks') = 'array' "
                 "              THEN payload -> 'chunks' ELSE '[]'::jsonb END) AS record "
-                "         WHERE record ->> 'source' = ANY(%s))) "
+                "         WHERE record ->> 'source' = ANY(%s) "
+                "            OR jsonb_typeof(record -> 'source') <> 'string')) "
                 "ORDER BY sequence_id FOR UPDATE",
                 (tenant, list(erased), list(erased)),
             ).fetchall()
             for operation_id, payload in rows:
                 if not isinstance(payload, dict):
                     continue
-                # Derived, not declared. A payload whose `sources` is absent or JSON null still
-                # carries the text in its chunk records, and trusting the declared list meant a
-                # malformed event kept the erased text (or raised TypeError mid-scrub, after the
-                # irreversible chunk deletes had already committed).
                 declared = payload.get("sources")
                 declared_list = [str(s) for s in declared] if isinstance(declared, list) else []
                 present = set(declared_list)
+                scrubbed = dict(payload)
                 for key in ("active_chunks", "chunks"):
                     records = payload.get(key)
-                    if isinstance(records, list):
-                        present |= {
-                            str(r["source"]) for r in records
-                            if isinstance(r, dict) and "source" in r
-                        }
+                    if not isinstance(records, list):
+                        continue
+                    kept = []
+                    for record in records:
+                        if isinstance(record, dict) and "source" in record:
+                            source = str(record["source"])
+                            present.add(source)
+                            if source in erased:
+                                continue
+                        kept.append(record)
+                    scrubbed[key] = kept
                 if not present & erased:
                     continue
                 remaining = [s for s in declared_list if s not in erased]
@@ -541,21 +536,13 @@ class ControlPlane:
                     # write that lost all N chunks.
                     conn.execute(
                         "UPDATE recall_migration_events SET status = 'complete', payload = NULL, "
-                        "active_count = 0, shadow_count = 0, completed_at = now() "
+                        "active_count = 0, shadow_count = 0, completed_at = NULL "
                         "WHERE tenant_id = %s AND operation_id = %s",
                         (tenant, operation_id),
                     )
                     changed += 1
                     continue
-                scrubbed = dict(payload)
                 scrubbed["sources"] = remaining
-                for key in ("active_chunks", "chunks"):
-                    records = scrubbed.get(key)
-                    if isinstance(records, list):
-                        scrubbed[key] = [
-                            r for r in records
-                            if not (isinstance(r, dict) and r.get("source") in erased)
-                        ]
                 surviving = scrubbed.get("active_chunks")
                 if isinstance(surviving, list):
                     # Only when the payload HAS active chunks. Zeroing the count for a
@@ -601,18 +588,16 @@ class ControlPlane:
         self, tenant: str, active_generation: str, shadow_generation: str | None = None
     ) -> None:
         """Migration-role route update followed by a content-free notification."""
-        with self._connect() as conn, conn.transaction():
-            # Routes are FORCE RLS protected, including from their table owner.  The
-            # dedicated migration role is intentionally neither superuser nor BYPASSRLS,
-            # so it must establish the same tenant GUC as runtime readers before writing.
-            self._set_tenant(conn, tenant)
+        if active_generation == shadow_generation:
+            raise ValueError("the active and shadow generations must be distinct")
+        with self._outbox_session(tenant) as conn, conn.transaction():
             state_rows = conn.execute(
                     "SELECT generation_id, state FROM recall_index_generations "
                     "WHERE generation_id = ANY(%s)",
                     ([value for value in (active_generation, shadow_generation) if value],),
                 ).fetchall()
             states: dict[str, str] = {str(row[0]): str(row[1]) for row in state_rows}
-            if states.get(active_generation) not in {"ready", "active"}:
+            if states.get(active_generation) not in SERVABLE_ACTIVE_STATES:
                 raise ValueError("active generation must be ready or active")
             if shadow_generation and states.get(shadow_generation) not in {"building", "ready"}:
                 raise ValueError("shadow generation must be building or ready")
@@ -635,18 +620,53 @@ class ControlPlane:
         active_count: int = 0,
     ) -> int:
         """Append once by operation ID. Retries return the original ordered sequence."""
-        with self._connect() as conn:
-            self._set_tenant(conn, tenant)
-            row = conn.execute(
-                "INSERT INTO recall_migration_events "
-                "(tenant_id, operation_id, operation_kind, payload, active_count) "
-                "VALUES (%s, %s, %s, %s::jsonb, %s) "
-                "ON CONFLICT (tenant_id, operation_id) DO UPDATE SET operation_id = EXCLUDED.operation_id "
-                "RETURNING sequence_id",
-                (tenant, operation_id, operation_kind, json.dumps(payload), active_count),
-            ).fetchone()
+        with self._outbox_session(tenant) as conn:
+            return self._append_event(conn, tenant, operation_id, operation_kind, payload, active_count)
+
+    @staticmethod
+    def _append_event(
+        conn: "psycopg.Connection",
+        tenant: str,
+        operation_id: str,
+        operation_kind: EventKind,
+        payload: dict[str, object],
+        active_count: int,
+    ) -> int:
+        row = conn.execute(
+            "INSERT INTO recall_migration_events "
+            "(tenant_id, operation_id, operation_kind, payload, active_count) "
+            "VALUES (%s, %s, %s, %s::jsonb, %s) "
+            "ON CONFLICT (tenant_id, operation_id) DO UPDATE SET operation_id = EXCLUDED.operation_id "
+            "RETURNING sequence_id",
+            (tenant, operation_id, operation_kind, json.dumps(payload), active_count),
+        ).fetchone()
         assert row is not None
         return int(row[0])
+
+    @contextmanager
+    def index_event(
+        self,
+        tenant: str,
+        operation_id: str,
+        payload: dict[str, object],
+        *,
+        active_count: int,
+        shadow_count: int,
+    ) -> Iterator[None]:
+        """Record a dual write and hold the tenant outbox lock through publication."""
+        with self._outbox_session(tenant) as conn:
+            self._require_no_pending_events(conn, tenant, operation="indexing")
+            configured = conn.execute(
+                "SELECT active_generation, shadow_generation FROM recall_tenant_routes "
+                "WHERE tenant_id = %s",
+                (tenant,),
+            ).fetchone()
+            expected = (payload["active_generation"], payload["shadow_generation"])
+            if configured is not None and tuple(configured) != expected:
+                raise RuntimeError("indexing refused because the configured generation route changed")
+            self._append_event(conn, tenant, operation_id, "index", payload, active_count)
+            yield
+            self._complete_event(conn, tenant, operation_id, shadow_count)
 
     def pending_events(self, tenant: str) -> list[MigrationEvent]:
         with self._connect() as conn:
@@ -696,17 +716,22 @@ class ControlPlane:
 
     def complete_event(self, tenant: str, operation_id: str, shadow_count: int) -> None:
         """Mark replay complete and erase the potentially sensitive replay payload."""
-        with self._connect() as conn:
-            self._set_tenant(conn, tenant)
-            row = conn.execute(
-                "UPDATE recall_migration_events SET status = 'complete', payload = NULL, "
-                "shadow_count = %s, completed_at = now() "
-                "WHERE tenant_id = %s AND operation_id = %s AND status = 'pending' "
-                "RETURNING sequence_id",
-                (shadow_count, tenant, operation_id),
-            ).fetchone()
-            if row is None:
-                raise KeyError(f"pending migration event not found: {operation_id}")
+        with self._outbox_session(tenant) as conn:
+            self._complete_event(conn, tenant, operation_id, shadow_count)
+
+    @staticmethod
+    def _complete_event(
+        conn: "psycopg.Connection", tenant: str, operation_id: str, shadow_count: int
+    ) -> None:
+        row = conn.execute(
+            "UPDATE recall_migration_events SET status = 'complete', payload = NULL, "
+            "shadow_count = %s, completed_at = now() "
+            "WHERE tenant_id = %s AND operation_id = %s AND status = 'pending' "
+            "RETURNING sequence_id",
+            (shadow_count, tenant, operation_id),
+        ).fetchone()
+        if row is None:
+            raise KeyError(f"pending migration event not found: {operation_id}")
 
     def _require_parity(
         self, conn: psycopg.Connection, tenant: str, active: str, shadow: str
@@ -752,14 +777,16 @@ class ControlPlane:
             )
 
     @staticmethod
-    def _require_no_pending_events(conn: psycopg.Connection, tenant: str) -> None:
+    def _require_no_pending_events(
+        conn: psycopg.Connection, tenant: str, *, operation: str = "cutover"
+    ) -> None:
         pending = conn.execute(
             "SELECT count(*) FROM recall_migration_events "
             "WHERE tenant_id = %s AND status = 'pending'",
             (tenant,),
         ).fetchone()
         if pending and pending[0]:
-            raise RuntimeError("cutover refused while migration events remain pending")
+            raise RuntimeError(f"{operation} refused while migration events remain pending")
 
     @staticmethod
     def _require_ready_shadow(conn: psycopg.Connection, shadow: str) -> None:
@@ -832,6 +859,8 @@ class ControlPlane:
             if row is None or row[1] is None:
                 raise RuntimeError("cutover requires a configured shadow generation")
             expected = (str(row[0]), str(row[1]))
+            if expected[0] == expected[1]:
+                raise RuntimeError("cutover requires distinct active and shadow generations")
             # Cheap, authoritative disqualifiers FIRST. They are re-checked inside the
             # transaction below, which remains the authoritative copy; this is a fast-fail so
             # that a shadow which is merely still building, or a tenant with outbox lag, is not
@@ -841,8 +870,7 @@ class ControlPlane:
             self._require_non_empty_shadow(conn, tenant, expected[1])
             if not allow_divergent_corpus:
                 self._require_parity(conn, tenant, expected[0], expected[1])
-        with self._connect() as conn, conn.transaction():
-            self._set_tenant(conn, tenant)
+        with self._outbox_session(tenant) as conn, conn.transaction():
             self._require_no_pending_events(conn, tenant)
             row = conn.execute(
                 "SELECT active_generation, shadow_generation FROM recall_tenant_routes "
@@ -871,41 +899,36 @@ class ControlPlane:
     def replay_pending(
         self, tenant: str, stores: dict[str, "PgVectorStore"]
     ) -> int:
-        """Replay ordered, idempotent shadow writes and clear completed payloads.
+        """Replay pending writes in sequence, excluding live writes and erasure."""
+        with self._outbox_session(tenant, wait=False) as conn:
+            return self._replay_locked(conn, tenant, stores)
 
-        Serialised against the erasure scrub AND against a second drain by a per-tenant advisory
-        lock. Both are needed. Two concurrent drains both perform every write and the loser then
-        raises `KeyError` from `complete_event`, and without the lock a drain reads the pre-scrub
-        payload and writes erased text back into both generations, which is the exact outcome
-        `erase_sources_from_pending` exists to prevent. `FOR UPDATE` cannot supply that ordering:
-        this read is a plain SELECT, and under READ COMMITTED a plain SELECT is never blocked by
-        a row lock.
+    @staticmethod
+    def _require_replayable_order(
+        conn: "psycopg.Connection", tenant: str, first_pending: int
+    ) -> None:
+        later = conn.execute(
+            "SELECT sequence_id FROM recall_migration_events "
+            "WHERE tenant_id = %s AND status = 'complete' AND completed_at IS NOT NULL "
+            "AND sequence_id > %s ORDER BY sequence_id LIMIT 1",
+            (tenant, first_pending),
+        ).fetchone()
+        if later is not None:
+            raise RuntimeError(
+                f"replay refused for event {first_pending}: later migration event is already complete "
+                f"({later[0]}). Reconcile both generations against the source corpus and resolve the pending event."
+            )
 
-        Try-lock rather than blocking, unlike the scrub: an operator can re-run a drain, and
-        waiting behind an erasure that is itself waiting is worse than being told to retry.
-        """
-        with self._connect() as lock_conn:
-            got = lock_conn.execute(
-                "SELECT pg_try_advisory_lock(hashtextextended(%s, 0))",
-                (self._outbox_lock_key(tenant),),
-            ).fetchone()
-            if not got or not got[0]:
-                raise ConcurrentOutboxDrain(
-                    f"another replay or erasure is working tenant {tenant!r}'s outbox"
-                )
-            try:
-                return self._replay_locked(tenant, stores)
-            finally:
-                lock_conn.execute(
-                    "SELECT pg_advisory_unlock(hashtextextended(%s, 0))",
-                    (self._outbox_lock_key(tenant),),
-                )
-
-    def _replay_locked(self, tenant: str, stores: dict[str, "PgVectorStore"]) -> int:
+    def _replay_locked(
+        self, conn: "psycopg.Connection", tenant: str, stores: dict[str, "PgVectorStore"]
+    ) -> int:
         from recall.types import Chunk
 
+        events = self.pending_events(tenant)
+        if events:
+            self._require_replayable_order(conn, tenant, events[0].sequence_id)
         completed = 0
-        for event in self.pending_events(tenant):
+        for event in events:
             payload = event.payload or {}
             raw_sources = payload.get("sources", [])
             if not isinstance(raw_sources, list):
@@ -918,6 +941,8 @@ class ControlPlane:
                 shadow_store = stores.get(shadow_generation)
                 if active_store is None or shadow_store is None:
                     raise KeyError("replay stores for active and shadow generations are required")
+                if active_store.tenant != tenant or shadow_store.tenant != tenant:
+                    raise ValueError("replay stores must belong to the outbox tenant")
 
                 def _decode(
                     event_payload: dict[str, object], key: str
@@ -954,7 +979,9 @@ class ControlPlane:
                 store = stores.get(generation)
                 if store is None:
                     raise KeyError(f"no replay store for active generation {generation!r}")
+                if store.tenant != tenant:
+                    raise ValueError("replay store must belong to the outbox tenant")
                 count = store.delete_sources(sources)
-            self.complete_event(tenant, event.operation_id, count)
+            self._complete_event(conn, tenant, event.operation_id, count)
             completed += 1
         return completed
