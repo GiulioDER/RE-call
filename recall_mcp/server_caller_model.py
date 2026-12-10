@@ -165,23 +165,28 @@ def _evidence_bundle(
     return build_evidence_bundle(retrieval.result, policy=EvidencePolicy(max_items=retrieval.effective_k))
 
 
+async def _bundle(
+    deps: _ToolDeps, ctx: Context[dict, object], store: PgVectorStore, query: str, source: str | None, k: int | None
+) -> EvidenceBundle:
+    state = deps.state(ctx)
+    try:
+        return await _to_thread(
+            lambda: _evidence_bundle(state, store, deps.access_context(state, store), query, source, k)
+        )
+    except TrustRefusal as exc:
+        raise _tool_error_for_trust_refusal(exc) from exc
+    except RetrievalOverloaded as exc:
+        raise _tool_error_for_overload(exc) from exc
+
+
 def _register_caller_model_tools(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
+    _register_recall_sql_plan(mcp, deps)
+    _register_recall_repair_checks(mcp, deps)
+
+
+def _register_recall_sql_plan(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
     _require = deps.require
     _state = deps.state
-    _access_context = deps.access_context
-
-    async def _bundle(
-        ctx: Context[dict, object], store: PgVectorStore, query: str, source: str | None, k: int | None
-    ) -> EvidenceBundle:
-        state = _state(ctx)
-        try:
-            return await _to_thread(
-                lambda: _evidence_bundle(state, store, _access_context(state, store), query, source, k)
-            )
-        except TrustRefusal as exc:
-            raise _tool_error_for_trust_refusal(exc) from exc
-        except RetrievalOverloaded as exc:
-            raise _tool_error_for_overload(exc) from exc
 
     @mcp.tool(
         name="recall_sql_plan",
@@ -254,12 +259,12 @@ def _register_caller_model_tools(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
         if not query:
             raise _invalid(f"{phase} needs query")
         if phase == "plan":
-            bundle = await _bundle(ctx, store, query, source, k)
+            bundle = await _bundle(deps, ctx, store, query, source, k)
             first = await _to_thread(lambda: plan_sql_prompt(bundle, path))
             return json.dumps(_turn_payload(phase, first, bundle.index_generation))
         if reply is None or evidence_digest is None or snapshot_fingerprint is None:
             raise _invalid("write needs reply, evidence_digest and snapshot_fingerprint")
-        bundle = await _bundle(ctx, store, query, source, k)
+        bundle = await _bundle(deps, ctx, store, query, source, k)
         second = await _to_thread(
             lambda: write_sql_prompt(
                 bundle,
@@ -271,6 +276,10 @@ def _register_caller_model_tools(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
             )
         )
         return json.dumps(_turn_payload(phase, second, bundle.index_generation))
+
+
+def _register_recall_repair_checks(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
+    _require = deps.require
 
     @mcp.tool(
         name="recall_repair_checks",

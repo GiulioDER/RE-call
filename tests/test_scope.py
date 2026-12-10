@@ -35,6 +35,23 @@ def test_an_empty_scope_contributes_no_sql_at_all():
     assert Scope().is_empty
 
 
+@pytest.mark.parametrize(
+    "constraint",
+    [
+        {"folder": "python"},
+        {"facet": "reference"},
+        {"source_prefixes": ("team/",)},
+        {"security_policy_digest": "d" * 64},
+    ],
+)
+def test_a_scope_constraint_other_than_source_is_never_source_only(constraint):
+    """`red_proofs.toml#scope-source-only-counts-every-constraint`."""
+    assert Scope(**constraint).is_source_only is False
+    assert Scope(source="a.md", **constraint).is_source_only is False
+    assert Scope(source="a.md").is_source_only is True
+    assert Scope().is_source_only is True
+
+
 def test_a_folder_matches_at_or_beneath_itself_and_binds_every_value():
     sql, params = Scope(folder="python").predicate("c")
     assert "LIKE %(scope_folder_prefix)s" in sql

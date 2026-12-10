@@ -412,13 +412,8 @@ def lint_corpus(path: str | Path, glob: str = DEFAULT_GLOB) -> list[LintIssue]:
     for f in files:
         key = supersedes_key(f.name)
         name_count[key] = name_count.get(key, 0) + 1
-    names = set(name_count)
     every_file = list(rel.values())
-    keys = cycle_keys(every_file)
-    index = _reference_index(every_file)
-    # superseded basename -> ALL files claiming to supersede it (a single-valued map would
-    # drop edges on fan-in and could hide a declared cycle behind a third superseder)
-    superseders: dict[str, list[str]] = {}
+    edges = _SupersedesEdges(name_count, cycle_keys(every_file), _reference_index(every_file))
     dependency_graph: dict[str, list[str]] = {}
     issues: list[LintIssue] = []
 
@@ -435,62 +430,101 @@ def lint_corpus(path: str | Path, glob: str = DEFAULT_GLOB) -> list[LintIssue]:
         document = parse_document(text)
         meta, body = document.meta, document.human_body
         metas[rel[f]], bodies[rel[f]] = meta, body
-        # The derived block is machine-owned and regenerable, so a malformed one is a defect in a
-        # tool rather than in the author's prose — but it is still an ERROR, because a block the
-        # library cannot parse is a block the write path must refuse to overwrite.
-        for code, message in diagnose_derived_block(document.derived_text):
-            issues.append(LintIssue(rel[f], "error", code, message))
-        try:
-            validity_bounds(meta)
-        except ValueError as exc:
-            issues.append(LintIssue(rel[f], "error", "invalid-date", str(exc)))
-        # `validity_bounds` reads an empty value as "no bound", so a date written on the next
-        # indented line (which this parser does not read) would silently never expire.
-        for key in ("valid_from", "valid_until"):
-            if key in meta and not str(meta[key]).strip():
-                issues.append(
-                    LintIssue(rel[f], "error", "invalid-date", f"{key} is present but empty")
+        _lint_fields(rel[f], document.derived_text, meta, issues)
+        dependency_graph[rel[f]] = _lint_dependencies(rel[f], meta, rel.values(), issues)
+        edges.lint(f, rel[f], meta, issues)
+
+    issues.extend(_cycle_issues(edges.superseders, dependency_graph))
+    superseded_targets = set(edges.superseders)  # basenames some file claims to supersede
+    issues.extend(_version_sibling_issues(readable, superseded_targets))
+    issues.extend(_closure_marker_issues(readable, rel, metas, bodies, superseded_targets))
+
+    order = {"error": 0, "warning": 1}
+    return sorted(issues, key=lambda i: (order[i.level], i.file, i.code))
+
+
+def _lint_fields(name: str, derived_text: str, meta: dict[str, object], issues: list[LintIssue]) -> None:
+    """The checks on one file's own fields: its derived block, its dates and its authority."""
+    # The derived block is machine-owned and regenerable, so a malformed one is a defect in a
+    # tool rather than in the author's prose — but it is still an ERROR, because a block the
+    # library cannot parse is a block the write path must refuse to overwrite.
+    for code, message in diagnose_derived_block(derived_text):
+        issues.append(LintIssue(name, "error", code, message))
+    try:
+        validity_bounds(meta)
+    except ValueError as exc:
+        issues.append(LintIssue(name, "error", "invalid-date", str(exc)))
+    # `validity_bounds` reads an empty value as "no bound", so a date written on the next
+    # indented line (which this parser does not read) would silently never expire.
+    for key in ("valid_from", "valid_until"):
+        if key in meta and not str(meta[key]).strip():
+            issues.append(
+                LintIssue(name, "error", "invalid-date", f"{key} is present but empty")
+            )
+    try:
+        authority_from_metadata(meta)
+    except ValueError as exc:
+        issues.append(LintIssue(name, "error", "invalid-authority", str(exc)))
+
+
+def _lint_dependencies(
+    name: str, meta: Mapping[str, object], sources: Iterable[str], issues: list[LintIssue]
+) -> list[str]:
+    """One file's `recall_graph.depends_on` checks; returns its edges for the cycle search."""
+    try:
+        graph_dependencies = dependencies_from_metadata(meta)
+    except ValueError as exc:
+        graph_dependencies = ()
+        issues.append(LintIssue(name, "error", "malformed-dependency", str(exc)))
+    raw_graph = meta.get("recall_graph")
+    if isinstance(raw_graph, dict) and isinstance(raw_graph.get("depends_on"), list):
+        raw_dependencies = [
+            item.strip()
+            for item in raw_graph["depends_on"]
+            if isinstance(item, str) and item.strip()
+        ]
+        if len(raw_dependencies) != len(set(raw_dependencies)):
+            issues.append(
+                LintIssue(
+                    name,
+                    "error",
+                    "duplicate-dependency",
+                    "recall_graph.depends_on contains duplicate source references",
                 )
-        try:
-            authority_from_metadata(meta)
-        except ValueError as exc:
-            issues.append(LintIssue(rel[f], "error", "invalid-authority", str(exc)))
-        try:
-            graph_dependencies = dependencies_from_metadata(meta)
-        except ValueError as exc:
-            graph_dependencies = ()
-            issues.append(LintIssue(rel[f], "error", "malformed-dependency", str(exc)))
-        raw_graph = meta.get("recall_graph")
-        if isinstance(raw_graph, dict) and isinstance(raw_graph.get("depends_on"), list):
-            raw_dependencies = [
-                item.strip()
-                for item in raw_graph["depends_on"]
-                if isinstance(item, str) and item.strip()
-            ]
-            if len(raw_dependencies) != len(set(raw_dependencies)):
-                issues.append(
-                    LintIssue(
-                        rel[f],
-                        "error",
-                        "duplicate-dependency",
-                        "recall_graph.depends_on contains duplicate source references",
-                    )
+            )
+    for dependency in graph_dependencies:
+        if dependency == name:
+            issues.append(
+                LintIssue(name, "error", "self-dependency", "a source cannot depend on itself")
+            )
+        elif dependency not in sources:
+            issues.append(
+                LintIssue(
+                    name,
+                    "error",
+                    "dangling-dependency",
+                    f"dependency {dependency!r} does not match an exact canonical source",
                 )
-        dependency_graph[rel[f]] = list(graph_dependencies)
-        for dependency in graph_dependencies:
-            if dependency == rel[f]:
-                issues.append(
-                    LintIssue(rel[f], "error", "self-dependency", "a source cannot depend on itself")
-                )
-            elif dependency not in rel.values():
-                issues.append(
-                    LintIssue(
-                        rel[f],
-                        "error",
-                        "dangling-dependency",
-                        f"dependency {dependency!r} does not match an exact canonical source",
-                    )
-                )
+            )
+    return list(graph_dependencies)
+
+
+class _SupersedesEdges:
+    """The `supersedes:` checks, and the edges they resolve for the cycle search."""
+
+    def __init__(
+        self, name_count: Mapping[str, int], keys: Mapping[str, str],
+        index: _supersession.ReferenceIndex,
+    ) -> None:
+        self.name_count = name_count
+        self.keys = keys
+        self.index = index
+        # superseded basename -> ALL files claiming to supersede it (a single-valued map would
+        # drop edges on fan-in and could hide a declared cycle behind a third superseder)
+        self.superseders: dict[str, list[str]] = {}
+
+    def lint(self, f: Path, name: str, meta: Mapping[str, object], issues: list[LintIssue]) -> None:
+        """Check every reference `f` declares, and record the ones that resolve."""
         # Every declared reference is checked: the key may hold several, and a reader that
         # took only a str skipped every check, the cycle search included, for a memo that
         # declared two.
@@ -500,17 +534,17 @@ def lint_corpus(path: str | Path, glob: str = DEFAULT_GLOB) -> list[LintIssue]:
             # on. The real corpus writes wikilink brackets and omits the extension, and
             # comparing verbatim reported every one of its edges as dangling.
             target = supersedes_key(written)
-            status, found = index.match(written, rel[f])
+            status, found = self.index.match(written, name)
             # A reference to this very file, by search's rule: `notes` written in `a/notes.md`
             # names `b/notes.md` when that is the only other memo so named, never itself.
             if status == "self" or (target == supersedes_key(f.name) and not found):
                 issues.append(
-                    LintIssue(rel[f], "error", "self-supersedes",
+                    LintIssue(name, "error", "self-supersedes",
                               "a document cannot supersede itself")
                 )
-            elif target not in names:
+            elif target not in self.name_count:
                 issues.append(
-                    LintIssue(rel[f], "error", "dangling-supersedes",
+                    LintIssue(name, "error", "dangling-supersedes",
                               f"supersedes {written!r}, which does not exist in the corpus — "
                               f"the chain breaks here")
                 )
@@ -518,16 +552,22 @@ def lint_corpus(path: str | Path, glob: str = DEFAULT_GLOB) -> list[LintIssue]:
                 # A shared basename is ambiguous only when the reference does not name the
                 # folder: `a/notes.md` names one file to search (`index.match`), and
                 # calling it an error made "lint clean" and "what search does" disagree.
-                if name_count[target] > 1 and status == "ambiguous":
+                if self.name_count[target] > 1 and status == "ambiguous":
                     issues.append(
-                        LintIssue(rel[f], "error", "ambiguous-supersedes-target",
-                                  f"supersedes {written!r}, but {name_count[target]} files "
+                        LintIssue(name, "error", "ambiguous-supersedes-target",
+                                  f"supersedes {written!r}, but {self.name_count[target]} files "
                                   f"share that basename — the reference cannot be resolved "
                                   f"unambiguously; write it with the folder of the one meant")
                     )
                 if status == "resolved":
-                    superseders.setdefault(keys[found[0]], []).append(keys[rel[f]])
+                    self.superseders.setdefault(self.keys[found[0]], []).append(self.keys[name])
 
+
+def _cycle_issues(
+    superseders: dict[str, list[str]], dependency_graph: dict[str, list[str]]
+) -> list[LintIssue]:
+    """A supersession cycle, then a dependency cycle, each reported on its first member."""
+    issues: list[LintIssue] = []
     for members in _find_cycles(superseders):
         issues.append(
             LintIssue(min(members), "error", "supersession-cycle",
@@ -543,8 +583,12 @@ def lint_corpus(path: str | Path, glob: str = DEFAULT_GLOB) -> list[LintIssue]:
                 "dependency graph forms a cycle: " + " -> ".join(sorted(members)),
             )
         )
+    return issues
 
-    superseded_targets = set(superseders)  # basenames some file claims to supersede
+
+def _version_sibling_issues(readable: list[Path], superseded_targets: set[str]) -> list[LintIssue]:
+    """`x_v1.md` and `x_v2.md` with no edge into the older one."""
+    issues: list[LintIssue] = []
     # group version siblings by (stem, parsed int) — reconstructing "stem_v{n+1}" as a string
     # missed zero-padded series (x_v01/x_v02) and non-contiguous ones (x_v1/x_v3) entirely
     by_stem: dict[tuple[str, str], list[tuple[int, Path]]] = {}
@@ -562,7 +606,15 @@ def lint_corpus(path: str | Path, glob: str = DEFAULT_GLOB) -> list[LintIssue]:
                               f"file declares `supersedes: {older.name}` — retrieval will "
                               f"keep serving both as valid")
                 )
+    return issues
 
+
+def _closure_marker_issues(
+    readable: list[Path], rel: Mapping[Path, str], metas: Mapping[str, Mapping[str, object]],
+    bodies: Mapping[str, str], superseded_targets: set[str],
+) -> list[LintIssue]:
+    """A body that states a supersession in prose while its frontmatter declares none."""
+    issues: list[LintIssue] = []
     for f in readable:
         meta = metas[rel[f]]
         declares_relation = (
@@ -580,6 +632,4 @@ def lint_corpus(path: str | Path, glob: str = DEFAULT_GLOB) -> list[LintIssue]:
                           f"window — the relation exists only in prose, where retrieval cannot "
                           f"act on it")
             )
-
-    order = {"error": 0, "warning": 1}
-    return sorted(issues, key=lambda i: (order[i.level], i.file, i.code))
+    return issues

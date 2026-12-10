@@ -643,35 +643,9 @@ def lookup_records(
     for the policy to decide, is reported as ``"<withheld>"`` (`WITHHELD`), never as None, which
     would present a superseded record as current. `reported_successor` holds the rule.
     """
-    forms = sum(x for x in (anchors is not None, ids is not None, bool(all_records)))
-    if forms != 1:
-        raise RecordsQueryError("give exactly one of anchors, ids or all_records")
-    if limit is None:
-        if not all_records:
-            raise RecordsQueryError("an unbounded limit is only for an all_records dump")
-    elif isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= MAX_RECORDS:
-        raise RecordsQueryError(f"limit must be an integer from 1 to {MAX_RECORDS}")
-    _validated_repo(repo)
-    query_anchors = validated_anchor_query(repo, anchors) if anchors is not None else None
-    wanted_ids = set(_string_list(ids, "ids")) if ids is not None else None
-    wanted_kinds = validated_kinds(kinds)
-    policy: tuple[SourceSecurityPolicy, AccessContext] | None = None
-    if security_policy is not None:
-        if access_context is None:
-            raise RecordsQueryError("access_context is required when security_policy is configured")
-        if getattr(store, "tenant", None) != access_context.tenant:
-            raise PermissionError("access context tenant does not match the serving store")
-        policy = (security_policy, access_context)
-    # Which code-anchor rows can match: none when `kinds` leaves code out, and only the asked
-    # files' for an anchor query. Every chunk of a code tenant carries an anchor, so reading them
-    # all for a query that can only match a few files read the whole tenant. Filtering by the
-    # anchor's file keeps every chunk of a code record, so `chunk_ids` stays complete; an id query
-    # still reads them all, because a code record's id is a chunk id, not a file.
-    code_files: list[str] | None = None
-    if wanted_kinds is not None and "code" not in wanted_kinds:
-        code_files = []
-    elif query_anchors is not None:
-        code_files = sorted({query["file"] for query in query_anchors})
+    query_anchors, wanted_ids, wanted_kinds = _validated_lookup(repo, anchors, ids, kinds, all_records, limit)
+    policy = _lookup_policy(store, security_policy, access_context)
+    code_files = _code_files_to_read(wanted_kinds, query_anchors)
 
     snapshot = getattr(store, "snapshot", None)
     instant = as_utc(now)
@@ -683,69 +657,14 @@ def lookup_records(
         graph = store_supersession_graph(store)
         if policy is not None:
             chunks = [chunk for chunk in chunks if policy[0].allows_stored_chunk(chunk, policy[1])]
-            allowed_keys = {graph.key(_file_of(chunk), chunk.source) for chunk in chunks}
-            needed = {
-                successor for key in allowed_keys if (successor := graph.successor(key, now=instant))
-                and successor not in allowed_keys
-            }
-            if needed:
-                references = graph.references.nodes if graph.references is not None else {}
-                sources = {
-                    str(node[2]) for key in needed if (node := references.get(key)) and node[2] is not None
-                }
-                scoped_reader = getattr(store, "iter_scoped_chunks", None)
-                iter_chunks = getattr(store, "iter_chunks", None)
-                extra = (
-                    scoped_reader(
-                        Scope(security_policy_digest=policy[0].digest),
-                        sources=sorted(sources), include_text=False,
-                    )
-                    if callable(scoped_reader) and sources else iter_chunks() if callable(iter_chunks) else ()
-                )
-                for chunk in extra:
-                    file = _file_of(chunk)
-                    graph_key = graph.key(file, chunk.source)
-                    if graph_key in needed and policy[0].allows_stored_chunk(chunk, policy[1]):
-                        allowed_keys.add(graph_key)
-                        successor_files[chunk.source] = file
+            allowed_keys, successor_files = _readable_successors(store, graph, chunks, policy, instant)
 
-    # One record per document: a memo's chunks all carry its record. In a code tenant several
-    # chunks share one anchor (a split symbol, every module-level chunk of a file), so a code
-    # record is one per distinct (repo, file, symbol, code_sha). Either way the record is reported
-    # from its lowest-ordinal chunk, and `chunk_ids` lists every chunk carrying it.
-    groups: dict[object, list[tuple[Chunk, _ParsedRecord]]] = {}
-    for chunk in sorted(chunks, key=lambda c: (_sort_ordinal(c), c.source, c.id)):
-        parsed = _record_of(chunk)
-        if parsed is None:
-            continue
-        if parsed.kind == "code":
-            anchor = parsed.record
-            key: object = ("code", *(json.dumps(anchor.get(f)) for f in ("repo", "file", "symbol", "code_sha")))
-        else:
-            key = ("memo", chunk.source)
-        groups.setdefault(key, []).append((chunk, parsed))
+    candidates = _record_candidates(chunks)
+
     # The source policy applies BEFORE any edge is derived: a record the caller may not read must
     # not surface through another record's `caused` list or `superseded_by` either.
     def allowed(file: str) -> bool:
         return policy is None or policy[0].decide(file, policy[1]).allowed
-
-    by_source = {key: members[0] for key, members in groups.items()}
-    chunk_ids = {key: [member.id for member, _parsed in members] for key, members in groups.items()}
-
-    candidates = [
-        RecordCandidate(
-            id=parsed.id,
-            record=parsed.record,
-            kind=parsed.kind,
-            anchors=parsed.anchors,
-            meta=chunk.metadata,
-            source=chunk.source,
-            file=_file_of(chunk),
-            chunk_id=chunk.id,
-            chunk_ids=chunk_ids[group],
-        )
-        for group, (chunk, parsed) in by_source.items()
-    ]
 
     # Collided graph keys use absolute sources. Map them only through currently eligible rows.
     file_of_source = {**successor_files, **{chunk.source: _file_of(chunk) for chunk in chunks}}
@@ -766,6 +685,145 @@ def lookup_records(
         ),
         now=instant,
     )
+    records, truncated = _within_limit(records, all_records, limit)
+    return {
+        "tenant_id": str(getattr(store, "tenant", "")),
+        "generation_id": generation_id,
+        "truncated": truncated,
+        "records": records,
+    }
+
+
+_LookupPolicy = tuple[SourceSecurityPolicy, AccessContext]
+
+
+def _validated_lookup(
+    repo: str | None,
+    anchors: Sequence[Mapping[str, Any]] | None,
+    ids: Sequence[str] | None,
+    kinds: Sequence[str] | None,
+    all_records: bool,
+    limit: int | None,
+) -> tuple[list[dict[str, Any]] | None, set[str] | None, set[str] | None]:
+    """The query's form and limit checked, then its anchors, ids and kinds; raises on a bad one."""
+    forms = sum(x for x in (anchors is not None, ids is not None, bool(all_records)))
+    if forms != 1:
+        raise RecordsQueryError("give exactly one of anchors, ids or all_records")
+    if limit is None:
+        if not all_records:
+            raise RecordsQueryError("an unbounded limit is only for an all_records dump")
+    elif isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= MAX_RECORDS:
+        raise RecordsQueryError(f"limit must be an integer from 1 to {MAX_RECORDS}")
+    _validated_repo(repo)
+    query_anchors = validated_anchor_query(repo, anchors) if anchors is not None else None
+    wanted_ids = set(_string_list(ids, "ids")) if ids is not None else None
+    return query_anchors, wanted_ids, validated_kinds(kinds)
+
+
+def _lookup_policy(
+    store: Any, security_policy: SourceSecurityPolicy | None, access_context: AccessContext | None
+) -> _LookupPolicy | None:
+    """The source policy and the caller it decides for, refused unless the caller is this store's."""
+    if security_policy is None:
+        return None
+    if access_context is None:
+        raise RecordsQueryError("access_context is required when security_policy is configured")
+    if getattr(store, "tenant", None) != access_context.tenant:
+        raise PermissionError("access context tenant does not match the serving store")
+    return (security_policy, access_context)
+
+
+def _code_files_to_read(
+    wanted_kinds: set[str] | None, query_anchors: list[dict[str, Any]] | None
+) -> list[str] | None:
+    # Which code-anchor rows can match: none when `kinds` leaves code out, and only the asked
+    # files' for an anchor query. Every chunk of a code tenant carries an anchor, so reading them
+    # all for a query that can only match a few files read the whole tenant. Filtering by the
+    # anchor's file keeps every chunk of a code record, so `chunk_ids` stays complete; an id query
+    # still reads them all, because a code record's id is a chunk id, not a file.
+    if wanted_kinds is not None and "code" not in wanted_kinds:
+        return []
+    elif query_anchors is not None:
+        return sorted({query["file"] for query in query_anchors})
+    return None
+
+
+def _readable_successors(
+    store: Any, graph: SupersessionGraph, chunks: list[Chunk], policy: _LookupPolicy, instant: datetime
+) -> tuple[set[str], dict[str, str]]:
+    """The graph keys the caller may read, and the file of each readable successor read for them.
+
+    A successor outside the readable record rows is read from the store, scoped to its source when
+    the store can, so the policy decides on it rather than withholding it unread.
+    """
+    allowed_keys = {graph.key(_file_of(chunk), chunk.source) for chunk in chunks}
+    successor_files: dict[str, str] = {}
+    needed = {
+        successor for key in allowed_keys if (successor := graph.successor(key, now=instant))
+        and successor not in allowed_keys
+    }
+    if needed:
+        references = graph.references.nodes if graph.references is not None else {}
+        sources = {
+            str(node[2]) for key in needed if (node := references.get(key)) and node[2] is not None
+        }
+        scoped_reader = getattr(store, "iter_scoped_chunks", None)
+        iter_chunks = getattr(store, "iter_chunks", None)
+        extra = (
+            scoped_reader(
+                Scope(security_policy_digest=policy[0].digest),
+                sources=sorted(sources), include_text=False,
+            )
+            if callable(scoped_reader) and sources else iter_chunks() if callable(iter_chunks) else ()
+        )
+        for chunk in extra:
+            file = _file_of(chunk)
+            graph_key = graph.key(file, chunk.source)
+            if graph_key in needed and policy[0].allows_stored_chunk(chunk, policy[1]):
+                allowed_keys.add(graph_key)
+                successor_files[chunk.source] = file
+    return allowed_keys, successor_files
+
+
+def _record_candidates(chunks: list[Chunk]) -> list[RecordCandidate]:
+    """One candidate per record, reported from its lowest-ordinal chunk."""
+    # One record per document: a memo's chunks all carry its record. In a code tenant several
+    # chunks share one anchor (a split symbol, every module-level chunk of a file), so a code
+    # record is one per distinct (repo, file, symbol, code_sha). Either way the record is reported
+    # from its lowest-ordinal chunk, and `chunk_ids` lists every chunk carrying it.
+    groups: dict[object, list[tuple[Chunk, _ParsedRecord]]] = {}
+    for chunk in sorted(chunks, key=lambda c: (_sort_ordinal(c), c.source, c.id)):
+        parsed = _record_of(chunk)
+        if parsed is None:
+            continue
+        if parsed.kind == "code":
+            anchor = parsed.record
+            key: object = ("code", *(json.dumps(anchor.get(f)) for f in ("repo", "file", "symbol", "code_sha")))
+        else:
+            key = ("memo", chunk.source)
+        groups.setdefault(key, []).append((chunk, parsed))
+    by_source = {key: members[0] for key, members in groups.items()}
+    chunk_ids = {key: [member.id for member, _parsed in members] for key, members in groups.items()}
+    return [
+        RecordCandidate(
+            id=parsed.id,
+            record=parsed.record,
+            kind=parsed.kind,
+            anchors=parsed.anchors,
+            meta=chunk.metadata,
+            source=chunk.source,
+            file=_file_of(chunk),
+            chunk_id=chunk.id,
+            chunk_ids=chunk_ids[group],
+        )
+        for group, (chunk, parsed) in by_source.items()
+    ]
+
+
+def _within_limit(
+    records: list[dict[str, Any]], all_records: bool, limit: int | None
+) -> tuple[list[dict[str, Any]], bool]:
+    """An `all_records` dump cut to `limit`, with whether more remain; any other query over it refused."""
     truncated = False
     if all_records:
         end = len(records) if limit is None else limit
@@ -776,12 +834,7 @@ def lookup_records(
             f"{len(records)} records match, more than the limit of {limit}: narrow the query "
             "(fewer anchors or ids, or a kinds filter); nothing was truncated"
         )
-    return {
-        "tenant_id": str(getattr(store, "tenant", "")),
-        "generation_id": generation_id,
-        "truncated": truncated,
-        "records": records,
-    }
+    return records, truncated
 
 
 def record_rows_condition(

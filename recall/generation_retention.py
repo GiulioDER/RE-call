@@ -95,164 +95,222 @@ class GenerationRetentionMixin:
         if not source_uri:
             raise ValueError("source_uri must be non-empty")
         deleted_texts: list[tuple[str, dict[str, Any]]] = []
+        collect = deleted_texts if erased_texts is not None else None
         event_id = _new_id("evt")
         with self._connect() as conn, conn.transaction():
             self._source_lock(conn, self.tenant_id, source_uri)
-            state = self._lock_tenant_state(conn)
-            selected = {str(item) for item in (state or ()) if item}
-            mutable = conn.execute(
-                "SELECT generation_id, manifest, corpus_fingerprint FROM recall_generations "
-                "WHERE tenant_id = %s AND state != 'legacy_unverified' "
-                "FOR UPDATE",
-                (self.tenant_id,),
-            ).fetchall()
-            selected.update(str(row[0]) for row in mutable)
-            manifests = {
-                str(row[0]): (IndexManifestV1.from_dict(row[1]), str(row[2]))
-                for row in mutable
-                if isinstance(row[1], Mapping)
-            }
-            self._audit(
-                conn,
-                "source_forgotten",
-                source_uri=source_uri,
-                payload={"generation_ids": sorted(selected)},
-                event_id=event_id,
-            )
-            conn.execute(
-                # DO NOTHING, not DO UPDATE: `erased_at` records WHEN an irreversible erasure
-                # happened, and re-issuing the request does not move that moment. Updating it
-                # let the recorded time of a right-to-erasure action drift forward every time
-                # anyone repeated the call. The repeat is still recorded, as its own
-                # `source_forgotten` audit event above, so nothing is lost by keeping the first.
-                "INSERT INTO recall_source_tombstones "
-                "(tenant_id, source_uri, event_id, erased_at) "
-                "VALUES (%s, %s, %s, clock_timestamp()) "
-                "ON CONFLICT (tenant_id, source_uri) DO NOTHING",
-                (self.tenant_id, source_uri, event_id),
-            )
-            tombstones = {
-                str(row[0])
-                for row in conn.execute(
-                    "SELECT source_uri FROM recall_source_tombstones WHERE tenant_id = %s",
-                    (self.tenant_id,),
-                ).fetchall()
-            }
-            for generation_id, (manifest, previous_fingerprint) in manifests.items():
-                effective_fingerprint = _effective_corpus_fingerprint(manifest, tombstones)
-                conn.execute(
-                    "UPDATE recall_generations SET corpus_fingerprint = %s "
-                    "WHERE tenant_id = %s AND generation_id = %s",
-                    (
-                        effective_fingerprint,
-                        self.tenant_id,
-                        generation_id,
-                    ),
-                )
-                if effective_fingerprint == previous_fingerprint:
-                    continue
-                invalidated = conn.execute(
-                    "UPDATE recall_calibrations SET lifecycle_state = 'superseded', "
-                    "superseded_at = clock_timestamp() WHERE tenant_id = %s "
-                    "AND generation_id = %s AND lifecycle_state = 'published' "
-                    "RETURNING calibration_id",
-                    (self.tenant_id, generation_id),
-                ).fetchall()
-                for row in invalidated:
-                    self._audit(
-                        conn,
-                        "calibration_invalidated",
-                        generation_id=generation_id,
-                        payload={
-                            "calibration_id": str(row[0]),
-                            "reason": "source forgotten; corpus fingerprint changed",
-                            "previous_corpus_fingerprint": previous_fingerprint,
-                            "corpus_fingerprint": effective_fingerprint,
-                        },
-                    )
-            holder = conn.execute(
-                "SELECT c.generation_id FROM recall_chunks_v1 AS c "
-                "JOIN recall_generations AS g "
-                "  ON g.tenant_id = c.tenant_id AND g.generation_id = c.generation_id "
-                "WHERE c.tenant_id = %s AND c.source_uri = %s AND c.generation_id = ANY(%s) "
-                "ORDER BY (c.generation_id = %s) DESC, g.created_at DESC LIMIT 1",
-                (self.tenant_id, source_uri, list(selected), state[0] if state else None),
-            ).fetchone()
-            pg_record_removals(
-                conn,
-                tenant=self.tenant_id,
-                table="recall_chunks_v1",
-                source_column="source_uri",
-                scope="c.tenant_id = %s AND c.generation_id = %s AND c.source_uri = ANY(%s)",
-                params=(self.tenant_id, holder[0] if holder else None, [source_uri]),
-                sources=[source_uri],
-                withdraw=withdraw,
-            )
+            state, selected, manifests = self._forget_scope(conn)
+            tombstones = self._tombstone_source(conn, source_uri, event_id, selected)
+            self._refingerprint_after_forget(conn, manifests, tombstones)
+            self._record_forget_removals(conn, source_uri, selected, state, withdraw)
             removed = 0
             if selected:
-                returning = "chunk_id, text, metadata" if erased_texts is not None else "chunk_id"
-                rows = conn.execute(
-                    "DELETE FROM recall_chunks_v1 WHERE tenant_id = %s "
-                    f"AND generation_id = ANY(%s) AND source_uri = %s RETURNING {returning}",  # noqa: S608  # fixed columns
-                    (self.tenant_id, list(selected), source_uri),
-                ).fetchall()
-                removed = len(rows)
-                if erased_texts is not None:
-                    deleted_texts.extend((str(row[1]), row[2] or {}) for row in rows)
-                self._scrub_sparse_rows(conn, [str(row[0]) for row in rows])
-                # Chunk foreign keys remove mentions and relation evidence. Relations and
-                # entities are derived rows, so remove any that no longer have surviving support
-                # and leave the generation marker mismatched until an explicit graph rebuild.
-                # Deleting EVERY evidence-less relation in these generations, not only those that
-                # cited the rows just removed, is safe (DEF-11): `SemanticRelation` refuses a
-                # relation with no evidence (`recall/semantic_graph/_model.py`), and
-                # `write_semantic_graph` writes each relation's evidence in the same transaction,
-                # so the only orphans are ones a deleted chunk left behind.
-                conn.execute(
-                    "DELETE FROM recall_graph_relations_v1 r "
-                    "WHERE r.tenant_id = %s AND r.generation_id = ANY(%s) "
-                    "AND NOT EXISTS (SELECT 1 FROM recall_graph_relation_evidence_v1 e "
-                    "WHERE e.tenant_id = r.tenant_id AND e.generation_id = r.generation_id "
-                    "AND e.relation_id = r.relation_id)",
-                    (self.tenant_id, list(selected)),
-                )
-                conn.execute(
-                    "DELETE FROM recall_graph_entities_v1 e "
-                    "WHERE e.tenant_id = %s AND e.generation_id = ANY(%s) "
-                    "AND NOT EXISTS (SELECT 1 FROM recall_graph_mentions_v1 m "
-                    "WHERE m.tenant_id = e.tenant_id AND m.generation_id = e.generation_id "
-                    "AND m.entity_id = e.entity_id) "
-                    "AND NOT EXISTS (SELECT 1 FROM recall_graph_relations_v1 r "
-                    "WHERE r.tenant_id = e.tenant_id AND r.generation_id = e.generation_id "
-                    "AND (r.subject_id = e.entity_id OR r.object_id = e.entity_id))",
-                    (self.tenant_id, list(selected)),
-                )
+                removed = self._delete_forgotten_chunks(conn, source_uri, selected, collect)
             if legacy_table is not None:
-                # Migration 0008 adopts a v0.8 install's rows in place: they stay in the legacy
-                # table and remain readable through the legacy API. Erasing only
-                # recall_chunks_v1 would write the tombstone and leave the actual data on disk,
-                # which on a right-to-erasure path is worse than refusing outright. Same
-                # transaction, so the tombstone and the deletion cannot diverge.
-                if not legacy_table.isidentifier():
-                    raise ValueError("legacy_table must be a valid SQL identifier")
-                exists = conn.execute(
-                    "SELECT to_regclass(%s) IS NOT NULL", (legacy_table,)
-                ).fetchone()
-                if exists and exists[0]:
-                    legacy_ids = pg_delete_removals(
-                        conn,
-                        tenant=self.tenant_id,
-                        table=legacy_table,
-                        sources=[source_uri],
-                        withdraw=withdraw,
-                        quote_table=True,
-                        erased_texts=deleted_texts if erased_texts is not None else None,
-                    )
-                    removed += len(legacy_ids)
+                removed += self._delete_forgotten_legacy_rows(
+                    conn, source_uri, legacy_table, withdraw, collect
+                )
             result = ErasureResult(source_uri, tuple(sorted(selected)), removed, event_id)
         if erased_texts is not None:
             erased_texts.extend(deleted_texts)
         return result
+
+    def _forget_scope(
+        self, conn: psycopg.Connection
+    ) -> tuple[tuple[Any, ...] | None, set[str], dict[str, tuple[IndexManifestV1, str]]]:
+        """Lock the tenant state and every mutable generation; return what a forget reaches."""
+        state = self._lock_tenant_state(conn)
+        selected = {str(item) for item in (state or ()) if item}
+        mutable = conn.execute(
+            "SELECT generation_id, manifest, corpus_fingerprint FROM recall_generations "
+            "WHERE tenant_id = %s AND state != 'legacy_unverified' "
+            "FOR UPDATE",
+            (self.tenant_id,),
+        ).fetchall()
+        selected.update(str(row[0]) for row in mutable)
+        manifests = {
+            str(row[0]): (IndexManifestV1.from_dict(row[1]), str(row[2]))
+            for row in mutable
+            if isinstance(row[1], Mapping)
+        }
+        return state, selected, manifests
+
+    def _tombstone_source(
+        self, conn: psycopg.Connection, source_uri: str, event_id: str, selected: set[str]
+    ) -> set[str]:
+        """Audit the forget, tombstone `source_uri`, and return every tombstone of the tenant."""
+        self._audit(
+            conn,
+            "source_forgotten",
+            source_uri=source_uri,
+            payload={"generation_ids": sorted(selected)},
+            event_id=event_id,
+        )
+        conn.execute(
+            # DO NOTHING, not DO UPDATE: `erased_at` records WHEN an irreversible erasure
+            # happened, and re-issuing the request does not move that moment. Updating it
+            # let the recorded time of a right-to-erasure action drift forward every time
+            # anyone repeated the call. The repeat is still recorded, as its own
+            # `source_forgotten` audit event above, so nothing is lost by keeping the first.
+            "INSERT INTO recall_source_tombstones "
+            "(tenant_id, source_uri, event_id, erased_at) "
+            "VALUES (%s, %s, %s, clock_timestamp()) "
+            "ON CONFLICT (tenant_id, source_uri) DO NOTHING",
+            (self.tenant_id, source_uri, event_id),
+        )
+        return {
+            str(row[0])
+            for row in conn.execute(
+                "SELECT source_uri FROM recall_source_tombstones WHERE tenant_id = %s",
+                (self.tenant_id,),
+            ).fetchall()
+        }
+
+    def _refingerprint_after_forget(
+        self,
+        conn: psycopg.Connection,
+        manifests: dict[str, tuple[IndexManifestV1, str]],
+        tombstones: set[str],
+    ) -> None:
+        """Store each generation's effective fingerprint; supersede calibrations it invalidates."""
+        for generation_id, (manifest, previous_fingerprint) in manifests.items():
+            effective_fingerprint = _effective_corpus_fingerprint(manifest, tombstones)
+            conn.execute(
+                "UPDATE recall_generations SET corpus_fingerprint = %s "
+                "WHERE tenant_id = %s AND generation_id = %s",
+                (
+                    effective_fingerprint,
+                    self.tenant_id,
+                    generation_id,
+                ),
+            )
+            if effective_fingerprint == previous_fingerprint:
+                continue
+            invalidated = conn.execute(
+                "UPDATE recall_calibrations SET lifecycle_state = 'superseded', "
+                "superseded_at = clock_timestamp() WHERE tenant_id = %s "
+                "AND generation_id = %s AND lifecycle_state = 'published' "
+                "RETURNING calibration_id",
+                (self.tenant_id, generation_id),
+            ).fetchall()
+            for row in invalidated:
+                self._audit(
+                    conn,
+                    "calibration_invalidated",
+                    generation_id=generation_id,
+                    payload={
+                        "calibration_id": str(row[0]),
+                        "reason": "source forgotten; corpus fingerprint changed",
+                        "previous_corpus_fingerprint": previous_fingerprint,
+                        "corpus_fingerprint": effective_fingerprint,
+                    },
+                )
+
+    def _record_forget_removals(
+        self,
+        conn: psycopg.Connection,
+        source_uri: str,
+        selected: set[str],
+        state: tuple[Any, ...] | None,
+        withdraw: bool,
+    ) -> None:
+        """Record the supersession removals from the active generation's copy, else the newest."""
+        holder = conn.execute(
+            "SELECT c.generation_id FROM recall_chunks_v1 AS c "
+            "JOIN recall_generations AS g "
+            "  ON g.tenant_id = c.tenant_id AND g.generation_id = c.generation_id "
+            "WHERE c.tenant_id = %s AND c.source_uri = %s AND c.generation_id = ANY(%s) "
+            "ORDER BY (c.generation_id = %s) DESC, g.created_at DESC LIMIT 1",
+            (self.tenant_id, source_uri, list(selected), state[0] if state else None),
+        ).fetchone()
+        pg_record_removals(
+            conn,
+            tenant=self.tenant_id,
+            table="recall_chunks_v1",
+            source_column="source_uri",
+            scope="c.tenant_id = %s AND c.generation_id = %s AND c.source_uri = ANY(%s)",
+            params=(self.tenant_id, holder[0] if holder else None, [source_uri]),
+            sources=[source_uri],
+            withdraw=withdraw,
+        )
+
+    def _delete_forgotten_chunks(
+        self,
+        conn: psycopg.Connection,
+        source_uri: str,
+        selected: set[str],
+        collect: list[tuple[str, dict[str, Any]]] | None,
+    ) -> int:
+        """Delete the source's chunks and the graph rows they alone supported; return the count."""
+        returning = "chunk_id, text, metadata" if collect is not None else "chunk_id"
+        rows = conn.execute(
+            "DELETE FROM recall_chunks_v1 WHERE tenant_id = %s "
+            f"AND generation_id = ANY(%s) AND source_uri = %s RETURNING {returning}",  # noqa: S608  # fixed columns
+            (self.tenant_id, list(selected), source_uri),
+        ).fetchall()
+        if collect is not None:
+            collect.extend((str(row[1]), row[2] or {}) for row in rows)
+        self._scrub_sparse_rows(conn, [str(row[0]) for row in rows])
+        # Chunk foreign keys remove mentions and relation evidence. Relations and
+        # entities are derived rows, so remove any that no longer have surviving support
+        # and leave the generation marker mismatched until an explicit graph rebuild.
+        # Deleting EVERY evidence-less relation in these generations, not only those that
+        # cited the rows just removed, is safe (DEF-11): `SemanticRelation` refuses a
+        # relation with no evidence (`recall/semantic_graph/_model.py`), and
+        # `write_semantic_graph` writes each relation's evidence in the same transaction,
+        # so the only orphans are ones a deleted chunk left behind.
+        conn.execute(
+            "DELETE FROM recall_graph_relations_v1 r "
+            "WHERE r.tenant_id = %s AND r.generation_id = ANY(%s) "
+            "AND NOT EXISTS (SELECT 1 FROM recall_graph_relation_evidence_v1 e "
+            "WHERE e.tenant_id = r.tenant_id AND e.generation_id = r.generation_id "
+            "AND e.relation_id = r.relation_id)",
+            (self.tenant_id, list(selected)),
+        )
+        conn.execute(
+            "DELETE FROM recall_graph_entities_v1 e "
+            "WHERE e.tenant_id = %s AND e.generation_id = ANY(%s) "
+            "AND NOT EXISTS (SELECT 1 FROM recall_graph_mentions_v1 m "
+            "WHERE m.tenant_id = e.tenant_id AND m.generation_id = e.generation_id "
+            "AND m.entity_id = e.entity_id) "
+            "AND NOT EXISTS (SELECT 1 FROM recall_graph_relations_v1 r "
+            "WHERE r.tenant_id = e.tenant_id AND r.generation_id = e.generation_id "
+            "AND (r.subject_id = e.entity_id OR r.object_id = e.entity_id))",
+            (self.tenant_id, list(selected)),
+        )
+        return len(rows)
+
+    def _delete_forgotten_legacy_rows(
+        self,
+        conn: psycopg.Connection,
+        source_uri: str,
+        legacy_table: str,
+        withdraw: bool,
+        collect: list[tuple[str, dict[str, Any]]] | None,
+    ) -> int:
+        """Erase the source's adopted v0.8 rows from `legacy_table`; return how many went."""
+        # Migration 0008 adopts a v0.8 install's rows in place: they stay in the legacy
+        # table and remain readable through the legacy API. Erasing only
+        # recall_chunks_v1 would write the tombstone and leave the actual data on disk,
+        # which on a right-to-erasure path is worse than refusing outright. Same
+        # transaction, so the tombstone and the deletion cannot diverge.
+        if not legacy_table.isidentifier():
+            raise ValueError("legacy_table must be a valid SQL identifier")
+        exists = conn.execute(
+            "SELECT to_regclass(%s) IS NOT NULL", (legacy_table,)
+        ).fetchone()
+        if exists and exists[0]:
+            legacy_ids = pg_delete_removals(
+                conn,
+                tenant=self.tenant_id,
+                table=legacy_table,
+                sources=[source_uri],
+                withdraw=withdraw,
+                quote_table=True,
+                erased_texts=collect,
+            )
+            return len(legacy_ids)
+        return 0
 
     def gc(
         self,

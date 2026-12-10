@@ -91,6 +91,14 @@ def _index_summary(stats: IndexStats) -> str:
 
 
 def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    _register_index(sub)
+    _register_forget(sub)
+    _register_withdraw(sub)
+    _register_search(sub)
+    _register_scopes(sub)
+
+
+def _register_index(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     p_index = sub.add_parser(
         "index",
         help="index a folder of supported documents or code",
@@ -146,6 +154,8 @@ def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
         "confirmed the files really are gone.",
     )
 
+
+def _register_forget(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     p_forget = sub.add_parser(
         "forget",
         description=(
@@ -198,6 +208,8 @@ def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
         "compacts the file and needs about its size again in free disk.",
     )
 
+
+def _register_withdraw(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     p_withdraw = sub.add_parser(
         "withdraw",
         description=(
@@ -233,6 +245,8 @@ def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
         help="lite store only: VACUUM the file after the withdrawal, as `recall forget --vacuum` does.",
     )
 
+
+def _register_search(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     p_search = sub.add_parser(
         "search",
         help="search the index",
@@ -292,6 +306,9 @@ def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
         help="optional presentation language for an additive localized display; canonical text "
         "and evidence remain unchanged",
     )
+
+
+def _register_scopes(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     p_scopes = sub.add_parser(
         "scopes",
         help="list the folders or facets you can filter a search by",
