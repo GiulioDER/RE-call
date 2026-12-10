@@ -126,6 +126,7 @@ failure's `fix:` instruction. Lint, types and tests have their own commands.
 | Escape comments | `comment-ratchet` | `scripts/check` |
 | Module size | `module-size` | `python scripts/check_module_size.py` |
 | Function length | `function-length` | `python scripts/check_function_length.py` |
+| Ratchet rises | `ratchet-rise` | CI only: a size baseline may rise only with the owner's `ratchet-rise-approved` label |
 | Red proof ledger | `red-proofs` | `scripts/check` |
 | Feature map | `architecture` | `scripts/check` |
 | Import graph | `architecture` | `scripts/check` with `grimp` installed |
