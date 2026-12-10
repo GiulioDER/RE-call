@@ -184,6 +184,128 @@ def _smoke_timeout_seconds() -> float:
     return timeout
 
 
+def _wait_until_ready(process: subprocess.Popen[bytes], base_url: str, timeout: float) -> None:
+    deadline = time.monotonic() + timeout
+    while (remaining := deadline - time.monotonic()) > 0:
+        if process.poll() is not None:
+            raise ApplicationSmokeError("MCP application exited before readiness")
+        try:
+            status, _, _ = _http_json(f"{base_url}/readyz", timeout=min(3, remaining))
+        except (ApplicationSmokeError, TimeoutError):
+            status = 0
+        remaining = deadline - time.monotonic()
+        if status == 200 and remaining > 0:
+            break
+        if remaining > 0:
+            time.sleep(min(0.5, remaining))
+    else:
+        raise ApplicationSmokeError("MCP application did not become ready")
+
+
+def _open_session(mcp_url: str, token: str) -> dict[str, str]:
+    """Initialize an authenticated MCP session and return the headers that carry it."""
+    auth_headers = {**HEADERS, "Authorization": f"Bearer {token}"}
+    initialize = {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "initialize",
+        "params": {
+            "protocolVersion": "2025-06-18",
+            "capabilities": {},
+            "clientInfo": {"name": "restore-smoke", "version": "1.0"},
+        },
+    }
+    status, response_headers, response_body = _http_json(
+        mcp_url, initialize, headers=auth_headers, timeout=30
+    )
+    if status != 200:
+        raise ApplicationSmokeError(f"MCP initialize returned HTTP {status}")
+    initialized = _rpc_payload(response_headers, response_body)
+    if "error" in initialized:
+        raise ApplicationSmokeError("MCP initialize returned a JSON-RPC error")
+    session_id = response_headers.get("mcp-session-id")
+    if not session_id:
+        raise ApplicationSmokeError("MCP initialize did not issue a session")
+    session_headers = {**auth_headers, "mcp-session-id": session_id}
+
+    status, _, _ = _http_json(
+        mcp_url,
+        {"jsonrpc": "2.0", "method": "notifications/initialized"},
+        headers=session_headers,
+        timeout=30,
+    )
+    if status not in {200, 202}:
+        raise ApplicationSmokeError("MCP initialized notification was rejected")
+    return session_headers
+
+
+def _served_tool_names(mcp_url: str, session_headers: dict[str, str]) -> list[str]:
+    """List the served tools, refusing any set other than the search pair."""
+    status, response_headers, response_body = _http_json(
+        mcp_url,
+        {"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}},
+        headers=session_headers,
+        timeout=30,
+    )
+    if status != 200:
+        raise ApplicationSmokeError("MCP tools/list was rejected")
+    tools_payload = _rpc_payload(response_headers, response_body)
+    result = tools_payload.get("result")
+    tools = result.get("tools", []) if isinstance(result, dict) else []
+    tool_names = sorted(
+        item["name"] for item in tools if isinstance(item, dict) and "name" in item
+    )
+    if tool_names != ["recall_evidence", "recall_search"]:
+        raise ApplicationSmokeError(f"restore smoke served unexpected tools: {tool_names}")
+    return tool_names
+
+
+def _search_identity(
+    mcp_url: str,
+    session_headers: dict[str, str],
+    *,
+    tenant: str,
+    expected_generation: str,
+    representative_chunk_id: str,
+) -> dict[str, object]:
+    """Call ``recall_search`` once and return the tenant and generation it answered from."""
+    status, response_headers, response_body = _http_json(
+        mcp_url,
+        {
+            "jsonrpc": "2.0",
+            "id": 3,
+            "method": "tools/call",
+            "params": {
+                "name": "recall_search",
+                "arguments": {"query": representative_chunk_id, "k": 1},
+            },
+        },
+        headers=session_headers,
+        timeout=60,
+    )
+    if status != 200:
+        raise ApplicationSmokeError("MCP recall_search was rejected")
+    search_payload = _rpc_payload(response_headers, response_body)
+    result = search_payload.get("result")
+    if "error" in search_payload or (isinstance(result, dict) and result.get("isError")):
+        raise ApplicationSmokeError(
+            "MCP recall_search returned an application error: "
+            + json.dumps(search_payload, sort_keys=True)
+        )
+    return _validate_search_identity(
+        result, tenant=tenant, expected_generation=expected_generation
+    )
+
+
+def _stop_application(process: subprocess.Popen[bytes]) -> None:
+    process.terminate()
+    try:
+        process.wait(timeout=15)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.wait(timeout=5)
+
+
 def run_application_smoke(
     *, dsn: str, tenant: str, expected_generation: str, representative_chunk_id: str
 ) -> dict[str, object]:
@@ -210,97 +332,15 @@ def run_application_smoke(
             stderr=subprocess.DEVNULL,
         )
         try:
-            deadline = time.monotonic() + timeout
-            while (remaining := deadline - time.monotonic()) > 0:
-                if process.poll() is not None:
-                    raise ApplicationSmokeError("MCP application exited before readiness")
-                try:
-                    status, _, _ = _http_json(f"{base_url}/readyz", timeout=min(3, remaining))
-                except (ApplicationSmokeError, TimeoutError):
-                    status = 0
-                remaining = deadline - time.monotonic()
-                if status == 200 and remaining > 0:
-                    break
-                if remaining > 0:
-                    time.sleep(min(0.5, remaining))
-            else:
-                raise ApplicationSmokeError("MCP application did not become ready")
-
-            auth_headers = {**HEADERS, "Authorization": f"Bearer {token}"}
-            initialize = {
-                "jsonrpc": "2.0",
-                "id": 1,
-                "method": "initialize",
-                "params": {
-                    "protocolVersion": "2025-06-18",
-                    "capabilities": {},
-                    "clientInfo": {"name": "restore-smoke", "version": "1.0"},
-                },
-            }
-            status, response_headers, response_body = _http_json(
-                mcp_url, initialize, headers=auth_headers, timeout=30
-            )
-            if status != 200:
-                raise ApplicationSmokeError(f"MCP initialize returned HTTP {status}")
-            initialized = _rpc_payload(response_headers, response_body)
-            if "error" in initialized:
-                raise ApplicationSmokeError("MCP initialize returned a JSON-RPC error")
-            session_id = response_headers.get("mcp-session-id")
-            if not session_id:
-                raise ApplicationSmokeError("MCP initialize did not issue a session")
-            session_headers = {**auth_headers, "mcp-session-id": session_id}
-
-            status, _, _ = _http_json(
+            _wait_until_ready(process, base_url, timeout)
+            session_headers = _open_session(mcp_url, token)
+            tool_names = _served_tool_names(mcp_url, session_headers)
+            identity = _search_identity(
                 mcp_url,
-                {"jsonrpc": "2.0", "method": "notifications/initialized"},
-                headers=session_headers,
-                timeout=30,
-            )
-            if status not in {200, 202}:
-                raise ApplicationSmokeError("MCP initialized notification was rejected")
-
-            status, response_headers, response_body = _http_json(
-                mcp_url,
-                {"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}},
-                headers=session_headers,
-                timeout=30,
-            )
-            if status != 200:
-                raise ApplicationSmokeError("MCP tools/list was rejected")
-            tools_payload = _rpc_payload(response_headers, response_body)
-            result = tools_payload.get("result")
-            tools = result.get("tools", []) if isinstance(result, dict) else []
-            tool_names = sorted(
-                item["name"] for item in tools if isinstance(item, dict) and "name" in item
-            )
-            if tool_names != ["recall_evidence", "recall_search"]:
-                raise ApplicationSmokeError(f"restore smoke served unexpected tools: {tool_names}")
-
-            status, response_headers, response_body = _http_json(
-                mcp_url,
-                {
-                    "jsonrpc": "2.0",
-                    "id": 3,
-                    "method": "tools/call",
-                    "params": {
-                        "name": "recall_search",
-                        "arguments": {"query": representative_chunk_id, "k": 1},
-                    },
-                },
-                headers=session_headers,
-                timeout=60,
-            )
-            if status != 200:
-                raise ApplicationSmokeError("MCP recall_search was rejected")
-            search_payload = _rpc_payload(response_headers, response_body)
-            result = search_payload.get("result")
-            if "error" in search_payload or (isinstance(result, dict) and result.get("isError")):
-                raise ApplicationSmokeError(
-                    "MCP recall_search returned an application error: "
-                    + json.dumps(search_payload, sort_keys=True)
-                )
-            identity = _validate_search_identity(
-                result, tenant=tenant, expected_generation=expected_generation
+                session_headers,
+                tenant=tenant,
+                expected_generation=expected_generation,
+                representative_chunk_id=representative_chunk_id,
             )
             return {
                 "passed": True,
@@ -311,12 +351,7 @@ def run_application_smoke(
                 **identity,
             }
         finally:
-            process.terminate()
-            try:
-                process.wait(timeout=15)
-            except subprocess.TimeoutExpired:
-                process.kill()
-                process.wait(timeout=5)
+            _stop_application(process)
 
 
 __all__ = ["ApplicationSmokeError", "run_application_smoke"]

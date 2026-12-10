@@ -16,6 +16,7 @@ import pytest
 
 from recall.ops import restore_drill
 from recall.ops.backup import BackupManager
+from recall.ops.restore import RestoreValidation
 
 _INFRA = Path(__file__).parents[1] / "infra" / "aws"
 
@@ -535,6 +536,245 @@ def test_a_failed_drill_listing_does_not_stop_the_drill(drill_env: pytest.Monkey
     with pytest.raises(RuntimeError, match="stop after the restore call"):
         restore_drill.run()
     assert [name for name, _call in _Manager.calls] == ["restore_pitr"]
+
+
+class _Completing(_Manager):
+    """A manager whose restore, instance and waits all succeed, recording every call."""
+
+    def restore_pitr(self, source: str, target: str, **kwargs: object) -> dict[str, object]:
+        type(self).calls.append(("restore_pitr", {"source": source, "target": target}))
+        return {"cluster_identifier": target}
+
+    def wait_for_cluster_available(self, target: str) -> None:
+        type(self).calls.append(("wait_for_cluster_available", {"target": target}))
+
+    def create_restore_instance(self, target: str, instance: str, **kwargs: object) -> None:
+        type(self).calls.append(("create_restore_instance", {"instance": instance, **kwargs}))
+
+    def wait_for_instance_available(self, instance: str) -> dict[str, object]:
+        type(self).calls.append(("wait_for_instance_available", {"instance": instance}))
+        return {"endpoint": "writer.example", "port": 5432}
+
+
+class _ChecksumConnection:
+    """A validation connection that answers every checksum query with the table's name."""
+
+    def __init__(self) -> None:
+        self.executed: list[tuple[str, tuple[object, ...] | None]] = []
+
+    def __enter__(self) -> _ChecksumConnection:
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        return None
+
+    def cursor(self) -> _ChecksumConnection:
+        return self
+
+    def execute(self, sql: str, params: tuple[object, ...] | None = None) -> None:
+        self.executed.append((sql, params))
+
+    def fetchone(self) -> tuple[str]:
+        sql = self.executed[-1][0]
+        return ("chunks" if "recall_chunks_v1" in sql else "generations",)
+
+
+def _complete_drill(
+    drill_env: pytest.MonkeyPatch, validation: RestoreValidation
+) -> tuple[object, _ChecksumConnection, dict[str, object]]:
+    """Run a drill whose cloud calls succeed; return its receipt or error, connection and inputs."""
+    import psycopg
+
+    connection = _ChecksumConnection()
+    seen: dict[str, object] = {}
+
+    def validate(conn: object, **kwargs: object) -> RestoreValidation:
+        provider = kwargs.pop("checksum_provider")
+        assert callable(provider)
+        seen["checksums"] = provider(conn)
+        kwargs.pop("calibration_check")
+        seen.update(kwargs)
+        return validation
+
+    def smoke(**kwargs: object) -> dict[str, object]:
+        seen["smoke"] = kwargs
+        return {"passed": True}
+
+    drill_env.setattr(restore_drill, "BackupManager", _Completing)
+    drill_env.setattr(psycopg, "connect", lambda _dsn, **_kwargs: connection)
+    drill_env.setattr(restore_drill, "validate_restored_database", validate)
+    drill_env.setattr(restore_drill, "run_application_smoke", smoke)
+    drill_env.setenv("RECALL_RESTORE_TARGET_CLUSTER", "recall-production-drill-a")
+    try:
+        outcome: object = restore_drill.run()
+    except RuntimeError as exc:
+        outcome = exc
+    return outcome, connection, seen
+
+
+_DRILL_TAIL = [
+    ("delete_instance", {"instance": "recall-production-drill-a-writer", "confirmation": "DELETE_RESTORE_DRILL_INSTANCE"}),
+    ("delete_cluster", {"target": "recall-production-drill-a", "confirmation": "DELETE_RESTORE_DRILL_CLUSTER"}),
+]
+
+
+def test_a_passing_drill_prints_its_receipt_and_deletes_what_it_made(
+    drill_env: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A drill that validates prints the receipt it returns, then deletes the instance and cluster.
+
+    Red proof: red_proofs.toml#restore-drill-receipt-checksum-mode.
+    """
+    passed = RestoreValidation(passed=True, checks={"schema": True}, failures=())
+    receipt, connection, seen = _complete_drill(drill_env, passed)
+
+    assert isinstance(receipt, dict), receipt
+    checksum_validation = receipt["checksum_validation"]
+    assert isinstance(checksum_validation, dict)
+    durations = checksum_validation.pop("durations_ms")
+    assert sorted(durations) == ["recall_chunks_v1", "recall_generations"]
+    assert receipt == {
+        "drill": True,
+        "source": "recall-production",
+        "target": "recall-production-drill-a",
+        "restore": {"cluster_identifier": "recall-production-drill-a"},
+        "reaped_stale_drills": [],
+        "validation": {"passed": True, "checks": {"schema": True}, "failures": []},
+        "checksum_validation": {"mode": "bounded", "max_rows_per_table": 10000},
+        "application_smoke": {"passed": True},
+    }
+    printed = json.loads(capsys.readouterr().out)
+    assert printed["target"] == "recall-production-drill-a"
+    assert seen["checksums"] == {"recall_chunks_v1": "chunks", "recall_generations": "generations"}
+    assert [params for _sql, params in connection.executed] == [(10000,), (10000,)]
+    assert seen["smoke"] == {
+        "dsn": "postgresql://u:p@writer.example:5432/recall",
+        "tenant": "tenant-a",
+        "expected_generation": "gen-1",
+        "representative_chunk_id": "chunk-1",
+    }
+    assert seen["expected_schema_version"] == "0031"
+    assert seen["expected_role"] == "recall_server"
+    assert [name for name, _call in _Completing.calls] == [
+        "stale_drill_clusters",
+        "restore_pitr",
+        "wait_for_cluster_available",
+        "create_restore_instance",
+        "wait_for_instance_available",
+        "delete_instance",
+        "delete_cluster",
+    ]
+    assert _Completing.calls[-2:] == _DRILL_TAIL
+
+
+def test_a_failed_validation_names_its_failures_and_still_cleans_up(
+    drill_env: pytest.MonkeyPatch,
+) -> None:
+    """A drill whose restored database fails validation raises its failures and deletes the copy.
+
+    Red proof: red_proofs.toml#restore-drill-validation-failure-ignored.
+    """
+    drill_env.setenv("RECALL_RESTORE_CHECKSUM_MODE", "full")
+    failed = RestoreValidation(passed=False, checks={}, failures=("schema", "checksums"))
+    outcome, connection, seen = _complete_drill(drill_env, failed)
+
+    assert isinstance(outcome, RuntimeError), outcome
+    assert str(outcome) == "restore validation failed: schema, checksums"
+    assert "smoke" not in seen
+    assert [params for _sql, params in connection.executed] == [None, None]
+    assert _Completing.calls[-2:] == _DRILL_TAIL
+
+
+def test_a_drill_whose_instance_cannot_be_deleted_still_deletes_its_cluster(
+    drill_env: pytest.MonkeyPatch,
+) -> None:
+    """The cluster is deleted even when deleting the drill instance raises.
+
+    Red proof: red_proofs.toml#restore-drill-cluster-kept-after-instance-failure.
+    """
+
+    class _Stuck(_Completing):
+        def delete_instance(self, instance: str, **kwargs: object) -> None:
+            type(self).calls.append(("delete_instance", {"instance": instance, **kwargs}))
+            raise RuntimeError("instance is busy")
+
+    drill_env.setattr(restore_drill, "BackupManager", _Stuck)
+    passed = RestoreValidation(passed=True, checks={}, failures=())
+    import psycopg
+
+    drill_env.setattr(psycopg, "connect", lambda _dsn, **_kwargs: _ChecksumConnection())
+    drill_env.setattr(
+        restore_drill, "validate_restored_database", lambda _conn, **_kwargs: passed
+    )
+    drill_env.setattr(restore_drill, "run_application_smoke", lambda **_kwargs: {"passed": True})
+    drill_env.setenv("RECALL_RESTORE_TARGET_CLUSTER", "recall-production-drill-a")
+    try:
+        restore_drill.run()
+    except RuntimeError as exc:
+        outcome: object = exc
+    else:
+        outcome = None
+
+    assert str(outcome) == "instance is busy"
+    assert _Stuck.calls[-2:] == _DRILL_TAIL
+
+
+def test_a_drill_that_fails_before_its_instance_deletes_only_the_cluster(
+    drill_env: pytest.MonkeyPatch,
+) -> None:
+    """A drill stopped after the restore but before its instance exists deletes the cluster alone.
+
+    Red proof: red_proofs.toml#restore-drill-cluster-kept-without-instance.
+    """
+
+    class _NoInstance(_Completing):
+        def create_restore_instance(self, target: str, instance: str, **kwargs: object) -> None:
+            raise RuntimeError("instance quota exceeded")
+
+    drill_env.setattr(restore_drill, "BackupManager", _NoInstance)
+    drill_env.setenv("RECALL_RESTORE_TARGET_CLUSTER", "recall-production-drill-a")
+    try:
+        restore_drill.run()
+    except RuntimeError as exc:
+        outcome: object = exc
+    else:
+        outcome = None
+
+    assert str(outcome) == "instance quota exceeded"
+    assert [name for name, _call in _NoInstance.calls] == [
+        "stale_drill_clusters",
+        "restore_pitr",
+        "wait_for_cluster_available",
+        "delete_cluster",
+    ]
+    assert _NoInstance.calls[-1] == _DRILL_TAIL[1]
+
+
+@pytest.mark.parametrize(
+    "checksums",
+    ['{"recall_chunks_v1": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}', ""],
+    ids=["one-table", "unset"],
+)
+def test_a_drill_without_both_expected_checksums_refuses_before_restoring(
+    drill_env: pytest.MonkeyPatch, checksums: str
+) -> None:
+    """Both table checksums are required before a restore is started.
+
+    Red proof: red_proofs.toml#restore-drill-checksums-one-table and
+    red_proofs.toml#restore-drill-checksums-optional.
+    """
+    drill_env.setenv("RECALL_RESTORE_EXPECTED_CHECKSUMS", checksums)
+    try:
+        restore_drill.run()
+    except RuntimeError as exc:
+        outcome: object = exc
+    else:
+        outcome = None
+
+    assert str(outcome) == (
+        "RECALL_RESTORE_EXPECTED_CHECKSUMS must contain both restore table checksums"
+    )
+    assert _Manager.calls == []
 
 
 def test_verification_workers_install_the_offline_aws_request_model():
