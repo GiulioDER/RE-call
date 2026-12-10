@@ -20,7 +20,6 @@ from recall.embeddings import (
     embedder_artifact_digest,
 )
 from recall.generations import (
-    BuildStats,
     GenerationManager,
     InvalidGenerationTransition,
     NoActiveGeneration,
@@ -303,30 +302,6 @@ def _require_upload_policy(
         raise IndexPreflightError("upload is outside the source security policy")
 
 
-def _not_live_result(
-    stats: BuildStats,
-    generation_id: str,
-    vanished: int,
-    restamped: int,
-    reclaimed: int,
-    refused: str,
-) -> IndexResult:
-    """The result of an upload that was built and validated but not promoted."""
-    return IndexResult(
-        files=stats.objects,
-        chunks=stats.chunks,
-        message=(
-            f"Indexed {stats.chunks} chunk(s) from {stats.objects} file(s) into "
-            f"generation {generation_id}, built and validated but not live. "
-            f"It carries forward everything previously uploaded"
-            + _vanished_note(vanished)
-            + _restamped_note(restamped)
-            + (f"; {reclaimed} superseded build(s) released" if reclaimed else "")
-            + f". {refused}"
-        ),
-    )
-
-
 def generation_ingest(
     store: PgVectorStore,
     embedder: Embedder,
@@ -413,8 +388,18 @@ def generation_ingest(
                     refused = str(exc)
             if refused is not None:
                 reclaimed = _release_superseded(manager, generation.generation_id)
-                return _not_live_result(
-                    stats, generation.generation_id, vanished, restamped, reclaimed, refused
+                return IndexResult(
+                    files=stats.objects,
+                    chunks=stats.chunks,
+                    message=(
+                        f"Indexed {stats.chunks} chunk(s) from {stats.objects} file(s) into "
+                        f"generation {generation.generation_id}, built and validated but not live. "
+                        f"It carries forward everything previously uploaded"
+                        + _vanished_note(vanished)
+                        + _restamped_note(restamped)
+                        + (f"; {reclaimed} superseded build(s) released" if reclaimed else "")
+                        + f". {refused}"
+                    ),
                 )
         except Exception as exc:  # BROAD-CATCH: fail-closed
             _reclaim_failed(manager, generation.generation_id, f"desktop upload failed: {exc}")
