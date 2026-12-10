@@ -151,7 +151,7 @@ def test_plan_adapter_binds_each_leg_and_returns_federation_diagnostics(
         config=FederationConfig(
             mode=mode, max_legs=2, result_k=2, primary_prefix=1, rescue_slots=1
         ),
-        registry=registry,  # type: ignore[arg-type]
+        registry=cast(StoreRegistry, registry),
         current_store="store:memory",
         current_embedder=embedder,
         env={},
@@ -328,7 +328,7 @@ def test_adapter_keeps_tenant_generation_and_profile_bound_per_leg() -> None:
             primary_prefix=1,
             rescue_slots=1,
         ),
-        registry=registry,  # type: ignore[arg-type]
+        registry=cast(StoreRegistry, registry),
         current_store="store:memory",
         current_embedder=primary_embedder,
         env={},
@@ -416,6 +416,56 @@ def test_adapter_rejects_multimodal_leg_when_feature_is_disabled() -> None:
             env={},
             multimodal_enabled=False,
         )
+
+
+@pytest.mark.parametrize("mode", ["active", "shadow"])
+def test_federation_preserves_the_delivered_result_window(mode: Literal["active", "shadow"]) -> None:
+    """Red proofs: red_proofs.toml#federated-shadow-preserves-scope and
+    red_proofs.toml#federated-served-lineage-matches-delivery.
+    """
+    embedder = HashingEmbedder(dim=64)
+    control = _result("memory", "memory-chunk")
+    if mode == "shadow":
+        control = replace(
+            control,
+            hits=[replace(control.hits[0], verdict="low_confidence")],
+            abstained=True,
+            reason="no trustworthy memory",
+            decision_state="no_supporting_evidence",
+        )
+
+    def retrieve(store: object, _embedder: object, _query: str, *_args: object) -> _Retrieval:
+        return _Retrieval(
+            result=control if store == "store:memory" else _result("code", "code-chunk"),
+            timed=TimedEmbedder(embedder),
+            profile=resolve_retrieval_profile({}),
+            request_started=0.0,
+            admission_wait_ms=0.0,
+            effective_k=5,
+        )
+
+    execution = prepare_federated_execution(
+        _plan(),
+        config=FederationConfig(mode=mode, max_legs=2, result_k=2, primary_prefix=1, rescue_slots=1),
+        registry=cast(StoreRegistry, _Registry()),
+        current_store="store:memory",
+        current_embedder=embedder,
+        env={},
+        retrieve_trusted_fn=retrieve,
+    )
+    assert execution.retrieve_trusted is not None
+    searched = search_memory(
+        execution.store, execution.embedder, "q", k=1, env={}, retrieve=execution.retrieve_trusted,
+    )
+    if mode == "shadow":
+        assert searched.abstained is True
+        assert searched.reason == control.reason
+        assert searched.decision_state == control.decision_state
+    else:
+        diagnostics = federation_diagnostics(execution)
+        assert diagnostics is not None
+        assert [hit.chunk_id for hit in searched.hits] == ["memory-chunk"]
+        assert [item["chunk_id"] for item in diagnostics["served"]] == ["memory-chunk"]
 
 
 

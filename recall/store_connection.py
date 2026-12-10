@@ -126,6 +126,15 @@ def _observed_db_call(connection: Any, operation: Callable[[Any], _T]) -> _T:
 
 _T = TypeVar("_T")
 
+
+def _read_committed_transaction(
+    op: Callable[["psycopg.Connection"], _T], conn: "psycopg.Connection"
+) -> _T:
+    with conn.transaction():
+        conn.execute("SET TRANSACTION ISOLATION LEVEL READ COMMITTED")
+        return op(conn)
+
+
 def _prepare_connection(
     conn: "psycopg.Connection", tenant: str, statement_timeout_ms: int | None
 ) -> None:
@@ -333,14 +342,25 @@ class StoreConnectionMixin:
         A reconnect is REPORTED to stderr: a silent one hides an outage behind a process that
         still looks healthy, which is how a dead dependency goes unnoticed for days.
         """
+        return self._run_with_retry(op)
+
+    def _with_read_committed_transaction(self, op: Callable[["psycopg.Connection"], _T]) -> _T:
+        """Run work in a tenant-bound transaction with a fresh snapshot for each statement."""
+        return self._run_with_retry(op, read_committed=True)
+
+    def _run_with_retry(
+        self, op: Callable[["psycopg.Connection"], _T], *, read_committed: bool = False
+    ) -> _T:
         if self._closed:
             raise RuntimeError("store is closed")
         pinned = (_INDEX_CONNECTIONS.get() or {}).get(self)
+        if pinned is None and self._shared is not None:
+            return self._with_retry_shared(op, read_committed=read_committed)
+        if read_committed:
+            op = partial(_read_committed_transaction, op)
         if pinned is not None:
             # Reconnecting here would resume writes after losing the writer lock.
             return _observed_db_call(pinned, op)
-        if self._shared is not None:
-            return self._with_retry_shared(op)
         if self._pool is not None:
             return self._with_retry_pooled(op)
         try:
@@ -369,7 +389,9 @@ class StoreConnectionMixin:
         with pool.connection() as conn:
             return _observed_db_call(conn, op)
 
-    def _with_retry_shared(self, op: Callable[["psycopg.Connection"], _T]) -> _T:
+    def _with_retry_shared(
+        self, op: Callable[["psycopg.Connection"], _T], *, read_committed: bool = False
+    ) -> _T:
         """Shared-pool variant: one transaction per operation, tenant scoped to that transaction.
 
         Unlike the execute-once per-store pool, this mode can retry a dead connection inside
@@ -396,12 +418,12 @@ class StoreConnectionMixin:
             # exactly the escape from the timeout this predicate exists to prevent.
             retryable = False
             try:
-                with shared.tenant_transaction(self._tenant) as conn:
+                with shared.tenant_transaction(self._tenant, read_committed=read_committed) as conn:
                     trace = current_performance_trace()
                     if trace is not None:
-                        # BEGIN, the tenant `set_config` and COMMIT, sent by
-                        # `tenant_transaction` outside the counted proxy.
-                        trace.add("db_statement_count", 3)
+                        # Transaction control, tenant setup and the optional
+                        # isolation setting run outside the counted proxy.
+                        trace.add("db_statement_count", 4 if read_committed else 3)
                     try:
                         return _observed_db_call(conn, op)
                     except self._CONN_ERRORS:

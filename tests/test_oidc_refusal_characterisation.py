@@ -379,11 +379,9 @@ def test_a_valid_token_yields_the_principal_it_names(keys: _Keys) -> None:
 CONFIG_CASES: dict[str, tuple[dict[str, Any], str]] = {
     "blank issuer": ({"issuer": "  "}, "issuer and audience are required"),
     "blank audience": ({"audience": ""}, "issuer and audience are required"),
-    "plain http issuer, shown after its trailing slash is stripped": (
+    "plain http issuer": (
         {"issuer": "http://idp.example.com/"},
-        "issuer must be an https:// URL, got 'http://idp.example.com'. Identity endpoints are "
-        "fetched over https only, so any other scheme refuses every token at request time while "
-        "the server boots looking healthy.",
+        "issuer must be an https:// URL with a host and without a query or fragment",
     ),
     "empty algorithm allowlist": (
         {"algorithms": ()},

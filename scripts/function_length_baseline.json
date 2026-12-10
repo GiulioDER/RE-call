@@ -45,7 +45,7 @@
  "recall/readiness.py::check_enterprise_readiness": 143,
  "recall/reasoning.py::_expand_retrieval": 149,
  "recall/reasoning_graph.py::_chunk_nodes": 110,
- "recall/reasoning_graph.py::build_reasoning_graph": 124,
+ "recall/reasoning_graph.py::build_reasoning_graph": 111,
  "recall/reasoning_planner.py::plan_multi_hop_evidence": 109,
  "recall/reasoning_planner_indexes.py::_build_indexes": 102,
  "recall/reasoning_result.py::_response": 116,

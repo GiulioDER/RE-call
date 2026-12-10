@@ -10,8 +10,8 @@ the pre-change code has no resolver to run against:
   lookup "dangling" ("the lookup found no memo it should have");
 - `_readable_keys` not narrowing to the caller's sources: the unreadable namesake listed
   ("a memo the caller cannot read was named");
-- `resolve_served_reference` choosing the form under a policy by counting every memo:
-  "the advice under a policy depends on memos the caller cannot see";
+- `resolve_served_reference` returning write advice under a policy:
+  the response must withhold advice consistently for readable candidates;
 - `ambiguous_references` returning nothing: "an ambiguous stored reference went unreported";
 - `ambiguous_references` not requiring every named memo to be readable: "an unreadable memo was
   revealed";
@@ -76,19 +76,18 @@ class _Context:
 
 
 def test_the_lookup_names_only_memos_the_caller_may_read() -> None:
+    """Red proof: red_proofs.toml#reference-advice-withheld-under-source-policy."""
     found = resolve_served_reference(
         _store(ROWS), "notes", written_in="new.md", security_policy=_Policy(), access_context=_Context()  # type: ignore[arg-type]
     )
     assert [c.file for c in found.candidates] == ["a/notes.md"], "a memo the caller cannot read was named"
     assert found.status == "resolved"
-    # Search sees `b/notes.md` too, so a bare `notes` would resolve to no memo there.
-    assert found.write == "a/notes.md", f"a bare name was advised that search resolves to no memo: {found.write}"
-    # A memo no other shares is advised in the same form: a bare name here, and the folder only
-    # where an unreadable namesake exists, would say that one does.
+    assert found.write is None
     solo = resolve_served_reference(
         _store(ROWS), "solo", written_in="new.md", security_policy=_Policy(), access_context=_Context()  # type: ignore[arg-type]
     )
-    assert solo.write == "c/solo.md", f"the advice under a policy depends on memos the caller cannot see: {solo.write}"
+    assert [c.file for c in solo.candidates] == ["c/solo.md"]
+    assert solo.write is None
 
 
 def test_the_index_receipt_does_not_say_an_unreadable_namesake_exists() -> None:

@@ -3,12 +3,13 @@
 One fixture yields each of its five kinds: an ambiguous reference, an unresolved reference, two
 authored cycles (one whose walk enters it at a member other than its canonical first), orphaned
 nodes and a duplicate entity candidate. The identities, members, references and messages are the
-values the projection produced before its phases were split, as literals.
+values the projection produced before its phases were split, as literals, except the cycle the walk
+enters at a non canonical member: it is pinned as built from its canonical rotation.
 """
 
 from __future__ import annotations
 
-from recall.reasoning_graph import build_reasoning_graph
+from recall.reasoning_graph import _diagnostic_id, build_reasoning_graph
 from recall.types import Chunk
 
 
@@ -22,7 +23,7 @@ def _chunk(cid: str, file: str, supersedes: str | list[str] | None = None) -> Ch
 def test_each_graph_diagnostic_kind_keeps_its_identity_members_and_message() -> None:
     """Characterisation: the full diagnostic list of a graph holding every kind.
 
-    Red proof: `red_proofs.toml#reasoning-graph-cycle-id-uses-canonical-reference`.
+    Red proof: `red_proofs.toml#reasoning-graph-cycle-diagnostic-from-canonical-rotation`.
     """
     chunks = [
         _chunk("a", "one/x.md"),
@@ -52,7 +53,7 @@ def test_each_graph_diagnostic_kind_keeps_its_identity_members_and_message() -> 
         )
         for diagnostic in graph.diagnostics
     ]
-    assert graph.graph_id == "rg_graph_df8ff1fbd671b9943f94bc91"
+    assert graph.graph_id == "rg_graph_d618a74a015e8dc927dce3ea"
     assert observed == [
         (
             "rg_diag_255a24f20cc0dd5a66cf034b",
@@ -61,14 +62,6 @@ def test_each_graph_diagnostic_kind_keeps_its_identity_members_and_message() -> 
             (),
             "two/x.md",
             "supersession reference to two/x.md is ambiguous",
-        ),
-        (
-            "rg_diag_31e4d280a158be78d99bd0df",
-            "cycle",
-            (),
-            (("z.md", "m.md"), ("m.md", "z.md")),
-            "m.md",
-            "authored supersession cycle includes z.md, m.md",
         ),
         (
             "rg_diag_62556506bcdac9884c73e605",
@@ -103,6 +96,14 @@ def test_each_graph_diagnostic_kind_keeps_its_identity_members_and_message() -> 
             "two/x.md has no authored graph edges",
         ),
         (
+            "rg_diag_889b474abbe29596e71185f1",
+            "cycle",
+            (),
+            (("m.md", "z.md"), ("z.md", "m.md")),
+            "m.md",
+            "authored supersession cycle includes m.md, z.md",
+        ),
+        (
             "rg_diag_abea9a2c22eb1280bdf78c39",
             "orphaned_node",
             ("one/x.md",),
@@ -135,3 +136,34 @@ def test_each_graph_diagnostic_kind_keeps_its_identity_members_and_message() -> 
             "supersession target deleted.md is not a projected source node",
         ),
     ]
+
+
+def _cycle_diagnostic_view(chunks: list[Chunk]) -> tuple[str, tuple[str, ...], str | None, str]:
+    graph = build_reasoning_graph(chunks, tenant_id="t", generation_id="g")
+    (cycle,) = [diagnostic for diagnostic in graph.diagnostics if diagnostic.kind == "cycle"]
+    return cycle.id, cycle.edge_ids, cycle.reference, cycle.message
+
+
+def test_a_cycle_diagnostic_is_the_same_whichever_member_the_walk_enters() -> None:
+    """The cycle b, d, c reads the same alone and when a.md, sorting first, leads the walk into d.
+
+    Red proof: `red_proofs.toml#reasoning-graph-cycle-diagnostic-from-canonical-rotation`.
+    """
+    alone = [_chunk("b", "b.md", "c.md"), _chunk("c", "c.md", "d.md"), _chunk("d", "d.md", "b.md")]
+    entered_at_d = [
+        _chunk("b", "b.md", "c.md"),
+        _chunk("c", "c.md", "d.md"),
+        _chunk("d", "d.md", ["b.md", "a.md"]),
+        _chunk("a", "a.md"),
+    ]
+
+    from_alone = _cycle_diagnostic_view(alone)
+    from_entered_at_d = _cycle_diagnostic_view(entered_at_d)
+
+    assert from_entered_at_d == from_alone
+    diagnostic_id, edge_ids, reference, message = from_alone
+    assert reference == "b.md"
+    assert message == "authored supersession cycle includes b.md, d.md, c.md"
+    assert diagnostic_id == _diagnostic_id(
+        tenant_id="t", generation_id="g", kind="cycle", edge_ids=edge_ids, reference=reference
+    )
