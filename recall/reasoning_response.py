@@ -169,17 +169,7 @@ class ReasoningResponse:
 
 def reasoning_response_from_dict(payload: Mapping[str, object]) -> ReasoningResponse:
     """Deserialize the JSON form emitted by :meth:`ReasoningResponse.to_dict`."""
-    bundle = _evidence_bundle_from_dict(_mapping(payload["trusted_evidence"]))
-    trust_state = _trust_state(payload["trust_state"])
-    if bundle.trust_state != trust_state:
-        raise EvidenceValidationError("trust_state mismatch between response and trusted_evidence")
-    coverage_fit = bundle.calibration_coverage.calibration_id
-    if coverage_fit is not None and coverage_fit != _optional_str(payload.get("calibration_id")):
-        # The producers name the response's own fit or none (`merge_calibration_coverage`).
-        raise EvidenceValidationError("calibration_coverage names another calibration than the response")
-    refusal_reason = _optional_str(payload.get("refusal_reason"))
-    if trust_state == "refused" and (bundle.items or not (refusal_reason or bundle.failure_code)):
-        raise EvidenceValidationError("refused responses must carry no evidence and a refusal code")
+    bundle, trust_state, refusal_reason = _checked_evidence_from_dict(payload)
     proposals = tuple(
         _proposal_from_dict(_mapping(item)) for item in _sequence(payload["inference_proposals"])
     )
@@ -187,117 +177,9 @@ def reasoning_response_from_dict(payload: Mapping[str, object]) -> ReasoningResp
         _provider_failure_from_dict(_mapping(item))
         for item in _sequence(payload.get("provider_failures", ()))
     )
-    contradictions = tuple(
-        Contradiction(
-            proposal_id=str(item["proposal_id"]),
-            subject_id=str(item["subject_id"]),
-            object_id=str(item["object_id"]),
-            evidence_ids=tuple(str(value) for value in _sequence(item["evidence_ids"])),
-            explanation=str(item["explanation"]),
-        )
-        for item in (_mapping(value) for value in _sequence(payload["contradictions"]))
-    )
-    citations = tuple(
-        Citation(
-            chunk_id=str(item["chunk_id"]),
-            source=str(item["source"]),
-            ordinal=_optional_int(item.get("ordinal")),
-        )
-        for item in (_mapping(value) for value in _sequence(payload["citations"]))
-    )
-    # The rule `recall.reasoning_result._citations` applies when a response is produced: a citation
-    # names an item of the trusted evidence, with that item's source.
-    cited_sources = {item.chunk_id: item.source for item in bundle.items}
-    for citation in citations:
-        if cited_sources.get(citation.chunk_id) != citation.source:
-            raise EvidenceValidationError("citation does not name an item of trusted_evidence")
-    diagnostics_payload = _mapping(payload["diagnostics"])
-    diagnostics = ReasoningDiagnostics(
-        latency_ms=_required_int(diagnostics_payload["latency_ms"]),
-        budget=_budget_from_dict(_mapping(diagnostics_payload["budget"])),
-        budget_used=_optional_budget_usage_from_dict(diagnostics_payload.get("budget_used")),
-        retrieval_stage_ms={
-            key: _required_float(value)
-            for key, value in _mapping(diagnostics_payload["retrieval_stage_ms"]).items()
-        },
-        generator_invoked=_required_bool(diagnostics_payload["generator_invoked"]),
-        citations_normalized=_required_bool(diagnostics_payload["citations_normalized"]),
-        provider_failures=tuple(
-            _provider_failure_from_dict(_mapping(item))
-            for item in _sequence(diagnostics_payload.get("provider_failures", ()))
-        ),
-        provider_metadata=tuple(
-            _provider_metadata_from_dict(_mapping(item))
-            for item in _sequence(diagnostics_payload.get("provider_metadata", ()))
-        ),
-        retrieval_expansion=_optional_expansion_trace(
-            diagnostics_payload.get("retrieval_expansion")
-        ),
-        graph_expansion_mode=_checked_literal(
-            diagnostics_payload.get("graph_expansion_mode", "off"),
-            get_args(GraphExpansionMode),
-            "graph_expansion_mode",
-        ),
-        graph_readiness=str(diagnostics_payload.get("graph_readiness", "not_requested")),
-        graph_entities_inspected=_required_int(
-            diagnostics_payload.get("graph_entities_inspected", 0)
-        ),
-        graph_relations_inspected=_required_int(
-            diagnostics_payload.get("graph_relations_inspected", 0)
-        ),
-        graph_candidates_discovered=_required_int(
-            diagnostics_payload.get("graph_candidates_discovered", 0)
-        ),
-        graph_candidates_rejected=_required_int(
-            diagnostics_payload.get("graph_candidates_rejected", 0)
-        ),
-        graph_relation_seed_activations={
-            str(key): _required_int(value)
-            for key, value in _mapping(
-                diagnostics_payload.get("graph_relation_seed_activations", {})
-            ).items()
-        },
-        graph_relation_candidates_accepted={
-            str(key): _required_int(value)
-            for key, value in _mapping(
-                diagnostics_payload.get("graph_relation_candidates_accepted", {})
-            ).items()
-        },
-        graph_relation_new_trusted_evidence={
-            str(key): _required_int(value)
-            for key, value in _mapping(
-                diagnostics_payload.get("graph_relation_new_trusted_evidence", {})
-            ).items()
-        },
-        graph_diagnostics_encountered=_required_int(
-            diagnostics_payload.get("graph_diagnostics_encountered", 0)
-        ),
-        graph_expansion_latency_ms=_required_float(
-            diagnostics_payload.get("graph_expansion_latency_ms", 0.0)
-        ),
-        graph_admission_rejections={
-            str(key): _required_int(value)
-            for key, value in _mapping(
-                diagnostics_payload.get("graph_admission_rejections", {})
-            ).items()
-        },
-        graph_expansion_refusals={
-            str(key): _required_int(value)
-            for key, value in _mapping(
-                diagnostics_payload.get("graph_expansion_refusals", {})
-            ).items()
-        },
-        graph_gate_reason=_optional_str(diagnostics_payload.get("graph_gate_reason")),
-        graph_policy_fingerprint=_optional_str(
-            diagnostics_payload.get("graph_policy_fingerprint")
-        ),
-        performance=dict(_mapping(diagnostics_payload.get("performance", {}))),
-        answer_profile=_checked_literal(
-            diagnostics_payload.get("answer_profile", "plain"), ANSWER_PROFILES, "answer_profile"
-        ),
-        premise_notice=tuple(str(item) for item in _sequence(diagnostics_payload.get("premise_notice", ()))),
-        premise_citations_from_notice=_required_bool(diagnostics_payload.get("premise_citations_from_notice", False)),
-    )
+    contradictions = _contradictions_from_dict(payload)
+    citations = _citations_from_dict(payload, bundle)
+    diagnostics = _diagnostics_from_dict(_mapping(payload["diagnostics"]))
     return ReasoningResponse(
         schema_version=_required_int(payload["schema_version"]),
         outcome=_checked_literal(payload["outcome"], get_args(ReasoningOutcome), "outcome"),
@@ -324,6 +206,110 @@ def reasoning_response_from_dict(payload: Mapping[str, object]) -> ReasoningResp
         diagnostics=diagnostics,
         premise_correction=_optional_str(payload.get("premise_correction")),
     )
+
+
+def _checked_evidence_from_dict(
+    payload: Mapping[str, object],
+) -> tuple[EvidenceBundle, str, str | None]:
+    """Read the trusted evidence and refuse a response whose trust claims disagree with it."""
+    bundle = _evidence_bundle_from_dict(_mapping(payload["trusted_evidence"]))
+    trust_state = _trust_state(payload["trust_state"])
+    if bundle.trust_state != trust_state:
+        raise EvidenceValidationError("trust_state mismatch between response and trusted_evidence")
+    coverage_fit = bundle.calibration_coverage.calibration_id
+    if coverage_fit is not None and coverage_fit != _optional_str(payload.get("calibration_id")):
+        # The producers name the response's own fit or none (`merge_calibration_coverage`).
+        raise EvidenceValidationError("calibration_coverage names another calibration than the response")
+    refusal_reason = _optional_str(payload.get("refusal_reason"))
+    if trust_state == "refused" and (bundle.items or not (refusal_reason or bundle.failure_code)):
+        raise EvidenceValidationError("refused responses must carry no evidence and a refusal code")
+    return bundle, trust_state, refusal_reason
+
+
+def _contradictions_from_dict(payload: Mapping[str, object]) -> tuple[Contradiction, ...]:
+    return tuple(
+        Contradiction(
+            proposal_id=str(item["proposal_id"]),
+            subject_id=str(item["subject_id"]),
+            object_id=str(item["object_id"]),
+            evidence_ids=tuple(str(value) for value in _sequence(item["evidence_ids"])),
+            explanation=str(item["explanation"]),
+        )
+        for item in (_mapping(value) for value in _sequence(payload["contradictions"]))
+    )
+
+
+def _citations_from_dict(
+    payload: Mapping[str, object], bundle: EvidenceBundle
+) -> tuple[Citation, ...]:
+    citations = tuple(
+        Citation(
+            chunk_id=str(item["chunk_id"]),
+            source=str(item["source"]),
+            ordinal=_optional_int(item.get("ordinal")),
+        )
+        for item in (_mapping(value) for value in _sequence(payload["citations"]))
+    )
+    # The rule `recall.reasoning_result._citations` applies when a response is produced: a citation
+    # names an item of the trusted evidence, with that item's source.
+    cited_sources = {item.chunk_id: item.source for item in bundle.items}
+    for citation in citations:
+        if cited_sources.get(citation.chunk_id) != citation.source:
+            raise EvidenceValidationError("citation does not name an item of trusted_evidence")
+    return citations
+
+
+def _diagnostics_from_dict(payload: Mapping[str, object]) -> ReasoningDiagnostics:
+    return ReasoningDiagnostics(
+        latency_ms=_required_int(payload["latency_ms"]),
+        budget=_budget_from_dict(_mapping(payload["budget"])),
+        budget_used=_optional_budget_usage_from_dict(payload.get("budget_used")),
+        retrieval_stage_ms={
+            key: _required_float(value)
+            for key, value in _mapping(payload["retrieval_stage_ms"]).items()
+        },
+        generator_invoked=_required_bool(payload["generator_invoked"]),
+        citations_normalized=_required_bool(payload["citations_normalized"]),
+        provider_failures=tuple(
+            _provider_failure_from_dict(_mapping(item))
+            for item in _sequence(payload.get("provider_failures", ()))
+        ),
+        provider_metadata=tuple(
+            _provider_metadata_from_dict(_mapping(item))
+            for item in _sequence(payload.get("provider_metadata", ()))
+        ),
+        retrieval_expansion=_optional_expansion_trace(payload.get("retrieval_expansion")),
+        graph_expansion_mode=_checked_literal(
+            payload.get("graph_expansion_mode", "off"),
+            get_args(GraphExpansionMode),
+            "graph_expansion_mode",
+        ),
+        graph_readiness=str(payload.get("graph_readiness", "not_requested")),
+        graph_entities_inspected=_required_int(payload.get("graph_entities_inspected", 0)),
+        graph_relations_inspected=_required_int(payload.get("graph_relations_inspected", 0)),
+        graph_candidates_discovered=_required_int(payload.get("graph_candidates_discovered", 0)),
+        graph_candidates_rejected=_required_int(payload.get("graph_candidates_rejected", 0)),
+        graph_relation_seed_activations=_int_map(payload, "graph_relation_seed_activations"),
+        graph_relation_candidates_accepted=_int_map(payload, "graph_relation_candidates_accepted"),
+        graph_relation_new_trusted_evidence=_int_map(payload, "graph_relation_new_trusted_evidence"),
+        graph_diagnostics_encountered=_required_int(payload.get("graph_diagnostics_encountered", 0)),
+        graph_expansion_latency_ms=_required_float(payload.get("graph_expansion_latency_ms", 0.0)),
+        graph_admission_rejections=_int_map(payload, "graph_admission_rejections"),
+        graph_expansion_refusals=_int_map(payload, "graph_expansion_refusals"),
+        graph_gate_reason=_optional_str(payload.get("graph_gate_reason")),
+        graph_policy_fingerprint=_optional_str(payload.get("graph_policy_fingerprint")),
+        performance=dict(_mapping(payload.get("performance", {}))),
+        answer_profile=_checked_literal(
+            payload.get("answer_profile", "plain"), ANSWER_PROFILES, "answer_profile"
+        ),
+        premise_notice=tuple(str(item) for item in _sequence(payload.get("premise_notice", ()))),
+        premise_citations_from_notice=_required_bool(payload.get("premise_citations_from_notice", False)),
+    )
+
+
+def _int_map(payload: Mapping[str, object], key: str) -> dict[str, int]:
+    """An optional diagnostics mapping of string keys to integer counts, empty when absent."""
+    return {str(name): _required_int(value) for name, value in _mapping(payload.get(key, {})).items()}
 
 
 def _to_json_value(value: Any) -> Any:

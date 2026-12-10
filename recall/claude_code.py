@@ -496,154 +496,166 @@ def hook_entries(python_executable: str | None = None) -> dict[str, list[dict[st
     """
     python_executable = python_executable or sys.executable
     return {
-        "SessionStart": [
-            {
-                # Valid values: startup, resume, clear, compact, fork. `fork` is excluded: a fork
-                # inherits its parent's context, so the digest is already in it.
-                #
-                # `compact` was excluded here too, on the reasoning that a compaction is
-                # mid-conversation so re-injecting would "spend context to say what was already
-                # said". That was wrong, and in the direction that matters: a compaction is
-                # precisely the event that may have discarded the standing instruction, so after
-                # one it has NOT already been said. This is the only moment the client offers to
-                # put it back, since `PreCompact` and `PostCompact` support no `additionalContext`
-                # of their own. Inference from the documented matcher, not a measurement: what a
-                # compaction actually keeps has not been observed here.
-                #
-                # A matcher containing only letters, digits, `_`, `-`, spaces, `,` and `|` is read
-                # as a list of exact strings, NOT as a regular expression. That is why these stay
-                # alphabetic: adding a `.` or a `*` would silently move the whole matcher onto the
-                # regex path, where it is tested unanchored and would match more events than named.
-                "matcher": "startup|resume|clear|compact",
-                "hooks": [
-                    {
-                        "type": "command",
-                        "command": python_executable,
-                        "args": ["-P", "-m", HOOK_MODULE, "session-start"],
-                        "timeout": SESSION_START_TIMEOUT_SECONDS,
-                        "statusMessage": "Recalling project memory",
-                    }
-                ],
-            }
-        ],
-        # Compaction is the failure this product was built for: the moment a long session loses
-        # the detail behind its conclusions. Anything already written to `memory/` survives it, so
-        # this closes the write-to-searchable gap here rather than at `SessionEnd`, which can be
-        # hours away and is the wrong side of the turn that most needs the memo.
-        "PreCompact": [
-            {
-                # Valid values: manual, auto. Both, because an auto compaction is the one the user
-                # did not ask for and therefore the one whose context loss is unanticipated.
-                "matcher": "manual|auto",
-                "hooks": [
-                    {
-                        "type": "command",
-                        "command": python_executable,
-                        "args": ["-P", "-m", HOOK_MODULE, "pre-compact"],
-                        # Async, and never blocking. Exit code 2 on this event BLOCKS compaction,
-                        # which would let a memory tool wedge a session whose context window is
-                        # already full. Async also means a cold embedder cannot delay the
-                        # compaction the user is waiting on.
-                        "async": True,
-                        "statusMessage": "Saving memory before compaction",
-                    }
-                ],
-            }
-        ],
-        # Injects the memos that match what the agent is ABOUT to write, on every write. It
-        # exists because an agent that must decide to search mostly does not: an explicit
-        # instruction to search first measured an adoption rate of 0.067, against 1.00 here.
+        "SessionStart": [_session_start_group(python_executable)],
+        "PreCompact": [_pre_compact_group(python_executable)],
+        "PreToolUse": [_pre_tool_use_group(python_executable)],
+        "PostToolUseFailure": [_post_tool_use_failure_group(python_executable)],
+        "UserPromptSubmit": [_user_prompt_submit_group(python_executable)],
+        "SessionEnd": [_session_end_group(python_executable)],
+    }
+
+
+def _session_start_group(python_executable: str) -> dict[str, Any]:
+    return {
+        # Valid values: startup, resume, clear, compact, fork. `fork` is excluded: a fork
+        # inherits its parent's context, so the digest is already in it.
         #
-        # ⚠️ Its measured benefit is 6 rescues against 1 regression at p = 0.125 on a partial n,
-        # which is NOT significant. See `recall_hooks/write_time.py` and
-        # `docs/preregistrations/2026-08-27-write-time-hook.md`. It is a default by owner decision,
-        # not because the evidence reached the bar the pre-registration set.
+        # `compact` was excluded here too, on the reasoning that a compaction is
+        # mid-conversation so re-injecting would "spend context to say what was already
+        # said". That was wrong, and in the direction that matters: a compaction is
+        # precisely the event that may have discarded the standing instruction, so after
+        # one it has NOT already been said. This is the only moment the client offers to
+        # put it back, since `PreCompact` and `PostCompact` support no `additionalContext`
+        # of their own. Inference from the documented matcher, not a measurement: what a
+        # compaction actually keeps has not been observed here.
         #
-        # Synchronous, and it must be: `additionalContext` that arrives after the tool call has
-        # run is context the model never saw. That is why the handler's own guards (a cooldown
-        # after a failed connection, an early return below `min_chars`) matter more here than on
-        # any other event: this one is on the critical path of every tool call.
-        "PreToolUse": [
+        # A matcher containing only letters, digits, `_`, `-`, spaces, `,` and `|` is read
+        # as a list of exact strings, NOT as a regular expression. That is why these stay
+        # alphabetic: adding a `.` or a `*` would silently move the whole matcher onto the
+        # regex path, where it is tested unanchored and would match more events than named.
+        "matcher": "startup|resume|clear|compact",
+        "hooks": [
             {
-                # Alphabetic, `|`-separated: a matcher of only letters, digits, `_`, `-`, spaces,
-                # `,` and `|` is read as exact strings rather than as a regular expression, and
-                # adding a `.` or `*` would silently move it onto the regex path.
-                #
-                # `PowerShell` is the shell tool on Windows without Git Bash, and a hook matching
-                # only `Bash` never fires there. Write time ignores it (it reads `Bash` commands
-                # only); general knowledge matches its command like any other shell's.
-                "matcher": "Write|Edit|MultiEdit|NotebookEdit|Bash|BashOutput|PowerShell",
-                "hooks": [
-                    {
-                        "type": "command",
-                        "command": python_executable,
-                        "args": ["-P", "-m", HOOK_MODULE, "pre-tool-use"],
-                        "timeout": PRE_TOOL_USE_TIMEOUT_SECONDS,
-                    }
-                ],
+                "type": "command",
+                "command": python_executable,
+                "args": ["-P", "-m", HOOK_MODULE, "session-start"],
+                "timeout": SESSION_START_TIMEOUT_SECONDS,
+                "statusMessage": "Recalling project memory",
             }
         ],
-        # General knowledge after a shell command FAILED: the error text is ranked against the
-        # operator's entries (see `recall_hooks/general_knowledge.py`). Without an index it injects
-        # no context, but still logs the signature when enabled. It fires only on a failure, so
-        # a command that succeeds never
-        # starts this interpreter. Synchronous, because `additionalContext` that arrives after the
-        # next turn has started is context the model never saw.
-        "PostToolUseFailure": [
+    }
+
+
+# Compaction is the failure this product was built for: the moment a long session loses
+# the detail behind its conclusions. Anything already written to `memory/` survives it, so
+# this closes the write-to-searchable gap here rather than at `SessionEnd`, which can be
+# hours away and is the wrong side of the turn that most needs the memo.
+def _pre_compact_group(python_executable: str) -> dict[str, Any]:
+    return {
+        # Valid values: manual, auto. Both, because an auto compaction is the one the user
+        # did not ask for and therefore the one whose context loss is unanticipated.
+        "matcher": "manual|auto",
+        "hooks": [
             {
-                "matcher": "Bash|PowerShell",
-                "hooks": [
-                    {
-                        "type": "command",
-                        "command": python_executable,
-                        "args": ["-P", "-m", HOOK_MODULE, "post-tool-use-failure"],
-                        "timeout": POST_TOOL_USE_FAILURE_TIMEOUT_SECONDS,
-                    }
-                ],
+                "type": "command",
+                "command": python_executable,
+                "args": ["-P", "-m", HOOK_MODULE, "pre-compact"],
+                # Async, and never blocking. Exit code 2 on this event BLOCKS compaction,
+                # which would let a memory tool wedge a session whose context window is
+                # already full. Async also means a cold embedder cannot delay the
+                # compaction the user is waiting on.
+                "async": True,
+                "statusMessage": "Saving memory before compaction",
             }
         ],
-        # Retrieval at the moment the user asks, which is the only event that carries a query AND
-        # still precedes every proposal in the turn. The write-time hook above fires on Write,
-        # Edit, Bash and BashOutput, by which point the plan is already drafted, so it cannot reach
-        # the failure this one targets: re-opening a decision the project already settled.
+    }
+
+
+# Injects the memos that match what the agent is ABOUT to write, on every write. It
+# exists because an agent that must decide to search mostly does not: an explicit
+# instruction to search first measured an adoption rate of 0.067, against 1.00 here.
+#
+# ⚠️ Its measured benefit is 6 rescues against 1 regression at p = 0.125 on a partial n,
+# which is NOT significant. See `recall_hooks/write_time.py` and
+# `docs/preregistrations/2026-08-27-write-time-hook.md`. It is a default by owner decision,
+# not because the evidence reached the bar the pre-registration set.
+#
+# Synchronous, and it must be: `additionalContext` that arrives after the tool call has
+# run is context the model never saw. That is why the handler's own guards (a cooldown
+# after a failed connection, an early return below `min_chars`) matter more here than on
+# any other event: this one is on the critical path of every tool call.
+def _pre_tool_use_group(python_executable: str) -> dict[str, Any]:
+    return {
+        # Alphabetic, `|`-separated: a matcher of only letters, digits, `_`, `-`, spaces,
+        # `,` and `|` is read as exact strings rather than as a regular expression, and
+        # adding a `.` or `*` would silently move it onto the regex path.
         #
-        # ⚠️ Its benefit is UNMEASURED. No pre-registration and no A/B, and the write-time hook's
-        # numbers are not evidence for it: different event, different query shape, different
-        # mechanism. It ships on the argument that it reads local files for ~430ms of marginal
-        # cost once per turn, not on a result. See `recall_hooks/prompt_time.py`.
-        #
-        # ⛔ No matcher. UserPromptSubmit has no matchable dimension, and giving it one would move
-        # the whole entry onto a path the client evaluates differently.
-        "UserPromptSubmit": [
+        # `PowerShell` is the shell tool on Windows without Git Bash, and a hook matching
+        # only `Bash` never fires there. Write time ignores it (it reads `Bash` commands
+        # only); general knowledge matches its command like any other shell's.
+        "matcher": "Write|Edit|MultiEdit|NotebookEdit|Bash|BashOutput|PowerShell",
+        "hooks": [
             {
-                "hooks": [
-                    {
-                        "type": "command",
-                        "command": python_executable,
-                        "args": ["-P", "-m", HOOK_MODULE, "user-prompt-submit"],
-                        # Synchronous, like PreToolUse and for the same reason: additionalContext
-                        # that arrives after the turn has started is context the model never saw.
-                        "timeout": USER_PROMPT_SUBMIT_TIMEOUT_SECONDS,
-                        "statusMessage": "Searching project memory",
-                    }
-                ],
+                "type": "command",
+                "command": python_executable,
+                "args": ["-P", "-m", HOOK_MODULE, "pre-tool-use"],
+                "timeout": PRE_TOOL_USE_TIMEOUT_SECONDS,
             }
         ],
-        "SessionEnd": [
+    }
+
+
+# General knowledge after a shell command FAILED: the error text is ranked against the
+# operator's entries (see `recall_hooks/general_knowledge.py`). Without an index it injects
+# no context, but still logs the signature when enabled. It fires only on a failure, so
+# a command that succeeds never
+# starts this interpreter. Synchronous, because `additionalContext` that arrives after the
+# next turn has started is context the model never saw.
+def _post_tool_use_failure_group(python_executable: str) -> dict[str, Any]:
+    return {
+        "matcher": "Bash|PowerShell",
+        "hooks": [
             {
-                "matcher": "clear|resume|logout|prompt_input_exit|other",
-                "hooks": [
-                    {
-                        "type": "command",
-                        "command": python_executable,
-                        "args": ["-P", "-m", HOOK_MODULE, "session-end"],
-                        # SessionEnd cannot block termination, so a synchronous index is a promise
-                        # the client is not obliged to keep. Async says so honestly, and the next
-                        # session's start reconciles anything that was cut short.
-                        "async": True,
-                        "statusMessage": "Indexing session into recall",
-                    }
-                ],
+                "type": "command",
+                "command": python_executable,
+                "args": ["-P", "-m", HOOK_MODULE, "post-tool-use-failure"],
+                "timeout": POST_TOOL_USE_FAILURE_TIMEOUT_SECONDS,
+            }
+        ],
+    }
+
+
+# Retrieval at the moment the user asks, which is the only event that carries a query AND
+# still precedes every proposal in the turn. The write-time hook above fires on Write,
+# Edit, Bash and BashOutput, by which point the plan is already drafted, so it cannot reach
+# the failure this one targets: re-opening a decision the project already settled.
+#
+# ⚠️ Its benefit is UNMEASURED. No pre-registration and no A/B, and the write-time hook's
+# numbers are not evidence for it: different event, different query shape, different
+# mechanism. It ships on the argument that it reads local files for ~430ms of marginal
+# cost once per turn, not on a result. See `recall_hooks/prompt_time.py`.
+#
+# ⛔ No matcher. UserPromptSubmit has no matchable dimension, and giving it one would move
+# the whole entry onto a path the client evaluates differently.
+def _user_prompt_submit_group(python_executable: str) -> dict[str, Any]:
+    return {
+        "hooks": [
+            {
+                "type": "command",
+                "command": python_executable,
+                "args": ["-P", "-m", HOOK_MODULE, "user-prompt-submit"],
+                # Synchronous, like PreToolUse and for the same reason: additionalContext
+                # that arrives after the turn has started is context the model never saw.
+                "timeout": USER_PROMPT_SUBMIT_TIMEOUT_SECONDS,
+                "statusMessage": "Searching project memory",
+            }
+        ],
+    }
+
+
+def _session_end_group(python_executable: str) -> dict[str, Any]:
+    return {
+        "matcher": "clear|resume|logout|prompt_input_exit|other",
+        "hooks": [
+            {
+                "type": "command",
+                "command": python_executable,
+                "args": ["-P", "-m", HOOK_MODULE, "session-end"],
+                # SessionEnd cannot block termination, so a synchronous index is a promise
+                # the client is not obliged to keep. Async says so honestly, and the next
+                # session's start reconciles anything that was cut short.
+                "async": True,
+                "statusMessage": "Indexing session into recall",
             }
         ],
     }
