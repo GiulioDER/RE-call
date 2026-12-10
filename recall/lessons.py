@@ -115,9 +115,9 @@ def parse_claim(raw: object) -> Claim:
     """The claim a memo declares; ValueError names the first thing wrong with it."""
     if not isinstance(raw, Mapping):
         raise ValueError("claim must be an object")
-    claim_class = raw.get("class")
-    if claim_class not in get_args(ClaimClass):
+    if raw.get("class") not in get_args(ClaimClass):
         raise ValueError("claim.class must be observation or rule")
+    claim_class = cast("ClaimClass", raw["class"])
     unknown = sorted(set(raw) - _FIELDS[claim_class])
     if unknown:
         raise ValueError(f"claim has keys a {claim_class} does not take: {', '.join(unknown)}")

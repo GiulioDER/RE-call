@@ -11,8 +11,6 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
-import pytest
-
 from recall.lessons import claim_records, parse_claim, rule_statuses, task_lessons
 from recall.lite import LiteStore
 from recall.lite.assistant_memos import MemoFolder
@@ -63,8 +61,13 @@ def _status(store: Store, name: str, k: int = 2) -> str:
 
 def test_a_rule_without_evidence_is_refused() -> None:
     """red_proofs.toml#lessons-rule-needs-evidence"""
-    with pytest.raises(ValueError, match="must cite the observations"):
+    try:
         parse_claim(_rule("2026-12-01", []))
+    except ValueError as exc:
+        refusal = str(exc)
+    else:
+        refusal = ""
+    assert "must cite the observations" in refusal
 
 
 def test_the_same_episode_twice_does_not_establish_a_rule() -> None:

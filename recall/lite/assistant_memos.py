@@ -232,7 +232,7 @@ class MemoFolder:
             if request_id is None:
                 return {"refused": str(exc)}
             validity_error = str(exc)
-        graph = None
+        graph: dict[str, Any] | None = None
         if fact is not None:
             from recall.types import AtomicFact
 
