@@ -79,6 +79,13 @@ def corpus_names(corpus_dir: str | Path, glob: str = DEFAULT_GLOB) -> set[str]:
     return {supersedes_key(f.name) for f in _glob_memos(root, glob)}
 
 
+def _cached_corpus_names(corpus_dir: str | Path, cache: dict[Path, set[str]]) -> set[str]:
+    root = Path(corpus_dir)
+    if root not in cache:
+        cache[root] = corpus_names(root)
+    return cache[root]
+
+
 def format_prompt(r: CheckResult) -> str:
     """The message an author sees at commit time — a question with the answer pre-filled."""
     lines = [

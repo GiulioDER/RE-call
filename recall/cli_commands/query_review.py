@@ -152,15 +152,19 @@ def _record(
     """).format(visible=_VISIBLE), (tenant, ids)).fetchall()
     if len(found) != len(ids):
         raise ValueError("batch contains an unavailable or ineligible decision for this tenant")
+    rows = []
     for entry in entries:
         payload = entry.model_dump(exclude={"event_id"})
         payload["decision_id"] = entry.event_id
-        conn.execute(
-            """INSERT INTO recall_audit_events (tenant_id, event_id, event_type, actor, payload)
-               VALUES (%s, %s, %s, %s, %s) ON CONFLICT (tenant_id, event_id) DO NOTHING""",
-            (tenant, _event_id("qr", reviewer, json.dumps(payload, sort_keys=True)),
-             REVIEW_EVENT, reviewer, Jsonb(payload)),
-        )
+        rows.append((
+            tenant, _event_id("qr", reviewer, json.dumps(payload, sort_keys=True)),
+            REVIEW_EVENT, reviewer, Jsonb(payload),
+        ))
+    insert_sql = """INSERT INTO recall_audit_events (tenant_id, event_id, event_type, actor, payload)
+                    VALUES (%s, %s, %s, %s, %s)
+                    ON CONFLICT (tenant_id, event_id) DO NOTHING"""
+    with conn.cursor() as cursor:
+        cursor.executemany(insert_sql, rows)
     return len(entries)
 
 
@@ -171,7 +175,7 @@ def _import(
     if len({entry.row_ref for entry in entries}) != len(entries):
         raise ValueError("archive row references must be unique within a batch")
     now = datetime.now(UTC)
-    inserted = 0
+    rows = []
     for entry in entries:
         observed = entry.observed_at
         if isinstance(observed, datetime):
@@ -194,14 +198,19 @@ def _import(
             "client": entry.client,
             **review_query(entry.query),
         }
-        receipt = conn.execute(
-            """INSERT INTO recall_audit_events (tenant_id, event_id, event_type, actor, payload, created_at)
-               VALUES (%s, %s, %s, %s, %s, %s) ON CONFLICT (tenant_id, event_id) DO NOTHING""",
-            (args.tenant, _event_id("qa", archive_ref, entry.row_ref), ARCHIVE_EVENT,
-             "operator-import", Jsonb(payload), earliest),
-        )
-        inserted += receipt.rowcount
-    return inserted
+        rows.append((
+            args.tenant, _event_id("qa", archive_ref, entry.row_ref), ARCHIVE_EVENT,
+            "operator-import", Jsonb(payload), earliest,
+        ))
+    if not rows:
+        return 0
+    insert_sql = """INSERT INTO recall_audit_events
+                    (tenant_id, event_id, event_type, actor, payload, created_at)
+                    VALUES (%s, %s, %s, %s, %s, %s)
+                    ON CONFLICT (tenant_id, event_id) DO NOTHING"""
+    with conn.cursor() as cursor:
+        cursor.executemany(insert_sql, rows)
+        return cursor.rowcount
 
 
 def _command(args: argparse.Namespace) -> None:
