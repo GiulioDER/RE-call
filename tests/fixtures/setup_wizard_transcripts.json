@@ -325,6 +325,14 @@
     {}
    ],
    [
+    "call",
+    "module_available",
+    [
+     "openai"
+    ],
+    {}
+   ],
+   [
     "print",
     "Choose the provider for the reasoning arm:",
     "\n"
@@ -749,6 +757,8 @@
       "RECALL_INDEX_MODE": "legacy",
       "RECALL_REASONING_EXPANSION": "0",
       "RECALL_RERANK": "1",
+      "RECALL_RERANK_MODEL": "cross-encoder/ms-marco-MiniLM-L-6-v2",
+      "RECALL_RERANK_REVISION": "c5ee24cb16019beea0893ab7796b1df96625c6b8",
       "RECALL_SEARCH_CONCURRENCY": "1"
      },
      "table": "chunks",
@@ -776,6 +786,8 @@
       "RECALL_INDEX_MODE": "legacy",
       "RECALL_REASONING_EXPANSION": "0",
       "RECALL_RERANK": "1",
+      "RECALL_RERANK_MODEL": "cross-encoder/ms-marco-MiniLM-L-6-v2",
+      "RECALL_RERANK_REVISION": "c5ee24cb16019beea0893ab7796b1df96625c6b8",
       "RECALL_SEARCH_CONCURRENCY": "1",
       "RECALL_TRUST_MODE": "development"
      },
@@ -833,7 +845,7 @@
     "\n"
    ]
   ],
-  "env": "# recall setup begin\nRECALL_DSN=postgresql://example/recall\nRECALL_EMBEDDER=fastembed\nRECALL_RERANK=1\nRECALL_REASONING_EXPANSION=0\n# recall setup end\n",
+  "env": "# recall setup begin\nRECALL_DSN=postgresql://example/recall\nRECALL_EMBEDDER=fastembed\nRECALL_RERANK=1\nRECALL_RERANK_MODEL=cross-encoder/ms-marco-MiniLM-L-6-v2\nRECALL_RERANK_REVISION=c5ee24cb16019beea0893ab7796b1df96625c6b8\nRECALL_REASONING_EXPANSION=0\n# recall setup end\n",
   "files": [
    "project",
    "project/.env"
@@ -842,6 +854,8 @@
    "RECALL_DSN": "postgresql://example/recall",
    "RECALL_EMBEDDER": "fastembed",
    "RECALL_RERANK": "1",
+   "RECALL_RERANK_MODEL": "cross-encoder/ms-marco-MiniLM-L-6-v2",
+   "RECALL_RERANK_REVISION": "c5ee24cb16019beea0893ab7796b1df96625c6b8",
    "RECALL_REASONING_EXPANSION": "0"
   },
   "raised": null
@@ -988,6 +1002,14 @@
    [
     "answer",
     "y"
+   ],
+   [
+    "call",
+    "module_available",
+    [
+     "openai"
+    ],
+    {}
    ],
    [
     "print",
@@ -1998,7 +2020,7 @@
     "\n"
    ]
   ],
-  "env": "# recall setup begin\nRECALL_DSN=postgresql://example/recall\nRECALL_EMBEDDER=fastembed\nRECALL_RERANK=1\nRECALL_REASONING_EXPANSION=0\n# recall setup end\n",
+  "env": "# recall setup begin\nRECALL_DSN=postgresql://example/recall\nRECALL_EMBEDDER=fastembed\nRECALL_RERANK=1\nRECALL_RERANK_MODEL=cross-encoder/ms-marco-MiniLM-L-6-v2\nRECALL_RERANK_REVISION=c5ee24cb16019beea0893ab7796b1df96625c6b8\nRECALL_REASONING_EXPANSION=0\n# recall setup end\n",
   "files": [
    "project",
    "project/.env"
@@ -2007,6 +2029,8 @@
    "RECALL_DSN": "postgresql://example/recall",
    "RECALL_EMBEDDER": "fastembed",
    "RECALL_RERANK": "1",
+   "RECALL_RERANK_MODEL": "cross-encoder/ms-marco-MiniLM-L-6-v2",
+   "RECALL_RERANK_REVISION": "c5ee24cb16019beea0893ab7796b1df96625c6b8",
    "RECALL_REASONING_EXPANSION": "0"
   },
   "raised": null

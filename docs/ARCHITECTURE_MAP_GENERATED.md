@@ -719,7 +719,7 @@ They are observations, not automatic failures.
 | `recall.cli_commands.manifest_cmd` | 5 | 232 |
 | `recall.cli_commands.provenance_cmd` | 16 | 253 |
 | `recall.cli_commands.query_review` | 3 | 225 |
-| `recall.cli_commands.reasoning_cmd` | 11 | 257 |
+| `recall.cli_commands.reasoning_cmd` | 13 | 257 |
 | `recall.cli_commands.records_cmd` | 11 | 228 |
 | `recall.cli_commands.repair_checks` | 2 | 3 |
 | `recall.cli_commands.schema_cmd` | 2 | 227 |
@@ -988,10 +988,10 @@ They are observations, not automatic failures.
 | `recall.semantic_graph._build` | 4 | 34 |
 | `recall.semantic_graph._model` | 3 | 20 |
 | `recall.semantic_graph._store` | 1 | 21 |
-| `recall.semantic_lint` | 8 | 224 |
+| `recall.semantic_lint` | 9 | 224 |
 | `recall.served_gap` | 0 | 0 |
-| `recall.setup` | 12 | 296 |
-| `recall.setup_choices` | 2 | 22 |
+| `recall.setup` | 14 | 296 |
+| `recall.setup_choices` | 3 | 23 |
 | `recall.setup_files` | 6 | 296 |
 | `recall.source_conditioning` | 1 | 1 |
 | `recall.source_identity` | 1 | 24 |

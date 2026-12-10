@@ -200,7 +200,18 @@ variable "alert_email" {
   }
 }
 
-variable "restore_source_cluster" { type = string }
+variable "restore_source_cluster" {
+  type     = string
+  nullable = false
+  validation {
+    condition = var.restore_source_cluster == "" || (
+      can(regex("^[a-z][a-z0-9-]{0,62}$", var.restore_source_cluster)) &&
+      !endswith(var.restore_source_cluster, "-") &&
+      length(regexall("--", var.restore_source_cluster)) == 0
+    )
+    error_message = "restore_source_cluster must be a lowercase RDS cluster identifier or an empty string."
+  }
+}
 variable "restore_subnet_group" { type = string }
 variable "restore_kms_key_id" { type = string }
 variable "restore_validation_dsn_secret_arn" { type = string }
@@ -211,14 +222,17 @@ variable "restore_expected_role" { type = string }
 variable "restore_representative_chunk_id" { type = string }
 variable "restore_expected_checksums" {
   type        = string
-  description = "JSON object containing nonempty checksums for recall_chunks_v1 and recall_generations"
+  description = "JSON object containing lowercase MD5 checksums for recall_chunks_v1 and recall_generations"
   validation {
     condition = try(
       toset(keys(jsondecode(trimspace(var.restore_expected_checksums)))) == toset(["recall_chunks_v1", "recall_generations"]) &&
-      alltrue([for checksum in values(jsondecode(trimspace(var.restore_expected_checksums))) : trimspace(checksum) != ""]),
+      alltrue([
+        for checksum in jsondecode(trimspace(var.restore_expected_checksums)) :
+        checksum == tostring(checksum) && can(regex("^[0-9a-f]{32}$", checksum))
+      ]),
       false
     )
-    error_message = "restore_expected_checksums must be a JSON object with nonempty recall_chunks_v1 and recall_generations values."
+    error_message = "restore_expected_checksums must be a JSON object with recall_chunks_v1 and recall_generations values, each a string of 32 lowercase hexadecimal characters."
   }
 }
 

@@ -15,7 +15,7 @@ import math
 
 from recall.calibration import Calibration, from_samples
 from recall.embeddings import Embedder, embedding_profile_id
-from recall.eval.calibrate import measure_top_cosines
+from recall.eval.calibrate import load_query_sets, measure_top_cosines
 from recall.eval.metrics import (
     abstention_accuracy,
     false_abstain_rate,
@@ -287,13 +287,10 @@ def run_nearmiss_eval(
     database; it is not documented in any README and must not be treated as public API.
     """
     corpus_dir = corpus_dir or (EVAL_DIR / "corpus")
-    queries = json.loads(
-        Path(queries_path or (EVAL_DIR / "queries.json")).read_text(encoding="utf-8")
-    )
+    plain, _ = load_query_sets(Path(queries_path or (EVAL_DIR / "queries.json")))
     nearmiss = json.loads(
         Path(nearmiss_path or (EVAL_DIR / "near_miss.json")).read_text(encoding="utf-8")
     )
-    plain = [q for q in queries if not q.get("trust")]
     answerable = [q for q in plain if q["answerable"]]
     gaps = [q for q in plain if not q["answerable"]]
 
@@ -447,11 +444,7 @@ def run_trust_eval(
     database; it is not documented in any README and must not be treated as public API.
     """
     corpus_dir = corpus_dir or (EVAL_DIR / "corpus")
-    queries = json.loads(
-        Path(queries_path or (EVAL_DIR / "queries.json")).read_text(encoding="utf-8")
-    )
-    plain = [q for q in queries if not q.get("trust")]
-    trust_qs = [q for q in queries if q.get("trust")]
+    plain, trust_qs = load_query_sets(Path(queries_path or (EVAL_DIR / "queries.json")))
 
     def _default_factory(emb: Embedder) -> "AbstractContextManager[PgVectorStore]":
         return _throwaway_store(dsn, emb, corpus_dir, "trust_")

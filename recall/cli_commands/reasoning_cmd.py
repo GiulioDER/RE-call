@@ -15,7 +15,10 @@ from recall.runtime_route import RuntimeRoute, resolve_runtime_route
 from recall.security_policy import access_context_from_environment, load_source_policy
 
 if TYPE_CHECKING:
+    from recall.calibration import Calibration
+    from recall.embeddings import Embedder
     from recall.reasoning import ReasoningResponse
+    from recall.security_policy import AccessContext, SourceSecurityPolicy
     from recall.trust_policy import TrustPolicy
 
 
@@ -106,6 +109,66 @@ def _reasoning_trace_export(response: "ReasoningResponse") -> dict[str, object]:
     return trace
 
 
+def _reasoning_query_or_trace(
+    args: argparse.Namespace,
+    store: PgVectorStore,
+    embedder: "Embedder",
+    policy: "TrustPolicy",
+    calibration: "Calibration | None",
+    security_policy: "SourceSecurityPolicy | None",
+    access_context: "AccessContext | None",
+) -> None:
+    """`recall reasoning query` prints the response; `trace` writes only its reasoning trace."""
+    from recall.answer_provider import resolve_answer_profile, resolve_answer_provider
+    from recall_mcp.reasoning_api import reasoning_query
+
+    # Resolved here as well as in `recall_mcp/server.py`, because a facility reachable
+    # from exactly one of two front doors is the defect this whole change exists to
+    # remove: anyone verifying the wiring the obvious way, from the CLI, would read
+    # `no_answer_provider` and conclude the integration does not work. `trace` shares
+    # this call on purpose, so an exported trace describes the same run `query` makes.
+    # `audit` deliberately does NOT, matching the MCP server: it reports what the
+    # deterministic layer refuses and must not spend a model call to do it.
+    try:
+        answer_provider = resolve_answer_provider()
+        answer_profile = resolve_answer_profile()
+    except ValueError as exc:
+        # One line and exit 2, matching `--include-extracted` in `_cmd_reasoning` and every other
+        # refusal in this CLI. Left raw, a typo in RECALL_REASONING_ANSWER_* would
+        # hand the operator a traceback through the whole resolver, which is the
+        # opposite of what those carefully variable-naming messages are FOR.
+        print(f"recall reasoning: {exc}", file=sys.stderr)
+        raise SystemExit(2) from exc
+    response = reasoning_query(
+        store,
+        embedder,
+        args.query,
+        source=args.source,
+        k=args.k,
+        mode=getattr(args, "mode", "proposal_assisted"),
+        max_steps=args.max_steps,
+        max_graph_nodes=args.max_graph_nodes,
+        max_graph_entities=args.max_graph_entities,
+        max_evidence_tokens=args.max_evidence_tokens,
+        graph_expansion=args.graph_expansion.replace("-", "_"),
+        answer_provider=answer_provider,
+        answer_profile=answer_profile,
+        policy=policy,
+        calibration=calibration,
+        security_policy=security_policy,
+        access_context=access_context,
+    )
+    if args.reasoning_cmd == "trace":
+        payload = _reasoning_trace_export(response)
+        Path(args.output).write_text(
+            json.dumps(payload, indent=2, default=str),
+            encoding="utf-8",
+        )
+        print(f"trace: {args.output}")
+        return
+    print(json.dumps(response.to_dict(), indent=2, default=str))
+
+
 def _cmd_reasoning(args: argparse.Namespace) -> None:
     # Legacy process-global calibration is deliberately never auto-loaded here. See the longer
     # note in `_cmd_search` (recall/cli_commands/index_search.py), kept beside the search path
@@ -116,11 +179,10 @@ def _cmd_reasoning(args: argparse.Namespace) -> None:
     if (refusal := route.table_refusal(args.table, "recall reasoning")) is not None:
         raise SystemExit(refusal)
     embedder = _make_embedder(args.embedder)
-    from recall.answer_provider import resolve_answer_profile, resolve_answer_provider
     from recall.generation_store import GenerationStore
     from recall_mcp.graph_projection import reasoning_projection
     from recall_mcp.reasoning_admin import reasoning_proposals
-    from recall_mcp.reasoning_api import reasoning_audit, reasoning_query
+    from recall_mcp.reasoning_api import reasoning_audit
 
     if route.uses_generation:
         reasoning_store_context: PgVectorStore = GenerationStore(
@@ -171,51 +233,10 @@ def _cmd_reasoning(args: argparse.Namespace) -> None:
             return
 
         if args.reasoning_cmd in {"query", "trace"}:
-            # Resolved here as well as in `recall_mcp/server.py`, because a facility reachable
-            # from exactly one of two front doors is the defect this whole change exists to
-            # remove: anyone verifying the wiring the obvious way, from the CLI, would read
-            # `no_answer_provider` and conclude the integration does not work. `trace` shares
-            # this call on purpose, so an exported trace describes the same run `query` makes.
-            # `audit` deliberately does NOT, matching the MCP server: it reports what the
-            # deterministic layer refuses and must not spend a model call to do it.
-            try:
-                answer_provider = resolve_answer_provider()
-                answer_profile = resolve_answer_profile()
-            except ValueError as exc:
-                # One line and exit 2, matching `--include-extracted` above and every other
-                # refusal in this CLI. Left raw, a typo in RECALL_REASONING_ANSWER_* would
-                # hand the operator a traceback through the whole resolver, which is the
-                # opposite of what those carefully variable-naming messages are FOR.
-                print(f"recall reasoning: {exc}", file=sys.stderr)
-                raise SystemExit(2) from exc
-            response = reasoning_query(
-                store,
-                embedder,
-                args.query,
-                source=args.source,
-                k=args.k,
-                mode=getattr(args, "mode", "proposal_assisted"),
-                max_steps=args.max_steps,
-                max_graph_nodes=args.max_graph_nodes,
-                max_graph_entities=args.max_graph_entities,
-                max_evidence_tokens=args.max_evidence_tokens,
-                graph_expansion=args.graph_expansion.replace("-", "_"),
-                answer_provider=answer_provider,
-                answer_profile=answer_profile,
-                policy=_reasoning_policy,
-                calibration=_reasoning_calibration,
-                security_policy=source_security_policy,
-                access_context=source_access_context,
+            _reasoning_query_or_trace(
+                args, store, embedder, _reasoning_policy, _reasoning_calibration,
+                source_security_policy, source_access_context,
             )
-            if args.reasoning_cmd == "trace":
-                payload = _reasoning_trace_export(response)
-                Path(args.output).write_text(
-                    json.dumps(payload, indent=2, default=str),
-                    encoding="utf-8",
-                )
-                print(f"trace: {args.output}")
-                return
-            print(json.dumps(response.to_dict(), indent=2, default=str))
             return
         if args.reasoning_cmd == "audit":
             print(
