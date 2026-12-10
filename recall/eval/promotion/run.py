@@ -23,6 +23,7 @@ import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 from recall.atomic_write import atomic_write_bytes
 from recall.eval.promotion.manifest import FrozenQuestion
@@ -117,6 +118,55 @@ class ArmResult:
     repaired_truncated_tail: bool
 
 
+def _resumed_records(
+    rows: Sequence[Mapping[str, Any]], arm: ArmConfig, ledger_path: Path
+) -> dict[tuple[str, str], QuestionRecord]:
+    """The ledger's rows as records keyed by `(corpus, question_id)`, refusing another arm's."""
+    by_identity: dict[tuple[str, str], QuestionRecord] = {}
+    for row in rows:
+        record = record_from_dict(row)
+        # A resumed row must have been produced by THIS arm's configuration. The filename keys on
+        # it too, but a caller may pass `--out` explicitly, and "the file was named right" is a
+        # weaker claim than "the rows say what produced them". Without this, a re-run under a
+        # different retrieval profile reported `scored_now: 0, resumed: 25` and returned the old
+        # profile's rows under the new profile's label.
+        found = (
+            record.embedding_profile_id,
+            record.retrieval_profile,
+            record.generation,
+            record.candidate_pool,
+        )
+        if found != arm.identity()[:4]:
+            raise ValueError(
+                f"{ledger_path}: {record.corpus}/{record.question_id} was scored under "
+                f"{found}, but this arm is {arm.identity()}. Resuming would publish another "
+                f"configuration's rows as this arm's evidence; score into a new ledger."
+            )
+        by_identity[(record.corpus, record.question_id)] = record
+    return by_identity
+
+
+def _bind_arm_configuration(ledger_path: Path, arm: ArmConfig, *, has_rows: bool) -> None:
+    """Check the ledger's `.arm.json` binding against `arm`, or write it for an empty ledger."""
+    # The closed question-record schema cannot attest fingerprint or configured k. Bind them
+    # separately, including for an explicit --out; an old unbound ledger cannot prove its origin.
+    binding = ledger_path.with_suffix(ledger_path.suffix + ".arm.json")
+    configuration = list(arm.identity())
+    if has_rows:
+        try:
+            recorded_identity = json.loads(binding.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            recorded_identity = None
+        if recorded_identity != configuration:
+            raise ValueError(
+                f"{ledger_path}: was scored under {recorded_identity}, but this arm is "
+                f"{configuration}. Missing or different configuration binding; score into a new ledger."
+            )
+    else:
+        binding.parent.mkdir(parents=True, exist_ok=True)
+        atomic_write_bytes(binding, json.dumps(configuration).encode("utf-8"))
+
+
 def score_arm(
     frozen: Sequence[FrozenQuestion],
     queries: Mapping[str, str],
@@ -141,27 +191,7 @@ def score_arm(
         if resume
         else read_ledger(None, id_field=LEDGER_ID_FIELDS)
     )
-    by_identity: dict[tuple[str, str], QuestionRecord] = {}
-    for row in existing.rows:
-        record = record_from_dict(row)
-        # A resumed row must have been produced by THIS arm's configuration. The filename keys on
-        # it too, but a caller may pass `--out` explicitly, and "the file was named right" is a
-        # weaker claim than "the rows say what produced them". Without this, a re-run under a
-        # different retrieval profile reported `scored_now: 0, resumed: 25` and returned the old
-        # profile's rows under the new profile's label.
-        found = (
-            record.embedding_profile_id,
-            record.retrieval_profile,
-            record.generation,
-            record.candidate_pool,
-        )
-        if found != arm.identity()[:4]:
-            raise ValueError(
-                f"{ledger_path}: {record.corpus}/{record.question_id} was scored under "
-                f"{found}, but this arm is {arm.identity()}. Resuming would publish another "
-                f"configuration's rows as this arm's evidence; score into a new ledger."
-            )
-        by_identity[(record.corpus, record.question_id)] = record
+    by_identity = _resumed_records(existing.rows, arm, ledger_path)
     resumed = len(by_identity)
     if not resume and ledger_path.exists() and ledger_path.stat().st_size:
         # Reading nothing while still appending leaves two generations of rows in one file, and
@@ -173,23 +203,7 @@ def score_arm(
             f"on every later read. Remove it, or score into a new ledger."
         )
 
-    # The closed question-record schema cannot attest fingerprint or configured k. Bind them
-    # separately, including for an explicit --out; an old unbound ledger cannot prove its origin.
-    binding = ledger_path.with_suffix(ledger_path.suffix + ".arm.json")
-    configuration = list(arm.identity())
-    if existing.rows:
-        try:
-            recorded_identity = json.loads(binding.read_text(encoding="utf-8"))
-        except FileNotFoundError:
-            recorded_identity = None
-        if recorded_identity != configuration:
-            raise ValueError(
-                f"{ledger_path}: was scored under {recorded_identity}, but this arm is "
-                f"{configuration}. Missing or different configuration binding; score into a new ledger."
-            )
-    else:
-        binding.parent.mkdir(parents=True, exist_ok=True)
-        atomic_write_bytes(binding, json.dumps(configuration).encode("utf-8"))
+    _bind_arm_configuration(ledger_path, arm, has_rows=bool(existing.rows))
 
     scored_now = 0
     for question in sorted(frozen, key=lambda q: (q.corpus, q.question_id)):
