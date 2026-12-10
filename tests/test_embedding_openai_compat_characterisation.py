@@ -79,8 +79,18 @@ _HOST = "ValueError: base_url hostname is not an approved OpenAI-compatible endp
         pytest.param("http://localhost/v1?x=1", _SHAPE, id="query"),
         pytest.param("http://localhost/a/../v1", _DOTS, id="dot-segment"),
         pytest.param("http://localhost/a//v1", _DOTS, id="double-separator"),
+        pytest.param(
+            "http://localhost/a/b/c/d/e/f/g/h/v1",
+            "ValueError: base_url path exceeds the maximum supported length or depth",
+            id="too-deep",
+        ),
         pytest.param("https://example.com/v1", _HOST, id="unapproved-host"),
         pytest.param("http://openrouter.ai/api/v1", _HOST, id="plain-http-remote"),
+        pytest.param(
+            "https://openrouter.ai/v1",
+            "ValueError: base_url must use the canonical path for the approved remote endpoint",
+            id="remote-path",
+        ),
         pytest.param(
             "https://openrouter.ai:8443/api/v1",
             "ValueError: approved remote OpenAI-compatible endpoints must use port 443",
@@ -101,7 +111,9 @@ def test_each_unapproved_base_url_is_refused_with_its_own_reason(
     red_proofs.toml#openai-compat-credentials-accepted
     red_proofs.toml#openai-compat-query-accepted
     red_proofs.toml#openai-compat-dot-segments-accepted
+    red_proofs.toml#openai-compat-deep-path-accepted
     red_proofs.toml#openai-compat-unapproved-host-accepted
+    red_proofs.toml#openai-compat-remote-path-accepted
     red_proofs.toml#openai-compat-remote-port-accepted
     """
     assert _refusal(base_url=base_url, api_key="k") == expected

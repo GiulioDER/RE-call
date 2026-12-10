@@ -6829,6 +6829,16 @@ tests = ["tests/test_embedding_openai_compat_characterisation.py::test_each_unap
 recorded = "2026-12-10"
 
 [[proof]]
+id = "openai-compat-deep-path-accepted"
+label = "a base_url path deeper than the segment limit is approved"
+target = "recall/embedding_providers/openai_compat.py"
+symbol = "OpenAICompatEmbedder.__init__"
+find = "or len(path_segments) > _OPENAI_COMPAT_MAX_PATH_SEGMENTS\n"
+replace = "or len(path_segments) > _OPENAI_COMPAT_MAX_PATH_SEGMENTS + 8\n"
+tests = ["tests/test_embedding_openai_compat_characterisation.py::test_each_unapproved_base_url_is_refused_with_its_own_reason[too-deep]"]
+recorded = "2026-12-10"
+
+[[proof]]
 id = "openai-compat-dot-segments-accepted"
 label = "a base_url path with dot segments or a doubled separator is approved"
 target = "recall/embedding_providers/openai_compat.py"
@@ -6876,6 +6886,16 @@ symbol = "OpenAICompatEmbedder.__init__"
 find = "or parsed_base_url.query\n"
 replace = "or False\n"
 tests = ["tests/test_embedding_openai_compat_characterisation.py::test_each_unapproved_base_url_is_refused_with_its_own_reason[query]"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "openai-compat-remote-path-accepted"
+label = "an approved remote host on a non-canonical path is approved"
+target = "recall/embedding_providers/openai_compat.py"
+symbol = "OpenAICompatEmbedder.__init__"
+find = "if is_approved_remote and normalized_path != _OPENAI_COMPAT_REMOTE_PATHS[hostname]:"
+replace = "if False:"
+tests = ["tests/test_embedding_openai_compat_characterisation.py::test_each_unapproved_base_url_is_refused_with_its_own_reason[remote-path]"]
 recorded = "2026-12-10"
 
 [[proof]]
