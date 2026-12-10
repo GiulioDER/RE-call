@@ -668,15 +668,30 @@ class ControlPlane:
             yield
             self._complete_event(conn, tenant, operation_id, shadow_count)
 
+    @staticmethod
+    def _select_pending_events(
+        conn: "psycopg.Connection",
+        tenant: str,
+        *,
+        limit: int | None = None,
+        after_sequence: int | None = None,
+    ) -> "psycopg.Cursor":
+        query = (
+            "SELECT sequence_id, tenant_id, operation_id, operation_kind, status, payload, "
+            "active_count, shadow_count FROM recall_migration_events "
+            "WHERE tenant_id = %s AND status = 'pending'"
+        )
+        params: list[str | int | None] = [tenant]
+        if after_sequence is not None:
+            query += " AND sequence_id > %s"
+            params.append(after_sequence)
+        params.append(limit)
+        return conn.execute(query + " ORDER BY sequence_id LIMIT %s", params)
+
     def pending_events(self, tenant: str) -> list[MigrationEvent]:
         with self._connect() as conn:
             self._set_tenant(conn, tenant)
-            rows = conn.execute(
-                "SELECT sequence_id, tenant_id, operation_id, operation_kind, status, payload, "
-                "active_count, shadow_count FROM recall_migration_events "
-                "WHERE tenant_id = %s AND status = 'pending' ORDER BY sequence_id",
-                (tenant,),
-            ).fetchall()
+            rows = self._select_pending_events(conn, tenant).fetchall()
         return [MigrationEvent(*row) for row in rows]
 
     def pending_event_summaries(self, tenant: str) -> list[dict[str, object]]:
@@ -924,11 +939,16 @@ class ControlPlane:
     ) -> int:
         from recall.types import Chunk
 
-        events = self.pending_events(tenant)
-        if events:
-            self._require_replayable_order(conn, tenant, events[0].sequence_id)
         completed = 0
-        for event in events:
+        after_sequence = None
+        # Seek past completed rows even when older snapshots keep their index entries alive.
+        # Bound each query to one payload on the client.
+        while (row := self._select_pending_events(
+            conn, tenant, limit=1, after_sequence=after_sequence
+        ).fetchone()) is not None:
+            event = MigrationEvent(*row)
+            if completed == 0:
+                self._require_replayable_order(conn, tenant, event.sequence_id)
             payload = event.payload or {}
             raw_sources = payload.get("sources", [])
             if not isinstance(raw_sources, list):
@@ -983,5 +1003,6 @@ class ControlPlane:
                     raise ValueError("replay store must belong to the outbox tenant")
                 count = store.delete_sources(sources)
             self._complete_event(conn, tenant, event.operation_id, count)
+            after_sequence = event.sequence_id
             completed += 1
         return completed

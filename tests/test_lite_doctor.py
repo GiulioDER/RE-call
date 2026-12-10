@@ -270,3 +270,27 @@ def test_doctor_refuses_a_python_patch_below_the_package_floor(monkeypatch):
     check = doctor._python_check()
     assert check.status == "fail"
     assert check.fix and "3.11.5" in check.fix
+
+
+def test_doctor_only_snapshots_watched_folders_after_a_failed_refresh(monkeypatch, tmp_path):
+    """red_proofs.toml#doctor-refresh-snapshot-only-on-failure"""
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    from recall.doctor import _lite_refresh_check
+    from recall.lite import refresh
+
+    last = {"outcome": "refreshed"}
+    state = {"last": last, "last_success": {"fingerprint": "current"}, "roots": [str(tmp_path)]}
+    snapshot = Mock(return_value=SimpleNamespace(fingerprint="current"))
+    monkeypatch.setattr(refresh, "read_state", lambda path: state)
+    monkeypatch.setattr(refresh, "snapshot", snapshot)
+
+    assert _lite_refresh_check(tmp_path / "memory.db").status == "ok"
+    snapshot.assert_not_called()
+
+    last["outcome"] = "failed"
+    assert _lite_refresh_check(tmp_path / "memory.db").status == "ok"
+    snapshot.assert_called_once_with(state["roots"])
+    snapshot.return_value.fingerprint = "different"
+    assert _lite_refresh_check(tmp_path / "memory.db").status == "warn"

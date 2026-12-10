@@ -105,3 +105,21 @@ def test_an_unreadable_byte_does_not_crash_the_gate(tmp_path):
     """A commit hook that dies on a stray byte blocks the commit for the wrong reason."""
     (tmp_path / "new.md").write_bytes(b"# new\n\nDEPRECATED \xff\xfe thing")
     assert check_file(tmp_path / "new.md").needs_attention
+
+
+def test_candidate_deduplication_preserves_order_and_normalizes_the_memo_once(tmp_path, monkeypatch):
+    """red_proofs.toml#check-dedup-normalizes-current-once"""
+    from unittest.mock import Mock
+
+    from recall import check
+
+    name = "current_plan_2026-01-03.md"
+    memo = _w(
+        tmp_path, name, "# current\n\nDEPRECATED. See [[b_plan_2026-01-02]] and "
+        "[[a_plan_2026-01-01]] and [[b_plan_2026-01-02]].",
+    )
+    normalize = Mock(wraps=check.supersedes_key)
+    monkeypatch.setattr(check, "supersedes_key", normalize)
+
+    assert check_file(memo).candidates == ["b_plan_2026-01-02", "a_plan_2026-01-01"]
+    assert sum(call.args == (name,) for call in normalize.call_args_list) == 1

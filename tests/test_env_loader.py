@@ -240,3 +240,17 @@ def test_dotenv_rolls_back_after_environment_rejection(tmp_path, monkeypatch):
         load_dotenv(path)
 
     assert environ == {"RECALL_EXISTING": "exported"}
+
+
+def test_tenant_atomic_rescue_modes_use_the_shared_vocabulary(monkeypatch):
+    """red_proofs.toml#atomic-rescue-tenant-shares-modes"""
+    from recall import _env
+
+    monkeypatch.setattr(_env, "_ATOMIC_RESCUE_MODES", (*_env._ATOMIC_RESCUE_MODES, "trial"))
+    try:
+        modes = _env.atomic_rescue_modes_by_tenant(
+            {"RECALL_ATOMIC_RESCUE_MODE_BY_TENANT": "org:team:trial"}
+        )
+    except ValueError as error:
+        pytest.fail(f"the tenant parser rejected a shared mode: {error}")
+    assert modes == {"org:team": "trial"}

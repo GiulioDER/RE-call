@@ -606,3 +606,20 @@ def test_a_missing_calibration_is_a_WARNING_in_every_mode(
     # The verdict must not be able to block on its own.
     only_calibration = Report([Check("x", "ok", "d"), calibration])
     assert only_calibration.exit_code() == 0
+
+
+def test_explicit_doctor_trust_mode_keeps_the_production_warning(monkeypatch, caplog, tmp_path):
+    """red_proofs.toml#doctor-trust-keeps-production-warning"""
+    from recall import doctor
+
+    monkeypatch.setenv("RECALL_ENV", "production")
+    monkeypatch.setenv("RECALL_TRUST_MODE", "strict")
+    monkeypatch.setattr(doctor, "_lite_checks", lambda *args, **kwargs: ())
+    report = run_checks(
+        dsn=f"sqlite:///{(tmp_path / 'memory.db').as_posix()}", embedder="hashing",
+        trust_mode="development", project_root=tmp_path,
+    )
+
+    trust = next(check for check in report.checks if check.name == "trust mode")
+    assert trust.detail.startswith("development")
+    assert "RECALL_TRUST_MODE=development under RECALL_ENV=production" in caplog.text

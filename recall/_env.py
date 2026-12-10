@@ -231,7 +231,7 @@ def env_is_production(env: "dict[str, str] | None" = None) -> bool:
     return source.get("RECALL_ENV", "development").strip().lower() == "production"
 
 
-_ATOMIC_RESCUE_MODES = frozenset({"off", "shadow", "active"})
+_ATOMIC_RESCUE_MODES = ("off", "shadow", "active")
 
 
 def atomic_rescue_modes_by_tenant(source: Mapping[str, str]) -> dict[str, str]:
@@ -245,7 +245,7 @@ def atomic_rescue_modes_by_tenant(source: Mapping[str, str]) -> dict[str, str]:
     single-tenant servers; the server warns about it at startup instead
     (`unserved_atomic_rescue_tenants`).
     """
-    return modes_by_tenant(source, "RECALL_ATOMIC_RESCUE_MODE_BY_TENANT", ("off", "shadow", "active"))
+    return modes_by_tenant(source, "RECALL_ATOMIC_RESCUE_MODE_BY_TENANT", _ATOMIC_RESCUE_MODES)
 
 
 def modes_by_tenant(source: Mapping[str, str], name: str, allowed: tuple[str, ...]) -> dict[str, str]:

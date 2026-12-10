@@ -303,6 +303,16 @@ tests = ["tests/test_lite_forget_recalibrates.py::test_a_keyed_forget_of_an_assi
 recorded = "2026-12-04"
 
 [[proof]]
+id = "atomic-rescue-tenant-shares-modes"
+label = "tenant atomic rescue validates a separate literal of modes"
+target = "recall/_env.py"
+symbol = "atomic_rescue_modes_by_tenant"
+find = "source, \"RECALL_ATOMIC_RESCUE_MODE_BY_TENANT\", _ATOMIC_RESCUE_MODES"
+replace = "source, \"RECALL_ATOMIC_RESCUE_MODE_BY_TENANT\", (\"off\", \"shadow\", \"active\")"
+tests = ["tests/test_env_loader.py::test_tenant_atomic_rescue_modes_use_the_shared_vocabulary"]
+recorded = "2026-12-10"
+
+[[proof]]
 id = "auditor-brief-launching-run-decides"
 label = "the holdout check ignores the run whose dispatch receipt names this launch's thread and votes instead"
 target = "recall_hooks/auditor_brief.py"
@@ -666,6 +676,16 @@ find = "if calibration is None:"
 replace = "from recall.calibration_v2 import CalibrationRepository\n        calibration = CalibrationRepository(self._dsn, self.tenant_id, actor=self.actor).resolve_within(\n            conn, generation_id\n        ).artifact\n        if calibration is None:"
 tests = ["tests/test_generation_rescue.py::test_a_certified_transition_resolves_calibration_once[promote]","tests/test_generation_rescue.py::test_a_certified_transition_resolves_calibration_once[rollback]"]
 recorded = "2026-12-02"
+
+[[proof]]
+id = "check-dedup-normalizes-current-once"
+label = "memo checking recomputes the current identifier for every candidate"
+target = "recall/check.py"
+symbol = "check_file"
+find = "key == current"
+replace = "key == supersedes_key(p.name)"
+tests = ["tests/test_check.py::test_candidate_deduplication_preserves_order_and_normalizes_the_memo_once"]
+recorded = "2026-12-10"
 
 [[proof]]
 id = "check-docs-allowlist-honoured"
@@ -2441,6 +2461,16 @@ tests = ["tests/test_lite_doctor.py::test_doctor_refuses_a_python_patch_below_th
 recorded = "2026-12-10"
 
 [[proof]]
+id = "doctor-refresh-snapshot-only-on-failure"
+label = "doctor scans folders even after a successful refresh"
+target = "recall/doctor.py"
+symbol = "_lite_refresh_check"
+find = "    if outcome != \"failed\":\n        return Check(\"refresh\", \"ok\", f\"last refresh {outcome} at {when}: {reason}\")\n"
+replace = ""
+tests = ["tests/test_lite_doctor.py::test_doctor_only_snapshots_watched_folders_after_a_failed_refresh"]
+recorded = "2026-12-10"
+
+[[proof]]
 id = "doctor-rejects-nonvector-typmod"
 label = "doctor treats a non-vector column modifier as a width"
 target = "recall/doctor_corpus.py"
@@ -2478,6 +2508,16 @@ symbol = "_lite_checks"
 find = "repair_command(\"doctor\", before=((\"--tenant\", found.tenant),))"
 replace = "f\"recall --tenant {found.tenant} doctor\""
 tests = ["tests/test_lite_doctor.py::test_doctor_preserves_a_multiword_tenant_in_the_remediation"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "doctor-trust-keeps-production-warning"
+label = "doctor replaces the process environment when overriding trust mode"
+target = "recall/doctor.py"
+symbol = "run_checks"
+find = "{**os.environ, \"RECALL_TRUST_MODE\": trust_mode}"
+replace = "{\"RECALL_TRUST_MODE\": trust_mode}"
+tests = ["tests/test_doctor.py::test_explicit_doctor_trust_mode_keeps_the_production_warning"]
 recorded = "2026-12-10"
 
 [[proof]]
@@ -5020,6 +5060,16 @@ tests = ["tests/test_enterprise_integration.py::test_a_pending_batch_prevents_la
 recorded = "2026-12-10"
 
 [[proof]]
+id = "outbox-replay-bounds-payload-query"
+label = "replay issues an unbounded payload query"
+target = "recall/control_plane.py"
+symbol = "ControlPlane._replay_locked"
+find = "tenant, limit=1, after_sequence=after_sequence"
+replace = "tenant, limit=None, after_sequence=after_sequence"
+tests = ["tests/test_enterprise_control_plane.py::test_replay_fetches_one_payload_at_a_time_in_sequence"]
+recorded = "2026-12-10"
+
+[[proof]]
 id = "outbox-replay-checks-delete-tenant"
 label = "replay deletes through a store bound to a different tenant"
 target = "recall/control_plane.py"
@@ -5044,9 +5094,19 @@ id = "outbox-replay-refuses-misordered-ledger"
 label = "replay accepts an ambiguously ordered legacy ledger"
 target = "recall/control_plane.py"
 symbol = "ControlPlane._replay_locked"
-find = "        if events:\n            self._require_replayable_order(conn, tenant, events[0].sequence_id)\n"
+find = "            if completed == 0:\n                self._require_replayable_order(conn, tenant, event.sequence_id)\n"
 replace = ""
 tests = ["tests/test_enterprise_integration.py::test_replay_refuses_a_legacy_ledger_completed_out_of_order"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "outbox-replay-resumes-after-completed-sequence"
+label = "each replay query searches again from the beginning of the tenant outbox"
+target = "recall/control_plane.py"
+symbol = "ControlPlane._replay_locked"
+find = "after_sequence=after_sequence"
+replace = "after_sequence=None"
+tests = ["tests/test_enterprise_control_plane.py::test_replay_fetches_one_payload_at_a_time_in_sequence"]
 recorded = "2026-12-10"
 
 [[proof]]

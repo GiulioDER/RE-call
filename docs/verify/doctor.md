@@ -5,6 +5,8 @@ checks the resolved route. The immutable generation route reports the active gen
 calibration even if the legacy table contains other data. Enterprise mode inspects the selected
 physical table and points to the enterprise commands for route and calibration checks. Catalog,
 migration, and generation calibration reads share the diagnostic session's statement timeout.
+For lite refresh diagnostics, doctor walks the watched folders only when checking whether a recorded
+failure has been superseded.
 
 **Sub-features:**
 

@@ -59,16 +59,19 @@ def check_file(path: str | Path, corpus_names: set[str] | None = None) -> CheckR
     declared = bool(meta.get("supersedes") or meta.get("valid_until"))
     marker = "" if _is_index(p.name) else _marker_in(body)
 
-    seen: list[str] = []
+    current = supersedes_key(p.name)
+    seen: set[str] = set()
+    candidates: list[str] = []
     for m in _ANY_REF.finditer(body):
         ref = next((g for g in m.groups() if g), "").strip()
         key = supersedes_key(ref)
-        if not key or key == supersedes_key(p.name) or key in seen:
+        if not key or key == current or key in seen:
             continue
         if corpus_names is not None and key not in corpus_names:
             continue
-        seen.append(key)
-    return CheckResult(p.name, marker, seen, declared)
+        seen.add(key)
+        candidates.append(key)
+    return CheckResult(p.name, marker, candidates, declared)
 
 
 def corpus_names(corpus_dir: str | Path, glob: str = DEFAULT_GLOB) -> set[str]:

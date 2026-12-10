@@ -792,3 +792,50 @@ def test_route_assignment_and_retirement_share_tenant_exclusion(enterprise, monk
         control.retire_generation(enterprise.shadow_id, enterprise.tenant)
 
     assert observed == [True]
+
+
+@requires_db
+def test_replay_fetches_one_payload_at_a_time_in_sequence(enterprise, monkeypatch):
+    """red_proofs.toml#outbox-replay-bounds-payload-query
+    red_proofs.toml#outbox-replay-resumes-after-completed-sequence
+    """
+    from unittest.mock import Mock
+
+    control = enterprise.control
+    tenant = enterprise.tenant
+    sources = ["first.md", "second.md", "third.md"]
+    sequences = [
+        control.append_event(
+            tenant, source, "forget",
+            {"sources": [source], "active_generation": enterprise.active_id},
+        )
+        for source in sources
+    ]
+    connect = control._connect
+    payload_rowcounts = []
+    sequence_bounds = []
+
+    class ObservedCursor(psycopg.Cursor):
+        def execute(self, query, params=None, *, prepare=None, binary=None):
+            result = super().execute(query, params, prepare=prepare, binary=binary)
+            if isinstance(query, str) and query.startswith(
+                "SELECT sequence_id, tenant_id, operation_id, operation_kind, status, payload, "
+            ):
+                payload_rowcounts.append(result.rowcount)
+                sequence_bounds.append(params[1] if "AND sequence_id > %s" in query else None)
+            return result
+
+    def observed_connect():
+        conn = connect()
+        conn.cursor_factory = ObservedCursor
+        return conn
+
+    store = Mock(spec=PgVectorStore, tenant=tenant)
+    store.delete_sources.return_value = 0
+    monkeypatch.setattr(control, "_connect", observed_connect)
+
+    assert control.replay_pending(tenant, {enterprise.active_id: store}) == len(sources)
+    assert [call.args[0] for call in store.delete_sources.call_args_list] == [[s] for s in sources]
+    assert [count for count in payload_rowcounts if count] == [1, 1, 1]
+    assert sequence_bounds == [None, *sequences]
+    assert control.pending_count(tenant) == 0

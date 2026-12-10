@@ -605,7 +605,7 @@ def run_checks(
     # `recall/_env.py` records that the same literal was re-implemented eleven times before the
     # project made delegation the rule.
     policy = TrustPolicy.from_env(
-        {"RECALL_TRUST_MODE": trust_mode} if trust_mode is not None else None
+        {**os.environ, "RECALL_TRUST_MODE": trust_mode} if trust_mode is not None else None
     )
 
     report = Report()
@@ -861,6 +861,9 @@ def _lite_refresh_check(path: Path) -> Check:
     if not isinstance(last, dict):
         return Check("refresh", "skip", "no refresh of the memo folder recorded yet")
     when, reason = last.get("finished_utc"), last.get("reason")
+    outcome = last.get("outcome")
+    if outcome != "failed":
+        return Check("refresh", "ok", f"last refresh {outcome} at {when}: {reason}")
     # A failure is over once the folder is back to what the last success indexed (a revert, or a
     # person's refresh): a refresh that finds nothing changed writes nothing to say so.
     superseded = (
@@ -869,14 +872,14 @@ def _lite_refresh_check(path: Path) -> Check:
         and all(isinstance(r, str) for r in roots)
         and snapshot(roots).fingerprint == success.get("fingerprint")
     )
-    if last.get("outcome") == "failed" and not superseded:
+    if not superseded:
         return Check(
             "refresh",
             "warn",
             f"the last refresh failed at {when}, so newer memos are not searchable: {reason}",
             "recall lite refresh --check   (then fix the cause, or run `recall lite refresh` by hand)",
         )
-    return Check("refresh", "ok", f"last refresh {last.get('outcome')} at {when}: {reason}")
+    return Check("refresh", "ok", f"last refresh {outcome} at {when}: {reason}")
 
 
 def _migration_check_for(conn: Any, dsn: str, *, table: str) -> Check:
