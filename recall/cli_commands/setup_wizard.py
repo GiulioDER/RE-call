@@ -8,9 +8,10 @@ import os
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
+from types import ModuleType
 
 from recall.context import context_policy_for_profile
-from recall.embeddings import embedding_profile_id
+from recall.embeddings import Embedder, embedding_profile_id
 from recall.index import Indexer
 from recall.store import (
     DEFAULT_TABLE,
@@ -360,16 +361,7 @@ def _quickstart(args: argparse.Namespace) -> None:
     reader should learn is that the threshold answering their queries is not a calibration, because
     the second thing they will want is the command that fits a real one.
     """
-    from recall.quickstart import (
-        DEMO_QUERIES,
-        QUICKSTART_TABLE,
-        QUICKSTART_TENANT,
-        demo_corpus,
-        docker_unavailable_reason,
-        next_steps,
-        provision,
-        remove_stack,
-    )
+    from recall.quickstart import QUICKSTART_TABLE, next_steps, remove_stack
     from recall.schema import SchemaTooOld, apply_migrations, schema_status
 
     if args.remove:
@@ -385,19 +377,7 @@ def _quickstart(args: argparse.Namespace) -> None:
     # whenever RECALL_ENTAILMENT was on, exactly as `recall search` did, so it refuses the same way.
     _refuse_removed_entailment()
 
-    provisioned = args.existing_dsn is None
-    if not provisioned:
-        # The global CLI guard cannot see this command's separately supplied DSN.
-        try:
-            require_secure_dsn(args.existing_dsn)
-        except PermissionError as exc:
-            raise SystemExit(f"the quickstart's existing DSN is refused: {exc}") from exc
-    if provisioned:
-        # Checked BEFORE anything is written. A reader without Docker should get advice, not a
-        # half-provisioned directory they then have to know to delete.
-        reason = docker_unavailable_reason()
-        if reason:
-            raise SystemExit(reason)
+    provisioned = _quickstart_check_target(args)
 
     # Resolved before the database is touched: an unusable `--embedder` is a mistake the reader can
     # fix in a second, and discovering it after a PostgreSQL image has been pulled wastes minutes
@@ -405,15 +385,7 @@ def _quickstart(args: argparse.Namespace) -> None:
     # schema's vector width is welded to the table.
     embedder = _make_embedder(args.embedder)
 
-    if provisioned:
-        print("starting a throwaway PostgreSQL (first run pulls an image, later runs reuse it)")
-        dsn, port, compose_path, reused = provision()
-        print(f"  {'reused' if reused else 'started'} the quickstart database on 127.0.0.1:{port}")
-    else:
-        # `redacted_dsn`, because this one is the reader's and may carry a real password. The
-        # quickstart's own DSN is printed in full a few lines up, deliberately: see `next_steps`.
-        dsn, compose_path = args.existing_dsn, None
-        print(f"using the database you supplied: {redacted_dsn(dsn)}")
+    dsn, compose_path = _quickstart_database(args, provisioned)
 
     # ⛔ **Own table first, default target ONLY if the database demands it.**
     #
@@ -453,6 +425,54 @@ def _quickstart(args: argparse.Namespace) -> None:
         apply_migrations(dsn, table=DEFAULT_TABLE, dim=embedder.dim)
         apply_migrations(dsn, table=QUICKSTART_TABLE, dim=embedder.dim)
     print(f"  applied the schema to {QUICKSTART_TABLE} at dim={embedder.dim}")
+
+    _quickstart_index_and_ask(dsn, embedder)
+    _quickstart_explain()
+    for line in next_steps(dsn, provisioned=provisioned, compose_path=compose_path):
+        print(line)
+
+
+def _quickstart_check_target(args: argparse.Namespace) -> bool:
+    """Refuse an insecure `--existing-dsn`, or a machine without Docker, before any write."""
+    from recall.quickstart import docker_unavailable_reason
+
+    provisioned = args.existing_dsn is None
+    if not provisioned:
+        # The global CLI guard cannot see this command's separately supplied DSN.
+        try:
+            require_secure_dsn(args.existing_dsn)
+        except PermissionError as exc:
+            raise SystemExit(f"the quickstart's existing DSN is refused: {exc}") from exc
+    if provisioned:
+        # Checked BEFORE anything is written. A reader without Docker should get advice, not a
+        # half-provisioned directory they then have to know to delete.
+        reason = docker_unavailable_reason()
+        if reason:
+            raise SystemExit(reason)
+    return provisioned
+
+
+def _quickstart_database(
+    args: argparse.Namespace, provisioned: bool
+) -> tuple[str, Path | None]:
+    """Start the throwaway database or name the reader's; return its DSN and compose file."""
+    from recall.quickstart import provision
+
+    if provisioned:
+        print("starting a throwaway PostgreSQL (first run pulls an image, later runs reuse it)")
+        dsn, port, compose_path, reused = provision()
+        print(f"  {'reused' if reused else 'started'} the quickstart database on 127.0.0.1:{port}")
+    else:
+        # `redacted_dsn`, because this one is the reader's and may carry a real password. The
+        # quickstart's own DSN is printed in full a few lines up, deliberately: see `next_steps`.
+        dsn, compose_path = args.existing_dsn, None
+        print(f"using the database you supplied: {redacted_dsn(dsn)}")
+    return dsn, compose_path
+
+
+def _quickstart_index_and_ask(dsn: str, embedder: Embedder) -> None:
+    """Index the demo corpus into its own table and tenant, then ask the three queries."""
+    from recall.quickstart import DEMO_QUERIES, QUICKSTART_TABLE, QUICKSTART_TENANT, demo_corpus
 
     # ⚠️ Its own table AND its own tenant. These 22 documents are fiction about a fictional
     # service; indexed into `chunks`/`default` they would be retrieved beside a reader's real
@@ -498,6 +518,9 @@ def _quickstart(args: argparse.Namespace) -> None:
             policy=TrustPolicy.development(),
         )
 
+
+def _quickstart_explain() -> None:
+    """Say what the three queries showed, and what the DEGRADED code on every result means."""
     print("What just happened, in order:")
     print("  1. an ordinary question, answered from the corpus;")
     print(
@@ -519,8 +542,6 @@ def _quickstart(args: argparse.Namespace) -> None:
         "development trust explicitly. `recall wizard` builds a calibrated, promoted generation, "
         "which is what certifies a corpus.\n"
     )
-    for line in next_steps(dsn, provisioned=provisioned, compose_path=compose_path):
-        print(line)
 
 
 def _cmd_uninstall(args: argparse.Namespace) -> None:
@@ -558,8 +579,29 @@ def _cmd_uninstall(args: argparse.Namespace) -> None:
 
 
 def _cmd_wizard(args: argparse.Namespace) -> None:
-    from recall.wizard.headless import PipelineRefusal, load_config, run_headless
+    from recall.wizard import headless
 
+    _refuse_wizard_global_flags(args)
+
+    # ⚠️ The interactive path WRITES a config and then runs that file, rather than running the
+    # answers directly. One engine, and the user keeps an artefact they can re-run, hand to
+    # somebody else, or put in CI. An interactive flow that installed from memory would be a
+    # second installer that drifts from the first.
+    if args.gui:
+        # ⚠️ Returns rather than falling through. The graphical installer asks the questions,
+        # writes the config AND runs it, so continuing into the terminal flow below would ask
+        # every question a second time and install twice.
+        _run_wizard_gui(args)
+        return
+
+    if args.config is None:
+        _ask_and_save_wizard_config(args)
+
+    _refuse_wizard_run_flags(args)
+    _run_wizard_config(args, headless)
+
+
+def _refuse_wizard_global_flags(args: argparse.Namespace) -> None:
     # Global flags whose value would only seem to apply: every path below builds with the config's
     # embedder and DSNs and never reads these, so they are refused before any question is asked.
     # Typed flags only, since each one defaults from the environment.
@@ -575,106 +617,107 @@ def _cmd_wizard(args: argparse.Namespace) -> None:
                 "instead."
             )
 
-    # ⚠️ The interactive path WRITES a config and then runs that file, rather than running the
-    # answers directly. One engine, and the user keeps an artefact they can re-run, hand to
-    # somebody else, or put in CI. An interactive flow that installed from memory would be a
-    # second installer that drifts from the first.
-    if args.gui:
-        # ⚠️ Returns rather than falling through. The graphical installer asks the questions,
-        # writes the config AND runs it, so continuing into the terminal flow below would ask
-        # every question a second time and install twice.
-        if args.config is not None:
-            raise SystemExit(
-                "`--gui` asks the questions itself, so there is nothing for `--config` to do. "
-                "Run `recall wizard --headless --config <file>` to replay a saved config, or "
-                "`recall wizard --gui` to be asked."
-            )
-        from recall.desktop.main import install_main
 
-        # ⚠️ Neither `return install_main(...)` nor an unconditional `raise SystemExit(...)`.
-        # `main()` is typed to return None, so returning the status is a type error; raising it
-        # unconditionally makes a SUCCESSFUL run exit through an exception, which no other
-        # branch of this function does and which broke the test asserting the terminal flow does
-        # not also run. A non-zero status still has to reach the shell.
-        install_status = install_main([])
-        if install_status:
-            raise SystemExit(install_status)
-        return
-
-    if args.config is None:
-        from recall.wizard.interactive import (
-            InteractiveRefusal,
-            ask_config,
-            stdin_prompter,
-            write_config,
+def _run_wizard_gui(args: argparse.Namespace) -> None:
+    if args.config is not None:
+        raise SystemExit(
+            "`--gui` asks the questions itself, so there is nothing for `--config` to do. "
+            "Run `recall wizard --headless --config <file>` to replay a saved config, or "
+            "`recall wizard --gui` to be asked."
         )
+    from recall.desktop.main import install_main
 
-        if args.headless:
-            raise SystemExit(
-                "`--headless` needs `--config <file>`: there is nothing to run unattended "
-                "without one. Omit --headless to be asked the questions."
+    # ⚠️ Neither `return install_main(...)` nor an unconditional `raise SystemExit(...)`.
+    # `main()` is typed to return None, so returning the status is a type error; raising it
+    # unconditionally makes a SUCCESSFUL run exit through an exception, which no other
+    # branch of this function does and which broke the test asserting the terminal flow does
+    # not also run. A non-zero status still has to reach the shell.
+    install_status = install_main([])
+    if install_status:
+        raise SystemExit(install_status)
+
+
+def _ask_and_save_wizard_config(args: argparse.Namespace) -> None:
+    """Ask the questions, save the answers as a config file, and point `args` at it to run."""
+    from recall.wizard.interactive import (
+        InteractiveRefusal,
+        ask_config,
+        stdin_prompter,
+        write_config,
+    )
+
+    if args.headless:
+        raise SystemExit(
+            "`--headless` needs `--config <file>`: there is nothing to run unattended "
+            "without one. Omit --headless to be asked the questions."
+        )
+    default_root = Path.home() / ".recall"
+    try:
+        prompter = stdin_prompter()
+        document = ask_config(prompter, default_root=default_root)
+        # Beside the stack when there is one: `recall uninstall --data-root` reads
+        # `<data_root>/wizard.json` and nowhere else, as the desktop installer writes it, so a
+        # config saved under ~/.recall for another data folder could never be found again, and
+        # a second install would overwrite the first one's.
+        save_root = Path(str(document.get("data_root") or default_root)).expanduser()
+        target = Path(
+            prompter.ask(
+                "\nWhere should this configuration be saved?",
+                default=str(save_root / "wizard.json"),
             )
-        default_root = Path.home() / ".recall"
+        ).expanduser()
         try:
-            prompter = stdin_prompter()
-            document = ask_config(prompter, default_root=default_root)
-            # Beside the stack when there is one: `recall uninstall --data-root` reads
-            # `<data_root>/wizard.json` and nowhere else, as the desktop installer writes it, so a
-            # config saved under ~/.recall for another data folder could never be found again, and
-            # a second install would overwrite the first one's.
-            save_root = Path(str(document.get("data_root") or default_root)).expanduser()
-            target = Path(
-                prompter.ask(
-                    "\nWhere should this configuration be saved?",
-                    default=str(save_root / "wizard.json"),
-                )
-            ).expanduser()
-            try:
-                if target.is_file():
-                    # The file at the default target is also `recall uninstall`'s record of an
-                    # earlier install, so a re-run keeps it rather than replacing it (CCA
-                    # STAKES-010). Exclusive creation, so an earlier backup is never overwritten,
-                    # and owner-only, because the file can hold a DSN password.
-                    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-                    previous = target.read_bytes()
-                    for attempt in itertools.count():
-                        suffix = stamp if attempt == 0 else f"{stamp}.{attempt}"
-                        backup = target.with_name(f"{target.name}.{suffix}")
-                        try:
-                            # O_BINARY: without it Windows would rewrite every newline.
-                            fd = os.open(
-                                backup,
-                                os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0),
-                                0o600,
-                            )
-                        except FileExistsError:
-                            continue
-                        with os.fdopen(fd, "wb") as handle:
-                            handle.write(previous)
-                        break
-                    print(f"\nkept the previous configuration as {backup}")
-                config_written = write_config(document, target)
-            except OSError as exc:
-                # After the whole interview: a folder or an unwritable path typed at the save
-                # prompt is the person's to fix, so it ends with the path, not a traceback.
-                raise SystemExit(
-                    f"\ncannot save the configuration to {target}: {exc.strerror or exc}; "
-                    "nothing was installed. Re-run `recall wizard` and choose another path."
-                ) from exc
-        except InteractiveRefusal as exc:
-            raise SystemExit(str(exc)) from exc
-        except (KeyboardInterrupt, EOFError):
-            # Ctrl-C during an interview is a person changing their mind, not a crash. Nothing
-            # has been built at this point, so say so rather than printing a traceback.
-            raise SystemExit("\ncancelled; nothing was installed") from None
-        print(f"\nsaved {config_written}\nrunning it now; re-run with:")
-        print(f"  recall wizard --headless --config {config_written}\n")
-        args.config = str(config_written)
-        # The person just answered every question, so running is precisely what they asked for.
-        # Setting it here rather than relaxing the guard below keeps that guard meaning exactly
-        # what it always meant: a config supplied on the command line still needs `--headless`.
-        args.headless = True
+            if target.is_file():
+                _keep_previous_wizard_config(target)
+            config_written = write_config(document, target)
+        except OSError as exc:
+            # After the whole interview: a folder or an unwritable path typed at the save
+            # prompt is the person's to fix, so it ends with the path, not a traceback.
+            raise SystemExit(
+                f"\ncannot save the configuration to {target}: {exc.strerror or exc}; "
+                "nothing was installed. Re-run `recall wizard` and choose another path."
+            ) from exc
+    except InteractiveRefusal as exc:
+        raise SystemExit(str(exc)) from exc
+    except (KeyboardInterrupt, EOFError):
+        # Ctrl-C during an interview is a person changing their mind, not a crash. Nothing
+        # has been built at this point, so say so rather than printing a traceback.
+        raise SystemExit("\ncancelled; nothing was installed") from None
+    print(f"\nsaved {config_written}\nrunning it now; re-run with:")
+    print(f"  recall wizard --headless --config {config_written}\n")
+    args.config = str(config_written)
+    # The person just answered every question, so running is precisely what they asked for.
+    # Setting it here rather than relaxing the guard below keeps that guard meaning exactly
+    # what it always meant: a config supplied on the command line still needs `--headless`.
+    args.headless = True
 
+
+def _keep_previous_wizard_config(target: Path) -> None:
+    # The file at the default target is also `recall uninstall`'s record of an
+    # earlier install, so a re-run keeps it rather than replacing it (CCA
+    # STAKES-010). Exclusive creation, so an earlier backup is never overwritten,
+    # and owner-only, because the file can hold a DSN password.
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    previous = target.read_bytes()
+    for attempt in itertools.count():
+        suffix = stamp if attempt == 0 else f"{stamp}.{attempt}"
+        backup = target.with_name(f"{target.name}.{suffix}")
+        try:
+            # O_BINARY: without it Windows would rewrite every newline.
+            fd = os.open(
+                backup,
+                os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0),
+                0o600,
+            )
+        except FileExistsError:
+            continue
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(previous)
+        break
+    print(f"\nkept the previous configuration as {backup}")
+
+
+def _refuse_wizard_run_flags(args: argparse.Namespace) -> None:
     # ⚠️ **Preserved deliberately, and I removed it once by accident.** A `--config` the user
     # typed still requires `--headless`, because `recall wizard --config x` builds, calibrates
     # and PROMOTES, and doing that without the word "headless" anywhere is the wrong surprise
@@ -699,8 +742,15 @@ def _cmd_wizard(args: argparse.Namespace) -> None:
                 f"plan and the table from the migrator, so {flag} {value!r} would be ignored "
                 "rather than applied. Remove it."
             )
+
+
+def _run_wizard_config(args: argparse.Namespace, headless: ModuleType) -> None:
+    """Check the config's DSNs and the machine, run the config, and exit with its outcome.
+
+    `headless` is `recall.wizard.headless`, imported by `_cmd_wizard` before its first check.
+    """
     try:
-        wizard_config = load_config(args.config)
+        wizard_config = headless.load_config(args.config)
         # The DSNs this command ACTUALLY uses, which the global guard in `main` cannot see. Both,
         # because `migration_dsn` is the DDL owner and is the more privileged of the two.
         # Only the DSNs actually PRESENT. With `data_root` the wizard provisions the database
@@ -740,13 +790,13 @@ def _cmd_wizard(args: argparse.Namespace) -> None:
             if args.state
             else Path(args.config).with_suffix(".state.json")
         )
-        wizard_report = run_headless(
+        wizard_report = headless.run_headless(
             wizard_config,
             progress=lambda step: print(step),
             state_path=wizard_state,
             fresh=args.fresh,
         )
-    except PipelineRefusal as exc:
+    except headless.PipelineRefusal as exc:
         # A refusal is an operator-actionable message, not a traceback. It is raised before
         # any corpus is built, so there is nothing to clean up either.
         raise SystemExit(str(exc)) from exc

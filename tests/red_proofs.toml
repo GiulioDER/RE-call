@@ -1267,11 +1267,21 @@ recorded = "2026-12-03"
 id = "cli-help-documents-development-refusal"
 label = "search help reserves exit 5 for strict trust refusal"
 target = "recall/cli_commands/index_search.py"
-symbol = "register"
+symbol = "_register_search"
 find = "5 for a trust refusal (including dependency failures in development mode)"
 replace = "5 when strict trust refused"
 tests = ["tests/test_search_outcome.py::TestCliExitCodes::test_help_names_dependency_refusal_in_development"]
 recorded = "2026-12-04"
+
+[[proof]]
+id = "cli-index-search-parser-golden"
+label = "the scopes dimension defaults to facet"
+target = "recall/cli_commands/index_search.py"
+symbol = "_register_scopes"
+find = "        default=\"folder\","
+replace = "        default=\"facet\","
+tests = ["tests/test_cli_parser_golden.py::test_the_index_search_parser_tree_matches_the_golden_file"]
+recorded = "2026-12-09"
 
 [[proof]]
 id = "cli-json-carries-reason"
@@ -5782,6 +5792,56 @@ tests = ["tests/test_decision_query_review.py::test_query_review_cli_roundtrip"]
 recorded = "2026-12-05"
 
 [[proof]]
+id = "quickstart-transcript-already-indexed"
+label = "the already indexed line counts what this run wrote"
+target = "recall/cli_commands/setup_wizard.py"
+symbol = "_quickstart_index_and_ask"
+find = "corpus already indexed: {held} chunks present"
+replace = "corpus already indexed: {stats.chunks} chunks present"
+tests = ["tests/test_quickstart_transcript.py::test_an_existing_database_already_indexed_says_so"]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "quickstart-transcript-insecure-dsn"
+label = "the existing DSN refusal drops its subject"
+target = "recall/cli_commands/setup_wizard.py"
+symbol = "_quickstart_check_target"
+find = "the quickstart's existing DSN is refused: {exc}"
+replace = "the existing DSN is refused: {exc}"
+tests = ["tests/test_quickstart_transcript.py::test_an_insecure_existing_dsn_is_refused_before_the_embedder"]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "quickstart-transcript-older-install"
+label = "the ledger is asked about the quickstart table"
+target = "recall/cli_commands/setup_wizard.py"
+symbol = "_quickstart"
+find = "installed = schema_status(dsn, table=DEFAULT_TABLE, dim=embedder.dim)"
+replace = "installed = schema_status(dsn, table=QUICKSTART_TABLE, dim=embedder.dim)"
+tests = ["tests/test_quickstart_transcript.py::test_an_older_install_is_not_migrated"]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "quickstart-transcript-provisioned"
+label = "a started database is reported as reused"
+target = "recall/cli_commands/setup_wizard.py"
+symbol = "_quickstart_database"
+find = "{'reused' if reused else 'started'}"
+replace = "{'started' if reused else 'reused'}"
+tests = ["tests/test_quickstart_transcript.py::test_a_provisioned_run_prints_its_transcript_in_order"]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "quickstart-transcript-remove-nothing"
+label = "an empty removal reports a removal"
+target = "recall/cli_commands/setup_wizard.py"
+symbol = "_quickstart"
+find = "            if target\n"
+replace = "            if target is None\n"
+tests = ["tests/test_quickstart_transcript.py::test_remove_with_nothing_to_remove_says_so"]
+recorded = "2026-12-09"
+
+[[proof]]
 id = "reasoning-answer-normalization-unreported"
 label = "a reasoning answer whose citations were normalized reports them as unchanged"
 target = "recall/reasoning.py"
@@ -9739,6 +9799,103 @@ find = '        block.env[WHEN_MISSING_ENV] = when_missing'
 replace = '        block.env[WHEN_MISSING_ENV] = atomic_env.get(WHEN_MISSING_ENV, "refuse")'
 tests = ["tests/test_generation_rescue.py::test_wizard_writes_the_shared_rescue_policy_default"]
 recorded = "2026-12-02"
+
+[[proof]]
+id = "wizard-transcript-blockers"
+label = "the probe always asks for Docker"
+target = "recall/cli_commands/setup_wizard.py"
+symbol = "_run_wizard_config"
+find = "needs_docker=wizard_config.data_root is not None"
+replace = "needs_docker=True"
+tests = ["tests/test_wizard_cli_transcript.py::test_install_blockers_are_listed"]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "wizard-transcript-global-flag"
+label = "the serving DSN refusal names the deprecated flag"
+target = "recall/cli_commands/setup_wizard.py"
+symbol = "_refuse_wizard_global_flags"
+find = "(\"--serving-dsn\", getattr(args, \"dsn_given\", False))"
+replace = "(\"--dsn\", getattr(args, \"dsn_given\", False))"
+tests = ["tests/test_wizard_cli_transcript.py::test_a_typed_global_flag_is_refused_first"]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "wizard-transcript-headless-no-config"
+label = "the headless refusal stops naming the file"
+target = "recall/cli_commands/setup_wizard.py"
+symbol = "_ask_and_save_wizard_config"
+find = "`--headless` needs `--config <file>`"
+replace = "`--headless` needs `--config`"
+tests = ["tests/test_wizard_cli_transcript.py::test_headless_without_a_config_is_refused"]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "wizard-transcript-interview-cancelled"
+label = "a cancelled interview loses its leading newline"
+target = "recall/cli_commands/setup_wizard.py"
+symbol = "_ask_and_save_wizard_config"
+find = "raise SystemExit(\"\\ncancelled; nothing was installed\") from None"
+replace = "raise SystemExit(\"cancelled; nothing was installed\") from None"
+tests = [
+    "tests/test_wizard_cli_transcript.py::test_an_interrupted_interview_installs_nothing[interrupt]",
+    "tests/test_wizard_cli_transcript.py::test_an_interrupted_interview_installs_nothing[eof]",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "wizard-transcript-interview-runs"
+label = "the saved interview is not marked headless"
+target = "recall/cli_commands/setup_wizard.py"
+symbol = "_ask_and_save_wizard_config"
+find = "    args.headless = True\n"
+replace = ""
+tests = ["tests/test_wizard_cli_transcript.py::test_the_interview_saves_then_runs_its_file"]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "wizard-transcript-needs-headless"
+label = "a typed config implies headless"
+target = "recall/cli_commands/setup_wizard.py"
+symbol = "_refuse_wizard_run_flags"
+find = "    if not args.headless:\n"
+replace = "    if not (args.headless or args.config):\n"
+tests = ["tests/test_wizard_cli_transcript.py::test_a_config_without_headless_is_refused"]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "wizard-transcript-run-errors"
+label = "a value error reaches the operator without its context"
+target = "recall/cli_commands/setup_wizard.py"
+symbol = "_run_wizard_config"
+find = "raise SystemExit(f\"the wizard cannot run with this config: {exc}\") from exc"
+replace = "raise SystemExit(str(exc)) from exc"
+tests = ["tests/test_wizard_cli_transcript.py::test_a_run_error_ends_with_its_message[value_error]"]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "wizard-transcript-state-path"
+label = "the run ignores --fresh"
+target = "recall/cli_commands/setup_wizard.py"
+symbol = "_run_wizard_config"
+find = "            fresh=args.fresh,\n"
+replace = "            fresh=False,\n"
+tests = [
+    "tests/test_wizard_cli_transcript.py::test_the_state_file_is_derived_from_the_flags[no_state]",
+    "tests/test_wizard_cli_transcript.py::test_the_state_file_is_derived_from_the_flags[state]",
+    "tests/test_wizard_cli_transcript.py::test_the_state_file_is_derived_from_the_flags[derived]",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "wizard-transcript-table"
+label = "the table refusal drops the typed value"
+target = "recall/cli_commands/setup_wizard.py"
+symbol = "_refuse_wizard_run_flags"
+find = "so {flag} {value!r} would be ignored"
+replace = "so {flag} would be ignored"
+tests = ["tests/test_wizard_cli_transcript.py::test_a_typed_table_is_refused"]
+recorded = "2026-12-09"
 
 [[proof]]
 id = "wizard-uninstall-plan-blank-container-name"
