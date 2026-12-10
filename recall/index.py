@@ -295,6 +295,18 @@ class _PreparedIndexFile:
     shadow_fingerprint: str | None
 
 
+@dataclass
+class _IndexTally:
+    """What `Indexer._index_files` did with each candidate, counted for `IndexStats`."""
+
+    indexed: int = 0
+    skipped: int = 0
+    written: int = 0
+    vanished_before_read: int = 0
+    undecodable: int = 0
+    unrepresentable: int = 0
+
+
 class Indexer(_IndexPruning):
     def __init__(
         self,
@@ -501,13 +513,45 @@ class Indexer(_IndexPruning):
             root, files, known, key_root=keys
         ) if root.is_dir() else 0
 
+        tally = self._index_files(files, rel, stored)
+        self._refuse_unreadable_corpus(root, files, dropped, tally)
+        # Hand the planner statistics for the rows this run just wrote, before anyone queries
+        # them. Without this the table a first run builds is never-analyzed until autovacuum
+        # gets to it (60s naptime by default), and for that window the planner estimates ONE
+        # matching row for a source-filtered `query_dense` and picks an exact scan over the HNSW
+        # index — correct answers, but the index unused and `query_dense`'s `hnsw.ef_search` /
+        # `hnsw.iterative_scan` tuning inert. See `PgVectorStore.analyze`.
+        #
+        # After the vanished-everything check above, so a run that indexed nothing because the
+        # corpus was missing raises rather than analyzing. Best-effort inside the store, so it
+        # cannot turn a successful run into a failed one.
+        #
+        # `written` is a deliberate UNDER-estimate of the rows modified: `replace_sources`
+        # deletes before it inserts, so a re-index touches roughly twice this, and `deleted`
+        # counts SOURCES rather than rows. Erring low only makes this marginally less eager than
+        # autovacuum, which is the safe direction for a foreground cost.
+        if tally.written or deleted:
+            self._store.analyze_if_stale(tally.written)
+        return IndexStats(
+            files=tally.indexed,
+            chunks=tally.written,
+            skipped=tally.skipped,
+            deleted=deleted,
+            undecodable=tally.undecodable,
+            unrepresentable=tally.unrepresentable,
+            forgotten=len(discovered.forgotten) if root.is_dir() else 0,
+        )
+
+    def _index_files(
+        self, files: list[Path], rel: dict[Path, str], stored: _StoredHashes
+    ) -> _IndexTally:
+        """Prepare, chunk and write each file in order, flushing on whole-group boundaries."""
         pending_sources: list[str] = []
         pending_chunks: list[Chunk] = []
         pending_embedding_texts: list[str] = []
         pending_shadow_chunks: list[Chunk] = []
         pending_shadow_texts: list[str] = []
-        indexed = skipped = written = vanished_before_read = undecodable = 0
-        unrepresentable = 0
+        tally = _IndexTally()
 
         group_for_file, complete_context_groups, last_file_of_group = self._group_files(files, rel)
 
@@ -516,19 +560,19 @@ class Indexer(_IndexPruning):
             if isinstance(prepared, str):
                 if prepared == "empty":
                     pending_sources.append(str(f))
-                    indexed += 1
+                    tally.indexed += 1
                     _log.info("indexed empty source %s as zero chunks", f)
                 elif prepared == "unchanged":
-                    skipped += 1
+                    tally.skipped += 1
                 elif prepared == "vanished":
-                    vanished_before_read += 1
+                    tally.vanished_before_read += 1
                 elif prepared == "undecodable":
-                    undecodable += 1
+                    tally.undecodable += 1
                 else:
-                    unrepresentable += 1
+                    tally.unrepresentable += 1
                 continue
             pending_sources.append(str(f))
-            indexed += 1
+            tally.indexed += 1
             self._queue_chunks(
                 f=f, rel=rel, raw=prepared.raw, body=prepared.body, meta=prepared.meta,
                 content_blocks=prepared.content_blocks, content_hash=prepared.content_hash,
@@ -553,17 +597,24 @@ class Indexer(_IndexPruning):
                     for chunk in pending_chunks
                 }
             ):
-                written += self._flush(
+                tally.written += self._flush(
                     pending_sources, pending_chunks, pending_embedding_texts,
                     pending_shadow_chunks, pending_shadow_texts,
                 )
                 pending_sources, pending_chunks, pending_embedding_texts = [], [], []
                 pending_shadow_chunks, pending_shadow_texts = [], []
 
-        written += self._flush(
+        tally.written += self._flush(
             pending_sources, pending_chunks, pending_embedding_texts,
             pending_shadow_chunks, pending_shadow_texts,
         )
+        return tally
+
+    @staticmethod
+    def _refuse_unreadable_corpus(
+        root: Path, files: list[Path], dropped: int, tally: _IndexTally
+    ) -> None:
+        """Raise when every candidate asked for was lost before it could be read."""
         # Tolerating individual disappearances must not turn a TOTAL failure into a success.
         # If every candidate is gone, the corpus was not there — a wrong path, an unmounted
         # volume, a sync that removed everything — and reporting "indexed 0 files" with exit 0
@@ -574,40 +625,14 @@ class Indexer(_IndexPruning):
         # comparing against it would make this check unfireable exactly where it is needed.
         candidates = len(files) + dropped
         if candidates and (
-            vanished_before_read + undecodable + unrepresentable + dropped
+            tally.vanished_before_read + tally.undecodable + tally.unrepresentable + dropped
         ) == candidates:
             raise FileNotFoundError(
                 f"none of the {candidates} candidate file(s) under {root} could be read: "
-                f"{vanished_before_read} vanished between the scan and the read, "
-                f"{undecodable} are not valid UTF-8, "
-                f"{unrepresentable} have a name that is not valid UTF-8"
+                f"{tally.vanished_before_read} vanished between the scan and the read, "
+                f"{tally.undecodable} are not valid UTF-8, "
+                f"{tally.unrepresentable} have a name that is not valid UTF-8"
             )
-        # Hand the planner statistics for the rows this run just wrote, before anyone queries
-        # them. Without this the table a first run builds is never-analyzed until autovacuum
-        # gets to it (60s naptime by default), and for that window the planner estimates ONE
-        # matching row for a source-filtered `query_dense` and picks an exact scan over the HNSW
-        # index — correct answers, but the index unused and `query_dense`'s `hnsw.ef_search` /
-        # `hnsw.iterative_scan` tuning inert. See `PgVectorStore.analyze`.
-        #
-        # After the vanished-everything check above, so a run that indexed nothing because the
-        # corpus was missing raises rather than analyzing. Best-effort inside the store, so it
-        # cannot turn a successful run into a failed one.
-        #
-        # `written` is a deliberate UNDER-estimate of the rows modified: `replace_sources`
-        # deletes before it inserts, so a re-index touches roughly twice this, and `deleted`
-        # counts SOURCES rather than rows. Erring low only makes this marginally less eager than
-        # autovacuum, which is the safe direction for a foreground cost.
-        if written or deleted:
-            self._store.analyze_if_stale(written)
-        return IndexStats(
-            files=indexed,
-            chunks=written,
-            skipped=skipped,
-            deleted=deleted,
-            undecodable=undecodable,
-            unrepresentable=unrepresentable,
-            forgotten=len(discovered.forgotten) if root.is_dir() else 0,
-        )
 
     def _discover_index_sources(
         self, path: str | Path, glob: str | None, files: list[Path] | None

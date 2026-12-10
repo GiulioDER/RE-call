@@ -399,20 +399,7 @@ def evaluate_drift(
     candidate = candidate_label or generation_id or "<directory>"
     artifact = _published_calibration(repository)
     if artifact is None:
-        return DriftReport(
-            tenant_id=tenant,
-            verdict=DriftVerdict.UNKNOWN,
-            reason=(
-                "no certified published calibration for this tenant, so there is no threshold to "
-                "measure drift against. A missing calibration is not low drift: calibrate first."
-            ),
-            calibration_id=None,
-            baseline_generation_id=None,
-            candidate=candidate,
-            delta={},
-            screen_delta=screen_delta,
-            max_error=max_error,
-        )
+        return _no_baseline_report(tenant, candidate, screen_delta, max_error)
 
     baseline = repository.manifest_objects_for(artifact.generation_id)
     candidate_objects = (
@@ -432,48 +419,11 @@ def evaluate_drift(
         "max_error": max_error,
     }
 
-    if magnitude == 0.0:
-        return DriftReport(
-            verdict=DriftVerdict.STABLE,
-            reason=(
-                f"the corpus is byte-identical to the {delta['sources_parent']} sources "
-                f"calibration {artifact.calibration_id} was fitted on"
-            ),
-            **common,
-        )
-
-    if magnitude < screen_delta:
-        return DriftReport(
-            verdict=DriftVerdict.STABLE,
-            reason=(
-                f"corpus delta {magnitude:.3f} is below the {screen_delta:.3f} screen, so the "
-                f"probe is not worth spending. This is a screen, not a clean bill of health: it "
-                f"bounds how much COULD have moved, never how much did."
-            ),
-            **common,
-        )
+    if magnitude == 0.0 or magnitude < screen_delta:
+        return _screened_report(artifact, delta, magnitude, screen_delta, common)
 
     if not probe or embedder is None or generation_id is None:
-        # Ordered by which reason is the ROOT one. A directory reaches here with no embedder built,
-        # because building one to probe something unindexed would be wasted work, so an
-        # embedder-first test would report the symptom and send the operator to supply a model
-        # that could not have helped.
-        missing = (
-            "a directory has no index to score against, so only a rebuilt generation can be probed"
-            if generation_id is None
-            else "probing was disabled"
-            if not probe
-            else "no embedder was supplied"
-        )
-        return DriftReport(
-            verdict=DriftVerdict.RECALIBRATE_RECOMMENDED,
-            reason=(
-                f"corpus delta {magnitude:.3f} is over the {screen_delta:.3f} screen and the "
-                f"decisive check was not made: {missing}. The screen bounds how much could have "
-                f"moved, so this is a reason to look, not a measurement that the threshold failed."
-            ),
-            **common,
-        )
+        return _unprobed_report(magnitude, screen_delta, generation_id, probe, common)
 
     # Resolved HERE and nowhere earlier: every return above this line is a verdict reached without
     # a model, which is the property that makes running this after every rebuild affordable.
@@ -499,6 +449,95 @@ def evaluate_drift(
             ),
             **common,
         )
+    return _probed_report(artifact, measured, magnitude, max_error, common)
+
+
+def _no_baseline_report(
+    tenant: str, candidate: str, screen_delta: float, max_error: float
+) -> DriftReport:
+    """UNKNOWN: no certified published calibration, so there is nothing to compare against."""
+    return DriftReport(
+        tenant_id=tenant,
+        verdict=DriftVerdict.UNKNOWN,
+        reason=(
+            "no certified published calibration for this tenant, so there is no threshold to "
+            "measure drift against. A missing calibration is not low drift: calibrate first."
+        ),
+        calibration_id=None,
+        baseline_generation_id=None,
+        candidate=candidate,
+        delta={},
+        screen_delta=screen_delta,
+        max_error=max_error,
+    )
+
+
+def _screened_report(
+    artifact: CalibrationArtifactV2,
+    delta: Mapping[str, Any],
+    magnitude: float,
+    screen_delta: float,
+    common: _CommonFields,
+) -> DriftReport:
+    """STABLE without a probe: an identical corpus, or a delta below the screen."""
+    if magnitude == 0.0:
+        return DriftReport(
+            verdict=DriftVerdict.STABLE,
+            reason=(
+                f"the corpus is byte-identical to the {delta['sources_parent']} sources "
+                f"calibration {artifact.calibration_id} was fitted on"
+            ),
+            **common,
+        )
+    return DriftReport(
+        verdict=DriftVerdict.STABLE,
+        reason=(
+            f"corpus delta {magnitude:.3f} is below the {screen_delta:.3f} screen, so the "
+            f"probe is not worth spending. This is a screen, not a clean bill of health: it "
+            f"bounds how much COULD have moved, never how much did."
+        ),
+        **common,
+    )
+
+
+def _unprobed_report(
+    magnitude: float,
+    screen_delta: float,
+    generation_id: str | None,
+    probe: bool,
+    common: _CommonFields,
+) -> DriftReport:
+    """RECOMMENDED: the screen fired and the probe that decides was not made, with the reason."""
+    # Ordered by which reason is the ROOT one. A directory reaches here with no embedder built,
+    # because building one to probe something unindexed would be wasted work, so an
+    # embedder-first test would report the symptom and send the operator to supply a model
+    # that could not have helped.
+    missing = (
+        "a directory has no index to score against, so only a rebuilt generation can be probed"
+        if generation_id is None
+        else "probing was disabled"
+        if not probe
+        else "no embedder was supplied"
+    )
+    return DriftReport(
+        verdict=DriftVerdict.RECALIBRATE_RECOMMENDED,
+        reason=(
+            f"corpus delta {magnitude:.3f} is over the {screen_delta:.3f} screen and the "
+            f"decisive check was not made: {missing}. The screen bounds how much could have "
+            f"moved, so this is a reason to look, not a measurement that the threshold failed."
+        ),
+        **common,
+    )
+
+
+def _probed_report(
+    artifact: CalibrationArtifactV2,
+    measured: dict[str, Any],
+    magnitude: float,
+    max_error: float,
+    common: _CommonFields,
+) -> DriftReport:
+    """The probe's verdict: REQUIRED past the error bound or without separation, else STABLE."""
     if not measured["within_error"]:
         return DriftReport(
             verdict=DriftVerdict.RECALIBRATE_REQUIRED,

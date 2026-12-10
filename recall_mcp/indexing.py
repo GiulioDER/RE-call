@@ -19,7 +19,7 @@ from recall.index_budget import DEFAULT_MAX_INDEX_BYTES as DEFAULT_MAX_INDEX_BYT
 from recall.index_budget import DEFAULT_MAX_INDEX_FILES as DEFAULT_MAX_INDEX_FILES
 from recall.index_budget import budget_from_env, budget_refusal
 from recall.errors import RecallError
-from recall.index import Chunker, Indexer, ShadowIndexTarget, candidate_files, chunk_text
+from recall.index import Chunker, Indexer, IndexStats, ShadowIndexTarget, candidate_files, chunk_text
 from recall.observability import get_logger
 from recall.runtime_route import RouteConfigurationError, resolve_runtime_route
 from recall.security_policy import AccessContext, SourceSecurityPolicy
@@ -152,6 +152,47 @@ def _index_memory_unlocked(
 ) -> IndexResult:
     """`index_memory` without the lite store's write lane; call `index_memory`."""
     values = dict(runtime_environment() if env is None else env)
+    _refuse_generation_route(values)
+    root, target, uploads, tenant = _confined_index_target(store, path, values)
+    reserve_uploads = security_policy is not None and lane_purpose == "index"
+    if reserve_uploads and uploads is not None and _staged_upload_parts(uploads, target) is not None:
+        raise IndexPreflightError("staged uploads must be indexed through recall_ingest")
+    if uploads is not None and _foreign_upload(uploads, target, tenant):
+        raise IndexPreflightError("cannot index uploads belonging to another tenant")
+    if not target.exists():
+        raise IndexPreflightError(f"path not found: {path!r}")
+
+    files, total_bytes = _measured_index_files(
+        path, target, uploads, tenant, reserve_uploads, values, glob, candidate_files_fn
+    )
+    # A caller-selected filesystem target cannot define the policy namespace. A staged package
+    # has its own server-created root, so legacy ingest keeps its package-relative names.
+    key_root = root if _is_lite(store) or (security_policy is not None and lane_purpose == "index") else None
+    if security_policy is not None:
+        _refuse_denied_sources(files, key_root, target, security_policy, security_context)
+
+    if _publication_namespace is not None:
+        target, files = _publish_staged_upload(root, target, files, _publication_namespace)
+
+    if on_measured is not None:
+        on_measured(len(files), total_bytes)
+
+    stats = _run_indexer(
+        store, embedder, path, root, target, files, key_root, values,
+        shadow_store=shadow_store,
+        shadow_embedder=shadow_embedder,
+        control_plane=control_plane,
+        chunker=chunker,
+        security_policy=security_policy,
+        security_context=security_context,
+        lane_purpose=lane_purpose,
+        published=_publication_namespace is not None,
+    )
+    return _index_receipt(store, embedder, values, stats, security_policy)
+
+
+def _refuse_generation_route(values: Mapping[str, str]) -> None:
+    """Refuse filesystem indexing when the runtime route builds immutable generations instead."""
     try:
         route = resolve_runtime_route(
             values,
@@ -173,6 +214,11 @@ def _index_memory_unlocked(
             "manifest and use generation build"
         )
 
+
+def _confined_index_target(
+    store: PgVectorStore, path: str, values: Mapping[str, str]
+) -> tuple[Path, Path, Path | None, str | None]:
+    """The index root, the target confined to it, its uploads folder, and the tenant owning one."""
     root = Path(values.get("RECALL_INDEX_ROOT", ".")).resolve()
     confined_target = within(root, path)
     if confined_target is None:
@@ -189,14 +235,20 @@ def _index_memory_unlocked(
         # tenant's directory on this filesystem does not own that directory.
         if not any(entry.name == tenant for entry in uploads.iterdir()):
             tenant = None
-    reserve_uploads = security_policy is not None and lane_purpose == "index"
-    if reserve_uploads and uploads is not None and _staged_upload_parts(uploads, target) is not None:
-        raise IndexPreflightError("staged uploads must be indexed through recall_ingest")
-    if uploads is not None and _foreign_upload(uploads, target, tenant):
-        raise IndexPreflightError("cannot index uploads belonging to another tenant")
-    if not target.exists():
-        raise IndexPreflightError(f"path not found: {path!r}")
+    return root, target, uploads, tenant
 
+
+def _measured_index_files(
+    path: str,
+    target: Path,
+    uploads: Path | None,
+    tenant: str | None,
+    reserve_uploads: bool,
+    values: Mapping[str, str],
+    glob: str | None,
+    candidate_files_fn: CandidateFiles | None,
+) -> tuple[list[Path], int]:
+    """Walk the target once, drop uploads it may not index, and refuse a walk over the budget."""
     try:
         budget = budget_from_env(values)
     except ValueError as exc:
@@ -231,47 +283,76 @@ def _index_memory_unlocked(
         raise IndexPreflightError(str(exc)) from exc
     if (refusal := budget_refusal(subject, len(files), total_bytes, budget)) is not None:
         raise IndexPreflightError(refusal)
-    # A caller-selected filesystem target cannot define the policy namespace. A staged package
-    # has its own server-created root, so legacy ingest keeps its package-relative names.
-    key_root = root if _is_lite(store) or (security_policy is not None and lane_purpose == "index") else None
-    if security_policy is not None:
-        if security_context is None:
-            raise IndexPreflightError(
-                "security_context is required when security_policy is configured"
-            )
-        relative_paths = (
-            [file.relative_to(key_root).as_posix() for file in files]
-            if key_root is not None
-            else [file.relative_to(target).as_posix() for file in files]
-            if target.is_dir()
-            else [file.name for file in files]
+    return files, total_bytes
+
+
+def _refuse_denied_sources(
+    files: list[Path],
+    key_root: Path | None,
+    target: Path,
+    security_policy: SourceSecurityPolicy,
+    security_context: AccessContext | None,
+) -> None:
+    """Refuse the whole request when the source policy denies any file it would index."""
+    if security_context is None:
+        raise IndexPreflightError(
+            "security_context is required when security_policy is configured"
         )
-        for relative in relative_paths:
-            decision = security_policy.decide(relative, security_context)
-            if not decision.allowed:
-                raise IndexPreflightError(f"source {relative!r} denied: {decision.reason}")
+    relative_paths = (
+        [file.relative_to(key_root).as_posix() for file in files]
+        if key_root is not None
+        else [file.relative_to(target).as_posix() for file in files]
+        if target.is_dir()
+        else [file.name for file in files]
+    )
+    for relative in relative_paths:
+        decision = security_policy.decide(relative, security_context)
+        if not decision.allowed:
+            raise IndexPreflightError(f"source {relative!r} denied: {decision.reason}")
 
-    if _publication_namespace is not None:
-        # Admission above measured the disposable upload. Publish only after all
-        # guards passed, while the caller holds the corpus's writer boundary.
-        from recall.desktop.uploads import _promote_staged, discard_staging
 
-        if not target.is_dir():
-            raise IndexPreflightError("namespaced uploads require a staged directory")
-        stable = target.parent / f"sync-memory-{_publication_namespace}"
-        destination = within(root, stable)
-        published_files = [stable / file.relative_to(target) for file in files]
-        if destination is None or any(within(destination, file) is None for file in published_files):
-            raise IndexPreflightError("stable upload destination escapes the index root")
-        try:
-            _promote_staged(target, stable)
-        finally:
-            discard_staging(target)
-        target, files = stable, published_files
+def _publish_staged_upload(
+    root: Path, target: Path, files: list[Path], namespace: str
+) -> tuple[Path, list[Path]]:
+    """Promote a measured staging folder to its stable namespace; return the published files."""
+    # Admission above measured the disposable upload. Publish only after all
+    # guards passed, while the caller holds the corpus's writer boundary.
+    from recall.desktop.uploads import _promote_staged, discard_staging
 
-    if on_measured is not None:
-        on_measured(len(files), total_bytes)
+    if not target.is_dir():
+        raise IndexPreflightError("namespaced uploads require a staged directory")
+    stable = target.parent / f"sync-memory-{namespace}"
+    destination = within(root, stable)
+    published_files = [stable / file.relative_to(target) for file in files]
+    if destination is None or any(within(destination, file) is None for file in published_files):
+        raise IndexPreflightError("stable upload destination escapes the index root")
+    try:
+        _promote_staged(target, stable)
+    finally:
+        discard_staging(target)
+    return stable, published_files
 
+
+def _run_indexer(
+    store: PgVectorStore,
+    embedder: Embedder,
+    path: str,
+    root: Path,
+    target: Path,
+    files: list[Path],
+    key_root: Path | None,
+    values: Mapping[str, str],
+    *,
+    shadow_store: PgVectorStore | None,
+    shadow_embedder: Embedder | None,
+    control_plane: ControlPlane | None,
+    chunker: Chunker,
+    security_policy: SourceSecurityPolicy | None,
+    security_context: AccessContext | None,
+    lane_purpose: str,
+    published: bool,
+) -> IndexStats:
+    """Index the measured files, scrubbing server paths from any failure it raises."""
     try:
         shadow_target = None
         if any(value is not None for value in (shadow_store, shadow_embedder, control_plane)):
@@ -301,8 +382,8 @@ def _index_memory_unlocked(
             )
             # Publication already holds this same guard; a second PostgreSQL
             # connection would contend with the caller's non-reentrant lock.
-            index_path = indexer._index_path if _publication_namespace is not None else indexer.index_path
-            stats = index_path(
+            index_path = indexer._index_path if published else indexer.index_path
+            return index_path(
                 target,
                 files=files,
                 key_root=key_root,
@@ -311,6 +392,16 @@ def _index_memory_unlocked(
         _log.warning("index of %r failed: %s", path, exc)
         scrubbed = _scrub_paths(str(exc), target, root)
         raise type(exc)(scrubbed) from exc
+
+
+def _index_receipt(
+    store: PgVectorStore,
+    embedder: Embedder,
+    values: Mapping[str, str],
+    stats: IndexStats,
+    security_policy: SourceSecurityPolicy | None,
+) -> IndexResult:
+    """Run the upkeep a committed index owes and write the receipt the caller reads."""
     message = f"Indexed {stats.chunks} chunk(s) from {stats.files} file(s) into memory."
     if stats.skipped:
         message += f" {stats.skipped} file(s) were unchanged and not re-embedded."
