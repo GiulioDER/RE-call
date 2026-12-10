@@ -39,7 +39,7 @@ class _StubModel:
 def stub_fastembed(monkeypatch: pytest.MonkeyPatch) -> None:
     _BUILT.clear()
     module = types.ModuleType("fastembed")
-    module.TextEmbedding = _StubModel  # type: ignore[attr-defined]
+    setattr(module, "TextEmbedding", _StubModel)
     monkeypatch.setitem(sys.modules, "fastembed", module)
 
 

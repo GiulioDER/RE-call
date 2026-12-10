@@ -41,7 +41,7 @@ def clients(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
             )
 
     fake = ModuleType("openai")
-    fake.OpenAI = OpenAI  # type: ignore[attr-defined]
+    setattr(fake, "OpenAI", OpenAI)
     monkeypatch.setitem(sys.modules, "openai", fake)
     monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
