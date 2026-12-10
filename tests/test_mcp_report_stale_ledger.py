@@ -240,6 +240,22 @@ def test_files_here_and_a_database_store_record_both_or_say_why_not(tmp_path: Pa
     assert report.report_count == 2
 
 
+def test_both_report_stores_persist_the_same_normalized_task(tmp_path: Path) -> None:
+    """red_proofs.toml#stale-report-queue-task-normalization"""
+    (tmp_path / "old.md").write_text(f"The release is 0.12.0 and {OLD_QUOTE}.\n", encoding="utf-8")
+    (tmp_path / "new.md").write_text(f"Release 0.12.0 {NEW_QUOTE}.\n", encoding="utf-8")
+    store = LedgerStore()
+    out = _report(
+        store, tmp_path, stale_source="old.md", replacing_source="new.md", task="first\x00second"
+    )
+
+    assert out["recorded_in"] == ["sidecar", "audit_ledger"]
+    ((_, payload, _),) = store.rows
+    with StaleReportQueue(default_queue_path(tmp_path)) as queue:
+        (report,) = queue.list()
+    assert report.task == payload["task"] == "first\ufffdsecond"
+
+
 def test_an_overlong_quote_is_refused(empty_root: Path) -> None:
     store = LedgerStore()
     with pytest.raises(StaleReportRefused, match=f"quote at most {MAX_QUOTE_CHARS}"):

@@ -928,6 +928,19 @@ def test_a39_gate_mode_reaches_search_and_evidence_once_each(opener) -> None:
     assert len(fake.bodies) == 2, f"{len(fake.bodies)} judge calls for two retrievals"
 
 
+def test_answerability_veto_advice_describes_unsupported_evidence(opener) -> None:
+    """red_proofs.toml#answerability-gate-evidence-advice-misstates-abstention
+    red_proofs.toml#answerability-gate-search-advice-misstates-abstention
+    """
+    opener('{"stated": false, "confidence": 90}', '{"stated": false, "confidence": 90}')
+    search, evidence = _both(["ok", "ok"], env=GATE)
+
+    assert search.abstained and "does not state the answer" in search.reason
+    assert evidence.decision == "abstain"
+    assert "No retrieved passage qualified as supporting evidence." in search.advice
+    assert "No retrieved passage qualified as supporting evidence." in evidence.advice
+
+
 def test_a40_recall_search_applies_gate_mode(opener, monkeypatch, capsys) -> None:
     """A40: `recall search` with `RECALL_ANSWERABILITY_JUDGE_MODE=gate` withholds hits the judge
     says do not state the answer and prints the judge's reason, after ONE judge call.
