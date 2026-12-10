@@ -297,7 +297,7 @@ def judged(result: TrustedResult, max_items: int, transport: Transport | None) -
     """
     if transport is None:
         return result
-    bundle = build_evidence_bundle(result, EvidencePolicy(max_items=max_items), include_cards=False)
+    bundle = build_evidence_bundle(result, EvidencePolicy(max_items=max_items, include_cards=False))
     if bundle.query_support.status != "not_checked":
         return result
     support = judge_query_support(result.query, bundle_evidence(bundle.items), transport)

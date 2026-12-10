@@ -175,8 +175,8 @@ def _search_evidence(result: TrustedResult, limit: int) -> SearchEvidence:
     and no explicit `k`, retrieves deeper into paged documents. No cards are registered here:
     that is a write, and search is read only.
     """
-    policy = EvidencePolicy(max_items=limit)
-    bundle = build_evidence_bundle(result, policy, include_cards=False)
+    policy = EvidencePolicy(max_items=limit, include_cards=False)
+    bundle = build_evidence_bundle(result, policy)
     return SearchEvidence(decision=bundle.decision, reason_code=bundle.reason_code,
                           citable=[item.chunk_id for item in bundle.items])
 

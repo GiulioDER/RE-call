@@ -8310,7 +8310,7 @@ id = "search-materializes-unused-provenance-cards"
 label = "search and its judge build provenance cards they discard"
 target = "recall/evidence.py"
 symbol = "build_evidence_bundle"
-find = "cards=() if missing_slots or not include_cards else cards_from_trusted_result(result),"
+find = "cards=() if missing_slots or not policy.include_cards else cards_from_trusted_result(result),"
 replace = "cards=() if missing_slots else cards_from_trusted_result(result),"
 tests = ["tests/test_answerability.py::test_search_and_its_judge_skip_provenance_cards"]
 recorded = "2026-12-10"
