@@ -8,14 +8,14 @@ design violation.
 ## Scope
 
 Packages: `recall`, `recall_mcp`, `recall_agent`, `recall_hooks`, `recall_interop`, `recall_consistency`
-Modules: 493
+Modules: 498
 Cross package edges: 557
 
 ## Highest fan in modules
 
 | Upstream modules | Module |
 |---:|---|
-| 326 | `recall.cli_commands.calibration_cmd` |
+| 328 | `recall.cli_commands.calibration_cmd` |
 | 320 | `recall.cli_commands.setup_wizard` |
 | 315 | `recall.desktop.main` |
 | 314 | `recall.desktop.ui` |
@@ -76,7 +76,6 @@ Cross package edges: 557
 | 21 | `recall.rewrite` |
 | 21 | `recall_mcp.server_ingest` |
 | 21 | `recall_mcp.trusted_retrieval` |
-| 20 | `recall.cli_commands.calibration_cmd` |
 | 20 | `recall.cli_commands.setup_wizard` |
 | 20 | `recall.doctor` |
 | 20 | `recall_mcp.settings` |
@@ -88,7 +87,6 @@ Cross package edges: 557
 | 18 | `recall.store` |
 | 18 | `recall_mcp.assistant` |
 | 18 | `recall_mcp.server_memory_admin` |
-| 17 | `recall.cli_commands.generation_cmd` |
 | 17 | `recall.compiled_graph.service` |
 | 17 | `recall.generations` |
 | 17 | `recall_mcp.semantic_graph_cache` |
@@ -100,6 +98,8 @@ Cross package edges: 557
 | 16 | `recall_mcp.graph_first_api` |
 | 15 | `recall.calibration_v2` |
 | 15 | `recall.cli_commands._shared` |
+| 15 | `recall.supersession_proposals` |
+| 15 | `recall_mcp.desktop_ingest` |
 
 ## Cross package edges
 
@@ -110,7 +110,7 @@ They are observations, not automatic failures.
 |---|---|
 | `recall.claude_code` | `recall_hooks` |
 | `recall.claude_code` | `recall_hooks.relay` |
-| `recall.cli_commands.calibration_cmd` | `recall_mcp.service` |
+| `recall.cli_commands.calibration_reports_cmd` | `recall_mcp.service` |
 | `recall.cli_commands.erasure` | `recall_mcp.lifecycle` |
 | `recall.cli_commands.index_search` | `recall_mcp.translation` |
 | `recall.cli_commands.provenance_cmd` | `recall_mcp.provenance` |
@@ -704,24 +704,29 @@ They are observations, not automatic failures.
 | `recall.cli_commands._lite` | 3 | 224 |
 | `recall.cli_commands._shared` | 15 | 226 |
 | `recall.cli_commands.backup_cmd` | 1 | 9 |
-| `recall.cli_commands.calibration_cmd` | 20 | 326 |
+| `recall.cli_commands.calibration_admin_cmd` | 2 | 226 |
+| `recall.cli_commands.calibration_cmd` | 13 | 328 |
+| `recall.cli_commands.calibration_reports_cmd` | 9 | 274 |
 | `recall.cli_commands.dashboard_cmd` | 4 | 309 |
 | `recall.cli_commands.doctor_cmd` | 1 | 303 |
 | `recall.cli_commands.erasure` | 11 | 245 |
-| `recall.cli_commands.extract_rewrite` | 14 | 228 |
-| `recall.cli_commands.generation_cmd` | 17 | 231 |
+| `recall.cli_commands.extract_cmd` | 9 | 228 |
+| `recall.cli_commands.extract_rewrite` | 2 | 230 |
+| `recall.cli_commands.generation_cmd` | 13 | 232 |
+| `recall.cli_commands.generation_lifecycle_cmd` | 7 | 228 |
 | `recall.cli_commands.graph_cmd` | 16 | 228 |
 | `recall.cli_commands.idempotency_cmd` | 2 | 56 |
 | `recall.cli_commands.image_cmd` | 8 | 253 |
 | `recall.cli_commands.index_search` | 31 | 251 |
 | `recall.cli_commands.lint_check` | 8 | 230 |
 | `recall.cli_commands.lite_cmd` | 13 | 301 |
-| `recall.cli_commands.manifest_cmd` | 5 | 232 |
+| `recall.cli_commands.manifest_cmd` | 5 | 233 |
 | `recall.cli_commands.provenance_cmd` | 16 | 253 |
 | `recall.cli_commands.query_review` | 3 | 225 |
 | `recall.cli_commands.reasoning_cmd` | 13 | 257 |
 | `recall.cli_commands.records_cmd` | 11 | 228 |
 | `recall.cli_commands.repair_checks` | 2 | 3 |
+| `recall.cli_commands.rewrite_cmd` | 7 | 224 |
 | `recall.cli_commands.schema_cmd` | 2 | 227 |
 | `recall.cli_commands.secret_cmd` | 1 | 4 |
 | `recall.cli_commands.setup_wizard` | 20 | 320 |

@@ -266,7 +266,8 @@ modules = [
     "recall/generation_types.py", "recall/control_plane.py", "recall/lineage.py", "recall/migration.py",
     "recall/promotion.py", "recall/generation_promotion.py", "recall/build_progress.py", "recall/runtime_route.py",
     "recall/enterprise_cli.py", "recall/source_conditioning.py",
-    "recall/cli_commands/generation_cmd.py", "recall_mcp/generation_admin.py",
+    "recall/cli_commands/generation_cmd.py", "recall/cli_commands/generation_lifecycle_cmd.py",
+    "recall_mcp/generation_admin.py",
 ]
 tests = [
     "tests/test_generation*.py", "tests/test_promotion*.py", "tests/test_enterprise*.py", "tests/test_lineage.py",
@@ -355,7 +356,8 @@ modules = [
     "recall/calibration_v2_artifact.py",
     "recall/calibration_v2_bounds.py", "recall/drift.py", "recall/near_miss.py",
     "recall/near_miss_certificate.py", "recall/served_gap.py",
-    "recall/cli_commands/calibration_cmd.py", "recall/cli_commands/query_review.py",
+    "recall/cli_commands/calibration_cmd.py", "recall/cli_commands/calibration_admin_cmd.py",
+    "recall/cli_commands/calibration_reports_cmd.py", "recall/cli_commands/query_review.py",
     "recall_mcp/server_calibration.py",
 ]
 tests = [
@@ -493,7 +495,7 @@ summary = "Model-backed extraction of structured claims from memo prose, and wri
 kind = "command"
 verify = "docs/verify/claim-extraction.md"
 cli = ["extract", "rewrite"]
-modules = ["recall/truth_extraction/*", "recall/rewrite.py", "recall/rewrite_derived.py", "recall/cli_commands/extract_rewrite.py"]
+modules = ["recall/truth_extraction/*", "recall/rewrite.py", "recall/rewrite_derived.py", "recall/cli_commands/extract_rewrite.py", "recall/cli_commands/extract_cmd.py", "recall/cli_commands/rewrite_cmd.py"]
 tests = ["tests/test_truth*.py", "tests/test_rewrite*.py"]
 docs = ["docs/TRUTH_EXTRACTION_DESIGN.md"]
 change = ["docs/TRUTH_EXTRACTION_DESIGN.md", "docs/verify/claim-extraction.md"]

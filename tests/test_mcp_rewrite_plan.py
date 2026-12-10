@@ -236,7 +236,7 @@ def test_the_plan_result_hands_off_a_claim_not_a_proposal_id():
 def test_the_cli_accepts_a_claim_key():
     """Otherwise the command the tool prints does not exist."""
     tree = ast.parse(
-        (REPO_ROOT / "recall" / "cli_commands" / "extract_rewrite.py").read_text(encoding="utf-8")
+        (REPO_ROOT / "recall" / "cli_commands" / "rewrite_cmd.py").read_text(encoding="utf-8")
     )
     flags = {
         node.args[0].value
