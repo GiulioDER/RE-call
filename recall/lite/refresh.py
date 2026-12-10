@@ -459,6 +459,53 @@ def _finish(
     return report
 
 
+def _unchanged(
+    store: LiteStore,
+    db: Path,
+    resolved: list[Path],
+    report: RefreshReport,
+    before: Snapshot | None,
+    *,
+    force: bool,
+    key: str | None,
+    upkeep_env: Mapping[str, str] | None,
+) -> bool:
+    """Whether `refresh` may stop here because nothing changed since its last success.
+
+    When it may, `report` says so; nothing is written either way.
+    """
+    from recall.lite.atomic import configured_root
+    from recall.lite.upkeep import is_current
+
+    # A malformed rescue setting refuses the refresh here, forced or not, before anything is indexed.
+    rescue_root = configured_root(store.tenant, upkeep_env)
+    state = {} if force else read_state(db)
+    last = state.get("last_success") or {}
+    previous_report = state.get("last")
+    legacy_proposals = isinstance(previous_report, dict) and "proposals" in previous_report
+    if (
+        not force
+        and not legacy_proposals
+        and not proposal_upgrade_ready(state)
+        and before is not None
+        and not before.missing
+        and last.get("fingerprint") == before.fingerprint
+        # The store's write counter, not `lite_generation_id()`: that loads every row and
+        # embedding to hash the corpus, which a scheduled check of an unchanged folder would pay
+        # on every run (CCA PERF-005).
+        and last.get("corpus_version") == store.corpus_revision()
+        and last.get("policy") == key
+        and is_current(store, resolved, stated=last.get("stated"), root=rescue_root)
+    ):
+        # Nothing is written: this path holds no lane, and rewriting the file here could put back
+        # a `last_success` that a concurrent refresh has just replaced.
+        report.reason = f"no memo changed since {last.get('finished_utc')}"
+        report.chunks_total = store.count()
+        report.finished_utc = _utc()
+        return True
+    return False
+
+
 def refresh(
     store: LiteStore,
     roots: Sequence[str | Path],
@@ -535,35 +582,8 @@ def refresh(
         report.fingerprint, report.files_seen = before.fingerprint, before.count
     # A missing folder is refused under the lane (`_refresh_locked`), where the refusal is written
     # safely; nothing outside the lane writes the state file (CCA BUG-004).
-    from recall.lite.atomic import configured_root
-    from recall.lite.upkeep import is_current
-
     upkeep_env = refusal_env if rescue_env is None else rescue_env
-    # A malformed rescue setting refuses the refresh here, forced or not, before anything is indexed.
-    rescue_root = configured_root(store.tenant, upkeep_env)
-    state = {} if force else read_state(db)
-    last = state.get("last_success") or {}
-    previous_report = state.get("last")
-    legacy_proposals = isinstance(previous_report, dict) and "proposals" in previous_report
-    if (
-        not force
-        and not legacy_proposals
-        and not proposal_upgrade_ready(state)
-        and before is not None
-        and not before.missing
-        and last.get("fingerprint") == before.fingerprint
-        # The store's write counter, not `lite_generation_id()`: that loads every row and
-        # embedding to hash the corpus, which a scheduled check of an unchanged folder would pay
-        # on every run (CCA PERF-005).
-        and last.get("corpus_version") == store.corpus_revision()
-        and last.get("policy") == key
-        and is_current(store, resolved, stated=last.get("stated"), root=rescue_root)
-    ):
-        # Nothing is written: this path holds no lane, and rewriting the file here could put back
-        # a `last_success` that a concurrent refresh has just replaced.
-        report.reason = f"no memo changed since {last.get('finished_utc')}"
-        report.chunks_total = store.count()
-        report.finished_utc = _utc()
+    if _unchanged(store, db, resolved, report, before, force=force, key=key, upkeep_env=upkeep_env):
         return report
     try:
         with lite_lane(db, lane="write", purpose=refresh_purpose(resolved), wait_s=wait_s, coalesce=True):
