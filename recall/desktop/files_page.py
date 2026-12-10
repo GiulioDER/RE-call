@@ -170,31 +170,7 @@ class FilesPageMixin:
         zone.dropped.connect(self._accept_drop)
         queue_outer.addWidget(zone)
 
-        self.files = QTableWidget(0, 3)
-        self.files.setObjectName("filesTable")
-        self.files.setHorizontalHeaderLabels(["FILE NAME", "TENANT", "TYPE"])
-        self.files.setHorizontalHeader(_FileHeader(self.files))
-        self.files.horizontalHeader().setSectionResizeMode(0, QHeaderView.Stretch)
-        self.files.horizontalHeader().setSectionResizeMode(1, QHeaderView.Fixed)
-        self.files.horizontalHeader().setSectionResizeMode(2, QHeaderView.Fixed)
-        self.files.setColumnWidth(1, 210)
-        self.files.setColumnWidth(2, 78)
-        self.files.setSelectionBehavior(QAbstractItemView.SelectRows)
-        self.files.setSelectionMode(QAbstractItemView.ExtendedSelection)
-        self.files.setItemDelegate(_FocuslessItemDelegate(self.files))
-        self.files.setEditTriggers(QAbstractItemView.NoEditTriggers)
-        self.files.verticalHeader().setVisible(False)
-        self.files.verticalHeader().setDefaultSectionSize(42)
-        self.files.setShowGrid(False)
-        self.files.setCornerButtonEnabled(False)
-        self.files.setSortingEnabled(True)
-        self.files.horizontalHeader().setSortIndicatorShown(True)
-        self.files.horizontalHeader().setMinimumHeight(46)
-        self.files.horizontalHeader().sortIndicatorChanged.connect(self._update_file_sort_indicator)
-        self._update_file_sort_indicator(
-            self.files.horizontalHeader().sortIndicatorSection(),
-            self.files.horizontalHeader().sortIndicatorOrder(),
-        )
+        self._build_files_table()
         table_frame = QWidget()
         table_stack = QGridLayout(table_frame)
         table_stack.setContentsMargins(0, 0, 0, 0)
@@ -244,6 +220,39 @@ class FilesPageMixin:
         self.progress.setValue(0)
         queue_outer.addWidget(self.progress)
 
+        queue_outer.addLayout(self._build_files_footer())
+        return page
+
+    def _build_files_table(self) -> None:
+        """Create the queue table, its header and its sort indicator."""
+        self.files = QTableWidget(0, 3)
+        self.files.setObjectName("filesTable")
+        self.files.setHorizontalHeaderLabels(["FILE NAME", "TENANT", "TYPE"])
+        self.files.setHorizontalHeader(_FileHeader(self.files))
+        self.files.horizontalHeader().setSectionResizeMode(0, QHeaderView.Stretch)
+        self.files.horizontalHeader().setSectionResizeMode(1, QHeaderView.Fixed)
+        self.files.horizontalHeader().setSectionResizeMode(2, QHeaderView.Fixed)
+        self.files.setColumnWidth(1, 210)
+        self.files.setColumnWidth(2, 78)
+        self.files.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.files.setSelectionMode(QAbstractItemView.ExtendedSelection)
+        self.files.setItemDelegate(_FocuslessItemDelegate(self.files))
+        self.files.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.files.verticalHeader().setVisible(False)
+        self.files.verticalHeader().setDefaultSectionSize(42)
+        self.files.setShowGrid(False)
+        self.files.setCornerButtonEnabled(False)
+        self.files.setSortingEnabled(True)
+        self.files.horizontalHeader().setSortIndicatorShown(True)
+        self.files.horizontalHeader().setMinimumHeight(46)
+        self.files.horizontalHeader().sortIndicatorChanged.connect(self._update_file_sort_indicator)
+        self._update_file_sort_indicator(
+            self.files.horizontalHeader().sortIndicatorSection(),
+            self.files.horizontalHeader().sortIndicatorOrder(),
+        )
+
+    def _build_files_footer(self) -> QHBoxLayout:
+        """The status line, the reconnect button and the runtime indicator under the queue."""
         footer = QHBoxLayout()
         self.status = QLabel("Connect to a runtime to begin.")
         # PlainText, not Qt's default AutoText: this label reports user-supplied names (a
@@ -271,8 +280,7 @@ class FilesPageMixin:
         self.runtime_label.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         runtime_layout.addWidget(self.runtime_label)
         footer.addWidget(runtime_status)
-        queue_outer.addLayout(footer)
-        return page
+        return footer
 
     def _accept_drop(self, raw_paths: list[str]) -> None:
         scope = dict(self._scope_data())

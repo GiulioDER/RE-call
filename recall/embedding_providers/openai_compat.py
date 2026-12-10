@@ -73,77 +73,13 @@ class OpenAICompatEmbedder:
         ``dimensions`` field, so a registered profile has to supply both and `_check_declared_width`
         then holds them to it.
         """
-        if not isinstance(base_url, str) or not base_url.strip():
-            raise ValueError("base_url must be a non-empty URL")
-        candidate_base_url = base_url.strip()
-        if len(candidate_base_url) > _OPENAI_COMPAT_MAX_BASE_URL_LENGTH:
-            raise ValueError("base_url exceeds the maximum supported length")
-        if any(ord(char) < 0x20 or ord(char) == 0x7F for char in candidate_base_url):
-            raise ValueError("base_url must not contain control characters")
-        try:
-            parsed_base_url = urlsplit(candidate_base_url)
-            # Read for its side effect: `.port` raises ValueError on a malformed or out of range port.
-            _ = parsed_base_url.port
-        except ValueError as exc:
-            raise ValueError("base_url must be a valid absolute HTTP(S) URL") from exc
-        url_components = (
-            parsed_base_url.scheme,
-            parsed_base_url.netloc,
-            parsed_base_url.path,
-            parsed_base_url.query,
-            parsed_base_url.fragment,
-        )
-        if any(
-            any(ord(char) < 0x20 or ord(char) == 0x7F for char in component)
-            for component in url_components
-        ):
-            raise ValueError("base_url URL components must not contain control characters")
-        if (
-            parsed_base_url.scheme not in {"http", "https"}
-            or not parsed_base_url.hostname
-            or parsed_base_url.username is not None
-            or parsed_base_url.password is not None
-            or parsed_base_url.query
-            or parsed_base_url.fragment
-            or any(char.isspace() for char in parsed_base_url.netloc)
-            or any(char.isspace() for char in parsed_base_url.path)
-        ):
-            raise ValueError(
-                "base_url must be an absolute HTTP(S) URL without credentials, query, or fragment"
-            )
-        hostname = parsed_base_url.hostname.lower()
-        raw_path = parsed_base_url.path or "/"
-        bounded_raw_path = raw_path.rstrip("/") or "/"
-        normalized_path = posixpath.normpath(bounded_raw_path)
-        if bounded_raw_path != normalized_path:
-            raise ValueError("base_url path must not contain dot segments or duplicate separators")
-        path_segments = tuple(segment for segment in normalized_path.split("/") if segment)
-        if (
-            len(raw_path) > _OPENAI_COMPAT_MAX_PATH_LENGTH
-            or len(normalized_path) > _OPENAI_COMPAT_MAX_PATH_LENGTH
-            or len(path_segments) > _OPENAI_COMPAT_MAX_PATH_SEGMENTS
-        ):
-            raise ValueError("base_url path exceeds the maximum supported length or depth")
-        is_approved_remote = (
-            parsed_base_url.scheme == "https" and hostname in _OPENAI_COMPAT_REMOTE_HOSTS
-        )
-        is_approved_local = (
-            parsed_base_url.scheme in {"http", "https"}
-            and hostname in _OPENAI_COMPAT_LOCAL_HOSTS
-        )
-        if not (is_approved_remote or is_approved_local):
-            raise ValueError("base_url hostname is not an approved OpenAI-compatible endpoint")
-        if is_approved_remote and normalized_path != _OPENAI_COMPAT_REMOTE_PATHS[hostname]:
-            raise ValueError("base_url must use the canonical path for the approved remote endpoint")
-        if hostname in _OPENAI_COMPAT_REMOTE_HOSTS and parsed_base_url.port not in {None, 443}:
-            raise ValueError("approved remote OpenAI-compatible endpoints must use port 443")
-        safe_base_url = f"{parsed_base_url.scheme}://{parsed_base_url.netloc}{normalized_path}"
+        scheme, hostname, normalized_path, safe_base_url = _approved_base_url(base_url)
         # Keyed on the normalised scheme, host and path that approval used, so an approved
         # spelling (upper-case host, an explicit :443) finds its provider key too.
         provider_key_env = {
             ("https", "openrouter.ai", "/api/v1"): "OPENROUTER_API_KEY",
             ("https", "api.openai.com", "/v1"): "OPENAI_API_KEY",
-        }.get((parsed_base_url.scheme, hostname, normalized_path))
+        }.get((scheme, hostname, normalized_path))
         if api_key is None and provider_key_env is None:
             raise RuntimeError(
                 "OpenAICompatEmbedder requires an explicit api_key for an unrecognized base_url"
@@ -235,6 +171,76 @@ class OpenAICompatEmbedder:
         contract as ``VoyageEmbedder.embed``, so this is a drop-in cloud embedder on the RE-call
         arm."""
         return batched_embed(texts, self._embed_one_batch, batch_size=self._batch_size)
+
+
+def _approved_base_url(base_url: str) -> tuple[str, str, str, str]:
+    """Validate ``base_url`` against the allowlist: its scheme, host, path and safe spelling."""
+    if not isinstance(base_url, str) or not base_url.strip():
+        raise ValueError("base_url must be a non-empty URL")
+    candidate_base_url = base_url.strip()
+    if len(candidate_base_url) > _OPENAI_COMPAT_MAX_BASE_URL_LENGTH:
+        raise ValueError("base_url exceeds the maximum supported length")
+    if any(ord(char) < 0x20 or ord(char) == 0x7F for char in candidate_base_url):
+        raise ValueError("base_url must not contain control characters")
+    try:
+        parsed_base_url = urlsplit(candidate_base_url)
+        # Read for its side effect: `.port` raises ValueError on a malformed or out of range port.
+        _ = parsed_base_url.port
+    except ValueError as exc:
+        raise ValueError("base_url must be a valid absolute HTTP(S) URL") from exc
+    url_components = (
+        parsed_base_url.scheme,
+        parsed_base_url.netloc,
+        parsed_base_url.path,
+        parsed_base_url.query,
+        parsed_base_url.fragment,
+    )
+    if any(
+        any(ord(char) < 0x20 or ord(char) == 0x7F for char in component)
+        for component in url_components
+    ):
+        raise ValueError("base_url URL components must not contain control characters")
+    if (
+        parsed_base_url.scheme not in {"http", "https"}
+        or not parsed_base_url.hostname
+        or parsed_base_url.username is not None
+        or parsed_base_url.password is not None
+        or parsed_base_url.query
+        or parsed_base_url.fragment
+        or any(char.isspace() for char in parsed_base_url.netloc)
+        or any(char.isspace() for char in parsed_base_url.path)
+    ):
+        raise ValueError(
+            "base_url must be an absolute HTTP(S) URL without credentials, query, or fragment"
+        )
+    hostname = parsed_base_url.hostname.lower()
+    raw_path = parsed_base_url.path or "/"
+    bounded_raw_path = raw_path.rstrip("/") or "/"
+    normalized_path = posixpath.normpath(bounded_raw_path)
+    if bounded_raw_path != normalized_path:
+        raise ValueError("base_url path must not contain dot segments or duplicate separators")
+    path_segments = tuple(segment for segment in normalized_path.split("/") if segment)
+    if (
+        len(raw_path) > _OPENAI_COMPAT_MAX_PATH_LENGTH
+        or len(normalized_path) > _OPENAI_COMPAT_MAX_PATH_LENGTH
+        or len(path_segments) > _OPENAI_COMPAT_MAX_PATH_SEGMENTS
+    ):
+        raise ValueError("base_url path exceeds the maximum supported length or depth")
+    is_approved_remote = (
+        parsed_base_url.scheme == "https" and hostname in _OPENAI_COMPAT_REMOTE_HOSTS
+    )
+    is_approved_local = (
+        parsed_base_url.scheme in {"http", "https"}
+        and hostname in _OPENAI_COMPAT_LOCAL_HOSTS
+    )
+    if not (is_approved_remote or is_approved_local):
+        raise ValueError("base_url hostname is not an approved OpenAI-compatible endpoint")
+    if is_approved_remote and normalized_path != _OPENAI_COMPAT_REMOTE_PATHS[hostname]:
+        raise ValueError("base_url must use the canonical path for the approved remote endpoint")
+    if hostname in _OPENAI_COMPAT_REMOTE_HOSTS and parsed_base_url.port not in {None, 443}:
+        raise ValueError("approved remote OpenAI-compatible endpoints must use port 443")
+    safe_base_url = f"{parsed_base_url.scheme}://{parsed_base_url.netloc}{normalized_path}"
+    return parsed_base_url.scheme, hostname, normalized_path, safe_base_url
 
 
 def _optional_dimensions(source: Mapping[str, str]) -> int | None:
