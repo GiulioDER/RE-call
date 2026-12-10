@@ -9,6 +9,7 @@ database, model or network is involved. Each test cites its row in `tests/red_pr
 
 from __future__ import annotations
 
+import inspect
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
@@ -138,20 +139,35 @@ def _run(
         SimpleNamespace(tenant="acme", generation_id="gen_1"),
         object(),
         "q",
-        source,
-        5,
-        None,
-        TrustPolicy.development(),
-        None,
-        access_context,
-        graph_expansion,
-        False,
-        None,
-        ReasoningPolicy(),
-        ReasoningBudget(),
-        None,
+        source=source,
+        k=5,
+        calibration=None,
+        policy=TrustPolicy.development(),
+        security_policy=None,
+        access_context=access_context,
+        graph_expansion=graph_expansion,
+        expand_retrieval=False,
+        answer_provider=None,
+        reasoning_policy=ReasoningPolicy(),
+        budget=ReasoningBudget(),
+        as_of=None,
     )
     return run
+
+
+def test_every_parameter_after_the_query_is_keyword_only() -> None:
+    """`query` and `graph_expansion` are both strings, so a positional call that swaps them
+    passes the type checker and turns graph first retrieval off; only `store`, `embedder` and
+    `query` may bind by position.
+    red_proofs.toml#reasoning-engine-query-arguments-positional
+    """
+    parameters = inspect.signature(reasoning_engine._execute_reasoning_query).parameters
+    positional = [
+        name
+        for name, parameter in parameters.items()
+        if parameter.kind is not inspect.Parameter.KEYWORD_ONLY
+    ]
+    assert positional == ["store", "embedder", "query"]
 
 
 def _counter(name: str) -> int:
@@ -193,18 +209,18 @@ def test_graph_first_capture_writes_the_bound_request(monkeypatch) -> None:
         SimpleNamespace(tenant="acme", generation_id="gen_1"),
         object(),
         "q",
-        None,
-        5,
-        None,
-        TrustPolicy.development(),
-        None,
-        None,
-        "one_hop",
-        False,
-        None,
-        ReasoningPolicy(),
-        ReasoningBudget(),
-        None,
+        source=None,
+        k=5,
+        calibration=None,
+        policy=TrustPolicy.development(),
+        security_policy=None,
+        access_context=None,
+        graph_expansion="one_hop",
+        expand_retrieval=False,
+        answer_provider=None,
+        reasoning_policy=ReasoningPolicy(),
+        budget=ReasoningBudget(),
+        as_of=None,
     )
     assert seen == [[0.25, 0.5]]
     assert holder["run"].request._context.query_vector == [0.75]

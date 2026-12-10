@@ -54,6 +54,6 @@
  "recall_mcp/desktop_ingest.py::generation_ingest": 114,
  "recall_mcp/graph_expansion.py::_admit_relations": 102,
  "recall_mcp/query_construction_api.py::query_construction_challenge": 103,
- "recall_mcp/retrieval.py::_run_pipeline": 108,
+ "recall_mcp/retrieval.py::_run_pipeline": 102,
  "recall_mcp/stores.py::StoreRegistry._get_generation": 110
 }

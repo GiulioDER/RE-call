@@ -811,6 +811,7 @@ def _execute_reasoning_query(
     store: PgVectorStore,
     embedder: Embedder,
     query: str,
+    *,
     source: str | None,
     k: int,
     calibration: Calibration | None,
@@ -823,7 +824,6 @@ def _execute_reasoning_query(
     reasoning_policy: ReasoningPolicy,
     budget: ReasoningBudget,
     as_of: datetime | None,
-    *,
     answer_profile: AnswerProfile = "dated",
 ) -> ReasoningResponse:
     """Execute one generation bound reasoning request inside the store snapshot."""
