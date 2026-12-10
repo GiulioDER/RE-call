@@ -1591,7 +1591,7 @@ def test_voiding_a_later_pending_batch_does_not_block_earlier_replay(enterprise)
                 enterprise.tenant, {enterprise.active_id: active, enterprise.shadow_id: shadow}
             )
         except RuntimeError as exc:
-            pytest.fail(str(exc))
+            raise AssertionError(str(exc)) from exc
         assert completed == 1
         for store in (active, shadow):
             assert store.sources_for_identifiers([kept, erased]) == {kept: [kept]}

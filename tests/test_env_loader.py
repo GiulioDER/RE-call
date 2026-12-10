@@ -252,5 +252,5 @@ def test_tenant_atomic_rescue_modes_use_the_shared_vocabulary(monkeypatch):
             {"RECALL_ATOMIC_RESCUE_MODE_BY_TENANT": "org:team:trial"}
         )
     except ValueError as error:
-        pytest.fail(f"the tenant parser rejected a shared mode: {error}")
+        raise AssertionError(f"the tenant parser rejected a shared mode: {error}") from error
     assert modes == {"org:team": "trial"}
