@@ -3881,6 +3881,106 @@ tests = ["tests/test_validity_instants.py::test_an_authored_relation_with_one_re
 recorded = "2026-12-05"
 
 [[proof]]
+id = "graph-branches-ambiguous-path-draws-nothing"
+label = "a path two copies hold is drawn to one of them"
+target = "recall/dashboard/corpus.py"
+symbol = "assemble_graph"
+find = "        return next(iter(keys)) if len(keys) == 1 else None\n"
+replace = "        return next(iter(keys)) if keys else None\n"
+tests = ["tests/test_graph_function_branches.py::test_a_relation_naming_a_path_held_by_two_copies_draws_nothing"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "graph-branches-arbiter-failure-refused"
+label = "an arbiter provider failure is dropped in silence"
+target = "recall/rewrite.py"
+symbol = "_corpus_proposals"
+find = "raise RewriteRefused(f\"arbiter proposals failed validation: {failures[0].message}\")"
+replace = "pass"
+tests = ["tests/test_graph_function_branches.py::test_a_failing_arbiter_provider_is_refused_not_dropped"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "graph-branches-directory-memo-skipped"
+label = "a directory named like a memo is read and counted unreadable"
+target = "recall/rewrite.py"
+symbol = "_corpus_proposals"
+find = "        if not path.is_file():\n            continue\n        key = _key(path)\n"
+replace = "        key = _key(path)\n"
+tests = ["tests/test_graph_function_branches.py::test_a_directory_named_like_a_memo_is_not_read"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "graph-branches-issue-without-node"
+label = "a lint issue is attached by file name"
+target = "recall/dashboard/graph.py"
+symbol = "build_graph"
+find = "        flagged = nodes.get(issue.file)\n"
+replace = "        flagged = nodes.get(Path(issue.file).name)\n"
+tests = ["tests/test_graph_function_branches.py::test_a_lint_issue_about_a_file_that_is_no_node_is_attached_nowhere"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "graph-branches-link-out-of-corpus"
+label = "a markdown link is resolved by its file name inside the corpus"
+target = "recall/dashboard/graph.py"
+symbol = "build_graph"
+find = "            candidate = within(root, path.parent / match.group(1))\n"
+replace = "            candidate = within(root, root / Path(match.group(1)).name)\n"
+tests = ["tests/test_graph_function_branches.py::test_a_markdown_link_out_of_the_corpus_is_no_edge"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "graph-branches-link-to-non-memo"
+label = "a markdown link is keyed by its file name, not its corpus path"
+target = "recall/dashboard/graph.py"
+symbol = "build_graph"
+find = "                relative = candidate.relative_to(root).as_posix()\n"
+replace = "                relative = candidate.name\n"
+tests = ["tests/test_graph_function_branches.py::test_a_markdown_link_to_a_file_that_is_no_memo_is_no_edge"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "graph-branches-mention-without-node"
+label = "a mention of a file that is no node joins its share group"
+target = "recall/dashboard/corpus.py"
+symbol = "assemble_graph"
+find = "            return key if key in nodes else None\n"
+replace = "            return key\n"
+tests = ["tests/test_graph_function_branches.py::test_a_mention_of_a_file_that_is_no_node_joins_no_share_group"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "graph-branches-no-documents-no-run"
+label = "a selection of no memos still runs the arbiter"
+target = "recall/rewrite.py"
+symbol = "_corpus_proposals"
+find = "    if not documents:\n        return ()\n"
+replace = ""
+tests = ["tests/test_graph_function_branches.py::test_a_glob_that_matches_no_memo_runs_no_arbiter"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "graph-branches-queued-claim-missing-memo"
+label = "a queued claim is drawn when only its replacing memo exists"
+target = "recall/dashboard/graph.py"
+symbol = "build_graph"
+find = "            if item.stale in nodes and item.replacing in nodes:\n"
+replace = "            if item.replacing in nodes:\n"
+tests = ["tests/test_graph_function_branches.py::test_a_queued_claim_naming_a_missing_memo_draws_nothing"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "graph-branches-queued-claim-superseded"
+label = "a queued claim marks a superseded memo pending"
+target = "recall/dashboard/graph.py"
+symbol = "build_graph"
+find = "        if nodes[claim[\"stale\"]][\"state\"] == \"current\":\n"
+replace = "        if nodes[claim[\"stale\"]][\"state\"] in (\"current\", \"superseded\"):\n"
+tests = ["tests/test_graph_function_branches.py::test_a_queued_claim_against_a_superseded_memo_keeps_it_superseded"]
+recorded = "2026-12-10"
+
+[[proof]]
 id = "graph-controls-use-runtime-settings"
 label = "graph precision ignores the validated settings snapshot"
 target = "recall_mcp/semantic_graph_cache.py"
