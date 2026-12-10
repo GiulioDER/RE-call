@@ -6799,6 +6799,379 @@ tests = ["tests/test_reasoning_response_decoder_fields.py::test_the_decoder_read
 recorded = "2026-12-09"
 
 [[proof]]
+id = "reasoning-engine-admission-audit-ignores-security"
+label = "the source admission benchmark audit runs under a source security scope"
+target = "recall_mcp/reasoning_engine.py"
+symbol = "_execute_reasoning_query"
+find = "_source_admission_benchmark_audit_enabled():\n                if security_policy is not None or access_context is not None:"
+replace = "_source_admission_benchmark_audit_enabled():\n                if False:"
+tests = [
+    "tests/test_reasoning_engine_branches.py::test_benchmark_audit_refuses_a_security_scope[source-admission]",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "reasoning-engine-admission-audit-not-recorded"
+label = "the source admission benchmark audit computes its payload without recording it"
+target = "recall_mcp/reasoning_engine.py"
+symbol = "_execute_reasoning_query"
+find = "                performance.set(\"source_admission_benchmark_audit\", source_admission_audit)\n"
+replace = ""
+tests = [
+    "tests/test_reasoning_engine_branches.py::test_benchmark_audit_records_its_payload[source-admission]",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "reasoning-engine-admission-audit-without-vector"
+label = "the source admission benchmark audit runs without a query vector"
+target = "recall_mcp/reasoning_engine.py"
+symbol = "_execute_reasoning_query"
+find = "raise RuntimeError(\n                        \"source admission benchmark audit did not capture a query vector\"\n                    )"
+replace = "pass"
+tests = [
+    "tests/test_reasoning_engine_branches.py::test_benchmark_audit_refuses_without_a_query_vector[source-admission]",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "reasoning-engine-atomic-artifact-error-uncaught"
+label = "an atomic rescue artifact error falls through to the computation error handler"
+target = "recall_mcp/reasoning_engine.py"
+symbol = "_execute_reasoning_query"
+find = "except (OSError, AtomicRescueArtifactError):"
+replace = "except OSError:"
+tests = [
+    "tests/test_reasoning_engine_branches.py::test_an_atomic_shadow_failure_is_reported_by_its_error_code[no-artifact]",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "reasoning-engine-atomic-lineage-error-mislabelled"
+label = "an atomic rescue lineage error is reported as an artifact error"
+target = "recall_mcp/reasoning_engine.py"
+symbol = "_execute_reasoning_query"
+find = "{\"status\": \"error\", \"error_code\": \"lineage_error\"}"
+replace = "{\"status\": \"error\", \"error_code\": \"artifact_error\"}"
+tests = [
+    "tests/test_reasoning_engine_branches.py::test_an_atomic_shadow_failure_is_reported_by_its_error_code[lineage]",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "reasoning-engine-atomic-os-error-uncaught"
+label = "an unreadable atomic rescue artifact falls through to the computation error handler"
+target = "recall_mcp/reasoning_engine.py"
+symbol = "_execute_reasoning_query"
+find = "except (OSError, AtomicRescueArtifactError):"
+replace = "except AtomicRescueArtifactError:"
+tests = [
+    "tests/test_reasoning_engine_branches.py::test_an_atomic_shadow_failure_is_reported_by_its_error_code[os-error]",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "reasoning-engine-atomic-rate-error-read-as-unsampled"
+label = "an atomic rescue sample rate the sampler refuses is read as an unsampled query"
+target = "recall_mcp/reasoning_engine.py"
+symbol = "_execute_reasoning_query"
+find = "                    atomic_configuration_error = True\n"
+replace = "                    atomic_sampled = False\n"
+tests = [
+    "tests/test_reasoning_engine_branches.py::test_an_unreadable_atomic_sample_rate_is_a_configuration_error",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "reasoning-engine-atomic-runs-without-trace"
+label = "the atomic rescue shadow runs without a candidate trace"
+target = "recall_mcp/reasoning_engine.py"
+symbol = "_execute_reasoning_query"
+find = "raise AtomicRescueSelectionError(\n                                \"atomic rescue shadow has no candidate trace\"\n                            )"
+replace = "pass"
+tests = [
+    "tests/test_reasoning_engine_branches.py::test_an_atomic_shadow_failure_is_reported_by_its_error_code[no-candidate-trace]",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "reasoning-engine-atomic-runs-without-vector"
+label = "the atomic rescue shadow runs without a query vector"
+target = "recall_mcp/reasoning_engine.py"
+symbol = "_execute_reasoning_query"
+find = "raise AtomicRescueSelectionError(\n                                \"atomic rescue shadow has no query vector\"\n                            )"
+replace = "pass"
+tests = [
+    "tests/test_reasoning_engine_branches.py::test_an_atomic_shadow_failure_is_reported_by_its_error_code[no-query-vector]",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "reasoning-engine-atomic-security-scope-mislabelled"
+label = "a security scoped atomic rescue shadow is reported as source scoped"
+target = "recall_mcp/reasoning_engine.py"
+symbol = "_execute_reasoning_query"
+find = "\"reason_code\": \"security_scope\""
+replace = "\"reason_code\": \"source_scope\""
+tests = [
+    "tests/test_reasoning_engine_branches.py::test_a_security_scoped_atomic_shadow_is_skipped",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "reasoning-engine-atomic-unexpected-error-mislabelled"
+label = "an unexpected atomic rescue failure is reported as an artifact error"
+target = "recall_mcp/reasoning_engine.py"
+symbol = "_execute_reasoning_query"
+find = "_log.exception(\"atomic rescue shadow computation failed\")\n                        atomic_payload = {\"status\": \"error\", \"error_code\": \"computation_error\"}"
+replace = "_log.exception(\"atomic rescue shadow computation failed\")\n                        atomic_payload = {\"status\": \"error\", \"error_code\": \"artifact_error\"}"
+tests = [
+    "tests/test_reasoning_engine_branches.py::test_an_atomic_shadow_failure_is_reported_by_its_error_code[unexpected]",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "reasoning-engine-capture-skips-the-request"
+label = "the graph first query vector callback does not write the vector onto the request"
+target = "recall_mcp/reasoning_engine.py"
+symbol = "_execute_reasoning_query"
+find = "        request._context.query_vector = vector\n"
+replace = ""
+tests = [
+    "tests/test_reasoning_engine_branches.py::test_graph_first_capture_writes_the_bound_request",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "reasoning-engine-document-audit-ignores-security"
+label = "the document expansion benchmark audit runs under a source security scope"
+target = "recall_mcp/reasoning_engine.py"
+symbol = "_execute_reasoning_query"
+find = "_document_expansion_benchmark_audit_enabled():\n                if security_policy is not None or access_context is not None:"
+replace = "_document_expansion_benchmark_audit_enabled():\n                if False:"
+tests = [
+    "tests/test_reasoning_engine_branches.py::test_benchmark_audit_refuses_a_security_scope[document-expansion]",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "reasoning-engine-document-audit-not-recorded"
+label = "the document expansion benchmark audit computes its payload without recording it"
+target = "recall_mcp/reasoning_engine.py"
+symbol = "_execute_reasoning_query"
+find = "                performance.set(\"document_expansion_benchmark_audit\", document_audit)\n"
+replace = ""
+tests = [
+    "tests/test_reasoning_engine_branches.py::test_benchmark_audit_records_its_payload[document-expansion]",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "reasoning-engine-document-audit-without-vector"
+label = "the document expansion benchmark audit runs without a query vector"
+target = "recall_mcp/reasoning_engine.py"
+symbol = "_execute_reasoning_query"
+find = "raise RuntimeError(\n                        \"document expansion benchmark audit did not capture a query vector\"\n                    )"
+replace = "pass"
+tests = [
+    "tests/test_reasoning_engine_branches.py::test_benchmark_audit_refuses_without_a_query_vector[document-expansion]",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "reasoning-engine-expansion-retriever-drops-the-tenant"
+label = "the expansion retriever leaves a result without a tenant unstamped"
+target = "recall_mcp/reasoning_engine.py"
+symbol = "_execute_reasoning_query"
+find = "            tenant_id=expanded.tenant_id or store.tenant,\n"
+replace = "            tenant_id=expanded.tenant_id,\n"
+tests = [
+    "tests/test_reasoning_engine_branches.py::test_expansion_retriever_stamps_the_request_lineage",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "reasoning-engine-graph-first-drops-the-expansion"
+label = "a successful graph first expansion is not published to the graph expansion provider"
+target = "recall_mcp/reasoning_engine.py"
+symbol = "_execute_reasoning_query"
+find = "        graph_first_expansion[\"result\"] = expansion\n"
+replace = ""
+tests = [
+    "tests/test_reasoning_engine_branches.py::test_graph_first_success_is_served_to_the_graph_expansion_provider",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "reasoning-engine-graph-first-swallows-refusal"
+label = "the graph first transform keeps a trust refusal as a graph failure"
+target = "recall_mcp/reasoning_engine.py"
+symbol = "_execute_reasoning_query"
+find = "        except TrustRefusal:\n            raise\n"
+replace = ""
+tests = [
+    "tests/test_reasoning_engine_branches.py::test_graph_first_transform_lets_a_trust_refusal_through",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "reasoning-engine-leg-audit-ignores-security"
+label = "the retrieval leg benchmark audit runs under a source security scope"
+target = "recall_mcp/reasoning_engine.py"
+symbol = "_execute_reasoning_query"
+find = "_retrieval_leg_benchmark_audit_enabled():\n                if security_policy is not None or access_context is not None:"
+replace = "_retrieval_leg_benchmark_audit_enabled():\n                if False:"
+tests = [
+    "tests/test_reasoning_engine_branches.py::test_benchmark_audit_refuses_a_security_scope[retrieval-leg]",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "reasoning-engine-leg-audit-not-recorded"
+label = "the retrieval leg benchmark audit computes its payload without recording it"
+target = "recall_mcp/reasoning_engine.py"
+symbol = "_execute_reasoning_query"
+find = "                performance.set(\"retrieval_leg_benchmark_audit\", leg_audit)\n"
+replace = ""
+tests = [
+    "tests/test_reasoning_engine_branches.py::test_benchmark_audit_records_its_payload[retrieval-leg]",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "reasoning-engine-leg-audit-without-vector"
+label = "the retrieval leg benchmark audit runs without a query vector"
+target = "recall_mcp/reasoning_engine.py"
+symbol = "_execute_reasoning_query"
+find = "raise RuntimeError(\n                        \"retrieval leg benchmark audit did not capture a query vector\"\n                    )"
+replace = "pass"
+tests = [
+    "tests/test_reasoning_engine_branches.py::test_benchmark_audit_refuses_without_a_query_vector[retrieval-leg]",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "reasoning-engine-refused-source-mode-read-as-off"
+label = "a source conditioning mode the parser refuses is read as off"
+target = "recall_mcp/reasoning_engine.py"
+symbol = "_execute_reasoning_query"
+find = "shadow_requested = shadow_configuration_error = True"
+replace = "shadow_requested = shadow_configuration_error = False"
+tests = [
+    "tests/test_reasoning_engine_branches.py::test_a_refused_source_conditioning_mode_is_a_configuration_error",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "reasoning-engine-retrieve-ignores-its-cache"
+label = "the primary retrieval runs again on every call instead of serving its cache"
+target = "recall_mcp/reasoning_engine.py"
+symbol = "_execute_reasoning_query"
+find = "        if \"result\" not in retrieval_cache:\n"
+replace = "        if True:\n"
+tests = [
+    "tests/test_reasoning_engine_branches.py::test_retrieve_serves_its_cache_on_a_second_call",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "reasoning-engine-reuse-audit-parity-inverted"
+label = "the reuse audit reports parity when the selections differ"
+target = "recall_mcp/reasoning_engine.py"
+symbol = "_execute_reasoning_query"
+find = "== duplicate_payload[\"selected_chunk_hashes\"]"
+replace = "!= duplicate_payload[\"selected_chunk_hashes\"]"
+tests = [
+    "tests/test_reasoning_engine_branches.py::test_a_reuse_audit_records_hash_parity[same]",
+    "tests/test_reasoning_engine_branches.py::test_a_reuse_audit_records_hash_parity[differ]",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "reasoning-engine-reuse-audit-without-vector"
+label = "the reuse audit recomputes without a query vector"
+target = "recall_mcp/reasoning_engine.py"
+symbol = "_execute_reasoning_query"
+find = "raise RuntimeError(\n                                        \"reuse benchmark did not capture a query vector\"\n                                    )"
+replace = "pass"
+tests = [
+    "tests/test_reasoning_engine_branches.py::test_a_reuse_audit_without_a_query_vector_reports_an_error",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "reasoning-engine-source-artifact-error-uncaught"
+label = "a source conditioning artifact error falls through to the computation error handler"
+target = "recall_mcp/reasoning_engine.py"
+symbol = "_execute_reasoning_query"
+find = "except (OSError, SourceConditioningArtifactError):"
+replace = "except OSError:"
+tests = [
+    "tests/test_reasoning_engine_branches.py::test_a_source_shadow_without_an_artifact_is_an_artifact_error",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "reasoning-engine-source-computation-error-mislabelled"
+label = "a failed source conditioning shadow computation is reported as an artifact error"
+target = "recall_mcp/reasoning_engine.py"
+symbol = "_execute_reasoning_query"
+find = "{\"status\": \"error\", \"error_code\": \"computation_error\"},"
+replace = "{\"status\": \"error\", \"error_code\": \"artifact_error\"},"
+tests = [
+    "tests/test_reasoning_engine_branches.py::test_a_source_shadow_without_a_candidate_trace_is_a_computation_error",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "reasoning-engine-source-lane-counts-booleans"
+label = "the source conditioning shadow counts a boolean lane count as an integer"
+target = "recall_mcp/reasoning_engine.py"
+symbol = "_execute_reasoning_query"
+find = "if isinstance(count, int) and not isinstance(count, bool):"
+replace = "if isinstance(count, int):"
+tests = [
+    "tests/test_reasoning_engine_branches.py::test_a_source_shadow_counts_only_integer_lanes",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "reasoning-engine-source-rate-error-read-as-unsampled"
+label = "a source conditioning sample rate the sampler refuses is read as an unsampled query"
+target = "recall_mcp/reasoning_engine.py"
+symbol = "_execute_reasoning_query"
+find = "                    shadow_configuration_error = True\n"
+replace = "                    shadow_sampled = False\n"
+tests = [
+    "tests/test_reasoning_engine_branches.py::test_an_unreadable_source_sample_rate_is_a_configuration_error",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "reasoning-engine-source-shadow-ignores-security"
+label = "a sampled source conditioning shadow runs under a source security scope"
+target = "recall_mcp/reasoning_engine.py"
+symbol = "_execute_reasoning_query"
+find = "                elif security_policy is not None or access_context is not None:\n                    performance.set("
+replace = "                elif False:\n                    performance.set("
+tests = [
+    "tests/test_reasoning_engine_branches.py::test_a_security_scoped_source_shadow_is_skipped",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "reasoning-engine-unsampled-source-shadow-miscounted"
+label = "an unsampled source conditioning shadow is counted as skipped"
+target = "recall_mcp/reasoning_engine.py"
+symbol = "_execute_reasoning_query"
+find = "\"recall_source_conditioning_shadow_total\", status=\"not_sampled\""
+replace = "\"recall_source_conditioning_shadow_total\", status=\"skipped\""
+tests = [
+    "tests/test_reasoning_engine_branches.py::test_an_unsampled_source_shadow_is_reported",
+]
+recorded = "2026-12-10"
+
+[[proof]]
 id = "reasoning-expansion-depth-evidence-dropped"
 label = "a model round that retrieves nothing after a depth round drops what the depth round accepted"
 target = "recall/reasoning_expansion_service.py"
