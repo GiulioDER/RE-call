@@ -9,8 +9,6 @@ from __future__ import annotations
 
 from typing import Any
 
-import pytest
-
 from recall.retriever import HybridRetriever
 from tests.fakes import FakeEmbedder, FakeStore
 
@@ -30,15 +28,27 @@ def _retriever(store: FakeStore, reranker: _ReversingReranker) -> HybridRetrieve
     return HybridRetriever(store, FakeEmbedder(), reranker=reranker, sparse_backend="lexical")
 
 
+def _refusal(retriever: HybridRetriever, history: Any) -> str | None:
+    """The refusal's message, or None when `search_fused` returned a result instead.
+
+    Caught here rather than with `pytest.raises` so that a refusal that no longer fires fails in
+    the test's own assertion.
+    """
+    try:
+        retriever.search_fused("q", history)
+    except ValueError as exc:
+        return str(exc)
+    return None
+
+
 def test_a_history_with_no_usable_text_is_refused() -> None:
     """A history of blank turns is non-empty but builds an empty query; it is refused.
 
     red_proofs.toml#retriever-fused-blank-history-accepted
     """
     store = FakeStore(dense=[("a", 0.9)], sparse=[("b", 0.4)])
-    with pytest.raises(ValueError) as exc_info:
-        _retriever(store, _ReversingReranker()).search_fused("q", ["   ", "|user|:  "])
-    assert str(exc_info.value) == (
+    message = _refusal(_retriever(store, _ReversingReranker()), ["   ", "|user|:  "])
+    assert message == (
         "history contained no usable text after stripping speaker tags and blank turns"
     )
 
@@ -50,9 +60,8 @@ def test_a_bare_bytes_history_is_refused_and_named() -> None:
     """
     store = FakeStore(dense=[("a", 0.9)], sparse=[("b", 0.4)])
     history: Any = b"turn"
-    with pytest.raises(ValueError) as exc_info:
-        _retriever(store, _ReversingReranker()).search_fused("q", history)
-    assert str(exc_info.value) == (
+    message = _refusal(_retriever(store, _ReversingReranker()), history)
+    assert message == (
         "history must be a list or other sequence of turns, not a bare bytes; "
         "wrap a single turn as [history] to pass it"
     )
