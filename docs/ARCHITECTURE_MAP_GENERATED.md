@@ -719,7 +719,7 @@ They are observations, not automatic failures.
 | `recall.cli_commands.manifest_cmd` | 5 | 232 |
 | `recall.cli_commands.provenance_cmd` | 16 | 253 |
 | `recall.cli_commands.query_review` | 3 | 225 |
-| `recall.cli_commands.reasoning_cmd` | 11 | 257 |
+| `recall.cli_commands.reasoning_cmd` | 13 | 257 |
 | `recall.cli_commands.records_cmd` | 11 | 228 |
 | `recall.cli_commands.repair_checks` | 2 | 3 |
 | `recall.cli_commands.schema_cmd` | 2 | 227 |

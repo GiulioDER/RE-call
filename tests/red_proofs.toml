@@ -1504,6 +1504,16 @@ tests = ["tests/test_red_proof_cli.py::test_check_collect_refuses_a_node_that_do
 recorded = "2026-11-29"
 
 [[proof]]
+id = "cli-command-without-handler"
+label = "a parsed command with no handler reaches a call on None"
+target = "recall/cli.py"
+symbol = "_main"
+find = "    if handler is None:\n"
+replace = "    if handler is None and False:\n"
+tests = ["tests/test_cli_command_branches.py::test_a_command_without_a_handler_is_refused_by_name"]
+recorded = "2026-12-10"
+
+[[proof]]
 id = "cli-discover-exits-one-when-nothing-fails"
 label = "discover exits zero when no node failed"
 target = "scripts/red_proof/cli.py"
@@ -1630,6 +1640,36 @@ find = "5 for a trust refusal (including dependency failures in development mode
 replace = "5 when strict trust refused"
 tests = ["tests/test_search_outcome.py::TestCliExitCodes::test_help_names_dependency_refusal_in_development"]
 recorded = "2026-12-04"
+
+[[proof]]
+id = "cli-index-concurrent-message"
+label = "a concurrent index escapes as a traceback instead of its message"
+target = "recall/cli_commands/index_search.py"
+symbol = "_cmd_index"
+find = "except ConcurrentIndex as exc:\n                        # Same reasoning: this is an expected outcome of two sessions closing at once,\n                        # not a defect, and its message names the holder and what to do about it.\n                        raise SystemExit(str(exc)) from exc"
+replace = "except ConcurrentIndex as exc:\n                        # Same reasoning: this is an expected outcome of two sessions closing at once,\n                        # not a defect, and its message names the holder and what to do about it.\n                        raise"
+tests = ["tests/test_cli_command_branches.py::test_lite_index_refuses_a_tripped_guard_with_its_own_message[concurrent-index]"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "cli-index-generation-route-refused"
+label = "index on the generation route is not refused by name"
+target = "recall/cli_commands/index_search.py"
+symbol = "_cmd_index"
+find = "    if route.uses_generation:\n        raise SystemExit(\n            f\"{route.describe()}: local filesystem indexing"
+replace = "    if False:\n        raise SystemExit(\n            f\"{route.describe()}: local filesystem indexing"
+tests = ["tests/test_cli_command_branches.py::test_index_on_the_generation_route_is_refused_by_name"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "cli-index-prune-guard-message"
+label = "a tripped prune guard escapes as a traceback instead of its message"
+target = "recall/cli_commands/index_search.py"
+symbol = "_cmd_index"
+find = "except PruneGuardTripped as exc:\n                        # The message carries the recovery instructions; a traceback would bury them.\n                        raise SystemExit(str(exc)) from exc"
+replace = "except PruneGuardTripped as exc:\n                        # The message carries the recovery instructions; a traceback would bury them.\n                        raise"
+tests = ["tests/test_cli_command_branches.py::test_lite_index_refuses_a_tripped_guard_with_its_own_message[prune-guard]"]
+recorded = "2026-12-10"
 
 [[proof]]
 id = "cli-index-search-parser-golden"
@@ -1765,6 +1805,129 @@ tests = ["tests/test_red_proof_cli.py::test_the_prose_ratchet_refuses_a_rise_and
 recorded = "2026-11-29"
 
 [[proof]]
+id = "cli-provenance-lite-apply-other-tenant"
+label = "provenance apply on a lite store of another tenant is not refused by tenant"
+target = "recall/cli_commands/provenance_cmd.py"
+symbol = "_cmd_provenance"
+find = "        if meta.get(\"tenant\") != args.tenant:\n            raise SystemExit(f\"provenance apply:"
+replace = "        if False:\n            raise SystemExit(f\"provenance apply:"
+tests = ["tests/test_cli_command_branches.py::test_provenance_apply_on_a_lite_store_of_another_tenant_is_refused"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "cli-provenance-sqlite-needs-source-root"
+label = "provenance apply with --sqlite-path and no --source-root is not refused by name"
+target = "recall/cli_commands/provenance_cmd.py"
+symbol = "_cmd_provenance"
+find = "        if not args.source_root:\n            raise SystemExit(\"--source-root is required with --sqlite-path\")"
+replace = "        if False:\n            raise SystemExit(\"--source-root is required with --sqlite-path\")"
+tests = ["tests/test_cli_command_branches.py::test_provenance_apply_with_sqlite_path_needs_a_source_root"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "cli-provenance-unknown-subcommand"
+label = "an unknown provenance subcommand falls through to apply"
+target = "recall/cli_commands/provenance_cmd.py"
+symbol = "_cmd_provenance"
+find = "    if args.provenance_cmd != \"apply\":\n"
+replace = "    if False:\n"
+tests = ["tests/test_cli_command_branches.py::test_an_unknown_provenance_subcommand_is_refused_by_name"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "cli-provenance-unreadable-source-changed"
+label = "an unreadable or escaping card source raises instead of reading as changed"
+target = "recall/cli_commands/provenance_cmd.py"
+symbol = "_cmd_provenance"
+find = "            except (OSError, UnicodeError, ValueError):\n                return None"
+replace = "            except UnicodeError:\n                return None"
+tests = [
+    "tests/test_cli_command_branches.py::test_provenance_apply_reads_an_unreadable_card_source_as_changed[missing.md]",
+    "tests/test_cli_command_branches.py::test_provenance_apply_reads_an_unreadable_card_source_as_changed[../outside.md]",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "cli-reasoning-answer-setting-refused"
+label = "a bad reasoning answer setting escapes as a traceback"
+target = "recall/cli_commands/reasoning_cmd.py"
+symbol = "_reasoning_query_or_trace"
+find = "        answer_profile = resolve_answer_profile()\n    except ValueError as exc:\n"
+replace = "        answer_profile = resolve_answer_profile()\n    except KeyError as exc:\n"
+tests = ["tests/test_cli_command_branches.py::test_reasoning_query_refuses_a_bad_answer_setting_in_one_line"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "cli-reasoning-audit-prints"
+label = "recall reasoning audit is not dispatched"
+target = "recall/cli_commands/reasoning_cmd.py"
+symbol = "_cmd_reasoning"
+find = "        if args.reasoning_cmd == \"audit\":\n"
+replace = "        if args.reasoning_cmd == \"audits\":\n"
+tests = ["tests/test_cli_command_branches.py::test_reasoning_audit_prints_its_report"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "cli-reasoning-projection-prints"
+label = "a trusted reasoning projection is not printed"
+target = "recall/cli_commands/reasoning_cmd.py"
+symbol = "_cmd_reasoning"
+find = "            print(projection.model_dump_json(indent=2))\n"
+replace = "            pass\n"
+tests = ["tests/test_cli_command_branches.py::test_reasoning_projection_prints_a_trusted_projection"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "cli-reasoning-proposals-legacy-refused"
+label = "proposals from a legacy generation read as trusted in strict mode"
+target = "recall/cli_commands/reasoning_cmd.py"
+symbol = "_cmd_reasoning"
+find = "\"trusted\" if proposal_result.generation_id != \"legacy\" else \"degraded\""
+replace = "\"trusted\""
+tests = ["tests/test_cli_command_branches.py::test_reasoning_proposals_refuse_a_legacy_generation_in_strict_mode"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "cli-reasoning-proposals-print"
+label = "trusted reasoning proposals are not printed"
+target = "recall/cli_commands/reasoning_cmd.py"
+symbol = "_cmd_reasoning"
+find = "            print(proposal_result.model_dump_json(indent=2))\n"
+replace = "            pass\n"
+tests = ["tests/test_cli_command_branches.py::test_reasoning_proposals_print_a_trusted_generation"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "cli-reasoning-proposals-value-error"
+label = "a refused proposals request escapes as a traceback"
+target = "recall/cli_commands/reasoning_cmd.py"
+symbol = "_cmd_reasoning"
+find = "            except ValueError as exc:\n                # `--include-extracted` always refuses."
+replace = "            except KeyError as exc:\n                # `--include-extracted` always refuses."
+tests = ["tests/test_cli_command_branches.py::test_reasoning_proposals_refusal_is_one_line_and_exit_two"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "cli-reasoning-query-prints-response"
+label = "recall reasoning query prints something other than the response"
+target = "recall/cli_commands/reasoning_cmd.py"
+symbol = "_reasoning_query_or_trace"
+find = "    print(json.dumps(response.to_dict(), indent=2, default=str))\n"
+replace = "    print(json.dumps({}, indent=2, default=str))\n"
+tests = ["tests/test_cli_command_branches.py::test_reasoning_query_prints_the_whole_response"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "cli-reasoning-unknown-subcommand"
+label = "an unknown reasoning subcommand returns silently"
+target = "recall/cli_commands/reasoning_cmd.py"
+symbol = "_cmd_reasoning"
+find = "        raise SystemExit(f\"unknown reasoning subcommand: {args.reasoning_cmd}\")"
+replace = "        return"
+tests = ["tests/test_cli_command_branches.py::test_an_unknown_reasoning_subcommand_is_refused_by_name"]
+recorded = "2026-12-10"
+
+[[proof]]
 id = "cli-restore-failure-reports-results"
 label = "a restore failure prints none of the rows run before it"
 target = "scripts/red_proof/cli.py"
@@ -1773,6 +1936,16 @@ find = "_report(results or error.results, args)"
 replace = "_report(results, args)"
 tests = ["tests/test_red_proof_cli.py::test_a_restore_failure_prints_the_results_so_far_and_exits_three"]
 recorded = "2026-11-29"
+
+[[proof]]
+id = "cli-schema-grants-opens-no-database"
+label = "recall schema grants is held to the credential guard of a command that connects"
+target = "recall/cli.py"
+symbol = "_command_opens_db"
+find = "        opens_db = False  # prints SQL for an operator to run; opens nothing\n"
+replace = "        pass  # prints SQL for an operator to run; opens nothing\n"
+tests = ["tests/test_cli_command_branches.py::test_schema_grants_on_an_insecure_remote_dsn_prints_sql"]
+recorded = "2026-12-10"
 
 [[proof]]
 id = "cli-search-exit-abstained"
@@ -1795,6 +1968,26 @@ tests = ["tests/test_search_outcome.py::TestCliExitCodes::test_a_trust_refusal_e
 recorded = "2026-12-03"
 
 [[proof]]
+id = "cli-search-prints-localized-listing"
+label = "recall search --locale prints no localized listing"
+target = "recall/cli_commands/index_search.py"
+symbol = "_print_search_listing"
+find = "    if args.locale:\n        _print_localized_result(result, args.locale)\n"
+replace = "    if False:\n        _print_localized_result(result, args.locale)\n"
+tests = ["tests/test_cli_command_branches.py::test_search_prints_the_localized_listing"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "cli-search-snapshot-refuses-locale"
+label = "recall search accepts --sqlite-snapshot together with --locale"
+target = "recall/cli_commands/index_search.py"
+symbol = "_cmd_search"
+find = "    if sqlite_snapshot is not None and args.locale:\n"
+replace = "    if False:\n"
+tests = ["tests/test_cli_command_branches.py::test_search_refuses_a_snapshot_with_a_locale"]
+recorded = "2026-12-10"
+
+[[proof]]
 id = "cli-snapshot-exit-matches-bundle"
 label = "snapshot search exits 0 when verification removed every retrieved note"
 target = "recall/cli_commands/index_search.py"
@@ -1813,6 +2006,16 @@ find = 'return result.abstained or (initial_decision == "answer" and bundle.deci
 replace = 'return bundle.decision == "abstain"'
 tests = ["tests/test_search_outcome.py::TestCliExitCodes::test_snapshot_unavailable_gate_preserves_degraded_status"]
 recorded = "2026-12-04"
+
+[[proof]]
+id = "cli-stderr-without-reconfigure"
+label = "the CLI reconfigures a stderr that has no reconfigure"
+target = "recall/cli.py"
+symbol = "_reconfigure_stdio"
+find = "    if hasattr(sys.stderr, \"reconfigure\"):\n"
+replace = "    if True:\n"
+tests = ["tests/test_cli_command_branches.py::test_a_stderr_without_reconfigure_is_left_alone"]
+recorded = "2026-12-10"
 
 [[proof]]
 id = "cli-survived-exits-one"
@@ -2362,9 +2565,9 @@ recorded = "2026-12-04"
 id = "delivery-cli-exit-unrecorded"
 label = "recall search returns without a delivery record"
 target = "recall/cli_commands/index_search.py"
-symbol = "_cmd_search"
-find = "            record_delivery(\n                surface=\"cli_search\","
-replace = "            (lambda **_: None)(\n                surface=\"cli_search\","
+symbol = "_print_search_listing"
+find = "        record_delivery(\n            surface=\"cli_search\","
+replace = "        (lambda **_: None)(\n            surface=\"cli_search\","
 tests = [
     "tests/test_delivery_record.py::test_recall_search_on_the_cli_records_what_it_listed_and_what_the_cut_left_out",
 ]
@@ -2374,9 +2577,9 @@ recorded = "2026-12-04"
 id = "delivery-disabled-cli"
 label = "CLI assembles delivery payloads even with INFO disabled"
 target = "recall/cli_commands/index_search.py"
-symbol = "_cmd_search"
-find = "        if delivery_logging_enabled():\n            record_delivery(\n                surface=\"cli_search\","
-replace = "        if True:\n            record_delivery(\n                surface=\"cli_search\","
+symbol = "_print_search_listing"
+find = "    if delivery_logging_enabled():\n        record_delivery(\n            surface=\"cli_search\","
+replace = "    if True:\n        record_delivery(\n            surface=\"cli_search\","
 tests = ["tests/test_delivery_record.py::test_cli_skips_delivery_assembly_when_info_is_disabled"]
 recorded = "2026-12-05"
 
@@ -6480,7 +6683,7 @@ recorded = "2026-12-03"
 id = "lite-index-finishes-upkeep-after-stdout-error"
 label = "a progress write error can stop Lite upkeep before rescue"
 target = "recall/cli_commands/index_search.py"
-symbol = "_cmd_index"
+symbol = "_lite_index_upkeep"
 find = "progress_error = exc"
 replace = "raise"
 tests = ["tests/test_lite_cli.py::test_lite_index_finishes_upkeep_before_raising_a_stdout_write_error"]
@@ -6490,27 +6693,67 @@ recorded = "2026-12-02"
 id = "lite-index-preserves-stdout-buffering"
 label = "explicit stdout flushing can stop Lite upkeep before rescue"
 target = "recall/cli_commands/index_search.py"
-symbol = "_cmd_index"
-find = '''                            print(results.stated.render())
-                        elif results.calibration is not None:
-                            calibration = results.calibration
-                            print(f"calibration: {calibration.status.value}: {calibration.reason}")'''
-replace = '''                            print(results.stated.render(), flush=True)
-                        elif results.calibration is not None:
-                            calibration = results.calibration
-                            print(f"calibration: {calibration.status.value}: {calibration.reason}", flush=True)'''
+symbol = "_lite_index_upkeep"
+find = '''                print(results.stated.render())
+            elif results.calibration is not None:
+                calibration = results.calibration
+                print(f"calibration: {calibration.status.value}: {calibration.reason}")'''
+replace = '''                print(results.stated.render(), flush=True)
+            elif results.calibration is not None:
+                calibration = results.calibration
+                print(f"calibration: {calibration.status.value}: {calibration.reason}", flush=True)'''
 tests = ["tests/test_lite_cli.py::test_lite_index_does_not_force_a_stdout_flush_before_rescue"]
 recorded = "2026-12-02"
+
+[[proof]]
+id = "lite-index-prints-rescue-artifact"
+label = "lite index does not print the rescue artifact it built"
+target = "recall/cli_commands/index_search.py"
+symbol = "_lite_index_upkeep"
+find = "        print(upkeep.atomic.render())\n"
+replace = "        pass\n"
+tests = ["tests/test_cli_command_branches.py::test_lite_index_prints_the_rescue_artifact_it_built"]
+recorded = "2026-12-10"
 
 [[proof]]
 id = "lite-index-progress-before-rescue"
 label = "the CLI does not receive upkeep results before an interrupted rescue"
 target = "recall/cli_commands/index_search.py"
-symbol = "_cmd_index"
+symbol = "_lite_index_upkeep"
 find = "progress=show_progress,"
 replace = "progress=None,"
 tests = ["tests/test_lite_cli.py::test_lite_index_reports_progress_before_an_interrupted_rescue"]
 recorded = "2026-12-02"
+
+[[proof]]
+id = "lite-index-progress-without-calibration"
+label = "lite index progress reads a calibration outcome that is absent"
+target = "recall/cli_commands/index_search.py"
+symbol = "_lite_index_upkeep"
+find = "            elif results.calibration is not None:\n"
+replace = "            else:\n"
+tests = ["tests/test_cli_command_branches.py::test_lite_index_prints_no_calibration_line_without_an_outcome"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "lite-index-reraises-other-upkeep-failure"
+label = "lite index turns a calibration failure into the rescue message"
+target = "recall/cli_commands/index_search.py"
+symbol = "_lite_index_upkeep"
+find = "        if stage != ATOMIC_RESCUE:\n"
+replace = "        if stage == ATOMIC_RESCUE:\n"
+tests = ["tests/test_cli_command_branches.py::test_lite_index_raises_a_calibration_failure_as_it_is"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "lite-index-rescue-failure-message"
+label = "lite index raises a rescue failure instead of refusing with a message"
+target = "recall/cli_commands/index_search.py"
+symbol = "_lite_index_upkeep"
+find = "        if stage != ATOMIC_RESCUE:\n"
+replace = "        if stage:\n"
+tests = ["tests/test_cli_command_branches.py::test_lite_index_refuses_by_message_when_the_rescue_artifact_fails"]
+recorded = "2026-12-10"
 
 [[proof]]
 id = "lite-legacy-report-under-publication-lock"
