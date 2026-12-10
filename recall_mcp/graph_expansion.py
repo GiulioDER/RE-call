@@ -10,7 +10,7 @@ from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from itertools import chain
-from typing import Any, Callable, Iterable, Mapping, Sequence
+from typing import Any, Callable, Iterable, Iterator, Mapping, Sequence
 
 from recall.compiled_graph.mentions import admit_llm_mentions, label_hits
 from recall.calibration import Calibration
@@ -196,6 +196,16 @@ def _finish_expansion(
     )
 
 
+@dataclass(frozen=True, slots=True)
+class _RelationGroups:
+    """Traverse shared relation groups afresh without copying their contents."""
+
+    groups: Sequence[Sequence[Any]]
+
+    def __iter__(self) -> Iterator[Any]:
+        return chain.from_iterable(self.groups)
+
+
 @dataclass(frozen=True)
 class RelationAdmission:
     """Relation-derived candidate state before text is fetched."""
@@ -329,7 +339,7 @@ def _admit_relations(
         candidate_relations_by_chunk[chunk_id] = llm_relations_by_chunk[chunk_id]
     return RelationAdmission(
         candidate_relations_by_chunk={
-            chunk_id: chain.from_iterable(groups)
+            chunk_id: _RelationGroups(groups)
             for chunk_id, groups in candidate_relations_by_chunk.items()
         },
         supersession=supersession,

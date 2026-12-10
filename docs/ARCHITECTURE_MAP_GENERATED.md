@@ -9,7 +9,7 @@ design violation.
 
 Packages: `recall`, `recall_mcp`, `recall_agent`, `recall_hooks`, `recall_interop`, `recall_consistency`
 Modules: 494
-Cross package edges: 552
+Cross package edges: 553
 
 ## Highest fan in modules
 
@@ -203,6 +203,7 @@ They are observations, not automatic failures.
 | `recall_mcp.desktop_ingest` | `recall.store` |
 | `recall_mcp.desktop_ingest` | `recall.wizard.queryset` |
 | `recall_mcp.evidence_cards` | `recall.errors` |
+| `recall_mcp.evidence_cards` | `recall.evidence` |
 | `recall_mcp.evidence_cards` | `recall.fact_ledger` |
 | `recall_mcp.evidence_cards` | `recall.lite` |
 | `recall_mcp.evidence_cards` | `recall.lite.facts` |
@@ -760,7 +761,7 @@ They are observations, not automatic failures.
 | `recall.dashboard.triage` | 6 | 223 |
 | `recall.db_constants` | 1 | 1 |
 | `recall.decision_ledger` | 3 | 223 |
-| `recall.declared_keys` | 2 | 38 |
+| `recall.declared_keys` | 2 | 40 |
 | `recall.delivery` | 2 | 59 |
 | `recall.dependency_invalidation` | 5 | 29 |
 | `recall.derived_block` | 3 | 19 |
@@ -822,14 +823,14 @@ They are observations, not automatic failures.
 | `recall.eval.promotion` | 0 | 0 |
 | `recall.eval.promotion.__main__` | 14 | 239 |
 | `recall.eval.promotion.adapters` | 2 | 2 |
-| `recall.eval.promotion.aggregate` | 6 | 59 |
+| `recall.eval.promotion.aggregate` | 6 | 61 |
 | `recall.eval.promotion.manifest` | 0 | 0 |
 | `recall.eval.promotion.records` | 0 | 0 |
 | `recall.eval.promotion.run` | 4 | 5 |
 | `recall.eval.promotion.search` | 9 | 234 |
 | `recall.eval.provenance` | 0 | 0 |
 | `recall.eval.reasoning_session1` | 0 | 0 |
-| `recall.eval.reasoning_session3` | 4 | 55 |
+| `recall.eval.reasoning_session3` | 4 | 57 |
 | `recall.eval.reasoning_session6` | 0 | 0 |
 | `recall.eval.resume` | 1 | 1 |
 | `recall.eval.scale` | 7 | 227 |
@@ -841,12 +842,12 @@ They are observations, not automatic failures.
 | `recall.explanations` | 1 | 5 |
 | `recall.extracted_document` | 0 | 0 |
 | `recall.extraction` | 3 | 4 |
-| `recall.fact_current` | 5 | 45 |
-| `recall.fact_current_replay` | 1 | 38 |
+| `recall.fact_current` | 5 | 47 |
+| `recall.fact_current_replay` | 1 | 40 |
 | `recall.fact_events` | 1 | 5 |
-| `recall.fact_ledger` | 8 | 45 |
-| `recall.fact_ledger_local` | 3 | 39 |
-| `recall.fact_ledger_records` | 3 | 38 |
+| `recall.fact_ledger` | 8 | 47 |
+| `recall.fact_ledger_local` | 3 | 41 |
+| `recall.fact_ledger_records` | 3 | 40 |
 | `recall.fact_projection` | 2 | 6 |
 | `recall.fact_redaction` | 10 | 223 |
 | `recall.fact_retraction` | 11 | 223 |
@@ -926,12 +927,12 @@ They are observations, not automatic failures.
 | `recall.paged_evidence` | 1 | 5 |
 | `recall.pool` | 3 | 55 |
 | `recall.profiles` | 1 | 1 |
-| `recall.promotion` | 1 | 54 |
+| `recall.promotion` | 1 | 56 |
 | `recall.proof_obligations` | 3 | 8 |
 | `recall.proof_provider` | 4 | 12 |
 | `recall.provenance_card_hash` | 0 | 0 |
-| `recall.provenance_cards` | 5 | 67 |
-| `recall.provenance_controller` | 9 | 37 |
+| `recall.provenance_cards` | 5 | 69 |
+| `recall.provenance_controller` | 10 | 39 |
 | `recall.provenance_json` | 0 | 0 |
 | `recall.provenance_ledger` | 2 | 6 |
 | `recall.provenance_listing` | 4 | 8 |
@@ -949,15 +950,15 @@ They are observations, not automatic failures.
 | `recall.reasoning_graph_model` | 4 | 37 |
 | `recall.reasoning_graph_service` | 4 | 223 |
 | `recall.reasoning_planner` | 7 | 223 |
-| `recall.reasoning_planner_cache` | 3 | 55 |
-| `recall.reasoning_planner_indexes` | 3 | 54 |
-| `recall.reasoning_proposals` | 5 | 53 |
-| `recall.reasoning_proposals._arbiter` | 4 | 57 |
-| `recall.reasoning_proposals._deterministic` | 6 | 49 |
-| `recall.reasoning_proposals._extracted` | 4 | 51 |
-| `recall.reasoning_proposals._graph` | 4 | 50 |
+| `recall.reasoning_planner_cache` | 3 | 57 |
+| `recall.reasoning_planner_indexes` | 3 | 56 |
+| `recall.reasoning_proposals` | 5 | 55 |
+| `recall.reasoning_proposals._arbiter` | 4 | 59 |
+| `recall.reasoning_proposals._deterministic` | 6 | 51 |
+| `recall.reasoning_proposals._extracted` | 4 | 53 |
+| `recall.reasoning_proposals._graph` | 4 | 52 |
 | `recall.reasoning_proposals._metrics` | 1 | 41 |
-| `recall.reasoning_proposals._providers` | 3 | 50 |
+| `recall.reasoning_proposals._providers` | 3 | 52 |
 | `recall.reasoning_proposals.types` | 2 | 40 |
 | `recall.reasoning_response` | 7 | 223 |
 | `recall.reasoning_result` | 11 | 223 |
@@ -1020,10 +1021,10 @@ They are observations, not automatic failures.
 | `recall.temporal_scope` | 2 | 18 |
 | `recall.timing` | 3 | 19 |
 | `recall.trust` | 25 | 223 |
-| `recall.trust_gate` | 9 | 82 |
+| `recall.trust_gate` | 9 | 84 |
 | `recall.trust_policy` | 3 | 223 |
 | `recall.trust_rescue` | 4 | 60 |
-| `recall.trust_verdicts` | 2 | 55 |
+| `recall.trust_verdicts` | 2 | 57 |
 | `recall.truth_extraction` | 4 | 28 |
 | `recall.truth_extraction._cache` | 6 | 30 |
 | `recall.truth_extraction._engine` | 3 | 19 |
@@ -1035,7 +1036,7 @@ They are observations, not automatic failures.
 | `recall.truth_extraction.extract` | 5 | 31 |
 | `recall.truth_extraction.types` | 1 | 1 |
 | `recall.types` | 3 | 4 |
-| `recall.unknown_terms` | 3 | 57 |
+| `recall.unknown_terms` | 3 | 59 |
 | `recall.uploads` | 3 | 23 |
 | `recall.version` | 0 | 0 |
 | `recall.vision_rerank` | 9 | 64 |
@@ -1106,7 +1107,7 @@ They are observations, not automatic failures.
 | `recall_mcp.compat` | 0 | 0 |
 | `recall_mcp.config_report` | 2 | 240 |
 | `recall_mcp.desktop_ingest` | 16 | 246 |
-| `recall_mcp.evidence_cards` | 8 | 224 |
+| `recall_mcp.evidence_cards` | 9 | 224 |
 | `recall_mcp.factories` | 6 | 20 |
 | `recall_mcp.federation_adapter` | 13 | 250 |
 | `recall_mcp.generation_admin` | 8 | 247 |

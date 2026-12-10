@@ -10,7 +10,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 from recall import eval_clock
-from recall.evidence import cards_from_trusted_result
+from recall.evidence import cards_from_trusted_result, evidence_source_digest
 from recall.fact_ledger import PostgresFactLedger
 from recall.fact_retraction import served_sources
 from recall.frontmatter import validity_bounds
@@ -24,7 +24,6 @@ from recall.provenance_controller import (
     ProvenanceController,
     current_fact_listing,
     listing_payload,
-    source_digest,
 )
 from recall.trust_policy import TrustPolicy
 from recall.types import AtomicFact, EvidenceCard
@@ -195,17 +194,11 @@ def apply_fact_memory(
         source = metadata.get("file") or chunk.source
         if not isinstance(source, str) or not source:
             return None
-        declared_digest = metadata.get("content_hash") or metadata.get("source_digest")
-        digest = (
-            str(declared_digest)
-            if isinstance(declared_digest, str) and declared_digest
-            else source_digest(chunk.text)
-        )
         return replace(
             card,
             card_id="",
             source=source,
-            source_digest=digest,
+            source_digest=evidence_source_digest(chunk),
             valid_from=valid_from,
             valid_until=valid_until,
             structured_facts=tuple(structured_facts),
@@ -218,11 +211,7 @@ def apply_fact_memory(
         chunk = store.chunk_by_id(card.chunk_id)
         if chunk is None:
             return None
-        metadata = chunk.metadata or {}
-        declared = metadata.get("content_hash") or metadata.get("source_digest")
-        return (
-            str(declared) if isinstance(declared, str) and declared else source_digest(chunk.text)
-        )
+        return evidence_source_digest(chunk)
 
     def fresh_search(_fact: AtomicFact, _request: FactApplicationRequest) -> Sequence[str]:
         from recall_mcp.retrieval import _retrieve_trusted

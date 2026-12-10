@@ -12,9 +12,10 @@ from typing import TYPE_CHECKING, Any
 from psycopg import sql
 
 from recall.errors import RecallError
+from recall.evidence import evidence_source_digest
 from recall.fact_ledger import PostgresFactLedger, fact_erasure_lock
 from recall.provenance_cards import _put_cards, _sqlite_put_cards
-from recall.types import Chunk, source_content_digest
+from recall.types import Chunk
 
 if TYPE_CHECKING:
     from recall.lite import LiteStore
@@ -33,12 +34,7 @@ class EvidenceRegistrationBusy(EvidenceRegistrationStale):
 
 def _matches_served_chunk(card: EvidenceCard, chunk: Chunk) -> bool:
     metadata = chunk.metadata or {}
-    declared_digest = metadata.get("content_hash") or metadata.get("source_digest")
-    digest = (
-        declared_digest
-        if isinstance(declared_digest, str) and declared_digest
-        else source_content_digest(chunk.text)
-    )
+    digest = evidence_source_digest(chunk)
     return card.source in (chunk.source, metadata.get("file")) and card.source_digest == digest
 
 
@@ -112,10 +108,11 @@ def register_evidence_cards(
         ensure_fact_tables(store)
         with store._write():
             generation = store.generation_id
+            if any(card.generation_id != generation for card in materialized):
+                raise EvidenceRegistrationStale("evidence changed before it could be saved")
+            live = store._chunks_by_ids([card.chunk_id for card in materialized])
             if any(
-                card.generation_id != generation
-                or (chunk := store.chunk_by_id(card.chunk_id)) is None
-                or not _matches_served_chunk(card, chunk)
+                card.chunk_id not in live or not _matches_served_chunk(card, live[card.chunk_id])
                 for card in materialized
             ):
                 raise EvidenceRegistrationStale("evidence changed before it could be saved")
