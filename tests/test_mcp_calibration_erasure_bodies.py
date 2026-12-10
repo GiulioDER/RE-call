@@ -73,7 +73,7 @@ def test_calibration_run_answers_a_replay_with_the_receipt(monkeypatch: pytest.M
     """red_proofs.toml#calibration-run-ignores-replay"""
     calls: list[object] = []
     monkeypatch.setattr(server_calibration, "run_calibration", lambda *a, **k: calls.append(a) or {"ran": True})
-    fn, deps = _calibration_tool("recall_calibration_run", '{"replayed": true}', {"embedder": object()})
+    fn, deps = _calibration_tool("recall_calibration_run", '{"replayed": true}', {"embedder": object(), "settings": Settings.from_env({})})
     payload = asyncio.run(fn(ctx=object(), idempotency_key="k1"))
     assert payload == '{"replayed": true}'
     assert calls == []
@@ -104,7 +104,7 @@ def test_calibration_publish_answers_a_replay_with_the_receipt(monkeypatch: pyte
     """red_proofs.toml#calibration-publish-ignores-replay"""
     calls: list[object] = []
     monkeypatch.setattr(server_calibration, "publish_calibration", lambda *a, **k: calls.append(a) or {"ran": True})
-    fn, deps = _calibration_tool("recall_calibration_publish", '{"replayed": 2}', {"embedder": object()})
+    fn, deps = _calibration_tool("recall_calibration_publish", '{"replayed": 2}', {"embedder": object(), "settings": Settings.from_env({})})
     payload = asyncio.run(fn(calibration_id="cal-7", ctx=object(), idempotency_key="k2"))
     assert payload == '{"replayed": 2}'
     assert calls == []
