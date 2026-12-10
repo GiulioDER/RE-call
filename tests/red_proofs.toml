@@ -7568,6 +7568,42 @@ tests = [
 recorded = "2026-12-06"
 
 [[proof]]
+id = "retriever-fused-blank-history-accepted"
+label = "fused search runs on a history that stripped to no usable text"
+target = "recall/retriever.py"
+symbol = "HybridRetriever._fused_history_query"
+find = "        if not history_query:\n"
+replace = "        if history_query is None:\n"
+tests = [
+    "tests/test_search_fused_characterisation.py::test_a_history_with_no_usable_text_is_refused",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "retriever-fused-bytes-history-accepted"
+label = "fused search iterates a bare bytes history instead of refusing it"
+target = "recall/retriever.py"
+symbol = "HybridRetriever._fused_history_query"
+find = "        if isinstance(history, (str, bytes)):\n"
+replace = "        if isinstance(history, str):\n"
+tests = [
+    "tests/test_search_fused_characterisation.py::test_a_bare_bytes_history_is_refused_and_named",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "retriever-fused-outer-ranking-reversed"
+label = "fused search hands the reranker the outer fusion worst first"
+target = "recall/retriever.py"
+symbol = "_fused_rerank_pool"
+find = "    ranked_ids = sorted(outer, key=lambda cid: outer[cid], reverse=True)\n"
+replace = "    ranked_ids = sorted(outer, key=lambda cid: outer[cid])\n"
+tests = [
+    "tests/test_search_fused_characterisation.py::test_one_fused_result_end_to_end",
+]
+recorded = "2026-12-10"
+
+[[proof]]
 id = "retriever-fused-rank-cut-unrecorded"
 label = "fused search forgets the ids it ranked below k"
 target = "recall/retriever.py"
