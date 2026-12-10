@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from datetime import UTC, date, datetime
 
+import pytest
+
 from recall.query_entity_resolution import (
     decompose_query,
     extract_query_dates,
@@ -79,3 +81,63 @@ def test_query_resolution_rejects_ambiguous_entity_labels() -> None:
     result = resolve_query_entities(graph, "Shared")
 
     assert result.entity_ids == ()
+
+
+def _graph_with_alias(alias: str):
+    return build_semantic_graph(
+        [Chunk("target", "target.md", "target", {
+            "file": "target.md", "entity_aliases": {"target.md": [alias]},
+        })],
+        tenant_id="tenant-a",
+        generation_id="generation-a",
+    )
+
+
+@pytest.mark.parametrize(
+    ("alias", "query"),
+    [
+        ("Release 2026-08-25", "What did the release change on 25 August 2026?"),
+        ("Release 25 August 2026", "What did the release change on 2026-08-25?"),
+        ("Release August 25, 2026", "What did the release change on 2026-08-25?"),
+        ("Release August 2026", "What did the release change in 2026-08?"),
+        ("Release last week", "What did the release change last week?"),
+        ("Release 2026", "What did the release change in 2026?"),
+    ],
+    ids=["iso", "day-month", "month-day", "month-year", "relative", "year"],
+)
+def test_every_date_form_the_parser_reads_also_resolves_a_dated_label(alias: str, query: str) -> None:
+    """red_proofs.toml#label-date-prefilter-misses-a-form"""
+    graph = _graph_with_alias(alias)
+    target = next(entity for entity in graph.entities if entity.canonical_name == "target.md")
+
+    result = resolve_query_entities(graph, query, reference_time=datetime(2026, 9, 1, tzinfo=UTC))
+
+    assert [(item.entity_id, item.match_kind) for item in result.entities] == [(target.id, "date")]
+
+
+def test_a_dated_label_is_parsed_once_per_graph_not_per_query(monkeypatch: pytest.MonkeyPatch) -> None:
+    """red_proofs.toml#label-dates-parsed-per-query"""
+    import recall.query_entity_resolution as resolution
+
+    graph = _graph_with_alias("Release 2026-08-25")
+    query = "What did the release change on 25 August 2026?"
+    first = resolve_query_entities(graph, query, reference_time=datetime(2026, 9, 1, tzinfo=UTC))
+    calls: list[str] = []
+    real = resolution.extract_query_dates
+
+    def counting(value: str, **kwargs: object):
+        calls.append(value)
+        return real(value, **kwargs)
+
+    monkeypatch.setattr(resolution, "extract_query_dates", counting)
+    second = resolve_query_entities(graph, query, reference_time=datetime(2026, 9, 1, tzinfo=UTC))
+
+    assert second == first and first.entities
+    assert calls == [query]
+
+
+def test_a_year_followed_by_a_count_is_a_year_not_a_month() -> None:
+    """red_proofs.toml#iso-date-reads-a-space-as-a-separator"""
+    dates = extract_query_dates("what failed in 2024 3 runs")
+    assert [(item.text, item.precision) for item in dates] == [("2024", "year")]
+    assert [item.precision for item in extract_query_dates("what failed on 2024-03")] == ["month"]

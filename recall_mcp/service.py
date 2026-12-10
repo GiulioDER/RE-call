@@ -243,7 +243,7 @@ from recall_mcp.retrieval import (
     startup_retrieval_profile,  # noqa: F401  # legacy public import
 )
 
-# Implementations moved out of this module in S5 (2026-10). Every name stays importable here.
+# Compatibility re-exports for the graph implementation moved out in S5 (2026-10).
 from recall_mcp.semantic_graph_cache import (  # noqa: E402,F401  # re-exported
     GRAPH_COSINE_MARGIN,
     GRAPH_DIAGNOSTIC_ONLY_RELATIONS,
@@ -568,6 +568,8 @@ def _query_construction_graph(
     max_graph_nodes: int,
     security_policy: SourceSecurityPolicy | None = None,
     access_context: AccessContext | None = None,
+    *,
+    source: str | None = None,
 ) -> tuple[TrustedResult, dict[str, object]]:
     """Compatibility wrapper for query graph orchestration owned by query_construction_api."""
     return _query_construction_api._query_construction_graph(
@@ -581,6 +583,7 @@ def _query_construction_graph(
         max_graph_nodes,
         security_policy=security_policy,
         access_context=access_context,
+        source=source,
         _expand_semantic_graph_fn=_expand_semantic_graph,
     )
 

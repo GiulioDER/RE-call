@@ -151,7 +151,23 @@ def test_asking_for_extracted_proposals_refuses_rather_than_returning_an_empty_l
     nothing" when the truth is "nothing was ever recorded". Those call for opposite responses.
     """
     with pytest.raises(ValueError, match="no extraction record"):
-        _stored_extracted_proposals(object())
+        _stored_extracted_proposals()
+
+
+def test_include_extracted_is_described_as_always_refusing():
+    """No step makes extracted proposals readable, so no surface may name one as the remedy.
+
+    Red proof: red_proofs.toml#include-extracted-described-as-conditional.
+    """
+    with pytest.raises(ValueError) as refusal:
+        _stored_extracted_proposals()
+    source = server_source()
+    start = source.index("async def recall_reasoning_proposals")
+    description = source[start : source.index("state = _state(ctx)", start)]
+
+    assert "recall extract run" not in str(refusal.value)
+    assert "when nothing was recorded" not in description
+    assert "always refuses" in description
 
 
 def test_the_two_surfaces_agree_on_claim_keys_but_never_on_proposal_ids(monkeypatch):

@@ -28,6 +28,7 @@ from recall.compiled_graph.mentions import LABEL_KEY
 from recall.observability import PerformanceTrace
 from recall.reasoning import GenerationSelection, ReasoningPolicy, ReasoningProviderPorts, ReasoningRequest
 from recall.reasoning_planner import ReasoningBudget
+from recall.security_policy import AccessContext, SourceRule, SourceSecurityPolicy
 from recall.semantic_graph import SemanticGraphProjection
 from recall.types import Chunk, TrustedHit, TrustedResult
 from recall_mcp import graph_expansion, semantic_graph_cache, service
@@ -269,6 +270,31 @@ def _gate_metrics(gate: str, refusal: str) -> list[tuple[Any, ...]]:
 POLICY_PREFIX = semantic_graph_cache._graph_precision_policy_fingerprint(
     semantic_graph_cache._graph_precision_settings({})
 )[:16]
+
+
+def test_oversized_scope_reuses_the_refusal_until_the_corpus_changes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """red_proofs.toml#graph-scoped-cap-refusal-not-cached"""
+    policy = SourceSecurityPolicy((SourceRule("public", classification="public"),))
+    access = AccessContext("reader", "tenant-a")
+    store = _Store(_semantic(3))
+
+    def scoped_chunks(_scope: object) -> Iterator[Chunk]:
+        store.operations.append("iter_scoped_chunks")
+        yield Chunk("public", "public/note.md", "memo text", {"security_policy_digest": policy.digest})
+
+    monkeypatch.setattr(store, "_serving_identity", lambda _: (PIPELINE, store.semantic.corpus_fingerprint), raising=False)
+    monkeypatch.setattr(store, "iter_scoped_chunks", scoped_chunks, raising=False)
+    monkeypatch.setattr(semantic_graph_cache, "_MAX_SCOPED_GRAPH_TEXT_BYTES", 1)
+
+    assert semantic_graph_cache._scoped_semantic_graph(cast(Any, store), store.semantic, policy, access) is None
+    assert semantic_graph_cache._scoped_semantic_graph(cast(Any, store), store.semantic, policy, access) is None
+    assert store.operations == ["iter_scoped_chunks"]
+
+    store.semantic = replace(store.semantic, corpus_fingerprint="new-corpus")
+    assert semantic_graph_cache._scoped_semantic_graph(cast(Any, store), store.semantic, policy, access) is None
+    assert store.operations == ["iter_scoped_chunks", "iter_scoped_chunks"]
 
 
 def test_a_graph_that_is_not_ready_refuses_before_loading() -> None:

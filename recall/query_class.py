@@ -8,7 +8,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 import re
 from collections.abc import Mapping
-from typing import Literal
+from typing import Literal, cast
 
 QueryClass = Literal[
     "lookup",
@@ -63,7 +63,17 @@ _GRAPH_LIST_PATTERNS: tuple[str, ...] = (
     r"\b(?:complete|fill\s+in)\s+(?:the\s+)?list\b",
     r"\bremaining\b",
 )
-_GRAPH_EXPLICIT_COMPARISON_PATTERNS: tuple[str, ...] = (
+_TEMPORAL_PATTERNS: tuple[str, ...] = (
+    r"\bwhen\b",
+    r"\bdate\b",
+    r"\bdated\b",
+    r"\bbefore\b",
+    r"\bafter\b",
+    r"\byesterday\b",
+    r"\btoday\b",
+    r"\blast\s+(?:week|month|year|time)\b",
+)
+_COMPARISON_PATTERNS: tuple[str, ...] = (
     r"\bcompare\b",
     r"\bcomparison\b",
     r"\bdifference\b",
@@ -74,19 +84,7 @@ _GRAPH_EXPLICIT_COMPARISON_PATTERNS: tuple[str, ...] = (
 )
 
 _RULES: tuple[tuple[QueryClass, tuple[str, ...]], ...] = (
-    (
-        "temporal",
-        (
-            r"\bwhen\b",
-            r"\bdate\b",
-            r"\bdated\b",
-            r"\bbefore\b",
-            r"\bafter\b",
-            r"\byesterday\b",
-            r"\btoday\b",
-            r"\blast\s+(?:week|month|year|time)\b",
-        ),
-    ),
+    ("temporal", _TEMPORAL_PATTERNS),
     (
         "causal",
         (
@@ -98,18 +96,7 @@ _RULES: tuple[tuple[QueryClass, tuple[str, ...]], ...] = (
             r"\bconsequence\b",
         ),
     ),
-    (
-        "comparative",
-        (
-            r"\bcompare\b",
-            r"\bcomparison\b",
-            r"\bdifference\b",
-            r"\bversus\b",
-            r"\bvs\.?\b",
-            r"\bbetter\b",
-            r"\bworse\b",
-        ),
-    ),
+    ("comparative", _COMPARISON_PATTERNS),
     (
         "list",
         (
@@ -280,26 +267,17 @@ def classify_graph_activation(query: str) -> GraphActivationCategory:
     normalized = " ".join(query.casefold().split())
     if not normalized:
         return "other"
-    temporal_patterns = (
-        r"\bwhen\b",
-        r"\bdate\b",
-        r"\bdated\b",
-        r"\bbefore\b",
-        r"\bafter\b",
-        r"\byesterday\b",
-        r"\btoday\b",
-        r"\blast\s+(?:week|month|year|time)\b",
-    )
-    for category, patterns in (
+    graph_categories: tuple[tuple[GraphActivationCategory, tuple[str, ...]], ...] = (
         ("number", _GRAPH_NUMBER_PATTERNS),
         ("single_hop", _GRAPH_SINGLE_HOP_PATTERNS),
         ("multi_hop", _GRAPH_MULTI_HOP_PATTERNS),
-        ("temporal", temporal_patterns),
+        ("temporal", _TEMPORAL_PATTERNS),
         ("list_completion", _GRAPH_LIST_PATTERNS),
-        ("explicit_comparison", _GRAPH_EXPLICIT_COMPARISON_PATTERNS),
-    ):
+        ("explicit_comparison", _COMPARISON_PATTERNS),
+    )
+    for category, patterns in graph_categories:
         if any(re.search(pattern, normalized) for pattern in patterns):
-            return category  # type: ignore[return-value]
+            return category
     return "other"
 
 
@@ -319,7 +297,7 @@ def routing_mode(value: str | None = None) -> RoutingMode:
     selected = (value if value is not None else "shadow").strip().casefold()
     if selected not in {"shadow", "active"}:
         raise ValueError("RECALL_ROUTING_MODE must be shadow or active")
-    return selected  # type: ignore[return-value]
+    return cast(RoutingMode, selected)
 
 
 def configured_routing_mode(source: Mapping[str, str]) -> RoutingMode:

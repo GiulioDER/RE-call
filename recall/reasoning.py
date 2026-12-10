@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, field as dataclass_field
+from functools import partial
 import time
 import threading
 import weakref
@@ -233,54 +234,39 @@ def _answer_from_evidence(
     started: float,
 ) -> ReasoningResponse:
     """Run the optional answer provider and validate its citation envelope."""
+    respond = partial(
+        _response,
+        request=request,
+        retrieval=retrieval,
+        bundle=bundle,
+        proposals=proposals,
+        provider_failures=provider_failures,
+        plan=plan,
+        expansion_trace=expansion_trace,
+        started=started,
+        graph_expansion=graph_expansion,
+    )
     if bundle.decision == "abstain":
-        return _response(
-            request=request,
-            retrieval=retrieval,
-            bundle=bundle,
+        return respond(
             outcome="abstained",
             answer=None,
-            proposals=proposals,
-            provider_failures=provider_failures,
-            plan=plan,
             refusal_reason=bundle.reason_code,
             generator_invoked=False,
             citations_normalized=False,
-            expansion_trace=expansion_trace,
-            started=started,
-            graph_expansion=graph_expansion,
         )
     if request.providers.answer_provider is None:
-        return _response(
-            request=request,
-            retrieval=retrieval,
-            bundle=bundle,
+        return respond(
             outcome="abstained",
             answer=None,
-            proposals=proposals,
-            provider_failures=provider_failures,
-            plan=plan,
             refusal_reason="no_answer_provider",
             generator_invoked=False,
             citations_normalized=False,
-            expansion_trace=expansion_trace,
-            started=started,
-            graph_expansion=graph_expansion,
         )
 
     # `max_model_calls` bounds planner accounting, not the caller supplied answer provider.
     # The answer call is still counted by `_budget_used` after a successful response.
     premise = request.answer_profile == "dated-premise"
-    notice: tuple[str, ...] = ()
-    if request.answer_profile == "plain":
-        system, user = render_evidence_prompt(bundle)
-    elif premise:
-        asked = request.as_of or datetime.now(timezone.utc)
-        notice = stale_premise_notice(retrieval, bundle)
-        system, user = render_dated_premise_prompt(bundle, asked.isoformat(), notice)
-    else:
-        asked = request.as_of or datetime.now(timezone.utc)
-        system, user = render_dated_evidence_prompt(bundle, asked.isoformat())
+    system, user, notice = _answer_prompt(request, retrieval, bundle)
     try:
         provider_output = request.providers.answer_provider(system, user)
     except Exception as exc:  # BROAD-CATCH: fail-open
@@ -289,22 +275,74 @@ def _answer_from_evidence(
         failure = _unknown_failure(
             "timeout" if isinstance(exc, TimeoutError) else "provider_error", type(exc).__name__
         )
-        return _response(
-            request=request,
-            retrieval=retrieval,
-            bundle=bundle,
+        return respond(
             outcome="abstained",
             answer=None,
-            proposals=proposals,
             provider_failures=(*provider_failures, failure),
-            plan=plan,
             refusal_reason="provider_failure",
             generator_invoked=True,
             citations_normalized=False,
-            expansion_trace=expansion_trace,
-            started=started,
-            graph_expansion=graph_expansion,
         )
+    envelope, citations_normalized, grounded = _validated_envelope(
+        provider_output, bundle, premise=premise, notice=notice
+    )
+    if envelope.premise_correction is not None:
+        return respond(
+            outcome="corrected",
+            answer=None if envelope.insufficient_evidence else envelope.answer,
+            citations=envelope.citations,
+            generator_invoked=True,
+            citations_normalized=citations_normalized,
+            premise_correction=envelope.premise_correction,
+            premise_notice=notice,
+            premise_citations_from_notice=grounded,
+        )
+    if envelope.insufficient_evidence:
+        return respond(
+            outcome="abstained",
+            answer=None,
+            refusal_reason="provider_abstained",
+            generator_invoked=True,
+            citations_normalized=citations_normalized,
+            premise_notice=notice,
+        )
+    return respond(
+        outcome="answered",
+        answer=envelope.answer,
+        citations=envelope.citations,
+        generator_invoked=True,
+        citations_normalized=citations_normalized,
+        premise_notice=notice,
+    )
+
+
+def _answer_prompt(
+    request: ReasoningRequest, retrieval: TrustedResult, bundle: EvidenceBundle
+) -> tuple[str, str, tuple[str, ...]]:
+    """The answer prompt of the request's profile, and the stale premise notice it carries."""
+    notice: tuple[str, ...] = ()
+    if request.answer_profile == "plain":
+        system, user = render_evidence_prompt(bundle)
+    elif request.answer_profile == "dated-premise":
+        asked = request.as_of or datetime.now(timezone.utc)
+        notice = stale_premise_notice(retrieval, bundle)
+        system, user = render_dated_premise_prompt(bundle, asked.isoformat(), notice)
+    else:
+        asked = request.as_of or datetime.now(timezone.utc)
+        system, user = render_dated_evidence_prompt(bundle, asked.isoformat())
+    return system, user, notice
+
+
+def _validated_envelope(
+    provider_output: str | dict[str, object] | AnswerEnvelope,
+    bundle: EvidenceBundle,
+    *,
+    premise: bool,
+    notice: tuple[str, ...],
+) -> tuple[AnswerEnvelope, bool, bool]:
+    """The normalized envelope, whether normalizing changed its citations, and whether a
+    premise correction took its citations from the notice. Refuses an envelope that fails
+    validation against the bundle."""
     grounded = False
     if premise:
         # A correction the reader left uncited is grounded by the structural notice, when there is
@@ -318,62 +356,7 @@ def _answer_from_evidence(
         validation = validate_answer(envelope, bundle)
     if not validation.valid:
         raise EvidenceValidationError("; ".join(validation.errors))
-    citations_normalized = envelope.citations != raw.citations
-    if envelope.premise_correction is not None:
-        return _response(
-            request=request,
-            retrieval=retrieval,
-            bundle=bundle,
-            outcome="corrected",
-            answer=None if envelope.insufficient_evidence else envelope.answer,
-            proposals=proposals,
-            provider_failures=provider_failures,
-            plan=plan,
-            citations=envelope.citations,
-            generator_invoked=True,
-            citations_normalized=citations_normalized,
-            expansion_trace=expansion_trace,
-            started=started,
-            graph_expansion=graph_expansion,
-            premise_correction=envelope.premise_correction,
-            premise_notice=notice,
-            premise_citations_from_notice=grounded,
-        )
-    if envelope.insufficient_evidence:
-        return _response(
-            request=request,
-            retrieval=retrieval,
-            bundle=bundle,
-            outcome="abstained",
-            answer=None,
-            proposals=proposals,
-            provider_failures=provider_failures,
-            plan=plan,
-            refusal_reason="provider_abstained",
-            generator_invoked=True,
-            citations_normalized=citations_normalized,
-            expansion_trace=expansion_trace,
-            started=started,
-            graph_expansion=graph_expansion,
-            premise_notice=notice,
-        )
-    return _response(
-        request=request,
-        retrieval=retrieval,
-        bundle=bundle,
-        outcome="answered",
-        answer=envelope.answer,
-        proposals=proposals,
-        provider_failures=provider_failures,
-        plan=plan,
-        citations=envelope.citations,
-        generator_invoked=True,
-        citations_normalized=citations_normalized,
-        expansion_trace=expansion_trace,
-        started=started,
-        graph_expansion=graph_expansion,
-        premise_notice=notice,
-    )
+    return envelope, envelope.citations != raw.citations, grounded
 
 
 def reason(request: ReasoningRequest) -> ReasoningResponse:
@@ -414,60 +397,34 @@ def reason(request: ReasoningRequest) -> ReasoningResponse:
         provider=request.providers.graph_expansion_provider,
         validate_retrieval_binding=_validate_retrieval_binding,
     )
+    refuse = partial(
+        _response,
+        request=request,
+        retrieval=retrieval,
+        outcome="abstained",
+        answer=None,
+        proposals=(),
+        plan=None,
+        generator_invoked=False,
+        citations_normalized=False,
+        started=started,
+        graph_expansion=graph_expansion,
+    )
     if graph_refusal is not None:
-        return _response(
-            request=request,
-            retrieval=retrieval,
+        return refuse(
             bundle=build_evidence_bundle(retrieval, request.evidence_policy),
-            outcome="abstained",
-            answer=None,
-            proposals=(),
-            plan=None,
             refusal_reason=graph_refusal,
-            generator_invoked=False,
-            citations_normalized=False,
-            started=started,
             provider_failures=(graph_failure,) if graph_failure is not None else (),
-            graph_expansion=graph_expansion,
         )
     bundle = build_evidence_bundle(retrieval, request.evidence_policy)
 
     if request.policy.require_certified_evidence and bundle.trust_state != "trusted":
-        return _response(
-            request=request,
-            retrieval=retrieval,
-            bundle=bundle,
-            outcome="abstained",
-            answer=None,
-            proposals=(),
-            plan=None,
-            refusal_reason="uncertified_evidence",
-            generator_invoked=False,
-            citations_normalized=False,
-            started=started,
-            graph_expansion=graph_expansion,
-        )
+        return refuse(bundle=bundle, refusal_reason="uncertified_evidence")
 
     if request.policy.name == "retrieval_only":
-        return _response(
-            request=request,
-            retrieval=retrieval,
-            bundle=bundle,
-            outcome="abstained",
-            answer=None,
-            proposals=(),
-            plan=None,
-            refusal_reason="retrieval_only_policy",
-            generator_invoked=False,
-            citations_normalized=False,
-            started=started,
-            graph_expansion=graph_expansion,
-        )
+        return refuse(bundle=bundle, refusal_reason="retrieval_only_policy")
 
-    graph: ReasoningGraphProjection | None = None
-    proposals: tuple[InferenceProposal, ...] = ()
     provider_failures: tuple[ProviderFailure, ...] = ()
-    plan: ReasoningPlan | None = None
     expansion_trace: RetrievalExpansionTrace | None = None
     expansion_model_calls = 0
     if request.policy.allow_retrieval_expansion:
@@ -477,89 +434,73 @@ def reason(request: ReasoningRequest) -> ReasoningResponse:
         request._context.expansion_model_calls = expansion_model_calls
         provider_failures = (*provider_failures, *expansion_failures)
     if request.policy.allow_proposal_guided_expansion:
-        if request.providers.graph_provider is None:
-            raise ReasoningValidationError("proposal assisted reasoning requires graph_provider")
-        graph = request.providers.graph_provider(request, retrieval)
-        _validate_graph_binding(request, retrieval, graph)
-        proposals, proposal_failures = _proposal_report(request, graph, retrieval)
-        provider_failures = (*provider_failures, *proposal_failures)
-        _validate_proposals(graph, proposals)
-        if proposal_failures:
-            return _response(
-                request=request,
-                retrieval=retrieval,
-                bundle=bundle,
-                outcome="needs_review",
-                answer=None,
-                proposals=proposals,
-                provider_failures=provider_failures,
-                plan=None,
-                refusal_reason="provider_failure",
-                generator_invoked=False,
-                citations_normalized=False,
-                expansion_trace=expansion_trace,
-                started=started,
-                graph_expansion=graph_expansion,
-            )
-        performance = request._context.performance
-        planner_span: AbstractContextManager[Any] = (
-            performance.span("planner_execution_ms") if performance is not None else nullcontext()
+        return _proposal_guided_answer(
+            request,
+            retrieval,
+            bundle,
+            provider_failures,
+            expansion_trace=expansion_trace,
+            expansion_model_calls=expansion_model_calls,
+            graph_expansion=graph_expansion,
+            started=started,
         )
-        with planner_span:
-            plan = plan_multi_hop_evidence(
-                retrieval,
-                graph,
-                proposals=proposals,
-                budget=request.budget,
-                model_calls_used=expansion_model_calls,
-                policy_scope=request.policy_scope,
-                as_of=request.as_of,
-                known_as_of=request.known_as_of,
-            )
-        if performance is not None:
-            performance.set("planner_budget_result", plan.outcome)
-            performance.set(
-                "planner_budget_steps_used",
-                plan.budget_used.steps if plan.budget_used is not None else 0,
-            )
-            performance.add("planner_operation_count", len(plan.trace.expansion_steps))
-        if plan.outcome == "failed_closed":
-            outcome: ReasoningOutcome = (
-                "needs_review" if plan.stop_reason == "ambiguous_evidence" else "abstained"
-            )
-            return _response(
-                request=request,
-                retrieval=retrieval,
-                bundle=bundle,
-                outcome=outcome,
-                answer=None,
-                proposals=proposals,
-                provider_failures=provider_failures,
-                plan=plan,
-                refusal_reason=plan.stop_reason,
-                generator_invoked=False,
-                citations_normalized=False,
-                expansion_trace=expansion_trace,
-                started=started,
-                graph_expansion=graph_expansion,
-            )
-        if request.policy.require_human_review_on_proposals and proposals:
-            return _response(
-                request=request,
-                retrieval=retrieval,
-                bundle=bundle,
-                outcome="needs_review",
-                answer=None,
-                proposals=proposals,
-                provider_failures=provider_failures,
-                plan=plan,
-                refusal_reason="review_required_policy",
-                generator_invoked=False,
-                citations_normalized=False,
-                expansion_trace=expansion_trace,
-                started=started,
-                graph_expansion=graph_expansion,
-            )
+
+    return _answer_from_evidence(
+        request,
+        retrieval,
+        bundle,
+        (),
+        provider_failures,
+        None,
+        expansion_trace,
+        graph_expansion,
+        started,
+    )
+
+
+def _proposal_guided_answer(
+    request: ReasoningRequest,
+    retrieval: TrustedResult,
+    bundle: EvidenceBundle,
+    provider_failures: tuple[ProviderFailure, ...],
+    *,
+    expansion_trace: RetrievalExpansionTrace | None,
+    expansion_model_calls: int,
+    graph_expansion: SemanticGraphExpansionResult | None,
+    started: float,
+) -> ReasoningResponse:
+    """Collect proposals over the reasoning graph, plan with them, then answer or stop for review."""
+    if request.providers.graph_provider is None:
+        raise ReasoningValidationError("proposal assisted reasoning requires graph_provider")
+    graph = request.providers.graph_provider(request, retrieval)
+    _validate_graph_binding(request, retrieval, graph)
+    proposals, proposal_failures = _proposal_report(request, graph, retrieval)
+    provider_failures = (*provider_failures, *proposal_failures)
+    _validate_proposals(graph, proposals)
+    stop = partial(
+        _response,
+        request=request,
+        retrieval=retrieval,
+        bundle=bundle,
+        answer=None,
+        proposals=proposals,
+        provider_failures=provider_failures,
+        generator_invoked=False,
+        citations_normalized=False,
+        expansion_trace=expansion_trace,
+        started=started,
+        graph_expansion=graph_expansion,
+    )
+    if proposal_failures:
+        return stop(outcome="needs_review", plan=None, refusal_reason="provider_failure")
+    plan = _run_planner(request, retrieval, graph, proposals, expansion_model_calls)
+    if plan.outcome == "failed_closed":
+        outcome: ReasoningOutcome = (
+            "needs_review" if plan.stop_reason == "ambiguous_evidence" else "abstained"
+        )
+        return stop(outcome=outcome, plan=plan, refusal_reason=plan.stop_reason)
+    if request.policy.require_human_review_on_proposals and proposals:
+        return stop(outcome="needs_review", plan=plan, refusal_reason="review_required_policy")
 
     return _answer_from_evidence(
         request,
@@ -572,6 +513,39 @@ def reason(request: ReasoningRequest) -> ReasoningResponse:
         graph_expansion,
         started,
     )
+
+
+def _run_planner(
+    request: ReasoningRequest,
+    retrieval: TrustedResult,
+    graph: ReasoningGraphProjection,
+    proposals: tuple[InferenceProposal, ...],
+    expansion_model_calls: int,
+) -> ReasoningPlan:
+    """Plan multi hop evidence inside the planner span, and record the plan's budget figures."""
+    performance = request._context.performance
+    planner_span: AbstractContextManager[Any] = (
+        performance.span("planner_execution_ms") if performance is not None else nullcontext()
+    )
+    with planner_span:
+        plan = plan_multi_hop_evidence(
+            retrieval,
+            graph,
+            proposals=proposals,
+            budget=request.budget,
+            model_calls_used=expansion_model_calls,
+            policy_scope=request.policy_scope,
+            as_of=request.as_of,
+            known_as_of=request.known_as_of,
+        )
+    if performance is not None:
+        performance.set("planner_budget_result", plan.outcome)
+        performance.set(
+            "planner_budget_steps_used",
+            plan.budget_used.steps if plan.budget_used is not None else 0,
+        )
+        performance.add("planner_operation_count", len(plan.trace.expansion_steps))
+    return plan
 
 
 def _expand_retrieval(

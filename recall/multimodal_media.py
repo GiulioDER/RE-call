@@ -15,6 +15,9 @@ from urllib.parse import SplitResult, unquote, urlsplit
 from recall.digests import is_sha256_hex
 from recall.errors import RecallError
 
+#: The variable naming the root that holds every admitted original.
+OBJECT_ROOT_VARIABLE = "RECALL_MULTIMODAL_OBJECT_ROOT"
+
 MULTIMODAL_TENANT = "re-call-multimodal"
 
 
@@ -266,10 +269,10 @@ def build_media_ref(
     if object_root is not None:
         root = object_root.strip()
     else:
-        configured_root = os.environ.get("RECALL_MULTIMODAL_OBJECT_ROOT")
+        configured_root = os.environ.get(OBJECT_ROOT_VARIABLE)
         if configured_root is None or not configured_root.strip():
             raise MediaValidationError(
-                "RECALL_MULTIMODAL_OBJECT_ROOT or an explicit object_root is required"
+                f"{OBJECT_ROOT_VARIABLE} or an explicit object_root is required"
             )
         root = configured_root.strip()
     if not root:
@@ -385,7 +388,7 @@ def project_media_evidence(
     authorize_media_original(media, requester_tenant, principal)
     root = object_root
     if root is None:
-        root = os.environ.get("RECALL_MULTIMODAL_OBJECT_ROOT", "").strip() or None
+        root = os.environ.get(OBJECT_ROOT_VARIABLE, "").strip() or None
     if root is not None:
         _validate_object_root(media.object_uri, root)
     if used_bytes < 0 or used_bytes + media.byte_size > max_response_bytes:

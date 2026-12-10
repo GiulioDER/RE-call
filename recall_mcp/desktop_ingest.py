@@ -1,6 +1,6 @@
 """Desktop and MCP generation ingest, and calibration of the uploaded corpus.
 
-Moved out of `recall_mcp.service`, which re-exports every name defined here. Collaborators are
+`recall_mcp.service` re-exports selected names for compatibility. Collaborators are
 imported from the modules that own them, so a test patches a collaborator on THIS module.
 """
 
@@ -31,7 +31,6 @@ from recall.lineage import (
     ManifestObjectV1,
 )
 from recall.manifest import ExtractingLocalObjectReader, ObjectNotAllowed
-from recall.observability import get_logger as _get_logger
 from recall.security_policy import (
     AccessContext,
     SourceSecurityPolicy,
@@ -45,9 +44,6 @@ import hashlib
 import mimetypes
 import os
 import psycopg
-
-
-_log = _get_logger("mcp.service")
 
 
 _DESKTOP_CORPUS_PREFIX = "desktop-"

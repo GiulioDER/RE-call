@@ -29,6 +29,7 @@ read the MCP registration, so apply those settings when running CLI searches or 
 | `RECALL_STATED_FACT_SOURCES` | Unset: the folders refresh follows | Prefixes of the stored memo names whose stated facts are recorded, comma or space separated; `none` records none. On PostgreSQL it names URIs, absolute paths or paths under `RECALL_INDEX_ROOT`, and unset records none. An absolute path is matched after its symlinks are resolved, so name the folder the memos are stored under; a prefix that resolves elsewhere is logged as a warning. |
 | `RECALL_INDEX_MAX_FILES` | `2000` | File budget for automatic refresh and MCP indexing. |
 | `RECALL_INDEX_MAX_BYTES` | `20000000` bytes | Byte budget for automatic refresh and MCP indexing. |
+| `RECALL_EVAL_CLOCK` | Unset (wall clock) | For an evaluation that replays simulated days: a file holding one ISO 8601 time with an offset, re-read on every call as the server's "now". Lite stores only; a PostgreSQL store refuses it, and a missing or offset-less time fails the call. See [API](API.md). |
 
 Both waits take seconds; `0` (or a negative number) tries once. An empty value, `nan` or `inf`
 means the default, with a warning for the last two, and text that is not a number is refused. Set refresh overrides in the MCP server environment and restart the client. Manual
@@ -45,6 +46,8 @@ and [WIZARD.md](WIZARD.md).
 | Variable | Default or setup value | Purpose |
 |---|---|---|
 | `RECALL_ATOMIC_RESCUE_MODE` | `off`; setup and the wizard write `active` | `off`, `shadow` (sampled) or `active`. |
+| `RECALL_ATOMIC_RESCUE_SHADOW_SAMPLE_RATE` | `0` | Fraction of queries, from `0` to `1`, that `shadow` samples, chosen by a hash of the query; at `0` the shadow never runs. |
+| `RECALL_ATOMIC_RESCUE_ARTIFACT` | Unset | Artifact manifest a sampled `shadow` query selects from; a sampled query without it reports an artifact error. |
 | `RECALL_ATOMIC_RESCUE_ARTIFACT_ROOT` | Unset; Lite setup writes a folder beside the store, the wizard `<project_root>/.recall/atomic` | Absolute folder holding the artifacts; `active` refuses without it. |
 | `RECALL_ATOMIC_RESCUE_MODE_BY_TENANT` | Unset | `tenant:mode,...` for a server that serves several tenants; the same modes apply here and in `RECALL_ATOMIC_RESCUE_MODE`. A tenant it does not name keeps the global mode. |
 | `RECALL_ATOMIC_RESCUE_WHEN_MISSING` | `refuse`; the wizard writes `skip` beside the desktop app's Docker services | `skip` answers as with the rescue off when the artifact is missing, for another calibration or damaged, reports why in `atomic_rescue_skipped`, and lets a PostgreSQL server of one tenant build it in the background (a server of several tenants builds nothing, warns at startup, and needs `recall generation rescue`). |

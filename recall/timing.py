@@ -74,6 +74,12 @@ class TimedEmbedder:
         return profile if isinstance(profile, EmbeddingProfile) else None
 
     @property
+    def observed_artifact(self) -> str | None:
+        """The inner embedder's loaded artifact, which its legacy fingerprint is derived from."""
+        observed = getattr(self._inner, "observed_artifact", None)
+        return observed if isinstance(observed, str) else None
+
+    @property
     def asks_with_image(self) -> bool:
         return getattr(self._inner, "asks_with_image", False) is True
 

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
@@ -10,6 +11,7 @@ from recall.reasoning_expansion import (
     OpenAIExpansionProvider,
     evidence_payload,
     resolve_expansion_provider,
+    validate_expansion_binding,
 )
 from recall.types import Chunk, Provenance, RetrievalDiagnostics, StalenessReport, TrustedHit, TrustedResult, Validity
 from datetime import UTC, datetime, timedelta
@@ -428,3 +430,29 @@ def test_an_expansion_ceiling_that_is_not_a_finite_positive_number_is_refused(
     with pytest.raises(ValueError, match="RECALL_REASONING_EXPANSION_MAX_CALLS_PER_MIN"):
         _resolve(value)
     assert expansion_client.calls == []
+
+
+def test_expansion_judged_under_another_trust_state_is_refused() -> None:
+    """The merge reports the initial retrieval's trust state, so expansions must share it.
+
+    Red proof: red_proofs.toml#expansion-binding-ignores-trust-state.
+    """
+    staleness = StalenessReport(False, datetime(2026, 8, 25, tzinfo=UTC), timedelta(0), timedelta(days=1))
+    initial = TrustedResult(
+        query="q",
+        hits=[],
+        abstained=True,
+        reason="retrieval_gap",
+        gap_warning=False,
+        staleness=staleness,
+        calibration_id="calibration-a",
+    )
+    expanded = replace(initial, trust_state="degraded")
+
+    validate_expansion_binding(initial, initial)
+    refusal = None
+    try:
+        validate_expansion_binding(initial, expanded)
+    except ValueError as exc:
+        refusal = str(exc)
+    assert refusal == "expanded retrieval trust_state does not match initial retrieval"

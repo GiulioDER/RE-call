@@ -28,9 +28,12 @@ from recall_mcp.server_common import (
 
 
 def _register_fact_tools(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
+    _register_recall_current_facts(mcp, deps)
+    _register_recall_apply_fact(mcp, deps)
+
+
+def _register_recall_current_facts(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
     _require = deps.require
-    _require_mutation = deps.require_mutation
-    _record_mutation_result = deps.record_mutation_result
     _state = deps.state
     _access_context = deps.access_context
 
@@ -78,6 +81,13 @@ def _register_fact_tools(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
             return json.dumps(result, ensure_ascii=False, indent=2, sort_keys=True)
 
         return await _to_thread(build)
+
+
+def _register_recall_apply_fact(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
+    _require_mutation = deps.require_mutation
+    _record_mutation_result = deps.record_mutation_result
+    _state = deps.state
+    _access_context = deps.access_context
 
     @mcp.tool(
         name="recall_apply_fact",

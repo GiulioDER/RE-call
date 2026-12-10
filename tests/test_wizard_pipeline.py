@@ -228,14 +228,14 @@ class _FakeEmbedder:
 _SYLLABLES = ("ka", "lo", "mi", "ne", "pu", "ra", "se", "ti", "vo", "zu", "be", "cha", "dro", "fen", "gil")
 
 #: Filler shared by every document, so it has a high document frequency and cannot be mistaken for
-#: what any one chunk is about. `_distinctive_terms` ranks by `tf * log(total / df)`.
+#: what any one chunk is about. `distinctive_terms` ranks by `tf * log(total / df)`.
 _FILLER = "the system stores records and returns them when asked for a value " * 6
 
 
 def _subject_word(n: int) -> str:
     """A distinct, purely ALPHABETIC pseudo-word.
 
-    Alphabetic is the requirement, not decoration. `queryset._is_prose` refuses any token holding a
+    Alphabetic is the requirement, not decoration. `queryset.is_prose` refuses any token holding a
     digit or an underscore, because rare-token ranking otherwise surfaces identifiers like
     `test_parity_reports_a_missing_shadow` as topics and the resulting question measures string
     matching rather than meaning. A first attempt at this fixture used `topic0word1` bodies under

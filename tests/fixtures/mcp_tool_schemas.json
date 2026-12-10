@@ -808,7 +808,7 @@
       "readOnlyHint": true,
       "title": "Construct a bounded retrieval query"
     },
-    "description": "Ask the original model for a bounded frame, then continue retrieval.\n\nThe first call omits `frame` and returns a challenge prompt. The original model answers\nthat prompt with the documented JSON frame, then calls this tool again with `frame`. The\nserver validates the frame, runs either the loop or pyramid controller, and returns trusted\nretrieval plus an optional next challenge. Model text is never evidence.",
+    "description": "Ask the original model for a bounded frame, then continue retrieval.\n\nThe first call omits `frame` and returns a challenge prompt. The original model answers\nthat prompt with the documented JSON frame, then calls this tool again with `frame`. The\nserver validates the frame, runs either the loop or pyramid controller, and returns trusted\nretrieval plus an optional next challenge. Model text is never evidence. A stale\n`expected_generation_id` returns status `refused` with refusal_reason\n`generation_mismatch` before any retrieval; a frame that does not parse returns status\n`fallback` with refusal_reason `invalid_frame` and the baseline retrieval only.",
     "inputSchema": {
       "properties": {
         "arm": {
@@ -982,7 +982,7 @@
       "readOnlyHint": true,
       "title": "Inspect reasoning proposals"
     },
-    "description": "List side effect free inference proposals for human review.\n\n`include_extracted` adds proposals replayed from prose extraction recorded at ingest.\nIt defaults to False so existing behaviour is byte identical, mirroring `include_text`\non the projection tool, and it refuses when nothing was recorded rather than returning\nan empty list that reads as \"the extractor found nothing\".",
+    "description": "List side effect free inference proposals for human review.\n\n`include_extracted` asks for proposals replayed from prose extraction. No extraction\nrecord is persisted where this tool can read it, so it always refuses rather than\nreturning an empty list that reads as \"the extractor found nothing\". It defaults to\nFalse, mirroring `include_text` on the projection tool.",
     "inputSchema": {
       "properties": {
         "include_extracted": {

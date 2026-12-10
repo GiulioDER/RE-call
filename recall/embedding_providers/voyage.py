@@ -506,10 +506,14 @@ class VoyageEmbedder:
 
     def embed_query(self, text: str) -> list[float]:
         """Use Voyage's retrieval query encoder when the registered profile declares it."""
+        return self.embed_queries([text])[0]
+
+    def embed_queries(self, texts: list[str]) -> list[list[float]]:
+        """`embed_query` for several queries, in provider-safe batches rather than one call each."""
         mode = self._profile.query_mode if self._profile is not None else "embed"
         if mode not in {"embed", "query"}:
             raise RuntimeError(f"Voyage profile has unsupported query mode {mode!r}")
-        return self._embed_typed([text], input_type="query" if mode == "query" else None)[0]
+        return self._embed_typed(texts, input_type="query" if mode == "query" else None)
 
     def embed_passages(self, texts: list[str]) -> list[list[float]]:
         """Use Voyage's retrieval document encoder when the profile declares it."""

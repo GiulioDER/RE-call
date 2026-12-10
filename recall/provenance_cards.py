@@ -11,7 +11,8 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Iterator, Mapping
+from contextlib import contextmanager
 from typing import Any
 
 import psycopg
@@ -170,6 +171,7 @@ class PostgresEvidenceCardStore:
         self.dsn = dsn
         self.tenant_id = tenant_id
         self.statement_timeout_ms = statement_timeout_ms
+        self._held: psycopg.Connection | None = None
 
     def _connect(self) -> psycopg.Connection:
         conn = psycopg.connect(self.dsn, autocommit=True, connect_timeout=10)
@@ -187,9 +189,30 @@ class PostgresEvidenceCardStore:
         with self._connect() as conn, conn.transaction():
             _put_cards(conn, self.tenant_id, materialized)
 
+    @contextmanager
+    def one_connection(self) -> Iterator[None]:
+        """Serve every `resolve` inside the block from one connection, opened once."""
+        if self._held is not None:
+            yield
+            return
+        with self._connect() as conn:
+            self._held = conn
+            try:
+                yield
+            finally:
+                self._held = None
+
+    @contextmanager
+    def _reader(self) -> Iterator[psycopg.Connection]:
+        if self._held is not None:
+            yield self._held
+            return
+        with self._connect() as conn:
+            yield conn
+
     def resolve(self, card_id: str) -> EvidenceCard | None:
         """Resolve and revalidate one card from the authoritative durable projection."""
-        with self._connect() as conn:
+        with self._reader() as conn:
             row = conn.execute(
                 f"SELECT generation_id, chunk_id, source_digest, indexed_at, card "
                 f"FROM {EVIDENCE_CARD_TABLE} "

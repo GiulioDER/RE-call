@@ -58,7 +58,7 @@ DEFAULT_PER_CLASS = 2 * MIN_CALIBRATION_SAMPLES
 #: Questions asked of a real chunk. Kept short and varied so the shared template words are a small
 #: fraction of each query; a long shared stem would make every answerable query resemble every
 #: other one more than it resembles its own chunk.
-_ANSWERABLE_TEMPLATES = (
+ANSWERABLE_TEMPLATES = (
     "what does this project say about {terms}",
     "how is {terms} handled here",
     "why was {terms} decided this way",
@@ -69,7 +69,7 @@ _ANSWERABLE_TEMPLATES = (
 #: Words too common in technical prose to identify a chunk. Deliberately short: the distinctive
 #: term selection below is a document-frequency test, which already removes anything that appears
 #: across the corpus, so this only has to catch words frequent WITHIN one chunk.
-_STOPWORDS = frozenset(
+STOPWORDS = frozenset(
     """
     the a an and or but if then than that this these those is are was were be been being
     it its as at by for from in into of on to with without within over under after before
@@ -325,14 +325,14 @@ def _pool_collisions(corpus_words: set[str]) -> set[str]:
     }
 
 
-def _document_frequency(chunks: Sequence[str]) -> Counter[str]:
+def document_frequency(chunks: Sequence[str]) -> Counter[str]:
     df: Counter[str] = Counter()
     for chunk in chunks:
         df.update(set(word_tokens([chunk])))
     return df
 
 
-def _heading_of(chunk: str) -> str:
+def heading_of(chunk: str) -> str:
     """The first markdown heading in `chunk`, cleaned, or "".
 
     A heading is the one place a document states its own topic, so it beats anything inferred from
@@ -344,13 +344,13 @@ def _heading_of(chunk: str) -> str:
         match = _HEADING.match(line)
         if match:
             text = _CODE_SPAN.sub(" ", match.group(1))
-            words = [w for w in word_tokens([text]) if w not in _STOPWORDS and _is_prose(w)]
+            words = [w for w in word_tokens([text]) if w not in STOPWORDS and is_prose(w)]
             if words:
                 return " ".join(words[:6])
     return ""
 
 
-def _is_prose(word: str) -> bool:
+def is_prose(word: str) -> bool:
     """Whether `word` reads as prose rather than as a symbol a reader would never say aloud.
 
     Rare-token ranking surfaced `_tenant_isolation`, `test_parity_reports_a_missing_shadow…`,
@@ -365,7 +365,7 @@ def _is_prose(word: str) -> bool:
     return word.isalpha()
 
 
-def _distinctive_terms(chunk: str, df: Counter[str], total: int, count: int) -> list[str]:
+def distinctive_terms(chunk: str, df: Counter[str], total: int, count: int) -> list[str]:
     """The words that best identify `chunk`, most distinctive first.
 
     Ranked by `tf * log(total / df)`, not by document frequency alone. Pure rarity ranked a word
@@ -375,7 +375,7 @@ def _distinctive_terms(chunk: str, df: Counter[str], total: int, count: int) -> 
     """
     from math import log
 
-    counts = Counter(w for w in word_tokens([chunk]) if w not in _STOPWORDS and _is_prose(w))
+    counts = Counter(w for w in word_tokens([chunk]) if w not in STOPWORDS and is_prose(w))
     if not counts:
         return []
     scored = sorted(
@@ -387,8 +387,8 @@ def _distinctive_terms(chunk: str, df: Counter[str], total: int, count: int) -> 
 
 def _subject_of(chunk: str, df: Counter[str], total: int) -> str:
     """What a question about `chunk` should ask about: its heading, sharpened by its own terms."""
-    heading = _heading_of(chunk)
-    terms = _distinctive_terms(chunk, df, total, _TERMS_PER_QUERY)
+    heading = heading_of(chunk)
+    terms = distinctive_terms(chunk, df, total, _TERMS_PER_QUERY)
     if heading:
         # The heading names the topic; one distinctive term separates this chunk from its
         # siblings, since a long document's chunks can share a heading.
@@ -425,7 +425,7 @@ def generate_offline(
     # Tokenized ONCE. The document frequency's keys are exactly the corpus vocabulary, so the
     # disjointness test and the collision report read them instead of tokenizing the corpus again
     # into a list holding every word occurrence.
-    df = _document_frequency(chunks)
+    df = document_frequency(chunks)
     corpus_words = set(df)
     subjects = _subjects_absent_from(corpus_words)
     capacity = len(subjects) * len(_OFFTOPIC_TEMPLATES)
@@ -492,7 +492,7 @@ def generate_offline(
         used_subjects.add(subject)
         # Template chosen by ACCEPTED count, so skipping a chunk does not skip a template and
         # leave the five unevenly used.
-        template = _ANSWERABLE_TEMPLATES[len(entries) % len(_ANSWERABLE_TEMPLATES)]
+        template = ANSWERABLE_TEMPLATES[len(entries) % len(ANSWERABLE_TEMPLATES)]
         entries.append({"query": template.format(terms=subject), "answerable": True})
 
     if len(entries) < per_class:

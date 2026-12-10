@@ -10,6 +10,7 @@ from typing import Literal
 
 from recall.federation import FederationConfig
 from recall.observability import METRICS, get_logger
+from recall.trust import is_trusted
 from recall.types import TrustedHit, TrustedResult
 
 _LOG = get_logger("mcp.repair_rules")
@@ -121,7 +122,7 @@ def _select_eligible_rule(query: str, hits: Sequence[TrustedHit]) -> tuple[_Stat
     canonical = ""
     for rank, hit in enumerate(hits[:_MAX_CANDIDATES], start=1):
         body = hit.chunk.text
-        if hit.verdict != "ok" or len(body) > _MAX_CHUNK_CHARS:
+        if not is_trusted(hit) or len(body) > _MAX_CHUNK_CHARS:
             continue
         markers = list(_RULE.finditer(body))
         for index, marker in enumerate(markers):
@@ -167,7 +168,7 @@ def observe_repair_rule(served: TrustedResult, candidates: TrustedResult | None)
     else:
         decision, reference = select_repair_rule(candidates)
     in_returned_hits = reference is not None and any(
-        hit.verdict == "ok" and hit.chunk.id == reference.chunk_id for hit in served.hits
+        is_trusted(hit) and hit.chunk.id == reference.chunk_id for hit in served.hits
     )
     METRICS.increment("recall_repair_rule_shadow_total", decision=decision, in_returned_hits=str(in_returned_hits).lower())
     if reference is not None:

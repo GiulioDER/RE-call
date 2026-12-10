@@ -13,7 +13,6 @@ from pydantic import (
 )
 
 from recall.calibration import Calibration
-from recall.observability import get_logger as _get_logger
 from recall.records import RecordsQueryError, lookup_records
 from recall.related import trusted_related
 from recall.security_policy import (
@@ -27,9 +26,6 @@ from recall_mcp.models import EvidenceItemModel
 from recall_mcp.retrieval import _trusted_evidence_item_model
 
 
-_log = _get_logger("mcp.service")
-
-
 class RelatedResult(BaseModel):
     """Related evidence whose candidates each passed an independent trust evaluation."""
 
@@ -40,6 +36,16 @@ class RelatedResult(BaseModel):
     rejected_count: int = Field(description="Candidates rejected by independent trust checks.")
     explanation: dict[str, object] | None = Field(
         default=None, description="Optional structured explanation when explain=true."
+    )
+    trust_state: str = Field(
+        default="trusted",
+        description="trusted | degraded. 'degraded' means the trust gate could not certify these "
+        "items; a strict-mode server refuses instead of returning this.",
+    )
+    failure_code: str | None = Field(
+        default=None,
+        description="Stable machine-readable reason the gate could not certify this answer, as in "
+        "recall_search. Null when trusted.",
     )
 
 
@@ -88,6 +94,8 @@ def related_memory(
         items=items,
         rejected_count=result.rejected_count,
         explanation=result.explanation,
+        trust_state=result.trust_state,
+        failure_code=result.failure_code,
     )
 
 

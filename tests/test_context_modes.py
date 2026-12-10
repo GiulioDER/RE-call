@@ -8,6 +8,7 @@ level in `tests/test_context_modes_index.py`, where the stored rows actually exi
 from __future__ import annotations
 
 import hashlib
+import time
 from dataclasses import dataclass
 
 import pytest
@@ -15,6 +16,7 @@ import pytest
 from recall.context import (
     DEGRADATION_ORDER,
     DOCUMENT_DEGRADATION_ORDER,
+    HEADING_MAX_CHARS,
     NEIGHBOR_MAX_CHARS,
     SECTION_DEGRADED_MAX_CHARS,
     SECTION_MAX_CHARS,
@@ -112,6 +114,42 @@ def test_a_title_is_not_lifted_from_prose_between_two_thematic_breaks() -> None:
     assert document_title(raw, raw, "team/notes.md") == "Real Heading"
 
 
+@pytest.mark.parametrize("indicator", [">", "|", ">-", "|+"])
+def test_a_block_scalar_title_is_read_from_its_indented_lines(indicator: str) -> None:
+    """red_proofs.toml#frontmatter-title-block-indicator"""
+    raw = f"---\ntitle: {indicator}\n  Deploy runbook\n  for the night shift\nowner: ops\n---\n# Real H1\nbody\n"
+    assert document_title(raw, "# Real H1\nbody\n", "team/notes.md") == (
+        "Deploy runbook for the night shift"
+    )
+
+
+def test_a_block_scalar_title_keeps_its_quotes_and_allows_a_comment() -> None:
+    """red_proofs.toml#frontmatter-block-title-strips-quotes"""
+    raw = '---\ntitle: > # folded\n  "Quoted" guide for \'ops\'\n---\n# Real H1\nbody\n'
+    assert document_title(raw, "# Real H1\nbody\n", "team/notes.md") == '"Quoted" guide for \'ops\''
+
+
+@pytest.mark.parametrize("value", ['""', "''", ""])
+def test_an_empty_frontmatter_title_falls_back_to_the_first_h1(value: str) -> None:
+    """red_proofs.toml#frontmatter-title-empty-wins"""
+    raw = f"---\ntitle: {value}\n---\n# Real H1\nbody\n"
+    assert document_title(raw, "# Real H1\nbody\n", "team/notes.md") == "Real H1"
+
+
+def test_a_quoted_key_under_a_bare_title_is_not_read_as_the_title() -> None:
+    """red_proofs.toml#frontmatter-bare-title-reads-indented-lines"""
+    raw = "---\ntitle:\n  'it''s': v\nowner: ops\n---\n# Real H1\nbody\n"
+    assert document_title(raw, "# Real H1\nbody\n", "team/notes.md") == "Real H1"
+
+
+def test_a_long_space_run_under_a_bare_title_is_read_in_linear_time() -> None:
+    """red_proofs.toml#frontmatter-bare-title-reads-indented-lines"""
+    raw = "---\ntitle:\n  a" + " " * 40_000 + "b\n---\n# Real H1\nbody\n"
+    started = time.perf_counter()
+    document_title(raw, "# Real H1\nbody\n", "team/notes.md")
+    assert time.perf_counter() - started < 1.0
+
+
 # ---------------------------------------------------------------------------------------------
 # Rule 2. Root-relative paths only; strip control characters from structural fields.
 # ---------------------------------------------------------------------------------------------
@@ -193,7 +231,7 @@ def test_title_source_and_section_are_capped_at_256_256_and_512() -> None:
     # The named constants must BE those numbers, so a reader who reaches for them is not reading
     # a different rule from the one enforced above.
     assert (TITLE_MAX_CHARS, SOURCE_MAX_CHARS, SECTION_MAX_CHARS) == (256, 256, 512)
-    assert SECTION_DEGRADED_MAX_CHARS == 256
+    assert SECTION_DEGRADED_MAX_CHARS == HEADING_MAX_CHARS == 256
 
 
 def test_the_path_guard_holds_on_its_own_return_value() -> None:

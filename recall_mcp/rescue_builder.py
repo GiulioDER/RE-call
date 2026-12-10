@@ -19,7 +19,6 @@ clock, so every server of the tenant waits it out rather than each retrying on i
 
 from __future__ import annotations
 
-import logging
 import math
 import threading
 import time
@@ -37,6 +36,7 @@ from recall.generation_rescue import (
     prune_superseded,
     set_build_backoff,
 )
+from recall.observability import get_logger
 
 if TYPE_CHECKING:
     from recall.embeddings import Embedder
@@ -45,7 +45,7 @@ if TYPE_CHECKING:
 
 __all__ = ["RescueBuilder"]
 
-_log = logging.getLogger(__name__)
+_log = get_logger("mcp.rescue_builder")
 
 CHECK_INTERVAL_S = 30.0
 MIN_BACKOFF_S = 60.0
@@ -179,7 +179,7 @@ class RescueBuilder:
                     return  # a server that failed it since this one checked has recorded its backoff
                 try:
                     report = self._build(
-                        self._store._dsn, self._store.tenant, generation_id, self._embedder, self._root
+                        self._store.dsn, self._store.tenant, generation_id, self._embedder, self._root
                     )
                 except Exception as exc:  # BROAD-CATCH: fail-open  # logged and retried after the backoff
                     _log.warning("atomic rescue build for %s failed: %s", generation_id, type(exc).__name__)
@@ -191,6 +191,6 @@ class RescueBuilder:
                 set_build_backoff(self._root, generation_id, calibration_id, None)
                 _log.info("atomic rescue for %s: %s", generation_id, report)
                 if self._prune is not None:
-                    self._prune(self._store._dsn, self._store.tenant, self._root)
+                    self._prune(self._store.dsn, self._store.tenant, self._root)
         except Exception as exc:  # BROAD-CATCH: fail-open  # a rescue problem must never fail a search
             _log.warning("atomic rescue build for %s failed: %s", generation_id, type(exc).__name__)

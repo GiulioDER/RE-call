@@ -57,6 +57,7 @@ from dataclasses import dataclass
 from pathlib import Path, PureWindowsPath
 from typing import Any
 
+from recall.db_constants import DEFAULT_TABLE
 from recall.wizard.config_lock import configuration_lock
 
 from .wiring_blocks import (
@@ -750,37 +751,29 @@ def install_client_extras(
     wrote is left alone. Every step is reported rather than raised: the corpora are built by now,
     and losing that to a skill copy would be the expensive half of the trade.
     """
-    from recall.claude_code import (
-        _write_hook_config,
-        claude_code_detected,
-        claude_plugin_installed,
-        hook_config_path,
-        install_hooks,
-        install_user_skills,
-        plugin_skill_sources,
-        settings_path,
-        user_skill_dir,
-    )
-    from recall.codex import (
-        codex_code_detected,
-        codex_hook_config_path,
-        codex_plugin_installed,
-        codex_skill_sources,
-        codex_user_skill_dir,
-        install_codex_hooks,
-        register_project_servers,
-    )
+    from recall.claude_code import claude_code_detected
+    from recall.codex import codex_code_detected
 
     lines: list[tuple[str, str]] = []
     env = hook_block.env if hook_block is not None else {}
     dsn = env.get("RECALL_DSN", "")
-    # The rest of the block's settings (trust, route, index root, embedding profile, rescue): the
-    # Codex plugin's server launches with them, and the session-end indexer embeds with them.
-    server_env = {key: value for key, value in env.items() if key not in _CODEX_LAUNCHER_KEYS}
     # A frozen installer cannot run `-m recall_hooks`, so it has no command to register.
     hookless = "" if dsn else "no store for them to read"
     if not hookless and not interpreter and getattr(sys, "frozen", False):
         hookless = "this installer is a frozen executable, which cannot run the hook module"
+    extras = _ClientExtras(
+        project_root=project_root,
+        hook_block=hook_block,
+        write_time=write_time,
+        memory_root=memory_root,
+        interpreter=interpreter,
+        env=env,
+        dsn=dsn,
+        # The rest of the block's settings (trust, route, index root, embedding profile, rescue):
+        # the Codex plugin's server launches with them, and the session-end indexer embeds with them.
+        server_env={key: value for key, value in env.items() if key not in _CODEX_LAUNCHER_KEYS},
+        hookless=hookless,
+    )
 
     def step(client: str, action: Callable[[], str]) -> None:
         try:
@@ -788,122 +781,168 @@ def install_client_extras(
         except Exception as exc:  # noqa: BLE001 - reported per step, see the docstring  # BROAD-CATCH: fail-open
             lines.append((client, f"failed: {exc}"))
 
-    def refused(config: Path) -> str | None:
-        return f"hooks not installed: {hookless}" if hookless else _hooks_left_alone(config, project_root)
-
-    def hook_args(config: Path) -> dict[str, Any]:
-        """The one set of hook-config values both clients get, with the operator's switches."""
-        prompt_on, write_on, mode = _operator_choices(config)
-        return {
-            "dsn": dsn,
-            "tenant": hook_block.tenant if hook_block is not None else "default",
-            "embedder": env.get("RECALL_EMBEDDER", "fastembed"),
-            "table": env.get("RECALL_TABLE", "chunks"),
-            "write_time": write_time and write_on,
-            "write_time_connection_mode": mode,
-            "prompt_time": prompt_on,
-            "project_root": project_root,
-            "memory_root": memory_root,
-            "server_env": server_env,
-        }
-
-    def scope(args: dict[str, Any]) -> str:
-        if not write_time:
-            return f"write-time search off: it reads PostgreSQL only; bound to {project_root}"
-        return f"{'' if args['write_time'] else 'write-time search left off, as set; '}bound to {project_root}"
-
-    def taken_over(config: Path) -> str:
-        if not _unbound_hook_config(config):
-            return ""
-        return f"; {config} named no project, so it served every project until now; it is bound to this one now"
-
-    def claude_hooks() -> str:
-        left = refused(hook_config_path())
-        if left:
-            return left
-        args = hook_args(hook_config_path())
-        note = taken_over(hook_config_path())
-        if claude_plugin_installed(project_root):
-            # The plugin registers the same hooks; they need only the config to read.
-            _write_hook_config(**args)
-            return f"hooks: the RE-call plugin's, configured in {hook_config_path()} ({scope(args)}){note}"
-        install_hooks(**args, python_executable=interpreter, print_fn=_quiet)
-        return f"hooks installed in {settings_path()} ({scope(args)}){note}"
-
-    def skills(sources: Mapping[str, Path], root: Path) -> str:
-        foreign = _foreign_skills(sources, root)
-        wanted = {name: path for name, path in sources.items() if name not in foreign}
-        installed = install_user_skills(wanted, root=root, print_fn=_quiet)
-        text = f"skills {', '.join(installed) or 'none'} in {root}"
-        missing = sorted(set(wanted) - set(installed))
-        if missing:
-            text += f"; NOT installed: {', '.join(missing)}, which could not be copied there"
-        if foreign:
-            text += (
-                f"; left {', '.join(foreign)} alone: a skill of that name carries no RE-call marker, so "
-                "it is yours or a copy from before 0.16.0; delete it and re-run to install RE-call's"
-            )
-        return text
-
-    def claude_skills() -> str:
-        if claude_plugin_installed(project_root):
-            return "skills: the RE-call plugin's"
-        return skills(plugin_skill_sources(), user_skill_dir())
-
-    def codex_servers() -> str:
-        servers = mcp_config(blocks, project_root=project_root, interpreter=interpreter)["mcpServers"]
-        assert isinstance(servers, dict)
-        reg = register_project_servers(servers, project_root=project_root)
-        if not reg.registered:
-            taken = f" ({', '.join(reg.conflicts)} already defined)" if reg.conflicts else ""
-            return f"servers NOT registered: {reg.skipped_reason}{taken}"
-        text = f"registered {', '.join(reg.registered)} for this project in {reg.config_path}"
-        if reg.conflicts:
-            text += f"; left {', '.join(reg.conflicts)} alone, already defined there"
-        if reg.kept:
-            text += f"; kept {', '.join(reg.kept)}, registered there by an earlier run"
-        if reg.dropped:
-            text += (
-                f"; removed {', '.join(reg.dropped)} from RE-call's block: this machine has no record "
-                "of writing them as they stand"
-            )
-        if reg.backup is not None:
-            text += f"; backed up the file as it was to {reg.backup}"
-        if reg.gitignore is not None:
-            text += f"; added `.codex/config.toml*` to {reg.gitignore}: it holds this machine's store settings"
-        if not reg.trusted:
-            text += "; Codex loads them once you trust this project (open it in Codex and accept)"
-            if reg.others:
-                text += f", which also enables {', '.join(reg.others)}, already defined there"
-        return text
-
-    def codex_hooks() -> str:
-        left = refused(codex_hook_config_path())
-        if left:
-            return left
-        args = hook_args(codex_hook_config_path())
-        note = taken_over(codex_hook_config_path())
-        if note:
-            note += "; the RE-call Codex plugin's server, when enabled, reads its store in every Codex project"
-        target = install_codex_hooks(**args, python_executable=interpreter)
-        return (
-            f"hooks installed in {target} ({scope(args)}); "
-            f"Codex asks you to review and trust them before they run{note}"
-        )
-
-    def codex_skills() -> str:
-        if codex_plugin_installed():
-            return "skills: the RE-call plugin's"
-        return skills(codex_skill_sources(), codex_user_skill_dir())
-
     if claude_code_detected():
-        step("claude code", claude_hooks)
-        step("claude code", claude_skills)
+        step("claude code", lambda: _claude_hooks(extras))
+        step("claude code", lambda: _claude_skills(extras))
     if codex_code_detected():
-        step("codex", codex_servers)
-        step("codex", codex_hooks)
-        step("codex", codex_skills)
+        step("codex", lambda: _codex_servers(blocks, extras))
+        step("codex", lambda: _codex_hooks(extras))
+        step("codex", lambda: _codex_skills(extras))
     return tuple(lines)
+
+
+@dataclass(frozen=True)
+class _ClientExtras:
+    """What every client step of `install_client_extras` reads, computed once per install."""
+
+    project_root: Path
+    hook_block: ServerBlock | None
+    write_time: bool
+    memory_root: Path | None
+    interpreter: str | None
+    env: Mapping[str, str]
+    dsn: str
+    server_env: dict[str, str]
+    #: Why no hooks can be installed at all, or "" when they can.
+    hookless: str
+
+
+def _hooks_refused(extras: _ClientExtras, config: Path) -> str | None:
+    if extras.hookless:
+        return f"hooks not installed: {extras.hookless}"
+    return _hooks_left_alone(config, extras.project_root)
+
+
+def _hook_args(extras: _ClientExtras, config: Path) -> dict[str, Any]:
+    """The one set of hook-config values both clients get, with the operator's switches."""
+    prompt_on, write_on, mode = _operator_choices(config)
+    return {
+        "dsn": extras.dsn,
+        "tenant": extras.hook_block.tenant if extras.hook_block is not None else "default",
+        "embedder": extras.env.get("RECALL_EMBEDDER", "fastembed"),
+        "table": extras.env.get("RECALL_TABLE", DEFAULT_TABLE),
+        "write_time": extras.write_time and write_on,
+        "write_time_connection_mode": mode,
+        "prompt_time": prompt_on,
+        "project_root": extras.project_root,
+        "memory_root": extras.memory_root,
+        "server_env": extras.server_env,
+    }
+
+
+def _hook_scope(extras: _ClientExtras, args: dict[str, Any]) -> str:
+    if not extras.write_time:
+        return f"write-time search off: it reads PostgreSQL only; bound to {extras.project_root}"
+    return f"{'' if args['write_time'] else 'write-time search left off, as set; '}bound to {extras.project_root}"
+
+
+def _taken_over(config: Path) -> str:
+    if not _unbound_hook_config(config):
+        return ""
+    return f"; {config} named no project, so it served every project until now; it is bound to this one now"
+
+
+def _claude_hooks(extras: _ClientExtras) -> str:
+    from recall.claude_code import (
+        _write_hook_config,
+        claude_plugin_installed,
+        hook_config_path,
+        install_hooks,
+        settings_path,
+    )
+
+    left = _hooks_refused(extras, hook_config_path())
+    if left:
+        return left
+    args = _hook_args(extras, hook_config_path())
+    note = _taken_over(hook_config_path())
+    if claude_plugin_installed(extras.project_root):
+        # The plugin registers the same hooks; they need only the config to read.
+        _write_hook_config(**args)
+        return f"hooks: the RE-call plugin's, configured in {hook_config_path()} ({_hook_scope(extras, args)}){note}"
+    install_hooks(**args, python_executable=extras.interpreter, print_fn=_quiet)
+    return f"hooks installed in {settings_path()} ({_hook_scope(extras, args)}){note}"
+
+
+def _install_skills(sources: Mapping[str, Path], root: Path) -> str:
+    from recall.claude_code import install_user_skills
+
+    foreign = _foreign_skills(sources, root)
+    wanted = {name: path for name, path in sources.items() if name not in foreign}
+    installed = install_user_skills(wanted, root=root, print_fn=_quiet)
+    text = f"skills {', '.join(installed) or 'none'} in {root}"
+    missing = sorted(set(wanted) - set(installed))
+    if missing:
+        text += f"; NOT installed: {', '.join(missing)}, which could not be copied there"
+    if foreign:
+        text += (
+            f"; left {', '.join(foreign)} alone: a skill of that name carries no RE-call marker, so "
+            "it is yours or a copy from before 0.16.0; delete it and re-run to install RE-call's"
+        )
+    return text
+
+
+def _claude_skills(extras: _ClientExtras) -> str:
+    from recall.claude_code import claude_plugin_installed, plugin_skill_sources, user_skill_dir
+
+    if claude_plugin_installed(extras.project_root):
+        return "skills: the RE-call plugin's"
+    return _install_skills(plugin_skill_sources(), user_skill_dir())
+
+
+def _codex_servers(blocks: tuple[ServerBlock, ...], extras: _ClientExtras) -> str:
+    from recall.codex import register_project_servers
+
+    servers = mcp_config(blocks, project_root=extras.project_root, interpreter=extras.interpreter)["mcpServers"]
+    assert isinstance(servers, dict)
+    reg = register_project_servers(servers, project_root=extras.project_root)
+    if not reg.registered:
+        taken = f" ({', '.join(reg.conflicts)} already defined)" if reg.conflicts else ""
+        return f"servers NOT registered: {reg.skipped_reason}{taken}"
+    text = f"registered {', '.join(reg.registered)} for this project in {reg.config_path}"
+    if reg.conflicts:
+        text += f"; left {', '.join(reg.conflicts)} alone, already defined there"
+    if reg.kept:
+        text += f"; kept {', '.join(reg.kept)}, registered there by an earlier run"
+    if reg.dropped:
+        text += (
+            f"; removed {', '.join(reg.dropped)} from RE-call's block: this machine has no record "
+            "of writing them as they stand"
+        )
+    if reg.backup is not None:
+        text += f"; backed up the file as it was to {reg.backup}"
+    if reg.gitignore is not None:
+        text += f"; added `.codex/config.toml*` to {reg.gitignore}: it holds this machine's store settings"
+    if not reg.trusted:
+        text += "; Codex loads them once you trust this project (open it in Codex and accept)"
+        if reg.others:
+            text += f", which also enables {', '.join(reg.others)}, already defined there"
+    return text
+
+
+def _codex_hooks(extras: _ClientExtras) -> str:
+    from recall.codex import codex_hook_config_path, install_codex_hooks
+
+    left = _hooks_refused(extras, codex_hook_config_path())
+    if left:
+        return left
+    args = _hook_args(extras, codex_hook_config_path())
+    note = _taken_over(codex_hook_config_path())
+    if note:
+        note += "; the RE-call Codex plugin's server, when enabled, reads its store in every Codex project"
+    target = install_codex_hooks(**args, python_executable=extras.interpreter)
+    return (
+        f"hooks installed in {target} ({_hook_scope(extras, args)}); "
+        f"Codex asks you to review and trust them before they run{note}"
+    )
+
+
+def _codex_skills(extras: _ClientExtras) -> str:
+    from recall.codex import codex_plugin_installed, codex_skill_sources, codex_user_skill_dir
+
+    if codex_plugin_installed():
+        return "skills: the RE-call plugin's"
+    return _install_skills(codex_skill_sources(), codex_user_skill_dir())
 
 
 def _write_private_configuration(
