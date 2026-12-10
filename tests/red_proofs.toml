@@ -9137,7 +9137,9 @@ symbol = "_expected_checksums"
 find = "    if any(re.fullmatch(r\"[0-9a-f]{32}\", digest) is None for digest in value.values()):\n        raise RuntimeError(\"restore checksum values must be 32 lowercase hexadecimal characters\")\n"
 replace = ""
 tests = [
-    "tests/test_production_resilience.py::test_restore_checksum_settings_require_postgres_md5",
+    "tests/test_production_resilience.py::test_restore_checksum_settings_require_postgres_md5[short]",
+    "tests/test_production_resilience.py::test_restore_checksum_settings_require_postgres_md5[nonhex]",
+    "tests/test_production_resilience.py::test_restore_checksum_settings_require_postgres_md5[uppercase]",
 ]
 expect = "did-not-raise"
 recorded = "2026-12-10"
@@ -10360,7 +10362,7 @@ recorded = "2026-12-10"
 id = "setup-fastembed-uses-project-free-space"
 label = "the FastEmbed offer uses project free space instead of the model cache volume"
 target = "recall/setup_choices.py"
-symbol = "embedder_choices"
+symbol = "_fastembed_choices"
 find = "    fastembed_bytes = probe.free_bytes if probe.fastembed_free_bytes is None else probe.fastembed_free_bytes"
 replace = "    fastembed_bytes = probe.free_bytes"
 tests = [

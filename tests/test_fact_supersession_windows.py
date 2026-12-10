@@ -119,7 +119,7 @@ def test_evidence_card_validity_preserves_offsetless_wall_time() -> None:
     try:
         dated = replace(card, card_id="", valid_from=earlier, valid_until=later)
     except TypeError as exc:
-        pytest.fail(f"offsetless validity bounds could not be compared: {exc}")
+        raise AssertionError(f"offsetless validity bounds could not be compared: {exc}") from exc
 
     assert dated.to_payload()["valid_from"] == "2026-10-25T02:15:00"
     assert dated.to_payload()["valid_until"] == "2026-10-25T02:45:00"

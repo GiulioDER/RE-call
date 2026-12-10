@@ -519,7 +519,7 @@ def test_restore_validation_requires_forced_rls_and_real_checksum_provider() -> 
     assert "checksums" in result.failures
 
 
-@pytest.mark.parametrize("invalid_digest", ["a" * 31, "g" * 32, "A" * 32])
+@pytest.mark.parametrize("invalid_digest", ["a" * 31, "g" * 32, "A" * 32], ids=["short", "nonhex", "uppercase"])
 def test_restore_checksum_settings_require_postgres_md5(
     monkeypatch: pytest.MonkeyPatch, invalid_digest: str
 ) -> None:
