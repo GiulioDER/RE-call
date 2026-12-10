@@ -385,6 +385,63 @@ def test_provenance_apply_with_sqlite_path_needs_a_source_root(tmp_path: Path) -
     assert out == ""
 
 
+def test_provenance_apply_on_a_lite_store_of_another_tenant_is_refused(tmp_path: Path) -> None:
+    """red_proofs.toml#cli-provenance-lite-apply-other-tenant"""
+    base, folder = _lite(tmp_path)
+    run_cli([*base, "index", str(folder)])
+    argv = _sqlite_apply(tmp_path, "rate.md")[:-4]
+    out, caught = _outcome([*base, *argv[:1], "other", *argv[2:]])
+    assert isinstance(caught, SystemExit), repr(caught)
+    store = tmp_path / "store" / "memory.db"
+    assert caught.code == f"provenance apply: {store} holds tenant 'default'; pass --tenant default"
+    assert out == ""
+
+
+def test_index_on_the_generation_route_is_refused_by_name(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """red_proofs.toml#cli-index-generation-route-refused"""
+    monkeypatch.setenv("RECALL_INDEX_MODE", "generation")
+    dsn = "postgresql://recall:recall@127.0.0.1:1/recall"
+    _out, caught = _outcome(["--embedder", "hashing", "--dsn", dsn, "index", str(tmp_path)])
+    assert isinstance(caught, SystemExit), repr(caught)
+    assert str(caught.code).startswith("mode=generation table=recall_chunks_v1 "), caught.code
+    assert str(caught.code).endswith(
+        ": local filesystem indexing is unavailable on the generation route; build from an immutable manifest"
+    )
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        pytest.param("prune", id="prune-guard"),
+        pytest.param("concurrent", id="concurrent-index"),
+    ],
+)
+def test_lite_index_refuses_a_tripped_guard_with_its_own_message(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, error: str
+) -> None:
+    """red_proofs.toml#cli-index-prune-guard-message red_proofs.toml#cli-index-concurrent-message"""
+    from recall.index import Indexer, PruneGuardTripped
+    from recall.index_lock import ConcurrentIndex
+
+    raised = (
+        PruneGuardTripped("the re-index would prune 2 of 2 rows; nothing was deleted")
+        if error == "prune"
+        else ConcurrentIndex("another process is indexing this corpus")
+    )
+
+    def trip(self: object, *args: object, **kwargs: object) -> None:
+        raise raised
+
+    monkeypatch.setattr(Indexer, "index_path", trip)
+    base, folder = _lite(tmp_path)
+    out, caught = _outcome([*base, "index", str(folder)])
+    assert isinstance(caught, SystemExit), repr(caught)
+    assert caught.code == str(raised)
+    assert out == ""
+
+
 def test_an_unknown_provenance_subcommand_is_refused_by_name() -> None:
     """red_proofs.toml#cli-provenance-unknown-subcommand"""
     args = argparse.Namespace(provenance_cmd="bogus", sqlite_path=None, dsn="postgresql://x")

@@ -1405,6 +1405,36 @@ tests = ["tests/test_search_outcome.py::TestCliExitCodes::test_help_names_depend
 recorded = "2026-12-04"
 
 [[proof]]
+id = "cli-index-concurrent-message"
+label = "a concurrent index escapes as a traceback instead of its message"
+target = "recall/cli_commands/index_search.py"
+symbol = "_cmd_index"
+find = "except ConcurrentIndex as exc:\n                        # Same reasoning: this is an expected outcome of two sessions closing at once,\n                        # not a defect, and its message names the holder and what to do about it.\n                        raise SystemExit(str(exc)) from exc"
+replace = "except ConcurrentIndex as exc:\n                        # Same reasoning: this is an expected outcome of two sessions closing at once,\n                        # not a defect, and its message names the holder and what to do about it.\n                        raise"
+tests = ["tests/test_cli_command_branches.py::test_lite_index_refuses_a_tripped_guard_with_its_own_message[concurrent-index]"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "cli-index-generation-route-refused"
+label = "index on the generation route is not refused by name"
+target = "recall/cli_commands/index_search.py"
+symbol = "_cmd_index"
+find = "    if route.uses_generation:\n        raise SystemExit(\n            f\"{route.describe()}: local filesystem indexing"
+replace = "    if False:\n        raise SystemExit(\n            f\"{route.describe()}: local filesystem indexing"
+tests = ["tests/test_cli_command_branches.py::test_index_on_the_generation_route_is_refused_by_name"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "cli-index-prune-guard-message"
+label = "a tripped prune guard escapes as a traceback instead of its message"
+target = "recall/cli_commands/index_search.py"
+symbol = "_cmd_index"
+find = "except PruneGuardTripped as exc:\n                        # The message carries the recovery instructions; a traceback would bury them.\n                        raise SystemExit(str(exc)) from exc"
+replace = "except PruneGuardTripped as exc:\n                        # The message carries the recovery instructions; a traceback would bury them.\n                        raise"
+tests = ["tests/test_cli_command_branches.py::test_lite_index_refuses_a_tripped_guard_with_its_own_message[prune-guard]"]
+recorded = "2026-12-10"
+
+[[proof]]
 id = "cli-index-search-parser-golden"
 label = "the scopes dimension defaults to facet"
 target = "recall/cli_commands/index_search.py"
@@ -1536,6 +1566,16 @@ find = "        write_baseline(path, baseline)\n"
 replace = "        pass\n"
 tests = ["tests/test_red_proof_cli.py::test_the_prose_ratchet_refuses_a_rise_and_update_lowers_the_baseline"]
 recorded = "2026-11-29"
+
+[[proof]]
+id = "cli-provenance-lite-apply-other-tenant"
+label = "provenance apply on a lite store of another tenant is not refused by tenant"
+target = "recall/cli_commands/provenance_cmd.py"
+symbol = "_cmd_provenance"
+find = "        if meta.get(\"tenant\") != args.tenant:\n            raise SystemExit(f\"provenance apply:"
+replace = "        if False:\n            raise SystemExit(f\"provenance apply:"
+tests = ["tests/test_cli_command_branches.py::test_provenance_apply_on_a_lite_store_of_another_tenant_is_refused"]
+recorded = "2026-12-10"
 
 [[proof]]
 id = "cli-provenance-sqlite-needs-source-root"
