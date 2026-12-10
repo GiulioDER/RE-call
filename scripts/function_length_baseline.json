@@ -3,7 +3,7 @@
  "recall/atomic_rescue.py::_load_atomic_rescue_artifact": 147,
  "recall/calibration.py::load_for": 102,
  "recall/calibration_v2.py::CalibrationRepository.carry_forward": 140,
- "recall/cli.py::_main": 135,
+ "recall/cli.py::_main": 133,
  "recall/cli_commands/calibration_cmd.py::_cmd_calibrate": 102,
  "recall/cli_commands/extract_rewrite.py::_run_extract": 177,
  "recall/cli_commands/extract_rewrite.py::_run_rewrite": 209,

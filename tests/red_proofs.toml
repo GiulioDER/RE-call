@@ -1339,6 +1339,26 @@ tests = ["tests/test_red_proof_cli.py::test_json_file_keeps_the_text_report_and_
 recorded = "2026-11-29"
 
 [[proof]]
+id = "cli-lite-dsn-reaches-insecure-warning"
+label = "the CLI hands a lite DSN to the PostgreSQL credential warning"
+target = "recall/cli.py"
+symbol = "_warn_if_insecure"
+find = "    if not _is_lite_dsn(dsn):\n        warn_if_insecure_dsn(dsn)\n"
+replace = "    warn_if_insecure_dsn(dsn)\n"
+tests = ["tests/test_cli.py::test_the_postgres_credential_guards_never_see_a_lite_dsn[check]"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "cli-lite-dsn-reaches-require-secure"
+label = "the CLI hands a lite DSN to the fail-closed PostgreSQL credential guard"
+target = "recall/cli.py"
+symbol = "_require_secure"
+find = "    if _is_lite_dsn(dsn):\n        return\n    require_secure_dsn(dsn)\n"
+replace = "    require_secure_dsn(dsn)\n"
+tests = ["tests/test_cli.py::test_the_postgres_credential_guards_never_see_a_lite_dsn[index]"]
+recorded = "2026-12-10"
+
+[[proof]]
 id = "cli-out-of-scope-label"
 label = "the human search listing labels a scope skip as an abstention"
 target = "recall/cli_commands/_shared.py"

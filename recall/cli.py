@@ -59,8 +59,32 @@ DEFAULT_DSN = os.environ.get("RECALL_SERVING_DSN") or os.environ.get(
 DEFAULT_MIGRATION_DSN = os.environ.get("RECALL_MIGRATION_DSN")
 
 
+def _is_lite_dsn(dsn: object) -> bool:
+    """Whether `dsn` names a lite store, by its `sqlite:` prefix.
+
+    A prefix test rather than `recall.lite.is_lite_dsn`, so a run whose DSNs are all PostgreSQL
+    never imports the lite store (and through it calibration, embeddings and sqlite3): 30 to
+    130 ms on most commands.
+    """
+    return isinstance(dsn, str) and dsn.startswith("sqlite:")
+
+
+def _warn_if_insecure(dsn: str) -> None:
+    """`warn_if_insecure_dsn` for a PostgreSQL DSN; a lite DSN has no credentials to judge.
+
+    The guard reads the DSN with libpq's parser, which a `sqlite:` address is not written for.
+    It used to pass a lite DSN only because psycopg rejected it with `ProgrammingError`; when the
+    exception arrived as another class (psycopg imported twice in one process, as coverage's
+    source probe does), the command died on a guard that had nothing to check.
+    """
+    if not _is_lite_dsn(dsn):
+        warn_if_insecure_dsn(dsn)
+
+
 def _require_secure(dsn: str) -> None:
     """Indirection so ONE call site decides which DSNs are guarded; see `main`.
+
+    A lite DSN is not guarded, for the reason `_warn_if_insecure` gives.
 
     A bug audit proposed converting the PermissionError this raises into a SystemExit, on the
     grounds that every other operator-facing refusal in this file is a SystemExit and this one
@@ -72,6 +96,8 @@ def _require_secure(dsn: str) -> None:
     Resolving `require_secure_dsn` through the module global at call time is also deliberate:
     that test monkeypatches it, and a `from`-bound local would make the patch inert.
     """
+    if _is_lite_dsn(dsn):
+        return
     require_secure_dsn(dsn)
 
 
@@ -281,10 +307,8 @@ def _main(argv: list[str] | None = None) -> None:
     # A command that cannot serve a lite store (`sqlite:///`) stops here, by name, before any
     # guard or handler opens anything; `recall.backends.LITE_REFUSED` lists them, and every
     # command must be classified there or in `LITE_SERVED`.
-    # The prefix test first, so a run whose DSNs are all PostgreSQL never imports the lite store
-    # (and through it calibration, embeddings and sqlite3): 30 to 130 ms on most commands.
     judged = (getattr(args, name, None) for name in ("dsn", "existing_dsn", "migration_dsn"))
-    if any(isinstance(dsn, str) and dsn.startswith("sqlite:") for dsn in judged):
+    if any(_is_lite_dsn(dsn) for dsn in judged):
         from recall.backends import lite_command_refusal
 
         if (lite_refusal := lite_command_refusal(args)) is not None:
@@ -362,7 +386,7 @@ def _main(argv: list[str] | None = None) -> None:
         elif args.cmd != "wizard":
             _require_secure(args.dsn)
     elif not lite_setup:
-        warn_if_insecure_dsn(args.dsn)  # loud stderr note if default creds target a remote host
+        _warn_if_insecure(args.dsn)  # loud stderr note if default creds target a remote host
 
     # The DDL-owner credential was never checked or even warned about on any path, which is the
     # wrong way round: it is the most privileged DSN this CLI accepts.
