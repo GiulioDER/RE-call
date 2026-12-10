@@ -260,3 +260,21 @@ def test_graph_first_summary_scores_direct_baseline_retrieval():
     }
 
     assert _hits(payload) == {"file:///memory/governing-memo.md"}
+
+
+def test_graph_first_counts_failed_candidate_retrievals(monkeypatch):
+    """Red proof: red_proofs.toml#graph-first-counts-retrieval-attempts."""
+    calls = []
+
+    def retrieve(_store, _embedder, query, *_args):
+        calls.append(query)
+        if len(calls) > 1:
+            raise RuntimeError("candidate unavailable")
+        return type("Wrapper", (), {"result": _result(query, ("c1",))})()
+
+    monkeypatch.setattr(service, "_retrieve_trusted", retrieve)
+    response = service.graph_first_retrieval(_Store(), object(), "release procedure")
+
+    assert response["candidate_queries"]
+    assert response["diagnostics"]["graph"]["candidate_retrieval_failures"] == len(calls) - 1
+    assert response["diagnostics"]["retrieval_calls"] == len(calls)

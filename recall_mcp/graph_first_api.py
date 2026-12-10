@@ -73,7 +73,7 @@ def graph_first_retrieval(
     _combined_graph_policy_fingerprint_fn: Callable[..., str | None] = _combined_graph_policy_fingerprint,
     _validate_security_context_fn: Callable[..., None] = _validate_security_context,
 ) -> dict[str, object]:
-    """Probe bounded graph-derived query seeds before ordinary trusted retrieval."""
+    """Prepare bounded graph queries, retrieve the baseline, and then probe those queries."""
     if mode not in {"entity", "relation", "hybrid"}:
         raise ValueError("mode must be 'entity', 'relation', or 'hybrid'")
     if not 1 <= max_candidates <= MAX_GRAPH_FIRST_CANDIDATES:
@@ -207,7 +207,7 @@ def graph_first_retrieval(
         "retrieval": _query_construction_retrieval(merged),
         "new_trusted_chunk_ids": sorted(merged_ids - baseline_ids),
         "diagnostics": {
-            "retrieval_calls": 1 + len(candidate_results),
+            "retrieval_calls": 1 + len(graph_candidates),
             "model_calls": 0,
             "token_cost": 0,
             "graph": {

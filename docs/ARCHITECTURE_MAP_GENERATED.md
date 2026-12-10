@@ -9,7 +9,7 @@ design violation.
 
 Packages: `recall`, `recall_mcp`, `recall_agent`, `recall_hooks`, `recall_interop`, `recall_consistency`
 Modules: 494
-Cross package edges: 550
+Cross package edges: 552
 
 ## Highest fan in modules
 
@@ -68,7 +68,7 @@ Cross package edges: 550
 | 27 | `recall_mcp.lifecycle` |
 | 27 | `recall_mcp.server_reasoning` |
 | 25 | `recall.trust` |
-| 24 | `recall_mcp.server_search` |
+| 25 | `recall_mcp.server_search` |
 | 23 | `recall_mcp.reasoning_engine` |
 | 22 | `recall` |
 | 22 | `recall.lite.store` |
@@ -202,9 +202,12 @@ They are observations, not automatic failures.
 | `recall_mcp.desktop_ingest` | `recall.security_policy` |
 | `recall_mcp.desktop_ingest` | `recall.store` |
 | `recall_mcp.desktop_ingest` | `recall.wizard.queryset` |
+| `recall_mcp.evidence_cards` | `recall.errors` |
+| `recall_mcp.evidence_cards` | `recall.fact_ledger` |
 | `recall_mcp.evidence_cards` | `recall.lite` |
 | `recall_mcp.evidence_cards` | `recall.lite.facts` |
 | `recall_mcp.evidence_cards` | `recall.provenance_cards` |
+| `recall_mcp.evidence_cards` | `recall.provenance_ledger` |
 | `recall_mcp.evidence_cards` | `recall.store` |
 | `recall_mcp.evidence_cards` | `recall.types` |
 | `recall_mcp.factories` | `recall._env` |
@@ -454,7 +457,6 @@ They are observations, not automatic failures.
 | `recall_mcp.semantic_graph_cache` | `recall._env` |
 | `recall_mcp.semantic_graph_cache` | `recall.calibration` |
 | `recall_mcp.semantic_graph_cache` | `recall.embeddings` |
-| `recall_mcp.semantic_graph_cache` | `recall.frontmatter` |
 | `recall_mcp.semantic_graph_cache` | `recall.observability` |
 | `recall_mcp.semantic_graph_cache` | `recall.query_entity_resolution` |
 | `recall_mcp.semantic_graph_cache` | `recall.reasoning` |
@@ -1104,7 +1106,7 @@ They are observations, not automatic failures.
 | `recall_mcp.compat` | 0 | 0 |
 | `recall_mcp.config_report` | 2 | 240 |
 | `recall_mcp.desktop_ingest` | 16 | 246 |
-| `recall_mcp.evidence_cards` | 5 | 224 |
+| `recall_mcp.evidence_cards` | 8 | 224 |
 | `recall_mcp.factories` | 6 | 20 |
 | `recall_mcp.federation_adapter` | 13 | 250 |
 | `recall_mcp.generation_admin` | 8 | 247 |
@@ -1145,7 +1147,7 @@ They are observations, not automatic failures.
 | `recall_mcp.server_lifespan` | 34 | 269 |
 | `recall_mcp.server_memory_admin` | 17 | 259 |
 | `recall_mcp.server_reasoning` | 27 | 283 |
-| `recall_mcp.server_search` | 24 | 264 |
+| `recall_mcp.server_search` | 25 | 264 |
 | `recall_mcp.service` | 59 | 273 |
 | `recall_mcp.settings` | 20 | 239 |
 | `recall_mcp.stale_reports_api` | 5 | 225 |

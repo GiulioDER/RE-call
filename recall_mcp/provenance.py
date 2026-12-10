@@ -240,7 +240,7 @@ def apply_fact_memory(
             access_context=access_context,
         )
         cards = cards_from_trusted_result(retrieval.result)
-        register_evidence_cards(cards, store=store)
+        register_evidence_cards(cards, store=store, controller_ledger=ledger)
         return tuple(card.card_id for card in cards)
 
     card_permitted = None

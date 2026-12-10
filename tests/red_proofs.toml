@@ -2298,6 +2298,26 @@ tests = [
 recorded = "2026-12-01"
 
 [[proof]]
+id = "evidence-registration-busy-retry"
+label = "the MCP wrapper obscures the temporary evidence registration error"
+target = "recall_mcp/server_search.py"
+symbol = "_register_search_tools"
+find = "            except EvidenceRegistrationBusy as exc:\n                raise ToolError(\"Evidence is temporarily unavailable. Retry the request.\") from exc\n"
+replace = ""
+tests = ["tests/test_mcp_retrieval_tool_body.py::test_evidence_registration_busy_returns_retry_guidance"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "evidence-registration-uses-serving-connection"
+label = "evidence registration writes ordinary cards using a separate writer connection"
+target = "recall_mcp/evidence_cards.py"
+symbol = "_register_postgres_cards_locked"
+find = "        _put_cards(conn, store.tenant, cards)"
+replace = "        from recall.provenance_cards import PostgresEvidenceCardStore\n\n        PostgresEvidenceCardStore(store.dsn, tenant_id=store.tenant).put(cards)"
+tests = ["tests/test_retrieval_duplicate_work.py::test_evidence_cards_are_written_on_the_store_connection"]
+recorded = "2026-12-10"
+
+[[proof]]
 id = "explicit-falsey-retriever"
 label = "an explicitly supplied falsey callable is replaced by the built-in retriever"
 target = "recall_mcp/retrieval.py"
@@ -2572,14 +2592,29 @@ tests = ["tests/test_federation_adapter.py::test_plan_adapter_binds_each_leg_and
 recorded = "2026-12-04"
 
 [[proof]]
-id = "federated-shadow-preserves-scope"
-label = "shadow federation overwrites the out of scope primary decision"
+id = "federated-served-lineage-matches-delivery"
+label = "federation lineage includes a chunk beyond the delivered window"
 target = "recall_mcp/federation_adapter.py"
 symbol = "prepare_federated_execution"
-find = "if result.active or primary_result.decision_state != \"out_of_scope\":"
-replace = "if True:"
-tests = ["tests/test_federation_adapter.py::test_shadow_preserves_the_primary_out_of_scope_decision"]
-recorded = "2026-12-06"
+find = "holder[\"result\"] = replace(result, served=candidates)"
+replace = "holder[\"result\"] = result"
+tests = [
+    "tests/test_federation_adapter.py::test_federation_preserves_the_delivered_result_window[active]",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "federated-shadow-preserves-scope"
+label = "shadow federation overwrites the primary trust decision"
+target = "recall_mcp/federation_adapter.py"
+symbol = "prepare_federated_execution"
+find = "        merged = replace(primary_result, hits=served_hits)\n        if result.active:"
+replace = "        merged = replace(primary_result, hits=served_hits)\n        if True:"
+tests = [
+    "tests/test_federation_adapter.py::test_shadow_preserves_the_primary_out_of_scope_decision",
+    "tests/test_federation_adapter.py::test_federation_preserves_the_delivered_result_window[shadow]",
+]
+recorded = "2026-12-10"
 
 [[proof]]
 id = "forget-aborts-on-unreadable-rescue-ledger"
@@ -3038,6 +3073,30 @@ tests = ["tests/test_validity_instants.py::test_an_authored_relation_with_one_re
 recorded = "2026-12-05"
 
 [[proof]]
+id = "graph-controls-use-runtime-settings"
+label = "graph precision ignores the validated settings snapshot"
+target = "recall_mcp/semantic_graph_cache.py"
+symbol = "_graph_precision_settings"
+find = "values = runtime_environment() if env is None else env"
+replace = "values = __import__(\"os\").environ if env is None else env"
+tests = [
+    "tests/test_semantic_graph.py::test_graph_controls_use_the_validated_runtime_settings",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "graph-expansion-budgets-tail-replacement"
+label = "a full evidence window cannot consider candidates for tail replacement"
+target = "recall_mcp/graph_expansion.py"
+symbol = "_materialize_candidates"
+find = "if fill_slots == 0 and tail_replacement_margin is not None:"
+replace = "if False:"
+tests = [
+    "tests/test_graph_expansion_steps.py::test_full_post_trust_window_can_replace_one_tail",
+]
+recorded = "2026-12-10"
+
+[[proof]]
 id = "graph-expansion-candidate-budget-off-by-one"
 label = "the graph expansion admits one candidate past the node budget the trusted seeds leave"
 target = "recall_mcp/graph_expansion.py"
@@ -3050,16 +3109,40 @@ tests = [
 recorded = "2026-12-08"
 
 [[proof]]
-id = "graph-expansion-metadata-first-ignores-exclusions"
-label = "the metadata first graph expansion fetches text for excluded candidates"
+id = "graph-expansion-excludes-direct-before-budget"
+label = "direct hits use graph candidate slots"
 target = "recall_mcp/graph_expansion.py"
-symbol = "_score_materialized"
-find = "        for hit in scored_candidates.scored\n        if hit.chunk.id not in excluded_chunk_ids\n    )[:GRAPH_FIRST_CONTEXT_K]"
-replace = "        for hit in scored_candidates.scored\n    )[:GRAPH_FIRST_CONTEXT_K]"
+symbol = "_materialize_candidates"
+find = "available_ids = set(candidate_relations_by_chunk) - excluded_chunk_ids"
+replace = "available_ids = set(candidate_relations_by_chunk)"
 tests = [
+    "tests/test_graph_expansion_steps.py::test_existing_direct_hit_does_not_consume_a_graph_slot",
     "tests/test_graph_expansion_steps.py::test_the_metadata_first_expansion_fetches_text_only_for_ranked_unexcluded_ids",
+    "tests/test_graph_expansion_steps.py::test_the_deferred_expansion_returns_scored_untrusted_candidates",
 ]
-recorded = "2026-12-08"
+recorded = "2026-12-10"
+
+[[proof]]
+id = "graph-expansion-groups-shared-neighbors"
+label = "eligible relations repeat the same neighbor membership work"
+target = "recall_mcp/graph_expansion.py"
+symbol = "_admit_relations"
+find = "for chunk_id in chunks_by_entity.get(neighbor, frozenset()):"
+replace = "for chunk_id in chain(chunks_by_entity.get(neighbor, frozenset()), chunks_by_entity.get(neighbor, frozenset())):"
+tests = [
+    "tests/test_graph_expansion_steps.py::test_neighbor_membership_is_read_once_for_multiple_relations",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "graph-expansion-keeps-oversized-direct-result"
+label = "graph tail replacement truncates a direct result above its evidence cap"
+target = "recall_mcp/graph_expansion.py"
+symbol = "_materialize_candidates"
+find = "if fill_slots == 0 and tail_replacement_margin is not None:"
+replace = "if fill_slots <= 0 and tail_replacement_margin is not None:"
+tests = ["tests/test_graph_expansion_steps.py::test_tail_replacement_preserves_an_oversized_direct_result"]
+recorded = "2026-12-10"
 
 [[proof]]
 id = "graph-expansion-pipeline-binding-unchecked"
@@ -3072,6 +3155,18 @@ tests = [
     "tests/test_graph_expansion_steps.py::test_a_graph_bound_to_another_lineage_refuses[pipeline]",
 ]
 recorded = "2026-12-08"
+
+[[proof]]
+id = "graph-expansion-reuses-prefilter-metadata"
+label = "metadata first graph expansion reloads selected candidate metadata"
+target = "recall_mcp/graph_expansion.py"
+symbol = "_materialize_candidates"
+find = "if prefetched_metadata is None:"
+replace = "if True:"
+tests = [
+    "tests/test_reasoning_hunt_cca.py::test_scoped_graph_first_materialization_reuses_candidate_metadata",
+]
+recorded = "2026-12-10"
 
 [[proof]]
 id = "graph-expansion-selective-gate-needs-three-seeds"
@@ -3113,6 +3208,28 @@ tests = [
 recorded = "2026-12-08"
 
 [[proof]]
+id = "graph-first-counts-retrieval-attempts"
+label = "graph-first diagnostics omit failed retrieval attempts"
+target = "recall_mcp/graph_first_api.py"
+symbol = "graph_first_retrieval"
+find = "\"retrieval_calls\": 1 + len(graph_candidates)"
+replace = "\"retrieval_calls\": 1 + len(candidate_results)"
+tests = [
+    "tests/test_graph_first_service.py::test_graph_first_counts_failed_candidate_retrievals",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "graph-metadata-prefetch-keeps-normalized-mapping"
+label = "the metadata prefetch copies an already normalized mapping"
+target = "recall_mcp/graph_expansion.py"
+symbol = "_load_candidate_metadata"
+find = "        if all(isinstance(chunk_id, str) and isinstance(chunk, Chunk) for chunk_id, chunk in fetched.items()):\n            return fetched\n"
+replace = ""
+tests = ["tests/test_graph_expansion_steps.py::test_prefetch_keeps_an_already_normalized_metadata_mapping"]
+recorded = "2026-12-10"
+
+[[proof]]
 id = "graph-old-validity-parser-still-current"
 label = "graphs from the previous validity parser still report current schema"
 target = "recall/semantic_graph/_model.py"
@@ -3133,6 +3250,16 @@ tests = ["tests/test_validity_instants.py::test_a_memo_supersession_at_one_insta
 recorded = "2026-12-05"
 
 [[proof]]
+id = "graph-rejection-totals-count-only-candidates"
+label = "graph candidate totals count relation refusals and gate markers"
+target = "recall_mcp/graph_expansion.py"
+symbol = "_finish_expansion"
+find = "    candidate_rejections = sum(\n        count for reason, count in rejection_items\n        if reason not in relation_rejections and reason != \"no_eligible_relation\"\n    )"
+replace = "    candidate_rejections = sum(stats.rejections.values())"
+tests = ["tests/test_graph_expansion_steps.py::test_rejected_relations_do_not_increment_candidate_totals"]
+recorded = "2026-12-10"
+
+[[proof]]
 id = "graph-relation-validity-whitespace-rejected"
 label = "otherwise valid relation timestamps lose outer whitespace compatibility"
 target = "recall/frontmatter_validity.py"
@@ -3141,6 +3268,18 @@ find = "    text = text.strip()\n"
 replace = ""
 tests = ["tests/test_validity_instants.py::test_graph_relation_values_keep_horizontal_whitespace_compatibility"]
 recorded = "2026-12-05"
+
+[[proof]]
+id = "graph-tail-margin-keeps-vacant-fill"
+label = "graph-first tail replacement blocks vacant graph slots"
+target = "recall_mcp/graph_ranking.py"
+symbol = "assemble_graph_first_context"
+find = "            if tail is not None:\n                assert tail_replacement_margin is not None"
+replace = "            if tail_replacement_margin is not None and tail is None:\n                break\n            if tail is not None:\n                assert tail_replacement_margin is not None"
+tests = [
+    "tests/test_semantic_graph.py::test_tail_margin_preserves_graph_fill_without_a_direct_tail",
+]
+recorded = "2026-12-10"
 
 [[proof]]
 id = "graph-validity-2-0-uses-old-schema"
@@ -4684,6 +4823,28 @@ tests = [
 recorded = "2026-12-07"
 
 [[proof]]
+id = "oidc-discovery-issuer-components"
+label = "OIDC configuration accepts an unusable discovery issuer"
+target = "recall_mcp/oidc_config.py"
+symbol = "OidcConfig.__post_init__"
+find = "if (\n            not self.issuer.startswith(\"https://\")\n            or not issuer.hostname\n            or \"?\" in self.issuer\n            or \"#\" in self.issuer\n        ):"
+replace = "if not self.issuer.startswith(\"https://\"):"
+tests = [
+    "tests/test_oidc_wiring.py::test_an_unusable_issuer_is_rejected_at_configuration",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "oidc-discovery-issuer-raw-scheme"
+label = "issuer configuration accepts a scheme spelling the discovery transport rejects"
+target = "recall_mcp/oidc_config.py"
+symbol = "OidcConfig.__post_init__"
+find = "not self.issuer.startswith(\"https://\")"
+replace = "issuer.scheme != \"https\""
+tests = ["tests/test_oidc_wiring.py::test_issuer_scheme_matches_the_discovery_transport"]
+recorded = "2026-12-10"
+
+[[proof]]
 id = "out-of-scope-advised-as-abstention"
 label = "a search set aside as out of scope is advised as an ordinary abstention"
 target = "recall_mcp/response_shaping.py"
@@ -5225,6 +5386,16 @@ find = "found = {s for s in found if s not in latest or latest[s].kind != PRUNE_
 replace = "found = found"
 tests = ["tests/test_withdraw_retry_by_name.py::test_w8_a_bare_name_never_revives_the_forget_of_a_pruned_namesake"]
 recorded = "2026-12-04"
+
+[[proof]]
+id = "reference-advice-withheld-under-source-policy"
+label = "the reference resolver returns write advice under source policy"
+target = "recall_mcp/memory_inspection.py"
+symbol = "resolve_served_reference"
+find = "if security_policy is None and status == \"resolved\" and len(shown) == 1:"
+replace = "if status == \"resolved\" and len(shown) == 1:"
+tests = ["tests/test_refs_phase4.py::test_the_lookup_names_only_memos_the_caller_may_read"]
+recorded = "2026-12-10"
 
 [[proof]]
 id = "refusal-decisions-are-marked-allowed"

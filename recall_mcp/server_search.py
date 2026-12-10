@@ -34,6 +34,7 @@ from recall.trust_policy import TrustRefusal
 from recall_mcp.access_log import caller_identity, record_access
 from recall_mcp.auth import SCOPE_FEDERATE, SCOPE_READ
 from recall_mcp.compat import serving_json as _serving_json
+from recall_mcp.evidence_cards import EvidenceRegistrationBusy
 from recall_mcp.lite_refresh import pending_supersessions, proposal_review_root
 from recall_mcp.models import EvidenceResult, SearchResult
 from recall_mcp.retrieval import evidence_memory, search_memory
@@ -356,6 +357,8 @@ def _register_search_tools(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
                 ) from exc
             except RetrievalOverloaded as exc:
                 raise _tool_error_for_overload(exc) from exc
+            except EvidenceRegistrationBusy as exc:
+                raise ToolError("Evidence is temporarily unavailable. Retry the request.") from exc
             except ImageQueryUnserved as exc:
                 raise ToolError(str(exc)) from exc
             if locale is None:

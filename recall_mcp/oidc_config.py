@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
+from urllib.parse import urlsplit
 
 from recall_mcp.auth import CLEARANCE_LEVELS
 
@@ -60,12 +61,12 @@ class OidcConfig:
     #: The decision lives elsewhere than that field's, though: `oidc_validator_from_env` refuses
     #: None unless `RECALL_OIDC_TRUST_TENANT_CLAIM=1` makes trusting the claim an explicit choice,
     #: rather than `build_auth`.
-    subject_tenants: dict[str, frozenset[str]] | None = None
+    subject_tenants: Mapping[str, frozenset[str]] | None = None
     #: `sub` -> (clearance, egress_allowed) for the source policy. Server-side for the same reason
     #: as `subject_tenants`: a clearance taken from an IdP claim is only as trustworthy as however
     #: that claim was minted. An unlisted subject keeps the policy default, `internal` and no
     #: egress. None binds nobody.
-    subject_clearance: dict[str, tuple[str, bool]] | None = None
+    subject_clearance: Mapping[str, tuple[str, bool]] | None = None
 
     def __post_init__(self) -> None:
         if not self.issuer.strip() or not self.audience.strip():
@@ -77,7 +78,13 @@ class OidcConfig:
         # successfully, and then refuse every genuine token as `bad_issuer`: a total outage from
         # one trailing character, reported as though the IdP were signing the wrong tokens.
         object.__setattr__(self, "issuer", self.issuer.strip().rstrip("/"))
-        if not self.issuer.startswith("https://"):
+        issuer = urlsplit(self.issuer)
+        if (
+            not self.issuer.startswith("https://")
+            or not issuer.hostname
+            or "?" in self.issuer
+            or "#" in self.issuer
+        ):
             # Checked HERE, not only where it is fetched (STAKES-003). `_http_get` already refuses
             # a non-https identity endpoint, but that refusal arrives on the FIRST REQUEST and is
             # reported as `jwks_unavailable` — "the provider is unreachable" — which sends an
@@ -85,9 +92,7 @@ class OidcConfig:
             # the same reasoning that refuses an un-matchable tenant entry one field below:
             # configuration that cannot succeed should fail at construction, not per request.
             raise ValueError(
-                f"issuer must be an https:// URL, got {self.issuer[:64]!r}. Identity endpoints "
-                "are fetched over https only, so any other scheme refuses every token at request "
-                "time while the server boots looking healthy."
+                "issuer must be an https:// URL with a host and without a query or fragment"
             )
         object.__setattr__(self, "algorithms", tuple(self.algorithms))
         if not self.algorithms:

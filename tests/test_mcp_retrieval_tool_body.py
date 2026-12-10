@@ -19,13 +19,16 @@ Red proofs (2026-09-24, base ``6ad0764f``), node
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Callable
 from contextlib import contextmanager
 from types import SimpleNamespace
 
 import pytest
+from mcp.server.mcpserver.exceptions import ToolError
 
 from recall.federation import FederationConfig
 from recall.observability import METRICS
+from recall_mcp.evidence_cards import EvidenceRegistrationStale, _register_postgres_cards_locked
 from recall_mcp.server import build_server
 from recall_mcp.settings import Settings
 from tests.server_modules import setattr_on_server
@@ -40,7 +43,7 @@ class _Plan:
         return {}
 
 
-def _call(name: str, monkeypatch) -> tuple[str, str]:
+def _call(name: str, monkeypatch, *, register: Callable[[], None] | None = None) -> tuple[str, str]:
     seen: dict[str, str] = {}
 
     @contextmanager
@@ -51,6 +54,8 @@ def _call(name: str, monkeypatch) -> tuple[str, str]:
 
     def prepare(plan, *, config, **kwargs):
         seen["mode"] = config.mode
+        if register is not None:
+            register()
         raise _Stop
 
     monkeypatch.setattr(METRICS, "timer", timer)
@@ -77,3 +82,25 @@ def _call(name: str, monkeypatch) -> tuple[str, str]:
 def test_each_retrieval_tool_keeps_its_metric_tag_and_federation_mode(monkeypatch) -> None:
     assert _call("recall_search", monkeypatch) == ("search", "active")
     assert _call("recall_evidence", monkeypatch) == ("evidence", "off")
+
+
+def test_evidence_registration_busy_returns_retry_guidance(monkeypatch) -> None:
+    """Red proof: red_proofs.toml#evidence-registration-busy-retry."""
+    cursor = SimpleNamespace(fetchone=lambda: (False,))
+    connection = SimpleNamespace(execute=lambda *args: cursor)
+    store = SimpleNamespace(
+        tenant="default",
+        generation_id="fixture",
+        _row_scope_args=lambda: ("", ()),
+        _with_read_committed_transaction=lambda op: op(connection),
+    )
+    card = SimpleNamespace(generation_id="fixture")
+
+    def register() -> None:
+        _register_postgres_cards_locked(store, (card,))
+
+    with pytest.raises((EvidenceRegistrationStale, ToolError)) as caught:
+        _call("recall_evidence", monkeypatch, register=register)
+
+    assert isinstance(caught.value, ToolError)
+    assert str(caught.value) == "Evidence is temporarily unavailable. Retry the request."

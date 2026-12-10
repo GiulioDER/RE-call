@@ -10,7 +10,7 @@ performance spans it opens, in order. The graph is the fixed one of ``test_graph
 the stores are fakes, so no database, network or paid API is touched.
 
 Red proof: ``red_proofs.toml#graph-expansion-candidate-budget-off-by-one``,
-``red_proofs.toml#graph-expansion-metadata-first-ignores-exclusions``,
+``red_proofs.toml#graph-expansion-excludes-direct-before-budget``,
 ``red_proofs.toml#graph-expansion-pipeline-binding-unchecked``,
 ``red_proofs.toml#graph-expansion-selective-gate-needs-three-seeds`` and
 ``red_proofs.toml#graph-expansion-untrusted-hit-seeds-the-graph``.
@@ -366,7 +366,7 @@ def test_no_eligible_relation_rejects_with_the_seed_entity_counted() -> None:
         "entities": 1,
         "relations": 1,
         "discovered": 0,
-        "rejected": 1,
+        "rejected": 0,
         "rejections": (("no_eligible_relation", 1),),
         "refusals": (),
         "seed_activations": {"supports": 1},
@@ -381,11 +381,10 @@ def test_no_eligible_relation_rejects_with_the_seed_entity_counted() -> None:
             ("increment", "recall_graph_query_total", 1, ()),
             ("increment", "recall_graph_expansion_total", 1, ()),
             ("increment", "recall_graph_candidates_total", 0, ()),
-            ("increment", "recall_graph_rejected_candidates_total", 1, ()),
+            ("increment", "recall_graph_rejected_candidates_total", 0, ()),
             ("increment", "recall_graph_diagnostics_total", 0, ()),
             ("increment", "recall_graph_policy_total", 1, (("policy", POLICY_PREFIX),)),
             ("increment", "recall_graph_gate_refused_total", 1, (("reason", "graph_gate_not_met"),)),
-            ("increment", "recall_graph_candidates_rejected_total", 1, (("reason", "no_eligible_relation"),)),
             ("observe", "recall_graph_latency_ms", ()),
         ],
         "spans": ["graph_readiness_check_ms", "projection_load_ms"],
@@ -487,24 +486,23 @@ EXPECTED_DEFERRED: dict[str, Any] = {'readiness': 'ready',
  'gate_reason': None,
  'entities': 1,
  'relations': 1,
- 'discovered': 4,
+ 'discovered': 3,
  'rejected': 0,
  'rejections': (),
  'refusals': (),
  'seed_activations': {'supports': 1},
- 'accepted': {'supports': 4},
+ 'accepted': {'supports': 3},
  'new_trusted': {},
  'diagnostics': 0,
  'policy': 64,
  'scored': [('candidate-000000', 0.9, 'dense_cosine', 300),
             ('candidate-000001', 0.9, 'dense_cosine', 300),
-            ('candidate-000002', 0.9, 'dense_cosine', 300),
             ('candidate-000003', 0.9, 'dense_cosine', 300)],
  'hits': [('seed', 'ok', 1.0, 1.0, 'unknown', None, None, None, 4)],
  'result': (False, '', True, 'certified', 'tenant-a', GENERATION, 'p', 'c'),
  'metrics': [('increment', 'recall_graph_query_total', 1, ()),
              ('increment', 'recall_graph_expansion_total', 1, ()),
-             ('increment', 'recall_graph_candidates_total', 4, ()),
+             ('increment', 'recall_graph_candidates_total', 3, ()),
              ('increment', 'recall_graph_rejected_candidates_total', 0, ()),
              ('increment', 'recall_graph_diagnostics_total', 0, ()),
              ('increment', 'recall_graph_policy_total', 1, (('policy', POLICY_PREFIX),)),
@@ -514,10 +512,10 @@ EXPECTED_DEFERRED: dict[str, Any] = {'readiness': 'ready',
            'candidate_fetch_ms',
            'query_embedding_ms',
            'cosine_rescoring_ms'],
- 'counters': {'candidate_count': 4,
-              'candidate_fetched_count': 4,
-              'candidate_payload_bytes': 1276,
-              'candidate_scored_count': 4,
+ 'counters': {'candidate_count': 3,
+              'candidate_fetched_count': 3,
+              'candidate_payload_bytes': 957,
+              'candidate_scored_count': 3,
               'query_clauses': 1},
  'values': {'graph_readiness': 'ready'},
  'store': ['graph_readiness', 'load_semantic_graph', 'supersession', 'chunks_by_ids', 'cosines_for']}
@@ -526,12 +524,12 @@ EXPECTED_METADATA_FIRST: dict[str, Any] = {'readiness': 'ready',
  'gate_reason': None,
  'entities': 1,
  'relations': 1,
- 'discovered': 14,
+ 'discovered': 13,
  'rejected': 0,
  'rejections': (),
  'refusals': (),
  'seed_activations': {'supports': 1},
- 'accepted': {'supports': 14},
+ 'accepted': {'supports': 13},
  'new_trusted': {},
  'diagnostics': 0,
  'policy': 64,
@@ -549,7 +547,7 @@ EXPECTED_METADATA_FIRST: dict[str, Any] = {'readiness': 'ready',
  'result': (False, '', True, 'certified', 'tenant-a', GENERATION, 'p', 'c'),
  'metrics': [('increment', 'recall_graph_query_total', 1, ()),
              ('increment', 'recall_graph_expansion_total', 1, ()),
-             ('increment', 'recall_graph_candidates_total', 14, ()),
+             ('increment', 'recall_graph_candidates_total', 13, ()),
              ('increment', 'recall_graph_rejected_candidates_total', 0, ()),
              ('increment', 'recall_graph_diagnostics_total', 0, ()),
              ('increment', 'recall_graph_policy_total', 1, (('policy', POLICY_PREFIX),)),
@@ -559,10 +557,10 @@ EXPECTED_METADATA_FIRST: dict[str, Any] = {'readiness': 'ready',
            'query_embedding_ms',
            'cosine_rescoring_ms',
            'candidate_fetch_ms'],
- 'counters': {'candidate_count': 14,
+ 'counters': {'candidate_count': 13,
               'candidate_fetched_count': 10,
               'candidate_payload_bytes': 3190,
-              'candidate_scored_count': 14,
+              'candidate_scored_count': 13,
               'query_clauses': 1},
  'values': {'graph_readiness': 'ready'},
  'store': ['graph_readiness',
@@ -617,3 +615,103 @@ EXPECTED_STORE_PROJECTION: dict[str, Any] = {'readiness': 'ready',
            'supersession',
            'chunks_by_ids',
            'cosines_for']}
+
+
+def test_existing_direct_hit_does_not_consume_a_graph_slot() -> None:
+    """Red proof: red_proofs.toml#graph-expansion-excludes-direct-before-budget."""
+    snapshot = _run(
+        _Store(_semantic(2)),
+        max_nodes=2,
+        defer=True,
+        excluded=frozenset({"candidate-000000"}),
+    )
+
+    assert [row[0] for row in snapshot["scored"]] == ["candidate-000001"]
+
+
+def test_full_post_trust_window_can_replace_one_tail(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Red proof: red_proofs.toml#graph-expansion-budgets-tail-replacement."""
+    monkeypatch.setenv("RECALL_GRAPH_TAIL_REPLACEMENT_MARGIN", "0.05")
+    retrieval, _ = _retrieval()
+    tail = replace(_trusted("tail"), cosine=0.1)
+    retrieval = replace(retrieval, hits=[retrieval.hits[0], *(_trusted(f"direct-{i}") for i in range(3)), tail])
+
+    snapshot = _run(_Store(_semantic(2)), retrieval=retrieval)
+
+    assert [row[0] for row in snapshot["hits"]] == ["seed", "direct-0", "direct-1", "direct-2", "candidate-000000"]
+
+
+def test_neighbor_membership_is_read_once_for_multiple_relations(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Red proof: red_proofs.toml#graph-expansion-groups-shared-neighbors."""
+    semantic = _semantic(3)
+    (relation,) = semantic.relations
+    semantic = replace(semantic, relations=(relation, replace(relation, id="second", relation="references")))
+    original_indexes = semantic_graph_cache._semantic_graph_indexes
+    membership_reads: list[str] = []
+    index_calls = 0
+
+    class Membership(dict):
+        def get(self, key, default=None):
+            membership_reads.append(key)
+            return super().get(key, default)
+
+    def indexes(graph):
+        nonlocal index_calls
+        index_calls += 1
+        index = original_indexes(graph)
+        if index_calls == 2:
+            return replace(index, chunks_by_entity=Membership(index.chunks_by_entity))
+        return index
+
+    monkeypatch.setattr(semantic_graph_cache, "_semantic_graph_indexes", indexes)
+    snapshot = _run(_Store(semantic))
+
+    assert snapshot["accepted"] == {"supports": 3, "references": 3}
+    assert membership_reads.count(relation.object_id) == 1
+
+
+def test_tail_replacement_preserves_an_oversized_direct_result(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Red proof: red_proofs.toml#graph-expansion-keeps-oversized-direct-result."""
+    monkeypatch.setenv("RECALL_GRAPH_TAIL_REPLACEMENT_MARGIN", "0.05")
+    retrieval, _ = _retrieval()
+    tail = replace(_trusted("tail"), cosine=0.1)
+    direct = [retrieval.hits[0], *(_trusted(f"direct-{i}") for i in range(3)), tail, _trusted("overflow")]
+
+    snapshot = _run(_Store(_semantic(2)), retrieval=replace(retrieval, hits=direct))
+
+    assert [row[0] for row in snapshot["hits"]] == [hit.chunk.id for hit in direct]
+
+
+
+def test_rejected_relations_do_not_increment_candidate_totals() -> None:
+    """Red proof: red_proofs.toml#graph-rejection-totals-count-only-candidates."""
+    semantic = _semantic(2)
+    (relation,) = semantic.relations
+    rejected = replace(relation, id="without-trusted-evidence", evidence_chunk_ids=("other-seed",))
+    snapshot = _run(_Store(replace(semantic, relations=(relation, rejected))))
+
+    assert snapshot["rejections"] == (("relation_evidence_not_trusted", 1),)
+    assert snapshot["rejected"] == 0
+    assert ("increment", "recall_graph_rejected_candidates_total", 0, ()) in snapshot["metrics"]
+    assert (
+        "increment", "recall_graph_relations_rejected_total", 1, (("reason", "relation_evidence_not_trusted"),)
+    ) in snapshot["metrics"]
+
+
+def test_prefetch_keeps_an_already_normalized_metadata_mapping() -> None:
+    """Red proof: red_proofs.toml#graph-metadata-prefetch-keeps-normalized-mapping."""
+    from contextlib import nullcontext
+
+    chunk = Chunk("candidate", "candidate.md", "", {"file": "candidate.md"})
+    metadata = {chunk.id: chunk}
+    request = SimpleNamespace(generation=SimpleNamespace(generation_id=GENERATION))
+
+    loaded = graph_expansion._load_candidate_metadata(
+        cast(Any, object()),
+        cast(Any, request),
+        lambda _ids: metadata,
+        (chunk.id,),
+        lambda *_args: nullcontext(),
+    )
+
+    assert loaded is metadata

@@ -382,8 +382,8 @@ def prepare_federated_execution(
                 coverage, *(retrievals[tenant].result.calibration_coverage for tenant in secondary_tenants),
             )
         primary_result = primary_retrieval.result
-        merged = primary_result
-        if result.active or primary_result.decision_state != "out_of_scope":
+        merged = replace(primary_result, hits=served_hits)
+        if result.active:
             merged = replace(
                 primary_result,
                 hits=served_hits,
@@ -395,7 +395,7 @@ def prepare_federated_execution(
                     gap_warning=primary_result.gap_warning,
                 ),
             )
-        holder["result"] = result
+        holder["result"] = replace(result, served=candidates)
         return replace(
             primary_retrieval,
             result=merged,

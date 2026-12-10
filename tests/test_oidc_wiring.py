@@ -623,3 +623,17 @@ def test_an_unavailable_idp_is_logged_as_an_outage_not_a_forgery(keypair, caplog
     with caplog.at_level("WARNING"):
         assert verify(OidcTokenVerifier(validator), token_for(private)) is None
     assert any("identity provider" in r.getMessage().lower() for r in caplog.records)
+
+
+@pytest.mark.parametrize("issuer", ["https:///realm", ISSUER + "/realm?param=value", ISSUER + "/realm#section"])
+def test_an_unusable_issuer_is_rejected_at_configuration(issuer: str) -> None:
+    """Red proof: red_proofs.toml#oidc-discovery-issuer-components."""
+    with pytest.raises(ValueError, match="issuer must be"):
+        OidcConfig(issuer=issuer, audience=AUDIENCE)
+    assert OidcConfig(issuer=ISSUER + "/realm/", audience=AUDIENCE).issuer == ISSUER + "/realm"
+
+
+def test_issuer_scheme_matches_the_discovery_transport() -> None:
+    """Red proof: red_proofs.toml#oidc-discovery-issuer-raw-scheme."""
+    with pytest.raises(ValueError, match="issuer must be"):
+        OidcConfig(issuer="HTTPS://idp.example.com", audience=AUDIENCE)

@@ -9,7 +9,6 @@ that owns it (`_graph_projection._store_graph`) is patched on that module, its o
 from __future__ import annotations
 
 import hashlib
-import os
 import random
 import threading
 import weakref
@@ -34,13 +33,14 @@ from typing import (
     cast,
 )
 
+from recall_mcp.settings import runtime_environment
+
 from recall._env import truthy
 from recall.calibration import Calibration
 from recall.embeddings import (
     Embedder,
     embed_query,
 )
-from recall.frontmatter import supersedes_key
 from recall.observability import (
     METRICS,
     PerformanceTrace,
@@ -71,7 +71,7 @@ from recall.semantic_graph import (
     build_semantic_graph,
 )
 from recall.store import PgVectorStore
-from recall.trust import evaluate, resolve_successor
+from recall.trust import evaluate
 from recall.types import (
     Chunk,
     Provenance,
@@ -687,7 +687,7 @@ def _graph_precision_settings(
     `validate_graph_precision_environment`, so a request only refuses when the server was never
     validated.
     """
-    values = os.environ if env is None else env
+    values = runtime_environment() if env is None else env
 
     def setting(name: str, default: str) -> str:
         # A blank value means the default, as it did before these were validated.
@@ -736,7 +736,7 @@ def _graph_precision_settings(
 
 def _graph_tail_replacement_margin(env: Mapping[str, str] | None = None) -> float | None:
     """Read the opt-in calibrated margin for replacing one direct tail item."""
-    source = os.environ if env is None else env
+    source = runtime_environment() if env is None else env
     raw = source.get("RECALL_GRAPH_TAIL_REPLACEMENT_MARGIN", "off").strip().lower()
     if raw in {"", "off", "none", "0", "false", "no"}:
         return None
@@ -870,15 +870,12 @@ def _graph_expansion_dependencies() -> _graph_expansion.GraphExpansionDependenci
         graph_tail_replacement_margin=_graph_tail_replacement_margin,
         resolve_graph_calibration=_resolve_graph_calibration,
         semantic_graph_indexes=_semantic_graph_indexes,
-        shuffle_graph_relation_endpoints=_shuffle_graph_relation_endpoints,
         controlled_semantic_graph=_controlled_semantic_graph,
         store_graph=_graph_projection._store_graph,
         validate_security_context=_validate_security_context,
         embed_query=embed_query,
         evaluate=evaluate,
         resolve_query_entities=resolve_query_entities,
-        resolve_successor=resolve_successor,
-        supersedes_key=supersedes_key,
         metrics=METRICS,
         graph_directional_relations=GRAPH_DIRECTIONAL_RELATIONS,
         graph_diagnostic_only_relations=GRAPH_DIAGNOSTIC_ONLY_RELATIONS,
