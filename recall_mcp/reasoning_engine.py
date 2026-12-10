@@ -15,7 +15,7 @@ from collections.abc import (
     Sequence,
 )
 from contextlib import AbstractContextManager, nullcontext
-from dataclasses import replace
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import (
     Any,
@@ -179,6 +179,634 @@ def _strict_reasoning_refusal(
     return response
 
 
+@dataclass(frozen=True)
+class _ShadowSettings:
+    """What one primary retrieval read from its tenant's environment for the two shadows."""
+
+    values: Mapping[str, str]
+    #: One policy for the reused payload and its duplicate, or the reuse audit compares two
+    #: policies and reports a false mismatch.
+    source_policy: str
+    benchmark_pin: bool
+    source_requested: bool
+    source_sampled: bool
+    source_configuration_error: bool
+    atomic_mode: str
+    atomic_sampled: bool
+    atomic_configuration_error: bool
+
+
+@dataclass(frozen=True, eq=False)
+class _ReasoningQueryProviders:
+    """The provider ports of one reasoning query, bound to its store, scope and generation.
+
+    `bound` holds the request these ports serve, set once `_execute_reasoning_query` has built
+    it: the graph first transform and the query vector capture write to that request, while the
+    retriever writes to the request it is called with.
+    """
+
+    store: PgVectorStore
+    embedder: Embedder
+    query: str
+    source: str | None
+    k: int
+    calibration: Calibration | None
+    policy: TrustPolicy | None
+    security_policy: SourceSecurityPolicy | None
+    access_context: AccessContext | None
+    graph_expansion: str
+    generation: GenerationSelection
+    retrieval_cache: dict[str, TrustedResult] = field(default_factory=dict)
+    retrieval_context: dict[str, list[float] | None] = field(default_factory=dict)
+    graph_first_expansion: dict[str, SemanticGraphExpansionResult] = field(default_factory=dict)
+    graph_first_error: dict[str, Exception] = field(default_factory=dict)
+    bound: dict[str, ReasoningRequest] = field(default_factory=dict)
+
+    @property
+    def request(self) -> ReasoningRequest:
+        return self.bound["request"]
+
+    def capture_retrieval_query_vector(self, vector: list[float]) -> None:
+        self.retrieval_context["query_vector"] = vector
+        self.request._context.query_vector = vector
+
+    def graph_first_transform(self, raw: RetrievalResult) -> RetrievalResult:
+        request = self.request
+        provisional = _provisional_graph_seed_result(raw, self.store, request)
+        try:
+            expansion = _expand_semantic_graph(
+                self.store,
+                request,
+                provisional,
+                self.calibration,
+                self.embedder,
+                security_policy=self.security_policy,
+                access_context=self.access_context,
+                defer_trust_evaluation=True,
+                excluded_chunk_ids=frozenset(hit.chunk.id for hit in raw.hits),
+                source=self.source,
+            )
+            candidates = expansion.scored_candidates
+            if self.source is not None:
+                # The semantic graph spans the whole store, so a source scoped request keeps
+                # only neighbours inside that source, matched the way the search scope matches.
+                candidates = tuple(
+                    candidate
+                    for candidate in candidates
+                    if candidate.chunk.metadata.get("file") == self.source
+                    or candidate.chunk.source == self.source
+                )
+                expansion = replace(expansion, scored_candidates=candidates)
+            # The calibration read and the margin read are graph steps too: a failure in either
+            # must reach the provider boundary like a failed expansion, not end the query.
+            active_calibration = _resolve_graph_calibration(self.store, request, self.calibration)
+            context = _assemble_graph_first_context(
+                raw,
+                candidates,
+                calibration=active_calibration,
+                tail_replacement_margin=_graph_tail_replacement_margin(),
+            )
+        except TrustRefusal:
+            raise
+        except Exception as exc:  # BROAD-CATCH: error-translation
+            # This runs inside retrieval, outside the provider boundary that turns a graph
+            # failure into GRAPH_PROVIDER_ERROR with the seed kept. Retrieval continues on the
+            # seeds alone and the provider re-raises, so the failure reaches that boundary.
+            self.graph_first_error["error"] = exc
+            # The same context cut every success path applies, without the graph's tail margin,
+            # whose own read may be what raised.
+            return replace(raw, hits=raw.hits[:GRAPH_FIRST_CONTEXT_K])
+        # Published only once every graph step succeeded, so the provider never serves an
+        # expansion whose context was never assembled.
+        self.graph_first_expansion["result"] = expansion
+        return context
+
+    def retrieve(self, request: ReasoningRequest) -> TrustedResult:
+        if "result" not in self.retrieval_cache:
+            performance = request._context.performance
+            settings = self._shadow_settings(performance)
+            capture_source_trace = (
+                performance is not None
+                and settings.source_requested
+                and not settings.source_configuration_error
+                and settings.source_sampled
+                and self.security_policy is None
+                and self.access_context is None
+            )
+            capture_atomic_trace = (
+                performance is not None
+                and settings.atomic_mode == "shadow"
+                and not settings.atomic_configuration_error
+                and settings.atomic_sampled
+                and self.source is None
+                and self.security_policy is None
+                and self.access_context is None
+            )
+            executed = self._baseline_retrieval(
+                performance, capture_source_trace or capture_atomic_trace
+            )
+            if performance is not None and _retrieval_leg_benchmark_audit_enabled():
+                self._retrieval_leg_benchmark_audit(performance, executed)
+            if performance is not None and _document_expansion_benchmark_audit_enabled():
+                self._document_expansion_benchmark_audit(performance, executed)
+            if performance is not None and _source_admission_benchmark_audit_enabled():
+                self._source_admission_benchmark_audit(performance, executed)
+            if performance is not None and settings.source_requested:
+                self._source_conditioning_shadow(performance, executed, settings)
+            if performance is not None and settings.atomic_mode == "shadow":
+                self._atomic_rescue_shadow(performance, executed, settings)
+            result = executed.result
+            self.retrieval_cache["result"] = replace(
+                result,
+                tenant_id=result.tenant_id or self.store.tenant,
+                generation_id=result.generation_id or self.generation.generation_id,
+            )
+            self.retrieval_context["query_vector"] = getattr(executed, "query_vector", None)
+        request._context.query_vector = self.retrieval_context.get("query_vector")
+        return self.retrieval_cache["result"]
+
+    def _shadow_settings(self, performance: PerformanceTrace | None) -> _ShadowSettings:
+        shadow_values: Mapping[str, str] = (
+            tenant_retrieval_environment(runtime_environment(), getattr(self.store, "tenant", None))
+            if performance is not None
+            else {}
+        )
+        shadow_policy = (
+            shadow_values.get("RECALL_SOURCE_CONDITIONING_SHADOW_POLICY", "alpha008")
+            .strip()
+            .lower()
+        )
+        benchmark_pin = truthy(shadow_values.get("RECALL_BENCHMARK_PIN"))
+        shadow_sampled = False
+        shadow_configuration_error = False
+        try:
+            shadow_requested = source_conditioning_mode(shadow_values) == "shadow"
+        except SourceConditioningArtifactError:
+            # Any value but off asks for the shadow, so a refused one is reported as its
+            # configuration error rather than read as off.
+            shadow_requested = shadow_configuration_error = True
+        if performance is not None and shadow_requested and not shadow_configuration_error:
+            try:
+                shadow_sampled = _source_conditioning_shadow_sampled(self.query, shadow_values)
+            except SourceConditioningArtifactError:
+                shadow_configuration_error = True
+        atomic_mode = shadow_values.get("RECALL_ATOMIC_RESCUE_MODE", "off").strip().lower()
+        atomic_sampled = False
+        atomic_configuration_error = False
+        if performance is not None and atomic_mode == "shadow":
+            try:
+                atomic_sampled = _atomic_rescue_shadow_sampled(self.query, shadow_values)
+            except AtomicRescueArtifactError:
+                atomic_configuration_error = True
+        return _ShadowSettings(
+            values=shadow_values,
+            source_policy=shadow_policy,
+            benchmark_pin=benchmark_pin,
+            source_requested=shadow_requested,
+            source_sampled=shadow_sampled,
+            source_configuration_error=shadow_configuration_error,
+            atomic_mode=atomic_mode,
+            atomic_sampled=atomic_sampled,
+            atomic_configuration_error=atomic_configuration_error,
+        )
+
+    def _baseline_retrieval(
+        self, performance: PerformanceTrace | None, capture_shadow_trace: bool
+    ) -> _retrieval._Retrieval:
+        graph_first = self.graph_expansion == "one_hop"
+        baseline_span: AbstractContextManager[Any] = (
+            performance.span("baseline_retrieval_ms") if performance is not None else nullcontext()
+        )
+        with baseline_span:
+            return _retrieval._retrieve_trusted(
+                self.store,
+                self.embedder,
+                self.query,
+                self.source,
+                self.k,
+                self.calibration,
+                self.policy,
+                security_policy=self.security_policy,
+                access_context=self.access_context,
+                pool_k=GRAPH_FIRST_RETRIEVAL_K if graph_first else None,
+                pre_trust_transform=self.graph_first_transform if graph_first else None,
+                query_vector_callback=(
+                    self.capture_retrieval_query_vector if graph_first else None
+                ),
+                capture_candidate_trace=capture_shadow_trace,
+            )
+
+    def _retrieval_leg_benchmark_audit(
+        self, performance: PerformanceTrace, executed: _retrieval._Retrieval
+    ) -> None:
+        if self.security_policy is not None or self.access_context is not None:
+            raise ValueError(
+                "retrieval leg benchmark audit is unavailable with source security policy"
+            )
+        query_vector = executed.query_vector
+        if query_vector is None:
+            raise RuntimeError("retrieval leg benchmark audit did not capture a query vector")
+        with performance.span("retrieval_leg_benchmark_audit_ms"):
+            leg_audit = _reasoning_diagnostics._retrieval_leg_benchmark_audit_payload(
+                self.store,
+                self.query,
+                query_vector,
+                self.source,
+            )
+        performance.set("retrieval_leg_benchmark_audit", leg_audit)
+
+    def _document_expansion_benchmark_audit(
+        self, performance: PerformanceTrace, executed: _retrieval._Retrieval
+    ) -> None:
+        if self.security_policy is not None or self.access_context is not None:
+            raise ValueError(
+                "document expansion benchmark audit is unavailable with source security policy"
+            )
+        query_vector = executed.query_vector
+        if query_vector is None:
+            raise RuntimeError(
+                "document expansion benchmark audit did not capture a query vector"
+            )
+        with performance.span("document_expansion_benchmark_audit_ms"):
+            document_audit = _reasoning_diagnostics._document_expansion_benchmark_audit_payload(
+                self.store,
+                self.embedder,
+                self.query,
+                query_vector,
+                self.source,
+                self.k,
+                self.calibration,
+                self.policy,
+                executed.profile,
+            )
+        performance.set("document_expansion_benchmark_audit", document_audit)
+
+    def _source_admission_benchmark_audit(
+        self, performance: PerformanceTrace, executed: _retrieval._Retrieval
+    ) -> None:
+        if self.security_policy is not None or self.access_context is not None:
+            raise ValueError(
+                "source admission benchmark audit is unavailable with source security policy"
+            )
+        query_vector = executed.query_vector
+        if query_vector is None:
+            raise RuntimeError("source admission benchmark audit did not capture a query vector")
+        with performance.span("source_admission_benchmark_audit_ms"):
+            source_admission_audit = (
+                _reasoning_diagnostics._source_admission_benchmark_audit_payload(
+                    self.store,
+                    self.embedder,
+                    self.query,
+                    query_vector,
+                    self.source,
+                    self.calibration,
+                    self.policy,
+                    executed.profile,
+                )
+            )
+        performance.set("source_admission_benchmark_audit", source_admission_audit)
+
+    def _source_conditioning_shadow(
+        self,
+        performance: PerformanceTrace,
+        executed: _retrieval._Retrieval,
+        settings: _ShadowSettings,
+    ) -> None:
+        if settings.source_configuration_error:
+            performance.set(
+                "source_conditioning_shadow",
+                {"status": "error", "error_code": "configuration_error"},
+            )
+            METRICS.increment(
+                "recall_source_conditioning_shadow_total",
+                status="configuration_error",
+            )
+        elif not settings.source_sampled:
+            performance.set("source_conditioning_shadow", {"status": "not_sampled"})
+            METRICS.increment("recall_source_conditioning_shadow_total", status="not_sampled")
+        elif self.security_policy is not None or self.access_context is not None:
+            performance.set(
+                "source_conditioning_shadow",
+                {"status": "skipped", "reason_code": "source_security"},
+            )
+            METRICS.increment(
+                "recall_source_conditioning_shadow_total",
+                status="security_skipped",
+            )
+        else:
+            self._sampled_source_conditioning_shadow(performance, executed, settings)
+
+    def _sampled_source_conditioning_shadow(
+        self,
+        performance: PerformanceTrace,
+        executed: _retrieval._Retrieval,
+        settings: _ShadowSettings,
+    ) -> None:
+        shadow_started = time.perf_counter()
+        trace_trust_ms = 0.0
+        shadow_payload: dict[str, object] | None = None
+        artifact_path = settings.values.get("RECALL_SOURCE_CONDITIONING_ARTIFACT", "").strip()
+        try:
+            if executed.candidate_trace is None:
+                raise RuntimeError("sampled shadow has no candidate trace")
+            trace_trusted = executed.candidate_trace[1]
+            trace_trust_ms = float(
+                trace_trusted.diagnostics.stage_ms.get("source_conditioning_trace_trust", 0.0)
+            )
+            reused_legs, reused_pool = _source_conditioning_reused_audits(
+                executed.candidate_trace, executed.profile
+            )
+            if not artifact_path:
+                raise SourceConditioningArtifactError(
+                    "source conditioning shadow artifact path is required"
+                )
+            shadow_payload = _source_conditioning_shadow_payload(
+                artifact_path=artifact_path,
+                leg_audit=reused_legs,
+                pool_audit=reused_pool,
+                baseline=executed.result,
+                embedder=self.embedder,
+                profile=executed.profile,
+                policy=settings.source_policy,
+            )
+        except (OSError, SourceConditioningArtifactError):
+            performance.set(
+                "source_conditioning_shadow",
+                {"status": "error", "error_code": "artifact_error"},
+            )
+            METRICS.increment(
+                "recall_source_conditioning_shadow_total",
+                status="artifact_error",
+            )
+        except Exception:  # BROAD-CATCH: fail-open
+            _log.exception("source conditioning shadow computation failed")
+            performance.set(
+                "source_conditioning_shadow",
+                {"status": "error", "error_code": "computation_error"},
+            )
+            METRICS.increment(
+                "recall_source_conditioning_shadow_total",
+                status="computation_error",
+            )
+        reuse_ms = trace_trust_ms + (time.perf_counter() - shadow_started) * 1000.0
+        performance.set_span("source_conditioning_shadow_ms", reuse_ms)
+        if shadow_payload is not None:
+            self._record_source_conditioning_shadow(
+                performance, executed, settings, artifact_path, shadow_payload, reuse_ms
+            )
+
+    def _record_source_conditioning_shadow(
+        self,
+        performance: PerformanceTrace,
+        executed: _retrieval._Retrieval,
+        settings: _ShadowSettings,
+        artifact_path: str,
+        shadow_payload: dict[str, object],
+        reuse_ms: float,
+    ) -> None:
+        performance.set("source_conditioning_shadow", shadow_payload)
+        METRICS.increment("recall_source_conditioning_shadow_total", status="ok")
+        added_count = shadow_payload.get("added_count")
+        if isinstance(added_count, int) and not isinstance(added_count, bool):
+            METRICS.increment(
+                "recall_source_conditioning_shadow_added_items_total",
+                value=added_count,
+            )
+        lane_counts_payload = shadow_payload.get("lane_counts")
+        if isinstance(lane_counts_payload, Mapping):
+            for lane, count in lane_counts_payload.items():
+                if isinstance(count, int) and not isinstance(count, bool):
+                    METRICS.increment(
+                        "recall_source_conditioning_shadow_lane_total",
+                        value=count,
+                        lane=str(lane),
+                    )
+        if _source_conditioning_reuse_benchmark_audit_enabled():
+            self._source_conditioning_trace_reuse_audit(
+                performance, executed, settings, artifact_path, shadow_payload, reuse_ms
+            )
+
+    def _source_conditioning_trace_reuse_audit(
+        self,
+        performance: PerformanceTrace,
+        executed: _retrieval._Retrieval,
+        settings: _ShadowSettings,
+        artifact_path: str,
+        shadow_payload: dict[str, object],
+        reuse_ms: float,
+    ) -> None:
+        duplicate_started = time.perf_counter()
+        try:
+            query_vector = executed.query_vector
+            if query_vector is None:
+                raise RuntimeError("reuse benchmark did not capture a query vector")
+            duplicate_legs = _reasoning_diagnostics._retrieval_leg_benchmark_audit_payload(
+                self.store, self.query, query_vector, self.source
+            )
+            duplicate_pool = _reasoning_diagnostics._source_admission_benchmark_audit_payload(
+                self.store,
+                self.embedder,
+                self.query,
+                query_vector,
+                self.source,
+                self.calibration,
+                self.policy,
+                executed.profile,
+            )
+            duplicate_payload = _source_conditioning_shadow_payload(
+                artifact_path=artifact_path,
+                leg_audit=duplicate_legs,
+                pool_audit=duplicate_pool,
+                baseline=executed.result,
+                embedder=self.embedder,
+                profile=executed.profile,
+                policy=settings.source_policy,
+            )
+        except Exception:  # BROAD-CATCH: fail-open
+            _log.exception("source conditioning reuse benchmark audit failed")
+            performance.set(
+                "source_conditioning_trace_reuse_audit",
+                {"status": "error"},
+            )
+        else:
+            duplicate_ms = (time.perf_counter() - duplicate_started) * 1000.0
+            performance.set_span("source_conditioning_duplicate_audit_ms", duplicate_ms)
+            performance.set(
+                "source_conditioning_trace_reuse_audit",
+                {
+                    "status": "ok",
+                    "selected_hash_parity": (
+                        shadow_payload["selected_chunk_hashes"]
+                        == duplicate_payload["selected_chunk_hashes"]
+                    ),
+                    "reused_selected_chunk_hashes": shadow_payload["selected_chunk_hashes"],
+                    "duplicate_selected_chunk_hashes": duplicate_payload[
+                        "selected_chunk_hashes"
+                    ],
+                    "reuse_ms": round(reuse_ms, 3),
+                    "duplicate_ms": round(duplicate_ms, 3),
+                },
+            )
+
+    def _atomic_rescue_shadow(
+        self,
+        performance: PerformanceTrace,
+        executed: _retrieval._Retrieval,
+        settings: _ShadowSettings,
+    ) -> None:
+        atomic_started = time.perf_counter()
+        atomic_payload, benchmark_result = self._atomic_rescue_shadow_outcome(executed, settings)
+        if benchmark_result is not None:
+            atomic_payload["benchmark_public_result_unchanged"] = (
+                executed.result == benchmark_result
+            )
+        atomic_ms = (time.perf_counter() - atomic_started) * 1000.0
+        performance.set_span("atomic_rescue_shadow_ms", atomic_ms)
+        performance.set("atomic_rescue_shadow", atomic_payload)
+        status = str(atomic_payload.get("status", "error"))
+        outcome_code = atomic_payload.get("reason_code") or atomic_payload.get("error_code")
+        METRICS.increment(
+            "recall_atomic_rescue_shadow_total",
+            status=str(outcome_code) if outcome_code is not None else status,
+        )
+        selector_ms = atomic_payload.get("selector_ms")
+        if isinstance(selector_ms, (int, float)) and not isinstance(selector_ms, bool):
+            METRICS.observe("recall_atomic_rescue_selector_ms", float(selector_ms))
+
+    def _atomic_rescue_shadow_outcome(
+        self, executed: _retrieval._Retrieval, settings: _ShadowSettings
+    ) -> tuple[dict[str, object], TrustedResult | None]:
+        """The shadow's payload, and the result copied before it ran when the benchmark pins."""
+        if settings.atomic_configuration_error:
+            return {"status": "error", "error_code": "configuration_error"}, None
+        if not settings.atomic_sampled:
+            return {"status": "not_sampled"}, None
+        if self.source is not None:
+            return {"status": "skipped", "reason_code": "source_scope"}, None
+        if self.security_policy is not None or self.access_context is not None:
+            return {"status": "skipped", "reason_code": "security_scope"}, None
+        benchmark_pin = settings.benchmark_pin
+        benchmark_result = copy.deepcopy(executed.result) if benchmark_pin else None
+        artifact_path = settings.values.get("RECALL_ATOMIC_RESCUE_ARTIFACT", "").strip()
+        atomic_payload: dict[str, object]
+        try:
+            if not artifact_path:
+                raise AtomicRescueArtifactError("atomic rescue shadow artifact path is required")
+            if executed.query_vector is None:
+                raise AtomicRescueSelectionError("atomic rescue shadow has no query vector")
+            if executed.candidate_trace is None:
+                raise AtomicRescueSelectionError("atomic rescue shadow has no candidate trace")
+            atomic_payload = _atomic_rescue_shadow_payload(
+                artifact_path=artifact_path,
+                query=self.query,
+                query_vector=executed.query_vector,
+                candidate_trace=executed.candidate_trace,
+                baseline=executed.result,
+                embedder=self.embedder,
+                expected_path=(
+                    settings.values.get("RECALL_BENCHMARK_ATOMIC_RESCUE_EXPECTED", "").strip()
+                    or None
+                    if benchmark_pin
+                    else None
+                ),
+            )
+        except AtomicRescueLineageError:
+            atomic_payload = {"status": "error", "error_code": "lineage_error"}
+        except (OSError, AtomicRescueArtifactError):
+            atomic_payload = {"status": "error", "error_code": "artifact_error"}
+        except AtomicRescueSelectionError:
+            atomic_payload = {"status": "error", "error_code": "computation_error"}
+        except Exception:  # BROAD-CATCH: fail-open
+            _log.exception("atomic rescue shadow computation failed")
+            atomic_payload = {"status": "error", "error_code": "computation_error"}
+        return atomic_payload, benchmark_result
+
+    def graph_provider(
+        self, request: ReasoningRequest, retrieval: TrustedResult
+    ) -> ReasoningGraphProjection:
+        if self.source is not None:
+            graph = _retrieval_graph(retrieval, include_text=True)
+        else:
+            graph = _graph_projection._store_graph(
+                self.store,
+                include_text=True,
+                policy_fingerprint=_combined_graph_policy_fingerprint(
+                    security_policy=self.security_policy,
+                    graph_policy_fingerprint=(
+                        _graph_precision_policy_fingerprint()
+                        if self.graph_expansion == "one_hop"
+                        else None
+                    ),
+                ),
+            )
+        return _authorized_graph(self.store, graph, self.security_policy, self.access_context)
+
+    def proposal_provider(
+        self,
+        request: ReasoningRequest,
+        graph: ReasoningGraphProjection,
+        retrieval: TrustedResult,
+    ) -> Sequence[InferenceProposal] | ProposalProtocolReport:
+        del retrieval
+        if self.source is not None:
+            # A source scoped graph is built for this request alone (`graph_provider`), so
+            # caching its proposals would only evict the store graph's entry.
+            return tuple(
+                _semantic_graph_cache.deterministic_inference_proposals(
+                    graph, pipeline_id=graph.pipeline_fingerprint or "legacy"
+                )
+            )
+        return _cached_deterministic_proposals(
+            graph,
+            pipeline_id=graph.pipeline_fingerprint or "legacy",
+            policy_scope=request.policy_scope
+            or _proposal_policy_scope(self.security_policy, self.access_context),
+        )
+
+    def graph_expansion_provider(
+        self, request: ReasoningRequest, retrieval: TrustedResult
+    ) -> SemanticGraphExpansionResult:
+        error = self.graph_first_error.get("error")
+        if error is not None:
+            raise error
+        prepared = self.graph_first_expansion.get("result")
+        if prepared is not None:
+            return replace(prepared, retrieval=retrieval)
+        return _expand_semantic_graph(
+            self.store,
+            request,
+            retrieval,
+            self.calibration,
+            self.embedder,
+            security_policy=self.security_policy,
+            access_context=self.access_context,
+        )
+
+    def expansion_retriever(
+        self,
+        request: ReasoningRequest,
+        proposal: ExpansionProposal,
+        initial: TrustedResult,
+    ) -> TrustedResult:
+        del request, initial
+        expanded: TrustedResult = _retrieval._retrieve_trusted(
+            self.store,
+            self.embedder,
+            proposal.query,
+            self.source,
+            self.k,
+            self.calibration,
+            self.policy,
+            security_policy=self.security_policy,
+            access_context=self.access_context,
+        ).result
+        return replace(
+            expanded,
+            tenant_id=expanded.tenant_id or self.store.tenant,
+            generation_id=expanded.generation_id or self.generation.generation_id,
+        )
+
+
 def _execute_reasoning_query(
     store: PgVectorStore,
     embedder: Embedder,
@@ -200,549 +828,31 @@ def _execute_reasoning_query(
 ) -> ReasoningResponse:
     """Execute one generation bound reasoning request inside the store snapshot."""
     generation = _reasoning_generation(store)
-    retrieval_cache: dict[str, TrustedResult] = {}
-    retrieval_context: dict[str, list[float] | None] = {}
-    graph_first_expansion: dict[str, SemanticGraphExpansionResult] = {}
-    graph_first_error: dict[str, Exception] = {}
-
-    def capture_retrieval_query_vector(vector: list[float]) -> None:
-        retrieval_context["query_vector"] = vector
-        request._context.query_vector = vector
-
-    def graph_first_transform(raw: RetrievalResult) -> RetrievalResult:
-        provisional = _provisional_graph_seed_result(raw, store, request)
-        try:
-            expansion = _expand_semantic_graph(
-                store,
-                request,
-                provisional,
-                calibration,
-                embedder,
-                security_policy=security_policy,
-                access_context=access_context,
-                defer_trust_evaluation=True,
-                excluded_chunk_ids=frozenset(hit.chunk.id for hit in raw.hits),
-                source=source,
-            )
-            candidates = expansion.scored_candidates
-            if source is not None:
-                # The semantic graph spans the whole store, so a source scoped request keeps
-                # only neighbours inside that source, matched the way the search scope matches.
-                candidates = tuple(
-                    candidate
-                    for candidate in candidates
-                    if candidate.chunk.metadata.get("file") == source
-                    or candidate.chunk.source == source
-                )
-                expansion = replace(expansion, scored_candidates=candidates)
-            # The calibration read and the margin read are graph steps too: a failure in either
-            # must reach the provider boundary like a failed expansion, not end the query.
-            active_calibration = _resolve_graph_calibration(store, request, calibration)
-            context = _assemble_graph_first_context(
-                raw,
-                candidates,
-                calibration=active_calibration,
-                tail_replacement_margin=_graph_tail_replacement_margin(),
-            )
-        except TrustRefusal:
-            raise
-        except Exception as exc:  # BROAD-CATCH: error-translation
-            # This runs inside retrieval, outside the provider boundary that turns a graph
-            # failure into GRAPH_PROVIDER_ERROR with the seed kept. Retrieval continues on the
-            # seeds alone and the provider re-raises, so the failure reaches that boundary.
-            graph_first_error["error"] = exc
-            # The same context cut every success path applies, without the graph's tail margin,
-            # whose own read may be what raised.
-            return replace(raw, hits=raw.hits[:GRAPH_FIRST_CONTEXT_K])
-        # Published only once every graph step succeeded, so the provider never serves an
-        # expansion whose context was never assembled.
-        graph_first_expansion["result"] = expansion
-        return context
-
-    def retrieve(request: ReasoningRequest) -> TrustedResult:
-        if "result" not in retrieval_cache:
-            performance = request._context.performance
-            shadow_values = (
-                tenant_retrieval_environment(runtime_environment(), getattr(store, "tenant", None))
-                if performance is not None
-                else {}
-            )
-            # One policy for the reused payload and its duplicate, or the reuse audit compares
-            # two policies and reports a false mismatch.
-            shadow_policy = (
-                shadow_values.get("RECALL_SOURCE_CONDITIONING_SHADOW_POLICY", "alpha008")
-                .strip()
-                .lower()
-            )
-            benchmark_pin = truthy(shadow_values.get("RECALL_BENCHMARK_PIN"))
-            shadow_sampled = False
-            shadow_configuration_error = False
-            try:
-                shadow_requested = source_conditioning_mode(shadow_values) == "shadow"
-            except SourceConditioningArtifactError:
-                # Any value but off asks for the shadow, so a refused one is reported as its
-                # configuration error rather than read as off.
-                shadow_requested = shadow_configuration_error = True
-            if performance is not None and shadow_requested and not shadow_configuration_error:
-                try:
-                    shadow_sampled = _source_conditioning_shadow_sampled(query, shadow_values)
-                except SourceConditioningArtifactError:
-                    shadow_configuration_error = True
-            atomic_mode = shadow_values.get("RECALL_ATOMIC_RESCUE_MODE", "off").strip().lower()
-            atomic_sampled = False
-            atomic_configuration_error = False
-            if performance is not None and atomic_mode == "shadow":
-                try:
-                    atomic_sampled = _atomic_rescue_shadow_sampled(query, shadow_values)
-                except AtomicRescueArtifactError:
-                    atomic_configuration_error = True
-            capture_source_trace = (
-                performance is not None
-                and shadow_requested
-                and not shadow_configuration_error
-                and shadow_sampled
-                and security_policy is None
-                and access_context is None
-            )
-            capture_atomic_trace = (
-                performance is not None
-                and atomic_mode == "shadow"
-                and not atomic_configuration_error
-                and atomic_sampled
-                and source is None
-                and security_policy is None
-                and access_context is None
-            )
-            capture_shadow_trace = capture_source_trace or capture_atomic_trace
-            leg_audit: dict[str, object] | None = None
-            source_admission_audit: dict[str, object] | None = None
-            baseline_span: AbstractContextManager[Any] = (
-                performance.span("baseline_retrieval_ms")
-                if performance is not None
-                else nullcontext()
-            )
-            with baseline_span:
-                executed = _retrieval._retrieve_trusted(
-                    store,
-                    embedder,
-                    query,
-                    source,
-                    k,
-                    calibration,
-                    policy,
-                    security_policy=security_policy,
-                    access_context=access_context,
-                    pool_k=GRAPH_FIRST_RETRIEVAL_K if graph_expansion == "one_hop" else None,
-                    pre_trust_transform=(
-                        graph_first_transform if graph_expansion == "one_hop" else None
-                    ),
-                    query_vector_callback=(
-                        capture_retrieval_query_vector if graph_expansion == "one_hop" else None
-                    ),
-                    capture_candidate_trace=capture_shadow_trace,
-                )
-            if performance is not None and _retrieval_leg_benchmark_audit_enabled():
-                if security_policy is not None or access_context is not None:
-                    raise ValueError(
-                        "retrieval leg benchmark audit is unavailable with source security policy"
-                    )
-                query_vector = executed.query_vector
-                if query_vector is None:
-                    raise RuntimeError(
-                        "retrieval leg benchmark audit did not capture a query vector"
-                    )
-                with performance.span("retrieval_leg_benchmark_audit_ms"):
-                    leg_audit = _reasoning_diagnostics._retrieval_leg_benchmark_audit_payload(
-                        store,
-                        query,
-                        query_vector,
-                        source,
-                    )
-                performance.set("retrieval_leg_benchmark_audit", leg_audit)
-            if performance is not None and _document_expansion_benchmark_audit_enabled():
-                if security_policy is not None or access_context is not None:
-                    raise ValueError(
-                        "document expansion benchmark audit is unavailable with source security "
-                        "policy"
-                    )
-                query_vector = executed.query_vector
-                if query_vector is None:
-                    raise RuntimeError(
-                        "document expansion benchmark audit did not capture a query vector"
-                    )
-                with performance.span("document_expansion_benchmark_audit_ms"):
-                    document_audit = (
-                        _reasoning_diagnostics._document_expansion_benchmark_audit_payload(
-                            store,
-                            embedder,
-                            query,
-                            query_vector,
-                            source,
-                            k,
-                            calibration,
-                            policy,
-                            executed.profile,
-                        )
-                    )
-                performance.set("document_expansion_benchmark_audit", document_audit)
-            if performance is not None and _source_admission_benchmark_audit_enabled():
-                if security_policy is not None or access_context is not None:
-                    raise ValueError(
-                        "source admission benchmark audit is unavailable with source security "
-                        "policy"
-                    )
-                query_vector = executed.query_vector
-                if query_vector is None:
-                    raise RuntimeError(
-                        "source admission benchmark audit did not capture a query vector"
-                    )
-                with performance.span("source_admission_benchmark_audit_ms"):
-                    source_admission_audit = (
-                        _reasoning_diagnostics._source_admission_benchmark_audit_payload(
-                            store,
-                            embedder,
-                            query,
-                            query_vector,
-                            source,
-                            calibration,
-                            policy,
-                            executed.profile,
-                        )
-                    )
-                performance.set("source_admission_benchmark_audit", source_admission_audit)
-            if performance is not None and shadow_requested:
-                if shadow_configuration_error:
-                    performance.set(
-                        "source_conditioning_shadow",
-                        {"status": "error", "error_code": "configuration_error"},
-                    )
-                    METRICS.increment(
-                        "recall_source_conditioning_shadow_total",
-                        status="configuration_error",
-                    )
-                elif not shadow_sampled:
-                    performance.set("source_conditioning_shadow", {"status": "not_sampled"})
-                    METRICS.increment(
-                        "recall_source_conditioning_shadow_total", status="not_sampled"
-                    )
-                elif security_policy is not None or access_context is not None:
-                    performance.set(
-                        "source_conditioning_shadow",
-                        {"status": "skipped", "reason_code": "source_security"},
-                    )
-                    METRICS.increment(
-                        "recall_source_conditioning_shadow_total",
-                        status="security_skipped",
-                    )
-                else:
-                    shadow_started = time.perf_counter()
-                    trace_trust_ms = 0.0
-                    shadow_payload: dict[str, object] | None = None
-                    artifact_path = shadow_values.get(
-                        "RECALL_SOURCE_CONDITIONING_ARTIFACT", ""
-                    ).strip()
-                    try:
-                        if executed.candidate_trace is None:
-                            raise RuntimeError("sampled shadow has no candidate trace")
-                        trace_trusted = executed.candidate_trace[1]
-                        trace_trust_ms = float(
-                            trace_trusted.diagnostics.stage_ms.get(
-                                "source_conditioning_trace_trust", 0.0
-                            )
-                        )
-                        reused_legs, reused_pool = _source_conditioning_reused_audits(
-                            executed.candidate_trace, executed.profile
-                        )
-                        if not artifact_path:
-                            raise SourceConditioningArtifactError(
-                                "source conditioning shadow artifact path is required"
-                            )
-                        shadow_payload = _source_conditioning_shadow_payload(
-                            artifact_path=artifact_path,
-                            leg_audit=reused_legs,
-                            pool_audit=reused_pool,
-                            baseline=executed.result,
-                            embedder=embedder,
-                            profile=executed.profile,
-                            policy=shadow_policy,
-                        )
-                    except (OSError, SourceConditioningArtifactError):
-                        performance.set(
-                            "source_conditioning_shadow",
-                            {"status": "error", "error_code": "artifact_error"},
-                        )
-                        METRICS.increment(
-                            "recall_source_conditioning_shadow_total",
-                            status="artifact_error",
-                        )
-                    except Exception:  # BROAD-CATCH: fail-open
-                        _log.exception("source conditioning shadow computation failed")
-                        performance.set(
-                            "source_conditioning_shadow",
-                            {"status": "error", "error_code": "computation_error"},
-                        )
-                        METRICS.increment(
-                            "recall_source_conditioning_shadow_total",
-                            status="computation_error",
-                        )
-                    reuse_ms = trace_trust_ms + (time.perf_counter() - shadow_started) * 1000.0
-                    performance.set_span("source_conditioning_shadow_ms", reuse_ms)
-                    if shadow_payload is not None:
-                        performance.set("source_conditioning_shadow", shadow_payload)
-                        METRICS.increment("recall_source_conditioning_shadow_total", status="ok")
-                        added_count = shadow_payload.get("added_count")
-                        if isinstance(added_count, int) and not isinstance(added_count, bool):
-                            METRICS.increment(
-                                "recall_source_conditioning_shadow_added_items_total",
-                                value=added_count,
-                            )
-                        lane_counts_payload = shadow_payload.get("lane_counts")
-                        if isinstance(lane_counts_payload, Mapping):
-                            for lane, count in lane_counts_payload.items():
-                                if isinstance(count, int) and not isinstance(count, bool):
-                                    METRICS.increment(
-                                        "recall_source_conditioning_shadow_lane_total",
-                                        value=count,
-                                        lane=str(lane),
-                                    )
-                        if _source_conditioning_reuse_benchmark_audit_enabled():
-                            duplicate_started = time.perf_counter()
-                            try:
-                                query_vector = executed.query_vector
-                                if query_vector is None:
-                                    raise RuntimeError(
-                                        "reuse benchmark did not capture a query vector"
-                                    )
-                                duplicate_legs = (
-                                    _reasoning_diagnostics._retrieval_leg_benchmark_audit_payload(
-                                        store, query, query_vector, source
-                                    )
-                                )
-                                duplicate_pool = (
-                                    _reasoning_diagnostics._source_admission_benchmark_audit_payload(
-                                        store,
-                                        embedder,
-                                        query,
-                                        query_vector,
-                                        source,
-                                        calibration,
-                                        policy,
-                                        executed.profile,
-                                    )
-                                )
-                                duplicate_payload = _source_conditioning_shadow_payload(
-                                    artifact_path=artifact_path,
-                                    leg_audit=duplicate_legs,
-                                    pool_audit=duplicate_pool,
-                                    baseline=executed.result,
-                                    embedder=embedder,
-                                    profile=executed.profile,
-                                    policy=shadow_policy,
-                                )
-                            except Exception:  # BROAD-CATCH: fail-open
-                                _log.exception("source conditioning reuse benchmark audit failed")
-                                performance.set(
-                                    "source_conditioning_trace_reuse_audit",
-                                    {"status": "error"},
-                                )
-                            else:
-                                duplicate_ms = (time.perf_counter() - duplicate_started) * 1000.0
-                                performance.set_span(
-                                    "source_conditioning_duplicate_audit_ms", duplicate_ms
-                                )
-                                performance.set(
-                                    "source_conditioning_trace_reuse_audit",
-                                    {
-                                        "status": "ok",
-                                        "selected_hash_parity": (
-                                            shadow_payload["selected_chunk_hashes"]
-                                            == duplicate_payload["selected_chunk_hashes"]
-                                        ),
-                                        "reused_selected_chunk_hashes": shadow_payload[
-                                            "selected_chunk_hashes"
-                                        ],
-                                        "duplicate_selected_chunk_hashes": duplicate_payload[
-                                            "selected_chunk_hashes"
-                                        ],
-                                        "reuse_ms": round(reuse_ms, 3),
-                                        "duplicate_ms": round(duplicate_ms, 3),
-                                    },
-                                )
-            if performance is not None and atomic_mode == "shadow":
-                atomic_payload: dict[str, object] | None = None
-                atomic_started = time.perf_counter()
-                benchmark_result: TrustedResult | None = None
-                if atomic_configuration_error:
-                    atomic_payload = {"status": "error", "error_code": "configuration_error"}
-                elif not atomic_sampled:
-                    atomic_payload = {"status": "not_sampled"}
-                elif source is not None:
-                    atomic_payload = {"status": "skipped", "reason_code": "source_scope"}
-                elif security_policy is not None or access_context is not None:
-                    atomic_payload = {"status": "skipped", "reason_code": "security_scope"}
-                else:
-                    benchmark_result = copy.deepcopy(executed.result) if benchmark_pin else None
-                    artifact_path = shadow_values.get("RECALL_ATOMIC_RESCUE_ARTIFACT", "").strip()
-                    try:
-                        if not artifact_path:
-                            raise AtomicRescueArtifactError(
-                                "atomic rescue shadow artifact path is required"
-                            )
-                        if executed.query_vector is None:
-                            raise AtomicRescueSelectionError(
-                                "atomic rescue shadow has no query vector"
-                            )
-                        if executed.candidate_trace is None:
-                            raise AtomicRescueSelectionError(
-                                "atomic rescue shadow has no candidate trace"
-                            )
-                        atomic_payload = _atomic_rescue_shadow_payload(
-                            artifact_path=artifact_path,
-                            query=query,
-                            query_vector=executed.query_vector,
-                            candidate_trace=executed.candidate_trace,
-                            baseline=executed.result,
-                            embedder=embedder,
-                            expected_path=(
-                                shadow_values.get(
-                                    "RECALL_BENCHMARK_ATOMIC_RESCUE_EXPECTED", ""
-                                ).strip()
-                                or None
-                                if benchmark_pin
-                                else None
-                            ),
-                        )
-                    except AtomicRescueLineageError:
-                        atomic_payload = {"status": "error", "error_code": "lineage_error"}
-                    except (OSError, AtomicRescueArtifactError):
-                        atomic_payload = {"status": "error", "error_code": "artifact_error"}
-                    except AtomicRescueSelectionError:
-                        atomic_payload = {"status": "error", "error_code": "computation_error"}
-                    except Exception:  # BROAD-CATCH: fail-open
-                        _log.exception("atomic rescue shadow computation failed")
-                        atomic_payload = {"status": "error", "error_code": "computation_error"}
-                if benchmark_result is not None:
-                    atomic_payload["benchmark_public_result_unchanged"] = (
-                        executed.result == benchmark_result
-                    )
-                atomic_ms = (time.perf_counter() - atomic_started) * 1000.0
-                performance.set_span("atomic_rescue_shadow_ms", atomic_ms)
-                performance.set("atomic_rescue_shadow", atomic_payload)
-                status = str(atomic_payload.get("status", "error"))
-                outcome_code = atomic_payload.get("reason_code") or atomic_payload.get("error_code")
-                METRICS.increment(
-                    "recall_atomic_rescue_shadow_total",
-                    status=str(outcome_code) if outcome_code is not None else status,
-                )
-                selector_ms = atomic_payload.get("selector_ms")
-                if isinstance(selector_ms, (int, float)) and not isinstance(selector_ms, bool):
-                    METRICS.observe("recall_atomic_rescue_selector_ms", float(selector_ms))
-            result = executed.result
-            retrieval_cache["result"] = replace(
-                result,
-                tenant_id=result.tenant_id or store.tenant,
-                generation_id=result.generation_id or generation.generation_id,
-            )
-            retrieval_context["query_vector"] = getattr(executed, "query_vector", None)
-        request._context.query_vector = retrieval_context.get("query_vector")
-        return retrieval_cache["result"]
-
-    def graph_provider(
-        request: ReasoningRequest, retrieval: TrustedResult
-    ) -> ReasoningGraphProjection:
-        if source is not None:
-            graph = _retrieval_graph(retrieval, include_text=True)
-        else:
-            graph = _graph_projection._store_graph(
-                store,
-                include_text=True,
-                policy_fingerprint=_combined_graph_policy_fingerprint(
-                    security_policy=security_policy,
-                    graph_policy_fingerprint=(
-                        _graph_precision_policy_fingerprint()
-                        if graph_expansion == "one_hop"
-                        else None
-                    ),
-                ),
-            )
-        return _authorized_graph(store, graph, security_policy, access_context)
-
-    def proposal_provider(
-        request: ReasoningRequest,
-        graph: ReasoningGraphProjection,
-        retrieval: TrustedResult,
-    ) -> Sequence[InferenceProposal] | ProposalProtocolReport:
-        del retrieval
-        if source is not None:
-            # A source scoped graph is built for this request alone (`graph_provider`), so
-            # caching its proposals would only evict the store graph's entry.
-            return tuple(
-                _semantic_graph_cache.deterministic_inference_proposals(
-                    graph, pipeline_id=graph.pipeline_fingerprint or "legacy"
-                )
-            )
-        return _cached_deterministic_proposals(
-            graph,
-            pipeline_id=graph.pipeline_fingerprint or "legacy",
-            policy_scope=request.policy_scope
-            or _proposal_policy_scope(security_policy, access_context),
-        )
-
-    def graph_expansion_provider(
-        request: ReasoningRequest, retrieval: TrustedResult
-    ) -> SemanticGraphExpansionResult:
-        error = graph_first_error.get("error")
-        if error is not None:
-            raise error
-        prepared = graph_first_expansion.get("result")
-        if prepared is not None:
-            return replace(prepared, retrieval=retrieval)
-        return _expand_semantic_graph(
-            store,
-            request,
-            retrieval,
-            calibration,
-            embedder,
-            security_policy=security_policy,
-            access_context=access_context,
-        )
-
+    providers = _ReasoningQueryProviders(
+        store=store,
+        embedder=embedder,
+        query=query,
+        source=source,
+        k=k,
+        calibration=calibration,
+        policy=policy,
+        security_policy=security_policy,
+        access_context=access_context,
+        graph_expansion=graph_expansion,
+        generation=generation,
+    )
     expansion_provider = resolve_expansion_provider() if expand_retrieval else None
-
-    def expansion_retriever(
-        request: ReasoningRequest,
-        proposal: ExpansionProposal,
-        initial: TrustedResult,
-    ) -> TrustedResult:
-        del request, initial
-        expanded: TrustedResult = _retrieval._retrieve_trusted(
-            store,
-            embedder,
-            proposal.query,
-            source,
-            k,
-            calibration,
-            policy,
-            security_policy=security_policy,
-            access_context=access_context,
-        ).result
-        return replace(
-            expanded,
-            tenant_id=expanded.tenant_id or store.tenant,
-            generation_id=expanded.generation_id or generation.generation_id,
-        )
-
     request = ReasoningRequest(
         query=query,
         tenant_id=store.tenant,
         generation=generation,
         providers=ReasoningProviderPorts(
-            retriever=retrieve,
-            graph_provider=graph_provider,
-            proposal_provider=proposal_provider,
+            retriever=providers.retrieve,
+            graph_provider=providers.graph_provider,
+            proposal_provider=providers.proposal_provider,
             expansion_provider=expansion_provider,
-            expansion_retriever=cast(ReasoningExpansionRetriever, expansion_retriever),
-            graph_expansion_provider=graph_expansion_provider,
+            expansion_retriever=cast(ReasoningExpansionRetriever, providers.expansion_retriever),
+            graph_expansion_provider=providers.graph_expansion_provider,
             answer_provider=answer_provider,
         ),
         policy=reasoning_policy,
@@ -754,6 +864,7 @@ def _execute_reasoning_query(
         policy_scope=_proposal_policy_scope(security_policy, access_context),
         answer_profile=answer_profile,
     )
+    providers.bound["request"] = request
     request._context.performance = PerformanceTrace()
     started = time.perf_counter()
     try:
