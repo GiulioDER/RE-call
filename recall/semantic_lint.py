@@ -5,11 +5,10 @@ structurally blind to the failure that actually hurts — the MISSING edge: a ne
 really about a prior settled decision but never declares `supersedes:`. That relation is not in
 the frontmatter, it is in the meaning, so no syntactic check can see it. Retrieval can.
 
-This is the write-time mirror of the anti-re-litigation guard: anti-re-litigation queries the
-index before an agent *proposes* an idea; this queries the index before a memo is *committed*.
-When a memo lands, search with its text; any high-similarity CLOSED decision it does not
-reference is a candidate unlinked chain — surfaced for a one-keystroke confirm. Same embedder,
-same index, same trust layer, pointed at the write path instead of the read path.
+Semantic lint builds a temporary PostgreSQL table and indexes the selected corpus with the
+chosen embedder. It searches with each memo's text and reports advisory candidates based on
+cosine similarity, closed-decision wording, and existing supersession links. Review each
+candidate before adding a link. The lint check does not apply the serving trust gate.
 
 Honest limits (measured, not hidden):
 - The similarity threshold inherits FINDINGS §2 — it does NOT transfer across embedders, so it
@@ -32,7 +31,7 @@ from recall.document import parse_document
 from recall.frontmatter import supersedes_targets
 from recall.index import Indexer, chunk_text
 from recall.lint import CLOSURE_MARKERS, DEFAULT_GLOB
-from recall.retriever import HybridRetriever
+from recall.retriever import DEFAULT_CANDIDATE_K, HybridRetriever
 from recall.store import PgVectorStore
 from recall.supersession import reference_stem_key
 
@@ -105,26 +104,21 @@ def semantic_lint(
     the chain is complete regardless of which way the edge points.
     """
     root = Path(corpus_dir)
-    files = sorted(root.glob(glob)) if root.is_dir() else [root]
+    files = sorted(path for path in root.glob(glob) if path.is_file()) if root.is_dir() else [root]
 
-    # This check works in BASENAME space (the `supersedes:` authoring convention), so a corpus
-    # with the SAME basename in two directories cannot be disambiguated — the shadowed file
-    # would be queried with the wrong body. Skip ambiguous basenames rather than mis-key them
-    # (the static lint flags them as `ambiguous-supersedes-target`; here they are simply out of
-    # scope). This mirrors lint.py's refusal to let same-named files shadow each other. Retrieval
-    # now stamps metadata['file'] with the ROOT-RELATIVE path, so hits are reduced back to their
-    # basename below; within the non-ambiguous set that basename is a unique key.
-    name_count: dict[str, int] = {}
+    # Supersession references resolve by normalized stem, including across directories.
+    stem_counts: dict[str, int] = {}
     for f in files:
-        name_count[f.name] = name_count.get(f.name, 0) + 1
-    ambiguous = {n for n, c in name_count.items() if c > 1}
+        stem = reference_stem_key(f.name)
+        stem_counts[stem] = stem_counts.get(stem, 0) + 1
+    ambiguous = {stem for stem, count in stem_counts.items() if count > 1}
 
     supersedes: dict[str, set[str]] = {}
     closed: dict[str, bool] = {}
     body_text: dict[str, str] = {}
     self_chunks: dict[str, int] = {}
     for f in files:
-        if f.name in ambiguous:
+        if reference_stem_key(f.name) in ambiguous:
             continue
         # `_DECISION_STATUS` matches `status:\s*superseded`, which is exactly the shape of a
         # derived block's own `status:` entry. Without this strip the machine's block would make
@@ -142,22 +136,19 @@ def semantic_lint(
     try:
         store.ensure_schema()
         Indexer(store, embedder).index_path(corpus_dir, glob=glob)
-        retr = HybridRetriever(store, embedder)
         for f in files:
             name = f.name
-            if name in ambiguous:
+            if reference_stem_key(name) in ambiguous:
                 continue
-            # The query is the memo's own body, so its own chunks are the top hits and are
-            # dropped by the self-filter BELOW — after the retriever truncates to top-k. Ask for
-            # k PLUS this memo's chunk count so a long multi-chunk memo can't crowd every real
-            # prior out of the window before the self-filter runs.
-            res = retr.search(body_text[name], k=k + self_chunks[name])
+            search_k = k + self_chunks[name]
+            retr = HybridRetriever(store, embedder, candidate_k=max(DEFAULT_CANDIDATE_K, search_k))
+            res = retr.search(body_text[name], k=search_k)
             best: dict[str, float] = {}  # other-file -> max dense cosine
             for h in res.hits:
                 relfile = h.chunk.metadata.get("file")
                 # reduce the root-relative id back to the basename this check keys on
                 cname = relfile.rsplit("/", 1)[-1] if relfile else None
-                if not cname or cname == name or cname in ambiguous:
+                if not cname or cname == name or reference_stem_key(cname) in ambiguous:
                     continue
                 # skip pairs already linked either way: the chain is complete. Compared through
                 # the shared folding, since a reference is written `prior`, `[[prior]]` or

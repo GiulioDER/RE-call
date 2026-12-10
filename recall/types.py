@@ -53,6 +53,15 @@ def _utc_datetime(value: datetime | None) -> datetime | None:
     return value if value.tzinfo is not None else value.replace(tzinfo=UTC)
 
 
+def _invalid_validity_window(start: datetime | None, end: datetime | None) -> bool:
+    if start is None or end is None:
+        return False
+    if start.utcoffset() is None or end.utcoffset() is None:
+        return start >= end
+    utc_origin = datetime.min.replace(tzinfo=UTC)
+    return start - utc_origin >= end - utc_origin
+
+
 #: How many values a fact's predicate holds at once: ``single`` (a new value contradicts the old),
 #: ``set`` (a second email is a second email) or ``event`` (a second visit is a second visit).
 FactCardinality = Literal["single", "set", "event"]
@@ -72,11 +81,17 @@ def fact_cardinality(value: object) -> FactCardinality | None:
 
 
 def _nfc(value: Any) -> Any:
-    """`value` with every string in it NFC-normalised, containers rebuilt in their own type."""
+    """Normalise strings to NFC, rebuilding mappings as dicts and preserving lists and tuples."""
     if isinstance(value, str):
         return unicodedata.normalize("NFC", value)
-    if isinstance(value, dict):
-        return {_nfc(key): _nfc(item) for key, item in value.items()}
+    if isinstance(value, Mapping):
+        normalized: dict[Any, Any] = {}
+        for key, item in value.items():
+            normalized_key = _nfc(key)
+            if normalized_key in normalized:
+                raise ValueError("fact mapping keys collide after NFC normalization")
+            normalized[normalized_key] = _nfc(item)
+        return normalized
     if isinstance(value, list):
         return [_nfc(item) for item in value]
     if isinstance(value, tuple):
@@ -183,7 +198,7 @@ class AtomicFact:
         valid_until = _utc_datetime(self.valid_until)
         object.__setattr__(self, "valid_from", valid_from)
         object.__setattr__(self, "valid_until", valid_until)
-        if valid_from and valid_until and valid_from >= valid_until:
+        if _invalid_validity_window(valid_from, valid_until):
             raise ValueError("valid_until must be after valid_from")
 
     def to_payload(self) -> dict[str, Any]:
@@ -200,7 +215,7 @@ class AtomicFact:
 
     @classmethod
     def from_payload(cls, payload: Mapping[str, Any]) -> "AtomicFact":
-        if not isinstance(payload, dict):
+        if not isinstance(payload, Mapping):
             raise ValueError("structured fact must be an object")
         from recall.provenance_json import decode_jsonb
         payload = decode_jsonb(payload)
@@ -211,9 +226,9 @@ class AtomicFact:
                 raise ValueError("fact validity timestamps must be ISO strings")
             return datetime.fromisoformat(value.replace("Z", "+00:00"))
         return cls(
-            namespace=str(payload.get("namespace", "memory")),
-            subject=str(payload["subject"]),
-            predicate=str(payload["predicate"]),
+            namespace=payload.get("namespace", "memory"),
+            subject=payload["subject"],
+            predicate=payload["predicate"],
             object=payload.get("object"),
             context=dict(payload.get("context") or {}),
             valid_from=parse_time(payload.get("valid_from")),
@@ -268,7 +283,7 @@ class EvidenceCard:
         indexed_at = _utc_datetime(self.indexed_at)
         object.__setattr__(self, "first_indexed_at", first_indexed_at)
         object.__setattr__(self, "indexed_at", indexed_at)
-        if valid_from and valid_until and valid_from >= valid_until:
+        if _invalid_validity_window(valid_from, valid_until):
             raise ValueError("evidence card validity window is invalid")
         from recall.provenance_card_hash import card_payload, card_id_for_payload
         expected = card_id_for_payload(card_payload(self))

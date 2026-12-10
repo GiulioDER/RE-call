@@ -26,6 +26,15 @@ def test_clean_corpus_has_no_issues(tmp_path):
     assert lint_corpus(tmp_path) == []
 
 
+def test_lint_ignores_directories_matching_the_corpus_glob(tmp_path):
+    """red_proofs.toml#corpus-glob-directories-are-not-memos"""
+    (tmp_path / "archive" / "old_plan.md").mkdir(parents=True)
+    _write(tmp_path, "old_plan.md", "the old plan")
+    _write(tmp_path, "new.md", "---\nsupersedes: old_plan.md\n---\nthe new plan")
+
+    assert lint_corpus(tmp_path) == []
+
+
 def test_dangling_supersedes_is_an_error(tmp_path):
     _write(tmp_path, "new.md", "---\nsupersedes: ghost.md\n---\nthe new decision")
     issues = lint_corpus(tmp_path)

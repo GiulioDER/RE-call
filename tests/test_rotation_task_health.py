@@ -4,9 +4,37 @@ Red proof: 3ada1afd0 EcsSecretRotator.verify_tasks treats all matching tags as h
 Each unhealthy status node fails its healthy assertion. The mismatched-version case is
 proven with a deliberate mutation removing the ``not missing`` term from the fixed guard.
 """
+import sys
+from types import SimpleNamespace
+from unittest.mock import Mock
+
 import pytest
 
 from recall.ops.rotation import EcsSecretRotator
+
+
+def test_rotation_uses_the_configured_region(monkeypatch) -> None:
+    """red_proofs.toml#rotation-region-ignores-recall-setting"""
+    session = Mock()
+    monkeypatch.setitem(sys.modules, "boto3", SimpleNamespace(session=SimpleNamespace(Session=session)))
+    monkeypatch.setenv("RECALL_AWS_REGION", "eu-west-1")
+    session.return_value.client.return_value.list_tasks.return_value = {"taskArns": []}
+
+    EcsSecretRotator().verify_tasks("cluster", "service", {"RECALL_SERVING_DSN": "v1"})
+    assert session.call_args.kwargs["region_name"] == "eu-west-1"
+
+
+def test_rotation_requires_at_least_one_expected_version() -> None:
+    """red_proofs.toml#rotation-accepts-empty-version-expectations"""
+    ecs = Mock()
+    ecs.list_tasks.return_value = {"taskArns": []}
+    rotator = EcsSecretRotator(ecs_client=ecs, secrets_client=object())
+
+    try:
+        rotator.verify_tasks("cluster", "service", {})
+    except ValueError:
+        pass
+    assert not ecs.list_tasks.called
 
 
 @pytest.mark.parametrize(

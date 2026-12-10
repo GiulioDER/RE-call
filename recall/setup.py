@@ -1,13 +1,17 @@
 from __future__ import annotations
 
+import getpass
 import os
 import shutil
+import sys
 import threading
 import urllib.error
 import urllib.parse
 import urllib.request
+import warnings
 from dataclasses import dataclass
 from pathlib import Path
+from tempfile import gettempdir
 from typing import Callable, Literal, Mapping, Sequence
 
 # OpenRouter's OpenAI compatible endpoint, one the reasoning arm can be pointed at. The base URL
@@ -26,6 +30,7 @@ from recall.claude_code import (
 )
 from recall.codex import codex_code_detected, install_codex_integration
 from recall import setup_choices
+from recall.embedding_providers.local import default_fastembed_cache_dir
 from recall.seed import SeedPlan, plan_seed, seed_corpus
 from recall.setup_choices import (
     LOCAL_PROVIDER as LOCAL_PROVIDER,
@@ -207,14 +212,25 @@ def _probe_internet(url: str = "https://pypi.org", timeout: float = 2.0) -> bool
 def probe_hardware(path: Path | None = None) -> HardwareProbe:
     root = path or Path.cwd()
     free_bytes = shutil.disk_usage(root).free
+    fastembed_available = setup_choices.module_available("fastembed")
+    fastembed_free_bytes = None
+    if fastembed_available:
+        try:
+            cache = (default_fastembed_cache_dir() or Path(gettempdir())).resolve()
+            while not cache.exists() and cache != cache.parent:
+                cache = cache.parent
+            fastembed_free_bytes = shutil.disk_usage(cache).free
+        except (OSError, RuntimeError):
+            fastembed_free_bytes = 0
     return HardwareProbe(
         cpu_count=os.cpu_count(),
         gpu=_probe_gpu(),
         free_bytes=free_bytes,
         internet=_probe_internet(),
-        fastembed_available=setup_choices.module_available("fastembed"),
+        fastembed_available=fastembed_available,
         sentence_transformers_available=setup_choices.module_available("sentence_transformers"),
         total_ram_bytes=_probe_total_ram(),
+        fastembed_free_bytes=fastembed_free_bytes,
     )
 
 
@@ -266,9 +282,11 @@ def _schema_prepare_state(
     dsn: str,
     expected_dim: int,
     table: str | None = None,
-) -> tuple[Literal["compatible", "needs_apply", "conflict", "unknown"], str | None]:
+) -> tuple[Literal["compatible", "needs_apply", "conflict", "grants_required", "unknown"], str | None]:
     """Classify what setup needs to do before this embedder can be used."""
     try:
+        from psycopg.errors import InsufficientPrivilege
+
         from recall.schema import SchemaIncompatible, SchemaTooOld, _connect, check_schema
         from recall.store import DEFAULT_TABLE
     except Exception:  # BROAD-CATCH: fail-open
@@ -280,9 +298,85 @@ def _schema_prepare_state(
         return "needs_apply", str(exc)
     except SchemaIncompatible as exc:
         return "conflict", str(exc)
+    except InsufficientPrivilege:
+        return "grants_required", None
     except Exception:  # BROAD-CATCH: fail-open
         return "unknown", None
     return "compatible", None
+
+
+def _schema_database_target(dsn: str) -> tuple[str, int, str]:
+    from ipaddress import ip_address
+
+    from recall.dsn_security import _connection_parameters
+
+    parameters = _connection_parameters(dsn)
+    if parameters.get("service") or any(
+        option in parameters and not parameters[option]
+        for option in ("host", "hostaddr", "port", "dbname")
+    ):
+        raise ValueError
+    host = parameters.get("host", "")
+    address = parameters.get("hostaddr", "")
+    port = parameters.get("port", "5432")
+    database = parameters.get("dbname") or parameters.get("user")
+    if not database or any("," in field for field in (host, address, port)):
+        raise ValueError
+    destination = address or host
+    if destination and not destination.startswith(("/", "@")):
+        try:
+            destination = str(ip_address(destination))
+        except ValueError:
+            destination = destination.lower()
+    return destination, int(port), database
+
+
+def _schema_serving_grants_error(table: str) -> SystemExit:
+    return SystemExit(
+        f"The serving role lacks required schema access for {table!r}. "
+        "Generate the SQL with 'recall schema grants --role <serving-role>' using the same "
+        "--table option, apply it as the object owner, and rerun setup."
+    )
+
+
+def _require_schema_serving_access(dsn: str, table: str) -> None:
+    from psycopg import Error
+    from psycopg.errors import InsufficientPrivilege
+
+    from recall.schema import (
+        IDEMPOTENCY_RECEIPT_TABLES,
+        LEDGER_TABLE,
+        SUPERSESSION_REVISION_TABLES,
+        _connect,
+    )
+    from recall.store import SPARSE_TABLE
+
+    try:
+        with _connect(dsn) as conn:
+            row = conn.execute(
+                "SELECT bool_and(COALESCE(has_table_privilege(to_regclass(name), privilege), false)) "
+                "FROM (VALUES (%s::text[], ARRAY['SELECT']), "
+                "             (%s, ARRAY['SELECT', 'INSERT', 'UPDATE', 'DELETE']), "
+                "             (%s, ARRAY['SELECT', 'INSERT', 'DELETE']), "
+                "             (%s, ARRAY['SELECT', 'INSERT', 'UPDATE'])) AS required(names, privileges) "
+                "CROSS JOIN LATERAL unnest(names) AS relations(name) "
+                "CROSS JOIN LATERAL unnest(privileges) AS checked(privilege)",
+                (
+                    [LEDGER_TABLE],
+                    [table, SPARSE_TABLE],
+                    list(IDEMPOTENCY_RECEIPT_TABLES),
+                    list(SUPERSESSION_REVISION_TABLES),
+                ),
+            ).fetchone()
+    except InsufficientPrivilege:
+        raise _schema_serving_grants_error(table) from None
+    except Error as exc:
+        raise SystemExit(
+            "The wizard could not verify schema access using the serving connection. "
+            f"Original error: {_safe_error(exc, dsn)}"
+        ) from exc
+    if not row or not row[0]:
+        raise _schema_serving_grants_error(table)
 
 
 def _prepare_schema_for_embedder(
@@ -303,9 +397,28 @@ def _prepare_schema_for_embedder(
     state, detail = _schema_prepare_state(dsn, embedder.dim, table)
     target_table = table or DEFAULT_TABLE
 
+    if state == "grants_required":
+        raise _schema_serving_grants_error(target_table)
     if state == "compatible":
+        if ddl_dsn != dsn:
+            _require_schema_serving_access(dsn, target_table)
         return
     if state == "needs_apply":
+        if ddl_dsn != dsn:
+            from psycopg import OperationalError, ProgrammingError
+
+            try:
+                serving_target = _schema_database_target(dsn)
+                migration_target = _schema_database_target(ddl_dsn)
+            except (LookupError, OperationalError, ProgrammingError, ValueError):
+                raise SystemExit(
+                    "The wizard could not verify the serving and migration database targets. "
+                    "Specify a single database target in each DSN without a PostgreSQL service."
+                ) from None
+            if serving_target != migration_target:
+                raise SystemExit(
+                    "The serving DSN and --migration-dsn must identify the same PostgreSQL database."
+                )
         if detail:
             print_fn(detail)
         try:
@@ -316,6 +429,16 @@ def _prepare_schema_for_embedder(
                 "the serving DSN is read only, and verify that the chosen role can create tables "
                 f"and indexes. Original error: {_safe_error(exc, ddl_dsn)}"
             ) from exc
+        if ddl_dsn != dsn:
+            _require_schema_serving_access(dsn, target_table)
+            serving_state, _ = _schema_prepare_state(dsn, embedder.dim, target_table)
+            if serving_state == "grants_required":
+                raise _schema_serving_grants_error(target_table)
+            if serving_state != "compatible":
+                raise SystemExit(
+                    f"The serving schema for {target_table!r} is not compatible after migration. "
+                    "Check that both connections resolve the same schema and rerun setup."
+                )
         if applied:
             print_fn(f"Prepared {target_table!r} for {embedder.dim} dimensions.")
         else:
@@ -393,7 +516,7 @@ def probe_reasoning_model(
             )
             outcome = None
         except Exception as exc:  # BROAD-CATCH: fail-open
-            outcome = f"{type(exc).__name__}: {exc}"
+            outcome = type(exc).__name__
 
     try:
         thread = threading.Thread(target=call, daemon=True)
@@ -403,7 +526,7 @@ def probe_reasoning_model(
         # Starting or joining the thread is outside `call`'s own try/except, so a failure here
         # (an OS refusing a new thread is the realistic case) needs its own net. The never raise
         # rule covers this path too, not just what happens inside the call itself.
-        return f"{type(exc).__name__}: {exc}"
+        return type(exc).__name__
     return outcome
 
 
@@ -411,6 +534,8 @@ def _prompt_twice(
     input_fn: Callable[[str], str],
     print_fn: Callable[..., None],
     text: str,
+    *,
+    secret: bool = False,
 ) -> str:
     """Ask, and on a blank answer ask once more. Empty when both answers are blank.
 
@@ -419,11 +544,11 @@ def _prompt_twice(
     answer and share this so the retry rule lives in exactly one place: the local endpoint's
     model id prompt, the manual model id prompt, and the cloud provider's API key prompt.
     """
-    answer = _prompt(input_fn, print_fn, text)
+    answer = _prompt(input_fn, print_fn, text, secret=secret)
     if answer:
         return answer
     print_fn("That was blank. One more try:")
-    return _prompt(input_fn, print_fn, text)
+    return _prompt(input_fn, print_fn, text, secret=secret)
 
 
 def _looks_locally_hosted(base_url: str) -> bool:
@@ -464,6 +589,9 @@ def _reasoning_interview(
         input_fn, print_fn, "Enable the optional reasoning arm?", default=False
     ):
         return off
+    if not setup_choices.module_available("openai"):
+        print_fn('Reasoning arm skipped. Install the SDK with pip install "recall-rag[openai]".')
+        return off
 
     provider = _choose(
         input_fn,
@@ -500,7 +628,7 @@ def _reasoning_interview(
         )
         api_key = cloud_keys.get(key_name, "")
         if not api_key:
-            api_key = _prompt_twice(input_fn, print_fn, f"{key_name}: ")
+            api_key = _prompt_twice(input_fn, print_fn, f"{key_name}: ", secret=True)
             if not api_key:
                 print_fn("Reasoning arm skipped: no API key was given.")
                 return off
@@ -538,7 +666,16 @@ def _prompt(
     input_fn: Callable[[str], str],
     print_fn: Callable[..., None],
     text: str,
+    *,
+    secret: bool = False,
 ) -> str:
+    if secret and input_fn is input and sys.stdin is not None and sys.stdin.isatty():
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", getpass.GetPassWarning)
+            try:
+                return getpass.getpass(text).strip()
+            except getpass.GetPassWarning:
+                raise RuntimeError("The terminal could not disable echo for credential input.") from None
     print_fn(text, end="")
     return input_fn("").strip()
 
@@ -766,7 +903,7 @@ def _ask_cloud_keys(
     print_fn("Step 1b, optional API keys. Leave blank to skip.")
     cloud_keys: dict[str, str] = {}
     for key in ("VOYAGE_API_KEY", "OPENAI_API_KEY", "OPENROUTER_API_KEY"):
-        value = _prompt(input_fn, print_fn, f"{key}: ")
+        value = _prompt(input_fn, print_fn, f"{key}: ", secret=True)
         if value:
             cloud_keys[key] = value
     return cloud_keys

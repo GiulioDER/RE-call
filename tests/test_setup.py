@@ -1420,8 +1420,7 @@ def test_the_probe_reports_the_failure_instead_of_raising(monkeypatch):
     result = probe_reasoning_model(
         base_url="https://openrouter.ai/api/v1", api_key="k", model="nope/nope"
     )
-    assert result is not None
-    assert "model not found" in result
+    assert result == "RuntimeError"
 
 
 def test_the_probe_declines_without_the_openai_package(monkeypatch):
@@ -2274,6 +2273,142 @@ def test_setup_rejects_non_cr_lf_line_separators(tmp_path, monkeypatch, separato
         )
 
     assert env_path.read_text(encoding="utf-8") == original
+
+
+def test_setup_env_round_trips_edge_apostrophes(tmp_path, monkeypatch):
+    """red_proofs.toml#setup-env-writes-apostrophes-as-delimiters"""
+    import os
+
+    from recall._env import load_dotenv
+    from recall.setup_files import _update_env_block
+
+    env_file = tmp_path / ".env"
+    monkeypatch.delenv("RECALL_REASONING_MODEL", raising=False)
+    _update_env_block(env_file, {"RECALL_REASONING_MODEL": "'fixture'"})
+    try:
+        load_dotenv(env_file)
+        assert os.environ["RECALL_REASONING_MODEL"] == "'fixture'"
+    finally:
+        os.environ.pop("RECALL_REASONING_MODEL", None)
+
+
+def test_setup_env_refuses_nul_before_replacing_file(tmp_path):
+    """red_proofs.toml#setup-env-writes-unloadable-nul"""
+    from recall.setup_files import _update_env_block
+
+    env_file = tmp_path / ".env"
+    env_file.write_text("KEEP=original\n", encoding="utf-8")
+    try:
+        _update_env_block(env_file, {"RECALL_REASONING_MODEL": "fixture\0value"})
+    except ValueError:
+        pass
+    assert env_file.read_text(encoding="utf-8") == "KEEP=original\n"
+
+
+def test_file_calibration_refuses_nonboolean_labels(tmp_path, monkeypatch):
+    """red_proofs.toml#file-calibration-validates-labels-by-truthiness"""
+    from types import SimpleNamespace
+
+    from recall.setup_files import calibrate_from_files
+
+    query_file = tmp_path / "queries.json"
+    query_file.write_text(
+        '[{"query":"one","answerable":"false"},{"query":"two","answerable":false}]',
+        encoding="utf-8",
+    )
+    output = tmp_path / "calibration.json"
+    monkeypatch.setattr("recall.setup_files.resolve_embedder", lambda *a, **kw: SimpleNamespace(name="fixture"))
+    monkeypatch.setattr(
+        "recall.eval.calibrate.calibrate",
+        lambda *a, **kw: SimpleNamespace(answerable_max_cos=[0.9], unanswerable_max_cos=[0.1]),
+    )
+    try:
+        calibrate_from_files(dsn="fixture", embedder_name="fixture", queries_path=query_file, out=output)
+    except ValueError:
+        pass
+    assert not output.exists()
+
+
+def test_setup_does_not_echo_interactive_cloud_keys(monkeypatch):
+    """red_proofs.toml#setup-reads-cloud-keys-through-echoing-input"""
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    from recall.setup import _ask_cloud_keys
+
+    ordinary = Mock(return_value="")
+    concealed = Mock(return_value="")
+    monkeypatch.setattr("builtins.input", ordinary)
+    monkeypatch.setattr("sys.stdin", SimpleNamespace(isatty=lambda: True))
+    monkeypatch.setattr("getpass.getpass", concealed)
+    assert _ask_cloud_keys(input, lambda *a, **kw: None) == {}
+    assert concealed.call_count == 3
+    assert not ordinary.called
+
+
+def test_reasoning_probe_reports_error_category_without_provider_text(monkeypatch):
+    """red_proofs.toml#setup-probe-renders-provider-error-text"""
+    import sys
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    from recall.setup import probe_reasoning_model
+
+    client = Mock(side_effect=RuntimeError("ordinary provider diagnostic"))
+    monkeypatch.setitem(sys.modules, "openai", SimpleNamespace(OpenAI=client))
+    monkeypatch.setattr("recall.setup_choices.module_available", lambda name: True)
+    failure = probe_reasoning_model(base_url="http://localhost/v1", api_key="fixture", model="fixture")
+    assert failure == "RuntimeError"
+
+
+def test_reasoning_stays_off_when_its_local_sdk_is_missing(monkeypatch):
+    """red_proofs.toml#setup-enables-reasoning-without-its-sdk"""
+    from recall.setup import _reasoning_interview
+
+    choices = iter(["y", "", "model"])
+    monkeypatch.setattr("recall.setup_choices.module_available", lambda name: False)
+    monkeypatch.setattr("recall.setup.probe_reasoning_model", lambda **kwargs: "package unavailable")
+    values = _reasoning_interview(
+        lambda prompt: next(choices), lambda *a, **kw: None, _no_extras_probe(),
+        security_required=True, cloud_keys={},
+    )
+    assert values == {"RECALL_REASONING_EXPANSION": "0"}
+
+
+def test_setup_ms_marco_choice_pins_its_model():
+    """red_proofs.toml#setup-ms-marco-inherits-another-model"""
+    from recall.rerank import DEFAULT_RERANKER_MODEL, DEFAULT_RERANKER_REVISION
+    from recall.setup import Choice, _env_values, reranker_choices
+
+    selected = reranker_choices(_no_extras_probe(), security_required=True)[1]
+    values = _env_values("fixture", Choice("fixture", "hashing", ""), selected, {}, {})
+    assert (values.get("RECALL_RERANK_MODEL"), values.get("RECALL_RERANK_REVISION")) == (
+        DEFAULT_RERANKER_MODEL, DEFAULT_RERANKER_REVISION,
+    )
+
+
+def test_setup_fastembed_choices_use_cache_volume(tmp_path, monkeypatch):
+    """red_proofs.toml#setup-fastembed-uses-project-free-space"""
+    from types import SimpleNamespace
+
+    from recall.setup import embedder_choices, probe_hardware
+
+    project = tmp_path / "project"
+    cache = tmp_path / "models"
+    project.mkdir()
+    cache.mkdir()
+    monkeypatch.setenv("FASTEMBED_CACHE_PATH", str(cache / "nested"))
+    monkeypatch.setattr("recall.setup._probe_internet", lambda: True)
+    monkeypatch.setattr("recall.setup._probe_gpu", lambda: None)
+    monkeypatch.setattr("recall.setup._probe_total_ram", lambda: None)
+    monkeypatch.setattr("recall.setup_choices.module_available", lambda name: True)
+    monkeypatch.setattr(
+        "recall.setup.shutil.disk_usage",
+        lambda path: SimpleNamespace(free=0 if path == cache else 20_000_000_000),
+    )
+    choices = embedder_choices(probe_hardware(project), security_required=True, cloud_keys={})
+    fastembed = [choice for choice in choices if choice.value.startswith("fastembed")]
+    assert fastembed and all(not choice.available for choice in fastembed)
 
 
 def test_quote_env_escapes_newlines_so_a_value_cannot_span_lines(tmp_path, monkeypatch):

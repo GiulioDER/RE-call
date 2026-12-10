@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from recall.ops.secrets import SECRET_VERSION_TAG_PREFIX, RotationReceipt, rotation_receipt
+from recall.ops.secrets import SECRET_VERSION_TAG_PREFIX, RotationReceipt, aws_region, rotation_receipt
 
 _DESCRIBE_TASKS_LIMIT = 100
 
@@ -40,12 +40,14 @@ class EcsSecretRotator:
                 import boto3
             except ImportError as exc:  # pragma: no cover, optional AWS extra
                 raise RuntimeError("boto3 is required for ECS secret rotation") from exc
-            session = boto3.session.Session(region_name=self._region)
+            session = boto3.session.Session(region_name=self._region or aws_region())
             self._ecs = self._ecs or session.client("ecs")
             self._secrets = self._secrets or session.client("secretsmanager")
         return self._ecs, self._secrets
 
     def verify_tasks(self, cluster: str, service: str, expected_versions: dict[str, str]) -> list[TaskSecretCheck]:
+        if not expected_versions:
+            raise ValueError("at least one expected secret version is required")
         ecs, _ = self._clients()
         params = {"cluster": cluster, "serviceName": service, "desiredStatus": "RUNNING"}
         task_arns: list[str] = []

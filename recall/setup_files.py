@@ -7,7 +7,6 @@ imports that module.
 
 from __future__ import annotations
 
-import json
 import os
 from dataclasses import dataclass
 from datetime import date
@@ -16,7 +15,7 @@ from pathlib import Path
 from recall._env import _unquote, refuse_removed_entailment
 from recall.calibration import Calibration, from_samples, save
 from recall.embeddings import resolve_embedder
-from recall.eval.calibrate import CalibrationReport
+from recall.eval.calibrate import CalibrationReport, load_labeled_queries
 from recall.memory_index import DEFAULT_MEMORY_DIR
 
 SETUP_BEGIN = "# recall setup begin"
@@ -208,11 +207,13 @@ def _quote_env(value: str) -> str:
     unrelated `KEY=VALUE` pair, letting a written value set a variable it never named.
     Other separators recognised by `splitlines()` are refused before any file is written.
     """
+    if "\x00" in value:
+        raise ValueError("Setup values cannot contain a NUL character")
     if any(ch in value for ch in "\v\f\x1c\x1d\x1e\x85\u2028\u2029"):
         raise ValueError("Setup values cannot contain an unsupported line separator")
     if value == "":
         return '""'
-    if any(ch.isspace() for ch in value) or any(ch in value for ch in '#"'):
+    if any(ch.isspace() or ch in "#\"'" for ch in value):
         escaped = (
             value.replace("\\", "\\\\")
             .replace('"', '\\"')
@@ -270,13 +271,7 @@ def calibrate_from_files(
         label="Calibration output path",
         default=DEFAULT_CALIBRATION_PATH,
     )
-    queries = json.loads(queries_path.read_text(encoding="utf-8"))
-    labeled = [q for q in queries if isinstance(q, dict) and not q.get("trust")]
-    if not labeled or not all("query" in q and "answerable" in q for q in labeled):
-        raise ValueError(
-            "queries file entries need 'query' and 'answerable' keys "
-            "(see recall/eval/queries.json for the format)"
-        )
+    labeled = load_labeled_queries(queries_path)
     if not any(q["answerable"] for q in labeled) or not any(not q["answerable"] for q in labeled):
         raise ValueError(
             "queries file needs at least one answerable AND one unanswerable entry"
@@ -288,7 +283,7 @@ def calibrate_from_files(
         dsn,
         embedder,
         corpus_dir=corpus_dir,
-        queries_path=queries_path,
+        labeled_queries=labeled,
     )
     cal = from_samples(
         embedder.name,

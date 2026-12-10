@@ -32,6 +32,10 @@ Compatibility and upgrade rules for this surface are in [COMPATIBILITY.md](COMPA
 The expected application pattern is to call `trusted_search`, check `result.abstained`, and answer
 only from returned hits whose verdict and provenance satisfy the caller's policy.
 
+Offset-aware validity bounds on structured facts and evidence cards are ordered by the instants
+they represent. Their payloads retain each supplied offset. If a custom Python timezone returns
+no UTC offset for either bound, the bounds follow Python's native datetime comparison rules.
+
 ## Unknown-term vocabulary check
 
 `trusted_search` checks entity-like query tokens when the store supports a global vocabulary

@@ -28,13 +28,22 @@ SECRET_DESTINATIONS = frozenset(
 )
 
 
+def _unique_destinations(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    mapping: dict[str, object] = {}
+    for destination, secret in pairs:
+        if destination in mapping:
+            raise ValueError("RECALL_AWS_SECRET_MAPPING contains a repeated destination")
+        mapping[destination] = secret
+    return mapping
+
+
 def secret_mapping_from_env(source: Mapping[str, str] | None = None) -> dict[str, str]:
     source = os.environ if source is None else source
     raw = str(source.get("RECALL_AWS_SECRET_MAPPING", "")).strip()
     if not raw:
         return {}
     try:
-        decoded = json.loads(raw)
+        decoded = json.loads(raw, object_pairs_hook=_unique_destinations)
     except json.JSONDecodeError as exc:
         raise ValueError("RECALL_AWS_SECRET_MAPPING must be a JSON object") from exc
     if not isinstance(decoded, dict) or not all(

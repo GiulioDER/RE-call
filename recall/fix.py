@@ -59,6 +59,7 @@ from recall.frontmatter import (
 from recall.lint import (
     DEFAULT_GLOB,
     SENTENCE_LOOKBACK,
+    _glob_memos,
     corpus_frontmatter,
     sentence_around,
     cycle_refusal,
@@ -356,7 +357,7 @@ class _Declarations:
 def _read_declarations(path: str | Path, glob: str) -> _Declarations:
     """Every memo `glob` selects under `path`, with what it declares. Unreadable ones are left out."""
     root = Path(path)
-    files = sorted(root.glob(glob)) if root.is_dir() else [root]
+    files = sorted(_glob_memos(root, glob)) if root.is_dir() else [root]
     rel = {f: (f.relative_to(root).as_posix() if root.is_dir() else f.name) for f in files}
 
     by_key: dict[str, list[str]] = {}

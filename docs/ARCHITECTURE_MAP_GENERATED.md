@@ -987,8 +987,8 @@ They are observations, not automatic failures.
 | `recall.semantic_graph._store` | 1 | 21 |
 | `recall.semantic_lint` | 8 | 224 |
 | `recall.served_gap` | 0 | 0 |
-| `recall.setup` | 12 | 296 |
-| `recall.setup_choices` | 2 | 22 |
+| `recall.setup` | 14 | 296 |
+| `recall.setup_choices` | 3 | 23 |
 | `recall.setup_files` | 6 | 296 |
 | `recall.source_conditioning` | 1 | 1 |
 | `recall.source_identity` | 1 | 24 |

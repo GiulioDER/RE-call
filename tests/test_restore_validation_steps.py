@@ -9,7 +9,70 @@ from __future__ import annotations
 
 from typing import Any
 
+import pytest
+from psycopg.conninfo import conninfo_to_dict
+
+from recall.ops import restore_drill
 from recall.ops.restore import validate_restored_database
+from recall.ops.restore_drill import _validation_dsn
+from recall.ops.restore_smoke import ApplicationSmokeError
+
+
+@pytest.mark.parametrize(
+    "template",
+    ["postgresql://{host}/fixture", "host={host} dbname=fixture"],
+    ids=["uri", "keywords"],
+)
+def test_restore_validation_dsn_uses_writer_port_when_template_omits_it(
+    monkeypatch: pytest.MonkeyPatch, template: str
+) -> None:
+    """Cites red_proofs.toml#restore-validation-dsn-loses-writer-port."""
+    monkeypatch.setenv("RECALL_RESTORE_VALIDATION_DSN", template)
+    monkeypatch.delenv("PGHOSTADDR", raising=False)
+    monkeypatch.delenv("PGSERVICE", raising=False)
+    parts = conninfo_to_dict(_validation_dsn({"endpoint": "writer.example", "port": 6543}))
+
+    assert (parts.get("host"), parts.get("port"), parts.get("dbname")) == (
+        "writer.example",
+        "6543",
+        "fixture",
+    )
+
+def test_restore_drill_checks_smoke_timeout_before_constructing_aws_manager(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Cites red_proofs.toml#restore-drill-validates-smoke-timeout-too-late."""
+    for name in ("PGHOSTADDR", "PGSERVICE", "RECALL_RESTORE_TARGET_CLUSTER",
+                 "RECALL_RESTORE_TARGET_INSTANCE"):
+        monkeypatch.delenv(name, raising=False)
+    for name, value in {
+        "RECALL_RESTORE_SOURCE_CLUSTER": "source",
+        "RECALL_RESTORE_SUBNET_GROUP": "subnet",
+        "RECALL_RESTORE_KMS_KEY_ID": "key",
+        "RECALL_RESTORE_INSTANCE_CLASS": "instance",
+        "RECALL_RESTORE_SECURITY_GROUP_IDS": "group",
+        "RECALL_RESTORE_VALIDATION_DSN": "host={host} dbname=fixture",
+        "RECALL_RESTORE_EXPECTED_CHECKSUMS": (
+            '{"recall_chunks_v1":"0123456789abcdef0123456789abcdef",'
+            '"recall_generations":"0123456789abcdef0123456789abcdef"}'
+        ),
+        "RECALL_RESTORE_CHECKSUM_MODE": "full",
+        "RECALL_RESTORE_SCHEMA_VERSION": "1",
+        "RECALL_RESTORE_EXPECTED_GENERATION": "generation",
+        "RECALL_RESTORE_EXPECTED_ROLE": "role",
+        "RECALL_RESTORE_TENANT": "tenant",
+        "RECALL_RESTORE_REPRESENTATIVE_CHUNK_ID": "chunk",
+        "RECALL_RESTORE_SMOKE_TIMEOUT_SECONDS": "nan",
+    }.items():
+        monkeypatch.setenv(name, value)
+
+    def reject_manager(**_kwargs: object) -> None:
+        raise AssertionError("restore manager was reached before timeout validation")
+
+    monkeypatch.setattr(restore_drill, "BackupManager", reject_manager)
+    with pytest.raises(ApplicationSmokeError, match="timeout must be finite and positive"):
+        restore_drill.run()
+
 
 _KINDS = (
     ("set_config", "set_config"),

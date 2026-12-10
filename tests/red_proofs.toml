@@ -367,6 +367,84 @@ tests = ["tests/test_lite_forget_recalibrates.py::test_a_keyed_forget_of_an_assi
 recorded = "2026-12-04"
 
 [[proof]]
+id = "atomic-fact-factory-refuses-mapping"
+label = "the fact factory rejects immutable Mapping payloads"
+target = "recall/types.py"
+symbol = "AtomicFact.from_payload"
+find = "        if not isinstance(payload, Mapping):"
+replace = "        if not isinstance(payload, dict):"
+tests = [
+    "tests/test_fact_supersession_windows.py::test_atomic_fact_accepts_immutable_payload_mappings",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "atomic-fact-factory-stringifies-identity"
+label = "the fact factory coerces nontext identity fields before validation"
+target = "recall/types.py"
+symbol = "AtomicFact.from_payload"
+find = "            namespace=payload.get(\"namespace\", \"memory\"),\n            subject=payload[\"subject\"],\n            predicate=payload[\"predicate\"],\n"
+replace = "            namespace=str(payload.get(\"namespace\", \"memory\")),\n            subject=str(payload[\"subject\"]),\n            predicate=str(payload[\"predicate\"]),\n"
+tests = [
+    "tests/test_fact_supersession_windows.py::test_atomic_fact_payload_refuses_nontext_identity[namespace]",
+    "tests/test_fact_supersession_windows.py::test_atomic_fact_payload_refuses_nontext_identity[subject]",
+    "tests/test_fact_supersession_windows.py::test_atomic_fact_payload_refuses_nontext_identity[predicate]",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "atomic-fact-normalization-discards-colliding-key"
+label = "normalizing fact keys silently loses an earlier value"
+target = "recall/types.py"
+symbol = "_nfc"
+find = "        normalized: dict[Any, Any] = {}\n        for key, item in value.items():\n            normalized_key = _nfc(key)\n            if normalized_key in normalized:\n                raise ValueError(\"fact mapping keys collide after NFC normalization\")\n            normalized[normalized_key] = _nfc(item)\n        return normalized"
+replace = "        return {_nfc(key): _nfc(item) for key, item in value.items()}"
+tests = [
+    "tests/test_fact_supersession_windows.py::test_atomic_fact_refuses_colliding_normalized_keys",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "atomic-fact-normalization-skips-general-mappings"
+label = "Atomic fact rejects NFC collisions in nested mapping interfaces"
+target = "recall/types.py"
+symbol = "_nfc"
+find = "    if isinstance(value, Mapping):"
+replace = "    if isinstance(value, dict):"
+tests = [
+    "tests/test_fact_supersession_windows.py::test_atomic_fact_refuses_colliding_keys_in_nested_mappings[object]",
+    "tests/test_fact_supersession_windows.py::test_atomic_fact_refuses_colliding_keys_in_nested_mappings[context]",
+]
+expect = "did-not-raise"
+recorded = "2026-12-10"
+
+[[proof]]
+id = "atomic-fact-normalization-skips-mapping-json"
+label = "Atomic fact rebuilds a nested mapping as normalized JSON data"
+target = "recall/types.py"
+symbol = "_nfc"
+find = "    if isinstance(value, Mapping):"
+replace = "    if isinstance(value, dict):"
+tests = [
+    "tests/test_fact_supersession_windows.py::test_atomic_fact_rebuilds_nested_mappings_as_normalized_json_objects",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "atomic-fact-validity-compares-local-wall-time"
+label = "the fact validator compares wall times during a daylight saving rollback"
+target = "recall/types.py"
+symbol = "AtomicFact.__post_init__"
+find = """        if _invalid_validity_window(valid_from, valid_until):
+            raise ValueError("valid_until must be after valid_from")"""
+replace = """        if valid_from and valid_until and valid_from >= valid_until:
+            raise ValueError("valid_until must be after valid_from")"""
+tests = [
+    "tests/test_fact_supersession_windows.py::test_atomic_fact_orders_validity_by_instant_across_a_daylight_saving_fold",
+]
+recorded = "2026-12-10"
+
+[[proof]]
 id = "atomic-sampler-refuses-active-mode"
 label = "the atomic rescue shadow sampler does not answer False for the documented mode active"
 target = "recall_mcp/reasoning_diagnostics.py"
@@ -436,6 +514,30 @@ tests = [
 ]
 timeout_seconds = 60
 recorded = "2026-11-29"
+
+[[proof]]
+id = "aws-binary-secret-is-decoded-twice"
+label = "AWS SDK secret bytes are decoded a second time"
+target = "recall/ops/secrets.py"
+symbol = "AwsSecretsManagerProvider.get"
+find = "            value = response[\"SecretBinary\"].decode(\"utf-8\")"
+replace = "            import base64\n\n            value = base64.b64decode(response[\"SecretBinary\"]).decode(\"utf-8\")"
+tests = [
+    "tests/test_production_resilience.py::test_binary_aws_secret_preserves_sdk_bytes",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "aws-secret-mapping-overwrites-duplicate-destination"
+label = "secret mapping collapses repeated destination names during decode"
+target = "recall/ops/secret_mapping.py"
+symbol = "secret_mapping_from_env"
+find = "        decoded = json.loads(raw, object_pairs_hook=_unique_destinations)"
+replace = "        decoded = json.loads(raw)"
+tests = [
+    "tests/test_production_resilience.py::test_aws_secret_mapping_refuses_repeated_destination",
+]
+recorded = "2026-12-10"
 
 [[proof]]
 id = "base-any-base-result-is-broken"
@@ -1856,6 +1958,20 @@ timeout_seconds = 60
 recorded = "2026-11-29"
 
 [[proof]]
+id = "corpus-glob-directories-are-not-memos"
+label = "Corpus glob scans skip directory names before resolving memos"
+target = "recall/lint.py"
+symbol = "_glob_memos"
+find = "        if not directory:\n            yield path\n"
+replace = "        yield path\n"
+tests = [
+    "tests/test_check.py::test_candidates_ignore_directories_matching_the_corpus_glob",
+    "tests/test_fix.py::test_proposals_ignore_directories_matching_the_corpus_glob",
+    "tests/test_lint.py::test_lint_ignores_directories_matching_the_corpus_glob",
+]
+recorded = "2026-12-10"
+
+[[proof]]
 id = "dashboard-accept-omits-older-version"
 label = "dashboard approval omits the older reviewed version"
 target = "recall/dashboard/review_pages.py"
@@ -2473,6 +2589,18 @@ tests = [
 recorded = "2026-12-09"
 
 [[proof]]
+id = "ecs-bootstrap-tags-loaded-secret-version"
+label = "ECS bootstrap reads independently changing stage metadata"
+target = "recall/ops/secrets.py"
+symbol = "tag_ecs_task_secret_versions"
+find = "        ecs = session.client(\"ecs\")\n        ecs.tag_resource(resourceArn=task_arn, tags=tags)"
+replace = "        ecs = session.client(\"ecs\")\n        for secret_arn in mapping.values():\n            session.client(\"secretsmanager\").describe_secret(SecretId=secret_arn)\n        ecs.tag_resource(resourceArn=task_arn, tags=tags)"
+tests = [
+    "tests/test_settings.py::test_ecs_bootstrap_tags_the_loaded_secret_version",
+]
+recorded = "2026-12-10"
+
+[[proof]]
 id = "env-loader-test-leaks-loaded-key"
 label = "dotenv keys survive pytest teardown when the environment fixture stops running automatically"
 target = "tests/test_env_loader.py"
@@ -2548,6 +2676,34 @@ find = "        if self._held is not None:\n            yield self._held\n      
 replace = ""
 tests = [
     "tests/test_provenance_card_connections.py::test_cards_resolved_under_one_connection_open_it_once",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "evidence-card-validity-compares-local-wall-time"
+label = "the evidence card validator compares wall times during a daylight saving rollback"
+target = "recall/types.py"
+symbol = "EvidenceCard.__post_init__"
+find = """        if _invalid_validity_window(valid_from, valid_until):
+            raise ValueError("evidence card validity window is invalid")"""
+replace = """        if valid_from and valid_until and valid_from >= valid_until:
+            raise ValueError("evidence card validity window is invalid")"""
+tests = [
+    "tests/test_fact_supersession_windows.py::test_evidence_card_orders_validity_by_instant_across_a_daylight_saving_fold",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "evidence-card-validity-requires-an-offset"
+label = "the evidence card validator subtracts an aware origin from offsetless bounds"
+target = "recall/types.py"
+symbol = "_invalid_validity_window"
+find = """    if start.utcoffset() is None or end.utcoffset() is None:
+        return start >= end
+"""
+replace = ""
+tests = [
+    "tests/test_fact_supersession_windows.py::test_evidence_card_validity_preserves_offsetless_wall_time",
 ]
 recorded = "2026-12-10"
 
@@ -3174,6 +3330,18 @@ tests = [
     "tests/test_federation.py::test_a_failing_only_leg_follows_the_invalid_leg_policy[budget-omit]",
 ]
 recorded = "2026-12-09"
+
+[[proof]]
+id = "file-calibration-validates-labels-by-truthiness"
+label = "the calibration loader accepts non-boolean answerability labels"
+target = "recall/eval/calibrate.py"
+symbol = "load_query_sets"
+find = "    if any(\n        not isinstance(entry.get(\"query\"), str)\n        or not entry[\"query\"].strip()\n        or not isinstance(entry.get(\"answerable\"), bool)\n        for entry in labeled\n    ):\n        raise ValueError(\"queries file entries need nonblank 'query' text and boolean 'answerable' labels\")\n"
+replace = ""
+tests = [
+    "tests/test_setup.py::test_file_calibration_refuses_nonboolean_labels",
+]
+recorded = "2026-12-10"
 
 [[proof]]
 id = "forget-aborts-on-unreadable-rescue-ledger"
@@ -7518,6 +7686,64 @@ tests = [
 recorded = "2026-12-09"
 
 [[proof]]
+id = "restore-checksum-settings-require-postgres-md5"
+label = "Restore checksum configuration rejects invalid PostgreSQL MD5 digests"
+target = "recall/ops/restore_drill.py"
+symbol = "_expected_checksums"
+find = "    if any(re.fullmatch(r\"[0-9a-f]{32}\", digest) is None for digest in value.values()):\n        raise RuntimeError(\"restore checksum values must be 32 lowercase hexadecimal characters\")\n"
+replace = ""
+tests = [
+    "tests/test_production_resilience.py::test_restore_checksum_settings_require_postgres_md5",
+]
+expect = "did-not-raise"
+recorded = "2026-12-10"
+
+[[proof]]
+id = "restore-drill-validates-smoke-timeout-too-late"
+label = "Restore drill refuses an invalid smoke timeout before constructing its manager"
+target = "recall/ops/restore_drill.py"
+symbol = "run"
+find = "    _smoke_timeout_seconds()\n    manager = BackupManager(region=os.environ.get(\"RECALL_AWS_REGION\"))"
+replace = "    manager = BackupManager(region=os.environ.get(\"RECALL_AWS_REGION\"))"
+tests = [
+    "tests/test_restore_validation_steps.py::test_restore_drill_checks_smoke_timeout_before_constructing_aws_manager",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "restore-smoke-readiness-ignores-deadline"
+label = "readiness polling can run past its budget and accept a late response"
+target = "recall/ops/restore_smoke.py"
+symbol = "run_application_smoke"
+find = """            while (remaining := deadline - time.monotonic()) > 0:
+                if process.poll() is not None:
+                    raise ApplicationSmokeError("MCP application exited before readiness")
+                try:
+                    status, _, _ = _http_json(f"{base_url}/readyz", timeout=min(3, remaining))
+                except (ApplicationSmokeError, TimeoutError):
+                    status = 0
+                remaining = deadline - time.monotonic()
+                if status == 200 and remaining > 0:
+                    break
+                if remaining > 0:
+                    time.sleep(min(0.5, remaining))"""
+replace = """            while time.monotonic() < deadline:
+                if process.poll() is not None:
+                    raise ApplicationSmokeError("MCP application exited before readiness")
+                try:
+                    status, _, _ = _http_json(f"{base_url}/readyz", timeout=3)
+                except ApplicationSmokeError:
+                    status = 0
+                if status == 200:
+                    break
+                time.sleep(0.5)"""
+tests = [
+    "tests/test_restore_application_smoke.py::test_restore_smoke_enforces_readiness_deadline[retry-budget]",
+    "tests/test_restore_application_smoke.py::test_restore_smoke_enforces_readiness_deadline[late-success]",
+]
+recorded = "2026-12-10"
+
+[[proof]]
 id = "restore-validation-calibration-check-ignored"
 label = "an injected calibration check is skipped for the built in SQL"
 target = "recall/ops/restore.py"
@@ -7528,6 +7754,19 @@ tests = [
     "tests/test_restore_validation_steps.py::test_injected_checks_replace_the_sql_and_a_wrong_role_fails",
 ]
 recorded = "2026-12-09"
+
+[[proof]]
+id = "restore-validation-dsn-loses-writer-port"
+label = "validation leaves the PostgreSQL port unbound when the template omits it"
+target = "recall/ops/restore_drill.py"
+symbol = "_validation_dsn"
+find = "    return dsn if configured_port else make_conninfo(dsn, port=port)"
+replace = "    return dsn"
+tests = [
+    "tests/test_restore_validation_steps.py::test_restore_validation_dsn_uses_writer_port_when_template_omits_it[uri]",
+    "tests/test_restore_validation_steps.py::test_restore_validation_dsn_uses_writer_port_when_template_omits_it[keywords]",
+]
+recorded = "2026-12-10"
 
 [[proof]]
 id = "restore-validation-grants-error-passes"
@@ -7885,6 +8124,30 @@ tests = [
 ]
 db = true
 recorded = "2026-12-01"
+
+[[proof]]
+id = "rotation-accepts-empty-version-expectations"
+label = "ECS verification contacts AWS without any intended version"
+target = "recall/ops/rotation.py"
+symbol = "EcsSecretRotator.verify_tasks"
+find = "        if not expected_versions:\n            raise ValueError(\"at least one expected secret version is required\")\n"
+replace = ""
+tests = [
+    "tests/test_rotation_task_health.py::test_rotation_requires_at_least_one_expected_version",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "rotation-region-ignores-recall-setting"
+label = "ECS rotation ignores the canonical Recall region"
+target = "recall/ops/rotation.py"
+symbol = "EcsSecretRotator._clients"
+find = "            session = boto3.session.Session(region_name=self._region or aws_region())"
+replace = "            session = boto3.session.Session(region_name=self._region)"
+tests = [
+    "tests/test_rotation_task_health.py::test_rotation_uses_the_configured_region",
+]
+recorded = "2026-12-10"
 
 [[proof]]
 id = "routing-mode-search-path-parses-itself"
@@ -8506,6 +8769,164 @@ find = "    if not _is_markdown(chunk):\n        return specs\n"
 replace = ""
 tests = ["tests/test_semantic_graph.py::test_headings_are_read_only_from_markdown_sources"]
 recorded = "2026-12-01"
+
+[[proof]]
+id = "semantic-lint-counts-literal-basenames"
+label = "semantic lint misses collisions between equivalent reference stems"
+target = "recall/semantic_lint.py"
+symbol = "semantic_lint"
+find = "        stem = reference_stem_key(f.name)"
+replace = "        stem = f.name"
+tests = [
+    "tests/test_semantic_lint.py::test_semantic_lint_counts_equivalent_reference_stems",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "semantic-lint-keeps-the-default-candidate-pool"
+label = "semantic lint truncates candidates before the final self-hit allowance"
+target = "recall/semantic_lint.py"
+symbol = "semantic_lint"
+find = "            retr = HybridRetriever(store, embedder, candidate_k=max(DEFAULT_CANDIDATE_K, search_k))"
+replace = "            retr = HybridRetriever(store, embedder)"
+tests = [
+    "tests/test_semantic_lint.py::test_semantic_lint_expands_candidate_pool_before_fusion",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "semantic-lint-reads-a-directory"
+label = "semantic lint opens directory glob matches as files"
+target = "recall/semantic_lint.py"
+symbol = "semantic_lint"
+find = "    files = sorted(path for path in root.glob(glob) if path.is_file()) if root.is_dir() else [root]"
+replace = "    files = sorted(root.glob(glob)) if root.is_dir() else [root]"
+tests = [
+    "tests/test_semantic_lint.py::test_semantic_lint_skips_matching_directories",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "setup-enables-reasoning-without-its-sdk"
+label = "setup enables local reasoning without the required SDK"
+target = "recall/setup.py"
+symbol = "_reasoning_interview"
+find = "    if not setup_choices.module_available(\"openai\"):\n        print_fn('Reasoning arm skipped. Install the SDK with pip install \"recall-rag[openai]\".')\n        return off\n\n"
+replace = ""
+tests = [
+    "tests/test_setup.py::test_reasoning_stays_off_when_its_local_sdk_is_missing",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "setup-env-writes-apostrophes-as-delimiters"
+label = "the managed dotenv writer treats literal apostrophes as delimiters"
+target = "recall/setup_files.py"
+symbol = "_quote_env"
+find = "    if any(ch.isspace() or ch in \"#\\\"'\" for ch in value):"
+replace = "    if any(ch.isspace() for ch in value) or any(ch in value for ch in '#\"'):"
+tests = [
+    "tests/test_setup.py::test_setup_env_round_trips_edge_apostrophes",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "setup-env-writes-unloadable-nul"
+label = "the managed dotenv writer accepts NUL before replacing the settings file"
+target = "recall/setup_files.py"
+symbol = "_quote_env"
+find = "    if \"\\x00\" in value:\n        raise ValueError(\"Setup values cannot contain a NUL character\")\n"
+replace = ""
+tests = [
+    "tests/test_setup.py::test_setup_env_refuses_nul_before_replacing_file",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "setup-fastembed-uses-project-free-space"
+label = "the FastEmbed offer uses project free space instead of the model cache volume"
+target = "recall/setup_choices.py"
+symbol = "embedder_choices"
+find = "    fastembed_bytes = probe.free_bytes if probe.fastembed_free_bytes is None else probe.fastembed_free_bytes"
+replace = "    fastembed_bytes = probe.free_bytes"
+tests = [
+    "tests/test_setup.py::test_setup_fastembed_choices_use_cache_volume",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "setup-migration-ignores-database-target"
+label = "schema preparation applies migrations without first binding the two database targets"
+target = "recall/setup.py"
+symbol = "_prepare_schema_for_embedder"
+find = "        if ddl_dsn != dsn:\n            from psycopg import OperationalError, ProgrammingError\n\n            try:\n                serving_target = _schema_database_target(dsn)\n                migration_target = _schema_database_target(ddl_dsn)\n            except (LookupError, OperationalError, ProgrammingError, ValueError):\n                raise SystemExit(\n                    \"The wizard could not verify the serving and migration database targets. \"\n                    \"Specify a single database target in each DSN without a PostgreSQL service.\"\n                ) from None\n            if serving_target != migration_target:\n                raise SystemExit(\n                    \"The serving DSN and --migration-dsn must identify the same PostgreSQL database.\"\n                )\n"
+replace = ""
+tests = [
+    "tests/test_setup_dimension_safety.py::test_schema_preparation_requires_a_shared_database_target",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "setup-migration-skips-serving-grants-check"
+label = "Interactive setup checks the serving role after a split-role migration"
+target = "recall/setup.py"
+symbol = "_prepare_schema_for_embedder"
+find = "        if ddl_dsn != dsn:\n            _require_schema_serving_access(dsn, target_table)\n            serving_state, _ = _schema_prepare_state(dsn, embedder.dim, target_table)\n            if serving_state == \"grants_required\":\n                raise _schema_serving_grants_error(target_table)\n            if serving_state != \"compatible\":\n                raise SystemExit(\n                    f\"The serving schema for {target_table!r} is not compatible after migration. \"\n                    \"Check that both connections resolve the same schema and rerun setup.\"\n                )\n        if applied:\n"
+replace = "        if applied:\n"
+tests = [
+    "tests/test_setup_dimension_safety.py::test_schema_preparation_checks_serving_privileges_after_migration",
+]
+expect = "did-not-raise"
+recorded = "2026-12-10"
+
+[[proof]]
+id = "setup-migration-skips-serving-schema-recheck"
+label = "Split-role setup rechecks the serving schema after successful migration"
+target = "recall/setup.py"
+symbol = "_prepare_schema_for_embedder"
+find = "            serving_state, _ = _schema_prepare_state(dsn, embedder.dim, target_table)\n            if serving_state == \"grants_required\":\n                raise _schema_serving_grants_error(target_table)\n            if serving_state != \"compatible\":\n                raise SystemExit(\n                    f\"The serving schema for {target_table!r} is not compatible after migration. \"\n                    \"Check that both connections resolve the same schema and rerun setup.\"\n                )\n"
+replace = ""
+tests = [
+    "tests/test_setup_dimension_safety.py::test_schema_preparation_rechecks_serving_schema_after_migration",
+]
+expect = "did-not-raise"
+recorded = "2026-12-10"
+
+[[proof]]
+id = "setup-ms-marco-inherits-another-model"
+label = "choosing MS MARCO leaves model identity and revision to the inherited environment"
+target = "recall/setup_choices.py"
+symbol = "reranker_choices"
+find = "            value=(\n                f\"RECALL_RERANK=1;RECALL_RERANK_MODEL={DEFAULT_RERANKER_MODEL};\"\n                f\"RECALL_RERANK_REVISION={DEFAULT_RERANKER_REVISION}\"\n            ),\n"
+replace = "            value=\"RECALL_RERANK=1\",\n"
+tests = [
+    "tests/test_setup.py::test_setup_ms_marco_choice_pins_its_model",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "setup-probe-renders-provider-error-text"
+label = "the setup probe returns the provider exception message"
+target = "recall/setup.py"
+symbol = "probe_reasoning_model"
+find = "            outcome = type(exc).__name__"
+replace = "            outcome = f\"{type(exc).__name__}: {exc}\""
+tests = [
+    "tests/test_setup.py::test_reasoning_probe_reports_error_category_without_provider_text",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "setup-reads-cloud-keys-through-echoing-input"
+label = "the setup wizard reads API keys using terminal input that echoes"
+target = "recall/setup.py"
+symbol = "_ask_cloud_keys"
+find = "        value = _prompt(input_fn, print_fn, f\"{key}: \", secret=True)"
+replace = "        value = _prompt(input_fn, print_fn, f\"{key}: \")"
+tests = [
+    "tests/test_setup.py::test_setup_does_not_echo_interactive_cloud_keys",
+]
+recorded = "2026-12-10"
 
 [[proof]]
 id = "setup-wizard-cloud-keys-not-written"
@@ -9341,6 +9762,20 @@ replace = "if False and k < 1:"
 tests = ["tests/test_temporal_scope.py::test_out_of_scope_still_requires_positive_k"]
 expect = "did-not-raise"
 recorded = "2026-12-06"
+
+[[proof]]
+id = "threshold-evaluations-accept-malformed-labels"
+label = "Threshold evaluation refuses a non-boolean answerability label before fitting"
+target = "recall/eval/calibrate.py"
+symbol = "load_query_sets"
+find = "    if any(\n        not isinstance(entry.get(\"query\"), str)\n        or not entry[\"query\"].strip()\n        or not isinstance(entry.get(\"answerable\"), bool)\n        for entry in labeled\n    ):\n        raise ValueError(\"queries file entries need nonblank 'query' text and boolean 'answerable' labels\")\n"
+replace = ""
+tests = [
+    "tests/test_eval_harness.py::test_threshold_evaluations_refuse_nonboolean_labels[run_nearmiss_eval]",
+    "tests/test_eval_harness.py::test_threshold_evaluations_refuse_nonboolean_labels[run_trust_eval]",
+]
+expect = "did-not-raise"
+recorded = "2026-12-10"
 
 [[proof]]
 id = "timed-embedder-drops-image-flag"
