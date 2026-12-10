@@ -774,6 +774,58 @@ tests = ["tests/test_calibration_cli_parser_tree.py::test_the_calibration_parser
 recorded = "2026-12-09"
 
 [[proof]]
+id = "calibration-publish-drops-calibration-id"
+label = "recall_calibration_publish publishes without the calibration the caller named"
+target = "recall_mcp/server_calibration.py"
+symbol = "_register_calibration_tools"
+find = "store, calibration_id, embedder=state[\"embedder\"]"
+replace = "store, None, embedder=state[\"embedder\"]"
+tests = ["tests/test_mcp_calibration_erasure_bodies.py::test_calibration_publish_records_what_it_published"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "calibration-publish-ignores-replay"
+label = "recall_calibration_publish publishes again instead of answering a replay with its receipt"
+target = "recall_mcp/server_calibration.py"
+symbol = "_register_calibration_tools"
+find = """        if replay is not None:
+            return replay
+        assert store is not None
+        result = await _to_thread(
+            lambda: publish_calibration("""
+replace = """        assert store is not None
+        result = await _to_thread(
+            lambda: publish_calibration("""
+tests = ["tests/test_mcp_calibration_erasure_bodies.py::test_calibration_publish_answers_a_replay_with_the_receipt"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "calibration-run-drops-queries"
+label = "recall_calibration_run fits without the caller's queries"
+target = "recall_mcp/server_calibration.py"
+symbol = "_register_calibration_tools"
+find = "generation_id, queries, env=_runtime_env_for(state)"
+replace = "generation_id, None, env=_runtime_env_for(state)"
+tests = ["tests/test_mcp_calibration_erasure_bodies.py::test_calibration_run_records_what_it_ran"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "calibration-run-ignores-replay"
+label = "recall_calibration_run fits again instead of answering a replay with its receipt"
+target = "recall_mcp/server_calibration.py"
+symbol = "_register_calibration_tools"
+find = """        if replay is not None:
+            return replay
+        assert store is not None
+        result = await _to_thread(
+            lambda: run_calibration("""
+replace = """        assert store is not None
+        result = await _to_thread(
+            lambda: run_calibration("""
+tests = ["tests/test_mcp_calibration_erasure_bodies.py::test_calibration_run_answers_a_replay_with_the_receipt"]
+recorded = "2026-12-10"
+
+[[proof]]
 id = "candidate-trace-count-unchecked"
 label = "a sampled shadow that kept no candidate trace returns without one"
 target = "recall_mcp/trusted_retrieval.py"
@@ -2508,6 +2560,19 @@ tests = ["tests/test_env_loader.py::test_a_key_loaded_here_does_not_outlive_its_
 recorded = "2026-12-05"
 
 [[proof]]
+id = "erasure-clearance-refusal-keeps-reservation"
+label = "an erasure refused on its clearance claim keeps its idempotency reservation"
+target = "recall_mcp/server_memory_admin.py"
+symbol = "_erase"
+find = """        await _release_mutation_reservation(state, store.tenant, idempotency_key)
+        raise
+    policy = state.get("source_security_policy")"""
+replace = """        raise
+    policy = state.get("source_security_policy")"""
+tests = ["tests/test_mcp_calibration_erasure_bodies.py::test_a_refused_clearance_releases_the_erasure_reservation"]
+recorded = "2026-12-10"
+
+[[proof]]
 id = "erasure-records-only-cited-aliases"
 label = "an erasure records only cited card names as aliases, so a re-run by the name typed cannot find its source"
 target = "recall/fact_retraction.py"
@@ -2526,6 +2591,16 @@ find = "for module in (\"recall.cli_commands.index_search\", \"recall.cli_comman
 replace = "for module in (\"recall.cli_commands._shared\", \"recall.cli_commands.index_search\", \"recall.cli_commands.erasure\"):"
 tests = ["tests/test_erasure_leaves_no_trace.py::test_the_cli_embedder_patch_does_not_outlive_the_test"]
 recorded = "2026-11-30"
+
+[[proof]]
+id = "erasure-unerased-memo-keeps-its-name"
+label = "a folder memo the assistant could not erase reaches the plain eraser by its memo id, not its path"
+target = "recall_mcp/server_memory_admin.py"
+symbol = "_erase"
+find = "                rest.append(str(assistant.path_of(memo)))"
+replace = "                rest.append(memo)"
+tests = ["tests/test_mcp_calibration_erasure_bodies.py::test_a_folder_memo_the_assistant_cannot_erase_goes_to_the_plain_eraser_by_path"]
+recorded = "2026-12-10"
 
 [[proof]]
 id = "evidence-admission-prices-whole-message-per-item"

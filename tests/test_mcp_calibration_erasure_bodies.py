@@ -1,0 +1,185 @@
+"""The calibration write tools and the shared erasure body keep their replay, record and refusal paths.
+
+Invariant: `recall_calibration_run` and `recall_calibration_publish` answer a replayed request with
+the stored receipt and nothing else, and otherwise run their operation with the caller's arguments
+and record the JSON they return under the request's key. `_erase` releases the request's
+reservation when the caller's clearance is refused, and sends a folder memo the assistant could not
+erase on to the plain eraser by its file path, answering with the plain eraser's result.
+
+Failure mode caught: splitting the calibration registration or the erasure body drops a replay
+return, passes a different argument, skips the reservation release, or loses the fallback path.
+These paths were reached by no test before this file (coverage of `recall_mcp` at `d12e8d545`).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from pathlib import PurePosixPath
+from types import SimpleNamespace
+from typing import Any, cast
+from unittest.mock import AsyncMock, Mock
+
+import pytest
+from mcp.server.mcpserver import MCPServer
+
+from recall_mcp import server_calibration
+from recall_mcp.models import ForgetResult
+from recall_mcp.server_calibration import _register_calibration_tools
+from recall_mcp.server_common import _ToolDeps
+from recall_mcp.server_memory_admin import _erase
+from recall_mcp.settings import Settings
+
+
+def _calibration_tool(name: str, replay: str | None, state: dict[str, object]) -> tuple[Any, _ToolDeps]:
+    store = SimpleNamespace(tenant="tenant-a")
+    deps = _ToolDeps(
+        require=AsyncMock(),
+        require_mutation=AsyncMock(return_value=(store, replay)),
+        record_mutation_result=AsyncMock(),
+        state=Mock(return_value=state),
+        current_tenant=Mock(),
+        access_context=Mock(),
+        answer_backend_configured=False,
+    )
+    server = MCPServer("calibration-bodies")
+    _register_calibration_tools(server, deps)
+    tools = {tool.name: tool for tool in server._tool_manager.list_tools()}
+    return tools[name].fn, deps
+
+
+def test_calibration_run_records_what_it_ran(monkeypatch: pytest.MonkeyPatch) -> None:
+    """red_proofs.toml#calibration-run-drops-queries"""
+    calls: list[tuple[object, ...]] = []
+
+    def run_calibration(store: object, embedder: object, generation_id: object, queries: object, *, env: object) -> dict[str, object]:
+        calls.append((generation_id, queries))
+        return {"calibration_id": "cal-1", "status": "draft"}
+
+    monkeypatch.setattr(server_calibration, "run_calibration", run_calibration)
+    state: dict[str, object] = {"embedder": object(), "settings": Settings.from_env({})}
+    fn, deps = _calibration_tool("recall_calibration_run", None, state)
+    payload = asyncio.run(fn(ctx=object(), generation_id="gen-1", queries=[{"query": "q"}], idempotency_key="k1"))
+    assert calls == [("gen-1", [{"query": "q"}])]
+    assert payload == '{\n  "calibration_id": "cal-1",\n  "status": "draft"\n}'
+    record = cast(AsyncMock, deps.record_mutation_result)
+    assert record.await_count == 1
+    args, kwargs = record.await_args
+    assert args == (state, "tenant-a", "k1", payload)
+    assert kwargs["idempotency_operation"] == "recall_calibration_run"
+
+
+def test_calibration_run_answers_a_replay_with_the_receipt(monkeypatch: pytest.MonkeyPatch) -> None:
+    """red_proofs.toml#calibration-run-ignores-replay"""
+    calls: list[object] = []
+    monkeypatch.setattr(server_calibration, "run_calibration", lambda *a, **k: calls.append(a) or {"ran": True})
+    fn, deps = _calibration_tool("recall_calibration_run", '{"replayed": true}', {"embedder": object()})
+    payload = asyncio.run(fn(ctx=object(), idempotency_key="k1"))
+    assert payload == '{"replayed": true}'
+    assert calls == []
+    assert cast(AsyncMock, deps.record_mutation_result).await_count == 0
+
+
+def test_calibration_publish_records_what_it_published(monkeypatch: pytest.MonkeyPatch) -> None:
+    """red_proofs.toml#calibration-publish-drops-calibration-id"""
+    calls: list[object] = []
+
+    def publish_calibration(store: object, calibration_id: object, *, embedder: object, env: object) -> dict[str, object]:
+        calls.append(calibration_id)
+        return {"published": calibration_id}
+
+    monkeypatch.setattr(server_calibration, "publish_calibration", publish_calibration)
+    state: dict[str, object] = {"embedder": object(), "settings": Settings.from_env({})}
+    fn, deps = _calibration_tool("recall_calibration_publish", None, state)
+    payload = asyncio.run(fn(calibration_id="cal-7", ctx=object(), idempotency_key="k2"))
+    assert calls == ["cal-7"]
+    assert payload == '{\n  "published": "cal-7"\n}'
+    record = cast(AsyncMock, deps.record_mutation_result)
+    args, kwargs = record.await_args
+    assert args == (state, "tenant-a", "k2", payload)
+    assert kwargs["idempotency_operation"] == "recall_calibration_publish"
+
+
+def test_calibration_publish_answers_a_replay_with_the_receipt(monkeypatch: pytest.MonkeyPatch) -> None:
+    """red_proofs.toml#calibration-publish-ignores-replay"""
+    calls: list[object] = []
+    monkeypatch.setattr(server_calibration, "publish_calibration", lambda *a, **k: calls.append(a) or {"ran": True})
+    fn, deps = _calibration_tool("recall_calibration_publish", '{"replayed": 2}', {"embedder": object()})
+    payload = asyncio.run(fn(calibration_id="cal-7", ctx=object(), idempotency_key="k2"))
+    assert payload == '{"replayed": 2}'
+    assert calls == []
+    assert cast(AsyncMock, deps.record_mutation_result).await_count == 0
+
+
+def _erase_deps(state: dict[str, object], *, access_context: Any, assistant: object | None = None) -> _ToolDeps:
+    return _ToolDeps(
+        require=AsyncMock(),
+        require_mutation=AsyncMock(return_value=(SimpleNamespace(tenant="tenant-a"), None)),
+        record_mutation_result=AsyncMock(),
+        state=Mock(return_value=state),
+        current_tenant=Mock(return_value=None),
+        access_context=access_context,
+        answer_backend_configured=False,
+        assistant=cast(Any, assistant),
+    )
+
+
+def test_a_refused_clearance_releases_the_erasure_reservation() -> None:
+    """red_proofs.toml#erasure-clearance-refusal-keeps-reservation"""
+    released: list[tuple[str, str]] = []
+
+    class Limiter:
+        async def release_idempotency_reservation(self, tenant: str, key: str) -> None:
+            released.append((tenant, key))
+
+    erased: list[object] = []
+    deps = _erase_deps(
+        {"limiter": Limiter()},
+        access_context=Mock(side_effect=PermissionError("clearance claim is not valid")),
+    )
+    try:
+        asyncio.run(_erase(
+            deps, cast(Any, object()), ["notes/a.md"], "k3",
+            operation="recall_forget", tool="forget", eraser=lambda *a, **k: erased.append(a),
+        ))
+    except PermissionError as exc:
+        refusal = str(exc)
+    else:
+        refusal = "not refused"
+    assert refusal == "clearance claim is not valid"
+    assert released == [("tenant-a", "k3")]
+    assert erased == []
+
+
+def test_a_folder_memo_the_assistant_cannot_erase_goes_to_the_plain_eraser_by_path() -> None:
+    """red_proofs.toml#erasure-unerased-memo-keeps-its-name"""
+    assistant = SimpleNamespace(
+        folder_memo=lambda source: "memo-1" if source == "memo-1" else None,
+        forget_result=lambda *a, **k: None,
+        path_of=lambda memo: PurePosixPath("/folder") / f"{memo}.md",
+    )
+    names: list[list[str]] = []
+
+    def eraser(store: object, sources: list[str], shadow: object, control: object, **kwargs: object) -> ForgetResult:
+        names.append(list(sources))
+        return ForgetResult(chunks_removed=0, sources_removed=[], sources_not_found=list(sources), message="nothing")
+
+    state: dict[str, object] = {}
+    deps = _erase_deps(state, access_context=Mock(return_value=None), assistant=assistant)
+    payload = asyncio.run(_erase(
+        deps, cast(Any, object()), ["memo-1"], None,
+        operation="recall_forget", tool="forget", eraser=eraser,
+    ))
+    assert names == [["/folder/memo-1.md"]]
+    assert json.loads(payload) == {
+        "chunks_removed": 0,
+        "sources_removed": [],
+        "sources_not_found": ["/folder/memo-1.md"],
+        "message": "nothing",
+        "outbox_events_scrubbed": 0,
+        "staged_files_removed": 0,
+        "facts_retracted": 0,
+        "facts_redacted": 0,
+    }
+    record = cast(AsyncMock, deps.record_mutation_result)
+    assert record.await_args.args == (state, "tenant-a", None, payload)
