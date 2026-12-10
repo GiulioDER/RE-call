@@ -70,6 +70,58 @@ def validate_restored_database(
     the generation, calibration, and search checks are enabled whenever a tenant is supplied.
     """
     checks: dict[str, bool] = {}
+    scalar = _scalar_reader(connection)
+
+    tenant = expected_tenant.strip() if expected_tenant else None
+    tenant_context = True
+    if tenant:
+        try:
+            scalar("SELECT set_config('recall.tenant_id', %s, false)", (tenant,))
+        except Exception:  # BROAD-CATCH: fail-closed
+            tenant_context = False
+
+    _check_structure(scalar, checks, expected_schema_version, expected_role)
+
+    active_generation = scalar(
+        _ACTIVE_GENERATION_SELECT + _ACTIVE_GENERATION_TENANT[bool(tenant)],
+        (tenant,) if tenant else (),
+    )
+    if tenant:
+        checks["tenant"] = tenant_context
+        checks["active_generation"] = tenant_context and active_generation is not None
+        if expected_generation is not None:
+            checks["active_generation"] = (
+                checks["active_generation"] and str(active_generation) == expected_generation
+            )
+    elif expected_generation is not None:
+        checks["active_generation"] = active_generation == expected_generation
+
+    if tenant:
+        serving = tenant_context and active_generation is not None
+        _check_calibration(
+            scalar, checks, connection, tenant, active_generation, serving, calibration_check
+        )
+        if representative_chunk_id:
+            _check_direct_search(
+                scalar, checks, tenant, active_generation, serving, representative_chunk_id
+            )
+
+    if expected_checksums is not None:
+        if checksum_provider is None:
+            checks["checksums"] = False
+        else:
+            try:
+                checks["checksums"] = checksum_provider(connection) == expected_checksums
+            except Exception:  # BROAD-CATCH: fail-closed
+                checks["checksums"] = False
+    if representative_search is not None:
+        checks["representative_search"] = bool(representative_search(connection))
+    failures = tuple(name for name, passed in checks.items() if not passed)
+    return RestoreValidation(passed=not failures, checks=checks, failures=failures)
+
+
+def _scalar_reader(connection: Any) -> Callable[..., Any]:
+    """A one-value query on `connection`: the first column of the first row, or None."""
 
     def scalar(sql: str, params: tuple[Any, ...] = ()) -> Any:
         with connection.cursor() as cursor:
@@ -80,14 +132,16 @@ def validate_restored_database(
             row = cursor.fetchone()
             return row[0] if row else None
 
-    tenant = expected_tenant.strip() if expected_tenant else None
-    tenant_context = True
-    if tenant:
-        try:
-            scalar("SELECT set_config('recall.tenant_id', %s, false)", (tenant,))
-        except Exception:  # BROAD-CATCH: fail-closed
-            tenant_context = False
+    return scalar
 
+
+def _check_structure(
+    scalar: Callable[..., Any],
+    checks: dict[str, bool],
+    expected_schema_version: str,
+    expected_role: str | None,
+) -> None:
+    """The role, grants, schema, pgvector, row level security and index checks, in that order."""
     checks["role"] = False
     try:
         role_is_serving = bool(
@@ -151,88 +205,80 @@ def validate_restored_database(
         )
     )
 
-    active_generation = scalar(
-        _ACTIVE_GENERATION_SELECT + _ACTIVE_GENERATION_TENANT[bool(tenant)],
-        (tenant,) if tenant else (),
-    )
-    if tenant:
-        checks["tenant"] = tenant_context
-        checks["active_generation"] = tenant_context and active_generation is not None
-        if expected_generation is not None:
-            checks["active_generation"] = (
-                checks["active_generation"] and str(active_generation) == expected_generation
-            )
-    elif expected_generation is not None:
-        checks["active_generation"] = active_generation == expected_generation
 
-    if tenant:
-        checks["calibration"] = False
-        if tenant_context and active_generation is not None:
-            try:
-                if calibration_check is not None:
-                    checks["calibration"] = bool(calibration_check(connection))
-                else:
-                    checks["calibration"] = bool(
-                        scalar(
-                            "SELECT EXISTS ("
-                            "SELECT 1 FROM recall_calibrations c "
-                            "JOIN recall_generations g ON g.tenant_id = c.tenant_id "
-                            "AND g.generation_id = c.generation_id "
-                            "JOIN recall_calibration_query_sets q ON q.tenant_id = c.tenant_id "
-                            "AND q.query_set_digest = c.query_set_digest "
-                            "WHERE c.tenant_id = %s AND c.generation_id = %s "
-                            "AND c.lifecycle_state = 'published' AND c.certified "
-                            "AND c.pipeline_fingerprint = g.pipeline_fingerprint "
-                            "AND c.corpus_fingerprint = g.corpus_fingerprint "
-                            "AND q.sample_count > 0"
-                            ")",
-                            (tenant, str(active_generation)),
-                        )
+def _check_calibration(
+    scalar: Callable[..., Any],
+    checks: dict[str, bool],
+    connection: Any,
+    tenant: str,
+    active_generation: Any,
+    serving: bool,
+    calibration_check: Callable[[Any], bool] | None,
+) -> None:
+    """Whether the tenant's active generation carries a published, certified calibration."""
+    checks["calibration"] = False
+    if serving:
+        try:
+            if calibration_check is not None:
+                checks["calibration"] = bool(calibration_check(connection))
+            else:
+                checks["calibration"] = bool(
+                    scalar(
+                        "SELECT EXISTS ("
+                        "SELECT 1 FROM recall_calibrations c "
+                        "JOIN recall_generations g ON g.tenant_id = c.tenant_id "
+                        "AND g.generation_id = c.generation_id "
+                        "JOIN recall_calibration_query_sets q ON q.tenant_id = c.tenant_id "
+                        "AND q.query_set_digest = c.query_set_digest "
+                        "WHERE c.tenant_id = %s AND c.generation_id = %s "
+                        "AND c.lifecycle_state = 'published' AND c.certified "
+                        "AND c.pipeline_fingerprint = g.pipeline_fingerprint "
+                        "AND c.corpus_fingerprint = g.corpus_fingerprint "
+                        "AND q.sample_count > 0"
+                        ")",
+                        (tenant, str(active_generation)),
                     )
-            except Exception:  # BROAD-CATCH: fail-closed
-                checks["calibration"] = False
+                )
+        except Exception:  # BROAD-CATCH: fail-closed
+            checks["calibration"] = False
 
-        if representative_chunk_id:
-            search_params = (tenant, str(active_generation), tenant, representative_chunk_id)
-            search_sql = (
-                "SELECT EXISTS (SELECT 1 FROM ("
-                "SELECT c.chunk_id FROM recall_chunks_v1 c "
-                "JOIN recall_tenant_state s ON s.tenant_id = c.tenant_id "
-                "AND s.active_generation_id = c.generation_id "
-                "JOIN recall_chunks_v1 seed ON seed.tenant_id = c.tenant_id "
-                "AND seed.generation_id = c.generation_id "
-                "WHERE c.tenant_id = %s AND c.generation_id = %s "
-                "AND seed.tenant_id = %s AND seed.chunk_id = %s "
-                "ORDER BY c.embedding <=> seed.embedding LIMIT 1"
-                ") hit)"
+
+def _check_direct_search(
+    scalar: Callable[..., Any],
+    checks: dict[str, bool],
+    tenant: str,
+    active_generation: Any,
+    serving: bool,
+    representative_chunk_id: str,
+) -> None:
+    """A nearest neighbour query from the representative chunk, run directly in SQL."""
+    search_params = (tenant, str(active_generation), tenant, representative_chunk_id)
+    search_sql = (
+        "SELECT EXISTS (SELECT 1 FROM ("
+        "SELECT c.chunk_id FROM recall_chunks_v1 c "
+        "JOIN recall_tenant_state s ON s.tenant_id = c.tenant_id "
+        "AND s.active_generation_id = c.generation_id "
+        "JOIN recall_chunks_v1 seed ON seed.tenant_id = c.tenant_id "
+        "AND seed.generation_id = c.generation_id "
+        "WHERE c.tenant_id = %s AND c.generation_id = %s "
+        "AND seed.tenant_id = %s AND seed.chunk_id = %s "
+        "ORDER BY c.embedding <=> seed.embedding LIMIT 1"
+        ") hit)"
+    )
+    checks["direct_database_search"] = False
+    checks["representative_retrieval"] = False
+    if serving:
+        try:
+            checks["direct_database_search"] = bool(scalar(search_sql, search_params))
+            checks["representative_retrieval"] = bool(
+                scalar(
+                    search_sql[:-1] + " WHERE hit.chunk_id = %s)",
+                    (*search_params, representative_chunk_id),
+                )
             )
+        except Exception:  # BROAD-CATCH: fail-closed
             checks["direct_database_search"] = False
             checks["representative_retrieval"] = False
-            if tenant_context and active_generation is not None:
-                try:
-                    checks["direct_database_search"] = bool(scalar(search_sql, search_params))
-                    checks["representative_retrieval"] = bool(
-                        scalar(
-                            search_sql[:-1] + " WHERE hit.chunk_id = %s)",
-                            (*search_params, representative_chunk_id),
-                        )
-                    )
-                except Exception:  # BROAD-CATCH: fail-closed
-                    checks["direct_database_search"] = False
-                    checks["representative_retrieval"] = False
-
-    if expected_checksums is not None:
-        if checksum_provider is None:
-            checks["checksums"] = False
-        else:
-            try:
-                checks["checksums"] = checksum_provider(connection) == expected_checksums
-            except Exception:  # BROAD-CATCH: fail-closed
-                checks["checksums"] = False
-    if representative_search is not None:
-        checks["representative_search"] = bool(representative_search(connection))
-    failures = tuple(name for name, passed in checks.items() if not passed)
-    return RestoreValidation(passed=not failures, checks=checks, failures=failures)
 
 
 @dataclass

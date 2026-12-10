@@ -217,6 +217,56 @@ def evaluate(
     """
     if now.tzinfo is None:
         now = now.replace(tzinfo=UTC)
+    resolved, known_as_of, edge_candidates, windows = _replay_inputs(
+        supersession, unresolved, known_as_of, edge_candidates
+    )
+    cal = calibration or _UNCALIBRATED
+    trusted: list[TrustedHit] = []
+    keys: list[str | None] = []
+    for hit in result.hits:
+        file = hit.chunk.metadata.get("file")
+        key = resolved.key(file, hit.chunk.source) if isinstance(file, str) and file else None
+        keys.append(key)
+        trusted.append(
+            _judge_hit(
+                hit,
+                key,
+                resolved,
+                cal,
+                now,
+                known_as_of,
+                edge_candidates,
+                windows,
+                dependency_projection,
+                dependency_mode,
+            )
+        )
+    trusted = _promote_successors(trusted, keys, cal.threshold)
+    evaluated = _trusted_result(
+        result,
+        trusted,
+        calibration,
+        calibration_id,
+        calibration_status,
+        generation_binding,
+        query_set_digest,
+    )
+    if record_metrics:
+        _record_metrics(evaluated)
+    return evaluated
+
+
+def _replay_inputs(
+    supersession: Mapping[str, str] | SupersessionGraph,
+    unresolved: frozenset[str],
+    known_as_of: datetime | None,
+    edge_candidates: EdgeCandidates | None,
+) -> tuple[SupersessionGraph, datetime | None, EdgeCandidates | None, Mapping[str, Window] | None]:
+    """The supersession graph, the replay instant and the edge dates, on one time base.
+
+    A graph brings its own edge candidates and windows, so a caller's candidates beside one are
+    refused; a plain edge map takes the caller's and carries no windows.
+    """
     graph = isinstance(supersession, SupersessionGraph)
     if graph and edge_candidates is not None:
         raise ValueError("edge_candidates goes with a plain edge map; a SupersessionGraph has its own")
@@ -236,77 +286,90 @@ def evaluate(
                 for target, claims in edge_candidates.items()
             }
     windows = resolved.windows if graph else None
-    cal = calibration or _UNCALIBRATED
-    trusted: list[TrustedHit] = []
-    keys: list[str | None] = []
-    for hit in result.hits:
-        file = hit.chunk.metadata.get("file")
-        key = resolved.key(file, hit.chunk.source) if isinstance(file, str) and file else None
-        keys.append(key)
-        verdict, validity = _verdict(
-            hit,
-            resolved.edges,
-            cal.threshold,
-            now,
-            resolved.unresolved,
-            known_as_of,
-            edge_candidates,
-            windows=windows,
-            key=key,
-        )
-        meta = hit.chunk.metadata
-        authority: Authority = "unknown"
-        dependencies: tuple[str, ...] = ()
-        metadata_error = False
-        try:
-            authority = authority_from_metadata(meta)
-            dependencies = dependencies_from_metadata(meta)
-        except ValueError:
-            metadata_error = True
-            verdict = "invalid_metadata"
-        invalidation = None
-        if (
-            not metadata_error
-            and dependency_mode == "enforce"
-            and dependency_projection is not None
-        ):
-            # By node, as the projection keys it: a path two roots hold is one node per copy
-            # (`DependencyProjection.key_for`), so a sibling's state never refuses this copy. A
-            # projection without `key_for` (a hand-built one) is keyed by path, as it was.
-            key_for = getattr(dependency_projection, "key_for", None)
-            node = key_for(hit.chunk) if callable(key_for) else source_file(hit.chunk)
-            invalidation = dependency_projection.reason_for(node)
-            if invalidation is not None and verdict == "ok":
-                verdict = "dependency_invalidated"
-        trusted.append(
-            TrustedHit(
-                chunk=hit.chunk,
-                cosine=hit.score,
-                confidence=cal.confidence(hit.score),
-                verdict=verdict,
-                provenance=Provenance(
-                    source=hit.chunk.source,
-                    file=meta.get("file"),
-                    ord=meta.get("ord"),
-                    indexed_at=hit.indexed_at,
-                    first_indexed_at=getattr(hit, "first_indexed_at", None),
-                ),
-                validity=validity,
-                authority=authority,
-                dependencies=dependencies,
-                invalidation=invalidation,
-                score_kind=getattr(hit, "score_kind", "dense_cosine"),
-            )
-        )
+    return resolved, known_as_of, edge_candidates, windows
+
+
+def _judge_hit(
+    hit: ScoredChunk,
+    key: str | None,
+    resolved: SupersessionGraph,
+    cal: Calibration,
+    now: datetime,
+    known_as_of: datetime | None,
+    edge_candidates: EdgeCandidates | None,
+    windows: Mapping[str, Window] | None,
+    dependency_projection: DependencyProjection | None,
+    dependency_mode: str,
+) -> TrustedHit:
+    """One hit's verdict, its authored authority and dependencies, and its invalidation."""
+    verdict, validity = _verdict(
+        hit,
+        resolved.edges,
+        cal.threshold,
+        now,
+        resolved.unresolved,
+        known_as_of,
+        edge_candidates,
+        windows=windows,
+        key=key,
+    )
+    meta = hit.chunk.metadata
+    authority: Authority = "unknown"
+    dependencies: tuple[str, ...] = ()
+    metadata_error = False
+    try:
+        authority = authority_from_metadata(meta)
+        dependencies = dependencies_from_metadata(meta)
+    except ValueError:
+        metadata_error = True
+        verdict = "invalid_metadata"
+    invalidation = None
+    if (
+        not metadata_error
+        and dependency_mode == "enforce"
+        and dependency_projection is not None
+    ):
+        # By node, as the projection keys it: a path two roots hold is one node per copy
+        # (`DependencyProjection.key_for`), so a sibling's state never refuses this copy. A
+        # projection without `key_for` (a hand-built one) is keyed by path, as it was.
+        key_for = getattr(dependency_projection, "key_for", None)
+        node = key_for(hit.chunk) if callable(key_for) else source_file(hit.chunk)
+        invalidation = dependency_projection.reason_for(node)
+        if invalidation is not None and verdict == "ok":
+            verdict = "dependency_invalidated"
+    return TrustedHit(
+        chunk=hit.chunk,
+        cosine=hit.score,
+        confidence=cal.confidence(hit.score),
+        verdict=verdict,
+        provenance=Provenance(
+            source=hit.chunk.source,
+            file=meta.get("file"),
+            ord=meta.get("ord"),
+            indexed_at=hit.indexed_at,
+            first_indexed_at=getattr(hit, "first_indexed_at", None),
+        ),
+        validity=validity,
+        authority=authority,
+        dependencies=dependencies,
+        invalidation=invalidation,
+        score_kind=getattr(hit, "score_kind", "dense_cosine"),
+    )
+
+
+def _promote_successors(
+    trusted: list[TrustedHit], keys: list[str | None], threshold: float
+) -> list[TrustedHit]:
+    """Promote the retrieved successor of each superseded hit that scored at the threshold."""
     promoted_files = {
         h.validity.superseded_by
         for h in trusted
-        if h.verdict == "superseded" and h.cosine >= cal.threshold
+        if h.verdict == "superseded" and h.cosine >= threshold
     }
     # Promotion makes a low-scoring successor as good as `ok`, so the dependency invalidation that
     # demotes an `ok` hit applies to it first: an invalidated successor is never promoted, however
     # low its own score, and reads `dependency_invalidated` as a high-scoring one would.
-    trusted = [
+    return [
         (
             replace(h, verdict="dependency_invalidated" if h.invalidation is not None else "ok")
             if h.verdict == "low_confidence" and key is not None and key in promoted_files
@@ -314,11 +377,23 @@ def evaluate(
         )
         for h, key in zip(trusted, keys, strict=True)
     ]
+
+
+def _trusted_result(
+    result: RetrievalResult,
+    trusted: list[TrustedHit],
+    calibration: Calibration | None,
+    calibration_id: str | None,
+    calibration_status: str | None,
+    generation_binding: dict[str, str] | None,
+    query_set_digest: str | None,
+) -> TrustedResult:
+    """The result: `ok` hits first, the abstention and its reason, and the calibration binding."""
     ok = [h for h in trusted if h.verdict == "ok"]
     rest = [h for h in trusted if h.verdict != "ok"]
     abstained = not ok
     decision_state = decision_state_for(trusted, gap_warning=result.gap_warning)
-    evaluated = TrustedResult(
+    return TrustedResult(
         query=result.query,
         hits=ok + rest,
         abstained=abstained,
@@ -340,9 +415,6 @@ def evaluate(
         query_set_digest=query_set_digest,
         score_threshold=calibration.threshold if calibration is not None else None,
     )
-    if record_metrics:
-        _record_metrics(evaluated)
-    return evaluated
 
 
 def _record_metrics(result: TrustedResult) -> None:

@@ -131,27 +131,46 @@ def resolve_embedder(name: str, env: dict[str, str] | None = None) -> Embedder:
     source = os.environ if env is None else env
     profile = source.get("RECALL_EMBED_PROFILE", "").strip()
     if profile:
-        from recall.embedding_registry import find_registered_profile
+        return _resolve_profile_embedder(name, profile, source)
+    for resolve_family in (_resolve_local_embedder, _resolve_voyage_embedder, _resolve_openai_embedder):
+        embedder = resolve_family(name, source)
+        if embedder is not None:
+            return embedder
+    raise ValueError(
+        f"unknown embedder: {name!r} (use hashing, fastembed, fastembed:<model>, "
+        "st:<model>, st-prompted:<model>, sfr-code, voyage, voyage:<model>, voyage-context, "
+        "voyage-context:<model>, voyage-multimodal, openai, openai:<model>, "
+        "openrouter, gemini-embedding-2, or openrouter:<model>)"
+    )
 
-        entry = find_registered_profile(profile)
-        if entry is None:
-            return resolve_registered_embedder(profile, source)
-        if entry.backend == "voyage-multimodal":
-            require_multimodal_enabled(source)
-        accepted = {
-            "fastembed": frozenset({"fastembed"}),
-            "qwen3": frozenset({"fastembed"}),
-            "voyage": frozenset({"voyage"}),
-            "voyage-context": frozenset({"voyage-context"}),
-            "voyage-multimodal": frozenset({"voyage-multimodal"}),
-            "openai-compat": frozenset({"openai", "openrouter"}),
-        }[entry.backend]
-        if name not in accepted:
-            choices = " or ".join(f"RECALL_EMBEDDER={value}" for value in sorted(accepted))
-            raise ValueError(
-                f"RECALL_EMBED_PROFILE={profile!r} is a {entry.backend} profile and needs {choices}"
-            )
+
+def _resolve_profile_embedder(name: str, profile: str, source: Mapping[str, str]) -> Embedder:
+    """The embedder ``RECALL_EMBED_PROFILE`` names, once `name` is shown to match its backend."""
+    from recall.embedding_registry import find_registered_profile
+
+    entry = find_registered_profile(profile)
+    if entry is None:
         return resolve_registered_embedder(profile, source)
+    if entry.backend == "voyage-multimodal":
+        require_multimodal_enabled(source)
+    accepted = {
+        "fastembed": frozenset({"fastembed"}),
+        "qwen3": frozenset({"fastembed"}),
+        "voyage": frozenset({"voyage"}),
+        "voyage-context": frozenset({"voyage-context"}),
+        "voyage-multimodal": frozenset({"voyage-multimodal"}),
+        "openai-compat": frozenset({"openai", "openrouter"}),
+    }[entry.backend]
+    if name not in accepted:
+        choices = " or ".join(f"RECALL_EMBEDDER={value}" for value in sorted(accepted))
+        raise ValueError(
+            f"RECALL_EMBED_PROFILE={profile!r} is a {entry.backend} profile and needs {choices}"
+        )
+    return resolve_registered_embedder(profile, source)
+
+
+def _resolve_local_embedder(name: str, source: Mapping[str, str]) -> Embedder | None:
+    """The hashing, fastembed and sentence-transformers spellings; None for any other name."""
     if name == "hashing" or name.startswith("hashing-") or name.startswith("hashing:"):
         # Only one dimension is offered here; a different suffix used to build 64 silently.
         if name not in HASHING_ALIASES:
@@ -182,6 +201,11 @@ def resolve_embedder(name: str, env: dict[str, str] | None = None) -> Embedder:
             revision=SFR_CODE_EMBEDDER_REVISION,
             name=f"sfr-code:{SFR_CODE_EMBEDDER_MODEL}",
         )
+    return None
+
+
+def _resolve_voyage_embedder(name: str, source: Mapping[str, str]) -> Embedder | None:
+    """The Voyage spellings, plain, context and multimodal; None for any other name."""
     if name == "voyage":
         return VoyageEmbedder(api_key=source.get("VOYAGE_API_KEY"))
     if name.startswith("voyage:"):
@@ -219,6 +243,11 @@ def resolve_embedder(name: str, env: dict[str, str] | None = None) -> Embedder:
             MULTIMODAL_EMBEDDING_PROFILE,
             {**source, "RECALL_EMBED_PROFILE": MULTIMODAL_EMBEDDING_PROFILE},
         )
+    return None
+
+
+def _resolve_openai_embedder(name: str, source: Mapping[str, str]) -> Embedder | None:
+    """The OpenAI and OpenRouter spellings; None for any other name."""
     if (
         (name == "openai" or name.startswith("openai:"))
         and source.get("OPENAI_API_KEY")
@@ -268,12 +297,7 @@ def resolve_embedder(name: str, env: dict[str, str] | None = None) -> Embedder:
             dimensions=_optional_dimensions(source),
             name_prefix="openrouter",
         )
-    raise ValueError(
-        f"unknown embedder: {name!r} (use hashing, fastembed, fastembed:<model>, "
-        "st:<model>, st-prompted:<model>, sfr-code, voyage, voyage:<model>, voyage-context, "
-        "voyage-context:<model>, voyage-multimodal, openai, openai:<model>, "
-        "openrouter, gemini-embedding-2, or openrouter:<model>)"
-    )
+    return None
 
 
 def embedder_is_hosted(embedder: object) -> bool:

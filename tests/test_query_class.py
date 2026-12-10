@@ -2,7 +2,7 @@ from recall_mcp import reasoning_engine as _s5b_reasoning_engine
 import pytest
 
 from benchmarks.evidence_tokens import prompt_token_cost
-from recall.query_class import classify_query, route_query, routing_mode
+from recall.query_class import classify_graph_activation, classify_query, route_query, routing_mode
 
 
 def test_query_class_precedence_is_deterministic() -> None:
@@ -102,3 +102,35 @@ def test_exact_cost_counts_evidence_and_full_input_separately() -> None:
 
     cost = prompt_token_cost("system prompt", "evidence payload", Counter())
     assert cost == {"evidence_tokens_exact": 2, "input_tokens_exact": 4}
+
+
+_CUE_AGREEMENT = [
+    ("when did it ship", "temporal", "temporal"),
+    ("the dated memo", "temporal", "temporal"),
+    ("the release date", "temporal", "temporal"),
+    ("before the launch", "temporal", "temporal"),
+    ("after the launch", "temporal", "temporal"),
+    ("the incident yesterday", "temporal", "temporal"),
+    ("the incident today", "temporal", "temporal"),
+    ("the incident last week", "temporal", "temporal"),
+    ("compare the two plans", "comparative", "explicit_comparison"),
+    ("a comparison of the plans", "comparative", "explicit_comparison"),
+    ("the difference between plans", "comparative", "explicit_comparison"),
+    ("plan a versus plan b", "comparative", "explicit_comparison"),
+    ("plan a vs. plan b", "comparative", "explicit_comparison"),
+    ("is plan a better", "comparative", "explicit_comparison"),
+    ("is plan b worse", "comparative", "explicit_comparison"),
+]
+
+
+@pytest.mark.parametrize(
+    ("query", "query_class", "activation"),
+    _CUE_AGREEMENT,
+    ids=[case[0].replace(" ", "-").replace(".", "") for case in _CUE_AGREEMENT],
+)
+def test_routing_and_graph_activation_agree_on_temporal_and_comparative_cues(
+    query: str, query_class: str, activation: str
+) -> None:
+    """red_proofs.toml#routing-temporal-cues-drift-from-graph-activation"""
+    assert classify_query(query).query_class == query_class
+    assert classify_graph_activation(query) == activation
