@@ -438,6 +438,66 @@ timeout_seconds = 60
 recorded = "2026-11-29"
 
 [[proof]]
+id = "auto-recalibrate-already-bound"
+label = "auto carries a calibration already on the generation"
+target = "recall/drift.py"
+symbol = "auto_recalibrate"
+find = "    if artifact.generation_id == generation_id:\n        return AutoCalibrationOutcome("
+replace = "    if False:\n        return AutoCalibrationOutcome("
+tests = [
+    "tests/test_lite_calibration_split_characterisation.py::test_auto_skips_a_parent_already_on_the_generation",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "auto-recalibrate-carry-unpublished"
+label = "auto publishes a carry when asked not to"
+target = "recall/drift.py"
+symbol = "auto_recalibrate"
+find = "            if publish:\n                carried = repository.publish(carried.calibration_id)"
+replace = "            if True:\n                carried = repository.publish(carried.calibration_id)"
+tests = [
+    "tests/test_lite_calibration_split_characterisation.py::test_auto_carries_without_publishing_when_asked_not_to",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "auto-recalibrate-failures"
+label = "auto publishes a refit that did not certify"
+target = "recall/drift.py"
+symbol = "auto_recalibrate"
+find = "    if not fitted.certified:\n"
+replace = "    if False:\n"
+tests = [
+    "tests/test_lite_calibration_split_characterisation.py::test_auto_fails_when_neither_path_certifies",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "auto-recalibrate-refit-reason"
+label = "auto reports an empty refusal as an empty parenthesis"
+target = "recall/drift.py"
+symbol = "auto_recalibrate"
+find = "({carry_refusal or 'threshold no longer held'})"
+replace = "({carry_refusal})"
+tests = [
+    "tests/test_lite_calibration_split_characterisation.py::test_auto_refits_and_reports_the_threshold_move",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "auto-recalibrate-without-parent"
+label = "auto ignores a calibration superseded on the generation"
+target = "recall/drift.py"
+symbol = "auto_recalibrate"
+find = "        if superseded is not None:\n"
+replace = "        if False:\n"
+tests = [
+    "tests/test_lite_calibration_split_characterisation.py::test_auto_without_a_parent_skips_and_names_a_superseded_calibration",
+]
+recorded = "2026-12-10"
+
+[[proof]]
 id = "base-any-base-result-is-broken"
 label = "a row the base kills is still reported broken on base"
 target = "scripts/red_proof/base.py"
@@ -5477,6 +5537,78 @@ tests = ["tests/test_lite_forget_recalibrates.py::test_calibration_report_and_re
 recorded = "2026-12-04"
 
 [[proof]]
+id = "lite-carry-forward-artifact-fields"
+label = "a carried lite artifact keeps the fit's generation"
+target = "recall/lite/calibration.py"
+symbol = "carry_forward"
+find = "        generation_id=store.lite_generation_id(),\n        embedder_identity=dict(fit.embedder_identity),"
+replace = "        generation_id=fit.generation_id,\n        embedder_identity=dict(fit.embedder_identity),"
+tests = [
+    "tests/test_lite_calibration_split_characterisation.py::test_a_carried_artifact_is_bound_to_the_corpus_it_measured",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "lite-carry-forward-evidence-refusals"
+label = "a lite carry reads absent stored evidence"
+target = "recall/lite/calibration.py"
+symbol = "carry_forward"
+find = "    if stored is None:\n        return "
+replace = "    if False:\n        return "
+tests = [
+    "tests/test_lite_calibration_split_characterisation.py::test_stored_evidence_that_does_not_read_is_refused",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "lite-carry-forward-fit-refusals"
+label = "a lite carry carries a carried calibration again"
+target = "recall/lite/calibration.py"
+symbol = "carry_forward"
+find = "    if fit.carry_forward is not None:\n        return refuse("
+replace = "    if False:\n        return refuse("
+tests = [
+    "tests/test_lite_calibration_split_characterisation.py::test_a_fit_that_cannot_be_carried_is_refused_before_its_evidence",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "lite-carry-forward-moving-corpus"
+label = "a lite carry ignores a write during its re-verify"
+target = "recall/lite/calibration.py"
+symbol = "carry_forward"
+find = "    if store.corpus_fingerprint() != fingerprint:\n"
+replace = "    if False:\n"
+tests = [
+    "tests/test_lite_calibration_split_characterisation.py::test_a_corpus_that_moves_during_the_re_verify_is_refused",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "lite-carry-forward-no-fit-reason"
+label = "a store with no fit is not marked due a refit"
+target = "recall/lite/calibration.py"
+symbol = "carry_forward"
+find = "CarryForward(None, \"no calibration has been fitted yet\", refit_due=True)"
+replace = "CarryForward(None, \"no calibration has been fitted yet\", refit_due=False)"
+tests = [
+    "tests/test_lite_calibration_split_characterisation.py::test_a_store_with_no_fit_is_due_a_refit",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "lite-carry-forward-unjudged-threshold"
+label = "a lite carry drops why its threshold could not be judged"
+target = "recall/lite/calibration.py"
+symbol = "carry_forward"
+find = "cannot be judged on the memory as it is now: {exc}\""
+replace = "cannot be judged on the memory as it is now\""
+tests = [
+    "tests/test_lite_calibration_split_characterisation.py::test_a_threshold_that_cannot_be_judged_is_refused",
+]
+recorded = "2026-12-10"
+
+[[proof]]
 id = "lite-erasure-binding-read-outside-receipt"
 label = "a binding read failure discards the committed result"
 target = "recall_mcp/lifecycle.py"
@@ -5639,6 +5771,18 @@ tests = ["tests/test_lite_forget_recalibrates.py::test_refit_failure_logs_only_e
 recorded = "2026-12-03"
 
 [[proof]]
+id = "lite-refresh-policy-without-context"
+label = "a refresh accepts a policy without its access context"
+target = "recall/lite/refresh.py"
+symbol = "refresh"
+find = "    if security_policy is not None and security_context is None:\n        raise ValueError(\"security_context is required"
+replace = "    if False:\n        raise ValueError(\"security_context is required"
+tests = [
+    "tests/test_lite_calibration_split_characterisation.py::test_a_refresh_with_a_policy_and_no_context_is_refused",
+]
+recorded = "2026-12-10"
+
+[[proof]]
 id = "lite-refresh-resolves-rescue-root-once"
 label = "the unchanged refresh resolves its rescue root a second time"
 target = "recall/lite/refresh.py"
@@ -5694,6 +5838,30 @@ replace = """        if carried.artifact is None:
 expect = "did-not-raise"
 tests = ["tests/test_lite_forget_recalibrates.py::test_forget_below_the_floor_still_refuses"]
 recorded = "2026-12-03"
+
+[[proof]]
+id = "lite-setup-failed-refresh"
+label = "setup reports a refresh that did not index as set up"
+target = "recall/lite/setup.py"
+symbol = "run_lite_setup"
+find = "            if refreshed.outcome is not Outcome.REFRESHED:\n"
+replace = "            if False:\n"
+tests = [
+    "tests/test_lite_calibration_split_characterisation.py::test_setup_refuses_a_refresh_that_did_not_index",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "lite-setup-ignore-advice"
+label = "setup names an ignored refresh state file"
+target = "recall/lite/setup.py"
+symbol = "run_lite_setup"
+find = "            if not ignored & {state, f\"/{state}\"}:\n"
+replace = "            if True:\n"
+tests = [
+    "tests/test_lite_calibration_split_characterisation.py::test_setup_gives_no_ignore_advice_it_does_not_need",
+]
+recorded = "2026-12-10"
 
 [[proof]]
 id = "lite-setup-omits-proposal-switch"
@@ -6111,6 +6279,30 @@ find = "            and edge.metadata.get(\"empty_validity_window\") is not True
 replace = ""
 tests = ["tests/test_validity_instants.py::test_a_supersession_between_ticks_never_hides_the_predecessor"]
 recorded = "2026-12-05"
+
+[[proof]]
+id = "postgres-carry-forward-bounds"
+label = "the postgres carry accepts a negative error bound"
+target = "recall/calibration_v2.py"
+symbol = "CalibrationRepository.carry_forward"
+find = "        if not 0.0 <= max_error <= 1.0:\n"
+replace = "        if False:\n"
+tests = [
+    "tests/test_lite_calibration_split_characterisation.py::test_the_postgres_carry_refuses_bounds_outside_the_unit_interval",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "postgres-carry-forward-missing-query-set"
+label = "the postgres carry reads its evidence outside one snapshot"
+target = "recall/calibration_v2.py"
+symbol = "CalibrationRepository.carry_forward"
+find = "            conn.execute(\"SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY\")\n            lineage = self._generation(conn, generation_id)\n            if lineage.pipeline_fingerprint"
+replace = "            lineage = self._generation(conn, generation_id)\n            if lineage.pipeline_fingerprint"
+tests = [
+    "tests/test_lite_calibration_split_characterisation.py::test_the_postgres_carry_refuses_a_missing_query_set",
+]
+recorded = "2026-12-10"
 
 [[proof]]
 id = "primary-retrieval-generation-from-store-attribute"
@@ -11847,3 +12039,39 @@ tests = [
     "tests/test_wizard_split_characterisation.py::test_a_volume_that_will_not_go_keeps_the_retry_files",
 ]
 recorded = "2026-12-09"
+
+[[proof]]
+id = "write-memo-journalled-retries"
+label = "a retry of a written request whose memo was removed replays it"
+target = "recall/lite/memo_requests.py"
+symbol = "write_memo"
+find = "            if not path.exists():\n                return _conflict(\"memo_missing\""
+replace = "            if False:\n                return _conflict(\"memo_missing\""
+tests = [
+    "tests/test_lite_calibration_split_characterisation.py::test_a_retry_of_a_journalled_request_that_cannot_complete_is_refused",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "write-memo-malformed-preconditions"
+label = "a memo write accepts a malformed expected revision"
+target = "recall/lite/memo_requests.py"
+symbol = "write_memo"
+find = "    if expected_revision is not None and not _REVISION.fullmatch(expected_revision):\n"
+replace = "    if False:\n"
+tests = [
+    "tests/test_lite_calibration_split_characterisation.py::test_a_malformed_request_id_or_revision_is_refused",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "write-memo-prepared-retry-validity"
+label = "a prepared retry publishes a memo whose validity is refused"
+target = "recall/lite/memo_requests.py"
+symbol = "write_memo"
+find = "            if validity_error is not None:\n                return {\"refused\": validity_error}"
+replace = "            if False:\n                return {\"refused\": validity_error}"
+tests = [
+    "tests/test_lite_calibration_split_characterisation.py::test_a_retry_of_a_journalled_request_that_cannot_complete_is_refused",
+]
+recorded = "2026-12-10"
