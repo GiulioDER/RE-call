@@ -14,8 +14,10 @@ beyond the hits in hand.
   converted to PPTX by the extractor, so they record "pptx"). Rows indexed before extraction
   stamped the format fall back to the file suffix.
 - A pool is **paged** when at least `PAGED_VOTE_THRESHOLD` of its first `PAGED_VOTE_WINDOW` hits
-  are paged. The window is the default evidence depth, so the vote reads exactly the hits a
-  standard answer would have shown.
+  are paged. The window is `DEFAULT_EVIDENCE_K`, the depth `recall_evidence` answers at when the
+  caller sets no `k`, which is the only request the selector widens: so the vote reads exactly
+  the hits a default answer would have shown. A caller's `standard_k` sets the depth returned for
+  a pool that is not paged; it does not move the window.
 - The switch is `RECALL_PAGED_EVIDENCE` (`off` or `on`), default `off`: the measured gain came from
   ungated retrieval, and the trust-gated path is validated before it becomes the default.
 """
@@ -23,7 +25,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Literal
+from typing import Literal, cast
 
 from recall.types import ScoredChunk
 
@@ -32,8 +34,10 @@ PAGED_SOURCE_FORMATS = frozenset({"pdf", "pptx"})
 #: Fallback for rows without `source_format`: every suffix the extractor records as "pdf" or
 #: "pptx" (`recall.extraction`; PPT and ODP convert to PPTX there).
 PAGED_SUFFIXES = (".pdf", ".pptx", ".pptm", ".potx", ".potm", ".ppt", ".odp")
-#: The vote reads the first five hits: the depth a standard evidence answer shows.
-PAGED_VOTE_WINDOW = 5
+#: `recall_evidence`'s depth when the client sets no `k` (`recall_mcp.retrieval` reads it here).
+DEFAULT_EVIDENCE_K = 5
+#: The vote reads the hits a default evidence answer shows.
+PAGED_VOTE_WINDOW = DEFAULT_EVIDENCE_K
 #: A strict majority of the window must be paged, so a mixed pool keeps the standard depth.
 PAGED_VOTE_THRESHOLD = 3
 
@@ -76,7 +80,7 @@ def paged_evidence_mode(value: str | None) -> PagedEvidenceMode:
     selected = (value or "").strip().casefold() or "off"
     if selected not in {"off", "on"}:
         raise ValueError("RECALL_PAGED_EVIDENCE must be off or on")
-    return selected  # type: ignore[return-value]
+    return cast(PagedEvidenceMode, selected)
 
 
 def paged_evidence_enabled(env: Mapping[str, str]) -> bool:
@@ -134,6 +138,7 @@ def decide_depth(
 
 
 __all__ = [
+    "DEFAULT_EVIDENCE_K",
     "PAGED_SOURCE_FORMATS",
     "PAGED_SUFFIXES",
     "PAGED_VOTE_THRESHOLD",

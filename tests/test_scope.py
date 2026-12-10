@@ -35,6 +35,23 @@ def test_an_empty_scope_contributes_no_sql_at_all():
     assert Scope().is_empty
 
 
+@pytest.mark.parametrize(
+    "constraint",
+    [
+        {"folder": "python"},
+        {"facet": "reference"},
+        {"source_prefixes": ("team/",)},
+        {"security_policy_digest": "d" * 64},
+    ],
+)
+def test_a_scope_constraint_other_than_source_is_never_source_only(constraint):
+    """`red_proofs.toml#scope-source-only-counts-every-constraint`."""
+    assert Scope(**constraint).is_source_only is False
+    assert Scope(source="a.md", **constraint).is_source_only is False
+    assert Scope(source="a.md").is_source_only is True
+    assert Scope().is_source_only is True
+
+
 def test_a_folder_matches_at_or_beneath_itself_and_binds_every_value():
     sql, params = Scope(folder="python").predicate("c")
     assert "LIKE %(scope_folder_prefix)s" in sql
@@ -215,6 +232,13 @@ def test_a_weight_too_small_to_cross_a_rank_changes_nothing():
     hits = _hits(["b/1.md"] * 10 + ["a/11.md"])
     out = apply_scope_prior(hits, {"a": 1.0, "b": 0.0}, ScopePrior(weight=0.05))
     assert out[-1].chunk.metadata["file"] == "a/11.md"
+
+
+def test_the_bound_is_reached_where_the_float_sum_falls_short_of_a_tie():
+    """`red_proofs.toml#scope-prior-key-rounds-the-tie`."""
+    hits = _hits(["b/x.md"] * 13 + ["a/13.md"] + ["b/x.md"] * 7)
+    out = apply_scope_prior(hits, {"a": 1.0, "b": 0.0}, ScopePrior(weight=0.05))
+    assert [h.chunk.id for h in out].index("13") == 12
 
 
 def test_a_hit_with_no_value_on_the_dimension_gets_no_bonus():

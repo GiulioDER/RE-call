@@ -35,6 +35,7 @@ from dataclasses import dataclass, replace
 from typing import Any, Final
 
 from recall.scope import Scope
+from recall.support import UnknownTermGate
 from recall.trust_verdicts import decision_state_for
 from recall.types import TrustedHit, TrustedResult, Verdict
 
@@ -67,7 +68,7 @@ def entity_like_tokens(text: str) -> list[str]:
 class UnknownTermCheck:
     """What the gate found. ``status`` is ``checked``, ``unavailable`` or ``disabled``."""
 
-    status: str
+    status: UnknownTermGate
     unknown: tuple[str, ...] = ()
 
 

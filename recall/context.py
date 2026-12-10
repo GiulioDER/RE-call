@@ -14,6 +14,7 @@ from recall.embedding_registry import (
 from recall.frontmatter import frontmatter_span
 
 __all__ = [
+    "HEADING_MAX_CHARS",
     "NEIGHBOR_MAX_CHARS",
     "SECTION_DEGRADED_MAX_CHARS",
     "SECTION_MAX_CHARS",
@@ -37,6 +38,8 @@ __all__ = [
 TITLE_MAX_CHARS = 256
 SOURCE_MAX_CHARS = 256
 SECTION_MAX_CHARS = 512
+#: Each heading recorded in a chunk's heading path.
+HEADING_MAX_CHARS = 256
 #: The reduced section cap used by the second degradation rung, before the section is dropped
 #: entirely. Section detail is shortened before it is discarded.
 SECTION_DEGRADED_MAX_CHARS = 256
@@ -157,6 +160,29 @@ def root_relative_source(source: str) -> str:
     return normalised
 
 
+#: A YAML block scalar indicator (``>``, ``|``, with an optional chomping or indent modifier and
+#: an optional comment): the value is on the indented lines that follow, not on the key's own line.
+_BLOCK_SCALAR = re.compile(r"[|>][-+0-9]*(?:\s+#.*)?")
+
+
+def _indented_text(following: list[str]) -> list[str]:
+    """The non blank lines indented under a key, up to the next line at column zero."""
+    parts: list[str] = []
+    for line in following:
+        if line.strip() and not line[:1].isspace():
+            break
+        if line.strip():
+            parts.append(line.strip())
+    return parts
+
+
+def _frontmatter_title(value: str, following: list[str]) -> str:
+    """A ``title:`` value, reading a block scalar's indented lines; empty when there is none."""
+    if _BLOCK_SCALAR.fullmatch(value):
+        return _clean(" ".join(_indented_text(following)), TITLE_MAX_CHARS)
+    return _clean(value.strip("'\""), TITLE_MAX_CHARS)
+
+
 def document_title(raw: str, body: str, source: str) -> str:
     """Choose frontmatter title, first H1, then the root relative basename.
 
@@ -177,12 +203,16 @@ def document_title(raw: str, body: str, source: str) -> str:
     """
     span = frontmatter_span(raw)
     if span is not None:
-        for line in raw.split("\n")[1:span]:
+        lines = raw.split("\n")[1:span]
+        for index, line in enumerate(lines):
             if line[:1].isspace():
                 continue
             key, separator, value = line.partition(":")
             if separator and key.strip().lower() == "title":
-                return _clean(value.strip().strip("'\""), TITLE_MAX_CHARS)
+                title = _frontmatter_title(value.strip(), lines[index + 1 :])
+                if title:
+                    return title
+                break
     for line in body.splitlines():
         match = re.match(r"^#\s+(.+?)\s*$", line)
         if match:
@@ -197,7 +227,7 @@ def structure_chunks(body: str, chunks: list[str]) -> list[StructuredChunk]:
     for line in body.splitlines(keepends=True):
         match = re.match(r"^(#{1,6})\s+(.+?)\s*$", line.rstrip("\r\n"))
         if match:
-            heading_events.append((cursor, len(match.group(1)), _clean(match.group(2), 256)))
+            heading_events.append((cursor, len(match.group(1)), _clean(match.group(2), HEADING_MAX_CHARS)))
         cursor += len(line)
     output: list[StructuredChunk] = []
     previous_start = -1

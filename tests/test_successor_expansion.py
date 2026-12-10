@@ -15,6 +15,7 @@ import pytest
 
 from recall.calibration import Calibration
 from recall.retriever import SuccessorExpansionPolicy, expand_retrieval_by_successor
+from recall.scope import Scope, coerce_scope
 from recall.trust import evaluate, order_promoted, trusted_search
 from recall.trust_policy import TrustPolicy
 from recall.types import (
@@ -344,6 +345,48 @@ def test_enabling_it_on_a_corpus_with_no_edges_costs_no_extra_query(monkeypatch)
     assert calls == [None]
     assert not result.abstained
     assert "successor_expansion" not in result.diagnostics.stage_ms
+
+
+class _ScopedStore(_Store):
+    def supersession(self) -> tuple[dict[str, str], frozenset[str]]:
+        return {"python/ttl_v1.md": "infra/ttl_v2.md"}, frozenset()
+
+
+class _FolderRetriever(_Retriever):
+    """Honours a folder scope; a bare `source=` search sees the whole tenant."""
+
+    def search(
+        self, query: str, k: int = 5, source: str | None = None, scope: Scope | None = None
+    ) -> RetrievalResult:
+        corpus = [_scored("c1", "python/ttl_v1.md", 0.91), _scored("c2", "infra/ttl_v2.md", 0.64)]
+        effective = coerce_scope(scope, source)
+        folder = effective.normalized_folder
+        return _retrieval(
+            *[
+                hit
+                for hit in corpus
+                if (effective.source is None or hit.chunk.metadata["file"] == effective.source)
+                and (folder is None or hit.chunk.metadata["file"].startswith(folder + "/"))
+            ][:k]
+        )
+
+
+def test_a_successor_outside_the_callers_folder_is_not_fetched(monkeypatch) -> None:
+    """`red_proofs.toml#successor-expansion-keeps-the-scope`."""
+    monkeypatch.setattr("recall.trust.HybridRetriever", _FolderRetriever)
+    result = trusted_search(
+        _ScopedStore(),
+        object(),
+        "what is the current cache ttl",
+        k=5,
+        calibration=CALIBRATION,
+        policy=TrustPolicy.development(),
+        now=NOW,
+        scope=Scope(folder="python"),
+        successor_expansion=SuccessorExpansionPolicy(enabled=True, max_sources=1),
+    )
+
+    assert [h.provenance.file for h in result.hits] == ["python/ttl_v1.md"]
 
 
 # --- ordering of promoted successors ------------------------------------------------------------

@@ -11,8 +11,9 @@ to enable folder filters. Generation-backed corpora built before the production 
 stored basenames and need one rebuild. Adding folders is `mkdir` plus re-indexing the moved files,
 not a schema change. The FACET dimension is different and the difference is worth stating plainly: it
 is read from frontmatter at index time, so it lands only on the next generation build. Until then
-a facet filter matches nothing, which is why `Scope.facet` is refused against a corpus with no
-facet rows rather than returning an empty result that reads like "no match".
+a facet filter matches nothing and is not refused: it returns an empty result, the same one a
+corpus with no answer returns. `recall scopes --dimension facet` lists the facets a corpus holds,
+which is how to tell the two apart.
 
 Two rules this module exists to hold in one place:
 
@@ -29,7 +30,7 @@ alternative, letting a caller pass the JSON key to group by, is an injection wit
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import posixpath
 import re
 from typing import Literal
@@ -77,6 +78,11 @@ def group_expression(dimension: str, alias: str) -> str:
     return template.format(a=alias)
 
 
+def _normalize_path(path: str) -> str:
+    """`path` with posix separators and no outer slashes, the form the indexer writes."""
+    return path.replace("\\", "/").strip("/")
+
+
 def folder_of(file: str) -> str:
     """The folder a root-relative `file` sits in: ``'python/notes.md'`` to ``'python'``.
 
@@ -84,13 +90,7 @@ def folder_of(file: str) -> str:
     the indexer writes posix separators (`Path.as_posix`) while a caller on Windows may well have
     assembled a path by hand, and a mismatch there addresses a folder that does not exist.
     """
-    normalized = file.replace("\\", "/").strip("/")
-    return posixpath.dirname(normalized)
-
-
-def _escape_like_prefix(value: str) -> str:
-    """Escape a path prefix for a SQL LIKE predicate."""
-    return _escape_like(value) + "/%"
+    return posixpath.dirname(_normalize_path(file))
 
 
 def _escape_like(value: str) -> str:
@@ -105,13 +105,12 @@ def _like_prefix(folder: str) -> str:
     ``draft_1`` matches ``draft_1/...`` and NOT ``draftX1/...``. The predicate declares the escape
     character explicitly rather than relying on the server default.
     """
-    return _escape_like_prefix(folder)
+    return _escape_like(folder) + "/%"
 
 
 def _source_prefix_regex_pattern(prefix: str) -> str:
     """Build one literal exact or descendant source regex for a policy prefix."""
-    normalized = prefix.replace("\\", "/").strip("/")
-    return rf"^{re.escape(normalized)}(?:/.*)?$"
+    return rf"^{re.escape(_normalize_path(prefix))}(?:/.*)?$"
 
 
 @dataclass(frozen=True)
@@ -168,11 +167,20 @@ class Scope:
         )
 
     @property
+    def is_source_only(self) -> bool:
+        """True when nothing but `source` constrains this scope, so a bare ``source=`` says it all.
+
+        Derived from `is_empty`, so a field added there is counted here too: a scope carrying it
+        is never sent down the legacy ``source=`` call shape, which would drop it silently.
+        """
+        return replace(self, source=None).is_empty
+
+    @property
     def normalized_folder(self) -> str | None:
         """`folder` with separators normalized and outer slashes removed; ``'/'`` becomes ``''``."""
         if self.folder is None:
             return None
-        return self.folder.replace("\\", "/").strip("/")
+        return _normalize_path(self.folder)
 
     @property
     def normalized_facet(self) -> str | None:

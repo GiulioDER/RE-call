@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
-from typing import TYPE_CHECKING
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager, nullcontext
+from functools import wraps
+from typing import TYPE_CHECKING, Concatenate, ParamSpec, TypeVar
 
 from recall.reasoning import GenerationSelection
 from recall.trust import decision_state_for, is_trusted
@@ -11,6 +13,36 @@ from recall.types import TrustedHit, TrustedResult
 
 if TYPE_CHECKING:
     from recall.store import PgVectorStore
+
+_Arguments = ParamSpec("_Arguments")
+_Response = TypeVar("_Response")
+
+
+@contextmanager
+def _one_snapshot(store: PgVectorStore) -> Iterator[None]:
+    """Pin every read inside the block to the generation the store serves when it opens.
+
+    Each retrieval pins only its own snapshot, so a promotion between the generation the call
+    reads first and a later retrieval would otherwise split the call across two generations.
+    """
+    snapshot = getattr(store, "snapshot", None)
+    with snapshot() if callable(snapshot) else nullcontext():
+        yield
+
+
+def _in_one_snapshot(
+    run: Callable[Concatenate[PgVectorStore, _Arguments], _Response],
+) -> Callable[Concatenate[PgVectorStore, _Arguments], _Response]:
+    """Run every read of one call inside `_one_snapshot`."""
+
+    @wraps(run)
+    def pinned(
+        store: PgVectorStore, *args: _Arguments.args, **kwargs: _Arguments.kwargs
+    ) -> _Response:
+        with _one_snapshot(store):
+            return run(store, *args, **kwargs)
+
+    return pinned
 
 
 def _reasoning_generation(store: PgVectorStore) -> GenerationSelection:
@@ -86,7 +118,7 @@ def _query_construction_anchors(result: TrustedResult) -> tuple[str, ...]:
     """Expose only bounded corpus identifiers as graph anchors, never generated text."""
     anchors: list[str] = []
     for hit in result.hits:
-        if hit.verdict != "ok":
+        if not is_trusted(hit):
             continue
         for value in (hit.chunk.source, hit.chunk.id):
             if value and value not in anchors:

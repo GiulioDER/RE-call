@@ -24,6 +24,7 @@ from recall.types import (  # ORDINAL_WINDOW, metadata_ordinal: re-exported, def
     ScoredChunk,
     StalenessReport,
     TrustedHit,
+    TrustedResult,
     metadata_ordinal,
 )
 
@@ -53,6 +54,8 @@ class RelatedEvidenceResult:
     rejected_count: int
     generation_id: str
     explanation: dict[str, object] | None = None
+    trust_state: str = TrustState.TRUSTED.value
+    failure_code: str | None = None
 
 
 def _ordinal(chunk: Chunk) -> int | None:
@@ -86,6 +89,20 @@ def _caused_by_candidates(
         record_id, causes = _record_edges(chunk)
         if record_id is not None and (record_id in seed_causes or seed_record in causes):
             ids.append(chunk.id)
+    return _hydrate(store, ids)
+
+
+def _can_hydrate(store: RelatedStore) -> bool:
+    return callable(getattr(store, "chunks_by_ids", None)) or callable(
+        getattr(store, "chunk_by_id", None)
+    )
+
+
+def _hydrate(store: RelatedStore, ids: list[str]) -> list[Chunk] | None:
+    """The chunks with these ids, text included, in this order, skipping an id no row has.
+
+    None when the store fetches by id in neither way.
+    """
     by_ids = getattr(store, "chunks_by_ids", None)
     if callable(by_ids):
         found = by_ids(ids) if ids else {}
@@ -94,6 +111,42 @@ def _caused_by_candidates(
     if callable(by_id):
         return [chunk for chunk_id in ids if (chunk := by_id(chunk_id)) is not None]
     return None
+
+
+def _seed_by_id(store: RelatedStore, seed_chunk_id: str) -> Chunk:
+    """The seed, fetched by id where the store can rather than by scanning the corpus for it."""
+    hydrated = _hydrate(store, [seed_chunk_id])
+    if hydrated is None:
+        seed = next((c for c in store.iter_chunks() if c.id == seed_chunk_id), None)
+    else:
+        seed = hydrated[0] if hydrated else None
+    if seed is None:
+        raise ValueError(f"seed chunk not found: {seed_chunk_id!r}")
+    return seed
+
+
+def _ordinal_distance(chunk: Chunk, seed_ordinal: int | None) -> tuple[int, str]:
+    """Nearest to the seed first, by chunk id among equals; a missing ordinal reads as 0."""
+    return (abs((_ordinal(chunk) or 0) - (seed_ordinal or 0)), chunk.id)
+
+
+def _supersession_candidates(
+    store: RelatedStore, graph: SupersessionGraph, linked: frozenset[str]
+) -> list[Chunk] | None:
+    """The chunks on the seed's supersession lineage, text included, or None to scan the corpus.
+
+    Matched on rows read without text, and only those fetched by id: the full scan read every
+    chunk's text to keep a lineage's few. None when the store can stream rows without text or
+    fetch by id in neither way, so the caller falls back to the scan.
+    """
+    reader = getattr(store, "iter_scoped_chunks", None)
+    if not callable(reader) or not _can_hydrate(store):
+        return None
+    ids = [
+        chunk.id for chunk in reader(Scope(), include_text=False)
+        if graph.key(_file_of(chunk), chunk.source) in linked
+    ]
+    return _hydrate(store, ids)
 
 
 def _lineage(graph: SupersessionGraph, seed: str) -> frozenset[str]:
@@ -143,9 +196,7 @@ def _widen_past_denied(
     if len(candidates) < window or sum(1 for c in candidates if allowed(c)) >= max_items:
         return candidates
     reader = getattr(store, "iter_scoped_chunks", None)
-    by_ids = getattr(store, "chunks_by_ids", None)
-    by_id = getattr(store, "chunk_by_id", None)
-    if relation in {"source", "ordinal"} and callable(reader) and (callable(by_ids) or callable(by_id)):
+    if relation in {"source", "ordinal"} and callable(reader) and _can_hydrate(store):
         seed_ordinal = _ordinal(seed)
         rows = (
             chunk for chunk in reader(Scope(), sources=[seed.source], include_text=False)
@@ -158,15 +209,11 @@ def _widen_past_denied(
                 and abs(ordinal - seed_ordinal) <= ORDINAL_WINDOW
             )
         nearest = nsmallest(
-            max_items, rows,
-            key=lambda chunk: (abs((_ordinal(chunk) or 0) - (seed_ordinal or 0)), chunk.id),
+            max_items, rows, key=lambda chunk: _ordinal_distance(chunk, seed_ordinal)
         )
-        ids = [chunk.id for chunk in nearest]
-        if callable(by_ids):
-            found = by_ids(ids) if ids else {}
-            return [found[chunk_id] for chunk_id in ids if chunk_id in found]
-        assert callable(by_id), "a metadata stream needs a supported chunk reader"
-        return [chunk for chunk_id in ids if (chunk := by_id(chunk_id)) is not None]
+        hydrated = _hydrate(store, [chunk.id for chunk in nearest])
+        assert hydrated is not None, "a metadata stream needs a supported chunk reader"
+        return hydrated
     while len(candidates) >= window and sum(1 for c in candidates if allowed(c)) < max_items:
         window *= 2
         bounded = store.related_chunks(seed.id, relation, window)
@@ -185,48 +232,45 @@ def _generation_binding(store: RelatedStore) -> dict[str, str]:
     }
 
 
-def trusted_related(
-    store: RelatedStore,
+def _explanation(
     seed_chunk_id: str,
-    *,
-    relation: RelatedRelation = "source",
-    max_items: int = 5,
-    calibration: Calibration | None = None,
-    policy: TrustPolicy | None = None,
-    now: datetime | None = None,
-    explain: bool = False,
-    security_policy: SourceSecurityPolicy | None = None,
-    access_context: AccessContext | None = None,
-    _generation_snapshot: bool = True,
-) -> RelatedEvidenceResult:
-    """Find related chunks and independently evaluate every candidate for trust.
+    relation: str,
+    candidate_count: int,
+    trusted_count: int,
+    rejected: int,
+    binding: dict[str, str],
+) -> dict[str, object]:
+    return {
+        "reason_code": "structural_relatedness",
+        "seed_chunk_id": seed_chunk_id,
+        "relation": relation,
+        "candidate_count": candidate_count,
+        "trusted_count": trusted_count,
+        "rejected_count": rejected,
+        "generation_id": binding.get("generation_id", "legacy"),
+        "explanation_id": "rx_" + canonical_sha256(
+            {"seed": seed_chunk_id, "relation": relation, "generation": binding}
+        )[:24],
+    }
 
-    The operation is read only.  Relatedness is structural, not semantic, and a seed verdict is
-    never copied to a related chunk.
-    """
+
+def _check_request(max_items: int, relation: str) -> None:
+    """Refuse a limit or a relation the operation does not serve."""
     if isinstance(max_items, bool) or not isinstance(max_items, int) or max_items < 1:
         raise ValueError("max_items must be a positive int")
     if max_items > MAX_RELATED_ITEMS:
         raise ValueError(f"max_items must be <= {MAX_RELATED_ITEMS}")
     if relation not in RELATED_RELATIONS:
         raise ValueError("relation must be source, ordinal, supersession, or caused_by")
-    snapshot = getattr(store, "snapshot", None)
-    if _generation_snapshot and callable(snapshot):
-        with snapshot():
-            return trusted_related(
-                store,
-                seed_chunk_id,
-                relation=relation,
-                max_items=max_items,
-                calibration=calibration,
-                policy=policy,
-                now=now,
-                explain=explain,
-                security_policy=security_policy,
-                access_context=access_context,
-                _generation_snapshot=False,
-            )
-    binding = _generation_binding(store)
+
+
+def _resolve_calibration(
+    store: RelatedStore,
+    binding: dict[str, str],
+    calibration: Calibration | None,
+    policy: TrustPolicy | None,
+) -> tuple[Calibration | None, TrustFailureCode | None]:
+    """The calibration the gate runs with and why it is not trusted, or a strict refusal."""
     # A direct library caller that supplies an explicit calibration retains the legacy offline
     # behavior when no policy was supplied. Serving adapters always pass their resolved policy,
     # so a production request cannot bypass the strict gate by taking this lower level path.
@@ -254,54 +298,90 @@ def trusted_related(
             pipeline_fingerprint=binding.get("pipeline_fingerprint"),
             corpus_fingerprint=binding.get("corpus_fingerprint"),
         )
+    return calibration, failure_code
+
+
+def _seed_and_window(
+    store: RelatedStore, seed_chunk_id: str, relation: RelatedRelation, max_items: int
+) -> tuple[Chunk, Iterable[Chunk] | None, bool]:
+    """The seed, the store's bounded window (None for the full scan) and whether it was bounded."""
     store_query = getattr(store, "related_chunks", None)
     if callable(store_query):
         bounded = store_query(seed_chunk_id, relation, max_items)
     else:
         bounded = None
-    candidates_iter: Iterable[Chunk] | None
     if bounded is None:
-        # By id where the store can, rather than scanning the corpus (text included) for one row.
-        by_ids = getattr(store, "chunks_by_ids", None)
-        if callable(by_ids):
-            seed = by_ids([seed_chunk_id]).get(seed_chunk_id)
-        else:
-            seed = next((c for c in store.iter_chunks() if c.id == seed_chunk_id), None)
-        if seed is None:
-            raise ValueError(f"seed chunk not found: {seed_chunk_id!r}")
-        candidates_iter = None  # the full scan, opened below only if it can match anything
-    else:
-        seed, candidates_iter = bounded
-    seed_file = _file_of(seed)
-    if security_policy is not None:
-        if access_context is None:
-            raise ValueError("access_context is required when security_policy is configured")
-        store_tenant = getattr(store, "tenant", None)
-        if isinstance(store_tenant, str) and store_tenant != access_context.tenant:
-            raise PermissionError("access context tenant does not match the serving store")
-        if not security_policy.allows_stored_chunk(seed, access_context):
-            raise PermissionError("related seed is outside the authorized source scope")
-        if bounded is not None and store_query is not None:
-            # Bound here: a closure does not keep the narrowing from None.
-            source_policy, context = security_policy, access_context
-            candidates_iter = _widen_past_denied(
-                store,
-                seed,
-                relation,
-                max_items,
-                list(candidates_iter or ()),
-                lambda chunk: source_policy.allows_stored_chunk(chunk, context),
-            )
-    seed_ord = _ordinal(seed)
-    graph = store_supersession_graph(store)
+        # the full scan, opened later only if it can match anything
+        return _seed_by_id(store, seed_chunk_id), None, False
+    seed, candidates_iter = bounded
+    return seed, candidates_iter, True
+
+
+def _refuse_foreign_context(
+    store: RelatedStore,
+    security_policy: SourceSecurityPolicy | None,
+    access_context: AccessContext | None,
+) -> None:
+    """Refuse a missing or foreign access context before the seed is looked up."""
+    if security_policy is None:
+        return
+    if access_context is None:
+        raise ValueError("access_context is required when security_policy is configured")
+    store_tenant = getattr(store, "tenant", None)
+    if isinstance(store_tenant, str) and store_tenant != access_context.tenant:
+        raise PermissionError("access context tenant does not match the serving store")
+
+
+def _authorized_window(
+    store: RelatedStore,
+    seed: Chunk,
+    relation: RelatedRelation,
+    max_items: int,
+    candidates_iter: Iterable[Chunk] | None,
+    bounded: bool,
+    security_policy: SourceSecurityPolicy | None,
+    access_context: AccessContext | None,
+) -> Iterable[Chunk] | None:
+    """Refuse a seed outside the caller's scope, and widen a bounded window past denied rows."""
+    if security_policy is None:
+        return candidates_iter
+    assert access_context is not None
+    if not security_policy.allows_stored_chunk(seed, access_context):
+        # The refusal a missing seed gets: chunk ids are digests of a path and an index, so a
+        # distinct one would tell a caller outside the scope that a guessed source exists.
+        raise ValueError(f"seed chunk not found: {seed.id!r}")
+    if not bounded:
+        return candidates_iter
+    # Bound here: a closure does not keep the narrowing from None.
+    source_policy, context = security_policy, access_context
+    return _widen_past_denied(
+        store,
+        seed,
+        relation,
+        max_items,
+        list(candidates_iter or ()),
+        lambda chunk: source_policy.allows_stored_chunk(chunk, context),
+    )
+
+
+def _relation_candidates(
+    store: RelatedStore,
+    seed: Chunk,
+    relation: RelatedRelation,
+    graph: SupersessionGraph,
+    candidates_iter: Iterable[Chunk] | None,
+) -> tuple[Iterable[Chunk], frozenset[str], str | None, frozenset[str]]:
+    """The chunks to match, the seed's lineage, and the seed's record id and causes."""
     linked: frozenset[str] = frozenset()
     if relation == "supersession":
         # The only files the supersession match below can accept. When there are none, no chunk
         # can match, so the full-corpus scan the store falls back to is skipped: the common case,
         # since most documents are neither superseded nor superseding.
-        linked = _lineage(graph, graph.key(seed_file, seed.source))
+        linked = _lineage(graph, graph.key(_file_of(seed), seed.source))
         if not linked:
             candidates_iter = ()
+        elif candidates_iter is None:
+            candidates_iter = _supersession_candidates(store, graph, linked)
     # `caused_by` is a regression edge between audit records, read both ways: the records the seed
     # was caused by, and the records the seed's fix caused. A seed with no record has neither.
     seed_record, seed_causes = _record_edges(seed)
@@ -312,8 +392,25 @@ def trusted_related(
             candidates_iter = _caused_by_candidates(store, seed_record, seed_causes)
     if candidates_iter is None:
         candidates_iter = store.iter_chunks()
+    return candidates_iter, linked, seed_record, seed_causes
+
+
+def _matching(
+    candidates: Iterable[Chunk],
+    seed: Chunk,
+    seed_chunk_id: str,
+    relation: RelatedRelation,
+    graph: SupersessionGraph,
+    linked: frozenset[str],
+    seed_record: str | None,
+    seed_causes: frozenset[str],
+    security_policy: SourceSecurityPolicy | None,
+    access_context: AccessContext | None,
+) -> list[ScoredChunk]:
+    """Every candidate the relation accepts and the source policy allows, scored structurally."""
+    seed_ord = _ordinal(seed)
     related: list[ScoredChunk] = []
-    for chunk in candidates_iter:
+    for chunk in candidates:
         if chunk.id == seed_chunk_id:
             continue
         file = _file_of(chunk)
@@ -344,27 +441,39 @@ def trusted_related(
                     indexed_at=chunk.metadata.get("indexed_at"),
                 )
             )
-    if relation == "caused_by":
-        # One chunk per related memo, its first: every chunk of a memo carries the memo's record,
-        # so one long memo filled every slot and another linked record never came back. Grouped
-        # by source, as `lookup_records` groups memos, so two memos that share a record id (an
-        # authoring error) do not let a superseded twin stand in for the current one.
-        first: dict[str, ScoredChunk] = {}
-        for item in related:
-            group = item.chunk.source
-            kept = first.get(group)
-            if kept is None or (_ordinal(item.chunk) or 0, item.chunk.id) < (_ordinal(kept.chunk) or 0, kept.chunk.id):
-                first[group] = item
-        related = list(first.values())
-    related.sort(key=lambda item: (abs((_ordinal(item.chunk) or 0) - (seed_ord or 0)), item.chunk.id))
-    if relation != "supersession":
-        related = related[:max_items]
-    # A supersession lineage is trusted WHOLE and truncated after: cut first, a long predecessor
-    # filled every slot and the successor the trust gate would serve was never evaluated.
+    return related
+
+
+def _first_chunk_per_memo(related: list[ScoredChunk]) -> list[ScoredChunk]:
+    """One chunk per related memo, its first: every chunk of a memo carries the memo's record.
+
+    One long memo otherwise filled every slot and another linked record never came back. Grouped
+    by source, as `lookup_records` groups memos, so two memos that share a record id (an authoring
+    error) do not let a superseded twin stand in for the current one.
+    """
+    first: dict[str, ScoredChunk] = {}
+    for item in related:
+        group = item.chunk.source
+        kept = first.get(group)
+        if kept is None or (_ordinal(item.chunk) or 0, item.chunk.id) < (_ordinal(kept.chunk) or 0, kept.chunk.id):
+            first[group] = item
+    return list(first.values())
+
+
+def _judge(
+    store: RelatedStore,
+    seed_chunk_id: str,
+    related: list[ScoredChunk],
+    graph: SupersessionGraph,
+    calibration: Calibration | None,
+    now: datetime | None,
+    failure_code: TrustFailureCode | None,
+    binding: dict[str, str],
+) -> TrustedResult:
+    """The trust gate's verdict on every related chunk, degraded when calibration is not trusted."""
     instant = now or datetime.now(UTC)
     if instant.tzinfo is None:
         instant = instant.replace(tzinfo=UTC)
-    binding = _generation_binding(store)
     trusted = evaluate(
         RetrievalResult(
             query=f"related:{seed_chunk_id}",
@@ -395,22 +504,78 @@ def trusted_related(
                 abstained=False,
                 reason="",
             )
+    return trusted
+
+
+def trusted_related(
+    store: RelatedStore,
+    seed_chunk_id: str,
+    *,
+    relation: RelatedRelation = "source",
+    max_items: int = 5,
+    calibration: Calibration | None = None,
+    policy: TrustPolicy | None = None,
+    now: datetime | None = None,
+    explain: bool = False,
+    security_policy: SourceSecurityPolicy | None = None,
+    access_context: AccessContext | None = None,
+    _generation_snapshot: bool = True,
+) -> RelatedEvidenceResult:
+    """Find related chunks and independently evaluate every candidate for trust.
+
+    The operation is read only.  Relatedness is structural, not semantic, and a seed verdict is
+    never copied to a related chunk.
+    """
+    _check_request(max_items, relation)
+    snapshot = getattr(store, "snapshot", None)
+    if _generation_snapshot and callable(snapshot):
+        with snapshot():
+            return trusted_related(
+                store,
+                seed_chunk_id,
+                relation=relation,
+                max_items=max_items,
+                calibration=calibration,
+                policy=policy,
+                now=now,
+                explain=explain,
+                security_policy=security_policy,
+                access_context=access_context,
+                _generation_snapshot=False,
+            )
+    binding = _generation_binding(store)
+    calibration, failure_code = _resolve_calibration(store, binding, calibration, policy)
+    _refuse_foreign_context(store, security_policy, access_context)
+    seed, candidates_iter, bounded = _seed_and_window(store, seed_chunk_id, relation, max_items)
+    candidates_iter = _authorized_window(
+        store, seed, relation, max_items, candidates_iter, bounded, security_policy, access_context
+    )
+    seed_ord = _ordinal(seed)
+    graph = store_supersession_graph(store)
+    candidates, linked, seed_record, seed_causes = _relation_candidates(
+        store, seed, relation, graph, candidates_iter
+    )
+    related = _matching(
+        candidates, seed, seed_chunk_id, relation, graph, linked, seed_record, seed_causes,
+        security_policy, access_context,
+    )
+    if relation == "caused_by":
+        related = _first_chunk_per_memo(related)
+    related.sort(key=lambda item: _ordinal_distance(item.chunk, seed_ord))
+    if relation != "supersession":
+        related = related[:max_items]
+    # A supersession lineage is trusted WHOLE and truncated after: cut first, a long predecessor
+    # filled every slot and the successor the trust gate would serve was never evaluated.
+    trusted = _judge(
+        store, seed_chunk_id, related, graph, calibration, now, failure_code, binding
+    )
     ok = tuple(hit for hit in trusted.hits if hit.verdict == "ok")[:max_items]
-    rejected = sum(1 for hit in trusted.hits if hit.verdict != "ok")
-    explanation = None
-    if explain:
-        explanation = {
-            "reason_code": "structural_relatedness",
-            "seed_chunk_id": seed_chunk_id,
-            "relation": relation,
-            "candidate_count": len(related),
-            "trusted_count": len(ok),
-            "rejected_count": rejected,
-            "generation_id": binding.get("generation_id", "legacy"),
-            "explanation_id": "rx_" + canonical_sha256(
-                {"seed": seed_chunk_id, "relation": relation, "generation": binding}
-            )[:24],
-        }
+    # An `unverified` hit was never judged (the gate could not run), so it is not a rejection.
+    rejected = sum(1 for hit in trusted.hits if hit.verdict not in ("ok", "unverified"))
+    explanation = (
+        _explanation(seed_chunk_id, relation, len(related), len(ok), rejected, binding)
+        if explain else None
+    )
     return RelatedEvidenceResult(
         seed_chunk_id=seed_chunk_id,
         relation=relation,
@@ -418,6 +583,8 @@ def trusted_related(
         rejected_count=rejected,
         generation_id=binding.get("generation_id", "legacy"),
         explanation=explanation,
+        trust_state=trusted.trust_state,
+        failure_code=trusted.failure_code,
     )
 
 

@@ -4,43 +4,53 @@ This module owns the response boundary for reasoning queries and audits: request
 budget construction, and the compatibility contract used by the server. The bounded execution
 engine is :mod:`recall_mcp.reasoning_engine`.
 
-The imports of :mod:`recall_mcp.reasoning_engine`, :mod:`recall_mcp.graph_projection` and
-:mod:`recall_mcp.reasoning_admin` are lazy on purpose: ``recall_mcp.service`` re-exports these
-functions at their historical import path, so importing this module must not create a cycle.
+``recall_mcp.service`` re-exports these functions at their historical import path. The imports
+of :mod:`recall_mcp.reasoning_engine`, :mod:`recall_mcp.graph_projection` and
+:mod:`recall_mcp.reasoning_admin` are deferred to the call, so loading this module does not load
+them.
 """
 
 from __future__ import annotations
 
 from dataclasses import replace
 from datetime import datetime
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, get_args
 
 from recall.answer_provider import OllamaAnswerProvider
 from recall.calibration import Calibration
 from recall.embeddings import Embedder
 from recall.evidence import AnswerProfile
-from recall.query_class import resolve_graph_expansion, route_query
-from recall.reasoning import ReasoningPolicy, ReasoningResponse
+from recall.query_class import (
+    GraphExpansionMode,
+    GraphExpansionRequest,
+    resolve_graph_expansion,
+    route_query,
+)
+from recall.reasoning import ReasoningPolicy, ReasoningPolicyName, ReasoningResponse
 from recall.reasoning_planner import ReasoningBudget
 from recall.security_policy import AccessContext, SourceSecurityPolicy
 from recall.trust_policy import TrustPolicy
 from recall_mcp.models import ReasoningAuditResult
+from recall_mcp.reasoning_common import _in_one_snapshot, _one_snapshot
 
 if TYPE_CHECKING:
     from recall.store import PgVectorStore
 
 
-def _reasoning_policy(mode: str, graph_expansion: str = "off") -> ReasoningPolicy:
+_REASONING_MODES: dict[str, ReasoningPolicyName] = {
+    name: name for name in get_args(ReasoningPolicyName)
+}
+_GRAPH_EXPANSION_REQUESTS: dict[str, GraphExpansionRequest] = {
+    name: name for name in get_args(GraphExpansionRequest)
+}
+
+
+def _reasoning_policy(mode: str, graph_expansion: GraphExpansionMode = "off") -> ReasoningPolicy:
     """Build the bounded policy for a public reasoning request."""
-    if mode == "retrieval_only":
-        return ReasoningPolicy(name="retrieval_only", graph_expansion=graph_expansion)  # type: ignore[arg-type]
-    if mode == "review_required":
-        return ReasoningPolicy(name="review_required", graph_expansion=graph_expansion)  # type: ignore[arg-type]
-    if mode == "proposal_assisted":
-        return ReasoningPolicy(name="proposal_assisted", graph_expansion=graph_expansion)  # type: ignore[arg-type]
-    if mode == "evidence_assembly":
-        return ReasoningPolicy(name="evidence_assembly", graph_expansion=graph_expansion)  # type: ignore[arg-type]
-    raise ValueError(f"unknown reasoning mode: {mode!r}")
+    name = _REASONING_MODES.get(mode)
+    if name is None:
+        raise ValueError(f"unknown reasoning mode: {mode!r}")
+    return ReasoningPolicy(name=name, graph_expansion=graph_expansion)
 
 
 def reasoning_query(
@@ -66,9 +76,10 @@ def reasoning_query(
     answer_profile: AnswerProfile = "dated",
 ) -> ReasoningResponse:
     """Run a bounded reasoning query with optional graph expansion."""
-    if graph_expansion not in {"auto", "off", "one_hop"}:
+    requested = _GRAPH_EXPANSION_REQUESTS.get(graph_expansion)
+    if requested is None:
         raise ValueError("graph_expansion must be auto, off, or one_hop")
-    graph_expansion = resolve_graph_expansion(query, graph_expansion)  # type: ignore[arg-type]
+    expansion = resolve_graph_expansion(query, requested)
     route = route_query(query)
     graph_budget = route.graph_budget
     budget = ReasoningBudget(
@@ -77,12 +88,12 @@ def reasoning_query(
             graph_budget.max_graph_nodes if max_graph_nodes is None else max_graph_nodes
         ),
         max_evidence_tokens=max_evidence_tokens,
-        max_graph_hops=1 if graph_expansion == "one_hop" else 0,
+        max_graph_hops=1 if expansion == "one_hop" else 0,
         max_graph_entities=(
             graph_budget.max_graph_entities if max_graph_entities is None else max_graph_entities
         ),
     )
-    reasoning_policy = _reasoning_policy(mode, graph_expansion)
+    reasoning_policy = _reasoning_policy(mode, expansion)
     reasoning_policy = replace(
         reasoning_policy,
         allow_retrieval_expansion=expand_retrieval,
@@ -90,10 +101,10 @@ def reasoning_query(
     if policy is not None and not policy.strict:
         reasoning_policy = replace(reasoning_policy, require_certified_evidence=False)
 
-    def execute() -> ReasoningResponse:
-        # Kept lazy so the public boundary does not import the engine during module loading.
-        from recall_mcp import reasoning_engine
+    # Kept lazy so the public boundary does not import the engine during module loading.
+    from recall_mcp import reasoning_engine
 
+    with _one_snapshot(store):
         return reasoning_engine._execute_reasoning_query(
             store,
             embedder,
@@ -104,7 +115,7 @@ def reasoning_query(
             policy,
             security_policy,
             access_context,
-            graph_expansion,
+            expansion,
             expand_retrieval,
             answer_provider,
             reasoning_policy,
@@ -113,13 +124,8 @@ def reasoning_query(
             answer_profile=answer_profile,
         )
 
-    snapshot = getattr(store, "snapshot", None)
-    if callable(snapshot):
-        with snapshot():
-            return execute()
-    return execute()
 
-
+@_in_one_snapshot
 def reasoning_audit(
     store: PgVectorStore,
     embedder: Embedder,

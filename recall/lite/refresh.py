@@ -617,30 +617,96 @@ def _refresh_locked(
     proposal_env: Mapping[str, str] | None = None,
     indexed_via: str = "folder_refresh",
 ) -> RefreshReport:
-    from recall.cache import default_cache
-    from recall.context import context_policy_for_profile
-    from recall.embeddings import embedding_profile_id
-    from recall.index import Indexer, PruneGuardTripped, chunk_text
-
     # Taken again inside the lane: whatever changed while this refresh queued is indexed now, and
     # whatever changes while it indexes moves the next snapshot, so it is refreshed next time.
     current = snapshot(roots)
     report.fingerprint, report.files_seen = current.fingerprint, current.count
+    allowed = _admitted_files(
+        store,
+        embedder,
+        report,
+        current,
+        security_policy=security_policy,
+        security_context=security_context,
+        budget=budget,
+        key_root=key_root,
+        refusal_env=refusal_env,
+    )
+    if allowed is None:
+        return _finish(db, roots, report)
+    started = time.monotonic()
+    known: set[str] = set()
+    if security_policy is None and _proposals_enabled(report, proposal_env):
+        known = set(store.source_content_hashes())
+    if not _index_roots(
+        store,
+        db,
+        roots,
+        embedder,
+        report,
+        allowed,
+        allow_prune=allow_prune,
+        security_policy=security_policy,
+        security_context=security_context,
+        key_root=key_root,
+        indexed_via=indexed_via,
+    ):
+        return _failed(db, roots, report, store, key_root)
+    if known:
+        added = set(store.source_content_hashes()) - known
+        by_root: dict[Path, set[str]] = {}
+        for root, files in allowed.items():
+            additions = added.intersection(str(path) for path in files)
+            if additions:
+                by_root.setdefault(_key_base(root, key_root), set()).update(additions)
+        for proposal_root in sorted(by_root):
+            _propose(store, report, by_root[proposal_root], proposal_root)
+    return _refresh_upkeep(
+        store,
+        db,
+        roots,
+        embedder,
+        report,
+        current,
+        started,
+        background_calibration=background_calibration,
+        security_policy=security_policy,
+        security_context=security_context,
+        key_root=key_root,
+        record_spec=record_spec,
+        record_profile=record_profile,
+        rescue_env=rescue_env,
+    )
+
+
+def _admitted_files(
+    store: LiteStore,
+    embedder: Embedder,
+    report: RefreshReport,
+    current: Snapshot,
+    *,
+    security_policy: SourceSecurityPolicy | None,
+    security_context: AccessContext | None,
+    budget: IndexBudget | None,
+    key_root: Path | None,
+    refusal_env: Mapping[str, str] | None,
+) -> dict[Path, list[Path]] | None:
+    """The files of each root this refresh may index; None once `report` records a refusal."""
     if refusal_env is not None and (refusal := embedder_refusal(store, embedder, refusal_env)) is not None:
         # Asked under the lane, so a switch that committed while this refresh queued is seen
         # before anything is embedded with the embedder it replaced (CCA STAKES-002).
         report.outcome, report.reason = Outcome.FAILED, refusal
-        return _finish(db, roots, report)
+        return None
     if current.missing:
         # Gone while this refresh queued. Indexing an empty list would read as "every memo deleted".
         report.outcome = Outcome.FAILED
         report.reason = _missing_reason(current.missing)
-        return _finish(db, roots, report)
+        return None
     if (refusal := over_budget(current, budget)) is not None:
         # Refused under the lane, never before it: the refusal is written to the state file, and
         # a write outside the lane could put back a `last_success` a concurrent refresh replaced.
         report.outcome, report.reason = Outcome.FAILED, refusal
-        return _finish(db, roots, report)
+        return None
     allowed = current.files
     if security_policy is not None:
         assert security_context is not None  # checked by `refresh`
@@ -661,11 +727,30 @@ def _refresh_locked(
                 f"the source policy denies all {current.count} memo file(s) to principal "
                 f"{security_context.principal!r}, purpose {security_context.purpose!r}; nothing was indexed"
             )
-            return _finish(db, roots, report)
-    started = time.monotonic()
-    known: set[str] = set()
-    if security_policy is None and _proposals_enabled(report, proposal_env):
-        known = set(store.source_content_hashes())
+            return None
+    return allowed
+
+
+def _index_roots(
+    store: LiteStore,
+    db: Path,
+    roots: list[Path],
+    embedder: Embedder,
+    report: RefreshReport,
+    allowed: dict[Path, list[Path]],
+    *,
+    allow_prune: bool,
+    security_policy: SourceSecurityPolicy | None,
+    security_context: AccessContext | None,
+    key_root: Path | None,
+    indexed_via: str,
+) -> bool:
+    """Index every root into `store`, adding the counts to `report`; False once a failure is recorded."""
+    from recall.cache import default_cache
+    from recall.context import context_policy_for_profile
+    from recall.embeddings import embedding_profile_id
+    from recall.index import Indexer, PruneGuardTripped, chunk_text
+
     try:
         with default_cache() as cache:
             # Typed as the Postgres store, as everywhere the shared Indexer takes a lite one.
@@ -696,16 +781,28 @@ def _refresh_locked(
         if isinstance(exc, PruneGuardTripped):
             # The guard's own advice names `recall index`; a lite user runs this command.
             report.reason += " To accept the deletions, run `recall lite refresh --allow-prune`."
-        return _failed(db, roots, report, store, key_root)
-    if known:
-        added = set(store.source_content_hashes()) - known
-        by_root: dict[Path, set[str]] = {}
-        for root, files in allowed.items():
-            additions = added.intersection(str(path) for path in files)
-            if additions:
-                by_root.setdefault(_key_base(root, key_root), set()).update(additions)
-        for proposal_root in sorted(by_root):
-            _propose(store, report, by_root[proposal_root], proposal_root)
+        return False
+    return True
+
+
+def _refresh_upkeep(
+    store: LiteStore,
+    db: Path,
+    roots: list[Path],
+    embedder: Embedder,
+    report: RefreshReport,
+    current: Snapshot,
+    started: float,
+    *,
+    background_calibration: bool,
+    security_policy: SourceSecurityPolicy | None,
+    security_context: AccessContext | None,
+    key_root: Path | None,
+    record_spec: str | None,
+    record_profile: str | None,
+    rescue_env: Mapping[str, str] | None,
+) -> RefreshReport:
+    """Run the upkeep after a committed index and record the refresh as REFRESHED or FAILED."""
     from recall.lite.upkeep import CALIBRATION, EMBEDDER_SPEC, after_write, stated_marker
 
     # Under the write lane, so the embedder spec is recorded with the re-embed it describes and no

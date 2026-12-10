@@ -26,7 +26,12 @@ from recall.confinement import resolved_within
 from recall.errors import RecallError
 from recall.images import image_ref, read_verified_image_original
 from recall.manifest import ObjectNotAllowed, local_path_for
-from recall.multimodal import MULTIMODAL_TENANT, MultimodalError, authorize_media_original
+from recall.multimodal import (
+    MULTIMODAL_TENANT,
+    OBJECT_ROOT_VARIABLE,
+    MultimodalError,
+    authorize_media_original,
+)
 from recall.observability import METRICS, get_logger
 from recall.rerank import Reranker
 from recall.types import ScoredChunk, TrustedHit
@@ -60,6 +65,8 @@ ENDPOINT = f"{OPENROUTER_BASE_URL}/chat/completions"
 
 #: The candidates shown to the model, and the ranked numbers it returns: the M5c request.
 POOL = 20
+#: The number of candidate orders a search may ask for: the incoming one, or three shuffles.
+ALLOWED_ORDERS = (1, 3)
 TOP = 10
 SIDE = 768
 JPEG_QUALITY = 85
@@ -227,12 +234,12 @@ class VisionReranker:
     _root: Path = field(init=False, repr=False)
 
     def __post_init__(self) -> None:
-        if self.orders not in (1, 3):
+        if self.orders not in ALLOWED_ORDERS:
             raise ValueError(f"{ORDERS_VARIABLE} must be 1 or 3, got {self.orders}")
         try:
             self._root = local_path_for(self.object_root, resolve=False)
         except ObjectNotAllowed as exc:
-            raise ValueError(f"{ENABLE_VARIABLE} requires RECALL_MULTIMODAL_OBJECT_ROOT to be a file:// URI") from exc
+            raise ValueError(f"{ENABLE_VARIABLE} requires {OBJECT_ROOT_VARIABLE} to be a file:// URI") from exc
 
     def _count(self, key: str) -> None:
         with self._lock:
@@ -263,7 +270,14 @@ class VisionReranker:
         return self.reorder(query, hits, principal="")
 
     def reorder(self, query: str, hits: list[_Hit], *, principal: str) -> list[_Hit]:
-        """Reorder eligible originals while preserving every hit and its data."""
+        """Reorder eligible originals while preserving every hit and its data.
+
+        A search the rate gate would refuse keeps its order before any original is read, so a
+        refused search does not pay for decoding the pool.
+        """
+        if not _RATE_GATE.has_room(self.orders):
+            self._count("failed_rate_limited")
+            return hits
         window = hits[:POOL]
         prepared = [(i, _jpeg_data_url(hit, self._root, principal)) for i, hit in enumerate(window)]
         slots = [i for i, url in prepared if url is not None]
@@ -294,18 +308,22 @@ def vision_reranker_for(
     *,
     transport: Transport | None = None,
 ) -> Reranker | None:
-    """`inner` wrapped in the vision re-rank for a search on the image tenant when it is enabled;
-    `inner` unchanged otherwise. Enabled without `OPENROUTER_API_KEY` or without
-    `RECALL_MULTIMODAL_OBJECT_ROOT` is a configuration error."""
+    """The vision re-rank for a search on the image tenant when it is enabled; `inner` otherwise.
+
+    Serving builds it with ``inner=None`` and calls `VisionReranker.reorder` after trust, with
+    the caller's principal. Used as a search time `Reranker`, it reranks with `inner` first and
+    then reorders with no principal, so a private original is skipped and keeps its place.
+    Enabled without `OPENROUTER_API_KEY` or without `RECALL_MULTIMODAL_OBJECT_ROOT` is a
+    configuration error."""
     model = env.get(ENABLE_VARIABLE, "").strip()
     if not model or tenant != MULTIMODAL_TENANT:
         return inner
     raw_orders = env.get(ORDERS_VARIABLE, "").strip() or "1"
-    if raw_orders not in ("1", "3"):
+    if raw_orders not in {str(orders) for orders in ALLOWED_ORDERS}:
         raise ValueError(f"{ORDERS_VARIABLE} must be 1 or 3, got {raw_orders!r}")
-    root = env.get("RECALL_MULTIMODAL_OBJECT_ROOT", "").strip()
+    root = env.get(OBJECT_ROOT_VARIABLE, "").strip()
     if not root:
-        raise ValueError(f"{ENABLE_VARIABLE} is set but RECALL_MULTIMODAL_OBJECT_ROOT is empty")
+        raise ValueError(f"{ENABLE_VARIABLE} is set but {OBJECT_ROOT_VARIABLE} is empty")
     live_transport = transport is None
     if transport is None:
         api_key = env.get("OPENROUTER_API_KEY", "").strip()

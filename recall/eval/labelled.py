@@ -34,7 +34,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from recall.calibration import from_samples
+from recall.calibration import Calibration, from_samples
 from recall.context import context_policy_for_profile
 from recall.embeddings import Embedder, embed_query, embedding_profile_id
 from recall.eval._scoring import (
@@ -45,7 +45,7 @@ from recall.eval._scoring import (
 )
 from recall.eval.bm25 import BM25Retriever
 from recall.eval.metrics import latency_report, wilson_ci
-from recall.index import Indexer
+from recall.index import Indexer, IndexStats
 from recall.retriever import DEFAULT_CANDIDATE_K, HybridRetriever
 from recall.store import PgVectorStore
 from recall.trust import evaluate as trust_evaluate
@@ -175,15 +175,10 @@ def evaluate(dsn: str, corpus: Path, questions: list[dict], embedder: Embedder, 
         # the other half. Retrieval follows `score_retrieval_on` (default `"held"`, the same half).
         fit, held = questions[::2], questions[1::2]
         retr = HybridRetriever(store, embedder, candidate_k=candidate_k)
-
-        def top_cos(q: str) -> float:
-            hits = store.query_dense(embed_query(embedder, q), k=1)
-            return hits[0].score if hits else 0.0
-
         cal = from_samples(
             embedding_profile_id(embedder),
-            [top_cos(q["query"]) for q in fit if q.get("answerable")],
-            [top_cos(q["query"]) for q in fit if not q.get("answerable")],
+            [_top_cos(store, embedder, q["query"]) for q in fit if q.get("answerable")],
+            [_top_cos(store, embedder, q["query"]) for q in fit if not q.get("answerable")],
         )
 
         answerable_held = [x for x in held if x.get("answerable")]
@@ -203,131 +198,13 @@ def evaluate(dsn: str, corpus: Path, questions: list[dict], embedder: Embedder, 
         scored = [q for i, q in enumerate(questions)
                   if q.get("answerable")
                   and scores_retrieval(is_held=i % 2 == 1, mode=score_retrieval_on)]
-        answerable_held_ids = {x["id"] for x in answerable_held}
 
-        def score_arm(
-            retriever: BM25Retriever | HybridRetriever,
-            collect: list[tuple[str, RetrievalResult]] | None = None,
-        ) -> dict:
-            hits, reciprocal, latency, misses = [], [], [], []
-            for q in scored:
-                t = time.perf_counter()
-                res = retriever.search(q["query"], k=k)
-                latency.append((time.perf_counter() - t) * 1000)
-                if collect is not None:
-                    collect.append((q["id"], res))
-                files = _files_of(res)
-                want = set(q["relevant_files"])
-                hits.append(any(f in want for f in files[:k]))
-                rank = next((i for i, f in enumerate(files) if f in want), None)
-                reciprocal.append(1.0 / (rank + 1) if rank is not None else 0.0)
-                if rank is None:
-                    # A miss is either a retrieval failure or a LABELLING one — on a corpus with
-                    # many related memos, several documents may legitimately answer a question
-                    # while the label names one. Reporting what came back lets the labeller tell
-                    # those apart, which a bare rate cannot.
-                    misses.append({"id": q["id"], "query": q["query"],
-                                   "expected": sorted(want), "got": files[:k]})
-            return {
-                f"hit_at_{k}": _rate(hits),
-                "mrr": round(statistics.mean(reciprocal), 4) if reciprocal else float("nan"),
-                "latency_ms": latency_report(latency),
-                "misses": misses,
-            }
-
-        # Every arm runs against the SAME index, the SAME question set (see `scored`) and the same
-        # calibration — only the ranking stage differs, so a delta is attributable.
-        #
-        # The three baselines are not decoration. `hybrid` on its own is a number with nothing
-        # to compare it to; a reader cannot tell whether the embedding stack earned it or
-        # whether keyword matching alone would have. BM25 is the thirty-year-old anchor, and
-        # dense-only / sparse-only say which leg of the hybrid is carrying it.
         hybrid_results: list[tuple[str, RetrievalResult]] = []
-        arms = {
-            "bm25": score_arm(BM25Retriever(store)),
-            "dense": score_arm(
-                HybridRetriever(store, embedder, use_sparse=False, candidate_k=candidate_k)
-            ),
-            "sparse": score_arm(
-                HybridRetriever(store, embedder, use_dense=False, candidate_k=candidate_k)
-            ),
-            "hybrid": score_arm(retr, collect=hybrid_results),
-        }
-        if rerank:
-            # Same index, same questions, same calibration — only the ranking stage differs, so
-            # any delta is the reranker's and nothing else's.
-            from recall.rerank import CrossEncoderReranker
-
-            arms["hybrid+rerank"] = score_arm(
-                HybridRetriever(
-                    store, embedder, reranker=CrossEncoderReranker(), candidate_k=candidate_k
-                )
-            )
-
-        # Unanswerable held questions are retrieved by no arm above, so they still need their own
-        # research_search — with candidate_k so it shares the reported pool (EVAL-002).
-        abstained = [
-            research_search(store, embedder, q["query"], k=k, calibration=cal,
-                           candidate_k=candidate_k).abstained
-            for q in held if not q.get("answerable")
-        ]
-        # `hybrid_results` holds (question id, RetrievalResult) for every question the arms
-        # scored; the held answerable subset is selected by `answerable_held_ids`. Reuse those
-        # RetrievalResults for the abstain decision instead of retrieving a second time (PERF-003).
-        # `abstained` depends only on the hits + supersession + threshold — not the retriever's
-        # gap_threshold — so at the same candidate_k this equals a fresh research_search.
-        supersession, unresolved = store.supersession()
-        now = datetime.now(timezone.utc)
-        # `held_ids` filter: `hybrid_results` now covers EVERY answerable question, but the
-        # threshold was fitted on `fit`, so scoring abstention over all of them would fit and
-        # score on the same data. Retrieval gets the wider sample; abstention keeps the split.
-        false_abstain = [
-            trust_evaluate(res, supersession, cal, now, unresolved).abstained
-            for qid, res in hybrid_results if qid in answerable_held_ids
-        ]
-        # The invariant itself, not merely the input shape that today guarantees it.
-        # `check_question_ids` closes the one contamination route we know about (a duplicate id);
-        # this fires on any other. It is worth a line because the failure is silent by
-        # construction — a fit question entering this sample does not move the n, it only makes
-        # the rate optimistic, so there is nothing else in the artifact to notice it by.
-        if len(false_abstain) != len(answerable_held):
-            raise ValueError(
-                f"false_abstain was scored on {len(false_abstain)} question(s) but the held "
-                f"answerable half has {len(answerable_held)}. The abstention threshold is fitted "
-                f"on the other half, so this sample must be exactly that half — no more (a fit "
-                f"question would be scored under its own fitted threshold) and no fewer."
-            )
-
-        # Completeness, as a recorded expected/actual pair rather than a bare assertion. A
-        # Postgres reset mid-build leaves committed-but-fewer rows, so "the table exists" and
-        # even "the table has rows" are both true of a half-built index. `labelled` repairs
-        # itself on a re-run (a source with no stored content hash is re-indexed), so this is
-        # reported rather than raised — but it must be reported, because the number is otherwise
-        # indistinguishable from a complete run's.
-        # `index_path` resolves the root and stores absolute paths, so the comparison has to
-        # resolve too — otherwise a relative --corpus matches nothing and every run looks empty.
-        corpus_root = Path(corpus).resolve()
-        sources_indexed = sum(
-            # Counts stored sources under the corpus; no file is read.
-            # ast-grep-ignore: containment-via-confined
-            1 for s in store.source_content_hashes() if Path(s).is_relative_to(corpus_root)
+        arms = _score_arms(store, embedder, retr, scored, k, candidate_k, rerank, hybrid_results)
+        abstained, false_abstain = _score_abstention(
+            store, embedder, held, answerable_held, hybrid_results, cal, k, candidate_k
         )
-        # Annotated because the literal is all-numeric, so an inferred dict[str, float] rejects
-        # the `table` name assigned below when --keep is set.
-        corpus_report: dict[str, Any] = {"files": stats.files, "chunks": store.count(),
-                                         "sources_expected": stats.files + stats.skipped,
-                                         "sources_indexed": sources_indexed,
-                                         "index_seconds": round(index_s, 1)}
-        if sources_indexed != stats.files + stats.skipped:
-            _log.warning(
-                "index incomplete: %d source(s) in %s, expected %d — re-run to repair "
-                "(indexing skips by content hash, so only the missing files are embedded)",
-                sources_indexed, table, stats.files + stats.skipped,
-            )
-        if keep:
-            # Only a table that outlives the run is worth naming: this is the value to hand to
-            # `longmemeval_perq --master`.
-            corpus_report["table"] = table
+        corpus_report = _corpus_report(store, corpus, stats, index_s, table, keep)
         return {
             "corpus": corpus_report,
             # THREE metric families, THREE different denominators. Each is named after the
@@ -353,6 +230,162 @@ def evaluate(dsn: str, corpus: Path, questions: list[dict], embedder: Embedder, 
         if not keep:
             store.drop_table()
         store.close()
+
+
+def _top_cos(store: PgVectorStore, embedder: Embedder, q: str) -> float:
+    """The best dense cosine for `q`, the sample the threshold is fitted on."""
+    hits = store.query_dense(embed_query(embedder, q), k=1)
+    return hits[0].score if hits else 0.0
+
+
+def _score_arm(
+    retriever: BM25Retriever | HybridRetriever,
+    scored: list[dict],
+    k: int,
+    collect: list[tuple[str, RetrievalResult]] | None = None,
+) -> dict:
+    """One ranking stage over the scored questions: hit@k, MRR, latency and the misses."""
+    hits, reciprocal, latency, misses = [], [], [], []
+    for q in scored:
+        t = time.perf_counter()
+        res = retriever.search(q["query"], k=k)
+        latency.append((time.perf_counter() - t) * 1000)
+        if collect is not None:
+            collect.append((q["id"], res))
+        files = _files_of(res)
+        want = set(q["relevant_files"])
+        hits.append(any(f in want for f in files[:k]))
+        rank = next((i for i, f in enumerate(files) if f in want), None)
+        reciprocal.append(1.0 / (rank + 1) if rank is not None else 0.0)
+        if rank is None:
+            # A miss is either a retrieval failure or a LABELLING one — on a corpus with
+            # many related memos, several documents may legitimately answer a question
+            # while the label names one. Reporting what came back lets the labeller tell
+            # those apart, which a bare rate cannot.
+            misses.append({"id": q["id"], "query": q["query"],
+                           "expected": sorted(want), "got": files[:k]})
+    return {
+        f"hit_at_{k}": _rate(hits),
+        "mrr": round(statistics.mean(reciprocal), 4) if reciprocal else float("nan"),
+        "latency_ms": latency_report(latency),
+        "misses": misses,
+    }
+
+
+def _score_arms(
+    store: PgVectorStore, embedder: Embedder, retr: HybridRetriever, scored: list[dict], k: int,
+    candidate_k: int, rerank: bool, hybrid_results: list[tuple[str, RetrievalResult]],
+) -> dict:
+    """Every arm, in published order; the hybrid arm's results are collected into `hybrid_results`."""
+    # Every arm runs against the SAME index, the SAME question set (see `scored`) and the same
+    # calibration — only the ranking stage differs, so a delta is attributable.
+    #
+    # The three baselines are not decoration. `hybrid` on its own is a number with nothing
+    # to compare it to; a reader cannot tell whether the embedding stack earned it or
+    # whether keyword matching alone would have. BM25 is the thirty-year-old anchor, and
+    # dense-only / sparse-only say which leg of the hybrid is carrying it.
+    arms = {
+        "bm25": _score_arm(BM25Retriever(store), scored, k),
+        "dense": _score_arm(
+            HybridRetriever(store, embedder, use_sparse=False, candidate_k=candidate_k), scored, k
+        ),
+        "sparse": _score_arm(
+            HybridRetriever(store, embedder, use_dense=False, candidate_k=candidate_k), scored, k
+        ),
+        "hybrid": _score_arm(retr, scored, k, collect=hybrid_results),
+    }
+    if rerank:
+        # Same index, same questions, same calibration — only the ranking stage differs, so
+        # any delta is the reranker's and nothing else's.
+        from recall.rerank import CrossEncoderReranker
+
+        arms["hybrid+rerank"] = _score_arm(
+            HybridRetriever(
+                store, embedder, reranker=CrossEncoderReranker(), candidate_k=candidate_k
+            ),
+            scored,
+            k,
+        )
+    return arms
+
+
+def _score_abstention(
+    store: PgVectorStore, embedder: Embedder, held: list[dict], answerable_held: list[dict],
+    hybrid_results: list[tuple[str, RetrievalResult]], cal: Calibration, k: int, candidate_k: int,
+) -> tuple[list[bool], list[bool]]:
+    """`(abstained, false_abstain)` over the held half only, the half the threshold never saw."""
+    answerable_held_ids = {x["id"] for x in answerable_held}
+    # Unanswerable held questions are retrieved by no arm above, so they still need their own
+    # research_search — with candidate_k so it shares the reported pool (EVAL-002).
+    abstained = [
+        research_search(store, embedder, q["query"], k=k, calibration=cal,
+                       candidate_k=candidate_k).abstained
+        for q in held if not q.get("answerable")
+    ]
+    # `hybrid_results` holds (question id, RetrievalResult) for every question the arms
+    # scored; the held answerable subset is selected by `answerable_held_ids`. Reuse those
+    # RetrievalResults for the abstain decision instead of retrieving a second time (PERF-003).
+    # `abstained` depends only on the hits + supersession + threshold — not the retriever's
+    # gap_threshold — so at the same candidate_k this equals a fresh research_search.
+    supersession, unresolved = store.supersession()
+    now = datetime.now(timezone.utc)
+    # `held_ids` filter: `hybrid_results` now covers EVERY answerable question, but the
+    # threshold was fitted on `fit`, so scoring abstention over all of them would fit and
+    # score on the same data. Retrieval gets the wider sample; abstention keeps the split.
+    false_abstain = [
+        trust_evaluate(res, supersession, cal, now, unresolved).abstained
+        for qid, res in hybrid_results if qid in answerable_held_ids
+    ]
+    # The invariant itself, not merely the input shape that today guarantees it.
+    # `check_question_ids` closes the one contamination route we know about (a duplicate id);
+    # this fires on any other. It is worth a line because the failure is silent by
+    # construction — a fit question entering this sample does not move the n, it only makes
+    # the rate optimistic, so there is nothing else in the artifact to notice it by.
+    if len(false_abstain) != len(answerable_held):
+        raise ValueError(
+            f"false_abstain was scored on {len(false_abstain)} question(s) but the held "
+            f"answerable half has {len(answerable_held)}. The abstention threshold is fitted "
+            f"on the other half, so this sample must be exactly that half — no more (a fit "
+            f"question would be scored under its own fitted threshold) and no fewer."
+        )
+    return abstained, false_abstain
+
+
+def _corpus_report(
+    store: PgVectorStore, corpus: Path, stats: IndexStats, index_s: float, table: str, keep: bool
+) -> dict[str, Any]:
+    """The index's size and completeness, warning when it holds fewer sources than expected."""
+    # Completeness, as a recorded expected/actual pair rather than a bare assertion. A
+    # Postgres reset mid-build leaves committed-but-fewer rows, so "the table exists" and
+    # even "the table has rows" are both true of a half-built index. `labelled` repairs
+    # itself on a re-run (a source with no stored content hash is re-indexed), so this is
+    # reported rather than raised — but it must be reported, because the number is otherwise
+    # indistinguishable from a complete run's.
+    # `index_path` resolves the root and stores absolute paths, so the comparison has to
+    # resolve too — otherwise a relative --corpus matches nothing and every run looks empty.
+    corpus_root = Path(corpus).resolve()
+    sources_indexed = sum(
+        # Counts stored sources under the corpus; no file is read.
+        # ast-grep-ignore: containment-via-confined
+        1 for s in store.source_content_hashes() if Path(s).is_relative_to(corpus_root)
+    )
+    # Annotated because the literal is all-numeric, so an inferred dict[str, float] rejects
+    # the `table` name assigned below when --keep is set.
+    corpus_report: dict[str, Any] = {"files": stats.files, "chunks": store.count(),
+                                     "sources_expected": stats.files + stats.skipped,
+                                     "sources_indexed": sources_indexed,
+                                     "index_seconds": round(index_s, 1)}
+    if sources_indexed != stats.files + stats.skipped:
+        _log.warning(
+            "index incomplete: %d source(s) in %s, expected %d — re-run to repair "
+            "(indexing skips by content hash, so only the missing files are embedded)",
+            sources_indexed, table, stats.files + stats.skipped,
+        )
+    if keep:
+        # Only a table that outlives the run is worth naming: this is the value to hand to
+        # `longmemeval_perq --master`.
+        corpus_report["table"] = table
+    return corpus_report
 
 
 def main() -> None:

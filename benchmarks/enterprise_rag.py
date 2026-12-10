@@ -126,6 +126,7 @@ from recall.reasoning_expansion import (
     OpenAIExpansionProvider,
     resolve_expansion_provider,
 )
+from recall.sparse import SparseEncoderProtocol
 from recall.store import PgVectorStore
 from recall.types import RetrievalDiagnostics, ScoredChunk
 
@@ -161,7 +162,7 @@ def _answers(
     api_key: str | None,
     max_chars: int,
     sparse_backend: str,
-    sparse_encoder: object | None,
+    sparse_encoder: SparseEncoderProtocol | None,
     reranker: object | None,
     gap_threshold: float,
     reasoning_arm: str,
@@ -423,7 +424,7 @@ def retrieval_calibration(
     threshold_values: Sequence[float],
     candidate_k: int,
     sparse_backend: str,
-    sparse_encoder: object | None,
+    sparse_encoder: SparseEncoderProtocol | None,
     reranker: object | None,
 ) -> dict[str, Any]:
     max_k = max(k_values)
@@ -650,7 +651,7 @@ def main(argv: Iterable[str] | None = None) -> int:
     if args.retrieval_captures > 1 and args.reasoning_arm in ("cheap", "closed_loop"):
         expansion_cache = expansion_cache or {}
     promotion_metrics = load_promotion_metrics(args.promotion_metrics)
-    sparse_encoder: object | None = None
+    sparse_encoder: SparseEncoderProtocol | None = None
     question_types = (
         {item.strip().lower() for item in args.question_types.split(",") if item.strip()}
         if args.question_types

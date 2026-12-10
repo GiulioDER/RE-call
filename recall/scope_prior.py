@@ -28,8 +28,9 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 import math
+from typing import get_args
 
-from recall.scope import FACET_METADATA_KEY, folder_of
+from recall.scope import FACET_METADATA_KEY, Dimension, folder_of
 from recall.types import ScoredChunk
 
 #: Above this, the prior can reorder a candidate past several ranks of genuine cosine evidence.
@@ -48,7 +49,7 @@ class ScopePrior:
     existed.
     """
 
-    dimension: str = "folder"
+    dimension: Dimension = "folder"
     weight: float = 0.0
     #: Folders smaller than this are dropped from the centroid set rather than trusted. A centroid
     #: over three chunks is nearly a single chunk and its cosine says more about that chunk than
@@ -56,7 +57,7 @@ class ScopePrior:
     min_chunks: int = 5
 
     def __post_init__(self) -> None:
-        if self.dimension not in ("folder", "facet"):
+        if self.dimension not in get_args(Dimension):
             raise ValueError(
                 f"dimension must be 'folder' or 'facet', got {self.dimension!r}"
             )
@@ -80,7 +81,7 @@ class ScopePrior:
         return self.weight > 0.0
 
 
-def scope_value_of(hit: ScoredChunk, dimension: str) -> str | None:
+def scope_value_of(hit: ScoredChunk, dimension: Dimension) -> str | None:
     """The chunk's value along `dimension`, or None when it has none.
 
     A chunk with no `file` metadata (a legacy row) has no folder, and a chunk whose author
@@ -105,11 +106,19 @@ def cosine(a: Sequence[float], b: Sequence[float]) -> float:
     than raising keeps a degenerate centroid (which `min_chunks` should already have excluded)
     from taking down a query.
     """
+    return _cosine_with_norm(a, _norm(a), b)
+
+
+def _norm(vector: Sequence[float]) -> float:
+    return math.sqrt(sum(x * x for x in vector))
+
+
+def _cosine_with_norm(a: Sequence[float], na: float, b: Sequence[float]) -> float:
+    """`cosine` with ``a``'s norm already known, so a query is measured once per call."""
     if len(a) != len(b):
         raise ValueError(f"vectors differ in length: {len(a)} vs {len(b)}")
     dot = sum(x * y for x, y in zip(a, b))
-    na = math.sqrt(sum(x * x for x in a))
-    nb = math.sqrt(sum(y * y for y in b))
+    nb = _norm(b)
     if na == 0.0 or nb == 0.0:
         return 0.0
     return dot / (na * nb)
@@ -133,7 +142,8 @@ def affinities(
     """
     if len(centroids) < 2:
         return {value: 0.0 for value, _n, _vec in centroids}
-    raw = {value: cosine(query_vector, vec) for value, _n, vec in centroids}
+    query_norm = _norm(query_vector)
+    raw = {value: _cosine_with_norm(query_vector, query_norm, vec) for value, _n, vec in centroids}
     low, high = min(raw.values()), max(raw.values())
     if high - low <= 0.0:
         return {value: 0.0 for value in raw}
@@ -186,7 +196,9 @@ def apply_scope_prior(
         # A hit with no value along this dimension gets no bonus, rather than the mean or the
         # best. It keeps its retrieved rank, which is the only claim the corpus supports for it.
         affinity = affinity_by_value.get(value, 0.0) if value is not None else 0.0
-        return base + prior.weight * affinity, affinity
+        # Rounded so a bonus that lands level with an incumbent IS level: summed in floats it can
+        # fall one ulp short, and then the affinity tie-break below never runs.
+        return round(base + prior.weight * affinity, 12), affinity
 
     ordered = sorted(enumerate(hits), key=key, reverse=True)
     return [hit for _index, hit in ordered]

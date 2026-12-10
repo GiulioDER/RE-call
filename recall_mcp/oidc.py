@@ -468,7 +468,19 @@ class OidcValidator:
         Raises `TokenRejected` for a token that is refused, or its subclass
         `IdentityProviderUnavailable` when the IdP cannot be consulted. Nothing else escapes.
         """
-        cfg = self._config
+        alg, kid = self._admitted_header(token)
+        key = self._key_matching(alg, kid)
+        claims = self._verified_claims(token, key, alg)
+        self._check_authorized_party(claims)
+        self._check_token_lifetime(claims)
+        raw_tenant = self._admitted_tenant(claims)
+        subject = claims.get("sub")
+        self._check_subject_binding(subject, raw_tenant)
+        expires_at = _representable_expiry(claims)
+        return self._principal(claims, subject, raw_tenant, expires_at)
+
+    def _admitted_header(self, token: str) -> tuple[str, str]:
+        """The `alg` and `kid` of a token whose header may go on to select a key."""
         if not isinstance(token, str) or not token.strip():
             raise TokenRejected("malformed", "empty bearer token")
         try:
@@ -479,14 +491,17 @@ class OidcValidator:
         # BEFORE any key lookup: checking after would mean the token's own header had already
         # influenced which key was chosen.
         alg = header.get("alg")
-        if not isinstance(alg, str) or alg not in cfg.algorithms:
+        if not isinstance(alg, str) or alg not in self._config.algorithms:
             shown = alg if isinstance(alg, str) else type(alg).__name__
             raise TokenRejected("algorithm_not_allowed", f"alg {shown[:16]!r} is not allowed")
 
         kid = header.get("kid")
         if not isinstance(kid, str) or not kid:
             raise TokenRejected("missing_kid", "token header carries no key id")
+        return alg, kid
 
+    def _key_matching(self, alg: str, kid: str) -> Any:
+        """The published key `kid` names, refused unless it is of `alg`'s family."""
         keys = self._keys_for(kid)
         if kid not in keys:
             raise TokenRejected("unknown_kid", "no published key matches this token's key id")
@@ -494,16 +509,20 @@ class OidcValidator:
         key = keys[kid]
         # Membership in the allowlist is not agreement with THIS key's family. Caught here, it is
         # a clean rejection; left to PyJWT it is a TypeError that is not an InvalidTokenError and
-        # escapes every handler below.
+        # escapes every handler in `_verified_claims`.
         expected = _kty_for(alg)
         actual = type(key).__name__
         if expected == "RSA" and "RSA" not in actual:
             raise TokenRejected("algorithm_not_allowed", "algorithm does not match the key type")
         if expected == "EC" and "Elliptic" not in actual and "EC" not in actual:
             raise TokenRejected("algorithm_not_allowed", "algorithm does not match the key type")
+        return key
 
+    def _verified_claims(self, token: str, key: Any, alg: str) -> dict:
+        """The claims of a token whose signature, audience, issuer and validity window verify."""
+        cfg = self._config
         try:
-            claims = jwt.decode(
+            return jwt.decode(
                 token,
                 key=key,
                 # The PINNED algorithm, not the allowlist. The pre-check already reduced it to
@@ -538,23 +557,28 @@ class OidcValidator:
             # something new in a future version must not turn a 401 into a 500.
             raise TokenRejected("invalid", "token failed validation") from exc
 
-        self._check_authorized_party(claims)
+    def _check_token_lifetime(self, claims: dict) -> None:
+        """Refuse an `iat` to `exp` span that breaks `max_token_lifetime_s`, when it is set."""
+        cfg = self._config
+        if cfg.max_token_lifetime_s is None:
+            return
+        try:
+            if "iat" not in claims:
+                raise KeyError("iat")
+            issued_at = float(claims["iat"])
+            expiry = float(claims["exp"])
+        except (TypeError, ValueError, KeyError) as exc:
+            raise TokenRejected("malformed_expiry", "token lifetime claims are invalid") from exc
+        if not math.isfinite(issued_at) or not math.isfinite(expiry) or expiry < issued_at:
+            raise TokenRejected("malformed_expiry", "token lifetime claims are invalid")
+        if issued_at > self._clock() + cfg.clock_skew_s:
+            raise TokenRejected("not_yet_valid", "token issued-at time is in the future")
+        if expiry - issued_at > cfg.max_token_lifetime_s:
+            raise TokenRejected("token_lifetime_too_long", "token lifetime exceeds deployment policy")
 
-        if cfg.max_token_lifetime_s is not None:
-            try:
-                if "iat" not in claims:
-                    raise KeyError("iat")
-                issued_at = float(claims["iat"])
-                expiry = float(claims["exp"])
-            except (TypeError, ValueError, KeyError) as exc:
-                raise TokenRejected("malformed_expiry", "token lifetime claims are invalid") from exc
-            if not math.isfinite(issued_at) or not math.isfinite(expiry) or expiry < issued_at:
-                raise TokenRejected("malformed_expiry", "token lifetime claims are invalid")
-            if issued_at > self._clock() + cfg.clock_skew_s:
-                raise TokenRejected("not_yet_valid", "token issued-at time is in the future")
-            if expiry - issued_at > cfg.max_token_lifetime_s:
-                raise TokenRejected("token_lifetime_too_long", "token lifetime exceeds deployment policy")
-
+    def _admitted_tenant(self, claims: dict) -> str:
+        """The tenant claim, verbatim, once it is present, unpadded and provisioned."""
+        cfg = self._config
         raw_tenant = claims.get(cfg.tenant_claim)
         if not isinstance(raw_tenant, str) or not raw_tenant.strip():
             raise TokenRejected(
@@ -577,47 +601,42 @@ class OidcValidator:
                 "tenant_not_allowed",
                 "the token is genuine, but names a tenant this deployment did not provision",
             )
+        return raw_tenant
 
-        subject = claims.get("sub")
-        if cfg.subject_tenants is not None:
-            # AFTER the signature, for the reason the tenant allowlist is: ahead of it, a forged
-            # token would answer "is this a known subject here?" for a caller holding nothing.
-            if not isinstance(subject, str) or not subject.strip():
-                # `sub` is optional to this validator in general (the principal name falls back to
-                # the tenant), but with a binding it is the LOOKUP KEY, and a fallback to the
-                # tenant would check the tenant against itself.
-                raise TokenRejected(
-                    "missing_subject",
-                    "a subject-to-tenant binding is configured, so `sub` is required",
-                )
-            bound = cfg.subject_tenants.get(subject)
-            if bound is None:
-                raise TokenRejected(
-                    "subject_not_bound",
-                    "this subject is not bound to any tenant in this deployment",
-                )
-            if raw_tenant not in bound:
-                # The cross-tenant read the allowlist cannot prevent: the tenant IS provisioned
-                # and the token IS genuine; it is simply not this subject's tenant.
-                raise TokenRejected(
-                    "subject_tenant_mismatch",
-                    "this subject is not bound to the tenant its token names",
-                )
-
-        try:
-            expires_at = datetime.fromtimestamp(int(claims["exp"]), tz=timezone.utc)
-        except (OverflowError, OSError, ValueError) as exc:
-            # PyJWT's own expiry check is `exp <= now - leeway`, which any far-future value sails
-            # through. So an IdP emitting `exp` in MILLISECONDS yields a correctly signed token
-            # whose expiry is ~1.8e12 and not representable as a datetime. OSError and
-            # OverflowError are not InvalidTokenError, so this escaped every handler above and
-            # falsified the contract stated at the top of this module: EVERY ambiguity resolves
-            # to a TokenRejected. It reached the caller as a 500 on a genuine token.
+    def _check_subject_binding(self, subject: object, raw_tenant: str) -> None:
+        """Refuse a subject that `subject_tenants`, when it is set, does not bind to the tenant."""
+        subject_tenants = self._config.subject_tenants
+        if subject_tenants is None:
+            return
+        # AFTER the signature, for the reason the tenant allowlist is: ahead of it, a forged
+        # token would answer "is this a known subject here?" for a caller holding nothing.
+        if not isinstance(subject, str) or not subject.strip():
+            # `sub` is optional to this validator in general (the principal name falls back to
+            # the tenant), but with a binding it is the LOOKUP KEY, and a fallback to the
+            # tenant would check the tenant against itself.
             raise TokenRejected(
-                "malformed_expiry",
-                "exp is not a representable epoch-second value (milliseconds, perhaps?)",
-            ) from exc
+                "missing_subject",
+                "a subject-to-tenant binding is configured, so `sub` is required",
+            )
+        bound = subject_tenants.get(subject)
+        if bound is None:
+            raise TokenRejected(
+                "subject_not_bound",
+                "this subject is not bound to any tenant in this deployment",
+            )
+        if raw_tenant not in bound:
+            # The cross-tenant read the allowlist cannot prevent: the tenant IS provisioned
+            # and the token IS genuine; it is simply not this subject's tenant.
+            raise TokenRejected(
+                "subject_tenant_mismatch",
+                "this subject is not bound to the tenant its token names",
+            )
 
+    def _principal(
+        self, claims: dict, subject: object, raw_tenant: str, expires_at: datetime
+    ) -> Principal:
+        """The `Principal` of a token that passed every check, with its server-side clearance."""
+        cfg = self._config
         clearance, egress_allowed = "internal", False
         if cfg.subject_clearance is not None and isinstance(subject, str):
             # Looked up by the verified `sub`, never read from a claim: see `subject_clearance`.
@@ -649,6 +668,24 @@ class OidcValidator:
                     "bad_audience",
                     "multi-audience token is not authorised to this party",
                 )
+
+
+def _representable_expiry(claims: dict) -> datetime:
+    """`exp` as an aware datetime, refused when it is not a representable epoch second."""
+    try:
+        return datetime.fromtimestamp(int(claims["exp"]), tz=timezone.utc)
+    except (OverflowError, OSError, ValueError) as exc:
+        # PyJWT's own expiry check is `exp <= now - leeway`, which any far-future value sails
+        # through. So an IdP emitting `exp` in MILLISECONDS yields a correctly signed token
+        # whose expiry is ~1.8e12 and not representable as a datetime. OSError and
+        # OverflowError are not InvalidTokenError, so this escaped every handler in
+        # `OidcValidator._verified_claims` and falsified the contract stated at the top of this
+        # module: EVERY ambiguity resolves to a TokenRejected. It reached the caller as a 500 on
+        # a genuine token.
+        raise TokenRejected(
+            "malformed_expiry",
+            "exp is not a representable epoch-second value (milliseconds, perhaps?)",
+        ) from exc
 
 
 def _parse_scope_claim(raw: object) -> frozenset[str]:

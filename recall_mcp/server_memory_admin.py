@@ -24,7 +24,8 @@ from recall.lite import LiteStore, LiteWriterBusy
 from recall.lite.refresh import client_reason
 from recall.lite.refresh import read_state as read_refresh_state
 from recall.observability import METRICS
-from recall_mcp.assistant import WITHDRAW_DESCRIPTION, memo_ref
+from recall.store import PgVectorStore
+from recall_mcp.assistant import WITHDRAW_DESCRIPTION, AssistantMemos, memo_ref
 from recall_mcp.auth import SCOPE_FORGET, SCOPE_READ
 from recall_mcp.lifecycle import (
     defer_lite_erasure_upkeep,
@@ -49,207 +50,256 @@ def _rows_erased(payload: str) -> bool:
     return receipt.get("chunks_removed", -1) != 0
 
 
-def _register_memory_admin_tools(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
-    _require = deps.require
-    _require_mutation = deps.require_mutation
-    _record_mutation_result = deps.record_mutation_result
-    _state = deps.state
-    _current_tenant = deps.current_tenant
-    _access_context = deps.access_context
+def _erasure_arguments(
+    assistant: AssistantMemos | None, sources: list[str], idempotency_key: str | None
+) -> dict[str, object]:
+    """The receipt identity of an erasure request: its sources, and the assistant scope it binds."""
+    arguments: dict[str, object] = {"sources": sources}
+    if assistant is not None and idempotency_key:
+        # Bind the scope for possible assistant aliases using syntax only. A receipt replay
+        # must not resolve caller-selected filesystem paths. Names that cannot be aliases
+        # keep their plain receipt identity.
+        for source in sources:
+            ref = memo_ref(source)
+            if not ref:
+                continue
+            path = PurePath(ref)
+            if assistant.path_of(path.name) is None:
+                continue
+            arguments["assistant_folder"] = str(assistant.folder)
+            if len(path.parts) > 1 and not path.is_absolute():
+                arguments["assistant_index_root"] = str(assistant.index_root)
+    return arguments
 
-    async def _erase(
-        ctx: Context[dict, object],
-        sources: list[str],
-        idempotency_key: str | None,
-        *,
-        operation: str,
-        tool: str,
-        eraser: Callable[..., ForgetResult | WithdrawResult],
-    ) -> str:
-        """The body `recall_forget` and `recall_withdraw` share; they differ only in these three."""
-        state = _state(ctx)
-        assistant = deps.assistant
-        arguments: dict[str, object] = {"sources": sources}
-        if assistant is not None and idempotency_key:
-            # Bind the scope for possible assistant aliases using syntax only. A receipt replay
-            # must not resolve caller-selected filesystem paths. Names that cannot be aliases
-            # keep their plain receipt identity.
-            for source in sources:
-                ref = memo_ref(source)
-                if not ref:
-                    continue
-                path = PurePath(ref)
-                if assistant.path_of(path.name) is None:
-                    continue
-                arguments["assistant_folder"] = str(assistant.folder)
-                if len(path.parts) > 1 and not path.is_absolute():
-                    arguments["assistant_index_root"] = str(assistant.index_root)
-        fingerprint = _mutation_fingerprint(operation, arguments)
-        store, replay = await _require_mutation(
-            SCOPE_FORGET,
-            ctx,
-            idempotency_key=idempotency_key,
-            idempotency_operation=operation,
-            idempotency_fingerprint=fingerprint,
+
+async def _erasure_shadow(
+    state: dict, store_tenant: str, registry: StoreRegistry | None, tenant: str | None, idempotency_key: str | None
+) -> PgVectorStore | None:
+    """The tenant's shadow store, releasing the unused reservation when it cannot be read."""
+    try:
+        return (
+            # get_shadow holds the registry lock across a control-plane read (PERF-002).
+            await _to_thread(lambda: registry.get_shadow(tenant))
+            if registry is not None and tenant is not None
+            else None
         )
-        if replay is not None:
-            return replay
-        assert store is not None
-        registry: StoreRegistry | None = state.get("stores")
-        tenant = _current_tenant(state)
+    except Exception as exc:  # noqa: BLE001  # BROAD-CATCH: cleanup-only; release the unused reservation
         try:
-            shadow = (
-                # get_shadow holds the registry lock across a control-plane read (PERF-002).
-                await _to_thread(lambda: registry.get_shadow(tenant))
-                if registry is not None and tenant is not None
-                else None
-            )
-        except Exception as exc:  # noqa: BLE001  # BROAD-CATCH: cleanup-only; release the unused reservation
-            try:
-                await _release_mutation_reservation(state, store.tenant, idempotency_key)
-            except Exception as cleanup_error:  # noqa: BLE001  # BROAD-CATCH: cleanup-only; preserve the preflight error
-                exc.add_note(f"could not release the erasure reservation ({type(cleanup_error).__name__})")
-            raise
-        control = registry.control_plane if registry is not None else None
-        try:
-            security_context = _access_context(state, store, purpose="erasure")
-        except PermissionError:
-            # An invalid clearance claim is refused before anything is read or deleted.
-            await _release_mutation_reservation(state, store.tenant, idempotency_key)
-            raise
-        policy = state.get("source_security_policy")
+            await _release_mutation_reservation(state, store_tenant, idempotency_key)
+        except Exception as cleanup_error:  # noqa: BLE001  # BROAD-CATCH: cleanup-only; preserve the preflight error
+            exc.add_note(f"could not release the erasure reservation ({type(cleanup_error).__name__})")
+        raise
 
-        def erase_sources(names: list[str]) -> ForgetResult | WithdrawResult:
-            return eraser(
+
+def _merged_erasure(
+    parts: list[ForgetResult | WithdrawResult],
+    done: list[str],
+    plain: ForgetResult | WithdrawResult | None,
+    operation: str,
+) -> str:
+    """One response, as JSON, for a request split between folder memos and plain sources."""
+
+    def total(field: str) -> int:
+        values = [getattr(part, field) for part in parts]
+        return -1 if -1 in values else sum(values)
+
+    removed = "sources_removed" if operation == "recall_forget" else "sources_withdrawn"
+    facts = "facts_retracted" if operation == "recall_forget" else "facts_withdrawn"
+    values = {
+        removed: done + (getattr(plain, removed) if plain is not None else []),
+        "sources_not_found": plain.sources_not_found if plain is not None else [],
+        "message": " ".join(part.message for part in parts),
+        **{field: total(field) for field in (
+            "chunks_removed", "outbox_events_scrubbed", "staged_files_removed", facts, "facts_redacted",
+        )},
+    }
+    return parts[0].model_copy(update=values).model_dump_json(indent=2)
+
+
+def _keyed_lite_erasure(
+    lite_store: LiteStore,
+    key: str,
+    *,
+    operation: str,
+    fingerprint: str,
+    sources: list[str],
+    arguments: dict[str, object],
+    folder_memos: Callable[[], dict[str, str]],
+    erase_request: Callable[[dict[str, str]], str],
+) -> tuple[str, bool]:
+    """A keyed lite erasure, answered from its receipt or run and recorded, under one write lane."""
+    # Cover separate clients/processes sharing this file, not just callers on one server.
+    # The initial authorizer could have looked up the receipt before another call won
+    # the lane. Check again and store the response before releasing it.
+    with write_session(lite_store, "forget"):
+        try:
+            existing = lite_store.get_operation_receipt(
+                key, operation=operation, request_fingerprint=fingerprint
+            )
+        except IdempotencyConflict as conflict:
+            raise ToolError(
+                json.dumps({"error": "idempotency_conflict", "message": str(conflict)}, sort_keys=True)
+            ) from conflict
+        if existing is not None:
+            return existing, False
+        memos = folder_memos()
+        result = erase_request(memos)
+        try:
+            check_result_size(result)
+        except ValueError:
+            result = json.dumps({
+                "status": "reconciliation_required",
+                "operation": operation,
+                "request_fingerprint": fingerprint,
+                "message": "the erasure result exceeds the replay limit; inspect the requested sources",
+            }, sort_keys=True)
+        lite_store.record_operation_receipt(
+            key,
+            result,
+            operation=operation,
+            request_fingerprint=fingerprint,
+            # Only the confirmed ordinary route may also replay on a server with no
+            # assistant. A different assistant scope still presents its own scoped hash.
+            ordinary_erasure_fingerprint=(
+                _mutation_fingerprint(operation, {"sources": sources})
+                if not memos and "assistant_folder" in arguments else None
+            ),
+        )
+        return result, True
+
+
+async def _erase(
+    deps: _ToolDeps,
+    ctx: Context[dict, object],
+    sources: list[str],
+    idempotency_key: str | None,
+    *,
+    operation: str,
+    tool: str,
+    eraser: Callable[..., ForgetResult | WithdrawResult],
+) -> str:
+    """The body `recall_forget` and `recall_withdraw` share; they differ only in these three."""
+    state = deps.state(ctx)
+    assistant = deps.assistant
+    arguments = _erasure_arguments(assistant, sources, idempotency_key)
+    fingerprint = _mutation_fingerprint(operation, arguments)
+    store, replay = await deps.require_mutation(
+        SCOPE_FORGET,
+        ctx,
+        idempotency_key=idempotency_key,
+        idempotency_operation=operation,
+        idempotency_fingerprint=fingerprint,
+    )
+    if replay is not None:
+        return replay
+    assert store is not None
+    registry: StoreRegistry | None = state.get("stores")
+    tenant = deps.current_tenant(state)
+    shadow = await _erasure_shadow(state, store.tenant, registry, tenant, idempotency_key)
+    control = registry.control_plane if registry is not None else None
+    try:
+        security_context = deps.access_context(state, store, purpose="erasure")
+    except PermissionError:
+        # An invalid clearance claim is refused before anything is read or deleted.
+        await _release_mutation_reservation(state, store.tenant, idempotency_key)
+        raise
+    policy = state.get("source_security_policy")
+
+    def erase_sources(names: list[str]) -> ForgetResult | WithdrawResult:
+        return eraser(
+            store,
+            names,
+            shadow,
+            control,
+            security_policy=policy,
+            security_context=security_context,
+            # An authenticated server (a store registry) keeps host paths in its log.
+            name_rescue_roots=registry is None,
+        )
+
+    def folder_memos() -> dict[str, str]:
+        if assistant is None:
+            return {}
+        return {source: memo for source in sources if (memo := assistant.folder_memo(source)) is not None}
+
+    def erase_request(memos: dict[str, str]) -> str:
+        if not memos or assistant is None:
+            return erase_sources(sources).model_dump_json(indent=2)
+
+        # Folder memos must lose their files too. Keep the requested names in the response.
+        rest = [source for source in sources if source not in memos]
+        done = []
+        parts = []
+        erase_memo = assistant.forget_result if operation == "recall_forget" else assistant.withdraw
+        for source, memo in memos.items():
+            result = erase_memo(
                 store,
-                names,
-                shadow,
-                control,
+                memo,
                 security_policy=policy,
                 security_context=security_context,
-                # An authenticated server (a store registry) keeps host paths in its log.
-                name_rescue_roots=registry is None,
             )
+            if result is None:
+                rest.append(str(assistant.path_of(memo)))
+            else:
+                done.append(source)
+                parts.append(result)
 
-        def folder_memos() -> dict[str, str]:
-            if assistant is None:
-                return {}
-            return {source: memo for source in sources if (memo := assistant.folder_memo(source)) is not None}
+        plain = erase_sources(rest) if rest or not parts else None
+        if not parts:
+            assert plain is not None
+            return plain.model_dump_json(indent=2)
+        if plain is not None:
+            parts.append(plain)
+        return _merged_erasure(parts, done, plain, operation)
 
-        def erase_request(memos: dict[str, str]) -> str:
-            if not memos or assistant is None:
-                return erase_sources(sources).model_dump_json(indent=2)
-
-            # Folder memos must lose their files too. Keep the requested names in the response.
-            rest = [source for source in sources if source not in memos]
-            done = []
-            parts = []
-            erase_memo = assistant.forget_result if operation == "recall_forget" else assistant.withdraw
-            for source, memo in memos.items():
-                result = erase_memo(
-                    store,
-                    memo,
-                    security_policy=policy,
-                    security_context=security_context,
-                )
-                if result is None:
-                    rest.append(str(assistant.path_of(memo)))
-                else:
-                    done.append(source)
-                    parts.append(result)
-
-            plain = erase_sources(rest) if rest or not parts else None
-            if not parts:
-                assert plain is not None
-                return plain.model_dump_json(indent=2)
-            if plain is not None:
-                parts.append(plain)
-
-            def total(field: str) -> int:
-                values = [getattr(part, field) for part in parts]
-                return -1 if -1 in values else sum(values)
-
-            removed = "sources_removed" if operation == "recall_forget" else "sources_withdrawn"
-            facts = "facts_retracted" if operation == "recall_forget" else "facts_withdrawn"
-            values = {
-                removed: done + (getattr(plain, removed) if plain is not None else []),
-                "sources_not_found": plain.sources_not_found if plain is not None else [],
-                "message": " ".join(part.message for part in parts),
-                **{field: total(field) for field in (
-                    "chunks_removed", "outbox_events_scrubbed", "staged_files_removed", facts, "facts_redacted",
-                )},
-            }
-            return parts[0].model_copy(update=values).model_dump_json(indent=2)
-
-        def keyed_lite_erasure(lite_store: LiteStore, key: str) -> tuple[str, bool]:
-            # Cover separate clients/processes sharing this file, not just callers on one server.
-            # The initial authorizer could have looked up the receipt before another call won
-            # the lane. Check again and store the response before releasing it.
-            with write_session(lite_store, "forget"):
-                try:
-                    existing = lite_store.get_operation_receipt(
-                        key, operation=operation, request_fingerprint=fingerprint
-                    )
-                except IdempotencyConflict as conflict:
-                    raise ToolError(
-                        json.dumps({"error": "idempotency_conflict", "message": str(conflict)}, sort_keys=True)
-                    ) from conflict
-                if existing is not None:
-                    return existing, False
-                memos = folder_memos()
-                result = erase_request(memos)
-                try:
-                    check_result_size(result)
-                except ValueError:
-                    result = json.dumps({
-                        "status": "reconciliation_required",
-                        "operation": operation,
-                        "request_fingerprint": fingerprint,
-                        "message": "the erasure result exceeds the replay limit; inspect the requested sources",
-                    }, sort_keys=True)
-                lite_store.record_operation_receipt(
+    try:
+        with METRICS.timer("recall_tool_latency_ms", tool=tool):
+            if registry is None and isinstance(store, LiteStore) and idempotency_key:
+                lite_store = store
+                key = idempotency_key
+                payload, erased = await _to_thread(lambda: _keyed_lite_erasure(
+                    lite_store,
                     key,
-                    result,
                     operation=operation,
-                    request_fingerprint=fingerprint,
-                    # Only the confirmed ordinary route may also replay on a server with no
-                    # assistant. A different assistant scope still presents its own scoped hash.
-                    ordinary_erasure_fingerprint=(
-                        _mutation_fingerprint(operation, {"sources": sources})
-                        if not memos and "assistant_folder" in arguments else None
-                    ),
-                )
-                return result, True
+                    fingerprint=fingerprint,
+                    sources=sources,
+                    arguments=arguments,
+                    folder_memos=folder_memos,
+                    erase_request=erase_request,
+                ))
+                if erased and _rows_erased(payload):
+                    # The receipt is stored and the lane released: the upkeep, which can wait
+                    # on the provider, holds neither (#1617).
+                    defer_lite_erasure_upkeep(store, state.get("embedder"))
+                return payload
+            payload = await _to_thread(lambda: erase_request(folder_memos()))
+    except (ErasurePreflightRefused, LiteWriterBusy):
+        # Refused before the first write (a malformed, ambiguous or unauthorized request, or
+        # the lite store's write lane busy), so nothing was deleted and a retry may run.
+        await _release_mutation_reservation(state, store.tenant, idempotency_key)
+        raise
+    await deps.record_mutation_result(
+        state,
+        store.tenant,
+        idempotency_key,
+        payload,
+        idempotency_operation=operation,
+        idempotency_fingerprint=fingerprint,
+    )
+    if _rows_erased(payload):
+        defer_lite_erasure_upkeep(store, state.get("embedder"))
+    return payload
 
-        try:
-            with METRICS.timer("recall_tool_latency_ms", tool=tool):
-                if registry is None and isinstance(store, LiteStore) and idempotency_key:
-                    lite_store = store
-                    key = idempotency_key
-                    payload, erased = await _to_thread(lambda: keyed_lite_erasure(lite_store, key))
-                    if erased and _rows_erased(payload):
-                        # The receipt is stored and the lane released: the upkeep, which can wait
-                        # on the provider, holds neither (#1617).
-                        defer_lite_erasure_upkeep(store, state.get("embedder"))
-                    return payload
-                payload = await _to_thread(lambda: erase_request(folder_memos()))
-        except (ErasurePreflightRefused, LiteWriterBusy):
-            # Refused before the first write (a malformed, ambiguous or unauthorized request, or
-            # the lite store's write lane busy), so nothing was deleted and a retry may run.
-            await _release_mutation_reservation(state, store.tenant, idempotency_key)
-            raise
-        await _record_mutation_result(
-            state,
-            store.tenant,
-            idempotency_key,
-            payload,
-            idempotency_operation=operation,
-            idempotency_fingerprint=fingerprint,
-        )
-        if _rows_erased(payload):
-            defer_lite_erasure_upkeep(store, state.get("embedder"))
-        return payload
 
+def _register_memory_admin_tools(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
+    _register_recall_forget(mcp, deps)
+    _register_recall_withdraw(mcp, deps)
+    _register_recall_inventory(mcp, deps)
+    _register_recall_resolve_reference(mcp, deps)
+    _register_recall_stats(mcp, deps)
+
+
+def _register_recall_forget(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
     @mcp.tool(
         name="recall_forget",
         annotations=ToolAnnotations(
@@ -292,9 +342,11 @@ def _register_memory_admin_tools(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
             facts_retracted, facts_redacted}.
         """
         return await _erase(
-            ctx, sources, idempotency_key, operation="recall_forget", tool="forget", eraser=forget_memory
+            deps, ctx, sources, idempotency_key, operation="recall_forget", tool="forget", eraser=forget_memory
         )
 
+
+def _register_recall_withdraw(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
     @mcp.tool(
         name="recall_withdraw",
         # Beside the assistant surface, search names a hit by its memo_id and shows no source.
@@ -332,8 +384,14 @@ def _register_memory_admin_tools(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
             facts_withdrawn, facts_redacted}.
         """
         return await _erase(
-            ctx, sources, idempotency_key, operation="recall_withdraw", tool="withdraw", eraser=withdraw_memory
+            deps, ctx, sources, idempotency_key, operation="recall_withdraw", tool="withdraw", eraser=withdraw_memory
         )
+
+
+def _register_recall_inventory(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
+    _require = deps.require
+    _state = deps.state
+    _access_context = deps.access_context
 
     @mcp.tool(
         name="recall_inventory",
@@ -357,6 +415,12 @@ def _register_memory_admin_tools(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
                 access_context=_access_context(state, store),
             ).model_dump_json(indent=2)
         )
+
+
+def _register_recall_resolve_reference(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
+    _require = deps.require
+    _state = deps.state
+    _access_context = deps.access_context
 
     @mcp.tool(
         name="recall_resolve_reference",
@@ -387,6 +451,11 @@ def _register_memory_admin_tools(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
                 access_context=_access_context(state, store),
             ).model_dump_json(indent=2)
         )
+
+
+def _register_recall_stats(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
+    _require = deps.require
+    _state = deps.state
 
     @mcp.tool(
         name="recall_stats",

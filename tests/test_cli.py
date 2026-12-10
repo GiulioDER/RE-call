@@ -297,6 +297,41 @@ def test_cli_db_commands_fail_closed_on_insecure_default_dsn(monkeypatch, tmp_pa
     main(["check", str(note)])
 
 
+@pytest.mark.parametrize("command", ["index", "check"])
+def test_the_postgres_credential_guards_never_see_a_lite_dsn(monkeypatch, tmp_path, command):
+    """A lite store's `sqlite:///` address is not a libpq DSN, so neither PostgreSQL credential
+    guard may be handed one: `index` opens the store (the fail-closed guard), `check` does not
+    (the warning). Each guard is replaced by a spy that records its argument, so a lite DSN
+    reaching either one fails here at the assertion, whatever psycopg would have raised for it.
+
+    Red proof: `red_proofs.toml#cli-lite-dsn-reaches-require-secure` and
+    `red_proofs.toml#cli-lite-dsn-reaches-insecure-warning`.
+    """
+    from recall import cli as cli_mod
+
+    for name in ("RECALL_SERVING_DSN", "RECALL_DSN", "RECALL_EMBEDDER", "RECALL_ALLOW_INSECURE_DSN"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("RECALL_EMBED_CACHE", "off")
+    handed: list[tuple[str, str]] = []
+
+    def _spy(guard: str):
+        def _record(dsn: str) -> None:
+            handed.append((guard, dsn))
+
+        return _record
+
+    monkeypatch.setattr(cli_mod, "require_secure_dsn", _spy("require_secure_dsn"))
+    monkeypatch.setattr(cli_mod, "warn_if_insecure_dsn", _spy("warn_if_insecure_dsn"))
+    folder = tmp_path / "memory"
+    folder.mkdir()
+    note = folder / "note.md"
+    note.write_text("# Note\n\nThe caching layer decision was adopted.\n", encoding="utf-8")
+    dsn = "sqlite:///" + (tmp_path / "store" / "memory.db").as_posix()
+    target = str(folder) if command == "index" else str(note)
+    main(["--embedder", "hashing", "--dsn", dsn, command, target])
+    assert handed == [], f"a PostgreSQL credential guard was handed a lite DSN: {handed}"
+
+
 def test_broken_dotenv_setup_requires_a_known_database_target(monkeypatch, tmp_path):
     """STAKES-001: a rejected dotenv must not let bare setup mutate its fallback target.
 

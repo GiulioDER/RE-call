@@ -185,6 +185,36 @@ def generate(
     Counts are exact, not approximate: an eval that silently generated fewer queries than asked
     would report a tighter interval than its sample supports.
     """
+    _check_counts(
+        n_answerable=n_answerable, n_unanswerable=n_unanswerable, n_successor=n_successor,
+        n_abstain=n_abstain, n_filler_chunks=n_filler_chunks,
+        filler_chunks_per_file=filler_chunks_per_file,
+    )
+    root = Path(out_dir)
+    _prepare_root(root)
+    # One generator for every step, so the order the steps run in is part of the corpus.
+    rng = random.Random(seed)
+    queries: list[dict] = []
+    n_files = 0
+    n_files += _write_answerable(root, rng, n_answerable, queries)
+    queries.extend(_unanswerable_queries(n_unanswerable))
+    n_files += _write_successor_pairs(root, rng, n_successor, n_answerable, queries)
+    n_files += _write_expired(root, rng, n_abstain, n_answerable + n_successor, queries)
+    filler_files, written = _write_filler(root, rng, n_filler_chunks, filler_chunks_per_file)
+    n_files += filler_files
+
+    queries_path = root / "queries.json"
+    queries_path.write_text(json.dumps(queries, indent=1), encoding="utf-8")
+    # ground-truth docs are one chunk each by construction (see the corpus tests)
+    n_chunks = n_answerable + 2 * n_successor + n_abstain + written
+    return SyntheticCorpus(root, queries, queries_path, n_files, n_chunks)
+
+
+def _check_counts(
+    *, n_answerable: int, n_unanswerable: int, n_successor: int, n_abstain: int,
+    n_filler_chunks: int, filler_chunks_per_file: int,
+) -> None:
+    """Refuse a count `generate` cannot meet exactly, before anything is written."""
     counts = {
         "n_answerable": n_answerable, "n_unanswerable": n_unanswerable,
         "n_successor": n_successor, "n_abstain": n_abstain, "n_filler_chunks": n_filler_chunks,
@@ -201,14 +231,11 @@ def generate(
             f"available; add subjects to _OFFTOPIC_SUBJECTS rather than reusing one, since "
             f"duplicate gap queries would understate the variance of any rate measured on them"
         )
-    root = Path(out_dir)
-    _prepare_root(root)
-    rng = random.Random(seed)
-    queries: list[dict] = []
-    n_files = 0
 
-    # --- answerable: one document, one fact, one right answer ---------------------------------
-    for i, subj in enumerate(_subjects(rng, n_answerable, _NOUNS)):
+
+def _write_answerable(root: Path, rng: random.Random, n: int, queries: list[dict]) -> int:
+    """Answerable: one document, one fact, one right answer. Returns the files written."""
+    for i, subj in enumerate(_subjects(rng, n, _NOUNS)):
         aspect, unit = _ASPECTS[i % len(_ASPECTS)]
         value = rng.randint(2, 900)
         rel = f"facts/{subj}.md"
@@ -217,7 +244,6 @@ def generate(
             f"The {aspect} for {subj} is {value} {unit}. This applies to every {subj} "
             f"deployment in the fleet. Status: adopted.\n"
         ))
-        n_files += 1
         queries.append({
             "id": f"a{i:04d}",
             "query": f"what is the {aspect} for {subj}",
@@ -225,9 +251,13 @@ def generate(
             "answerable": True,
             "subject": subj,
         })
+    return n
 
-    # --- unanswerable: a subject from a domain the corpus never touches ------------------------
-    for i in range(n_unanswerable):
+
+def _unanswerable_queries(n: int) -> list[dict]:
+    """Unanswerable: a subject from a domain the corpus never touches. Draws nothing from the rng."""
+    queries: list[dict] = []
+    for i in range(n):
         subj = _OFFTOPIC_SUBJECTS[i % len(_OFFTOPIC_SUBJECTS)]
         template = _OFFTOPIC_TEMPLATES[(i // len(_OFFTOPIC_SUBJECTS)) % len(_OFFTOPIC_TEMPLATES)]
         queries.append({
@@ -237,9 +267,14 @@ def generate(
             "answerable": False,
             "subject": subj,
         })
+    return queries
 
-    # --- successor: adversarial v1/v2 supersession pairs ---------------------------------------
-    for i, subj in enumerate(_subjects(rng, n_successor, _NOUNS, start=n_answerable)):
+
+def _write_successor_pairs(
+    root: Path, rng: random.Random, n: int, start: int, queries: list[dict]
+) -> int:
+    """Successor: adversarial v1/v2 supersession pairs. Returns the files written."""
+    for i, subj in enumerate(_subjects(rng, n, _NOUNS, start=start)):
         aspect, unit = _ASPECTS[i % len(_ASPECTS)]
         old, new = rng.randint(2, 400), rng.randint(401, 900)
         incident = rng.choice(_INCIDENTS)
@@ -257,7 +292,6 @@ def generate(
             f"Following {incident}, {subj} now operates at {new} {unit} instead of the earlier "
             f"figure. This replaces the previous decision.\n"
         ))
-        n_files += 2
         queries.append({
             "id": f"s{i:04d}",
             "query": f"what is the {aspect} for {subj}",
@@ -267,10 +301,15 @@ def generate(
             "successor_ids": [f"{v2_rel}:0"],
             "subject": subj,
         })
+    return 2 * n
 
-    # --- abstain: the only document about the subject has expired ------------------------------
+
+def _write_expired(
+    root: Path, rng: random.Random, n: int, start: int, queries: list[dict]
+) -> int:
+    """Abstain: the only document about the subject has expired. Returns the files written."""
     expired_on = (date.today() - timedelta(days=30)).isoformat()
-    for i, subj in enumerate(_subjects(rng, n_abstain, _NOUNS, start=n_answerable + n_successor)):
+    for i, subj in enumerate(_subjects(rng, n, _NOUNS, start=start)):
         aspect, unit = _ASPECTS[i % len(_ASPECTS)]
         value = rng.randint(2, 900)
         rel = f"expired/{subj}.md"
@@ -280,7 +319,6 @@ def generate(
             f"During the migration window the {aspect} for {subj} is {value} {unit}. "
             f"This is a temporary measure for {subj}.\n"
         ))
-        n_files += 1
         queries.append({
             "id": f"x{i:04d}",
             "query": f"what is the {aspect} for {subj}",
@@ -290,42 +328,49 @@ def generate(
             "successor_ids": [],
             "subject": subj,
         })
+    return n
 
-    # --- filler: index pressure, disjoint vocabulary, packed many chunks per file ---------------
+
+def _write_filler(
+    root: Path, rng: random.Random, n_chunks: int, chunks_per_file: int
+) -> tuple[int, int]:
+    """Filler: index pressure, disjoint vocabulary, packed many chunks per file.
+
+    Returns the files written and the chunks they hold.
+    """
+    n_files = 0
     written = 0
-    while written < n_filler_chunks:
-        batch = min(filler_chunks_per_file, n_filler_chunks - written)
-        paras = []
-        for _ in range(batch):
-            noun = rng.choice(_FILLER_NOUNS)
-            # Each paragraph must become EXACTLY one chunk. `chunk_text` packs paragraphs up to
-            # max_chars (800), so a short paragraph would be merged with its neighbours and the
-            # corpus would be a fraction of the requested size while still reporting the
-            # requested number — scale silently overstated in every result computed from it.
-            # Sized into (max_chars/2, max_chars) so two cannot pack and one cannot split.
-            body = " ".join(
-                f"Transect {rng.randint(1000, 9999)} of the {noun} survey recorded "
-                f"{rng.randint(10, 99)} observations with no anomalies noted."
-                for _ in range(5)
-            )
-            para = f"The {noun} survey archive. {body} The {noun} record was archived."
-            # Enforced, not assumed. The safe band is (max_chars/2, max_chars): at or below the
-            # half-way point two paragraphs pack into one chunk, and above max_chars one splits
-            # into several. Either way the corpus size stops matching the requested one, which
-            # is a silent misattribution of scale rather than a visible failure.
-            if not (DEFAULT_MAX_CHARS / 2 < len(para) < DEFAULT_MAX_CHARS):
-                raise AssertionError(
-                    f"filler paragraph is {len(para)} chars, outside the one-chunk band "
-                    f"({DEFAULT_MAX_CHARS / 2}, {DEFAULT_MAX_CHARS}) — it would not map 1:1 to "
-                    f"chunks and the reported corpus size would be wrong"
-                )
-            paras.append(para)
+    while written < n_chunks:
+        batch = min(chunks_per_file, n_chunks - written)
+        paras = [_filler_paragraph(rng) for _ in range(batch)]
         _write(root, f"filler/notes_{written:07d}.md", "\n\n".join(paras) + "\n")
         n_files += 1
         written += batch
+    return n_files, written
 
-    queries_path = root / "queries.json"
-    queries_path.write_text(json.dumps(queries, indent=1), encoding="utf-8")
-    # ground-truth docs are one chunk each by construction (see the corpus tests)
-    n_chunks = n_answerable + 2 * n_successor + n_abstain + written
-    return SyntheticCorpus(root, queries, queries_path, n_files, n_chunks)
+
+def _filler_paragraph(rng: random.Random) -> str:
+    """One filler paragraph, sized so that it becomes exactly one chunk."""
+    noun = rng.choice(_FILLER_NOUNS)
+    # Each paragraph must become EXACTLY one chunk. `chunk_text` packs paragraphs up to
+    # max_chars (800), so a short paragraph would be merged with its neighbours and the
+    # corpus would be a fraction of the requested size while still reporting the
+    # requested number — scale silently overstated in every result computed from it.
+    # Sized into (max_chars/2, max_chars) so two cannot pack and one cannot split.
+    body = " ".join(
+        f"Transect {rng.randint(1000, 9999)} of the {noun} survey recorded "
+        f"{rng.randint(10, 99)} observations with no anomalies noted."
+        for _ in range(5)
+    )
+    para = f"The {noun} survey archive. {body} The {noun} record was archived."
+    # Enforced, not assumed. The safe band is (max_chars/2, max_chars): at or below the
+    # half-way point two paragraphs pack into one chunk, and above max_chars one splits
+    # into several. Either way the corpus size stops matching the requested one, which
+    # is a silent misattribution of scale rather than a visible failure.
+    if not (DEFAULT_MAX_CHARS / 2 < len(para) < DEFAULT_MAX_CHARS):
+        raise AssertionError(
+            f"filler paragraph is {len(para)} chars, outside the one-chunk band "
+            f"({DEFAULT_MAX_CHARS / 2}, {DEFAULT_MAX_CHARS}) — it would not map 1:1 to "
+            f"chunks and the reported corpus size would be wrong"
+        )
+    return para
