@@ -6647,11 +6647,11 @@ recorded = "2026-12-10"
 
 [[proof]]
 id = "query-construction-followup-uses-the-original-query"
-label = "the follow up challenge restates the original query instead of the refinement"
+label = "the follow up challenge restates the merged result's query instead of the refinement"
 target = "recall_mcp/query_construction_api.py"
 symbol = "_attach_followup"
 find = "original_query=parsed_frame.query,"
-replace = "original_query=query,"
+replace = "original_query=graph_result.query,"
 tests = [
     "tests/test_query_construction_challenge_characterisation.py::test_a_round_that_needs_more_issues_the_next_challenge",
 ]
