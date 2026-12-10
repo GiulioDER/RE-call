@@ -19,6 +19,7 @@ from pathlib import Path
 import pytest
 
 from recall.dashboard import edit, review
+from recall.fix import apply_proposal, propose_fixes
 from recall.frontmatter import add_supersedes_target
 from recall.lint import lint_corpus
 from recall.rewrite import RewriteRefused, _resolve, plan_rewrite
@@ -83,6 +84,75 @@ def test_the_editor_lets_one_folder_supersede_a_namesake_in_another(shared: Path
     except edit.EditRefused as exc:
         after = f"refused: {exc}".encode()
     assert b"supersedes: b/notes.md" in after, f"a memo was refused as superseding itself for sharing a name: {after!r}"
+
+
+@pytest.mark.parametrize("withdrawn, retained", [("a/notes.md", "b/notes.md"), ("b/notes.md", "a/notes.md")],
+                         ids=["withdraw-a", "withdraw-b"])
+def test_dashboard_withdraws_only_the_selected_qualified_edge(shared: Path, withdrawn: str, retained: str) -> None:
+    """Cites red_proofs.toml#qualified-withdrawal-preserves-other-edge."""
+    memo = shared / "new.md"
+    memo.write_bytes(b"---\nsupersedes: [a/notes.md, b/notes.md]\n---\nUpdated memo.\n")
+    changes: edit.EditChanges = {"remove_supersedes": (withdrawn,)}
+    plan = edit.plan_edit(shared, "new.md", **changes)
+    assert edit.current_values(shared, "new.md").supersedes == ("a/notes.md", "b/notes.md")
+    assert plan.after == f"---\nsupersedes: {retained}\n---\nUpdated memo.\n".encode()
+    record = edit.apply_edit(shared, "new.md", editor="ana", note="withdraw one supersession", now=NOW,
+                             shown_sha=plan.before_sha, shown_after_sha=plan.after_sha, **changes)
+    assert record.summary == (f"no longer supersedes {withdrawn}",)
+    assert memo.read_bytes() == plan.after
+    assert edit.current_values(shared, "new.md").supersedes == (retained,)
+
+
+def test_dashboard_normalizes_qualified_aliases_and_refuses_ambiguous_withdrawal(shared: Path) -> None:
+    memo = shared / "new.md"
+    raw = b"---\nsupersedes: [a/./notes.md, a/notes.md, b/notes.md]\n---\nUpdated memo.\n"
+    memo.write_bytes(raw)
+    assert edit.current_values(shared, "new.md").supersedes == ("a/./notes.md", "b/notes.md")
+    with pytest.raises(edit.EditRefused, match="does not declare"):
+        edit.plan_edit(shared, "new.md", remove_supersedes=("notes",))
+    assert memo.read_bytes() == raw
+    plan = edit.plan_edit(shared, "new.md", remove_supersedes=("a/notes.md",))
+    assert plan.after == b"---\nsupersedes: b/notes.md\n---\nUpdated memo.\n"
+
+
+@pytest.mark.parametrize("namesake_body", [b"Other memo.", b"\xff"], ids=["readable", "unreadable"])
+def test_qualified_repair_does_not_alias_an_ambiguous_prior_declaration(shared: Path, namesake_body: bytes) -> None:
+    """Cites red_proofs.toml#qualified-repair-admits-unreadable-namesakes."""
+    memo = shared / "new.md"
+    (shared / "b" / "notes.md").write_bytes(namesake_body)
+    memo.write_text("---\nsupersedes: notes\n---\nThis supersedes [[a/notes.md]].\n", encoding="utf-8")
+    proposals, _ = propose_fixes(shared)
+    assert [(p.edit_file, p.target) for p in proposals] == [("new.md", "a/notes.md")]
+    apply_proposal(shared, proposals[0])
+    assert edit.current_values(shared, "new.md").supersedes == ("notes", "a/notes.md")
+    assert not propose_fixes(shared)[0]
+
+
+def test_qualified_repair_writes_distinct_targets_and_normalizes_path_aliases(shared: Path) -> None:
+    """Cites red_proofs.toml#qualified-repair-resolves-targets."""
+    memo = shared / "new.md"
+    memo.write_text("This supersedes [[a/notes.md]]. This supersedes [[a/./notes.md]]. "
+                    "This supersedes [[b/notes.md]].\n", encoding="utf-8")
+    proposals, _ = propose_fixes(shared)
+    assert [p.target for p in proposals] == ["a/notes.md", "b/notes.md"]
+    for proposal in proposals:
+        apply_proposal(shared, proposal)
+    assert edit.current_values(shared, "new.md").supersedes == ("a/notes.md", "b/notes.md")
+
+
+@pytest.mark.parametrize("active, passive, expected", [
+    ("notes", "a/notes.md", [("a/notes.md", "new.md")]),
+    ("a/notes.md", "b/notes.md", [("new.md", "a/notes.md"), ("b/notes.md", "new.md")]),
+])
+def test_qualified_repair_uses_resolved_identity_for_passive_precedence(
+    shared: Path, active: str, passive: str, expected: list[tuple[str, str]],
+) -> None:
+    if active == "notes":
+        (shared / "b" / "notes.md").unlink()
+    (shared / "new.md").write_text(f"This supersedes [[{active}]]. This is superseded by [[{passive}]].\n",
+                                   encoding="utf-8")
+    proposals, _ = propose_fixes(shared)
+    assert [(p.edit_file, p.target) for p in proposals] == expected
 
 
 def test_the_queue_claim_about_a_namesake_can_be_accepted(shared: Path) -> None:

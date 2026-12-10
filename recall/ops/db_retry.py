@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import time
 from collections.abc import Callable
+from math import inf
 from typing import TypeVar
 
 from recall.observability import METRICS, get_logger
@@ -31,8 +32,8 @@ def _is_transient(exc: BaseException) -> bool:
 
 def run_read(operation: Callable[[], _T], *, attempts: int = 3, backoff_seconds: float = 0.1) -> _T:
     """Retry only a caller supplied read operation after a transient connection failure."""
-    if attempts < 1 or backoff_seconds < 0:
-        raise ValueError("attempts must be positive and backoff_seconds must be nonnegative")
+    if attempts < 1 or not 0 <= backoff_seconds < inf:
+        raise ValueError("attempts must be positive and backoff_seconds must be finite and nonnegative")
     for attempt in range(attempts):
         try:
             return operation()
@@ -52,7 +53,11 @@ def run_write(
     attempts: int = 2,
     backoff_seconds: float = 0.1,
 ) -> _T:
-    """Retry a write only when the caller proves it is idempotent."""
+    """Retry a write whose caller implements durable idempotency.
+
+    Bind the key in the operation itself before calling this wrapper. A nonempty
+    key asserts that replay is safe after an uncertain result.
+    """
     if not idempotency_key:
         raise ValueError("idempotency_key is required before retrying a write")
     return run_read(operation, attempts=attempts, backoff_seconds=backoff_seconds)

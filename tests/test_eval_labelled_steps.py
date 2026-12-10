@@ -33,7 +33,7 @@ _FILES = {
 #: Indexes 0, 2, 4, 6 fit the threshold; 1, 3, 5, 7 are held. `q4` is labelled with a file that
 #: does not answer it, so the lexical arms record a miss. `b.md` shares one of its words so that
 #: BM25's second result is ranked by score: every other file scores zero, and BM25 orders a tie by
-#: the order the store returned the rows in, which no run fixes.
+#: chunk id, a hash of the file's path, which changes with the temporary directory.
 _QUESTIONS = [
     {"id": "q1", "query": "deploy target", "relevant_files": ["a.md"], "answerable": True},
     {"id": "q2", "query": "database backup", "relevant_files": ["b.md"], "answerable": True},

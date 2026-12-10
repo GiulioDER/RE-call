@@ -67,3 +67,17 @@ def test_lint_names_the_calibration_file_behind_its_threshold(
     line = next(text for text in lines if text.startswith("semantic threshold"))
     assert str(target.resolve()) in line, line
     assert ("0.42" in line) is calibrated
+
+
+
+def test_doctor_labels_legacy_threshold_as_a_file_measurement(monkeypatch, tmp_path):
+    """red_proofs.toml#doctor-legacy-calibration-measurement"""
+    from recall.calibration import Calibration, save
+    from recall.doctor import _calibration_check
+
+    path = tmp_path / "calibration.json"
+    save(Calibration(embedder="hashing", threshold=0.42), path)
+    monkeypatch.setenv("RECALL_CALIBRATION", str(path))
+
+    check = _calibration_check("hashing", strict=True, dsn="")
+    assert "measurement" in check.detail and "published generation" in check.detail

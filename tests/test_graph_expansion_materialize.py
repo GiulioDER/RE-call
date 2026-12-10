@@ -36,16 +36,14 @@ def test_metadata_only_materialization_filters_scope_time_and_missing_chunks() -
     stored = {
         cid: Chunk(cid, f"/corpus/{file}", "", {"file": file})
         for cid, file in (("c1", "notes/a.md"), ("c2", "notes/a.md"), ("c3", "notes/a.md"),
-                          ("c4", "notes/a.md"), ("c5", "notes/b.md"))
+                          ("c5", "notes/b.md"))
     }
     reads: list[tuple[str, ...]] = []
 
     class Store:
         def chunk_metadata_by_ids(self, ids: tuple[str, ...]) -> list[Any]:
             reads.append(ids)
-            found = ["not a chunk", *(stored[cid] for cid in ids if cid in stored)]
-            stored.pop("c4", None)
-            return found
+            return ["not a chunk", *(stored[cid] for cid in ids if cid in stored)]
 
         def chunks_by_ids(self, ids: tuple[str, ...]) -> dict[str, Chunk]:
             raise AssertionError("the metadata only path loads no text")
@@ -80,16 +78,14 @@ def test_metadata_only_materialization_filters_scope_time_and_missing_chunks() -
         access_context=None,
         stats=stats,
         generation_scope=lambda *_args: nullcontext(),
-        supersedes_key=lambda *_args: None,
-        resolve_successor=lambda *_args: None,
         excluded_chunk_ids=frozenset(),
         source="notes/a.md",
     )
-    assert reads == [("c1", "c2", "c3", "c4", "c5"), ("c1", "c4")]
+    assert reads == [("c1", "c2", "c3", "c4", "c5")]
+    # The absent chunk has no metadata to bind it to the requested source.
     assert stats.rejections == {
         "temporal_not_yet_valid": 1,
         "temporal_expired": 1,
-        "missing_chunk": 1,
     }
     assert result.metadata_only is True
     assert result.candidate_count == 1

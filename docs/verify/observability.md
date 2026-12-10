@@ -11,7 +11,7 @@ Library only: every search and index call logs and times through `recall.observa
 Run from the checkout root; the block exits 0 when the feature works.
 
 ```verify
-python -m pytest -q tests/test_observability*.py tests/test_decision*.py tests/test_timing.py
+python -m pytest -q tests/test_observability*.py tests/test_decision*.py tests/test_timing.py tests/test_mcp_stats_metrics_scope.py
 ```
 
 ## Evidence
