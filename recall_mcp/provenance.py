@@ -18,6 +18,7 @@ from recall.generations import NoActiveGeneration
 from recall.provenance_cards import PostgresEvidenceCardStore
 from recall_mcp.evidence_cards import register_evidence_cards  # re-exported
 from recall.provenance_controller import (
+    ControllerDecision,
     EvidenceCardResolver,
     FactApplicationRequest,
     FactLedger,
@@ -135,6 +136,75 @@ def _readable_whole(policy: SourceSecurityPolicy, context: AccessContext, name: 
     return decision.allowed and not decision.redactions
 
 
+def _metadata_links(
+    graph: Mapping[str, object], metadata: Mapping[str, object], key: str
+) -> tuple[str, ...]:
+    """The distinct nonempty names a chunk links under `key`, graph block first."""
+    raw_values = [graph.get(key, metadata.get(key, ()))]
+    if key == "authored_supersedes":
+        raw_values.append(metadata.get("supersedes"))
+    values: list[str] = []
+    for raw in raw_values:
+        if isinstance(raw, str):
+            raw = (raw,)
+        if isinstance(raw, Sequence) and not isinstance(raw, (bytes, bytearray)):
+            values.extend(item for item in raw if isinstance(item, str) and item)
+    return tuple(dict.fromkeys(values))
+
+
+def _revalidated_card(card: EvidenceCard, chunk: Chunk | None) -> EvidenceCard | None:
+    """`card` restated from its chunk as served now, or None when the chunk no longer supports one."""
+    if chunk is None:
+        return None
+    metadata = chunk.metadata or {}
+    try:
+        valid_from, valid_until = validity_bounds(metadata)
+    except ValueError:
+        return None
+    graph = metadata.get("recall_graph", {})
+    if not isinstance(graph, Mapping):
+        graph = {}
+    raw_facts = graph.get("facts", metadata.get("facts", ()))
+    structured_facts: list[AtomicFact] = []
+    if isinstance(raw_facts, Sequence) and not isinstance(raw_facts, (str, bytes, bytearray)):
+        for item in raw_facts:
+            if isinstance(item, Mapping):
+                try:
+                    structured_facts.append(AtomicFact.from_payload(item))
+                except (TypeError, ValueError, KeyError):
+                    return None
+
+    source = metadata.get("file") or chunk.source
+    if not isinstance(source, str) or not source:
+        return None
+    return replace(
+        card,
+        card_id="",
+        source=source,
+        source_digest=evidence_source_digest(chunk),
+        valid_from=valid_from,
+        valid_until=valid_until,
+        structured_facts=tuple(structured_facts),
+        supersession_links=_metadata_links(graph, metadata, "authored_supersedes"),
+        contradiction_links=_metadata_links(graph, metadata, "authored_contradicts"),
+        support_refs=_metadata_links(graph, metadata, "support_refs"),
+    )
+
+
+def _decision_payload(decision: ControllerDecision) -> dict[str, object]:
+    """The MCP reply for one controller decision."""
+    return {
+        "allowed": decision.allowed,
+        "decision_code": str(decision.code),
+        "request_id": decision.request_id,
+        "fact_id": decision.fact_id,
+        "retried": decision.retried,
+        "detail": decision.detail,
+        "event_id": decision.event.event_id if decision.event else None,
+        "evidence_card_ids": [card.card_id for card in decision.cards],
+    }
+
+
 def apply_fact_memory(
     store: PgVectorStore,
     embedder: Embedder,
@@ -166,54 +236,7 @@ def apply_fact_memory(
         return chunks[card.chunk_id]
 
     def revalidate_card(card: EvidenceCard) -> EvidenceCard | None:
-        chunk = chunk_for(card)
-        if chunk is None:
-            return None
-        metadata = chunk.metadata or {}
-        try:
-            valid_from, valid_until = validity_bounds(metadata)
-        except ValueError:
-            return None
-        graph = metadata.get("recall_graph", {})
-        if not isinstance(graph, Mapping):
-            graph = {}
-        raw_facts = graph.get("facts", metadata.get("facts", ()))
-        structured_facts: list[AtomicFact] = []
-        if isinstance(raw_facts, Sequence) and not isinstance(raw_facts, (str, bytes, bytearray)):
-            for item in raw_facts:
-                if isinstance(item, Mapping):
-                    try:
-                        structured_facts.append(AtomicFact.from_payload(item))
-                    except (TypeError, ValueError, KeyError):
-                        return None
-
-        def links(key: str) -> tuple[str, ...]:
-            raw_values = [graph.get(key, metadata.get(key, ()))]
-            if key == "authored_supersedes":
-                raw_values.append(metadata.get("supersedes"))
-            values: list[str] = []
-            for raw in raw_values:
-                if isinstance(raw, str):
-                    raw = (raw,)
-                if isinstance(raw, Sequence) and not isinstance(raw, (bytes, bytearray)):
-                    values.extend(item for item in raw if isinstance(item, str) and item)
-            return tuple(dict.fromkeys(values))
-
-        source = metadata.get("file") or chunk.source
-        if not isinstance(source, str) or not source:
-            return None
-        return replace(
-            card,
-            card_id="",
-            source=source,
-            source_digest=evidence_source_digest(chunk),
-            valid_from=valid_from,
-            valid_until=valid_until,
-            structured_facts=tuple(structured_facts),
-            supersession_links=links("authored_supersedes"),
-            contradiction_links=links("authored_contradicts"),
-            support_refs=links("support_refs"),
-        )
+        return _revalidated_card(card, chunk_for(card))
 
     def current_digest(card: EvidenceCard) -> str | None:
         chunk = chunk_for(card)
@@ -271,16 +294,7 @@ def apply_fact_memory(
         )
         with cards_read:
             decision = controller.apply_fact(request)
-    return {
-        "allowed": decision.allowed,
-        "decision_code": str(decision.code),
-        "request_id": decision.request_id,
-        "fact_id": decision.fact_id,
-        "retried": decision.retried,
-        "detail": decision.detail,
-        "event_id": decision.event.event_id if decision.event else None,
-        "evidence_card_ids": [card.card_id for card in decision.cards],
-    }
+    return _decision_payload(decision)
 
 
 def current_facts_memory(
