@@ -74,6 +74,58 @@ def _display(text: str, stem: str) -> tuple[str, str]:
     return title[:160], description[:MAX_DESCRIPTION]
 
 
+def _validity_state(meta: Mapping[str, Any], now: datetime) -> tuple[str, datetime | None, datetime | None]:
+    """A memo's state from its validity dates alone, with the bounds it was read from."""
+    state = "current"
+    start = end = None
+    try:
+        start, end = validity_bounds(meta)
+        if end is not None and end < now:
+            state = "expired"
+        elif start is not None and start > now:
+            state = "not_yet_valid"  # as search and the corpus graph say: not in force yet
+    except ValueError:
+        # Search refuses a memo whose dates it cannot read, ahead of supersession
+        # (`recall.trust_gate`), and so does the corpus graph; this graph says the same.
+        state = "invalid_metadata"
+    return state, start, end
+
+
+def _mark_degree_hubs_and_isolated(nodes: dict[str, dict[str, Any]], edges: list[dict[str, str]]) -> None:
+    """Set each node's `degree`, `hub` and `isolated` from the edges."""
+    out_links: dict[str, int] = {}
+    degree: dict[str, int] = {}
+    for edge in edges:
+        degree[edge["source"]] = degree.get(edge["source"], 0) + 1
+        degree[edge["target"]] = degree.get(edge["target"], 0) + 1
+        if edge["kind"] == "link":
+            out_links[edge["source"]] = out_links.get(edge["source"], 0) + 1
+    for name, node in nodes.items():
+        node["degree"] = degree.get(name, 0)
+        node["hub"] = out_links.get(name, 0) >= HUB_OUT_LINKS
+    # Isolated: nothing but index pages connects to it. A memo only an index lists is one nobody
+    # links to while working, which is the orphan worth showing.
+    connected: set[str] = set()
+    for edge in edges:
+        if not nodes[edge["source"]]["hub"] and not nodes[edge["target"]]["hub"]:
+            connected.update((edge["source"], edge["target"]))
+    for name, node in nodes.items():
+        node["isolated"] = not node["hub"] and name not in connected
+
+
+def _graph_counts(nodes: dict[str, dict[str, Any]], edges: list[dict[str, str]]) -> dict[str, int]:
+    """The page's counts, in the order it receives them."""
+    counts: dict[str, int] = {"memos": len(nodes), "edges": len(edges)}
+    counts["issues"] = sum(len(node["issues"]) for node in nodes.values())
+    counts["isolated"] = sum(1 for node in nodes.values() if node["isolated"])
+    for state_name in ("current", "superseded", "expired", "not_yet_valid", "pending", "invalid_metadata"):
+        counts[state_name] = sum(1 for node in nodes.values() if node["state"] == state_name)
+    for kind in ("supersedes", "link", "pending"):
+        counts[kind] = sum(1 for edge in edges if edge["kind"] == kind)
+    counts["hubs"] = sum(1 for node in nodes.values() if node["hub"])
+    return counts
+
+
 def build_graph(
     root: Path,
     *,
@@ -120,18 +172,7 @@ def build_graph(
             continue  # unreadable or gone since the listing: one such file must not break every page
         meta = parse_document(text).meta
         title, description = _display(text, path.stem)
-        state = "current"
-        start = end = None
-        try:
-            start, end = validity_bounds(meta)
-            if end is not None and end < now:
-                state = "expired"
-            elif start is not None and start > now:
-                state = "not_yet_valid"  # as search and the corpus graph say: not in force yet
-        except ValueError:
-            # Search refuses a memo whose dates it cannot read, ahead of supersession
-            # (`recall.trust_gate`), and so does the corpus graph; this graph says the same.
-            state = "invalid_metadata"
+        state, start, end = _validity_state(meta, now)
         nodes[name] = {
             "id": name,
             "title": title,
@@ -179,24 +220,7 @@ def build_graph(
             nodes[claim["stale"]]["state"] = "pending"
             nodes[claim["stale"]]["claim"] = claim["claim"]
 
-    out_links: dict[str, int] = {}
-    degree: dict[str, int] = {}
-    for edge in edges:
-        degree[edge["source"]] = degree.get(edge["source"], 0) + 1
-        degree[edge["target"]] = degree.get(edge["target"], 0) + 1
-        if edge["kind"] == "link":
-            out_links[edge["source"]] = out_links.get(edge["source"], 0) + 1
-    for name, node in nodes.items():
-        node["degree"] = degree.get(name, 0)
-        node["hub"] = out_links.get(name, 0) >= HUB_OUT_LINKS
-    # Isolated: nothing but index pages connects to it. A memo only an index lists is one nobody
-    # links to while working, which is the orphan worth showing.
-    connected: set[str] = set()
-    for edge in edges:
-        if not nodes[edge["source"]]["hub"] and not nodes[edge["target"]]["hub"]:
-            connected.update((edge["source"], edge["target"]))
-    for name, node in nodes.items():
-        node["isolated"] = not node["hub"] and name not in connected
+    _mark_degree_hubs_and_isolated(nodes, edges)
 
     from recall.dashboard.triage import CODE as CLOSURE_CODE, closure_findings
 
@@ -212,12 +236,4 @@ def build_graph(
                 {"code": issue.code, "level": issue.level, "message": issue.message[:MAX_ISSUE_MESSAGE]}
             )
 
-    counts: dict[str, int] = {"memos": len(nodes), "edges": len(edges)}
-    counts["issues"] = sum(len(node["issues"]) for node in nodes.values())
-    counts["isolated"] = sum(1 for node in nodes.values() if node["isolated"])
-    for state_name in ("current", "superseded", "expired", "not_yet_valid", "pending", "invalid_metadata"):
-        counts[state_name] = sum(1 for node in nodes.values() if node["state"] == state_name)
-    for kind in ("supersedes", "link", "pending"):
-        counts[kind] = sum(1 for edge in edges if edge["kind"] == kind)
-    counts["hubs"] = sum(1 for node in nodes.values() if node["hub"])
-    return {"nodes": list(nodes.values()), "edges": edges, "counts": counts, "notes": list(queue_notes)}
+    return {"nodes": list(nodes.values()), "edges": edges, "counts": _graph_counts(nodes, edges), "notes": list(queue_notes)}

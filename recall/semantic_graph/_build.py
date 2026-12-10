@@ -510,6 +510,67 @@ def _collect_mentions(
     return mentions, mention_ids
 
 
+def _relation_field_diagnostic(
+    raw: Mapping[str, Any],
+    chunk: Chunk,
+    values: tuple[Any, Any, Any, Any],
+    *,
+    tenant_id: str,
+    generation_id: str,
+) -> SemanticGraphDiagnostic | None:
+    """The diagnostic for a declaration whose relation, endpoints or confidence is malformed.
+
+    `values` is the declaration's relation, subject, object and confidence, as read from `raw`.
+    """
+    relation, subject, object_value, confidence_value = values
+    if (
+        relation not in RELATION_KINDS
+        or not isinstance(subject, str)
+        or not isinstance(object_value, str)
+    ):
+        return _diagnostic(
+            tenant_id=tenant_id,
+            generation_id=generation_id,
+            kind="invalid_relation",
+            reference=chunk.id,
+            message="relation metadata must name a supported relation and two strings",
+            identity={"value": raw},
+        )
+    if (
+        isinstance(confidence_value, bool)
+        or not isinstance(confidence_value, (int, float))
+        or not math.isfinite(confidence_value)
+        or not 0.0 <= confidence_value <= 1.0
+    ):
+        return _diagnostic(
+            tenant_id=tenant_id,
+            generation_id=generation_id,
+            kind="invalid_relation",
+            reference=chunk.id,
+            message="relation confidence must be a finite number between 0.0 and 1.0",
+            identity={"field": "confidence", "value": repr(confidence_value)},
+        )
+    return None
+
+
+def _relation_endpoints(
+    subject: str,
+    object_value: str,
+    *,
+    local_entities: Mapping[str, SemanticEntity],
+    file_entity_by_name: Mapping[str, SemanticEntity],
+    ambiguous: tuple[set[str], set[str]],
+) -> tuple[SemanticEntity | None, SemanticEntity | None]:
+    """The entities a declaration's endpoints name, or None for both when either is ambiguous."""
+    subject_key = normalize_entity_name(subject)
+    object_key = normalize_entity_name(object_value)
+    subject_entity = local_entities.get(subject_key) or file_entity_by_name.get(subject_key)
+    object_entity = local_entities.get(object_key) or file_entity_by_name.get(object_key)
+    if any(subject_key in names or object_key in names for names in ambiguous):
+        return None, None
+    return subject_entity, object_entity
+
+
 def _decode_explicit_relation(
     raw: Mapping[str, Any],
     chunk: Chunk,
@@ -527,46 +588,23 @@ def _decode_explicit_relation(
     relation = raw.get("relation")
     subject = raw.get("subject")
     object_value = raw.get("object")
-    if (
-        relation not in RELATION_KINDS
-        or not isinstance(subject, str)
-        or not isinstance(object_value, str)
-    ):
-        return _diagnostic(
-            tenant_id=tenant_id,
-            generation_id=generation_id,
-            kind="invalid_relation",
-            reference=chunk.id,
-            message="relation metadata must name a supported relation and two strings",
-            identity={"value": raw},
-        )
     confidence_value = raw.get("confidence", 1.0)
-    if (
-        isinstance(confidence_value, bool)
-        or not isinstance(confidence_value, (int, float))
-        or not math.isfinite(confidence_value)
-        or not 0.0 <= confidence_value <= 1.0
-    ):
-        return _diagnostic(
-            tenant_id=tenant_id,
-            generation_id=generation_id,
-            kind="invalid_relation",
-            reference=chunk.id,
-            message="relation confidence must be a finite number between 0.0 and 1.0",
-            identity={"field": "confidence", "value": repr(confidence_value)},
-        )
-    subject_key = normalize_entity_name(subject)
-    object_key = normalize_entity_name(object_value)
-    subject_entity = local_entities.get(subject_key) or file_entity_by_name.get(subject_key)
-    object_entity = local_entities.get(object_key) or file_entity_by_name.get(object_key)
-    if (
-        subject_key in ambiguous_names
-        or object_key in ambiguous_names
-        or subject_key in ambiguous_file_names
-        or object_key in ambiguous_file_names
-    ):
-        subject_entity = None
-        object_entity = None
+    invalid = _relation_field_diagnostic(
+        raw,
+        chunk,
+        (relation, subject, object_value, confidence_value),
+        tenant_id=tenant_id,
+        generation_id=generation_id,
+    )
+    if invalid is not None:
+        return invalid
+    subject_entity, object_entity = _relation_endpoints(
+        subject,
+        object_value,
+        local_entities=local_entities,
+        file_entity_by_name=file_entity_by_name,
+        ambiguous=(ambiguous_names, ambiguous_file_names),
+    )
     if subject_entity is None or object_entity is None:
         return _diagnostic(
             tenant_id=tenant_id,
