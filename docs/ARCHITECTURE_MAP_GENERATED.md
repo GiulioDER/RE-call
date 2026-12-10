@@ -8,8 +8,8 @@ design violation.
 ## Scope
 
 Packages: `recall`, `recall_mcp`, `recall_agent`, `recall_hooks`, `recall_interop`, `recall_consistency`
-Modules: 494
-Cross package edges: 552
+Modules: 493
+Cross package edges: 553
 
 ## Highest fan in modules
 
@@ -76,9 +76,9 @@ Cross package edges: 552
 | 21 | `recall.rewrite` |
 | 21 | `recall_mcp.server_ingest` |
 | 21 | `recall_mcp.trusted_retrieval` |
+| 20 | `recall.cli_commands.calibration_cmd` |
 | 20 | `recall.cli_commands.setup_wizard` |
 | 20 | `recall_mcp.settings` |
-| 19 | `recall.cli_commands.calibration_cmd` |
 | 19 | `recall.doctor` |
 | 19 | `recall.index` |
 | 19 | `recall.wizard.headless_services` |
@@ -92,13 +92,13 @@ Cross package edges: 552
 | 17 | `recall.compiled_graph.service` |
 | 17 | `recall.generations` |
 | 17 | `recall_mcp.semantic_graph_cache` |
+| 17 | `recall_mcp.server_caller_model` |
 | 16 | `recall.cli_commands.graph_cmd` |
 | 16 | `recall.cli_commands.provenance_cmd` |
 | 16 | `recall.dashboard.server` |
 | 16 | `recall.lite.refresh` |
 | 16 | `recall_mcp.desktop_ingest` |
 | 16 | `recall_mcp.graph_first_api` |
-| 16 | `recall_mcp.server_caller_model` |
 | 15 | `recall.calibration_v2` |
 
 ## Cross package edges
@@ -486,6 +486,7 @@ They are observations, not automatic failures.
 | `recall_mcp.server_caller_model` | `recall.confinement` |
 | `recall_mcp.server_caller_model` | `recall.embeddings` |
 | `recall_mcp.server_caller_model` | `recall.evidence` |
+| `recall_mcp.server_caller_model` | `recall.paged_evidence` |
 | `recall_mcp.server_caller_model` | `recall.profiles` |
 | `recall_mcp.server_caller_model` | `recall.repair_checks` |
 | `recall_mcp.server_caller_model` | `recall.security_policy` |
@@ -699,7 +700,7 @@ They are observations, not automatic failures.
 | `recall.cli_commands._lite` | 3 | 224 |
 | `recall.cli_commands._shared` | 15 | 226 |
 | `recall.cli_commands.backup_cmd` | 1 | 9 |
-| `recall.cli_commands.calibration_cmd` | 19 | 326 |
+| `recall.cli_commands.calibration_cmd` | 20 | 326 |
 | `recall.cli_commands.dashboard_cmd` | 4 | 309 |
 | `recall.cli_commands.doctor_cmd` | 1 | 303 |
 | `recall.cli_commands.erasure` | 11 | 245 |
@@ -754,7 +755,7 @@ They are observations, not automatic failures.
 | `recall.dashboard.markdown` | 0 | 0 |
 | `recall.dashboard.memo_pages` | 9 | 226 |
 | `recall.dashboard.response` | 0 | 0 |
-| `recall.dashboard.review` | 11 | 223 |
+| `recall.dashboard.review` | 12 | 223 |
 | `recall.dashboard.review_pages` | 2 | 225 |
 | `recall.dashboard.server` | 16 | 308 |
 | `recall.dashboard.triage` | 6 | 223 |
@@ -868,7 +869,7 @@ They are observations, not automatic failures.
 | `recall.generation_types` | 2 | 16 |
 | `recall.generation_validation` | 9 | 39 |
 | `recall.generations` | 17 | 223 |
-| `recall.graph_first` | 2 | 40 |
+| `recall.graph_first` | 3 | 41 |
 | `recall.guards` | 1 | 5 |
 | `recall.idempotency_receipts` | 3 | 18 |
 | `recall.images` | 5 | 58 |
@@ -910,7 +911,7 @@ They are observations, not automatic failures.
 | `recall.migrations` | 0 | 0 |
 | `recall.multimodal` | 4 | 13 |
 | `recall.multimodal_media` | 2 | 2 |
-| `recall.near_miss` | 6 | 223 |
+| `recall.near_miss` | 7 | 223 |
 | `recall.near_miss_certificate` | 2 | 17 |
 | `recall.observability` | 0 | 0 |
 | `recall.ops` | 0 | 0 |
@@ -936,7 +937,6 @@ They are observations, not automatic failures.
 | `recall.provenance_ledger` | 2 | 6 |
 | `recall.provenance_listing` | 4 | 8 |
 | `recall.provider_metadata` | 0 | 0 |
-| `recall.query_anchor_admission` | 0 | 0 |
 | `recall.query_class` | 0 | 0 |
 | `recall.query_construction` | 0 | 0 |
 | `recall.query_entity_resolution` | 1 | 37 |
@@ -1140,7 +1140,7 @@ They are observations, not automatic failures.
 | `recall_mcp.server_assistant` | 11 | 259 |
 | `recall_mcp.server_auth` | 5 | 244 |
 | `recall_mcp.server_calibration` | 6 | 268 |
-| `recall_mcp.server_caller_model` | 16 | 268 |
+| `recall_mcp.server_caller_model` | 17 | 268 |
 | `recall_mcp.server_common` | 11 | 256 |
 | `recall_mcp.server_facts` | 6 | 259 |
 | `recall_mcp.server_ingest` | 21 | 282 |

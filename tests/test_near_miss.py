@@ -67,7 +67,7 @@ from recall.calibration_v2 import CalibrationStatus
 from recall.eval.vocab import word_tokens
 from recall.lite.calibration import auto_calibrate, status_report
 from recall.near_miss import near_miss_coverage, near_miss_probes
-from recall.wizard.queryset import _STOPWORDS, generate_offline
+from recall.wizard.queryset import STOPWORDS, generate_offline
 from tests.test_lite_calibration import ContentWordEmbedder, _store
 
 
@@ -90,7 +90,7 @@ def test_probes_are_near_misses_by_construction(tmp_path: Path) -> None:
     assert probes["in_vocabulary"], "no in-vocabulary probe could be built"
     chunk_words = [set(word_tokens([t])) for t in texts]
     for probe in probes["in_vocabulary"]:
-        content = {w for w in word_tokens([probe]) if w not in _STOPWORDS}
+        content = {w for w in word_tokens([probe]) if w not in STOPWORDS}
         assert not any(content <= words for words in chunk_words), f"a chunk answers {probe!r}"
     assert probes == near_miss_probes(texts, _asked(texts), per_class=20, seed=3)
 
@@ -149,7 +149,7 @@ def test_a_corpus_without_headings_still_gets_in_vocabulary_probes() -> None:
     assert len(probes) >= 10, f"a heading-less corpus gave {len(probes)} in-vocabulary probes"
     chunk_words = [set(word_tokens([t])) for t in _PLAIN]
     for probe in probes:
-        content = {w for w in word_tokens([probe]) if w not in _STOPWORDS}
+        content = {w for w in word_tokens([probe]) if w not in STOPWORDS}
         assert not any(content <= words for words in chunk_words), f"a chunk answers {probe!r}"
 
 
@@ -204,3 +204,39 @@ def test_a_probe_the_vocabulary_check_refuses_is_not_embedded(monkeypatch) -> No
     report = near_miss_coverage(_Store(), _Embedder(), 0.41, probes)
     assert report["unknown_entity"]["rejected"] == 1
     assert embedded == [], "a probe the vocabulary check refused was still embedded and scanned"
+
+
+def test_coverage_embeds_every_scored_probe_in_one_call(monkeypatch) -> None:
+    """red_proofs.toml#near-miss-embeds-each-probe-alone"""
+    monkeypatch.delenv("RECALL_UNKNOWN_TERM_GATE", raising=False)
+    calls: list[list[str]] = []
+
+    class _Embedder:
+        name, dim = "batching", 2
+
+        def embed_queries(self, texts: list[str]) -> list[list[float]]:
+            calls.append(list(texts))
+            return [[1.0, 0.0] if "alder" in text else [0.0, 1.0] for text in texts]
+
+        def embed_query(self, text: str) -> list[float]:
+            raise AssertionError("coverage embedded a probe on its own")
+
+    class _Store:
+        def unknown_terms(self, tokens):
+            return [token for token in tokens if token.startswith("qk")]
+
+        def top_cosine(self, vector) -> float:
+            return 0.9 if vector[0] else 0.1
+
+    probes = {
+        "unknown_entity": ["what does qk4817 control", "what about alder drill"],
+        "in_vocabulary": ["what is the behaviour of alder copper", "where is birch drill described"],
+    }
+    report = near_miss_coverage(_Store(), _Embedder(), 0.5, probes)
+
+    assert len(calls) == 1
+    assert sorted(calls[0]) == sorted(
+        ["what about alder drill", "what is the behaviour of alder copper", "where is birch drill described"]
+    )
+    assert report["unknown_entity"]["rejected"] == 1
+    assert report["in_vocabulary"]["rejected"] == 1

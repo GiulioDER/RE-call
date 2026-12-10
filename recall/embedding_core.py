@@ -722,6 +722,18 @@ def embed_query(embedder: Embedder, text: str) -> list[float]:
     return [float(x) for x in embedder.embed([text])[0]]
 
 
+def embed_queries(embedder: Embedder, texts: list[str]) -> list[list[float]]:
+    """Encode several queries: in one call when the embedder offers `embed_queries`, else each
+    by `embed_query`, so an embedder without the batch method gets exactly the vectors it did."""
+    method = getattr(embedder, "embed_queries", None)
+    if not callable(method):
+        return [embed_query(embedder, text) for text in texts]
+    vectors = method(texts)
+    if len(vectors) != len(texts):
+        raise RuntimeError(f"embed_queries returned {len(vectors)} vectors for {len(texts)} queries")
+    return [[float(x) for x in vector] for vector in vectors]
+
+
 def embed_passages(embedder: Embedder, texts: list[str]) -> list[list[float]]:
     """Encode passages, falling back to the legacy symmetric interface."""
     method = getattr(embedder, "embed_passages", None)

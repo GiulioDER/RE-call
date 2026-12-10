@@ -8,7 +8,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 import re
 from collections.abc import Mapping
-from typing import Literal
+from typing import Literal, cast
 
 QueryClass = Literal[
     "lookup",
@@ -267,16 +267,17 @@ def classify_graph_activation(query: str) -> GraphActivationCategory:
     normalized = " ".join(query.casefold().split())
     if not normalized:
         return "other"
-    for category, patterns in (
+    graph_categories: tuple[tuple[GraphActivationCategory, tuple[str, ...]], ...] = (
         ("number", _GRAPH_NUMBER_PATTERNS),
         ("single_hop", _GRAPH_SINGLE_HOP_PATTERNS),
         ("multi_hop", _GRAPH_MULTI_HOP_PATTERNS),
         ("temporal", _TEMPORAL_PATTERNS),
         ("list_completion", _GRAPH_LIST_PATTERNS),
         ("explicit_comparison", _COMPARISON_PATTERNS),
-    ):
+    )
+    for category, patterns in graph_categories:
         if any(re.search(pattern, normalized) for pattern in patterns):
-            return category  # type: ignore[return-value]
+            return category
     return "other"
 
 
@@ -296,7 +297,7 @@ def routing_mode(value: str | None = None) -> RoutingMode:
     selected = (value if value is not None else "shadow").strip().casefold()
     if selected not in {"shadow", "active"}:
         raise ValueError("RECALL_ROUTING_MODE must be shadow or active")
-    return selected  # type: ignore[return-value]
+    return cast(RoutingMode, selected)
 
 
 def configured_routing_mode(source: Mapping[str, str]) -> RoutingMode:

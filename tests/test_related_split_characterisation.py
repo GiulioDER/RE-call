@@ -121,8 +121,8 @@ def test_a_seed_outside_the_authorized_scope_is_refused() -> None:
         policy=TrustPolicy.development(), now=NOW, security_policy=policy,
         access_context=AccessContext("reader", "tenant-a"),
     )
-    assert isinstance(error, PermissionError)
-    assert str(error) == "related seed is outside the authorized source scope"
+    assert isinstance(error, ValueError)
+    assert str(error) == "seed chunk not found: 'seed'"
 
 
 def test_a_bounded_supersession_window_is_matched_without_a_scan() -> None:

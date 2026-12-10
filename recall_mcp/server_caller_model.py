@@ -41,11 +41,12 @@ from recall.sqlite_planning import (
     validate_sql_reply,
     write_sql_prompt,
 )
+from recall.paged_evidence import DEFAULT_EVIDENCE_K
 from recall.security_policy import AccessContext
 from recall.store import PgVectorStore
 from recall.trust_policy import TrustRefusal
 from recall_mcp.auth import SCOPE_READ
-from recall_mcp.retrieval import DEFAULT_EVIDENCE_K, _retrieve_trusted
+from recall_mcp.retrieval import _retrieve_trusted
 from recall_mcp.server_common import (
     _ToolDeps,
     _runtime_env_for,

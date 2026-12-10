@@ -35,7 +35,7 @@ _MONTHS = {
     "december": 12,
 }
 _MONTH_NAMES = "|".join(_MONTHS)
-_ISO_DATE_RE = re.compile(r"(?<![\d])(?P<year>\d{4})[/. -](?P<month>\d{1,2})(?:[/. -](?P<day>\d{1,2}))?(?![\d])")
+_ISO_DATE_RE = re.compile(r"(?<![\d])(?P<year>\d{4})[/.-](?P<month>\d{1,2})(?:[/.-](?P<day>\d{1,2}))?(?![\d])")
 _D_MONTH_DATE_RE = re.compile(
     rf"(?<!\w)(?P<day>\d{{1,2}})\s+(?P<month>{_MONTH_NAMES})\s*,?\s*(?P<year>\d{{4}})(?!\w)",
     re.IGNORECASE,
@@ -312,6 +312,7 @@ class _LabelIndex:
     # In the order the resolver visits them, ambiguous and empty labels already removed.
     labels: tuple[_IndexedLabel, ...]
     ambiguous_labels: frozenset[str]
+    ambiguous_entity_ids: frozenset[str]
 
 
 #: Label indexes keyed on the projection's identity; the weak reference confirms it, because an
@@ -373,7 +374,11 @@ def _build_label_index(graph: SemanticGraphProjection) -> _LabelIndex:
                 dates = extract_query_dates(label)
                 remaining = _without_dates(label, reference_time=None)
             indexed.append(_IndexedLabel(entity_id, label, normalized_label, may_hold_date, dates, remaining))
-    return _LabelIndex(labels=tuple(indexed), ambiguous_labels=frozenset(ambiguous_labels))
+    return _LabelIndex(
+        labels=tuple(indexed),
+        ambiguous_labels=frozenset(ambiguous_labels),
+        ambiguous_entity_ids=frozenset(ambiguous_entity_ids),
+    )
 
 
 def _label_index(graph: SemanticGraphProjection) -> _LabelIndex:
@@ -389,6 +394,26 @@ def _label_index(graph: SemanticGraphProjection) -> _LabelIndex:
             _LABEL_INDEXES.popitem(last=False)
         _LABEL_INDEXES[key] = (weakref.ref(graph), index)
     return index
+
+
+def ambiguous_entity_ids(graph: SemanticGraphProjection) -> frozenset[str]:
+    """The entities an ``ambiguous_entity`` diagnostic names, which no query may resolve to."""
+    return _label_index(graph).ambiguous_entity_ids
+
+
+def entities_named_in(graph: SemanticGraphProjection, query: str) -> frozenset[str]:
+    """The entities one of whose labels occurs in ``query`` as whole words, exactly.
+
+    The resolver's own rules decide which labels count: an ambiguous entity, a label two entities
+    share and a label a diagnostic names as ambiguous never match. Dates are not reconciled here;
+    `resolve_query_entities` does that.
+    """
+    normalized_query = f" {normalize_entity_name(query)} "
+    return frozenset(
+        entry.entity_id
+        for entry in _label_index(graph).labels
+        if f" {entry.normalized} " in normalized_query
+    )
 
 
 def resolve_query_entities(
@@ -457,7 +482,9 @@ __all__ = [
     "QueryDate",
     "QueryEntityResolution",
     "ResolvedQueryEntity",
+    "ambiguous_entity_ids",
     "decompose_query",
+    "entities_named_in",
     "extract_query_dates",
     "resolve_query_entities",
 ]

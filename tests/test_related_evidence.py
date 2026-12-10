@@ -264,3 +264,29 @@ def test_related_metadata_expansion_supports_batch_hydration():
     assert [hit.chunk.id for hit in result.items] == ["c3", "c7"]
     assert store.windows == [2], f"repeated ranked text windows: {store.windows}"
     assert hydrated == [["c3", "c7"]]
+
+
+def test_an_out_of_scope_seed_is_refused_as_a_missing_seed_is() -> None:
+    """red_proofs.toml#related-seed-scope-reveals-existence"""
+    policy = SourceSecurityPolicy((SourceRule("notes.md"),))
+    store = Store()
+    for chunk in store.chunks:
+        chunk.metadata["security_policy_digest"] = policy.digest
+    context = AccessContext("reader", store.tenant)
+
+    def refusal(seed: str) -> tuple[type[BaseException], str]:
+        with pytest.raises(Exception) as caught:
+            trusted_related(
+                store, seed, relation="source",
+                calibration=Calibration(embedder="fixture", threshold=0.5),
+                security_policy=policy, access_context=context,
+            )
+        return type(caught.value), str(caught.value).replace(repr(seed), "<seed>")
+
+    assert refusal("other") == refusal("no-such-chunk")
+    in_scope = trusted_related(
+        store, "seed", relation="source",
+        calibration=Calibration(embedder="fixture", threshold=0.5),
+        security_policy=policy, access_context=context,
+    )
+    assert [item.chunk.id for item in in_scope.items] == ["neighbor"]

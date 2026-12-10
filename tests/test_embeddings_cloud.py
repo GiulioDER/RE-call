@@ -207,3 +207,37 @@ def test_sfr_code_alias_requires_explicit_research_model_opt_in(monkeypatch):
 def test_mcp_embedder_keeps_sfr_code_license_error():
     with pytest.raises(ValueError, match="RECALL_ACCEPT_RESEARCH_MODEL_LICENSE"):
         make_embedder("sfr-code", env={})
+
+
+def test_voyage_embeds_several_queries_in_one_request(monkeypatch):
+    """red_proofs.toml#voyage-embeds-each-query-alone"""
+    seen: list[list[str]] = []
+
+    class _Response:
+        status_code = 200
+        headers = CaseInsensitiveDict({"Content-Type": "application/json"})
+
+        def __init__(self, count: int) -> None:
+            vector = struct.pack("<3f", 0.25, -1.5, 3.0)
+            self.content = json.dumps(
+                {
+                    "data": [{"embedding": base64.b64encode(vector).decode()} for _ in range(count)],
+                    "usage": {"total_tokens": count},
+                }
+            ).encode()
+
+    def request(self, method, url, headers=None, data=None, timeout=None, **_kwargs):
+        texts = json.loads(data)["input"]
+        seen.append(texts)
+        return _Response(len(texts))
+
+    monkeypatch.setattr(requests.Session, "request", request)
+    monkeypatch.delenv("VOYAGE_API_KEY", raising=False)
+    monkeypatch.setitem(sys.modules, "voyageai", types.ModuleType("voyageai"))
+
+    emb = VoyageEmbedder(api_key=PLACEHOLDER_KEY)
+    seen.clear()
+    vectors = recall.embeddings.embed_queries(emb, ["first query", "second query", "third query"])
+
+    assert vectors == [[0.25, -1.5, 3.0]] * 3
+    assert seen == [["first query", "second query", "third query"]]

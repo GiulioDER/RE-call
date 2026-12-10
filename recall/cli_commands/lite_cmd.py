@@ -103,10 +103,11 @@ def _cmd_review(args: argparse.Namespace) -> None:
 
     from recall.lite import is_lite_dsn, lite_dsn_path
     from recall.lite.setup import default_store_path
+    from recall.security_policy import source_policy_configured
     from recall.supersession_proposals import DecisionRefused, decide, pending, prepare, render
     from recall.trust_verdicts import terminal_safe
 
-    if os.environ.get("RECALL_SOURCE_POLICY_FILE", "").strip():
+    if source_policy_configured():
         raise SystemExit("recall lite review is unavailable while a source policy is configured")
 
     db = (

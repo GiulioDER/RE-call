@@ -101,7 +101,7 @@ from recall_mcp.trusted_retrieval import (
     _retrieve_trusted as _retrieve_trusted,
     _searched_generation as _searched_generation,
 )
-from recall.paged_evidence import paged_evidence_enabled
+from recall.paged_evidence import DEFAULT_EVIDENCE_K, paged_evidence_enabled
 from recall.security_policy import AccessContext, SourceSecurityPolicy
 from recall_mcp.factories import (
     _positive_env,
@@ -114,9 +114,6 @@ from recall_mcp.settings import (
     runtime_environment,
 )
 
-#: `recall_evidence`'s depth when the client sets no `k`. Distinct from an explicit `k=5` only in
-#: that it lets `RECALL_PAGED_EVIDENCE=on` widen the depth for paged documents.
-DEFAULT_EVIDENCE_K = 5
 _QUERY_AWARE_ENCODING = "o200k_base"
 # Each of the 12 JSON keys contributes a letter token and a separate punctuation token
 # under o200k_base's pretokenization. Appending can replace at most the three final `"}]` bytes.

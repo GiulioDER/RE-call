@@ -51,8 +51,8 @@ from recall.setup import (
 from recall.wizard.queryset import (
     DEFAULT_PER_CLASS,
     QuerySetError,
-    _STOPWORDS,
-    _is_prose,
+    STOPWORDS,
+    is_prose,
     prepare_for_calibration,
 )
 
@@ -646,7 +646,7 @@ def _corpus_subject_words(chunks: Sequence[str]) -> set[str]:
     df: Counter[str] = Counter()
     tf: Counter[str] = Counter()
     for chunk in chunks:
-        words = [w for w in word_tokens([chunk]) if _is_prose(w) and w not in _STOPWORDS]
+        words = [w for w in word_tokens([chunk]) if is_prose(w) and w not in STOPWORDS]
         df.update(set(words))
         tf.update(words)
     ceiling = max(_MIN_DF_CEILING, int(total * _UBIQUITOUS_DF_FRACTION))
@@ -671,7 +671,7 @@ _TEMPLATE_WORDS = frozenset(
     word
     for template in _OFFTOPIC_TEMPLATES
     for word in word_tokens([template.replace("{s}", "")])
-    if _is_prose(word) and word not in _STOPWORDS
+    if is_prose(word) and word not in STOPWORDS
 )
 
 
@@ -686,7 +686,7 @@ def _reuses_corpus_vocabulary(query: str, subject_words: set[str]) -> bool:
     removed before comparing the question with the corpus.
     """
     content = {
-        w for w in word_tokens([query]) if _is_prose(w) and w not in _STOPWORDS
+        w for w in word_tokens([query]) if is_prose(w) and w not in STOPWORDS
     }
     return bool((content - _TEMPLATE_WORDS) & subject_words)
 

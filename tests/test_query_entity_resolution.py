@@ -134,3 +134,10 @@ def test_a_dated_label_is_parsed_once_per_graph_not_per_query(monkeypatch: pytes
 
     assert second == first and first.entities
     assert calls == [query]
+
+
+def test_a_year_followed_by_a_count_is_a_year_not_a_month() -> None:
+    """red_proofs.toml#iso-date-reads-a-space-as-a-separator"""
+    dates = extract_query_dates("what failed in 2024 3 runs")
+    assert [(item.text, item.precision) for item in dates] == [("2024", "year")]
+    assert [item.precision for item in extract_query_dates("what failed on 2024-03")] == ["month"]
