@@ -105,7 +105,10 @@ def test_undirected_admission_names_each_rule_once() -> None:
         "hub_entity": 1,
     }
     assert admission.relation_count == 1
-    assert dict(admission.candidate_relations_by_chunk) == {"c1": (admitted,)}
+    assert {
+        chunk_id: tuple(relations)
+        for chunk_id, relations in admission.candidate_relations_by_chunk.items()
+    } == {"c1": (admitted,)}
     assert dict(stats.relation_seed_activations) == {"depends_on": 1}
 
 
