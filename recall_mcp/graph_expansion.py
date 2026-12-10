@@ -621,6 +621,92 @@ def _materialize_candidates(
     """Filter graph metadata, fetch only bounded text, authorize it, and build candidate state."""
     if graph is None:
         graph = SupersessionGraph.from_parts(supersession, candidates=edge_candidates)
+    superseded_ids, in_scope_ids = _prefilter_candidate_metadata(
+        store=store,
+        request=request,
+        candidate_relations_by_chunk=candidate_relations_by_chunk,
+        as_of=as_of,
+        security_policy=security_policy,
+        generation_scope=generation_scope,
+        graph=graph,
+        source=source,
+    )
+    candidate_ids = _eligible_candidate_ids(
+        candidate_relations_by_chunk=candidate_relations_by_chunk,
+        indexes=indexes,
+        as_of=as_of,
+        stats=stats,
+        superseded_ids=superseded_ids,
+        in_scope_ids=in_scope_ids,
+        llm_only_chunk_ids=llm_only_chunk_ids,
+    )
+
+    fetch_budget = (
+        min(candidate_budget, max_graph_rescoring_candidates)
+        if defer_trust_evaluation
+        else min(
+            candidate_budget,
+            max(0, request.evidence_policy.max_items - len(trusted_seed_ids)),
+        )
+    )
+    if len(candidate_ids) > fetch_budget:
+        stats.reject("budget", len(candidate_ids) - fetch_budget)
+        candidate_ids = candidate_ids[:fetch_budget]
+    if not candidate_ids:
+        return CandidateMaterialization({}, {}, 0)
+
+    candidates_by_chunk: dict[str, GraphCandidate] = {
+        chunk_id: GraphCandidate() for chunk_id in candidate_ids
+    }
+    chunks_by_id, metadata_only = _load_candidates(
+        store=store,
+        request=request,
+        candidate_ids=candidate_ids,
+        defer_trust_evaluation=defer_trust_evaluation,
+        performance=performance,
+        security_policy=security_policy,
+        access_context=access_context,
+        stats=stats,
+        generation_scope=generation_scope,
+    )
+
+    retained = _retain_loaded_candidates(
+        request=request,
+        candidates_by_chunk=candidates_by_chunk,
+        chunks_by_id=chunks_by_id,
+        candidate_relations_by_chunk=candidate_relations_by_chunk,
+        indexes=indexes,
+        seed_entities=seed_entities,
+        trusted_seed_ids=trusted_seed_ids,
+        as_of=as_of,
+        supersession=supersession,
+        edge_candidates=edge_candidates,
+        candidate_budget=candidate_budget,
+        supersedes_key=supersedes_key,
+        resolve_successor=resolve_successor,
+        stats=stats,
+        graph=graph,
+    )
+    if not metadata_only:
+        return retained
+    return replace(retained, metadata_only=True)
+
+
+def _prefilter_candidate_metadata(
+    *,
+    store: PgVectorStore,
+    request: ReasoningRequest,
+    candidate_relations_by_chunk: Mapping[str, Sequence[Any]],
+    as_of: datetime,
+    security_policy: SourceSecurityPolicy | None,
+    generation_scope: Callable[..., Any],
+    graph: SupersessionGraph,
+    source: str | None,
+) -> tuple[set[str], set[str] | None]:
+    """The superseded neighbours, and the in scope ones when a source scopes the request.
+
+    The second value is None when no source scopes the request, so every neighbour is in scope.
+    """
     # Superseded neighbours are dropped BEFORE the budget, so they cannot take candidate, fetch
     # and context slots. The persisted graph names a chunk by id only, so its file comes from one
     # text-free metadata read, and only when the corpus has an edge at all.
@@ -655,6 +741,20 @@ def _materialize_candidates(
                 in_scope_ids.add(chunk.id)
             if graph.edges and _chunk_is_superseded(chunk, graph, as_of, request.known_as_of):
                 superseded_ids.add(chunk.id)
+    return superseded_ids, in_scope_ids
+
+
+def _eligible_candidate_ids(
+    *,
+    candidate_relations_by_chunk: Mapping[str, Sequence[Any]],
+    indexes: Any,
+    as_of: datetime,
+    stats: ExpansionStats,
+    superseded_ids: set[str],
+    in_scope_ids: set[str] | None,
+    llm_only_chunk_ids: frozenset[str],
+) -> list[str]:
+    """The in scope candidates valid at `as_of` and not superseded, authored ones first."""
     candidate_ids: list[str] = []
     # Authored candidates first, so the budget below cuts LLM-only ones before any authored one.
     for chunk_id in sorted(candidate_relations_by_chunk, key=lambda c: (c in llm_only_chunk_ids, c)):
@@ -673,24 +773,22 @@ def _materialize_candidates(
             stats.reject("superseded")
             continue
         candidate_ids.append(chunk_id)
+    return candidate_ids
 
-    fetch_budget = (
-        min(candidate_budget, max_graph_rescoring_candidates)
-        if defer_trust_evaluation
-        else min(
-            candidate_budget,
-            max(0, request.evidence_policy.max_items - len(trusted_seed_ids)),
-        )
-    )
-    if len(candidate_ids) > fetch_budget:
-        stats.reject("budget", len(candidate_ids) - fetch_budget)
-        candidate_ids = candidate_ids[:fetch_budget]
-    if not candidate_ids:
-        return CandidateMaterialization({}, {}, 0)
 
-    candidates_by_chunk: dict[str, GraphCandidate] = {
-        chunk_id: GraphCandidate() for chunk_id in candidate_ids
-    }
+def _load_candidates(
+    *,
+    store: PgVectorStore,
+    request: ReasoningRequest,
+    candidate_ids: list[str],
+    defer_trust_evaluation: bool,
+    performance: Any,
+    security_policy: SourceSecurityPolicy | None,
+    access_context: AccessContext | None,
+    stats: ExpansionStats,
+    generation_scope: Callable[..., Any],
+) -> tuple[dict[str, Chunk], bool]:
+    """The candidates' chunks, and whether they are metadata only (text deferred to scoring)."""
     metadata_loader = getattr(store, "chunk_metadata_by_ids", None)
     batch_loader = getattr(store, "chunks_by_ids", None)
     metadata_only = (
@@ -701,21 +799,14 @@ def _materialize_candidates(
     )
     if metadata_only:
         assert callable(metadata_loader)
-        with generation_scope(store, request.generation.generation_id):
-            fetched = metadata_loader(tuple(candidate_ids))
-        if isinstance(fetched, Mapping):
-            chunks_by_id = {
-                str(chunk_id): chunk
-                for chunk_id, chunk in fetched.items()
-                if isinstance(chunk, Chunk)
-            }
-        else:
-            chunks_by_id = {
-                chunk.id: chunk for chunk in fetched if isinstance(chunk, Chunk)
-            }
-        for chunk_id in candidate_ids:
-            if chunk_id not in chunks_by_id:
-                stats.reject("missing_chunk")
+        chunks_by_id = _load_candidate_metadata(
+            store=store,
+            request=request,
+            candidate_ids=candidate_ids,
+            metadata_loader=metadata_loader,
+            stats=stats,
+            generation_scope=generation_scope,
+        )
     else:
         chunks_by_id = _fetch_candidate_chunks(
             store=store,
@@ -727,27 +818,35 @@ def _materialize_candidates(
             stats=stats,
             generation_scope=generation_scope,
         )
+    return chunks_by_id, bool(metadata_only)
 
-    retained = _retain_loaded_candidates(
-        request=request,
-        candidates_by_chunk=candidates_by_chunk,
-        chunks_by_id=chunks_by_id,
-        candidate_relations_by_chunk=candidate_relations_by_chunk,
-        indexes=indexes,
-        seed_entities=seed_entities,
-        trusted_seed_ids=trusted_seed_ids,
-        as_of=as_of,
-        supersession=supersession,
-        edge_candidates=edge_candidates,
-        candidate_budget=candidate_budget,
-        supersedes_key=supersedes_key,
-        resolve_successor=resolve_successor,
-        stats=stats,
-        graph=graph,
-    )
-    if not metadata_only:
-        return retained
-    return replace(retained, metadata_only=True)
+
+def _load_candidate_metadata(
+    *,
+    store: PgVectorStore,
+    request: ReasoningRequest,
+    candidate_ids: list[str],
+    metadata_loader: Callable[..., Any],
+    stats: ExpansionStats,
+    generation_scope: Callable[..., Any],
+) -> dict[str, Chunk]:
+    """The candidates' text free metadata by id; each one the store lacks is rejected as missing."""
+    with generation_scope(store, request.generation.generation_id):
+        fetched = metadata_loader(tuple(candidate_ids))
+    if isinstance(fetched, Mapping):
+        chunks_by_id = {
+            str(chunk_id): chunk
+            for chunk_id, chunk in fetched.items()
+            if isinstance(chunk, Chunk)
+        }
+    else:
+        chunks_by_id = {
+            chunk.id: chunk for chunk in fetched if isinstance(chunk, Chunk)
+        }
+    for chunk_id in candidate_ids:
+        if chunk_id not in chunks_by_id:
+            stats.reject("missing_chunk")
+    return chunks_by_id
 
 @dataclass
 class _ExpansionRun:

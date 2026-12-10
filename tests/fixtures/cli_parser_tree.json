@@ -1,0 +1,571 @@
+{
+  "order": [
+    "index",
+    "forget",
+    "withdraw",
+    "search",
+    "scopes"
+  ],
+  "commands": {
+    "index": {
+      "help": "index a folder of supported documents or code",
+      "parser": {
+        "prog": "recall index",
+        "description": "Read a folder, chunk and embed what is in it, and write the chunks into --table for --tenant. Incremental: a file whose content hash is unchanged is skipped, and a file under the indexed folder that has vanished from disk is PRUNED; rows indexed from other folders are left alone. The embedder must be the same one the table was built with; a mismatch in width is refused, and a mismatch in model at the same width is not detectable here. Against a sqlite:/// Lite store the default is the embedder it recorded: a different RECALL_EMBEDDER is refused, and a different --embedder is used with a warning and becomes the store's recorded embedder.",
+        "epilog": null,
+        "defaults": {
+          "_opens_db": true,
+          "func": "recall.cli_commands.index_search._cmd_index"
+        },
+        "actions": [
+          {
+            "class": "_HelpAction",
+            "option_strings": [
+              "-h",
+              "--help"
+            ],
+            "dest": "help",
+            "default": "==SUPPRESS==",
+            "type": null,
+            "choices": null,
+            "nargs": 0,
+            "const": null,
+            "required": false,
+            "metavar": null,
+            "help": "show this help message and exit"
+          },
+          {
+            "class": "_StoreAction",
+            "option_strings": [],
+            "dest": "path",
+            "default": null,
+            "type": null,
+            "choices": null,
+            "nargs": null,
+            "const": null,
+            "required": true,
+            "metavar": null,
+            "help": null
+          },
+          {
+            "class": "_StoreAction",
+            "option_strings": [
+              "--glob"
+            ],
+            "dest": "glob",
+            "default": "**/*",
+            "type": null,
+            "choices": null,
+            "nargs": null,
+            "const": null,
+            "required": false,
+            "metavar": null,
+            "help": "file glob to index, for example '**/*.md'. Default: supported documents and code. Code is chunked as plain text here; `recall generation build --chunker code` chunks Python by symbol."
+          },
+          {
+            "class": "_StoreAction",
+            "option_strings": [
+              "--project"
+            ],
+            "dest": "project",
+            "default": null,
+            "type": null,
+            "choices": null,
+            "nargs": null,
+            "const": null,
+            "required": false,
+            "metavar": null,
+            "help": "stamp every chunk with the project that produced it. Not inferred from the path: a directory name is not a project, and a guessed value reads as authoritative while being wrong in every worktree."
+          },
+          {
+            "class": "_StoreTrueAction",
+            "option_strings": [
+              "--no-commit-stamp"
+            ],
+            "dest": "no_commit_stamp",
+            "default": false,
+            "type": null,
+            "choices": null,
+            "nargs": 0,
+            "const": true,
+            "required": false,
+            "metavar": null,
+            "help": "do not record the repository's HEAD on each chunk. The commit is what makes a stale chunk DETECTABLE rather than merely suspected, and it cannot be reconstructed later."
+          },
+          {
+            "class": "_StoreAction",
+            "option_strings": [
+              "--batch-chunks"
+            ],
+            "dest": "batch_chunks",
+            "default": null,
+            "type": "recall.cli_commands.index_search._batch_chunks",
+            "choices": null,
+            "nargs": null,
+            "const": null,
+            "required": false,
+            "metavar": null,
+            "help": "chunks to embed per batch. Bounds the embedder's peak allocation: fastembed pads a batch to its longest member, so a large batch of long chunks asks onnxruntime for gigabytes and fails PARTWAY THROUGH a run. Defaults to RECALL_INDEX_BATCH_CHUNKS if the host sets one, else 64."
+          },
+          {
+            "class": "_StoreTrueAction",
+            "option_strings": [
+              "--allow-prune"
+            ],
+            "dest": "allow_prune",
+            "default": false,
+            "type": null,
+            "choices": null,
+            "nargs": 0,
+            "const": true,
+            "required": false,
+            "metavar": null,
+            "help": "permit this run to drop most of the indexed corpus. Re-indexing removes files that are gone from disk; when most of them vanish at once that is refused, because it usually means the corpus is missing rather than deleted. Pass this once you have confirmed the files really are gone."
+          }
+        ],
+        "groups": [
+          {
+            "title": "positional arguments",
+            "description": null,
+            "dests": [
+              "path"
+            ]
+          },
+          {
+            "title": "options",
+            "description": null,
+            "dests": [
+              "help",
+              "glob",
+              "project",
+              "no_commit_stamp",
+              "batch_chunks",
+              "allow_prune"
+            ]
+          }
+        ],
+        "mutually_exclusive": []
+      }
+    },
+    "forget": {
+      "help": "permanently delete indexed memory for the given source(s) — irreversible",
+      "parser": {
+        "prog": "recall forget",
+        "description": "Permanently delete every chunk belonging to the named source(s). This is the right-to-erasure path and it is IRREVERSIBLE in both stores. On the legacy table the rows are deleted, and only re-indexing a file still on disk restores them. On the generation route (RECALL_INDEX_MODE=generation, the default under RECALL_ENV=production) a PERMANENT TOMBSTONE is also written, and no future generation build will re-admit that URI even if the file is there; nothing deletes a tombstone and there is no `unforget`. Name a source exactly as stored, which is the `source` field printed by `recall search`; a name matching more than one stored source (a `recall index` path and a generation's file:// URI for one memo) is refused as ambiguous, and the refusal lists the exact names to pass. A source this store has never seen is reported as NOT erased and NOT tombstoned rather than acted on, though the facts it supplied are still erased, which is how a forget whose fact erasure failed is completed. The fact values these sources supplied are erased with them: a fact whose only evidence they were is retracted, so it is no longer listed, and its value and every evidence card citing these sources are rewritten in place under fresh ids, and the replay receipts naming them are deleted, so the fact ledger keeps the shape of its history and not the value. A value another surviving memo also states stays. On a lite store or the legacy table a memo whose file was deleted from disk, and pruned by the next index, counts as surviving: its fact is hidden until the file comes back, unless this forget names that memo too (a memo pruned before 0.15.0 left no record and counts as forgotten). On a lite store the freed bytes are zeroed in the file and its write-ahead log; PostgreSQL keeps dead row versions until VACUUM, and its WAL, replicas and backups are the operator's to manage. Whatever a forgotten memo superseded stays retired: to give it back, because the memo was a mistake, use `recall withdraw`.",
+        "epilog": null,
+        "defaults": {
+          "_opens_db": true,
+          "func": "recall.cli_commands.erasure._cmd_forget"
+        },
+        "actions": [
+          {
+            "class": "_HelpAction",
+            "option_strings": [
+              "-h",
+              "--help"
+            ],
+            "dest": "help",
+            "default": "==SUPPRESS==",
+            "type": null,
+            "choices": null,
+            "nargs": 0,
+            "const": null,
+            "required": false,
+            "metavar": null,
+            "help": "show this help message and exit"
+          },
+          {
+            "class": "_StoreAction",
+            "option_strings": [],
+            "dest": "sources",
+            "default": null,
+            "type": null,
+            "choices": null,
+            "nargs": "+",
+            "const": null,
+            "required": true,
+            "metavar": null,
+            "help": "source value(s) to forget, exactly as stored (see the `source` field in `recall search` output)"
+          },
+          {
+            "class": "_StoreTrueAction",
+            "option_strings": [
+              "--yes"
+            ],
+            "dest": "yes",
+            "default": false,
+            "type": null,
+            "choices": null,
+            "nargs": 0,
+            "const": true,
+            "required": false,
+            "metavar": null,
+            "help": "actually delete. Without this flag, forget only PREVIEWS what would be removed and changes nothing — this command is the right-to-erasure path, it is irreversible, and it is also invoked from scripts, so a typo or an unattended run must not silently wipe a corpus. Re-run with --yes once the preview looks right."
+          },
+          {
+            "class": "_StoreTrueAction",
+            "option_strings": [
+              "--vacuum"
+            ],
+            "dest": "vacuum",
+            "default": false,
+            "type": null,
+            "choices": null,
+            "nargs": 0,
+            "const": true,
+            "required": false,
+            "metavar": null,
+            "help": "lite store only: VACUUM the file after the forget, which rewrites it without its free pages. The bytes the forget freed are already zeroed without it; VACUUM also compacts the file and needs about its size again in free disk."
+          }
+        ],
+        "groups": [
+          {
+            "title": "positional arguments",
+            "description": null,
+            "dests": [
+              "sources"
+            ]
+          },
+          {
+            "title": "options",
+            "description": null,
+            "dests": [
+              "help",
+              "yes",
+              "vacuum"
+            ]
+          }
+        ],
+        "mutually_exclusive": []
+      }
+    },
+    "withdraw": {
+      "help": "erase memory that was a mistake and bring back what it replaced — irreversible",
+      "parser": {
+        "prog": "recall withdraw",
+        "description": "Withdraw memory that was a MISTAKE: erase the named source(s) exactly as `recall forget` does (IRREVERSIBLE, and tombstoned on the generation route, RECALL_INDEX_MODE=generation, the default under RECALL_ENV=production), and give back what they superseded. `forget` keeps retired whatever a memo superseded; `withdraw` voids its `supersedes:` claims, so what it replaced is current again, and whatever superseded it now supersedes what it replaced (in a -> b -> c, withdrawing b leaves a retired by c). In the fact ledger each fact it alone supported is withdrawn, which also undoes the supersession that fact made, and the fact values these sources supplied are erased as `recall forget` erases them. A memo forgotten or pruned earlier can be withdrawn by the name it had.",
+        "epilog": null,
+        "defaults": {
+          "_opens_db": true,
+          "func": "recall.cli_commands.erasure._cmd_withdraw"
+        },
+        "actions": [
+          {
+            "class": "_HelpAction",
+            "option_strings": [
+              "-h",
+              "--help"
+            ],
+            "dest": "help",
+            "default": "==SUPPRESS==",
+            "type": null,
+            "choices": null,
+            "nargs": 0,
+            "const": null,
+            "required": false,
+            "metavar": null,
+            "help": "show this help message and exit"
+          },
+          {
+            "class": "_StoreAction",
+            "option_strings": [],
+            "dest": "sources",
+            "default": null,
+            "type": null,
+            "choices": null,
+            "nargs": "+",
+            "const": null,
+            "required": true,
+            "metavar": null,
+            "help": "source value(s) to withdraw, exactly as stored (see the `source` field in `recall search` output)"
+          },
+          {
+            "class": "_StoreTrueAction",
+            "option_strings": [
+              "--yes"
+            ],
+            "dest": "yes",
+            "default": false,
+            "type": null,
+            "choices": null,
+            "nargs": 0,
+            "const": true,
+            "required": false,
+            "metavar": null,
+            "help": "actually withdraw. Without this flag, withdraw only PREVIEWS what it would do and changes nothing, for the reason `recall forget --yes` gives."
+          },
+          {
+            "class": "_StoreTrueAction",
+            "option_strings": [
+              "--vacuum"
+            ],
+            "dest": "vacuum",
+            "default": false,
+            "type": null,
+            "choices": null,
+            "nargs": 0,
+            "const": true,
+            "required": false,
+            "metavar": null,
+            "help": "lite store only: VACUUM the file after the withdrawal, as `recall forget --vacuum` does."
+          }
+        ],
+        "groups": [
+          {
+            "title": "positional arguments",
+            "description": null,
+            "dests": [
+              "sources"
+            ]
+          },
+          {
+            "title": "options",
+            "description": null,
+            "dests": [
+              "help",
+              "yes",
+              "vacuum"
+            ]
+          }
+        ],
+        "mutually_exclusive": []
+      }
+    },
+    "search": {
+      "help": "search the index",
+      "parser": {
+        "prog": "recall search",
+        "description": "Query --table/--tenant through the trust layer, printing a verdict, confidence, cosine and provenance for every hit rather than a ranked list. A hit whose memo was retracted comes back marked `superseded`, and a query nothing answers well enough is ABSTAINed on with a reason. DEGRADED:INDEX_NOT_READY means this corpus has no calibration fitted to it, which is a statement about the corpus and not an error. UNCONFIRMED, with ok hits printed as ok?, means no positive judge verdict or qualifying near-miss coverage applies. Read the hit before relying on it. Exit 0 for an answer or a development diagnostic without abstention, 4 for abstention, 5 for a trust refusal (including dependency failures in development mode), 1 for other errors, and 2 for usage. The refusal diagnostic starts with its code on stderr.",
+        "epilog": null,
+        "defaults": {
+          "_opens_db": true,
+          "func": "recall.cli_commands.index_search._cmd_search"
+        },
+        "actions": [
+          {
+            "class": "_HelpAction",
+            "option_strings": [
+              "-h",
+              "--help"
+            ],
+            "dest": "help",
+            "default": "==SUPPRESS==",
+            "type": null,
+            "choices": null,
+            "nargs": 0,
+            "const": null,
+            "required": false,
+            "metavar": null,
+            "help": "show this help message and exit"
+          },
+          {
+            "class": "_StoreAction",
+            "option_strings": [],
+            "dest": "query",
+            "default": null,
+            "type": null,
+            "choices": null,
+            "nargs": null,
+            "const": null,
+            "required": true,
+            "metavar": null,
+            "help": null
+          },
+          {
+            "class": "_StoreAction",
+            "option_strings": [
+              "-k"
+            ],
+            "dest": "k",
+            "default": 5,
+            "type": "builtins.int",
+            "choices": null,
+            "nargs": null,
+            "const": null,
+            "required": false,
+            "metavar": null,
+            "help": null
+          },
+          {
+            "class": "_StoreTrueAction",
+            "option_strings": [
+              "--evidence"
+            ],
+            "dest": "evidence",
+            "default": false,
+            "type": null,
+            "choices": null,
+            "nargs": 0,
+            "const": true,
+            "required": false,
+            "metavar": null,
+            "help": "also print the generator-neutral evidence bundle and the exact prompt it renders to, as JSON. Only verdict-ok hits enter the bundle; document expansion groups them in document order. An abstention produces an empty bundle. Additive: the normal listing is printed either way."
+          },
+          {
+            "class": "_StoreTrueAction",
+            "option_strings": [
+              "--expand-documents"
+            ],
+            "dest": "expand_documents",
+            "default": false,
+            "type": null,
+            "choices": null,
+            "nargs": 0,
+            "const": true,
+            "required": false,
+            "metavar": null,
+            "help": "for relational queries, rerun calibrated retrieval inside the top source documents and assemble evidence in document order"
+          },
+          {
+            "class": "_StoreAction",
+            "option_strings": [
+              "--sqlite-snapshot"
+            ],
+            "dest": "sqlite_snapshot",
+            "default": null,
+            "type": "pathlib.Path",
+            "choices": null,
+            "nargs": null,
+            "const": null,
+            "required": false,
+            "metavar": "FILE",
+            "help": "emit only a snapshot-checked evidence bundle and prompt for SQLite field notes"
+          },
+          {
+            "class": "_StoreAction",
+            "option_strings": [
+              "--folder"
+            ],
+            "dest": "folder",
+            "default": null,
+            "type": null,
+            "choices": null,
+            "nargs": null,
+            "const": null,
+            "required": false,
+            "metavar": null,
+            "help": "restrict the search to one folder of the corpus and everything beneath it, named as it appears in a hit's `file` provenance (`python`, `python/lib`). `/` means the corpus root only. ⚠️ This is a HARD filter: a memo outside it is not ranked low, it is absent, so an over-narrow folder looks exactly like a corpus with no answer."
+          },
+          {
+            "class": "_StoreAction",
+            "option_strings": [
+              "--facet"
+            ],
+            "dest": "facet",
+            "default": null,
+            "type": null,
+            "choices": null,
+            "nargs": null,
+            "const": null,
+            "required": false,
+            "metavar": null,
+            "help": "restrict the search to documents declaring this `type:` in their frontmatter (feedback, project, reference, user). Case-insensitive. ⚠️ The facet is read at INDEX time, so a corpus indexed before this existed carries none and every facet filter returns nothing until it is rebuilt."
+          },
+          {
+            "class": "_StoreAction",
+            "option_strings": [
+              "--locale"
+            ],
+            "dest": "locale",
+            "default": null,
+            "type": null,
+            "choices": null,
+            "nargs": null,
+            "const": null,
+            "required": false,
+            "metavar": null,
+            "help": "optional presentation language for an additive localized display; canonical text and evidence remain unchanged"
+          }
+        ],
+        "groups": [
+          {
+            "title": "positional arguments",
+            "description": null,
+            "dests": [
+              "query"
+            ]
+          },
+          {
+            "title": "options",
+            "description": null,
+            "dests": [
+              "help",
+              "k",
+              "evidence",
+              "expand_documents",
+              "sqlite_snapshot",
+              "folder",
+              "facet",
+              "locale"
+            ]
+          }
+        ],
+        "mutually_exclusive": []
+      }
+    },
+    "scopes": {
+      "help": "list the folders or facets you can filter a search by",
+      "parser": {
+        "prog": "recall scopes",
+        "description": "Print what --folder and --facet can be given for this corpus, with the number of chunks and documents behind each. Cheap and changes no memory: no embedder, no query, no vectors (opening a lite file still sets its journal mode and records its identity, as every lite command does). Run it before guessing a scope, because a scope that does not exist returns an empty result and an empty result is also what a corpus with no answer returns.",
+        "epilog": null,
+        "defaults": {
+          "_opens_db": true,
+          "func": "recall.cli_commands.index_search._cmd_scopes"
+        },
+        "actions": [
+          {
+            "class": "_HelpAction",
+            "option_strings": [
+              "-h",
+              "--help"
+            ],
+            "dest": "help",
+            "default": "==SUPPRESS==",
+            "type": null,
+            "choices": null,
+            "nargs": 0,
+            "const": null,
+            "required": false,
+            "metavar": null,
+            "help": "show this help message and exit"
+          },
+          {
+            "class": "_StoreAction",
+            "option_strings": [
+              "--dimension"
+            ],
+            "dest": "dimension",
+            "default": "folder",
+            "type": null,
+            "choices": [
+              "folder",
+              "facet"
+            ],
+            "nargs": null,
+            "const": null,
+            "required": false,
+            "metavar": null,
+            "help": "folder = where the file sits (from its `file` provenance); facet = the `type:` its frontmatter declares. Default: folder."
+          }
+        ],
+        "groups": [
+          {
+            "title": "positional arguments",
+            "description": null,
+            "dests": []
+          },
+          {
+            "title": "options",
+            "description": null,
+            "dests": [
+              "help",
+              "dimension"
+            ]
+          }
+        ],
+        "mutually_exclusive": []
+      }
+    }
+  }
+}
