@@ -136,7 +136,11 @@ def test_a_handshake_past_its_deadline_is_closed_while_the_child_serves(
     try:
         with _connect(published) as silent:
             assert _closed_by_server(silent, timeout=4.0)
-        assert thread.is_alive(), "expiring one handshake must not stop the relay"
+        try:
+            answer: object = relay._endpoint_request(published, {"op": "ping", "token": _TOKEN})
+        except (OSError, relay.RelayUnavailable) as exc:
+            answer = f"unreachable: {type(exc).__name__}"
+        assert answer == {"status": "ok"}, "expiring one handshake must not stop the relay"
     finally:
         _stop(path, thread)
 
