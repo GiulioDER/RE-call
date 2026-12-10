@@ -15,7 +15,7 @@
         "epilog": null,
         "defaults": {
           "_opens_db": true,
-          "func": "recall.cli_commands.index_search._cmd_index"
+          "func": "recall.cli_commands.index_cmd._cmd_index"
         },
         "actions": [
           {
@@ -99,7 +99,7 @@
             ],
             "dest": "batch_chunks",
             "default": null,
-            "type": "recall.cli_commands.index_search._batch_chunks",
+            "type": "recall.cli_commands.index_cmd._batch_chunks",
             "choices": null,
             "nargs": null,
             "const": null,
@@ -339,7 +339,7 @@
         "epilog": null,
         "defaults": {
           "_opens_db": true,
-          "func": "recall.cli_commands.index_search._cmd_search"
+          "func": "recall.cli_commands.search_cmd._cmd_search"
         },
         "actions": [
           {
@@ -511,7 +511,7 @@
         "epilog": null,
         "defaults": {
           "_opens_db": true,
-          "func": "recall.cli_commands.index_search._cmd_scopes"
+          "func": "recall.cli_commands.scopes_cmd._cmd_scopes"
         },
         "actions": [
           {

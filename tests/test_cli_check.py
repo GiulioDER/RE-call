@@ -51,7 +51,7 @@ def test_precommit_check_enumerates_a_shared_corpus_once(monkeypatch):
 
     monkeypatch.setattr(subprocess, "check_output", staged_output)
     try:
-        exec(compile(snippet, str(hook), "exec"), {"__name__": "__main__"})  # noqa: S102
+        exec(compile(snippet, str(hook), "exec"), {"__name__": "__main__"})  # noqa: S102 - executes the checkout's fixed hook snippet to test its cache path.
     except SystemExit as exc:
         assert not exc.code
 

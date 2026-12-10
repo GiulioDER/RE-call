@@ -8,7 +8,7 @@ design violation.
 ## Scope
 
 Packages: `recall`, `recall_mcp`, `recall_agent`, `recall_hooks`, `recall_interop`, `recall_consistency`
-Modules: 493
+Modules: 498
 Cross package edges: 557
 
 ## Highest fan in modules
@@ -62,7 +62,6 @@ Cross package edges: 557
 |---:|---|
 | 59 | `recall_mcp.service` |
 | 34 | `recall_mcp.server_lifespan` |
-| 31 | `recall.cli_commands.index_search` |
 | 29 | `recall_mcp.retrieval` |
 | 28 | `recall_mcp.server` |
 | 28 | `recall_mcp.server_reasoning` |
@@ -80,6 +79,7 @@ Cross package edges: 557
 | 20 | `recall.cli_commands.setup_wizard` |
 | 20 | `recall.doctor` |
 | 20 | `recall_mcp.settings` |
+| 19 | `recall.cli_commands.search_cmd` |
 | 19 | `recall.index` |
 | 19 | `recall.wizard.headless_services` |
 | 19 | `recall_mcp.provenance` |
@@ -112,11 +112,11 @@ They are observations, not automatic failures.
 | `recall.claude_code` | `recall_hooks.relay` |
 | `recall.cli_commands.calibration_cmd` | `recall_mcp.service` |
 | `recall.cli_commands.erasure` | `recall_mcp.lifecycle` |
-| `recall.cli_commands.index_search` | `recall_mcp.translation` |
 | `recall.cli_commands.provenance_cmd` | `recall_mcp.provenance` |
 | `recall.cli_commands.reasoning_cmd` | `recall_mcp.graph_projection` |
 | `recall.cli_commands.reasoning_cmd` | `recall_mcp.reasoning_admin` |
 | `recall.cli_commands.reasoning_cmd` | `recall_mcp.reasoning_api` |
+| `recall.cli_commands.search_cmd` | `recall_mcp.translation` |
 | `recall.enterprise_cli` | `recall_mcp.factories` |
 | `recall.eval.promotion.__main__` | `recall_mcp.factories` |
 | `recall.setup` | `recall_mcp.retrieval` |
@@ -706,23 +706,28 @@ They are observations, not automatic failures.
 | `recall.cli_commands.backup_cmd` | 1 | 9 |
 | `recall.cli_commands.calibration_cmd` | 20 | 326 |
 | `recall.cli_commands.dashboard_cmd` | 4 | 309 |
+| `recall.cli_commands.demo_code` | 6 | 228 |
 | `recall.cli_commands.doctor_cmd` | 1 | 303 |
 | `recall.cli_commands.erasure` | 11 | 245 |
 | `recall.cli_commands.extract_rewrite` | 14 | 228 |
 | `recall.cli_commands.generation_cmd` | 17 | 231 |
 | `recall.cli_commands.graph_cmd` | 16 | 228 |
 | `recall.cli_commands.idempotency_cmd` | 2 | 56 |
-| `recall.cli_commands.image_cmd` | 8 | 253 |
-| `recall.cli_commands.index_search` | 31 | 251 |
+| `recall.cli_commands.image_cmd` | 8 | 258 |
+| `recall.cli_commands.index_cmd` | 13 | 227 |
+| `recall.cli_commands.index_search` | 6 | 256 |
 | `recall.cli_commands.lint_check` | 8 | 230 |
 | `recall.cli_commands.lite_cmd` | 13 | 301 |
 | `recall.cli_commands.manifest_cmd` | 5 | 232 |
+| `recall.cli_commands.policy` | 1 | 8 |
 | `recall.cli_commands.provenance_cmd` | 16 | 253 |
 | `recall.cli_commands.query_review` | 3 | 225 |
 | `recall.cli_commands.reasoning_cmd` | 13 | 257 |
 | `recall.cli_commands.records_cmd` | 11 | 228 |
 | `recall.cli_commands.repair_checks` | 2 | 3 |
 | `recall.cli_commands.schema_cmd` | 2 | 227 |
+| `recall.cli_commands.scopes_cmd` | 9 | 229 |
+| `recall.cli_commands.search_cmd` | 19 | 233 |
 | `recall.cli_commands.secret_cmd` | 1 | 4 |
 | `recall.cli_commands.setup_wizard` | 20 | 320 |
 | `recall.codex` | 4 | 296 |

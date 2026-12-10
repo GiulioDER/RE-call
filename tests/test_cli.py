@@ -38,7 +38,7 @@ def test_command_specific_parser_imports_only_its_registration_module(monkeypatc
 
     parser = cli.build_parser("search")
 
-    assert imported == ["recall.cli_commands.index_search"]
+    assert imported == ["recall.cli_commands.search_cmd"]
     assert parser.parse_args(["search", "query"]).cmd == "search"
 
 
