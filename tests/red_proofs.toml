@@ -5964,6 +5964,36 @@ tests = ["tests/test_lite_forget_recalibrates.py::test_an_erasure_queued_behind_
 recorded = "2026-12-04"
 
 [[proof]]
+id = "locomo-run-coherence-check"
+label = "the depth curve coherence check is skipped whenever the run scored any question"
+target = "recall/eval/locomo.py"
+symbol = "run"
+find = "    if str(k) in curve and all_hits:\n"
+replace = "    if str(k) in curve and not all_hits:\n"
+tests = ["tests/test_eval_locomo_run_report.py::test_run_refuses_a_headline_scored_at_another_depth"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "locomo-run-depth-curve-category-order"
+label = "the depth curve lists categories in arrival order instead of sorted"
+target = "recall/eval/locomo.py"
+symbol = "run"
+find = '"by_category": {c: _rate(f) for c, f in sorted(by_cat.items())},'
+replace = '"by_category": {c: _rate(f) for c, f in by_cat.items()},'
+tests = ["tests/test_eval_locomo_run_report.py::test_run_report_is_byte_identical_for_fixed_conversation_results"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "locomo-run-temporary-workspace-removed"
+label = "a run without keep_corpus leaves its temporary workspace behind"
+target = "recall/eval/locomo.py"
+symbol = "run"
+find = "        if keep_corpus is None:\n"
+replace = "        if keep_corpus is not None:\n"
+tests = ["tests/test_eval_locomo_run_report.py::test_run_limit_and_unnamed_reranker_and_temporary_workspace"]
+recorded = "2026-12-10"
+
+[[proof]]
 id = "low-confidence-threshold-guard-is-disabled"
 label = "low confidence threshold guard is disabled"
 target = "recall/trust_gate.py"
@@ -6344,6 +6374,46 @@ tests = [
 expect = "did-not-raise"
 timeout_seconds = 60
 recorded = "2026-11-29"
+
+[[proof]]
+id = "perq-evaluate-misses-recorded"
+label = "the miss list records the hits instead of the misses"
+target = "recall/eval/longmemeval_perq.py"
+symbol = "evaluate"
+find = "if not got:"
+replace = "if got:"
+tests = [
+    "tests/test_eval_perq_report.py::test_evaluate_report_is_byte_identical_on_a_fixed_master[held]",
+    "tests/test_eval_perq_report.py::test_evaluate_report_is_byte_identical_on_a_fixed_master[all]",
+    "tests/test_eval_perq_report.py::test_a_session_split_into_chunks_counts_once_in_the_miss_report",
+]
+db = true
+recorded = "2026-12-10"
+
+[[proof]]
+id = "perq-evaluate-type-order"
+label = "the report lists question types in arrival order instead of sorted"
+target = "recall/eval/longmemeval_perq.py"
+symbol = "evaluate"
+find = "for t, v in sorted("
+replace = "for t, v in ("
+tests = [
+    "tests/test_eval_perq_report.py::test_evaluate_report_is_byte_identical_on_a_fixed_master[held]",
+    "tests/test_eval_perq_report.py::test_evaluate_report_is_byte_identical_on_a_fixed_master[all]",
+]
+db = true
+recorded = "2026-12-10"
+
+[[proof]]
+id = "perq-score-answerable-dedupes-files"
+label = "a session split into several chunks is listed once per chunk"
+target = "recall/eval/longmemeval_perq.py"
+symbol = "evaluate"
+find = "if f and f not in files:"
+replace = "if f:"
+tests = ["tests/test_eval_perq_report.py::test_a_session_split_into_chunks_counts_once_in_the_miss_report"]
+db = true
+recorded = "2026-12-10"
 
 [[proof]]
 id = "pinned-benchmark-embedder-forwards-the-observed-artifact"
