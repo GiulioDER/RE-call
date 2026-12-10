@@ -614,6 +614,7 @@ target = "recall/eval/bm25.py"
 symbol = "BM25Retriever.__init__"
 find = "        if len(self._by_id) != len(self._chunks):\n            raise ValueError(\"chunk ids must be unique: the BM25 ranking breaks ties by id\")\n"
 replace = ""
+expect = "did-not-raise"
 tests = ["tests/test_eval_bm25.py::test_bm25_refuses_a_store_with_a_repeated_chunk_id"]
 recorded = "2026-12-10"
 
