@@ -9,12 +9,13 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import signal
 import sys
 import threading
 import uuid
 from collections.abc import Callable
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from dataclasses import dataclass
 from time import monotonic
 
@@ -22,7 +23,10 @@ from datetime import UTC, datetime, timedelta
 
 from recall.ops.backup import DRILL_TAG, BackupManager
 from recall.ops.restore import RestoreValidation, validate_restored_database
-from recall.ops.restore_smoke import run_application_smoke
+from recall.ops.restore_smoke import _smoke_timeout_seconds, run_application_smoke
+
+if TYPE_CHECKING:
+    from psycopg import Connection
 
 
 _CHECKSUM_QUERIES = {
@@ -79,26 +83,61 @@ def _checksum_policy() -> ChecksumPolicy:
     return ChecksumPolicy(mode="bounded", max_rows_per_table=limit)
 
 
+def _validation_conninfo(dsn: str) -> dict[str, str]:
+    from psycopg import ProgrammingError
+    from psycopg.conninfo import conninfo_to_dict
+
+    try:
+        params = {name: str(value) for name, value in conninfo_to_dict(dsn).items() if value is not None}
+    except ProgrammingError:
+        raise RuntimeError(
+            "RECALL_RESTORE_VALIDATION_DSN must be valid PostgreSQL connection info"
+        ) from None
+    if params.get("hostaddr") or params.get("service") or os.getenv("PGHOSTADDR") or os.getenv("PGSERVICE"):
+        raise RuntimeError("restore validation must use the restored writer without connection overrides")
+    port = params.get("port")
+    if port not in (None, "", "{port}") and not _is_postgres_port(port):
+        raise RuntimeError("RECALL_RESTORE_VALIDATION_DSN must name a valid PostgreSQL port")
+    return params
+
+
+def _is_postgres_port(port: str) -> bool:
+    digits = port.lstrip("0")
+    return digits.isascii() and digits.isdecimal() and len(digits) <= 5 and int(digits) <= 65535
+
+
 def _validation_dsn_template() -> str:
     template = os.environ.get("RECALL_RESTORE_VALIDATION_DSN", "").strip()
     if not template:
         raise RuntimeError(
             "RECALL_RESTORE_VALIDATION_DSN is required for a successful restore drill"
         )
-    if "{host}" not in template:
+    if "{host}" not in template or _validation_conninfo(template).get("host") != "{host}":
         raise RuntimeError(
-            "RECALL_RESTORE_VALIDATION_DSN must contain {host} so validation binds to the restored cluster"
+            "RECALL_RESTORE_VALIDATION_DSN must contain {host} as its sole PostgreSQL host"
         )
     return template
 
 
 def _validation_dsn(cluster: dict[str, object]) -> str:
     """Bind the validation credential to the endpoint returned for this restore."""
+    from psycopg.conninfo import make_conninfo
+
     template = _validation_dsn_template()
     endpoint = str(cluster.get("endpoint") or "").strip()
-    if not endpoint:
+    if not endpoint or "," in endpoint:
         raise RuntimeError("restored cluster did not publish a writer endpoint")
-    return template.replace("{host}", endpoint).replace("{port}", str(cluster.get("port", 5432)))
+    port = str(cluster.get("port", 5432))
+    if not _is_postgres_port(port):
+        raise RuntimeError("restored cluster did not publish a valid writer port")
+    dsn = template.replace("{host}", endpoint).replace("{port}", port)
+    params = _validation_conninfo(dsn)
+    configured_port = params.get("port")
+    if params.get("host") != endpoint or (
+        configured_port and configured_port.lstrip("0") != port.lstrip("0")
+    ):
+        raise RuntimeError("restore validation connection does not match the restored writer")
+    return dsn if configured_port else make_conninfo(dsn, port=port)
 
 
 def _exit_on_sigterm() -> Any:
@@ -167,23 +206,24 @@ def _expected_checksums() -> dict[str, str] | None:
         raise RuntimeError(
             f"restore checksum keys must be among {', '.join(sorted(_CHECKSUM_TABLES))}"
         )
+    if any(re.fullmatch(r"[0-9a-f]{32}", digest) is None for digest in value.values()):
+        raise RuntimeError("restore checksum values must be 32 lowercase hexadecimal characters")
     return value
 
 
 def _checksum_provider(
-    connection: object,
     expected: dict[str, str],
     *,
     policy: ChecksumPolicy | None = None,
     durations_ms: dict[str, float] | None = None,
-) -> Callable[[object], dict[str, str]]:
+) -> Callable[[Connection], dict[str, str]]:
     selected_policy = policy or ChecksumPolicy(mode="full", max_rows_per_table=None)
 
-    def checksum(_connection: object) -> dict[str, str]:
+    def checksum(connection: Connection) -> dict[str, str]:
         result: dict[str, str] = {}
         for table in expected:
             started = monotonic()
-            with connection.cursor() as cursor:  # type: ignore[attr-defined]
+            with connection.cursor() as cursor:
                 if selected_policy.mode == "bounded":
                     cursor.execute(
                         _BOUNDED_CHECKSUM_QUERIES[table],
@@ -272,6 +312,7 @@ def _drill_settings() -> _DrillSettings:
     representative_chunk_id = _required_env(
         "RECALL_RESTORE_REPRESENTATIVE_CHUNK_ID", "representative retrieval validation"
     )
+    _smoke_timeout_seconds()
     return _DrillSettings(
         source=source,
         target=target,
@@ -310,7 +351,6 @@ def _validate_restore(
             expected_checksums=expected_checksums,
             checksum_provider=(
                 _checksum_provider(
-                    connection,
                     expected_checksums,
                     policy=settings.checksum_policy,
                     durations_ms=checksum_durations_ms,

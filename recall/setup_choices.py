@@ -7,6 +7,7 @@ from dataclasses import dataclass
 
 from recall.answer_provider import OPENROUTER_BASE_URL
 from recall.embeddings import OPENAI_DIRECT_BASE_URL as OPENAI_BASE_URL
+from recall.rerank import DEFAULT_RERANKER_MODEL, DEFAULT_RERANKER_REVISION
 
 
 #: Below this the install proceeds but the two heaviest local models are withheld: the bge-large
@@ -65,6 +66,7 @@ class HardwareProbe:
     #: which owns the platform code. `None` withholds the heaviest local models rather than
     #: offering them: see `heavy_local_models_are_feasible` above.
     total_ram_bytes: int | None = None
+    fastembed_free_bytes: int | None = None
 
 
 @dataclass(frozen=True)
@@ -115,6 +117,56 @@ def _can_download_models(probe: HardwareProbe) -> bool:
     return probe.internet and probe.free_bytes >= MODEL_DOWNLOAD_FLOOR_BYTES
 
 
+def _fastembed_choices(probe: HardwareProbe) -> list[Choice]:
+    fastembed_bytes = probe.free_bytes if probe.fastembed_free_bytes is None else probe.fastembed_free_bytes
+    choices: list[Choice] = []
+    fastembed_fits = fastembed_bytes >= MODEL_DOWNLOAD_FLOOR_BYTES
+    choices.append(
+        Choice(
+            label="fastembed",
+            value="fastembed",
+            description="Local bge-small embedder, best default when offline matters",
+            available=fastembed_fits,
+            unavailable_note="" if fastembed_fits else "Free disk space on the FastEmbed cache volume is insufficient.",
+            unavailable_tag="needs free disk",
+            dim=384,
+        )
+    )
+    # Larger bge models, gated on their own download size rather than the shared floor: the
+    # floor is 1.5 GB and bge-large alone is 1.2 GB, so a machine can clear the floor and
+    # still have no room left. Each needs its weights plus headroom to unpack them.
+    if fastembed_bytes >= 2 * 1024**3:
+        choices.append(
+            Choice(
+                label="fastembed base",
+                value="fastembed:BAAI/bge-base-en-v1.5",
+                description="Local bge-base, 768 dims, ~210 MB, the best size for quality",
+                dim=768,
+            )
+        )
+    # Disk decides whether it is listed; memory decides whether it can be picked. Short of
+    # memory it stays visible, like an unavailable reranker, so the reader can see it exists.
+    if fastembed_bytes >= 4 * 1024**3:
+        shortfall = _heavy_model_shortfall(probe)
+        choices.append(
+            Choice(
+                label="fastembed large",
+                value="fastembed:BAAI/bge-large-en-v1.5",
+                description="Local bge-large, 1024 dims, ~1.2 GB, best quality and slowest",
+                dim=1024,
+                available=shortfall is None,
+                unavailable_note=(
+                    f"bge-large is withheld here: {shortfall}. fastembed base (bge-base, "
+                    "~210 MB) runs comfortably on this machine."
+                    if shortfall
+                    else ""
+                ),
+                unavailable_tag=_needs_more_memory_tag(),
+            )
+        )
+    return choices
+
+
 def embedder_choices(
     probe: HardwareProbe,
     *,
@@ -129,47 +181,8 @@ def embedder_choices(
             dim=64,
         ),
     ]
-    if probe.fastembed_available and _can_download_models(probe):
-        choices.append(
-            Choice(
-                label="fastembed",
-                value="fastembed",
-                description="Local bge-small embedder, best default when offline matters",
-                dim=384,
-            )
-        )
-        # Larger bge models, gated on their own download size rather than the shared floor: the
-        # floor is 1.5 GB and bge-large alone is 1.2 GB, so a machine can clear the floor and
-        # still have no room left. Each needs its weights plus headroom to unpack them.
-        if probe.free_bytes >= 2 * 1024**3:
-            choices.append(
-                Choice(
-                    label="fastembed base",
-                    value="fastembed:BAAI/bge-base-en-v1.5",
-                    description="Local bge-base, 768 dims, ~210 MB, the best size for quality",
-                    dim=768,
-                )
-            )
-        # Disk decides whether it is listed; memory decides whether it can be picked. Short of
-        # memory it stays visible, like an unavailable reranker, so the reader can see it exists.
-        if probe.free_bytes >= 4 * 1024**3:
-            shortfall = _heavy_model_shortfall(probe)
-            choices.append(
-                Choice(
-                    label="fastembed large",
-                    value="fastembed:BAAI/bge-large-en-v1.5",
-                    description="Local bge-large, 1024 dims, ~1.2 GB, best quality and slowest",
-                    dim=1024,
-                    available=shortfall is None,
-                    unavailable_note=(
-                        f"bge-large is withheld here: {shortfall}. fastembed base (bge-base, "
-                        "~210 MB) runs comfortably on this machine."
-                        if shortfall
-                        else ""
-                    ),
-                    unavailable_tag=_needs_more_memory_tag(),
-                )
-            )
+    if probe.fastembed_available and probe.internet:
+        choices.extend(_fastembed_choices(probe))
     if probe.sentence_transformers_available and _can_download_models(probe):
         choices.append(
             Choice(
@@ -241,7 +254,10 @@ def reranker_choices(
     choices.append(
         Choice(
             label="ms marco reranker",
-            value="RECALL_RERANK=1",
+            value=(
+                f"RECALL_RERANK=1;RECALL_RERANK_MODEL={DEFAULT_RERANKER_MODEL};"
+                f"RECALL_RERANK_REVISION={DEFAULT_RERANKER_REVISION}"
+            ),
             description="Default local cross encoder, the measured rerank win",
             available=runnable,
             unavailable_note=note,

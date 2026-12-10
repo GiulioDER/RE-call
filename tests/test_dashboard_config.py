@@ -365,3 +365,20 @@ def test_every_shape_903_redacted_is_still_redacted() -> None:
     assert len(shapes) > 1500
     leaked = [v for v in shapes if PLACEHOLDER not in _reference_redact(v) and PLACEHOLDER in redact_value(v)]
     assert not leaked, f"a shape #903 redacted is shown again ({len(leaked)}): {leaked[:5]}"
+
+
+
+def test_registration_inventory_skips_malformed_args_and_keeps_valid_servers(tmp_path):
+    """red_proofs.toml#dashboard-mcp-args-shape"""
+    client = tmp_path / "claude.json"
+    client.write_text(json.dumps({"mcpServers": {
+        "malformed": {"command": "python", "args": 17},
+        "valid": {"command": "recall-mcp"},
+    }}), encoding="utf-8")
+    try:
+        servers = config.registered_servers(tmp_path, claude_config=client)
+    except TypeError:
+        servers = None
+
+    assert servers is not None, "malformed args prevented the MCP server inventory"
+    assert [server.name for server in servers] == ["valid"]

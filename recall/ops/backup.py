@@ -43,11 +43,16 @@ def configuration_fingerprint(values: dict[str, str]) -> str:
 DRILL_TAG = {"Key": "recall:restore-drill", "Value": "true"}
 
 
-class BackupManager:
-    """Use native RDS APIs and S3 object lock for receipts.
+def _is_drill_resource(resource: Mapping[str, Any]) -> bool:
+    return any(DRILL_TAG.items() <= tag.items() for tag in resource.get("TagList") or ())
 
-    The manager is deliberately lazy. Constructing it performs no AWS call, and restore methods
-    require an explicit confirmation token before they mutate cloud state.
+
+class BackupManager:
+    """Use native RDS APIs and upload receipts to S3 with the bucket's default retention.
+
+    The manager creates AWS clients lazily. ``restore_pitr``, ``delete_cluster`` and
+    ``delete_instance`` require an explicit confirmation token. Callers authorize writer
+    creation before invoking ``create_restore_instance``.
     """
 
     def __init__(self, *, region: str | None = None, rds_client: Any | None = None, s3_client: Any | None = None) -> None:
@@ -114,7 +119,11 @@ class BackupManager:
         }
 
     def wait_for_cluster_available(self, cluster_identifier: str) -> dict[str, object]:
-        """Wait for a restored cluster to become usable before reporting drill success."""
+        """Wait for RDS to report the cluster available, then return its control-plane status.
+
+        For a restored cluster, provision the writer, wait for instance availability, then
+        connect to the database and validate it separately.
+        """
         rds, _ = self._clients()
         rds.get_waiter("db_cluster_available").wait(DBClusterIdentifier=cluster_identifier)
         return self.status(cluster_identifier)
@@ -131,13 +140,9 @@ class BackupManager:
             for cluster in page.get("DBClusters", []):
                 identifier = str(cluster.get("DBClusterIdentifier") or "")
                 created = cluster.get("ClusterCreateTime")
-                tagged = any(
-                    tag.get("Key") == DRILL_TAG["Key"] and tag.get("Value") == DRILL_TAG["Value"]
-                    for tag in cluster.get("TagList") or []
-                )
                 if (
                     identifier.startswith(prefix)
-                    and tagged
+                    and _is_drill_resource(cluster)
                     and isinstance(created, datetime)
                     and created < older_than
                 ):
@@ -157,6 +162,9 @@ class BackupManager:
         if confirmation != "DELETE_RESTORE_DRILL_CLUSTER":
             raise ValueError("drill cleanup requires confirmation=DELETE_RESTORE_DRILL_CLUSTER")
         rds, _ = self._clients()
+        clusters = rds.describe_db_clusters(DBClusterIdentifier=cluster_identifier)["DBClusters"]
+        if len(clusters) != 1 or not _is_drill_resource(clusters[0]):
+            raise ValueError("cluster must carry the restore drill tag before deletion")
         # The drill restores with DeletionProtection=False; DeleteDBCluster itself takes no such
         # parameter and botocore refuses the call before it is sent if one is passed.
         rds.delete_db_cluster(DBClusterIdentifier=cluster_identifier, SkipFinalSnapshot=True)
@@ -207,6 +215,9 @@ class BackupManager:
         if confirmation != "DELETE_RESTORE_DRILL_INSTANCE":
             raise ValueError("drill cleanup requires confirmation=DELETE_RESTORE_DRILL_INSTANCE")
         rds, _ = self._clients()
+        instances = rds.describe_db_instances(DBInstanceIdentifier=instance_identifier)["DBInstances"]
+        if len(instances) != 1 or not _is_drill_resource(instances[0]):
+            raise ValueError("instance must carry the restore drill tag before deletion")
         rds.delete_db_instance(DBInstanceIdentifier=instance_identifier, SkipFinalSnapshot=True)
         rds.get_waiter("db_instance_deleted").wait(DBInstanceIdentifier=instance_identifier)
 
@@ -222,7 +233,10 @@ class BackupManager:
         tags: Sequence[Mapping[str, str]] | None = None,
         confirmation: str | None = None,
     ) -> dict[str, object]:
-        """Restore a new cluster, to ``restore_time`` or, when it is None, to the latest restorable time."""
+        """Restore a new cluster at a supplied time or at the latest restorable time.
+
+        A timestamp without an offset is interpreted in UTC.
+        """
         if confirmation != "RESTORE_NEW_CLUSTER":
             raise ValueError("restore requires confirmation=RESTORE_NEW_CLUSTER")
         rds, _ = self._clients()
@@ -230,7 +244,6 @@ class BackupManager:
             "DBClusterIdentifier": target_cluster_identifier,
             "SourceDBClusterIdentifier": source_cluster_identifier,
             "DBSubnetGroupName": subnet_group_name,
-            "StorageEncrypted": True,
             "KmsKeyId": kms_key_id,
             "DeletionProtection": False,
             "CopyTagsToSnapshot": True,
@@ -242,6 +255,8 @@ class BackupManager:
         # RDS requires exactly one of RestoreToTime and UseLatestRestorableTime, and refuses
         # RestoreToTime with a copy-on-write clone, so a point-in-time restore is a full copy.
         if restore_time is not None:
+            if restore_time.utcoffset() is None:
+                restore_time = restore_time.replace(tzinfo=UTC)
             params["RestoreToTime"] = restore_time.astimezone(UTC)
         else:
             params["UseLatestRestorableTime"] = True
@@ -260,6 +275,7 @@ class BackupManager:
             Key=key,
             Body=receipt.json().encode("utf-8"),
             ContentType="application/json",
+            ChecksumAlgorithm="SHA256",
             ServerSideEncryption="aws:kms",
             BucketKeyEnabled=True,
             Metadata={"schema-version": receipt.schema_version, "verified": str(receipt.verified).lower()},

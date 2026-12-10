@@ -265,7 +265,7 @@ def schema_error_message(exc: SchemaError) -> str:
     return str(exc) if remedy is None else f"{exc}\n\n{remedy}"
 
 
-def _main(argv: list[str] | None = None) -> None:
+def _reconfigure_stdio() -> None:
     if hasattr(sys.stdout, "reconfigure"):  # clean UTF-8 output on Windows consoles
         # `errors=` as well as `encoding=`, because reconfiguring the encoding RESETS errors to
         # strict. The inherited handler is surrogateescape, and dropping it made every `print`
@@ -283,6 +283,36 @@ def _main(argv: list[str] | None = None) -> None:
         # same UTF-8 encoding stdout gets on a Windows console, and hold the handler if a
         # caller has replaced stderr with a strict wrapper of its own.
         sys.stderr.reconfigure(encoding="utf-8", errors="backslashreplace")
+
+
+def _command_opens_db(args: argparse.Namespace, lite_setup: bool) -> bool:
+    """Whether this command will open a database connection, and so FAILS CLOSED on an insecure DSN."""
+    # Commands that will actually open a connection FAIL CLOSED on the insecure default DSN;
+    # everything else only warns.
+    #
+    # Every command that will open a connection FAILS CLOSED on the insecure default DSN;
+    # the rest only warn.
+    #
+    # An earlier version of this set listed six commands by hand and missed four that connect
+    # (generation, calibration, schema, and lint --semantic), so the guard read as coverage and
+    # was not. The set is derived from the parsers now: a subcommand declares `_opens_db=True`
+    # beside its own definition, so a new one cannot be added without answering the question.
+    opens_db = bool(getattr(args, "_opens_db", False))
+    if lite_setup:
+        opens_db = False  # the serving and migration PostgreSQL DSNs are unused
+    if args.cmd == "provenance" and getattr(args, "sqlite_path", None):
+        # The local provenance adapter is deliberately independent of PostgreSQL and the
+        # embedder. It still revalidates source bytes below, so this is not a trust bypass.
+        opens_db = False
+    if args.cmd == "lint":  # only the --semantic path reaches a database
+        opens_db = bool(getattr(args, "semantic", False))
+    if args.cmd == "schema" and getattr(args, "schema_cmd", None) == "grants":
+        opens_db = False  # prints SQL for an operator to run; opens nothing
+    return opens_db
+
+
+def _main(argv: list[str] | None = None) -> None:
+    _reconfigure_stdio()
     # Without this the library's loggers have no handler, so every _log.info is discarded — which
     # is how `index` came to prune rows while printing nothing about it.
     configure_logging()
@@ -313,28 +343,8 @@ def _main(argv: list[str] | None = None) -> None:
 
         if (lite_refusal := lite_command_refusal(args)) is not None:
             raise SystemExit(lite_refusal)
-    # Commands that will actually open a connection FAIL CLOSED on the insecure default DSN;
-    # everything else only warns.
-    #
-    # Every command that will open a connection FAILS CLOSED on the insecure default DSN;
-    # the rest only warn.
-    #
-    # An earlier version of this set listed six commands by hand and missed four that connect
-    # (generation, calibration, schema, and lint --semantic), so the guard read as coverage and
-    # was not. The set is derived from the parsers now: a subcommand declares `_opens_db=True`
-    # beside its own definition, so a new one cannot be added without answering the question.
-    opens_db = bool(getattr(args, "_opens_db", False))
     lite_setup = args.cmd == "setup" and getattr(args, "lite", False)
-    if lite_setup:
-        opens_db = False  # the serving and migration PostgreSQL DSNs are unused
-    if args.cmd == "provenance" and getattr(args, "sqlite_path", None):
-        # The local provenance adapter is deliberately independent of PostgreSQL and the
-        # embedder. It still revalidates source bytes below, so this is not a trust bypass.
-        opens_db = False
-    if args.cmd == "lint":  # only the --semantic path reaches a database
-        opens_db = bool(getattr(args, "semantic", False))
-    if args.cmd == "schema" and getattr(args, "schema_cmd", None) == "grants":
-        opens_db = False  # prints SQL for an operator to run; opens nothing
+    opens_db = _command_opens_db(args, lite_setup)
 
     if (
         opens_db

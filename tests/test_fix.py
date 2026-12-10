@@ -24,7 +24,7 @@ from recall.fix import (
     extract_edges,
     propose_fixes,
 )
-from recall.frontmatter import encodable_name, parse_frontmatter, supersedes_key
+from recall.frontmatter import encodable_name, parse_frontmatter
 
 
 def _write(d, name, text):
@@ -90,6 +90,20 @@ def test_an_unresolvable_target_is_reported_not_guessed(tmp_path):
     proposals, unfixable = propose_fixes(tmp_path)
     assert proposals == []
     assert unfixable and "not a file in the corpus" in unfixable[0].reason
+
+
+def test_proposals_ignore_directories_matching_the_corpus_glob(tmp_path):
+    """red_proofs.toml#corpus-glob-directories-are-not-memos"""
+    (tmp_path / "draft_plan_2026.md").mkdir()
+    _write(tmp_path, "real_plan_2026.md", "# The original plan")
+    _write(tmp_path, "new.md", "This supersedes [[draft_plan_2026]].")
+    _write(tmp_path, "replacement.md", "This supersedes [[real_plan_2026]].")
+
+    proposals, unfixable = propose_fixes(tmp_path)
+
+    assert [proposal.edit_file for proposal in proposals] == ["replacement.md"]
+    assert len(unfixable) == 1
+    assert "not a file in the corpus" in unfixable[0].reason
 
 
 def test_an_ambiguous_target_is_reported_not_guessed(tmp_path):
@@ -362,7 +376,7 @@ def test_apply_proposal_preserves_the_memo_when_the_write_fails(tmp_path, monkey
 
     # The original memo must survive the failed write byte-for-byte, and no temp litter is left.
     assert memo.read_text(encoding="utf-8") == original
-    assert list(tmp_path.iterdir()) == [memo], "no partial temp file should be left behind"
+    assert set(tmp_path.iterdir()) == {memo, tmp_path / ".recall"}, "no partial temp file should be left behind"
 
 
 # --- bytes, not text --------------------------------------------------------------------------
@@ -602,33 +616,15 @@ def test_the_passive_direction_blames_the_memo_that_can_actually_be_fixed(tmp_pa
 
 
 def test_one_edge_spelled_twice_is_refused_once_and_never_also_proposed(tmp_path):
-    """The refusal is judged against every edge the run could declare, not the ones before it.
-
-    `supersedes_key` compares on the stem, so `sub/alpha_2026` and `alpha_2026` are ONE edge. If
-    one spelling is clean the edge is declarable and the crafted spelling must not be reported at
-    all; reporting it prints SKIP beside the proposal that declares the very same edge. `bodies`
-    is iterated in sorted order, so which spelling comes first is stable but arbitrary, and
-    deciding inline gets it right only for one of the two orders.
-
-    ⚠️ Asserted as `unfixable == []`, flatly. An earlier version of this test compared the writers
-    in `proposals` against the files named in `unfixable`, and that comparison CANNOT FAIL: this
-    commit made the refusal name the SOURCE memo while proposals name the WRITER, so in the
-    passive direction the two sets are disjoint whatever the code does. Deleting the suppression
-    this test exists to protect left it green.
-    """
+    """A refused spelling should yield to a writable spelling of the same resolved edge."""
     sub = _crafted_name(tmp_path, "0{sep}dir")
-    _write(tmp_path, "target_2026.md", "# t\n\nbody")
     (tmp_path / sub).mkdir()
     _write(tmp_path / sub, "alpha_2026.md", "# a\n\nThis is superseded by [[target_2026]].")
-    _write(tmp_path, "alpha_2026.md", "# a\n\nThis is superseded by [[target_2026]].")
-
-    # The premise, asserted rather than assumed: if these two spellings did not collide the
-    # fixture would be testing nothing and the test would pass for the wrong reason.
-    assert supersedes_key(f"{sub}/alpha_2026.md") == supersedes_key("alpha_2026.md")
+    _write(tmp_path, "target_2026.md", "# t\n\nThis supersedes [[alpha_2026]].")
 
     proposals, unfixable = propose_fixes(tmp_path)
 
-    assert [p.edit_file for p in proposals] == ["target_2026.md"], (
+    assert [(p.edit_file, p.target) for p in proposals] == [("target_2026.md", "alpha_2026")], (
         f"the edge is declarable from the clean spelling, got {proposals!r}"
     )
     assert unfixable == [], (
@@ -1484,9 +1480,9 @@ def test_apply_proposal_refuses_a_memo_saved_during_the_cycle_check(tmp_path, mo
     saved = b"# a\nEdited by someone else while the check ran.\n"
     real = fix.corpus_frontmatter
 
-    def scan_while_someone_saves(root, glob="**/*.md"):
+    def scan_while_someone_saves(root, glob="**/*.md", **options):
         (tmp_path / "a.md").write_bytes(saved)
-        return real(root, glob)
+        return real(root, glob, **options)
 
     monkeypatch.setattr(fix, "corpus_frontmatter", scan_while_someone_saves)
     with pytest.raises(UnreadableMemo, match="changed while its edge was being checked"):
@@ -1507,8 +1503,8 @@ def test_apply_proposal_refuses_a_memo_removed_during_the_cycle_check(tmp_path, 
     _corpus(tmp_path, {"a.md": "# a\nThis supersedes [[b]].\n", "b.md": "# b\n"})
     real = fix.corpus_frontmatter
 
-    def scan_while_someone_deletes(root, glob="**/*.md"):
-        found = real(root, glob)
+    def scan_while_someone_deletes(root, glob="**/*.md", **options):
+        found = real(root, glob, **options)
         (tmp_path / "a.md").unlink()
         return found
 

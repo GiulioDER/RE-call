@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from psycopg.errors import QueryCanceled
 
 from recall import doctor
 from recall.doctor import Check, Report, run_checks
@@ -152,12 +153,15 @@ class _FakeConn:
         tables: dict[str, list[tuple[str, int]]],
         shapes: dict[str, tuple[str, ...]] | None = None,
         can_bypass_rls: bool = True,
-        generation: tuple[str, int] | None = None,
+        generation: tuple[str, int | None] | None = None,
+        generation_state: str = "active",
     ) -> None:
         self.tables = tables
         #: The tenant's active generation and its chunk count in `recall_chunks_v1`, or None for
         #: a tenant with none.
         self.generation = generation
+        self.generation_state = generation_state
+        self.generation_counts = 0
         #: Columns each table has. Absent means "a full corpus". A table listed here with fewer
         #: columns is one the shape filter must EXCLUDE, which is the bookkeeping-table case.
         self.shapes = shapes or {}
@@ -222,9 +226,14 @@ class _FakeConn:
         if "to_regclass('recall_tenant_state')" in text:
             return _FakeCursor([("recall_tenant_state",)])
         if "FROM recall_tenant_state" in text:
+            if "g.state = 'active'" in text and self.generation_state != "active":
+                return _FakeCursor([])
             return _FakeCursor([(self.generation[0],)] if self.generation else [])
         if "FROM recall_chunks_v1" in text:
             assert self.generation is not None and params == ("default", self.generation[0])
+            self.generation_counts += 1
+            if self.generation[1] is None:
+                raise QueryCanceled("statement timeout")
             return _FakeCursor([(self.generation[1],)])
         if "GROUP BY tenant_id" in text:
             for name, counts in self.tables.items():
@@ -273,18 +282,73 @@ def test_a_generation_only_tenant_passes_on_the_generation_route() -> None:
     upgrade job, `scripts/upgrade_smoke.py`). On the legacy route it still fails, because there
     the server reads `chunks`.
 
-    Red proof, 2026-11-04: with the `_active_generation` branch in `doctor._corpus_checks`
-    removed, the first assertion fails (`'fail' == 'ok'`); restored, it passes.
+    The run_checks route is exercised by test_generation_route_reports_only_the_active_generation.
     """
     conn = _FakeConn(tables={"chunks": []}, generation=("gen_abc", 24))
 
-    served = list(doctor._corpus_checks(conn, table="chunks", tenant="default", generation_route=True))
-    corpus = next(c for c in served if c.name == "corpus")
+    corpus, generation_id = doctor._generation_corpus_check(conn, "default")
     assert corpus.status == "ok", corpus.detail
-    assert "24 chunk(s) in active generation gen_abc" in corpus.detail
+    assert "24 chunk(s) in active generation" in corpus.detail
+    assert generation_id == "gen_abc"
 
     legacy = list(doctor._corpus_checks(conn, table="chunks", tenant="default"))
     assert next(c for c in legacy if c.name == "corpus").status == "fail"
+
+
+@pytest.mark.parametrize(
+    ("tables", "generation", "state", "expected_status", "expected_detail", "count_queries"),
+    [
+        ({"chunks": [("default", 91)]}, None, "active", "fail", "no active generation", 0),
+        ({"chunks": []}, ("gen_abc", 24), "retired", "fail", "no active generation", 0),
+        ({}, ("gen_abc", 24), "active", "ok", "24 chunk(s) in active generation", 1),
+        ({"chunks": []}, ("gen_abc", 24), "active", "ok", "24 chunk(s) in active generation", 1),
+        ({"chunks": [("default", 91)]}, ("gen_abc", 24), "active", "ok", "24 chunk(s) in active generation", 1),
+        ({"chunks": [("default", 91)]}, ("gen_abc", 0), "active", "fail", "holds no chunks", 1),
+        ({"chunks": [("default", 91)]}, ("gen_abc", None), "active", "warn", "could not count", 1),
+    ],
+    ids=[
+        "missing", "ineligible", "generation-only", "empty-legacy-table", "legacy-residue",
+        "empty", "count-timeout",
+    ],
+)
+def test_generation_route_reports_only_the_active_generation(
+    monkeypatch, tables, generation, state, expected_status, expected_detail, count_queries,
+):
+    """Report the serving generation, including when legacy rows would mask a problem.
+
+    red_proofs.toml#doctor-generation-route-counts-legacy
+    red_proofs.toml#doctor-generation-route-misses-inactive
+    """
+    connection = _FakeConn(tables=tables, generation=generation, generation_state=state)
+    monkeypatch.setenv("RECALL_INDEX_MODE", "generation")
+    monkeypatch.setenv("RECALL_ENV", "development")
+    monkeypatch.setattr(doctor, "_connect", lambda *args, **kwargs: connection)
+    monkeypatch.setattr(doctor, "_database_checks", lambda *args: ())
+    monkeypatch.setattr(
+        doctor, "_migration_check_for", lambda *args, **kwargs: Check("migrations", "ok", "ready"),
+    )
+    monkeypatch.setattr(doctor, "_stemmer_check", lambda *args: Check("stemmer", "ok", "ready"))
+    monkeypatch.setattr(
+        doctor, "_calibration_check", lambda *args, **kwargs: Check("calibration", "ok", "legacy file"),
+    )
+
+    def generation_calibration(*args, conn=None, **kwargs):
+        detail = "published generation" if conn is connection else "unbounded calibration connection"
+        return Check("calibration", "ok", detail)
+
+    monkeypatch.setattr(doctor, "_generation_calibration_check", generation_calibration)
+    monkeypatch.setattr(doctor, "_claude_code_checks", lambda *args: ())
+    report = run_checks(dsn="postgresql://test", embedder="hashing")
+    corpus = next(check for check in report.checks if check.name == "corpus")
+    assert corpus.status == expected_status, corpus.detail
+    assert expected_detail in corpus.detail
+    assert connection.generation_counts == count_queries
+    calibration = next(check for check in report.checks if check.name == "calibration")
+    assert "legacy file" not in calibration.detail
+    if generation is None or state != "active":
+        assert calibration.status == "skip"
+    else:
+        assert calibration.detail == "published generation"
 
 
 @pytest.mark.parametrize(("status", "expected"), [("certified", "ok"), ("stale", "warn")])
@@ -553,7 +617,7 @@ class _ClosingConn:
 
 
 def _stub_every_check(
-    monkeypatch: pytest.MonkeyPatch, *, generation: tuple[str, int] | None, uses_generation: bool
+    monkeypatch: pytest.MonkeyPatch, *, generation_id: str | None, uses_generation: bool
 ) -> list[str]:
     """Replace each check `run_checks` calls with a marker, recording each call in order."""
     import recall.runtime_route as runtime_route
@@ -575,6 +639,10 @@ def _stub_every_check(
 
         return checks
 
+    def generation_corpus(_conn: object, _tenant: str) -> tuple[Check, str | None]:
+        called.append("corpus-generation")
+        return Check("corpus-generation", "ok", "corpus-generation"), generation_id
+
     for name in ("_python_check", "_package_check", "_console_scripts_check", "_embedder_check"):
         monkeypatch.setattr(doctor, name, marker(name))
     for name in ("_docker_check", "_migration_check_for", "_stemmer_check"):
@@ -583,14 +651,14 @@ def _stub_every_check(
         monkeypatch.setattr(doctor, name, marker(name))
     monkeypatch.setattr(doctor, "_database_checks", markers("db-a", "db-b"))
     monkeypatch.setattr(doctor, "_corpus_checks", markers("corpus-a"))
+    monkeypatch.setattr(doctor, "_generation_corpus_check", generation_corpus)
     monkeypatch.setattr(doctor, "_lite_checks", markers("lite-a", "lite-b"))
     monkeypatch.setattr(doctor, "_claude_code_checks", markers("claude-a"))
     monkeypatch.setattr(doctor, "_connect", lambda _dsn, *, tenant=None: _ClosingConn())
-    monkeypatch.setattr(doctor, "_active_generation", lambda _conn, _tenant: generation)
-    route = type("Route", (), {"uses_generation": uses_generation})()
-    monkeypatch.setattr(runtime_route, "resolve_runtime_route", lambda: route)
-    monkeypatch.delenv("RECALL_TABLE", raising=False)
-    monkeypatch.delenv("RECALL_TENANT", raising=False)
+    route = type("Route", (), {"uses_generation": uses_generation, "enterprise": False})()
+    monkeypatch.setattr(runtime_route, "resolve_runtime_route", lambda **_kwargs: route)
+    for name in ("RECALL_TABLE", "RECALL_TENANT", "RECALL_ENTERPRISE_CONTROL_PLANE"):
+        monkeypatch.delenv(name, raising=False)
     return called
 
 
@@ -598,25 +666,33 @@ _FIRST = ["_python_check", "_package_check", "_console_scripts_check", "_embedde
 
 
 @pytest.mark.parametrize(
-    ("dsn", "generation", "uses_generation", "expected"),
+    ("dsn", "generation_id", "uses_generation", "expected", "expected_calls"),
     [
         pytest.param(
             "postgresql://u@localhost/db",
-            ("gen_abc", 3),
+            "gen_abc",
             True,
             [
-                *_FIRST, "_docker_check", "db-a", "db-b", "corpus-a", "_migration_check_for",
-                "_stemmer_check", "trust mode", "_generation_calibration_check", "claude-a",
+                *_FIRST, "_docker_check", "db-a", "db-b", "corpus-generation", "_stemmer_check",
+                "_migration_check_for", "trust mode", "_generation_calibration_check", "claude-a",
+            ],
+            [
+                *_FIRST, "_docker_check", "db-a", "db-b", "corpus-generation", "_stemmer_check",
+                "_generation_calibration_check", "_migration_check_for", "claude-a",
             ],
             id="generation-route",
         ),
         pytest.param(
             "postgresql://u@localhost/db",
-            ("gen_abc", 3),
+            "gen_abc",
             False,
             [
                 *_FIRST, "_docker_check", "db-a", "db-b", "corpus-a", "_migration_check_for",
                 "trust mode", "_calibration_check", "claude-a",
+            ],
+            [
+                *_FIRST, "_docker_check", "db-a", "db-b", "corpus-a", "_migration_check_for",
+                "_calibration_check", "claude-a",
             ],
             id="legacy-route",
         ),
@@ -625,8 +701,12 @@ _FIRST = ["_python_check", "_package_check", "_console_scripts_check", "_embedde
             None,
             True,
             [
-                *_FIRST, "_docker_check", "db-a", "db-b", "corpus-a", "_migration_check_for",
-                "trust mode", "_calibration_check", "claude-a",
+                *_FIRST, "_docker_check", "db-a", "db-b", "corpus-generation",
+                "_migration_check_for", "trust mode", "calibration", "claude-a",
+            ],
+            [
+                *_FIRST, "_docker_check", "db-a", "db-b", "corpus-generation",
+                "_migration_check_for", "claude-a",
             ],
             id="no-active-generation",
         ),
@@ -635,6 +715,7 @@ _FIRST = ["_python_check", "_package_check", "_console_scripts_check", "_embedde
             None,
             True,
             [*_FIRST, "docker", "lite-a", "lite-b", "trust mode", "claude-a"],
+            [*_FIRST, "lite-a", "lite-b", "claude-a"],
             id="lite",
         ),
     ],
@@ -642,24 +723,33 @@ _FIRST = ["_python_check", "_package_check", "_console_scripts_check", "_embedde
 def test_run_checks_reports_every_check_in_its_order(
     monkeypatch: pytest.MonkeyPatch,
     dsn: str,
-    generation: tuple[str, int] | None,
+    generation_id: str | None,
     uses_generation: bool,
     expected: list[str],
+    expected_calls: list[str],
 ) -> None:
     """The report lists each check once, in the order the doctor's docstring promises.
 
     Red proof: red_proofs.toml#doctor-run-checks-stemmer-unreported,
-    red_proofs.toml#doctor-run-checks-stemmer-on-legacy-route,
-    red_proofs.toml#doctor-run-checks-calibration-on-generation-route and
+    red_proofs.toml#doctor-run-checks-legacy-route-reads-generation,
+    red_proofs.toml#doctor-run-checks-missing-generation-reads-file-calibration and
     red_proofs.toml#doctor-run-checks-lite-drops-checks.
     """
-    called = _stub_every_check(monkeypatch, generation=generation, uses_generation=uses_generation)
+    called = _stub_every_check(
+        monkeypatch, generation_id=generation_id, uses_generation=uses_generation
+    )
     report = run_checks(dsn=dsn, embedder="hashing", trust_mode="strict")
 
     assert [check.name for check in report.checks] == expected
-    assert called == [name for name in expected if name not in {"docker", "trust mode"}]
+    assert called == expected_calls
     trust = next(check for check in report.checks if check.name == "trust mode")
     assert (trust.status, trust.detail) == ("ok", "strict (refuses an uncalibrated corpus)")
+    if "calibration" in expected:
+        calibration = next(check for check in report.checks if check.name == "calibration")
+        assert (calibration.status, calibration.detail) == (
+            "skip",
+            "skipped: the active generation could not be checked",
+        )
 
 
 def test_a_check_that_raises_on_the_database_is_reported_after_the_ones_that_completed(
@@ -669,7 +759,7 @@ def test_a_check_that_raises_on_the_database_is_reported_after_the_ones_that_com
 
     Red proof: red_proofs.toml#doctor-run-checks-post-connect-failure-unscrubbed.
     """
-    _stub_every_check(monkeypatch, generation=("gen_abc", 3), uses_generation=True)
+    _stub_every_check(monkeypatch, generation_id=None, uses_generation=False)
 
     def broken(*_args: object, **_kwargs: object) -> Check:
         raise RuntimeError("relation is gone for postgresql://u:hunter2@localhost/db")
@@ -694,3 +784,20 @@ def test_a_check_that_raises_on_the_database_is_reported_after_the_ones_that_com
     )
     trust = report.checks[9]
     assert trust.detail == "development (answers an uncalibrated corpus as DEGRADED)"
+
+
+def test_explicit_doctor_trust_mode_keeps_the_production_warning(monkeypatch, caplog, tmp_path):
+    """red_proofs.toml#doctor-trust-keeps-production-warning"""
+    from recall import doctor
+
+    monkeypatch.setenv("RECALL_ENV", "production")
+    monkeypatch.setenv("RECALL_TRUST_MODE", "strict")
+    monkeypatch.setattr(doctor, "_lite_checks", lambda *args, **kwargs: ())
+    report = run_checks(
+        dsn=f"sqlite:///{(tmp_path / 'memory.db').as_posix()}", embedder="hashing",
+        trust_mode="development", project_root=tmp_path,
+    )
+
+    trust = next(check for check in report.checks if check.name == "trust mode")
+    assert trust.detail.startswith("development")
+    assert "RECALL_TRUST_MODE=development under RECALL_ENV=production" in caplog.text

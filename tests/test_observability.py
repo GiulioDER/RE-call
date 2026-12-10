@@ -44,6 +44,31 @@ def test_histogram_reports_percentiles(metrics):
     assert h["p99"] == pytest.approx(100, abs=2)
 
 
+def test_snapshot_sorts_captured_histograms_outside_writer_lock(metrics, monkeypatch):
+    """See red_proofs.toml#metrics-snapshot-sorts-outside-writer-lock."""
+    from recall import observability
+
+    monkeypatch.setattr(observability, "HISTOGRAM_CAPACITY", 2)
+    metrics.increment("calls", 3)
+    for value in (99.0, 20.0, 10.0):
+        metrics.observe("latency", value)
+
+    def sort_during_update(samples):
+        assert not metrics._lock.locked()
+        metrics.increment("calls")
+        metrics.observe("latency", 1000.0)
+        return sorted(samples)
+
+    monkeypatch.setattr(observability, "sorted", sort_during_update, raising=False)
+    assert metrics.snapshot() == {
+        "counters": {"calls": 3},
+        "histograms": {
+            "latency": {"count": 2, "observed": 3, "truncated": True, "p50": 10.0, "p95": 20.0, "p99": 20.0},
+        },
+    }
+    assert metrics.drain_histogram("latency") == ([10.0, 1000.0], 4)
+
+
 def test_histogram_memory_is_bounded(metrics):
     """A long-running process must not grow a list per observation."""
     from recall.observability import HISTOGRAM_CAPACITY

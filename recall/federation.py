@@ -16,6 +16,7 @@ from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from dataclasses import dataclass, field, replace
 import hashlib
 import os
+from threading import BoundedSemaphore
 import time
 from typing import Literal
 
@@ -44,6 +45,7 @@ FEDERATION_LEG_WORKERS = 2 * MAX_FEDERATION_CONCURRENCY
 _LEG_EXECUTOR = ThreadPoolExecutor(
     max_workers=FEDERATION_LEG_WORKERS, thread_name_prefix="recall-federation-leg"
 )
+_LEG_WORK_SLOTS = BoundedSemaphore(FEDERATION_LEG_WORKERS)
 
 
 class FederationConfigurationError(ValueError, RecallError):
@@ -323,6 +325,43 @@ def _run_leg(leg: FederationLeg, query: str, candidate_k: int) -> tuple[TrustedR
     return result, (time.perf_counter() - started) * 1000.0
 
 
+def _submit_leg(
+    leg: FederationLeg, query: str, candidate_k: int, deadline: float | None, *, wait_for_slot: bool,
+) -> Future[tuple[TrustedResult, float]] | None:
+    """Reserve a worker slot until the submitted item has retired, even if its caller cancels."""
+    slots = _LEG_WORK_SLOTS
+    remaining = None if deadline is None else max(0.0, deadline - time.perf_counter())
+    acquired = slots.acquire(timeout=remaining) if wait_for_slot else slots.acquire(blocking=False)
+    if not acquired:
+        return None
+    if deadline is not None and time.perf_counter() >= deadline:
+        slots.release()
+        return None
+
+    result: Future[tuple[TrustedResult, float]] = Future()
+
+    def run() -> None:
+        try:
+            if result.set_running_or_notify_cancel():
+                try:
+                    outcome = _run_leg(leg, query, candidate_k)
+                except BaseException as exc:
+                    result.set_exception(exc)
+                else:
+                    result.set_result(outcome)
+        finally:
+            slots.release()
+
+    submitted = False
+    try:
+        _LEG_EXECUTOR.submit(run)
+        submitted = True
+    finally:
+        if not submitted:
+            slots.release()
+    return result
+
+
 def _leg_failed(leg: FederationLeg, exc: Exception, settings: FederationConfig) -> None:
     """Apply the invalid leg policy to a leg that raised: omit it, or fail the request closed."""
     if settings.invalid_leg_policy == "fail_closed":
@@ -361,9 +400,12 @@ def _run_only_leg_within(
 
     results: dict[int, tuple[TrustedResult, float]] = {}
     timed_out: set[int] = set()
-    future = _LEG_EXECUTOR.submit(_run_leg, leg, query, settings.candidate_k)
+    deadline = time.perf_counter() + latency_budget_ms / 1000.0
+    future = _submit_leg(leg, query, settings.candidate_k, deadline, wait_for_slot=True)
+    if future is None:
+        return results, {0}
     try:
-        done, pending = wait((future,), timeout=latency_budget_ms / 1000.0)
+        done, _ = wait((future,), timeout=max(0.0, deadline - time.perf_counter()))
         if future in done:
             try:
                 results[0] = future.result()
@@ -409,8 +451,12 @@ def _run_legs_concurrently(
         if deadline is not None and time.perf_counter() >= deadline:
             return
         while waiting and len(running) < settings.max_concurrency:
-            index, leg = waiting.pop(0)
-            running[_LEG_EXECUTOR.submit(_run_leg, leg, query, settings.candidate_k)] = index
+            index, leg = waiting[0]
+            future = _submit_leg(leg, query, settings.candidate_k, deadline, wait_for_slot=not running)
+            if future is None:
+                return
+            waiting.pop(0)
+            running[future] = index
 
     try:
         submit_ready()
@@ -575,11 +621,11 @@ def _leg_candidate(
     leg_rank: int,
     id_key: str,
     fused_scores: Mapping[tuple[str, str], float],
-    fused_order: Sequence[tuple[str, str]],
     fused_rank: Mapping[tuple[str, str], int],
 ) -> FederatedCandidate:
     """Carry one accepted hit with its leg's complete lineage and its fused rank."""
 
+    fused_key = (leg.tenant_id, id_key)
     return FederatedCandidate(
         hit=hit,
         tenant_id=leg.tenant_id,
@@ -589,10 +635,8 @@ def _leg_candidate(
         calibration_status=leg.calibration_status,
         route=leg.route,
         leg_rank=leg_rank,
-        fused_rank=fused_rank.get(
-            (leg.tenant_id, id_key), len(fused_order) + leg_rank
-        ),
-        fused_score=fused_scores.get((leg.tenant_id, id_key), 0.0),
+        fused_rank=fused_rank[fused_key],
+        fused_score=fused_scores[fused_key],
         pipeline_fingerprint=leg.pipeline_fingerprint,
         corpus_fingerprint=leg.corpus_fingerprint,
         query_set_digest=leg.query_set_digest,
@@ -609,6 +653,10 @@ class _Merge:
     fused_count: int
 
 
+def _rescue_order(candidate: FederatedCandidate) -> tuple[int, int, str, str]:
+    return candidate.fused_rank, candidate.leg_rank, candidate.tenant_id, candidate.hit.chunk.id
+
+
 def _merge_by_rank(
     legs: tuple[FederationLeg, ...],
     valid_hits: Mapping[int, list[TrustedHit]],
@@ -616,20 +664,20 @@ def _merge_by_rank(
 ) -> _Merge:
     """Merge the accepted legs by fused rank, keeping only secondaries novel to the primary."""
 
-    primary_hits = valid_hits.get(0, [])
-    primary_content = {_candidate_keys(hit)[1] for hit in primary_hits}
     fused_scores, fused_order = _fuse(legs, valid_hits, settings.rrf_k)
     fused_rank = {candidate_id: rank for rank, candidate_id in enumerate(fused_order, start=1)}
 
     by_key: dict[tuple[str, tuple[str, str]], FederatedCandidate] = {}
     primary_by_key: dict[tuple[str, tuple[str, str]], FederatedCandidate] = {}
-    secondary_candidates: list[FederatedCandidate] = []
+    primary_keys: list[tuple[str, tuple[str, str]]] = []
+    primary_content: set[tuple[str, str]] = set()
+    secondary_by_key: dict[tuple[str, str, str], FederatedCandidate] = {}
     for index in sorted(valid_hits):
         leg = legs[index]
         for leg_rank, hit in enumerate(valid_hits[index], start=1):
             id_key, content_key = _candidate_keys(hit)
             candidate = _leg_candidate(
-                leg, hit, leg_rank, id_key, fused_scores, fused_order, fused_rank
+                leg, hit, leg_rank, id_key, fused_scores, fused_rank
             )
             key = (id_key, content_key)
             previous = by_key.get(key)
@@ -639,31 +687,22 @@ def _merge_by_rank(
             ):
                 by_key[key] = candidate
             if index == 0:
+                # Sorted leg indices put the primary before every novelty check.
+                primary_keys.append(key)
+                primary_content.add(content_key)
                 primary_by_key[key] = candidate
             if (
                 index != 0
                 and 0 in valid_hits
                 and content_key not in primary_content
             ):
-                secondary_candidates.append(candidate)
+                secondary_key = (hit.chunk.id, hit.chunk.source, hit.chunk.text)
+                previous_secondary = secondary_by_key.get(secondary_key)
+                if previous_secondary is None or _rescue_order(candidate) < _rescue_order(previous_secondary):
+                    secondary_by_key[secondary_key] = candidate
 
-    secondary_candidates = sorted(
-        {(
-            candidate.hit.chunk.id,
-            candidate.hit.chunk.source,
-            candidate.hit.chunk.text,
-        ): candidate for candidate in secondary_candidates}.values(),
-        key=lambda candidate: (
-            candidate.fused_rank,
-            candidate.leg_rank,
-            candidate.tenant_id,
-            candidate.hit.chunk.id,
-        ),
-    )
-    primary_candidates = [
-        primary_by_key[(_candidate_keys(hit)[0], _candidate_keys(hit)[1])]
-        for hit in primary_hits
-    ]
+    secondary_candidates = sorted(secondary_by_key.values(), key=_rescue_order)
+    primary_candidates = [primary_by_key[key] for key in primary_keys]
     return _Merge(by_key, primary_candidates, secondary_candidates, len(fused_order))
 
 

@@ -393,6 +393,65 @@ def _crash_shaped_event(enterprise, sources: list[str], embedder: HashingEmbedde
     return operation_id
 
 
+def test_a_pending_batch_prevents_later_dual_writes(enterprise, tmp_path) -> None:
+    """red_proofs.toml#outbox-pending-blocks-later-publication"""
+    corpus = tmp_path / "corpus"
+    corpus.mkdir()
+    path = corpus / "a.md"
+    path.write_text("updated corpus entry\n", encoding="utf-8")
+    embedder = HashingEmbedder(dim=DIM)
+    earlier = _crash_shaped_event(enterprise, [str(path)], embedder)
+
+    with (
+        enterprise.store(enterprise.active_id, enterprise.active_table) as active,
+        enterprise.store(enterprise.shadow_id, enterprise.shadow_table) as shadow,
+    ):
+        indexer = Indexer(
+            active, embedder, shadow=ShadowIndexTarget(shadow, embedder, enterprise.control)
+        )
+        refusal = ""
+        try:
+            indexer.index_path(corpus)
+        except RuntimeError as error:
+            refusal = str(error)
+
+        assert "migration events remain pending" in refusal
+        assert active.count() == shadow.count() == 0
+    assert [event.operation_id for event in enterprise.control.pending_events(enterprise.tenant)] == [
+        earlier
+    ]
+
+
+def test_replay_refuses_a_legacy_ledger_completed_out_of_order(enterprise, monkeypatch) -> None:
+    """red_proofs.toml#outbox-replay-refuses-misordered-ledger"""
+    embedder = HashingEmbedder(dim=DIM)
+    earlier = _crash_shaped_event(enterprise, ["/corpus/a.md"], embedder)
+    later = _crash_shaped_event(enterprise, ["/corpus/a.md"], embedder)
+    enterprise.control.complete_event(enterprise.tenant, later, 1)
+
+    def prevent_storage_write(*_args):
+        raise RuntimeError("replay attempted a storage write")
+
+    with (
+        enterprise.store(enterprise.active_id, enterprise.active_table) as active,
+        enterprise.store(enterprise.shadow_id, enterprise.shadow_table) as shadow,
+    ):
+        monkeypatch.setattr(active, "replace_sources", prevent_storage_write)
+        refusal = ""
+        try:
+            enterprise.control.replay_pending(
+                enterprise.tenant, {enterprise.active_id: active, enterprise.shadow_id: shadow}
+            )
+        except RuntimeError as error:
+            refusal = str(error)
+
+        assert "later migration event is already complete" in refusal, refusal
+        assert active.count() == shadow.count() == 0
+    assert [event.operation_id for event in enterprise.control.pending_events(enterprise.tenant)] == [
+        earlier
+    ]
+
+
 def test_replay_converges_both_generations_after_a_crash(enterprise) -> None:
     """The crash shape from the handoff: event appended, NEITHER store written, then replay."""
     embedder = HashingEmbedder(dim=DIM)
@@ -1510,3 +1569,29 @@ def test_recall_test_dsn_is_the_variable_in_use() -> None:
     if configured is not None:
         assert configured != os.environ.get("RECALL_DSN")
         assert TEST_DSN == configured
+
+
+
+def test_voiding_a_later_pending_batch_does_not_block_earlier_replay(enterprise):
+    """red_proofs.toml#outbox-voided-event-does-not-block-replay"""
+    embedder = HashingEmbedder(dim=DIM)
+    kept, erased = "/corpus/ordinary-earlier.md", "/corpus/ordinary-later.md"
+    first = _crash_shaped_event(enterprise, [kept], embedder)
+    _crash_shaped_event(enterprise, [erased], embedder)
+    control = enterprise.control
+    assert control.erase_sources_from_pending(enterprise.tenant, [erased]) == 1
+    assert [event.operation_id for event in control.pending_events(enterprise.tenant)] == [first]
+
+    with (
+        enterprise.store(enterprise.active_id, enterprise.active_table) as active,
+        enterprise.store(enterprise.shadow_id, enterprise.shadow_table) as shadow,
+    ):
+        try:
+            completed = control.replay_pending(
+                enterprise.tenant, {enterprise.active_id: active, enterprise.shadow_id: shadow}
+            )
+        except RuntimeError as exc:
+            raise AssertionError(str(exc)) from exc
+        assert completed == 1
+        for store in (active, shadow):
+            assert store.sources_for_identifiers([kept, erased]) == {kept: [kept]}

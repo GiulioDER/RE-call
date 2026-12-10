@@ -219,12 +219,18 @@ _PINNED_QUALITY = {
         ("quality", {}, "ms marco reranker", "refuse to start"),
         ("quality", _PINNED_QUALITY, "ms marco reranker", "one search at a time"),
         ("code", {}, "ms marco reranker", "refuse to start"),
-        ("code", {"RECALL_ACCEPT_REMOTE_MODEL_CODE": "1"}, "ms marco reranker", None),
+        (
+            "code",
+            {"RECALL_ACCEPT_REMOTE_MODEL_CODE": "1"},
+            "ms marco reranker",
+            "the code retrieval profile requires RECALL_RERANK_MODEL=coreb-code",
+        ),
+        ("code", {"RECALL_ACCEPT_REMOTE_MODEL_CODE": "1"}, "none", None),
         ("fast", {}, "none", None),
         ("", {}, "ms marco reranker", None),
     ],
-    ids=["quality-unpinned", "quality-pinned", "code-no-consent", "code-consent", "no-reranker",
-         "no-profile"],
+    ids=["quality-unpinned", "quality-pinned", "code-no-consent", "code-consent",
+         "code-consent-without-chosen-model", "no-reranker", "no-profile"],
 )
 def test_the_profile_warning_names_only_what_will_happen(
     tmp_path: Path,
@@ -236,28 +242,35 @@ def test_the_profile_warning_names_only_what_will_happen(
 ) -> None:
     """What setup says matches what the server's own startup check does with that profile.
 
-    A refusal names it (quality without its pinned artifact, code without the coreb-code
-    consent); a pinned quality server that starts gets the one-search-at-a-time note; a profile
-    that starts at one search already, no reranker, and no profile get nothing.
+    Warnings explain missing quality artifacts or an incompatible explicit model for the code
+    profile. A pinned quality server gets the one-search-at-a-time note. A compatible code profile
+    with consent, a fast profile with no reranker choice, and no profile get no warning.
 
     Red proof, 2026-11-19: against 4b070f4c0 (no check) `quality-unpinned`, `quality-pinned` and
     `code-no-consent` failed at `assert expected in output`. Against the first version of the
     check, which used `recall.profiles.resolve_retrieval_profile` instead of the server's startup
     check, `quality-unpinned` (it printed the note) and `code-no-consent` (it printed nothing)
-    failed there. The three no-message cases passed in both, as they must.
+    failed there. The no-message controls from those runs passed.
     """
-    for name in ("RECALL_RERANK_PATH", "RECALL_RERANK_SHA256", "RECALL_ACCEPT_REMOTE_MODEL_CODE",
+    for name in ("RECALL_RERANK", "RECALL_RERANK_MODEL", "RECALL_RERANK_REVISION",
+                 "RECALL_RERANK_PATH", "RECALL_RERANK_SHA256", "RECALL_ACCEPT_REMOTE_MODEL_CODE",
                  "RECALL_ROUTING_MODE", "RECALL_SEARCH_CONCURRENCY", "RECALL_SEARCH_QUEUE"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("RECALL_RETRIEVAL_PROFILE", exported)
     for name, value in extra.items():
         monkeypatch.setenv(name, value)
-    _, output = _registered_env(
+    env, output = _registered_env(
         tmp_path, monkeypatch,
         security="y", embedder="fastembed", reranker=reranker, reasoning=False,
     )
     if expected is None:
         assert "RECALL_RETRIEVAL_PROFILE" not in output, output
+        if exported == "code":
+            from recall_mcp.retrieval import startup_retrieval_profile
+
+            assert startup_retrieval_profile(
+                {"RECALL_RETRIEVAL_PROFILE": exported, **extra, **env}
+            ).name == "code"
     else:
         assert expected in output, output
 

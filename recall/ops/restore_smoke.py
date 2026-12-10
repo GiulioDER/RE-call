@@ -173,7 +173,8 @@ def _smoke_environment(
     return environment
 
 
-def _smoke_timeout() -> float:
+def _smoke_timeout_seconds() -> float:
+    """Read and validate the configured readiness timeout."""
     try:
         timeout = float(os.environ.get("RECALL_RESTORE_SMOKE_TIMEOUT_SECONDS", "180"))
     except ValueError as exc:
@@ -185,16 +186,18 @@ def _smoke_timeout() -> float:
 
 def _wait_until_ready(process: subprocess.Popen[bytes], base_url: str, timeout: float) -> None:
     deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
+    while (remaining := deadline - time.monotonic()) > 0:
         if process.poll() is not None:
             raise ApplicationSmokeError("MCP application exited before readiness")
         try:
-            status, _, _ = _http_json(f"{base_url}/readyz", timeout=3)
-        except ApplicationSmokeError:
+            status, _, _ = _http_json(f"{base_url}/readyz", timeout=min(3, remaining))
+        except (ApplicationSmokeError, TimeoutError):
             status = 0
-        if status == 200:
+        remaining = deadline - time.monotonic()
+        if status == 200 and remaining > 0:
             break
-        time.sleep(0.5)
+        if remaining > 0:
+            time.sleep(min(0.5, remaining))
     else:
         raise ApplicationSmokeError("MCP application did not become ready")
 
@@ -313,7 +316,7 @@ def run_application_smoke(
     generation. The representative chunk itself is checked in the database by the drill; the
     search here uses its id as query text, which cannot be relied on to rank that chunk first.
     """
-    timeout = _smoke_timeout()
+    timeout = _smoke_timeout_seconds()
     token = secrets.token_urlsafe(32)
     port = _free_port()
     base_url = f"http://127.0.0.1:{port}"

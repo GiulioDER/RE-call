@@ -21,6 +21,11 @@ if TYPE_CHECKING:
 
 
 def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    _register_extract(sub)
+    _register_rewrite(sub)
+
+
+def _register_extract(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     # No `_opens_db`: extraction is an ingest-side filesystem concern and never connects. The
     # set of DB-opening commands is derived from these declarations, so leaving it off IS the
     # answer to the question that guard asks, not an omission.
@@ -89,6 +94,8 @@ def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
         "--status-vocabulary", default=None, metavar="W,X,Y", help=_status_vocabulary_help
     )
 
+
+def _register_rewrite(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     # No `_opens_db` here either: review and declaration are filesystem work.
     p_rewrite = sub.add_parser(
         "rewrite",

@@ -249,10 +249,62 @@ def _cmd_rebuild(args: argparse.Namespace, lite: bool) -> None:
         raise SystemExit(1)
 
 
-def _cmd_provenance(args: argparse.Namespace) -> None:
-    from recall.backends import is_lite_dsn
+def _cmd_current(args: argparse.Namespace, lite: bool) -> None:
+    """`recall provenance current`: the tenant's current facts, read from its ledger alone."""
     from recall.fact_ledger import PostgresFactLedger, SQLiteFactLedger
     from recall.provenance_controller import current_fact_listing, listing_payload
+    from recall.security_policy import access_context_from_environment, load_source_policy
+
+    # Apply the same whole-source rule as `recall_current_facts`. Omit unreadable memos and
+    # any fact left without a readable memo (CCA SEC-001 sibling, PR 977).
+    permitted: Callable[[str], bool] | None = None
+    if (security_policy := load_source_policy()) is not None:
+        from recall_mcp.provenance import _readable_whole
+
+        context = access_context_from_environment(args.tenant, purpose="retrieval")
+        permitted = partial(_readable_whole, security_policy, context)
+
+    instant = (
+        datetime.fromisoformat(args.as_of.replace("Z", "+00:00"))
+        if args.as_of
+        else datetime.now(UTC)
+    )
+    if args.sqlite_path:
+        with SQLiteFactLedger(args.sqlite_path, tenant_id=args.tenant) as ledger:
+            listing = current_fact_listing(ledger, args.tenant, instant, None)
+    elif lite:
+        from recall.fact_ledger import FACT_LEDGER_TABLE
+        from recall.lite.facts import LiteFactLedger
+
+        # A read needs no embedder: the width is the one the file records.
+        path, meta, tables = _lite_target(args)
+        if meta.get("tenant") != args.tenant:
+            # As on PostgreSQL, a tenant with no rows reads no facts; a lite file holds one.
+            print(f"{path} holds tenant {meta.get('tenant')!r}; pass --tenant {meta.get('tenant')} to read it", file=sys.stderr)
+            listing = ((), {})
+        elif FACT_LEDGER_TABLE not in tables:
+            listing = ((), {})  # no fact was ever applied; opening the ledger would create its tables
+        else:
+            with _open_lite(args, int(meta["dim"])) as lite_store:
+                listing = current_fact_listing(LiteFactLedger(lite_store), args.tenant, instant, None)
+    else:
+        listing = current_fact_listing(
+            PostgresFactLedger(args.dsn, tenant_id=args.tenant), args.tenant, instant, None
+        )
+    # The listing `recall_current_facts` prints, read from the ledger alone: the CLI has no
+    # store to ask which memos are served, so it says `unchecked`, as the MCP tool does for
+    # a store with no lookup.
+    print(json.dumps({
+        "tenant_id": args.tenant,
+        "as_of": instant.isoformat(),
+        **listing_payload(*listing, permitted),
+        "served_state": "unchecked",
+    }, ensure_ascii=False, indent=2, sort_keys=True))
+
+
+def _cmd_provenance(args: argparse.Namespace) -> None:
+    from recall.backends import is_lite_dsn
+    from recall.fact_ledger import SQLiteFactLedger
 
     # A `sqlite:///` DSN is a lite store: its own fact ledger and cards, the same output as
     # PostgreSQL. `--sqlite-path` stays the separate local adapter it always was.
@@ -261,53 +313,7 @@ def _cmd_provenance(args: argparse.Namespace) -> None:
         _cmd_rebuild(args, lite)
         return
     if args.provenance_cmd == "current":
-        from recall.security_policy import access_context_from_environment, load_source_policy
-
-        # Apply the same whole-source rule as `recall_current_facts`. Omit unreadable memos and
-        # any fact left without a readable memo (CCA SEC-001 sibling, PR 977).
-        permitted: Callable[[str], bool] | None = None
-        if (security_policy := load_source_policy()) is not None:
-            from recall_mcp.provenance import _readable_whole
-
-            context = access_context_from_environment(args.tenant, purpose="retrieval")
-            permitted = partial(_readable_whole, security_policy, context)
-
-        instant = (
-            datetime.fromisoformat(args.as_of.replace("Z", "+00:00"))
-            if args.as_of
-            else datetime.now(UTC)
-        )
-        if args.sqlite_path:
-            with SQLiteFactLedger(args.sqlite_path, tenant_id=args.tenant) as ledger:
-                listing = current_fact_listing(ledger, args.tenant, instant, None)
-        elif lite:
-            from recall.fact_ledger import FACT_LEDGER_TABLE
-            from recall.lite.facts import LiteFactLedger
-
-            # A read needs no embedder: the width is the one the file records.
-            path, meta, tables = _lite_target(args)
-            if meta.get("tenant") != args.tenant:
-                # As on PostgreSQL, a tenant with no rows reads no facts; a lite file holds one.
-                print(f"{path} holds tenant {meta.get('tenant')!r}; pass --tenant {meta.get('tenant')} to read it", file=sys.stderr)
-                listing = ((), {})
-            elif FACT_LEDGER_TABLE not in tables:
-                listing = ((), {})  # no fact was ever applied; opening the ledger would create its tables
-            else:
-                with _open_lite(args, int(meta["dim"])) as lite_store:
-                    listing = current_fact_listing(LiteFactLedger(lite_store), args.tenant, instant, None)
-        else:
-            listing = current_fact_listing(
-                PostgresFactLedger(args.dsn, tenant_id=args.tenant), args.tenant, instant, None
-            )
-        # The listing `recall_current_facts` prints, read from the ledger alone: the CLI has no
-        # store to ask which memos are served, so it says `unchecked`, as the MCP tool does for
-        # a store with no lookup.
-        print(json.dumps({
-            "tenant_id": args.tenant,
-            "as_of": instant.isoformat(),
-            **listing_payload(*listing, permitted),
-            "served_state": "unchecked",
-        }, ensure_ascii=False, indent=2, sort_keys=True))
+        _cmd_current(args, lite)
         return
 
     if args.provenance_cmd == "erase":

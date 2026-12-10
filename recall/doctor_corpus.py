@@ -4,9 +4,10 @@ from __future__ import annotations
 
 from typing import Any, Iterator
 
-from psycopg import sql
+from psycopg import Error, sql
 
-from recall.doctor_result import Check
+from recall.doctor_result import Check, repair_command
+from recall.schema import _table_identifier
 
 #: Bound on any single statement this command issues, milliseconds.
 #:
@@ -114,7 +115,7 @@ def _scan_caveats(conn: Any, unreadable: list[str]) -> Iterator[Check]:
             "this role cannot read past row-level security, so a cross-corpus scan can only see "
             "the tenant it is configured for. An empty result there means 'not visible to this "
             "role', not 'not there'",
-            "re-run with the migration/owner DSN to see every tenant",
+            "select a known tenant with --tenant, or use an authorized superuser or BYPASSRLS role to scan every tenant",
         )
     if unreadable:
         yield Check(
@@ -123,61 +124,88 @@ def _scan_caveats(conn: Any, unreadable: list[str]) -> Iterator[Check]:
             f"could not read {len(unreadable)} candidate corpus/corpora: "
             f"{', '.join(sorted(unreadable))}. Either this role has no SELECT on them, or they are "
             "too large to count inside the statement bound. NOT counted is not the same as empty",
-            "re-run with the migration/owner DSN, or count those tables directly with psql",
+            "use an authorized role with SELECT on those tables, or count them directly with psql",
         )
 
 
 def _embedding_width(conn: Any, table: str) -> int | None:
     """The declared `vector(N)` width of a table's embedding column, or None.
 
-    ⚠️ **No `::regclass` cast, and that is F17 finished rather than two-thirds done.** The cast
-    reparses its argument as an identifier and downcases it, so a table stored as `MyChunks` raises
-    `UndefinedTable`. Two of these survived the first pass, and one sat outside a `try`, which meant
-    a quoted mixed-case configured table turned a healthy database into `FAIL database`. Joining
-    `pg_class` by name inside the current search path needs no cast and cannot raise on a name.
+    Match the same bare identifier as the serving store. Catalog lookup returns no width
+    for an absent relation, including when only a quoted mixed-case spelling exists.
 
     `atttypmod` carries the dimension directly for pgvector — verified against pgvector/pgvector:pg18
     (`vector(1024)` reports 1024). The `+ VARHDRSZ` convention that would make this `N + 4` is
     varchar and bpchar only, and an un-dimensioned `vector` reports -1, which the guard rejects.
     """
+    store_table = _table_identifier(table)
     row = conn.execute(
-        "SELECT a.atttypmod FROM pg_class c "
+        "SELECT CASE WHEN t.typname = 'vector' AND e.oid IS NOT NULL THEN a.atttypmod END "
+        "FROM pg_class c "
         "JOIN pg_namespace n ON n.oid = c.relnamespace "
         "JOIN pg_attribute a ON a.attrelid = c.oid "
+        "JOIN pg_type t ON t.oid = a.atttypid "
+        "LEFT JOIN pg_extension e ON e.extnamespace = t.typnamespace AND e.extname = 'vector' "
         "WHERE c.relname = %s AND n.nspname = ANY(current_schemas(false)) "
         "AND pg_table_is_visible(c.oid) AND a.attname = 'embedding' AND NOT a.attisdropped",
-        (table,),
+        (store_table,),
     ).fetchone()
     return row[0] if row and row[0] and row[0] > 0 else None
 
 
-def _active_generation(conn: Any, tenant: str) -> tuple[str, int] | None:
-    """The tenant's active generation and its chunk count, or None when it has none.
-
-    None too on a database that predates generations (no `recall_tenant_state`), and when the
-    database will not answer: as in `_count_for_tenant`, the caller then reports what it could
-    establish rather than turning the whole report into a database failure.
-    """
+def _active_generation(conn: Any, tenant: str) -> tuple[str, int | None] | None:
+    """Return the serving generation and its chunk count, leaving an unreadable count unknown."""
+    if conn.execute("SELECT to_regclass('recall_tenant_state')").fetchone()[0] is None:
+        return None
+    row = conn.execute(
+        "SELECT s.active_generation_id FROM recall_tenant_state s "
+        "JOIN recall_generations g ON g.tenant_id = s.tenant_id "
+        "AND g.generation_id = s.active_generation_id "
+        "WHERE s.tenant_id = %s AND g.state = 'active'",
+        (tenant,),
+    ).fetchone()
+    if not row:
+        return None
+    generation_id = str(row[0])
     try:
-        if conn.execute("SELECT to_regclass('recall_tenant_state')").fetchone()[0] is None:
-            return None
-        row = conn.execute(
-            "SELECT active_generation_id FROM recall_tenant_state WHERE tenant_id = %s", (tenant,)
-        ).fetchone()
-        if not row or not row[0]:
-            return None
         (count,) = conn.execute(
             "SELECT count(*) FROM recall_chunks_v1 WHERE tenant_id = %s AND generation_id = %s",
-            (tenant, row[0]),
+            (tenant, generation_id),
         ).fetchone()
-    except Exception:  # BROAD-CATCH: fail-open
-        return None
-    return str(row[0]), int(count)
+    except Error:
+        return generation_id, None
+    return generation_id, int(count)
 
 
-def _corpus_checks(
-    conn: Any, *, table: str, tenant: str, generation_route: bool = False
-) -> Iterator[Check]:
+def _generation_corpus_check(conn: Any, tenant: str) -> tuple[Check, str | None]:
+    try:
+        generation = _active_generation(conn, tenant)
+    except Error:
+        return Check(
+            "corpus", "warn", f"could not establish the active generation for {tenant!r}",
+            "check database access and run recall generation list for this tenant",
+        ), None
+    if generation is None:
+        return Check(
+            "corpus", "fail", f"tenant {tenant!r} has no active generation",
+            "build and promote a generation for this tenant with recall generation",
+        ), None
+    generation_id, count = generation
+    label = f"active generation {generation_id!r} of {tenant!r}"
+    if count is None:
+        return Check(
+            "corpus", "warn", f"could not count chunks in {label}",
+            "check database access or re-run against a quieter database",
+        ), generation_id
+    if count == 0:
+        return Check(
+            "corpus", "fail", f"{label} holds no chunks",
+            "build and promote a populated generation for this tenant",
+        ), generation_id
+    return Check("corpus", "ok", f"{count} chunk(s) in {label}"), generation_id
+
+
+def _corpus_checks(conn: Any, *, table: str, tenant: str) -> Iterator[Check]:
     """⚠️ The headline check, and the one the other tools cannot substitute for.
 
     `recall search` answers "what did you find". This answers "where were you looking", which is
@@ -186,6 +214,7 @@ def _corpus_checks(
     the populated one with its exact table and tenant, so the repair is a copy rather than a hunt.
     """
     columns = _chunk_tables(conn)
+    table = _table_identifier(table)
 
     if table not in columns:
         yield Check(
@@ -237,12 +266,15 @@ def _corpus_checks(
         return
 
     dim = _embedding_width(conn, table)
-    yield Check(
-        "schema",
-        "ok",
-        f"table {table!r} exists"
-        + (f" at vector({dim})" if dim else " (no embedding column width recorded)"),
-    )
+    if dim is None:
+        yield Check(
+            "schema", "fail",
+            f"table {table!r} has no dimensioned pgvector embedding column",
+            "choose a migrated recall corpus or check the embedding column definition",
+        )
+        yield Check("corpus", "skip", "skipped: the embedding column is incompatible")
+        return
+    yield Check("schema", "ok", f"table {table!r} exists at vector({dim})")
 
     held = _count_for_tenant(conn, table, tenant)
     if held is None:
@@ -258,17 +290,6 @@ def _corpus_checks(
     if held:
         yield Check("corpus", "ok", f"{held} chunk(s) in {table!r}/{tenant!r}")
         return
-    generation = _active_generation(conn, tenant) if generation_route else None
-    if generation is not None and generation[1]:
-        # A tenant built with `recall generation build` serves from its active generation and may
-        # have no legacy rows at all (the wizard's docs and code tenants are built that way). It
-        # used to FAIL here as "holds NO chunks" while serving trusted answers.
-        yield Check(
-            "corpus", "ok",
-            f"{generation[1]} chunk(s) in active generation {generation[0]} of {tenant!r}",
-        )
-        return
-
     populated, unreadable = _populated_corpora(conn, columns)
     yield from _scan_caveats(conn, unreadable)
     yield Check(
@@ -281,7 +302,7 @@ def _corpus_checks(
             if populated
             else "No corpus this role can read holds rows."
         ),
-        f"recall --table {table} --tenant {tenant} index <folder>"
+        repair_command("index <folder>", before=(("--table", table), ("--tenant", tenant)))
         if not populated
         # ⚠️ The two audiences take DIFFERENT knobs, and conflating them made this line inert (F02).
         # `RECALL_TABLE` is read by the MCP server and by nothing in this CLI, so a reader who

@@ -3,7 +3,11 @@ from __future__ import annotations
 import json
 import os
 import re
+import sys
+from io import BytesIO
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 
@@ -95,6 +99,51 @@ def test_bootstrap_does_not_mutate_the_real_process_environment(monkeypatch) -> 
 
     assert settings.env["OPENROUTER_API_KEY"] == "resolved"
     assert dict(os.environ) == before
+
+
+def test_ecs_bootstrap_tags_the_loaded_secret_version(monkeypatch) -> None:
+    """red_proofs.toml#ecs-bootstrap-tags-loaded-secret-version"""
+    arn = "arn:aws:secretsmanager:eu-west-1:123456789012:secret:fixture"
+    destination = "OPENROUTER_API_KEY"
+    version_id = "fixture-version"
+    task_arn = "arn:aws:ecs:eu-west-1:123456789012:task:fixture"
+
+    secret_client = Mock()
+    secret_client.get_secret_value.return_value = {
+        "SecretString": "fixture-value",
+        "VersionId": version_id,
+        "ARN": arn,
+    }
+    secret_client.describe_secret.return_value = {
+        "VersionIdsToStages": {version_id: ["AWSCURRENT"]}
+    }
+    ecs_client = Mock()
+    session = Mock()
+    session.client.side_effect = {"secretsmanager": secret_client, "ecs": ecs_client}.__getitem__
+    monkeypatch.setitem(sys.modules, "boto3", SimpleNamespace(session=SimpleNamespace(
+        Session=Mock(return_value=session),
+    )))
+    monkeypatch.setattr(
+        "recall.ops.secrets.urlopen",
+        Mock(return_value=BytesIO(json.dumps({"TaskARN": task_arn}).encode())),
+    )
+
+    settings = bootstrap_settings(
+        {
+            "RECALL_AWS_SECRET_MAPPING": json.dumps({destination: "fixture"}),
+            "RECALL_SECRET_VERSION_SECRETS": json.dumps({destination: arn}),
+            "ECS_CONTAINER_METADATA_URI_V4": "http://metadata.example",
+        },
+        secret_provider=AwsSecretsManagerProvider(client=secret_client),
+    )
+
+    assert settings.secret_versions == {destination: version_id}
+    ecs_client.tag_resource.assert_called_once_with(
+        resourceArn=task_arn,
+        tags=[{"key": f"recall:secret-version:{destination}", "value": version_id}],
+    )
+    secret_client.get_secret_value.assert_called_once_with(SecretId="fixture")
+    secret_client.describe_secret.assert_not_called()
 
 
 def test_runtime_environment_uses_the_active_immutable_snapshot() -> None:

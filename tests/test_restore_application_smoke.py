@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 from pathlib import Path
+from types import SimpleNamespace
 from uuid import uuid4
 
 import psycopg
@@ -211,6 +212,46 @@ def test_restore_smoke_runs_readiness_handshake_surface_and_search(monkeypatch) 
         "tools/call",
     ]
     assert requests[-1][1]["params"]["name"] == "recall_search"
+
+
+@pytest.mark.parametrize("late_success", [False, True], ids=["retry-budget", "late-success"])
+def test_restore_smoke_enforces_readiness_deadline(monkeypatch, late_success: bool) -> None:
+    """red_proofs.toml#restore-smoke-readiness-ignores-deadline"""
+    now = 0.0
+    sleeps = []
+    requests = []
+
+    def sleep(seconds: float) -> None:
+        nonlocal now
+        sleeps.append(seconds)
+        now += seconds
+
+    def request(url, body=None, *, headers=None, timeout):
+        nonlocal now
+        requests.append((url, timeout))
+        if late_success and url.endswith("/readyz"):
+            now += 1
+            return 200, {}, b""
+        return 503, {}, b""
+
+    process = SimpleNamespace(poll=lambda: None, terminate=lambda: None, wait=lambda **_: 0)
+    monkeypatch.setenv("RECALL_RESTORE_SMOKE_TIMEOUT_SECONDS", "0.25")
+    monkeypatch.setattr(smoke, "_free_port", lambda: 8123)
+    monkeypatch.setattr(smoke.subprocess, "Popen", lambda *args, **kwargs: process)
+    monkeypatch.setattr(smoke, "time", SimpleNamespace(monotonic=lambda: now, sleep=sleep))
+    monkeypatch.setattr(smoke, "_http_json", request)
+
+    with pytest.raises(smoke.ApplicationSmokeError) as error:
+        smoke.run_application_smoke(
+            dsn="postgresql://restore.example/recall",
+            tenant="tenant-a",
+            expected_generation="generation-a",
+            representative_chunk_id="chunk-a",
+        )
+
+    assert str(error.value) == "MCP application did not become ready"
+    assert requests == [("http://127.0.0.1:8123/readyz", 0.25)]
+    assert sleeps == ([] if late_success else [0.25])
 
 
 @requires_db

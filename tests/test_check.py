@@ -7,7 +7,7 @@ right there to pick. A false candidate costs a glance; a missing one costs the e
 """
 from __future__ import annotations
 
-from recall.check import check_file, corpus_names, format_prompt
+from recall.check import CheckResult, check_file, corpus_names, format_prompt
 
 
 def _w(d, name, text):
@@ -57,6 +57,18 @@ def test_candidates_are_filtered_to_real_documents(tmp_path):
     assert r.candidates == ["old_plan_2026-01-01"]
 
 
+def test_candidates_ignore_directories_matching_the_corpus_glob(tmp_path):
+    """red_proofs.toml#corpus-glob-directories-are-not-memos"""
+    _w(tmp_path, "old_plan_2026-01-01.md", "# Old plan")
+    (tmp_path / "draft_plan_2026-02-02.md").mkdir()
+    memo = _w(
+        tmp_path, "new.md",
+        "DEPRECATED. See [[old_plan_2026-01-01]] and [[draft_plan_2026-02-02]].",
+    )
+
+    assert check_file(memo, corpus_names(tmp_path)).candidates == ["old_plan_2026-01-01"]
+
+
 def test_a_memo_never_offers_itself_as_a_candidate(tmp_path):
     f = _w(tmp_path, "self_ref_2026-01-01.md",
            "# self\n\nDEPRECATED. See [[self_ref_2026-01-01]].")
@@ -77,6 +89,24 @@ def test_the_prompt_offers_the_exact_line_to_paste(tmp_path):
     assert "augmenting memo is not a successor" in text, "must not push the author to over-declare"
 
 
+def test_prompt_displays_file_name_as_readable_text():
+    """red_proofs.toml#check-prompt-unsafe-file-display"""
+    result = CheckResult("new\t memo.md", "DEPRECATED", [], False)
+
+    assert format_prompt(result).splitlines()[0].startswith("new memo.md: ")
+
+
+def test_prompt_only_suggests_candidates_that_preserve_identity():
+    """red_proofs.toml#check-prompt-unsafe-candidate-display"""
+    candidates = ["old\t memo", "another_memo"]
+    result = CheckResult("new.md", "DEPRECATED", candidates, False)
+
+    suggested = [line.strip() for line in format_prompt(result).splitlines()
+                 if line.startswith("        supersedes:")]
+    assert suggested == ["supersedes: another_memo"]
+    assert result.candidates == ["old\t memo", "another_memo"]
+
+
 def test_the_prompt_still_helps_when_no_candidate_was_found(tmp_path):
     f = _w(tmp_path, "new.md", "# new\n\nThis approach is DEPRECATED.")
     text = format_prompt(check_file(f))
@@ -87,3 +117,21 @@ def test_an_unreadable_byte_does_not_crash_the_gate(tmp_path):
     """A commit hook that dies on a stray byte blocks the commit for the wrong reason."""
     (tmp_path / "new.md").write_bytes(b"# new\n\nDEPRECATED \xff\xfe thing")
     assert check_file(tmp_path / "new.md").needs_attention
+
+
+def test_candidate_deduplication_preserves_order_and_normalizes_the_memo_once(tmp_path, monkeypatch):
+    """red_proofs.toml#check-dedup-normalizes-current-once"""
+    from unittest.mock import Mock
+
+    from recall import check
+
+    name = "current_plan_2026-01-03.md"
+    memo = _w(
+        tmp_path, name, "# current\n\nDEPRECATED. See [[b_plan_2026-01-02]] and "
+        "[[a_plan_2026-01-01]] and [[b_plan_2026-01-02]].",
+    )
+    normalize = Mock(wraps=check.supersedes_key)
+    monkeypatch.setattr(check, "supersedes_key", normalize)
+
+    assert check_file(memo).candidates == ["b_plan_2026-01-02", "a_plan_2026-01-01"]
+    assert sum(call.args == (name,) for call in normalize.call_args_list) == 1

@@ -22,7 +22,7 @@ from recall.answer_provider import DEFAULT_ANSWER_CALLS_PER_MIN
 from recall.answerability import DEFAULT_CALLS_PER_MIN as DEFAULT_JUDGE_CALLS_PER_MIN
 from recall.answerability import answerability_mode, resolve_answerability_judge
 from recall.multimodal import MULTIMODAL_TENANT, MultimodalTenantConfig
-from recall.ops.secrets import aws_region
+from recall.ops.secrets import SecretValue, aws_region
 from recall.ops.secret_mapping import (  # noqa: F401  # re-exported
     SECRET_DESTINATIONS,
     secret_mapping_from_env,
@@ -130,7 +130,7 @@ ENVIRONMENT_SCHEMA: tuple[EnvironmentSpec, ...] = (
     EnvironmentSpec("RECALL_FEDERATION_MODE", "Retrieval", "off, shadow, or active specialist federation", _FEDERATION_DEFAULTS.mode),
     EnvironmentSpec("RECALL_FEDERATION_MAX_LEGS", "Retrieval", "maximum federation legs", str(_FEDERATION_DEFAULTS.max_legs)),
     EnvironmentSpec("RECALL_FEDERATION_MAX_CONCURRENCY", "Retrieval", "maximum federation workers", str(_FEDERATION_DEFAULTS.max_concurrency)),
-    EnvironmentSpec("RECALL_FEDERATION_CANDIDATE_K", "Retrieval", "candidates requested per federation leg", str(_FEDERATION_DEFAULTS.candidate_k)),
+    EnvironmentSpec("RECALL_FEDERATION_CANDIDATE_K", "Retrieval", "default candidates for federation legs without an explicit limit", str(_FEDERATION_DEFAULTS.candidate_k)),
     EnvironmentSpec("RECALL_FEDERATION_RESULT_K", "Retrieval", "maximum merged federation results", str(_FEDERATION_DEFAULTS.result_k)),
     EnvironmentSpec("RECALL_FEDERATION_PRIMARY_PREFIX", "Retrieval", "protected primary result prefix", str(_FEDERATION_DEFAULTS.primary_prefix)),
     EnvironmentSpec("RECALL_FEDERATION_RESCUE_SLOTS", "Retrieval", "maximum specialist rescue results", str(_FEDERATION_DEFAULTS.rescue_slots)),
@@ -702,6 +702,7 @@ def bootstrap_settings(
     source = dict(os.environ if env is None else env)
     mapping = secret_mapping_from_env(source)
     versions: dict[str, str] = {}
+    resolved: Mapping[str, SecretValue] = {}
     if mapping:
         if secret_provider is None:
             from recall.ops.secrets import AwsSecretsManagerProvider
@@ -718,11 +719,10 @@ def bootstrap_settings(
     if source.get("RECALL_SECRET_VERSION_SECRETS", "").strip():
         from recall.ops.secrets import tag_ecs_task_secret_versions
 
-        versions.update(
-            tag_ecs_task_secret_versions(
-                env=source,
-                region_name=aws_region(source),
-            )
+        tag_ecs_task_secret_versions(
+            env=source,
+            region_name=aws_region(source),
+            resolved_secrets=resolved,
         )
     return Settings.from_env(source, secret_versions=versions)
 

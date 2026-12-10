@@ -15,6 +15,7 @@ from recall.ops.restore_drill import (
     ChecksumPolicy,
     _checksum_policy,
     _checksum_provider,
+    _expected_checksums,
     _validation_dsn,
 )
 from recall.ops.secrets import AwsSecretsManagerProvider
@@ -44,6 +45,28 @@ class _Probe:
 
     def active_generation_id(self) -> str:
         return "generation"
+
+
+def test_binary_aws_secret_preserves_sdk_bytes() -> None:
+    """red_proofs.toml#aws-binary-secret-is-decoded-twice"""
+    class Client:
+        def get_secret_value(self, **kwargs):
+            return {"SecretBinary": b"dGVzdA==", "VersionId": "fixture"}
+
+    secret = AwsSecretsManagerProvider(client=Client()).get("fixture")
+    assert secret.value == "dGVzdA=="
+
+
+def test_aws_secret_mapping_refuses_repeated_destination() -> None:
+    """red_proofs.toml#aws-secret-mapping-overwrites-duplicate-destination"""
+    from recall.ops.secret_mapping import secret_mapping_from_env
+
+    env = {"RECALL_AWS_SECRET_MAPPING": '{"RECALL_REDIS_URL":"one","RECALL_REDIS_URL":"two"}'}
+    try:
+        mapping = secret_mapping_from_env(env)
+    except ValueError:
+        mapping = None
+    assert mapping is None
 
 
 def test_health_routes_keep_liveness_independent_and_redis_non_gating() -> None:
@@ -496,6 +519,21 @@ def test_restore_validation_requires_forced_rls_and_real_checksum_provider() -> 
     assert "checksums" in result.failures
 
 
+@pytest.mark.parametrize("invalid_digest", ["a" * 31, "g" * 32, "A" * 32], ids=["short", "nonhex", "uppercase"])
+def test_restore_checksum_settings_require_postgres_md5(
+    monkeypatch: pytest.MonkeyPatch, invalid_digest: str
+) -> None:
+    """Red proof: red_proofs.toml#restore-checksum-settings-require-postgres-md5."""
+    checksums = {"recall_chunks_v1": "a" * 32, "recall_generations": "b" * 32}
+    monkeypatch.setenv("RECALL_RESTORE_EXPECTED_CHECKSUMS", json.dumps(checksums))
+    assert _expected_checksums() == checksums
+
+    checksums["recall_generations"] = invalid_digest
+    monkeypatch.setenv("RECALL_RESTORE_EXPECTED_CHECKSUMS", json.dumps(checksums))
+    with pytest.raises(RuntimeError, match="32 lowercase hexadecimal"):
+        _expected_checksums()
+
+
 def test_restore_checksum_defaults_to_bounded_primary_key_prefix(monkeypatch: pytest.MonkeyPatch) -> None:
     """Bound checksum work while preserving deterministic source and restore digests.
 
@@ -539,7 +577,6 @@ def test_restore_checksum_defaults_to_bounded_primary_key_prefix(monkeypatch: py
     connection = Connection()
     durations: dict[str, float] = {}
     result = _checksum_provider(
-        connection,
         {"recall_chunks_v1": "digest"},
         policy=_checksum_policy(),
         durations_ms=durations,
@@ -883,6 +920,12 @@ def test_drill_cluster_cleanup_sends_a_request_rds_accepts() -> None:
     from recall.ops.backup import BackupManager
 
     client, stubber = _rds_stubber()
+    stubber.add_response(
+        "describe_db_clusters",
+        {"DBClusters": [{"DBClusterIdentifier": "src-drill-old",
+                         "TagList": [{"Key": "recall:restore-drill", "Value": "true"}]}]},
+        {"DBClusterIdentifier": "src-drill-old"},
+    )
     stubber.add_response(
         "delete_db_cluster",
         {"DBCluster": {"DBClusterIdentifier": "src-drill-old"}},
