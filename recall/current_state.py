@@ -239,45 +239,10 @@ def _project(
     max_records: int | None,
     source_allowed: Callable[[str], bool] | None,
 ) -> CurrentStateProjection:
-    chunks_by_source: dict[str, list[Chunk]] = {}
-    asserted_at_by_source: dict[str, datetime | None] = {}
-    # Nothing here reads chunk text, so a store that can leave it out does: it is most of the
-    # bytes each row carries, and this reads every row of the corpus.
-    textless_reader = getattr(store, "_iter_chunks_with_times", None)
-    timed_reader = getattr(store, "iter_chunks_with_times", None)
-    if callable(textless_reader):
-        chunk_rows = textless_reader(1000, include_text=False)
-    elif callable(timed_reader):
-        chunk_rows = timed_reader()
-    else:
-        chunk_rows = ((chunk, None) for chunk in store.iter_chunks())
-    rows_by_file: dict[str, list[tuple[Chunk, datetime | None]]] = {}
-    for chunk, asserted_at in chunk_rows:
-        rows_by_file.setdefault(_file(chunk), []).append((chunk, asserted_at))
-
-    def group(key_for: Callable[[Chunk], str]) -> None:
-        chunks_by_source.clear()
-        asserted_at_by_source.clear()
-        for rows in rows_by_file.values():
-            for chunk, asserted_at in rows:
-                key = key_for(chunk)
-                chunks_by_source.setdefault(key, []).append(chunk)
-                previous = asserted_at_by_source.get(key)
-                if key not in asserted_at_by_source or (
-                    asserted_at is not None and (previous is None or asserted_at < previous)
-                ):
-                    asserted_at_by_source[key] = asserted_at
+    rows_by_file = _rows_by_file(store)
 
     def selected(key: str, chunks: list[Chunk]) -> bool:
-        """The final loop's filter: `source` names the record, its path, or one of its chunks."""
-        if source_allowed is not None and (not source_allowed(_file(chunks[0])) or not source_allowed(key)):
-            return False
-        return (
-            source is None
-            or key == source
-            or _file(chunks[0]) == source
-            or any(chunk.source == source for chunk in chunks)
-        )
+        return _selected(key, chunks, source, source_allowed)
 
     def check_bound() -> None:
         if max_records is not None and sum(
@@ -285,7 +250,7 @@ def _project(
         ) > max_records:
             raise ValueError("current state projection exceeds max_records")
 
-    group(_file)
+    chunks_by_source, asserted_at_by_source = _grouped(rows_by_file, _file)
     # `max_records` refuses rather than trims, so it is decided before the supersession scan, a
     # record per source and the dependency build, and again once collided paths are split, which
     # adds records (2026-10-21 audit, SEC-008).
@@ -294,7 +259,9 @@ def _project(
     if graph.collided:
         # A root-relative path two roots hold is two documents, keyed by source
         # (`SupersessionGraph.key`); grouped by path they would be one record.
-        group(lambda chunk: graph.key(_file(chunk), chunk.source))
+        chunks_by_source, asserted_at_by_source = _grouped(
+            rows_by_file, lambda chunk: graph.key(_file(chunk), chunk.source)
+        )
         check_bound()
     all_records = tuple(
         _record(
@@ -328,69 +295,11 @@ def _project(
         corpus_fingerprint=binding.get("corpus_fingerprint"),
         collided=graph.collided,
     )
-    records_list: list[CurrentStateRecord] = []
-    for record in all_records:
-        if not selected(record.source, chunks_by_source[record.source]):
-            continue
-        reason = dependency_projection.reason_for(record.source)
-        diagnostics = record.diagnostics
-        state: CurrentState = record.state
-        invalidation_chain: tuple[str, ...] = ()
-        if reason is not None:
-            invalidation_chain = reason.bounded_path(MAX_INVALIDATION_CHAIN)
-            diagnostics = tuple(sorted(set(diagnostics + ("dependency_invalidated",))))
-            # Only a CURRENT document is relabelled. Every other state already carries a reason
-            # not to trust the document, and each of those reasons is more specific than this
-            # one: `superseded` tells the reader to go and read the successor, while
-            # `ambiguous` and `invalid` are FAIL-CLOSED verdicts meaning "this projection cannot
-            # be trusted about this source at all".
-            #
-            # Overwriting them was the original behaviour and it is the dangerous direction:
-            # replacing "we cannot parse this document's supersession metadata" with "a
-            # dependency of it was invalidated" swaps an admission of ignorance for a confident,
-            # specific and WRONG explanation, and the reader acts on the explanation. It also
-            # silently defeated the two guarantees named in
-            # `test_current_state_fails_closed_on_multiple_live_successors` and
-            # `test_current_state_fails_closed_on_malformed_supersession_metadata`.
-            #
-            # Nothing is lost by narrowing it: the diagnostic and the invalidation chain are
-            # recorded above unconditionally, so a superseded document whose dependency also
-            # failed still reports both facts, with the more actionable one as its state.
-            if state == "current":
-                state = "dependency_invalidated"
-        authority = dependency_projection.authorities.get(record.source, "unknown")
-        dependencies = dependency_projection.dependencies.get(record.source, ())
-        state_id = "state_" + canonical_sha256(
-            {
-                "schema_version": CURRENT_STATE_SCHEMA_VERSION,
-                "tenant_id": str(store.tenant),
-                "generation_id": generation_id,
-                "source": record.source,
-                "state": state,
-                "base_state": record.base_state,
-                "authority": authority,
-                "dependencies": dependencies,
-                "invalidation_chain": invalidation_chain,
-                "as_of": as_of.isoformat(),
-            }
-        )[:24]
-        records_list.append(
-            CurrentStateRecord(
-                state_id=state_id,
-                source=record.source,
-                state=state,
-                chunk_ids=record.chunk_ids,
-                successor_chain=record.successor_chain,
-                valid_from=record.valid_from,
-                valid_until=record.valid_until,
-                diagnostics=diagnostics,
-                base_state=record.base_state,
-                authority=authority,
-                dependencies=dependencies,
-                invalidation_chain=invalidation_chain,
-            )
-        )
-    records = tuple(records_list)
+    records = tuple(
+        _projected_record(record, dependency_projection, str(store.tenant), generation_id, as_of)
+        for record in all_records
+        if selected(record.source, chunks_by_source[record.source])
+    )
     payload = {
         "schema_version": CURRENT_STATE_SCHEMA_VERSION,
         "tenant_id": str(store.tenant),
@@ -411,6 +320,122 @@ def _project(
         records=records,
         dependency_projection=dependency_projection,
         known_as_of=_utc(known_as_of) if known_as_of is not None else None,
+    )
+
+
+def _rows_by_file(store: StateStore) -> dict[str, list[tuple[Chunk, datetime | None]]]:
+    """Every chunk of the store with the instant it was first asserted, grouped by its file."""
+    # Nothing here reads chunk text, so a store that can leave it out does: it is most of the
+    # bytes each row carries, and this reads every row of the corpus.
+    textless_reader = getattr(store, "_iter_chunks_with_times", None)
+    timed_reader = getattr(store, "iter_chunks_with_times", None)
+    if callable(textless_reader):
+        chunk_rows = textless_reader(1000, include_text=False)
+    elif callable(timed_reader):
+        chunk_rows = timed_reader()
+    else:
+        chunk_rows = ((chunk, None) for chunk in store.iter_chunks())
+    rows_by_file: dict[str, list[tuple[Chunk, datetime | None]]] = {}
+    for chunk, asserted_at in chunk_rows:
+        rows_by_file.setdefault(_file(chunk), []).append((chunk, asserted_at))
+    return rows_by_file
+
+
+def _grouped(
+    rows_by_file: dict[str, list[tuple[Chunk, datetime | None]]], key_for: Callable[[Chunk], str]
+) -> tuple[dict[str, list[Chunk]], dict[str, datetime | None]]:
+    """The chunks of each record under `key_for`, and the earliest instant any of them was asserted."""
+    chunks_by_source: dict[str, list[Chunk]] = {}
+    asserted_at_by_source: dict[str, datetime | None] = {}
+    for rows in rows_by_file.values():
+        for chunk, asserted_at in rows:
+            key = key_for(chunk)
+            chunks_by_source.setdefault(key, []).append(chunk)
+            previous = asserted_at_by_source.get(key)
+            if key not in asserted_at_by_source or (
+                asserted_at is not None and (previous is None or asserted_at < previous)
+            ):
+                asserted_at_by_source[key] = asserted_at
+    return chunks_by_source, asserted_at_by_source
+
+
+def _selected(
+    key: str, chunks: list[Chunk], source: str | None, source_allowed: Callable[[str], bool] | None
+) -> bool:
+    """The final loop's filter: `source` names the record, its path, or one of its chunks."""
+    if source_allowed is not None and (not source_allowed(_file(chunks[0])) or not source_allowed(key)):
+        return False
+    return (
+        source is None
+        or key == source
+        or _file(chunks[0]) == source
+        or any(chunk.source == source for chunk in chunks)
+    )
+
+
+def _projected_record(
+    record: CurrentStateRecord,
+    dependency_projection: DependencyProjection,
+    tenant_id: str,
+    generation_id: str,
+    as_of: datetime,
+) -> CurrentStateRecord:
+    """`record` with its dependency authority, dependencies and invalidation folded in."""
+    reason = dependency_projection.reason_for(record.source)
+    diagnostics = record.diagnostics
+    state: CurrentState = record.state
+    invalidation_chain: tuple[str, ...] = ()
+    if reason is not None:
+        invalidation_chain = reason.bounded_path(MAX_INVALIDATION_CHAIN)
+        diagnostics = tuple(sorted(set(diagnostics + ("dependency_invalidated",))))
+        # Only a CURRENT document is relabelled. Every other state already carries a reason
+        # not to trust the document, and each of those reasons is more specific than this
+        # one: `superseded` tells the reader to go and read the successor, while
+        # `ambiguous` and `invalid` are FAIL-CLOSED verdicts meaning "this projection cannot
+        # be trusted about this source at all".
+        #
+        # Overwriting them was the original behaviour and it is the dangerous direction:
+        # replacing "we cannot parse this document's supersession metadata" with "a
+        # dependency of it was invalidated" swaps an admission of ignorance for a confident,
+        # specific and WRONG explanation, and the reader acts on the explanation. It also
+        # silently defeated the two guarantees named in
+        # `test_current_state_fails_closed_on_multiple_live_successors` and
+        # `test_current_state_fails_closed_on_malformed_supersession_metadata`.
+        #
+        # Nothing is lost by narrowing it: the diagnostic and the invalidation chain are
+        # recorded above unconditionally, so a superseded document whose dependency also
+        # failed still reports both facts, with the more actionable one as its state.
+        if state == "current":
+            state = "dependency_invalidated"
+    authority = dependency_projection.authorities.get(record.source, "unknown")
+    dependencies = dependency_projection.dependencies.get(record.source, ())
+    state_id = "state_" + canonical_sha256(
+        {
+            "schema_version": CURRENT_STATE_SCHEMA_VERSION,
+            "tenant_id": tenant_id,
+            "generation_id": generation_id,
+            "source": record.source,
+            "state": state,
+            "base_state": record.base_state,
+            "authority": authority,
+            "dependencies": dependencies,
+            "invalidation_chain": invalidation_chain,
+            "as_of": as_of.isoformat(),
+        }
+    )[:24]
+    return CurrentStateRecord(
+        state_id=state_id,
+        source=record.source,
+        state=state,
+        chunk_ids=record.chunk_ids,
+        successor_chain=record.successor_chain,
+        valid_from=record.valid_from,
+        valid_until=record.valid_until,
+        diagnostics=diagnostics,
+        base_state=record.base_state,
+        authority=authority,
+        dependencies=dependencies,
+        invalidation_chain=invalidation_chain,
     )
 
 

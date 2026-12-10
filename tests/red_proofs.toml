@@ -567,7 +567,7 @@ recorded = "2026-12-04"
 id = "bundle-exclusion-max-items-unnamed"
 label = "hits past max_items leave the bundle unnamed"
 target = "recall/evidence.py"
-symbol = "build_evidence_bundle"
+symbol = "_budgeted_items"
 find = "            excluded += _left_out(trusted[position:], (), \"max_items\")\n"
 replace = ""
 tests = [
@@ -581,8 +581,8 @@ id = "bundle-exclusion-slot-gap-unnamed"
 label = "an answer slot gap leaves out the ok hits unnamed"
 target = "recall/evidence.py"
 symbol = "build_evidence_bundle"
-find = "                excluded=(*excluded, *_left_out(candidates, (), \"answer_slot_gap\")),\n"
-replace = "                excluded=tuple(excluded),\n"
+find = "            excluded=(*excluded, *_left_out(candidates, (), \"answer_slot_gap\")),\n"
+replace = "            excluded=tuple(excluded),\n"
 tests = [
     "tests/test_delivery_record.py::test_an_uncovered_answer_slot_leaves_out_every_ok_hit",
 ]
@@ -592,7 +592,7 @@ recorded = "2026-12-04"
 id = "bundle-exclusion-token-budget-unnamed"
 label = "passages past the token budget leave the bundle unnamed"
 target = "recall/evidence.py"
-symbol = "build_evidence_bundle"
+symbol = "_budgeted_items"
 find = "                excluded += _left_out(trusted[position:], (), \"token_budget\")\n"
 replace = ""
 tests = [
@@ -6276,6 +6276,42 @@ tests = ["tests/test_withdraw_retry_by_name.py::test_w8_a_bare_name_never_revive
 recorded = "2026-12-04"
 
 [[proof]]
+id = "records-lookup-step-refusals"
+label = "a records lookup with a limit of zero is answered instead of refused"
+target = "recall/records.py"
+symbol = "_validated_lookup"
+find = "not 1 <= limit <= MAX_RECORDS"
+replace = "not 0 <= limit <= MAX_RECORDS"
+tests = [
+    "tests/test_records_lookup_steps.py::test_a_malformed_limit_or_policy_is_refused_with_its_reason",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "records-lookup-step-successor-fallback"
+label = "a store with no scoped reader is never read for a successor the policy must decide on"
+target = "recall/records.py"
+symbol = "_readable_successors"
+find = "if callable(scoped_reader) and sources else iter_chunks() if callable(iter_chunks) else ()"
+replace = "if callable(scoped_reader) and sources else ()"
+tests = [
+    "tests/test_records_lookup_steps.py::test_a_successor_outside_the_record_rows_is_read_through_iter_chunks",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "records-lookup-step-unreadable-record-skipped"
+label = "a row whose record cannot be read is reported as an empty record of its own"
+target = "recall/records.py"
+symbol = "_record_candidates"
+find = "        if parsed is None:\n            continue\n"
+replace = "        if parsed is None:\n            parsed = _ParsedRecord(chunk.id, {}, \"lesson\", [])\n"
+tests = [
+    "tests/test_records_lookup_steps.py::test_a_row_whose_record_cannot_be_read_is_not_a_record",
+]
+recorded = "2026-12-10"
+
+[[proof]]
 id = "refusal-decisions-are-marked-allowed"
 label = "refusal decisions are marked allowed"
 target = "recall/provenance_controller.py"
@@ -8028,7 +8064,7 @@ recorded = "2026-12-05"
 id = "successor-unreadable-window-drops-its-claim"
 label = "a successor whose window cannot be read loses its supersedes edge"
 target = "recall/supersession.py"
-symbol = "_resolve_rows"
+symbol = "_read_claims"
 find = "                # keep applying at every instant.\n                unknown.add(claimant)\n"
 replace = "                # keep applying at every instant.\n                continue\n"
 tests = [
