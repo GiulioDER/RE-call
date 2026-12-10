@@ -680,9 +680,7 @@ def _cycle_diagnostics(
                             _cycle_diagnostic(
                                 tenant_id=tenant_id,
                                 generation_id=generation_id,
-                                cycle=cycle,
                                 canonical_cycle=canonical_cycle,
-                                entry=nxt,
                                 edge_ids_by_pair=edge_ids_by_pair,
                             )
                         )
@@ -709,12 +707,10 @@ def _cycle_diagnostic(
     *,
     tenant_id: str,
     generation_id: str,
-    cycle: tuple[str, ...],
     canonical_cycle: tuple[str, ...],
-    entry: str,
     edge_ids_by_pair: dict[tuple[str, str], list[str]],
 ) -> ReasoningGraphDiagnostic:
-    pairs = zip(cycle, (*cycle[1:], cycle[0]), strict=True)
+    pairs = zip(canonical_cycle, (*canonical_cycle[1:], canonical_cycle[0]), strict=True)
     edge_ids = tuple(
         edge_id
         for pair in pairs
@@ -726,14 +722,14 @@ def _cycle_diagnostic(
             generation_id=generation_id,
             kind="cycle",
             edge_ids=edge_ids,
-            reference=entry,
+            reference=canonical_cycle[0],
         ),
         kind="cycle",
         tenant_id=tenant_id,
         generation_id=generation_id,
         edge_ids=edge_ids,
-        reference=canonical_cycle[0] if canonical_cycle else entry,
-        message=f"authored supersession cycle includes {', '.join(cycle)}",
+        reference=canonical_cycle[0],
+        message=f"authored supersession cycle includes {', '.join(canonical_cycle)}",
     )
 
 

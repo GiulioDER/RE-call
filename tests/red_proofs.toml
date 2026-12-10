@@ -7291,14 +7291,17 @@ tests = [
 recorded = "2026-12-09"
 
 [[proof]]
-id = "reasoning-graph-cycle-id-uses-canonical-reference"
-label = "a cycle diagnostic's identity is hashed from its canonical first member, not the walk's entry"
+id = "reasoning-graph-cycle-diagnostic-from-canonical-rotation"
+label = "a cycle diagnostic is built from the walk's view of the cycle, so its id, edge order and message depend on where the walk entered it"
 target = "recall/reasoning_graph.py"
-symbol = "_cycle_diagnostic"
-find = "            reference=entry,\n"
-replace = "            reference=canonical_cycle[0],\n"
-tests = ["tests/test_reasoning_graph_diagnostic_kinds.py::test_each_graph_diagnostic_kind_keeps_its_identity_members_and_message"]
-recorded = "2026-12-09"
+symbol = "_cycle_diagnostics"
+find = "                                canonical_cycle=canonical_cycle,\n"
+replace = "                                canonical_cycle=cycle,\n"
+tests = [
+    "tests/test_reasoning_graph_diagnostic_kinds.py::test_each_graph_diagnostic_kind_keeps_its_identity_members_and_message",
+    "tests/test_reasoning_graph_diagnostic_kinds.py::test_a_cycle_diagnostic_is_the_same_whichever_member_the_walk_enters",
+]
+recorded = "2026-12-10"
 
 [[proof]]
 id = "reasoning-proposal-stop-drops-failures"
