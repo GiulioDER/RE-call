@@ -154,14 +154,13 @@ def assemble_graph_first_context(
     selected_ids = {hit.chunk.id for hit in direct_prefix}
     retrieval_ids = {hit.chunk.id for hit in retrieval.hits}
     graph_fill: list[ScoredChunk] = []
+    tail = retrieval.hits[seed_k] if tail_replacement_margin is not None and len(retrieval.hits) > seed_k else None
     if remaining:
         for candidate in graph_candidates:
             if candidate.chunk.id in retrieval_ids or candidate.chunk.id in selected_ids:
                 continue
-            if tail_replacement_margin is not None:
-                tail = retrieval.hits[seed_k] if len(retrieval.hits) > seed_k else None
-                if tail is None:
-                    break
+            if tail is not None:
+                assert tail_replacement_margin is not None
                 candidate_signal = calibrated_graph_relevance(candidate.score, calibration)
                 tail_signal = calibrated_graph_relevance(tail.score, calibration)
                 if candidate_signal <= tail_signal + float(tail_replacement_margin):
@@ -178,7 +177,7 @@ def assemble_graph_first_context(
         for hit in retrieval.hits[seed_k:]
         if hit.chunk.id not in selected_ids
     ]
-    if tail_replacement_margin is not None and graph_fill:
+    if tail is not None and graph_fill:
         fallback = fallback[1:]
     return replace(
         retrieval,

@@ -705,17 +705,16 @@ class ReferenceCandidate(BaseModel):
 class ReferenceResolution(BaseModel):
     reference: str = Field(description="The reference asked about, as given.")
     status: str = Field(
-        description="`resolved` (it names one memo), `ambiguous` (it names several; write one of "
-        "`candidates` with its folder), `dangling` (it names none) or `self` (it names `written_in`)."
+        description="`resolved` (it names one memo), `ambiguous` (inspect `candidates`), "
+        "`dangling` (it names none) or `self` (it names `written_in`)."
     )
     candidates: list[ReferenceCandidate] = Field(
-        default_factory=list, description="Every memo the reference could mean, as search resolves it."
+        default_factory=list, description="The readable memos the reference could mean."
     )
     write: str | None = Field(
         default=None,
-        description="When `resolved`, the shortest form that names that memo alone: write this in "
-        "`supersedes:`. A bare name when no other memo shares it, else the file with its folder; "
-        "always the file with its folder where access rules hide memos from the caller.",
+        description="A verified reference to write in `supersedes:` when supplied. "
+        "It is absent when a source security policy applies.",
     )
     message: str = Field(description="What to do next, in a sentence.")
 

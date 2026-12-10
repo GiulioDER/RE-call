@@ -1,8 +1,6 @@
-"""Pure graph candidate scoring and evidence allocation helpers.
+"""Orchestrate graph admission, candidate loading, authorization, and trust evaluation.
 
-This module deliberately has no dependency on ``recall_mcp.service``.  The service layer owns
-database access, readiness, security, and trust orchestration; this module owns only the deterministic
-candidate state and the final graph versus direct evidence allocation rules.
+Candidate scoring and evidence allocation are implemented in ``recall_mcp.graph_ranking``.
 """
 
 from __future__ import annotations
@@ -11,7 +9,8 @@ import time
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
-from typing import Any, Callable, Mapping, Sequence
+from itertools import chain
+from typing import Any, Callable, Iterable, Iterator, Mapping, Sequence
 
 from recall.compiled_graph.mentions import admit_llm_mentions, label_hits
 from recall.calibration import Calibration
@@ -63,15 +62,12 @@ class GraphExpansionDependencies:
     graph_tail_replacement_margin: Callable[..., Any]
     resolve_graph_calibration: Callable[..., Any]
     semantic_graph_indexes: Callable[..., Any]
-    shuffle_graph_relation_endpoints: Callable[..., Any]
     controlled_semantic_graph: Callable[..., Any]
     store_graph: Callable[..., Any]
     validate_security_context: Callable[..., Any]
     embed_query: Callable[..., Any]
     evaluate: Callable[..., Any]
     resolve_query_entities: Callable[..., Any]
-    resolve_successor: Callable[..., Any]
-    supersedes_key: Callable[..., Any]
     metrics: Any
     graph_directional_relations: frozenset[str]
     graph_diagnostic_only_relations: frozenset[str]
@@ -143,13 +139,22 @@ def _finish_expansion(
         performance.set("graph_readiness", readiness)
         performance.add("candidate_count", candidates)
     rejection_items = tuple(sorted(stats.rejections.items()))
+    relation_rejections = {
+        reason
+        for reason, _count in rejection_items
+        if reason.startswith("relation_") or reason in {"ambiguous_entity", "entity_budget", "hub_entity"}
+    }
+    candidate_rejections = sum(
+        count for reason, count in rejection_items
+        if reason not in relation_rejections and reason != "no_eligible_relation"
+    )
     refusal_items = tuple(sorted(stats.refusals.items()))
     metrics.increment("recall_graph_query_total")
     metrics.increment("recall_graph_expansion_total")
     metrics.increment("recall_graph_candidates_total", value=candidates)
     metrics.increment(
         "recall_graph_rejected_candidates_total",
-        value=sum(stats.rejections.values()),
+        value=candidate_rejections,
     )
     metrics.increment(
         "recall_graph_diagnostics_total", value=stats.semantic_diagnostic_count
@@ -162,10 +167,11 @@ def _finish_expansion(
             "recall_graph_expansion_refused_total", value=count, reason=refusal_reason
         )
     for rejection_reason, count in rejection_items:
+        if rejection_reason == "no_eligible_relation":
+            continue
         metric = (
             "recall_graph_relations_rejected_total"
-            if rejection_reason.startswith("relation_")
-            or rejection_reason in {"ambiguous_entity", "hub_entity"}
+            if rejection_reason in relation_rejections
             else "recall_graph_candidates_rejected_total"
         )
         metrics.increment(metric, value=count, reason=rejection_reason)
@@ -176,7 +182,7 @@ def _finish_expansion(
         entities_inspected=entities,
         relations_inspected=relations,
         candidates_discovered=candidates,
-        candidates_rejected=sum(stats.rejections.values()),
+        candidates_rejected=candidate_rejections,
         relation_seed_activations=dict(stats.relation_seed_activations),
         relation_candidates_accepted=dict(stats.relation_candidates_accepted),
         relation_new_trusted_evidence=dict(stats.relation_new_trusted_evidence),
@@ -190,11 +196,21 @@ def _finish_expansion(
     )
 
 
+@dataclass(frozen=True, slots=True)
+class _RelationGroups:
+    """Traverse shared relation groups afresh without copying their contents."""
+
+    groups: Sequence[Sequence[Any]]
+
+    def __iter__(self) -> Iterator[Any]:
+        return chain.from_iterable(self.groups)
+
+
 @dataclass(frozen=True)
 class RelationAdmission:
     """Relation-derived candidate state before text is fetched."""
 
-    candidate_relations_by_chunk: Mapping[str, tuple[Any, ...]]
+    candidate_relations_by_chunk: Mapping[str, Iterable[Any]]
     supersession: Mapping[str, str]
     unresolved: frozenset[str]
     edge_candidates: EdgeCandidates
@@ -279,14 +295,9 @@ def _admit_relations(
     are authored, and a chunk an authored mention reaches keeps only its authored relations, so an
     authored candidate looks exactly as it does without them.
     """
-    candidate_relations_by_chunk: dict[str, list[Any]] = {}
-    llm_relations_by_chunk: dict[str, list[Any]] = {}
-    neighboring_entities: set[str] = set()
+    relations_by_neighbor: dict[str, list[Any]] = {}
     relation_count = 0
     graph = store_supersession_graph(store)
-    supersession: dict[str, str] = dict(graph.edges)
-    unresolved: frozenset[str] = graph.unresolved
-    edge_candidates: EdgeCandidates = graph.candidates
 
     ambiguous_entities = indexes.ambiguous_entities
     chunks_by_entity = indexes.chunks_by_entity
@@ -332,28 +343,31 @@ def _admit_relations(
         neighbor = (
             relation.object_id if relation.subject_id in seed_entities else relation.subject_id
         )
-        if neighbor not in neighboring_entities:
-            if len(neighboring_entities) >= entity_budget:
-                stats.reject("entity_budget")
-                continue
-            neighboring_entities.add(neighbor)
+        if neighbor not in relations_by_neighbor and len(relations_by_neighbor) >= entity_budget:
+            stats.reject("entity_budget")
+            continue
+        relations_by_neighbor.setdefault(neighbor, []).append(relation)
+
+    candidate_relations_by_chunk: dict[str, list[list[Any]]] = {}
+    llm_relations_by_chunk: dict[str, list[list[Any]]] = {}
+    for neighbor, relations in relations_by_neighbor.items():
         authored_chunks = authored_chunks_by_entity.get(neighbor, frozenset())
-        for chunk_id in sorted(chunks_by_entity.get(neighbor, frozenset())):
+        for chunk_id in chunks_by_entity.get(neighbor, frozenset()):
             if chunk_id not in trusted_seed_ids:
                 reached = candidate_relations_by_chunk if chunk_id in authored_chunks else llm_relations_by_chunk
-                reached.setdefault(chunk_id, []).append(relation)
+                reached.setdefault(chunk_id, []).append(relations)
 
     llm_only = frozenset(llm_relations_by_chunk) - frozenset(candidate_relations_by_chunk)
     for chunk_id in llm_only:
         candidate_relations_by_chunk[chunk_id] = llm_relations_by_chunk[chunk_id]
     return RelationAdmission(
         candidate_relations_by_chunk={
-            chunk_id: tuple(relations)
-            for chunk_id, relations in candidate_relations_by_chunk.items()
+            chunk_id: _RelationGroups(groups)
+            for chunk_id, groups in candidate_relations_by_chunk.items()
         },
-        supersession=supersession,
-        unresolved=unresolved,
-        edge_candidates=edge_candidates,
+        supersession=dict(graph.edges),
+        unresolved=graph.unresolved,
+        edge_candidates=graph.candidates,
         relation_count=relation_count,
         graph=graph,
         llm_only_chunk_ids=llm_only,
@@ -384,7 +398,7 @@ def _assemble_trusted_expansion(
     performance: Any,
     evaluate: Callable[..., TrustedResult],
     merge_graph_hits: Callable[..., list[TrustedHit]],
-    graph_tail_replacement_margin: Callable[..., float | None],
+    tail_replacement_margin: float | None,
     stats: ExpansionStats,
 ) -> TrustedResult:
     """Run the one trust pass and merge accepted graph evidence into the retrieval result."""
@@ -438,7 +452,7 @@ def _assemble_trusted_expansion(
         scored_candidates.candidate_scores,
         active_calibration,
         max_items=request.evidence_policy.max_items,
-        tail_replacement_margin=graph_tail_replacement_margin(),
+        tail_replacement_margin=tail_replacement_margin,
     )
     has_trusted_hit = any(is_trusted(hit) for hit in merged)
     expanded = replace(
@@ -462,7 +476,7 @@ def _fetch_candidate_chunks(
     stats: ExpansionStats,
     generation_scope: Callable[..., Any],
 ) -> dict[str, Chunk]:
-    """Fetch one bounded payload batch and apply source authorization and redaction."""
+    """Fetch a bounded batch and authorize its stored chunks against the source policy."""
     batch_loader = getattr(store, "chunks_by_ids", None)
     fetch_scope: AbstractContextManager[Any] = (
         performance.span("candidate_fetch_ms") if performance is not None else nullcontext()
@@ -538,7 +552,7 @@ def _retain_loaded_candidates(
     request: ReasoningRequest,
     candidates_by_chunk: dict[str, GraphCandidate],
     chunks_by_id: Mapping[str, Chunk],
-    candidate_relations_by_chunk: Mapping[str, Sequence[Any]],
+    candidate_relations_by_chunk: Mapping[str, Iterable[Any]],
     indexes: Any,
     seed_entities: set[str],
     trusted_seed_ids: set[str],
@@ -546,13 +560,10 @@ def _retain_loaded_candidates(
     supersession: Mapping[str, str],
     edge_candidates: EdgeCandidates,
     candidate_budget: int,
-    supersedes_key: Callable[..., Any],
-    resolve_successor: Callable[..., Any],
     stats: ExpansionStats,
     graph: SupersessionGraph | None = None,
 ) -> CandidateMaterialization:
     """Recheck loaded metadata, then build structural state for admitted chunks."""
-    del supersedes_key, resolve_successor
     if graph is None:
         graph = SupersessionGraph.from_parts(supersession, candidates=edge_candidates)
     retained_chunks = dict(chunks_by_id)
@@ -618,11 +629,27 @@ def _retain_loaded_candidates(
     )
 
 
+def _load_candidate_metadata(
+    store: PgVectorStore,
+    request: ReasoningRequest,
+    reader: Callable[..., Any],
+    candidate_ids: Sequence[str],
+    generation_scope: Callable[..., Any],
+) -> Mapping[str, Chunk]:
+    with generation_scope(store, request.generation.generation_id):
+        fetched = reader(tuple(candidate_ids))
+    if isinstance(fetched, Mapping):
+        if all(isinstance(chunk_id, str) and isinstance(chunk, Chunk) for chunk_id, chunk in fetched.items()):
+            return fetched
+        return {str(chunk_id): chunk for chunk_id, chunk in fetched.items() if isinstance(chunk, Chunk)}
+    return {chunk.id: chunk for chunk in fetched if isinstance(chunk, Chunk)}
+
+
 def _materialize_candidates(
     *,
     store: PgVectorStore,
     request: ReasoningRequest,
-    candidate_relations_by_chunk: Mapping[str, Sequence[Any]],
+    candidate_relations_by_chunk: Mapping[str, Iterable[Any]],
     indexes: Any,
     seed_entities: set[str],
     trusted_seed_ids: set[str],
@@ -637,20 +664,20 @@ def _materialize_candidates(
     access_context: AccessContext | None,
     stats: ExpansionStats,
     generation_scope: Callable[..., Any],
-    supersedes_key: Callable[..., Any],
-    resolve_successor: Callable[..., Any],
     excluded_chunk_ids: frozenset[str],
     graph: SupersessionGraph | None = None,
     source: str | None = None,
     llm_only_chunk_ids: frozenset[str] = frozenset(),
+    tail_replacement_margin: float | None = None,
 ) -> CandidateMaterialization:
     """Filter graph metadata, fetch only bounded text, authorize it, and build candidate state."""
     if graph is None:
         graph = SupersessionGraph.from_parts(supersession, candidates=edge_candidates)
-    superseded_ids, in_scope_ids = _prefilter_candidate_metadata(
+    available_ids = set(candidate_relations_by_chunk) - excluded_chunk_ids
+    superseded_ids, in_scope_ids, prefetched_metadata = _prefilter_candidate_metadata(
         store=store,
         request=request,
-        candidate_relations_by_chunk=candidate_relations_by_chunk,
+        available_ids=available_ids,
         as_of=as_of,
         security_policy=security_policy,
         generation_scope=generation_scope,
@@ -658,7 +685,7 @@ def _materialize_candidates(
         source=source,
     )
     candidate_ids = _eligible_candidate_ids(
-        candidate_relations_by_chunk=candidate_relations_by_chunk,
+        available_ids=available_ids,
         indexes=indexes,
         as_of=as_of,
         stats=stats,
@@ -667,14 +694,13 @@ def _materialize_candidates(
         llm_only_chunk_ids=llm_only_chunk_ids,
     )
 
-    fetch_budget = (
-        min(candidate_budget, max_graph_rescoring_candidates)
-        if defer_trust_evaluation
-        else min(
-            candidate_budget,
-            max(0, request.evidence_policy.max_items - len(trusted_seed_ids)),
-        )
-    )
+    if defer_trust_evaluation:
+        fetch_budget = min(candidate_budget, max_graph_rescoring_candidates)
+    else:
+        fill_slots = request.evidence_policy.max_items - len(trusted_seed_ids)
+        if fill_slots == 0 and tail_replacement_margin is not None:
+            fill_slots = max_graph_rescoring_candidates
+        fetch_budget = min(candidate_budget, max(0, fill_slots))
     if len(candidate_ids) > fetch_budget:
         stats.reject("budget", len(candidate_ids) - fetch_budget)
         candidate_ids = candidate_ids[:fetch_budget]
@@ -694,6 +720,7 @@ def _materialize_candidates(
         access_context=access_context,
         stats=stats,
         generation_scope=generation_scope,
+        prefetched_metadata=prefetched_metadata,
     )
 
     retained = _retain_loaded_candidates(
@@ -708,8 +735,6 @@ def _materialize_candidates(
         supersession=supersession,
         edge_candidates=edge_candidates,
         candidate_budget=candidate_budget,
-        supersedes_key=supersedes_key,
-        resolve_successor=resolve_successor,
         stats=stats,
         graph=graph,
     )
@@ -722,14 +747,14 @@ def _prefilter_candidate_metadata(
     *,
     store: PgVectorStore,
     request: ReasoningRequest,
-    candidate_relations_by_chunk: Mapping[str, Sequence[Any]],
+    available_ids: set[str],
     as_of: datetime,
     security_policy: SourceSecurityPolicy | None,
     generation_scope: Callable[..., Any],
     graph: SupersessionGraph,
     source: str | None,
-) -> tuple[set[str], set[str] | None]:
-    """The superseded neighbours, and the in scope ones when a source scopes the request.
+) -> tuple[set[str], set[str] | None, Mapping[str, Chunk] | None]:
+    """Return superseded and in-scope candidate IDs and any metadata already read.
 
     The second value is None when no source scopes the request, so every neighbour is in scope.
     """
@@ -742,10 +767,11 @@ def _prefilter_candidate_metadata(
     # the budget, or neighbours from other files could take every slot.
     in_scope_ids: set[str] | None = None
     metadata_reader = getattr(store, "chunk_metadata_by_ids", None)
+    prefetched_metadata: Mapping[str, Chunk] | None = None
     if (
         (graph.edges or source is not None)
         and callable(metadata_reader)
-        and candidate_relations_by_chunk
+        and available_ids
     ):
         # Under a source policy this read covers neighbours the caller may be denied, so the
         # store's byte counting goes to a throwaway trace, as in `_fetch_candidate_chunks`.
@@ -754,25 +780,25 @@ def _prefilter_candidate_metadata(
             if security_policy is not None
             else nullcontext()
         )
-        with db_trace_scope, generation_scope(store, request.generation.generation_id):
-            loaded = metadata_reader(tuple(sorted(candidate_relations_by_chunk)))
+        with db_trace_scope:
+            prefetched_metadata = _load_candidate_metadata(
+                store, request, metadata_reader, sorted(available_ids), generation_scope,
+            )
         if source is not None:
             in_scope_ids = set()
-        for chunk in loaded.values() if isinstance(loaded, Mapping) else loaded:
-            if not isinstance(chunk, Chunk):
-                continue
+        for chunk in prefetched_metadata.values():
             if in_scope_ids is not None and (
                 chunk.metadata.get("file") == source or chunk.source == source
             ):
                 in_scope_ids.add(chunk.id)
             if graph.edges and _chunk_is_superseded(chunk, graph, as_of, request.known_as_of):
                 superseded_ids.add(chunk.id)
-    return superseded_ids, in_scope_ids
+    return superseded_ids, in_scope_ids, prefetched_metadata
 
 
 def _eligible_candidate_ids(
     *,
-    candidate_relations_by_chunk: Mapping[str, Sequence[Any]],
+    available_ids: set[str],
     indexes: Any,
     as_of: datetime,
     stats: ExpansionStats,
@@ -783,7 +809,7 @@ def _eligible_candidate_ids(
     """The in scope candidates valid at `as_of` and not superseded, authored ones first."""
     candidate_ids: list[str] = []
     # Authored candidates first, so the budget below cuts LLM-only ones before any authored one.
-    for chunk_id in sorted(candidate_relations_by_chunk, key=lambda c: (c in llm_only_chunk_ids, c)):
+    for chunk_id in sorted(available_ids, key=lambda c: (c in llm_only_chunk_ids, c)):
         if in_scope_ids is not None and chunk_id not in in_scope_ids:
             continue
         window = indexes.validity_by_chunk.get(chunk_id)
@@ -813,7 +839,8 @@ def _load_candidates(
     access_context: AccessContext | None,
     stats: ExpansionStats,
     generation_scope: Callable[..., Any],
-) -> tuple[dict[str, Chunk], bool]:
+    prefetched_metadata: Mapping[str, Chunk] | None,
+) -> tuple[Mapping[str, Chunk], bool]:
     """The candidates' chunks, and whether they are metadata only (text deferred to scoring)."""
     metadata_loader = getattr(store, "chunk_metadata_by_ids", None)
     batch_loader = getattr(store, "chunks_by_ids", None)
@@ -825,14 +852,17 @@ def _load_candidates(
     )
     if metadata_only:
         assert callable(metadata_loader)
-        chunks_by_id = _load_candidate_metadata(
-            store=store,
-            request=request,
-            candidate_ids=candidate_ids,
-            metadata_loader=metadata_loader,
-            stats=stats,
-            generation_scope=generation_scope,
-        )
+        if prefetched_metadata is None:
+            chunks_by_id = _load_candidate_metadata(
+                store, request, metadata_loader, candidate_ids, generation_scope,
+            )
+        else:
+            chunks_by_id = {
+                cid: prefetched_metadata[cid] for cid in candidate_ids if cid in prefetched_metadata
+            }
+        for chunk_id in candidate_ids:
+            if chunk_id not in chunks_by_id:
+                stats.reject("missing_chunk")
     else:
         chunks_by_id = _fetch_candidate_chunks(
             store=store,
@@ -846,33 +876,6 @@ def _load_candidates(
         )
     return chunks_by_id, bool(metadata_only)
 
-
-def _load_candidate_metadata(
-    *,
-    store: PgVectorStore,
-    request: ReasoningRequest,
-    candidate_ids: list[str],
-    metadata_loader: Callable[..., Any],
-    stats: ExpansionStats,
-    generation_scope: Callable[..., Any],
-) -> dict[str, Chunk]:
-    """The candidates' text free metadata by id; each one the store lacks is rejected as missing."""
-    with generation_scope(store, request.generation.generation_id):
-        fetched = metadata_loader(tuple(candidate_ids))
-    if isinstance(fetched, Mapping):
-        chunks_by_id = {
-            str(chunk_id): chunk
-            for chunk_id, chunk in fetched.items()
-            if isinstance(chunk, Chunk)
-        }
-    else:
-        chunks_by_id = {
-            chunk.id: chunk for chunk in fetched if isinstance(chunk, Chunk)
-        }
-    for chunk_id in candidate_ids:
-        if chunk_id not in chunks_by_id:
-            stats.reject("missing_chunk")
-    return chunks_by_id
 
 @dataclass
 class _ExpansionRun:
@@ -891,6 +894,7 @@ class _ExpansionRun:
     use_hub_suppression: bool
     use_calibrated_rerank: bool
     use_selective_gate: bool
+    tail_replacement_margin: float | None
     #: Chunks reached only through an LLM-compiled mention (`recall.compiled_graph.mentions`);
     #: set once admission has run, and labelled on every hit `finish` returns.
     llm_labels: frozenset[str] = frozenset()
@@ -999,6 +1003,7 @@ def _start_expansion(
         use_hub_suppression=use_hub_suppression,
         use_calibrated_rerank=use_calibrated_rerank,
         use_selective_gate=use_selective_gate,
+        tail_replacement_margin=dependencies.graph_tail_replacement_margin(),
     )
 
 
@@ -1190,12 +1195,11 @@ def _materialize_admitted(
         access_context=access_context,
         stats=run.stats,
         generation_scope=dependencies.generation_scope,
-        supersedes_key=dependencies.supersedes_key,
-        resolve_successor=dependencies.resolve_successor,
         excluded_chunk_ids=excluded_chunk_ids,
         graph=admission.graph,
         source=source,
         llm_only_chunk_ids=admission.llm_only_chunk_ids,
+        tail_replacement_margin=run.tail_replacement_margin,
     )
 
 
@@ -1287,7 +1291,7 @@ def _trust_expansion(
         performance=run.performance,
         evaluate=dependencies.evaluate,
         merge_graph_hits=merge_graph_hits,
-        graph_tail_replacement_margin=dependencies.graph_tail_replacement_margin,
+        tail_replacement_margin=run.tail_replacement_margin,
         stats=run.stats,
     )
 

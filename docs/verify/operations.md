@@ -13,7 +13,7 @@ Run from the checkout root; the block exits 0 when the feature works.
 ```verify
 python -m recall.cli backup --help >/dev/null
 python -m recall.cli secret --help >/dev/null
-python -m pytest -q tests/test_rotation_task_health.py tests/test_db_retry.py
+python -m pytest -q tests/test_rotation_task_health.py tests/test_ops_health.py tests/test_db_retry.py tests/test_cca_restore_requests.py tests/test_restore_validation_steps.py
 ```
 
 ## Evidence

@@ -435,10 +435,9 @@ def _register_recall_resolve_reference(mcp: ToolRegistrar, deps: _ToolDeps) -> N
     async def recall_resolve_reference(ctx: Context[dict, object], reference: str, written_in: str = "") -> str:
         """Which memo a `supersedes:` reference names here, by search's own rule, before you write it.
 
-        Call it before writing `supersedes:` into a memo file. `status` is `resolved` (write the
-        `write` value), `ambiguous` (several memos share the name: write the one you mean with its
-        folder, from `candidates`), `dangling` or `self`. `written_in` is the memo you will write
-        it in. Writes nothing.
+        Set `written_in` to the memo you plan to edit. Use `write` when the response supplies it.
+        Inspect `candidates` when the reference is ambiguous or a source policy withholds advice.
+        The resolver is read-only.
         """
         state = _state(ctx)
         store = await _require(SCOPE_READ, ctx)
@@ -507,7 +506,7 @@ def _register_recall_stats(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
                 else:
                     payload["serving_lineage"] = "unverified"
                 return json.dumps(payload, indent=2)
-            result = memory_stats(store)
+            result = memory_stats(store, include_metrics=state.get("stores") is None)
             if isinstance(store, LiteStore):
                 # The last automatic refresh, so an agent can see why a memo it just wrote is not
                 # found yet (failed, over the budget, or a calibration still below its floor).

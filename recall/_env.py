@@ -99,6 +99,8 @@ def load_dotenv(path: str | Path = ".env") -> None:
             continue
         key, _, val = line.partition("=")
         key = key.strip()
+        if os.name == "nt":
+            key = key.upper()
         val = _unquote(val)
         if not key or key in os.environ or key in pending:
             # An exported variable always wins over the file, and so does the file's OWN
@@ -108,8 +110,15 @@ def load_dotenv(path: str | Path = ".env") -> None:
         if "\x00" in key or "\x00" in val:
             raise ValueError(f"{p}: embedded null character in {key!r}")
         pending[key] = val
-    for key, val in pending.items():
-        os.environ[key] = val
+    applied: list[str] = []
+    try:
+        for key, val in pending.items():
+            os.environ[key] = val
+            applied.append(key)
+    except (OSError, ValueError):
+        for key in reversed(applied):
+            del os.environ[key]
+        raise
 
 
 def refuse_current_directory_executables() -> None:
@@ -222,7 +231,7 @@ def env_is_production(env: "dict[str, str] | None" = None) -> bool:
     return source.get("RECALL_ENV", "development").strip().lower() == "production"
 
 
-_ATOMIC_RESCUE_MODES = frozenset({"off", "shadow", "active"})
+_ATOMIC_RESCUE_MODES = ("off", "shadow", "active")
 
 
 def atomic_rescue_modes_by_tenant(source: Mapping[str, str]) -> dict[str, str]:
@@ -236,7 +245,7 @@ def atomic_rescue_modes_by_tenant(source: Mapping[str, str]) -> dict[str, str]:
     single-tenant servers; the server warns about it at startup instead
     (`unserved_atomic_rescue_tenants`).
     """
-    return modes_by_tenant(source, "RECALL_ATOMIC_RESCUE_MODE_BY_TENANT", ("off", "shadow", "active"))
+    return modes_by_tenant(source, "RECALL_ATOMIC_RESCUE_MODE_BY_TENANT", _ATOMIC_RESCUE_MODES)
 
 
 def modes_by_tenant(source: Mapping[str, str], name: str, allowed: tuple[str, ...]) -> dict[str, str]:

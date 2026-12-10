@@ -28,3 +28,24 @@ def test_native_loader_failure_has_a_stable_code() -> None:
 def test_missing_executable_has_a_stable_code() -> None:
     diagnostic = diagnose_exception("libreoffice", "document extraction", FileNotFoundError("libreoffice"))
     assert diagnostic.code == "dependency.executable_missing"
+
+
+
+def test_doctor_checks_the_prompted_sentence_transformer_backend(monkeypatch):
+    """red_proofs.toml#doctor-prompted-st-capability"""
+    from recall.doctor import _embedder_check
+
+    monkeypatch.setattr("recall.capabilities.importlib.util.find_spec", lambda _: None)
+    check = _embedder_check("st-prompted:test-model")
+    assert check.status == "fail"
+    assert "sentence_transformers" in check.detail
+
+
+def test_doctor_checks_the_gemini_embedding_backend(monkeypatch):
+    """red_proofs.toml#doctor-gemini-capability"""
+    from recall.doctor import _embedder_check
+
+    monkeypatch.setattr("recall.capabilities.importlib.util.find_spec", lambda _: None)
+    check = _embedder_check("gemini-embedding-2")
+    assert check.status == "fail"
+    assert "openai" in check.detail
