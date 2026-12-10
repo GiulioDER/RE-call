@@ -753,43 +753,7 @@ class HybridRetriever:
         the final rescore is omitted by `cosines_for`, and that hit is dropped rather than served
         a stale score that could still be on the history's basis rather than the query's.
         """
-        if k < 1:
-            raise ValueError(f"k must be >= 1, got {k}")
-        if self._reranker is None:
-            raise ValueError(
-                "search_fused requires a reranker: the fused arm was measured at +0.0084 nDCG@5 "
-                "WITH one and at -0.0447 WITHOUT one, so serving it unreranked would be a "
-                "measurably worse system than search(). Pass a reranker, or call search()."
-            )
-        # A bare `str` satisfies `Sequence[str]` at runtime, so the type annotation alone does
-        # not stop a caller from passing one turn as a string instead of a one-element list.
-        # Without this guard, `build_history_query` would iterate the string character by
-        # character and join each character with a newline, and mypy would not catch it at a
-        # call site that types the argument loosely: the failure is silent, not loud, so it is
-        # refused here instead. `bytes` is refused alongside it for the same reason a caller
-        # could pass one by mistake, even though its elements are `int`, not `str`, so it does
-        # not itself satisfy `Sequence[str]`.
-        if isinstance(history, (str, bytes)):
-            raise ValueError(
-                f"history must be a list or other sequence of turns, not a bare {type(history).__name__}; "
-                f"wrap a single turn as [history] to pass it"
-            )
-        if not history:
-            raise ValueError(
-                "search_fused requires a non-empty history; call search() for single-query "
-                "retrieval rather than passing an empty history and getting it implicitly"
-            )
-        history_query = build_history_query(history)
-        if len(history_query) > FUSED_HISTORY_MAX_CHARS:
-            raise ValueError(
-                f"history concatenation is {len(history_query)} characters, over the "
-                f"{FUSED_HISTORY_MAX_CHARS} budget. It is refused rather than truncated: a "
-                f"truncated history is a configuration that was never measured. Send fewer turns."
-            )
-        if not history_query:
-            raise ValueError(
-                "history contained no usable text after stripping speaker tags and blank turns"
-            )
+        history_query = self._fused_history_query(k, history)
         effective = coerce_scope(scope, source)
         primary = self._retrieve_legs(query, None, scope=effective)
         started = time.perf_counter()
@@ -799,42 +763,16 @@ class HybridRetriever:
         history_ms = (time.perf_counter() - started) * 1000.0
 
         started = time.perf_counter()
-
-        def _inner(legs: _Legs) -> list[str]:
-            scores = _rrf(
-                [
-                    [h.chunk.id for h in legs.dense],
-                    [h.chunk.id for h in legs.sparse],
-                    [h.chunk.id for h in legs.learned],
-                ]
-            )
-            return sorted(scores, key=lambda cid: scores[cid], reverse=True)
-
-        # Nested, not flat: contrast T1 found the two topologies indistinguishable on R@100 with
-        # flat nominally ahead, but the arm that was MEASURED and won is the nested one. Shipping
-        # the nominally better arm from a non-significant contrast is reading noise.
-        outer = _rrf([_inner(primary), _inner(secondary)])
-        ranked_ids = sorted(outer, key=lambda cid: outer[cid], reverse=True)
-        realised_pool = len(ranked_ids)
-        ranked_ids = ranked_ids[:FUSED_RERANK_POOL_CAP]
-
-        # `primary` first so that where both variants surfaced a chunk, the hit carrying the
-        # QUERY's cosine wins.
-        by_id: dict[str, ScoredChunk] = {}
-        for legs in (primary, secondary):
-            for group in (legs.dense, legs.sparse, legs.learned):
-                for hit in group:
-                    by_id.setdefault(hit.chunk.id, hit)
-        dense_score = {h.chunk.id: h.score for h in primary.dense}
-        hits = [_rescored(by_id[cid], dense_score.get(cid, by_id[cid].score)) for cid in ranked_ids]
+        hits, realised_pool, dense_score = _fused_rerank_pool(primary, secondary)
         outer_ms = (time.perf_counter() - started) * 1000.0
 
         started = time.perf_counter()
-        # Bound locally so mypy keeps the narrowing from the refusal above. Deliberately NOT an
-        # `assert`: asserts are stripped under `python -O`, which would turn the guaranteed
-        # ValueError into an AttributeError exactly when optimisation is on.
+        # Bound locally so mypy narrows it here, since the refusal in `_fused_history_query` does
+        # not narrow it for this method. Deliberately NOT an `assert`: asserts are stripped under
+        # `python -O`, which would turn the guaranteed ValueError into an AttributeError exactly
+        # when optimisation is on.
         reranker = self._reranker
-        if reranker is None:  # pragma: no cover: the refusal above already returned
+        if reranker is None:  # pragma: no cover: `_fused_history_query` already refused it
             raise ValueError("search_fused requires a reranker")
         hits = reranker.rerank(query, hits)
         rerank_ms = (time.perf_counter() - started) * 1000.0
@@ -881,3 +819,83 @@ class HybridRetriever:
                 rank_cut_ids=rank_cut_ids,
             ),
         )
+
+    def _fused_history_query(self, k: int, history: "Sequence[str]") -> str:
+        """Refuse what `search_fused` refuses, in its order; return the history concatenation."""
+        if k < 1:
+            raise ValueError(f"k must be >= 1, got {k}")
+        if self._reranker is None:
+            raise ValueError(
+                "search_fused requires a reranker: the fused arm was measured at +0.0084 nDCG@5 "
+                "WITH one and at -0.0447 WITHOUT one, so serving it unreranked would be a "
+                "measurably worse system than search(). Pass a reranker, or call search()."
+            )
+        # A bare `str` satisfies `Sequence[str]` at runtime, so the type annotation alone does
+        # not stop a caller from passing one turn as a string instead of a one-element list.
+        # Without this guard, `build_history_query` would iterate the string character by
+        # character and join each character with a newline, and mypy would not catch it at a
+        # call site that types the argument loosely: the failure is silent, not loud, so it is
+        # refused here instead. `bytes` is refused alongside it for the same reason a caller
+        # could pass one by mistake, even though its elements are `int`, not `str`, so it does
+        # not itself satisfy `Sequence[str]`.
+        if isinstance(history, (str, bytes)):
+            raise ValueError(
+                f"history must be a list or other sequence of turns, not a bare {type(history).__name__}; "
+                f"wrap a single turn as [history] to pass it"
+            )
+        if not history:
+            raise ValueError(
+                "search_fused requires a non-empty history; call search() for single-query "
+                "retrieval rather than passing an empty history and getting it implicitly"
+            )
+        history_query = build_history_query(history)
+        if len(history_query) > FUSED_HISTORY_MAX_CHARS:
+            raise ValueError(
+                f"history concatenation is {len(history_query)} characters, over the "
+                f"{FUSED_HISTORY_MAX_CHARS} budget. It is refused rather than truncated: a "
+                f"truncated history is a configuration that was never measured. Send fewer turns."
+            )
+        if not history_query:
+            raise ValueError(
+                "history contained no usable text after stripping speaker tags and blank turns"
+            )
+        return history_query
+
+
+def _fused_rerank_pool(
+    primary: _Legs, secondary: _Legs
+) -> tuple[list[ScoredChunk], int, dict[str, float]]:
+    """Nest the two variants' fusions, cap the pool and put each hit on the query's dense score.
+
+    Returns the hits to rerank, the realised pool size before the cap, and the query's dense
+    scores by chunk id.
+    """
+
+    def _inner(legs: _Legs) -> list[str]:
+        scores = _rrf(
+            [
+                [h.chunk.id for h in legs.dense],
+                [h.chunk.id for h in legs.sparse],
+                [h.chunk.id for h in legs.learned],
+            ]
+        )
+        return sorted(scores, key=lambda cid: scores[cid], reverse=True)
+
+    # Nested, not flat: contrast T1 found the two topologies indistinguishable on R@100 with
+    # flat nominally ahead, but the arm that was MEASURED and won is the nested one. Shipping
+    # the nominally better arm from a non-significant contrast is reading noise.
+    outer = _rrf([_inner(primary), _inner(secondary)])
+    ranked_ids = sorted(outer, key=lambda cid: outer[cid], reverse=True)
+    realised_pool = len(ranked_ids)
+    ranked_ids = ranked_ids[:FUSED_RERANK_POOL_CAP]
+
+    # `primary` first so that where both variants surfaced a chunk, the hit carrying the
+    # QUERY's cosine wins.
+    by_id: dict[str, ScoredChunk] = {}
+    for legs in (primary, secondary):
+        for group in (legs.dense, legs.sparse, legs.learned):
+            for hit in group:
+                by_id.setdefault(hit.chunk.id, hit)
+    dense_score = {h.chunk.id: h.score for h in primary.dense}
+    hits = [_rescored(by_id[cid], dense_score.get(cid, by_id[cid].score)) for cid in ranked_ids]
+    return hits, realised_pool, dense_score
