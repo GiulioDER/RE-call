@@ -73,10 +73,14 @@ AGPL. A closed source product or a proprietary hosted service needs the
 
 - **Agent Memory Leaderboard, Cycle 2** <!--@ aml/aml_cycle2_official_20261119.json # cycle -->**:** 4th <!--@ aml/aml_cycle2_official_20261119.json # multimodal_closed.rank --> in closed-source Multimodal and joint 5th <!--@ aml/aml_cycle2_official_20261119.json # coding_open_source.rank --> in open-source Coding
   ([results](https://agentmemoryleaderboard.ai/results/cycle-2/), PostgreSQL service build).
-- **ATM-Bench, official board:** highest Recall@10 on the board, 94.05 <!--@ citation-pending: the vision re-rank row merged into the ATM-Bench board in atmbench/atmbench.github.io#15; its evidence is in that repository and the amb-results-20261125 release, not in results/ --> with the vision re-rank build
-  ([leaderboard](https://atmbench.github.io/leaderboard.html)). Benchmark-tuned on part of the questions; the board notes this.
-- **Agent Memory Benchmark (AMB):** lists the earlier ATM-Bench run at Recall@10 90.10 <!--@ atm/atm_recall_rescore_20261004.json # official_evaluator.recall_at_10_percent -->, second among the published scores it shows
-  ([results](https://agentmemorybenchmark.ai/dataset/atm-bench-retrieval)). AMB's own Hindsight run scores higher.
+- **ATM-Bench:** Recall@10 94.05 <!--@ citation-pending: the vision re-rank row merged into the ATM-Bench board in atmbench/atmbench.github.io#15; evidence in that repository and the amb-results-20261125 release, not in results/ -->, highest on the
+  [official board](https://atmbench.github.io/leaderboard.html). Run through AMB's harness, it beats Hindsight's 93.06 <!--@ citation-pending: Hindsight's hindsight-kb run as AMB publishes it, reproduced in the amb-results-20261125 release README -->.
+  Benchmark-tuned on part of the questions; the board notes this.
+- **LegalBench-RAG mini, run through AMB's harness:** character recall@5 89.50 <!--@ citation-pending: RE-call's run in the amb-results-20261126-legalbench release, submitted to AMB in vectorize-io/agent-memory-benchmark#98 -->, above Hindsight's 87.22 <!--@ citation-pending: Hindsight's hindsight-no-filenames run as AMB publishes it -->
+  at AMB's default (neutral file names). Hindsight with the original file names scores 94.97 <!--@ citation-pending: Hindsight's hindsight-filenames run as AMB publishes it; not AMB's default setting -->.
+- **Submitted to AMB, not yet added:** both AMB harness results are in [vectorize-io/agent-memory-benchmark#98](https://github.com/vectorize-io/agent-memory-benchmark/issues/98),
+  open since November with no reply. Result files and a rescoring script: [ATM-Bench](https://github.com/GiulioDER/RE-call/releases/tag/amb-results-20261125),
+  [LegalBench-RAG](https://github.com/GiulioDER/RE-call/releases/tag/amb-results-20261126-legalbench).
 
 [Benchmarks and limits](docs/EVIDENCE.md) · [Security policy](SECURITY.md) · [For agents](docs/FOR_AGENTS.md)
 
