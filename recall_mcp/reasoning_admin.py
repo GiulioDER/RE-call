@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NoReturn
 
 from recall_mcp.models import ReasoningProposalItem, ReasoningProposalResult, RewritePlanResult
 
 if TYPE_CHECKING:
+    from recall.reasoning_graph import ReasoningGraphProjection
+    from recall.reasoning_proposals import InferenceProposal
     from recall.security_policy import AccessContext, SourceSecurityPolicy
     from recall.store import PgVectorStore
 
@@ -19,23 +21,20 @@ def apply_command_for(claim: str) -> str:
     )
 
 
-def _stored_extracted_proposals(graph: object) -> tuple[object, ...]:
-    """Refuse when no persisted extraction record is available on the query path."""
+def _stored_extracted_proposals() -> NoReturn:
+    """Refuse always: no extraction record is persisted where the query path can read it."""
     raise ValueError(
-        "no extraction record exists for this generation. Run `recall extract run <path>` on "
-        "the ingest side first; extraction never runs on the query path."
+        "no extraction record is readable on the query path: extraction never runs there and "
+        "nothing persists its proposals for it, so include_extracted always refuses."
     )
 
 
-def rewrite_plan(
+def _authorized_proposals(
     store: PgVectorStore,
-    *,
-    proposal_id: str,
-    security_policy: SourceSecurityPolicy | None = None,
-    access_context: AccessContext | None = None,
-) -> RewritePlanResult:
-    """Describe what declaring ``proposal_id`` would write, without writing anything."""
-    from recall.rewrite import claim_key, destination, route_relation
+    security_policy: SourceSecurityPolicy | None,
+    access_context: AccessContext | None,
+) -> tuple[ReasoningGraphProjection, tuple[InferenceProposal, ...]]:
+    """The authorized graph view and its cached deterministic proposals."""
     from recall_mcp import graph_projection, semantic_graph_cache
 
     graph = graph_projection._authorized_graph(
@@ -55,6 +54,20 @@ def rewrite_plan(
         pipeline_id=graph.pipeline_fingerprint or "legacy",
         policy_scope=semantic_graph_cache._proposal_policy_scope(security_policy, access_context),
     )
+    return graph, proposals
+
+
+def rewrite_plan(
+    store: PgVectorStore,
+    *,
+    proposal_id: str,
+    security_policy: SourceSecurityPolicy | None = None,
+    access_context: AccessContext | None = None,
+) -> RewritePlanResult:
+    """Describe what declaring ``proposal_id`` would write, without writing anything."""
+    from recall.rewrite import claim_key, destination, route_relation
+
+    _, proposals = _authorized_proposals(store, security_policy, access_context)
     found = next((proposal for proposal in proposals if proposal.id == proposal_id), None)
     if found is None:
         raise ValueError(f"no proposal {proposal_id!r} in this generation")
@@ -82,29 +95,11 @@ def reasoning_proposals(
     access_context: AccessContext | None = None,
 ) -> ReasoningProposalResult:
     """Return bounded deterministic proposals for the authorized graph view."""
-    from recall_mcp import graph_projection, semantic_graph_cache
-
     if limit < 1:
         raise ValueError("proposal limit must be positive")
-    graph = graph_projection._authorized_graph(
-        store,
-        graph_projection._store_graph(
-            store,
-            include_text=True,
-            policy_fingerprint=graph_projection._combined_graph_policy_fingerprint(
-                security_policy=security_policy
-            ),
-        ),
-        security_policy,
-        access_context,
-    )
-    proposals = semantic_graph_cache._cached_deterministic_proposals(
-        graph,
-        pipeline_id=graph.pipeline_fingerprint or "legacy",
-        policy_scope=semantic_graph_cache._proposal_policy_scope(security_policy, access_context),
-    )
+    graph, proposals = _authorized_proposals(store, security_policy, access_context)
     if include_extracted:
-        proposals = proposals + _stored_extracted_proposals(graph)  # type: ignore[operator]
+        _stored_extracted_proposals()
     returned = proposals[:limit]
     return ReasoningProposalResult(
         tenant_id=graph.tenant_id,

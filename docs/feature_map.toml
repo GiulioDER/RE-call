@@ -304,7 +304,7 @@ modules = [
     "recall/trust_gate.py", "recall/trust_policy.py", "recall/trust_verdicts.py", "recall/evidence.py", "recall/evidence_contract.py", "recall/delivery.py",
     "recall/paged_evidence.py", "recall/explanations.py", "recall/support.py", "recall/answerability.py", "recall/unknown_terms.py",
     "recall/scope.py", "recall/scope_prior.py", "recall/retrieval_plan.py", "recall/query_class.py",
-    "recall/query_anchor_admission.py", "recall/profiles.py", "recall/retrieval_slo.py",
+    "recall/profiles.py", "recall/retrieval_slo.py",
     "recall/federation.py", "recall/cli_commands/index_search.py#def _cmd_search",
     "recall_mcp/retrieval.py", "recall_mcp/trusted_retrieval.py",
     "recall_mcp/server_search.py", "recall_mcp/federation_adapter.py",
@@ -450,7 +450,7 @@ modules = [
 ]
 tests = [
     "tests/test_supersession*.py", "tests/test_lint*.py", "tests/test_check.py", "tests/test_fix.py",
-    "tests/test_semantic_lint.py", "tests/test_current_state.py", "tests/test_dependency_invalidation.py",
+    "tests/test_fix_propose_steps.py", "tests/test_semantic_lint.py", "tests/test_current_state.py", "tests/test_dependency_invalidation.py",
     "tests/test_dependency_projection_steps.py",
     "tests/test_derived_block*.py", "tests/test_multi_supersedes.py",
     "tests/test_pr39_30_regressions.py", "tests/test_pr543_dependency_walk.py", "tests/test_refs_cycles.py",

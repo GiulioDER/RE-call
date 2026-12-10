@@ -103,7 +103,7 @@ def test_dat_001_forget_preserves_a_live_stage(corpus, tmp_path: Path, monkeypat
 
         from recall_mcp.rescue_builder import RescueBuilder
 
-        store = SimpleNamespace(_dsn="postgresql://x", tenant="t")
+        store = SimpleNamespace(dsn="postgresql://x", tenant="t")
         RescueBuilder(store, _CarryEmbedder(), tmp_path)._run(("gen_1", "cal_1"))  # type: ignore[arg-type]
     else:
         with pytest.raises(atomic_rescue.AtomicRescueArtifactError, match="changed while"):

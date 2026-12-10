@@ -650,6 +650,91 @@ def _materialize_candidates(
     """Filter graph metadata, fetch only bounded text, authorize it, and build candidate state."""
     if graph is None:
         graph = SupersessionGraph.from_parts(supersession, candidates=edge_candidates)
+    available_ids = set(candidate_relations_by_chunk) - excluded_chunk_ids
+    superseded_ids, in_scope_ids, prefetched_metadata = _prefilter_candidate_metadata(
+        store=store,
+        request=request,
+        available_ids=available_ids,
+        as_of=as_of,
+        security_policy=security_policy,
+        generation_scope=generation_scope,
+        graph=graph,
+        source=source,
+    )
+    candidate_ids = _eligible_candidate_ids(
+        available_ids=available_ids,
+        indexes=indexes,
+        as_of=as_of,
+        stats=stats,
+        superseded_ids=superseded_ids,
+        in_scope_ids=in_scope_ids,
+        llm_only_chunk_ids=llm_only_chunk_ids,
+    )
+
+    if defer_trust_evaluation:
+        fetch_budget = min(candidate_budget, max_graph_rescoring_candidates)
+    else:
+        fill_slots = request.evidence_policy.max_items - len(trusted_seed_ids)
+        if fill_slots == 0 and tail_replacement_margin is not None:
+            fill_slots = max_graph_rescoring_candidates
+        fetch_budget = min(candidate_budget, max(0, fill_slots))
+    if len(candidate_ids) > fetch_budget:
+        stats.reject("budget", len(candidate_ids) - fetch_budget)
+        candidate_ids = candidate_ids[:fetch_budget]
+    if not candidate_ids:
+        return CandidateMaterialization({}, {}, 0)
+
+    candidates_by_chunk: dict[str, GraphCandidate] = {
+        chunk_id: GraphCandidate() for chunk_id in candidate_ids
+    }
+    chunks_by_id, metadata_only = _load_candidates(
+        store=store,
+        request=request,
+        candidate_ids=candidate_ids,
+        defer_trust_evaluation=defer_trust_evaluation,
+        performance=performance,
+        security_policy=security_policy,
+        access_context=access_context,
+        stats=stats,
+        generation_scope=generation_scope,
+        prefetched_metadata=prefetched_metadata,
+    )
+
+    retained = _retain_loaded_candidates(
+        request=request,
+        candidates_by_chunk=candidates_by_chunk,
+        chunks_by_id=chunks_by_id,
+        candidate_relations_by_chunk=candidate_relations_by_chunk,
+        indexes=indexes,
+        seed_entities=seed_entities,
+        trusted_seed_ids=trusted_seed_ids,
+        as_of=as_of,
+        supersession=supersession,
+        edge_candidates=edge_candidates,
+        candidate_budget=candidate_budget,
+        stats=stats,
+        graph=graph,
+    )
+    if not metadata_only:
+        return retained
+    return replace(retained, metadata_only=True)
+
+
+def _prefilter_candidate_metadata(
+    *,
+    store: PgVectorStore,
+    request: ReasoningRequest,
+    available_ids: set[str],
+    as_of: datetime,
+    security_policy: SourceSecurityPolicy | None,
+    generation_scope: Callable[..., Any],
+    graph: SupersessionGraph,
+    source: str | None,
+) -> tuple[set[str], set[str] | None, Mapping[str, Chunk] | None]:
+    """Return superseded and in-scope candidate IDs and any metadata already read.
+
+    The second value is None when no source scopes the request, so every neighbour is in scope.
+    """
     # Superseded neighbours are dropped BEFORE the budget, so they cannot take candidate, fetch
     # and context slots. The persisted graph names a chunk by id only, so its file comes from one
     # text-free metadata read, and only when the corpus has an edge at all.
@@ -659,7 +744,6 @@ def _materialize_candidates(
     # the budget, or neighbours from other files could take every slot.
     in_scope_ids: set[str] | None = None
     metadata_reader = getattr(store, "chunk_metadata_by_ids", None)
-    available_ids = set(candidate_relations_by_chunk) - excluded_chunk_ids
     prefetched_metadata: Mapping[str, Chunk] | None = None
     if (
         (graph.edges or source is not None)
@@ -686,6 +770,20 @@ def _materialize_candidates(
                 in_scope_ids.add(chunk.id)
             if graph.edges and _chunk_is_superseded(chunk, graph, as_of, request.known_as_of):
                 superseded_ids.add(chunk.id)
+    return superseded_ids, in_scope_ids, prefetched_metadata
+
+
+def _eligible_candidate_ids(
+    *,
+    available_ids: set[str],
+    indexes: Any,
+    as_of: datetime,
+    stats: ExpansionStats,
+    superseded_ids: set[str],
+    in_scope_ids: set[str] | None,
+    llm_only_chunk_ids: frozenset[str],
+) -> list[str]:
+    """The in scope candidates valid at `as_of` and not superseded, authored ones first."""
     candidate_ids: list[str] = []
     # Authored candidates first, so the budget below cuts LLM-only ones before any authored one.
     for chunk_id in sorted(available_ids, key=lambda c: (c in llm_only_chunk_ids, c)):
@@ -704,35 +802,36 @@ def _materialize_candidates(
             stats.reject("superseded")
             continue
         candidate_ids.append(chunk_id)
+    return candidate_ids
 
-    if defer_trust_evaluation:
-        fetch_budget = min(candidate_budget, max_graph_rescoring_candidates)
-    else:
-        fill_slots = request.evidence_policy.max_items - len(trusted_seed_ids)
-        if fill_slots == 0 and tail_replacement_margin is not None:
-            fill_slots = max_graph_rescoring_candidates
-        fetch_budget = min(candidate_budget, max(0, fill_slots))
-    if len(candidate_ids) > fetch_budget:
-        stats.reject("budget", len(candidate_ids) - fetch_budget)
-        candidate_ids = candidate_ids[:fetch_budget]
-    if not candidate_ids:
-        return CandidateMaterialization({}, {}, 0)
 
-    candidates_by_chunk: dict[str, GraphCandidate] = {
-        chunk_id: GraphCandidate() for chunk_id in candidate_ids
-    }
+def _load_candidates(
+    *,
+    store: PgVectorStore,
+    request: ReasoningRequest,
+    candidate_ids: list[str],
+    defer_trust_evaluation: bool,
+    performance: Any,
+    security_policy: SourceSecurityPolicy | None,
+    access_context: AccessContext | None,
+    stats: ExpansionStats,
+    generation_scope: Callable[..., Any],
+    prefetched_metadata: Mapping[str, Chunk] | None,
+) -> tuple[dict[str, Chunk], bool]:
+    """The candidates' chunks, and whether they are metadata only (text deferred to scoring)."""
+    metadata_loader = getattr(store, "chunk_metadata_by_ids", None)
     batch_loader = getattr(store, "chunks_by_ids", None)
     metadata_only = (
         defer_trust_evaluation
         and security_policy is None
-        and callable(metadata_reader)
+        and callable(metadata_loader)
         and callable(batch_loader)
     )
     if metadata_only:
-        assert callable(metadata_reader)
+        assert callable(metadata_loader)
         if prefetched_metadata is None:
             chunks_by_id = _load_candidate_metadata(
-                store, request, metadata_reader, candidate_ids, generation_scope,
+                store, request, metadata_loader, candidate_ids, generation_scope,
             )
         else:
             chunks_by_id = {
@@ -752,25 +851,8 @@ def _materialize_candidates(
             stats=stats,
             generation_scope=generation_scope,
         )
+    return chunks_by_id, bool(metadata_only)
 
-    retained = _retain_loaded_candidates(
-        request=request,
-        candidates_by_chunk=candidates_by_chunk,
-        chunks_by_id=chunks_by_id,
-        candidate_relations_by_chunk=candidate_relations_by_chunk,
-        indexes=indexes,
-        seed_entities=seed_entities,
-        trusted_seed_ids=trusted_seed_ids,
-        as_of=as_of,
-        supersession=supersession,
-        edge_candidates=edge_candidates,
-        candidate_budget=candidate_budget,
-        stats=stats,
-        graph=graph,
-    )
-    if not metadata_only:
-        return retained
-    return replace(retained, metadata_only=True)
 
 @dataclass
 class _ExpansionRun:

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Iterator, Mapping, Sequence
-from contextlib import ExitStack, contextmanager
+from contextlib import ExitStack, contextmanager, nullcontext
 from dataclasses import replace
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
@@ -26,7 +26,7 @@ from recall.provenance_controller import (
     listing_payload,
 )
 from recall.trust_policy import TrustPolicy
-from recall.types import AtomicFact, EvidenceCard
+from recall.types import AtomicFact, Chunk, EvidenceCard
 from recall_mcp.settings import runtime_environment
 
 if TYPE_CHECKING:
@@ -156,9 +156,17 @@ def apply_fact_memory(
     fact = AtomicFact.from_payload(dict(claim))
     request = FactApplicationRequest(fact, tuple(evidence_card_ids), request_id)
     ledger, card_store = _fact_backends(store)
+    chunks: dict[str, Chunk | None] = {}
+
+    def chunk_for(card: EvidenceCard) -> Chunk | None:
+        """The card's chunk, read once per controller pass: the controller revalidates a card and
+        then checks its digest, and both ask for the same chunk under the pass's erasure lock."""
+        if card.chunk_id not in chunks:
+            chunks[card.chunk_id] = store.chunk_by_id(card.chunk_id)
+        return chunks[card.chunk_id]
 
     def revalidate_card(card: EvidenceCard) -> EvidenceCard | None:
-        chunk = store.chunk_by_id(card.chunk_id)
+        chunk = chunk_for(card)
         if chunk is None:
             return None
         metadata = chunk.metadata or {}
@@ -208,23 +216,24 @@ def apply_fact_memory(
         )
 
     def current_digest(card: EvidenceCard) -> str | None:
-        chunk = store.chunk_by_id(card.chunk_id)
-        if chunk is None:
-            return None
-        return evidence_source_digest(chunk)
+        chunk = chunk_for(card)
+        return None if chunk is None else evidence_source_digest(chunk)
 
     def fresh_search(_fact: AtomicFact, _request: FactApplicationRequest) -> Sequence[str]:
         from recall_mcp.retrieval import _retrieve_trusted
 
+        # The second pass runs under its own erasure lock, after a forget may have erased a chunk
+        # the first pass read.
+        chunks.clear()
         query = f"{_fact.subject} {_fact.predicate} {json.dumps(_fact.object, ensure_ascii=False)}"
         retrieval = _retrieve_trusted(
             store,
             embedder,
             query,
             None,
-            10,
-            None,
-            policy,
+            k=10,
+            calibration=None,
+            policy=policy,
             security_policy=security_policy,
             access_context=access_context,
         )
@@ -255,7 +264,13 @@ def apply_fact_memory(
             served_sources=served_sources(store, strict=True),
             card_permitted=card_permitted,
         )
-        decision = controller.apply_fact(request)
+        cards_read = (
+            card_store.one_connection()
+            if isinstance(card_store, PostgresEvidenceCardStore)
+            else nullcontext()
+        )
+        with cards_read:
+            decision = controller.apply_fact(request)
     return {
         "allowed": decision.allowed,
         "decision_code": str(decision.code),

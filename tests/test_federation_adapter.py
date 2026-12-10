@@ -1,15 +1,21 @@
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from typing import Literal, cast
 
 import pytest
 
-from recall.embeddings import HashingEmbedder, embedding_profile_id
+from recall.embeddings import Embedder, HashingEmbedder, embedding_profile_id
 from recall.federation import FederationConfig
 from recall.multimodal import MULTIMODAL_TENANT
-from recall.retrieval_plan import RetrievalLeg, RetrievalPlan, TenantIdentity
+from recall.retrieval_plan import (
+    DEFAULT_RETRIEVAL_ROUTE_ID,
+    RetrievalLeg,
+    RetrievalPlan,
+    TenantIdentity,
+)
 from recall.retrieval_plan import RetrievalPlanError
 from recall.support import CalibrationCoverage
 from recall.temporal_scope import out_of_scope_result
@@ -23,6 +29,7 @@ from recall.types import (
     Validity,
 )
 from recall.timing import TimedEmbedder
+from recall_mcp import federation_adapter
 from recall_mcp.federation_adapter import (
     federation_diagnostics,
     prepare_federated_execution,
@@ -144,7 +151,7 @@ def test_plan_adapter_binds_each_leg_and_returns_federation_diagnostics(
         config=FederationConfig(
             mode=mode, max_legs=2, result_k=2, primary_prefix=1, rescue_slots=1
         ),
-        registry=registry,  # type: ignore[arg-type]
+        registry=cast(StoreRegistry, registry),
         current_store="store:memory",
         current_embedder=embedder,
         env={},
@@ -321,7 +328,7 @@ def test_adapter_keeps_tenant_generation_and_profile_bound_per_leg() -> None:
             primary_prefix=1,
             rescue_slots=1,
         ),
-        registry=registry,  # type: ignore[arg-type]
+        registry=cast(StoreRegistry, registry),
         current_store="store:memory",
         current_embedder=primary_embedder,
         env={},
@@ -459,3 +466,144 @@ def test_federation_preserves_the_delivered_result_window(mode: Literal["active"
         assert diagnostics is not None
         assert [hit.chunk_id for hit in searched.hits] == ["memory-chunk"]
         assert [item["chunk_id"] for item in diagnostics["served"]] == ["memory-chunk"]
+
+
+
+def _refusal(call: Callable[[], object]) -> str | None:
+    """What a preparation raised, as ``Type: message``, or None when it returned."""
+    try:
+        call()
+    except Exception as exc:
+        return f"{type(exc).__name__}: {exc}"
+    return None
+
+
+def _two_profile_plan() -> RetrievalPlan:
+    plan = _plan()
+    code = plan.selected_legs[1]
+    assert code.identity is not None
+    other = RetrievalLeg("rescue", "code", 1, replace(code.identity, embedding_profile="hashing-32"))
+    return replace(plan, selected_legs=(plan.selected_legs[0], other))
+
+
+@pytest.mark.parametrize("control", ["off-mode", "default-route"])
+def test_the_control_route_keeps_the_current_store_and_embedder(control: str) -> None:
+    """Cites red_proofs.toml#federation-split-adapter-control-route."""
+    embedder = HashingEmbedder(dim=64)
+    plan = _plan() if control == "off-mode" else replace(_plan(), route_id=DEFAULT_RETRIEVAL_ROUTE_ID)
+    mode: Literal["off", "active"] = "off" if control == "off-mode" else "active"
+
+    execution = prepare_federated_execution(
+        plan,
+        config=FederationConfig(mode=mode, max_legs=2),
+        registry=cast(StoreRegistry, _Registry()),
+        current_store="store:current",
+        current_embedder=embedder,
+        env={},
+    )
+
+    assert execution.store == "store:current"
+    assert execution.embedder is embedder
+    assert execution.retrieve_trusted is None
+    assert execution.diagnostics == {}
+    assert execution.tenants == frozenset()
+
+
+@pytest.mark.parametrize(
+    ("registry", "max_legs", "expected"),
+    [
+        (False, 2, "RetrievalPlanError: configured federation requires an authenticated store registry"),
+        (True, 1, "RetrievalPlanError: retrieval plan fanout 2 exceeds federation max 1"),
+    ],
+    ids=["no-registry", "over-fanout"],
+)
+def test_a_configured_route_is_refused_without_a_registry_or_over_its_fanout(
+    registry: bool, max_legs: int, expected: str
+) -> None:
+    """Cites red_proofs.toml#federation-split-adapter-needs-registry and
+    red_proofs.toml#federation-split-adapter-fanout-bound.
+    """
+    config = FederationConfig(mode="active", max_legs=max_legs, max_concurrency=1)
+
+    refusal = _refusal(
+        lambda: prepare_federated_execution(
+            _plan(),
+            config=config,
+            registry=cast(StoreRegistry, _Registry()) if registry else None,
+            current_store="store:memory",
+            current_embedder=HashingEmbedder(dim=64),
+            env={},
+        )
+    )
+
+    assert refusal == expected
+
+
+def test_a_plan_of_one_selected_leg_is_served_without_a_merge() -> None:
+    """Cites red_proofs.toml#federation-split-adapter-single-leg."""
+    plan = _plan()
+    single = replace(
+        plan, rescue_tenant=None, rescue_limit=0, max_fanout=1, selected_legs=plan.selected_legs[:1]
+    )
+    embedder = HashingEmbedder(dim=64)
+
+    execution = prepare_federated_execution(
+        single,
+        config=FederationConfig(mode="active", max_legs=2),
+        registry=cast(StoreRegistry, _Registry()),
+        current_store="store:current",
+        current_embedder=embedder,
+        env={},
+    )
+
+    assert execution.store == "store:memory"
+    assert execution.embedder is embedder
+    assert execution.retrieve_trusted is None
+    assert execution.diagnostics == {}
+
+
+def test_a_leg_profile_unlike_the_current_one_is_built_once_and_cached() -> None:
+    """Cites red_proofs.toml#federation-split-adapter-embedder-cache."""
+    built: list[str] = []
+    cache: dict[str, Embedder] = {}
+
+    def make_embedder(profile_id: str, _env: dict[str, str]) -> HashingEmbedder:
+        built.append(profile_id)
+        return HashingEmbedder(dim=32)
+
+    for _ in range(2):
+        prepare_federated_execution(
+            _two_profile_plan(),
+            config=FederationConfig(mode="active", max_legs=2),
+            registry=cast(StoreRegistry, _Registry()),
+            current_store="store:memory",
+            current_embedder=HashingEmbedder(dim=64),
+            env={},
+            embedder_cache=cache,
+            make_embedder_fn=make_embedder,
+        )
+
+    assert built == ["hashing-32"]
+    assert list(cache) == ["hashing-32"]
+
+
+def test_a_leg_profile_is_built_from_the_environment_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Cites red_proofs.toml#federation-split-adapter-default-embedder-env."""
+    built: list[tuple[str, dict[str, str]]] = []
+
+    def make_profile_embedder(profile_id: str, *, env: dict[str, str]) -> HashingEmbedder:
+        built.append((profile_id, env))
+        return HashingEmbedder(dim=32)
+
+    monkeypatch.setattr(federation_adapter, "make_profile_embedder", make_profile_embedder)
+
+    prepare_federated_execution(
+        _two_profile_plan(),
+        config=FederationConfig(mode="active", max_legs=2),
+        registry=cast(StoreRegistry, _Registry()),
+        current_store="store:memory",
+        current_embedder=HashingEmbedder(dim=64),
+        env={"RECALL_PROBE": "1"},
+    )
+
+    assert built == [("hashing-32", {"RECALL_PROBE": "1"})]

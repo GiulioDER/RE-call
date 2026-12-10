@@ -20,7 +20,7 @@ from recall.rerank import (
     voyage_admission_order,
     voyage_admission_scores,
 )
-from recall.security_policy import AccessContext, SourceSecurityPolicy
+from recall.security_policy import SOURCE_POLICY_ENV, AccessContext, SourceSecurityPolicy
 from recall.types import TrustedResult
 
 if TYPE_CHECKING:
@@ -38,7 +38,7 @@ def textual_packing_config(env: Mapping[str, str]) -> tuple[str, str]:
     if mode != "off" and (not tenant or "*" in tenant or "," in tenant):
         raise ValueError("Textual evidence packing requires one exact tenant")
     if mode == "voyage" and not all(
-        env.get(name, "").strip() for name in ("VOYAGE_API_KEY", "RECALL_SOURCE_POLICY_FILE")
+        env.get(name, "").strip() for name in ("VOYAGE_API_KEY", SOURCE_POLICY_ENV)
     ):
         raise ValueError(
             "Voyage evidence packing requires VOYAGE_API_KEY and RECALL_SOURCE_POLICY_FILE"

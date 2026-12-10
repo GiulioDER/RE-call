@@ -7,12 +7,12 @@ The serving layer still requires a trusted retrieval hit before it can traverse 
 from __future__ import annotations
 
 from collections import OrderedDict, defaultdict
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 import re
 import threading
-from typing import Literal
+from typing import Literal, NamedTuple
 import weakref
 
 from recall.semantic_graph import SemanticGraphProjection, normalize_entity_name
@@ -35,7 +35,7 @@ _MONTHS = {
     "december": 12,
 }
 _MONTH_NAMES = "|".join(_MONTHS)
-_ISO_DATE_RE = re.compile(r"(?<![\d])(?P<year>\d{4})[/. -](?P<month>\d{1,2})(?:[/. -](?P<day>\d{1,2}))?(?![\d])")
+_ISO_DATE_RE = re.compile(r"(?<![\d])(?P<year>\d{4})[/.-](?P<month>\d{1,2})(?:[/.-](?P<day>\d{1,2}))?(?![\d])")
 _D_MONTH_DATE_RE = re.compile(
     rf"(?<!\w)(?P<day>\d{{1,2}})\s+(?P<month>{_MONTH_NAMES})\s*,?\s*(?P<year>\d{{4}})(?!\w)",
     re.IGNORECASE,
@@ -170,6 +170,31 @@ def _relative_range(value: str, reference: date) -> tuple[date, date] | None:
     return None
 
 
+def _relative_from_match(match: re.Match[str], reference: date) -> QueryDate | None:
+    bounds = _relative_range(match.group("value"), reference)
+    return None if bounds is None else QueryDate(match.group(0), *bounds, "relative")
+
+
+def _year_from_match(match: re.Match[str], _reference: date) -> QueryDate | None:
+    try:
+        return QueryDate(match.group(0), *_year_range(int(match.group("year"))), "year")
+    except ValueError:
+        # A token such as `0000` is not a year `date` can hold; skip it like the other parsers.
+        return None
+
+
+#: Every date form, in the order a match claims its span: the one list both the parser and the
+#: label index's date prefilter read, so a form added here is matched in labels as well.
+_DATE_PARSERS: tuple[tuple[re.Pattern[str], Callable[[re.Match[str], date], QueryDate | None]], ...] = (
+    (_ISO_DATE_RE, lambda match, _reference: _date_from_match(match)),
+    (_D_MONTH_DATE_RE, lambda match, _reference: _named_date_from_match(match)),
+    (_MONTH_D_DATE_RE, lambda match, _reference: _named_date_from_match(match)),
+    (_MONTH_YEAR_RE, lambda match, _reference: _named_date_from_match(match)),
+    (_RELATIVE_RE, _relative_from_match),
+    (_YEAR_RE, _year_from_match),
+)
+
+
 def extract_query_dates(value: str, *, reference_time: datetime | None = None) -> tuple[QueryDate, ...]:
     """Extract bounded absolute and relative dates without a model call."""
 
@@ -186,25 +211,9 @@ def extract_query_dates(value: str, *, reference_time: datetime | None = None) -
         occupied.append(span)
         found.append((span[0], span[1], parsed))
 
-    for pattern, parser in (
-        (_ISO_DATE_RE, _date_from_match),
-        (_D_MONTH_DATE_RE, _named_date_from_match),
-        (_MONTH_D_DATE_RE, _named_date_from_match),
-        (_MONTH_YEAR_RE, _named_date_from_match),
-    ):
+    for pattern, parser in _DATE_PARSERS:
         for match in pattern.finditer(value):
-            add(match, parser(match))
-    for match in _RELATIVE_RE.finditer(value):
-        bounds = _relative_range(match.group("value"), reference)
-        if bounds is not None:
-            add(match, QueryDate(match.group(0), *bounds, "relative"))
-    for match in _YEAR_RE.finditer(value):
-        try:
-            year_bounds = _year_range(int(match.group("year")))
-        except ValueError:
-            # A token such as `0000` is not a year `date` can hold; skip it like the other parsers.
-            continue
-        add(match, QueryDate(match.group(0), *year_bounds, "year"))
+            add(match, parser(match, reference))
     unique: list[QueryDate] = []
     seen: set[tuple[date, date]] = set()
     for _start, _end, item in sorted(found, key=lambda item: item[0]):
@@ -248,31 +257,45 @@ def _dates_overlap(left: QueryDate, right: QueryDate) -> bool:
     return left.start <= right.end and right.start <= left.end
 
 
+class _IndexedLabel(NamedTuple):
+    """One graph label and the work on it that does not depend on the query."""
+
+    entity_id: str
+    label: str
+    normalized: str
+    #: whether any date pattern occurs in the label
+    may_hold_date: bool
+    #: the label's dates and its normalized text with them masked out; None when a date is
+    #: relative, so both are read against each query's clock
+    dates: tuple[QueryDate, ...] | None
+    remaining: str | None
+
+
 def _match_label(
     query: str,
     clauses: Sequence[str],
-    label: str,
+    entry: _IndexedLabel,
     *,
     reference_time: datetime | None,
     query_dates: Sequence[QueryDate],
-    normalized_label: str,
     normalized_clauses: Sequence[str],
-    may_hold_date: bool,
 ) -> tuple[int, EntityMatchKind] | None:
     clause_candidates = tuple(enumerate(clauses[1:], start=1))
     clause_candidates += ((0, clauses[0]),) if clauses else ()
-    if normalized_label:
+    if entry.normalized:
         for clause_index, _clause in clause_candidates:
-            if f" {normalized_label} " in f" {normalized_clauses[clause_index]} ":
+            if f" {entry.normalized} " in f" {normalized_clauses[clause_index]} ":
                 return clause_index, "exact"
-    if not may_hold_date or not query_dates:
+    if not entry.may_hold_date or not query_dates:
         return None
-    label_dates = extract_query_dates(label, reference_time=reference_time)
+    label_dates, remaining = entry.dates, entry.remaining
+    if label_dates is None or remaining is None:
+        label_dates = extract_query_dates(entry.label, reference_time=reference_time)
+        remaining = _without_dates(entry.label, reference_time=reference_time)
     if not label_dates:
         return None
     if not any(_dates_overlap(label_date, query_date) for label_date in label_dates for query_date in query_dates):
         return None
-    remaining = _without_dates(label, reference_time=reference_time)
     if remaining and not _contains_label(query, remaining):
         return None
     clause_index = next(
@@ -286,20 +309,12 @@ def _match_label(
 class _LabelIndex:
     """Per graph label work that does not depend on the query: built once, then reused."""
 
-    # (entity id, label, normalized label, whether any date pattern occurs in the label), in the
-    # order the resolver visits them, ambiguous and empty labels already removed.
-    labels: tuple[tuple[str, str, str, bool], ...]
+    # In the order the resolver visits them, ambiguous and empty labels already removed.
+    labels: tuple[_IndexedLabel, ...]
     ambiguous_labels: frozenset[str]
+    ambiguous_entity_ids: frozenset[str]
 
 
-_DATE_PATTERNS = (
-    _ISO_DATE_RE,
-    _D_MONTH_DATE_RE,
-    _MONTH_D_DATE_RE,
-    _MONTH_YEAR_RE,
-    _RELATIVE_RE,
-    _YEAR_RE,
-)
 #: Label indexes keyed on the projection's identity; the weak reference confirms it, because an
 #: id is only unique while its object lives. Projections are immutable and come from a bounded
 #: cache, so the serving path reuses one index per loaded graph.
@@ -344,15 +359,26 @@ def _build_label_index(graph: SemanticGraphProjection) -> _LabelIndex:
         and isinstance(diagnostic.reference, str)
         and normalize_entity_name(diagnostic.reference)
     )
-    indexed: list[tuple[str, str, str, bool]] = []
+    indexed: list[_IndexedLabel] = []
     for entity_id in entities:
         for label in labels_by_entity[entity_id]:
             normalized_label = normalize_entity_name(label)
             if not normalized_label or normalized_label in ambiguous_labels:
                 continue
-            may_hold_date = any(pattern.search(label) for pattern in _DATE_PATTERNS)
-            indexed.append((entity_id, label, normalized_label, may_hold_date))
-    return _LabelIndex(labels=tuple(indexed), ambiguous_labels=frozenset(ambiguous_labels))
+            may_hold_date = any(pattern.search(label) for pattern, _parser in _DATE_PARSERS)
+            dates: tuple[QueryDate, ...] | None = ()
+            remaining: str | None = ""
+            if may_hold_date and _RELATIVE_RE.search(label):
+                dates = remaining = None
+            elif may_hold_date:
+                dates = extract_query_dates(label)
+                remaining = _without_dates(label, reference_time=None)
+            indexed.append(_IndexedLabel(entity_id, label, normalized_label, may_hold_date, dates, remaining))
+    return _LabelIndex(
+        labels=tuple(indexed),
+        ambiguous_labels=frozenset(ambiguous_labels),
+        ambiguous_entity_ids=frozenset(ambiguous_entity_ids),
+    )
 
 
 def _label_index(graph: SemanticGraphProjection) -> _LabelIndex:
@@ -368,6 +394,26 @@ def _label_index(graph: SemanticGraphProjection) -> _LabelIndex:
             _LABEL_INDEXES.popitem(last=False)
         _LABEL_INDEXES[key] = (weakref.ref(graph), index)
     return index
+
+
+def ambiguous_entity_ids(graph: SemanticGraphProjection) -> frozenset[str]:
+    """The entities an ``ambiguous_entity`` diagnostic names, which no query may resolve to."""
+    return _label_index(graph).ambiguous_entity_ids
+
+
+def entities_named_in(graph: SemanticGraphProjection, query: str) -> frozenset[str]:
+    """The entities one of whose labels occurs in ``query`` as whole words, exactly.
+
+    The resolver's own rules decide which labels count: an ambiguous entity, a label two entities
+    share and a label a diagnostic names as ambiguous never match. Dates are not reconciled here;
+    `resolve_query_entities` does that.
+    """
+    normalized_query = f" {normalize_entity_name(query)} "
+    return frozenset(
+        entry.entity_id
+        for entry in _label_index(graph).labels
+        if f" {entry.normalized} " in normalized_query
+    )
 
 
 def resolve_query_entities(
@@ -387,16 +433,14 @@ def resolve_query_entities(
     index = _label_index(graph)
     normalized_clauses = tuple(normalize_entity_name(clause) for clause in clauses)
     matches: list[tuple[int, int, str, ResolvedQueryEntity]] = []
-    for entity_id, label, normalized_label, may_hold_date in index.labels:
+    for entry in index.labels:
         label_match = _match_label(
             query,
             clauses,
-            label,
+            entry,
             reference_time=reference_time,
             query_dates=query_dates,
-            normalized_label=normalized_label,
             normalized_clauses=normalized_clauses,
-            may_hold_date=may_hold_date,
         )
         if label_match is None:
             continue
@@ -405,8 +449,8 @@ def resolve_query_entities(
             (
                 clause_index,
                 0 if match_kind == "exact" else 1,
-                entity_id,
-                ResolvedQueryEntity(entity_id, label, clause_index, match_kind),
+                entry.entity_id,
+                ResolvedQueryEntity(entry.entity_id, entry.label, clause_index, match_kind),
             )
         )
 
@@ -438,7 +482,9 @@ __all__ = [
     "QueryDate",
     "QueryEntityResolution",
     "ResolvedQueryEntity",
+    "ambiguous_entity_ids",
     "decompose_query",
+    "entities_named_in",
     "extract_query_dates",
     "resolve_query_entities",
 ]

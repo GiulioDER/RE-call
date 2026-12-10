@@ -1,7 +1,9 @@
 import time
 
+from recall.embedding_core import embedding_profile
 from recall.timing import TimedEmbedder, TimedReranker, TimingStats, timed_call
 from recall.types import Chunk, ScoredChunk
+from recall_mcp.reasoning_diagnostics import _PinnedBenchmarkQueryEmbedder
 
 
 def test_timed_call_records_elapsed_and_call_count():
@@ -52,6 +54,27 @@ def test_timed_embedder_counts_calls_and_preserves_output():
     out = emb.embed(["a", "b"])
     assert out == [[1.0, 0.0], [1.0, 0.0]]
     assert emb.stats.calls == 1  # one embed() batch call recorded
+
+
+class _ObservedEmb(_Emb):
+    observed_artifact = "sha256:" + "a" * 64
+
+
+def test_timed_embedder_keeps_the_inner_embedders_fingerprint():
+    """`red_proofs.toml#timed-embedder-forwards-the-observed-artifact`."""
+    inner = _ObservedEmb()
+    assert (
+        embedding_profile(TimedEmbedder(inner)).fingerprint()
+        == embedding_profile(inner).fingerprint()
+    )
+
+
+
+def test_pinned_benchmark_embedder_keeps_the_inner_embedders_fingerprint():
+    """`red_proofs.toml#pinned-benchmark-embedder-forwards-the-observed-artifact`."""
+    inner = _ObservedEmb()
+    pinned = _PinnedBenchmarkQueryEmbedder(inner, "q", [1.0, 0.0])
+    assert embedding_profile(pinned).fingerprint() == embedding_profile(inner).fingerprint()
 
 
 class _RR:

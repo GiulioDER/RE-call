@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from threading import Lock
 from time import perf_counter
 from typing import Any
@@ -11,6 +11,7 @@ from typing import Any
 from recall.embeddings import Embedder, embedding_profile_id
 from recall.federation import (
     MAX_FEDERATION_CANDIDATE_K,
+    FederatedCandidate,
     FederationConfig,
     FederationLeg,
     FederationResult,
@@ -21,6 +22,7 @@ from recall.images import ImageQueryEmbedder
 from recall.multimodal import MultimodalQuery, VoyageMultimodalEmbedder
 from recall.retrieval_plan import (
     DEFAULT_RETRIEVAL_ROUTE_ID,
+    RetrievalLeg,
     RetrievalPlan,
     RetrievalPlanError,
     TenantIdentity,
@@ -149,6 +151,305 @@ def _federated_delivery(
     return FederatedDelivery(hit_tenants, tuple(omitted))
 
 
+@dataclass(frozen=True)
+class _EmbedderBinder:
+    """Bind an embedding profile to an embedder: the current one when it matches, else a cached one."""
+
+    current_profile: str
+    current_embedder: Embedder
+    cache: dict[str, Embedder]
+    cache_lock: Lock
+    env: Mapping[str, str]
+    make_embedder_fn: Callable[..., Embedder] | None
+
+    def __call__(self, profile: str, *, deadline: float | None = None) -> Embedder:
+        if self.current_profile == profile:
+            return self.current_embedder
+        with self.cache_lock:
+            embedder = self.cache.get(profile)
+            if embedder is None:
+                _check_optional_budget(deadline)
+                if self.make_embedder_fn is None:
+                    embedder = make_profile_embedder(profile, env=dict(self.env))
+                else:
+                    embedder = self.make_embedder_fn(profile, dict(self.env))
+                self.cache[profile] = embedder
+        return embedder
+
+
+def _bind_legs(
+    plan: RetrievalPlan,
+    registry: StoreRegistry,
+    multimodal_enabled: bool,
+    bind_embedder: _EmbedderBinder,
+    optional_image_tenant: str | None,
+) -> tuple[dict[str, Any], dict[str, Embedder], dict[str, _ResolvedIdentity]]:
+    """Resolve every leg's identity, and bind a store and embedder to each leg bound up front."""
+
+    stores: dict[str, Any] = {}
+    embedders: dict[str, Embedder] = {}
+    identities: dict[str, _ResolvedIdentity] = {}
+    for leg in plan.selected_legs:
+        identity = _identity_for(leg.tenant, leg.identity)
+        if identity.embedding_profile.startswith("voyage-multimodal") and not multimodal_enabled:
+            raise RetrievalPlanError("multimodal federation requires explicit feature enablement")
+        identities[leg.tenant] = identity
+        # A discovered specialist can fail to initialize. Bind it under the same deadline and
+        # failure handling as its retrieval, including the provider's cold-cache width probe.
+        if leg.tenant == optional_image_tenant:
+            continue
+        stores[leg.tenant] = registry._get_federation_store(
+            leg.tenant,
+            identity.embedding_profile,
+        )
+        embedders[leg.tenant] = bind_embedder(identity.embedding_profile)
+    return stores, embedders, identities
+
+
+@dataclass
+class _FederatedRequest:
+    """One search's arguments, and what its legs leave behind for the merge."""
+
+    query: str
+    source: str | None
+    k: int
+    calibration: object | None
+    policy: object | None
+    security_policy: object | None
+    access_context: object | None
+    env: Mapping[str, str] | None
+    native: dict[str, bool]
+    retrievals: dict[str, _Retrieval] = field(default_factory=dict)
+    failures: dict[str, Exception] = field(default_factory=dict)
+    optional_deadline: float | None = None
+
+
+def _check_image_window(
+    result: FederationResult,
+    candidates: tuple[FederatedCandidate, ...],
+    limit: int,
+    primary_tenant: str,
+    image_tenants: set[str],
+) -> None:
+    """Refuse an image search whose served window holds no hit from a leg that saw the image."""
+
+    accepted = {leg.tenant_id for leg in result.diagnostics.legs if leg.accepted}
+    if not (accepted & image_tenants):
+        raise ImageQueryUnserved("no served image leg completed a trusted retrieval")
+    if primary_tenant not in image_tenants and (
+        limit <= result.diagnostics.primary_prefix_count
+        or any(candidate.tenant_id in image_tenants for candidate in result.served[limit:])
+    ) and not any(candidate.tenant_id in image_tenants for candidate in candidates):
+        raise ImageQueryUnserved("the requested result window has no room for an image leg")
+
+
+def _merged_result(
+    result: FederationResult,
+    primary_retrieval: _Retrieval,
+    retrievals: Mapping[str, _Retrieval],
+    candidates: tuple[FederatedCandidate, ...],
+    limit: int,
+    primary_tenant: str,
+) -> TrustedResult:
+    """The primary result carrying the served hits and the calibration coverage they need."""
+
+    primary_result = primary_retrieval.result
+    if not result.active:
+        return replace(primary_result, hits=primary_result.hits[:limit])
+
+    served_hits = [candidate.hit for candidate in candidates]
+    secondary_tenants = {candidate.tenant_id for candidate in candidates} - {primary_tenant}
+    coverage = merge_calibration_coverage(
+        primary_result.calibration_coverage,
+        *(retrievals[tenant].result.calibration_coverage for tenant in secondary_tenants),
+    )
+    return replace(
+        primary_result,
+        hits=served_hits,
+        calibration_coverage=coverage,
+        abstained=not served_hits,
+        reason="" if served_hits else "no trustworthy federated memory",
+        decision_state=decision_state_for(served_hits, gap_warning=primary_result.gap_warning),
+    )
+
+
+@dataclass(frozen=True, eq=False)
+class _BoundFederation:
+    """A route plan bound to its legs' stores and embedders, callable as a trusted retrieval."""
+
+    plan: RetrievalPlan
+    config: FederationConfig
+    registry: StoreRegistry
+    image: MultimodalQuery | None
+    retrieve_trusted_fn: RetrieveTrusted
+    bind_embedder: _EmbedderBinder
+    optional_image_tenant: str | None
+    identities: Mapping[str, _ResolvedIdentity]
+    stores: Mapping[str, Any]
+    embedders: Mapping[str, Embedder]
+    image_tenants: set[str]
+    primary_store: Any
+    primary_embedder: Embedder
+    holder: dict[str, object]
+
+    def __call__(
+        self,
+        store: Any,
+        embedder: Embedder,
+        query: str,
+        source: str | None = None,
+        k: int = 5,
+        calibration: object | None = None,
+        policy: object | None = None,
+        security_policy: object | None = None,
+        access_context: object | None = None,
+        env: Mapping[str, str] | None = None,
+        **kwargs: object,
+    ) -> _Retrieval:
+        # Native Jira expansion goes to the control run and the primary leg only: the merge serves
+        # the primary's native items, so a secondary leg's expansion would call Voyage for nothing.
+        native = {"native_jira": True} if kwargs.get("native_jira") is True else {}
+        del store, embedder, kwargs
+        request = _FederatedRequest(
+            query, source, k, calibration, policy, security_policy, access_context, env, native
+        )
+        federation_legs = [self._federation_leg(leg, request) for leg in self.plan.selected_legs]
+        # Federation can stop waiting, but it cannot interrupt a worker already in provider setup.
+        request.optional_deadline = (
+            perf_counter() + self.plan.latency_budget_ms / 1000.0
+            if self.optional_image_tenant is not None else None
+        )
+        result = federate(
+            query,
+            federation_legs,
+            self.config,
+            latency_budget_ms=self.plan.latency_budget_ms,
+        )
+        return self._serve(result, request)
+
+    def _run_control(self, request: _FederatedRequest) -> _Retrieval:
+        return self.retrieve_trusted_fn(
+            self.primary_store,
+            self.primary_embedder,
+            request.query,
+            request.source,
+            request.k,
+            request.calibration,
+            request.policy,
+            request.security_policy,
+            request.access_context,
+            request.env,
+            **request.native,
+        )
+
+    def _federation_leg(self, leg: RetrievalLeg, request: _FederatedRequest) -> FederationLeg:
+        identity = self.identities[leg.tenant]
+        return FederationLeg(
+            tenant_id=leg.tenant,
+            generation_id=identity.generation,
+            embedding_profile=identity.embedding_profile,
+            calibration_id=identity.calibration,
+            calibration_status=identity.calibration_status,
+            route=self.plan.route_id,
+            retrieve=self._leg_retriever(leg.tenant, request),
+            # The primary leg is also the control result, so it must cover the caller's k.
+            candidate_k=(
+                min(max(leg.limit, request.k), MAX_FEDERATION_CANDIDATE_K)
+                if leg.tenant == self.plan.primary_tenant
+                else leg.limit
+            ),
+        )
+
+    def _leg_store_and_embedder(
+        self, tenant: str, request: _FederatedRequest
+    ) -> tuple[Any, Embedder]:
+        """The leg's bound store and embedder; the optional image leg binds its own here."""
+
+        if tenant != self.optional_image_tenant:
+            return self.stores[tenant], self.embedders[tenant]
+        _check_optional_budget(request.optional_deadline)
+        profile = self.identities[tenant].embedding_profile
+        leg_store = self.registry._get_federation_store(tenant, profile)
+        bound = {tenant: self.bind_embedder(profile, deadline=request.optional_deadline)}
+        leg_embedder = _asking_with(bound, frozenset({tenant}), self.image)[tenant]
+        _check_optional_budget(request.optional_deadline)
+        return leg_store, leg_embedder
+
+    def _leg_retriever(
+        self, tenant: str, request: _FederatedRequest
+    ) -> Callable[[str, int], TrustedResult]:
+        access_context = request.access_context
+
+        def retrieve(query_text: str, candidate_k: int) -> TrustedResult:
+            leg_context = (
+                AccessContext(
+                    principal=access_context.principal,
+                    tenant=tenant,
+                    purpose=access_context.purpose,
+                    clearance=access_context.clearance,
+                    egress_allowed=access_context.egress_allowed,
+                )
+                if isinstance(access_context, AccessContext)
+                else access_context
+            )
+            try:
+                leg_store, leg_embedder = self._leg_store_and_embedder(tenant, request)
+                retrieval = self.retrieve_trusted_fn(
+                    leg_store,
+                    leg_embedder,
+                    query_text,
+                    request.source,
+                    candidate_k,
+                    request.calibration,
+                    request.policy,
+                    request.security_policy,
+                    leg_context,
+                    request.env,
+                    **(request.native if tenant == self.plan.primary_tenant else {}),
+                )
+            except Exception as exc:  # BROAD-CATCH: fail-closed
+                # federate() omits a failed leg; the primary's own error is re-raised below
+                # so a trust refusal or overload keeps its type at the tool boundary.
+                request.failures[tenant] = exc
+                raise
+            request.retrievals[tenant] = retrieval
+            return retrieval.result
+
+        return retrieve
+
+    def _serve(self, result: FederationResult, request: _FederatedRequest) -> _Retrieval:
+        primary_tenant = self.plan.primary_tenant
+        k = request.k
+        retrievals = request.retrievals
+        primary_retrieval = retrievals.get(primary_tenant)
+        if primary_retrieval is None:
+            primary_failure = request.failures.get(primary_tenant)
+            if primary_failure is not None:
+                raise primary_failure
+            if not result.active:
+                # Shadow only observes: a primary leg that overran the plan budget must not fail
+                # a request that the control path would have served.
+                self.holder["result"] = result
+                return self._run_control(request)
+            raise RuntimeError("primary federation leg did not produce a trusted retrieval")
+        limit = min(max(k, 1), primary_retrieval.effective_k)
+        candidates = result.served[:limit]
+        if self.image is not None:
+            _check_image_window(result, candidates, limit, primary_tenant, self.image_tenants)
+        merged = _merged_result(
+            result, primary_retrieval, retrievals, candidates, limit, primary_tenant
+        )
+        self.holder["result"] = replace(result, served=candidates)
+        return replace(
+            primary_retrieval,
+            result=merged,
+            federation_delivery=_federated_delivery(result, retrievals, primary_tenant, limit),
+            related_seed_in_store=not (
+                result.active and candidates and candidates[0].tenant_id != primary_tenant
+            ),
+        )
+
+
 def prepare_federated_execution(
     plan: RetrievalPlan,
     *,
@@ -186,44 +487,20 @@ def prepare_federated_execution(
             f"{config.max_legs}"
         )
 
-    cache = embedder_cache if embedder_cache is not None else {}
-    cache_lock = embedder_cache_lock or Lock()
-    current_profile = embedding_profile_id(current_embedder)
-
-    def bind_embedder(profile: str, *, deadline: float | None = None) -> Embedder:
-        if current_profile == profile:
-            return current_embedder
-        with cache_lock:
-            embedder = cache.get(profile)
-            if embedder is None:
-                _check_optional_budget(deadline)
-                if make_embedder_fn is None:
-                    embedder = make_profile_embedder(profile, env=dict(env))
-                else:
-                    embedder = make_embedder_fn(profile, dict(env))
-                cache[profile] = embedder
-        return embedder
-
+    bind_embedder = _EmbedderBinder(
+        current_profile=embedding_profile_id(current_embedder),
+        current_embedder=current_embedder,
+        cache=embedder_cache if embedder_cache is not None else {},
+        cache_lock=embedder_cache_lock or Lock(),
+        env=env,
+        make_embedder_fn=make_embedder_fn,
+    )
     optional_image_tenant = (
         plan.rescue_tenant if plan.selection_reason.endswith(f"+{IMAGE_TENANT_SELECTION_REASON}") else None
     )
-    stores: dict[str, Any] = {}
-    embedders: dict[str, Embedder] = {}
-    identities: dict[str, _ResolvedIdentity] = {}
-    for leg in plan.selected_legs:
-        identity = _identity_for(leg.tenant, leg.identity)
-        if identity.embedding_profile.startswith("voyage-multimodal") and not multimodal_enabled:
-            raise RetrievalPlanError("multimodal federation requires explicit feature enablement")
-        identities[leg.tenant] = identity
-        # A discovered specialist can fail to initialize. Bind it under the same deadline and
-        # failure handling as its retrieval, including the provider's cold-cache width probe.
-        if leg.tenant == optional_image_tenant:
-            continue
-        stores[leg.tenant] = registry._get_federation_store(
-            leg.tenant,
-            identity.embedding_profile,
-        )
-        embedders[leg.tenant] = bind_embedder(identity.embedding_profile)
+    stores, embedders, identities = _bind_legs(
+        plan, registry, multimodal_enabled, bind_embedder, optional_image_tenant
+    )
 
     primary_tenant = plan.primary_tenant
     served = frozenset(plan.selected_tenants) if config.mode == "active" and config.rescue_slots else frozenset({primary_tenant})
@@ -238,173 +515,22 @@ def prepare_federated_execution(
         return FederationExecution(primary_store, primary_embedder, None, empty)
 
     holder: dict[str, object] = {}
-
-    def retrieve_trusted(
-        store: Any,
-        embedder: Embedder,
-        query: str,
-        source: str | None = None,
-        k: int = 5,
-        calibration: object | None = None,
-        policy: object | None = None,
-        security_policy: object | None = None,
-        access_context: object | None = None,
-        env: Mapping[str, str] | None = None,
-        **kwargs: object,
-    ) -> _Retrieval:
-        # Native Jira expansion goes to the control run and the primary leg only: the merge serves
-        # the primary's native items, so a secondary leg's expansion would call Voyage for nothing.
-        native = {"native_jira": True} if kwargs.get("native_jira") is True else {}
-        del store, embedder, kwargs
-        retrievals: dict[str, _Retrieval] = {}
-        failures: dict[str, Exception] = {}
-
-        def run_control() -> _Retrieval:
-            return retrieve_trusted_fn(
-                primary_store,
-                primary_embedder,
-                query,
-                source,
-                k,
-                calibration,
-                policy,
-                security_policy,
-                access_context,
-                env,
-                **native,
-            )
-
-        def make_leg_retriever(tenant: str) -> Callable[[str, int], TrustedResult]:
-            def retrieve(query_text: str, candidate_k: int) -> TrustedResult:
-                leg_context = (
-                    AccessContext(
-                        principal=access_context.principal,
-                        tenant=tenant,
-                        purpose=access_context.purpose,
-                        clearance=access_context.clearance,
-                        egress_allowed=access_context.egress_allowed,
-                    )
-                    if isinstance(access_context, AccessContext)
-                    else access_context
-                )
-                try:
-                    if tenant == optional_image_tenant:
-                        _check_optional_budget(optional_deadline)
-                        profile = identities[tenant].embedding_profile
-                        leg_store = registry._get_federation_store(tenant, profile)
-                        bound = {tenant: bind_embedder(profile, deadline=optional_deadline)}
-                        leg_embedder = _asking_with(bound, frozenset({tenant}), image)[tenant]
-                        _check_optional_budget(optional_deadline)
-                    else:
-                        leg_store, leg_embedder = stores[tenant], embedders[tenant]
-                    retrieval = retrieve_trusted_fn(
-                        leg_store,
-                        leg_embedder,
-                        query_text,
-                        source,
-                        candidate_k,
-                        calibration,
-                        policy,
-                        security_policy,
-                        leg_context,
-                        env,
-                        **(native if tenant == primary_tenant else {}),
-                    )
-                except Exception as exc:  # BROAD-CATCH: fail-closed
-                    # federate() omits a failed leg; the primary's own error is re-raised below
-                    # so a trust refusal or overload keeps its type at the tool boundary.
-                    failures[tenant] = exc
-                    raise
-                retrievals[tenant] = retrieval
-                return retrieval.result
-
-            return retrieve
-
-        federation_legs = [
-            FederationLeg(
-                tenant_id=leg.tenant,
-                generation_id=identities[leg.tenant].generation,
-                embedding_profile=identities[leg.tenant].embedding_profile,
-                calibration_id=identities[leg.tenant].calibration,
-                calibration_status=identities[leg.tenant].calibration_status,
-                route=plan.route_id,
-                retrieve=make_leg_retriever(leg.tenant),
-                # The primary leg is also the control result, so it must cover the caller's k.
-                candidate_k=(
-                    min(max(leg.limit, k), MAX_FEDERATION_CANDIDATE_K)
-                    if leg.tenant == primary_tenant
-                    else leg.limit
-                ),
-            )
-            for leg in plan.selected_legs
-        ]
-        # Federation can stop waiting, but it cannot interrupt a worker already in provider setup.
-        optional_deadline = (
-            perf_counter() + plan.latency_budget_ms / 1000.0 if optional_image_tenant is not None else None
-        )
-        result = federate(
-            query,
-            federation_legs,
-            config,
-            latency_budget_ms=plan.latency_budget_ms,
-        )
-        primary_retrieval = retrievals.get(primary_tenant)
-        if primary_retrieval is None:
-            primary_failure = failures.get(primary_tenant)
-            if primary_failure is not None:
-                raise primary_failure
-            if not result.active:
-                # Shadow only observes: a primary leg that overran the plan budget must not fail
-                # a request that the control path would have served.
-                holder["result"] = result
-                return run_control()
-            raise RuntimeError("primary federation leg did not produce a trusted retrieval")
-        limit = min(max(k, 1), primary_retrieval.effective_k)
-        candidates = result.served[:limit]
-        if image is not None:
-            accepted = {leg.tenant_id for leg in result.diagnostics.legs if leg.accepted}
-            if not (accepted & image_tenants):
-                raise ImageQueryUnserved("no served image leg completed a trusted retrieval")
-            if primary_tenant not in image_tenants and (
-                limit <= result.diagnostics.primary_prefix_count
-                or any(candidate.tenant_id in image_tenants for candidate in result.served[limit:])
-            ) and not any(candidate.tenant_id in image_tenants for candidate in candidates):
-                raise ImageQueryUnserved("the requested result window has no room for an image leg")
-        served_hits = (
-            [candidate.hit for candidate in candidates]
-            if result.active
-            else primary_retrieval.result.hits[:limit]
-        )
-        coverage = primary_retrieval.result.calibration_coverage
-        if result.active:
-            secondary_tenants = {candidate.tenant_id for candidate in candidates} - {primary_tenant}
-            coverage = merge_calibration_coverage(
-                coverage, *(retrievals[tenant].result.calibration_coverage for tenant in secondary_tenants),
-            )
-        primary_result = primary_retrieval.result
-        merged = replace(primary_result, hits=served_hits)
-        if result.active:
-            merged = replace(
-                primary_result,
-                hits=served_hits,
-                calibration_coverage=coverage,
-                abstained=not served_hits,
-                reason="" if served_hits else "no trustworthy federated memory",
-                decision_state=decision_state_for(
-                    served_hits,
-                    gap_warning=primary_result.gap_warning,
-                ),
-            )
-        holder["result"] = replace(result, served=candidates)
-        return replace(
-            primary_retrieval,
-            result=merged,
-            federation_delivery=_federated_delivery(result, retrievals, primary_tenant, limit),
-            related_seed_in_store=not (
-                result.active and candidates and candidates[0].tenant_id != primary_tenant
-            ),
-        )
-
+    retrieve_trusted = _BoundFederation(
+        plan=plan,
+        config=config,
+        registry=registry,
+        image=image,
+        retrieve_trusted_fn=retrieve_trusted_fn,
+        bind_embedder=bind_embedder,
+        optional_image_tenant=optional_image_tenant,
+        identities=identities,
+        stores=stores,
+        embedders=embedders,
+        image_tenants=image_tenants,
+        primary_store=primary_store,
+        primary_embedder=primary_embedder,
+        holder=holder,
+    )
     return FederationExecution(
         primary_store,
         primary_embedder,

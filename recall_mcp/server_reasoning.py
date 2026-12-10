@@ -13,8 +13,8 @@ from __future__ import annotations
 import json
 import sqlite3
 import threading
-from collections.abc import Callable, Sequence
-from contextlib import AbstractContextManager, ExitStack, nullcontext
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from contextlib import AbstractContextManager, ExitStack, contextmanager, nullcontext
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any, cast
@@ -56,6 +56,7 @@ from recall_mcp.use_reports_api import (
 # Through the service facade on purpose: this wrapper injects the service-level retrieval seams.
 from recall_mcp.service import query_construction_challenge
 from recall_mcp.reasoning_api import reasoning_audit, reasoning_query
+from recall_mcp.settings import activate_runtime_settings, reset_runtime_settings
 from recall_mcp.threads import _to_thread
 from recall_mcp.tool_surface import ToolRegistrar
 from recall_mcp.server_common import (
@@ -65,6 +66,7 @@ from recall_mcp.server_common import (
     _parse_as_of,
     _release_mutation_reservation,
     _runtime_env_for,
+    _runtime_settings_for,
     _tool_error_for_trust_refusal,
     _trust_policy_for,
 )
@@ -87,6 +89,15 @@ class SupersessionDecision(BaseModel):
 async def _proof_to_thread(fn: Callable[[], _T]) -> _T:
     """Run one evidence proof without consuming a general worker token."""
     return await anyio.to_thread.run_sync(fn, limiter=PROOF_THREAD_LIMITER)
+
+
+@contextmanager
+def _graph_request_settings(state: Mapping[str, object]) -> Iterator[None]:
+    token = activate_runtime_settings(_runtime_settings_for(state))
+    try:
+        yield
+    finally:
+        reset_runtime_settings(token)
 
 
 def _proof_payload(proof: ProofRun) -> dict[str, object]:
@@ -145,50 +156,50 @@ def _paths_named(
     return {n: hits[0] for n, hits in matches.items() if len(hits) == 1}
 
 
-def _register_reasoning_tools(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
+async def _report_authorization(
+    deps: _ToolDeps, state: dict, ctx: Context[dict, object],
+) -> tuple[PgVectorStore | None, dict[str, Any], dict[str, object]]:
+    policy = state.get("source_security_policy")
+    if not isinstance(policy, SourceSecurityPolicy):
+        return None, {}, {}
+    reader_store = await deps.require(SCOPE_READ, ctx)
+    access = deps.access_context(state, reader_store)
+    assert access is not None
+    return (
+        reader_store,
+        {"security_policy": policy, "access_context": access},
+        {"source_policy": policy.digest, "clearance": access.clearance, "egress": access.egress_allowed},
+    )
+
+
+async def _report_replay(
+    store: PgVectorStore | None, access: dict[str, Any], replay: str, *, stale: bool = False,
+) -> str:
+    if store is None:
+        return replay
+    receipt = json.loads(replay)
+    if receipt.get("status") == "reconciliation_required":
+        return replay
+    names = (
+        [receipt["stale_source"], receipt["replacing_source"]] if stale
+        else [*receipt["used"], *receipt["wrong"]]
+    )
+    if names:
+        known = await _to_thread(
+            lambda: authorized_report_rows(
+                store, names, access["security_policy"], access["access_context"],
+                include_text=False, exact=True,
+            )
+        )
+        if any(name not in known for name in names):
+            raise ToolError("reported sources are unavailable")
+    return replay
+
+
+def _register_related(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
     _require = deps.require
-    _require_mutation = deps.require_mutation
-    _record_mutation_result = deps.record_mutation_result
     _state = deps.state
     _access_context = deps.access_context
-
-    async def report_authorization(
-        state: dict, ctx: Context[dict, object],
-    ) -> tuple[PgVectorStore | None, dict[str, Any], dict[str, object]]:
-        policy = state.get("source_security_policy")
-        if not isinstance(policy, SourceSecurityPolicy):
-            return None, {}, {}
-        reader_store = await _require(SCOPE_READ, ctx)
-        access = _access_context(state, reader_store)
-        assert access is not None
-        return (
-            reader_store,
-            {"security_policy": policy, "access_context": access},
-            {"source_policy": policy.digest, "clearance": access.clearance, "egress": access.egress_allowed},
-        )
-
-    async def report_replay(
-        store: PgVectorStore | None, access: dict[str, Any], replay: str, *, stale: bool = False,
-    ) -> str:
-        if store is None:
-            return replay
-        receipt = json.loads(replay)
-        if receipt.get("status") == "reconciliation_required":
-            return replay
-        names = (
-            [receipt["stale_source"], receipt["replacing_source"]] if stale
-            else [*receipt["used"], *receipt["wrong"]]
-        )
-        if names:
-            known = await _to_thread(
-                lambda: authorized_report_rows(
-                    store, names, access["security_policy"], access["access_context"],
-                    include_text=False, exact=True,
-                )
-            )
-            if any(name not in known for name in names):
-                raise ToolError("reported sources are unavailable")
-        return replay
 
     @mcp.tool(
         name="recall_related",
@@ -243,6 +254,12 @@ def _register_reasoning_tools(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
                 )
             except TrustRefusal as exc:
                 raise _tool_error_for_trust_refusal(exc) from exc
+
+
+def _register_records(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
+    _require = deps.require
+    _state = deps.state
+    _access_context = deps.access_context
 
     @mcp.tool(
         name="recall_records",
@@ -315,6 +332,12 @@ def _register_reasoning_tools(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
                     json.dumps({"error": "records_query_refused", "reason": str(exc)}, sort_keys=True)
                 ) from exc
 
+
+def _register_current_state(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
+    _require = deps.require
+    _state = deps.state
+    _access_context = deps.access_context
+
     @mcp.tool(
         name="recall_current_state",
         annotations=ToolAnnotations(
@@ -360,6 +383,12 @@ def _register_reasoning_tools(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
                     access_context=_access_context(state, store),
                 ).model_dump_json(indent=2)
             )
+
+
+def _register_reasoning_query(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
+    _require = deps.require
+    _state = deps.state
+    _access_context = deps.access_context
 
     @mcp.tool(
         name="recall_reasoning_query",
@@ -425,7 +454,7 @@ def _register_reasoning_tools(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
         state = _state(ctx)
         as_of_instant = _parse_as_of(as_of)
         store = await _require(SCOPE_READ, ctx)
-        with METRICS.timer("recall_tool_latency_ms", tool="reasoning_query"):
+        with METRICS.timer("recall_tool_latency_ms", tool="reasoning_query"), _graph_request_settings(state):
             def execute_reasoning(mode_name: str, question: str) -> ReasoningResponse:
                 return reasoning_query(
                     store,
@@ -481,6 +510,12 @@ def _register_reasoning_tools(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
                 )
             )
 
+
+def _register_query_construction_challenge(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
+    _require = deps.require
+    _state = deps.state
+    _access_context = deps.access_context
+
     @mcp.tool(
         name="recall_query_construction_challenge",
         annotations=ToolAnnotations(
@@ -509,11 +544,14 @@ def _register_reasoning_tools(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
         The first call omits `frame` and returns a challenge prompt. The original model answers
         that prompt with the documented JSON frame, then calls this tool again with `frame`. The
         server validates the frame, runs either the loop or pyramid controller, and returns trusted
-        retrieval plus an optional next challenge. Model text is never evidence.
+        retrieval plus an optional next challenge. Model text is never evidence. A stale
+        `expected_generation_id` returns status `refused` with refusal_reason
+        `generation_mismatch` before any retrieval; a frame that does not parse returns status
+        `fallback` with refusal_reason `invalid_frame` and the baseline retrieval only.
         """
         state = _state(ctx)
         store = await _require(SCOPE_READ, ctx)
-        with METRICS.timer("recall_tool_latency_ms", tool="query_construction"):
+        with METRICS.timer("recall_tool_latency_ms", tool="query_construction"), _graph_request_settings(state):
             try:
                 return await _to_thread(
                     lambda: json.dumps(
@@ -541,6 +579,12 @@ def _register_reasoning_tools(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
             except TrustRefusal as exc:
                 raise _tool_error_for_trust_refusal(exc) from exc
 
+
+def _register_reasoning_projection(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
+    _require = deps.require
+    _state = deps.state
+    _access_context = deps.access_context
+
     @mcp.tool(
         name="recall_reasoning_projection",
         annotations=ToolAnnotations(
@@ -567,6 +611,12 @@ def _register_reasoning_tools(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
                 ).model_dump_json(indent=2)
             )
 
+
+def _register_reasoning_proposals(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
+    _require = deps.require
+    _state = deps.state
+    _access_context = deps.access_context
+
     @mcp.tool(
         name="recall_reasoning_proposals",
         annotations=ToolAnnotations(
@@ -582,10 +632,10 @@ def _register_reasoning_tools(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
     ) -> str:
         """List side effect free inference proposals for human review.
 
-        `include_extracted` adds proposals replayed from prose extraction recorded at ingest.
-        It defaults to False so existing behaviour is byte identical, mirroring `include_text`
-        on the projection tool, and it refuses when nothing was recorded rather than returning
-        an empty list that reads as "the extractor found nothing".
+        `include_extracted` asks for proposals replayed from prose extraction. No extraction
+        record is persisted where this tool can read it, so it always refuses rather than
+        returning an empty list that reads as "the extractor found nothing". It defaults to
+        False, mirroring `include_text` on the projection tool.
         """
         state = _state(ctx)
         store = await _require(SCOPE_READ, ctx)
@@ -598,6 +648,12 @@ def _register_reasoning_tools(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
                     access_context=_access_context(state, store),
                 ).model_dump_json(indent=2)
             )
+
+
+def _register_rewrite_plan(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
+    _require = deps.require
+    _state = deps.state
+    _access_context = deps.access_context
 
     @mcp.tool(
         name="recall_rewrite_plan",
@@ -628,6 +684,12 @@ def _register_reasoning_tools(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
                     access_context=_access_context(state, store),
                 ).model_dump_json(indent=2)
             )
+
+
+def _register_report_stale(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
+    _require_mutation = deps.require_mutation
+    _record_mutation_result = deps.record_mutation_result
+    _state = deps.state
 
     @mcp.tool(
         name="recall_report_stale",
@@ -661,7 +723,7 @@ def _register_reasoning_tools(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
         """
         state = _state(ctx)
         operation = "recall_report_stale"
-        reader_store, report_access, policy_binding = await report_authorization(state, ctx)
+        reader_store, report_access, policy_binding = await _report_authorization(deps, state, ctx)
         fingerprint = _mutation_fingerprint(
             operation,
             {
@@ -681,7 +743,7 @@ def _register_reasoning_tools(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
             idempotency_fingerprint=fingerprint,
         )
         if replay is not None:
-            return await report_replay(reader_store, report_access, replay, stale=True)
+            return await _report_replay(reader_store, report_access, replay, stale=True)
         assert store is not None
         # An authenticated server serves many tenants from one process root, so it records
         # reports only in the caller's own ledger (SEC-001).
@@ -747,6 +809,12 @@ def _register_reasoning_tools(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
             idempotency_fingerprint=fingerprint,
         )
         return payload
+
+
+def _register_decide_supersession(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
+    _require = deps.require
+    _require_mutation = deps.require_mutation
+    _state = deps.state
 
     @mcp.tool(
         name="recall_decide_supersession",
@@ -825,6 +893,12 @@ def _register_reasoning_tools(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
             raise ToolError(json.dumps({"error": "local_supersession_review_unavailable"})) from exc
         return json.dumps(result)
 
+
+def _register_report_use(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
+    _require_mutation = deps.require_mutation
+    _record_mutation_result = deps.record_mutation_result
+    _state = deps.state
+
     @mcp.tool(
         name="recall_report_use",
         # Beside the assistant surface, search names a hit by its memo_id and shows no source.
@@ -860,7 +934,7 @@ def _register_reasoning_tools(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
         """
         state = _state(ctx)
         operation = "recall_report_use"
-        reader_store, report_access, policy_binding = await report_authorization(state, ctx)
+        reader_store, report_access, policy_binding = await _report_authorization(deps, state, ctx)
         fingerprint = _mutation_fingerprint(
             operation,
             {
@@ -882,7 +956,7 @@ def _register_reasoning_tools(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
             idempotency_fingerprint=fingerprint,
         )
         if replay is not None:
-            return await report_replay(reader_store, report_access, replay)
+            return await _report_replay(reader_store, report_access, replay)
         assert store is not None
         assistant = deps.assistant
         names: list[object] = [*(used or []), *(wrong or [])]
@@ -935,6 +1009,12 @@ def _register_reasoning_tools(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
         )
         return payload
 
+
+def _register_reasoning_audit(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
+    _require = deps.require
+    _state = deps.state
+    _access_context = deps.access_context
+
     @mcp.tool(
         name="recall_reasoning_audit",
         annotations=ToolAnnotations(
@@ -951,7 +1031,7 @@ def _register_reasoning_tools(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
         """Run the bounded integration audit without disclosing corpus or query text in errors."""
         state = _state(ctx)
         store = await _require(SCOPE_READ, ctx)
-        with METRICS.timer("recall_tool_latency_ms", tool="reasoning_audit"):
+        with METRICS.timer("recall_tool_latency_ms", tool="reasoning_audit"), _graph_request_settings(state):
             return await _to_thread(
                 lambda: reasoning_audit(
                     store,
@@ -964,3 +1044,18 @@ def _register_reasoning_tools(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
                     indent=2
                 )
             )
+
+
+def _register_reasoning_tools(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
+    _register_related(mcp, deps)
+    _register_records(mcp, deps)
+    _register_current_state(mcp, deps)
+    _register_reasoning_query(mcp, deps)
+    _register_query_construction_challenge(mcp, deps)
+    _register_reasoning_projection(mcp, deps)
+    _register_reasoning_proposals(mcp, deps)
+    _register_rewrite_plan(mcp, deps)
+    _register_report_stale(mcp, deps)
+    _register_decide_supersession(mcp, deps)
+    _register_report_use(mcp, deps)
+    _register_reasoning_audit(mcp, deps)

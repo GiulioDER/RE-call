@@ -184,6 +184,10 @@ The path cannot bypass calibration, use model proposals, or change ordinary `rec
 
 ### Precision admission policy
 
+The MCP server reads graph precision controls from the settings it validated at startup. When
+source policy requires a scoped graph, a scan that exceeds the row or text size limit is refused.
+Requests for the same graph and source scope reuse that refusal while the corpus fingerprint is unchanged.
+
 The production `one_hop` path uses the combined precision policy. Positive traversal is directional
 for `supports`, `references`, `depends_on`, and `caused`. `contradicts` is retained as a diagnostic
 and `same_entity` is identity resolution only. Relation evidence must intersect the trusted seed

@@ -2,7 +2,7 @@
 
 The rule of thumb "candidate_k == k renders the reranker inert" is exactly true only when the
 REALIZED fused pool equals k: `HybridRetriever` reranks the whole fused pool and truncates to k
-afterwards, and a hybrid pool can reach 2 * candidate_k. So inertness is measured at runtime rather
+afterwards, and a hybrid pool can reach 2 * candidate_k (3 * candidate_k with three legs). So inertness is measured at runtime rather
 than asserted from configuration — which also catches inertness nobody predicted.
 
 Retrieval only: no generator, no judge, so this preflight spends no generator/judge tokens and

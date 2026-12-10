@@ -241,136 +241,170 @@ def _retrieval_plan_for(
 
 
 def _register_search_tools(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
-    _require = deps.require
-    _state = deps.state
-    _access_context = deps.access_context
     _serves = getattr(mcp, "serves", None)
     reasoning_served = _serves("recall_reasoning_query") if callable(_serves) else True
     reasoning_can_answer = reasoning_served and deps.answer_backend_configured
+    _register_recall_search(mcp, deps, reasoning_can_answer)
+    _register_recall_evidence(mcp, deps)
 
-    async def _run_retrieval_tool(
-        ctx: Context[dict, object],
-        *,
-        tool: str,
-        query: str,
-        scope: str | None,
-        source: str | None,
-        modality: str | None,
-        route_id: str | None,
-        locale: str | None,
-        federation_config: Callable[[dict], FederationConfig],
-        run: Callable[[Any, dict], _RetrievalResultT],
-        render: Callable[[_RetrievalResultT, str, Any], str],
-        image_data: str | None = None,
-    ) -> str:
-        """The body `recall_search` and `recall_evidence` share: authorise, plan, time, execute
-        through federation, attach the plan, map a trust refusal, and render.
 
-        What differs is passed in: the latency metric's ``tool`` tag, the federation config (the
-        evidence tool forces it ``off``), the call that runs the retrieval, and the renderer. The
-        order of every step is the one both tools had.
-        """
-        state = _state(ctx)
-        store = await _require(SCOPE_READ, ctx)
-        image: MultimodalQuery | None = None
-        if image_data is not None:
-            try:
-                image = await _to_thread(partial(image_query, image_data))
-            except MultimodalError as exc:
-                raise ToolError(f"image: {exc}") from exc
-        config = federation_config(state)
-        retrieval_plan = await _to_thread(
-            lambda: _retrieval_plan_for(
-                state,
-                store,
-                query,
-                scope=scope,
-                source=source,
-                modality=modality,
-                route_id=route_id,
-                ctx=ctx,
-                federation=config,
-                access_context=_access_context(state, store),
-                image_attached=image is not None,
+async def _collect_proposals(state: dict, store: PgVectorStore) -> list[dict[str, str]]:
+    root = proposal_review_root(store, _runtime_env_for(state), state.get("source_security_policy"))
+    if root is None:
+        return []
+    return await _to_thread(lambda: pending_supersessions(store, root))
+
+
+def _execute_retrieval(
+    state: dict,
+    store: PgVectorStore,
+    retrieval_plan: RetrievalPlan,
+    config: FederationConfig,
+    image: MultimodalQuery | None,
+    run: Callable[[Any, dict], _RetrievalResultT],
+) -> tuple[_RetrievalResultT, dict[str, object] | None]:
+    refresher = state.get("lite_refresher")
+    if refresher is not None:
+        # At most once per RECALL_LITE_REFRESH_INTERVAL, a changed memo folder is
+        # refreshed first, waiting up to RECALL_LITE_REFRESH_WAIT; past that the
+        # search answers from the corpus as it is.
+        refresher.before_retrieval()
+    execution = prepare_federated_execution(
+        retrieval_plan,
+        config=config,
+        registry=state.get("stores"),
+        current_store=store,
+        current_embedder=cast(Embedder, state["embedder"]),
+        env=_runtime_env_for(state),
+        multimodal_enabled=_runtime_settings_for(state).multimodal.enabled,
+        embedder_cache=state.get("federation_embedders"),
+        embedder_cache_lock=state.get("federation_embedder_lock"),
+        image=image,
+    )
+    outcome = run(execution, state)
+    builder = state.get("rescue_builder")
+    if builder is not None:
+        # At most once per interval: an artifact the search had to skip is built in
+        # the background, never in this request.
+        builder.after_retrieval()
+    return outcome, federation_diagnostics(execution)
+
+
+def _reported_plan(
+    retrieval_plan: RetrievalPlan, store: PgVectorStore, federation: dict[str, object] | None
+) -> dict[str, object]:
+    plan_payload = retrieval_plan.as_dict()
+    if "allowed_tenants" in plan_payload:
+        token = get_access_token()
+        if token is None or SCOPE_FEDERATE not in (token.scopes or ()):
+            plan_payload["allowed_tenants"] = sorted(
+                retrieval_plan.allowed_tenants & {store.tenant}
+            )
+        elif (bound := (token.claims or {}).get("bound_tenants")) is not None:
+            plan_payload["allowed_tenants"] = sorted(retrieval_plan.allowed_tenants & set(bound))
+    if federation is not None:
+        plan_payload["federation"] = federation
+    return plan_payload
+
+
+async def _run_retrieval_tool(
+    deps: _ToolDeps,
+    ctx: Context[dict, object],
+    *,
+    tool: str,
+    query: str,
+    scope: str | None,
+    source: str | None,
+    modality: str | None,
+    route_id: str | None,
+    locale: str | None,
+    federation_config: Callable[[dict], FederationConfig],
+    run: Callable[[Any, dict], _RetrievalResultT],
+    render: Callable[[_RetrievalResultT, str, Any], str],
+    image_data: str | None = None,
+) -> str:
+    """The body `recall_search` and `recall_evidence` share: authorise, plan, time, execute
+    through federation, attach the plan, map a trust refusal, and render.
+
+    What differs is passed in: the latency metric's ``tool`` tag, the federation config (the
+    evidence tool forces it ``off``), the call that runs the retrieval, and the renderer. The
+    order of every step is the one both tools had.
+    """
+    state = deps.state(ctx)
+    store = await deps.require(SCOPE_READ, ctx)
+    image: MultimodalQuery | None = None
+    if image_data is not None:
+        try:
+            image = await _to_thread(partial(image_query, image_data))
+        except MultimodalError as exc:
+            raise ToolError(f"image: {exc}") from exc
+    config = federation_config(state)
+    retrieval_plan = await _to_thread(
+        lambda: _retrieval_plan_for(
+            state,
+            store,
+            query,
+            scope=scope,
+            source=source,
+            modality=modality,
+            route_id=route_id,
+            ctx=ctx,
+            federation=config,
+            access_context=deps.access_context(state, store),
+            image_attached=image is not None,
+        )
+    )
+
+    with METRICS.timer("recall_tool_latency_ms", tool=tool):
+        try:
+            result, federation = await _to_thread(
+                partial(_execute_retrieval, state, store, retrieval_plan, config, image, run)
+            )
+            update: dict[str, object] = {
+                "retrieval_plan": _reported_plan(retrieval_plan, store, federation)
+            }
+            refresher = state.get("lite_refresher")
+            if refresher is not None and (warning := refresher.warning()) is not None:
+                # A failing refresh is otherwise silent: the agent would answer from stale memory.
+                update["refresh_warning"] = warning
+            update["pending_supersessions"] = await _collect_proposals(state, store)
+            result = result.model_copy(update=update)
+        except TrustRefusal as exc:
+            refresher = state.get("lite_refresher")
+            warning = refresher.warning() if refresher is not None else None
+            proposals = await _collect_proposals(state, store)
+            raise _tool_error_for_trust_refusal(
+                exc, refresh_warning=warning, pending_supersessions=proposals
+            ) from exc
+        except RetrievalOverloaded as exc:
+            raise _tool_error_for_overload(exc) from exc
+        except EvidenceRegistrationBusy as exc:
+            raise ToolError("Evidence is temporarily unavailable. Retry the request.") from exc
+        except ImageQueryUnserved as exc:
+            raise ToolError(str(exc)) from exc
+        if locale is None:
+            return _serving_json(result)
+        return await _translation_to_thread(
+            lambda: render(
+                result,
+                locale,
+                state.get("translation_provider")
+                or provider_from_env(dict(_runtime_env_for(state))),
             )
         )
-        async def collect_proposals() -> list[dict[str, str]]:
-            root = proposal_review_root(store, _runtime_env_for(state), state.get("source_security_policy"))
-            if root is None:
-                return []
-            return await _to_thread(lambda: pending_supersessions(store, root))
 
-        with METRICS.timer("recall_tool_latency_ms", tool=tool):
-            try:
-                def execute() -> tuple[_RetrievalResultT, dict[str, object] | None]:
-                    refresher = state.get("lite_refresher")
-                    if refresher is not None:
-                        # At most once per RECALL_LITE_REFRESH_INTERVAL, a changed memo folder is
-                        # refreshed first, waiting up to RECALL_LITE_REFRESH_WAIT; past that the
-                        # search answers from the corpus as it is.
-                        refresher.before_retrieval()
-                    execution = prepare_federated_execution(
-                        retrieval_plan,
-                        config=config,
-                        registry=state.get("stores"),
-                        current_store=store,
-                        current_embedder=cast(Embedder, state["embedder"]),
-                        env=_runtime_env_for(state),
-                        multimodal_enabled=_runtime_settings_for(state).multimodal.enabled,
-                        embedder_cache=state.get("federation_embedders"),
-                        embedder_cache_lock=state.get("federation_embedder_lock"),
-                        image=image,
-                    )
-                    outcome = run(execution, state)
-                    builder = state.get("rescue_builder")
-                    if builder is not None:
-                        # At most once per interval: an artifact the search had to skip is built in
-                        # the background, never in this request.
-                        builder.after_retrieval()
-                    return outcome, federation_diagnostics(execution)
 
-                result, federation = await _to_thread(execute)
-                plan_payload = retrieval_plan.as_dict()
-                if "allowed_tenants" in plan_payload:
-                    token = get_access_token()
-                    if token is None or SCOPE_FEDERATE not in (token.scopes or ()):
-                        plan_payload["allowed_tenants"] = sorted(
-                            retrieval_plan.allowed_tenants & {store.tenant}
-                        )
-                    elif (bound := (token.claims or {}).get("bound_tenants")) is not None:
-                        plan_payload["allowed_tenants"] = sorted(retrieval_plan.allowed_tenants & set(bound))
-                if federation is not None:
-                    plan_payload["federation"] = federation
-                update: dict[str, object] = {"retrieval_plan": plan_payload}
-                refresher = state.get("lite_refresher")
-                if refresher is not None and (warning := refresher.warning()) is not None:
-                    # A failing refresh is otherwise silent: the agent would answer from stale memory.
-                    update["refresh_warning"] = warning
-                update["pending_supersessions"] = await collect_proposals()
-                result = result.model_copy(update=update)
-            except TrustRefusal as exc:
-                refresher = state.get("lite_refresher")
-                warning = refresher.warning() if refresher is not None else None
-                proposals = await collect_proposals()
-                raise _tool_error_for_trust_refusal(
-                    exc, refresh_warning=warning, pending_supersessions=proposals
-                ) from exc
-            except RetrievalOverloaded as exc:
-                raise _tool_error_for_overload(exc) from exc
-            except EvidenceRegistrationBusy as exc:
-                raise ToolError("Evidence is temporarily unavailable. Retry the request.") from exc
-            except ImageQueryUnserved as exc:
-                raise ToolError(str(exc)) from exc
-            if locale is None:
-                return _serving_json(result)
-            return await _translation_to_thread(
-                lambda: render(
-                    result,
-                    locale,
-                    state.get("translation_provider")
-                    or provider_from_env(dict(_runtime_env_for(state))),
-                )
-            )
+def _register_recall_search(
+    mcp: ToolRegistrar, deps: _ToolDeps, reasoning_can_answer: bool
+) -> None:
+    _access_context = deps.access_context
+    run_retrieval_tool = partial(
+        _run_retrieval_tool,
+        deps,
+        tool="search",
+        federation_config=_federation_config_for,
+        render=render_search_response,
+    )
 
     @mcp.tool(
         name="recall_search",
@@ -490,20 +524,24 @@ def _register_search_tools(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
                 media_principal=_token_principal(token) if token is not None else None,
             )
 
-        return await _run_retrieval_tool(
+        return await run_retrieval_tool(
             ctx,
-            tool="search",
             query=query,
             scope=scope,
             source=source,
             modality=modality,
             route_id=route_id,
             locale=locale,
-            federation_config=_federation_config_for,
             run=run,
-            render=render_search_response,
             image_data=image,
         )
+
+
+def _register_recall_evidence(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
+    _access_context = deps.access_context
+    run_retrieval_tool = partial(
+        _run_retrieval_tool, deps, tool="evidence", render=render_evidence_response
+    )
 
     @mcp.tool(
         name="recall_evidence",
@@ -620,9 +658,8 @@ def _register_search_tools(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
             # tenant so a rescue hit cannot be revalidated as belonging to the primary tenant.
             return replace(_federation_config_for(state), mode="off")
 
-        return await _run_retrieval_tool(
+        return await run_retrieval_tool(
             ctx,
-            tool="evidence",
             query=query,
             scope=scope,
             source=source,
@@ -631,5 +668,4 @@ def _register_search_tools(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
             locale=locale,
             federation_config=single_tenant,
             run=run,
-            render=render_evidence_response,
         )

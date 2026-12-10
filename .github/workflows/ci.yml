@@ -83,7 +83,9 @@ jobs:
 
   optional-import-profiles:
     name: Optional imports (${{ matrix.profile }})
-    runs-on: ubuntu-latest
+    # ubuntu-latest image ubuntu-26.04 20261207.23 ships no Ubuntu apt archive, so the Qt step
+    # cannot install libegl1 (PR 1761). Return to ubuntu-latest once that image is fixed.
+    runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
@@ -425,7 +427,9 @@ jobs:
   mutation:
     name: Mutation testing of changed code (report only)
     if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
+    # ubuntu-latest image ubuntu-26.04 20261207.23 ships no Ubuntu apt archive, so the Qt step
+    # cannot install libegl1 (PR 1761). Return to ubuntu-latest once that image is fixed.
+    runs-on: ubuntu-24.04
     continue-on-error: true
     # 20, down from 45 once the per-module test cap landed (MAX_TESTS_PER_FILE in the script). Now a
     # backstop only: the mutmut run itself stops at MUTATION_BUDGET_SECONDS below and reports what
@@ -937,7 +941,9 @@ jobs:
   # could not have installed it even if it had asked.
   desktop:
     name: Desktop UI
-    runs-on: ubuntu-latest
+    # ubuntu-latest image ubuntu-26.04 20261207.23 ships no Ubuntu apt archive, so the Qt step
+    # cannot install libegl1 (PR 1761). Return to ubuntu-latest once that image is fixed.
+    runs-on: ubuntu-24.04
     env:
       # Qt has no display on a runner. The tests set this themselves, but a missing platform plugin
       # aborts at import rather than failing a test, so it is set here too: the failure mode this

@@ -238,3 +238,28 @@ def test_supersession_with_an_edge_scans_once_and_finds_the_successor() -> None:
 
     assert [item.chunk.id for item in result.items] == ["successor"]
     assert store.scans == 1
+
+
+class _ScopedRelatedStore(_RelatedStore):
+    def __init__(self, edges: dict[str, str]) -> None:
+        super().__init__(edges)
+        self.hydrated: list[str] = []
+
+    def iter_scoped_chunks(self, scope, *, include_text=True):
+        assert not include_text, "the lineage match reads metadata only"
+        return iter(Chunk(c.id, c.source, "", c.metadata) for c in self.chunks)
+
+    def chunks_by_ids(self, chunk_ids):
+        self.hydrated.extend(chunk_ids)
+        return super().chunks_by_ids(chunk_ids)
+
+
+def test_supersession_with_an_edge_reads_text_for_the_lineage_only() -> None:
+    """red_proofs.toml#supersession-related-scans-the-corpus"""
+    store = _ScopedRelatedStore(edges={"old.md": "new.md"})
+
+    result = _related(store)
+
+    assert [item.chunk.id for item in result.items] == ["successor"]
+    assert store.scans == 0
+    assert store.hydrated == ["seed", "successor"]

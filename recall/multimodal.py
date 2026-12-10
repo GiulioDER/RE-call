@@ -40,6 +40,7 @@ from .multimodal_media import (
     DEFAULT_MAX_RESPONSE_BYTES as DEFAULT_MAX_RESPONSE_BYTES,
     DEFAULT_MAX_SIDECAR_CHARS as DEFAULT_MAX_SIDECAR_CHARS,
     MULTIMODAL_TENANT as MULTIMODAL_TENANT,
+    OBJECT_ROOT_VARIABLE as OBJECT_ROOT_VARIABLE,
     MediaAccessDenied as MediaAccessDenied,
     MediaBudgetExceeded as MediaBudgetExceeded,
     MediaObjectRef as MediaObjectRef,
@@ -415,7 +416,7 @@ class MultimodalTenantConfig:
             embedding_profile=source.get(
                 "RECALL_MULTIMODAL_EMBED_PROFILE", MULTIMODAL_EMBEDDING_PROFILE
             ).strip(),
-            object_root=source.get("RECALL_MULTIMODAL_OBJECT_ROOT", "").strip() or None,
+            object_root=source.get(OBJECT_ROOT_VARIABLE, "").strip() or None,
         )
 
     def __post_init__(self) -> None:
@@ -427,12 +428,12 @@ class MultimodalTenantConfig:
             raise MediaValidationError("multimodal embedding profile is fixed and registered")
         if self.enabled and not self.object_root:
             raise MediaValidationError(
-                "RECALL_MULTIMODAL_OBJECT_ROOT is required when multimodal retrieval is enabled"
+                f"{OBJECT_ROOT_VARIABLE} is required when multimodal retrieval is enabled"
             )
         # build_media_ref refuses every upload under a root it cannot contain, so refuse that
         # root here, at startup, rather than at the first admission.
         if self.enabled and self.object_root:
-            _object_root_path(self.object_root, "RECALL_MULTIMODAL_OBJECT_ROOT")
+            _object_root_path(self.object_root, OBJECT_ROOT_VARIABLE)
 
     def physical_identity(self) -> dict[str, object]:
         return {

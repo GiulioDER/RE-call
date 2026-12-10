@@ -38,7 +38,6 @@ from __future__ import annotations
 import dataclasses
 import functools
 import hashlib
-import os
 import sqlite3
 import threading
 from collections.abc import Callable, Iterator, Mapping, Sequence
@@ -77,6 +76,7 @@ from recall.rewrite import (
     plan_rewrite,
     shared_stems,
 )
+from recall.security_policy import source_policy_configured
 from recall.supersession import reference_path_key, reference_stem_key, resolve_reference
 from recall.stale_reports import StaleReport, StaleReportQueue, StaleReportRefused, default_queue_path, find_quote
 
@@ -426,7 +426,7 @@ def pending_reports(root: Path) -> list[StaleReport]:
 
     with StaleReportQueue(path) as queue:
         reports = queue.list("pending")
-    allow_automatic = not os.environ.get("RECALL_SOURCE_POLICY_FILE", "").strip()
+    allow_automatic = not source_policy_configured()
     result = []
     for report in reports:
         if report.client != PROPOSAL_CLIENT:
