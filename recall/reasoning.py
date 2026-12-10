@@ -586,11 +586,7 @@ def _expand_retrieval(
         )
         rounds_executed = 1
         try:
-            depth_result = retriever(request, depth_proposal, retrieval)
-            _validate_retrieval_binding(request, depth_result)
-            validate_expansion_binding(initial_retrieval, depth_result)
-            if request.policy.require_certified_evidence and depth_result.trust_state != "trusted":
-                raise ReasoningValidationError("depth expansion is not certified")
+            depth_result = _depth_round(request, retriever, depth_proposal, initial_retrieval)
         except Exception as exc:  # BROAD-CATCH: fail-open
             return (
                 initial_retrieval,
@@ -615,59 +611,30 @@ def _expand_retrieval(
             if hit.verdict == "ok" and hit.chunk.id not in initial_ids
         )
 
+    depth_kept = partial(
+        _depth_kept,
+        retrieval,
+        bundle,
+        rounds_executed=rounds_executed,
+        depth_proposal=depth_proposal,
+        executed_queries=executed_queries,
+        depth_accepted=depth_accepted,
+    )
     if depth_result is not None and not (depth_result.gap_warning or depth_result.abstained):
-        return (
-            retrieval,
-            bundle,
-            RetrievalExpansionTrace(
-                attempted=True,
-                rounds=rounds_executed,
-                proposals=(depth_proposal,) if depth_proposal is not None else (),
-                executed_queries=tuple(executed_queries),
-                accepted_chunk_ids=depth_accepted,
-                provider_skipped_reason="depth_resolved",
-            ),
-            (),
-            0,
-        )
+        return depth_kept(provider_skipped_reason="depth_resolved")
 
     if provider is None:
         if depth_result is None:
             return _expansion_unavailable(
                 initial_retrieval, initial_bundle, "expansion_provider_unavailable"
             )
-        return (
-            retrieval,
-            bundle,
-            RetrievalExpansionTrace(
-                attempted=True,
-                rounds=rounds_executed,
-                proposals=(depth_proposal,) if depth_proposal is not None else (),
-                executed_queries=tuple(executed_queries),
-                accepted_chunk_ids=depth_accepted,
-            ),
-            (),
-            0,
-        )
+        return depth_kept()
 
     if request.budget.max_model_calls < 1:
         if depth_result is not None:
             # The depth round cost zero model calls, so its merged evidence is kept exactly as
             # the provider is None branch above keeps it; only the model round is skipped.
-            return (
-                retrieval,
-                bundle,
-                RetrievalExpansionTrace(
-                    attempted=True,
-                    rounds=rounds_executed,
-                    proposals=(depth_proposal,) if depth_proposal is not None else (),
-                    executed_queries=tuple(executed_queries),
-                    accepted_chunk_ids=depth_accepted,
-                    fallback_reason="budget_exhausted",
-                ),
-                (),
-                0,
-            )
+            return depth_kept(fallback_reason="budget_exhausted")
         return (
             initial_retrieval,
             initial_bundle,
@@ -696,6 +663,58 @@ def _expand_retrieval(
         rounds_executed=rounds_executed,
         validate_retrieval_binding=_validate_retrieval_binding,
         validation_error=ReasoningValidationError,
+    )
+
+
+def _depth_round(
+    request: ReasoningRequest,
+    retriever: ReasoningExpansionRetriever,
+    depth_proposal: ExpansionProposal,
+    initial_retrieval: TrustedResult,
+) -> TrustedResult:
+    """Run the deterministic depth retrieval and refuse a result bound to other evidence."""
+
+    depth_result = retriever(request, depth_proposal, initial_retrieval)
+    _validate_retrieval_binding(request, depth_result)
+    validate_expansion_binding(initial_retrieval, depth_result)
+    if request.policy.require_certified_evidence and depth_result.trust_state != "trusted":
+        raise ReasoningValidationError("depth expansion is not certified")
+    return depth_result
+
+
+def _depth_kept(
+    retrieval: TrustedResult,
+    bundle: EvidenceBundle,
+    *,
+    rounds_executed: int,
+    depth_proposal: ExpansionProposal | None,
+    executed_queries: list[str],
+    depth_accepted: tuple[str, ...],
+    fallback_reason: str | None = None,
+    provider_skipped_reason: str | None = None,
+) -> tuple[
+    TrustedResult,
+    EvidenceBundle,
+    RetrievalExpansionTrace,
+    tuple[ProviderFailure, ...],
+    int,
+]:
+    """Return the merged depth evidence when no model round runs after it."""
+
+    return (
+        retrieval,
+        bundle,
+        RetrievalExpansionTrace(
+            attempted=True,
+            rounds=rounds_executed,
+            proposals=(depth_proposal,) if depth_proposal is not None else (),
+            executed_queries=tuple(executed_queries),
+            accepted_chunk_ids=depth_accepted,
+            fallback_reason=fallback_reason,
+            provider_skipped_reason=provider_skipped_reason,
+        ),
+        (),
+        0,
     )
 
 

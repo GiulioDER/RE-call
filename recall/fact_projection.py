@@ -357,34 +357,26 @@ class _FactSuccessorIndex:
         return self._range(low, len(self.times))
 
 
-def fact_supersession(events: Sequence[FactEvent]) -> FactSupersession:
-    """The successors of every assertion in events, in original ledger traversal order.
+def _withdrawn_for(successor: FactEvent, withdrawn: frozenset[str]) -> str | None:
+    """The withdrawn assertion `successor` is, or speaks for, else None.
 
-    Applied assertions name the facts they supersede; an unpaired legacy superseded receipt
-    contributes its own window (unknown when it has no fact). Equal recorded times count as
-    before, while self-reference never hides the assertion itself.
-
-    The original iterative DFS order, including equal-time legacy cycles, is retained using
-    per-identity indexes rather than expanding assertion/successor pairs. With compact interval
-    unions, navigation, updates and queries take logarithmic work per recorded claim; disjoint
-    interval output can itself grow. A legacy tie never selects a dense fallback.
+    A `superseded` event speaks for its assertion (`<assertion id>_sup`). It is only ever a
+    successor of its own when that assertion carries no fact, which is what erasing a value
+    leaves (PR 950's redaction); withdrawn, it must then be withdrawn with it.
     """
-    withdrawn = withdrawn_event_ids(events)
+    if successor.event_id in withdrawn:
+        return successor.event_id
+    if successor.event_type == "superseded" and successor.event_id.endswith("_sup"):
+        holder = successor.event_id[: -len("_sup")]
+        if holder in withdrawn:
+            return holder
+    return None
 
-    def withdrawn_for(successor: FactEvent) -> str | None:
-        """The withdrawn assertion `successor` is, or speaks for, else None.
 
-        A `superseded` event speaks for its assertion (`<assertion id>_sup`). It is only ever a
-        successor of its own when that assertion carries no fact, which is what erasing a value
-        leaves (PR 950's redaction); withdrawn, it must then be withdrawn with it.
-        """
-        if successor.event_id in withdrawn:
-            return successor.event_id
-        if successor.event_type == "superseded" and successor.event_id.endswith("_sup"):
-            holder = successor.event_id[: -len("_sup")]
-            if holder in withdrawn:
-                return holder
-        return None
+def _assertions_and_successors(
+    events: Sequence[FactEvent],
+) -> tuple[dict[str, list[FactEvent]], list[tuple[FactEvent, FactWindow | None]]]:
+    """Each fact's applied assertions, and every successor with its window, in ledger order."""
 
     by_fact: dict[str, list[FactEvent]] = {}
     successors: list[tuple[FactEvent, FactWindow | None]] = []
@@ -404,6 +396,23 @@ def fact_supersession(events: Sequence[FactEvent]) -> FactSupersession:
     for event in events:
         if event.event_type == "superseded" and event.request_id not in paired:
             successors.append((event, fact_window(event.fact) if event.fact is not None else None))
+    return by_fact, successors
+
+
+def fact_supersession(events: Sequence[FactEvent]) -> FactSupersession:
+    """The successors of every assertion in events, in original ledger traversal order.
+
+    Applied assertions name the facts they supersede; an unpaired legacy superseded receipt
+    contributes its own window (unknown when it has no fact). Equal recorded times count as
+    before, while self-reference never hides the assertion itself.
+
+    The original iterative DFS order, including equal-time legacy cycles, is retained using
+    per-identity indexes rather than expanding assertion/successor pairs. With compact interval
+    unions, navigation, updates and queries take logarithmic work per recorded claim; disjoint
+    interval output can itself grow. A legacy tie never selects a dense fallback.
+    """
+    withdrawn = withdrawn_event_ids(events)
+    by_fact, successors = _assertions_and_successors(events)
 
     # A withdrawn assertion contributes no window of its own, but passes on the windows
     # hiding it. An unpaired receipt for an erased assertion inherits through its holder too.
@@ -414,7 +423,7 @@ def fact_supersession(events: Sequence[FactEvent]) -> FactSupersession:
     own_windows: list[tuple[Interval, ...]] = []
     claims_by_child: dict[str, list[int]] = {}
     for claim, (successor, window) in enumerate(successors):
-        holder = withdrawn_for(successor)
+        holder = _withdrawn_for(successor, withdrawn)
         child = successor if successor.event_type == "asserted" else events_by_id.get(holder or "")
         children.append(child)
         own_windows.append((_span(window),) if holder is None else ())
