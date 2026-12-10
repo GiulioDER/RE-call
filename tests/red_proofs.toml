@@ -2619,7 +2619,10 @@ target = "recall_mcp/evidence_cards.py"
 symbol = "_register_postgres_cards_locked"
 find = "        _put_cards(conn, store.tenant, cards)"
 replace = "        from recall.provenance_cards import PostgresEvidenceCardStore\n\n        PostgresEvidenceCardStore(store.dsn, tenant_id=store.tenant).put(cards)"
-tests = ["tests/test_retrieval_duplicate_work.py::test_evidence_cards_are_written_on_the_store_connection"]
+tests = [
+    "tests/test_retrieval_duplicate_work.py::test_evidence_cards_are_written_on_the_store_connection[direct]",
+    "tests/test_retrieval_duplicate_work.py::test_evidence_cards_are_written_on_the_store_connection[shared]",
+]
 recorded = "2026-12-10"
 
 [[proof]]
@@ -3941,7 +3944,7 @@ recorded = "2026-12-10"
 
 [[proof]]
 id = "graph-expansion-keeps-oversized-direct-result"
-label = "graph tail replacement truncates a direct result above its evidence cap"
+label = "graph expansion fetches candidates when the direct result already exceeds its evidence cap"
 target = "recall_mcp/graph_expansion.py"
 symbol = "_materialize_candidates"
 find = "if fill_slots == 0 and tail_replacement_margin is not None:"
@@ -6195,8 +6198,11 @@ symbol = "OidcConfig._validate_issuer_and_audience"
 find = "if (\n            not self.issuer.startswith(\"https://\")\n            or not issuer.hostname\n            or \"?\" in self.issuer\n            or \"#\" in self.issuer\n        ):"
 replace = "if not self.issuer.startswith(\"https://\"):"
 tests = [
-    "tests/test_oidc_wiring.py::test_an_unusable_issuer_is_rejected_at_configuration",
+    "tests/test_oidc_wiring.py::test_an_unusable_issuer_is_rejected_at_configuration[missing-host]",
+    "tests/test_oidc_wiring.py::test_an_unusable_issuer_is_rejected_at_configuration[query]",
+    "tests/test_oidc_wiring.py::test_an_unusable_issuer_is_rejected_at_configuration[fragment]",
 ]
+expect = "did-not-raise"
 recorded = "2026-12-10"
 
 [[proof]]
@@ -6207,6 +6213,7 @@ symbol = "OidcConfig._validate_issuer_and_audience"
 find = "not self.issuer.startswith(\"https://\")"
 replace = "issuer.scheme != \"https\""
 tests = ["tests/test_oidc_wiring.py::test_issuer_scheme_matches_the_discovery_transport"]
+expect = "did-not-raise"
 recorded = "2026-12-10"
 
 [[proof]]

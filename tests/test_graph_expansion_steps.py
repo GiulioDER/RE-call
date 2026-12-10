@@ -700,7 +700,9 @@ def test_neighbor_membership_is_read_once_for_multiple_relations(monkeypatch: py
 
 def test_tail_replacement_preserves_an_oversized_direct_result(monkeypatch: pytest.MonkeyPatch) -> None:
     """Red proof: red_proofs.toml#graph-expansion-keeps-oversized-direct-result."""
-    monkeypatch.setenv("RECALL_GRAPH_TAIL_REPLACEMENT_MARGIN", "0.05")
+    monkeypatch.setattr(
+        "recall_mcp.settings.runtime_environment", lambda: {"RECALL_GRAPH_TAIL_REPLACEMENT_MARGIN": "0.05"}
+    )
     retrieval, _ = _retrieval()
     tail = replace(_trusted("tail"), cosine=0.1)
     direct = [retrieval.hits[0], *(_trusted(f"direct-{i}") for i in range(3)), tail, _trusted("overflow")]
@@ -708,6 +710,7 @@ def test_tail_replacement_preserves_an_oversized_direct_result(monkeypatch: pyte
     snapshot = _run(_Store(_semantic(2)), retrieval=replace(retrieval, hits=direct))
 
     assert [row[0] for row in snapshot["hits"]] == [hit.chunk.id for hit in direct]
+    assert "chunks_by_ids" not in snapshot["store"]
 
 
 

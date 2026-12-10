@@ -248,9 +248,6 @@ def _admit_relations(
     relations_by_neighbor: dict[str, list[Any]] = {}
     relation_count = 0
     graph = store_supersession_graph(store)
-    supersession: dict[str, str] = dict(graph.edges)
-    unresolved: frozenset[str] = graph.unresolved
-    edge_candidates: EdgeCandidates = graph.candidates
 
     ambiguous_entities = indexes.ambiguous_entities
     chunks_by_entity = indexes.chunks_by_entity
@@ -342,9 +339,9 @@ def _admit_relations(
             chunk_id: _RelationGroups(groups)
             for chunk_id, groups in candidate_relations_by_chunk.items()
         },
-        supersession=supersession,
-        unresolved=unresolved,
-        edge_candidates=edge_candidates,
+        supersession=dict(graph.edges),
+        unresolved=graph.unresolved,
+        edge_candidates=graph.candidates,
         relation_count=relation_count,
         graph=graph,
         llm_only_chunk_ids=llm_only,
@@ -817,7 +814,7 @@ def _load_candidates(
     stats: ExpansionStats,
     generation_scope: Callable[..., Any],
     prefetched_metadata: Mapping[str, Chunk] | None,
-) -> tuple[dict[str, Chunk], bool]:
+) -> tuple[Mapping[str, Chunk], bool]:
     """The candidates' chunks, and whether they are metadata only (text deferred to scoring)."""
     metadata_loader = getattr(store, "chunk_metadata_by_ids", None)
     batch_loader = getattr(store, "chunks_by_ids", None)
