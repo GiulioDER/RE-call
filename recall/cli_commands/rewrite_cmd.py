@@ -127,9 +127,9 @@ def _declared_state(root: Path, proposal: object) -> tuple[str, str, str] | None
 
     try:
         routed = route_relation(
-            proposal.proposed_relation,  # type: ignore[attr-defined]
-            proposal.subject_id,  # type: ignore[attr-defined]
-            proposal.object_id,  # type: ignore[attr-defined]
+            proposal.proposed_relation,  # type: ignore[attr-defined]  # duck-typed proposal compatibility seam
+            proposal.subject_id,  # type: ignore[attr-defined]  # duck-typed proposal compatibility seam
+            proposal.object_id,  # type: ignore[attr-defined]  # duck-typed proposal compatibility seam
         )
         if destination(routed.key) != "frontmatter":
             # A derived-block key is multi valued for `contradicts` and `same_entity`, so
