@@ -7304,6 +7304,16 @@ tests = [
 recorded = "2026-12-10"
 
 [[proof]]
+id = "reasoning-graph-structured-payload-keeps-supersession-only-nodes"
+label = "a chunk whose only authored structure is a supersession reference drops out of the graph id's structured payload"
+target = "recall/reasoning_graph.py"
+symbol = "build_reasoning_graph"
+find = "        or node.authored_supersession_refs\n"
+replace = ""
+tests = ["tests/test_reasoning_graph.py::test_graph_identity_pins_each_kind_of_authored_structure_alone[supersedes]"]
+recorded = "2026-12-10"
+
+[[proof]]
 id = "reasoning-proposal-stop-drops-failures"
 label = "a reasoning run stopped by a proposal provider failure reports no provider failures"
 target = "recall/reasoning.py"

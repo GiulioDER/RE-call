@@ -170,6 +170,36 @@ def test_graph_identity_changes_when_structured_source_facts_change() -> None:
     assert first.graph_id != second.graph_id
 
 
+@pytest.mark.parametrize(
+    ("authored", "graph_id"),
+    [
+        (None, "rg_graph_cbcef63a0614fb0ffc2fc82f"),
+        (
+            {"facts": [{"subject": "service:api", "predicate": "owner", "object": "team:platform"}]},
+            "rg_graph_2e8ff7cc0db2a5ac7f704ef4",
+        ),
+        ({"support_refs": ["relation-1"]}, "rg_graph_2a393f50864527e515eb460d"),
+        ({"authored_contradicts": ["card-old"]}, "rg_graph_d6288cd30f4ab52d93e260d5"),
+        ({"authored_supersedes": ["card-old"]}, "rg_graph_ffbc256e0b72ddcb6334fdc7"),
+    ],
+    ids=["none", "facts", "support", "contradicts", "supersedes"],
+)
+def test_graph_identity_pins_each_kind_of_authored_structure_alone(
+    authored: dict[str, object] | None, graph_id: str
+) -> None:
+    """Each authored field, present alone on a chunk, moves the graph id to its own value.
+
+    Red proof: `red_proofs.toml#reasoning-graph-structured-payload-keeps-supersession-only-nodes`.
+    """
+    metadata: dict[str, object] = {"file": "a.md"}
+    if authored is not None:
+        metadata["recall_graph"] = authored
+    graph = build_reasoning_graph(
+        [Chunk("a", "/a.md", "a", metadata)], tenant_id="acme", generation_id="gen_1"
+    )
+    assert graph.graph_id == graph_id
+
+
 def test_graph_reports_ambiguous_references_and_duplicate_candidates() -> None:
     chunks = [
         _chunk("a", "one/x.md"),
