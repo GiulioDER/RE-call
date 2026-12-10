@@ -680,9 +680,7 @@ def _cycle_diagnostics(
                             _cycle_diagnostic(
                                 tenant_id=tenant_id,
                                 generation_id=generation_id,
-                                cycle=cycle,
                                 canonical_cycle=canonical_cycle,
-                                entry=nxt,
                                 edge_ids_by_pair=edge_ids_by_pair,
                             )
                         )
@@ -709,12 +707,10 @@ def _cycle_diagnostic(
     *,
     tenant_id: str,
     generation_id: str,
-    cycle: tuple[str, ...],
     canonical_cycle: tuple[str, ...],
-    entry: str,
     edge_ids_by_pair: dict[tuple[str, str], list[str]],
 ) -> ReasoningGraphDiagnostic:
-    pairs = zip(cycle, (*cycle[1:], cycle[0]), strict=True)
+    pairs = zip(canonical_cycle, (*canonical_cycle[1:], canonical_cycle[0]), strict=True)
     edge_ids = tuple(
         edge_id
         for pair in pairs
@@ -726,14 +722,14 @@ def _cycle_diagnostic(
             generation_id=generation_id,
             kind="cycle",
             edge_ids=edge_ids,
-            reference=entry,
+            reference=canonical_cycle[0],
         ),
         kind="cycle",
         tenant_id=tenant_id,
         generation_id=generation_id,
         edge_ids=edge_ids,
-        reference=canonical_cycle[0] if canonical_cycle else entry,
-        message=f"authored supersession cycle includes {', '.join(cycle)}",
+        reference=canonical_cycle[0],
+        message=f"authored supersession cycle includes {', '.join(canonical_cycle)}",
     )
 
 
@@ -885,20 +881,7 @@ def build_reasoning_graph(
     )
     nodes = tuple(sorted([*source_nodes_tuple, *chunk_nodes], key=lambda node: node.id))
     inferred = tuple(sorted(inferred_candidate_edges, key=lambda edge: edge.id))
-    structured_facts_payload = [
-        {
-            "node_id": node.id,
-            "facts": [fact.to_payload() for fact in node.structured_facts],
-            "support_refs": node.authored_support_refs,
-            "contradiction_refs": node.authored_contradiction_refs,
-            "supersession_refs": node.authored_supersession_refs,
-        }
-        for node in nodes
-        if node.structured_facts
-        or node.authored_support_refs
-        or node.authored_contradiction_refs
-        or node.authored_supersession_refs
-    ]
+    structured_facts_payload = _structured_facts_payload(nodes)
     graph_id = _identity(
         "graph",
         {
@@ -930,6 +913,24 @@ def build_reasoning_graph(
         authored_dependency_edges=tuple(sorted(dependency_edges, key=lambda edge: edge.id)),
         semantic_graph=semantic_graph,
     )
+
+
+def _structured_facts_payload(nodes: tuple[ReasoningGraphNode, ...]) -> list[dict[str, Any]]:
+    """The authored structure of each node that carries any, in node order, for the graph id."""
+    return [
+        {
+            "node_id": node.id,
+            "facts": [fact.to_payload() for fact in node.structured_facts],
+            "support_refs": node.authored_support_refs,
+            "contradiction_refs": node.authored_contradiction_refs,
+            "supersession_refs": node.authored_supersession_refs,
+        }
+        for node in nodes
+        if node.structured_facts
+        or node.authored_support_refs
+        or node.authored_contradiction_refs
+        or node.authored_supersession_refs
+    ]
 
 
 def _store_binding_fingerprints(

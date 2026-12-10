@@ -503,21 +503,20 @@ def _prompt_twice(
     input_fn: Callable[[str], str],
     print_fn: Callable[..., None],
     text: str,
-    *,
-    secret: bool = False,
 ) -> str:
     """Ask, and on a blank answer ask once more. Empty when both answers are blank.
 
     A stray Enter should not cost the reader the whole wizard, and giving up after the second
-    blank stops a scripted or piped stdin from looping forever. Three call sites need a non blank
+    blank stops a scripted or piped stdin from looping forever. Two call sites need a non blank
     answer and share this so the retry rule lives in exactly one place: the local endpoint's
-    model id prompt, the manual model id prompt, and the cloud provider's API key prompt.
+    model id prompt and the manual model id prompt. The cloud provider's API key prompt applies the
+    same rule through `_prompt_secret`, which keeps credentials out of this function's answers.
     """
-    answer = _prompt(input_fn, print_fn, text, secret=secret)
+    answer = _prompt(input_fn, print_fn, text)
     if answer:
         return answer
     print_fn("That was blank. One more try:")
-    return _prompt(input_fn, print_fn, text, secret=secret)
+    return _prompt(input_fn, print_fn, text)
 
 
 def _looks_locally_hosted(base_url: str) -> bool:
@@ -597,7 +596,10 @@ def _reasoning_interview(
         )
         api_key = cloud_keys.get(key_name, "")
         if not api_key:
-            api_key = _prompt_twice(input_fn, print_fn, f"{key_name}: ", secret=True)
+            api_key = _prompt_secret(input_fn, print_fn, f"{key_name}: ")
+            if not api_key:
+                print_fn("That was blank. One more try:")
+                api_key = _prompt_secret(input_fn, print_fn, f"{key_name}: ")
             if not api_key:
                 print_fn("Reasoning arm skipped: no API key was given.")
                 return off
@@ -635,18 +637,24 @@ def _prompt(
     input_fn: Callable[[str], str],
     print_fn: Callable[..., None],
     text: str,
-    *,
-    secret: bool = False,
 ) -> str:
-    if secret and input_fn is input and sys.stdin is not None and sys.stdin.isatty():
+    print_fn(text, end="")
+    return input_fn("").strip()
+
+
+def _prompt_secret(
+    input_fn: Callable[[str], str],
+    print_fn: Callable[..., None],
+    text: str,
+) -> str:
+    if input_fn is input and sys.stdin is not None and sys.stdin.isatty():
         with warnings.catch_warnings():
             warnings.simplefilter("error", getpass.GetPassWarning)
             try:
                 return getpass.getpass(text).strip()
             except getpass.GetPassWarning:
                 raise RuntimeError("The terminal could not disable echo for credential input.") from None
-    print_fn(text, end="")
-    return input_fn("").strip()
+    return _prompt(input_fn, print_fn, text)
 
 
 def _ask_yes_no(
@@ -871,7 +879,7 @@ def _ask_cloud_keys(
     print_fn("Step 1b, optional API keys. Leave blank to skip.")
     cloud_keys: dict[str, str] = {}
     for key in ("VOYAGE_API_KEY", "OPENAI_API_KEY", "OPENROUTER_API_KEY"):
-        value = _prompt(input_fn, print_fn, f"{key}: ", secret=True)
+        value = _prompt_secret(input_fn, print_fn, f"{key}: ")
         if value:
             cloud_keys[key] = value
     return cloud_keys

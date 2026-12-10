@@ -26,6 +26,7 @@ from datetime import UTC, datetime
 from typing import Any, cast, get_args
 
 from recall import eval_clock
+from recall.evidence import evidence_source_digest
 from recall.observability import get_logger
 from recall.supersession import reference_path_key, reference_stem_key
 from recall.types import (
@@ -1253,17 +1254,11 @@ def cards_from_trusted_result(result: Any, *, selected_only: bool = True) -> tup
                 except (TypeError, ValueError, KeyError):
                     continue
         file_name = hit.provenance.file or hit.chunk.source
-        raw_digest = metadata.get("content_hash") or metadata.get("source_digest")
-        digest = (
-            str(raw_digest)
-            if isinstance(raw_digest, str) and raw_digest
-            else source_digest(hit.chunk.text)
-        )
         card = EvidenceCard(
             card_id="",
             chunk_id=hit.chunk.id,
             source=file_name,
-            source_digest=digest,
+            source_digest=evidence_source_digest(hit.chunk),
             valid_from=hit.validity.valid_from,
             valid_until=hit.validity.valid_until,
             first_indexed_at=hit.provenance.first_indexed_at or hit.provenance.indexed_at,

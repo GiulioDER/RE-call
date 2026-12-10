@@ -41,11 +41,14 @@ from __future__ import annotations
 
 import hashlib
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
+from recall import confinement
 from recall.atomic_write import atomic_write_bytes
 from recall.document import parse_document
+from recall.file_lock import wait_for_lock
 from recall.frontmatter import (
     NAME_STAND_IN_MARK,
     SupersedesDeclaresNothing,
@@ -59,14 +62,17 @@ from recall.frontmatter import (
 from recall.lint import (
     DEFAULT_GLOB,
     SENTENCE_LOOKBACK,
-    _glob_memos,
+    corpus_files,
     corpus_frontmatter,
+    prose_sections,
     sentence_around,
     cycle_refusal,
 )
 from recall.observability import get_logger
 from recall.errors import RecallError
+from recall.state_dir import STATE_DIR, make_parent
 from recall.supersession_cues import _window, unasserted
+from recall.supersession_references import ReferenceIndex, reference_path_key
 
 _log = get_logger("fix")
 
@@ -317,14 +323,18 @@ def _evidence(body: str, m: re.Match[str]) -> str:
 
 def _edges_with_evidence(
     body: str,
+    reference_key: Callable[[str], tuple[str, str] | str] = supersedes_key,
 ) -> tuple[list[tuple[str, str]], list[tuple[str, str]]]:
     """`extract_edges`, with the sentence that states each edge beside its reference."""
-    active = [(r, _evidence(body, m)) for m in _ACTIVE_RE.finditer(body) if (r := _accept(body, m))]
-    passive = [(r, _evidence(body, m)) for m in _PASSIVE_RE.finditer(body) if (r := _accept(body, m))]
+    active: list[tuple[str, str]] = []
+    passive: list[tuple[str, str]] = []
+    for prose in prose_sections(body):
+        active.extend((r, _evidence(prose, m)) for m in _ACTIVE_RE.finditer(prose) if (r := _accept(prose, m)))
+        passive.extend((r, _evidence(prose, m)) for m in _PASSIVE_RE.finditer(prose) if (r := _accept(prose, m)))
     # "superseded by X" also matches the active pattern's bare "supersede" stem in some
     # phrasings; passive wins, since its voice is the more specific reading.
-    passive_keys = {supersedes_key(p) for p, _evidence_text in passive}
-    active = [(a, e) for a, e in active if supersedes_key(a) not in passive_keys]
+    passive_keys = {reference_key(p) for p, _evidence_text in passive}
+    active = [(a, e) for a, e in active if reference_key(a) not in passive_keys]
     return active, passive
 
 
@@ -342,11 +352,10 @@ def extract_edges(body: str) -> tuple[list[str], list[str]]:
 class _Declarations:
     """What `propose_fixes` reads from a corpus before it judges a single edge."""
 
-    #: Resolution key -> every root-relative file carrying it.
-    by_key: dict[str, list[str]]
-    #: What each memo already declares, as resolution keys. The key holds several references,
-    #: so a memo that declares one is NOT closed to a second: only the same edge is skipped.
-    existing: dict[str, set[str]]
+    index: ReferenceIndex
+    selected: set[str]
+    #: Resolved predecessors already declared by each memo.
+    existing: dict[str, set[tuple[str, str]]]
     #: Memos carrying `supersedes:` with no reference, which is a human saying "supersedes
     #: nothing". Filling that in is the human's call, never this tool's.
     declares_nothing: set[str]
@@ -354,22 +363,32 @@ class _Declarations:
     bodies: dict[str, str]
 
 
+def _repair_files(root: Path, glob: str) -> tuple[dict[Path, Path], dict[Path, str]]:
+    """Select authors with the requested glob and resolve names in the full repair corpus."""
+    selected = dict(corpus_files(root, glob))
+    defaults = dict(corpus_files(root, DEFAULT_GLOB)) if glob != DEFAULT_GLOB else {}
+    names = defaults.keys() | selected.keys()
+    is_directory = root.is_dir()
+    return selected, {f: f.relative_to(root).as_posix() if is_directory else f.name for f in sorted(names)}
+
+
+def _reference_identity(index: ReferenceIndex, reference: str, claimant: str) -> tuple[str, str]:
+    status, matches = index.match(reference, claimant)
+    return (status, matches[0]) if status == "resolved" else (status, reference_path_key(reference))
+
+
 def _read_declarations(path: str | Path, glob: str) -> _Declarations:
-    """Every memo `glob` selects under `path`, with what it declares. Unreadable ones are left out."""
+    """Read selected memos while keeping all admitted paths in the reference index."""
     root = Path(path)
-    files = sorted(_glob_memos(root, glob)) if root.is_dir() else [root]
-    rel = {f: (f.relative_to(root).as_posix() if root.is_dir() else f.name) for f in files}
+    files, rel = _repair_files(root, glob)
+    index = ReferenceIndex((name, None) for name in rel.values())
 
-    by_key: dict[str, list[str]] = {}
-    for f in files:
-        by_key.setdefault(supersedes_key(f.name), []).append(rel[f])
-
-    existing: dict[str, set[str]] = {}
+    existing: dict[str, set[tuple[str, str]]] = {}
     declares_nothing: set[str] = set()
     bodies: dict[str, str] = {}
-    for f in files:
+    for f, resolved in files.items():
         try:
-            document = parse_document(f.read_text(encoding="utf-8-sig"))
+            document = parse_document(resolved.read_text(encoding="utf-8-sig"))
             meta, body = document.meta, document.human_body
         except (UnicodeDecodeError, OSError):
             continue
@@ -377,10 +396,10 @@ def _read_declarations(path: str | Path, glob: str) -> _Declarations:
         if "supersedes" in meta:
             declared = supersedes_targets(meta["supersedes"])
             if declared:
-                existing[rel[f]] = {supersedes_key(item) for item in declared}
+                existing[rel[f]] = {_reference_identity(index, item, rel[f]) for item in declared}
             else:
                 declares_nothing.add(rel[f])
-    return _Declarations(by_key, existing, declares_nothing, bodies)
+    return _Declarations(index, {rel[f] for f in files}, existing, declares_nothing, bodies)
 
 
 def propose_fixes(
@@ -405,7 +424,10 @@ def propose_fixes(
             # corpus `closed_hypotheses_index.md` listing an archived memo was read as
             # "the archive supersedes the index" — syntactically valid, semantically backwards.
             continue
-        active, passive = _edges_with_evidence(body)
+        def reference_key(reference: str) -> tuple[str, str]:
+            return _reference_identity(corpus.index, reference, name)
+
+        active, passive = _edges_with_evidence(body, reference_key)
         if not active and not passive:
             continue
         for ref, edit_file, target_name, evidence in (
@@ -414,8 +436,8 @@ def propose_fixes(
             edge = _writable_edge(corpus, name, ref, edit_file, target_name, unfixable)
             if edge is None:
                 continue
-            writer, value = edge
-            pair = (writer, supersedes_key(value))
+            writer, value, predecessor = edge
+            pair = (writer, predecessor)
             if pair in seen:
                 continue
             if has_line_break(value):
@@ -425,8 +447,8 @@ def propose_fixes(
                 # like every other one here.
                 #
                 # It cannot be decided inline, in either position. Reported before the dedup it
-                # fires for a second spelling of an edge this same run declares correctly, since
-                # `supersedes_key` compares on the stem. Reported after it, without joining
+                # fires for a second spelling of an edge this same run declares correctly.
+                # Reported after it, without joining
                 # `seen`, the same edge is reported once per spelling AND can be reported
                 # alongside the very proposal that declares it correctly — which prints SKIP for
                 # a memo the next line then writes to. Adding it to `seen` is not the fix either:
@@ -460,26 +482,28 @@ def propose_fixes(
 def _writable_edge(
     corpus: _Declarations, name: str, ref: str, edit_file: str | None, target_name: str,
     unfixable: list[Unfixable],
-) -> tuple[str, str] | None:
-    """The (writer, value) the reference `ref` in memo `name` declares, else None.
+) -> tuple[str, str, str] | None:
+    """The (writer, value, predecessor) the reference `ref` in `name` declares, else None.
 
     None when the edge cannot be written: a refusal a human must see is added to `unfixable`
     first, and a self reference, which lint reports separately, is dropped silently.
     """
-    key = supersedes_key(ref)
-    candidates = corpus.by_key.get(key, [])
-    if len(candidates) != 1:
-        unfixable.append(Unfixable(
-            name,
+    status, candidates = corpus.index.match(ref, name)
+    if status == "self":
+        return None  # lint reports it separately
+    if status != "resolved":
+        reason = (
             f"names {ref!r}, which matches {len(candidates)} files in the corpus"
-            if candidates else f"names {ref!r}, which is not a file in the corpus",
-        ))
+            if status == "ambiguous" else f"names {ref!r}, which is not a file in the corpus"
+        )
+        unfixable.append(Unfixable(name, reason))
         return None
     resolved = candidates[0]
-    if resolved == name:
-        return None  # self-reference: lint reports it separately
+    if resolved not in corpus.selected:
+        unfixable.append(Unfixable(name, f"names {ref!r}, which is not a file selected for repair"))
+        return None
     if edit_file is not None:
-        writer, value = edit_file, target_name
+        writer, value, predecessor = edit_file, target_name, resolved
     else:
         # Passive voice: the OTHER file is the one that supersedes this memo, so the
         # value is THIS memo's own corpus path. That makes this the only branch whose
@@ -491,21 +515,22 @@ def _writable_edge(
         # the apply loop, uncaught, after earlier memos in the same run had already
         # been rewritten. `writer` is a path this package OPENS, so it stays exactly as
         # the filesystem handed it over.
-        writer = resolved
-        value = writable_reference(encodable_name(name))
+        writer, predecessor = resolved, name
+        encoded_name = encodable_name(name)
+        value = writable_reference(encoded_name)
+        if corpus.index.match(value, writer) != ("resolved", [predecessor]):
+            value = encoded_name
         if NAME_STAND_IN_MARK in value:
-            # `writable_reference` has already dropped the directories no reader
-            # compares, so a marker still here is on the FILE's own name and no
-            # spelling is left: the raw name cannot enter a UTF-8 memo, and `lint`,
-            # `check`, `fix`, `store` and the reasoning graph all resolve a declared
-            # edge by comparing raw filenames, so the stand-in would read as an edge to
-            # a human and as an unresolved one to every reader here. Refused at PROPOSE
-            # time, so the dry run says so before `--apply` has written anything.
             unfixable.append(Unfixable(
                 name,
                 f"has a name that is not valid UTF-8, so the edge {writer} would "
                 f"declare names a file no reader of the corpus resolves. Rename it "
                 f"first; the edge can be declared once it has a name a memo can hold",
+            ))
+            return None
+        if corpus.index.match(value, writer) != ("resolved", [predecessor]):
+            unfixable.append(Unfixable(
+                name, f"cannot declare this edge in {writer}: {value!r} does not resolve to this memo",
             ))
             return None
     if writer in corpus.declares_nothing:
@@ -515,12 +540,12 @@ def _writable_edge(
             "nothing — refusing to overwrite",
         ))
         return None
-    if supersedes_key(value) in corpus.existing.get(writer, ()):
+    if ("resolved", predecessor) in corpus.existing.get(writer, ()):
         # This exact edge is already declared: nothing to propose, but reported, so
         # re-running after an apply shows the edge rather than silently dropping it.
         unfixable.append(Unfixable(writer, f"already declares supersedes: {value!r}"))
         return None
-    return writer, value
+    return writer, value, predecessor
 
 
 def apply_proposal(root: Path, p: Proposal, *, glob: str = DEFAULT_GLOB) -> None:
@@ -544,11 +569,8 @@ def apply_proposal(root: Path, p: Proposal, *, glob: str = DEFAULT_GLOB) -> None
     now asks `frontmatter_span`, so a thematic-break opening gets a real block prepended above it
     rather than being edited in place.
 
-    The target is checked before anything is opened. `propose_fixes` already refuses a value no
-    reader could resolve, so these fire only for a `Proposal` built elsewhere — but relying on
-    that is exactly what the apply loop was doing when `UnicodeEncodeError` walked past its
-    `except` and left a partial run behind. `UnreadableMemo` is the vocabulary that loop already
-    reports as SKIP, so containment does not depend on who built the proposal.
+    Invalid target spellings and paths the corpus cannot admit raise `UnreadableMemo`, which
+    the CLI reports as SKIP. Both checks run before reading the memo to rewrite.
 
     Two checks, because the two spellings of one unnamable file need different sentences. A raw
     surrogate is what `insert_frontmatter_line` cannot encode. A stand-in encodes perfectly and
@@ -577,7 +599,9 @@ def apply_proposal(root: Path, p: Proposal, *, glob: str = DEFAULT_GLOB) -> None
             f"{p.edit_file} cannot declare supersedes: {p.target!r}, which is not valid UTF-8 "
             f"({exc.reason})"
         ) from exc
-    f = root / p.edit_file if root.is_dir() else root
+    f = confinement.confined(root, p.edit_file) if root.is_dir() else root
+    if f is None:
+        raise UnreadableMemo(f"{p.edit_file!r} cannot be resolved within the corpus")
     raw = f.read_bytes()
     try:
         raw.decode("utf-8-sig")
@@ -590,11 +614,32 @@ def apply_proposal(root: Path, p: Proposal, *, glob: str = DEFAULT_GLOB) -> None
         # every time. The old `read_text` raised here; keep refusing, with a message that says
         # which file and why.
         raise UnreadableMemo(f"{p.edit_file} is not valid UTF-8 ({exc.reason})") from exc
-    # Re-checked against THIS file rather than the corpus-wide scan, for the same reason: the
-    # scan's view can be missing a file it could not read at the time. A second, different
-    # reference is an addition; the same one is already there; an empty key is refused.
+    lock_root = root if root.is_dir() else root.parent
+    lock_path = confinement.confined(lock_root, Path(STATE_DIR) / "supersession.lock")
+    if lock_path is None:
+        raise UnreadableMemo("the supersession write lock must be within the corpus")
+    make_parent(lock_path)
+    with lock_path.open("a+b") as lock_file, wait_for_lock(lock_file) as acquired:
+        if not acquired:
+            raise UnreadableMemo("another repair holds the corpus write lock; run again")
+        _publish_checked_proposal(root, p, f, raw, glob)
+
+
+def _publish_checked_proposal(root: Path, p: Proposal, f: Path, raw: bytes, glob: str) -> None:
+    """Check the current corpus graph and publish the edge under the caller's write lock."""
+    globs = (DEFAULT_GLOB,) if glob == DEFAULT_GLOB else (DEFAULT_GLOB, glob)
+    # One admitted scan supplies both graph declarations and all names, including unreadable ones.
+    documents = corpus_frontmatter(root, globs, include_unreadable=True)
+    directory = root.is_dir()
+    corpus = [(path.relative_to(root).as_posix() if directory else path.name, meta) for path, meta in documents]
+    index = ReferenceIndex((name, None) for name, _meta in corpus)
+    target_identity = _reference_identity(index, p.target, p.edit_file)
+
+    def same_reference(_target: str, prior: str) -> bool:
+        return _reference_identity(index, prior, p.edit_file) == target_identity
+
     try:
-        updated = add_supersedes_target(raw, p.target)
+        updated = add_supersedes_target(raw, p.target, same_reference=same_reference)
     except SupersedesDeclaresNothing as exc:
         raise UnreadableMemo(
             f"{p.edit_file} declares `supersedes:` with no reference — refusing to overwrite"
@@ -603,12 +648,7 @@ def apply_proposal(root: Path, p: Proposal, *, glob: str = DEFAULT_GLOB) -> None
     if updated is None:
         _log.info("%s already declares %s", p.edit_file, line)
         return
-    # Read from disk for every edge, not once per run: an edge written earlier in the same run is
-    # part of the graph the next one is judged against.
-    # A tuple, not a set: the order fixes which chain a refusal names when two close the cycle.
-    globs = (DEFAULT_GLOB,) if glob == DEFAULT_GLOB else (DEFAULT_GLOB, glob)
-    documents = {f: meta for g in globs for f, meta in corpus_frontmatter(root, g)}
-    refusal = cycle_refusal([(d.relative_to(root).as_posix(), meta) for d, meta in documents.items()], p.edit_file, p.target)
+    refusal = cycle_refusal(corpus, p.edit_file, p.target)
     if refusal is not None:
         raise SupersessionCycle(f"{p.edit_file} cannot declare supersedes: {p.target!r}: " + refusal)
     # The scan above reads the whole corpus, so it is the window in which an editor, an agent or

@@ -13,7 +13,9 @@ from recall.query_construction import (
     MAX_QUERY_CONSTRUCTION_ROUNDS,
     QueryConstructionArm,
     QueryConstructionRequest,
+    QueryFrame,
     QueryProposal,
+    QueryValidation,
     RetrievalSignal,
     build_control_proposals,
     build_original_model_challenge,
@@ -216,14 +218,7 @@ def query_construction_challenge(
     with _one_snapshot(store):
         generation = _reasoning_generation(store)
         if expected_generation_id is not None and expected_generation_id != generation.generation_id:
-            return {
-                "status": "refused",
-                "arm": arm,
-                "round_index": round_index,
-                "refusal_reason": "generation_mismatch",
-                "generation": _query_construction_generation(generation),
-                "diagnostics": {"retrieval_calls": 0, "challenge_issued": False},
-            }
+            return _generation_mismatch_response(arm, round_index, generation)
 
         baseline = _retrieve_trusted_fn(
             store,
@@ -253,107 +248,22 @@ def query_construction_challenge(
         )
 
         if frame is None:
-            challenge = build_original_model_challenge(request)
-            return {
-                "status": "challenge",
-                "arm": arm,
-                "round_index": round_index,
-                "challenge_prompt": challenge.prompt,
-                "frame_schema": [
-                    "task_object",
-                    "intended_action",
-                    "failure_or_risk",
-                    "memory_need",
-                    "artifacts",
-                    "query",
-                    "need_more",
-                ],
-                "generation": _query_construction_generation(generation),
-                "retrieval": _query_construction_retrieval(baseline),
-                "diagnostics": {
-                    "retrieval_calls": 1,
-                    "challenge_issued": True,
-                    "candidate_count": 0,
-                    "accepted_candidate_count": 0,
-                    "rejected_candidate_count": 0,
-                    "original_model_calls": 1,
-                    "graph": _empty_graph_diagnostics("deferred_until_trusted_seed"),
-                },
-            }
+            return _first_challenge_response(request, arm, round_index, generation, baseline)
 
         try:
             parsed_frame = parse_query_frame(frame)
         except (TypeError, ValueError) as exc:
-            return {
-                "status": "fallback",
-                "arm": arm,
-                "round_index": round_index,
-                "refusal_reason": "invalid_frame",
-                "error": str(exc),
-                "generation": _query_construction_generation(generation),
-                "retrieval": _query_construction_retrieval(baseline),
-                "diagnostics": {
-                    "retrieval_calls": 1,
-                    "challenge_issued": False,
-                    "original_model_calls": 1,
-                },
-            }
+            return _invalid_frame_response(exc, arm, round_index, generation, baseline)
 
-        proposals: tuple[QueryProposal, ...]
-        if arm == "original_loop":
-            proposals = (
-                QueryProposal(
-                    parsed_frame.query,
-                    "literal",
-                    "original model refinement",
-                    tuple(str(item["chunk_id"]) for item in baseline_evidence),
-                ),
-            )
-        else:
-            proposals = build_control_proposals(
-                parsed_frame,
-                original_query=query,
-                trusted_evidence=baseline_evidence,
-            )
+        proposals = _frame_proposals(arm, parsed_frame, query, baseline_evidence)
         validation = validate_query_proposals(request, proposals)
 
-        expanded_results: list[TrustedResult] = []
-        failures: list[str] = []
-        retrieval_calls = 1
-        for proposal in validation.accepted:
-            retrieval_calls += 1
-            try:
-                candidate = _retrieve_trusted_fn(
-                    store,
-                    embedder,
-                    proposal.query,
-                    source,
-                    k,
-                    calibration,
-                    policy,
-                    security_policy=security_policy,
-                    access_context=access_context,
-                ).result
-                candidate = replace(
-                    candidate,
-                    tenant_id=candidate.tenant_id or store.tenant,
-                    generation_id=candidate.generation_id or generation.generation_id,
-                )
-                _same_generation(generation, candidate)
-                validate_expansion_binding(baseline, candidate)
-                expanded_results.append(candidate)
-            except Exception as exc:  # BROAD-CATCH: fail-open
-                failures.append(type(exc).__name__)
-
-        merged = merge_trusted_results(baseline, expanded_results, original_query=query)
-        merged = replace(
-            merged,
-            tenant_id=merged.tenant_id or store.tenant,
-            generation_id=merged.generation_id or generation.generation_id,
+        expanded_results, failures, retrieval_calls = _retrieve_candidates(
+            validation.accepted, baseline, generation, store, embedder, source, k,
+            calibration, policy, security_policy, access_context, _retrieve_trusted_fn,
         )
-        baseline_ids = {hit.chunk.id for hit in baseline.hits if is_trusted(hit)}
-        merged_ids = {hit.chunk.id for hit in merged.hits if is_trusted(hit)}
-        new_ids = tuple(sorted(merged_ids - baseline_ids))
+
+        merged, new_ids = _merge_candidates(baseline, expanded_results, query, store, generation)
         if new_ids:
             graph_result, graph_diagnostics = _query_construction_graph_fn(
                 store,
@@ -371,70 +281,273 @@ def query_construction_challenge(
         else:
             graph_result = merged
             graph_diagnostics = _empty_graph_diagnostics("deferred_until_trusted_seed")
-        signal = RetrievalSignal(
-            trusted_items=len([hit for hit in graph_result.hits if is_trusted(hit)]),
-            new_trusted_items=len(new_ids),
-            gap_warning=graph_result.gap_warning or graph_result.abstained,
-            agent_says_need_more=parsed_frame.need_more,
+        needs_followup = _needs_followup(graph_result, new_ids, parsed_frame, round_index)
+        response = _round_response(
+            arm,
+            round_index,
+            parsed_frame,
+            generation,
+            graph_result,
+            new_ids,
+            proposals,
+            validation,
+            retrieval_calls,
+            needs_followup,
+            failures,
+            graph_diagnostics,
         )
-        needs_followup = should_request_original_model_refinement(
-            signal, round_index=round_index
-        )
-        response: dict[str, object] = {
-            "status": "challenge" if needs_followup else "complete",
-            "arm": arm,
-            "round_index": round_index,
-            "frame": {
-                "task_object": parsed_frame.task_object,
-                "intended_action": parsed_frame.intended_action,
-                "failure_or_risk": parsed_frame.failure_or_risk,
-                "memory_need": parsed_frame.memory_need,
-                "artifacts": list(parsed_frame.artifacts),
-                "query": parsed_frame.query,
-                "need_more": parsed_frame.need_more,
-            },
-            "generation": _query_construction_generation(generation),
-            "retrieval": _query_construction_retrieval(graph_result),
-            "new_trusted_chunk_ids": list(new_ids),
-            "accepted_candidates": [
-                {
-                    "query": proposal.query,
-                    "kind": proposal.kind,
-                    "rationale": proposal.rationale,
-                    "parent_chunk_ids": list(proposal.parent_chunk_ids),
-                }
-                for proposal in validation.accepted
-            ],
-            "rejected_candidates": [
-                {"query": proposal.query, "kind": proposal.kind, "reason": reason}
-                for proposal, reason in validation.rejected
-            ],
-            "diagnostics": {
-                "retrieval_calls": retrieval_calls,
-                "challenge_issued": needs_followup,
-                "candidate_count": len(proposals),
-                "accepted_candidate_count": len(validation.accepted),
-                "rejected_candidate_count": len(validation.rejected),
-                "new_trusted_items": len(new_ids),
-                "original_model_calls": 1 + (1 if needs_followup else 0),
-                "provider_failures": failures,
-                "graph": graph_diagnostics,
-            },
-        }
         if needs_followup:
-            followup_request = QueryConstructionRequest(
-                original_prompt=original_prompt,
-                original_query=parsed_frame.query,
-                trusted_evidence=_query_construction_evidence(graph_result),
-                graph_anchors=_query_construction_anchors(graph_result),
-                gap_reason=graph_result.reason or "retrieval_gap",
-                round_index=round_index + 1,
-            )
-            response["next_challenge_prompt"] = build_original_model_challenge(
-                followup_request
-            ).prompt
-            response["next_round_index"] = round_index + 1
+            _attach_followup(response, original_prompt, parsed_frame, graph_result, round_index)
         return response
+
+
+def _generation_mismatch_response(
+    arm: QueryConstructionArm, round_index: int, generation: GenerationSelection
+) -> dict[str, object]:
+    return {
+        "status": "refused",
+        "arm": arm,
+        "round_index": round_index,
+        "refusal_reason": "generation_mismatch",
+        "generation": _query_construction_generation(generation),
+        "diagnostics": {"retrieval_calls": 0, "challenge_issued": False},
+    }
+
+
+def _first_challenge_response(
+    request: QueryConstructionRequest,
+    arm: QueryConstructionArm,
+    round_index: int,
+    generation: GenerationSelection,
+    baseline: TrustedResult,
+) -> dict[str, object]:
+    challenge = build_original_model_challenge(request)
+    return {
+        "status": "challenge",
+        "arm": arm,
+        "round_index": round_index,
+        "challenge_prompt": challenge.prompt,
+        "frame_schema": [
+            "task_object",
+            "intended_action",
+            "failure_or_risk",
+            "memory_need",
+            "artifacts",
+            "query",
+            "need_more",
+        ],
+        "generation": _query_construction_generation(generation),
+        "retrieval": _query_construction_retrieval(baseline),
+        "diagnostics": {
+            "retrieval_calls": 1,
+            "challenge_issued": True,
+            "candidate_count": 0,
+            "accepted_candidate_count": 0,
+            "rejected_candidate_count": 0,
+            "original_model_calls": 1,
+            "graph": _empty_graph_diagnostics("deferred_until_trusted_seed"),
+        },
+    }
+
+
+def _invalid_frame_response(
+    exc: Exception,
+    arm: QueryConstructionArm,
+    round_index: int,
+    generation: GenerationSelection,
+    baseline: TrustedResult,
+) -> dict[str, object]:
+    return {
+        "status": "fallback",
+        "arm": arm,
+        "round_index": round_index,
+        "refusal_reason": "invalid_frame",
+        "error": str(exc),
+        "generation": _query_construction_generation(generation),
+        "retrieval": _query_construction_retrieval(baseline),
+        "diagnostics": {
+            "retrieval_calls": 1,
+            "challenge_issued": False,
+            "original_model_calls": 1,
+        },
+    }
+
+
+def _frame_proposals(
+    arm: QueryConstructionArm,
+    parsed_frame: QueryFrame,
+    query: str,
+    baseline_evidence: tuple[Mapping[str, object], ...],
+) -> tuple[QueryProposal, ...]:
+    if arm == "original_loop":
+        return (
+            QueryProposal(
+                parsed_frame.query,
+                "literal",
+                "original model refinement",
+                tuple(str(item["chunk_id"]) for item in baseline_evidence),
+            ),
+        )
+    return build_control_proposals(
+        parsed_frame,
+        original_query=query,
+        trusted_evidence=baseline_evidence,
+    )
+
+
+def _retrieve_candidates(
+    accepted: tuple[QueryProposal, ...],
+    baseline: TrustedResult,
+    generation: GenerationSelection,
+    store: PgVectorStore,
+    embedder: Embedder,
+    source: str | None,
+    k: int,
+    calibration: Calibration | None,
+    policy: TrustPolicy | None,
+    security_policy: SourceSecurityPolicy | None,
+    access_context: AccessContext | None,
+    _retrieve_trusted_fn: Callable[..., _Retrieval],
+) -> tuple[list[TrustedResult], list[str], int]:
+    expanded_results: list[TrustedResult] = []
+    failures: list[str] = []
+    retrieval_calls = 1
+    for proposal in accepted:
+        retrieval_calls += 1
+        try:
+            candidate = _retrieve_trusted_fn(
+                store,
+                embedder,
+                proposal.query,
+                source,
+                k,
+                calibration,
+                policy,
+                security_policy=security_policy,
+                access_context=access_context,
+            ).result
+            candidate = replace(
+                candidate,
+                tenant_id=candidate.tenant_id or store.tenant,
+                generation_id=candidate.generation_id or generation.generation_id,
+            )
+            _same_generation(generation, candidate)
+            validate_expansion_binding(baseline, candidate)
+            expanded_results.append(candidate)
+        except Exception as exc:  # BROAD-CATCH: fail-open
+            failures.append(type(exc).__name__)
+    return expanded_results, failures, retrieval_calls
+
+
+def _merge_candidates(
+    baseline: TrustedResult,
+    expanded_results: list[TrustedResult],
+    query: str,
+    store: PgVectorStore,
+    generation: GenerationSelection,
+) -> tuple[TrustedResult, tuple[str, ...]]:
+    merged = merge_trusted_results(baseline, expanded_results, original_query=query)
+    merged = replace(
+        merged,
+        tenant_id=merged.tenant_id or store.tenant,
+        generation_id=merged.generation_id or generation.generation_id,
+    )
+    baseline_ids = {hit.chunk.id for hit in baseline.hits if is_trusted(hit)}
+    merged_ids = {hit.chunk.id for hit in merged.hits if is_trusted(hit)}
+    return merged, tuple(sorted(merged_ids - baseline_ids))
+
+
+def _needs_followup(
+    graph_result: TrustedResult,
+    new_ids: tuple[str, ...],
+    parsed_frame: QueryFrame,
+    round_index: int,
+) -> bool:
+    signal = RetrievalSignal(
+        trusted_items=len([hit for hit in graph_result.hits if is_trusted(hit)]),
+        new_trusted_items=len(new_ids),
+        gap_warning=graph_result.gap_warning or graph_result.abstained,
+        agent_says_need_more=parsed_frame.need_more,
+    )
+    return should_request_original_model_refinement(signal, round_index=round_index)
+
+
+def _round_response(
+    arm: QueryConstructionArm,
+    round_index: int,
+    parsed_frame: QueryFrame,
+    generation: GenerationSelection,
+    graph_result: TrustedResult,
+    new_ids: tuple[str, ...],
+    proposals: tuple[QueryProposal, ...],
+    validation: QueryValidation,
+    retrieval_calls: int,
+    needs_followup: bool,
+    failures: list[str],
+    graph_diagnostics: dict[str, object],
+) -> dict[str, object]:
+    return {
+        "status": "challenge" if needs_followup else "complete",
+        "arm": arm,
+        "round_index": round_index,
+        "frame": {
+            "task_object": parsed_frame.task_object,
+            "intended_action": parsed_frame.intended_action,
+            "failure_or_risk": parsed_frame.failure_or_risk,
+            "memory_need": parsed_frame.memory_need,
+            "artifacts": list(parsed_frame.artifacts),
+            "query": parsed_frame.query,
+            "need_more": parsed_frame.need_more,
+        },
+        "generation": _query_construction_generation(generation),
+        "retrieval": _query_construction_retrieval(graph_result),
+        "new_trusted_chunk_ids": list(new_ids),
+        "accepted_candidates": [
+            {
+                "query": proposal.query,
+                "kind": proposal.kind,
+                "rationale": proposal.rationale,
+                "parent_chunk_ids": list(proposal.parent_chunk_ids),
+            }
+            for proposal in validation.accepted
+        ],
+        "rejected_candidates": [
+            {"query": proposal.query, "kind": proposal.kind, "reason": reason}
+            for proposal, reason in validation.rejected
+        ],
+        "diagnostics": {
+            "retrieval_calls": retrieval_calls,
+            "challenge_issued": needs_followup,
+            "candidate_count": len(proposals),
+            "accepted_candidate_count": len(validation.accepted),
+            "rejected_candidate_count": len(validation.rejected),
+            "new_trusted_items": len(new_ids),
+            "original_model_calls": 1 + (1 if needs_followup else 0),
+            "provider_failures": failures,
+            "graph": graph_diagnostics,
+        },
+    }
+
+
+def _attach_followup(
+    response: dict[str, object],
+    original_prompt: str,
+    parsed_frame: QueryFrame,
+    graph_result: TrustedResult,
+    round_index: int,
+) -> None:
+    followup_request = QueryConstructionRequest(
+        original_prompt=original_prompt,
+        original_query=parsed_frame.query,
+        trusted_evidence=_query_construction_evidence(graph_result),
+        graph_anchors=_query_construction_anchors(graph_result),
+        gap_reason=graph_result.reason or "retrieval_gap",
+        round_index=round_index + 1,
+    )
+    response["next_challenge_prompt"] = build_original_model_challenge(
+        followup_request
+    ).prompt
+    response["next_round_index"] = round_index + 1
 
 
 __all__ = [

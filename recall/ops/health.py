@@ -2,13 +2,22 @@
 
 from __future__ import annotations
 
+import threading
 import time
 from dataclasses import dataclass, field
-from typing import Any
 
 from recall.observability import get_logger
 
 _log = get_logger("ops.health")
+_STARTING_READINESS = {"status": "starting", "database": "not_checked"}
+
+
+@dataclass(frozen=True)
+class _ReadinessObservation:
+    order: int
+    checked_at: float
+    code: int
+    detail: dict[str, object]
 
 
 @dataclass
@@ -19,49 +28,58 @@ class HealthController:
     started: bool = False
     startup_error: str | None = None
     runtime_state: dict[str, object] | None = None
-    _last_check: float = field(default=0.0, init=False, repr=False)
-    _last_ready: bool = field(default=False, init=False, repr=False)
-    _last_detail: dict[str, Any] = field(default_factory=dict, init=False, repr=False)
+    _state_lock: threading.Lock = field(default_factory=threading.Lock, init=False, repr=False, compare=False)
+    _probe_order: int = field(default=0, init=False, repr=False)
+    _startup_order: int = field(default=0, init=False, repr=False)
+    _readiness_cache: _ReadinessObservation | None = field(default=None, init=False, repr=False)
 
     def mark_starting(self) -> None:
-        self.started = False
-        self.startup_error = None
+        with self._state_lock:
+            self.started = False
+            self.startup_error = None
 
     def mark_started(self, state: dict[str, object]) -> None:
-        self.runtime_state = state
-        self.started = True
-        self.startup_error = None
-        self._last_check = 0.0
+        with self._state_lock:
+            self.runtime_state = state
+            self.started = True
+            self.startup_error = None
+            self._startup_order = self._probe_order
+            self._readiness_cache = None
 
     def mark_failed(self, exc: BaseException) -> None:
-        self.started = False
-        self.startup_error = type(exc).__name__
-        self.runtime_state = None
+        with self._state_lock:
+            self.started = False
+            self.startup_error = type(exc).__name__
+            self.runtime_state = None
 
     def mark_stopped(self) -> None:
-        self.started = False
-        self.runtime_state = None
+        with self._state_lock:
+            self.started = False
+            self.runtime_state = None
 
     def liveness(self) -> tuple[int, dict[str, object]]:
         return 200, {"status": "ok"}
 
     def startup(self) -> tuple[int, dict[str, object]]:
-        if self.started:
-            return 200, {"status": "started"}
-        detail: dict[str, object] = {"status": "starting"}
-        if self.startup_error is not None:
-            detail.update({"status": "failed", "error": self.startup_error})
-            return 503, detail
-        return 503, detail
+        with self._state_lock:
+            if self.started:
+                return 200, {"status": "started"}
+            if self.startup_error is not None:
+                return 503, {"status": "failed", "error": self.startup_error}
+            return 503, {"status": "starting"}
 
     def readiness(self) -> tuple[int, dict[str, object]]:
-        if not self.started or self.runtime_state is None:
-            return 503, {"status": "starting", "database": "not_checked"}
-        now = time.monotonic()
-        if now - self._last_check < self.cache_seconds:
-            return (200 if self._last_ready else 503), dict(self._last_detail)
+        with self._state_lock:
+            state = self.runtime_state
+            if not self.started or state is None:
+                return 503, dict(_STARTING_READINESS)
+            now = time.monotonic()
+            cached = self._readiness_cache
+            if cached is not None and now - cached.checked_at < self.cache_seconds:
+                return cached.code, dict(cached.detail)
+            self._probe_order += 1
+            order = self._probe_order
 
-        state = self.runtime_state
         probes = state.get("health_probes")
         if not isinstance(probes, (list, tuple)) or not probes:
             probes = [state.get("health_probe")]
@@ -117,10 +135,15 @@ class HealthController:
             "checks": checks,
             "failures": failures,
         }
-        self._last_check = now
-        self._last_ready = not failures
-        self._last_detail = detail
-        return (200 if self._last_ready else 503), detail
+        code = 503 if failures else 200
+        with self._state_lock:
+            if not self.started or order <= self._startup_order:
+                return 503, dict(_STARTING_READINESS)
+            cached = self._readiness_cache
+            if cached is not None and cached.order > order:
+                return cached.code, dict(cached.detail)
+            self._readiness_cache = _ReadinessObservation(order, now, code, detail)
+        return code, dict(detail)
 
 
 def route_response(controller: HealthController, name: str) -> tuple[int, dict[str, object]]:

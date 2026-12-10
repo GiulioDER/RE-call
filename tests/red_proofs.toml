@@ -219,6 +219,16 @@ tests = ["tests/test_answerability.py::test_a34_a_not_stated_verdict_on_passed_e
 recorded = "2026-12-02"
 
 [[proof]]
+id = "answerability-gate-evidence-advice-misstates-abstention"
+label = "evidence advice cites a cause it cannot establish"
+target = "recall_mcp/response_shaping.py"
+symbol = "_evidence_advice"
+find = "\"no_supporting_evidence\": _NO_SUPPORTING_EVIDENCE_ADVICE,"
+replace = "\"no_supporting_evidence\": \"Candidates were below the confidence threshold.\","
+tests = ["tests/test_answerability.py::test_answerability_veto_advice_describes_unsupported_evidence"]
+recorded = "2026-12-10"
+
+[[proof]]
 id = "answerability-gate-keeps-unjudged-ok"
 label = "a veto abstains although an ok hit the judge did not read remains"
 target = "recall/answerability.py"
@@ -267,6 +277,16 @@ find = 'veto=mode == "gate")'
 replace = "veto=False)"
 tests = ["tests/test_answerability.py::test_a39_gate_mode_reaches_search_and_evidence_once_each"]
 recorded = "2026-12-01"
+
+[[proof]]
+id = "answerability-gate-search-advice-misstates-abstention"
+label = "search advice attributes every non-gap abstention to low confidence"
+target = "recall_mcp/response_shaping.py"
+symbol = "_search_advice"
+find = "else _NO_SUPPORTING_EVIDENCE_ADVICE"
+replace = "else \"Candidates were below the confidence threshold.\""
+tests = ["tests/test_answerability.py::test_answerability_veto_advice_describes_unsupported_evidence"]
+recorded = "2026-12-10"
 
 [[proof]]
 id = "answerability-gate-vetoes-not-stated"
@@ -445,6 +465,16 @@ tests = [
 recorded = "2026-12-10"
 
 [[proof]]
+id = "atomic-rescue-tenant-shares-modes"
+label = "tenant atomic rescue validates a separate literal of modes"
+target = "recall/_env.py"
+symbol = "atomic_rescue_modes_by_tenant"
+find = "source, \"RECALL_ATOMIC_RESCUE_MODE_BY_TENANT\", _ATOMIC_RESCUE_MODES"
+replace = "source, \"RECALL_ATOMIC_RESCUE_MODE_BY_TENANT\", (\"off\", \"shadow\", \"active\")"
+tests = ["tests/test_env_loader.py::test_tenant_atomic_rescue_modes_use_the_shared_vocabulary"]
+recorded = "2026-12-10"
+
+[[proof]]
 id = "atomic-sampler-refuses-active-mode"
 label = "the atomic rescue shadow sampler does not answer False for the documented mode active"
 target = "recall_mcp/reasoning_diagnostics.py"
@@ -460,9 +490,9 @@ recorded = "2026-12-10"
 id = "atomic-shadow-copies-unsampled-result"
 label = "the atomic rescue shadow deep copies the result for a query it does not sample"
 target = "recall_mcp/reasoning_engine.py"
-symbol = "_execute_reasoning_query"
-find = "                benchmark_result: TrustedResult | None = None\n"
-replace = "                benchmark_result: TrustedResult | None = (\n                    copy.deepcopy(executed.result) if benchmark_pin else None\n                )\n"
+symbol = "_ReasoningQueryProviders._atomic_rescue_shadow_outcome"
+find = "        if settings.atomic_configuration_error:\n"
+replace = "        copy.deepcopy(executed.result) if settings.benchmark_pin else None\n        if settings.atomic_configuration_error:\n"
 tests = [
     "tests/test_reasoning_hunt3_cca.py::test_unsampled_atomic_shadow_does_not_copy_the_result",
 ]
@@ -490,6 +520,49 @@ find = ' and receipt.get("session") == session:'
 replace = ":"
 tests = ["tests/test_auditor_brief_hook.py::test_a_receipt_from_another_thread_does_not_decide"]
 recorded = "2026-12-05"
+
+[[proof]]
+id = "aurora-drill-resource-admission"
+label = "cluster cleanup skips the resource ownership check"
+target = "recall/ops/backup.py"
+symbol = "BackupManager.delete_cluster"
+find = "        clusters = rds.describe_db_clusters(DBClusterIdentifier=cluster_identifier)[\"DBClusters\"]\n        if len(clusters) != 1 or not _is_drill_resource(clusters[0]):\n            raise ValueError(\"cluster must carry the restore drill tag before deletion\")\n"
+replace = ""
+tests = ["tests/test_cca_restore_requests.py::test_cleanup_describes_each_drill_resource_before_deletion"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "aurora-pitr-host-timezone"
+label = "naive Aurora restore time is interpreted in the host time zone"
+target = "recall/ops/backup.py"
+symbol = "BackupManager.restore_pitr"
+find = "            if restore_time.utcoffset() is None:\n                restore_time = restore_time.replace(tzinfo=UTC)\n"
+replace = ""
+tests = ["tests/test_cca_restore_requests.py::test_restore_uses_utc_for_naive_timestamps"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "aurora-pitr-unsupported-request-field"
+label = "the Aurora restore request contains an unsupported field"
+target = "recall/ops/backup.py"
+symbol = "BackupManager.restore_pitr"
+find = "            \"KmsKeyId\": kms_key_id,"
+replace = "            \"StorageEncrypted\": True,\n            \"KmsKeyId\": kms_key_id,"
+tests = [
+    "tests/test_cca_restore_requests.py::test_pitr_request_uses_only_supported_fields[latest]",
+    "tests/test_cca_restore_requests.py::test_pitr_request_uses_only_supported_fields[point-in-time]",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "aurora-receipt-checksum"
+label = "S3 upload leaves checksum choice to the client"
+target = "recall/ops/backup.py"
+symbol = "BackupManager.put_receipt"
+find = "            ChecksumAlgorithm=\"SHA256\",\n"
+replace = ""
+tests = ["tests/test_cca_restore_requests.py::test_receipt_upload_requests_checksum"]
+recorded = "2026-12-10"
 
 [[proof]]
 id = "authorised-tenant-is-replaced-by-the-process-default"
@@ -710,6 +783,27 @@ tests = ["tests/test_live_retrieval_leg_audit.py::test_tty_command_preserves_ind
 recorded = "2026-12-03"
 
 [[proof]]
+id = "bm25-retriever-accepts-duplicate-ids"
+label = "the BM25 baseline indexes a store whose chunk ids repeat"
+target = "recall/eval/bm25.py"
+symbol = "BM25Retriever.__init__"
+find = "        if len(self._by_id) != len(self._chunks):\n            raise ValueError(\"chunk ids must be unique: the BM25 ranking breaks ties by id\")\n"
+replace = ""
+expect = "did-not-raise"
+tests = ["tests/test_eval_bm25.py::test_bm25_refuses_a_store_with_a_repeated_chunk_id"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "bm25-search-ties-by-store-order"
+label = "the BM25 baseline's search sorts by score alone, so ties keep the store's row order"
+target = "recall/eval/bm25.py"
+symbol = "BM25Retriever.search"
+find = "ranked = [(self._by_id[doc_id], s) for doc_id, s in self._index.rank(query)]"
+replace = "ranked = sorted(zip(self._chunks, self.score(query)), key=lambda cs: cs[1], reverse=True)"
+tests = ["tests/test_eval_bm25.py::test_bm25_search_orders_tied_chunks_by_id_whatever_order_the_store_yields"]
+recorded = "2026-12-10"
+
+[[proof]]
 id = "bundle-exclusion-abstained-unnamed"
 label = "an abstained bundle names none of the hits it left out"
 target = "recall/evidence.py"
@@ -876,6 +970,58 @@ tests = ["tests/test_calibration_cli_parser_tree.py::test_the_calibration_parser
 recorded = "2026-12-09"
 
 [[proof]]
+id = "calibration-publish-drops-calibration-id"
+label = "recall_calibration_publish publishes without the calibration the caller named"
+target = "recall_mcp/server_calibration.py"
+symbol = "_register_calibration_publish"
+find = "store, calibration_id, embedder=state[\"embedder\"]"
+replace = "store, None, embedder=state[\"embedder\"]"
+tests = ["tests/test_mcp_calibration_erasure_bodies.py::test_calibration_publish_records_what_it_published"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "calibration-publish-ignores-replay"
+label = "recall_calibration_publish publishes again instead of answering a replay with its receipt"
+target = "recall_mcp/server_calibration.py"
+symbol = "_register_calibration_publish"
+find = """        if replay is not None:
+            return replay
+        assert store is not None
+        result = await _to_thread(
+            lambda: publish_calibration("""
+replace = """        assert store is not None
+        result = await _to_thread(
+            lambda: publish_calibration("""
+tests = ["tests/test_mcp_calibration_erasure_bodies.py::test_calibration_publish_answers_a_replay_with_the_receipt"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "calibration-run-drops-queries"
+label = "recall_calibration_run fits without the caller's queries"
+target = "recall_mcp/server_calibration.py"
+symbol = "_register_calibration_run"
+find = "generation_id, queries, env=_runtime_env_for(state)"
+replace = "generation_id, None, env=_runtime_env_for(state)"
+tests = ["tests/test_mcp_calibration_erasure_bodies.py::test_calibration_run_records_what_it_ran"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "calibration-run-ignores-replay"
+label = "recall_calibration_run fits again instead of answering a replay with its receipt"
+target = "recall_mcp/server_calibration.py"
+symbol = "_register_calibration_run"
+find = """        if replay is not None:
+            return replay
+        assert store is not None
+        result = await _to_thread(
+            lambda: run_calibration("""
+replace = """        assert store is not None
+        result = await _to_thread(
+            lambda: run_calibration("""
+tests = ["tests/test_mcp_calibration_erasure_bodies.py::test_calibration_run_answers_a_replay_with_the_receipt"]
+recorded = "2026-12-10"
+
+[[proof]]
 id = "candidate-trace-count-unchecked"
 label = "a sampled shadow that kept no candidate trace returns without one"
 target = "recall_mcp/trusted_retrieval.py"
@@ -930,6 +1076,16 @@ find = "if calibration is None:"
 replace = "from recall.calibration_v2 import CalibrationRepository\n        calibration = CalibrationRepository(self._dsn, self.tenant_id, actor=self.actor).resolve_within(\n            conn, generation_id\n        ).artifact\n        if calibration is None:"
 tests = ["tests/test_generation_rescue.py::test_a_certified_transition_resolves_calibration_once[promote]","tests/test_generation_rescue.py::test_a_certified_transition_resolves_calibration_once[rollback]"]
 recorded = "2026-12-02"
+
+[[proof]]
+id = "check-dedup-normalizes-current-once"
+label = "memo checking recomputes the current identifier for every candidate"
+target = "recall/check.py"
+symbol = "check_file"
+find = "key == current"
+replace = "key == supersedes_key(p.name)"
+tests = ["tests/test_check.py::test_candidate_deduplication_preserves_order_and_normalizes_the_memo_once"]
+recorded = "2026-12-10"
 
 [[proof]]
 id = "check-docs-allowlist-honoured"
@@ -1180,6 +1336,26 @@ find = "text = (root / path).read_text(encoding=\"utf-8\")"
 replace = "text = (root / path).read_text(encoding=\"utf-8\", errors=\"replace\")"
 tests = ["tests/test_check_docs.py::test_a_document_that_is_not_utf8_refuses_a_clean_verdict"]
 recorded = "2026-11-29"
+
+[[proof]]
+id = "check-prompt-unsafe-candidate-display"
+label = "the supersession prompt offers altered candidate identities"
+target = "recall/check.py"
+symbol = "format_prompt"
+find = "candidates = [candidate for candidate in r.candidates[:5] if terminal_safe(candidate) == candidate]"
+replace = "candidates = r.candidates[:5]"
+tests = ["tests/test_check.py::test_prompt_only_suggests_candidates_that_preserve_identity"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "check-prompt-unsafe-file-display"
+label = "the supersession prompt displays a raw file name"
+target = "recall/check.py"
+symbol = "format_prompt"
+find = "{terminal_safe(r.file)}"
+replace = "{r.file}"
+tests = ["tests/test_check.py::test_prompt_displays_file_name_as_readable_text"]
+recorded = "2026-12-10"
 
 [[proof]]
 id = "citation-scan-freezes-ok-verdicts"
@@ -1911,6 +2087,36 @@ timeout_seconds = 60
 recorded = "2026-11-29"
 
 [[proof]]
+id = "control-plane-distinct-route-slots"
+label = "a single generation can fill the active and shadow slots"
+target = "recall/control_plane.py"
+symbol = "ControlPlane.set_route"
+find = "        if active_generation == shadow_generation:\n            raise ValueError(\"the active and shadow generations must be distinct\")\n"
+replace = ""
+tests = ["tests/test_enterprise_control_plane.py::test_a_generation_cannot_fill_both_route_slots"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "control-plane-retire-route-lock"
+label = "retiring a generation skips tenant exclusion"
+target = "recall/control_plane.py"
+symbol = "ControlPlane.retire_generation"
+find = "with self._outbox_session(tenant) as conn, conn.transaction():\n            row = conn.execute("
+replace = "with self._connect() as conn, conn.transaction():\n            self._set_tenant(conn, tenant)\n            row = conn.execute("
+tests = ["tests/test_enterprise_control_plane.py::test_route_assignment_and_retirement_share_tenant_exclusion[retire]"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "control-plane-set-route-lock"
+label = "assigning a route skips tenant exclusion"
+target = "recall/control_plane.py"
+symbol = "ControlPlane.set_route"
+find = "with self._outbox_session(tenant) as conn, conn.transaction():\n            state_rows = conn.execute("
+replace = "with self._connect() as conn, conn.transaction():\n            self._set_tenant(conn, tenant)\n            state_rows = conn.execute("
+tests = ["tests/test_enterprise_control_plane.py::test_route_assignment_and_retirement_share_tenant_exclusion[assign]"]
+recorded = "2026-12-10"
+
+[[proof]]
 id = "core-voyage-admission"
 label = "original rank overrides Voyage admission inside the trusted bundle"
 target = "recall/evidence.py"
@@ -1972,6 +2178,16 @@ tests = [
 recorded = "2026-12-10"
 
 [[proof]]
+id = "cutover-check-holds-outbox-lock"
+label = "the final cutover check does not exclude outbox writers"
+target = "recall/control_plane.py"
+symbol = "ControlPlane.cutover"
+find = "with self._outbox_session(tenant) as conn, conn.transaction():\n            self._require_no_pending_events(conn, tenant)"
+replace = "with self._connect() as conn, conn.transaction():\n            self._set_tenant(conn, tenant)\n            self._require_no_pending_events(conn, tenant)"
+tests = ["tests/test_enterprise_control_plane.py::test_final_cutover_check_holds_the_tenant_outbox_lock"]
+recorded = "2026-12-10"
+
+[[proof]]
 id = "dashboard-accept-omits-older-version"
 label = "dashboard approval omits the older reviewed version"
 target = "recall/dashboard/review_pages.py"
@@ -2000,6 +2216,16 @@ find = "    time_sensitive = any(\n        (start is not None and start.time() !
 replace = "    time_sensitive = False"
 tests = ["tests/test_validity_instants.py::test_lite_dashboard_updates_around_an_instant_on_the_same_day"]
 recorded = "2026-12-05"
+
+[[proof]]
+id = "dashboard-mcp-args-shape"
+label = "malformed MCP args prevent the dashboard registration inventory"
+target = "recall/dashboard/config.py"
+symbol = "_is_recall_server"
+find = "    if not isinstance(args, (list, tuple)) or any(not isinstance(arg, str) for arg in args):\n        return False\n"
+replace = ""
+tests = ["tests/test_dashboard_config.py::test_registration_inventory_skips_malformed_args_and_keeps_valid_servers"]
+recorded = "2026-12-10"
 
 [[proof]]
 id = "dashboard-reject-omits-reviewed-versions"
@@ -2062,6 +2288,17 @@ tests = ["tests/test_validity_instants.py::test_lite_dashboard_updates_around_an
 recorded = "2026-12-05"
 
 [[proof]]
+id = "db-retry-rejects-nonfinite-backoff"
+label = "retry allows a nonfinite backoff before it invokes the operation"
+target = "recall/ops/db_retry.py"
+symbol = "run_read"
+find = "    if attempts < 1 or not 0 <= backoff_seconds < inf:\n"
+replace = "    if attempts < 1 or backoff_seconds < 0:\n"
+tests = ["tests/test_db_retry.py::test_retry_refuses_nonfinite_backoff_before_running_operation[read-1-nan]", "tests/test_db_retry.py::test_retry_refuses_nonfinite_backoff_before_running_operation[write-3-positive-infinity]"]
+expect = "did-not-raise"
+recorded = "2026-12-10"
+
+[[proof]]
 id = "decision-ledger-out-of-scope-outcome"
 label = "scope skips are counted as ordinary abstentions"
 target = "recall/decision_ledger.py"
@@ -2070,6 +2307,46 @@ find = "if result.decision_state == \"out_of_scope\":"
 replace = "if False and result.decision_state == \"out_of_scope\":"
 tests = ["tests/test_dashboard_outcome_counts.py::test_lite_counts_canonical_outcomes", "tests/test_dashboard_outcome_counts.py::test_postgres_counts_canonical_outcomes"]
 recorded = "2026-12-06"
+
+[[proof]]
+id = "deferred-lint-advisory-retains-case-distinct-paths"
+label = "lint advisories collapse separate paths to the same cycle graph key"
+target = "recall/lint.py"
+symbol = "lint_corpus"
+find = "    superseded_files = {f for f in readable if rel[f] in edges.superseded_names}\n"
+replace = "    superseded_files = {f for f in readable if edges.keys[rel[f]] in edges.superseders}\n"
+tests = ["tests/test_deferred_corpus_references.py::test_version_advisory_survives_case_distinct_graph_keys"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "deferred-lint-advisory-uses-resolved-predecessor"
+label = "lint advisories compare a resolved predecessor with a basename"
+target = "recall/lint.py"
+symbol = "lint_corpus"
+find = "    superseded_files = {f for f in readable if rel[f] in edges.superseded_names}\n"
+replace = "    superseded_files = {f for f in readable if supersedes_key(f.name) in edges.superseders}\n"
+tests = ["tests/test_deferred_corpus_references.py::test_advisory_uses_the_declared_namesakes_identity", "tests/test_deferred_corpus_references.py::test_version_advisory_checks_the_resolved_predecessor[b/notes_v1.md]"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "deferred-lint-reuses-dependency-source-index"
+label = "lint scans a dictionary values view per dependency edge instead of sharing one membership index"
+target = "recall/lint.py"
+symbol = "lint_corpus"
+find = "        dependency_graph[rel[f]] = _lint_dependencies(rel[f], meta, dependency_sources, issues)\n"
+replace = "        dependency_graph[rel[f]] = _lint_dependencies(rel[f], meta, rel.values(), issues)\n"
+tests = ["tests/test_deferred_corpus_references.py::test_lint_reuses_a_membership_index_across_memos"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "deferred-lint-version-siblings-must-increase"
+label = "lint accepts equal version numbers as evidence of succession"
+target = "recall/lint.py"
+symbol = "_version_sibling_issues"
+find = "            if older_version < newer_version and older not in superseded_files:\n"
+replace = "            if older not in superseded_files:\n"
+tests = ["tests/test_deferred_corpus_references.py::test_equal_version_spellings_do_not_imply_succession"]
+recorded = "2026-12-10"
 
 [[proof]]
 id = "delivery-caption-misuses-exclusion"
@@ -2565,6 +2842,226 @@ tests = [
 recorded = "2026-12-01"
 
 [[proof]]
+id = "doctor-cross-tenant-scan-authority"
+label = "doctor mistakes an owner credential for cross-tenant read authority"
+target = "recall/doctor_corpus.py"
+symbol = "_scan_caveats"
+find = "select a known tenant with --tenant, or use an authorized superuser or BYPASSRLS role to scan every tenant"
+replace = "re-run with the migration/owner DSN to see every tenant"
+tests = ["tests/test_doctor_db.py::test_doctor_rls_guidance_names_the_required_authority"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "doctor-enterprise-physical-table"
+label = "doctor treats enterprise physical tables as immutable generations"
+target = "recall/doctor.py"
+symbol = "run_checks"
+find = "uses_generation = route.uses_generation and not route.enterprise"
+replace = "uses_generation = route.uses_generation"
+tests = ["tests/test_doctor_db.py::test_enterprise_doctor_preserves_selected_physical_table"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "doctor-folds-legacy-table-alias"
+label = "doctor reads configured table names without the server's ASCII folding"
+target = "recall/doctor_corpus.py"
+symbol = "_corpus_checks"
+find = "    table = _table_identifier(table)\n"
+replace = ""
+tests = ["tests/test_doctor_db.py::test_doctor_folds_a_configured_table_alias_like_the_store"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "doctor-gemini-capability"
+label = "doctor omits the Gemini embedding capability"
+target = "recall/capabilities.py"
+symbol = "requirements_for"
+find = "{\"openai\", \"openrouter\", \"gemini-embedding-2\"}"
+replace = "{\"openai\", \"openrouter\"}"
+tests = ["tests/test_capabilities.py::test_doctor_checks_the_gemini_embedding_backend"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "doctor-generation-route-counts-legacy"
+label = "the generation route reports a legacy corpus"
+target = "recall/doctor.py"
+symbol = "run_checks"
+find = "corpus, generation_id = _generation_corpus_check(conn, tenant)"
+replace = "corpus, generation_id = next(c for c in _corpus_checks(conn, table=table, tenant=tenant) if c.name == \"corpus\"), None"
+tests = ["tests/test_doctor.py::test_generation_route_reports_only_the_active_generation[generation-only]", "tests/test_doctor.py::test_generation_route_reports_only_the_active_generation[legacy-residue]", "tests/test_doctor.py::test_generation_route_reports_only_the_active_generation[missing]"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "doctor-generation-route-misses-inactive"
+label = "doctor counts a retired generation named by the tenant pointer"
+target = "recall/doctor_corpus.py"
+symbol = "_active_generation"
+find = "WHERE s.tenant_id = %s AND g.state = 'active'"
+replace = "WHERE s.tenant_id = %s"
+tests = ["tests/test_doctor.py::test_generation_route_reports_only_the_active_generation[ineligible]"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "doctor-invalid-postgres-route"
+label = "doctor lets an invalid route escape before writing a report"
+target = "recall/doctor.py"
+symbol = "run_checks"
+find = "except ValueError as exc:\n        report.add(Check(\n            \"index route\""
+replace = "except OSError as exc:\n        report.add(Check(\n            \"index route\""
+tests = ["tests/test_lite_doctor.py::test_doctor_reports_an_invalid_postgres_route"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "doctor-legacy-calibration-measurement"
+label = "doctor does not label the legacy calibration file as a measurement"
+target = "recall/doctor.py"
+symbol = "_calibration_check"
+find = "legacy file measurement, threshold"
+replace = "threshold"
+tests = ["tests/test_calibration_path_reporting.py::test_doctor_labels_legacy_threshold_as_a_file_measurement"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "doctor-mcp-args-shape"
+label = "doctor iterates scalar MCP arguments"
+target = "recall/doctor.py"
+symbol = "_is_recall_server"
+find = "    if not isinstance(argv, (list, tuple)) or any(not isinstance(arg, str) for arg in argv):\n        raise ValueError(\"MCP args must be a sequence of strings\")\n"
+replace = ""
+tests = ["tests/test_lite_doctor.py::test_doctor_reports_malformed_mcp_arguments_without_aborting"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "doctor-mcp-pair-independent-defaults"
+label = "doctor uses the CLI tenant as an MCP default"
+target = "recall/doctor.py"
+symbol = "_server_config_check"
+find = "DEFAULT_TENANT if configured_tenant is None else configured_tenant"
+replace = "tenant if configured_tenant is None else configured_tenant"
+tests = ["tests/test_lite_doctor.py::test_doctor_resolves_mcp_tenant_default_independently"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "doctor-migrations-use-bounded-connection"
+label = "doctor drops its bounded connection when checking migrations"
+target = "recall/doctor.py"
+symbol = "_migration_check_for"
+find = "dim=_embedding_width(conn, table), conn=conn"
+replace = "dim=_embedding_width(conn, table)"
+tests = ["tests/test_doctor_db.py::test_doctor_uses_the_bounded_session_for_migration_checks"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "doctor-preserves-dsn-options"
+label = "doctor overwrites libpq startup options"
+target = "recall/doctor.py"
+symbol = "_connect"
+find = "psycopg.connect(dsn, connect_timeout=5, autocommit=True)"
+replace = "psycopg.connect(dsn, connect_timeout=5, autocommit=True, options=f\"-c statement_timeout={STATEMENT_TIMEOUT_MS}\")"
+tests = ["tests/test_doctor_db.py::test_doctor_preserves_connection_options_and_bounds_statements"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "doctor-prompted-st-capability"
+label = "doctor omits the prompted sentence transformer capability"
+target = "recall/capabilities.py"
+symbol = "requirements_for"
+find = "{\"st\", \"st-prompted\", \"sfr-code\"}"
+replace = "{\"st\", \"sfr-code\"}"
+tests = ["tests/test_capabilities.py::test_doctor_checks_the_prompted_sentence_transformer_backend"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "doctor-python-patch-floor"
+label = "doctor accepts Python releases below the package floor"
+target = "recall/doctor.py"
+symbol = "_python_check"
+find = "sys.version_info < (3, 11, 5)"
+replace = "sys.version_info < (3, 11)"
+tests = ["tests/test_lite_doctor.py::test_doctor_refuses_a_python_patch_below_the_package_floor"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "doctor-refresh-snapshot-only-on-failure"
+label = "doctor scans folders even after a successful refresh"
+target = "recall/doctor.py"
+symbol = "_lite_refresh_check"
+find = "    if outcome != \"failed\":\n        return Check(\"refresh\", \"ok\", f\"last refresh {outcome} at {when}: {reason}\")\n"
+replace = ""
+tests = ["tests/test_lite_doctor.py::test_doctor_only_snapshots_watched_folders_after_a_failed_refresh"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "doctor-rejects-nonvector-typmod"
+label = "doctor treats a non-vector column modifier as a width"
+target = "recall/doctor_corpus.py"
+symbol = "_embedding_width"
+find = "SELECT CASE WHEN t.typname = 'vector' AND e.oid IS NOT NULL THEN a.atttypmod END "
+replace = "SELECT a.atttypmod "
+tests = ["tests/test_doctor_db.py::test_doctor_rejects_a_non_vector_embedding_column"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "doctor-rejects-quoted-only-migration-width"
+label = "doctor accepts a quoted-only spelling as the serving table"
+target = "recall/doctor_corpus.py"
+symbol = "_embedding_width"
+find = "(store_table,),"
+replace = "(table,),"
+tests = ["tests/test_doctor_db.py::test_doctor_does_not_use_a_quoted_only_table_as_the_serving_target"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "doctor-rejects-quoted-only-target"
+label = "doctor accepts a quoted-only spelling as the serving table"
+target = "recall/doctor_corpus.py"
+symbol = "_corpus_checks"
+find = "    table = _table_identifier(table)\n"
+replace = "    table = _table_identifier(table) if _table_identifier(table) in columns else table\n"
+tests = ["tests/test_doctor_db.py::test_doctor_does_not_use_a_quoted_only_table_as_the_serving_target"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "doctor-remediation-keeps-argument-boundaries"
+label = "doctor interpolates the lite tenant into a command argument"
+target = "recall/doctor.py"
+symbol = "_lite_checks"
+find = "repair_command(\"doctor\", before=((\"--tenant\", found.tenant),))"
+replace = "f\"recall --tenant {found.tenant} doctor\""
+tests = ["tests/test_lite_doctor.py::test_doctor_preserves_a_multiword_tenant_in_the_remediation"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "doctor-trust-keeps-production-warning"
+label = "doctor replaces the process environment when overriding trust mode"
+target = "recall/doctor.py"
+symbol = "run_checks"
+find = "{**os.environ, \"RECALL_TRUST_MODE\": trust_mode}"
+replace = "{\"RECALL_TRUST_MODE\": trust_mode}"
+tests = ["tests/test_doctor.py::test_explicit_doctor_trust_mode_keeps_the_production_warning"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "dotenv-assignment-rollback"
+label = "dotenv retains assignments applied before an environment rejection"
+target = "recall/_env.py"
+symbol = "load_dotenv"
+find = "        for key in reversed(applied):\n            del os.environ[key]\n"
+replace = ""
+tests = ["tests/test_env_loader.py::test_dotenv_rolls_back_after_environment_rejection"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "dotenv-windows-key-identity"
+label = "dotenv keeps case variants separate on Windows"
+target = "recall/_env.py"
+symbol = "load_dotenv"
+find = "        if os.name == \"nt\":\n            key = key.upper()\n"
+replace = ""
+tests = ["tests/test_env_loader.py::test_dotenv_uses_windows_environment_key_identity"]
+recorded = "2026-12-10"
+
+[[proof]]
 id = "drift-identical-corpus-falls-through-a-zero-screen"
 label = "a byte-identical corpus under a zero screen is probed instead of reported stable"
 target = "recall/drift.py"
@@ -2598,6 +3095,16 @@ replace = "        ecs = session.client(\"ecs\")\n        for secret_arn in mapp
 tests = [
     "tests/test_settings.py::test_ecs_bootstrap_tags_the_loaded_secret_version",
 ]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "enterprise-recovery-status-selects-tenant"
+label = "the documented recovery command does not list the tenant's pending events"
+target = "recall/enterprise_cli.py"
+symbol = "_cmd_status"
+find = "pending = control.pending_event_summaries(tenant)"
+replace = "pending = []"
+tests = ["tests/test_enterprise_cli.py::test_documented_replay_recovery_lists_pending_events"]
 recorded = "2026-12-10"
 
 [[proof]]
@@ -2636,6 +3143,19 @@ tests = ["tests/test_env_loader.py::test_a_key_loaded_here_does_not_outlive_its_
 recorded = "2026-12-05"
 
 [[proof]]
+id = "erasure-clearance-refusal-keeps-reservation"
+label = "an erasure refused on its clearance claim keeps its idempotency reservation"
+target = "recall_mcp/server_memory_admin.py"
+symbol = "_erase"
+find = """        await _release_mutation_reservation(state, store.tenant, idempotency_key)
+        raise
+    policy = state.get("source_security_policy")"""
+replace = """        raise
+    policy = state.get("source_security_policy")"""
+tests = ["tests/test_mcp_calibration_erasure_bodies.py::test_a_refused_clearance_releases_the_erasure_reservation"]
+recorded = "2026-12-10"
+
+[[proof]]
 id = "erasure-records-only-cited-aliases"
 label = "an erasure records only cited card names as aliases, so a re-run by the name typed cannot find its source"
 target = "recall/fact_retraction.py"
@@ -2654,6 +3174,16 @@ find = "for module in (\"recall.cli_commands.index_search\", \"recall.cli_comman
 replace = "for module in (\"recall.cli_commands._shared\", \"recall.cli_commands.index_search\", \"recall.cli_commands.erasure\"):"
 tests = ["tests/test_erasure_leaves_no_trace.py::test_the_cli_embedder_patch_does_not_outlive_the_test"]
 recorded = "2026-11-30"
+
+[[proof]]
+id = "erasure-unerased-memo-keeps-its-name"
+label = "a folder memo the assistant could not erase reaches the plain eraser by its memo id, not its path"
+target = "recall_mcp/server_memory_admin.py"
+symbol = "_erase"
+find = "                rest.append(str(assistant.path_of(memo)))"
+replace = "                rest.append(memo)"
+tests = ["tests/test_mcp_calibration_erasure_bodies.py::test_a_folder_memo_the_assistant_cannot_erase_goes_to_the_plain_eraser_by_path"]
+recorded = "2026-12-10"
 
 [[proof]]
 id = "evidence-admission-prices-whole-message-per-item"
@@ -2716,6 +3246,29 @@ find = "related_seed_chunk_id=(related_result.seed_chunk_id if related_result el
 replace = "related_seed_chunk_id=None,"
 tests = ["tests/test_search_evidence.py::test_each_tool_explains_its_selection_trust_and_related_expansion"]
 recorded = "2026-12-09"
+
+[[proof]]
+id = "evidence-registration-busy-retry"
+label = "the MCP wrapper obscures the temporary evidence registration error"
+target = "recall_mcp/server_search.py"
+symbol = "_run_retrieval_tool"
+find = "        except EvidenceRegistrationBusy as exc:\n            raise ToolError(\"Evidence is temporarily unavailable. Retry the request.\") from exc\n"
+replace = ""
+tests = ["tests/test_mcp_retrieval_tool_body.py::test_evidence_registration_busy_returns_retry_guidance"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "evidence-registration-uses-serving-connection"
+label = "evidence registration writes ordinary cards using a separate writer connection"
+target = "recall_mcp/evidence_cards.py"
+symbol = "_register_postgres_cards_locked"
+find = "        _put_cards(conn, store.tenant, cards)"
+replace = "        from recall.provenance_cards import PostgresEvidenceCardStore\n\n        PostgresEvidenceCardStore(store.dsn, tenant_id=store.tenant).put(cards)"
+tests = [
+    "tests/test_retrieval_duplicate_work.py::test_evidence_cards_are_written_on_the_store_connection[direct]",
+    "tests/test_retrieval_duplicate_work.py::test_evidence_cards_are_written_on_the_store_connection[shared]",
+]
+recorded = "2026-12-10"
 
 [[proof]]
 id = "expansion-binding-ignores-trust-state"
@@ -3163,14 +3716,59 @@ tests = ["tests/test_federation_adapter.py::test_plan_adapter_binds_each_leg_and
 recorded = "2026-12-04"
 
 [[proof]]
+id = "federated-served-lineage-matches-delivery"
+label = "federation lineage includes a chunk beyond the delivered window"
+target = "recall_mcp/federation_adapter.py"
+symbol = "_BoundFederation._serve"
+find = "holder[\"result\"] = replace(result, served=candidates)"
+replace = "holder[\"result\"] = result"
+tests = [
+    "tests/test_federation_adapter.py::test_federation_preserves_the_delivered_result_window[active]",
+]
+recorded = "2026-12-10"
+
+[[proof]]
 id = "federated-shadow-preserves-scope"
-label = "shadow federation overwrites the out of scope primary decision"
+label = "shadow federation overwrites the primary trust decision"
 target = "recall_mcp/federation_adapter.py"
 symbol = "_merged_result"
-find = "if result.active or primary_result.decision_state != \"out_of_scope\":"
-replace = "if True:"
-tests = ["tests/test_federation_adapter.py::test_shadow_preserves_the_primary_out_of_scope_decision"]
-recorded = "2026-12-06"
+find = "    if not result.active:\n        return replace(primary_result, hits=primary_result.hits[:limit])"
+replace = "    if False:\n        return replace(primary_result, hits=primary_result.hits[:limit])"
+tests = [
+    "tests/test_federation_adapter.py::test_shadow_preserves_the_primary_out_of_scope_decision",
+    "tests/test_federation_adapter.py::test_federation_preserves_the_delivered_result_window[shadow]",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "federation-cancelled-queue-admission"
+label = "a waiting leg is submitted without a free worker slot"
+target = "recall/federation.py"
+symbol = "_submit_leg"
+find = "    if not acquired:\n        return None"
+replace = "    if not acquired:\n        return _LEG_EXECUTOR.submit(_run_leg, leg, query, candidate_k)"
+tests = ["tests/test_federation.py::test_timed_out_legs_keep_admission_until_the_executor_retires_them"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "federation-primary-content-key-recomputed"
+label = "the federated merge recomputes primary content hashes"
+target = "recall/federation.py"
+symbol = "_merge_by_rank"
+find = "primary_candidates = [primary_by_key[key] for key in primary_keys]"
+replace = "primary_candidates = [primary_by_key[_candidate_keys(hit)] for hit in valid_hits.get(0, [])]"
+tests = ["tests/test_federation.py::test_federation_hashes_each_accepted_hit_once"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "federation-secondary-duplicate-loses-best-lineage"
+label = "the last exact specialist duplicate replaces a better-ranked representative"
+target = "recall/federation.py"
+symbol = "_merge_by_rank"
+find = "                previous_secondary = secondary_by_key.get(secondary_key)\n                if previous_secondary is None or _rescue_order(candidate) < _rescue_order(previous_secondary):\n                    secondary_by_key[secondary_key] = candidate\n"
+replace = "                secondary_by_key[secondary_key] = candidate\n"
+tests = ["tests/test_federation.py::test_secondary_rescue_retains_best_ranked_duplicate_lineage"]
+recorded = "2026-12-10"
 
 [[proof]]
 id = "federation-split-active-primary-overrun"
@@ -3763,6 +4361,16 @@ tests = [
 recorded = "2026-12-09"
 
 [[proof]]
+id = "gap-warning-ignores-undefined-scores"
+label = "undefined scores can clear the corpus gap warning"
+target = "recall/guards.py"
+symbol = "gap_warning"
+find = "    return not isfinite(threshold) or not any(isfinite(score) and score >= threshold for score in scores)"
+replace = "    return not scores or max(scores) < threshold"
+tests = ["tests/test_guards.py::test_gap_warning_requires_a_finite_score_at_the_floor"]
+recorded = "2026-12-10"
+
+[[proof]]
 id = "generation-build-step-counters-follow-each-branch"
 label = "a source that chunks to nothing is not counted empty"
 target = "recall/generation_build_execution.py"
@@ -3970,6 +4578,30 @@ tests = ["tests/test_validity_instants.py::test_an_authored_relation_with_one_re
 recorded = "2026-12-05"
 
 [[proof]]
+id = "graph-controls-use-runtime-settings"
+label = "graph precision ignores the validated settings snapshot"
+target = "recall_mcp/semantic_graph_cache.py"
+symbol = "_graph_precision_settings"
+find = "values = _settings.runtime_environment() if env is None else env"
+replace = "values = __import__(\"os\").environ if env is None else env"
+tests = [
+    "tests/test_semantic_graph.py::test_graph_controls_use_the_validated_runtime_settings",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "graph-expansion-budgets-tail-replacement"
+label = "a full evidence window cannot consider candidates for tail replacement"
+target = "recall_mcp/graph_expansion.py"
+symbol = "_materialize_candidates"
+find = "if fill_slots == 0 and tail_replacement_margin is not None:"
+replace = "if False:"
+tests = [
+    "tests/test_graph_expansion_steps.py::test_full_post_trust_window_can_replace_one_tail",
+]
+recorded = "2026-12-10"
+
+[[proof]]
 id = "graph-expansion-candidate-budget-off-by-one"
 label = "the graph expansion admits one candidate past the node budget the trusted seeds leave"
 target = "recall_mcp/graph_expansion.py"
@@ -3980,6 +4612,42 @@ tests = [
     "tests/test_graph_expansion_steps.py::test_the_trusted_expansion_adds_budgeted_neighbours_and_drops_the_expired_one",
 ]
 recorded = "2026-12-08"
+
+[[proof]]
+id = "graph-expansion-excludes-direct-before-budget"
+label = "direct hits use graph candidate slots"
+target = "recall_mcp/graph_expansion.py"
+symbol = "_materialize_candidates"
+find = "available_ids = set(candidate_relations_by_chunk) - excluded_chunk_ids"
+replace = "available_ids = set(candidate_relations_by_chunk)"
+tests = [
+    "tests/test_graph_expansion_steps.py::test_existing_direct_hit_does_not_consume_a_graph_slot",
+    "tests/test_graph_expansion_steps.py::test_the_metadata_first_expansion_fetches_text_only_for_ranked_unexcluded_ids",
+    "tests/test_graph_expansion_steps.py::test_the_deferred_expansion_returns_scored_untrusted_candidates",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "graph-expansion-groups-shared-neighbors"
+label = "eligible relations repeat the same neighbor membership work"
+target = "recall_mcp/graph_expansion.py"
+symbol = "_admit_relations"
+find = "for chunk_id in chunks_by_entity.get(neighbor, frozenset()):"
+replace = "for chunk_id in chain(chunks_by_entity.get(neighbor, frozenset()), chunks_by_entity.get(neighbor, frozenset())):"
+tests = [
+    "tests/test_graph_expansion_steps.py::test_neighbor_membership_is_read_once_for_multiple_relations",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "graph-expansion-keeps-oversized-direct-result"
+label = "graph expansion fetches candidates when the direct result already exceeds its evidence cap"
+target = "recall_mcp/graph_expansion.py"
+symbol = "_materialize_candidates"
+find = "if fill_slots == 0 and tail_replacement_margin is not None:"
+replace = "if fill_slots <= 0 and tail_replacement_margin is not None:"
+tests = ["tests/test_graph_expansion_steps.py::test_tail_replacement_preserves_an_oversized_direct_result"]
+recorded = "2026-12-10"
 
 [[proof]]
 id = "graph-expansion-materialize-not-yet-valid-admitted"
@@ -3994,18 +4662,6 @@ tests = [
 recorded = "2026-12-09"
 
 [[proof]]
-id = "graph-expansion-metadata-first-ignores-exclusions"
-label = "the metadata first graph expansion fetches text for excluded candidates"
-target = "recall_mcp/graph_expansion.py"
-symbol = "_score_materialized"
-find = "        for hit in scored_candidates.scored\n        if hit.chunk.id not in excluded_chunk_ids\n    )[:GRAPH_FIRST_CONTEXT_K]"
-replace = "        for hit in scored_candidates.scored\n    )[:GRAPH_FIRST_CONTEXT_K]"
-tests = [
-    "tests/test_graph_expansion_steps.py::test_the_metadata_first_expansion_fetches_text_only_for_ranked_unexcluded_ids",
-]
-recorded = "2026-12-08"
-
-[[proof]]
 id = "graph-expansion-pipeline-binding-unchecked"
 label = "the graph expansion serves a graph built by another pipeline"
 target = "recall_mcp/graph_expansion.py"
@@ -4016,6 +4672,18 @@ tests = [
     "tests/test_graph_expansion_steps.py::test_a_graph_bound_to_another_lineage_refuses[pipeline]",
 ]
 recorded = "2026-12-08"
+
+[[proof]]
+id = "graph-expansion-reuses-prefilter-metadata"
+label = "metadata first graph expansion reloads selected candidate metadata"
+target = "recall_mcp/graph_expansion.py"
+symbol = "_load_candidates"
+find = "if prefetched_metadata is None:"
+replace = "if True:"
+tests = [
+    "tests/test_reasoning_hunt_cca.py::test_scoped_graph_first_materialization_reuses_candidate_metadata",
+]
+recorded = "2026-12-10"
 
 [[proof]]
 id = "graph-expansion-selective-gate-needs-three-seeds"
@@ -4077,6 +4745,18 @@ tests = ["tests/test_graph_first_service.py::test_graph_first_payload_counts_fai
 recorded = "2026-12-09"
 
 [[proof]]
+id = "graph-first-counts-retrieval-attempts"
+label = "graph-first diagnostics omit failed retrieval attempts"
+target = "recall_mcp/graph_first_api.py"
+symbol = "_graph_first_payload"
+find = "\"retrieval_calls\": 1 + len(graph_candidates)"
+replace = "\"retrieval_calls\": 1 + len(candidate_results)"
+tests = [
+    "tests/test_graph_first_service.py::test_graph_first_counts_failed_candidate_retrievals",
+]
+recorded = "2026-12-10"
+
+[[proof]]
 id = "graph-first-graph-checks-skipped"
 label = "a semantic graph of another tenant seeds graph-first candidates"
 target = "recall_mcp/graph_first_api.py"
@@ -4111,6 +4791,16 @@ tests = [
 recorded = "2026-12-09"
 
 [[proof]]
+id = "graph-metadata-prefetch-keeps-normalized-mapping"
+label = "the metadata prefetch copies an already normalized mapping"
+target = "recall_mcp/graph_expansion.py"
+symbol = "_load_candidate_metadata"
+find = "        if all(isinstance(chunk_id, str) and isinstance(chunk, Chunk) for chunk_id, chunk in fetched.items()):\n            return fetched\n"
+replace = ""
+tests = ["tests/test_graph_expansion_steps.py::test_prefetch_keeps_an_already_normalized_metadata_mapping"]
+recorded = "2026-12-10"
+
+[[proof]]
 id = "graph-old-validity-parser-still-current"
 label = "graphs from the previous validity parser still report current schema"
 target = "recall/semantic_graph/_model.py"
@@ -4131,6 +4821,26 @@ tests = ["tests/test_validity_instants.py::test_a_memo_supersession_at_one_insta
 recorded = "2026-12-05"
 
 [[proof]]
+id = "graph-precision-ignores-server-snapshot"
+label = "precision policy selection ignores the active settings snapshot"
+target = "recall_mcp/semantic_graph_cache.py"
+symbol = "_graph_precision_settings"
+find = "values = _settings.runtime_environment() if env is None else env"
+replace = "values = {} if env is None else env"
+tests = ["tests/test_authorized_graph_cache.py::test_graph_precision_uses_the_active_server_snapshot"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "graph-rejection-totals-count-only-candidates"
+label = "graph candidate totals count relation refusals and gate markers"
+target = "recall_mcp/graph_expansion.py"
+symbol = "_finish_expansion"
+find = "    candidate_rejections = sum(\n        count for reason, count in rejection_items\n        if reason not in relation_rejections and reason != \"no_eligible_relation\"\n    )"
+replace = "    candidate_rejections = sum(stats.rejections.values())"
+tests = ["tests/test_graph_expansion_steps.py::test_rejected_relations_do_not_increment_candidate_totals"]
+recorded = "2026-12-10"
+
+[[proof]]
 id = "graph-relation-validity-whitespace-rejected"
 label = "otherwise valid relation timestamps lose outer whitespace compatibility"
 target = "recall/frontmatter_validity.py"
@@ -4139,6 +4849,52 @@ find = "    text = text.strip()\n"
 replace = ""
 tests = ["tests/test_validity_instants.py::test_graph_relation_values_keep_horizontal_whitespace_compatibility"]
 recorded = "2026-12-05"
+
+[[proof]]
+id = "graph-request-ignores-server-snapshot"
+label = "graph-capable MCP workers run without settings carried by the request"
+target = "recall_mcp/server_reasoning.py"
+symbol = "_graph_request_settings"
+find = "    token = activate_runtime_settings(_runtime_settings_for(state))\n    try:\n        yield\n    finally:\n        reset_runtime_settings(token)"
+replace = "    yield"
+tests = [
+    "tests/test_authorized_graph_cache.py::test_graph_tool_workers_read_request_settings[recall_reasoning_query-arguments0]",
+    "tests/test_authorized_graph_cache.py::test_graph_tool_workers_read_request_settings[recall_query_construction_challenge-arguments1]",
+    "tests/test_authorized_graph_cache.py::test_graph_tool_workers_read_request_settings[recall_reasoning_audit-arguments2]",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "graph-scoped-cap-refusal-not-cached"
+label = "an oversized scoped projection refusal is never saved"
+target = "recall_mcp/semantic_graph_cache.py"
+symbol = "_scoped_semantic_graph"
+find = "if cacheable:"
+replace = "if cacheable and flight.result is not None:"
+tests = ["tests/test_graph_expansion_steps.py::test_oversized_scope_reuses_the_refusal_until_the_corpus_changes"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "graph-tail-margin-ignores-server-snapshot"
+label = "graph tail replacement ignores the active settings snapshot"
+target = "recall_mcp/semantic_graph_cache.py"
+symbol = "_graph_tail_replacement_margin"
+find = "source = _settings.runtime_environment() if env is None else env"
+replace = "source = {} if env is None else env"
+tests = ["tests/test_authorized_graph_cache.py::test_graph_precision_uses_the_active_server_snapshot"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "graph-tail-margin-keeps-vacant-fill"
+label = "graph-first tail replacement blocks vacant graph slots"
+target = "recall_mcp/graph_ranking.py"
+symbol = "assemble_graph_first_context"
+find = "            if tail is not None:\n                assert tail_replacement_margin is not None"
+replace = "            if tail_replacement_margin is not None and tail is None:\n                break\n            if tail is not None:\n                assert tail_replacement_margin is not None"
+tests = [
+    "tests/test_semantic_graph.py::test_tail_margin_preserves_graph_fill_without_a_direct_tail",
+]
+recorded = "2026-12-10"
 
 [[proof]]
 id = "graph-validity-2-0-uses-old-schema"
@@ -4866,8 +5622,8 @@ id = "image-reference-authenticated-principal"
 recorded = "2026-12-04"
 label = "image delivery loses the read principal without a source policy"
 target = "recall_mcp/server_search.py"
-symbol = "_register_recall_search"
-find = "                media_principal=_token_principal(token) if token is not None else None,\n"
+symbol = "_search_memory_run"
+find = "        media_principal=_token_principal(token) if token is not None else None,\n"
 replace = ""
 tests = [
     "tests/test_image_query.py::test_image_search_passes_the_verified_read_principal",
@@ -5905,6 +6661,16 @@ tests = ["tests/test_lite_forget_recalibrates.py::test_an_erasure_queued_behind_
 recorded = "2026-12-04"
 
 [[proof]]
+id = "live-index-holds-erasure-exclusion"
+label = "live dual writes do not acquire the erasure exclusion"
+target = "recall/control_plane.py"
+symbol = "ControlPlane.index_event"
+find = "with self._outbox_session(tenant) as conn:\n            self._require_no_pending_events(conn, tenant, operation=\"indexing\")"
+replace = "with self._connect() as conn:\n            self._set_tenant(conn, tenant)\n            self._require_no_pending_events(conn, tenant, operation=\"indexing\")"
+tests = ["tests/test_enterprise_control_plane.py::test_live_index_writes_hold_the_tenant_outbox_lock"]
+recorded = "2026-12-10"
+
+[[proof]]
 id = "low-confidence-threshold-guard-is-disabled"
 label = "low confidence threshold guard is disabled"
 target = "recall/trust_gate.py"
@@ -5985,6 +6751,26 @@ find = "schedule_upkeep(store, embedder, env=runtime_environment())"
 replace = "None"
 tests = ["tests/test_lite_forget_recalibrates.py::test_the_mcp_forget_keeps_search_answering"]
 recorded = "2026-12-03"
+
+[[proof]]
+id = "mcp-stats-scopes-process-metrics"
+label = "routed stats requests process telemetry"
+target = "recall_mcp/server_memory_admin.py"
+symbol = "_register_recall_stats"
+find = "            result = memory_stats(store, include_metrics=state.get(\"stores\") is None)"
+replace = "            result = memory_stats(store)"
+tests = ["tests/test_mcp_stats_metrics_scope.py::test_stats_keeps_global_observability_on_local_stdio"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "metrics-snapshot-sorts-outside-writer-lock"
+label = "metrics snapshots block writes while sorting retained histogram samples"
+target = "recall/observability.py"
+symbol = "Metrics.snapshot"
+find = "            histograms = {k: tuple(v) for k, v in self._histograms.items()}\n            totals = dict(self._histogram_totals)\n        summary: dict[str, Any] = {}\n        for key, retained in histograms.items():\n            if not retained:\n                continue\n            samples = sorted(retained)\n"
+replace = "            histograms = {k: sorted(v) for k, v in self._histograms.items()}\n            totals = dict(self._histogram_totals)\n        summary: dict[str, Any] = {}\n        for key, samples in histograms.items():\n            if not samples:\n                continue\n"
+tests = ["tests/test_observability.py::test_snapshot_sorts_captured_histograms_outside_writer_lock"]
+recorded = "2026-12-10"
 
 [[proof]]
 id = "module-size-at-limit-fails"
@@ -6132,6 +6918,32 @@ tests = [
 recorded = "2026-12-09"
 
 [[proof]]
+id = "oidc-discovery-issuer-components"
+label = "OIDC configuration accepts an unusable discovery issuer"
+target = "recall_mcp/oidc_config.py"
+symbol = "OidcConfig._validate_issuer_and_audience"
+find = "if (\n            not self.issuer.startswith(\"https://\")\n            or not issuer.hostname\n            or \"?\" in self.issuer\n            or \"#\" in self.issuer\n        ):"
+replace = "if not self.issuer.startswith(\"https://\"):"
+tests = [
+    "tests/test_oidc_wiring.py::test_an_unusable_issuer_is_rejected_at_configuration[missing-host]",
+    "tests/test_oidc_wiring.py::test_an_unusable_issuer_is_rejected_at_configuration[query]",
+    "tests/test_oidc_wiring.py::test_an_unusable_issuer_is_rejected_at_configuration[fragment]",
+]
+expect = "did-not-raise"
+recorded = "2026-12-10"
+
+[[proof]]
+id = "oidc-discovery-issuer-raw-scheme"
+label = "issuer configuration accepts a scheme spelling the discovery transport rejects"
+target = "recall_mcp/oidc_config.py"
+symbol = "OidcConfig._validate_issuer_and_audience"
+find = "not self.issuer.startswith(\"https://\")"
+replace = "issuer.scheme != \"https\""
+tests = ["tests/test_oidc_wiring.py::test_issuer_scheme_matches_the_discovery_transport"]
+expect = "did-not-raise"
+recorded = "2026-12-10"
+
+[[proof]]
 id = "oidc-validate-broad-catch-removed"
 label = "a library error outside InvalidTokenError escapes validate"
 target = "recall_mcp/oidc.py"
@@ -6216,6 +7028,86 @@ tests = [
 recorded = "2026-12-06"
 
 [[proof]]
+id = "outbox-pending-blocks-later-publication"
+label = "live indexing proceeds despite pending work"
+target = "recall/control_plane.py"
+symbol = "ControlPlane.index_event"
+find = "            self._require_no_pending_events(conn, tenant, operation=\"indexing\")\n"
+replace = ""
+tests = ["tests/test_enterprise_integration.py::test_a_pending_batch_prevents_later_dual_writes"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "outbox-replay-bounds-payload-query"
+label = "replay issues an unbounded payload query"
+target = "recall/control_plane.py"
+symbol = "ControlPlane._replay_locked"
+find = "tenant, limit=1, after_sequence=after_sequence"
+replace = "tenant, limit=None, after_sequence=after_sequence"
+tests = ["tests/test_enterprise_control_plane.py::test_replay_fetches_one_payload_at_a_time_in_sequence"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "outbox-replay-checks-delete-tenant"
+label = "replay deletes through a store bound to a different tenant"
+target = "recall/control_plane.py"
+symbol = "ControlPlane._replay_locked"
+find = "                if store.tenant != tenant:\n                    raise ValueError(\"replay store must belong to the outbox tenant\")\n"
+replace = ""
+tests = ["tests/test_enterprise_control_plane.py::test_replay_checks_tenant_before_mutating_a_store[forget]"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "outbox-replay-checks-store-tenant"
+label = "replay writes through a store bound to a different tenant"
+target = "recall/control_plane.py"
+symbol = "ControlPlane._replay_locked"
+find = "                if active_store.tenant != tenant or shadow_store.tenant != tenant:\n                    raise ValueError(\"replay stores must belong to the outbox tenant\")\n"
+replace = ""
+tests = ["tests/test_enterprise_control_plane.py::test_replay_checks_tenant_before_mutating_a_store[index]"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "outbox-replay-refuses-misordered-ledger"
+label = "replay accepts an ambiguously ordered legacy ledger"
+target = "recall/control_plane.py"
+symbol = "ControlPlane._replay_locked"
+find = "            if completed == 0:\n                self._require_replayable_order(conn, tenant, event.sequence_id)\n"
+replace = ""
+tests = ["tests/test_enterprise_integration.py::test_replay_refuses_a_legacy_ledger_completed_out_of_order"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "outbox-replay-resumes-after-completed-sequence"
+label = "each replay query searches again from the beginning of the tenant outbox"
+target = "recall/control_plane.py"
+symbol = "ControlPlane._replay_locked"
+find = "after_sequence=after_sequence"
+replace = "after_sequence=None"
+tests = ["tests/test_enterprise_control_plane.py::test_replay_fetches_one_payload_at_a_time_in_sequence"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "outbox-scrub-normalizes-source"
+label = "scrub compares a JSON value with the replay source identifier"
+target = "recall/control_plane.py"
+symbol = "ControlPlane._scrub_locked"
+find = "                            if source in erased:\n"
+replace = "                            if record[\"source\"] in erased:\n"
+tests = ["tests/test_enterprise_control_plane.py::test_erasure_removes_records_using_the_replay_source_identity[7-7]", "tests/test_enterprise_control_plane.py::test_erasure_removes_records_using_the_replay_source_identity[True-True]"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "outbox-voided-event-does-not-block-replay"
+label = "a voided event has an apparent publication timestamp"
+target = "recall/control_plane.py"
+symbol = "ControlPlane._scrub_locked"
+find = "active_count = 0, shadow_count = 0, completed_at = NULL"
+replace = "active_count = 0, shadow_count = 0, completed_at = now()"
+tests = ["tests/test_enterprise_integration.py::test_voiding_a_later_pending_batch_does_not_block_earlier_replay"]
+recorded = "2026-12-10"
+
+[[proof]]
 id = "per-tenant-rate-limit-check-is-removed-assertion"
 label = "per tenant rate limit check is removed"
 target = "recall_mcp/server.py"
@@ -6284,9 +7176,9 @@ recorded = "2026-12-05"
 id = "primary-retrieval-generation-from-store-attribute"
 label = "the primary reasoning retrieval stamps generation_id from the store attribute instead of the bound generation"
 target = "recall_mcp/reasoning_engine.py"
-symbol = "_execute_reasoning_query"
-find = "generation_id=result.generation_id or generation.generation_id,"
-replace = "generation_id=result.generation_id or str(getattr(store, \"generation_id\", \"legacy\")),"
+symbol = "_ReasoningQueryProviders.retrieve"
+find = "generation_id=result.generation_id or self.generation.generation_id,"
+replace = "generation_id=result.generation_id or str(getattr(self.store, \"generation_id\", \"legacy\")),"
 tests = [
     "tests/test_reasoning_hunt3_cca.py::test_primary_retrieval_stamps_the_bound_generation",
 ]
@@ -6503,6 +7395,46 @@ find = '        except AtomicRescueArtifactError as policy_error:'
 replace = '        except KeyError as policy_error:'
 tests = ["tests/test_settings_parsed_once.py::test_when_missing_startup_and_the_publish_report_agree[skp]"]
 recorded = "2026-12-02"
+
+[[proof]]
+id = "qualified-declarations-deduplicate-path-aliases"
+label = "equivalent qualified spellings appear twice in the dashboard"
+target = "recall/frontmatter.py"
+symbol = "_supersedes_value"
+find = "        key = reference_path_key(target)\n"
+replace = "        key = target\n"
+tests = ["tests/test_refs_phase2.py::test_dashboard_normalizes_qualified_aliases_and_refuses_ambiguous_withdrawal"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "qualified-repair-admits-unreadable-namesakes"
+label = "apply aliases an ambiguous prior bare declaration when a namesake is unreadable"
+target = "recall/fix.py"
+symbol = "_publish_checked_proposal"
+find = "    documents = corpus_frontmatter(root, globs, include_unreadable=True)\n"
+replace = "    documents = corpus_frontmatter(root, globs)\n"
+tests = ["tests/test_refs_phase2.py::test_qualified_repair_does_not_alias_an_ambiguous_prior_declaration[unreadable]"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "qualified-repair-resolves-targets"
+label = "repair planning strips the folder from a qualified reference"
+target = "recall/fix.py"
+symbol = "_writable_edge"
+find = "    status, candidates = corpus.index.match(ref, name)\n"
+replace = "    status, candidates = corpus.index.match(supersedes_key(ref), name)\n"
+tests = ["tests/test_refs_phase2.py::test_qualified_repair_writes_distinct_targets_and_normalizes_path_aliases"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "qualified-withdrawal-preserves-other-edge"
+label = "withdrawing a qualified edge filters unrelated namesakes by stem"
+target = "recall/frontmatter.py"
+symbol = "remove_supersedes_target"
+find = "    remaining = [item for item, key in zip(existing, keys, strict=True) if key != wanted]\n"
+replace = "    remaining = [item for item in existing if supersedes_key(item) != supersedes_key(target)]\n"
+tests = ["tests/test_refs_phase2.py::test_dashboard_withdraws_only_the_selected_qualified_edge[withdraw-a]", "tests/test_refs_phase2.py::test_dashboard_withdraws_only_the_selected_qualified_edge[withdraw-b]"]
+recorded = "2026-12-10"
 
 [[proof]]
 id = "query-aware-audit-counts-related-expansion"
@@ -6742,6 +7674,42 @@ tests = ["tests/test_query_aware_evidence.py::test_cold_tokenizer_cache_refuses_
 recorded = "2026-12-01"
 
 [[proof]]
+id = "query-construction-baseline-keeps-a-blank-tenant"
+label = "a baseline retrieved without a tenant is returned without the store's tenant"
+target = "recall_mcp/query_construction_api.py"
+symbol = "query_construction_challenge"
+find = "tenant_id=baseline.tenant_id or store.tenant,"
+replace = "tenant_id=baseline.tenant_id,"
+tests = [
+    "tests/test_query_construction_challenge_characterisation.py::test_a_result_without_a_tenant_is_stamped_with_the_stores",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "query-construction-candidate-rationale-replaced-by-kind"
+label = "an accepted candidate reports its kind where its rationale belongs"
+target = "recall_mcp/query_construction_api.py"
+symbol = "_round_response"
+find = '"rationale": proposal.rationale,'
+replace = '"rationale": proposal.kind,'
+tests = [
+    "tests/test_query_construction_challenge_characterisation.py::test_a_pyramid_round_reports_its_frame_and_every_candidate",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "query-construction-challenge-prompt-bound-off-by-one"
+label = "an original prompt exactly at the length bound is refused"
+target = "recall_mcp/query_construction_api.py"
+symbol = "query_construction_challenge"
+find = "if len(original_prompt) > MAX_QUERY_CONSTRUCTION_PROMPT_CHARS:"
+replace = "if len(original_prompt) >= MAX_QUERY_CONSTRUCTION_PROMPT_CHARS:"
+tests = [
+    "tests/test_query_construction_challenge_characterisation.py::test_every_argument_refusal_states_its_bound",
+]
+recorded = "2026-12-10"
+
+[[proof]]
 id = "query-construction-deferred-graph-drops-relation-counts"
 label = "a construction round with no new trusted seed reports fewer graph diagnostic keys"
 target = "recall_mcp/query_construction_api.py"
@@ -6752,6 +7720,42 @@ tests = [
     "tests/test_query_construction_service.py::test_every_graph_readiness_reports_the_same_diagnostic_keys",
 ]
 recorded = "2026-12-09"
+
+[[proof]]
+id = "query-construction-fallback-names-only-the-error-type"
+label = "an invalid frame reports the exception type instead of what failed to parse"
+target = "recall_mcp/query_construction_api.py"
+symbol = "_invalid_frame_response"
+find = '"error": str(exc),'
+replace = '"error": type(exc).__name__,'
+tests = [
+    "tests/test_query_construction_challenge_characterisation.py::test_an_invalid_frame_reports_the_parse_error",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "query-construction-first-challenge-reports-none-issued"
+label = "the first phase says no challenge was issued while it returns one"
+target = "recall_mcp/query_construction_api.py"
+symbol = "_first_challenge_response"
+find = '"challenge_issued": True,'
+replace = '"challenge_issued": False,'
+tests = [
+    "tests/test_query_construction_challenge_characterisation.py::test_the_first_phase_reports_its_frame_schema_and_diagnostics",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "query-construction-followup-uses-the-original-query"
+label = "the follow up challenge restates the merged result's query instead of the refinement"
+target = "recall_mcp/query_construction_api.py"
+symbol = "_attach_followup"
+find = "original_query=parsed_frame.query,"
+replace = "original_query=graph_result.query,"
+tests = [
+    "tests/test_query_construction_challenge_characterisation.py::test_a_round_that_needs_more_issues_the_next_challenge",
+]
+recorded = "2026-12-10"
 
 [[proof]]
 id = "query-construction-graph-drops-source"
@@ -6789,6 +7793,30 @@ tests = [
     "tests/test_query_construction_service.py::test_a_promotion_during_the_call_does_not_split_its_generation",
 ]
 recorded = "2026-12-09"
+
+[[proof]]
+id = "query-construction-refusal-drops-challenge-flag"
+label = "a generation mismatch refusal omits whether a challenge was issued"
+target = "recall_mcp/query_construction_api.py"
+symbol = "_generation_mismatch_response"
+find = '"diagnostics": {"retrieval_calls": 0, "challenge_issued": False},'
+replace = '"diagnostics": {"retrieval_calls": 0},'
+tests = [
+    "tests/test_query_construction_challenge_characterisation.py::test_a_generation_mismatch_reports_no_retrieval",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "query-construction-rejection-reports-rationale"
+label = "a rejected candidate reports its rationale instead of the rejection reason"
+target = "recall_mcp/query_construction_api.py"
+symbol = "_round_response"
+find = '{"query": proposal.query, "kind": proposal.kind, "reason": reason}'
+replace = '{"query": proposal.query, "kind": proposal.kind, "reason": proposal.rationale}'
+tests = [
+    "tests/test_query_construction_challenge_characterisation.py::test_a_refinement_without_novelty_is_rejected_with_its_reason",
+]
+recorded = "2026-12-10"
 
 [[proof]]
 id = "query-construction-round-index-message-hard-coded"
@@ -6909,6 +7937,26 @@ tests = [
 recorded = "2026-12-09"
 
 [[proof]]
+id = "readiness-older-probe-overwrites-cache"
+label = "an earlier readiness observation replaces a newer result"
+target = "recall/ops/health.py"
+symbol = "HealthController.readiness"
+find = "if cached is not None and cached.order > order:"
+replace = "if cached is not None and cached.order < order:"
+tests = ["tests/test_ops_health.py::test_slow_readiness_result_keeps_newer_failure_cached"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "readiness-pre-restart-probe-overwrites-cache"
+label = "a readiness observation survives a runtime restart"
+target = "recall/ops/health.py"
+symbol = "HealthController.readiness"
+find = "if not self.started or order <= self._startup_order:"
+replace = "if not self.started:"
+tests = ["tests/test_ops_health.py::test_in_flight_readiness_does_not_publish_across_restart"]
+recorded = "2026-12-10"
+
+[[proof]]
 id = "reasoning-answer-normalization-unreported"
 label = "a reasoning answer whose citations were normalized reports them as unchanged"
 target = "recall/reasoning.py"
@@ -6967,6 +8015,379 @@ tests = ["tests/test_reasoning_response_decoder_fields.py::test_the_decoder_read
 recorded = "2026-12-09"
 
 [[proof]]
+id = "reasoning-engine-admission-audit-ignores-security"
+label = "the source admission benchmark audit runs under a source security scope"
+target = "recall_mcp/reasoning_engine.py"
+symbol = "_ReasoningQueryProviders._source_admission_benchmark_audit"
+find = "if self.security_policy is not None or self.access_context is not None:\n            raise ValueError(\n                \"source admission"
+replace = "if False:\n            raise ValueError(\n                \"source admission"
+tests = [
+    "tests/test_reasoning_engine_branches.py::test_benchmark_audit_refuses_a_security_scope[source-admission]",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "reasoning-engine-admission-audit-not-recorded"
+label = "the source admission benchmark audit computes its payload without recording it"
+target = "recall_mcp/reasoning_engine.py"
+symbol = "_ReasoningQueryProviders._source_admission_benchmark_audit"
+find = "        performance.set(\"source_admission_benchmark_audit\", source_admission_audit)\n"
+replace = ""
+tests = [
+    "tests/test_reasoning_engine_branches.py::test_benchmark_audit_records_its_payload[source-admission]",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "reasoning-engine-admission-audit-without-vector"
+label = "the source admission benchmark audit runs without a query vector"
+target = "recall_mcp/reasoning_engine.py"
+symbol = "_ReasoningQueryProviders._source_admission_benchmark_audit"
+find = "raise RuntimeError(\"source admission benchmark audit did not capture a query vector\")"
+replace = "pass"
+tests = [
+    "tests/test_reasoning_engine_branches.py::test_benchmark_audit_refuses_without_a_query_vector[source-admission]",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "reasoning-engine-atomic-artifact-error-uncaught"
+label = "an atomic rescue artifact error falls through to the computation error handler"
+target = "recall_mcp/reasoning_engine.py"
+symbol = "_ReasoningQueryProviders._atomic_rescue_shadow_outcome"
+find = "except (OSError, AtomicRescueArtifactError):"
+replace = "except OSError:"
+tests = [
+    "tests/test_reasoning_engine_branches.py::test_an_atomic_shadow_failure_is_reported_by_its_error_code[no-artifact]",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "reasoning-engine-atomic-lineage-error-mislabelled"
+label = "an atomic rescue lineage error is reported as an artifact error"
+target = "recall_mcp/reasoning_engine.py"
+symbol = "_ReasoningQueryProviders._atomic_rescue_shadow_outcome"
+find = "{\"status\": \"error\", \"error_code\": \"lineage_error\"}"
+replace = "{\"status\": \"error\", \"error_code\": \"artifact_error\"}"
+tests = [
+    "tests/test_reasoning_engine_branches.py::test_an_atomic_shadow_failure_is_reported_by_its_error_code[lineage]",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "reasoning-engine-atomic-os-error-uncaught"
+label = "an unreadable atomic rescue artifact falls through to the computation error handler"
+target = "recall_mcp/reasoning_engine.py"
+symbol = "_ReasoningQueryProviders._atomic_rescue_shadow_outcome"
+find = "except (OSError, AtomicRescueArtifactError):"
+replace = "except AtomicRescueArtifactError:"
+tests = [
+    "tests/test_reasoning_engine_branches.py::test_an_atomic_shadow_failure_is_reported_by_its_error_code[os-error]",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "reasoning-engine-atomic-rate-error-read-as-unsampled"
+label = "an atomic rescue sample rate the sampler refuses is read as an unsampled query"
+target = "recall_mcp/reasoning_engine.py"
+symbol = "_ReasoningQueryProviders._shadow_settings"
+find = "                atomic_configuration_error = True\n"
+replace = "                atomic_sampled = False\n"
+tests = [
+    "tests/test_reasoning_engine_branches.py::test_an_unreadable_atomic_sample_rate_is_a_configuration_error",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "reasoning-engine-atomic-runs-without-trace"
+label = "the atomic rescue shadow runs without a candidate trace"
+target = "recall_mcp/reasoning_engine.py"
+symbol = "_ReasoningQueryProviders._atomic_rescue_shadow_outcome"
+find = "raise AtomicRescueSelectionError(\"atomic rescue shadow has no candidate trace\")"
+replace = "pass"
+tests = [
+    "tests/test_reasoning_engine_branches.py::test_an_atomic_shadow_failure_is_reported_by_its_error_code[no-candidate-trace]",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "reasoning-engine-atomic-runs-without-vector"
+label = "the atomic rescue shadow runs without a query vector"
+target = "recall_mcp/reasoning_engine.py"
+symbol = "_ReasoningQueryProviders._atomic_rescue_shadow_outcome"
+find = "raise AtomicRescueSelectionError(\"atomic rescue shadow has no query vector\")"
+replace = "pass"
+tests = [
+    "tests/test_reasoning_engine_branches.py::test_an_atomic_shadow_failure_is_reported_by_its_error_code[no-query-vector]",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "reasoning-engine-atomic-security-scope-mislabelled"
+label = "a security scoped atomic rescue shadow is reported as source scoped"
+target = "recall_mcp/reasoning_engine.py"
+symbol = "_ReasoningQueryProviders._atomic_rescue_shadow_outcome"
+find = "\"reason_code\": \"security_scope\""
+replace = "\"reason_code\": \"source_scope\""
+tests = [
+    "tests/test_reasoning_engine_branches.py::test_a_security_scoped_atomic_shadow_is_skipped",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "reasoning-engine-atomic-unexpected-error-mislabelled"
+label = "an unexpected atomic rescue failure is reported as an artifact error"
+target = "recall_mcp/reasoning_engine.py"
+symbol = "_ReasoningQueryProviders._atomic_rescue_shadow_outcome"
+find = "_log.exception(\"atomic rescue shadow computation failed\")\n            atomic_payload = {\"status\": \"error\", \"error_code\": \"computation_error\"}"
+replace = "_log.exception(\"atomic rescue shadow computation failed\")\n            atomic_payload = {\"status\": \"error\", \"error_code\": \"artifact_error\"}"
+tests = [
+    "tests/test_reasoning_engine_branches.py::test_an_atomic_shadow_failure_is_reported_by_its_error_code[unexpected]",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "reasoning-engine-capture-skips-the-request"
+label = "the graph first query vector callback does not write the vector onto the request"
+target = "recall_mcp/reasoning_engine.py"
+symbol = "_ReasoningQueryProviders.capture_retrieval_query_vector"
+find = "        self.request._context.query_vector = vector\n"
+replace = ""
+tests = [
+    "tests/test_reasoning_engine_branches.py::test_graph_first_capture_writes_the_bound_request",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "reasoning-engine-document-audit-ignores-security"
+label = "the document expansion benchmark audit runs under a source security scope"
+target = "recall_mcp/reasoning_engine.py"
+symbol = "_ReasoningQueryProviders._document_expansion_benchmark_audit"
+find = "if self.security_policy is not None or self.access_context is not None:\n            raise ValueError(\n                \"document expansion"
+replace = "if False:\n            raise ValueError(\n                \"document expansion"
+tests = [
+    "tests/test_reasoning_engine_branches.py::test_benchmark_audit_refuses_a_security_scope[document-expansion]",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "reasoning-engine-document-audit-not-recorded"
+label = "the document expansion benchmark audit computes its payload without recording it"
+target = "recall_mcp/reasoning_engine.py"
+symbol = "_ReasoningQueryProviders._document_expansion_benchmark_audit"
+find = "        performance.set(\"document_expansion_benchmark_audit\", document_audit)\n"
+replace = ""
+tests = [
+    "tests/test_reasoning_engine_branches.py::test_benchmark_audit_records_its_payload[document-expansion]",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "reasoning-engine-document-audit-without-vector"
+label = "the document expansion benchmark audit runs without a query vector"
+target = "recall_mcp/reasoning_engine.py"
+symbol = "_ReasoningQueryProviders._document_expansion_benchmark_audit"
+find = "raise RuntimeError(\n                \"document expansion benchmark audit did not capture a query vector\"\n            )"
+replace = "pass"
+tests = [
+    "tests/test_reasoning_engine_branches.py::test_benchmark_audit_refuses_without_a_query_vector[document-expansion]",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "reasoning-engine-expansion-retriever-drops-the-tenant"
+label = "the expansion retriever leaves a result without a tenant unstamped"
+target = "recall_mcp/reasoning_engine.py"
+symbol = "_ReasoningQueryProviders.expansion_retriever"
+find = "            tenant_id=expanded.tenant_id or self.store.tenant,\n"
+replace = "            tenant_id=expanded.tenant_id,\n"
+tests = [
+    "tests/test_reasoning_engine_branches.py::test_expansion_retriever_stamps_the_request_lineage",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "reasoning-engine-graph-first-drops-the-expansion"
+label = "a successful graph first expansion is not published to the graph expansion provider"
+target = "recall_mcp/reasoning_engine.py"
+symbol = "_ReasoningQueryProviders.graph_first_transform"
+find = "        self.graph_first_expansion[\"result\"] = expansion\n"
+replace = ""
+tests = [
+    "tests/test_reasoning_engine_branches.py::test_graph_first_success_is_served_to_the_graph_expansion_provider",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "reasoning-engine-graph-first-swallows-refusal"
+label = "the graph first transform keeps a trust refusal as a graph failure"
+target = "recall_mcp/reasoning_engine.py"
+symbol = "_ReasoningQueryProviders.graph_first_transform"
+find = "        except TrustRefusal:\n            raise\n"
+replace = ""
+tests = [
+    "tests/test_reasoning_engine_branches.py::test_graph_first_transform_lets_a_trust_refusal_through",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "reasoning-engine-leg-audit-ignores-security"
+label = "the retrieval leg benchmark audit runs under a source security scope"
+target = "recall_mcp/reasoning_engine.py"
+symbol = "_ReasoningQueryProviders._retrieval_leg_benchmark_audit"
+find = "if self.security_policy is not None or self.access_context is not None:\n            raise ValueError(\n                \"retrieval leg"
+replace = "if False:\n            raise ValueError(\n                \"retrieval leg"
+tests = [
+    "tests/test_reasoning_engine_branches.py::test_benchmark_audit_refuses_a_security_scope[retrieval-leg]",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "reasoning-engine-leg-audit-not-recorded"
+label = "the retrieval leg benchmark audit computes its payload without recording it"
+target = "recall_mcp/reasoning_engine.py"
+symbol = "_ReasoningQueryProviders._retrieval_leg_benchmark_audit"
+find = "        performance.set(\"retrieval_leg_benchmark_audit\", leg_audit)\n"
+replace = ""
+tests = [
+    "tests/test_reasoning_engine_branches.py::test_benchmark_audit_records_its_payload[retrieval-leg]",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "reasoning-engine-leg-audit-without-vector"
+label = "the retrieval leg benchmark audit runs without a query vector"
+target = "recall_mcp/reasoning_engine.py"
+symbol = "_ReasoningQueryProviders._retrieval_leg_benchmark_audit"
+find = "raise RuntimeError(\"retrieval leg benchmark audit did not capture a query vector\")"
+replace = "pass"
+tests = [
+    "tests/test_reasoning_engine_branches.py::test_benchmark_audit_refuses_without_a_query_vector[retrieval-leg]",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "reasoning-engine-refused-source-mode-read-as-off"
+label = "a source conditioning mode the parser refuses is read as off"
+target = "recall_mcp/reasoning_engine.py"
+symbol = "_ReasoningQueryProviders._shadow_settings"
+find = "shadow_requested = shadow_configuration_error = True"
+replace = "shadow_requested = shadow_configuration_error = False"
+tests = [
+    "tests/test_reasoning_engine_branches.py::test_a_refused_source_conditioning_mode_is_a_configuration_error",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "reasoning-engine-retrieve-ignores-its-cache"
+label = "the primary retrieval runs again on every call instead of serving its cache"
+target = "recall_mcp/reasoning_engine.py"
+symbol = "_ReasoningQueryProviders.retrieve"
+find = "        if \"result\" not in self.retrieval_cache:\n"
+replace = "        if True:\n"
+tests = [
+    "tests/test_reasoning_engine_branches.py::test_retrieve_serves_its_cache_on_a_second_call",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "reasoning-engine-reuse-audit-parity-inverted"
+label = "the reuse audit reports parity when the selections differ"
+target = "recall_mcp/reasoning_engine.py"
+symbol = "_ReasoningQueryProviders._source_conditioning_trace_reuse_audit"
+find = "== duplicate_payload[\"selected_chunk_hashes\"]"
+replace = "!= duplicate_payload[\"selected_chunk_hashes\"]"
+tests = [
+    "tests/test_reasoning_engine_branches.py::test_a_reuse_audit_records_hash_parity[same]",
+    "tests/test_reasoning_engine_branches.py::test_a_reuse_audit_records_hash_parity[differ]",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "reasoning-engine-reuse-audit-without-vector"
+label = "the reuse audit recomputes without a query vector"
+target = "recall_mcp/reasoning_engine.py"
+symbol = "_ReasoningQueryProviders._source_conditioning_trace_reuse_audit"
+find = "raise RuntimeError(\"reuse benchmark did not capture a query vector\")"
+replace = "pass"
+tests = [
+    "tests/test_reasoning_engine_branches.py::test_a_reuse_audit_without_a_query_vector_reports_an_error",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "reasoning-engine-source-artifact-error-uncaught"
+label = "a source conditioning artifact error falls through to the computation error handler"
+target = "recall_mcp/reasoning_engine.py"
+symbol = "_ReasoningQueryProviders._sampled_source_conditioning_shadow"
+find = "except (OSError, SourceConditioningArtifactError):"
+replace = "except OSError:"
+tests = [
+    "tests/test_reasoning_engine_branches.py::test_a_source_shadow_without_an_artifact_is_an_artifact_error",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "reasoning-engine-source-computation-error-mislabelled"
+label = "a failed source conditioning shadow computation is reported as an artifact error"
+target = "recall_mcp/reasoning_engine.py"
+symbol = "_ReasoningQueryProviders._sampled_source_conditioning_shadow"
+find = "{\"status\": \"error\", \"error_code\": \"computation_error\"},"
+replace = "{\"status\": \"error\", \"error_code\": \"artifact_error\"},"
+tests = [
+    "tests/test_reasoning_engine_branches.py::test_a_source_shadow_without_a_candidate_trace_is_a_computation_error",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "reasoning-engine-source-lane-counts-booleans"
+label = "the source conditioning shadow counts a boolean lane count as an integer"
+target = "recall_mcp/reasoning_engine.py"
+symbol = "_ReasoningQueryProviders._record_source_conditioning_shadow"
+find = "if isinstance(count, int) and not isinstance(count, bool):"
+replace = "if isinstance(count, int):"
+tests = [
+    "tests/test_reasoning_engine_branches.py::test_a_source_shadow_counts_only_integer_lanes",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "reasoning-engine-source-rate-error-read-as-unsampled"
+label = "a source conditioning sample rate the sampler refuses is read as an unsampled query"
+target = "recall_mcp/reasoning_engine.py"
+symbol = "_ReasoningQueryProviders._shadow_settings"
+find = "                shadow_configuration_error = True\n"
+replace = "                shadow_sampled = False\n"
+tests = [
+    "tests/test_reasoning_engine_branches.py::test_an_unreadable_source_sample_rate_is_a_configuration_error",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "reasoning-engine-source-shadow-ignores-security"
+label = "a sampled source conditioning shadow runs under a source security scope"
+target = "recall_mcp/reasoning_engine.py"
+symbol = "_ReasoningQueryProviders._source_conditioning_shadow"
+find = "        elif self.security_policy is not None or self.access_context is not None:\n            performance.set("
+replace = "        elif False:\n            performance.set("
+tests = [
+    "tests/test_reasoning_engine_branches.py::test_a_security_scoped_source_shadow_is_skipped",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "reasoning-engine-unsampled-source-shadow-miscounted"
+label = "an unsampled source conditioning shadow is counted as skipped"
+target = "recall_mcp/reasoning_engine.py"
+symbol = "_ReasoningQueryProviders._source_conditioning_shadow"
+find = "\"recall_source_conditioning_shadow_total\", status=\"not_sampled\""
+replace = "\"recall_source_conditioning_shadow_total\", status=\"skipped\""
+tests = [
+    "tests/test_reasoning_engine_branches.py::test_an_unsampled_source_shadow_is_reported",
+]
+recorded = "2026-12-10"
+
+[[proof]]
 id = "reasoning-expansion-depth-evidence-dropped"
 label = "a model round that retrieves nothing after a depth round drops what the depth round accepted"
 target = "recall/reasoning_expansion_service.py"
@@ -6990,14 +8411,27 @@ tests = [
 recorded = "2026-12-09"
 
 [[proof]]
-id = "reasoning-graph-cycle-id-uses-canonical-reference"
-label = "a cycle diagnostic's identity is hashed from its canonical first member, not the walk's entry"
+id = "reasoning-graph-cycle-diagnostic-from-canonical-rotation"
+label = "a cycle diagnostic is built from the walk's view of the cycle, so its id, edge order and message depend on where the walk entered it"
 target = "recall/reasoning_graph.py"
-symbol = "_cycle_diagnostic"
-find = "            reference=entry,\n"
-replace = "            reference=canonical_cycle[0],\n"
-tests = ["tests/test_reasoning_graph_diagnostic_kinds.py::test_each_graph_diagnostic_kind_keeps_its_identity_members_and_message"]
-recorded = "2026-12-09"
+symbol = "_cycle_diagnostics"
+find = "                                canonical_cycle=canonical_cycle,\n"
+replace = "                                canonical_cycle=cycle,\n"
+tests = [
+    "tests/test_reasoning_graph_diagnostic_kinds.py::test_each_graph_diagnostic_kind_keeps_its_identity_members_and_message",
+    "tests/test_reasoning_graph_diagnostic_kinds.py::test_a_cycle_diagnostic_is_the_same_whichever_member_the_walk_enters",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "reasoning-graph-structured-payload-keeps-supersession-only-nodes"
+label = "a chunk whose only authored structure is a supersession reference drops out of the graph id's structured payload"
+target = "recall/reasoning_graph.py"
+symbol = "_structured_facts_payload"
+find = "        or node.authored_supersession_refs\n"
+replace = ""
+tests = ["tests/test_reasoning_graph.py::test_graph_identity_pins_each_kind_of_authored_structure_alone[supersedes]"]
+recorded = "2026-12-10"
 
 [[proof]]
 id = "reasoning-proposal-stop-drops-failures"
@@ -7075,6 +8509,16 @@ replace = "        if parsed is None:\n            parsed = _ParsedRecord(chunk.
 tests = [
     "tests/test_records_lookup_steps.py::test_a_row_whose_record_cannot_be_read_is_not_a_record",
 ]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "reference-advice-withheld-under-source-policy"
+label = "the reference resolver returns write advice under source policy"
+target = "recall_mcp/memory_inspection.py"
+symbol = "resolve_served_reference"
+find = "if security_policy is None and status == \"resolved\" and len(shown) == 1:"
+replace = "if status == \"resolved\" and len(shown) == 1:"
+tests = ["tests/test_refs_phase4.py::test_the_lookup_names_only_memos_the_caller_may_read"]
 recorded = "2026-12-10"
 
 [[proof]]
@@ -7699,6 +9143,16 @@ expect = "did-not-raise"
 recorded = "2026-12-10"
 
 [[proof]]
+id = "restore-cutover-replay-preserves-rollback"
+label = "a repeated cutover overwrites the original rollback target"
+target = "recall/ops/restore.py"
+symbol = "CutoverGuard.cutover"
+find = "        if restored_target == self.active_target:\n            return\n"
+replace = ""
+tests = ["tests/test_restore_validation_steps.py::test_repeated_cutover_to_active_target_retains_original_rollback_target"]
+recorded = "2026-12-10"
+
+[[proof]]
 id = "restore-drill-validates-smoke-timeout-too-late"
 label = "Restore drill refuses an invalid smoke timeout before constructing its manager"
 target = "recall/ops/restore_drill.py"
@@ -7781,6 +9235,16 @@ tests = [
 recorded = "2026-12-09"
 
 [[proof]]
+id = "restore-validation-representative-vector-tie"
+label = "restore search keeps only one of multiple nearest chunks"
+target = "recall/ops/restore.py"
+symbol = "_check_direct_search"
+find = "ORDER BY c.embedding <=> seed.embedding FETCH FIRST 1 ROW WITH TIES"
+replace = "ORDER BY c.embedding <=> seed.embedding LIMIT 1"
+tests = ["tests/test_restore_validation_vector_ties.py::test_both_nearest_ties_are_valid_representatives"]
+recorded = "2026-12-10"
+
+[[proof]]
 id = "restore-validation-search-without-a-chunk"
 label = "the direct search runs with no representative chunk"
 target = "recall/ops/restore.py"
@@ -7815,6 +9279,16 @@ tests = [
     "tests/test_restore_validation_steps.py::test_without_a_tenant_the_generation_is_read_from_the_session_setting",
 ]
 recorded = "2026-12-09"
+
+[[proof]]
+id = "restore-verifies-tenant-policy-contract"
+label = "the restore query accepts an unnamed tenant policy"
+target = "recall/ops/restore.py"
+symbol = "_check_structure"
+find = "                \"AND p.polname = c.relname || '_tenant_isolation' \"\n"
+replace = ""
+tests = ["tests/test_restore_validation_steps.py::test_restore_catalog_validation_verifies_the_full_isolation_contract"]
+recorded = "2026-12-10"
 
 [[proof]]
 id = "retrieval-plan-accepts-leg-limit-mismatch"
@@ -8515,6 +9989,16 @@ tests = ["tests/test_search_evidence.py::test_each_tool_explains_its_selection_t
 recorded = "2026-12-09"
 
 [[proof]]
+id = "search-materializes-unused-provenance-cards"
+label = "search and its judge build provenance cards they discard"
+target = "recall/evidence.py"
+symbol = "build_evidence_bundle"
+find = "cards=() if missing_slots or not policy.include_cards else cards_from_trusted_result(result),"
+replace = "cards=() if missing_slots else cards_from_trusted_result(result),"
+tests = ["tests/test_answerability.py::test_search_and_its_judge_skip_provenance_cards"]
+recorded = "2026-12-10"
+
+[[proof]]
 id = "search-tool-schema-default-changed"
 label = "recall_search publishes a different default for k"
 target = "recall_mcp/server_search.py"
@@ -8951,7 +10435,7 @@ id = "setup-reads-cloud-keys-through-echoing-input"
 label = "the setup wizard reads API keys using terminal input that echoes"
 target = "recall/setup.py"
 symbol = "_ask_cloud_keys"
-find = "        value = _prompt(input_fn, print_fn, f\"{key}: \", secret=True)"
+find = "        value = _prompt_secret(input_fn, print_fn, f\"{key}: \")"
 replace = "        value = _prompt(input_fn, print_fn, f\"{key}: \")"
 tests = [
     "tests/test_setup.py::test_setup_does_not_echo_interactive_cloud_keys",
@@ -9090,9 +10574,9 @@ recorded = "2026-12-02"
 id = "source-conditioning-engine-parses-itself"
 label = "the reasoning engine reads RECALL_SOURCE_CONDITIONING_MODE itself"
 target = "recall_mcp/reasoning_engine.py"
-symbol = "_execute_reasoning_query"
-find = '                shadow_requested = source_conditioning_mode(shadow_values) == "shadow"'
-replace = '                shadow_requested = shadow_values.get("RECALL_SOURCE_CONDITIONING_MODE", "off").strip().lower() != "off"'
+symbol = "_ReasoningQueryProviders._shadow_settings"
+find = '            shadow_requested = source_conditioning_mode(shadow_values) == "shadow"'
+replace = '            shadow_requested = shadow_values.get("RECALL_SOURCE_CONDITIONING_MODE", "off").strip().lower() != "off"'
 tests = [
     "tests/test_settings_parsed_once.py::test_only_the_parser_reads_the_variable[RECALL_SOURCE_CONDITIONING_MODE]",
 ]
@@ -9151,6 +10635,26 @@ find = "    prepared = replace(bundle, items=tuple(items), cards=(), excluded=tu
 replace = "    prepared = replace(bundle, items=tuple(items), cards=())"
 tests = ["tests/test_evidence_wiring.py::test_sqlite_snapshot_evidence_corrects_format_and_keeps_other_supported_notes"]
 recorded = "2026-12-05"
+
+[[proof]]
+id = "stale-report-queue-task-normalization"
+label = "the stale report queue receives the task without storage normalization"
+target = "recall_mcp/stale_reports_api.py"
+symbol = "report_stale"
+find = 'task = _UNSTORABLE.sub("\ufffd", task[:MAX_TASK_CHARS]) if task else None'
+replace = 'task = task[:MAX_TASK_CHARS] if task else None'
+tests = ["tests/test_mcp_report_stale_ledger.py::test_both_report_stores_persist_the_same_normalized_task"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "staleness-accounts-for-clock-offset-changes"
+label = "staleness ignores different UTC offsets during the repeated hour"
+target = "recall/guards.py"
+symbol = "staleness"
+find = "    age = now - newest_indexed_at\n    if now.tzinfo is newest_indexed_at.tzinfo:\n        now_offset = now.utcoffset()\n        indexed_offset = newest_indexed_at.utcoffset()\n        if now_offset is not None and indexed_offset is not None:\n            age += indexed_offset - now_offset\n"
+replace = "    age = now - newest_indexed_at\n"
+tests = ["tests/test_guards.py::test_staleness_uses_elapsed_time_during_clock_change"]
+recorded = "2026-12-10"
 
 [[proof]]
 id = "store-borrowed-narrowed-return-type"
@@ -9327,6 +10831,16 @@ tests = ["tests/test_supersession_proposals.py::test_an_answered_search_carries_
 recorded = "2026-12-03"
 
 [[proof]]
+id = "supersession-corpus-admission"
+label = "corpus reads bypass root admission"
+target = "recall/lint.py"
+symbol = "corpus_files"
+find = "        resolved = confinement.within(root, path)"
+replace = "        resolved = path"
+tests = ["tests/test_fix_confinement.py::test_corpus_readers_exclude_a_memo_denied_admission[proposals]", "tests/test_fix_confinement.py::test_corpus_readers_exclude_a_memo_denied_admission[graph]"]
+recorded = "2026-12-10"
+
+[[proof]]
 id = "supersession-decide-tool-offered-on-postgres"
 label = "a PostgreSQL server offers the lite-only decide tool"
 target = "recall_mcp/server.py"
@@ -9441,6 +10955,16 @@ find = "except (OSError, sqlite3.Error):"
 replace = "except OSError:"
 tests = ["tests/test_prompt_time_hook.py::test_broken_proposal_queue_preserves_ranked_context"]
 recorded = "2026-12-04"
+
+[[proof]]
+id = "supersession-lock-covers-validation-and-write"
+label = "repair publishes a new edge without holding the corpus lock"
+target = "recall/fix.py"
+symbol = "apply_proposal"
+find = "    with lock_path.open(\"a+b\") as lock_file, wait_for_lock(lock_file) as acquired:\n        if not acquired:\n            raise UnreadableMemo(\"another repair holds the corpus write lock; run again\")\n        _publish_checked_proposal(root, p, f, raw, glob)"
+replace = "    _publish_checked_proposal(root, p, f, raw, glob)"
+tests = ["tests/test_fix_maintenance.py::test_simultaneous_repairs_validate_against_the_current_corpus"]
+recorded = "2026-12-10"
 
 [[proof]]
 id = "supersession-mcp-unbounded-sqlite-wait"
@@ -9561,6 +11085,16 @@ find = "            start, _ = validity_bounds({\"valid_from\": chunk.metadata.g
 replace = "            start = datetime.fromisoformat(str(chunk.metadata.get(\"valid_from\")))"
 tests = ["tests/test_supersession_proposals.py::test_a_validity_2_0_start_drives_a_stated_key_proposal"]
 recorded = "2026-12-05"
+
+[[proof]]
+id = "supersession-proposals-ignore-fences"
+label = "proposal extraction accepts fenced examples as assertions"
+target = "recall/fix.py"
+symbol = "_edges_with_evidence"
+find = "    for prose in prose_sections(body):"
+replace = "    for prose in (body,):"
+tests = ["tests/test_fix_maintenance.py::test_repair_uses_prose_instead_of_fenced_examples"]
+recorded = "2026-12-10"
 
 [[proof]]
 id = "supersession-proposes-explicit-empty"
@@ -9723,6 +11257,16 @@ find = "    if known:\n        added = set(store.source_content_hashes()) - know
 replace = "    if False and known:\n        added = set(store.source_content_hashes()) - known"
 tests = ["tests/test_supersession_proposals.py::test_upkeep_failure_preserves_the_committed_proposal"]
 recorded = "2026-12-04"
+
+[[proof]]
+id = "supersession-write-admission"
+label = "supersession write bypasses the selected corpus boundary"
+target = "recall/fix.py"
+symbol = "apply_proposal"
+find = "    f = confinement.confined(root, p.edit_file) if root.is_dir() else root"
+replace = "    f = root / p.edit_file if root.is_dir() else root"
+tests = ["tests/test_fix_confinement.py::test_apply_honors_the_write_admission_decision"]
+recorded = "2026-12-10"
 
 [[proof]]
 id = "synthetic-generate-step-successor-draw-order"
@@ -10145,6 +11689,16 @@ tests = [
     "tests/test_lite_upkeep.py::test_the_steps_run_in_order_and_the_first_failure_stops_the_rest[semantic graph]",
 ]
 recorded = "2026-12-01"
+
+[[proof]]
+id = "use-report-source-free-enumerates-inventory"
+label = "a use report without source names reads the full inventory"
+target = "recall_mcp/use_reports_api.py"
+symbol = "report_use"
+find = "known = set(store.source_content_hashes()) if used or wrong else set()"
+replace = "known = set(store.source_content_hashes())"
+tests = ["tests/test_mcp_report_use.py::test_a_source_free_use_report_skips_inventory"]
+recorded = "2026-12-10"
 
 [[proof]]
 id = "validity-bare-until-loses-its-day"

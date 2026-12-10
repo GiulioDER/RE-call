@@ -535,3 +535,18 @@ def test_a_failed_drill_listing_does_not_stop_the_drill(drill_env: pytest.Monkey
     with pytest.raises(RuntimeError, match="stop after the restore call"):
         restore_drill.run()
     assert [name for name, _call in _Manager.calls] == ["restore_pitr"]
+
+
+def test_verification_workers_install_the_offline_aws_request_model():
+    """Configuration contract for the runners that exercise the RDS request schema."""
+    workflow_dir = Path(__file__).parents[1] / ".github" / "workflows"
+    for filename, job in (
+        ("ci.yml", "red-proofs"),
+        ("red-proofs-nightly.yml", "run"),
+        ("verify-recall.yml", "walk"),
+    ):
+        workflow = (workflow_dir / filename).read_text(encoding="utf-8")
+        start = workflow.index(f"\n  {job}:\n")
+        job_text = re.split(r"\n  [\w-]+:\n", workflow[start:], maxsplit=2)[1]
+        install = next(line for line in job_text.splitlines() if ".github/scripts/locked_install.sh" in line)
+        assert "s3" in install.split(), f"{filename} {job} must run the checked SDK contract"

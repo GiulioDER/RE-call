@@ -13,9 +13,10 @@ from __future__ import annotations
 import json
 import sqlite3
 import threading
-from collections.abc import Callable, Sequence
-from contextlib import AbstractContextManager, ExitStack, nullcontext
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from contextlib import AbstractContextManager, ExitStack, contextmanager, nullcontext
 from dataclasses import asdict
+from functools import partial
 from pathlib import Path
 from typing import Any, cast
 
@@ -33,7 +34,7 @@ from recall.current_state import MAX_CURRENT_STATE_RECORDS
 from recall.observability import METRICS
 from recall.security_policy import AccessContext, SourceSecurityPolicy
 from recall.lite import LiteStore
-from recall_mcp.assistant import REPORT_STALE_DESCRIPTION, REPORT_USE_DESCRIPTION
+from recall_mcp.assistant import REPORT_STALE_DESCRIPTION, REPORT_USE_DESCRIPTION, AssistantMemos
 from recall.store import PgVectorStore
 from recall.trust_policy import TrustRefusal
 from recall_mcp.auth import SCOPE_READ, SCOPE_WRITE
@@ -56,6 +57,7 @@ from recall_mcp.use_reports_api import (
 # Through the service facade on purpose: this wrapper injects the service-level retrieval seams.
 from recall_mcp.service import query_construction_challenge
 from recall_mcp.reasoning_api import reasoning_audit, reasoning_query
+from recall_mcp.settings import activate_runtime_settings, reset_runtime_settings
 from recall_mcp.threads import _to_thread
 from recall_mcp.tool_surface import ToolRegistrar
 from recall_mcp.server_common import (
@@ -65,6 +67,7 @@ from recall_mcp.server_common import (
     _parse_as_of,
     _release_mutation_reservation,
     _runtime_env_for,
+    _runtime_settings_for,
     _tool_error_for_trust_refusal,
     _trust_policy_for,
 )
@@ -87,6 +90,15 @@ class SupersessionDecision(BaseModel):
 async def _proof_to_thread(fn: Callable[[], _T]) -> _T:
     """Run one evidence proof without consuming a general worker token."""
     return await anyio.to_thread.run_sync(fn, limiter=PROOF_THREAD_LIMITER)
+
+
+@contextmanager
+def _graph_request_settings(state: Mapping[str, object]) -> Iterator[None]:
+    token = activate_runtime_settings(_runtime_settings_for(state))
+    try:
+        yield
+    finally:
+        reset_runtime_settings(token)
 
 
 def _proof_payload(proof: ProofRun) -> dict[str, object]:
@@ -374,6 +386,31 @@ def _register_current_state(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
             )
 
 
+def _proof_response(
+    execute_reasoning: Callable[[str, str], ReasoningResponse], query: str, state: dict
+) -> dict[str, object]:
+    """The retrieval only response to ``query`` with its evidence proof receipt attached."""
+    initial_response = execute_reasoning("retrieval_only", query)
+
+    def repair(repair_request: RepairRequest) -> EvidenceBundle:
+        repaired_response = execute_reasoning("retrieval_only", repair_request.query)
+        if (
+            repaired_response.tenant_id != initial_response.tenant_id
+            or repaired_response.generation_id != initial_response.generation_id
+        ):
+            raise ValueError("proof repair crossed a tenant or generation boundary")
+        return repaired_response.trusted_evidence
+
+    proof = run_proof_obligations(
+        initial_response.trusted_evidence,
+        cast(ProofProvider | None, state.get("proof_provider")),
+        repair,
+    )
+    payload = initial_response.to_dict()
+    payload["proof_obligations"] = _proof_payload(proof)
+    return payload
+
+
 def _register_reasoning_query(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
     _require = deps.require
     _state = deps.state
@@ -443,7 +480,7 @@ def _register_reasoning_query(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
         state = _state(ctx)
         as_of_instant = _parse_as_of(as_of)
         store = await _require(SCOPE_READ, ctx)
-        with METRICS.timer("recall_tool_latency_ms", tool="reasoning_query"):
+        with METRICS.timer("recall_tool_latency_ms", tool="reasoning_query"), _graph_request_settings(state):
             def execute_reasoning(mode_name: str, question: str) -> ReasoningResponse:
                 return reasoning_query(
                     store,
@@ -466,30 +503,11 @@ def _register_reasoning_query(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
                     access_context=_access_context(state, store),
                 )
 
-            def execute_proof() -> dict[str, object]:
-                initial_response = execute_reasoning("retrieval_only", query)
-
-                def repair(repair_request: RepairRequest) -> EvidenceBundle:
-                    repaired_response = execute_reasoning("retrieval_only", repair_request.query)
-                    if (
-                        repaired_response.tenant_id != initial_response.tenant_id
-                        or repaired_response.generation_id != initial_response.generation_id
-                    ):
-                        raise ValueError("proof repair crossed a tenant or generation boundary")
-                    return repaired_response.trusted_evidence
-
-                proof = run_proof_obligations(
-                    initial_response.trusted_evidence,
-                    cast(ProofProvider | None, state.get("proof_provider")),
-                    repair,
-                )
-                payload = initial_response.to_dict()
-                payload["proof_obligations"] = _proof_payload(proof)
-                return payload
-
             if mode == "evidence_proof":
                 return await _proof_to_thread(
-                    lambda: json.dumps(execute_proof(), indent=2, default=str)
+                    lambda: json.dumps(
+                        _proof_response(execute_reasoning, query, state), indent=2, default=str
+                    )
                 )
             return await _to_thread(
                 lambda: json.dumps(
@@ -540,7 +558,7 @@ def _register_query_construction_challenge(mcp: ToolRegistrar, deps: _ToolDeps) 
         """
         state = _state(ctx)
         store = await _require(SCOPE_READ, ctx)
-        with METRICS.timer("recall_tool_latency_ms", tool="query_construction"):
+        with METRICS.timer("recall_tool_latency_ms", tool="query_construction"), _graph_request_settings(state):
             try:
                 return await _to_thread(
                     lambda: json.dumps(
@@ -675,6 +693,56 @@ def _register_rewrite_plan(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
             )
 
 
+def _stale_report(
+    store: PgVectorStore,
+    state: dict,
+    *,
+    assistant: AssistantMemos | None,
+    sidecar: bool,
+    report_access: dict[str, Any],
+    before_write: Callable[[], None],
+    stale_source: str,
+    replacing_source: str,
+    stale_quote: str,
+    current_quote: str,
+    task: str | None,
+) -> dict[str, Any]:
+    """Resolve the two reported names under one read snapshot and queue the stale report."""
+    names = (stale_source, replacing_source)
+    with ExitStack() as stack:
+        try:
+            stack.enter_context(_report_snapshot(store))
+            named = (
+                assistant.files_named(cast(LiteStore, store), list(names))
+                if assistant is not None
+                else {n: (n, s) for n, s in _paths_named(store, names, **report_access).items()}
+            )
+        except Exception:  # BROAD-CATCH: fail-open  # local names can still reach the sidecar
+            if not (sidecar and assistant is None and not report_access):
+                raise
+            named = {}
+        # Under a policy the caller's names go to the ledger as written, so a refusal
+        # still names the caller's input.
+        queued = sidecar and not report_access
+
+        def name(given: str) -> str:
+            return named[given.strip()][0] if queued and given.strip() in named else given
+
+        return report_stale(
+            store,
+            stale_source=name(stale_source),
+            replacing_source=name(replacing_source),
+            stale_quote=stale_quote,
+            current_quote=current_quote,
+            task=task,
+            env=_runtime_env_for(state),
+            sidecar=sidecar,
+            aliases={name(n).strip(): named[n.strip()][1] for n in names if n.strip() in named},
+            before_write=before_write,
+            **report_access,
+        )
+
+
 def _register_report_stale(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
     _require_mutation = deps.require_mutation
     _record_mutation_result = deps.record_mutation_result
@@ -739,42 +807,13 @@ def _register_report_stale(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
         sidecar = state.get("stores") is None
         assistant = deps.assistant
 
-        names = (stale_source, replacing_source)
         write_started = threading.Event()
-
-        def run() -> dict[str, Any]:
-            with ExitStack() as stack:
-                try:
-                    stack.enter_context(_report_snapshot(store))
-                    named = (
-                        assistant.files_named(cast(LiteStore, store), list(names))
-                        if assistant is not None
-                        else {n: (n, s) for n, s in _paths_named(store, names, **report_access).items()}
-                    )
-                except Exception:  # BROAD-CATCH: fail-open  # local names can still reach the sidecar
-                    if not (sidecar and assistant is None and not report_access):
-                        raise
-                    named = {}
-                # Under a policy the caller's names go to the ledger as written, so a refusal
-                # still names the caller's input.
-                queued = sidecar and not report_access
-
-                def name(given: str) -> str:
-                    return named[given.strip()][0] if queued and given.strip() in named else given
-
-                return report_stale(
-                    store,
-                    stale_source=name(stale_source),
-                    replacing_source=name(replacing_source),
-                    stale_quote=stale_quote,
-                    current_quote=current_quote,
-                    task=task,
-                    env=_runtime_env_for(state),
-                    sidecar=sidecar,
-                    aliases={name(n).strip(): named[n.strip()][1] for n in names if n.strip() in named},
-                    before_write=write_started.set,
-                    **report_access,
-                )
+        run = partial(
+            _stale_report, store, state, assistant=assistant, sidecar=sidecar,
+            report_access=report_access, before_write=write_started.set, stale_source=stale_source,
+            replacing_source=replacing_source, stale_quote=stale_quote, current_quote=current_quote,
+            task=task,
+        )
 
         with METRICS.timer("recall_tool_latency_ms", tool="report_stale"):
             try:
@@ -1020,7 +1059,7 @@ def _register_reasoning_audit(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
         """Run the bounded integration audit without disclosing corpus or query text in errors."""
         state = _state(ctx)
         store = await _require(SCOPE_READ, ctx)
-        with METRICS.timer("recall_tool_latency_ms", tool="reasoning_audit"):
+        with METRICS.timer("recall_tool_latency_ms", tool="reasoning_audit"), _graph_request_settings(state):
             return await _to_thread(
                 lambda: reasoning_audit(
                     store,

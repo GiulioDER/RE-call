@@ -25,6 +25,7 @@ from recall.fix import _REF_MASK_RE, _is_index
 from recall.document import parse_document
 from recall.frontmatter import supersedes_key
 from recall.lint import CLOSURE_MARKERS, DEFAULT_GLOB, _glob_memos
+from recall.trust_verdicts import terminal_safe
 
 #: Any document reference anywhere in the body — no marker proximity required. At write time the
 #: author picks, so a wide net beats a precise one.
@@ -58,16 +59,19 @@ def check_file(path: str | Path, corpus_names: set[str] | None = None) -> CheckR
     declared = bool(meta.get("supersedes") or meta.get("valid_until"))
     marker = "" if _is_index(p.name) else _marker_in(body)
 
-    seen: list[str] = []
+    current = supersedes_key(p.name)
+    seen: set[str] = set()
+    candidates: list[str] = []
     for m in _ANY_REF.finditer(body):
         ref = next((g for g in m.groups() if g), "").strip()
         key = supersedes_key(ref)
-        if not key or key == supersedes_key(p.name) or key in seen:
+        if not key or key == current or key in seen:
             continue
         if corpus_names is not None and key not in corpus_names:
             continue
-        seen.append(key)
-    return CheckResult(p.name, marker, seen, declared)
+        seen.add(key)
+        candidates.append(key)
+    return CheckResult(p.name, marker, candidates, declared)
 
 
 def corpus_names(corpus_dir: str | Path, glob: str = DEFAULT_GLOB) -> set[str]:
@@ -78,12 +82,13 @@ def corpus_names(corpus_dir: str | Path, glob: str = DEFAULT_GLOB) -> set[str]:
 def format_prompt(r: CheckResult) -> str:
     """The message an author sees at commit time — a question with the answer pre-filled."""
     lines = [
-        f"{r.file}: says {r.marker!r} but declares no supersession edge or validity window.",
+        f"{terminal_safe(r.file)}: says {r.marker!r} but declares no supersession edge or validity window.",
         "    The relation will exist only in prose, where retrieval cannot act on it.",
     ]
-    if r.candidates:
+    candidates = [candidate for candidate in r.candidates[:5] if terminal_safe(candidate) == candidate]
+    if candidates:
         lines.append("    Documents this memo mentions — add whichever it replaces:")
-        lines.extend(f"        supersedes: {c}" for c in r.candidates[:5])
+        lines.extend(f"        supersedes: {c}" for c in candidates)
     else:
         lines.append("    Add `supersedes: <name>`, or `valid_until: YYYY-MM-DD` if it expires.")
     lines.append("    If it merely relates to them, leave it — an augmenting memo is not a"

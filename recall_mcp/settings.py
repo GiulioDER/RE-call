@@ -130,7 +130,7 @@ ENVIRONMENT_SCHEMA: tuple[EnvironmentSpec, ...] = (
     EnvironmentSpec("RECALL_FEDERATION_MODE", "Retrieval", "off, shadow, or active specialist federation", _FEDERATION_DEFAULTS.mode),
     EnvironmentSpec("RECALL_FEDERATION_MAX_LEGS", "Retrieval", "maximum federation legs", str(_FEDERATION_DEFAULTS.max_legs)),
     EnvironmentSpec("RECALL_FEDERATION_MAX_CONCURRENCY", "Retrieval", "maximum federation workers", str(_FEDERATION_DEFAULTS.max_concurrency)),
-    EnvironmentSpec("RECALL_FEDERATION_CANDIDATE_K", "Retrieval", "candidates requested per federation leg", str(_FEDERATION_DEFAULTS.candidate_k)),
+    EnvironmentSpec("RECALL_FEDERATION_CANDIDATE_K", "Retrieval", "default candidates for federation legs without an explicit limit", str(_FEDERATION_DEFAULTS.candidate_k)),
     EnvironmentSpec("RECALL_FEDERATION_RESULT_K", "Retrieval", "maximum merged federation results", str(_FEDERATION_DEFAULTS.result_k)),
     EnvironmentSpec("RECALL_FEDERATION_PRIMARY_PREFIX", "Retrieval", "protected primary result prefix", str(_FEDERATION_DEFAULTS.primary_prefix)),
     EnvironmentSpec("RECALL_FEDERATION_RESCUE_SLOTS", "Retrieval", "maximum specialist rescue results", str(_FEDERATION_DEFAULTS.rescue_slots)),

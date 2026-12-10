@@ -170,6 +170,33 @@ def test_bm25_rejects_a_nonpositive_k(make_store):
         BM25Retriever(make_store(4)).search("q", k=0)
 
 
+class _ListStore:
+    """Yields its chunks in the order given, so a test chooses the order the store returns."""
+
+    def __init__(self, chunks: list[Chunk]) -> None:
+        self._chunks = chunks
+
+    def iter_chunks(self):
+        yield from self._chunks
+
+
+def test_bm25_search_orders_tied_chunks_by_id_whatever_order_the_store_yields():
+    """red_proofs.toml#bm25-search-ties-by-store-order"""
+    tied = [Chunk("c1", "a.md", "the cache is redis"), Chunk("c2", "b.md", "the cache is redis")]
+    other = Chunk("c3", "c.md", "unrelated prose")
+    for rows in ([tied[1], tied[0], other], [other, tied[0], tied[1]]):
+        hits = BM25Retriever(_ListStore(rows)).search("cache", k=2).hits
+        assert hits[0].score == hits[1].score > 0.0
+        assert [h.chunk.id for h in hits] == ["c1", "c2"]
+
+
+def test_bm25_refuses_a_store_with_a_repeated_chunk_id():
+    """red_proofs.toml#bm25-retriever-accepts-duplicate-ids"""
+    rows = [Chunk("c1", "a.md", "first text"), Chunk("c1", "b.md", "second text")]
+    with pytest.raises(ValueError, match="chunk ids must be unique"):
+        BM25Retriever(_ListStore(rows))
+
+
 # ------------------------------------------------------------------------------------------
 # The ablation switch the baseline table needs
 # ------------------------------------------------------------------------------------------

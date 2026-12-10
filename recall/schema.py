@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import re
 import time
+from contextlib import nullcontext
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
@@ -366,13 +367,15 @@ def _checksum_mismatch(
     return MigrationChecksumMismatch(drift)
 
 
-def schema_status(dsn: str, *, table: str = DEFAULT_TABLE, dim: int) -> SchemaStatus:
-    """Inspect migration state with SELECTs only; never bootstraps the ledger."""
+def schema_status(
+    dsn: str, *, table: str = DEFAULT_TABLE, dim: int, conn: Connection | None = None
+) -> SchemaStatus:
+    """Inspect migration state using only SELECTs, optionally reusing the caller's connection."""
     table = _validate_target(table, dim)
     migrations = load_migrations()
-    with _connect(dsn) as conn:
-        table_applied = _read_applied(conn, table)
-        global_applied = _read_applied(conn, GLOBAL_MIGRATION_TARGET)
+    with (nullcontext(conn) if conn is not None else _connect(dsn)) as connection:
+        table_applied = _read_applied(connection, table)
+        global_applied = _read_applied(connection, GLOBAL_MIGRATION_TARGET)
     known = {m.version for m in migrations}
     unknown = sorted((set(table_applied) | set(global_applied)) - known)
     if unknown:
@@ -412,8 +415,8 @@ def schema_status(dsn: str, *, table: str = DEFAULT_TABLE, dim: int) -> SchemaSt
     if compatible:
         # The checks `check_schema` runs once the ledger is current, so `compatible` cannot say
         # yes for a database the serving gate refuses for drift (CCA DAT-004). SELECTs only.
-        with _connect(dsn) as conn:
-            _validate_current_schema(conn, table, dim)
+        with (nullcontext(conn) if conn is not None else _connect(dsn)) as connection:
+            _validate_current_schema(connection, table, dim)
     return SchemaStatus(
         table=table,
         current_version=current,
