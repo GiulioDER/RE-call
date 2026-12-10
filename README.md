@@ -32,17 +32,6 @@ Persistent memory for AI coding agents. Open source.
 - **Says so when nothing matches**, instead of guessing.
 - **One memory, every agent:** Claude Code, Codex, OpenCode and Hermes share one store.
 
-## Quickstart
-
-```bash
-python -m pip install "recall-rag[fastembed,mcp]>=0.18.0"
-recall setup --lite --memory ./notes
-```
-
-- Two commands. One SQLite file.
-- No Docker, no account, no API key.
-- Need more scale? Use your own PostgreSQL with pgvector. LangChain retrievers are included.
-
 ## Proof
 
 - **Agent Memory Leaderboard, Cycle 2** <!--@ aml/aml_cycle2_official_20261119.json # cycle -->**:** 4th <!--@ aml/aml_cycle2_official_20261119.json # multimodal_closed.rank --> in closed-source Multimodal and joint 5th <!--@ aml/aml_cycle2_official_20261119.json # coding_open_source.rank --> in open-source Coding
@@ -58,7 +47,16 @@ recall setup --lite --memory ./notes
 
 [Benchmarks and limits](docs/EVIDENCE.md) · [Security policy](SECURITY.md) · [For agents](docs/FOR_AGENTS.md)
 
-## Setup details
+## Quickstart
+
+```bash
+python -m pip install "recall-rag[fastembed,mcp]>=0.18.0"
+recall setup --lite --memory ./notes
+```
+
+- Two commands. One SQLite file.
+- No Docker, no account, no API key.
+- Need more scale? Use your own PostgreSQL with pgvector. LangChain retrievers are included.
 
 Point setup at an existing folder of Markdown notes. It indexes them into `.recall/memory.db`,
 attempts calibration, and reports what it registered for Claude Code and Codex. Check the
