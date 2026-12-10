@@ -123,6 +123,7 @@ ENVIRONMENT_SCHEMA: tuple[EnvironmentSpec, ...] = (
     EnvironmentSpec("RECALL_ACCEPT_RESEARCH_MODEL_LICENSE", "Core runtime", "accept research model license", "0"),
     EnvironmentSpec("RECALL_ACCEPT_REMOTE_MODEL_CODE", "Core runtime", "accept remote model code", "0"),
     EnvironmentSpec("RECALL_SOURCE_POLICY_FILE", "Core runtime", "source authorization policy file"),
+    EnvironmentSpec("RECALL_EVAL_CLOCK", "Core runtime", "lite only: a file holding one ISO 8601 time with an offset, read as now on every call, for evaluations that replay simulated days"),
     EnvironmentSpec("RECALL_PRINCIPAL", "Core runtime", "local source authorization principal", "cli"),
     EnvironmentSpec("RECALL_CLEARANCE", "Core runtime", "local source authorization clearance", "internal"),
     EnvironmentSpec("RECALL_EGRESS_ALLOWED", "Core runtime", "allow local source egress", "0"),

@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import math
+import os
 import threading
+from collections.abc import Iterable
 from contextlib import nullcontext
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol, cast, runtime_checkable
@@ -57,6 +59,29 @@ PINNED_RERANKER_REVISION = DEFAULT_RERANKER_REVISION
 PINNED_RERANKER_SHA256 = "db6ad87969c7dc78320152e68a16118aeb4b2a6f7d8cc979c57f61ddb5e2ab2a"
 
 
+def _set_inference_threads(inference_threads: int | None) -> None:
+    """Cap torch's intra-op threads for a local reranker; None leaves torch's own default."""
+    if inference_threads is None:
+        return
+    if inference_threads < 1:
+        raise ValueError("inference_threads must be positive")
+    try:
+        import torch
+
+        torch.set_num_threads(inference_threads)
+    except ImportError:  # pragma: no cover (torch arrives with the rerank extra)
+        pass
+
+
+def _refuse_shadowing_path(model: str, loading: str) -> None:
+    """Refuse a local path named like a pinned hub model, which the loader would read instead."""
+    if Path(model).exists():
+        raise ValueError(
+            f"a local path named {model!r} would shadow the pinned hub revision; "
+            f"move or rename that path before loading {loading}"
+        )
+
+
 class CrossEncoderReranker:
     """Reorder hits by cross-encoder relevance. Requires `pip install "recall-rag[rerank]"`.
 
@@ -71,11 +96,8 @@ class CrossEncoderReranker:
         artifact_sha256: str | None = None,
         inference_threads: int | None = None,
     ) -> None:
-        if not local_files_only and model == DEFAULT_RERANKER_MODEL and Path(model).exists():
-            raise ValueError(
-                f"a local path named {model!r} would shadow the pinned hub revision; "
-                "move or rename that path before loading the default reranker"
-            )
+        if not local_files_only and model == DEFAULT_RERANKER_MODEL:
+            _refuse_shadowing_path(model, "the default reranker")
         try:
             from sentence_transformers import CrossEncoder
         except ImportError as exc:  # pragma: no cover - exercised only without the extra
@@ -89,15 +111,7 @@ class CrossEncoderReranker:
             revision = None
         if model != DEFAULT_RERANKER_MODEL and revision == DEFAULT_RERANKER_REVISION:
             revision = None  # the default pin belongs to the default model only
-        if inference_threads is not None:
-            if inference_threads < 1:
-                raise ValueError("inference_threads must be positive")
-            try:
-                import torch
-
-                torch.set_num_threads(inference_threads)
-            except ImportError:  # pragma: no cover
-                pass
+        _set_inference_threads(inference_threads)
         self._model = CrossEncoder(model, revision=revision, local_files_only=local_files_only)
 
     def rerank(self, query: str, hits: list[ScoredChunk]) -> list[ScoredChunk]:
@@ -166,9 +180,6 @@ class VoyageReranker:
         client: Any | None = None,
         timeout: float | None = None,
     ) -> None:
-        import os
-        import threading
-
         if timeout is not None and timeout <= 0:
             raise ValueError("timeout must be positive when set")
         self._timeout = timeout
@@ -186,8 +197,6 @@ class VoyageReranker:
     def _voyage_client(self) -> Any:
         with self._client_lock:
             if self._client is None:
-                import os
-
                 from recall.embedding_registry import _voyage_timeout
                 from recall.embeddings import _voyage_client_class
 
@@ -257,7 +266,14 @@ def reranker_kind(name: str) -> tuple[str, str]:
 
 
 def reranker_from_name(name: str, *, api_key: str | None = None) -> Reranker:
-    """Build the reranker named by ``RECALL_RERANK_MODEL``."""
+    """Build a Voyage reranker or a plain cross-encoder from a model name.
+
+    A ``voyage`` or ``voyage:<model>`` name builds `VoyageReranker`. Any other name is loaded as
+    a cross-encoder at that name: `DEFAULT_RERANKER_MODEL` at its pinned revision, any other model
+    unpinned. It does not resolve the ``RECALL_RERANK_MODEL`` aliases such as ``coreb-code``:
+    the MCP factory resolves them with `recall_mcp.factories.resolve_reranker` before it calls
+    this, and a direct caller must pass a resolved model name.
+    """
     kind, model = reranker_kind(name)
     if kind == "voyage":
         return VoyageReranker(model=model, api_key=api_key)
@@ -294,21 +310,10 @@ class QwenYesNoReranker:
         tokenizer: object | None = None,
         causal_lm: object | None = None,
     ) -> None:
-        if inference_threads is not None:
-            if inference_threads < 1:
-                raise ValueError("inference_threads must be positive")
-            try:
-                import torch
-
-                torch.set_num_threads(inference_threads)
-            except ImportError:  # pragma: no cover
-                pass
+        _set_inference_threads(inference_threads)
         if tokenizer is None or causal_lm is None:
-            if model == COREB_CODE_RERANKER_MODEL and Path(model).exists():
-                raise ValueError(
-                    f"a local path named {model!r} would shadow the pinned hub revision; "
-                    "move or rename that path before loading coreb-code"
-                )
+            if model == COREB_CODE_RERANKER_MODEL:
+                _refuse_shadowing_path(model, "coreb-code")
             try:
                 from transformers import AutoModelForCausalLM, AutoTokenizer
             except ImportError as exc:  # pragma: no cover
@@ -339,10 +344,32 @@ class QwenYesNoReranker:
         if self._yes_id is None or self._no_id is None:
             raise ValueError("reranker tokenizer must expose yes/no token ids")
 
-    def _prompt(self, query: str, document: str) -> str:
-        return (
-            f"{self._PREFIX}<Instruct>: {self._INSTRUCT}\n"
-            f"<Query>: {query}\n<Document>: {document}{self._SUFFIX}"
+    def _pair(self, query: str, document: str) -> str:
+        return f"<Instruct>: {self._INSTRUCT}\n<Query>: {query}\n<Document>: {document}"
+
+    def _encode(self, query: str, documents: list[str]) -> Any:
+        """Token ids for each prompt, the query and document cut to fit, never the template.
+
+        The chat prefix and the assistant suffix are encoded apart and joined around each pair
+        after the pair is truncated, so a long document loses its tail and the score is still
+        read after the assistant turn opens. Truncating the joined prompt cut the suffix first.
+        """
+        prefix_ids = self._tokenizer.encode(self._PREFIX, add_special_tokens=False)
+        suffix_ids = self._tokenizer.encode(self._SUFFIX, add_special_tokens=False)
+        budget = self._max_length - len(prefix_ids) - len(suffix_ids)
+        if budget < 1:
+            raise ValueError("max_length leaves no room for the query and document")
+        pairs = self._tokenizer(
+            [self._pair(query, document) for document in documents],
+            padding=False,
+            truncation="longest_first",
+            return_attention_mask=False,
+            max_length=budget,
+            add_special_tokens=False,
+        )
+        pairs["input_ids"] = [prefix_ids + list(ids) + suffix_ids for ids in pairs["input_ids"]]
+        return self._tokenizer.pad(
+            pairs, padding=True, return_tensors="pt", max_length=self._max_length
         )
 
     def _device(self) -> object | None:
@@ -358,14 +385,7 @@ class QwenYesNoReranker:
         return None
 
     def _score_batch(self, query: str, documents: list[str]) -> list[float]:
-        prompts = [self._prompt(query, document) for document in documents]
-        inputs = self._tokenizer(
-            prompts,
-            return_tensors="pt",
-            padding=True,
-            truncation=True,
-            max_length=self._max_length,
-        )
+        inputs = self._encode(query, documents)
         device = self._device()
         if device is not None:
             move = getattr(inputs, "to", None)
@@ -404,9 +424,12 @@ class QwenYesNoReranker:
         return [float(value) for value in values]
 
     def _last_nonpad_positions(self, attention_mask: object) -> list[int]:
-        rows = attention_mask.tolist() if hasattr(attention_mask, "tolist") else attention_mask
+        tolist = getattr(attention_mask, "tolist", None)
+        rows = cast(
+            "Iterable[Iterable[object]]", tolist() if callable(tolist) else attention_mask
+        )
         positions: list[int] = []
-        for row in rows:  # type: ignore[union-attr]
+        for row in rows:
             last: int | None = None
             for index, value in enumerate(row):
                 if bool(value):
@@ -483,10 +506,11 @@ LATE_INTERACTION_MODELS: dict[str, str] = {
 
 #: Licences that do not require an explicit noncommercial opt-in for the model itself.
 #:
-#: A SET, not an equality test. `recall/sparse.py:195` gates on `license_id != "apache-2.0"`,
-#: which would refuse an MIT checkpoint. That is latent there (no MIT entry in `KNOWN_MODELS`) and
-#: would be fatal here, because the DEFAULT model below is MIT and would be refused by its own
-#: guard. `sparse.py` is deliberately left alone, its defect cannot fire.
+#: A SET, not an equality test. `recall.sparse.ModelLicense.is_commercial_ok` accepts only
+#: `license_id == "apache-2.0"`, which would refuse an MIT checkpoint. That is latent there (no MIT
+#: entry in `KNOWN_MODELS`) and would be fatal here, because the DEFAULT model below is MIT and
+#: would be refused by its own guard. `sparse.py` is deliberately left alone, its defect cannot
+#: fire.
 PERMISSIVE_LICENCES = frozenset({"mit", "apache-2.0"})
 
 DEFAULT_LATE_INTERACTION_MODEL = "colbert-ir/colbertv2.0"
@@ -517,6 +541,14 @@ def late_interaction_licence(
     return licence
 
 
+class LateInteractionEncoder(Protocol):
+    """The two encoder methods `LateInteractionReranker` calls: fastembed's token matrices."""
+
+    def query_embed(self, texts: list[str], /) -> Iterable[np.ndarray]: ...
+
+    def passage_embed(self, texts: list[str], /) -> Iterable[np.ndarray]: ...
+
+
 class LateInteractionReranker:
     """Reorder hits by ColBERT style MaxSim. Requires `pip install "recall-rag[fastembed]"`.
 
@@ -529,7 +561,7 @@ class LateInteractionReranker:
     for both sides yields wrong scores that still look like plausible numbers.
     """
 
-    def __init__(self, encoder: object, *, model_name: str) -> None:
+    def __init__(self, encoder: LateInteractionEncoder, *, model_name: str) -> None:
         # Validates the checkpoint even on the injected path: a test or a benchmark that fakes the
         # encoder must not be able to fake its way past the licence registry.
         self.licence = late_interaction_licence(model_name, accept_noncommercial_license=True)
@@ -568,14 +600,14 @@ class LateInteractionReranker:
     def rerank(self, query: str, hits: list[ScoredChunk]) -> list[ScoredChunk]:
         if not hits:
             return hits
-        qtokens = list(self._encoder.query_embed([query]))[0]  # type: ignore[attr-defined]
+        qtokens = list(self._encoder.query_embed([query]))[0]
         # Validated UP FRONT, not left to `maxsim`. `maxsim` only runs for documents that have
         # tokens, so a batch in which every document is unscoreable would skip the query check
         # entirely and return an unranked order for a query carrying no evidence at all.
         if qtokens.shape[0] == 0:
             raise ValueError("query has no tokens")
         texts = [h.chunk.text for h in hits]
-        dtokens = list(self._encoder.passage_embed(texts))  # type: ignore[attr-defined]
+        dtokens = list(self._encoder.passage_embed(texts))
         # A document that encodes to zero tokens cannot be scored, and `maxsim` refuses it. That
         # refusal is right for ONE document, because 0.0 is not a neutral score, it lands the item
         # mid-pool. It is wrong for a BATCH: raising here would abort reranking for every hit in

@@ -59,6 +59,7 @@ from recall.compiled_graph.records import prompt_digest
 from recall.embedding_core import Embedder
 from recall.errors import RecallError
 from recall.security_policy import (
+    SOURCE_POLICY_ENV,
     AccessContext,
     SourceSecurityPolicy,
     access_context_from_environment,
@@ -291,7 +292,7 @@ _POLICY_MEMO: dict[tuple[str, int, int], SourceSecurityPolicy] = {}
 def _source_policy(env: Mapping[str, str]) -> SourceSecurityPolicy | None:
     """The configured source policy, None without one; an unreadable one is ``ArtifactUnconfigured``,
     which a build reports and a search skips the graph on."""
-    path = env.get("RECALL_SOURCE_POLICY_FILE", "").strip()
+    path = env.get(SOURCE_POLICY_ENV, "").strip()
     if not path:
         return None
     try:

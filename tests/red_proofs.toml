@@ -3345,6 +3345,56 @@ tests = ["tests/test_forget_erasure_steps.py::test_a_forget_that_finds_nothing_d
 recorded = "2026-12-08"
 
 [[proof]]
+id = "frontmatter-bare-title-reads-indented-lines"
+label = "a bare title reads its indented lines with a comment stripping regex"
+target = "recall/context.py"
+symbol = "_frontmatter_title"
+find = "    return _clean(value.strip(\"'\\\"\"), TITLE_MAX_CHARS)\n"
+replace = "    return _clean(value.strip(\"'\\\"\") or re.sub(r\"\\s+#.*\", \"\", \" \".join(_indented_text(following))), TITLE_MAX_CHARS)\n"
+tests = [
+    "tests/test_context_modes.py::test_a_quoted_key_under_a_bare_title_is_not_read_as_the_title",
+    "tests/test_context_modes.py::test_a_long_space_run_under_a_bare_title_is_read_in_linear_time",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "frontmatter-block-title-strips-quotes"
+label = "a block scalar title loses its literal quotes"
+target = "recall/context.py"
+symbol = "_frontmatter_title"
+find = "        return _clean(\" \".join(_indented_text(following)), TITLE_MAX_CHARS)\n"
+replace = "        return _clean(\" \".join(_indented_text(following)).strip(\"'\\\"\"), TITLE_MAX_CHARS)\n"
+tests = [
+    "tests/test_context_modes.py::test_a_block_scalar_title_keeps_its_quotes_and_allows_a_comment",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "frontmatter-title-block-indicator"
+label = "a block scalar title is returned as its indicator"
+target = "recall/context.py"
+symbol = "_frontmatter_title"
+find = "    if _BLOCK_SCALAR.fullmatch(value):"
+replace = "    if False:"
+tests = [
+    "tests/test_context_modes.py::test_a_block_scalar_title_is_read_from_its_indented_lines[>]",
+    "tests/test_context_modes.py::test_a_block_scalar_title_is_read_from_its_indented_lines[|+]",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "frontmatter-title-empty-wins"
+label = "an empty frontmatter title becomes the document's title"
+target = "recall/context.py"
+symbol = "document_title"
+find = "                if title:\n                    return title\n                break\n"
+replace = "                return title\n"
+tests = [
+    "tests/test_context_modes.py::test_an_empty_frontmatter_title_falls_back_to_the_first_h1[\"\"]",
+]
+recorded = "2026-12-09"
+
+[[proof]]
 id = "function-length-at-limit-fails"
 label = "a function at the limit is refused"
 target = "scripts/check_function_length.py"
@@ -3792,6 +3842,30 @@ symbol = "_graph_mismatch"
 find = "if semantic.tenant_id != store.tenant:"
 replace = "if False:"
 tests = ["tests/test_graph_first_service.py::test_graph_first_names_why_the_semantic_graph_was_not_used"]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "graph-first-matches-a-shared-label"
+label = "graph first matches a label two entities share"
+target = "recall/graph_first.py"
+symbol = "build_graph_first_candidates"
+find = "    matched_ids = entities_named_in(semantic, query)\n"
+replace = "    matched_ids = frozenset(\n        entity_id for entity_id, entity in entities.items()\n        if any(\n            normalize_entity_name(label)\n            and f\" {normalize_entity_name(label)} \" in f\" {normalize_entity_name(query)} \"\n            for label in (entity.canonical_name, *entity.aliases)\n        )\n    )\n"
+tests = [
+    "tests/test_graph_first.py::test_graph_first_drops_a_shared_label_as_the_entity_resolver_does",
+]
+recorded = "2026-12-09"
+
+[[proof]]
+id = "graph-first-normalizes-the-query-per-label"
+label = "the query is normalized again for every label"
+target = "recall/query_entity_resolution.py"
+symbol = "entities_named_in"
+find = "        if f\" {entry.normalized} \" in normalized_query\n"
+replace = "        if f\" {entry.normalized} \" in f\" {normalize_entity_name(query)} \"\n"
+tests = [
+    "tests/test_graph_first.py::test_graph_first_normalizes_the_query_once_whatever_the_graph_size",
+]
 recorded = "2026-12-09"
 
 [[proof]]
@@ -5028,6 +5102,18 @@ tests = [
 recorded = "2026-12-09"
 
 [[proof]]
+id = "iso-date-reads-a-space-as-a-separator"
+label = "a space separates an ISO year from its month"
+target = "recall/query_entity_resolution.py"
+symbol = "extract_query_dates"
+find = "        for match in pattern.finditer(value):\n"
+replace = "        for match in (re.compile(pattern.pattern.replace(\"[/.-]\", \"[/. -]\")) if pattern is _ISO_DATE_RE else pattern).finditer(value):\n"
+tests = [
+    "tests/test_query_entity_resolution.py::test_a_year_followed_by_a_count_is_a_year_not_a_month",
+]
+recorded = "2026-12-09"
+
+[[proof]]
 id = "label-date-prefilter-misses-a-form"
 label = "the label index's date prefilter reads fewer date forms than the parser"
 target = "recall/query_entity_resolution.py"
@@ -5742,6 +5828,18 @@ tests = [
     "tests/test_module_size.py::test_a_recorded_file_at_or_below_its_count_passes_and_shrinkage_is_reported",
 ]
 recorded = "2026-12-07"
+
+[[proof]]
+id = "near-miss-embeds-each-probe-alone"
+label = "near miss coverage embeds every probe in its own call"
+target = "recall/near_miss.py"
+symbol = "near_miss_coverage"
+find = "    vectors = embed_queries(embedder, [query for _name, query in scored]) if scored else []\n"
+replace = "    vectors = [embed_queries(embedder, [query])[0] for _name, query in scored]\n"
+tests = [
+    "tests/test_near_miss.py::test_coverage_embeds_every_scored_probe_in_one_call",
+]
+recorded = "2026-12-09"
 
 [[proof]]
 id = "oidc-config-claim-names-after-tenants"
@@ -6460,6 +6558,18 @@ tests = ["tests/test_quickstart_transcript.py::test_remove_with_nothing_to_remov
 recorded = "2026-12-09"
 
 [[proof]]
+id = "qwen-reranker-truncates-the-suffix"
+label = "the reranker cuts the joined prompt, losing the assistant turn"
+target = "recall/rerank.py"
+symbol = "QwenYesNoReranker._encode"
+find = "        budget = self._max_length - len(prefix_ids) - len(suffix_ids)\n"
+replace = "        budget = self._max_length\n"
+tests = [
+    "tests/test_rerank.py::test_qwen_yes_no_reranker_cuts_a_long_document_not_the_assistant_suffix",
+]
+recorded = "2026-12-09"
+
+[[proof]]
 id = "reasoning-answer-normalization-unreported"
 label = "a reasoning answer whose citations were normalized reports them as unchanged"
 target = "recall/reasoning.py"
@@ -6649,6 +6759,18 @@ tests = ["tests/test_search_evidence.py::test_both_tools_take_the_same_related_e
 recorded = "2026-12-01"
 
 [[proof]]
+id = "related-seed-scope-reveals-existence"
+label = "an out of scope related seed is refused apart from a missing one"
+target = "recall/related.py"
+symbol = "_authorized_window"
+find = "        raise ValueError(f\"seed chunk not found: {seed.id!r}\")\n"
+replace = "        raise PermissionError(\"related seed is outside the authorized source scope\")\n"
+tests = [
+    "tests/test_related_evidence.py::test_an_out_of_scope_seed_is_refused_as_a_missing_seed_is",
+]
+recorded = "2026-12-09"
+
+[[proof]]
 id = "related-split-bounded-lineage-rescanned"
 label = "a bounded supersession window is ignored and the corpus is scanned"
 target = "recall/related.py"
@@ -6688,7 +6810,7 @@ recorded = "2026-12-10"
 id = "related-split-missing-context-admitted"
 label = "a security policy without an access context is not refused by name"
 target = "recall/related.py"
-symbol = "_authorized_window"
+symbol = "_refuse_foreign_context"
 find = "    if access_context is None:\n        raise ValueError(\"access_context is required when security_policy is configured\")\n"
 replace = ""
 tests = [
@@ -6736,7 +6858,7 @@ recorded = "2026-12-10"
 id = "related-split-tenant-mismatch-admitted"
 label = "an access context for another tenant is served"
 target = "recall/related.py"
-symbol = "_authorized_window"
+symbol = "_refuse_foreign_context"
 find = "    if isinstance(store_tenant, str) and store_tenant != access_context.tenant:\n"
 replace = "    if False:\n"
 tests = [
@@ -6748,8 +6870,8 @@ recorded = "2026-12-10"
 id = "related-split-unknown-seed-not-refused"
 label = "an unknown seed fails on an attribute instead of a refusal by name"
 target = "recall/related.py"
-symbol = "_seed_and_window"
-find = "        if seed is None:\n            raise ValueError(f\"seed chunk not found: {seed_chunk_id!r}\")\n"
+symbol = "_seed_by_id"
+find = "    if seed is None:\n        raise ValueError(f\"seed chunk not found: {seed_chunk_id!r}\")\n"
 replace = ""
 tests = [
     "tests/test_related_split_characterisation.py::test_an_unknown_seed_is_refused_by_name",
@@ -10596,6 +10718,18 @@ tests = [
     "tests/test_vision_rerank.py::test_text_hits_are_never_sent_and_keep_their_place",
 ]
 recorded = "2026-12-06"
+
+[[proof]]
+id = "voyage-embeds-each-query-alone"
+label = "Voyage embeds several queries one request each"
+target = "recall/embedding_providers/voyage.py"
+symbol = "VoyageEmbedder.embed_queries"
+find = "        return self._embed_typed(texts, input_type=\"query\" if mode == \"query\" else None)\n"
+replace = "        return [\n            self._embed_typed([text], input_type=\"query\" if mode == \"query\" else None)[0]\n            for text in texts\n        ]\n"
+tests = [
+    "tests/test_embeddings_cloud.py::test_voyage_embeds_several_queries_in_one_request",
+]
+recorded = "2026-12-09"
 
 [[proof]]
 id = "when-missing-publish-report-parses-itself"

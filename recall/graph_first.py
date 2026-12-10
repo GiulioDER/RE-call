@@ -9,12 +9,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal
 
+from recall.query_entity_resolution import ambiguous_entity_ids, entities_named_in
 from recall.reasoning_graph import ReasoningGraphProjection
-from recall.semantic_graph import (
-    SemanticEntity,
-    SemanticGraphProjection,
-    normalize_entity_name,
-)
+from recall.semantic_graph import SemanticGraphProjection, normalize_entity_name
 
 GraphFirstMode = Literal["entity", "relation", "hybrid"]
 GRAPH_FIRST_RELATIONS = frozenset({"supports", "references", "depends_on", "caused"})
@@ -40,16 +37,6 @@ class GraphFirstCandidate:
         }
 
 
-def _query_contains_label(query: str, label: str) -> bool:
-    normalized_query = normalize_entity_name(query)
-    normalized_label = normalize_entity_name(label)
-    return bool(normalized_label) and f" {normalized_label} " in f" {normalized_query} "
-
-
-def _entity_labels(entity: SemanticEntity) -> tuple[str, ...]:
-    return tuple(dict.fromkeys((entity.canonical_name, *entity.aliases)))
-
-
 def _append_candidate(
     candidates: list[GraphFirstCandidate], candidate: GraphFirstCandidate, original_query: str
 ) -> None:
@@ -71,8 +58,10 @@ def build_graph_first_candidates(
 ) -> tuple[GraphFirstCandidate, ...]:
     """Build bounded graph-derived query variants from exact entity and alias matches.
 
-    Only authored directional relations are eligible. Ambiguous entities and model candidate
-    relations are excluded. The result is deterministic and does not contain evidence text.
+    Only authored directional relations are eligible. Entities match by the entity resolver's
+    rules (`recall.query_entity_resolution.entities_named_in`), so an ambiguous entity, or a label
+    two entities share, never nominates a variant; model candidate relations are excluded. The
+    result is deterministic and does not contain evidence text.
     """
 
     if mode not in {"entity", "relation", "hybrid"}:
@@ -82,7 +71,9 @@ def build_graph_first_candidates(
             f"max_candidates must be between 1 and {MAX_GRAPH_FIRST_CANDIDATES}"
         )
     if not query.strip() or len(query) > MAX_GRAPH_FIRST_QUERY_CHARS:
-        raise ValueError("query must be non-empty and at most 2000 characters")
+        raise ValueError(
+            f"query must be non-empty and at most {MAX_GRAPH_FIRST_QUERY_CHARS} characters"
+        )
     semantic = (
         graph.semantic_graph
         if isinstance(graph, ReasoningGraphProjection)
@@ -90,23 +81,14 @@ def build_graph_first_candidates(
     )
     if semantic is None:
         return ()
-    ambiguous = {
-        entity_id
-        for diagnostic in semantic.diagnostics
-        if diagnostic.kind == "ambiguous_entity"
-        for entity_id in diagnostic.entity_ids
-    }
+    ambiguous = ambiguous_entity_ids(semantic)
     entities = {
         entity.id: entity
         for entity in semantic.entities
         if entity.id not in ambiguous
     }
-    matched = tuple(
-        entity
-        for entity in sorted(entities.values(), key=lambda item: item.id)
-        if any(_query_contains_label(query, label) for label in _entity_labels(entity))
-    )
-    matched_ids = {entity.id for entity in matched}
+    matched_ids = entities_named_in(semantic, query)
+    matched = tuple(entities[entity_id] for entity_id in sorted(matched_ids))
     candidates: list[GraphFirstCandidate] = []
     if mode in {"entity", "hybrid"}:
         for entity in matched:
