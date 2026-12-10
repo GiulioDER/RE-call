@@ -2490,6 +2490,56 @@ tests = [
 recorded = "2026-12-01"
 
 [[proof]]
+id = "doctor-run-checks-calibration-on-generation-route"
+label = "the doctor reads the generation calibration although no generation is active"
+target = "recall/doctor.py"
+symbol = "run_checks"
+find = "report.add(_calibration_check(embedder, strict=policy.strict, dsn=dsn))"
+replace = "report.add(_generation_calibration_check(dsn, tenant, \"\", strict=policy.strict))"
+tests = ["tests/test_doctor.py::test_run_checks_reports_every_check_in_its_order[no-active-generation]"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "doctor-run-checks-lite-drops-checks"
+label = "the doctor reports only the first lite store check"
+target = "recall/doctor.py"
+symbol = "run_checks"
+find = "for check in _lite_checks(dsn, tenant=tenant, table=table):"
+replace = "for check in list(_lite_checks(dsn, tenant=tenant, table=table))[:1]:"
+tests = ["tests/test_doctor.py::test_run_checks_reports_every_check_in_its_order[lite]"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "doctor-run-checks-post-connect-failure-unscrubbed"
+label = "a database check that raises after connecting is reported without scrubbing the password"
+target = "recall/doctor.py"
+symbol = "run_checks"
+find = "+ scrub_dsn_secrets(f\"{type(exc).__name__}: {exc}\", dsn),"
+replace = "+ f\"{type(exc).__name__}: {exc}\","
+tests = ["tests/test_doctor.py::test_a_check_that_raises_on_the_database_is_reported_after_the_ones_that_completed"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "doctor-run-checks-stemmer-on-legacy-route"
+label = "the doctor looks for an active generation on the legacy route"
+target = "recall/doctor.py"
+symbol = "run_checks"
+find = "generation = _active_generation(conn, tenant) if uses_generation else None"
+replace = "generation = _active_generation(conn, tenant)"
+tests = ["tests/test_doctor.py::test_run_checks_reports_every_check_in_its_order[legacy-route]"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "doctor-run-checks-stemmer-unreported"
+label = "the stemmer check runs but is not added to the report"
+target = "recall/doctor.py"
+symbol = "run_checks"
+find = "report.add(_stemmer_check(conn, tenant, generation[0]))"
+replace = "_stemmer_check(conn, tenant, generation[0])"
+tests = ["tests/test_doctor.py::test_run_checks_reports_every_check_in_its_order[generation-route]"]
+recorded = "2026-12-10"
+
+[[proof]]
 id = "drift-identical-corpus-falls-through-a-zero-screen"
 label = "a byte-identical corpus under a zero screen is probed instead of reported stable"
 target = "recall/drift.py"
@@ -8261,6 +8311,186 @@ tests = [
     "tests/test_embedding_resolve_routes.py::test_a_spelling_it_cannot_honour_is_refused_with_its_message[7-nomic]",
 ]
 recorded = "2026-12-09"
+
+[[proof]]
+id = "restore-drill-checksums-one-table"
+label = "the drill accepts expected checksums for one table only"
+target = "recall/ops/restore_drill.py"
+symbol = "run"
+find = "if expected_checksums is None or set(expected_checksums) != _CHECKSUM_TABLES:"
+replace = "if expected_checksums is None:"
+tests = ["tests/test_aws_deploy_contract.py::test_a_drill_without_both_expected_checksums_refuses_before_restoring[one-table]"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "restore-drill-checksums-optional"
+label = "the drill restores without any expected checksums"
+target = "recall/ops/restore_drill.py"
+symbol = "run"
+find = "if expected_checksums is None or set(expected_checksums) != _CHECKSUM_TABLES:"
+replace = "if expected_checksums is not None and set(expected_checksums) != _CHECKSUM_TABLES:"
+tests = ["tests/test_aws_deploy_contract.py::test_a_drill_without_both_expected_checksums_refuses_before_restoring[unset]"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "restore-drill-cluster-kept-after-instance-failure"
+label = "a drill whose instance deletion raises keeps its cluster"
+target = "recall/ops/restore_drill.py"
+symbol = "run"
+find = "    if created:\n"
+replace = "    if created and not instance_created:\n"
+tests = ["tests/test_aws_deploy_contract.py::test_a_drill_whose_instance_cannot_be_deleted_still_deletes_its_cluster"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "restore-drill-cluster-kept-without-instance"
+label = "a drill stopped before its instance exists keeps its cluster"
+target = "recall/ops/restore_drill.py"
+symbol = "run"
+find = "elif created:"
+replace = "elif created and instance_created:"
+tests = ["tests/test_aws_deploy_contract.py::test_a_drill_that_fails_before_its_instance_deletes_only_the_cluster"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "restore-drill-receipt-checksum-mode"
+label = "the drill receipt reports full checksums whatever the policy"
+target = "recall/ops/restore_drill.py"
+symbol = "run"
+find = "\"mode\": checksum_policy.mode,"
+replace = "\"mode\": \"full\","
+tests = ["tests/test_aws_deploy_contract.py::test_a_passing_drill_prints_its_receipt_and_deletes_what_it_made"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "restore-drill-validation-failure-ignored"
+label = "a drill whose restored database fails validation goes on to the application smoke"
+target = "recall/ops/restore_drill.py"
+symbol = "run"
+find = "raise RuntimeError(f\"restore validation failed: {', '.join(validation.failures)}\")"
+replace = "pass"
+tests = ["tests/test_aws_deploy_contract.py::test_a_failed_validation_names_its_failures_and_still_cleans_up"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "restore-smoke-application-error-ignored"
+label = "a recall_search result flagged isError passes the smoke"
+target = "recall/ops/restore_smoke.py"
+symbol = "run_application_smoke"
+find = "if \"error\" in search_payload or (isinstance(result, dict) and result.get(\"isError\")):"
+replace = "if \"error\" in search_payload:"
+tests = ["tests/test_restore_application_smoke.py::test_restore_smoke_refuses_each_failed_protocol_step[search-application-error]"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "restore-smoke-exited-child"
+label = "a child that exited with status 0 is not noticed before readiness"
+target = "recall/ops/restore_smoke.py"
+symbol = "run_application_smoke"
+find = "if process.poll() is not None:"
+replace = "if process.poll():"
+tests = ["tests/test_restore_application_smoke.py::test_restore_smoke_refuses_an_app_that_exits_before_readiness"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "restore-smoke-initialize-rpc-error"
+label = "a JSON-RPC error from initialize is ignored"
+target = "recall/ops/restore_smoke.py"
+symbol = "run_application_smoke"
+find = "raise ApplicationSmokeError(\"MCP initialize returned a JSON-RPC error\")"
+replace = "pass"
+tests = ["tests/test_restore_application_smoke.py::test_restore_smoke_refuses_each_failed_protocol_step[initialize-rpc-error]"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "restore-smoke-initialize-status"
+label = "an initialize answered with an HTTP error is accepted"
+target = "recall/ops/restore_smoke.py"
+symbol = "run_application_smoke"
+find = "raise ApplicationSmokeError(f\"MCP initialize returned HTTP {status}\")"
+replace = "status = 200"
+tests = ["tests/test_restore_application_smoke.py::test_restore_smoke_refuses_each_failed_protocol_step[initialize-http]","tests/test_restore_application_smoke.py::test_restore_smoke_kills_an_app_that_ignores_terminate"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "restore-smoke-kill-after-timeout"
+label = "a child that ignores terminate is waited for but never killed"
+target = "recall/ops/restore_smoke.py"
+symbol = "run_application_smoke"
+find = "process.kill()"
+replace = "pass"
+tests = ["tests/test_restore_application_smoke.py::test_restore_smoke_kills_an_app_that_ignores_terminate"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "restore-smoke-never-ready"
+label = "a smoke whose app never becomes ready goes on to initialize"
+target = "recall/ops/restore_smoke.py"
+symbol = "run_application_smoke"
+find = "raise ApplicationSmokeError(\"MCP application did not become ready\")"
+replace = "pass"
+tests = ["tests/test_restore_application_smoke.py::test_restore_smoke_gives_up_when_the_app_never_becomes_ready"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "restore-smoke-no-session"
+label = "an initialize that issues no session is accepted"
+target = "recall/ops/restore_smoke.py"
+symbol = "run_application_smoke"
+find = "raise ApplicationSmokeError(\"MCP initialize did not issue a session\")"
+replace = "session_id = \"\""
+tests = ["tests/test_restore_application_smoke.py::test_restore_smoke_refuses_each_failed_protocol_step[no-session]"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "restore-smoke-notification-status"
+label = "a rejected initialized notification is accepted"
+target = "recall/ops/restore_smoke.py"
+symbol = "run_application_smoke"
+find = "if status not in {200, 202}:"
+replace = "if status not in {200, 202, 400}:"
+tests = ["tests/test_restore_application_smoke.py::test_restore_smoke_refuses_each_failed_protocol_step[notification-rejected]"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "restore-smoke-readyz-error-is-fatal"
+label = "an unreachable /readyz ends the smoke instead of being polled again"
+target = "recall/ops/restore_smoke.py"
+symbol = "run_application_smoke"
+find = "            status = 0\n"
+replace = "            raise\n"
+tests = ["tests/test_restore_application_smoke.py::test_restore_smoke_waits_through_an_unready_and_unreachable_app"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "restore-smoke-search-status"
+label = "a recall_search answered with an HTTP error is accepted"
+target = "recall/ops/restore_smoke.py"
+symbol = "run_application_smoke"
+find = "raise ApplicationSmokeError(\"MCP recall_search was rejected\")"
+replace = "pass"
+tests = ["tests/test_restore_application_smoke.py::test_restore_smoke_refuses_each_failed_protocol_step[search-rejected]"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "restore-smoke-tool-set"
+label = "the smoke accepts any tool set that includes recall_search"
+target = "recall/ops/restore_smoke.py"
+symbol = "run_application_smoke"
+find = "if tool_names != [\"recall_evidence\", \"recall_search\"]:"
+replace = "if \"recall_search\" not in tool_names:"
+tests = ["tests/test_restore_application_smoke.py::test_restore_smoke_refuses_each_failed_protocol_step[unexpected-tools]"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "restore-smoke-tools-list-status"
+label = "a tools/list answered with an HTTP error is accepted"
+target = "recall/ops/restore_smoke.py"
+symbol = "run_application_smoke"
+find = "raise ApplicationSmokeError(\"MCP tools/list was rejected\")"
+replace = "pass"
+tests = ["tests/test_restore_application_smoke.py::test_restore_smoke_refuses_each_failed_protocol_step[tools-list-rejected]"]
+recorded = "2026-12-10"
 
 [[proof]]
 id = "restore-validation-calibration-check-ignored"
