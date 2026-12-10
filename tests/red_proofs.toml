@@ -6986,6 +6986,46 @@ tests = ["tests/test_settings_parsed_once.py::test_when_missing_startup_and_the_
 recorded = "2026-12-02"
 
 [[proof]]
+id = "qualified-declarations-deduplicate-path-aliases"
+label = "equivalent qualified spellings appear twice in the dashboard"
+target = "recall/frontmatter.py"
+symbol = "_supersedes_value"
+find = "        key = reference_path_key(target)\n"
+replace = "        key = target\n"
+tests = ["tests/test_refs_phase2.py::test_dashboard_normalizes_qualified_aliases_and_refuses_ambiguous_withdrawal"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "qualified-repair-admits-unreadable-namesakes"
+label = "apply aliases an ambiguous prior bare declaration when a namesake is unreadable"
+target = "recall/fix.py"
+symbol = "_publish_checked_proposal"
+find = "    documents = corpus_frontmatter(root, globs, include_unreadable=True)\n"
+replace = "    documents = corpus_frontmatter(root, globs)\n"
+tests = ["tests/test_refs_phase2.py::test_qualified_repair_does_not_alias_an_ambiguous_prior_declaration[unreadable]"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "qualified-repair-resolves-targets"
+label = "repair planning strips the folder from a qualified reference"
+target = "recall/fix.py"
+symbol = "_writable_edge"
+find = "    status, candidates = corpus.index.match(ref, name)\n"
+replace = "    status, candidates = corpus.index.match(supersedes_key(ref), name)\n"
+tests = ["tests/test_refs_phase2.py::test_qualified_repair_writes_distinct_targets_and_normalizes_path_aliases"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "qualified-withdrawal-preserves-other-edge"
+label = "withdrawing a qualified edge filters unrelated namesakes by stem"
+target = "recall/frontmatter.py"
+symbol = "remove_supersedes_target"
+find = "    remaining = [item for item, key in zip(existing, keys, strict=True) if key != wanted]\n"
+replace = "    remaining = [item for item in existing if supersedes_key(item) != supersedes_key(target)]\n"
+tests = ["tests/test_refs_phase2.py::test_dashboard_withdraws_only_the_selected_qualified_edge[withdraw-a]", "tests/test_refs_phase2.py::test_dashboard_withdraws_only_the_selected_qualified_edge[withdraw-b]"]
+recorded = "2026-12-10"
+
+[[proof]]
 id = "query-aware-audit-counts-related-expansion"
 label = "the query-aware memory audit counts related expansion hits the packer never saw"
 target = "recall_mcp/retrieval.py"

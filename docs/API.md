@@ -93,7 +93,7 @@ removal.
 | `recall demo` | Index the sample corpus and run example searches. |
 | `recall code` | Index RE-call source code and run example code searches. |
 | `recall image` | `add` remembers `.png`, `.jpg` and `.webp` files in the `re-call-multimodal` tenant on PostgreSQL ([MULTIMODAL.md](MULTIMODAL.md)): each original is written once under its SHA256 digest below the `file://` `RECALL_MULTIMODAL_OBJECT_ROOT`, and one row holds its reference, the text given with `--text`, `--caption` and `--ocr`, and the multimodal vector of image and text. Refused unless `RECALL_MULTIMODAL_ENABLED=1`, `--tenant re-call-multimodal` and `--embedder voyage-multimodal`; refused on a lite store and on the generation route. |
-| `recall lint` | Validate memo frontmatter and corpus shape. Repair proposals use prose within the corpus. Applying reviewed proposals serializes the graph check and write. |
+| `recall lint` | Validate memo frontmatter and corpus shape. Repair proposals use prose and resolve qualified paths within the corpus. Applying reviewed proposals serializes the graph check and write. |
 | `recall check` | Validate one memo, optionally in strict mode. Prompts name memo identifiers safely and offer only candidates whose identifiers can be displayed unchanged. Each candidate appears once, in order of its first reference. |
 | `recall calibrate` | Fit an abstention threshold from a labeled query file (legacy single-shot form). |
 | `recall calibration` | Calibration artifact lifecycle (`calibrate`, `carry-forward`, `drift`, `auto`, `list`, `show`, `export`, `import`), the reported near-miss certificate (`near-miss`), and the served versus exact maximum diagnostic (`served-gap`). `query-review` samples captured cases and records human reviews. |
