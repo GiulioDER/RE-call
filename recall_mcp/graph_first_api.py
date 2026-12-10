@@ -170,7 +170,7 @@ def _graph_first_payload(
         "retrieval": _query_construction_retrieval(merged),
         "new_trusted_chunk_ids": sorted(merged_ids - baseline_ids),
         "diagnostics": {
-            "retrieval_calls": 1 + len(candidate_results),
+            "retrieval_calls": 1 + len(graph_candidates),
             "model_calls": 0,
             "token_cost": 0,
             "graph": {
@@ -216,7 +216,7 @@ def graph_first_retrieval(
     _combined_graph_policy_fingerprint_fn: Callable[..., str | None] = _combined_graph_policy_fingerprint,
     _validate_security_context_fn: Callable[..., None] = _validate_security_context,
 ) -> dict[str, object]:
-    """Probe bounded graph-derived query seeds before ordinary trusted retrieval."""
+    """Prepare bounded graph queries, retrieve the baseline, and then probe those queries."""
     _check_graph_first_arguments(mode, max_candidates, query)
 
     with _one_snapshot(store):

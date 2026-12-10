@@ -1912,3 +1912,39 @@ def test_combined_no_selective_isolates_the_admission_gate(monkeypatch):
 
     monkeypatch.setenv("RECALL_GRAPH_COSINE_MARGIN", "0.20")
     assert service._graph_precision_settings()[-1] == 0.20
+
+
+def test_tail_margin_preserves_graph_fill_without_a_direct_tail() -> None:
+    """Red proof: red_proofs.toml#graph-tail-margin-keeps-vacant-fill."""
+    from recall_mcp import service
+
+    direct = [ScoredChunk(Chunk(f"direct-{i}", "memory", "direct"), 0.9) for i in range(8)]
+    graph = [ScoredChunk(Chunk(f"graph-{i}", "memory", "graph"), 0.8) for i in range(2)]
+    raw = RetrievalResult("q", direct, False, StalenessReport(False, None, None, timedelta(days=1)))
+
+    assembled = service._assemble_graph_first_context(raw, graph, tail_replacement_margin=0.05)
+
+    assert assembled.hits == direct + graph
+
+
+def test_graph_controls_use_the_validated_runtime_settings(monkeypatch) -> None:
+    """Red proof: red_proofs.toml#graph-controls-use-runtime-settings."""
+    from recall_mcp import service
+    from recall_mcp.settings import Settings, activate_runtime_settings, reset_runtime_settings
+
+    monkeypatch.setenv("RECALL_GRAPH_PRECISION_VARIANT", "combined")
+    monkeypatch.setenv("RECALL_GRAPH_TAIL_REPLACEMENT_MARGIN", "off")
+    settings = Settings.from_env(
+        {
+            "RECALL_GRAPH_PRECISION_VARIANT": "combined_no_selective",
+            "RECALL_GRAPH_TAIL_REPLACEMENT_MARGIN": "0.10",
+        }
+    )
+    token = activate_runtime_settings(settings)
+    try:
+        assert (service._graph_precision_settings()[0], service._graph_tail_replacement_margin()) == (
+            "combined_no_selective",
+            0.10,
+        )
+    finally:
+        reset_runtime_settings(token)

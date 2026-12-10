@@ -257,7 +257,9 @@ class SharedPool:
             return pool
 
     @contextmanager
-    def tenant_transaction(self, tenant: str) -> Iterator["psycopg.Connection"]:
+    def tenant_transaction(
+        self, tenant: str, *, read_committed: bool = False
+    ) -> Iterator["psycopg.Connection"]:
         """Check out a connection, open a transaction, and scope the tenant GUC to it.
 
         The ordering is the whole point and is not interchangeable:
@@ -267,6 +269,7 @@ class SharedPool:
         `SET LOCAL` before `BEGIN` would be a no-op; the tenant would be empty, RLS would match no
         rows, and the caller would see an empty result rather than an error, which is the worst
         of the available failures. Setting it after the caller's work would be worse still.
+        An explicit isolation level must be set before the tenant-setting SELECT.
         """
         if not tenant or not tenant.strip():
             # An empty tenant is not "all tenants" here, but it IS an empty GUC, and an empty GUC
@@ -276,6 +279,8 @@ class SharedPool:
         pool = self.open()
         with pool.connection() as conn:
             with conn.transaction():
+                if read_committed:
+                    conn.execute("SET TRANSACTION ISOLATION LEVEL READ COMMITTED")
                 conn.execute(
                     f"SELECT set_config('{TENANT_GUC}', %s, true)",  # true => LOCAL
                     (tenant,),
