@@ -312,9 +312,9 @@ def read_atomic_rescue_manifest(path: Path) -> dict[str, object]:
     return decoded
 
 
-def _load_atomic_rescue_artifact(path: Path) -> AtomicRescueArtifact:
-    started = time.perf_counter()
-    resident_before = _resident_bytes()
+def _atomic_numpy() -> Any:
+    """Import NumPy for one load, refusing it when the [atomic] extra is not installed."""
+
     try:
         import numpy as np
     except ImportError as exc:  # pragma: no cover, exercised in a minimal package smoke test
@@ -329,6 +329,84 @@ def _load_atomic_rescue_artifact(path: Path) -> AtomicRescueArtifact:
         raise AtomicRescueArtifactError(
             "atomic rescue requires the recall-rag[atomic] optional dependency"
         ) from exc
+    return np
+
+
+def _artifact_views(
+    np: Any, raw_views: list[object]
+) -> tuple[list[AtomicRescueView], dict[str, int], Any]:
+    """Validate the metadata views, coding each parent in order of first appearance."""
+
+    views: list[AtomicRescueView] = []
+    code_by_chunk_id: dict[str, int] = {}
+    identity_by_chunk_id: dict[str, tuple[str, int]] = {}
+    parent_codes: Any = np.empty(len(raw_views), dtype=np.int32)
+    for index, raw_view in enumerate(raw_views):
+        if not isinstance(raw_view, dict):
+            raise AtomicRescueArtifactError("atomic rescue view must be an object")
+        chunk_id = _string(raw_view, "chunk_id")
+        source = _string(raw_view, "source")
+        parent_ordinal = _integer(raw_view, "parent_ordinal", minimum=0)
+        view_ordinal = _integer(raw_view, "view_ordinal", minimum=0)
+        identity = (source, parent_ordinal)
+        previous_identity = identity_by_chunk_id.setdefault(chunk_id, identity)
+        if previous_identity != identity:
+            raise AtomicRescueArtifactError(
+                "atomic rescue parent identities disagree with chunk ids"
+            )
+        code = code_by_chunk_id.setdefault(chunk_id, len(code_by_chunk_id))
+        parent_codes[index] = code
+        views.append(
+            AtomicRescueView(chunk_id, source, parent_ordinal, view_ordinal)
+        )
+    if not views:
+        raise AtomicRescueArtifactError("atomic rescue artifact has no views")
+    if len({(view.source, view.parent_ordinal) for view in views}) != len(code_by_chunk_id):
+        raise AtomicRescueArtifactError("atomic rescue parent identities disagree with chunk ids")
+    return views, code_by_chunk_id, parent_codes
+
+
+def _validated_matrix(np: Any, matrix_path: Path, view_total: int, dimension: int) -> Any:
+    """Map the matrix read only and refuse a wrong type, shape, value or row norm."""
+
+    try:
+        # Memory-mapped and read-only: every serving process maps the same file, so the page
+        # cache holds one copy however many MCP processes load it. np.load refuses pickled
+        # objects by default, which this binary matrix never needs.
+        matrix = np.load(matrix_path, mmap_mode="r")
+    except (OSError, ValueError) as exc:
+        raise AtomicRescueArtifactError("atomic rescue matrix is unreadable") from exc
+    if not isinstance(matrix, np.ndarray):
+        # An .npz member loads as an open archive, not an array.
+        close = getattr(matrix, "close", None)
+        if callable(close):
+            close()
+        raise AtomicRescueArtifactError("atomic rescue matrix is unreadable")
+    if matrix.dtype != np.dtype("float32") or matrix.ndim != 2:
+        raise AtomicRescueArtifactError("atomic rescue matrix must be two dimensional float32")
+    if matrix.shape != (view_total, dimension):
+        raise AtomicRescueArtifactError("atomic rescue matrix shape mismatch")
+    # Checked in row blocks, never over the whole matrix at once. `np.linalg.norm(matrix, axis=1)`
+    # builds a float32 square as large as the matrix and `np.isfinite(matrix)` a bool array a
+    # quarter of its size, and this loader runs in every serving process on its first search: on
+    # the 2026-10-01 memory corpus the norm's 328 MB temporary on top of the 328 MB mapping was 86%
+    # of memray's peak heap, in a 102 MB to 817 MB first-search peak. The two passes stay separate
+    # so a matrix with both faults still reports the non-finite one, as the unblocked checks did.
+    rows_per_block = max(1, _VALIDATION_BLOCK_BYTES // max(1, matrix.shape[1] * matrix.itemsize))
+    for start in range(0, matrix.shape[0], rows_per_block):
+        if not np.all(np.isfinite(matrix[start : start + rows_per_block])):
+            raise AtomicRescueArtifactError("atomic rescue matrix contains nonfinite values")
+    for start in range(0, matrix.shape[0], rows_per_block):
+        norms = np.linalg.norm(matrix[start : start + rows_per_block], axis=1)
+        if not np.allclose(norms, 1.0, rtol=0.0, atol=1e-4):
+            raise AtomicRescueArtifactError("atomic rescue matrix rows are not normalized")
+    return np.ascontiguousarray(matrix, dtype=np.float32)
+
+
+def _load_atomic_rescue_artifact(path: Path) -> AtomicRescueArtifact:
+    started = time.perf_counter()
+    resident_before = _resident_bytes()
+    np = _atomic_numpy()
 
     decoded = read_atomic_rescue_manifest(path)
     # Every manifest scalar is checked before the matrix is hashed: a refused artifact is never
@@ -374,65 +452,8 @@ def _load_atomic_rescue_artifact(path: Path) -> AtomicRescueArtifact:
     if not isinstance(raw_views, list):
         raise AtomicRescueArtifactError("atomic rescue metadata lacks views")
 
-    views: list[AtomicRescueView] = []
-    code_by_chunk_id: dict[str, int] = {}
-    identity_by_chunk_id: dict[str, tuple[str, int]] = {}
-    parent_codes: Any = np.empty(len(raw_views), dtype=np.int32)
-    for index, raw_view in enumerate(raw_views):
-        if not isinstance(raw_view, dict):
-            raise AtomicRescueArtifactError("atomic rescue view must be an object")
-        chunk_id = _string(raw_view, "chunk_id")
-        source = _string(raw_view, "source")
-        parent_ordinal = _integer(raw_view, "parent_ordinal", minimum=0)
-        view_ordinal = _integer(raw_view, "view_ordinal", minimum=0)
-        identity = (source, parent_ordinal)
-        previous_identity = identity_by_chunk_id.setdefault(chunk_id, identity)
-        if previous_identity != identity:
-            raise AtomicRescueArtifactError(
-                "atomic rescue parent identities disagree with chunk ids"
-            )
-        code = code_by_chunk_id.setdefault(chunk_id, len(code_by_chunk_id))
-        parent_codes[index] = code
-        views.append(
-            AtomicRescueView(chunk_id, source, parent_ordinal, view_ordinal)
-        )
-    if not views:
-        raise AtomicRescueArtifactError("atomic rescue artifact has no views")
-    if len({(view.source, view.parent_ordinal) for view in views}) != len(code_by_chunk_id):
-        raise AtomicRescueArtifactError("atomic rescue parent identities disagree with chunk ids")
-
-    try:
-        # Memory-mapped and read-only: every serving process maps the same file, so the page
-        # cache holds one copy however many MCP processes load it. np.load refuses pickled
-        # objects by default, which this binary matrix never needs.
-        matrix = np.load(matrix_path, mmap_mode="r")
-    except (OSError, ValueError) as exc:
-        raise AtomicRescueArtifactError("atomic rescue matrix is unreadable") from exc
-    if not isinstance(matrix, np.ndarray):
-        # An .npz member loads as an open archive, not an array.
-        close = getattr(matrix, "close", None)
-        if callable(close):
-            close()
-        raise AtomicRescueArtifactError("atomic rescue matrix is unreadable")
-    if matrix.dtype != np.dtype("float32") or matrix.ndim != 2:
-        raise AtomicRescueArtifactError("atomic rescue matrix must be two dimensional float32")
-    if matrix.shape != (len(views), dimension):
-        raise AtomicRescueArtifactError("atomic rescue matrix shape mismatch")
-    # Checked in row blocks, never over the whole matrix at once. `np.linalg.norm(matrix, axis=1)`
-    # builds a float32 square as large as the matrix and `np.isfinite(matrix)` a bool array a
-    # quarter of its size, and this loader runs in every serving process on its first search: on
-    # the 2026-10-01 memory corpus the norm's 328 MB temporary on top of the 328 MB mapping was 86%
-    # of memray's peak heap, in a 102 MB to 817 MB first-search peak. The two passes stay separate
-    # so a matrix with both faults still reports the non-finite one, as the unblocked checks did.
-    rows_per_block = max(1, _VALIDATION_BLOCK_BYTES // max(1, matrix.shape[1] * matrix.itemsize))
-    for start in range(0, matrix.shape[0], rows_per_block):
-        if not np.all(np.isfinite(matrix[start : start + rows_per_block])):
-            raise AtomicRescueArtifactError("atomic rescue matrix contains nonfinite values")
-    for start in range(0, matrix.shape[0], rows_per_block):
-        norms = np.linalg.norm(matrix[start : start + rows_per_block], axis=1)
-        if not np.allclose(norms, 1.0, rtol=0.0, atol=1e-4):
-            raise AtomicRescueArtifactError("atomic rescue matrix rows are not normalized")
-    matrix = np.ascontiguousarray(matrix, dtype=np.float32)
+    views, code_by_chunk_id, parent_codes = _artifact_views(np, raw_views)
+    matrix = _validated_matrix(np, matrix_path, len(views), dimension)
 
     if view_count != len(views) or parent_count != len(code_by_chunk_id):
         raise AtomicRescueArtifactError("atomic rescue manifest counts disagree with metadata")

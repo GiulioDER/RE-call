@@ -658,36 +658,7 @@ class HybridRetriever:
         if self._reranker is not None:
             hits = self._reranker.rerank(query, hits)
         timings["reranking"] = (time.perf_counter() - started) * 1000.0
-
-        # The prior runs AFTER reranking and BEFORE the cut to k, which is the only position where
-        # it can do the one thing it is for: promote a candidate the pool ranked just below the
-        # line. Ahead of the reranker it would be overruled; after the cut it would only shuffle
-        # results the caller already has. It never touches `ScoredChunk.score`, so the number the
-        # trust layer reads downstream is still the dense cosine it was calibrated against.
-        # The stage is recorded only when it RAN. An always-present `scope_prior: 0.0` would put a
-        # disabled feature into every retrieval's cost surface, where `test_retrieval_cost_surface`
-        # asserts the exact set of stages precisely so that the surface describes work that
-        # happened. A zero-cost stage is not information; its absence is.
-        if self._scope_prior.enabled:
-            started = time.perf_counter()
-            hits = apply_scope_prior(
-                hits, affinities(legs.qvec, self._scope_centroids()), self._scope_prior
-            )
-            timings["scope_prior"] = (time.perf_counter() - started) * 1000.0
-        # A post-fusion transform runs on the FINAL order, after reranking and the prior, and
-        # before the cut to k. It is how atomic rescue places its winner at final rank six while
-        # the final top five stay exactly what fusion produced (RECALL_ATOMIC_RESCUE_PLACEMENT=
-        # fused). It sees the dense leg as retrieved, never a transformed one.
-        if self._post_fusion_transform is not None and effective.is_empty:
-            started = time.perf_counter()
-            hits = self._post_fusion_transform(legs.qvec, list(dense), hits)
-            timings["atomic_rescue"] = (time.perf_counter() - started) * 1000.0
-        # The compiled graph runs on the final order, after any rescue placement, so its protected
-        # ranks 1 to 8 are the ranks the caller receives (`recall.compiled_graph.search`).
-        if self._graph_transform is not None and effective.is_empty:
-            started = time.perf_counter()
-            hits = self._graph_transform(legs.qvec, hits)
-            timings["compiled_graph"] = (time.perf_counter() - started) * 1000.0
+        hits = self._final_order(legs, hits, effective, timings)
         gap = gap_warning(list(dense_score.values()), self._gap_threshold)
         stale = staleness(
             self._store.newest_indexed_at(), datetime.now(timezone.utc), self._max_age
@@ -718,6 +689,46 @@ class HybridRetriever:
                 )
             )
         return replace(full_result, hits=hits[:k])
+
+    def _final_order(
+        self,
+        legs: _Legs,
+        hits: list[ScoredChunk],
+        effective: Scope,
+        timings: dict[str, float],
+    ) -> list[ScoredChunk]:
+        """Apply the stages that reorder the reranked pool before the cut to k, timing each."""
+
+        # The prior runs AFTER reranking and BEFORE the cut to k, which is the only position where
+        # it can do the one thing it is for: promote a candidate the pool ranked just below the
+        # line. Ahead of the reranker it would be overruled; after the cut it would only shuffle
+        # results the caller already has. It never touches `ScoredChunk.score`, so the number the
+        # trust layer reads downstream is still the dense cosine it was calibrated against.
+        # The stage is recorded only when it RAN. An always-present `scope_prior: 0.0` would put a
+        # disabled feature into every retrieval's cost surface, where `test_retrieval_cost_surface`
+        # asserts the exact set of stages precisely so that the surface describes work that
+        # happened. A zero-cost stage is not information; its absence is.
+        if self._scope_prior.enabled:
+            started = time.perf_counter()
+            hits = apply_scope_prior(
+                hits, affinities(legs.qvec, self._scope_centroids()), self._scope_prior
+            )
+            timings["scope_prior"] = (time.perf_counter() - started) * 1000.0
+        # A post-fusion transform runs on the FINAL order, after reranking and the prior, and
+        # before the cut to k. It is how atomic rescue places its winner at final rank six while
+        # the final top five stay exactly what fusion produced (RECALL_ATOMIC_RESCUE_PLACEMENT=
+        # fused). It sees the dense leg as retrieved, never a transformed one.
+        if self._post_fusion_transform is not None and effective.is_empty:
+            started = time.perf_counter()
+            hits = self._post_fusion_transform(legs.qvec, list(legs.dense), hits)
+            timings["atomic_rescue"] = (time.perf_counter() - started) * 1000.0
+        # The compiled graph runs on the final order, after any rescue placement, so its protected
+        # ranks 1 to 8 are the ranks the caller receives (`recall.compiled_graph.search`).
+        if self._graph_transform is not None and effective.is_empty:
+            started = time.perf_counter()
+            hits = self._graph_transform(legs.qvec, hits)
+            timings["compiled_graph"] = (time.perf_counter() - started) * 1000.0
+        return hits
 
     def search_fused(
         self,
