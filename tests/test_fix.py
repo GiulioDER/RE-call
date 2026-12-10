@@ -362,7 +362,7 @@ def test_apply_proposal_preserves_the_memo_when_the_write_fails(tmp_path, monkey
 
     # The original memo must survive the failed write byte-for-byte, and no temp litter is left.
     assert memo.read_text(encoding="utf-8") == original
-    assert list(tmp_path.iterdir()) == [memo], "no partial temp file should be left behind"
+    assert set(tmp_path.iterdir()) == {memo, tmp_path / ".recall"}, "no partial temp file should be left behind"
 
 
 # --- bytes, not text --------------------------------------------------------------------------

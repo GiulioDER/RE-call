@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from concurrent.futures import Future
 from datetime import datetime, timezone
 import threading
 import time
 
 import pytest
 
+from recall import federation
 from recall.federation import (
     FederationConfig,
     FederationConfigurationError,
@@ -408,6 +410,55 @@ def test_a_failing_only_leg_follows_the_invalid_leg_policy(
     assert result.diagnostics.executed_leg_count == 0
     assert result.diagnostics.rejected_leg_count == 1
     assert result.diagnostics.legs[0].rejection_reason == "leg_failed"
+
+
+class _QueuedLegExecutor:
+    def __init__(self) -> None:
+        self.jobs: list[tuple[Future[object], Callable[[], object]]] = []
+
+    def submit(self, run: Callable[..., object], *args: object) -> Future[object]:
+        future: Future[object] = Future()
+        self.jobs.append((future, lambda: run(*args)))
+        return future
+
+    def retire_one(self) -> None:
+        future, run = self.jobs.pop(0)
+        if future.set_running_or_notify_cancel():
+            future.set_result(run())
+
+
+def test_timed_out_legs_keep_admission_until_the_executor_retires_them(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Cites red_proofs.toml#federation-cancelled-queue-admission."""
+    executor = _QueuedLegExecutor()
+    monkeypatch.setattr(federation, "_LEG_EXECUTOR", executor)
+    calls: list[str] = []
+    first = _memory_leg(lambda query, _k: (calls.append(query) or _memory_result()))
+    second = _leg(
+        "other",
+        "other-profile",
+        _result("other", "other-generation", "other-profile", "other-calibration", []),
+        route="other",
+    )
+    config = FederationConfig(mode="active")
+    monkeypatch.setattr(federation, "_LEG_WORK_SLOTS", threading.BoundedSemaphore(1), raising=False)
+    monkeypatch.setattr(federation, "wait", lambda *_args, **_kwargs: (set(), set()))
+
+    try:
+        federate("first", [first], config, latency_budget_ms=10)
+        pair = federate("next", [first, second], config, latency_budget_ms=10)
+        assert len(executor.jobs) == 1
+        assert all(leg.rejection_reason == "latency_budget_exceeded" for leg in pair.diagnostics.legs)
+
+        executor.retire_one()
+        assert calls == []
+        federate("after retirement", [first], config, latency_budget_ms=10)
+        assert len(executor.jobs) == 1
+    finally:
+        while executor.jobs:
+            executor.retire_one()
+    assert calls == []
 
 
 def test_a_leg_that_overruns_its_budget_fails_the_request_closed() -> None:

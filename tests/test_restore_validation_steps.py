@@ -11,6 +11,8 @@ from typing import Any
 
 from recall.ops.restore import validate_restored_database
 
+_TENANT_POLICY = "(tenant_id = current_setting('recall.tenant_id'::text, true))"
+
 _KINDS = (
     ("set_config", "set_config"),
     ("pg_roles", "role_is_serving"),
@@ -106,7 +108,7 @@ def test_a_tenant_whose_context_cannot_be_set_fails_every_tenant_check() -> None
         ("grants", None),
         ("schema", None),
         ("pgvector", None),
-        ("rls", None),
+        ("rls", (_TENANT_POLICY, _TENANT_POLICY)),
         ("indexes", None),
         ("active_generation", ("tenant-a",)),
     ]
@@ -154,7 +156,7 @@ def test_catalog_probes_that_raise_fail_closed_and_the_rest_still_run() -> None:
         ("grants", None),
         ("schema", None),
         ("pgvector", None),
-        ("rls", None),
+        ("rls", (_TENANT_POLICY, _TENANT_POLICY)),
         ("indexes", None),
         ("active_generation", ("tenant-a",)),
         ("calibration", ("tenant-a", "gen-a")),
@@ -200,7 +202,7 @@ def test_injected_checks_replace_the_sql_and_a_wrong_role_fails() -> None:
         ("grants", None),
         ("schema", None),
         ("pgvector", None),
-        ("rls", None),
+        ("rls", (_TENANT_POLICY, _TENANT_POLICY)),
         ("indexes", None),
         ("active_generation", ("tenant-a",)),
         ("search", ("tenant-a", "gen-a", "tenant-a", "chunk-a")),
@@ -252,3 +254,25 @@ def test_a_tenant_without_a_representative_chunk_runs_no_search() -> None:
         "calibration",
     ]
     assert [kind for kind, _params in connection.trace][-2:] == ["active_generation", "calibration"]
+
+
+def test_restore_catalog_validation_verifies_the_full_isolation_contract() -> None:
+    """Cites red_proofs.toml#restore-verifies-tenant-policy-contract."""
+    queries: list[str] = []
+
+    class Cursor(_Cursor):
+        def execute(self, sql: str, params: tuple[object, ...] | None = None) -> None:
+            queries.append(sql)
+            super().execute(sql, params)
+
+    class Connection(_Connection):
+        def cursor(self) -> _Cursor:
+            return Cursor(self)
+
+    assert validate_restored_database(Connection(), expected_schema_version="0023").passed
+    statement = next(sql for sql in queries if "relforcerowsecurity" in sql)
+    assert "p.polname = c.relname || '_tenant_isolation'" in statement
+    assert "p.polpermissive" in statement
+    assert "p.polqual, p.polrelid) = " in statement
+    assert "p.polwithcheck, p.polrelid) = " in statement
+    assert "NOT EXISTS" in statement and "pg_has_role" in statement

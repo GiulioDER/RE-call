@@ -16,6 +16,7 @@ from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from dataclasses import dataclass, field, replace
 import hashlib
 import os
+from threading import BoundedSemaphore
 import time
 from typing import Literal
 
@@ -44,6 +45,7 @@ FEDERATION_LEG_WORKERS = 2 * MAX_FEDERATION_CONCURRENCY
 _LEG_EXECUTOR = ThreadPoolExecutor(
     max_workers=FEDERATION_LEG_WORKERS, thread_name_prefix="recall-federation-leg"
 )
+_LEG_WORK_SLOTS = BoundedSemaphore(FEDERATION_LEG_WORKERS)
 
 
 class FederationConfigurationError(ValueError, RecallError):
@@ -323,6 +325,43 @@ def _run_leg(leg: FederationLeg, query: str, candidate_k: int) -> tuple[TrustedR
     return result, (time.perf_counter() - started) * 1000.0
 
 
+def _submit_leg(
+    leg: FederationLeg, query: str, candidate_k: int, deadline: float | None, *, wait_for_slot: bool,
+) -> Future[tuple[TrustedResult, float]] | None:
+    """Reserve a worker slot until the submitted item has retired, even if its caller cancels."""
+    slots = _LEG_WORK_SLOTS
+    remaining = None if deadline is None else max(0.0, deadline - time.perf_counter())
+    acquired = slots.acquire(timeout=remaining) if wait_for_slot else slots.acquire(blocking=False)
+    if not acquired:
+        return None
+    if deadline is not None and time.perf_counter() >= deadline:
+        slots.release()
+        return None
+
+    result: Future[tuple[TrustedResult, float]] = Future()
+
+    def run() -> None:
+        try:
+            if result.set_running_or_notify_cancel():
+                try:
+                    outcome = _run_leg(leg, query, candidate_k)
+                except BaseException as exc:
+                    result.set_exception(exc)
+                else:
+                    result.set_result(outcome)
+        finally:
+            slots.release()
+
+    submitted = False
+    try:
+        _LEG_EXECUTOR.submit(run)
+        submitted = True
+    finally:
+        if not submitted:
+            slots.release()
+    return result
+
+
 def _leg_failed(leg: FederationLeg, exc: Exception, settings: FederationConfig) -> None:
     """Apply the invalid leg policy to a leg that raised: omit it, or fail the request closed."""
     if settings.invalid_leg_policy == "fail_closed":
@@ -361,9 +400,12 @@ def _run_only_leg_within(
 
     results: dict[int, tuple[TrustedResult, float]] = {}
     timed_out: set[int] = set()
-    future = _LEG_EXECUTOR.submit(_run_leg, leg, query, settings.candidate_k)
+    deadline = time.perf_counter() + latency_budget_ms / 1000.0
+    future = _submit_leg(leg, query, settings.candidate_k, deadline, wait_for_slot=True)
+    if future is None:
+        return results, {0}
     try:
-        done, pending = wait((future,), timeout=latency_budget_ms / 1000.0)
+        done, _ = wait((future,), timeout=max(0.0, deadline - time.perf_counter()))
         if future in done:
             try:
                 results[0] = future.result()
@@ -409,8 +451,12 @@ def _run_legs_concurrently(
         if deadline is not None and time.perf_counter() >= deadline:
             return
         while waiting and len(running) < settings.max_concurrency:
-            index, leg = waiting.pop(0)
-            running[_LEG_EXECUTOR.submit(_run_leg, leg, query, settings.candidate_k)] = index
+            index, leg = waiting[0]
+            future = _submit_leg(leg, query, settings.candidate_k, deadline, wait_for_slot=not running)
+            if future is None:
+                return
+            waiting.pop(0)
+            running[future] = index
 
     try:
         submit_ready()

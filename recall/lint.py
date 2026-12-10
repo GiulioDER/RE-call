@@ -47,6 +47,7 @@ from recall.dependency_invalidation import (
 )
 from recall.document import parse_document
 from recall.frontmatter import supersedes_key, supersedes_targets, validity_bounds
+from recall import confinement
 from recall import supersession as _supersession
 
 #: Prose that usually accompanies a closure/replacement decision. Deliberately short and
@@ -161,12 +162,20 @@ def prose_only(body: str) -> str:
     the alternative (treating an unclosed fence as literal text) disagrees with every renderer the
     author sees, and a warning is advisory while a wrong one is corrosive.
     """
+    return "\n".join(prose_sections(body))
+
+
+def prose_sections(body: str) -> Iterable[str]:
+    """Yield the prose on each side of a fence as separate searchable sections."""
     out: list[str] = []
     opener: str | None = None
     for line in body.split("\n"):
         m = _FENCE.match(line)
         if opener is None:
             if m is not None:
+                if out:
+                    yield "\n".join(out)
+                    out.clear()
                 opener = m["fence"]
             else:
                 out.append(line)
@@ -179,7 +188,8 @@ def prose_only(body: str) -> str:
             and not m["info"].strip()
         ):
             opener = None
-    return "\n".join(out)
+    if out:
+        yield "\n".join(out)
 
 
 @dataclass(frozen=True)
@@ -302,14 +312,23 @@ def cycle_refusal(documents: Sequence[tuple[str, Mapping[str, object]]], superse
     return None if chain is None else _describe(start, goal, chain)
 
 
+def corpus_files(root: Path, glob: str) -> Iterable[tuple[Path, Path]]:
+    """Yield each admitted memo's logical path and the path to use for I/O."""
+    if not root.is_dir():
+        yield root, root
+        return
+    for path in sorted(root.glob(glob)):
+        resolved = confinement.within(root, path)
+        if resolved is not None:
+            yield path, resolved
+
+
 def corpus_frontmatter(path: str | Path, glob: str = DEFAULT_GLOB) -> list[tuple[Path, dict[str, object]]]:
-    """Every readable file `lint_corpus` would read, with its frontmatter. Unreadable ones are left out."""
-    root = Path(path)
-    files = sorted(root.glob(glob)) if root.is_dir() else [root]
+    """Read frontmatter of the corpus files admitted under `path`."""
     found: list[tuple[Path, dict[str, object]]] = []
-    for f in files:
+    for f, resolved in corpus_files(Path(path), glob):
         try:
-            text = f.read_text(encoding="utf-8-sig")
+            text = resolved.read_text(encoding="utf-8-sig")
         except (UnicodeDecodeError, OSError):
             continue
         found.append((f, dict(parse_document(text).meta)))

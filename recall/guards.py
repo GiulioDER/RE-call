@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta
+from math import isfinite
 
 from recall.types import StalenessReport
 
@@ -12,12 +13,10 @@ DEFAULT_GAP_THRESHOLD = 0.50
 def gap_warning(scores: list[float], threshold: float = DEFAULT_GAP_THRESHOLD) -> bool:
     """True when the corpus probably lacks a relevant answer.
 
-    Fires when every candidate similarity score is below `threshold`
-    (default 0.50 cosine). An empty candidate set is also a gap.
+    A finite candidate similarity must reach the finite threshold
+    (default 0.50 cosine) to clear the warning.
     """
-    if not scores:
-        return True
-    return max(scores) < threshold
+    return not isfinite(threshold) or not any(isfinite(score) and score >= threshold for score in scores)
 
 
 def staleness(

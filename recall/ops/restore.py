@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
+from recall.db_constants import TENANT_GUC
+
 
 _TENANT_TABLES = """
     FROM pg_class c
@@ -180,19 +182,28 @@ def _check_structure(
         scalar("SELECT EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'vector')")
     )
     checks["rls"] = False
+    tenant_predicate = f"(tenant_id = current_setting('{TENANT_GUC}'::text, true))"
     try:
         checks["rls"] = bool(
             scalar(
                 # `_TENANT_TABLES` is a fixed, source controlled catalog predicate, not input.
-                "SELECT count(*) > 0 "  # noqa: S608
+                "SELECT count(*) > 0 "  # noqa: S608 (fixed catalog query with bound policy predicates)
                 "AND bool_and(c.relrowsecurity AND c.relforcerowsecurity "
                 "AND EXISTS ("
-                "SELECT 1 FROM pg_policy p "
-                "WHERE p.polrelid = c.oid "
-                "AND pg_get_expr(p.polqual, p.polrelid) LIKE '%current_setting%' "
-                "AND pg_get_expr(p.polwithcheck, p.polrelid) LIKE '%current_setting%'"
-                ")) "
-                + _TENANT_TABLES
+                "SELECT 1 FROM pg_policy p WHERE p.polrelid = c.oid "
+                "AND p.polname = c.relname || '_tenant_isolation' "
+                "AND p.polpermissive AND p.polcmd = '*' AND p.polroles = '{0}'::oid[] "
+                "AND pg_get_expr(p.polqual, p.polrelid) = %s "
+                "AND pg_get_expr(p.polwithcheck, p.polrelid) = %s"
+                ") AND NOT EXISTS ("
+                "SELECT 1 FROM pg_policy other WHERE other.polrelid = c.oid "
+                "AND other.polname <> c.relname || '_tenant_isolation' "
+                "AND other.polpermissive AND (0 = ANY(other.polroles) OR EXISTS ("
+                "SELECT 1 FROM unnest(other.polroles) AS role_id "
+                "WHERE pg_has_role(current_user, NULLIF(role_id, 0), 'USAGE')"
+                ")))) "
+                + _TENANT_TABLES,
+                (tenant_predicate, tenant_predicate),
             )
         )
     except Exception:  # BROAD-CATCH: fail-closed
@@ -251,7 +262,7 @@ def _check_direct_search(
     serving: bool,
     representative_chunk_id: str,
 ) -> None:
-    """A nearest neighbour query from the representative chunk, run directly in SQL."""
+    """Check whether the representative chunk ranks among the nearest matches to its vector."""
     search_params = (tenant, str(active_generation), tenant, representative_chunk_id)
     search_sql = (
         "SELECT EXISTS (SELECT 1 FROM ("
@@ -262,7 +273,7 @@ def _check_direct_search(
         "AND seed.generation_id = c.generation_id "
         "WHERE c.tenant_id = %s AND c.generation_id = %s "
         "AND seed.tenant_id = %s AND seed.chunk_id = %s "
-        "ORDER BY c.embedding <=> seed.embedding LIMIT 1"
+        "ORDER BY c.embedding <=> seed.embedding FETCH FIRST 1 ROW WITH TIES"
         ") hit)"
     )
     checks["direct_database_search"] = False

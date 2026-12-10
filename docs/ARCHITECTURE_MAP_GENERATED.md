@@ -691,7 +691,7 @@ They are observations, not automatic failures.
 | `recall.calibration_v2_bounds` | 2 | 20 |
 | `recall.calibration_v2_bundle` | 3 | 21 |
 | `recall.capabilities` | 0 | 0 |
-| `recall.check` | 5 | 61 |
+| `recall.check` | 5 | 63 |
 | `recall.chunk_records` | 0 | 0 |
 | `recall.chunking` | 2 | 6 |
 | `recall.claude_code` | 7 | 296 |
@@ -854,7 +854,7 @@ They are observations, not automatic failures.
 | `recall.fact_retraction` | 11 | 223 |
 | `recall.federation` | 4 | 223 |
 | `recall.file_lock` | 0 | 0 |
-| `recall.fix` | 7 | 38 |
+| `recall.fix` | 10 | 40 |
 | `recall.fix_selection` | 3 | 59 |
 | `recall.frontmatter` | 2 | 2 |
 | `recall.frontmatter_validity` | 1 | 1 |
@@ -884,7 +884,7 @@ They are observations, not automatic failures.
 | `recall.integrations.langchain` | 10 | 225 |
 | `recall.integrations.llamaindex` | 10 | 225 |
 | `recall.lineage` | 4 | 16 |
-| `recall.lint` | 5 | 35 |
+| `recall.lint` | 6 | 35 |
 | `recall.lite` | 2 | 223 |
 | `recall.lite.assistant_memos` | 8 | 223 |
 | `recall.lite.atomic` | 10 | 223 |
@@ -919,7 +919,7 @@ They are observations, not automatic failures.
 | `recall.ops.backup` | 2 | 8 |
 | `recall.ops.db_retry` | 1 | 1 |
 | `recall.ops.health` | 1 | 1 |
-| `recall.ops.restore` | 0 | 0 |
+| `recall.ops.restore` | 1 | 2 |
 | `recall.ops.restore_drill` | 4 | 229 |
 | `recall.ops.restore_smoke` | 1 | 1 |
 | `recall.ops.rotation` | 1 | 3 |

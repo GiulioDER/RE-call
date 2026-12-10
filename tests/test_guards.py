@@ -39,3 +39,10 @@ def test_staleness_stale_when_never_indexed():
     r = staleness(None, now, timedelta(days=2))
     assert r.stale is True
     assert r.newest_indexed_at is None
+
+
+def test_gap_warning_requires_a_finite_score_at_the_floor():
+    """Cites red_proofs.toml#gap-warning-ignores-undefined-scores."""
+    assert gap_warning([float("nan"), 0.4]) is True
+    assert gap_warning([float("inf"), 0.4]) is True
+    assert gap_warning([float("nan"), 0.5]) is False

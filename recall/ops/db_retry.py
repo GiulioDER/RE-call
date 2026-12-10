@@ -52,7 +52,11 @@ def run_write(
     attempts: int = 2,
     backoff_seconds: float = 0.1,
 ) -> _T:
-    """Retry a write only when the caller proves it is idempotent."""
+    """Retry a write whose caller implements durable idempotency.
+
+    Bind the key in the operation itself before calling this wrapper. A nonempty
+    key asserts that replay is safe after an uncertain result.
+    """
     if not idempotency_key:
         raise ValueError("idempotency_key is required before retrying a write")
     return run_read(operation, attempts=attempts, backoff_seconds=backoff_seconds)

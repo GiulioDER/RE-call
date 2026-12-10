@@ -884,6 +884,12 @@ def test_drill_cluster_cleanup_sends_a_request_rds_accepts() -> None:
 
     client, stubber = _rds_stubber()
     stubber.add_response(
+        "describe_db_clusters",
+        {"DBClusters": [{"DBClusterIdentifier": "src-drill-old",
+                         "TagList": [{"Key": "recall:restore-drill", "Value": "true"}]}]},
+        {"DBClusterIdentifier": "src-drill-old"},
+    )
+    stubber.add_response(
         "delete_db_cluster",
         {"DBCluster": {"DBClusterIdentifier": "src-drill-old"}},
         {"DBClusterIdentifier": "src-drill-old", "SkipFinalSnapshot": True},

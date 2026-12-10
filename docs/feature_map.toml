@@ -449,7 +449,7 @@ modules = [
     "recall/dependency_invalidation.py", "recall/current_state.py", "recall/cli_commands/lint_check.py",
 ]
 tests = [
-    "tests/test_supersession*.py", "tests/test_lint*.py", "tests/test_check.py", "tests/test_fix.py",
+    "tests/test_supersession*.py", "tests/test_lint*.py", "tests/test_check.py", "tests/test_fix.py", "tests/test_fix_confinement.py", "tests/test_fix_maintenance.py",
     "tests/test_fix_propose_steps.py", "tests/test_semantic_lint.py", "tests/test_current_state.py", "tests/test_dependency_invalidation.py",
     "tests/test_dependency_projection_steps.py",
     "tests/test_derived_block*.py", "tests/test_multi_supersedes.py",
@@ -706,7 +706,7 @@ modules = [
     "recall/cli_commands/secret_cmd.py",
     "infra/aws/*",
 ]
-tests = ["tests/test_restore*.py", "tests/test_enterprise_readiness.py", "tests/test_rotation*.py", "tests/test_db_retry.py", "tests/test_production_resilience.py", "tests/test_aws_deploy_contract.py", "tests/test_tenant_readiness.py"]
+tests = ["tests/test_restore*.py", "tests/test_cca_restore_requests.py", "tests/test_ops_health.py", "tests/test_enterprise_readiness.py", "tests/test_rotation*.py", "tests/test_db_retry.py", "tests/test_production_resilience.py", "tests/test_aws_deploy_contract.py", "tests/test_tenant_readiness.py"]
 docs = ["docs/PRODUCTION.md", "docs/AWS_OPERATIONS.md", "docs/OPERATING_MODES.md"]
 change = ["docs/PRODUCTION.md", "docs/verify/operations.md"]
 
@@ -718,7 +718,7 @@ summary = "Logging, metrics, timing, and the append-only witness of what the tru
 kind = "library"
 verify = "docs/verify/observability.md"
 modules = ["recall/observability.py", "recall/timing.py", "recall/decision_ledger.py"]
-tests = ["tests/test_observability*.py", "tests/test_decision*.py", "tests/test_timing.py"]
+tests = ["tests/test_observability*.py", "tests/test_decision*.py", "tests/test_timing.py", "tests/test_mcp_stats_metrics_scope.py"]
 docs = ["docs/MEMORY_OBSERVABILITY.md", "docs/DECISION_LEDGER.md"]
 change = ["docs/MEMORY_OBSERVABILITY.md", "docs/verify/observability.md"]
 

@@ -22,7 +22,9 @@ if TYPE_CHECKING:
     from recall.store import PgVectorStore
 
 
-def memory_stats(store: PgVectorStore, max_age: timedelta = timedelta(days=2)) -> MemoryStatsResult:
+def memory_stats(
+    store: PgVectorStore, max_age: timedelta = timedelta(days=2), *, include_metrics: bool = True,
+) -> MemoryStatsResult:
     """Report memory size and freshness."""
     newest = store.newest_indexed_at()
     stale = staleness(newest, datetime.now(UTC), max_age).stale
@@ -30,7 +32,7 @@ def memory_stats(store: PgVectorStore, max_age: timedelta = timedelta(days=2)) -
         chunks=store.count(),
         newest_indexed_at=newest.isoformat() if newest else None,
         stale=stale,
-        metrics=METRICS.snapshot(),
+        metrics=METRICS.snapshot() if include_metrics else {},
     )
 
 

@@ -444,6 +444,49 @@ tests = ["tests/test_auditor_brief_hook.py::test_a_receipt_from_another_thread_d
 recorded = "2026-12-05"
 
 [[proof]]
+id = "aurora-drill-resource-admission"
+label = "cluster cleanup skips the resource ownership check"
+target = "recall/ops/backup.py"
+symbol = "BackupManager.delete_cluster"
+find = "        clusters = rds.describe_db_clusters(DBClusterIdentifier=cluster_identifier)[\"DBClusters\"]\n        if len(clusters) != 1 or not _is_drill_resource(clusters[0]):\n            raise ValueError(\"cluster must carry the restore drill tag before deletion\")\n"
+replace = ""
+tests = ["tests/test_cca_restore_requests.py::test_cleanup_describes_each_drill_resource_before_deletion"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "aurora-pitr-host-timezone"
+label = "naive Aurora restore time is interpreted in the host time zone"
+target = "recall/ops/backup.py"
+symbol = "BackupManager.restore_pitr"
+find = "            if restore_time.utcoffset() is None:\n                restore_time = restore_time.replace(tzinfo=UTC)\n"
+replace = ""
+tests = ["tests/test_cca_restore_requests.py::test_restore_uses_utc_for_naive_timestamps"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "aurora-pitr-unsupported-request-field"
+label = "the Aurora restore request contains an unsupported field"
+target = "recall/ops/backup.py"
+symbol = "BackupManager.restore_pitr"
+find = "            \"KmsKeyId\": kms_key_id,"
+replace = "            \"StorageEncrypted\": True,\n            \"KmsKeyId\": kms_key_id,"
+tests = [
+    "tests/test_cca_restore_requests.py::test_pitr_request_uses_only_supported_fields[latest]",
+    "tests/test_cca_restore_requests.py::test_pitr_request_uses_only_supported_fields[point-in-time]",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "aurora-receipt-checksum"
+label = "S3 upload leaves checksum choice to the client"
+target = "recall/ops/backup.py"
+symbol = "BackupManager.put_receipt"
+find = "            ChecksumAlgorithm=\"SHA256\",\n"
+replace = ""
+tests = ["tests/test_cca_restore_requests.py::test_receipt_upload_requests_checksum"]
+recorded = "2026-12-10"
+
+[[proof]]
 id = "authorised-tenant-is-replaced-by-the-process-default"
 label = "authorised tenant is replaced by the process default"
 target = "recall_mcp/server.py"
@@ -3378,6 +3421,16 @@ tests = ["tests/test_federation_adapter.py::test_shadow_preserves_the_primary_ou
 recorded = "2026-12-06"
 
 [[proof]]
+id = "federation-cancelled-queue-admission"
+label = "a waiting leg is submitted without a free worker slot"
+target = "recall/federation.py"
+symbol = "_submit_leg"
+find = "    if not acquired:\n        return None"
+replace = "    if not acquired:\n        return _LEG_EXECUTOR.submit(_run_leg, leg, query, candidate_k)"
+tests = ["tests/test_federation.py::test_timed_out_legs_keep_admission_until_the_executor_retires_them"]
+recorded = "2026-12-10"
+
+[[proof]]
 id = "federation-split-active-primary-overrun"
 label = "an active primary leg that overran the plan budget is served from the control path"
 target = "recall_mcp/federation_adapter.py"
@@ -3954,6 +4007,16 @@ tests = [
     "tests/test_function_length.py::test_a_recorded_function_at_or_below_its_count_passes_and_shrinkage_is_reported",
 ]
 recorded = "2026-12-09"
+
+[[proof]]
+id = "gap-warning-ignores-undefined-scores"
+label = "undefined scores can clear the corpus gap warning"
+target = "recall/guards.py"
+symbol = "gap_warning"
+find = "    return not isfinite(threshold) or not any(isfinite(score) and score >= threshold for score in scores)"
+replace = "    return not scores or max(scores) < threshold"
+tests = ["tests/test_guards.py::test_gap_warning_requires_a_finite_score_at_the_floor"]
+recorded = "2026-12-10"
 
 [[proof]]
 id = "generation-build-step-counters-follow-each-branch"
@@ -6234,6 +6297,16 @@ tests = ["tests/test_lite_forget_recalibrates.py::test_the_mcp_forget_keeps_sear
 recorded = "2026-12-03"
 
 [[proof]]
+id = "mcp-stats-scopes-process-metrics"
+label = "routed stats requests process telemetry"
+target = "recall_mcp/server_memory_admin.py"
+symbol = "_register_recall_stats"
+find = "            result = memory_stats(store, include_metrics=state.get(\"stores\") is None)"
+replace = "            result = memory_stats(store)"
+tests = ["tests/test_mcp_stats_metrics_scope.py::test_stats_keeps_global_observability_on_local_stdio"]
+recorded = "2026-12-10"
+
+[[proof]]
 id = "module-size-at-limit-fails"
 label = "a file at the limit is refused"
 target = "scripts/check_module_size.py"
@@ -7330,6 +7403,26 @@ tests = [
     "tests/test_rerank.py::test_qwen_yes_no_reranker_cuts_a_long_document_not_the_assistant_suffix",
 ]
 recorded = "2026-12-09"
+
+[[proof]]
+id = "readiness-older-probe-overwrites-cache"
+label = "an earlier readiness observation replaces a newer result"
+target = "recall/ops/health.py"
+symbol = "HealthController.readiness"
+find = "if cached is not None and cached.order > order:"
+replace = "if cached is not None and cached.order < order:"
+tests = ["tests/test_ops_health.py::test_slow_readiness_result_keeps_newer_failure_cached"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "readiness-pre-restart-probe-overwrites-cache"
+label = "a readiness observation survives a runtime restart"
+target = "recall/ops/health.py"
+symbol = "HealthController.readiness"
+find = "if not self.started or order <= self._startup_order:"
+replace = "if not self.started:"
+tests = ["tests/test_ops_health.py::test_in_flight_readiness_does_not_publish_across_restart"]
+recorded = "2026-12-10"
 
 [[proof]]
 id = "reasoning-answer-normalization-unreported"
@@ -8509,6 +8602,16 @@ tests = [
 recorded = "2026-12-09"
 
 [[proof]]
+id = "restore-validation-representative-vector-tie"
+label = "restore search keeps only one of multiple nearest chunks"
+target = "recall/ops/restore.py"
+symbol = "_check_direct_search"
+find = "ORDER BY c.embedding <=> seed.embedding FETCH FIRST 1 ROW WITH TIES"
+replace = "ORDER BY c.embedding <=> seed.embedding LIMIT 1"
+tests = ["tests/test_restore_validation_vector_ties.py::test_both_nearest_ties_are_valid_representatives"]
+recorded = "2026-12-10"
+
+[[proof]]
 id = "restore-validation-search-without-a-chunk"
 label = "the direct search runs with no representative chunk"
 target = "recall/ops/restore.py"
@@ -8543,6 +8646,16 @@ tests = [
     "tests/test_restore_validation_steps.py::test_without_a_tenant_the_generation_is_read_from_the_session_setting",
 ]
 recorded = "2026-12-09"
+
+[[proof]]
+id = "restore-verifies-tenant-policy-contract"
+label = "the restore query accepts an unnamed tenant policy"
+target = "recall/ops/restore.py"
+symbol = "_check_structure"
+find = "                \"AND p.polname = c.relname || '_tenant_isolation' \"\n"
+replace = ""
+tests = ["tests/test_restore_validation_steps.py::test_restore_catalog_validation_verifies_the_full_isolation_contract"]
+recorded = "2026-12-10"
 
 [[proof]]
 id = "retrieval-plan-accepts-leg-limit-mismatch"
@@ -9863,6 +9976,16 @@ tests = ["tests/test_supersession_proposals.py::test_an_answered_search_carries_
 recorded = "2026-12-03"
 
 [[proof]]
+id = "supersession-corpus-admission"
+label = "corpus reads bypass root admission"
+target = "recall/lint.py"
+symbol = "corpus_files"
+find = "        resolved = confinement.within(root, path)"
+replace = "        resolved = path"
+tests = ["tests/test_fix_confinement.py::test_corpus_readers_exclude_a_memo_denied_admission[proposals]", "tests/test_fix_confinement.py::test_corpus_readers_exclude_a_memo_denied_admission[graph]"]
+recorded = "2026-12-10"
+
+[[proof]]
 id = "supersession-decide-tool-offered-on-postgres"
 label = "a PostgreSQL server offers the lite-only decide tool"
 target = "recall_mcp/server.py"
@@ -9977,6 +10100,16 @@ find = "except (OSError, sqlite3.Error):"
 replace = "except OSError:"
 tests = ["tests/test_prompt_time_hook.py::test_broken_proposal_queue_preserves_ranked_context"]
 recorded = "2026-12-04"
+
+[[proof]]
+id = "supersession-lock-covers-validation-and-write"
+label = "repair publishes a new edge without holding the corpus lock"
+target = "recall/fix.py"
+symbol = "apply_proposal"
+find = "    with lock_path.open(\"a+b\") as lock_file, wait_for_lock(lock_file) as acquired:\n        if not acquired:\n            raise UnreadableMemo(\"another repair holds the corpus write lock; run again\")\n        _publish_checked_proposal(root, p, f, raw, glob)"
+replace = "    _publish_checked_proposal(root, p, f, raw, glob)"
+tests = ["tests/test_fix_maintenance.py::test_simultaneous_repairs_validate_against_the_current_corpus"]
+recorded = "2026-12-10"
 
 [[proof]]
 id = "supersession-mcp-unbounded-sqlite-wait"
@@ -10097,6 +10230,16 @@ find = "            start, _ = validity_bounds({\"valid_from\": chunk.metadata.g
 replace = "            start = datetime.fromisoformat(str(chunk.metadata.get(\"valid_from\")))"
 tests = ["tests/test_supersession_proposals.py::test_a_validity_2_0_start_drives_a_stated_key_proposal"]
 recorded = "2026-12-05"
+
+[[proof]]
+id = "supersession-proposals-ignore-fences"
+label = "proposal extraction accepts fenced examples as assertions"
+target = "recall/fix.py"
+symbol = "_edges_with_evidence"
+find = "    for prose in prose_sections(body):"
+replace = "    for prose in (body,):"
+tests = ["tests/test_fix_maintenance.py::test_repair_uses_prose_instead_of_fenced_examples"]
+recorded = "2026-12-10"
 
 [[proof]]
 id = "supersession-proposes-explicit-empty"
@@ -10259,6 +10402,16 @@ find = "    if known:\n        added = set(store.source_content_hashes()) - know
 replace = "    if False and known:\n        added = set(store.source_content_hashes()) - known"
 tests = ["tests/test_supersession_proposals.py::test_upkeep_failure_preserves_the_committed_proposal"]
 recorded = "2026-12-04"
+
+[[proof]]
+id = "supersession-write-admission"
+label = "supersession write bypasses the selected corpus boundary"
+target = "recall/fix.py"
+symbol = "apply_proposal"
+find = "    f = confinement.confined(root, p.edit_file) if root.is_dir() else root"
+replace = "    f = root / p.edit_file if root.is_dir() else root"
+tests = ["tests/test_fix_confinement.py::test_apply_honors_the_write_admission_decision"]
+recorded = "2026-12-10"
 
 [[proof]]
 id = "synthetic-generate-step-successor-draw-order"
