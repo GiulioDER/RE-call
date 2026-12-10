@@ -727,13 +727,7 @@ def _resolve_rows(
         staged = {(file, source) for file, source in pairs if source and in_upload_staging(source, tenant)}
     live_sources = {source for _f, _s, _w, source, _vf, _vu, _h in parsed if source}
     standing = _standing_records(removed, live_sources, pairs, staged)
-    ghost_rows: list[tuple[str | None, str | None, datetime | None, str | None, object, object, bool]] = []
-    for record in standing:
-        windowed = record.kind == FORGOTTEN_RECORD
-        if not record.claims:
-            ghost_rows.append((record.file, None, None, record.source, None, None, False))
-        for target, first, valid_from, valid_until in record.claims:
-            ghost_rows.append((record.file, target, first, record.source, valid_from, valid_until, windowed))
+    ghost_rows = _ghost_rows(standing)
     index = ReferenceIndex(
         ((file, source) for file, _s, _w, source, _vf, _vu, _h in parsed if file),
         ghosts=((record.file, record.source) for record in standing),
@@ -741,20 +735,78 @@ def _resolve_rows(
     )
     # First, so an indexed claim on the same target is the later row and wins the primary.
     parsed = [*ghost_rows, *parsed]
+    collided = index.collided
+    withdrawn = {index.key(r.file, r.source) for r in standing if r.kind == WITHDRAWN_RECORD}
+    claims = _read_claims(parsed, index, withdrawn)
+    claimants_of = _live_claimants_of_withdrawn(claims.withdrawn_targets, claims.withdrawn_ambiguous, claims.order)
+    _splice_withdrawn(withdrawn, claims.withdrawn_targets, claims.winner, claims.order, claims.when)
+    _hand_over_ambiguous(claims, claimants_of)
+    when = claims.when
+    candidates: EdgeCandidates = {
+        target: [(f, when[(target, f)]) for f in claimants] for target, claimants in claims.order.items()
+    }
+    # An open window holds at every instant, exactly like an unknown one, so only bounded windows
+    # are kept: the map stays as small as the set of time-bounded successors.
+    bounded = {
+        key: window
+        for key, window in claims.windows.items()
+        if key not in claims.unknown and window != (None, None)
+    }
+    return SupersessionGraph(
+        claims.winner,
+        frozenset(claims.unresolved),
+        candidates,
+        bounded,
+        collided,
+        {claimant: tuple(refs) for claimant, refs in claims.ambiguous_claims.items()},
+        index,
+    )
+
+
+_ClaimRow = tuple[str | None, str | None, datetime | None, str | None, object, object, bool]
+
+
+def _ghost_rows(standing: Sequence[SupersessionRecord]) -> list[_ClaimRow]:
+    """The claims of each removed memo still standing, read as rows of a ghost of it."""
+    ghost_rows: list[_ClaimRow] = []
+    for record in standing:
+        windowed = record.kind == FORGOTTEN_RECORD
+        if not record.claims:
+            ghost_rows.append((record.file, None, None, record.source, None, None, False))
+        for target, first, valid_from, valid_until in record.claims:
+            ghost_rows.append((record.file, target, first, record.source, valid_from, valid_until, windowed))
+    return ghost_rows
+
+
+@dataclass
+class _Claims:
+    """What one pass over the claim rows found, before withdrawn memos are spliced out."""
+
+    windows: dict[str, Window] = field(default_factory=dict)
+    unknown: set[str] = field(default_factory=set)
+    winner: dict[str, str] = field(default_factory=dict)
+    unresolved: set[str] = field(default_factory=set)
+    ambiguous_claims: dict[str, list[str]] = field(default_factory=dict)
+    order: dict[str, list[str]] = field(default_factory=dict)
+    when: dict[tuple[str, str], datetime | None] = field(default_factory=dict)
+    withdrawn_targets: dict[str, list[str]] = field(default_factory=dict)
+    withdrawn_ambiguous: dict[str, list[tuple[str, tuple[str, ...]]]] = field(default_factory=dict)
+
+
+def _read_claims(parsed: Sequence[_ClaimRow], index: ReferenceIndex, withdrawn: set[str]) -> _Claims:
+    """Every claim row matched to its target, in scan order: last row wins the primary."""
     identity = index.key
     match = index.match
-    collided = index.collided
-    withdrawn = {identity(r.file, r.source) for r in standing if r.kind == WITHDRAWN_RECORD}
-    withdrawn_targets: dict[str, list[str]] = {}
-    withdrawn_ambiguous: dict[str, list[tuple[str, tuple[str, ...]]]] = {}
-
-    windows: dict[str, Window] = {}
-    unknown: set[str] = set()
-    winner: dict[str, str] = {}
-    unresolved: set[str] = set()
-    ambiguous_claims: dict[str, list[str]] = {}
-    order: dict[str, list[str]] = {}
-    when: dict[tuple[str, str], datetime | None] = {}
+    claims = _Claims()
+    withdrawn_targets = claims.withdrawn_targets
+    withdrawn_ambiguous = claims.withdrawn_ambiguous
+    windows = claims.windows
+    unknown = claims.unknown
+    winner = claims.winner
+    unresolved = claims.unresolved
+    ambiguous_claims = claims.ambiguous_claims
+    order = claims.order
+    when = claims.when
 
     for file, supersedes, first_indexed, source, valid_from, valid_until, has_window in parsed:
         if not file or not supersedes:
@@ -772,16 +824,7 @@ def _resolve_rows(
         if kind == "self":
             continue
         if claimant in withdrawn:
-            # Void: what it claimed is kept only as where its own claimants are spliced to, an
-            # ambiguous or dangling claim as much as a resolved one.
-            if kind == "resolved":
-                withdrawn_targets.setdefault(claimant, []).append(found[0])
-            elif kind == "ambiguous":
-                withdrawn_ambiguous.setdefault(claimant, []).append((supersedes, tuple(found)))
-            else:
-                dangling = _dangling_key(supersedes)
-                if dangling != claimant:
-                    withdrawn_targets.setdefault(claimant, []).append(dangling)
+            _keep_withdrawn_claim(claimant, kind, found, supersedes, withdrawn_targets, withdrawn_ambiguous)
             continue
         if kind == "ambiguous":
             # Ambiguous: don't guess, but don't stay silent either. Dropping the edge alone would
@@ -817,7 +860,35 @@ def _resolve_rows(
             )
         else:
             when[pair] = first_indexed
+    return claims
 
+
+def _keep_withdrawn_claim(
+    claimant: str,
+    kind: str,
+    found: Sequence[str],
+    supersedes: str,
+    withdrawn_targets: dict[str, list[str]],
+    withdrawn_ambiguous: dict[str, list[tuple[str, tuple[str, ...]]]],
+) -> None:
+    # Void: what it claimed is kept only as where its own claimants are spliced to, an
+    # ambiguous or dangling claim as much as a resolved one.
+    if kind == "resolved":
+        withdrawn_targets.setdefault(claimant, []).append(found[0])
+    elif kind == "ambiguous":
+        withdrawn_ambiguous.setdefault(claimant, []).append((supersedes, tuple(found)))
+    else:
+        dangling = _dangling_key(supersedes)
+        if dangling != claimant:
+            withdrawn_targets.setdefault(claimant, []).append(dangling)
+
+
+def _live_claimants_of_withdrawn(
+    withdrawn_targets: Mapping[str, list[str]],
+    withdrawn_ambiguous: Mapping[str, list[tuple[str, tuple[str, ...]]]],
+    order: Mapping[str, list[str]],
+) -> dict[str, list[str]]:
+    """The live claimants of each withdrawn memo with an ambiguous claim, read before the splice."""
     # A withdrawn claimant's claim is in `withdrawn_targets`, never in `order`, so the live
     # claimants of a withdrawn memo reached only through other withdrawn ones are found by walking
     # back up that chain (D -> withdrawn C -> withdrawn A leaves D holding A's ambiguity).
@@ -838,7 +909,14 @@ def _resolve_rows(
                     seen.add(withdrawn_claimant)
                     stack.append(withdrawn_claimant)
         claimants_of[key] = live
-    _splice_withdrawn(withdrawn, withdrawn_targets, winner, order, when)
+    return claimants_of
+
+
+def _hand_over_ambiguous(state: _Claims, claimants_of: Mapping[str, list[str]]) -> None:
+    """Give each withdrawn memo's ambiguous claim to its live claimants, in place."""
+    withdrawn_ambiguous = state.withdrawn_ambiguous
+    unresolved = state.unresolved
+    ambiguous_claims = state.ambiguous_claims
     for key, claims in withdrawn_ambiguous.items():
         # The withdrawn memo's claimants take over its ambiguous claim: its candidates stay
         # unresolved, so the read path still fails closed. Unclaimed, it simply goes.
@@ -848,25 +926,6 @@ def _resolve_rows(
                 refs = ambiguous_claims.setdefault(claimant, [])
                 if reference not in refs:
                     refs.append(reference)
-    candidates: EdgeCandidates = {
-        target: [(f, when[(target, f)]) for f in claimants] for target, claimants in order.items()
-    }
-    # An open window holds at every instant, exactly like an unknown one, so only bounded windows
-    # are kept: the map stays as small as the set of time-bounded successors.
-    bounded = {
-        key: window
-        for key, window in windows.items()
-        if key not in unknown and window != (None, None)
-    }
-    return SupersessionGraph(
-        winner,
-        frozenset(unresolved),
-        candidates,
-        bounded,
-        collided,
-        {claimant: tuple(refs) for claimant, refs in ambiguous_claims.items()},
-        index,
-    )
 
 
 def _splice_withdrawn(
