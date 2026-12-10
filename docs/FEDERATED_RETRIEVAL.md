@@ -46,7 +46,7 @@ route names another primary tenant, so `retrieval_plan` is advisory until the mo
 `active`. The primary leg is sized to cover the request's `k`. Under the default
 `RECALL_FEDERATION_INVALID_LEG=omit`, a primary leg that raises keeps its own error type
 (`fail_closed` wraps it in `FederationLegRejected`); in `shadow`, a primary leg that overruns the plan's latency budget falls back
-to the control retrieval instead of failing the request.
+to the control retrieval instead of failing the request. Shadow mode preserves the primary retrieval's abstention, reason, and decision state.
 
 ## Handoff
 
@@ -54,7 +54,7 @@ The route planner puts the primary leg first, and the serving adapter binds each
 own `StoreRegistry` store. `recall_search` responses include bounded federation diagnostics
 inside `retrieval_plan`; in `active` mode its `served` list gives each served chunk's tenant,
 generation, embedding profile and calibration, because a rescued hit is served inside the
-primary result. `recall_evidence` always runs single tenant (federation off), because evidence
+primary result. The list is limited to the hits delivered in the response. `recall_evidence` always runs single tenant (federation off), because evidence
 cards persist through the primary store's provenance controller, so it carries no federation
 diagnostics. Keep `RECALL_FEDERATION_MODE=off` for deployments without independently
 certified specialist generations; use `shadow` to observe bounded fanout before an approved

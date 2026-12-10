@@ -437,7 +437,7 @@ OPENROUTER_API_KEY=
 # Option 2, and the production one: identity from an OIDC provider, so revocation, rotation and
 # expiry belong to the IdP. The tenant list is MANDATORY — absent is not "every tenant", and the
 # IdP knows nothing about this deployment's topology.
-# RECALL_OIDC_ISSUER=https://idp.example.com   # https only; NOT RECALL_AUTH_ISSUER_URL
+# RECALL_OIDC_ISSUER=https://idp.example.com   # HTTPS host and optional path
 # RECALL_OIDC_AUDIENCE=recall-prod             # the audience this server accepts
 # RECALL_OIDC_TENANTS=acme,globex              # the tenants this deployment serves
 # RECALL_OIDC_ALGORITHMS=RS256,ES256           # optional; defaults to the asymmetric set.

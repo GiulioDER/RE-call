@@ -168,8 +168,6 @@ def test_bug006_admission_counts_one_claim_once() -> None:
         supersession={},
         edge_candidates={},
         candidate_budget=10,
-        supersedes_key=lambda *_: None,
-        resolve_successor=lambda *_: None,
         stats=graph_expansion.ExpansionStats(),
         graph=SupersessionGraph.from_parts({}),
     )

@@ -881,20 +881,7 @@ def build_reasoning_graph(
     )
     nodes = tuple(sorted([*source_nodes_tuple, *chunk_nodes], key=lambda node: node.id))
     inferred = tuple(sorted(inferred_candidate_edges, key=lambda edge: edge.id))
-    structured_facts_payload = [
-        {
-            "node_id": node.id,
-            "facts": [fact.to_payload() for fact in node.structured_facts],
-            "support_refs": node.authored_support_refs,
-            "contradiction_refs": node.authored_contradiction_refs,
-            "supersession_refs": node.authored_supersession_refs,
-        }
-        for node in nodes
-        if node.structured_facts
-        or node.authored_support_refs
-        or node.authored_contradiction_refs
-        or node.authored_supersession_refs
-    ]
+    structured_facts_payload = _structured_facts_payload(nodes)
     graph_id = _identity(
         "graph",
         {
@@ -926,6 +913,24 @@ def build_reasoning_graph(
         authored_dependency_edges=tuple(sorted(dependency_edges, key=lambda edge: edge.id)),
         semantic_graph=semantic_graph,
     )
+
+
+def _structured_facts_payload(nodes: tuple[ReasoningGraphNode, ...]) -> list[dict[str, Any]]:
+    """The authored structure of each node that carries any, in node order, for the graph id."""
+    return [
+        {
+            "node_id": node.id,
+            "facts": [fact.to_payload() for fact in node.structured_facts],
+            "support_refs": node.authored_support_refs,
+            "contradiction_refs": node.authored_contradiction_refs,
+            "supersession_refs": node.authored_supersession_refs,
+        }
+        for node in nodes
+        if node.structured_facts
+        or node.authored_support_refs
+        or node.authored_contradiction_refs
+        or node.authored_supersession_refs
+    ]
 
 
 def _store_binding_fingerprints(

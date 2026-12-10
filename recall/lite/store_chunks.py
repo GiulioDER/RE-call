@@ -173,6 +173,23 @@ class LiteChunkReadsMixin:
         cid, source, text, metadata = rows[0]
         return Chunk(id=cid, source=source, text=text, metadata=json.loads(metadata) or {})
 
+    def _chunks_by_ids(self, chunk_ids: Sequence[str]) -> dict[str, Chunk]:
+        """Load found chunks in input order, using the active transaction when present."""
+        if isinstance(chunk_ids, (str, bytes, bytearray)):
+            raise ValueError("chunk_ids must be a sequence of strings")
+        if any(not isinstance(chunk_id, str) or not chunk_id for chunk_id in chunk_ids):
+            raise ValueError("chunk_ids must contain only non-empty strings")
+        wanted = list(dict.fromkeys(chunk_ids))
+        if not wanted:
+            return {}
+        chunks = self._iter_chunk_rows(
+            "SELECT id, source, text, metadata FROM chunks WHERE id IN (SELECT value FROM json_each(?))",
+            (json.dumps(wanted),),
+            1000,
+        )
+        found = {chunk.id: chunk for chunk in chunks}
+        return {chunk_id: found[chunk_id] for chunk_id in wanted if chunk_id in found}
+
     def present_chunk_ids(self, chunk_ids: Sequence[str]) -> set[str]:
         """Which of these chunk ids exist, ids only, in one read, as
         `PgVectorStore.present_chunk_ids` (CCA PERF-002 of run 20261106T121445Z)."""
@@ -221,12 +238,5 @@ class LiteChunkReadsMixin:
                     yield distance, cid
 
             selected = [cid for _, cid in nsmallest(max_items, ranked())]
-            loaded = self._metadata_values(
-                "SELECT id, source, text, metadata FROM chunks WHERE id IN (SELECT value FROM json_each(?))",
-                (json.dumps(selected),),
-            )
-            chunks = {
-                cid: Chunk(id=cid, source=src, text=text, metadata=json.loads(metadata))
-                for cid, src, text, metadata in loaded
-            }
+            chunks = self._chunks_by_ids(selected)
             return seed, [chunks[cid] for cid in selected]

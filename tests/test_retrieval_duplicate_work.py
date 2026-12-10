@@ -5,8 +5,8 @@ Invariants:
 1. One `trusted_search` embeds each distinct query text once, however many expansion searches
    it runs (`recall.trust._RequestQueryMemo`). Document, structural and successor expansion
    re-search with the same text, and each call used to embed it again.
-2. `register_evidence_cards` writes on the serving store's own tenant-bound connection
-   (`recall.provenance_cards._put_cards`), not on a new psycopg connection per call.
+2. `register_evidence_cards` writes on the serving store's tenant-bound connection
+   (`recall.provenance_cards._put_cards`) while the erasure lock is held.
 3. `trusted_related(relation="supersession")` on a store without a bounded path fetches the
    seed by id, and scans the corpus only when the seed has supersession edges at all.
 
@@ -24,8 +24,9 @@ pre-change `recall/trust.py`, `recall/provenance_cards.py`, `recall_mcp/provenan
 
 from __future__ import annotations
 
-from contextlib import contextmanager
 from datetime import UTC, datetime
+
+import pytest
 
 from recall.calibration import Calibration
 from recall.related import trusted_related
@@ -33,6 +34,7 @@ from recall.retriever import DocumentExpansionPolicy
 from recall.trust import trusted_search
 from recall.trust_policy import TrustPolicy
 from recall.types import Chunk, ScoredChunk
+from tests.conftest import requires_db
 
 
 # --- 1. one embedding per query text -----------------------------------------------------------
@@ -99,42 +101,61 @@ def test_a_search_with_document_expansion_embeds_its_query_once() -> None:
 # --- 2. evidence cards on the store's connection -----------------------------------------------
 
 
-class _CardConnection:
-    def __init__(self) -> None:
-        self.statements: list[str] = []
-
-    @contextmanager
-    def transaction(self):  # type: ignore[no-untyped-def]
-        yield None
-
-    def execute(self, sql, params=None):  # type: ignore[no-untyped-def]
-        self.statements.append(str(sql))
-
-        class _Row:
-            def fetchone(self):  # type: ignore[no-untyped-def]
-                return ("inserted",)
-
-        return _Row()
-
-
-def test_evidence_cards_are_written_on_the_store_connection(monkeypatch) -> None:
-    import psycopg
-
+@requires_db
+@pytest.mark.parametrize("shared", [False, True], ids=["direct", "shared"])
+def test_evidence_cards_are_written_on_the_store_connection(monkeypatch, make_store, request, shared) -> None:
+    """Red proof: red_proofs.toml#evidence-registration-uses-serving-connection."""
+    from recall.pool import SharedPool
+    from recall.provenance_cards import PostgresEvidenceCardStore
+    from recall.store import PgVectorStore
     from recall.types import EvidenceCard
-    from recall_mcp.provenance import register_evidence_cards
+    from recall_mcp import evidence_cards
 
-    def refuse(*_args, **_kwargs):  # type: ignore[no-untyped-def]
-        raise AssertionError("a new database connection was opened for the evidence cards")
+    store = make_store(2)
+    if shared:
+        pool = SharedPool(
+            store.dsn,
+            min_size=1,
+            max_size=1,
+            connect_kwargs={"options": "-c default_transaction_isolation=repeatable\\ read"},
+        )
+        request.addfinalizer(pool.close)
+        store = PgVectorStore(store.dsn, dim=2, table=store.table, shared_pool=pool)
+        request.addfinalizer(store.close)
+    store.upsert(
+        [Chunk("chunk-1", "notes.md", "notes", {"file": "notes.md", "content_hash": "digest"})],
+        [[1.0, 0.0]],
+    )
+    serving_connections = []
+    card_writes = []
+    transaction_method = (
+        "_with_read_committed_transaction"
+        if hasattr(store, "_with_read_committed_transaction")
+        else "_with_retry"
+    )
+    borrow = getattr(store, transaction_method)
+    put = evidence_cards._put_cards
 
-    monkeypatch.setattr(psycopg, "connect", refuse)
-    connection = _CardConnection()
+    def observe_borrow(op):
+        def capture(conn):
+            serving_connections.append(conn)
+            return op(conn)
 
-    class _Store:
-        tenant = "acme"
-        dsn = "postgresql://unused/never-connected"
+        return borrow(capture)
 
-        def _with_retry(self, op):  # type: ignore[no-untyped-def]
-            return op(connection)
+    def observe_put(conn, tenant, cards):
+        assert any(conn is serving for serving in serving_connections)
+        assert conn.execute(
+            "SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND mode = 'ShareLock' "
+            "AND granted AND pid = pg_backend_pid()"
+        ).fetchone(), "the serving connection must hold the shared erasure lock"
+        assert conn.execute("SHOW transaction_isolation").fetchone() == ("read committed",)
+        card_writes.append(conn)
+        put(conn, tenant, cards)
+
+    monkeypatch.setattr(store, transaction_method, observe_borrow)
+    monkeypatch.setattr(evidence_cards, "_put_cards", observe_put)
+    monkeypatch.delenv("RECALL_FACT_WRITE_DSN", raising=False)
 
     card = EvidenceCard(
         card_id="",
@@ -145,8 +166,8 @@ def test_evidence_cards_are_written_on_the_store_connection(monkeypatch) -> None
         valid_until=None,
         first_indexed_at=datetime(2026, 8, 31, tzinfo=UTC),
         indexed_at=datetime(2026, 9, 1, tzinfo=UTC),
-        tenant_id="acme",
-        generation_id="gen-1",
+        tenant_id=store.tenant,
+        generation_id=store.generation_id,
         pipeline_fingerprint="p" * 64,
         corpus_fingerprint="c" * 64,
         calibration_id="cal-1",
@@ -157,9 +178,10 @@ def test_evidence_cards_are_written_on_the_store_connection(monkeypatch) -> None
         rank=1,
     )
 
-    register_evidence_cards([card], store=_Store())  # type: ignore[arg-type]
+    evidence_cards.register_evidence_cards([card], store=store)
 
-    assert any("INSERT INTO recall_evidence_cards" in sql for sql in connection.statements)
+    assert len(card_writes) == 1
+    assert PostgresEvidenceCardStore(store.dsn, tenant_id=store.tenant).resolve(card.card_id) == card
 
 
 # --- 3. supersession without a corpus scan -----------------------------------------------------

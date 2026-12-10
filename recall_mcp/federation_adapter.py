@@ -253,32 +253,24 @@ def _merged_result(
 ) -> TrustedResult:
     """The primary result carrying the served hits and the calibration coverage they need."""
 
-    served_hits = (
-        [candidate.hit for candidate in candidates]
-        if result.active
-        else primary_retrieval.result.hits[:limit]
-    )
-    coverage = primary_retrieval.result.calibration_coverage
-    if result.active:
-        secondary_tenants = {candidate.tenant_id for candidate in candidates} - {primary_tenant}
-        coverage = merge_calibration_coverage(
-            coverage, *(retrievals[tenant].result.calibration_coverage for tenant in secondary_tenants),
-        )
     primary_result = primary_retrieval.result
-    merged = primary_result
-    if result.active or primary_result.decision_state != "out_of_scope":
-        merged = replace(
-            primary_result,
-            hits=served_hits,
-            calibration_coverage=coverage,
-            abstained=not served_hits,
-            reason="" if served_hits else "no trustworthy federated memory",
-            decision_state=decision_state_for(
-                served_hits,
-                gap_warning=primary_result.gap_warning,
-            ),
-        )
-    return merged
+    if not result.active:
+        return replace(primary_result, hits=primary_result.hits[:limit])
+
+    served_hits = [candidate.hit for candidate in candidates]
+    secondary_tenants = {candidate.tenant_id for candidate in candidates} - {primary_tenant}
+    coverage = merge_calibration_coverage(
+        primary_result.calibration_coverage,
+        *(retrievals[tenant].result.calibration_coverage for tenant in secondary_tenants),
+    )
+    return replace(
+        primary_result,
+        hits=served_hits,
+        calibration_coverage=coverage,
+        abstained=not served_hits,
+        reason="" if served_hits else "no trustworthy federated memory",
+        decision_state=decision_state_for(served_hits, gap_warning=primary_result.gap_warning),
+    )
 
 
 @dataclass(frozen=True, eq=False)
@@ -447,7 +439,7 @@ class _BoundFederation:
         merged = _merged_result(
             result, primary_retrieval, retrievals, candidates, limit, primary_tenant
         )
-        self.holder["result"] = result
+        self.holder["result"] = replace(result, served=candidates)
         return replace(
             primary_retrieval,
             result=merged,

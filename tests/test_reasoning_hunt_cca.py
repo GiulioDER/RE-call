@@ -196,8 +196,6 @@ def test_sec001_scope_metadata_read_counts_no_denied_bytes() -> None:
             access_context=AccessContext("alice", "acme", clearance="public"),
             stats=graph_expansion.ExpansionStats(),
             generation_scope=lambda *_args: nullcontext(),
-            supersedes_key=lambda *_args: None,
-            resolve_successor=lambda *_args: None,
             excluded_chunk_ids=frozenset(),
             graph=SupersessionGraph.from_parts({}),
             source="public/a.md",
@@ -219,46 +217,39 @@ def test_sec002_source_scope_filters_neighbours_before_the_budget() -> None:
         "c_out2": _chunk("c_out2", "notes/b.md"),
         "x_in": _chunk("x_in", "notes/a.md"),
     }
-    fetched: list[tuple[str, ...]] = []
 
     class Store:
         def chunk_metadata_by_ids(self, ids: tuple[str, ...]) -> dict[str, Chunk]:
-            if len(ids) == 1:
-                fetched.append(ids)
-                raise _Stop
             return {cid: metadata[cid] for cid in ids}
 
         def chunks_by_ids(self, ids: tuple[str, ...]) -> dict[str, Chunk]:
             raise AssertionError("the metadata-only path is the one under test")
 
-    with pytest.raises(_Stop):
-        graph_expansion._materialize_candidates(
-            store=Store(),  # type: ignore[arg-type]
-            request=SimpleNamespace(  # type: ignore[arg-type]
-                generation=SimpleNamespace(generation_id="g"), known_as_of=None
-            ),
-            candidate_relations_by_chunk={cid: [] for cid in metadata},
-            indexes=SimpleNamespace(validity_by_chunk={}),
-            seed_entities=set(),
-            trusted_seed_ids=set(),
-            as_of=NOW,
-            supersession={},
-            edge_candidates=None,  # type: ignore[arg-type]
-            candidate_budget=1,
-            defer_trust_evaluation=True,
-            max_graph_rescoring_candidates=512,
-            performance=None,
-            security_policy=None,
-            access_context=None,
-            stats=graph_expansion.ExpansionStats(),
-            generation_scope=lambda *_args: nullcontext(),
-            supersedes_key=lambda *_args: None,
-            resolve_successor=lambda *_args: None,
-            excluded_chunk_ids=frozenset(),
-            graph=SupersessionGraph.from_parts({}),
-            source="notes/a.md",
-        )
-    assert fetched == [("x_in",)]
+    selected = graph_expansion._materialize_candidates(
+        store=Store(),  # type: ignore[arg-type]
+        request=SimpleNamespace(  # type: ignore[arg-type]
+            generation=SimpleNamespace(generation_id="g"), known_as_of=None
+        ),
+        candidate_relations_by_chunk={cid: [] for cid in metadata},
+        indexes=SimpleNamespace(validity_by_chunk={}),
+        seed_entities=set(),
+        trusted_seed_ids=set(),
+        as_of=NOW,
+        supersession={},
+        edge_candidates=None,  # type: ignore[arg-type]
+        candidate_budget=1,
+        defer_trust_evaluation=True,
+        max_graph_rescoring_candidates=512,
+        performance=None,
+        security_policy=None,
+        access_context=None,
+        stats=graph_expansion.ExpansionStats(),
+        generation_scope=lambda *_args: nullcontext(),
+        excluded_chunk_ids=frozenset(),
+        graph=SupersessionGraph.from_parts({}),
+        source="notes/a.md",
+    )
+    assert list(selected.candidates_by_chunk) == ["x_in"]
 
 
 def test_bug002_graph_first_failure_reaches_the_provider_boundary(monkeypatch) -> None:
@@ -708,3 +699,43 @@ def test_env002_a_mistyped_graph_control_refuses_startup() -> None:
     """
     with pytest.raises(ValueError, match="RECALL_GRAPH_RELATION_CONTROL"):
         _validate_runtime_options({"RECALL_GRAPH_RELATION_CONTROL": "shufled"})
+
+
+def test_scoped_graph_first_materialization_reuses_candidate_metadata() -> None:
+    """Red proof: red_proofs.toml#graph-expansion-reuses-prefilter-metadata."""
+    metadata = {"neighbor": _chunk("neighbor", "notes/a.md"), "other": _chunk("other", "notes/b.md")}
+    reads: list[tuple[str, ...]] = []
+
+    class Store:
+        def chunk_metadata_by_ids(self, ids: tuple[str, ...]) -> dict[str, Chunk]:
+            reads.append(ids)
+            return {cid: metadata[cid] for cid in ids}
+
+        def chunks_by_ids(self, ids: tuple[str, ...]) -> dict[str, Chunk]:
+            raise AssertionError("deferred materialization should not load text")
+
+    selected = graph_expansion._materialize_candidates(
+        store=Store(),
+        request=SimpleNamespace(generation=SimpleNamespace(generation_id="g"), known_as_of=None),
+        candidate_relations_by_chunk={cid: [] for cid in metadata},
+        indexes=SimpleNamespace(validity_by_chunk={}),
+        seed_entities=set(),
+        trusted_seed_ids=set(),
+        as_of=NOW,
+        supersession={},
+        edge_candidates={},
+        candidate_budget=1,
+        defer_trust_evaluation=True,
+        max_graph_rescoring_candidates=512,
+        performance=None,
+        security_policy=None,
+        access_context=None,
+        stats=graph_expansion.ExpansionStats(),
+        generation_scope=lambda *_args: nullcontext(),
+        excluded_chunk_ids=frozenset(),
+        graph=SupersessionGraph.from_parts({}),
+        source="notes/a.md",
+    )
+
+    assert list(selected.candidates_by_chunk) == ["neighbor"]
+    assert reads == [("neighbor", "other")]

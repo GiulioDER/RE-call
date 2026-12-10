@@ -83,9 +83,8 @@ def resolve_served_reference(
     reference that names a folder is matched by path, a bare name only when no other memo shares
     it. `written_in` is the memo the reference will be written in, so a reference to itself says so.
 
-    Under a policy the answer counts only memos the caller may read, and `write` is always the
-    file with its folder: a bare name that is unique among readable memos may still be shared
-    with one the caller cannot see, and search, which sees every memo, would resolve it to none.
+    Under a policy the answer names only readable memos. Write advice requires a view of the
+    full served index and is available only without a source policy.
     """
     _check_access(store, security_policy, access_context)
     graph = stored_supersession_graph(store)
@@ -95,6 +94,11 @@ def resolve_served_reference(
             reference=reference, status="dangling",
             message="this store resolves no supersedes references, so none can be checked",
         )
+    if security_policy is not None and (
+        written_in not in index.nodes
+        or not _readable_keys(index, [written_in], security_policy, access_context)
+    ):
+        written_in = ""
     status, keys = index.match(reference, written_in)
     keys = [key for key in keys if key in index.nodes]
     shown = _readable_keys(index, keys, security_policy, access_context)
@@ -102,14 +106,16 @@ def resolve_served_reference(
         status = "dangling" if not shown else "resolved" if len(shown) == 1 else "ambiguous"
     candidates = [ReferenceCandidate(file=index.nodes[key][0], source=index.nodes[key][2]) for key in sorted(shown)]
     write = None
-    if status == "resolved" and len(candidates) == 1:
+    if security_policy is None and status == "resolved" and len(shown) == 1:
         file = candidates[0].file
         stem = reference_stem_key(file)
         namesakes = sum(1 for named, _root, _source in index.nodes.values() if reference_stem_key(named) == stem)
-        write = file.rsplit("/", 1)[-1] if namesakes == 1 and security_policy is None else file
+        suggested = file.rsplit("/", 1)[-1] if namesakes == 1 else file
+        write = suggested if index.match(suggested, written_in) == ("resolved", shown) else reference
     message = {
-        "resolved": f"it names one memo; write `supersedes: {write}`",
-        "ambiguous": f"it names {len(candidates)} memos; write the one meant with its folder, as listed",
+        "resolved": f"it names one memo. Write `supersedes: {write}`" if write is not None
+        else "it names one readable memo. The source policy withholds write advice",
+        "ambiguous": f"it names {len(candidates)} memos",
         "dangling": "it names no memo in this tenant",
         "self": "it names the memo it would be written in",
     }.get(status, status)

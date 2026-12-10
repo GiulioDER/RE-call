@@ -40,7 +40,6 @@ from recall.embeddings import (
     Embedder,
     embed_query,
 )
-from recall.frontmatter import supersedes_key
 from recall.observability import (
     METRICS,
     PerformanceTrace,
@@ -71,7 +70,7 @@ from recall.semantic_graph import (
     build_semantic_graph,
 )
 from recall.store import PgVectorStore
-from recall.trust import evaluate, resolve_successor
+from recall.trust import evaluate
 from recall.types import (
     Chunk,
     Provenance,
@@ -886,15 +885,12 @@ def _graph_expansion_dependencies() -> _graph_expansion.GraphExpansionDependenci
         graph_tail_replacement_margin=_graph_tail_replacement_margin,
         resolve_graph_calibration=_resolve_graph_calibration,
         semantic_graph_indexes=_semantic_graph_indexes,
-        shuffle_graph_relation_endpoints=_shuffle_graph_relation_endpoints,
         controlled_semantic_graph=_controlled_semantic_graph,
         store_graph=_graph_projection._store_graph,
         validate_security_context=_validate_security_context,
         embed_query=embed_query,
         evaluate=evaluate,
         resolve_query_entities=resolve_query_entities,
-        resolve_successor=resolve_successor,
-        supersedes_key=supersedes_key,
         metrics=METRICS,
         graph_directional_relations=GRAPH_DIRECTIONAL_RELATIONS,
         graph_diagnostic_only_relations=GRAPH_DIAGNOSTIC_ONLY_RELATIONS,

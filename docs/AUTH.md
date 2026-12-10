@@ -221,7 +221,7 @@ boot cleanly and then reject every token.
 
 | Claim | Required | Notes |
 |---|---|---|
-| `iss` | yes | Must equal `RECALL_OIDC_ISSUER`. |
+| `iss` | yes | Must equal `RECALL_OIDC_ISSUER`, an HTTPS URL with a host and without a query or fragment. |
 | `aud` | yes | Must contain `RECALL_OIDC_AUDIENCE`. |
 | `exp` | yes | A token with no expiry never stops being valid, so absence is refused. |
 | `tenant` | yes | **The isolation boundary.** Must be in `RECALL_OIDC_TENANTS`. Leading or trailing whitespace is refused, not trimmed. |
