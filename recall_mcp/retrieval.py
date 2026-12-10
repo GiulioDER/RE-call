@@ -50,7 +50,7 @@ from recall.answerability import (
     judged_bundle,
     resolve_answerability_judge,
 )
-from recall.support import ELIGIBILITY_NOTE, UNCONFIRMED_ADVICE, answer_check
+from recall.support import ELIGIBILITY_NOTE, UNCONFIRMED_ADVICE, AnswerCheck, answer_check
 from recall.trust import decision_state_for, trusted_search as trusted_search
 from recall.trust_policy import TrustPolicy
 from recall.types import TrustedHit, TrustedResult
@@ -63,10 +63,12 @@ from recall.evidence import (
     render_evidence_prompt,
 )
 from recall_mcp.models import (
+    EvidenceItemModel,
     EvidenceResult,
     HistoricalSearchEvidence,
     ImageReference,
     SearchEvidence,
+    SearchHit,
     SearchResult,
 )
 from recall_mcp.response_shaping import (  # re-exported: moved verbatim, same objects
@@ -526,6 +528,187 @@ def _rank_delivered_images(
         ranked_hits[i] = (hit, MULTIMODAL_TENANT)
 
 
+def _judged_search(
+    run: _Pipeline, query: str
+) -> tuple[TrustedResult, EvidenceBundle | None, float | None]:
+    """Judge the result, or the compact bundle when packing ran, and time the judge."""
+    retrieval, compact, judge = run.retrieval, run.compact, run.judge
+    result = retrieval.result
+    judge_started = time.perf_counter()
+    if compact is None:
+        result = judged(result, run.limit, judge)
+    else:
+        compact = judged_bundle(compact, query, judge)
+        result = replace(
+            result, query_support=compact.query_support,
+            query_support_chunk_ids=tuple(item.chunk_id for item in compact.items),
+        )
+    judge_ms = None if judge is None else (time.perf_counter() - judge_started) * 1000.0
+    return result, compact, judge_ms
+
+
+def _delivered_search_hits(
+    run: _Pipeline,
+    result: TrustedResult,
+    query: str,
+    env: Mapping[str, str] | None,
+    access_context: AccessContext | None,
+    media_tenants: frozenset[str],
+    media_principal: str | None,
+) -> tuple[list[SearchHit], list[SearchHit]]:
+    """The ranked and related hit models, with image originals, and their delivery record."""
+    retrieval = run.retrieval
+    media_env = runtime_environment() if env is None else env
+    principal = media_principal if media_principal is not None else (
+        access_context.principal if access_context is not None else ""
+    )
+    images = _ImageDelivery(
+        media_tenants | ({result.tenant_id} if result.tenant_id else frozenset()),
+        principal,
+        media_env.get(OBJECT_ROOT_VARIABLE, "").strip() or None,
+    )
+    federation = retrieval.federation_delivery
+    hit_tenants = federation.hit_tenants if federation else (result.tenant_id,) * len(result.hits)
+    ranked_hits = list(zip(result.hits, hit_tenants, strict=True))
+    if result.trust_state == "trusted" and not result.abstained and (
+        access_context is None or access_context.egress_allowed
+    ):
+        _rank_delivered_images(query, ranked_hits, media_env, principal)
+    related_hits = [(hit, result.tenant_id) for hit in run.related_hits]
+    hits = [
+        _search_hit_model(hit, include_scores=True, image=images.reference(hit, tenant))
+        for hit, tenant in ranked_hits
+    ]
+    related_items = [
+        _search_hit_model(hit, include_scores=False, image=images.reference(hit, tenant))
+        for hit, tenant in related_hits
+    ]
+    if delivery_logging_enabled():
+        record_delivery(
+            surface="mcp_search", query=query, tenant=result.tenant_id,
+            candidates=(), rank_cut=() if federation else result.diagnostics.rank_cut_ids,
+            omitted=federation.omitted if federation else (),
+            delivered=[
+                delivered_hit(hit, model.image.content_digest if model.image is not None else None, tenant=tenant)
+                for (hit, tenant), model in zip([*ranked_hits, *related_hits], [*hits, *related_items], strict=True)
+            ],
+            reasons={}, withheld_media=images.withheld, otherwise="not_delivered",
+            abstained=result.abstained, trust_state=result.trust_state,
+        )
+    return hits, related_items
+
+
+def _search_advice_and_evidence(
+    run: _Pipeline,
+    result: TrustedResult,
+    hits: list[SearchHit],
+    compact: EvidenceBundle | None,
+    reasoning_available: bool,
+) -> tuple[str, SearchEvidence | None, AnswerCheck, HistoricalSearchEvidence | None]:
+    """The advice, the citable evidence, the answer check and the historical candidates."""
+    evidence_enabled = run.evidence_enabled
+    advice = _search_advice(result, hits, reasoning_available) + ELIGIBILITY_NOTE
+    evidence = (
+        _search_evidence(result, run.limit)
+        if evidence_enabled and compact is None else None
+    )
+    if compact is not None:
+        evidence = SearchEvidence(
+            decision=compact.decision, reason_code=compact.reason_code,
+            citable=[item.chunk_id for item in compact.items],
+        )
+    check = answer_check(
+        evidence is not None and bool(evidence.citable),
+        result.query_support, result.calibration_coverage,
+    )
+    if check == "unconfirmed":
+        advice += UNCONFIRMED_ADVICE
+    historical = _historical_evidence(result, run.retrieval.effective_k) if evidence_enabled else None
+    if evidence is not None and evidence.decision == "answer":
+        advice += SEARCH_EVIDENCE_NOTE
+    if evidence is not None and result.trust_state != "trusted":
+        # A development-mode degraded result can keep its `ok` verdicts, so `citable` is not
+        # empty; `recall_evidence` qualifies the same items, and search must not read cleaner.
+        advice += _degraded_note(result.failure_code)
+    if historical is not None:
+        advice += HISTORICAL_RECORD_NOTE
+    return advice, evidence, check, historical
+
+
+def _search_explanation(run: _Pipeline, result: TrustedResult) -> dict[str, Any]:
+    return run.explanation(
+        result,
+        selection_reason="compact_evidence" if run.packing else "retrieval_order_preserved",
+        trust_reason=None if not result.abstained else result.reason,
+        abstention_reason=result.reason if result.abstained else None,
+        generation_id=result.generation_id or "legacy",
+        # Counts only, never corpus text or identifiers; see `memory_audit`.
+        details={"memory_audit": memory_audit(result.hits),
+                 **({"textual_packing": run.packing} if run.packing else {})},
+    )
+
+
+def _search_result(
+    query: str,
+    run: _Pipeline,
+    result: TrustedResult,
+    check: AnswerCheck,
+    advice: str,
+    cost: tuple[dict[str, float], float, bool],
+    hits: list[SearchHit],
+    evidence: SearchEvidence | None,
+    historical: HistoricalSearchEvidence | None,
+    explanation: dict[str, Any] | None,
+    related_items: list[SearchHit],
+) -> SearchResult:
+    retrieval = run.retrieval
+    stage_ms, total_ms, budget_exceeded = cost
+    return SearchResult(
+        query=query,
+        decision_state=result.decision_state
+        or decision_state_for(result.hits, gap_warning=result.gap_warning),
+        abstained=result.abstained,
+        reason=result.reason,
+        calibrated=result.calibrated,
+        query_support=result.query_support,
+        calibration_coverage=result.calibration_coverage,
+        answer_check=check,
+        calibration_id=result.calibration_id,
+        calibration_status=result.calibration_status,
+        trust_state=result.trust_state,
+        failure_code=result.failure_code,
+        tenant_id=result.tenant_id,
+        generation_id=result.generation_id,
+        pipeline_fingerprint=result.pipeline_fingerprint,
+        corpus_fingerprint=result.corpus_fingerprint,
+        query_set_digest=result.query_set_digest,
+        unknown_term_check=result.diagnostics.unknown_term_check,
+        atomic_rescue_skipped=result.diagnostics.atomic_rescue_skipped,
+        compiled_graph=result.diagnostics.compiled_graph,
+        unknown_terms=list(result.diagnostics.unknown_terms),
+        gap_warning=result.gap_warning,
+        stale=result.staleness.stale,
+        advice=advice,
+        embed_ms=round(retrieval.timed.stats.total_ms, 2),
+        rerank_ms=result.diagnostics.stage_ms.get("reranking"),
+        embedding_profile=result.diagnostics.embedding_profile,
+        retrieval_profile=result.diagnostics.retrieval_profile,
+        index_generation=result.diagnostics.index_generation,
+        candidate_pool_size=result.diagnostics.candidate_pool_size,
+        reranking_ran=result.diagnostics.reranking_ran,
+        stage_ms=stage_ms,
+        total_ms=total_ms,
+        latency_budget_ms=retrieval.profile.enforced_budget_ms,
+        budget_exceeded=budget_exceeded,
+        hits=hits,
+        evidence=evidence,
+        historical=historical,
+        explanation=explanation,
+        related_items=related_items,
+        related_diagnostics=run.related_diagnostics,
+    )
+
+
 def search_memory(
     store: PgVectorStore,
     embedder: Embedder,
@@ -573,141 +756,202 @@ def search_memory(
         related_relation, related_max_items, security_policy, access_context, env, retrieve,
         max_items=None, evidence_tool=False,
     )
-    evidence_enabled = run.evidence_enabled
-    retrieval, compact, judge = run.retrieval, run.compact, run.judge
-    result, timed = retrieval.result, retrieval.timed
-    judge_started = time.perf_counter()
-    if compact is None:
-        result = judged(result, run.limit, judge)
-    else:
-        compact = judged_bundle(compact, query, judge)
-        result = replace(
-            result, query_support=compact.query_support,
-            query_support_chunk_ids=tuple(item.chunk_id for item in compact.items),
-        )
-    judge_ms = None if judge is None else (time.perf_counter() - judge_started) * 1000.0
-    media_env = runtime_environment() if env is None else env
-    principal = media_principal if media_principal is not None else (
-        access_context.principal if access_context is not None else ""
+    result, compact, judge_ms = _judged_search(run, query)
+    hits, related_items = _delivered_search_hits(
+        run, result, query, env, access_context, media_tenants, media_principal
     )
-    images = _ImageDelivery(
-        media_tenants | ({result.tenant_id} if result.tenant_id else frozenset()),
-        principal,
-        media_env.get(OBJECT_ROOT_VARIABLE, "").strip() or None,
+    advice, evidence, check, historical = _search_advice_and_evidence(
+        run, result, hits, compact, reasoning_available
     )
-    federation = retrieval.federation_delivery
-    hit_tenants = federation.hit_tenants if federation else (result.tenant_id,) * len(result.hits)
-    ranked_hits = list(zip(result.hits, hit_tenants, strict=True))
-    if result.trust_state == "trusted" and not result.abstained and (
-        access_context is None or access_context.egress_allowed
-    ):
-        _rank_delivered_images(query, ranked_hits, media_env, principal)
-    related_hits = [(hit, result.tenant_id) for hit in run.related_hits]
-    hits = [
-        _search_hit_model(hit, include_scores=True, image=images.reference(hit, tenant))
-        for hit, tenant in ranked_hits
-    ]
-    related_items = [
-        _search_hit_model(hit, include_scores=False, image=images.reference(hit, tenant))
-        for hit, tenant in related_hits
-    ]
-    if delivery_logging_enabled():
-        record_delivery(
-            surface="mcp_search", query=query, tenant=result.tenant_id,
-            candidates=(), rank_cut=() if federation else result.diagnostics.rank_cut_ids,
-            omitted=federation.omitted if federation else (),
-            delivered=[
-                delivered_hit(hit, model.image.content_digest if model.image is not None else None, tenant=tenant)
-                for (hit, tenant), model in zip([*ranked_hits, *related_hits], [*hits, *related_items], strict=True)
-            ],
-            reasons={}, withheld_media=images.withheld, otherwise="not_delivered",
-            abstained=result.abstained, trust_state=result.trust_state,
-        )
-    advice = _search_advice(result, hits, reasoning_available) + ELIGIBILITY_NOTE
-    evidence = (
-        _search_evidence(result, run.limit)
-        if evidence_enabled and compact is None else None
+    cost = run.cost(judge_ms)
+    explanation = _search_explanation(run, result) if explain else None
+    return _search_result(
+        query, run, result, check, advice, cost, hits, evidence, historical, explanation,
+        related_items,
     )
-    if compact is not None:
-        evidence = SearchEvidence(
-            decision=compact.decision, reason_code=compact.reason_code,
-            citable=[item.chunk_id for item in compact.items],
-        )
-    check = answer_check(
-        evidence is not None and bool(evidence.citable),
-        result.query_support, result.calibration_coverage,
-    )
-    if check == "unconfirmed":
-        advice += UNCONFIRMED_ADVICE
-    historical = _historical_evidence(result, retrieval.effective_k) if evidence_enabled else None
-    if evidence is not None and evidence.decision == "answer":
-        advice += SEARCH_EVIDENCE_NOTE
-    if evidence is not None and result.trust_state != "trusted":
-        # A development-mode degraded result can keep its `ok` verdicts, so `citable` is not
-        # empty; `recall_evidence` qualifies the same items, and search must not read cleaner.
-        advice += _degraded_note(result.failure_code)
-    if historical is not None:
-        advice += HISTORICAL_RECORD_NOTE
 
-    stage_ms, total_ms, budget_exceeded = run.cost(judge_ms)
-    explanation = None
-    if explain:
-        explanation = run.explanation(
+
+
+
+def _merged_related(
+    result: TrustedResult, related_result: RelatedEvidenceResult | None
+) -> tuple[TrustedResult, set[str]]:
+    """The ranked result with the related expansion's new items appended, and their ids."""
+    related_ids: set[str] = set()
+    if related_result is not None:
+        related_ids = {item.chunk.id for item in related_result.items}
+        existing = {hit.chunk.id for hit in result.hits}
+        result = replace(
             result,
-            selection_reason="compact_evidence" if run.packing else "retrieval_order_preserved",
-            trust_reason=None if not result.abstained else result.reason,
-            abstention_reason=result.reason if result.abstained else None,
-            generation_id=result.generation_id or "legacy",
-            # Counts only, never corpus text or identifiers; see `memory_audit`.
-            details={"memory_audit": memory_audit(result.hits),
-                     **({"textual_packing": run.packing} if run.packing else {})},
+            hits=result.hits
+            + [hit for hit in related_result.items if hit.chunk.id not in existing],
         )
-    return SearchResult(
+    return result, related_ids
+
+
+def _evidence_bundle(
+    run: _Pipeline, ranked_result: TrustedResult, result: TrustedResult, related_ids: set[str],
+) -> tuple[EvidenceBundle, TrustedResult]:
+    """The bundle to answer from (compact, query aware or the plain prefix) and its pool."""
+    retrieval, limit, read_related = run.retrieval, run.limit, run.read_related
+    query_aware = run.query_aware
+    related_diagnostics = run.related_diagnostics
+    compact = run.compact
+    if compact is not None:
+        bundle = compact
+    elif query_aware:
+        generation = ranked_result.generation_id or ranked_result.diagnostics.index_generation or "legacy"
+
+        def neighbours(anchor: TrustedHit) -> Sequence[TrustedHit]:
+            if not retrieval.related_seed_in_store:
+                return ()
+            try:
+                related = read_related(
+                    anchor.chunk.id, relation="ordinal", max_items=_ORDINAL_NEIGHBOUR_FETCH
+                )
+            except (ValueError, PermissionError) as exc:
+                related_diagnostics.append(f"related_refused:{type(exc).__name__}")
+                return ()
+            if related.generation_id != generation:
+                related_diagnostics.append("related_generation_mismatch")
+                return ()
+            return related.items
+
+        bundle, neighbours_added = build_query_aware_evidence_bundle(
+            ranked_result,
+            max_items=limit,
+            tokenizer=_query_aware_tokenizer(),
+            neighbours=neighbours,
+            minimum_neighbour_tokens=_O200K_MIN_EVIDENCE_ITEM_TOKENS,
+        )
+        related_ids.update(hit.chunk.id for hit in neighbours_added)
+        existing = {hit.chunk.id for hit in ranked_result.hits}
+        new_hits = [hit for hit in neighbours_added if hit.chunk.id not in existing]
+        result = replace(ranked_result, hits=ranked_result.hits + new_hits)
+    else:
+        bundle = build_evidence_bundle(result, EvidencePolicy(max_items=limit))
+    return bundle, result
+
+
+def _record_evidence_delivery(
+    query: str,
+    run: _Pipeline,
+    ranked_result: TrustedResult,
+    result: TrustedResult,
+    bundle: EvidenceBundle,
+    related_hits: list[TrustedHit],
+) -> None:
+    compact, query_aware = run.compact, run.query_aware
+    if delivery_logging_enabled():
+        by_id = {hit.chunk.id: hit for hit in result.hits}
+        record_delivery(
+            surface="mcp_evidence", query=query, tenant=ranked_result.tenant_id,
+            candidates=result.hits, rank_cut=ranked_result.diagnostics.rank_cut_ids,
+            delivered=[
+                *(
+                    delivered_hit(by_id[item.chunk_id])
+                    if item.chunk_id in by_id else Delivered(item.chunk_id, "text", score=item.confidence)
+                    for item in bundle.items
+                ),
+                *(delivered_hit(hit) for hit in related_hits),
+            ],
+            reasons={exclusion.chunk_id: exclusion.reason for exclusion in bundle.excluded},
+            otherwise=(
+                "packing" if compact is not None
+                else "query_aware_selection" if query_aware
+                else "not_selected"
+            ),
+            abstained=bundle.decision == "abstain", trust_state=bundle.trust_state,
+        )
+
+
+def _evidence_explanation(
+    run: _Pipeline,
+    result: TrustedResult,
+    bundle: EvidenceBundle,
+    related_result: RelatedEvidenceResult | None,
+) -> dict[str, Any]:
+    retrieval, compact, query_aware = run.retrieval, run.compact, run.query_aware
+    return run.explanation(
+        result,
+        selection_reason=(
+            "compact_evidence" if compact is not None
+            else "query_aware_evidence" if query_aware
+            else "evidence_bundle_prefix"
+        ),
+        trust_reason=None if not bundle.trust_state else bundle.trust_state,
+        abstention_reason=bundle.reason_code,
+        related_seed_chunk_id=(related_result.seed_chunk_id if related_result else None),
+        related_relation=(related_result.relation if related_result else None),
+        generation_id=bundle.index_generation,
+        # Audited over the pool the bundle was selected from, which includes the related
+        # candidates when expansion ran (query-aware packing selects from the ranked hits and
+        # their ordinal neighbours only), so `context.selection_ratio` is the share of that
+        # pool the evidence boundary admitted.
+        details={
+            **({"textual_packing": run.packing} if run.packing else {}),
+            "memory_audit": memory_audit(
+                result.hits, context_chunk_ids=[item.chunk_id for item in bundle.items]
+            ),
+            **(
+                {"evidence_depth": retrieval.paged_depth.as_dict()}
+                if retrieval.paged_depth is not None
+                else {}
+            ),
+        },
+    )
+
+
+def _evidence_result(
+    query: str,
+    run: _Pipeline,
+    result: TrustedResult,
+    bundle: EvidenceBundle,
+    prompt: tuple[str, str],
+    items: list[EvidenceItemModel],
+    check: AnswerCheck,
+    advice: str,
+    cost: tuple[dict[str, float], float, bool],
+    explanation: dict[str, Any] | None,
+    related_hits: list[TrustedHit],
+) -> EvidenceResult:
+    system, user = prompt
+    stage_ms, total_ms, budget_exceeded = cost
+    return EvidenceResult(
         query=query,
-        decision_state=result.decision_state
-        or decision_state_for(result.hits, gap_warning=result.gap_warning),
-        abstained=result.abstained,
-        reason=result.reason,
-        calibrated=result.calibrated,
-        query_support=result.query_support,
-        calibration_coverage=result.calibration_coverage,
+        decision_state=bundle.decision_state,
+        decision=bundle.decision,
+        reason_code=bundle.reason_code,
+        calibrated=bundle.calibrated,
+        query_support=bundle.query_support,
+        calibration_coverage=bundle.calibration_coverage,
         answer_check=check,
-        calibration_id=result.calibration_id,
-        calibration_status=result.calibration_status,
-        trust_state=result.trust_state,
-        failure_code=result.failure_code,
-        tenant_id=result.tenant_id,
-        generation_id=result.generation_id,
-        pipeline_fingerprint=result.pipeline_fingerprint,
-        corpus_fingerprint=result.corpus_fingerprint,
-        query_set_digest=result.query_set_digest,
+        stale=bundle.stale,
+        # From the BUNDLE, not from `result`: one object is the answer to "what may be cited and
+        # under what warrant", and reading half of it from a second object is how the two come to
+        # disagree. `build_evidence_bundle` copies both fields on every return path.
+        trust_state=bundle.trust_state,
+        failure_code=bundle.failure_code,
+        embedding_profile=bundle.embedding_profile,
+        retrieval_profile=bundle.retrieval_profile,
+        index_generation=bundle.index_generation,
         unknown_term_check=result.diagnostics.unknown_term_check,
         atomic_rescue_skipped=result.diagnostics.atomic_rescue_skipped,
         compiled_graph=result.diagnostics.compiled_graph,
         unknown_terms=list(result.diagnostics.unknown_terms),
-        gap_warning=result.gap_warning,
-        stale=result.staleness.stale,
+        system_prompt=system,
+        user_message=user,
+        items=items,
+        cards=[_evidence_card_model(card) for card in bundle.cards],
         advice=advice,
-        embed_ms=round(timed.stats.total_ms, 2),
-        rerank_ms=result.diagnostics.stage_ms.get("reranking"),
-        embedding_profile=result.diagnostics.embedding_profile,
-        retrieval_profile=result.diagnostics.retrieval_profile,
-        index_generation=result.diagnostics.index_generation,
-        candidate_pool_size=result.diagnostics.candidate_pool_size,
-        reranking_ran=result.diagnostics.reranking_ran,
         stage_ms=stage_ms,
         total_ms=total_ms,
-        latency_budget_ms=retrieval.profile.enforced_budget_ms,
+        latency_budget_ms=run.retrieval.profile.enforced_budget_ms,
         budget_exceeded=budget_exceeded,
-        hits=hits,
-        evidence=evidence,
-        historical=historical,
         explanation=explanation,
-        related_items=related_items,
+        related_items=[_trusted_evidence_item_model(hit) for hit in related_hits],
         related_diagnostics=run.related_diagnostics,
     )
-
-
 
 
 def evidence_memory(
@@ -753,153 +997,27 @@ def evidence_memory(
         related_relation, related_max_items, security_policy, access_context, env, retrieve,
         max_items=max_items, evidence_tool=True,
     )
-    retrieval, limit, read_related = run.retrieval, run.limit, run.read_related
-    query_aware = run.query_aware
-    result = retrieval.result
-    ranked_result = result
+    ranked_result = run.retrieval.result
     related_result = run.related
-    related_ids: set[str] = set()
-    related_diagnostics = run.related_diagnostics
-    if related_result is not None:
-        related_ids = {item.chunk.id for item in related_result.items}
-        existing = {hit.chunk.id for hit in result.hits}
-        result = replace(
-            result,
-            hits=result.hits
-            + [hit for hit in related_result.items if hit.chunk.id not in existing],
-        )
-    compact = run.compact
-    if compact is not None:
-        bundle = compact
-    elif query_aware:
-        generation = ranked_result.generation_id or ranked_result.diagnostics.index_generation or "legacy"
-
-        def neighbours(anchor: TrustedHit) -> Sequence[TrustedHit]:
-            if not retrieval.related_seed_in_store:
-                return ()
-            try:
-                related = read_related(
-                    anchor.chunk.id, relation="ordinal", max_items=_ORDINAL_NEIGHBOUR_FETCH
-                )
-            except (ValueError, PermissionError) as exc:
-                related_diagnostics.append(f"related_refused:{type(exc).__name__}")
-                return ()
-            if related.generation_id != generation:
-                related_diagnostics.append("related_generation_mismatch")
-                return ()
-            return related.items
-
-        bundle, neighbours_added = build_query_aware_evidence_bundle(
-            ranked_result,
-            max_items=limit,
-            tokenizer=_query_aware_tokenizer(),
-            neighbours=neighbours,
-            minimum_neighbour_tokens=_O200K_MIN_EVIDENCE_ITEM_TOKENS,
-        )
-        related_ids.update(hit.chunk.id for hit in neighbours_added)
-        existing = {hit.chunk.id for hit in ranked_result.hits}
-        new_hits = [hit for hit in neighbours_added if hit.chunk.id not in existing]
-        result = replace(ranked_result, hits=ranked_result.hits + new_hits)
-    else:
-        bundle = build_evidence_bundle(result, EvidencePolicy(max_items=limit))
+    result, related_ids = _merged_related(ranked_result, related_result)
+    bundle, result = _evidence_bundle(run, ranked_result, result, related_ids)
     judge = run.judge
     judge_started = time.perf_counter()
     bundle = judged_bundle(bundle, query, judge)
     judge_ms = None if judge is None else (time.perf_counter() - judge_started) * 1000.0
     register_evidence_cards(bundle.cards, store=store)
     related_hits = run.related_hits
-    if delivery_logging_enabled():
-        by_id = {hit.chunk.id: hit for hit in result.hits}
-        record_delivery(
-            surface="mcp_evidence", query=query, tenant=ranked_result.tenant_id,
-            candidates=result.hits, rank_cut=ranked_result.diagnostics.rank_cut_ids,
-            delivered=[
-                *(
-                    delivered_hit(by_id[item.chunk_id])
-                    if item.chunk_id in by_id else Delivered(item.chunk_id, "text", score=item.confidence)
-                    for item in bundle.items
-                ),
-                *(delivered_hit(hit) for hit in related_hits),
-            ],
-            reasons={exclusion.chunk_id: exclusion.reason for exclusion in bundle.excluded},
-            otherwise=(
-                "packing" if compact is not None
-                else "query_aware_selection" if query_aware
-                else "not_selected"
-            ),
-            abstained=bundle.decision == "abstain", trust_state=bundle.trust_state,
-        )
-    system, user = render_evidence_prompt(bundle)
+    _record_evidence_delivery(query, run, ranked_result, result, bundle, related_hits)
+    prompt = render_evidence_prompt(bundle)
     items = [_evidence_item_model(item, related_ids) for item in bundle.items]
     advice = _evidence_advice(bundle) + ELIGIBILITY_NOTE
     check = answer_check(bundle.decision == "answer", bundle.query_support, bundle.calibration_coverage)
     if check == "unconfirmed":
         advice += UNCONFIRMED_ADVICE
-    stage_ms, total_ms, budget_exceeded = run.cost(judge_ms)
-    explanation = None
-    if explain:
-        explanation = run.explanation(
-            result,
-            selection_reason=(
-                "compact_evidence" if compact is not None
-                else "query_aware_evidence" if query_aware
-                else "evidence_bundle_prefix"
-            ),
-            trust_reason=None if not bundle.trust_state else bundle.trust_state,
-            abstention_reason=bundle.reason_code,
-            related_seed_chunk_id=(related_result.seed_chunk_id if related_result else None),
-            related_relation=(related_result.relation if related_result else None),
-            generation_id=bundle.index_generation,
-            # Audited over the pool the bundle was selected from, which includes the related
-            # candidates when expansion ran (query-aware packing selects from the ranked hits and
-            # their ordinal neighbours only), so `context.selection_ratio` is the share of that
-            # pool the evidence boundary admitted.
-            details={
-                **({"textual_packing": run.packing} if run.packing else {}),
-                "memory_audit": memory_audit(
-                    result.hits, context_chunk_ids=[item.chunk_id for item in bundle.items]
-                ),
-                **(
-                    {"evidence_depth": retrieval.paged_depth.as_dict()}
-                    if retrieval.paged_depth is not None
-                    else {}
-                ),
-            },
-        )
-    return EvidenceResult(
-        query=query,
-        decision_state=bundle.decision_state,
-        decision=bundle.decision,
-        reason_code=bundle.reason_code,
-        calibrated=bundle.calibrated,
-        query_support=bundle.query_support,
-        calibration_coverage=bundle.calibration_coverage,
-        answer_check=check,
-        stale=bundle.stale,
-        # From the BUNDLE, not from `result`: one object is the answer to "what may be cited and
-        # under what warrant", and reading half of it from a second object is how the two come to
-        # disagree. `build_evidence_bundle` copies both fields on every return path.
-        trust_state=bundle.trust_state,
-        failure_code=bundle.failure_code,
-        embedding_profile=bundle.embedding_profile,
-        retrieval_profile=bundle.retrieval_profile,
-        index_generation=bundle.index_generation,
-        unknown_term_check=result.diagnostics.unknown_term_check,
-        atomic_rescue_skipped=result.diagnostics.atomic_rescue_skipped,
-        compiled_graph=result.diagnostics.compiled_graph,
-        unknown_terms=list(result.diagnostics.unknown_terms),
-        system_prompt=system,
-        user_message=user,
-        items=items,
-        cards=[_evidence_card_model(card) for card in bundle.cards],
-        advice=advice,
-        stage_ms=stage_ms,
-        total_ms=total_ms,
-        latency_budget_ms=retrieval.profile.enforced_budget_ms,
-        budget_exceeded=budget_exceeded,
-        explanation=explanation,
-        related_items=[_trusted_evidence_item_model(hit) for hit in related_hits],
-        related_diagnostics=related_diagnostics,
+    cost = run.cost(judge_ms)
+    explanation = _evidence_explanation(run, result, bundle, related_result) if explain else None
+    return _evidence_result(
+        query, run, result, bundle, prompt, items, check, advice, cost, explanation, related_hits
     )
 
 
