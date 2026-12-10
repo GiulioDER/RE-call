@@ -465,6 +465,106 @@ tests = [
 recorded = "2026-12-10"
 
 [[proof]]
+id = "atomic-rescue-load-manifest-view-count-unchecked"
+label = "a manifest whose view count disagrees with its metadata loads"
+target = "recall/atomic_rescue.py"
+symbol = "_load_atomic_rescue_artifact"
+find = "    if view_count != len(views) or parent_count != len(code_by_chunk_id):\n"
+replace = "    if parent_count != len(code_by_chunk_id):\n"
+tests = ["tests/test_atomic_rescue_load_refusals.py::test_a_damaged_member_is_refused_with_its_own_reason[manifest_counts]"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "atomic-rescue-load-matrix-dtype-unchecked"
+label = "a float64 rescue matrix loads as if it were float32"
+target = "recall/atomic_rescue.py"
+symbol = "_load_atomic_rescue_artifact"
+find = "    if matrix.dtype != np.dtype(\"float32\") or matrix.ndim != 2:\n"
+replace = "    if matrix.ndim != 2:\n"
+tests = ["tests/test_atomic_rescue_load_refusals.py::test_a_damaged_member_is_refused_with_its_own_reason[matrix_float64]"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "atomic-rescue-load-matrix-shape-unchecked"
+label = "a rescue matrix with more rows than views loads"
+target = "recall/atomic_rescue.py"
+symbol = "_load_atomic_rescue_artifact"
+find = "    if matrix.shape != (len(views), dimension):\n        raise AtomicRescueArtifactError(\"atomic rescue matrix shape mismatch\")\n"
+replace = ""
+tests = ["tests/test_atomic_rescue_load_refusals.py::test_a_damaged_member_is_refused_with_its_own_reason[matrix_shape]"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "atomic-rescue-load-matrix-value-error-escapes"
+label = "a matrix file numpy cannot read escapes as a raw ValueError"
+target = "recall/atomic_rescue.py"
+symbol = "_load_atomic_rescue_artifact"
+find = "    except (OSError, ValueError) as exc:\n        raise AtomicRescueArtifactError(\"atomic rescue matrix is unreadable\") from exc\n"
+replace = "    except OSError as exc:\n        raise AtomicRescueArtifactError(\"atomic rescue matrix is unreadable\") from exc\n"
+tests = ["tests/test_atomic_rescue_load_refusals.py::test_a_damaged_member_is_refused_with_its_own_reason[matrix_unreadable]"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "atomic-rescue-load-metadata-digest-unchecked"
+label = "a rescue metadata file that no longer matches its manifest digest loads"
+target = "recall/atomic_rescue.py"
+symbol = "_load_atomic_rescue_artifact"
+find = "        if _sha256(metadata_path) != metadata_digest:\n            raise AtomicRescueArtifactError(\"atomic rescue metadata digest mismatch\")\n"
+replace = ""
+tests = ["tests/test_atomic_rescue_load_refusals.py::test_a_damaged_member_is_refused_with_its_own_reason[metadata_digest]"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "atomic-rescue-load-metadata-json-error-escapes"
+label = "rescue metadata that is not JSON escapes as a raw JSONDecodeError"
+target = "recall/atomic_rescue.py"
+symbol = "_load_atomic_rescue_artifact"
+find = "    except (OSError, UnicodeError, json.JSONDecodeError) as exc:\n        raise AtomicRescueArtifactError(\"atomic rescue metadata is unreadable\") from exc\n"
+replace = "    except (OSError, UnicodeError) as exc:\n        raise AtomicRescueArtifactError(\"atomic rescue metadata is unreadable\") from exc\n"
+tests = ["tests/test_atomic_rescue_load_refusals.py::test_a_damaged_member_is_refused_with_its_own_reason[metadata_unreadable]"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "atomic-rescue-load-metadata-schema-two-accepted"
+label = "rescue metadata of schema version 2 loads"
+target = "recall/atomic_rescue.py"
+symbol = "_load_atomic_rescue_artifact"
+find = "    if not isinstance(metadata, dict) or metadata.get(\"schema_version\") != 1:\n"
+replace = "    if not isinstance(metadata, dict) or metadata.get(\"schema_version\") not in (1, 2):\n"
+tests = ["tests/test_atomic_rescue_load_refusals.py::test_a_damaged_member_is_refused_with_its_own_reason[metadata_schema]"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "atomic-rescue-load-no-views-unchecked"
+label = "rescue metadata with no views is not refused as such"
+target = "recall/atomic_rescue.py"
+symbol = "_load_atomic_rescue_artifact"
+find = "    if not views:\n        raise AtomicRescueArtifactError(\"atomic rescue artifact has no views\")\n"
+replace = ""
+tests = ["tests/test_atomic_rescue_load_refusals.py::test_a_damaged_member_is_refused_with_its_own_reason[no_views]"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "atomic-rescue-load-view-not-an-object-unchecked"
+label = "a rescue view that is not an object is read as one"
+target = "recall/atomic_rescue.py"
+symbol = "_load_atomic_rescue_artifact"
+find = "        if not isinstance(raw_view, dict):\n            raise AtomicRescueArtifactError(\"atomic rescue view must be an object\")\n"
+replace = ""
+tests = ["tests/test_atomic_rescue_load_refusals.py::test_a_damaged_member_is_refused_with_its_own_reason[view_not_an_object]"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "atomic-rescue-load-views-not-a-list-unchecked"
+label = "rescue metadata whose views are not a list is not refused as such"
+target = "recall/atomic_rescue.py"
+symbol = "_load_atomic_rescue_artifact"
+find = "    if not isinstance(raw_views, list):\n        raise AtomicRescueArtifactError(\"atomic rescue metadata lacks views\")\n"
+replace = ""
+tests = ["tests/test_atomic_rescue_load_refusals.py::test_a_damaged_member_is_refused_with_its_own_reason[views_not_a_list]"]
+recorded = "2026-12-10"
+
+[[proof]]
 id = "atomic-rescue-tenant-shares-modes"
 label = "tenant atomic rescue validates a separate literal of modes"
 target = "recall/_env.py"
@@ -3692,6 +3792,16 @@ tests = [
     "tests/test_fact_connection_reuse.py::test_one_ledger_answers_many_operations_on_one_connection",
 ]
 recorded = "2026-12-05"
+
+[[proof]]
+id = "fact-supersession-enters-an-unindexed-target"
+label = "entering a successor indexes a superseded fact no assertion carries"
+target = "recall/fact_projection.py"
+symbol = "fact_supersession"
+find = "            for fact_id in target_positions[claim]:\n                if fact_id in indexes:\n                    indexes[fact_id].enter(claim)\n"
+replace = "            for fact_id in target_positions[claim]:\n                indexes[fact_id].enter(claim)\n"
+tests = ["tests/test_fact_supersession_unknown_targets.py::test_a_repeated_and_an_unknown_target_leave_the_known_one_hidden"]
+recorded = "2026-12-10"
 
 [[proof]]
 id = "failed-generations-are-retained-by-the-garbage-collector"
@@ -8222,6 +8332,16 @@ tests = [
 recorded = "2026-12-10"
 
 [[proof]]
+id = "reasoning-budget-exhausted-without-depth-attempted"
+label = "a zero model budget with no depth round reports the expansion as attempted"
+target = "recall/reasoning.py"
+symbol = "_expand_retrieval"
+find = "        if depth_result is not None:\n            # The depth round cost zero model calls"
+replace = "        if depth_result is None:\n            # The depth round cost zero model calls"
+tests = ["tests/test_reasoning_depth_expansion_exits.py::test_no_model_budget_without_a_depth_round_skips_expansion"]
+recorded = "2026-12-10"
+
+[[proof]]
 id = "reasoning-decoder-citation-source-unchecked"
 label = "the response decoder accepts a citation naming an evidence item under another source"
 target = "recall/reasoning_response.py"
@@ -8256,6 +8376,26 @@ find = "graph_candidates_rejected=_required_int(payload.get(\"graph_candidates_r
 replace = "graph_candidates_rejected=_required_int(payload.get(\"graph_candidates_discovered\", 0)),"
 tests = ["tests/test_reasoning_response_decoder_fields.py::test_the_decoder_reads_every_diagnostics_field_from_its_own_key"]
 recorded = "2026-12-09"
+
+[[proof]]
+id = "reasoning-depth-kept-without-provider-dropped"
+label = "a depth round with no expansion provider discards its merged evidence"
+target = "recall/reasoning.py"
+symbol = "_expand_retrieval"
+find = "        if depth_result is None:\n            return _expansion_unavailable(\n"
+replace = "        if depth_result is not None:\n            return _expansion_unavailable(\n"
+tests = ["tests/test_reasoning_depth_expansion_exits.py::test_a_depth_round_with_no_provider_keeps_the_merged_evidence"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "reasoning-depth-uncertified-round-accepted"
+label = "an uncertified depth round is merged under a policy that requires certified evidence"
+target = "recall/reasoning.py"
+symbol = "_expand_retrieval"
+find = "            if request.policy.require_certified_evidence and depth_result.trust_state != \"trusted\":\n                raise ReasoningValidationError(\"depth expansion is not certified\")\n"
+replace = ""
+tests = ["tests/test_reasoning_depth_expansion_exits.py::test_an_uncertified_depth_round_keeps_the_initial_evidence"]
+recorded = "2026-12-10"
 
 [[proof]]
 id = "reasoning-engine-admission-audit-ignores-security"
@@ -11768,6 +11908,16 @@ tests = [
     "tests/test_temporal_scope.py::test_a_temporal_question_to_the_image_tenant_is_out_of_scope_without_embedding",
 ]
 recorded = "2026-12-06"
+
+[[proof]]
+id = "trust-rescue-store-without-parent-cosines-accepted"
+label = "an active rescue is prepared for a store that cannot score a parent at its own cosine"
+target = "recall/trust_rescue.py"
+symbol = "prepare_atomic_rescue"
+find = "    if not callable(scored_loader) or not callable(parent_cosines):\n"
+replace = "    if not callable(scored_loader):\n"
+tests = ["tests/test_trust_rescue_parent_loading.py::test_a_store_without_parent_cosines_is_refused"]
+recorded = "2026-12-10"
 
 [[proof]]
 id = "trusted-search-degradation-keeps-verdicts"
