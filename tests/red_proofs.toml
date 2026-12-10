@@ -9452,6 +9452,16 @@ tests = [
 recorded = "2026-12-10"
 
 [[proof]]
+id = "reasoning-engine-query-arguments-positional"
+label = "_execute_reasoning_query lets the arguments after the query bind by position"
+target = "recall_mcp/reasoning_engine.py"
+symbol = "_execute_reasoning_query"
+find = "    query: str,\n    *,\n    source: str | None,\n"
+replace = "    query: str,\n    source: str | None,\n"
+tests = ["tests/test_reasoning_engine_branches.py::test_every_parameter_after_the_query_is_keyword_only"]
+recorded = "2026-12-10"
+
+[[proof]]
 id = "reasoning-engine-refused-source-mode-read-as-off"
 label = "a source conditioning mode the parser refuses is read as off"
 target = "recall_mcp/reasoning_engine.py"
@@ -10848,6 +10858,26 @@ tests = ["tests/test_restore_validation_steps.py::test_restore_catalog_validatio
 recorded = "2026-12-10"
 
 [[proof]]
+id = "retrieval-evidence-result-arguments-positional"
+label = "_evidence_result lets the arguments after the query bind by position"
+target = "recall_mcp/retrieval.py"
+symbol = "_evidence_result"
+find = "def _evidence_result(\n    query: str,\n    *,\n"
+replace = "def _evidence_result(\n    query: str,\n"
+tests = ["tests/test_retrieval_keyword_arguments.py::test_every_parameter_after_the_query_is_keyword_only[evidence_result]"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "retrieval-pipeline-arguments-positional"
+label = "_run_pipeline lets the arguments after the query bind by position"
+target = "recall_mcp/retrieval.py"
+symbol = "_run_pipeline"
+find = "    query: str,\n    *,\n    source: str | None,\n    k: int | None,\n"
+replace = "    query: str,\n    source: str | None,\n    k: int | None,\n"
+tests = ["tests/test_retrieval_keyword_arguments.py::test_every_parameter_after_the_query_is_keyword_only[run_pipeline]"]
+recorded = "2026-12-10"
+
+[[proof]]
 id = "retrieval-plan-accepts-leg-limit-mismatch"
 label = "a plan carries legs whose limits differ from its declared limits"
 target = "recall/retrieval_plan.py"
@@ -11031,6 +11061,42 @@ tests = [
     "tests/test_retrieval_plan.py::test_query_signal_with_inner_whitespace_matches_the_collapsed_query",
 ]
 recorded = "2026-12-06"
+
+[[proof]]
+id = "retrieval-related-generation-always-mismatched"
+label = "_ranked_generation names a generation no related read reports, so every related item is dropped"
+target = "recall_mcp/retrieval.py"
+symbol = "_ranked_generation"
+find = "    return result.generation_id or result.diagnostics.index_generation or \"legacy\"\n"
+replace = "    return \"legacy\"\n"
+tests = [
+    "tests/test_retrieval_related_generation.py::test_related_items_from_the_ranked_generation_are_served[search]",
+    "tests/test_retrieval_related_generation.py::test_related_items_from_the_ranked_generation_are_served[evidence]",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "retrieval-related-generation-unchecked"
+label = "_expanded_related serves related items read in another generation than the ranked hits"
+target = "recall_mcp/retrieval.py"
+symbol = "_expanded_related"
+find = "    if related.generation_id != _ranked_generation(retrieval.result):\n"
+replace = "    if False:\n"
+tests = [
+    "tests/test_retrieval_related_generation.py::test_related_items_from_a_later_generation_are_dropped_and_reported[search]",
+    "tests/test_retrieval_related_generation.py::test_related_items_from_a_later_generation_are_dropped_and_reported[evidence]",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "retrieval-search-result-arguments-positional"
+label = "_search_result lets the arguments after the query bind by position"
+target = "recall_mcp/retrieval.py"
+symbol = "_search_result"
+find = "def _search_result(\n    query: str,\n    *,\n"
+replace = "def _search_result(\n    query: str,\n"
+tests = ["tests/test_retrieval_keyword_arguments.py::test_every_parameter_after_the_query_is_keyword_only[search_result]"]
+recorded = "2026-12-10"
 
 [[proof]]
 id = "retriever-fused-blank-history-accepted"

@@ -499,7 +499,7 @@ def _explained(monkeypatch: pytest.MonkeyPatch, abstained: bool) -> list[tuple[o
         trusted = replace(trusted, hits=[_hit(1, "superseded")], abstained=True, reason="gap")
 
     def related(_store: object, seed: str, *, relation: str, **_kwargs: object) -> RelatedEvidenceResult:
-        return RelatedEvidenceResult(seed, relation, (_hit(5, "ok"),), 2, "g1")
+        return RelatedEvidenceResult(seed, relation, (_hit(5, "ok"),), 2, "gen-7")
 
     def retrieve(*_args: object, **_kwargs: object) -> retrieval._Retrieval:
         return retrieval._Retrieval(
