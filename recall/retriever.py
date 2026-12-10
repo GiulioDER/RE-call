@@ -547,14 +547,7 @@ class HybridRetriever:
         # the honest alternative — writing each of the three legs twice under an if/else — trades
         # a real readability cost for a guarantee the branch above already provides.
         legs_scope: dict[str, Any] = (
-            {"source": effective.source}
-            if (
-                effective.folder is None
-                and effective.facet is None
-                and effective.source_prefixes is None
-                and effective.security_policy_digest is None
-            )
-            else {"scope": effective}
+            {"source": effective.source} if effective.is_source_only else {"scope": effective}
         )
         timings: dict[str, float] = {}
         started = time.perf_counter()

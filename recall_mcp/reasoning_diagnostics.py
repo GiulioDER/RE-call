@@ -291,6 +291,11 @@ class _PinnedBenchmarkQueryEmbedder:
     def profile(self) -> object | None:
         return getattr(self._inner, "profile", None)
 
+    @property
+    def observed_artifact(self) -> str | None:
+        observed = getattr(self._inner, "observed_artifact", None)
+        return observed if isinstance(observed, str) else None
+
     def embed_query(self, text: str) -> list[float]:
         if text != self._query:
             raise ValueError("benchmark may embed only the pinned query")

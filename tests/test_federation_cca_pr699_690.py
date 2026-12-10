@@ -216,6 +216,24 @@ def test_a_slow_primary_in_shadow_serves_the_control_result() -> None:
     assert [hit.chunk.id for hit in merged.result.hits] == ["memory-0"]
 
 
+def test_an_active_primary_over_the_plan_budget_is_refused() -> None:
+    """Cites red_proofs.toml#federation-split-active-primary-overrun."""
+
+    def retrieve(store: object, _embedder: object, _query: str, *_args: object) -> _Retrieval:
+        tenant = str(store).split(":", 1)[1]
+        if tenant == "memory":
+            time.sleep(0.5)
+        return _retrieval(_result(tenant, [_hit(tenant, 0)]))
+
+    refusal: str | None = None
+    try:
+        _execute(retrieve, mode="active", plan=_plan(latency_budget_ms=50))
+    except Exception as exc:
+        refusal = f"{type(exc).__name__}: {exc}"
+
+    assert refusal == "RuntimeError: primary federation leg did not produce a trusted retrieval"
+
+
 def test_shadow_primary_leg_covers_the_requested_k() -> None:
     """NUM-001: shadow serves the control's k hits even when the plan's primary limit is lower."""
 

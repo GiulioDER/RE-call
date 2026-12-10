@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import datetime, timezone
 import threading
 import time
@@ -12,6 +13,8 @@ from recall.federation import (
     FederationConfig,
     FederationConfigurationError,
     FederationLeg,
+    FederationResult,
+    InvalidLegPolicy,
     federate,
 )
 from recall.observability import METRICS
@@ -329,3 +332,124 @@ def test_concurrency_is_bounded_by_configuration() -> None:
     )
     assert maximum == 1
     assert result.diagnostics.max_concurrency == 1
+
+
+def _refusal(call: Callable[[], object]) -> str | None:
+    """The refusal a federation call raised, as ``Type: message``, or None when it returned."""
+    try:
+        call()
+    except Exception as exc:
+        return f"{type(exc).__name__}: {exc}"
+    return None
+
+
+def _memory_leg(retrieve: Callable[[str, int], TrustedResult], *, candidate_k: int | None = None) -> FederationLeg:
+    return FederationLeg(
+        tenant_id="memory",
+        generation_id="memory-generation",
+        embedding_profile="memory-profile",
+        calibration_id="memory-calibration",
+        calibration_status="certified",
+        route="primary",
+        retrieve=retrieve,
+        candidate_k=candidate_k,
+    )
+
+
+def _memory_result(*hits: TrustedHit) -> TrustedResult:
+    return _result("memory", "memory-generation", "memory-profile", "memory-calibration", list(hits))
+
+
+@pytest.mark.parametrize(
+    ("budget", "legs", "expected"),
+    [
+        (0, 1, "FederationConfigurationError: latency_budget_ms must be between 1 and 120000"),
+        (120_001, 1, "FederationConfigurationError: latency_budget_ms must be between 1 and 120000"),
+        (None, 0, "FederationConfigurationError: at least one federation leg is required"),
+    ],
+    ids=["budget-zero", "budget-over", "no-legs"],
+)
+def test_a_request_outside_the_federation_bounds_is_refused(
+    budget: int | None, legs: int, expected: str
+) -> None:
+    """Cites red_proofs.toml#federation-split-budget-bounds and red_proofs.toml#federation-split-no-legs."""
+    leg = _memory_leg(lambda _q, _k: _memory_result(_hit("p", "p.md", "primary", 0.5)))
+
+    refusal = _refusal(lambda: federate("query", [leg] * legs, latency_budget_ms=budget))
+
+    assert refusal == expected
+
+
+@pytest.mark.parametrize("policy", ["omit", "fail_closed"])
+@pytest.mark.parametrize("budget", [None, 1_000], ids=["unbudgeted", "budget"])
+def test_a_failing_only_leg_follows_the_invalid_leg_policy(
+    budget: int | None, policy: InvalidLegPolicy
+) -> None:
+    """Cites red_proofs.toml#federation-split-only-leg-budget-failure,
+    red_proofs.toml#federation-split-only-leg-failure and
+    red_proofs.toml#federation-split-unanswered-leg-reason.
+    """
+
+    def broken(_query: str, _k: int) -> TrustedResult:
+        raise RuntimeError("tenant unavailable")
+
+    config = FederationConfig(mode="active", invalid_leg_policy=policy)
+    outcome: list[FederationResult] = []
+    refusal = _refusal(
+        lambda: outcome.append(federate("query", [_memory_leg(broken)], config, latency_budget_ms=budget))
+    )
+
+    if policy == "fail_closed":
+        assert refusal == "FederationLegRejected: tenant leg 'memory' failed: RuntimeError"
+        return
+    assert refusal is None
+    result = outcome[0]
+    assert result.served == ()
+    assert result.diagnostics.executed_leg_count == 0
+    assert result.diagnostics.rejected_leg_count == 1
+    assert result.diagnostics.legs[0].rejection_reason == "leg_failed"
+
+
+def test_a_leg_that_overruns_its_budget_fails_the_request_closed() -> None:
+    """Cites red_proofs.toml#federation-split-timeout-fails-closed."""
+
+    def slow(_query: str, _k: int) -> TrustedResult:
+        time.sleep(0.2)
+        return _memory_result(_hit("p", "p.md", "primary", 0.5))
+
+    config = FederationConfig(mode="active", invalid_leg_policy="fail_closed")
+
+    refusal = _refusal(lambda: federate("query", [_memory_leg(slow)], config, latency_budget_ms=10))
+
+    assert refusal == "FederationLegRejected: tenant leg 'memory' rejected: latency_budget_exceeded"
+
+
+def test_a_leg_that_answers_past_its_candidate_k_is_cut_to_it() -> None:
+    """Cites red_proofs.toml#federation-split-leg-hits-cut-to-k."""
+    answer = _memory_result(
+        _hit("a", "a.md", "first", 0.9), _hit("b", "b.md", "second", 0.8), _hit("c", "c.md", "third", 0.7)
+    )
+
+    result = federate("query", [_memory_leg(lambda _q, _k: answer, candidate_k=2)])
+
+    assert result.diagnostics.legs[0].candidate_count == 2
+    assert [candidate.hit.chunk.id for candidate in result.served] == ["a", "b"]
+
+
+def test_a_rejected_secondary_fails_the_request_closed() -> None:
+    """Cites red_proofs.toml#federation-split-rejected-leg-fails-closed."""
+    primary = _memory_leg(lambda _q, _k: _memory_result(_hit("p", "p.md", "primary", 0.5)))
+    untrusted = _result(
+        "re-call-code-gen",
+        "re-call-code-gen-generation",
+        "code-profile",
+        "re-call-code-gen-calibration",
+        [_hit("s", "s.md", "secondary", 0.9)],
+        trust_state="untrusted",
+    )
+    secondary = _leg("re-call-code-gen", "code-profile", untrusted, route="code")
+    config = FederationConfig(mode="active", invalid_leg_policy="fail_closed")
+
+    refusal = _refusal(lambda: federate("query", [primary, secondary], config))
+
+    assert refusal == "FederationLegRejected: tenant leg 're-call-code-gen' rejected: trust_not_certified"

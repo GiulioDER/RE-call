@@ -744,10 +744,10 @@ def _retrieve_pool(
 ) -> tuple[RetrievalResult, _Edges, datetime]:
     """The pool trust will judge, the supersession edges to judge it by, and the instant."""
     result = retriever.search(query, k=k, **search_kwargs)
-    # The expansions below hand `retriever.search` a SOURCE and no scope, which looks like a leak
-    # and is not: each one re-queries inside a document the scoped search already returned, so it
-    # is strictly narrower than the scope rather than outside it. Re-applying the folder there
-    # would be redundant, and passing both would hit the deliberate "not both" refusal.
+    # The document and structural expansions hand `retriever.search` a SOURCE and no scope, which
+    # looks like a leak and is not: each re-queries inside a document the scoped search already
+    # returned, so it is strictly narrower than the scope. The successor expansion is different:
+    # its document comes from a supersession edge, not from the pool, so it keeps the scope.
     if document_expansion is not None:
         result = expand_retrieval_by_source(result, retriever.search, document_expansion)
     if structural_expansion is not None:
@@ -782,8 +782,16 @@ def _retrieve_pool(
                 return None
             return resolve_successor(file, supersession, edge_candidates, known_as_of)
 
+        scope = search_kwargs.get("scope")
+
+        def _successor_search(query: str, n: int, successor: str | None) -> RetrievalResult:
+            """`retriever.search` for one successor, inside the caller's folder and facet scope."""
+            if scope is None:
+                return retriever.search(query, n, successor)
+            return retriever.search(query, k=n, scope=replace(scope, source=successor))
+
         result = expand_retrieval_by_successor(
-            result, retriever.search, _resolve, successor_expansion
+            result, _successor_search, _resolve, successor_expansion
         )
     if pre_trust_transform is not None:
         # This is the bounded orchestration seam for callers that must assemble a final candidate
@@ -911,12 +919,7 @@ def _search_shape(
     all for callers who asked for nothing. Keys are added only when they carry something, for the
     same reason.
     """
-    source_only_scope = (
-        effective.folder is None
-        and effective.facet is None
-        and effective.source_prefixes is None
-        and effective.security_policy_digest is None
-    )
+    source_only_scope = effective.is_source_only
     search_kwargs: dict[str, Any] = (
         {"source": effective.source} if source_only_scope else {"scope": effective}
     )
@@ -1049,6 +1052,62 @@ def _trusted_search(
                 candidate_trace_callback=candidate_trace_callback,
                 _generation_snapshot=False,
             )
+    return _run_trusted_stages(
+        store,
+        embedder,
+        query,
+        k,
+        source,
+        scope,
+        calibration,
+        reranker,
+        now,
+        known_as_of,
+        candidate_k,
+        retrieval_profile,
+        index_generation,
+        policy,
+        document_expansion,
+        structural_expansion,
+        successor_expansion,
+        dependency_mode,
+        security_policy,
+        access_context,
+        env,
+        pre_trust_transform,
+        candidate_trace_callback,
+    )
+
+
+def _run_trusted_stages(
+    store: PgVectorStore,
+    embedder: Embedder,
+    query: str,
+    k: int,
+    source: str | None,
+    scope: Scope | None,
+    calibration: Calibration | None,
+    reranker: Reranker | None,
+    now: datetime | None,
+    known_as_of: datetime | None,
+    candidate_k: int,
+    retrieval_profile: str,
+    index_generation: str,
+    policy: TrustPolicy | None,
+    document_expansion: DocumentExpansionPolicy | None,
+    structural_expansion: StructuralExpansionPolicy | None,
+    successor_expansion: SuccessorExpansionPolicy | None,
+    dependency_mode: str | None,
+    security_policy: SourceSecurityPolicy | None,
+    access_context: AccessContext | None,
+    env: Mapping[str, str] | None,
+    pre_trust_transform: Callable[[RetrievalResult], RetrievalResult] | None,
+    candidate_trace_callback: (
+        Callable[[RetrievalCandidateTrace, TrustedResult, Calibration], None] | None
+    ),
+) -> TrustedResult:
+    """The stages of `_trusted_search` once its request guards have passed, inside the
+    generation snapshot when the store has one."""
     environment_source = os.environ if env is None else env
     gate = _resolve_gate(
         store,
