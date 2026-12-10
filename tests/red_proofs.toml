@@ -6574,6 +6574,42 @@ tests = ["tests/test_query_aware_evidence.py::test_cold_tokenizer_cache_refuses_
 recorded = "2026-12-01"
 
 [[proof]]
+id = "query-construction-baseline-keeps-a-blank-tenant"
+label = "a baseline retrieved without a tenant is returned without the store's tenant"
+target = "recall_mcp/query_construction_api.py"
+symbol = "query_construction_challenge"
+find = "tenant_id=baseline.tenant_id or store.tenant,"
+replace = "tenant_id=baseline.tenant_id,"
+tests = [
+    "tests/test_query_construction_challenge_characterisation.py::test_a_result_without_a_tenant_is_stamped_with_the_stores",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "query-construction-candidate-rationale-replaced-by-kind"
+label = "an accepted candidate reports its kind where its rationale belongs"
+target = "recall_mcp/query_construction_api.py"
+symbol = "query_construction_challenge"
+find = '"rationale": proposal.rationale,'
+replace = '"rationale": proposal.kind,'
+tests = [
+    "tests/test_query_construction_challenge_characterisation.py::test_a_pyramid_round_reports_its_frame_and_every_candidate",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "query-construction-challenge-prompt-bound-off-by-one"
+label = "an original prompt exactly at the length bound is refused"
+target = "recall_mcp/query_construction_api.py"
+symbol = "query_construction_challenge"
+find = "if len(original_prompt) > MAX_QUERY_CONSTRUCTION_PROMPT_CHARS:"
+replace = "if len(original_prompt) >= MAX_QUERY_CONSTRUCTION_PROMPT_CHARS:"
+tests = [
+    "tests/test_query_construction_challenge_characterisation.py::test_every_argument_refusal_states_its_bound",
+]
+recorded = "2026-12-10"
+
+[[proof]]
 id = "query-construction-deferred-graph-drops-relation-counts"
 label = "a construction round with no new trusted seed reports fewer graph diagnostic keys"
 target = "recall_mcp/query_construction_api.py"
@@ -6584,6 +6620,42 @@ tests = [
     "tests/test_query_construction_service.py::test_every_graph_readiness_reports_the_same_diagnostic_keys",
 ]
 recorded = "2026-12-09"
+
+[[proof]]
+id = "query-construction-fallback-names-only-the-error-type"
+label = "an invalid frame reports the exception type instead of what failed to parse"
+target = "recall_mcp/query_construction_api.py"
+symbol = "query_construction_challenge"
+find = '"error": str(exc),'
+replace = '"error": type(exc).__name__,'
+tests = [
+    "tests/test_query_construction_challenge_characterisation.py::test_an_invalid_frame_reports_the_parse_error",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "query-construction-first-challenge-reports-none-issued"
+label = "the first phase says no challenge was issued while it returns one"
+target = "recall_mcp/query_construction_api.py"
+symbol = "query_construction_challenge"
+find = '"challenge_issued": True,'
+replace = '"challenge_issued": False,'
+tests = [
+    "tests/test_query_construction_challenge_characterisation.py::test_the_first_phase_reports_its_frame_schema_and_diagnostics",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "query-construction-followup-uses-the-original-query"
+label = "the follow up challenge restates the original query instead of the refinement"
+target = "recall_mcp/query_construction_api.py"
+symbol = "query_construction_challenge"
+find = "original_query=parsed_frame.query,"
+replace = "original_query=query,"
+tests = [
+    "tests/test_query_construction_challenge_characterisation.py::test_a_round_that_needs_more_issues_the_next_challenge",
+]
+recorded = "2026-12-10"
 
 [[proof]]
 id = "query-construction-graph-drops-source"
@@ -6621,6 +6693,30 @@ tests = [
     "tests/test_query_construction_service.py::test_a_promotion_during_the_call_does_not_split_its_generation",
 ]
 recorded = "2026-12-09"
+
+[[proof]]
+id = "query-construction-refusal-drops-challenge-flag"
+label = "a generation mismatch refusal omits whether a challenge was issued"
+target = "recall_mcp/query_construction_api.py"
+symbol = "query_construction_challenge"
+find = '"diagnostics": {"retrieval_calls": 0, "challenge_issued": False},'
+replace = '"diagnostics": {"retrieval_calls": 0},'
+tests = [
+    "tests/test_query_construction_challenge_characterisation.py::test_a_generation_mismatch_reports_no_retrieval",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "query-construction-rejection-reports-rationale"
+label = "a rejected candidate reports its rationale instead of the rejection reason"
+target = "recall_mcp/query_construction_api.py"
+symbol = "query_construction_challenge"
+find = '{"query": proposal.query, "kind": proposal.kind, "reason": reason}'
+replace = '{"query": proposal.query, "kind": proposal.kind, "reason": proposal.rationale}'
+tests = [
+    "tests/test_query_construction_challenge_characterisation.py::test_a_refinement_without_novelty_is_rejected_with_its_reason",
+]
+recorded = "2026-12-10"
 
 [[proof]]
 id = "query-construction-round-index-message-hard-coded"
