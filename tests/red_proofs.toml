@@ -628,6 +628,27 @@ tests = ["tests/test_live_retrieval_leg_audit.py::test_tty_command_preserves_ind
 recorded = "2026-12-03"
 
 [[proof]]
+id = "bm25-retriever-accepts-duplicate-ids"
+label = "the BM25 baseline indexes a store whose chunk ids repeat"
+target = "recall/eval/bm25.py"
+symbol = "BM25Retriever.__init__"
+find = "        if len(self._by_id) != len(self._chunks):\n            raise ValueError(\"chunk ids must be unique: the BM25 ranking breaks ties by id\")\n"
+replace = ""
+expect = "did-not-raise"
+tests = ["tests/test_eval_bm25.py::test_bm25_refuses_a_store_with_a_repeated_chunk_id"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "bm25-search-ties-by-store-order"
+label = "the BM25 baseline's search sorts by score alone, so ties keep the store's row order"
+target = "recall/eval/bm25.py"
+symbol = "BM25Retriever.search"
+find = "ranked = [(self._by_id[doc_id], s) for doc_id, s in self._index.rank(query)]"
+replace = "ranked = sorted(zip(self._chunks, self.score(query)), key=lambda cs: cs[1], reverse=True)"
+tests = ["tests/test_eval_bm25.py::test_bm25_search_orders_tied_chunks_by_id_whatever_order_the_store_yields"]
+recorded = "2026-12-10"
+
+[[proof]]
 id = "bundle-exclusion-abstained-unnamed"
 label = "an abstained bundle names none of the hits it left out"
 target = "recall/evidence.py"
