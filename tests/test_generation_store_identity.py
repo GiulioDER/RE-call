@@ -23,6 +23,8 @@ The database form, against a promoted generation, is
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from contextvars import ContextVar
 
 import pytest
@@ -56,6 +58,17 @@ def test_the_property_follows_the_pin() -> None:
     assert _PinnedGenerationStore(None).generation_id == "gen-active"
 
 
+class _CardStore:
+    """Stands in for `PostgresEvidenceCardStore`, which `apply_fact_memory` also checks as a type."""
+
+    def __init__(self, *_args: object, **_kwargs: object) -> None:
+        pass
+
+    @contextmanager
+    def one_connection(self) -> Iterator[None]:
+        yield
+
+
 def test_fact_application_binds_the_controller_to_the_served_generation(monkeypatch) -> None:
     built: dict[str, object] = {}
 
@@ -68,7 +81,7 @@ def test_fact_application_binds_the_controller_to_the_served_generation(monkeypa
 
     monkeypatch.setattr(provenance, "ProvenanceController", _Controller)
     monkeypatch.setattr(provenance, "PostgresFactLedger", lambda *_a, **_k: object())
-    monkeypatch.setattr(provenance, "PostgresEvidenceCardStore", lambda *_a, **_k: object())
+    monkeypatch.setattr(provenance, "PostgresEvidenceCardStore", _CardStore)
 
     with pytest.raises(_Refused):
         provenance.apply_fact_memory(
