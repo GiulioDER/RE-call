@@ -362,6 +362,14 @@ class GenerationRetentionMixin:
                     "AND generation_id = ANY(%s)",
                     (self.tenant_id, delete),
                 )
+                conn.execute(
+                    "DELETE FROM recall_calibration_query_sets AS query_set "
+                    "WHERE query_set.tenant_id = %s "
+                    "AND NOT EXISTS (SELECT 1 FROM recall_calibrations AS calibration "
+                    "WHERE calibration.tenant_id = query_set.tenant_id "
+                    "AND calibration.query_set_digest = query_set.query_set_digest)",
+                    (self.tenant_id,),
+                )
                 self._scrub_sparse_rows(conn, [str(row[0]) for row in chunk_rows])
                 self._audit(conn, "generation_gc", payload={"generation_ids": delete})
         # After the commit: the deletion is what makes a memo unrecoverable, and the retraction is

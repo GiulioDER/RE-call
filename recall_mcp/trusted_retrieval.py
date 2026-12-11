@@ -76,7 +76,7 @@ class _Retrieval:
     #: the seed up in the serving store, which does not hold that leg's chunks.
     related_seed_in_store: bool = True
     native_jira_items: tuple[TrustedHit, ...] = ()
-    #: Milliseconds the answerability judge took in `admit` or `gate` mode, None when it did not run.
+    #: Milliseconds the answerability judge took in `gate` mode, None when it did not run.
     admit_judge_ms: float | None = None
     federation_delivery: FederatedDelivery | None = None
 
@@ -533,7 +533,7 @@ def _cost_surface(
     """Return retrieval stage timings, total latency, and the budget verdict.
 
     `judge_ms` is the opt-in answerability judge's time inside evidence assembly, and
-    `retrieval.admit_judge_ms` its time in `admit` mode inside the retrieval. Both are hosted
+    `retrieval.admit_judge_ms` its time in `gate` mode inside the retrieval. Both are hosted
     calls, not retrieval work: they share one stage and are left out of the retrieval budget.
     """
     profile = retrieval.profile
