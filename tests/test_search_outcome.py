@@ -23,7 +23,7 @@ from types import SimpleNamespace
 import pytest
 
 from recall.cli import main
-from recall.cli_commands import index_search
+from recall.cli_commands import search_cmd
 from recall.cli_commands._shared import EXIT_REFUSED, _print_result
 from recall.support import CalibrationCoverage, QuerySupport, answer_check, calibration_coverage
 from recall.trust_policy import TrustFailureCode, TrustRefusal
@@ -159,7 +159,7 @@ class TestCliExitCodes:
             assert isinstance(value, TrustedResult)
             return value
 
-        monkeypatch.setattr(index_search, "trusted_search", fake)
+        monkeypatch.setattr(search_cmd, "trusted_search", fake)
         return dsn, holder
 
     def test_an_answer_exits_zero(self, outcome) -> None:

@@ -524,7 +524,7 @@ def test_recall_index_hands_the_indexer_a_cache(monkeypatch, tmp_path: Path) -> 
     would corrupt the measurement silently. The opt-in therefore lives at the entry points a person
     invokes, and this asserts that the busiest one has it.
     """
-    from recall.cli_commands import index_search
+    from recall.cli_commands import index_cmd
 
     monkeypatch.setenv("RECALL_EMBED_CACHE", str(tmp_path / "emb.sqlite"))
     seen: dict[str, object] = {}
@@ -550,12 +550,12 @@ def test_recall_index_hands_the_indexer_a_cache(monkeypatch, tmp_path: Path) -> 
 
     # `recall index` opens its store through `recall.backends.open_legacy_store` (Postgres, or a
     # SQLite file for `sqlite:///`), so that is the seam replaced here.
-    monkeypatch.setattr(index_search, "open_legacy_store", lambda *a, **k: _Store())
-    monkeypatch.setattr(index_search, "Indexer", _Indexer)
-    monkeypatch.setattr(index_search, "_make_embedder", lambda name: CountingEmbedder())
-    monkeypatch.setattr(index_search, "head_commit", lambda path: None)
+    monkeypatch.setattr(index_cmd, "open_legacy_store", lambda *a, **k: _Store())
+    monkeypatch.setattr(index_cmd, "Indexer", _Indexer)
+    monkeypatch.setattr(index_cmd, "_make_embedder", lambda name: CountingEmbedder())
+    monkeypatch.setattr(index_cmd, "head_commit", lambda path: None)
 
-    index_search._cmd_index(
+    index_cmd._cmd_index(
         SimpleNamespace(
             embedder="counting",
             dsn="postgresql://unused",

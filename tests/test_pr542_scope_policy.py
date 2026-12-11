@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from recall.cli import main
-from recall.cli_commands import index_search
+from recall.cli_commands import _shared, scopes_cmd
 from tests.conftest import TEST_DSN
 
 
@@ -64,9 +64,11 @@ def test_scopes_refuses_source_policy_before_inventory(
     def forbidden_embedder(_name: str) -> None:
         pytest.fail("metadata inventory must not resolve an embedder")
 
-    monkeypatch.setattr(index_search, "PgVectorStore", MetadataStore)
-    monkeypatch.setattr(index_search, "open_legacy_store", MetadataStore)
-    monkeypatch.setattr(index_search, "_make_embedder", forbidden_embedder)
+    monkeypatch.setattr(scopes_cmd, "PgVectorStore", MetadataStore)
+    monkeypatch.setattr(scopes_cmd, "open_legacy_store", MetadataStore)
+    monkeypatch.setattr(_shared, "_make_embedder", forbidden_embedder)
+    # `scopes_cmd` imports no embedder factory; set one anyway so an added import is covered too.
+    monkeypatch.setattr(scopes_cmd, "_make_embedder", forbidden_embedder, raising=False)
     monkeypatch.setattr("recall.generation_store.GenerationStore", MetadataStore)
     monkeypatch.setattr("recall.cli_commands._lite.lite_read_meta", lite_metadata)
     dsn = "sqlite:///" + (tmp_path / "memory.db").as_posix() if backend == "lite" else TEST_DSN

@@ -96,9 +96,10 @@ def test_forget_below_the_floor_still_refuses(tmp_path: Path) -> None:
 
 def test_the_cli_forget_keeps_search_answering(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """F4. Red: red_proofs.toml#cli-forget-passes-no-embedder."""
-    from recall.cli_commands import erasure, index_search
+    from recall.cli_commands import erasure, index_cmd, search_cmd
 
-    monkeypatch.setattr(index_search, "_make_embedder", lambda *_a, **_k: ContentWordEmbedder())
+    monkeypatch.setattr(index_cmd, "_make_embedder", lambda *_a, **_k: ContentWordEmbedder())
+    monkeypatch.setattr(search_cmd, "_make_embedder", lambda *_a, **_k: ContentWordEmbedder())
     monkeypatch.setattr(erasure, "_make_embedder", lambda *_a, **_k: ContentWordEmbedder())
     monkeypatch.setenv("RECALL_TRUST_MODE", "strict")
     _write_memos(tmp_path / "m", 48)

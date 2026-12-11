@@ -247,5 +247,5 @@ def _lite_index_upkeep(
 
 
 
-def register(sub):
+def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     _register_index(sub)

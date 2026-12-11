@@ -135,5 +135,5 @@ def _cmd_code(args: argparse.Namespace) -> None:
 
 
 
-def register(sub):
+def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     register_demo_code(sub)

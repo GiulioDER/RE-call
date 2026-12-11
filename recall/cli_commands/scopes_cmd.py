@@ -114,5 +114,5 @@ def _print_scopes(dimension: str, rows: list[tuple[str, int, int]], undeclared: 
 
 
 
-def register(sub):
+def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     _register_scopes(sub)

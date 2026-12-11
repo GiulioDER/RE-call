@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from recall.cli_commands.index_search import _lite_search_environment
+from recall.cli_commands.search_cmd import _lite_search_environment
 from recall.generation_store import GenerationStore
 from recall.lite.atomic import ROOT_ENV, rescue_settings
 

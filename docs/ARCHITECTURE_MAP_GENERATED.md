@@ -8,7 +8,7 @@ design violation.
 ## Scope
 
 Packages: `recall`, `recall_mcp`, `recall_agent`, `recall_hooks`, `recall_interop`, `recall_consistency`
-Modules: 498
+Modules: 497
 Cross package edges: 557
 
 ## Highest fan in modules
@@ -713,9 +713,8 @@ They are observations, not automatic failures.
 | `recall.cli_commands.generation_cmd` | 17 | 231 |
 | `recall.cli_commands.graph_cmd` | 16 | 228 |
 | `recall.cli_commands.idempotency_cmd` | 2 | 56 |
-| `recall.cli_commands.image_cmd` | 8 | 258 |
+| `recall.cli_commands.image_cmd` | 8 | 229 |
 | `recall.cli_commands.index_cmd` | 13 | 227 |
-| `recall.cli_commands.index_search` | 6 | 256 |
 | `recall.cli_commands.lint_check` | 8 | 230 |
 | `recall.cli_commands.lite_cmd` | 13 | 301 |
 | `recall.cli_commands.manifest_cmd` | 5 | 232 |

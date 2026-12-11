@@ -123,7 +123,7 @@ import pytest
 from recall import answerability
 from recall import evidence as evidence_core
 from recall.answer_provider import OPENROUTER_BASE_URL, CallRateGate
-from recall.cli_commands import index_search
+from recall.cli_commands import search_cmd
 from recall.cli_commands._shared import EXIT_ABSTAINED
 from recall.evidence import AnswerSlot, EvidencePolicy, EvidenceValidationError, build_evidence_bundle
 from recall.reasoning_expansion import merge_trusted_results
@@ -424,7 +424,7 @@ def test_a11_both_tools_judge_the_same_bytes_and_time_the_judge(opener, monkeypa
 def test_a12_the_cli_judges_what_it_prints(opener, capsys) -> None:
     fake = opener('{"stated": true, "confidence": 90}')
     transport = answerability.resolve_answerability_judge(ON)
-    index_search._print_evidence(_result(["ok", "ok", "ok"]), max_items=1, judge=transport)
+    search_cmd._print_evidence(_result(["ok", "ok", "ok"]), max_items=1, judge=transport)
     printed = json.loads(capsys.readouterr().out)
     (body,) = fake.bodies
     judged_ids = [item["chunk_id"] for item in json.loads(body["messages"][1]["content"])["evidence"]]
@@ -461,9 +461,9 @@ def test_a16_recall_search_refuses_a_bad_judge_setting_before_loading(monkeypatc
     _quiet_environment(monkeypatch)
     monkeypatch.setenv("RECALL_ANSWERABILITY_JUDGE", "1")
     monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
-    monkeypatch.setattr(index_search, "_make_embedder", _reached("the embedder"))
+    monkeypatch.setattr(search_cmd, "_make_embedder", _reached("the embedder"))
     with pytest.raises(SystemExit) as caught:
-        index_search._cmd_search(_cli_args())
+        search_cmd._cmd_search(_cli_args())
     message = str(caught.value.code)
     assert message.startswith("recall search:") and "OPENROUTER_API_KEY" in message, message
 
@@ -488,16 +488,16 @@ def test_a17_recall_search_judges_its_listing(opener, monkeypatch, capsys) -> No
     _quiet_environment(monkeypatch)
     for name, value in ON.items():
         monkeypatch.setenv(name, value)
-    monkeypatch.setattr(index_search, "_make_embedder",
+    monkeypatch.setattr(search_cmd, "_make_embedder",
                         lambda *_a, **_k: test_search_evidence._Embedder())
-    monkeypatch.setattr(index_search, "open_legacy_store", lambda *_a, **_k: _CliStore())
-    monkeypatch.setattr(index_search, "_cli_trust", lambda *_a, **_k: (None, None))
-    monkeypatch.setattr(index_search, "load_source_policy", lambda *_a, **_k: None)
-    monkeypatch.setattr(index_search, "_lite_search_environment", lambda *_a, **_k: None)
-    monkeypatch.setattr(index_search, "trusted_search",
+    monkeypatch.setattr(search_cmd, "open_legacy_store", lambda *_a, **_k: _CliStore())
+    monkeypatch.setattr(search_cmd, "_cli_trust", lambda *_a, **_k: (None, None))
+    monkeypatch.setattr(search_cmd, "load_source_policy", lambda *_a, **_k: None)
+    monkeypatch.setattr(search_cmd, "_lite_search_environment", lambda *_a, **_k: None)
+    monkeypatch.setattr(search_cmd, "trusted_search",
                         lambda *_a, **_k: _result(["ok", "ok"]))
     fake = opener('{"stated": true, "confidence": 90}')
-    index_search._cmd_search(_cli_args())
+    search_cmd._cmd_search(_cli_args())
     assert len(fake.bodies) == 1, "recall search did not send its evidence to the judge"
     assert "query support: stated" in capsys.readouterr().out
 
@@ -980,17 +980,17 @@ def test_a40_recall_search_applies_gate_mode(opener, monkeypatch, capsys) -> Non
     _quiet_environment(monkeypatch)
     for name, value in GATE.items():
         monkeypatch.setenv(name, value)
-    monkeypatch.setattr(index_search, "_make_embedder",
+    monkeypatch.setattr(search_cmd, "_make_embedder",
                         lambda *_a, **_k: test_search_evidence._Embedder())
-    monkeypatch.setattr(index_search, "open_legacy_store", lambda *_a, **_k: _CliStore())
-    monkeypatch.setattr(index_search, "_cli_trust", lambda *_a, **_k: (None, None))
-    monkeypatch.setattr(index_search, "load_source_policy", lambda *_a, **_k: None)
-    monkeypatch.setattr(index_search, "_lite_search_environment", lambda *_a, **_k: None)
-    monkeypatch.setattr(index_search, "trusted_search",
+    monkeypatch.setattr(search_cmd, "open_legacy_store", lambda *_a, **_k: _CliStore())
+    monkeypatch.setattr(search_cmd, "_cli_trust", lambda *_a, **_k: (None, None))
+    monkeypatch.setattr(search_cmd, "load_source_policy", lambda *_a, **_k: None)
+    monkeypatch.setattr(search_cmd, "_lite_search_environment", lambda *_a, **_k: None)
+    monkeypatch.setattr(search_cmd, "trusted_search",
                         lambda *_a, **_k: _result(["ok", "ok"]))
     fake = opener('{"stated": false, "confidence": 90}')
     try:
-        index_search._cmd_search(_cli_args())
+        search_cmd._cmd_search(_cli_args())
     except SystemExit as exc:
         assert exc.code == EXIT_ABSTAINED, "a search the gate left with no ok hit must exit as an abstention"
     assert len(fake.bodies) == 1, f"{len(fake.bodies)} judge calls"

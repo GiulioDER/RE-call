@@ -404,5 +404,5 @@ def _exit_for(abstained: bool, decision_state: str | None) -> None:
 
 
 
-def register(sub):
+def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     _register_search(sub)

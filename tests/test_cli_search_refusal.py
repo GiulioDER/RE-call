@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import pytest
 
-from recall.cli_commands.index_search import refusal_message
+from recall.cli_commands.search_cmd import refusal_message
 from recall.trust_policy import TrustFailureCode, TrustRefusal
 
 ALL_CODES = list(TrustFailureCode)
