@@ -132,6 +132,7 @@ flowchart LR
     f_repair_checks["Repair check selection"]
     f_agent_reports["Agent stale and use reports"]
     f_supersession_proposals["Write-time supersession proposals"]
+    f_lessons["Rules apart from observations"]
   end
   subgraph a_5["Surfaces"]
     f_mcp_server["MCP server"]
@@ -246,6 +247,7 @@ flowchart LR
 | [Test harness, fixtures and the per-checkout database](#test-harness) | repository | Repository | library only |
 | [Repair rule shadow selection](#repair-rule-shadow) | library | Read path | library only |
 | [Write-time supersession proposals](#supersession-proposals) | tool | Memory truth | `recall_decide_supersession` |
+| [Rules apart from observations](#lessons) | library | Memory truth | library only |
 
 <a id="install"></a>
 ## Install, setup wizard and uninstall
@@ -777,3 +779,15 @@ A lite refresh that indexes a new memo proposes the older memo it likely replace
 - **Docs:** `docs/API.md`
 - **Verify:** [`docs/verify/supersession-proposals.md`](../docs/verify/supersession-proposals.md)
 - **Change also:** the tool recipe, and `docs/verify/supersession-proposals.md`, `docs/LITE.md`
+
+<a id="lessons"></a>
+## Rules apart from observations
+
+A memo classes itself as an observation of one episode or a rule with cited evidence; a rule is served as a rule only once enough distinct episodes support it and nothing later contradicts it.
+
+- **Kind:** library
+- **Files:** `recall/lessons.py`
+- **Tests:** `tests/test_lessons.py`
+- **Docs:** `docs/API.md`
+- **Verify:** [`docs/verify/lessons.md`](../docs/verify/lessons.md)
+- **Change also:** the library recipe, and `docs/verify/lessons.md`, `recall/lite/assistant_memos.py#claim`

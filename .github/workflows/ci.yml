@@ -1401,9 +1401,11 @@ jobs:
       - name: Verify dependency pins and hashes
         run: python scripts/check_requirements_hashes.py requirements.lock.txt
 
-      # --no-deps: the exported file already pins the full transitive set, so audit exactly
-      # those versions instead of re-resolving. This is a real gate: any shipped dependency
-      # vulnerability fails CI.
+      # --no-deps --disable-pip: the exported file already pins the full transitive set, so audit
+      # exactly those versions instead of re-resolving. Without --disable-pip, pip-audit resolves
+      # the file with pip, which ignores uv's override-dependencies and asks again for the orjson
+      # that pyproject.toml keeps out (tests/test_integrations_no_orjson.py). This is a real gate:
+      # any shipped dependency vulnerability fails CI.
       - name: Audit dependencies (pip-audit)
         # CVE-2026-69112 currently has no patched PyPI release or supported package/fixed-version
         # metadata. `accelerate` is declared by no RE-call extra and no RE-call package
@@ -1423,7 +1425,7 @@ jobs:
           derived=$(uv run --no-project --with packaging==26.2 \
             python scripts/capped_audit_ignores.py requirements.lock.txt --cap pillow:fastembed)
           read -ra capped <<< "$derived"
-          uvx pip-audit --requirement requirements.lock.txt --no-deps \
+          uvx pip-audit --requirement requirements.lock.txt --no-deps --disable-pip \
             --ignore-vuln CVE-2026-69112 "${capped[@]}"
 
       # `always()` so a CVE finding cannot hide lockfile drift either.

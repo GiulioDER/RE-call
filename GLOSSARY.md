@@ -59,6 +59,21 @@ How a memory came to be believed: `policy`, `user_confirmed_decision`, `tool_obs
 `model_inference`, or `unknown`.
 _Avoid_: source type, trust level
 
+**Observation**:
+A **Memo** whose claim records one episode: what it was about, its outcome, the **Rules** it
+followed. It never claims to hold for another episode.
+_Avoid_: note, case study
+
+**Rule**:
+A **Memo** whose claim says it holds across episodes inside a scope, citing the **Observations** it
+was drawn from. Its **Rule status**, not its writer, decides whether a task is shown it as a rule.
+_Avoid_: lesson, insight
+
+**Rule status**:
+`established` (enough distinct episodes support the **Rule** and nothing later contradicts it),
+`candidate`, `contested` or `retired`, computed when lessons are read.
+_Avoid_: confidence, rule trust
+
 ## Index
 
 **Pipeline fingerprint**:

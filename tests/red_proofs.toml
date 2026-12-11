@@ -6844,6 +6844,96 @@ tests = ["tests/test_red_proof_ledger_valid.py::test_the_repository_ledger_is_va
 recorded = "2026-11-29"
 
 [[proof]]
+id = "lessons-cases-need-shared-instance"
+label = "an observation reaches a task only through a shared instance key"
+target = "recall/lessons.py"
+symbol = "task_lessons"
+find = "block = \"cases\" if _shares_instance(claim.instance, instance) else None"
+replace = "block = \"cases\""
+tests = ["tests/test_lessons.py::test_an_observation_from_another_instance_is_in_no_block"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "lessons-contradiction-time-ordered"
+label = "only an observation after a rule can contradict it"
+target = "recall/lessons.py"
+symbol = "_contradicts"
+find = "    if observation.at <= rule.at:\n        return False\n"
+replace = ""
+tests = ["tests/test_lessons.py::test_a_contradiction_before_the_rule_is_history"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "lessons-later-failure-contests"
+label = "a later failed episode that followed a rule contests it"
+target = "recall/lessons.py"
+symbol = "_contradicts"
+find = "    if observation.outcome == \"fail\" and rule_stem in observation.follows:\n        return True\n"
+replace = ""
+tests = ["tests/test_lessons.py::test_a_later_failure_that_followed_the_rule_contests_it", "tests/test_lessons.py::test_only_established_rules_in_scope_are_rules_and_candidates_only_on_request"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "lessons-only-established-rules"
+label = "only established rules in scope are served as rules"
+target = "recall/lessons.py"
+symbol = "task_lessons"
+find = "block = (\"rules\" if status == \"established\" and in_scope"
+replace = "block = (\"rules\" if status != \"retired\" and in_scope"
+tests = ["tests/test_lessons.py::test_only_established_rules_in_scope_are_rules_and_candidates_only_on_request"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "lessons-rule-needs-evidence"
+label = "a rule that cites no observation is refused"
+target = "recall/lessons.py"
+symbol = "parse_claim"
+find = "        if not evidence:\n            raise ValueError(\"a rule must cite the observations it rests on in claim.evidence\")\n"
+replace = ""
+tests = ["tests/test_lessons.py::test_a_rule_without_evidence_is_refused", "tests/test_lessons.py::test_a_written_claim_reaches_the_store_and_a_bad_one_is_refused", "tests/test_lessons.py::test_an_unclassed_memo_is_never_a_rule"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "lessons-superseded-retired"
+label = "a rule the store no longer holds current is retired"
+target = "recall/lessons.py"
+symbol = "rule_statuses"
+find = "        if not record.current:\n"
+replace = "        if False:\n"
+tests = ["tests/test_lessons.py::test_a_superseded_rule_is_retired"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "lessons-support-counts-episodes"
+label = "a rule's support counts distinct episodes, not cited memos"
+target = "recall/lessons.py"
+symbol = "rule_statuses"
+find = "            cited.claim.episode for name in rule.evidence"
+replace = "            cited.source for name in rule.evidence"
+tests = ["tests/test_lessons.py::test_the_same_episode_twice_does_not_establish_a_rule"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "lessons-unclassed-is-not-a-rule"
+label = "a memo with a malformed claim is in no block"
+target = "recall/lessons.py"
+symbol = "claim_of"
+find = "    except ValueError:\n        return None\n"
+replace = "    except ValueError:\n        return Claim(\"rule\", datetime.min.replace(tzinfo=UTC))\n"
+tests = ["tests/test_lessons.py::test_an_unclassed_memo_is_never_a_rule"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "lessons-untrusted-hit-dropped"
+label = "a hit without verdict ok is never a lesson"
+target = "recall/lessons.py"
+symbol = "task_lessons"
+find = "if hit.verdict != \"ok\" or record is None or source in seen:"
+replace = "if record is None or source in seen:"
+tests = ["tests/test_lessons.py::test_an_untrusted_hit_is_dropped"]
+recorded = "2026-12-10"
+
+[[proof]]
 id = "lifecycle-abandon-allows-any-state"
 label = "the abandon step starts from any state, a move the lifecycle document does not list"
 target = "recall/generation_lifecycle.py"
@@ -7731,6 +7821,16 @@ tests = [
     "tests/test_near_miss.py::test_coverage_embeds_every_scored_probe_in_one_call",
 ]
 recorded = "2026-12-09"
+
+[[proof]]
+id = "no-orjson-integration-import"
+label = "the langchain integration imports orjson, so it breaks where orjson is absent"
+target = "recall/integrations/langchain.py"
+symbol = "_hit_to_document"
+find = "    metadata: dict[str, Any] = dict(hit.chunk.metadata)\n"
+replace = "    import orjson  # noqa: F401\n    metadata: dict[str, Any] = dict(hit.chunk.metadata)\n"
+tests = ["tests/test_integrations_no_orjson.py::test_the_langchain_retriever_works_without_orjson"]
+recorded = "2026-12-11"
 
 [[proof]]
 id = "oidc-config-claim-names-after-tenants"

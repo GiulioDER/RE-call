@@ -209,6 +209,7 @@
  "tests/test_index_unreadable_files.py": 3,
  "tests/test_indexed_via.py": 1,
  "tests/test_installer_workflow.py": 6,
+ "tests/test_integrations_no_orjson.py": 1,
  "tests/test_jira_exact_id_canary.py": 1,
  "tests/test_jira_native_voyage.py": 7,
  "tests/test_lazy_package_init.py": 2,

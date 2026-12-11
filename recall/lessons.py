@@ -1,0 +1,282 @@
+"""Lessons for a new task: rules kept apart from the observations they were drawn from.
+
+A memo may class itself in its `recall_graph` frontmatter under `claim`:
+
+- an **observation** records one episode (`episode`, the `instance` it was about, its `outcome`
+  and the rules it `follows`); it never claims to hold anywhere else;
+- a **rule** claims to hold inside its `scope` and cites, in `evidence`, the observations it was
+  drawn from.
+
+Whether a rule is served AS a rule is not the writer's to say. `rule_statuses` decides it from the
+served memos alone: a rule is `established` only when `k` distinct episodes support it,
+`contested` once a later observation contradicts it, `retired` once the store no longer holds it
+current, and a `candidate` otherwise. `task_lessons` then splits a trusted search into three
+blocks: established rules in the task's scope, candidates only when asked for, and observations
+only from episodes that share one of the task's instance keys. A memo with no claim, or a
+malformed one, is in no block, so nothing reaches a task as a general rule without being shown
+to be one.
+
+The design record is private (2026-12-10); this module serves the RuleShift experiment's
+harness-injected arm, which reads it in process.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from typing import Any, Literal, cast, get_args
+
+from recall.current_state import StateStore, project_current_state
+from recall.frontmatter import GRAPH_KEY, reference_path_key
+from recall.frontmatter_validity import parse_bound
+from recall.types import Chunk, TrustedResult
+
+ClaimClass = Literal["observation", "rule"]
+Outcome = Literal["pass", "fail"]
+RuleStatus = Literal["candidate", "established", "contested", "retired"]
+
+CLAIM_KEY = "claim"
+#: The wildcard a rule's scope may give for a key: the rule holds for every value of it.
+ANY = "*"
+_FIELDS: dict[str, frozenset[str]] = {
+    "observation": frozenset({"class", "at", "episode", "instance", "outcome", "follows", "rule_key", "value"}),
+    "rule": frozenset({"class", "at", "scope", "evidence", "rule_key", "value"}),
+}
+
+
+@dataclass(frozen=True)
+class Claim:
+    """One memo's declared class, validated (`parse_claim`)."""
+
+    claim_class: ClaimClass
+    at: datetime
+    episode: str | None = None
+    instance: tuple[tuple[str, str], ...] = ()
+    outcome: Outcome | None = None
+    follows: tuple[str, ...] = ()
+    scope: tuple[tuple[str, str], ...] = ()
+    evidence: tuple[str, ...] = ()
+    rule_key: str | None = None
+    value: Any = None
+
+
+@dataclass(frozen=True)
+class ClaimRecord:
+    """A served memo with a valid claim, and whether the store holds it current."""
+
+    source: str
+    claim: Claim
+    current: bool
+
+
+@dataclass(frozen=True)
+class Lesson:
+    source: str
+    chunk_id: str
+    text: str
+    status: RuleStatus | None
+    support: int
+
+
+@dataclass(frozen=True)
+class Lessons:
+    rules: tuple[Lesson, ...]
+    candidates: tuple[Lesson, ...]
+    cases: tuple[Lesson, ...]
+
+
+def _text(raw: Mapping[str, Any], key: str) -> str | None:
+    value = raw.get(key)
+    if value is None:
+        return None
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"claim.{key} must be a non-empty string")
+    return value.strip()
+
+
+def _pairs(raw: Mapping[str, Any], key: str) -> tuple[tuple[str, str], ...]:
+    value = raw.get(key, {})
+    if not isinstance(value, Mapping) or not all(
+        isinstance(k, str) and k.strip() and isinstance(v, str) and v.strip() for k, v in value.items()
+    ):
+        raise ValueError(f"claim.{key} must map names to non-empty strings")
+    return tuple(sorted((k.strip(), v.strip()) for k, v in value.items()))
+
+
+def _names(raw: Mapping[str, Any], key: str) -> tuple[str, ...]:
+    value = raw.get(key, [])
+    if not isinstance(value, list) or not all(isinstance(item, str) and item.strip() for item in value):
+        raise ValueError(f"claim.{key} must be a list of non-empty strings")
+    return tuple(item.strip() for item in value)
+
+
+def parse_claim(raw: object) -> Claim:
+    """The claim a memo declares; ValueError names the first thing wrong with it."""
+    if not isinstance(raw, Mapping):
+        raise ValueError("claim must be an object")
+    if raw.get("class") not in get_args(ClaimClass):
+        raise ValueError("claim.class must be observation or rule")
+    claim_class = cast("ClaimClass", raw["class"])
+    unknown = sorted(set(raw) - _FIELDS[claim_class])
+    if unknown:
+        raise ValueError(f"claim has keys a {claim_class} does not take: {', '.join(unknown)}")
+    at = parse_bound(raw.get("at"), "claim.at")
+    rule_key = _text(raw, "rule_key")
+    if "value" in raw and rule_key is None:
+        raise ValueError("claim.value needs claim.rule_key")
+    if claim_class == "rule":
+        evidence = _names(raw, "evidence")
+        if not evidence:
+            raise ValueError("a rule must cite the observations it rests on in claim.evidence")
+        return Claim("rule", at, scope=_pairs(raw, "scope"), evidence=evidence,
+                     rule_key=rule_key, value=raw.get("value"))
+    episode = _text(raw, "episode")
+    if episode is None:
+        raise ValueError("an observation must name its claim.episode")
+    outcome = raw.get("outcome")
+    if outcome is not None and outcome not in get_args(Outcome):
+        raise ValueError("claim.outcome must be pass or fail")
+    return Claim("observation", at, episode=episode, instance=_pairs(raw, "instance"),
+                 outcome=cast("Outcome | None", outcome), follows=_names(raw, "follows"),
+                 rule_key=rule_key, value=raw.get("value"))
+
+
+def claim_of(chunk: Chunk) -> Claim | None:
+    """A chunk's claim, or None when its memo declares none or a malformed one."""
+    graph = chunk.metadata.get(GRAPH_KEY)
+    if not isinstance(graph, Mapping) or CLAIM_KEY not in graph:
+        return None
+    try:
+        return parse_claim(graph[CLAIM_KEY])
+    except ValueError:
+        return None
+
+
+def _file(chunk: Chunk) -> str:
+    value = chunk.metadata.get("file")
+    return value if isinstance(value, str) and value else chunk.source
+
+
+def _stem(source: str) -> str:
+    return reference_path_key(source).rsplit("/", 1)[-1]
+
+
+def claim_records(store: StateStore, as_of: datetime | None = None) -> dict[str, ClaimRecord]:
+    """Every served memo with a valid claim, keyed by source, read in one generation."""
+    instant = as_of or datetime.now(UTC)
+    states = {record.source: record.state for record in project_current_state(store, as_of=instant).records}
+    records: dict[str, ClaimRecord] = {}
+    for chunk in store.iter_chunks():
+        source = _file(chunk)
+        claim = claim_of(chunk)
+        if claim is None or source in records:
+            continue
+        records[source] = ClaimRecord(source, claim, states.get(source) == "current")
+    return records
+
+
+def _by_stem(records: Iterable[ClaimRecord]) -> dict[str, ClaimRecord]:
+    """Records by memo stem; a stem two memos share resolves to nothing rather than to either."""
+    found: dict[str, ClaimRecord | None] = {}
+    for record in records:
+        stem = _stem(record.source)
+        found[stem] = None if stem in found else record
+    return {stem: record for stem, record in found.items() if record is not None}
+
+
+def _contradicts(observation: Claim, rule_stem: str, rule: Claim) -> bool:
+    if observation.at <= rule.at:
+        return False
+    if observation.outcome == "fail" and rule_stem in observation.follows:
+        return True
+    return (rule.rule_key is not None and observation.rule_key == rule.rule_key
+            and observation.value != rule.value)
+
+
+def _supports(observation: Claim, rule: Claim) -> bool:
+    if observation.outcome == "fail":
+        return False
+    return rule.rule_key is None or observation.rule_key != rule.rule_key or observation.value == rule.value
+
+
+def rule_statuses(records: Mapping[str, ClaimRecord], k: int) -> dict[str, tuple[RuleStatus, int]]:
+    """Each rule's status and the count of distinct episodes that support it.
+
+    Support counts EPISODES, so one episode cited five times, or written up in five memos, counts
+    once. A cited name that resolves to no observation, or to a failed or disagreeing one, adds
+    nothing. A later contradiction outranks any amount of support: the rule is `contested`.
+    """
+    if isinstance(k, bool) or not isinstance(k, int) or k < 1:
+        raise ValueError("k must be a positive int")
+    stems = _by_stem(records.values())
+    observations = [record.claim for record in records.values() if record.claim.claim_class == "observation"]
+    statuses: dict[str, tuple[RuleStatus, int]] = {}
+    for source, record in records.items():
+        rule = record.claim
+        if rule.claim_class != "rule":
+            continue
+        episodes = {
+            cited.claim.episode for name in rule.evidence
+            if (cited := stems.get(_stem(name))) is not None
+            and cited.claim.claim_class == "observation" and _supports(cited.claim, rule)
+        }
+        support = len(episodes)
+        if not record.current:
+            statuses[source] = ("retired", support)
+        elif any(_contradicts(observation, _stem(source), rule) for observation in observations):
+            statuses[source] = ("contested", support)
+        else:
+            statuses[source] = ("established" if support >= k else "candidate", support)
+    return statuses
+
+
+def _in_scope(rule_scope: tuple[tuple[str, str], ...], scope: Mapping[str, str]) -> bool:
+    return all(name in scope and (value == ANY or scope[name] == value) for name, value in rule_scope)
+
+
+def _shares_instance(instance: tuple[tuple[str, str], ...], task_instance: Mapping[str, str]) -> bool:
+    return any(task_instance.get(name) == value for name, value in instance)
+
+
+def task_lessons(
+    store: StateStore,
+    result: TrustedResult,
+    *,
+    scope: Mapping[str, str],
+    instance: Mapping[str, str],
+    k: int = 2,
+    include_candidates: bool = False,
+    max_rules: int = 5,
+    max_cases: int = 3,
+    as_of: datetime | None = None,
+) -> Lessons:
+    """The rules, candidates and cases a new task may be shown, in `result`'s ranked order.
+
+    Only hits with verdict `ok` are read, so the trust gate decides first and an abstention
+    yields three empty blocks. Each memo appears at most once, by its best ranked chunk.
+    """
+    records = claim_records(store, as_of)
+    statuses = rule_statuses(records, k)
+    blocks: dict[str, list[Lesson]] = {"rules": [], "candidates": [], "cases": []}
+    seen: set[str] = set()
+    for hit in result.hits:
+        source = _file(hit.chunk)
+        record = records.get(source)
+        if hit.verdict != "ok" or record is None or source in seen:
+            continue
+        seen.add(source)
+        claim = record.claim
+        if claim.claim_class == "observation":
+            block = "cases" if _shares_instance(claim.instance, instance) else None
+            status, support = None, 0
+        else:
+            status, support = statuses[source]
+            in_scope = _in_scope(claim.scope, scope)
+            block = ("rules" if status == "established" and in_scope
+                     else "candidates" if status == "candidate" and in_scope and include_candidates
+                     else None)
+        if block is not None:
+            blocks[block].append(Lesson(source, hit.chunk.id, hit.chunk.text, status, support))
+    return Lessons(tuple(blocks["rules"][:max_rules]), tuple(blocks["candidates"][:max_rules]),
+                   tuple(blocks["cases"][:max_cases]))
