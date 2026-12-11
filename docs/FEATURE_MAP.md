@@ -346,7 +346,7 @@ Immutable blue green index generations: build, promote, roll back, the routing c
 
 - **Kind:** command
 - **Entry points:** `recall-enterprise` (script), `recall generation`
-- **Files:** `recall/generations.py`, `recall/generation_build.py`, `recall/generation_build_execution.py`, `recall/generation_lifecycle.py`, `recall/generation_retention.py`, `recall/generation_source_build.py`, `recall/generation_validation.py`, `recall/generation_store.py`, `recall/generation_queries.py`, `recall/generation_types.py`, `recall/control_plane.py`, `recall/lineage.py`, `recall/migration.py`, `recall/promotion.py`, `recall/generation_promotion.py`, `recall/build_progress.py`, `recall/runtime_route.py`, `recall/enterprise_cli.py`, `recall/source_conditioning.py`, `recall/cli_commands/generation_cmd.py`, `recall_mcp/generation_admin.py`
+- **Files:** `recall/generations.py`, `recall/generation_build.py`, `recall/generation_build_execution.py`, `recall/generation_lifecycle.py`, `recall/generation_retention.py`, `recall/generation_source_build.py`, `recall/generation_validation.py`, `recall/generation_store.py`, `recall/generation_queries.py`, `recall/generation_types.py`, `recall/control_plane.py`, `recall/lineage.py`, `recall/migration.py`, `recall/promotion.py`, `recall/generation_promotion.py`, `recall/build_progress.py`, `recall/runtime_route.py`, `recall/enterprise_cli.py`, `recall/source_conditioning.py`, `recall/cli_commands/generation_cmd.py`, `recall/cli_commands/generation_lifecycle_cmd.py`, `recall_mcp/generation_admin.py`
 - **Tests:** `tests/test_generation*.py`, `tests/test_promotion*.py`, `tests/test_enterprise*.py`, `tests/test_lineage.py`, `tests/test_runtime_route.py`, `tests/test_build_progress.py`, `tests/test_source_conditioning.py`, `tests/test_local_manifest_gate.py`, `tests/test_code_anchor_chunks.py`, `tests/test_pr449_440_calibration_budget.py`, `tests/test_pr449_440_rollback_seed.py`, `tests/test_pr522_hosted_persistence.py`, `tests/test_pr525_manifest_bytes.py`, `tests/test_pr543_dependency_cache.py`, `tests/test_pr545_reuse_paths.py`, `tests/test_fts_stemmer_probe.py`
 - **Docs:** `docs/GENERATIONS.md`, `docs/ENTERPRISE_RETRIEVAL.md`, `docs/adr/0002-index-identity-is-the-pipeline-fingerprint.md`
 - **Verify:** [`docs/verify/generations.md`](../docs/verify/generations.md)
@@ -398,7 +398,7 @@ Fit, publish and carry forward the per-embedder abstention threshold, watch drif
 
 - **Kind:** command-and-tool
 - **Entry points:** `recall calibration`, `recall_calibration_status`, `recall_calibration_run`, `recall_calibration_publish`
-- **Files:** `recall/calibration.py`, `recall/calibration_admin.py`, `recall/calibration_v2.py`, `recall/calibration_v2_bundle.py`, `recall/calibration_v2_artifact.py`, `recall/calibration_v2_bounds.py`, `recall/drift.py`, `recall/near_miss.py`, `recall/near_miss_certificate.py`, `recall/served_gap.py`, `recall/cli_commands/calibration_cmd.py`, `recall/cli_commands/query_review.py`, `recall_mcp/server_calibration.py`
+- **Files:** `recall/calibration.py`, `recall/calibration_admin.py`, `recall/calibration_v2.py`, `recall/calibration_v2_bundle.py`, `recall/calibration_v2_artifact.py`, `recall/calibration_v2_bounds.py`, `recall/drift.py`, `recall/near_miss.py`, `recall/near_miss_certificate.py`, `recall/served_gap.py`, `recall/cli_commands/calibration_cmd.py`, `recall/cli_commands/calibration_admin_cmd.py`, `recall/cli_commands/calibration_reports_cmd.py`, `recall/cli_commands/query_review.py`, `recall_mcp/server_calibration.py`
 - **Tests:** `tests/test_calibration*.py`, `tests/test_near*.py`, `tests/test_postgres_near_miss_parity.py`, `tests/test_served_gap.py`, `tests/test_uncalibrated_warning.py`, `tests/test_pr449_440_drift_order.py`
 - **Docs:** `docs/CALIBRATION.md`, `docs/FIRST_CALIBRATION.md`, `docs/UNCALIBRATED_FIRST_RUN_DESIGN.md`
 - **Verify:** [`docs/verify/calibration.md`](../docs/verify/calibration.md)
@@ -475,7 +475,7 @@ Model-backed extraction of structured claims from memo prose, and writing a revi
 
 - **Kind:** command
 - **Entry points:** `recall extract`, `recall rewrite`
-- **Files:** `recall/truth_extraction/*`, `recall/rewrite.py`, `recall/rewrite_derived.py`, `recall/cli_commands/extract_rewrite.py`
+- **Files:** `recall/truth_extraction/*`, `recall/rewrite.py`, `recall/rewrite_derived.py`, `recall/cli_commands/extract_rewrite.py`, `recall/cli_commands/extract_cmd.py`, `recall/cli_commands/rewrite_cmd.py`
 - **Tests:** `tests/test_truth*.py`, `tests/test_rewrite*.py`
 - **Docs:** `docs/TRUTH_EXTRACTION_DESIGN.md`
 - **Verify:** [`docs/verify/claim-extraction.md`](../docs/verify/claim-extraction.md)

@@ -135,3 +135,40 @@ def test_failed_startup_does_not_start_or_stop_a_reused_forward(
     assert stopped.value.code == 2
     assert started == [], "a reused forward caused this command to start another SSH process"
     assert events == [], "this command attempted to stop a forward it did not own"
+
+
+def test_tunnel_timeout_kills_and_reaps_ssh_after_terminate_times_out(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """red_proofs.toml#dashboard-tunnel-timeout-reaps-process"""
+    events: list[str] = []
+
+    class SlowTunnel:
+        killed = False
+
+        def poll(self) -> None:
+            return None
+
+        def terminate(self) -> None:
+            events.append("terminate")
+
+        def wait(self, timeout: float | None = None) -> int:
+            events.append("reap" if self.killed else "wait")
+            if not self.killed:
+                raise dashboard_cmd.subprocess.TimeoutExpired("ssh", timeout)
+            return 0
+
+        def kill(self) -> None:
+            events.append("kill")
+            self.killed = True
+
+    monkeypatch.setattr(dashboard_cmd.subprocess, "Popen", lambda *args, **kwargs: SlowTunnel())
+    monkeypatch.setattr(dashboard_cmd, "_port_open", lambda port: False)
+    moments = iter((0.0, dashboard_cmd.TUNNEL_WAIT_SECONDS + 1))
+    monkeypatch.setattr(dashboard_cmd.time, "monotonic", lambda: next(moments))
+
+    with pytest.raises(SystemExit) as stopped:
+        dashboard_cmd._open_tunnel("test-host", "55433:5432")
+
+    assert stopped.value.code == 2
+    assert events == ["terminate", "wait", "kill", "reap"]

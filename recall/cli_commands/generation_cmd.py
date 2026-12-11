@@ -6,7 +6,7 @@ import argparse
 import functools
 import sys
 from collections.abc import Callable
-from typing import TYPE_CHECKING, TypeVar, get_args
+from typing import TYPE_CHECKING, get_args
 
 from recall.build_progress import BuildProgressReporter
 from recall.embeddings import Embedder
@@ -17,6 +17,7 @@ from recall.index import (
 )
 
 from recall.cli_commands._shared import _make_embedder, _positive_int, _rescue_embedder
+from recall.cli_commands import generation_lifecycle_cmd as _lifecycle
 from recall.security_policy import access_context_from_environment, load_source_policy
 
 if TYPE_CHECKING:
@@ -24,9 +25,6 @@ if TYPE_CHECKING:
     from recall.generations import GenerationManager
     from recall.lineage import IndexManifestV1
     from recall.manifest import ObjectReader
-
-T = TypeVar("T")
-
 
 def _verify_local_manifest(
     path: str, *, sha256: str | None, size: int | None, environment: str
@@ -147,49 +145,7 @@ def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     # Default None, so an overlap the operator typed can be told from the default: the code
     # chunker takes none, and refusing the default would refuse every code build (#1438).
     p_build.add_argument("--overlap", type=_non_negative_int, default=None)
-    p_validate = generation_sub.add_parser("validate", help="validate a built generation")
-    p_validate.add_argument("generation_id")
-    p_promote = generation_sub.add_parser("promote", help="promote a ready generation")
-    p_promote.add_argument("generation_id")
-    p_promote.add_argument("--unsafe-development-promotion", action="store_true")
-    # The reclaim route for a generation that built and validated and was then never promoted.
-    # Without it such a generation was unreachable: `fail` refuses READY, and `gc` collects only
-    # `retired` and `failed`, so its full copy of the corpus's chunk rows could never be released.
-    # Every uncertified wizard build lands there, which is the ordinary first-install outcome.
-    p_abandon = generation_sub.add_parser(
-        "abandon",
-        help="release a ready-but-unpromoted generation so `gc` can reclaim its rows",
-    )
-    p_abandon.add_argument("generation_id")
-    p_abandon.add_argument(
-        "--reason", default="abandoned by operator", help="recorded on the generation row"
-    )
-    generation_sub.add_parser("rollback", help="atomically restore the previous generation")
-    p_rescue = generation_sub.add_parser(
-        "rescue",
-        help="build the atomic rescue artifact a generation serves with, under "
-        "RECALL_ATOMIC_RESCUE_ARTIFACT_ROOT (the active generation by default)",
-    )
-    p_rescue.add_argument("generation_id", nargs="?")
-    generation_sub.add_parser("list", help="list immutable generation history")
-    p_hold = generation_sub.add_parser(
-        "hold", help="keep a generation from every gc until it is released"
-    )
-    p_hold.add_argument("generation_id")
-    p_hold.add_argument("--reason", required=True, help="recorded in the audit trail")
-    p_release = generation_sub.add_parser(
-        "release", help="end a generation's hold, so gc may collect it"
-    )
-    p_release.add_argument("generation_id")
-    p_gc = generation_sub.add_parser("gc", help="collect expired retired generations")
-    p_gc.add_argument("--retention-days", type=int, default=7)
-    p_gc.add_argument("--retain-previous", type=int, default=2)
-    p_stated = generation_sub.add_parser(
-        "stated-facts",
-        help="record the facts a generation's memos state (RECALL_STATED_FACT_SOURCES); "
-        "the active generation by default",
-    )
-    p_stated.add_argument("generation_id", nargs="?", default=None)
+    _lifecycle.register(generation_sub)
 
 
 def _report_drift_after_build(args: argparse.Namespace, generation_id: str) -> None:
@@ -274,73 +230,16 @@ def _report_stated_facts(count: int) -> None:
         )
 
 
-def _serve(args: argparse.Namespace, action: str, call: Callable[[Callable[[str, str], None]], T]) -> T:
-    """Run a promotion or rollback of `recall.generation_promotion`, refusing `action` when its rescue fails.
-
-    `call` receives the `on_step` it passes to `recall.generation_promotion`. Under an active rescue with
-    RECALL_ATOMIC_RESCUE_WHEN_MISSING=refuse (the default) a generation without its artifact refuses
-    every unscoped search, so a build that fails refuses `action` rather than doing it.
-    """
-    from recall.atomic_rescue import AtomicRescueArtifactError
-
-    building: list[str] = []
-
-    def on_step(step: str, generation_id: str) -> None:
-        building[:] = [generation_id] if step == "rescue" else []
-
-    try:
-        return call(on_step)
-    except (AtomicRescueArtifactError, RuntimeError, OSError) as exc:
-        if not building:
-            raise
-        raise SystemExit(
-            f"not {action}: the atomic rescue is active for tenant {args.tenant!r} and generation "
-            f"{building[0]}'s artifact could not be built: {exc}. Fix that and run this again. To "
-            "serve it without the rescue, turn the rescue off for this tenant in its MCP server's "
-            "configuration AND here, with tenant:off in RECALL_ATOMIC_RESCUE_MODE_BY_TENANT (an "
-            "entry there, which the setup wizard writes to the project .env, overrides "
-            "RECALL_ATOMIC_RESCUE_MODE=off); turned off here only, a server with "
-            "RECALL_ATOMIC_RESCUE_WHEN_MISSING=refuse (the default) would refuse every unscoped "
-            "search on it."
-        ) from exc
-
-
-def _cmd_rescue(args: argparse.Namespace, manager: GenerationManager) -> None:
-    """`recall generation rescue`: build one artifact by hand, whatever the rescue mode.
-
-    Whatever the mode, so an operator can build the artifacts of the active and the previous
-    generation BEFORE turning the rescue on, which is the order that never refuses a search.
-    """
-    from recall.atomic_rescue import AtomicRescueArtifactError
-    from recall.generation_rescue import build_artifact
-    from recall.rescue_build import ROOT_ENV, artifact_root
-
-    root = artifact_root()
-    if root is None:
-        raise SystemExit(f"recall generation rescue needs {ROOT_ENV} set to an absolute path")
-    generation_id = args.generation_id or manager.active_generation_id()
-    try:
-        print(f"atomic rescue: {build_artifact(args.dsn, args.tenant, generation_id, _make_embedder(args.embedder), root)}")
-    except (AtomicRescueArtifactError, RuntimeError, OSError) as exc:
-        raise SystemExit(f"atomic rescue not built for {generation_id}: {exc}") from exc
-
-
 def _cmd_generation(args: argparse.Namespace) -> None:
     from recall.generations import GenerationManager
 
     _refuse_before_opening(args)
     manager = GenerationManager(args.dsn, args.tenant)
     handlers: dict[str, Callable[[argparse.Namespace, GenerationManager], None]] = {
-        "list": _cmd_list,
-        "hold": _cmd_hold,
-        "release": _cmd_release,
+        **_lifecycle.handlers(),
         "rescue": _cmd_rescue,
         "rollback": _cmd_rollback,
-        "stated-facts": _cmd_stated_facts,
-        "gc": _cmd_gc,
-        "validate": _cmd_validate,
         "promote": _cmd_promote,
-        "abandon": _cmd_abandon,
     }
     handlers.get(args.generation_cmd, _cmd_build)(args, manager)
 
@@ -370,127 +269,16 @@ def _refuse_before_opening(args: argparse.Namespace) -> None:
         )
 
 
-def _cmd_list(args: argparse.Namespace, manager: GenerationManager) -> None:
-    """`recall generation list`: every generation, its state and fingerprints, and any hold."""
-    holds = manager.holds()
-    for generation in manager.list_generations():
-        held = generation.generation_id in holds
-        print(
-            f"{generation.generation_id} {generation.state.value:<18} "
-            f"pipeline={generation.pipeline_fingerprint} "
-            f"corpus={generation.corpus_fingerprint}"
-            + (f" held={holds[generation.generation_id]!r}" if held else "")
-        )
-
-
-def _cmd_hold(args: argparse.Namespace, manager: GenerationManager) -> None:
-    """`recall generation hold`: keep a generation from every gc."""
-    manager.hold(args.generation_id, args.reason)
-    print(f"held {args.generation_id}; gc keeps it until `recall generation release`")
-
-
-def _cmd_release(args: argparse.Namespace, manager: GenerationManager) -> None:
-    """`recall generation release`: end a hold, refused when there is none to end."""
-    from recall.generation_types import InvalidGenerationTransition
-
-    try:
-        manager.release_hold(args.generation_id)
-    except InvalidGenerationTransition as exc:
-        raise SystemExit(f"not released: {exc}") from exc
-    print(f"released {args.generation_id}; the next gc may collect it")
+def _cmd_rescue(args: argparse.Namespace, manager: GenerationManager) -> None:
+    _lifecycle._cmd_rescue(args, manager, _make_embedder)
 
 
 def _cmd_rollback(args: argparse.Namespace, manager: GenerationManager) -> None:
-    """`recall generation rollback`: build the previous generation's rescue, then restore it."""
-    from recall.generation_types import InvalidGenerationTransition
-
-    from recall import generation_promotion as promotion
-    from recall.generation_types import NoActiveGeneration
-
-    try:
-        restored, built = _serve(
-            args, "rolled back",
-            lambda on_step: promotion.rollback(manager, _rescue_embedder(args.embedder), on_step=on_step),
-        )
-    except (InvalidGenerationTransition, NoActiveGeneration) as exc:
-        raise SystemExit(f"not rolled back: {exc}") from exc
-    if built:
-        print(f"atomic rescue: {built}")
-    print(f"active generation: {restored}")
-    _report_stated_facts(manager.last_stated_facts)
-
-
-def _cmd_stated_facts(args: argparse.Namespace, manager: GenerationManager) -> None:
-    """`recall generation stated-facts`: record the facts a generation's memos state."""
-    # A promote records them on its own; this is for a corpus promoted before stating was
-    # turned on, or whose recording failed, which an unchanged corpus never re-promotes.
-    generation_id = getattr(args, "generation_id", None) or manager.active_generation_id()
-    count = manager.record_stated_facts(generation_id)
-    print(f"stated facts: {max(count, 0)} recorded for {generation_id}")
-    if count < 0:
-        raise SystemExit("recording the stated facts failed; see the warning above")
-
-
-def _cmd_gc(args: argparse.Namespace, manager: GenerationManager) -> None:
-    """`recall generation gc`: collect, then remove their artifacts and retract their facts."""
-    collected = manager.gc(
-        retention_days=args.retention_days,
-        retain_previous=args.retain_previous,
-    )
-    print(f"collected {len(collected)} generation(s): {', '.join(collected) or '(none)'}")
-    for generation_id, reason in sorted(manager.holds().items()):
-        print(f"held, not collected: {generation_id} ({reason})")
-    from recall.atomic_rescue import AtomicRescueArtifactError
-    from recall.generation_rescue import remove_artifacts
-
-    try:
-        # Every generation any gc of this tenant collected, not only this one's, so an artifact
-        # an earlier gc could not remove is retried: its row is gone, and no forget lists it.
-        removed = remove_artifacts(set(collected) | manager.collected_generation_ids())
-    except AtomicRescueArtifactError as exc:
-        # The generations are gone; their artifacts are what is left, and the next gc retries.
-        print(f"WARNING: {exc}; the next gc removes them")
-    else:
-        if removed:
-            print(f"removed {removed} atomic rescue artifact(s) of the collected generation(s)")
-    retracted = getattr(manager, "last_gc_facts_retracted", 0)
-    if retracted > 0:
-        print(f"retracted {retracted} fact(s) whose memos no generation holds any more")
-    elif retracted < 0:
-        print("WARNING: retracting the facts of the collected generations failed; the next gc retries it")
-
-
-def _cmd_validate(args: argparse.Namespace, manager: GenerationManager) -> None:
-    """`recall generation validate`: check a built generation and mark it ready."""
-    generation_validation = manager.validate(args.generation_id)
-    print(
-        f"ready {generation_validation.generation_id}: "
-        f"{generation_validation.sources} sources, "
-        f"{generation_validation.chunks} chunks"
-    )
+    _lifecycle._cmd_rollback(args, manager, _rescue_embedder, _report_stated_facts)
 
 
 def _cmd_promote(args: argparse.Namespace, manager: GenerationManager) -> None:
-    """`recall generation promote`: build the generation's rescue, then serve it."""
-    from recall import generation_promotion as promotion
-
-    built = _serve(
-        args, "promoted",
-        lambda on_step: promotion.promote(
-            manager, args.generation_id, _rescue_embedder(args.embedder),
-            unsafe_development=args.unsafe_development_promotion, on_step=on_step,
-        ),
-    )
-    if built:
-        print(f"atomic rescue: {built}")
-    print(f"active generation: {args.generation_id}")
-    _report_stated_facts(manager.last_stated_facts)
-
-
-def _cmd_abandon(args: argparse.Namespace, manager: GenerationManager) -> None:
-    """`recall generation abandon`: release a ready, unpromoted generation to gc."""
-    manager.abandon(args.generation_id, args.reason)
-    print(f"abandoned {args.generation_id}; `recall generation gc` can now reclaim it")
+    _lifecycle._cmd_promote(args, manager, _rescue_embedder, _report_stated_facts)
 
 
 def _cmd_build(args: argparse.Namespace, manager: GenerationManager) -> None:
