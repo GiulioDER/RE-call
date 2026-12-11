@@ -49,6 +49,7 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
 
+from recall.errors import RecallError
 from recall.fact_events import canonical_json
 from recall.fact_observations import (
     Observation,
@@ -76,7 +77,7 @@ _FIELDS = {
 }
 
 
-class ProbeError(ValueError):
+class ProbeError(ValueError, RecallError):
     """A probe that is not registered, is malformed, or could not be measured or parsed."""
 
 
