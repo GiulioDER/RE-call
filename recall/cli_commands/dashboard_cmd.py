@@ -263,5 +263,10 @@ def _open_tunnel(host: str, ports: str) -> subprocess.Popen[bytes] | None:
             return process
         time.sleep(0.2)
     process.terminate()
+    try:
+        process.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.wait()
     print(f"recall dashboard: the tunnel to {host} did not open within {TUNNEL_WAIT_SECONDS:.0f}s", file=sys.stderr)
     raise SystemExit(2)

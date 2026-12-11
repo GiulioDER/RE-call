@@ -2148,6 +2148,17 @@ tests = ["tests/test_red_proof_cli.py::test_a_restore_failure_prints_the_results
 recorded = "2026-11-29"
 
 [[proof]]
+id = "cli-run-shard-applies-the-split"
+label = "run --shard runs the whole selection in every shard"
+target = "scripts/red_proof/cli.py"
+symbol = "_run"
+find = '''        selected = shard_rows(selected, *args.shard)
+'''
+replace = ''''''
+tests = ["tests/test_red_proof_cli.py::test_run_with_shards_runs_each_selected_row_once"]
+recorded = "2026-12-11"
+
+[[proof]]
 id = "cli-schema-grants-opens-no-database"
 label = "recall schema grants is held to the credential guard of a command that connects"
 target = "recall/cli.py"
@@ -2196,6 +2207,16 @@ find = "    if sqlite_snapshot is not None and args.locale:\n"
 replace = "    if False:\n"
 tests = ["tests/test_cli_command_branches.py::test_search_refuses_a_snapshot_with_a_locale"]
 recorded = "2026-12-10"
+
+[[proof]]
+id = "cli-shards-numbers-from-one"
+label = "shards prints shard numbers from zero"
+target = "scripts/red_proof/cli.py"
+symbol = "_shards"
+find = '''list(range(1, shard_count(len(selected)) + 1))'''
+replace = '''list(range(shard_count(len(selected))))'''
+tests = ["tests/test_red_proof_cli.py::test_shards_prints_the_shard_numbers_the_selection_needs"]
+recorded = "2026-12-11"
 
 [[proof]]
 id = "cli-snapshot-exit-matches-bundle"
@@ -2689,6 +2710,16 @@ find = "    if not getattr(payload, \"time_sensitive\", False):"
 replace = "    if True:"
 tests = ["tests/test_validity_instants.py::test_lite_dashboard_updates_around_an_instant_on_the_same_day"]
 recorded = "2026-12-05"
+
+[[proof]]
+id = "dashboard-tunnel-timeout-reaps-process"
+label = "a tunnel timeout does not wait for or reap its SSH process"
+target = "recall/cli_commands/dashboard_cmd.py"
+symbol = "_open_tunnel"
+find = "        process.wait(timeout=5)"
+replace = "        process.poll()"
+tests = ["tests/test_dashboard_tunnel_cleanup.py::test_tunnel_timeout_kills_and_reaps_ssh_after_terminate_times_out"]
+recorded = "2026-12-10"
 
 [[proof]]
 id = "dashboard-validity-uses-noon"
@@ -3819,6 +3850,18 @@ tests = [
     "tests/test_search_evidence.py::test_explicit_retriever_can_be_falsey[evidence]",
 ]
 recorded = "2026-12-02"
+
+[[proof]]
+id = "extract-recheck-refuses-before-reading"
+label = "extract reads the corpus before refusing recheck without a cache"
+target = "recall/cli_commands/extract_cmd.py"
+symbol = "_run_extract"
+find = "    if getattr(args, \"recheck\", False) and getattr(args, \"cache\", None) is None:\n"
+replace = "    if False:\n"
+tests = [
+    "tests/test_cli_extract.py::test_recheck_without_cache_does_not_read_the_corpus",
+]
+recorded = "2026-12-10"
 
 [[proof]]
 id = "fact-connections-reuse-a-dead-session"
@@ -5022,7 +5065,7 @@ recorded = "2026-12-09"
 [[proof]]
 id = "generation-cmd-gc-hides-a-failed-retraction"
 label = "gc says nothing when retracting the collected generations' facts failed"
-target = "recall/cli_commands/generation_cmd.py"
+target = "recall/cli_commands/generation_lifecycle_cmd.py"
 symbol = "_cmd_gc"
 find = "    elif retracted < 0:\n"
 replace = "    elif False:\n"
@@ -5034,7 +5077,7 @@ recorded = "2026-12-09"
 [[proof]]
 id = "generation-cmd-list-drops-the-hold"
 label = "generation list no longer says which generations are held"
-target = "recall/cli_commands/generation_cmd.py"
+target = "recall/cli_commands/generation_lifecycle_cmd.py"
 symbol = "_cmd_list"
 find = "            + (f\" held={holds[generation.generation_id]!r}\" if held else \"\")\n"
 replace = "            + \"\"\n"
@@ -5058,9 +5101,9 @@ recorded = "2026-12-09"
 [[proof]]
 id = "generation-cmd-rollback-skips-stated-facts"
 label = "a rollback does not report what recording the stated facts did"
-target = "recall/cli_commands/generation_cmd.py"
+target = "recall/cli_commands/generation_lifecycle_cmd.py"
 symbol = "_cmd_rollback"
-find = "    print(f\"active generation: {restored}\")\n    _report_stated_facts(manager.last_stated_facts)\n"
+find = "    print(f\"active generation: {restored}\")\n    report_stated_facts(manager.last_stated_facts)\n"
 replace = "    print(f\"active generation: {restored}\")\n"
 tests = [
     "tests/test_generation_cmd_output.py::test_promote_and_rollback_print_the_rescue_the_target_and_the_stated_facts",
@@ -5082,7 +5125,7 @@ recorded = "2026-12-09"
 [[proof]]
 id = "generation-cmd-stated-facts-prints-a-negative-count"
 label = "a failed stated facts recording prints a negative count"
-target = "recall/cli_commands/generation_cmd.py"
+target = "recall/cli_commands/generation_lifecycle_cmd.py"
 symbol = "_cmd_stated_facts"
 find = "    print(f\"stated facts: {max(count, 0)} recorded for {generation_id}\")\n"
 replace = "    print(f\"stated facts: {count} recorded for {generation_id}\")\n"
@@ -11346,7 +11389,7 @@ recorded = "2026-12-04"
 [[proof]]
 id = "rewrite-apply-preview-ignores-a-rejection"
 label = "the apply preview promises a write for a claim a reviewer already rejected"
-target = "recall/cli_commands/extract_rewrite.py"
+target = "recall/cli_commands/rewrite_cmd.py"
 symbol = "_rewrite_apply"
 find = "        if any(key in rejected for key in claim_keys(chosen.proposed_relation, chosen.subject_id, chosen.object_id, shared)):\n"
 replace = "        if False:\n"
@@ -11358,7 +11401,7 @@ recorded = "2026-12-09"
 [[proof]]
 id = "rewrite-plan-blocked-reads-as-review"
 label = "a proposal blocked by a declared value is listed as ordinary review work"
-target = "recall/cli_commands/extract_rewrite.py"
+target = "recall/cli_commands/rewrite_cmd.py"
 symbol = "_print_plan_entry"
 find = "        mark = \"BLOCKED \"\n"
 replace = "        mark = \"review  \"\n"
@@ -11370,7 +11413,7 @@ recorded = "2026-12-09"
 [[proof]]
 id = "rewrite-verify-hides-an-unreadable-memo"
 label = "rewrite verify skips an unreadable memo without naming it"
-target = "recall/cli_commands/extract_rewrite.py"
+target = "recall/cli_commands/rewrite_cmd.py"
 symbol = "_rewrite_verify"
 find = "            print(f\"  UNREADABLE {_rel(path)}: {exc}\")\n            continue\n"
 replace = "            continue\n"
@@ -12446,6 +12489,77 @@ tests = [
     "tests/test_setup_wizard_transcript.py::test_the_interview_matches_its_recorded_transcript[wiring_requested_without_the_mcp_extra]",
 ]
 recorded = "2026-12-08"
+
+[[proof]]
+id = "shard-count-at-least-one"
+label = "an empty selection gets no shard"
+target = "scripts/red_proof/shard.py"
+symbol = "shard_count"
+find = '''max(1, -(-selected'''
+replace = '''max(0, -(-selected'''
+tests = ["tests/test_red_proof_shard.py::test_shard_count_rounds_up_and_never_drops_to_zero"]
+recorded = "2026-12-11"
+
+[[proof]]
+id = "shard-count-rounds-up"
+label = "the shard count rounds down and drops the remainder"
+target = "scripts/red_proof/shard.py"
+symbol = "shard_count"
+find = '''-(-selected // rows_per_shard)'''
+replace = '''selected // rows_per_shard'''
+tests = ["tests/test_red_proof_shard.py::test_shard_count_rounds_up_and_never_drops_to_zero"]
+recorded = "2026-12-11"
+
+[[proof]]
+id = "shard-groups-by-node-set"
+label = "rows sharing a node set are split across shards"
+target = "scripts/red_proof/shard.py"
+symbol = "shard_rows"
+find = '''groups.setdefault(row.tests, [])'''
+replace = '''groups.setdefault((row.id,), [])'''
+tests = ["tests/test_red_proof_shard.py::test_rows_that_share_nodes_stay_in_one_shard"]
+recorded = "2026-12-11"
+
+[[proof]]
+id = "shard-index-is-one-based"
+label = "shard K takes the rows of shard K plus one"
+target = "scripts/red_proof/shard.py"
+symbol = "shard_rows"
+find = '''owner[row.id] == index - 1]'''
+replace = '''owner[row.id] == index]'''
+tests = ["tests/test_red_proof_shard.py::test_every_row_lands_in_exactly_one_shard_in_ledger_order"]
+recorded = "2026-12-11"
+
+[[proof]]
+id = "shard-largest-node-set-first"
+label = "node sets are placed smallest first"
+target = "scripts/red_proof/shard.py"
+symbol = "shard_rows"
+find = '''key=lambda members: -len(members)'''
+replace = '''key=lambda members: len(members)'''
+tests = ["tests/test_red_proof_shard.py::test_shards_balance_rows_not_node_sets"]
+recorded = "2026-12-11"
+
+[[proof]]
+id = "shard-parse-refuses-zero"
+label = "shard 0 of N is accepted"
+target = "scripts/red_proof/shard.py"
+symbol = "parse_shard"
+find = '''    if not 1 <= index <= count:'''
+replace = '''    if not 0 <= index <= count:'''
+tests = ["tests/test_red_proof_shard.py::test_parse_shard_refuses_a_shard_outside_one_to_n[0/3]"]
+expect = "did-not-raise"
+recorded = "2026-12-11"
+
+[[proof]]
+id = "shard-sizes-count-rows"
+label = "shards are balanced by node sets instead of rows"
+target = "scripts/red_proof/shard.py"
+symbol = "shard_rows"
+find = '''        sizes[target] += len(members)'''
+replace = '''        sizes[target] += 1'''
+tests = ["tests/test_red_proof_shard.py::test_shards_balance_rows_not_node_sets"]
+recorded = "2026-12-11"
 
 [[proof]]
 id = "snapshot-fingerprint-ignores-change-counter"
