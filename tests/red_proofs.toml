@@ -165,7 +165,7 @@ target = "recall/answerability.py"
 symbol = "judged_bundle"
 find = 'if transport is None or bundle.query_support.status != "not_checked":'
 replace = "if transport is None:"
-tests = ["tests/test_answerability.py::test_a33_admit_mode_reaches_search_and_evidence_once_each"]
+tests = ["tests/test_answerability.py::test_a33_removed_admit_mode_refuses_and_gate_judges_once_each"]
 recorded = "2026-12-01"
 
 [[proof]]
@@ -175,37 +175,37 @@ target = "recall/answerability.py"
 symbol = "judged"
 find = 'if bundle.query_support.status != "not_checked":'
 replace = "if False:"
-tests = ["tests/test_answerability.py::test_a33_admit_mode_reaches_search_and_evidence_once_each"]
+tests = ["tests/test_answerability.py::test_a33_removed_admit_mode_refuses_and_gate_judges_once_each"]
 recorded = "2026-12-01"
 
 [[proof]]
 id = "answerability-admit-needs-the-judge"
-label = "admit mode is accepted with the judge off"
+label = "removed admission mode is accepted"
 target = "recall/answerability.py"
 symbol = "answerability_mode"
-find = 'if mode != "annotate" and not strict_bool(env.get(ENABLE_VARIABLE), name=ENABLE_VARIABLE):'
-replace = "if False:"
-tests = ["tests/test_answerability.py::test_a29_admit_mode_is_off_by_default_and_refuses_a_bad_setting"]
+find = "    if mode not in MODES:"
+replace = '    if mode not in ("annotate", "admit", "gate"):'
+tests = ["tests/test_answerability.py::test_a29_admit_mode_is_rejected_and_bad_settings_refuse"]
 recorded = "2026-12-01"
 
 [[proof]]
 id = "answerability-admit-only-low-confidence"
-label = "a stated verdict admits refusals other than the threshold"
+label = "a stated verdict promotes threshold refusals"
 target = "recall/answerability.py"
 symbol = "admitted"
-find = 'refused = {hit.chunk.id for hit in top if hit.verdict == "low_confidence"}'
-replace = 'refused = {hit.chunk.id for hit in top if hit.verdict != "ok"}'
-tests = ["tests/test_answerability.py::test_a30_stated_admits_only_the_threshold_refusals"]
+find = "    if veto and support.status == \"not_stated\":"
+replace = "    if support.status == \"stated\":\n        hits = [replace(hit, verdict=\"ok\") if hit.verdict == \"low_confidence\" else hit for hit in result.hits]\n        return replace(result, hits=hits, abstained=False, reason=\"\", decision_state=decision_state_for(hits, gap_warning=result.gap_warning), query_support=support, query_support_chunk_ids=judged_ids)\n    if veto and support.status == \"not_stated\":"
+tests = ["tests/test_answerability.py::test_a30_stated_never_admits_threshold_refusals"]
 recorded = "2026-12-01"
 
 [[proof]]
 id = "answerability-admit-only-on-stated"
-label = "a not_stated verdict admits"
+label = "a failed gate verdict withholds confident evidence"
 target = "recall/answerability.py"
 symbol = "admitted"
-find = 'if support.status != "stated":'
-replace = 'if support.status == "failed":'
-tests = ["tests/test_answerability.py::test_a31_any_other_verdict_changes_nothing_but_query_support"]
+find = 'if veto and support.status == "not_stated":'
+replace = "if veto:"
+tests = ["tests/test_answerability.py::test_a37_a_fault_or_an_unjudged_hit_never_withholds"]
 recorded = "2026-12-01"
 
 [[proof]]
@@ -215,7 +215,7 @@ target = "recall_mcp/trusted_retrieval.py"
 symbol = "_served_retrieval"
 find = 'if mode != "annotate":'
 replace = "if False:"
-tests = ["tests/test_answerability.py::test_a33_admit_mode_reaches_search_and_evidence_once_each"]
+tests = ["tests/test_answerability.py::test_a33_removed_admit_mode_refuses_and_gate_judges_once_each"]
 recorded = "2026-12-01"
 
 [[proof]]
@@ -1117,6 +1117,40 @@ replace = "            **({}),"
 tests = ["tests/test_near_miss_certificate.py::test_m4_status_reports_the_serving_calibrations_certificate_only"]
 db = true
 recorded = "2026-12-01"
+
+[[proof]]
+id = "calibration-carry-forward-overflow-is-named"
+label = "an overflowing carry-forward delta raises a named refusal"
+target = "recall/calibration_v2_artifact.py"
+symbol = "_require_carry_forward"
+find = "    if not _is_finite_number(delta):"
+replace = "    if not isinstance(delta, (int, float)) or isinstance(delta, bool) or not math.isfinite(delta):"
+tests = [
+    "tests/test_calibration_v2_hunt_fixes.py::test_a_carry_forward_rejects_an_integer_that_overflows_float_validation",
+]
+recorded = "2026-12-11"
+
+[[proof]]
+id = "calibration-cumulative-delta-covers-current-step"
+label = "a cumulative calibration delta cannot omit its current step"
+target = "recall/calibration_v2_artifact.py"
+symbol = "_require_carry_forward"
+find = "        if cumulative_value < fraction:"
+replace = "        if False:"
+tests = [
+    "tests/test_calibration_v2_hunt_fixes.py::test_a_cumulative_corpus_delta_cannot_undercut_its_step_delta",
+]
+recorded = "2026-12-11"
+
+[[proof]]
+id = "calibration-cumulative-delta-null-is-rejected"
+label = "an explicitly null cumulative delta is rejected"
+target = "recall/calibration_v2_artifact.py"
+symbol = "_require_carry_forward"
+find = '    if "cumulative_corpus_delta" in value:'
+replace = "    if cumulative is not None:"
+tests = ["tests/test_calibration_v2_hunt_fixes.py::test_a_present_null_cumulative_corpus_delta_is_rejected"]
+recorded = "2026-12-11"
 
 [[proof]]
 id = "calibration-dispatch-auto-rescue-on-publish"
@@ -5227,6 +5261,18 @@ tests = [
     "tests/test_generation_cmd_output.py::test_a_refused_release_and_a_failed_stated_facts_exit_with_their_reason",
 ]
 recorded = "2026-12-09"
+
+[[proof]]
+id = "generation-gc-prunes-orphaned-query-sets"
+label = "generation GC preserves shared query sets and removes orphans"
+target = "recall/generation_retention.py"
+symbol = "GenerationRetentionMixin.gc"
+find = "AND NOT EXISTS (SELECT 1 FROM recall_calibrations AS calibration "
+replace = "AND FALSE AND NOT EXISTS (SELECT 1 FROM recall_calibrations AS calibration "
+tests = [
+    "tests/test_calibration_v2.py::test_generation_gc_removes_only_unreferenced_calibration_query_sets",
+]
+recorded = "2026-12-11"
 
 [[proof]]
 id = "generation-source-step-table-bounds"

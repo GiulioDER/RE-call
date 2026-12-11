@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
 from types import MappingProxyType
-from typing import Any
+from typing import Any, cast
 
 from recall.calibration import Calibration
 from recall.errors import RecallError
@@ -166,6 +166,16 @@ def _require_digest(value: str, field_name: str) -> None:
         raise CalibrationBindingError(f"{field_name} must be a lowercase SHA-256 digest")
 
 
+def _is_finite_number(value: Any) -> bool:
+    """Check external numeric values without leaking conversion failures."""
+    if not isinstance(value, (int, float)) or isinstance(value, bool):
+        return False
+    try:
+        return math.isfinite(value)
+    except (OverflowError, TypeError, ValueError):
+        return False
+
+
 def _require_carry_forward(value: Mapping[str, Any], threshold: float, scale: float) -> None:
     """Validate carry-forward provenance, including that it names the numbers it actually carried.
 
@@ -180,9 +190,15 @@ def _require_carry_forward(value: Mapping[str, Any], threshold: float, scale: fl
         if not str(value[key]).strip():
             raise CalibrationBindingError(f"carry-forward {key} must be non-empty")
     delta = value["corpus_delta"]
-    if not isinstance(delta, (int, float)) or isinstance(delta, bool) or not math.isfinite(delta):
+    if not _is_finite_number(delta):
         raise CalibrationBindingError("carry-forward corpus_delta must be a finite number")
-    if not 0.0 <= float(delta) <= 1.0:
+    try:
+        fraction = float(delta)
+    except OverflowError:
+        raise CalibrationBindingError(
+            "carry-forward corpus_delta must be a finite number"
+        ) from None
+    if not 0.0 <= fraction <= 1.0:
         raise CalibrationBindingError("carry-forward corpus_delta must be a fraction in [0, 1]")
     # `cumulative_corpus_delta` is a NEWER key than the step delta above, so artifacts written
     # before it existed legitimately lack it (see `_cumulative_corpus_delta` in
@@ -190,15 +206,20 @@ def _require_carry_forward(value: Mapping[str, Any], threshold: float, scale: fl
     # When present it must at least be a sane number; it is not capped at 1.0 because a sum of
     # per-step fractions is not itself a fraction.
     cumulative = value.get("cumulative_corpus_delta")
-    if cumulative is not None:
-        if (
-            not isinstance(cumulative, (int, float))
-            or isinstance(cumulative, bool)
-            or not math.isfinite(cumulative)
-            or float(cumulative) < 0.0
-        ):
+    if "cumulative_corpus_delta" in value:
+        if not _is_finite_number(cumulative):
             raise CalibrationBindingError(
                 "carry-forward cumulative_corpus_delta must be a finite non-negative number"
+            )
+        try:
+            cumulative_value = float(cast(int | float, cumulative))
+        except OverflowError:
+            raise CalibrationBindingError(
+                "carry-forward cumulative_corpus_delta must be a finite non-negative number"
+            ) from None
+        if cumulative_value < fraction:
+            raise CalibrationBindingError(
+                "carry-forward cumulative_corpus_delta cannot be smaller than corpus_delta"
             )
     inherited_threshold = value.get("inherited_threshold")
     inherited_scale = value.get("inherited_scale")
@@ -210,7 +231,7 @@ def _require_carry_forward(value: Mapping[str, Any], threshold: float, scale: fl
             inherited_threshold is not None and float(inherited_threshold) != threshold
         )
         scale_mismatch = inherited_scale is not None and float(inherited_scale) != scale
-    except (TypeError, ValueError) as exc:
+    except (OverflowError, TypeError, ValueError) as exc:
         raise CalibrationBindingError(
             f"carry-forward inherited threshold or scale is not a number: {exc}"
         ) from exc
@@ -287,7 +308,7 @@ class CalibrationArtifactV2:
             _require_digest(str(getattr(self, field_name)), field_name)
         _require_utc_isoformat(str(self.created_at), "created_at")
         numeric = (self.threshold, self.scale, self.separability, *self.separability_ci)
-        if not all(math.isfinite(value) for value in numeric):
+        if not all(_is_finite_number(value) for value in numeric):
             raise CalibrationBindingError("calibration statistics must be finite")
         if not -1.0 <= self.threshold <= 1.0 or self.scale <= 0:
             raise CalibrationBindingError("calibration threshold or scale is invalid")

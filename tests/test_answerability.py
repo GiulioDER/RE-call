@@ -1,5 +1,5 @@
-"""The opt-in answerability judge fills `query_support` and nothing else. No network: the HTTP
-opener is replaced, so the request body the judge would send is read here instead of sent.
+"""The opt-in answerability judge fills `query_support` or vetoes confident hits in gate mode.
+No network: the HTTP opener is replaced, so the request body the judge would send is read here.
 
 Invariants and the failure each one catches:
 - A1 off by default: no setting means no judge, and a typo or a missing key refuses at startup.
@@ -9,8 +9,8 @@ Invariants and the failure each one catches:
 - A4 a call that raises is `failed`; replies the strict parser refuses three times are `unparsed`,
   and a refused reply is retried before a verdict is taken.
 - A5 nothing citable means no call and `not_checked`.
-- A6 through `recall_search` and `recall_evidence` the verdict reaches `query_support` while hits,
-  abstention and citable evidence are unchanged.
+- A6 in annotate mode through `recall_search` and `recall_evidence` the verdict reaches
+  `query_support` while hits, abstention and citable evidence are unchanged.
 - A7 the reasoning response decoder keeps a judged support and refuses an inconsistent one.
 - A8 every attempt shares one deadline: past it, no further call is made and the support is
   `failed` (CCA PERF-001, run 20261128T104334Z).
@@ -706,12 +706,11 @@ def _admitted(verdicts, env=ON, max_items=5):
     return answerability.admitted(_result(verdicts), max_items, transport)
 
 
-def test_a29_admit_mode_is_off_by_default_and_refuses_a_bad_setting() -> None:
-    """A29: no setting means `annotate`; an unknown mode, or `admit` with the judge off, refuses at
-    startup instead of annotating nothing. red_proofs.toml#answerability-admit-needs-the-judge"""
+def test_a29_admit_mode_is_rejected_and_bad_settings_refuse() -> None:
+    """A29: no setting means `annotate`; removed admission mode and unknown modes are rejected.
+    red_proofs.toml#answerability-admit-needs-the-judge"""
     assert answerability.answerability_mode({}) == "annotate"
     assert answerability.answerability_mode(ON) == "annotate"
-    assert answerability.answerability_mode(ADMIT) == "admit"
     def refusal(check, env) -> str:
         try:
             check(env)
@@ -721,24 +720,19 @@ def test_a29_admit_mode_is_off_by_default_and_refuses_a_bad_setting() -> None:
 
     mode = answerability.answerability_mode
     assert "must be one of" in refusal(mode, {**ON, "RECALL_ANSWERABILITY_JUDGE_MODE": "admti"})
-    admit_alone = {"RECALL_ANSWERABILITY_JUDGE_MODE": "admit"}
-    assert "needs RECALL_ANSWERABILITY_JUDGE=1" in refusal(mode, admit_alone), \
-        "admit mode was accepted with the judge off"
-    assert "needs RECALL_ANSWERABILITY_JUDGE=1" in refusal(_validate_runtime_options, admit_alone), \
-        "the server would start in admit mode with the judge off"
+    assert "must be one of" in refusal(mode, ADMIT), "removed admission mode was accepted"
+    assert "must be one of" in refusal(_validate_runtime_options, ADMIT), \
+        "the server accepted the removed admission mode"
 
 
-def test_a30_stated_admits_only_the_threshold_refusals(opener) -> None:
-    """A30: a `stated` verdict on the top hits turns each `low_confidence` among them `ok`, clears
-    the abstention, and leaves every other refusal standing; the judge read every top hit.
+def test_a30_stated_never_admits_threshold_refusals(opener) -> None:
+    """A30: a `stated` verdict annotates the result but cannot promote `low_confidence` hits.
     red_proofs.toml#answerability-admit-only-low-confidence"""
     fake = opener('{"stated": true, "confidence": 95}')
-    result = _admitted(["low_confidence", "superseded", "low_confidence"])
+    result = _gated(["low_confidence", "superseded", "low_confidence"])
     assert {hit.chunk.id: hit.verdict for hit in result.hits} == {
-        "c0": "ok", "c1": "superseded", "c2": "ok"}, "a refusal other than the threshold changed"
-    assert [hit.chunk.id for hit in result.hits] == ["c0", "c2", "c1"], "admitted hits not first"
-    assert not result.abstained and result.reason == ""
-    assert result.decision_state == "supported"
+        "c0": "low_confidence", "c1": "superseded", "c2": "low_confidence"}
+    assert result.abstained
     assert result.query_support.status == "stated"
     assert result.query_support_chunk_ids == ("c0", "c1", "c2")
     (body,) = fake.bodies
@@ -774,10 +768,9 @@ def test_a32_no_threshold_refusal_or_no_certified_trust_means_no_call(opener) ->
     assert fake.bodies == []
 
 
-def test_a33_admit_mode_reaches_search_and_evidence_once_each(opener) -> None:
-    """A33: with `RECALL_ANSWERABILITY_JUDGE_MODE=admit`, `recall_search` and `recall_evidence`
-    answer from the admitted hits, each with ONE judge call (the annotating judge does not judge the
-    same passages again); in `annotate` mode the same retrieval still abstains.
+def test_a33_removed_admit_mode_refuses_and_gate_judges_once_each(opener) -> None:
+    """A33: removed admission mode refuses; gate judges each retrieval once and leaves low hits
+    refused even when the judge says they state the answer.
     red_proofs.toml#answerability-admit-reaches-retrieval and
     red_proofs.toml#answerability-admit-judged-once"""
     fake = opener()
@@ -785,14 +778,34 @@ def test_a33_admit_mode_reaches_search_and_evidence_once_each(opener) -> None:
     assert search.abstained and evidence.decision == "abstain"
     assert fake.bodies == [], "annotate mode judged a result with nothing citable"
     fake = opener('{"stated": true, "confidence": 90}', '{"stated": true, "confidence": 90}')
-    search, evidence = _both(["low_confidence", "low_confidence"], env=ADMIT)
-    assert not search.abstained, "recall_search did not admit"
-    assert [hit.verdict for hit in search.hits] == ["ok", "ok"]
-    assert search.evidence is not None and search.evidence.citable == ["c0", "c1"]
-    assert search.query_support.status == "stated"
-    assert evidence.decision == "answer" and [item.chunk_id for item in evidence.items] == ["c0", "c1"]
-    assert evidence.query_support.status == "stated"
+    with pytest.raises(ValueError, match="must be one of"):
+        answerability.answerability_mode(ADMIT)
+    search, evidence = _both(["low_confidence", "low_confidence"], env=GATE)
+    assert search.abstained, "recall_search promoted low confidence hits"
+    assert [hit.verdict for hit in search.hits] == ["low_confidence", "low_confidence"]
+    assert evidence.decision == "abstain" and list(evidence.items) == []
     assert len(fake.bodies) == 2, f"{len(fake.bodies)} judge calls for two retrievals"
+
+    # A judged result is reused when the same passages are prepared for a bundle.
+    fake = opener('{"stated": true, "confidence": 90}')
+    transport = answerability.resolve_answerability_judge(ON)
+    assert transport is not None
+    result = answerability.judged(_result(["ok"]), 5, transport)
+    judged_count = len(fake.bodies)
+    answerability.judged(result, 5, transport)
+    assert len(fake.bodies) == judged_count == 1, "a judged result was sent to the judge twice"
+    answerability.judged_bundle(
+        build_evidence_bundle(result, EvidencePolicy(max_items=5)), "q?", transport
+    )
+    assert len(fake.bodies) == judged_count == 1, "judged passages were sent to the judge twice"
+
+    # A bundle also keeps its verdict when passed through its own judging helper again.
+    fake = opener('{"stated": true, "confidence": 90}')
+    bundle = build_evidence_bundle(_result(["ok"]), EvidencePolicy(max_items=5))
+    judged = answerability.judged_bundle(bundle, "q?", transport)
+    judged_count = len(fake.bodies)
+    answerability.judged_bundle(judged, "q?", transport)
+    assert len(fake.bodies) == judged_count == 1, "a judged bundle was sent to the judge twice"
 
 
 def _disagreements(caplog) -> list:
@@ -853,7 +866,7 @@ def _gated(verdicts, max_items=5):
 
 
 def test_a35_gate_mode_needs_the_judge() -> None:
-    """A35: `gate` is a mode, and like `admit` it refuses to start with the judge off.
+    """A35: `gate` refuses to start with the judge off.
     red_proofs.toml#answerability-gate-needs-the-judge"""
     assert answerability.answerability_mode(GATE) == "gate"
     gate_alone = {"RECALL_ANSWERABILITY_JUDGE_MODE": "gate"}
@@ -904,7 +917,7 @@ def test_a37_a_fault_or_an_unjudged_hit_never_withholds(opener) -> None:
 
 def test_a38_stated_on_answering_hits_changes_only_query_support(opener) -> None:
     """A38: in `gate` mode a `stated` verdict on top hits the threshold passed changes no verdict;
-    in `admit` mode the same hits are never judged, so admit mode never withholds."""
+    and no refusal is promoted."""
     opener('{"stated": true, "confidence": 95}')
     result = _gated(["ok", "superseded"])
     assert [hit.verdict for hit in result.hits] == ["ok", "superseded"] and not result.abstained
@@ -915,12 +928,14 @@ def test_a38_stated_on_answering_hits_changes_only_query_support(opener) -> None
 
 
 def test_a39_gate_mode_reaches_search_and_evidence_once_each(opener) -> None:
-    """A39: with `RECALL_ANSWERABILITY_JUDGE_MODE=gate`, `recall_search` and `recall_evidence`
-    abstain on hits the judge says do not state the answer, each with ONE judge call; in `admit`
-    mode the same retrieval answers. red_proofs.toml#answerability-gate-reaches-retrieval"""
-    opener('{"stated": false, "confidence": 90}', '{"stated": false, "confidence": 90}')
-    search, evidence = _both(["ok", "ok"], env=ADMIT)
-    assert not search.abstained and evidence.decision == "answer", "admit mode withheld answers"
+    """A39: gate mode never promotes refused hits, and withholds confident hits the judge says do
+    not state the answer, with ONE judge call per retrieval.
+    red_proofs.toml#answerability-gate-reaches-retrieval"""
+    stated = opener('{"stated": true, "confidence": 90}', '{"stated": true, "confidence": 90}')
+    search, evidence = _both(["low_confidence", "low_confidence"], env=GATE)
+    assert search.abstained and evidence.decision == "abstain"
+    assert [hit.verdict for hit in search.hits] == ["low_confidence", "low_confidence"]
+    assert len(stated.bodies) == 2
     fake = opener('{"stated": false, "confidence": 90}', '{"stated": false, "confidence": 90}')
     search, evidence = _both(["ok", "ok"], env=GATE)
     assert search.abstained, "recall_search answered from hits the judge withheld"

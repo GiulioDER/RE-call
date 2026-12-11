@@ -276,26 +276,19 @@ OPENROUTER_API_KEY=
 # RECALL_ANSWERABILITY_JUDGE_MAX_CALLS_PER_MIN=30      # ceiling on PAID judge calls, per PROCESS,
 #                                                      # in any 60 second span; over it a search
 #                                                      # reports failed. `off` removes it, never 0.
-# RECALL_ANSWERABILITY_JUDGE_MODE=annotate             # or admit, or gate; both need the judge on,
-#                                                      # and a server or CLI refuses them otherwise.
-# With admit, every retrieval of the MCP server (recall_search, recall_evidence, the reasoning query)
-# and of `recall search` whose top k hits include one the calibrated threshold alone refused (verdict
-# low_confidence) SENDS THOSE TOP HITS to the judge, and when it answers stated each such hit among
-# them becomes ok and the result stops abstaining. Every other refusal (superseded, expired,
-# unknown_term and the rest) stands, and a result that is not trusted is never judged. An admitted
-# hit keeps its calibrated confidence, below 0.5, and query_support names the judge and the hits it
-# read; the annotating judge does not judge those same passages again. Off by default: it changes
-# what the trust gate admits, on one model's verdict. Measured 2026-12-01 on one code tenant
-# (recall-lab research/preregistrations/2026-12-01-answerability-judge-code-band.md and
-# 2026-12-01-answerability-judge-code-near-miss.md): of the queries the threshold refused, it admitted
-# 51 of 66 whose gold was in the top 5, 0 of 103 off-topic and 2 of 32 in-codebase unanswerable ones.
-# With gate, the judge admits as with admit and ALSO reads top hits the threshold passed (verdict ok),
-# so it SENDS THE TOP HITS of every trusted retrieval with an ok or low_confidence top hit. When it
-# answers not_stated, each ok hit among them becomes not_stated, and a result left with no ok hit
-# abstains with the judge's reason; failed and unparsed withhold nothing. Measured 2026-12-01 on one
-# code tenant (recall-lab research/preregistrations/2026-12-01-veto-loss-blind-audit.md): of 86
-# in-codebase unanswerable queries the stock gate answered, the judge said not stated on 79; of 105
-# gold queries answered with a gold hit it said not stated on 13, all 13 unstated on blind audit.
+# RECALL_ANSWERABILITY_JUDGE_MODE=annotate             # or gate; gate needs the judge on, and a
+#                                                      # server or CLI refuses it otherwise.
+# In gate mode, every trusted retrieval with an ok or low_confidence top hit SENDS THOSE TOP HITS
+# to the judge. A not_stated verdict turns each judged ok hit into not_stated, and a result left
+# with no ok hit abstains with the judge's reason. A stated verdict only annotates query_support:
+# it never promotes a low_confidence hit. Failed and unparsed verdicts leave retrieval verdicts as
+# they were. The removed admit mode is rejected.
+# Gate behavior was measured 2026-12-01 on one code tenant (recall-lab
+# research/preregistrations/2026-12-01-veto-loss-blind-audit.md): of 86 in-codebase unanswerable
+# queries the stock gate answered, the judge said not stated on 79; of 105 gold queries answered
+# with a gold hit it said not stated on 13, all 13 unstated on blind audit.
+# `admit` is rejected. A stated verdict annotates query_support and cannot promote a low_confidence
+# hit.
 #
 # Optional answer provider for `recall_reasoning_query`. Disabled unless
 # RECALL_REASONING_ANSWER_ENABLED=1; with it unset the tool abstains with

@@ -149,6 +149,8 @@ legacy JSON import:    legacy_unbound
 Publication is serialized with a PostgreSQL advisory lock. At most one artifact is published for a
 tenant and generation, while superseded artifacts and their audit events remain available.
 Uncertified evidence is retained as `rejected`; publication refuses it without deleting it.
+When generation garbage collection deletes calibration records, it also deletes labelled query
+sets with no remaining calibration reference. A set reused by a surviving calibration remains.
 
 ## Labelled query set
 
