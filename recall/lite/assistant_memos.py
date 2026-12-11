@@ -192,6 +192,7 @@ class MemoFolder:
         supersedes: str | None = None,
         fact: object = None,
         *,
+        claim: object = None,
         author: str = ASSISTANT_AUTHOR,
         request_id: str | None = None,
         expected_revision: str | None = None,
@@ -205,7 +206,8 @@ class MemoFolder:
 
         The checks run in this order, and each refusal writes nothing: text that opens with a
         frontmatter delimiter (it would be read as the memo's own frontmatter), the dates, the
-        structured fact, whether `supersedes` names a memo the assistant wrote, then the write and
+        structured fact, the claim (`recall.lessons.parse_claim`), whether `supersedes` names a memo
+        the assistant wrote, then the write and
         journal guards. A date refusal prevents publication. A retry may recover a receipt for
         verified bytes already on disk. Hold the
         store's write lane around this and the refresh after it (`remember` does), so two writers
@@ -230,7 +232,7 @@ class MemoFolder:
             if request_id is None:
                 return {"refused": str(exc)}
             validity_error = str(exc)
-        graph = None
+        graph: dict[str, Any] | None = None
         if fact is not None:
             from recall.types import AtomicFact
 
@@ -240,6 +242,14 @@ class MemoFolder:
                 graph = {"facts": [AtomicFact.from_payload(fact).to_payload()]}
             except (TypeError, ValueError, KeyError) as exc:
                 return {"refused": f"fact is not a valid structured fact: {exc}"}
+        if claim is not None:
+            from recall.lessons import parse_claim
+
+            try:
+                parse_claim(claim)
+            except ValueError as exc:
+                return {"refused": f"claim is not a valid claim: {exc}"}
+            graph = {**(graph or {}), "claim": claim}
         target = None
         if supersedes is not None:
             located = self.assistant_target(supersedes)
