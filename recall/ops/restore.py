@@ -198,10 +198,7 @@ def _check_structure(
                 ") AND NOT EXISTS ("
                 "SELECT 1 FROM pg_policy other WHERE other.polrelid = c.oid "
                 "AND other.polname <> c.relname || '_tenant_isolation' "
-                "AND other.polpermissive AND (0 = ANY(other.polroles) OR EXISTS ("
-                "SELECT 1 FROM unnest(other.polroles) AS role_id "
-                "WHERE pg_has_role(current_user, NULLIF(role_id, 0), 'USAGE')"
-                ")))) "
+                "AND other.polpermissive)) "
                 + _TENANT_TABLES,
                 (tenant_predicate, tenant_predicate),
             )
