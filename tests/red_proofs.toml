@@ -7733,6 +7733,16 @@ tests = [
 recorded = "2026-12-09"
 
 [[proof]]
+id = "no-orjson-integration-import"
+label = "the langchain integration imports orjson, so it breaks where orjson is absent"
+target = "recall/integrations/langchain.py"
+symbol = "_hit_to_document"
+find = "    metadata: dict[str, Any] = dict(hit.chunk.metadata)\n"
+replace = "    import orjson  # noqa: F401\n    metadata: dict[str, Any] = dict(hit.chunk.metadata)\n"
+tests = ["tests/test_integrations_no_orjson.py::test_the_langchain_retriever_works_without_orjson"]
+recorded = "2026-12-11"
+
+[[proof]]
 id = "oidc-config-claim-names-after-tenants"
 label = "the claim names are checked after the tenant allowlist"
 target = "recall_mcp/oidc_config.py"
