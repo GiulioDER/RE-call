@@ -64,7 +64,7 @@ def test_an_unwritable_save_path_ends_with_the_path_not_a_traceback(
     """BUG-008. Invariant: an OSError while saving the interview's answers ends `recall wizard`
     with a SystemExit naming the path it could not write. Failure caught: the OSError escaped as a
     traceback after the whole interview. Target: `setup_wizard._cmd_wizard`."""
-    from recall.cli_commands.setup_wizard import _cmd_wizard
+    from recall.cli_commands.wizard_cmd import _cmd_wizard
     from recall.wizard import interactive
 
     data_root = tmp_path / "D"
@@ -94,7 +94,7 @@ def test_a_rerun_keeps_the_previous_wizard_json_as_a_private_backup(
     earlier backup, and the output says so. Failure caught: a re-run replaced the only record
     `recall uninstall` uses to find the first install's registrations, before anything was
     validated. Target: `setup_wizard._cmd_wizard`."""
-    from recall.cli_commands.setup_wizard import _cmd_wizard
+    from recall.cli_commands.wizard_cmd import _cmd_wizard
     from recall.store import DEFAULT_TABLE, DEFAULT_TENANT
     from recall.wizard import headless
     from recall.wizard.pipeline import PipelineRefusal
@@ -140,7 +140,7 @@ def test_the_wizard_refuses_published_credentials_in_the_fact_write_dsn(
     and migration_dsn. Failure caught: a fact_write_dsn with the published recall:recall
     credentials against a remote host reached `run_headless`, which creates a LOGIN role with that
     password. Target: `setup_wizard._cmd_wizard`."""
-    from recall.cli_commands.setup_wizard import _cmd_wizard
+    from recall.cli_commands.wizard_cmd import _cmd_wizard
     from recall.store import DEFAULT_TABLE, DEFAULT_TENANT
     from recall.wizard import headless
 
@@ -178,7 +178,7 @@ def test_setup_lite_prints_its_install_hint_for_an_unusable_embedder(
     The stub raises RuntimeError, not the ImportError a missing extra really raises: the red-state
     proof reads an ImportError in the pre-fix output as a test that never reached the code."""
     from recall.cli_commands import _shared
-    from recall.cli_commands.setup_wizard import _setup_lite
+    from recall.cli_commands.setup_cmd import _setup_lite
 
     def missing(name: str) -> Any:
         raise RuntimeError("the fastembed extra is not installed")
@@ -206,7 +206,7 @@ def test_quickstart_migrates_chunks_only_on_a_database_with_no_recall_install(
     so `--existing-dsn` against an older install migrated its real `chunks` and globals forward.
     Target: `setup_wizard._quickstart`."""
     import recall.schema as schema
-    from recall.cli_commands import setup_wizard
+    from recall.cli_commands import quickstart_cmd as setup_wizard
     from recall.quickstart import QUICKSTART_TABLE
     from recall.store import DEFAULT_TABLE
 

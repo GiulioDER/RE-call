@@ -563,7 +563,8 @@ def test_status_reports_generations_routes_and_outbox_depth(cli, capsys) -> None
     assert {cli.active_id, cli.shadow_id} <= ids
     assert report["route"]["active"] == cli.active_id
     assert report["route"]["shadow"] == cli.shadow_id
-    assert len(report["pending_events"]) == 1
+    assert report["pending_event_count"] == 1
+    assert "pending_events" not in report
     assert report["control_plane_ledger"] == "control plane ledger is current"
 
 
