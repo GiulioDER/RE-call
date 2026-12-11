@@ -643,17 +643,14 @@ judge's limits) or `unparsed` (no reply passed the strict parser) when it gave n
 `llm_judge` and `model` names the judge's model exactly when `status` is not `not_checked`. A
 verdict covers exactly the passages the judge read: a bundle or result that cites other passages
 (another evidence policy, retrieval expansion, proof repair, a SQLite snapshot rule check) or none
-reports `not_checked`. A verdict is advisory: it never changes verdicts, abstention or what is
-citable, and it checks no claim, so callers establish support for each claim whatever it says.
-The one exception is opt-in: with `RECALL_ANSWERABILITY_JUDGE_MODE=admit`, a `stated` verdict on a
-retrieval's top hits turns each of them the calibrated threshold alone refused (`low_confidence`)
-into `ok`, so search, evidence and the reasoning query can answer from it. Such a hit keeps its
-calibrated `confidence` below 0.5, and `query_support` reports the verdict on the hits judged. No
-other verdict changes, and a result that is not `trusted` is never judged. With
-`RECALL_ANSWERABILITY_JUDGE_MODE=gate` it admits the same way and also withholds: a `not_stated`
-verdict on top hits the threshold passed gives each of them the verdict `not_stated`, and a result
-left with no `ok` hit abstains with the judge's reason. A `failed` or `unparsed` verdict changes
-nothing. See `docs/ENVIRONMENT.md`.
+reports `not_checked`. In `annotate` mode, the verdict is advisory: it never changes verdicts,
+abstention or what is citable. In either mode, it checks no claim, so callers establish support for
+each claim whatever it says.
+With `RECALL_ANSWERABILITY_JUDGE_MODE=gate`, a `not_stated` verdict on top hits the threshold
+passed gives each of them the verdict `not_stated`, and a result left with no `ok` hit abstains
+with the judge's reason. A `stated` verdict only fills `query_support`; it never turns a
+`low_confidence` hit into `ok`. A `failed` or `unparsed` verdict changes no retrieval verdict.
+The removed `admit` mode is rejected. See `docs/ENVIRONMENT.md`.
 `validate_answer` still checks structure and citation identity only.
 
 `calibration_coverage` contains the selected `calibration_id`, a `status`, a `method` and a

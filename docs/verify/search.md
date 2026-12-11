@@ -44,8 +44,6 @@ The walk's report lists each block it ran with its exit code, and prints a faili
 - `conf` is not `cos`: a superseded row can have the highest cosine and still lose (see supersession).
 - Development mode applies a fixed 0.5 demonstration threshold bound to nothing; its `state`
   values (`ok`, `low_confidence`) say nothing about a certified store.
-- With `RECALL_ANSWERABILITY_JUDGE_MODE=admit` (judge on, paid), an `ok` row can carry `conf`
-  below 0.5: the judge admitted a hit the threshold refused. Its `query_support` is `stated`.
 - With `RECALL_ANSWERABILITY_JUDGE_MODE=gate` (judge on, paid), a row can also carry the verdict
   `not_stated`: the judge said the top hits do not state the answer, and the search abstains when
-  no `ok` row is left.
+  no `ok` row is left. A `stated` verdict never promotes a `low_confidence` row.

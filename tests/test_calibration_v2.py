@@ -1030,3 +1030,41 @@ def test_a_live_store_sees_an_erasure_invalidate_its_calibration(calibration_ten
     assert repository.resolve(generation_id).status != CalibrationStatus.CERTIFIED
     assert pinned_after != CalibrationStatus.CERTIFIED
     assert after != CalibrationStatus.CERTIFIED
+
+
+@requires_db
+def test_generation_gc_removes_only_unreferenced_calibration_query_sets(calibration_tenant) -> None:
+    """red_proofs.toml#generation-gc-prunes-orphaned-query-sets"""
+    tenant, manager = calibration_tenant
+    embedder = _CalibrationEmbedder()
+    repository = CalibrationRepository(TEST_DSN, tenant, actor="pytest")
+    shared_labels = _labels()
+    orphan_labels = _labels()
+    orphan_labels[0]["query"] = "orphan-only-query"
+    orphan_digest = canonical_query_set(orphan_labels)[1]
+    shared_digest = canonical_query_set(shared_labels)[1]
+
+    generation_ids: list[str] = []
+    for ordinal, labels in enumerate((orphan_labels, shared_labels, shared_labels)):
+        generation_id = _ready(manager, embedder, f"retention corpus {ordinal}".encode(), f"v{ordinal}")
+        repository.calibrate(generation_id, labels, embedder)
+        manager.promote(generation_id, unsafe_development=True)
+        generation_ids.append(generation_id)
+
+    deleted = manager.gc(
+        now=datetime.now(UTC) + timedelta(days=1), retention_days=0, retain_previous=0,
+    )
+
+    with psycopg.connect(TEST_DSN, autocommit=True) as conn:
+        conn.execute("SELECT set_config('recall.tenant_id', %s, false)", (tenant,))
+        digests = {
+            str(row[0]).strip()
+            for row in conn.execute(
+                "SELECT query_set_digest FROM recall_calibration_query_sets WHERE tenant_id = %s",
+                (tenant,),
+            ).fetchall()
+        }
+
+    assert deleted == (generation_ids[0],)
+    assert orphan_digest not in digests
+    assert shared_digest in digests

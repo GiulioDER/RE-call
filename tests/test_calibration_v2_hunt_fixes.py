@@ -116,6 +116,38 @@ def _artifact(**overrides: Any) -> CalibrationArtifactV2:
     return CalibrationArtifactV2(**values)
 
 
+def test_a_carry_forward_rejects_an_integer_that_overflows_float_validation() -> None:
+    """red_proofs.toml#calibration-carry-forward-overflow-is-named"""
+    with pytest.raises(CalibrationBindingError, match="corpus_delta must be a finite number"):
+        _artifact(carry_forward={
+            "parent_calibration_id": "cal_parent",
+            "parent_generation_id": "gen_parent",
+            "corpus_delta": 10**400,
+        })
+
+
+def test_a_cumulative_corpus_delta_cannot_undercut_its_step_delta() -> None:
+    """red_proofs.toml#calibration-cumulative-delta-covers-current-step"""
+    with pytest.raises(CalibrationBindingError, match="cannot be smaller than corpus_delta"):
+        _artifact(carry_forward={
+            "parent_calibration_id": "cal_parent",
+            "parent_generation_id": "gen_parent",
+            "corpus_delta": 0.1,
+            "cumulative_corpus_delta": 0.0,
+        })
+
+
+def test_a_present_null_cumulative_corpus_delta_is_rejected() -> None:
+    """red_proofs.toml#calibration-cumulative-delta-null-is-rejected"""
+    with pytest.raises(CalibrationBindingError, match="cumulative_corpus_delta must be a finite"):
+        _artifact(carry_forward={
+            "parent_calibration_id": "cal_parent",
+            "parent_generation_id": "gen_parent",
+            "corpus_delta": 0.1,
+            "cumulative_corpus_delta": None,
+        })
+
+
 def _sealed(path: Path, artifact: dict[str, Any], query_set: list[Any]) -> Path:
     payload: dict[str, Any] = {"artifact": artifact, "query_set": query_set}
     payload["bundle_checksum"] = canonical_sha256(dict(payload))

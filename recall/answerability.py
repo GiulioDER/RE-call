@@ -1,10 +1,9 @@
 """An optional hosted judge of whether the returned evidence STATES the answer to the query.
 
 Off unless `RECALL_ANSWERABILITY_JUDGE` is true. In its default mode it fills `query_support` only:
-it never changes a hit's verdict, the abstention decision or what is citable. In `admit` mode
-(`RECALL_ANSWERABILITY_JUDGE_MODE=admit`) it also admits hits the calibrated threshold alone
-refused, when it says they state the answer (`admitted`). In `gate` mode it also withholds `ok`
-hits when it says they do not state it.
+it never changes a hit's verdict, the abstention decision or what is citable. In `gate` mode it
+withholds `ok` hits when it says they do not state it. A judge verdict never promotes a hit refused
+by the calibrated threshold.
 
 The request, the system prompt, the evidence payload shape and the strict parser are the
 configuration measured on 2026-11-28 over 175 Gauntlet near-miss questions (DeepSeek V4 Pro 0813 by
@@ -66,20 +65,16 @@ __all__ = [
 ]
 
 ENABLE_VARIABLE = "RECALL_ANSWERABILITY_JUDGE"
-#: `annotate` fills `query_support` only. `admit` also turns a hit the calibrated threshold alone
-#: refused into `ok` when the judge says the top hits state the answer (`admitted`). Measured
-#: 2026-12-01 on the code tenant: 51 of 66 refused gold queries admitted, against 0 of 103
-#: off-topic and 2 of 32 in-codebase unanswerable ones (recall-lab
-#: `research/preregistrations/2026-12-01-answerability-judge-code-band.md` and
-#: `2026-12-01-answerability-judge-code-near-miss.md`, results `d4914d6c` and `2ba88348`).
-#: `gate` admits as `admit` does, and also judges top hits that are already `ok`: a `not_stated`
-#: verdict turns each of them `not_stated`, so a result left with no `ok` hit abstains. Measured
+#: `annotate` fills `query_support` only. `gate` can withhold `ok` hits when it says they do not
+#: state the answer. Judge results never promote a hit the calibrated threshold refused.
+#: In gate mode, a `not_stated` verdict turns each judged `ok` hit `not_stated`, so a result left
+#: with no `ok` hit abstains. Measured
 #: 2026-12-01 on the code tenant: of 86 in-codebase unanswerable queries the gate answered, the
 #: judge said not stated on 79; on 105 gold queries answered with a gold hit it said not stated on
 #: 13, and two blind auditors found the answer unstated in all 13 (recall-lab
 #: `research/preregistrations/2026-12-01-veto-loss-blind-audit.md`, result `617412a0`).
 MODE_VARIABLE = "RECALL_ANSWERABILITY_JUDGE_MODE"
-MODES = ("annotate", "admit", "gate")
+MODES = ("annotate", "gate")
 MODEL = "deepseek/deepseek-v4-pro-0813"
 ENDPOINT = f"{OPENROUTER_BASE_URL}/chat/completions"
 #: Reasoning tokens count against `max_tokens`, so a smaller budget truncates the verdict.
@@ -319,10 +314,10 @@ def judged_bundle(
 
 
 def answerability_mode(env: Mapping[str, str]) -> str:
-    """`RECALL_ANSWERABILITY_JUDGE_MODE`: `annotate` (the default), `admit` or `gate`.
+    """`RECALL_ANSWERABILITY_JUDGE_MODE`: `annotate` (the default) or `gate`.
 
-    `admit` and `gate` need the judge on, so a server asked for either without one refuses to start
-    rather than silently annotating nothing.
+    `gate` needs the judge on, so a server asked for it without one refuses to start rather than
+    silently annotating nothing.
     """
     mode = (env.get(MODE_VARIABLE) or "").strip().lower() or "annotate"
     if mode not in MODES:
@@ -335,16 +330,10 @@ def answerability_mode(env: Mapping[str, str]) -> str:
 def admitted(
     result: TrustedResult, max_items: int, transport: Transport | None, *, veto: bool = False
 ) -> TrustedResult:
-    """`admit` mode: the top `max_items` hits judged when any of them the confidence threshold alone
-    refused, and those refusals turned `ok` when the judge says the hits state the answer.
+    """Judge top hits; with `veto=True`, a `not_stated` verdict can withhold confident hits.
 
-    With `veto` (`gate` mode) the top hits are judged when any of them is `ok` too, and a
-    `not_stated` verdict turns each `ok` hit among them `not_stated` (`_vetoed`).
-
-    Only `low_confidence` changes, the one verdict `recall.trust_gate` gives for a score under the
-    calibrated threshold; superseded, expired, unknown-term and every other refusal stand. A result
-    that is not `trusted` is never judged: the threshold it would override is not certified.
-    `query_support` reports the verdict on exactly the hits judged, admitted or not.
+    A result that is not `trusted` is never judged. `query_support` reports the verdict on exactly
+    the hits judged, while every hit refused by the calibrated threshold stays refused.
     """
     if transport is None or result.trust_state != "trusted":
         return result
@@ -358,24 +347,9 @@ def admitted(
     judged_ids = tuple(item["chunk_id"] for item in evidence)
     _log_disagreement(result.query, support, result.diagnostics.index_generation,
                       [(hit.chunk.id, hit.confidence, hit.verdict) for hit in top])
-    if support.status != "stated":
-        if veto and support.status == "not_stated":
-            return _vetoed(result, top, support, judged_ids)
-        return replace(result, query_support=support, query_support_chunk_ids=judged_ids)
-    refused = {hit.chunk.id for hit in top if hit.verdict == "low_confidence"}
-    if not refused:
-        return replace(result, query_support=support, query_support_chunk_ids=judged_ids)
-    hits = [replace(hit, verdict="ok") if hit.chunk.id in refused else hit for hit in result.hits]
-    _log.info("Answerability judge admitted %d hit(s) the confidence threshold refused", len(refused))
-    return replace(
-        result,
-        hits=[hit for hit in hits if hit.verdict == "ok"] + [hit for hit in hits if hit.verdict != "ok"],
-        abstained=False,
-        reason="",
-        decision_state=decision_state_for(hits, gap_warning=result.gap_warning),
-        query_support=support,
-        query_support_chunk_ids=judged_ids,
-    )
+    if veto and support.status == "not_stated":
+        return _vetoed(result, top, support, judged_ids)
+    return replace(result, query_support=support, query_support_chunk_ids=judged_ids)
 
 
 def _vetoed(
