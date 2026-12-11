@@ -25,7 +25,9 @@ red_proofs.toml#cli-discover-reports-other-outcomes,
 red_proofs.toml#cli-discover-reports-a-survivor,
 red_proofs.toml#cli-discover-keeps-other-lines-to-three-fields,
 red_proofs.toml#cli-prose-ratchet-refuses-a-rise,
-red_proofs.toml#cli-prose-update-writes-the-baseline.
+red_proofs.toml#cli-prose-update-writes-the-baseline,
+red_proofs.toml#cli-run-shard-applies-the-split,
+red_proofs.toml#cli-shards-numbers-from-one.
 """
 
 from __future__ import annotations
@@ -130,6 +132,28 @@ def test_a_restore_failure_prints_the_results_so_far_and_exits_three(
     assert code == 3
     assert [r["row_id"] for r in json.loads(captured.out)] == ["kills"]
     assert "does not match its original SHA-256" in captured.err
+
+
+def test_run_with_shards_runs_each_selected_row_once(
+    root: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(run, "_baseline", lambda *args: (True, "every node passed", ""))
+    monkeypatch.setattr(
+        run, "_mutation_verdict", lambda *args: (Status.KILLED, "every node failed with assertion", "")
+    )
+    shards = []
+    for shard in ("1/2", "2/2"):
+        assert main(["run", "--all", "--shard", shard, "--json", *_paths(root)]) == 0
+        shards.append([r["row_id"] for r in json.loads(capsys.readouterr().out)])
+    assert all(shards)
+    assert sorted(shards[0] + shards[1]) == ["breaks-import", "fixture-error", "kills", "skips", "survives"]
+
+
+def test_shards_prints_the_shard_numbers_the_selection_needs(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["shards", "--all", *_paths(root)]) == 0
+    assert json.loads(capsys.readouterr().out) == [1]
 
 
 def test_changed_reruns_a_failure_on_base_and_a_broken_on_base_row_passes(

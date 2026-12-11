@@ -2148,6 +2148,17 @@ tests = ["tests/test_red_proof_cli.py::test_a_restore_failure_prints_the_results
 recorded = "2026-11-29"
 
 [[proof]]
+id = "cli-run-shard-applies-the-split"
+label = "run --shard runs the whole selection in every shard"
+target = "scripts/red_proof/cli.py"
+symbol = "_run"
+find = '''        selected = shard_rows(selected, *args.shard)
+'''
+replace = ''''''
+tests = ["tests/test_red_proof_cli.py::test_run_with_shards_runs_each_selected_row_once"]
+recorded = "2026-12-11"
+
+[[proof]]
 id = "cli-schema-grants-opens-no-database"
 label = "recall schema grants is held to the credential guard of a command that connects"
 target = "recall/cli.py"
@@ -2196,6 +2207,16 @@ find = "    if sqlite_snapshot is not None and args.locale:\n"
 replace = "    if False:\n"
 tests = ["tests/test_cli_command_branches.py::test_search_refuses_a_snapshot_with_a_locale"]
 recorded = "2026-12-10"
+
+[[proof]]
+id = "cli-shards-numbers-from-one"
+label = "shards prints shard numbers from zero"
+target = "scripts/red_proof/cli.py"
+symbol = "_shards"
+find = '''list(range(1, shard_count(len(selected)) + 1))'''
+replace = '''list(range(shard_count(len(selected))))'''
+tests = ["tests/test_red_proof_cli.py::test_shards_prints_the_shard_numbers_the_selection_needs"]
+recorded = "2026-12-11"
 
 [[proof]]
 id = "cli-snapshot-exit-matches-bundle"
@@ -12446,6 +12467,77 @@ tests = [
     "tests/test_setup_wizard_transcript.py::test_the_interview_matches_its_recorded_transcript[wiring_requested_without_the_mcp_extra]",
 ]
 recorded = "2026-12-08"
+
+[[proof]]
+id = "shard-count-at-least-one"
+label = "an empty selection gets no shard"
+target = "scripts/red_proof/shard.py"
+symbol = "shard_count"
+find = '''max(1, -(-selected'''
+replace = '''max(0, -(-selected'''
+tests = ["tests/test_red_proof_shard.py::test_shard_count_rounds_up_and_never_drops_to_zero"]
+recorded = "2026-12-11"
+
+[[proof]]
+id = "shard-count-rounds-up"
+label = "the shard count rounds down and drops the remainder"
+target = "scripts/red_proof/shard.py"
+symbol = "shard_count"
+find = '''-(-selected // rows_per_shard)'''
+replace = '''selected // rows_per_shard'''
+tests = ["tests/test_red_proof_shard.py::test_shard_count_rounds_up_and_never_drops_to_zero"]
+recorded = "2026-12-11"
+
+[[proof]]
+id = "shard-groups-by-node-set"
+label = "rows sharing a node set are split across shards"
+target = "scripts/red_proof/shard.py"
+symbol = "shard_rows"
+find = '''groups.setdefault(row.tests, [])'''
+replace = '''groups.setdefault((row.id,), [])'''
+tests = ["tests/test_red_proof_shard.py::test_rows_that_share_nodes_stay_in_one_shard"]
+recorded = "2026-12-11"
+
+[[proof]]
+id = "shard-index-is-one-based"
+label = "shard K takes the rows of shard K plus one"
+target = "scripts/red_proof/shard.py"
+symbol = "shard_rows"
+find = '''owner[row.id] == index - 1]'''
+replace = '''owner[row.id] == index]'''
+tests = ["tests/test_red_proof_shard.py::test_every_row_lands_in_exactly_one_shard_in_ledger_order"]
+recorded = "2026-12-11"
+
+[[proof]]
+id = "shard-largest-node-set-first"
+label = "node sets are placed smallest first"
+target = "scripts/red_proof/shard.py"
+symbol = "shard_rows"
+find = '''key=lambda members: -len(members)'''
+replace = '''key=lambda members: len(members)'''
+tests = ["tests/test_red_proof_shard.py::test_shards_balance_rows_not_node_sets"]
+recorded = "2026-12-11"
+
+[[proof]]
+id = "shard-parse-refuses-zero"
+label = "shard 0 of N is accepted"
+target = "scripts/red_proof/shard.py"
+symbol = "parse_shard"
+find = '''    if not 1 <= index <= count:'''
+replace = '''    if not 0 <= index <= count:'''
+tests = ["tests/test_red_proof_shard.py::test_parse_shard_refuses_a_shard_outside_one_to_n[0/3]"]
+expect = "did-not-raise"
+recorded = "2026-12-11"
+
+[[proof]]
+id = "shard-sizes-count-rows"
+label = "shards are balanced by node sets instead of rows"
+target = "scripts/red_proof/shard.py"
+symbol = "shard_rows"
+find = '''        sizes[target] += len(members)'''
+replace = '''        sizes[target] += 1'''
+tests = ["tests/test_red_proof_shard.py::test_shards_balance_rows_not_node_sets"]
+recorded = "2026-12-11"
 
 [[proof]]
 id = "snapshot-fingerprint-ignores-change-counter"

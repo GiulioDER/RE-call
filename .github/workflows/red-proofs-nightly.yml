@@ -2,7 +2,9 @@ name: red proof ledger nightly
 
 # Runs every row of tests/red_proofs.toml against master. The required `red-proofs` job in ci.yml
 # runs only the rows a pull request touches, so this is what catches a row broken by a change
-# outside its files. A failure opens one issue, or comments on the open one.
+# outside its files. A failure opens one issue, or comments on the open one. The rows run as a
+# matrix of shards of at most 150 (`scripts/red_proof/shard.py`): one runner took about 4.8 s a row,
+# so the complete ledger (1327 rows, measured 2026-12-11) was cancelled at the job limit every night.
 on:
   schedule:
     - cron: "17 3 * * *"
@@ -12,10 +14,34 @@ permissions:
   contents: read
 
 jobs:
-  run:
-    name: Run every red proof row
+  plan:
+    name: Count the shards
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    outputs:
+      shards: ${{ steps.plan.outputs.shards }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Count the shards
+        id: plan
+        run: echo "shards=$(python scripts/red_proof_ledger.py shards --all)" >> "$GITHUB_OUTPUT"
+
+  run:
+    name: Run every red proof row (shard ${{ matrix.shard }})
+    needs: plan
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.plan.outputs.shards) }}
+    # A shard holds at most 150 rows, about 12 minutes; the rest is the install.
+    timeout-minutes: 45
 
     services:
       db:
@@ -54,8 +80,10 @@ jobs:
           bash .github/scripts/locked_install.sh dev documents s3
           pip show mcp | grep -E '^(Name|Version):'
 
-      - name: Run every row
-        run: python scripts/red_proof_ledger.py run --all --json-file "$RUNNER_TEMP/red-proofs.json"
+      - name: Run this shard's rows
+        env:
+          SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
+        run: python scripts/red_proof_ledger.py run --all --shard "$SHARD" --json-file "$RUNNER_TEMP/red-proofs.json"
 
       - name: Summary
         if: always()
@@ -72,7 +100,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
-          name: red-proofs-nightly
+          name: red-proofs-nightly-${{ matrix.shard }}
           path: ${{ runner.temp }}/red-proofs.json
           retention-days: 14
           if-no-files-found: warn
