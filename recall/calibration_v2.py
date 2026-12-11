@@ -1034,6 +1034,10 @@ class CalibrationRepository:
         ]
 
     def show_record(self, calibration_id: str) -> dict[str, Any]:
+        """Return the record mapping with timestamp fields normalized to UTC ISO strings.
+
+        Raises CalibrationNotFound when the calibration id has no matching record.
+        """
         with self._connect() as conn:
             row = conn.execute(
                 "SELECT to_jsonb(c) FROM recall_calibrations c "
