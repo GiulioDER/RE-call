@@ -5,7 +5,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from heapq import nsmallest
-from typing import Literal, Protocol, get_args
+from typing import Literal, Protocol, TypeGuard, get_args
 
 from recall.calibration import Calibration
 from recall.frontmatter import RECORD_KEY
@@ -260,8 +260,21 @@ def _check_request(max_items: int, relation: str) -> None:
         raise ValueError("max_items must be a positive int")
     if max_items > MAX_RELATED_ITEMS:
         raise ValueError(f"max_items must be <= {MAX_RELATED_ITEMS}")
-    if relation not in RELATED_RELATIONS:
-        raise ValueError("relation must be source, ordinal, supersession, or caused_by")
+    related_relation(relation)
+
+
+def _is_related_relation(relation: str) -> TypeGuard[RelatedRelation]:
+    return relation in RELATED_RELATIONS
+
+
+def related_relation(relation: str) -> RelatedRelation:
+    """Return `relation` as a `RelatedRelation`.
+
+    Raises ValueError for a relation this module does not serve.
+    """
+    if _is_related_relation(relation):
+        return relation
+    raise ValueError("relation must be source, ordinal, supersession, or caused_by")
 
 
 def _resolve_calibration(
@@ -595,5 +608,6 @@ __all__ = [
     "RelatedEvidenceResult",
     "RelatedRelation",
     "metadata_ordinal",
+    "related_relation",
     "trusted_related",
 ]

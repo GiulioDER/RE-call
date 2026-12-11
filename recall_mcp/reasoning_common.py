@@ -17,6 +17,10 @@ if TYPE_CHECKING:
 _Arguments = ParamSpec("_Arguments")
 _Response = TypeVar("_Response")
 
+_HIT_TEXT_MAX_CHARS = 2_000
+_TRUSTED_EVIDENCE_MAX_HITS = 5
+_GRAPH_ANCHORS_MAX = 8
+
 
 @contextmanager
 def _one_snapshot(store: PgVectorStore) -> Iterator[None]:
@@ -75,7 +79,7 @@ def _query_construction_hit(trusted_hit: TrustedHit) -> dict[str, object]:
     return {
         "chunk_id": chunk.id,
         "source": chunk.source,
-        "text": chunk.text[:2_000],
+        "text": chunk.text[:_HIT_TEXT_MAX_CHARS],
         "score": trusted_hit.cosine,
         "confidence": trusted_hit.confidence,
         "verdict": trusted_hit.verdict,
@@ -109,7 +113,7 @@ def _query_construction_evidence(result: TrustedResult) -> tuple[Mapping[str, ob
             "text": hit.chunk.text,
             "verdict": hit.verdict,
         }
-        for hit in result.hits[:5]
+        for hit in result.hits[:_TRUSTED_EVIDENCE_MAX_HITS]
         if is_trusted(hit)
     )
 
@@ -123,7 +127,7 @@ def _query_construction_anchors(result: TrustedResult) -> tuple[str, ...]:
         for value in (hit.chunk.source, hit.chunk.id):
             if value and value not in anchors:
                 anchors.append(value)
-            if len(anchors) >= 8:
+            if len(anchors) >= _GRAPH_ANCHORS_MAX:
                 return tuple(anchors)
     return tuple(anchors)
 

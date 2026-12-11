@@ -75,7 +75,19 @@ def reasoning_query(
     access_context: AccessContext | None = None,
     answer_profile: AnswerProfile = "dated",
 ) -> ReasoningResponse:
-    """Run a bounded reasoning query with optional graph expansion."""
+    """Run a bounded reasoning query with optional graph expansion.
+
+    A trust policy that is not strict turns off the policy's requirement for certified evidence.
+
+    Returns:
+        The reasoning response. A `TrustRefusal` raised while the request is reasoned is not
+        propagated: it is returned as an `abstained` response with `trust_state` `refused` and
+        the refusal code as its `refusal_reason`.
+
+    Raises:
+        ValueError: if `graph_expansion` is not `auto`, `off` or `one_hop`, or if `mode` is not
+            a known reasoning policy name; both are checked before the store is read.
+    """
     requested = _GRAPH_EXPANSION_REQUESTS.get(graph_expansion)
     if requested is None:
         raise ValueError("graph_expansion must be auto, off, or one_hop")

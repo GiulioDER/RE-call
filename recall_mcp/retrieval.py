@@ -8,14 +8,13 @@ from __future__ import annotations
 
 import time
 from concurrent.futures import Future
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, replace
 from functools import cache, partial
 from threading import BoundedSemaphore, Thread
 from urllib.parse import urlsplit
-from collections.abc import Mapping
-from collections.abc import Callable, Iterator, Sequence
-from typing import TYPE_CHECKING, Any
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from typing import Any
 
 from recall.calibration import Calibration
 from recall.confinement import resolved_within
@@ -91,6 +90,7 @@ from recall_mcp.response_shaping import (  # re-exported: moved verbatim, same o
     search_evidence_enabled as search_evidence_enabled,
 )
 from recall_mcp.evidence_cards import register_evidence_cards
+from recall_mcp.reasoning_common import _one_snapshot
 from recall_mcp.textual_evidence import compact_textual_evidence
 from recall_mcp.trusted_retrieval import (
     MAX_QUERY_CHARS as MAX_QUERY_CHARS,
@@ -288,15 +288,6 @@ class _ImageDelivery:
         except TimeoutError:
             return "media_unchecked"
         return outcome if time.monotonic() < self._probe_deadline else "media_unchecked"
-
-
-if TYPE_CHECKING:
-    from recall.calibration import Calibration
-    from recall.embeddings import Embedder
-    from recall.store import PgVectorStore
-    from recall.trust_policy import TrustPolicy
-    from recall.security_policy import AccessContext, SourceSecurityPolicy
-    from recall_mcp.models import EvidenceResult, SearchResult
 
 
 _HISTORICAL_VERDICTS = frozenset({"superseded", "expired"})
@@ -800,32 +791,48 @@ def _merged_related(
     """The ranked result with the related expansion's new items appended, and their ids."""
     related_ids: set[str] = set()
     if related_result is not None:
-        related_ids = {item.chunk.id for item in related_result.items}
         existing = {hit.chunk.id for hit in result.hits}
-        result = replace(
-            result,
-            hits=result.hits
-            + [hit for hit in related_result.items if hit.chunk.id not in existing],
-        )
+        added = [hit for hit in related_result.items if hit.chunk.id not in existing]
+        related_ids = {hit.chunk.id for hit in added}
+        result = replace(result, hits=result.hits + added)
     return result, related_ids
 
 
 def _evidence_bundle(
-    run: _Pipeline, ranked_result: TrustedResult, result: TrustedResult, related_ids: set[str],
-) -> tuple[EvidenceBundle, TrustedResult]:
-    """The bundle to answer from (compact, query aware or the plain prefix) and its pool."""
+    store: PgVectorStore,
+    run: _Pipeline,
+    ranked_result: TrustedResult,
+    result: TrustedResult,
+) -> tuple[EvidenceBundle, TrustedResult, frozenset[str]]:
+    """The bundle to answer from (compact, query aware or the plain prefix), its pool, and the ids
+    of the neighbours it packed that the response reports as related.
+
+    The query aware build opens one `_one_snapshot` of `store` at its first neighbour read and
+    holds it until the build returns, so every later read re-enters that pin. A build that reads
+    no neighbour opens none.
+    """
     retrieval, limit, read_related = run.retrieval, run.limit, run.read_related
     query_aware = run.query_aware
     related_diagnostics = run.related_diagnostics
     compact = run.compact
     if compact is not None:
-        bundle = compact
-    elif query_aware:
+        return compact, result, frozenset()
+    if query_aware:
         generation = _ranked_generation(ranked_result)
+        ranked_ids = {hit.chunk.id for hit in ranked_result.hits}
+        ranked_ok = {
+            hit.chunk.id: hit for hit in reversed(ranked_result.hits) if hit.verdict == "ok"
+        }
+        pin = ExitStack()
+        pinned = False
 
         def neighbours(anchor: TrustedHit) -> Sequence[TrustedHit]:
+            nonlocal pinned
             if not retrieval.related_seed_in_store:
                 return ()
+            if not pinned:
+                pin.enter_context(_one_snapshot(store))
+                pinned = True
             try:
                 related = read_related(
                     anchor.chunk.id, relation="ordinal", max_items=_ORDINAL_NEIGHBOUR_FETCH
@@ -836,22 +843,23 @@ def _evidence_bundle(
             if related.generation_id != generation:
                 related_diagnostics.append("related_generation_mismatch")
                 return ()
-            return related.items
+            return [ranked_ok.get(hit.chunk.id, hit) for hit in related.items]
 
-        bundle, neighbours_added = build_query_aware_evidence_bundle(
-            ranked_result,
-            max_items=limit,
-            tokenizer=_query_aware_tokenizer(),
-            neighbours=neighbours,
-            minimum_neighbour_tokens=_O200K_MIN_EVIDENCE_ITEM_TOKENS,
-        )
-        related_ids.update(hit.chunk.id for hit in neighbours_added)
-        existing = {hit.chunk.id for hit in ranked_result.hits}
-        new_hits = [hit for hit in neighbours_added if hit.chunk.id not in existing]
+        tokenizer = _query_aware_tokenizer()
+        with pin:
+            bundle, neighbours_added = build_query_aware_evidence_bundle(
+                ranked_result,
+                max_items=limit,
+                tokenizer=tokenizer,
+                neighbours=neighbours,
+                minimum_neighbour_tokens=_O200K_MIN_EVIDENCE_ITEM_TOKENS,
+            )
+        new_hits = [hit for hit in neighbours_added if hit.chunk.id not in ranked_ids]
+        related = frozenset(h.chunk.id for h in neighbours_added if h.chunk.id not in ranked_ok)
         result = replace(ranked_result, hits=ranked_result.hits + new_hits)
-    else:
-        bundle = build_evidence_bundle(result, EvidencePolicy(max_items=limit))
-    return bundle, result
+        return bundle, result, related
+    bundle = build_evidence_bundle(result, EvidencePolicy(max_items=limit))
+    return bundle, result, frozenset()
 
 
 def _record_evidence_delivery(
@@ -1024,7 +1032,8 @@ def evidence_memory(
     ranked_result = run.retrieval.result
     related_result = run.related
     result, related_ids = _merged_related(ranked_result, related_result)
-    bundle, result = _evidence_bundle(run, ranked_result, result, related_ids)
+    bundle, result, neighbour_ids = _evidence_bundle(store, run, ranked_result, result)
+    related_ids |= neighbour_ids
     judge = run.judge
     judge_started = time.perf_counter()
     bundle = judged_bundle(bundle, query, judge)
