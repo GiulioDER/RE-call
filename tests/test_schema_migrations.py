@@ -24,6 +24,7 @@ from recall.schema import (
     MIGRATION_LOCK_WAIT_SECONDS,
     ConcurrentMigrator,
     MigrationChecksumMismatch,
+    SchemaError,
     SchemaTooNew,
     SchemaIncompatible,
     SchemaTooOld,
@@ -1273,8 +1274,9 @@ def test_serving_check_refuses_checksum_drift_on_an_unfinished_ledger_row(state)
             with pytest.raises(MigrationChecksumMismatch):
                 schema_status(TEST_DSN, table=table, dim=DIM)
             with PgVectorStore(TEST_DSN, dim=DIM, table=table) as store:
-                with pytest.raises(MigrationChecksumMismatch):
+                with pytest.raises(SchemaError) as raised:
                     store.check_schema()
+                assert isinstance(raised.value, MigrationChecksumMismatch), repr(raised.value)
         finally:
             with psycopg.connect(TEST_DSN, autocommit=True) as conn:
                 conn.execute(
