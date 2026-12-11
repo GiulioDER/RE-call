@@ -55,6 +55,19 @@ def _collect(rows: list[Row], root: Path) -> int:
     if done.returncode != 0:
         print(done.stdout[-OUTPUT_TAIL_CHARS:] + done.stderr[-OUTPUT_TAIL_CHARS:])
         return 2
+    collected = {line.strip() for line in done.stdout.splitlines() if "::" in line}
+    problems = [
+        f"{row.id}: {test} collects only as parametrized nodes, and the JUnit report holds only"
+        f" those; fix: list the ones the mutation fails, from: {', '.join(expanded)}"
+        for row in rows
+        for test in row.tests
+        if test not in collected
+        and (expanded := sorted(node for node in collected if node.startswith(test + "[")))
+    ]
+    for problem in problems:
+        print(problem)
+    if problems:
+        return 2
     print(f"collected every one of {len(nodes)} nodes")
     return 0
 

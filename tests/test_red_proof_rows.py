@@ -2,7 +2,8 @@
 
 Proofs: red_proofs.toml#rows-anchor-found-twice, red_proofs.toml#rows-anchor-running-past-its-symbol,
 red_proofs.toml#rows-anchor-trailing-newline, red_proofs.toml#rows-backslash-node-accepted,
-red_proofs.toml#rows-unparsable-target-reported-valid, red_proofs.toml#rows-out-of-order-accepted.
+red_proofs.toml#rows-unparsable-target-reported-valid, red_proofs.toml#rows-out-of-order-accepted,
+red_proofs.toml#rows-bare-parametrized-node-accepted.
 """
 
 from __future__ import annotations
@@ -148,6 +149,38 @@ def test_a_test_node_with_a_backslash_in_its_file_is_refused(root: Path) -> None
 
 def test_a_backslash_after_the_node_separator_is_allowed(root: Path) -> None:
     assert _problems(root, tests='["tests/test_a.py::test_one[a\\\\b]"]') == []
+
+
+PARAMETRIZED = """\
+import pytest
+
+
+@pytest.mark.parametrize("n", [1, 2])
+def test_each(n):
+    assert n
+
+
+@pytest.mark.parametrize("n", [1, 2])
+class TestGroup:
+    def test_member(self, n):
+        assert n
+
+
+def test_plain():
+    assert True
+"""
+
+
+@pytest.mark.parametrize("node", ["test_each", "TestGroup::test_member"], ids=["function", "class"])
+def test_a_parametrized_test_named_without_its_parameter_id_is_refused(root: Path, node: str) -> None:
+    (root / "tests").mkdir()
+    (root / "tests" / "test_a.py").write_text(PARAMETRIZED, encoding="utf-8", newline="\n")
+    problems = _problems(root, tests=f'["tests/test_a.py::{node}"]')
+    assert len(problems) == 1
+    assert problems[0].startswith(f"first-adds-one: tests/test_a.py::{node} is a parametrized test")
+    assert f"fix: list the node ids the mutation fails, from `python -m pytest --collect-only -q tests/test_a.py::{node}`" in problems[0]
+    for valid in (f"{node}[1]", "test_plain"):
+        assert _problems(root, tests=f'["tests/test_a.py::{valid}"]') == []
 
 
 def test_duplicate_and_non_kebab_ids_are_refused(root: Path) -> None:

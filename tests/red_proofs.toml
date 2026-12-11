@@ -1704,6 +1704,18 @@ tests = ["tests/test_red_proof_cli.py::test_an_invalid_ledger_exits_two"]
 recorded = "2026-11-29"
 
 [[proof]]
+id = "cli-collect-refuses-a-bare-parametrized-node"
+label = "check --collect accepts a parametrized test named without its parameter id"
+target = "scripts/red_proof/cli.py"
+symbol = "_collect"
+find = 'and (expanded := sorted(node for node in collected if node.startswith(test + "[")))'
+replace = "and (expanded := [])"
+tests = [
+    "tests/test_red_proof_cli.py::test_check_collect_refuses_a_parametrized_test_named_without_its_parameter_id",
+]
+recorded = "2026-12-11"
+
+[[proof]]
 id = "cli-collect-refuses-a-missing-node"
 label = "a failed collection passes check"
 target = "scripts/red_proof/cli.py"
@@ -11589,6 +11601,19 @@ find = 'if "\\" in test.split("::", 1)[0]'
 replace = "if False"
 tests = ["tests/test_red_proof_rows.py::test_a_test_node_with_a_backslash_in_its_file_is_refused"]
 recorded = "2026-11-28"
+
+[[proof]]
+id = "rows-bare-parametrized-node-accepted"
+label = "validate accepts a parametrized test named without its parameter id"
+target = "scripts/red_proof/rows.py"
+symbol = "_is_parametrize"
+find = 'called.attr == "parametrize"'
+replace = 'called.attr == "parametrise"'
+tests = [
+    "tests/test_red_proof_rows.py::test_a_parametrized_test_named_without_its_parameter_id_is_refused[function]",
+    "tests/test_red_proof_rows.py::test_a_parametrized_test_named_without_its_parameter_id_is_refused[class]",
+]
+recorded = "2026-12-11"
 
 [[proof]]
 id = "rows-out-of-order-accepted"

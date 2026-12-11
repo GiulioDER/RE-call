@@ -146,6 +146,50 @@ def _anchor_problems(row: Row, root: Path) -> list[str]:
     return []
 
 
+def _is_parametrize(decorator: ast.expr) -> bool:
+    called = decorator.func if isinstance(decorator, ast.Call) else decorator
+    return isinstance(called, ast.Attribute) and called.attr == "parametrize"
+
+
+def _parametrized(source: str, names: list[str]) -> bool:
+    """Whether the test `names` (classes, then the function) carries a parametrize mark."""
+    scope: list[ast.stmt] = ast.parse(source).body
+    marked = False
+    for name in names:
+        kinds = (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)
+        found = [n for n in scope if isinstance(n, kinds) and n.name == name]
+        if not found:
+            return False
+        node = found[0]
+        marked = marked or any(_is_parametrize(d) for d in node.decorator_list)
+        if isinstance(node, ast.ClassDef):
+            scope = node.body
+    return marked
+
+
+def _parametrize_problems(row: Row, root: Path, sources: dict[str, str | None]) -> list[str]:
+    problems: list[str] = []
+    for test in row.tests:
+        file, _, rest = test.partition("::")
+        if not rest or "[" in rest:
+            continue
+        if file not in sources:
+            path = root / file
+            sources[file] = path.read_bytes().decode("utf-8", "replace") if path.is_file() else None
+        source = sources[file]
+        try:
+            marked = source is not None and _parametrized(source, rest.split("::"))
+        except (SyntaxError, ValueError):
+            marked = False
+        if marked:
+            problems.append(
+                f"{row.id}: {test} is a parametrized test named without a parameter id, and the"
+                " JUnit report holds only the parametrized nodes; fix: list the node ids the"
+                f" mutation fails, from `python -m pytest --collect-only -q {test}`"
+            )
+    return problems
+
+
 def order_problems(rows: list[Row]) -> list[str]:
     """Rows of the ledger file out of id order; a selection of rows to run may be in any order."""
     problems: list[str] = []
@@ -162,6 +206,7 @@ def order_problems(rows: list[Row]) -> list[str]:
 def validate(rows: list[Row], root: Path) -> list[str]:
     problems: list[str] = []
     seen: set[str] = set()
+    sources: dict[str, str | None] = {}
     for row in rows:
         if row.id in seen:
             problems.append(f"{row.id}: duplicate id")
@@ -185,4 +230,5 @@ def validate(rows: list[Row], root: Path) -> list[str]:
             if "\\" in test.split("::", 1)[0]
         )
         problems.extend(_anchor_problems(row, root))
+        problems.extend(_parametrize_problems(row, root, sources))
     return problems
