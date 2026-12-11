@@ -336,7 +336,7 @@ def _source_metadata(
     if entry.media_type in _MARKDOWN_MEDIA_TYPES:
         # Not optional. `recall index` is refused under RECALL_ENV=production
         # (`resolve_runtime_route` forces the generation route there, which `_cmd_index` in
-        # `recall.cli_commands.index_search` refuses), so hooking only the index path would
+        # `recall.cli_commands.index_cmd` refuses), so hooking only the index path would
         # leave the one build path that runs in production reading derived blocks as evidence.
         document = parse_document(text)
         metadata = {**metadata, **admit_record(document.meta, entry.uri)}

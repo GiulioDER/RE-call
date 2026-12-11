@@ -615,7 +615,7 @@ def test_cli_skips_delivery_assembly_when_info_is_disabled(tmp_path, monkeypatch
     caplog.set_level(logging.WARNING, logger="recall.delivery")
     monkeypatch.setenv("RECALL_TRUST_MODE", "development")
     recorder = Mock()
-    monkeypatch.setattr("recall.cli_commands.index_search.record_delivery", recorder)
+    monkeypatch.setattr("recall.cli_commands.search_cmd.record_delivery", recorder)
     memos = tmp_path / "memos"
     memos.mkdir()
     (memos / "sample.md").write_text("The approved review is every Thursday.", encoding="utf-8")

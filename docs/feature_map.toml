@@ -192,7 +192,7 @@ modules = [
     "recall/index_pruning.py",
     "recall/frontmatter.py", "recall/frontmatter_validity.py", "recall/extraction.py", "recall/extracted_document.py",
     "recall/context.py", "recall/chunk_records.py",
-    "recall/uploads.py", "recall/cli_commands/index_search.py#def _cmd_index",
+    "recall/uploads.py", "recall/cli_commands/index_cmd.py#def _cmd_index",
     "recall_mcp/indexing.py", "recall_mcp/server_ingest.py", "recall_mcp/desktop_ingest.py",
     "scripts/attest_corpus.py", "scripts/check_libreoffice_msg.py", "scripts/bench_libreoffice_profile.py",
 ]
@@ -306,7 +306,8 @@ modules = [
     "recall/paged_evidence.py", "recall/explanations.py", "recall/support.py", "recall/answerability.py", "recall/unknown_terms.py",
     "recall/scope.py", "recall/scope_prior.py", "recall/retrieval_plan.py", "recall/query_class.py",
     "recall/profiles.py", "recall/retrieval_slo.py",
-    "recall/federation.py", "recall/cli_commands/index_search.py#def _cmd_search",
+    "recall/federation.py", "recall/cli_commands/search_cmd.py#def _cmd_search",
+    "recall/cli_commands/scopes_cmd.py", "recall/cli_commands/demo_code.py", "recall/cli_commands/policy.py",
     "recall_mcp/retrieval.py", "recall_mcp/trusted_retrieval.py",
     "recall_mcp/server_search.py", "recall_mcp/federation_adapter.py",
     "recall_mcp/jira_native.py", "recall_mcp/textual_evidence.py", "recall_mcp/response_shaping.py",

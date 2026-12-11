@@ -275,17 +275,17 @@ def test_an_empty_search_scope_is_refused_before_the_embedder_loads(
     "recall search: ..." before the embedder or the store is opened. Failure caught: the Scope
     ValueError was raised inside the search call, after the model loaded, and escaped as a
     traceback. Target: `index_search._cmd_search`."""
-    from recall.cli_commands import index_search
+    from recall.cli_commands import search_cmd
 
     _quiet_environment(monkeypatch)
-    monkeypatch.setattr(index_search, "_make_embedder", _reached("the embedder"))
+    monkeypatch.setattr(search_cmd, "_make_embedder", _reached("the embedder"))
     args = argparse.Namespace(
         query="q", folder=None, facet=None, embedder="hashing", dsn="postgresql://u:p@127.0.0.1:1/recall",
         table="chunks", tenant="default", _runtime_route=None,
     )
     setattr(args, flag, "  ")
     with pytest.raises(SystemExit) as caught:
-        index_search._cmd_search(args)
+        search_cmd._cmd_search(args)
     assert str(caught.value.code).startswith("recall search:"), caught.value.code
 
 
@@ -300,7 +300,7 @@ def test_the_scope_header_lines_up_with_values_shorter_than_its_label(
     """NUM-004. Invariant: every line of the scope listing has the same width, header included.
     Failure caught: the column width ignored the label, so facets `a` and `b` put the header's
     columns four characters right of the rows'. Target: `index_search._print_scopes`."""
-    from recall.cli_commands.index_search import _print_scopes
+    from recall.cli_commands.scopes_cmd import _print_scopes
 
     _print_scopes("facet", [("a", 12, 1), ("b", 3, 1)], 0)
     lines = capsys.readouterr().out.splitlines()
@@ -316,7 +316,7 @@ def test_the_strict_refusal_points_at_the_published_calibration_doc() -> None:
     """DOC-017. Invariant: the strict-refusal message names the published URL of the calibration
     doc. Failure caught: it named the relative `docs/CALIBRATION.md`, which the wheel does not
     ship. Target: `index_search.refusal_message`."""
-    from recall.cli_commands.index_search import refusal_message
+    from recall.cli_commands.search_cmd import refusal_message
     from recall.trust_policy import TrustFailureCode, TrustRefusal
 
     message = refusal_message(
@@ -342,7 +342,7 @@ def test_the_forget_preview_warns_of_the_tombstone_on_the_generation_route(
     so a developer on the generation route barred a URI from every later build unwarned.
     Target: `index_search._cmd_remove`."""
     import recall.generation_store as generation_store
-    from recall.cli_commands import erasure, index_search
+    from recall.cli_commands import erasure
 
     _quiet_environment(monkeypatch)
     monkeypatch.setenv("RECALL_INDEX_MODE", "generation")
@@ -371,7 +371,7 @@ def test_the_forget_preview_warns_of_the_tombstone_on_the_generation_route(
 
     monkeypatch.setattr(generation_store, "GenerationStore", _GenerationStore)
     monkeypatch.setattr(erasure, "_make_embedder", lambda name: SimpleNamespace(dim=8))
-    index_search._cmd_forget(
+    erasure._cmd_forget(
         argparse.Namespace(
             dsn="postgresql://u:p@127.0.0.1:1/recall", tenant="t", table="chunks",
             sources=["memo.md"], yes=False, vacuum=False, embedder="hashing", _runtime_route=None,
@@ -402,13 +402,13 @@ def test_demo_and_code_refuse_when_a_source_policy_is_configured(
     source policy is configured, before any embedder or store work. Failure caught: both indexed
     and printed names and previews of hits the policy withholds. Target:
     `index_search._cmd_demo`, `index_search._cmd_code`."""
-    from recall.cli_commands import index_search
+    from recall.cli_commands import demo_code, policy
 
     _quiet_environment(monkeypatch)
-    monkeypatch.setattr(index_search, "load_source_policy", lambda: object())
-    monkeypatch.setattr(index_search, "_make_embedder", _reached("the embedder"))
-    monkeypatch.setattr(index_search, "PgVectorStore", _reached("the store"))
-    handler = index_search._cmd_demo if command == "demo" else index_search._cmd_code
+    monkeypatch.setattr(policy, "load_source_policy", lambda: object())
+    monkeypatch.setattr(demo_code, "_make_embedder", _reached("the embedder"))
+    monkeypatch.setattr(demo_code, "PgVectorStore", _reached("the store"))
+    handler = demo_code._cmd_demo if command == "demo" else demo_code._cmd_code
     with pytest.raises(SystemExit) as caught:
         handler(_demo_args("scratch_demo"))
     assert "source policy is configured" in str(caught.value.code), caught.value.code
@@ -419,14 +419,14 @@ def test_demo_refuses_to_index_into_the_default_table(monkeypatch: pytest.Monkey
     lives, before loading an embedder. Failure caught: it indexed the fictional demo corpus (or any
     `corpus/` in the cwd) into the configured table and tenant, beside real memory.
     Target: `index_search._cmd_demo`."""
-    from recall.cli_commands import index_search
+    from recall.cli_commands import demo_code, policy
 
     _quiet_environment(monkeypatch)
-    monkeypatch.setattr(index_search, "load_source_policy", lambda: None)
-    monkeypatch.setattr(index_search, "_make_embedder", _reached("the embedder"))
-    monkeypatch.setattr(index_search, "PgVectorStore", _reached("the store"))
+    monkeypatch.setattr(policy, "load_source_policy", lambda: None)
+    monkeypatch.setattr(demo_code, "_make_embedder", _reached("the embedder"))
+    monkeypatch.setattr(demo_code, "PgVectorStore", _reached("the store"))
     with pytest.raises(SystemExit) as caught:
-        index_search._cmd_demo(_demo_args("chunks"))
+        demo_code._cmd_demo(_demo_args("chunks"))
     assert "refusing to index the demo corpus into 'chunks'" in str(caught.value.code), caught.value.code
 
 

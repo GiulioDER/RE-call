@@ -289,15 +289,17 @@ def _run_semantic(args: argparse.Namespace, validated_emb: Embedder | None) -> i
 
 
 def _cmd_check(args: argparse.Namespace) -> None:
-    from recall.check import check_file, corpus_names, format_prompt
+    from recall.check import _cached_corpus_names, check_file, format_prompt
 
     needs = 0
+    names_by_corpus: dict[Path, set[str]] = {}
     for raw in args.paths:
         f = Path(raw)
         if not f.exists():
             print(f"recall check: no such file: {raw}", file=sys.stderr)
             raise SystemExit(2)
-        names = corpus_names(args.corpus or f.parent)
+        corpus_dir = Path(args.corpus) if args.corpus else f.parent
+        names = _cached_corpus_names(corpus_dir, names_by_corpus)
         result = check_file(f, names)
         if result.needs_attention:
             needs += 1

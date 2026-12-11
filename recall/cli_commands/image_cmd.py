@@ -42,7 +42,7 @@ def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
 
 
 def _cmd_image_add(args: argparse.Namespace) -> None:
-    from recall.cli_commands.index_search import _refuse_under_source_policy
+    from recall.cli_commands.policy import _refuse_under_source_policy
     from recall.images import MAX_IMAGE_BATCH_BYTES, ImageMemory, media_type_for, remember_images
 
     try:
