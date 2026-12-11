@@ -3659,7 +3659,7 @@ target = "recall/dsn_security.py"
 symbol = "_uri_passwords"
 find = "    scheme = _URI_SCHEME.search(dsn)\n"
 replace = "    scheme = _URI_SCHEME.match(dsn)\n"
-tests = ["tests/test_security_hardening.py::test_a_uri_password_is_scrubbed_after_a_leading_character"]
+tests = ["tests/test_security_hardening.py::test_a_uri_password_is_scrubbed_after_a_leading_character[space]", "tests/test_security_hardening.py::test_a_uri_password_is_scrubbed_after_a_leading_character[control-byte]", "tests/test_security_hardening.py::test_a_uri_password_is_scrubbed_after_a_leading_character[digit]"]
 recorded = "2026-12-11"
 
 [[proof]]
