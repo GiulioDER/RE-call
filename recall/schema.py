@@ -416,7 +416,7 @@ def schema_status(
         # The checks `check_schema` runs once the ledger is current, so `compatible` cannot say
         # yes for a database the serving gate refuses for drift (CCA DAT-004). SELECTs only.
         with (nullcontext(conn) if conn is not None else _connect(dsn)) as connection:
-            _validate_current_schema(connection, table, dim)
+            _validate_current_schema(connection, table, dim, known)
     return SchemaStatus(
         table=table,
         current_version=current,
@@ -455,7 +455,9 @@ def _validate_existing_table(conn: Connection, table: str, dim: int) -> None:
         )
 
 
-def _validate_current_schema(conn: Connection, table: str, dim: int) -> None:
+def _validate_current_schema(
+    conn: Connection, table: str, dim: int, packaged: set[str]
+) -> None:
     """Validate security and index invariants after the migration ledger is current."""
     _validate_existing_table(conn, table, dim)
     columns = conn.execute(
@@ -501,9 +503,16 @@ def _validate_current_schema(conn: Connection, table: str, dim: int) -> None:
         raise SchemaIncompatible(
             f"table {table!r} schema drift: missing/invalid indexes {missing_indexes}"
         )
-    _validate_generation_schema(conn, dim, enforce_dimension=table == DEFAULT_TABLE)
+    _validate_generation_schema(conn, dim, packaged, enforce_dimension=table == DEFAULT_TABLE)
     _validate_idempotency_receipt_schema(conn)
-    _validate_fact_state_schema(conn)
+    _validate_fact_state_schema(conn, packaged)
+    if _LEARNED_SPARSE_MIGRATION in packaged:
+        row = conn.execute("SELECT to_regclass(%s)", (SPARSE_TABLE,)).fetchone()
+        if not row or not row[0]:
+            raise SchemaIncompatible(f"learned sparse schema drift: missing table {SPARSE_TABLE}")
+        _require_tenant_isolation(
+            conn, SPARSE_TABLE, f"learned sparse table {SPARSE_TABLE!r} row-level-security policy drift"
+        )
 
 
 def _require_tenant_isolation(conn: Connection, table: str, message: str) -> None:
@@ -516,13 +525,15 @@ def _require_tenant_isolation(conn: Connection, table: str, message: str) -> Non
     state = conn.execute(
         "SELECT c.relrowsecurity, c.relforcerowsecurity, p.polname IS NOT NULL, "
         "pg_get_expr(p.polqual, p.polrelid), pg_get_expr(p.polwithcheck, p.polrelid), "
-        "p.polroles = '{0}'::oid[], p.polcmd "
+        "p.polroles = '{0}'::oid[], p.polcmd, p.polpermissive, NOT EXISTS ("
+        "SELECT 1 FROM pg_policy other WHERE other.polrelid = c.oid AND other.polname <> %s "
+        "AND other.polpermissive) "
         "FROM pg_class c LEFT JOIN pg_policy p "
         "ON p.polrelid = c.oid AND p.polname = %s WHERE c.oid = %s::regclass",
-        (f"{table}_tenant_isolation", table),
+        (f"{table}_tenant_isolation", f"{table}_tenant_isolation", table),
     ).fetchone()
     want = f"(tenant_id = current_setting('{TENANT_GUC}'::text, true))"
-    if not state or state != (True, True, True, want, want, True, "*"):
+    if not state or state != (True, True, True, want, want, True, "*", True, True):
         raise SchemaIncompatible(message)
 
 
@@ -550,7 +561,7 @@ _FACT_STATE_OBJECTS: dict[str, tuple[tuple[str, ...], tuple[tuple[str, str], ...
 }
 
 
-def _validate_fact_state_schema(conn: Connection) -> None:
+def _validate_fact_state_schema(conn: Connection, packaged: set[str]) -> None:
     """Validate the tenant-isolated fact and supersession tables (0029, 0030 and 0034) and triggers.
 
     These stay out of `GENERATION_TABLES` so that list's grants are not demanded of a database
@@ -560,7 +571,6 @@ def _validate_fact_state_schema(conn: Connection) -> None:
     policy, NO FORCE ROW LEVEL SECURITY or a dropped trigger on them reported compatible and
     served (CCA DAT-003).
     """
-    packaged = {migration.version for migration in load_migrations()}
     for version, (tables, triggers) in _FACT_STATE_OBJECTS.items():
         if version not in packaged:
             continue
@@ -583,7 +593,21 @@ def _validate_fact_state_schema(conn: Connection) -> None:
                 )
 
 
-def _validate_generation_schema(conn: Connection, dim: int, *, enforce_dimension: bool) -> None:
+#: The uniqueness keys recall_chunks_v1 writes rely on, by the migration that creates each: the
+#: primary key of 0008 and the one-chunk-per-position index of 0036. The chunk writers use plain
+#: INSERTs, so without these a duplicate is stored instead of refused.
+_CHUNK_UNIQUE_KEYS: dict[str, tuple[str, ...]] = {
+    "0008": ("tenant_id", "generation_id", "chunk_id"),
+    "0036": ("tenant_id", "generation_id", "source_uri", "chunk_ordinal"),
+}
+
+#: The migration that creates the tenant-isolated learned sparse table `SPARSE_TABLE`.
+_LEARNED_SPARSE_MIGRATION = "0012"
+
+
+def _validate_generation_schema(
+    conn: Connection, dim: int, packaged: set[str], *, enforce_dimension: bool
+) -> None:
     """Validate the global v1 generation boundary after migration 0008."""
     missing_tables = [
         table
@@ -607,6 +631,24 @@ def _validate_generation_schema(conn: Connection, dim: int, *, enforce_dimension
     expected = {"recall_chunks_v1_tsv_idx", "recall_chunks_v1_embedding_idx"}
     if missing := sorted(expected - valid):
         raise SchemaIncompatible(f"generation schema drift: missing/invalid indexes {missing}")
+
+    for version, key in _CHUNK_UNIQUE_KEYS.items():
+        if version not in packaged:
+            continue
+        unique = conn.execute(
+            "SELECT EXISTS (SELECT 1 FROM pg_index i "
+            "WHERE i.indrelid = 'recall_chunks_v1'::regclass "
+            "AND i.indisunique AND i.indisvalid AND i.indimmediate AND NOT i.indisexclusion "
+            "AND i.indpred IS NULL AND i.indexprs IS NULL AND i.indnkeyatts = %s "
+            "AND ARRAY(SELECT a.attname FROM unnest(i.indkey) WITH ORDINALITY AS k(attnum, ord) "
+            "JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = k.attnum "
+            "WHERE k.ord <= i.indnkeyatts ORDER BY a.attname) = %s::name[])",
+            (len(key), sorted(key)),
+        ).fetchone()
+        if not unique or not unique[0]:
+            raise SchemaIncompatible(
+                f"generation schema drift: recall_chunks_v1 lacks a valid unique key on {list(key)}"
+            )
 
     if enforce_dimension:
         row = conn.execute(
@@ -856,7 +898,7 @@ def apply_migrations(
                         "applied",
                     )
                 )
-            _validate_current_schema(conn, table, dim)
+            _validate_current_schema(conn, table, dim, known)
         finally:
             # Restore both settings before this connection can be reused by a caller. Use
             # set_config because SHOW returns formatted values such as '5s' and '1min'.
@@ -942,16 +984,15 @@ def check_schema(conn: Connection, *, table: str = DEFAULT_TABLE, dim: int) -> N
     for migration in migrations:
         applied = global_applied if migration.version >= GLOBAL_MIGRATION_START else table_applied
         row = applied.get(migration.version)
-        if row is None or row[1] != "applied":
-            pending.append(migration.version)
-            continue
-        if row[0] != migration.checksum:
+        if row is not None and row[0] != migration.checksum:
             raise _checksum_mismatch(
                 migration, row[4],
                 f"migration {migration.filename} checksum does not match the running package",
             )
+        if row is None or row[1] != "applied":
+            pending.append(migration.version)
     if pending:
         raise SchemaTooOld(
             f"table {table!r} needs schema migration(s) {pending}; run `recall schema apply`"
         )
-    _validate_current_schema(conn, table, dim)
+    _validate_current_schema(conn, table, dim, known)

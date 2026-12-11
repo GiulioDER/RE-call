@@ -1,0 +1,1 @@
+* The serving schema check now refuses a database whose `recall_chunks_v1` has lost its primary key or its one chunk per position unique index (or has one left invalid). Before, it reported compatible and the chunk writers stored duplicate chunks without error.

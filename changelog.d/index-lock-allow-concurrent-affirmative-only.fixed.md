@@ -1,0 +1,1 @@
+* `RECALL_INDEX_ALLOW_CONCURRENT` now turns off the single-writer index lock only for 1, true, yes or on. Before this, any non-empty value turned it off, `0` and `false` included, so an operator who wrote `=0` to keep the guard on let two indexers run against one corpus.

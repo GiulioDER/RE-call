@@ -177,6 +177,28 @@ def test_the_escape_hatch_lets_a_second_run_through_and_says_so(store, monkeypat
     assert any(ENV_ALLOW_CONCURRENT in record.getMessage() for record in caplog.records)
 
 
+@pytest.mark.parametrize("value", ["0", "false", "no", "off"])
+def test_a_negative_escape_hatch_value_keeps_the_lock(value):
+    """Only an affirmative value opts out, so `=0` still reaches for the lock.
+
+    red_proofs.toml#index-lock-allow-concurrent-affirmative-only
+    """
+
+    class _Reached(Exception):
+        pass
+
+    class _FactoryStore:
+        _table = "chunks"
+        _tenant = "default"
+
+        def _index_connection(self):
+            raise _Reached
+
+    with pytest.raises(_Reached):
+        with single_writer(_FactoryStore(), env={ENV_ALLOW_CONCURRENT: value}):
+            pass
+
+
 def test_a_store_with_no_dsn_locks_nothing_rather_than_failing():
     """A stubbed store is process-local: there is no shared database to serialise against."""
 
