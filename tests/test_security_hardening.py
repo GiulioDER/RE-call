@@ -115,6 +115,84 @@ def test_require_secure_dsn_never_leaks_the_password_in_its_message():
     assert "***" in str(exc.value)
 
 
+def _libpq_error(dsn: str) -> str:
+    """The message libpq gives when it refuses `dsn`, as a caller would show it."""
+    from psycopg.conninfo import conninfo_to_dict
+
+    with pytest.raises(Exception) as refused:  # noqa: B017 (the exact psycopg class is not the point)
+        conninfo_to_dict(dsn)
+    return str(refused.value)
+
+
+def _libpq_password(dsn: str) -> str:
+    from psycopg.conninfo import conninfo_to_dict
+
+    return str(conninfo_to_dict(dsn)["password"])
+
+
+def test_a_uri_query_password_followed_by_another_parameter_is_scrubbed():
+    """red_proofs.toml#dsn-scrub-uri-query-password-ends-at-ampersand"""
+    from recall.dsn_security import scrub_dsn_secrets
+
+    dsn = "postgresql://u@db.example.com/recall?password=S3cr%zzPw&sslmode=require"
+    message = _libpq_error(dsn)
+    assert "S3cr%zzPw" in message
+    assert "S3cr%zzPw" not in scrub_dsn_secrets(message, dsn)
+
+
+@pytest.mark.parametrize(
+    "lead",
+    [
+        pytest.param(" ", id="space"),
+        pytest.param("\x01", id="control-byte"),
+        pytest.param("1", id="digit"),
+    ],
+)
+def test_a_uri_password_is_scrubbed_after_a_leading_character(lead: str):
+    """red_proofs.toml#dsn-scrub-uri-after-leading-whitespace"""
+    from recall.dsn_security import scrub_dsn_secrets
+
+    dsn = f"{lead}postgresql://u:S3cretPw@db.example.com/recall"
+    message = _libpq_error(dsn)
+    assert "S3cretPw" in message
+    assert "S3cretPw" not in scrub_dsn_secrets(message, dsn)
+
+
+def test_a_uri_query_password_under_an_encoded_key_is_scrubbed():
+    """red_proofs.toml#dsn-scrub-uri-query-key-decoded"""
+    from recall.dsn_security import scrub_dsn_secrets
+
+    dsn = "postgresql://u@db.example.com/recall?pass%77ord=S3cr%zzPw"
+    message = _libpq_error(dsn)
+    assert "S3cr%zzPw" in message
+    assert "S3cr%zzPw" not in scrub_dsn_secrets(message, dsn)
+
+
+def test_a_userinfo_password_is_scrubbed_when_urlsplit_rejects_the_host():
+    """red_proofs.toml#dsn-scrub-uri-userinfo-without-urlsplit"""
+    from recall.dsn_security import scrub_dsn_secrets
+
+    dsn = "postgresql://u:S3cr%zzPw@db.example.com]/recall"
+    message = _libpq_error(dsn)
+    assert "S3cr%zzPw" in message
+    assert "S3cr%zzPw" not in scrub_dsn_secrets(message, dsn)
+
+
+@pytest.mark.parametrize(
+    "dsn",
+    [
+        pytest.param("postgresql://u:pw#S3cret@db.example.com/recall", id="hash-in-userinfo"),
+        pytest.param("postgresql://u:S3cret@db.example.com@x/recall", id="second-at-is-host"),
+    ],
+)
+def test_a_userinfo_password_is_read_as_libpq_reads_it(dsn: str):
+    """red_proofs.toml#dsn-scrub-uri-userinfo-ends-at-first-at and red_proofs.toml#dsn-scrub-uri-userinfo-keeps-hash"""
+    from recall.dsn_security import scrub_dsn_secrets
+
+    password = _libpq_password(dsn)
+    assert password not in scrub_dsn_secrets(f"password authentication failed: {password}", dsn)
+
+
 # --------------------------------------------------------------------------------------------
 # Index-root confinement vs symlinks
 # --------------------------------------------------------------------------------------------
