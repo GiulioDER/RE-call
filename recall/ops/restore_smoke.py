@@ -125,6 +125,11 @@ def _smoke_environment(
 ) -> dict[str, str]:
     """Build an isolated app environment from the restored DSN and smoke credentials."""
     environment = {key: value for key, value in os.environ.items() if not key.startswith("RECALL_")}
+    package_root = str(Path(__file__).resolve().parents[2])
+    inherited_pythonpath = environment.get("PYTHONPATH")
+    environment["PYTHONPATH"] = os.pathsep.join(
+        path for path in (package_root, inherited_pythonpath) if path
+    )
     base_url = f"http://127.0.0.1:{port}"
     environment.update(
         {

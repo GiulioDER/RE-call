@@ -9450,6 +9450,16 @@ find = "insert_sql = \"\"\"INSERT INTO recall_audit_events (tenant_id, event_id,
 replace = "insert_sql = \"\"\"INSERT INTO recall_audit_events (tenant_id, event_id, event_type, actor, payload)\n                    VALUES (%s, %s, %s, %s, %s)\n                    ON CONFLICT (tenant_id, event_id) DO NOTHING\"\"\"\n    with conn.cursor() as cursor:\n        for row in rows:\n            cursor.execute(insert_sql, row)"
 tests = ["tests/test_query_review_batch.py::test_record_batches_review_inserts"]
 recorded = "2026-12-10"
+
+[[proof]]
+id = "quickstart-no-password-in-closing-dsn"
+label = "quickstart closing steps do not print the generated database password"
+target = "recall/quickstart.py"
+symbol = "next_steps"
+find = '    shown = "<quickstart DSN>" if provisioned else "<your dsn>"'
+replace = '    shown = dsn if provisioned else "<your dsn>"'
+tests = ["tests/test_quickstart.py::test_next_steps_prints_the_quickstarts_own_dsn_in_full"]
+recorded = "2026-12-12"
 [[proof]]
 id = "quickstart-transcript-already-indexed"
 label = "the already indexed line counts what this run wrote"

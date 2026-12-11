@@ -655,17 +655,17 @@ def test_next_steps_never_echoes_a_dsn_the_reader_supplied() -> None:
 
 
 def test_next_steps_prints_the_quickstarts_own_dsn_in_full() -> None:
-    """The stack this module created has README-published credentials bound to loopback.
+    """The closing block names the generated DSN without writing its password to terminal history.
 
-    Redacting it too would be security theatre that costs the reader a retype: the placeholder
-    exists to protect a secret, and this DSN is not one.
+    Regression proof: `red_proofs.toml#quickstart-no-password-in-closing-dsn`.
     """
     own = "postgresql://recall:recall@127.0.0.1:5497/recall"
     lines = "\n".join(
         Q.next_steps(own, provisioned=True, compose_path=Path("/tmp/x/docker-compose.quickstart.yml"))
     )
 
-    assert own in lines
+    assert "postgresql://recall:recall@" not in lines
+    assert "<quickstart DSN>" in lines
     assert "quickstart --remove" in lines
 
 
