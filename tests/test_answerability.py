@@ -786,6 +786,27 @@ def test_a33_removed_admit_mode_refuses_and_gate_judges_once_each(opener) -> Non
     assert evidence.decision == "abstain" and list(evidence.items) == []
     assert len(fake.bodies) == 2, f"{len(fake.bodies)} judge calls for two retrievals"
 
+    # A judged result is reused when the same passages are prepared for a bundle.
+    fake = opener('{"stated": true, "confidence": 90}')
+    transport = answerability.resolve_answerability_judge(ON)
+    assert transport is not None
+    result = answerability.judged(_result(["ok"]), 5, transport)
+    judged_count = len(fake.bodies)
+    answerability.judged(result, 5, transport)
+    assert len(fake.bodies) == judged_count == 1, "a judged result was sent to the judge twice"
+    answerability.judged_bundle(
+        build_evidence_bundle(result, EvidencePolicy(max_items=5)), "q?", transport
+    )
+    assert len(fake.bodies) == judged_count == 1, "judged passages were sent to the judge twice"
+
+    # A bundle also keeps its verdict when passed through its own judging helper again.
+    fake = opener('{"stated": true, "confidence": 90}')
+    bundle = build_evidence_bundle(_result(["ok"]), EvidencePolicy(max_items=5))
+    judged = answerability.judged_bundle(bundle, "q?", transport)
+    judged_count = len(fake.bodies)
+    answerability.judged_bundle(judged, "q?", transport)
+    assert len(fake.bodies) == judged_count == 1, "a judged bundle was sent to the judge twice"
+
 
 def _disagreements(caplog) -> list:
     return [record for record in caplog.records

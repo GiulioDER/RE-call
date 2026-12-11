@@ -118,34 +118,49 @@ def _artifact(**overrides: Any) -> CalibrationArtifactV2:
 
 def test_a_carry_forward_rejects_an_integer_that_overflows_float_validation() -> None:
     """red_proofs.toml#calibration-carry-forward-overflow-is-named"""
-    with pytest.raises(CalibrationBindingError, match="corpus_delta must be a finite number"):
+    try:
         _artifact(carry_forward={
             "parent_calibration_id": "cal_parent",
             "parent_generation_id": "gen_parent",
             "corpus_delta": 10**400,
         })
+    except Exception as exc:
+        assert isinstance(exc, CalibrationBindingError), f"unexpected exception: {exc!r}"
+        assert "corpus_delta must be a finite number" in str(exc)
+    else:
+        raise AssertionError("expected CalibrationBindingError for overflowing corpus_delta")
 
 
 def test_a_cumulative_corpus_delta_cannot_undercut_its_step_delta() -> None:
     """red_proofs.toml#calibration-cumulative-delta-covers-current-step"""
-    with pytest.raises(CalibrationBindingError, match="cannot be smaller than corpus_delta"):
+    try:
         _artifact(carry_forward={
             "parent_calibration_id": "cal_parent",
             "parent_generation_id": "gen_parent",
             "corpus_delta": 0.1,
             "cumulative_corpus_delta": 0.0,
         })
+    except Exception as exc:
+        assert isinstance(exc, CalibrationBindingError), f"unexpected exception: {exc!r}"
+        assert "cannot be smaller than corpus_delta" in str(exc)
+    else:
+        raise AssertionError("expected CalibrationBindingError for an undercut cumulative delta")
 
 
 def test_a_present_null_cumulative_corpus_delta_is_rejected() -> None:
     """red_proofs.toml#calibration-cumulative-delta-null-is-rejected"""
-    with pytest.raises(CalibrationBindingError, match="cumulative_corpus_delta must be a finite"):
+    try:
         _artifact(carry_forward={
             "parent_calibration_id": "cal_parent",
             "parent_generation_id": "gen_parent",
             "corpus_delta": 0.1,
             "cumulative_corpus_delta": None,
         })
+    except Exception as exc:
+        assert isinstance(exc, CalibrationBindingError), f"unexpected exception: {exc!r}"
+        assert "cumulative_corpus_delta must be a finite" in str(exc)
+    else:
+        raise AssertionError("expected CalibrationBindingError for explicit null cumulative delta")
 
 
 def _sealed(path: Path, artifact: dict[str, Any], query_set: list[Any]) -> Path:
