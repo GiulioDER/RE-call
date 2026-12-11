@@ -3,6 +3,12 @@
 This is the detailed environment reference. The root `.env.example` keeps the short copyable
 template, while this file records the operational rationale behind each group.
 
+## Quickstart
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `RECALL_QUICKSTART_ROOT` | On Windows, `%APPDATA%\RE-call\quickstart` (or `%LOCALAPPDATA%` when `%APPDATA%` is unset); otherwise `~/.recall/quickstart` | Overrides the directory where `recall quickstart` places its Compose file and related files. The supplied path expands `~` and resolves to an absolute path. |
+
 ## Lite store and maintenance
 
 See [LITE.md](LITE.md) for installation, client configuration, updates, and backup and restore.
