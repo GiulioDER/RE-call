@@ -109,6 +109,14 @@ class GenerationStore(_GenerationQueries):
     #: the same reason.
     _table = "recall_chunks_v1"
 
+    #: The per-generation caches whose empty value is None, defaulted here for the same doubles,
+    #: so every read is a plain attribute access. `_init_generation_state` still resets each one
+    #: per instance; `_coverage_cache` is a dict and must not be shared, so it has no default.
+    _calibration_resolution: tuple[tuple[str, str, str], "CalibrationResolution", float] | None = None
+    _graph_readiness_cache: tuple[tuple[str, str], GraphReadiness] | None = None
+    _binding_cache: tuple[tuple[str, str], dict[str, str]] | None = None
+    _newest_indexed_at_cache: tuple[tuple[str, str], datetime | None] | None = None
+
     def __init__(
         self,
         dsn: str,
@@ -150,12 +158,10 @@ class GenerationStore(_GenerationQueries):
         self._fixed_generation: str | None = None
         # The cached calibration resolution is tenant derived too; the key would catch a stale
         # entry anyway, but a view should never start life holding another tenant's verdict.
-        self._calibration_resolution: (
-            tuple[tuple[str, str, str], "CalibrationResolution", float] | None
-        ) = None
-        self._graph_readiness_cache: tuple[tuple[str, str], GraphReadiness] | None = None
-        self._binding_cache: tuple[tuple[str, str], dict[str, str]] | None = None
-        self._newest_indexed_at_cache: tuple[tuple[str, str], datetime | None] | None = None
+        self._calibration_resolution = None
+        self._graph_readiness_cache = None
+        self._binding_cache = None
+        self._newest_indexed_at_cache = None
         self._coverage_cache: dict[str, tuple[float, dict[str, Any] | None]] = {}
 
     #: `recall_chunks_v1` names its identifier and source columns differently from the legacy
@@ -245,6 +251,10 @@ class GenerationStore(_GenerationQueries):
                 (self._tenant, generation_id, readable_only, states),
             ).fetchone()
         )
+        if row is None and readable_only:
+            raise NoActiveGeneration(
+                f"tenant {self._tenant!r} has no readable generation {generation_id!r}"
+            )
         if row is None:
             raise NoActiveGeneration(generation_id)
         return str(row[0])
@@ -322,17 +332,7 @@ class GenerationStore(_GenerationQueries):
         generation_id = generation_id.strip()
         if not generation_id:
             raise ValueError("generation_id must be non-empty")
-        row = self._with_retry(
-            lambda conn: conn.execute(
-                "SELECT 1 FROM recall_generations WHERE tenant_id = %s "
-                "AND generation_id = %s AND state = ANY(%s)",
-                (self._tenant, generation_id, list(READABLE_GENERATION_STATES)),
-            ).fetchone()
-        )
-        if row is None:
-            raise NoActiveGeneration(
-                f"tenant {self._tenant!r} has no fixed readable generation {generation_id!r}"
-            )
+        self._read_corpus_fingerprint(generation_id, readable_only=True)
         self._fixed_generation = generation_id
 
     @contextmanager
@@ -348,19 +348,9 @@ class GenerationStore(_GenerationQueries):
         if held is not None and held[0] == generation_id and self._pinned_generation.get() == generation_id:
             yield generation_id
             return
-        row = self._with_retry(
-            lambda conn: conn.execute(
-                "SELECT corpus_fingerprint FROM recall_generations WHERE tenant_id = %s "
-                "AND generation_id = %s AND state = ANY(%s)",
-                (self._tenant, generation_id, list(READABLE_GENERATION_STATES)),
-            ).fetchone()
-        )
-        if row is None:
-            raise NoActiveGeneration(
-                f"tenant {self._tenant!r} has no readable generation {generation_id!r}"
-            )
+        fingerprint = self._read_corpus_fingerprint(generation_id, readable_only=True)
         token = self._pinned_generation.set(generation_id)
-        corpus_token = self._pinned_corpus.set((generation_id, str(row[0])))
+        corpus_token = self._pinned_corpus.set((generation_id, fingerprint))
         try:
             yield generation_id
         finally:
@@ -432,7 +422,7 @@ class GenerationStore(_GenerationQueries):
         """
         generation_id = self._generation_id()
         pinned = self._pinned_identity(generation_id)
-        cached = getattr(self, "_binding_cache", None)
+        cached = self._binding_cache
         if pinned is not None and cached is not None and cached[0] == pinned:
             return dict(cached[1])
         server_probe = FTS_STEMMER_PROBE_SQL.format(_STORED_LANGUAGE_SQL)
@@ -518,21 +508,16 @@ class GenerationStore(_GenerationQueries):
         # is read directly and nothing is cached.
         target = generation_id or self._generation_id()
         key = self._pinned_identity(target)
-        cached = getattr(self, "_graph_readiness_cache", None)
-        if (
-            key is not None
-            and isinstance(cached, tuple)
-            and len(cached) == 2
-            and cached[0] == key
-            and isinstance(cached[1], GraphReadiness)
-        ):
+        cached = self._graph_readiness_cache
+        if key is not None and cached is not None and cached[0] == key:
             return cached[1]
         readiness = self._with_retry(
             lambda conn: read_graph_readiness(conn, self._tenant, target)
         )
-        # Do not cache a negative result. A generation can be observed before its graph marker is
-        # written during an administrative build, while a ready generation is immutable for its
-        # serving lifetime.
+        # Do not cache a negative result: a generation can be observed before its graph marker is
+        # written during an administrative build. A ready verdict is cached per (generation,
+        # corpus fingerprint), and `recall graph rebuild` rewrites the marker without moving the
+        # fingerprint, so the graph cache calls `invalidate_graph_readiness` to drop it.
         if readiness.ready and key is not None:
             self._graph_readiness_cache = (key, readiness)
         return readiness
@@ -632,14 +617,12 @@ class GenerationStore(_GenerationQueries):
         corpus fingerprint, so the answer is cached per `(generation, corpus fingerprint)`.
         """
         identity = self._serving_identity()
-        cached: tuple[tuple[str, str], datetime | None] | None = getattr(
-            self, "_newest_indexed_at_cache", None
-        )
+        cached = self._newest_indexed_at_cache
         if cached is not None and cached[0] == identity:
             return cached[1]
         row = self._with_retry(
             lambda conn: conn.execute(
-                "SELECT max(indexed_at) FROM recall_chunks_v1 "
+                f"SELECT max(indexed_at) FROM {self._table} "
                 "WHERE tenant_id = %s AND generation_id = %s",
                 (self._tenant, identity[0]),
             ).fetchone()
@@ -702,8 +685,8 @@ class GenerationStore(_GenerationQueries):
         def _scan(conn: psycopg.Connection) -> tuple[list[Any], list[SupersessionRecord]]:
             rows = conn.execute(
                 supersession_rows_sql(
-                    "recall_chunks_v1",
-                    source_column="source_uri",
+                    self._table,
+                    source_column=self._SOURCE_COL,
                     scope="c.tenant_id = %s AND c.generation_id = %s",
                 ),
                 (self._tenant, generation_id),
@@ -720,26 +703,32 @@ class GenerationStore(_GenerationQueries):
     @property
     def record_scope(self) -> str:
         """Every generation of the tenant shares one set of `SupersessionRecord`s."""
-        return "recall_chunks_v1"
+        return self._table
 
     def sources_for_identifiers(self, identifiers: list[str]) -> dict[str, list[str]]:
         """Resolve erasure identifiers to source URIs, across everything the tenant holds.
 
-        Scoped to the ACTIVE generation this used to disagree with the CLI about what could be
-        erased, and to raise `NoActiveGeneration` on a tenant whose rows were adopted in place
-        by migration 0008 and never entered `recall_chunks_v1` — so the MCP `recall_forget`
-        left that data on disk while `recall forget` erased it. Its one consumer,
-        `forget_memory`, deletes through `GenerationManager.forget`, which sweeps every
-        generation anyway, so resolving narrower than that only ever lost erasures.
+        The contract: every generation, the adopted v0.8 table and the manifest, never only the
+        served generation. Erasure and the checks that follow it rely on that width:
+        `recall_mcp.lifecycle` resolves `recall forget`, `forget_memory` and `withdraw_memory`
+        with it, `recall.fact_retraction` resolves names before deletion and looks again after,
+        and `recall.stated_facts` asks whether a source is held anywhere at all.
+        `GenerationManager.forget` sweeps every generation, so a narrower answer only loses
+        erasures; scoped to the ACTIVE generation, this once disagreed with the CLI and raised
+        `NoActiveGeneration` on a tenant adopted in place by migration 0008, so the MCP
+        `recall_forget` left data on disk that `recall forget` erased.
+
+        A question about what is SERVED uses `served_sources_for_identifiers` instead, because a
+        retired generation's namesake must not decide it.
         """
         if not identifiers:
             return {}
         rows = list(
             self._with_retry(
                 lambda conn: conn.execute(
-                    "SELECT DISTINCT source_uri, metadata->>'file' FROM recall_chunks_v1 "
+                    f"SELECT DISTINCT {self._SOURCE_COL}, metadata->>'file' FROM {self._table} "
                     "WHERE tenant_id = %s "
-                    "AND (metadata->>'file' = ANY(%s) OR source_uri = ANY(%s))",
+                    f"AND (metadata->>'file' = ANY(%s) OR {self._SOURCE_COL} = ANY(%s))",
                     (self._tenant, identifiers, identifiers),
                 ).fetchall()
             )
@@ -765,8 +754,8 @@ class GenerationStore(_GenerationQueries):
         rows: list[tuple[Any, ...]] = list(
             self._with_retry(
                 lambda conn: conn.execute(
-                    "SELECT DISTINCT source_uri, metadata->>'file', metadata->>'security_policy_digest' "
-                    "FROM recall_chunks_v1 WHERE tenant_id = %s AND source_uri = ANY(%s)",
+                    f"SELECT DISTINCT {self._SOURCE_COL}, metadata->>'file', metadata->>'security_policy_digest' "
+                    f"FROM {self._table} WHERE tenant_id = %s AND {self._SOURCE_COL} = ANY(%s)",
                     (self._tenant, sources),
                 ).fetchall()
             )
@@ -783,8 +772,8 @@ class GenerationStore(_GenerationQueries):
         condition, params = record_rows_condition("postgres", code_files)
         rows = self._with_retry(
             lambda conn: conn.execute(
-                "SELECT chunk_id, source_uri, metadata FROM recall_chunks_v1 "  # noqa: S608  # a fixed condition, values bound
-                f"WHERE tenant_id = %s AND generation_id = %s AND {condition} ORDER BY chunk_id",
+                f"SELECT {self._ID_COL}, {self._SOURCE_COL}, metadata FROM {self._table} "  # noqa: S608  # a fixed condition, values bound
+                f"WHERE tenant_id = %s AND generation_id = %s AND {condition} ORDER BY {self._ID_COL}",
                 (self._tenant, generation_id, *params),
             ).fetchall()
         )
@@ -825,9 +814,9 @@ class GenerationStore(_GenerationQueries):
         generation_id = self._generation_id()
         rows = self._with_retry(
             lambda conn: conn.execute(
-                "SELECT DISTINCT source_uri, metadata->>'file' FROM recall_chunks_v1 "
+                f"SELECT DISTINCT {self._SOURCE_COL}, metadata->>'file' FROM {self._table} "
                 "WHERE tenant_id = %s AND generation_id = %s "
-                "AND (metadata->>'file' = ANY(%s) OR source_uri = ANY(%s))",
+                f"AND (metadata->>'file' = ANY(%s) OR {self._SOURCE_COL} = ANY(%s))",
                 (self._tenant, generation_id, wanted, wanted),
             ).fetchall()
         )
@@ -908,8 +897,8 @@ class GenerationStore(_GenerationQueries):
         rows = list(
             self._with_retry(
                 lambda conn: conn.execute(
-                    "SELECT text, metadata FROM recall_chunks_v1 "
-                    "WHERE tenant_id = %s AND source_uri = ANY(%s)",
+                    f"SELECT text, metadata FROM {self._table} "
+                    f"WHERE tenant_id = %s AND {self._SOURCE_COL} = ANY(%s)",
                     (self._tenant, list(sources)),
                 ).fetchall()
             )
@@ -949,8 +938,8 @@ class GenerationStore(_GenerationQueries):
         generation_id = self._generation_id()
         rows = self._with_retry(
             lambda conn: conn.execute(
-                "SELECT text FROM recall_chunks_v1 "
-                "WHERE tenant_id = %s AND generation_id = %s AND source_uri = %s ORDER BY chunk_ordinal, chunk_id",
+                f"SELECT text FROM {self._table} "
+                f"WHERE tenant_id = %s AND generation_id = %s AND {self._SOURCE_COL} = %s ORDER BY chunk_ordinal, {self._ID_COL}",
                 (self._tenant, generation_id, source),
             ).fetchall()
         )

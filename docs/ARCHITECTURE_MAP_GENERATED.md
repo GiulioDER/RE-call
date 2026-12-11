@@ -775,7 +775,7 @@ They are observations, not automatic failures.
 | `recall.db_constants` | 1 | 1 |
 | `recall.decision_ledger` | 3 | 224 |
 | `recall.declared_keys` | 2 | 40 |
-| `recall.delivery` | 2 | 59 |
+| `recall.delivery` | 2 | 30 |
 | `recall.dependency_invalidation` | 5 | 29 |
 | `recall.derived_block` | 3 | 19 |
 | `recall.desktop` | 1 | 2 |
@@ -802,7 +802,7 @@ They are observations, not automatic failures.
 | `recall.doctor_result` | 0 | 0 |
 | `recall.document` | 2 | 20 |
 | `recall.drift` | 6 | 226 |
-| `recall.dsn_security` | 1 | 1 |
+| `recall.dsn_security` | 2 | 2 |
 | `recall.embedding_core` | 2 | 13 |
 | `recall.embedding_prompts` | 0 | 0 |
 | `recall.embedding_providers` | 0 | 0 |
@@ -885,12 +885,12 @@ They are observations, not automatic failures.
 | `recall.graph_first` | 3 | 41 |
 | `recall.guards` | 1 | 5 |
 | `recall.idempotency_receipts` | 3 | 18 |
-| `recall.images` | 5 | 58 |
+| `recall.images` | 5 | 29 |
 | `recall.index` | 19 | 224 |
 | `recall.index_budget` | 0 | 0 |
 | `recall.index_discovery` | 3 | 14 |
 | `recall.index_fingerprint` | 6 | 24 |
-| `recall.index_lock` | 4 | 56 |
+| `recall.index_lock` | 4 | 4 |
 | `recall.index_pruning` | 8 | 224 |
 | `recall.integrations` | 1 | 5 |
 | `recall.integrations.langchain` | 10 | 226 |
@@ -940,7 +940,7 @@ They are observations, not automatic failures.
 | `recall.ops.secrets` | 2 | 2 |
 | `recall.paged_evidence` | 1 | 5 |
 | `recall.pool` | 3 | 55 |
-| `recall.profiles` | 1 | 1 |
+| `recall.profiles` | 2 | 2 |
 | `recall.promotion` | 1 | 56 |
 | `recall.proof_obligations` | 3 | 8 |
 | `recall.proof_provider` | 4 | 12 |
@@ -1052,7 +1052,7 @@ They are observations, not automatic failures.
 | `recall.unknown_terms` | 4 | 59 |
 | `recall.uploads` | 3 | 23 |
 | `recall.version` | 0 | 0 |
-| `recall.vision_rerank` | 9 | 64 |
+| `recall.vision_rerank` | 9 | 36 |
 | `recall.wizard` | 0 | 0 |
 | `recall.wizard.config_lock` | 0 | 0 |
 | `recall.wizard.corpora` | 4 | 226 |

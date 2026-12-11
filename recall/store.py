@@ -33,7 +33,6 @@ from recall.dsn_security import (  # noqa: F401  # re-exported: public names of 
     _DEFAULT_CREDS,
     _LOCAL_HOSTS,
     _WARN_ONLY_HOSTS,
-    _ENV_TRUE,
     INSECURE_DSN_OPT_OUT,
     _is_local_host,
     _dsn_passwords,

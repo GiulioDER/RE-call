@@ -134,18 +134,22 @@ def refuse_current_directory_executables() -> None:
     os.environ["NoDefaultCurrentDirectoryInExePath"] = "1"
 
 
+#: The values `truthy` reads as true, after strip and lower.
+_TRUE_VALUES = frozenset({"1", "true", "yes", "on"})
+
+
 def truthy(raw: str | None) -> bool:
     """The one affirmative-boolean vocabulary for environment values.
 
     `{"1", "true", "yes", "on"}` after strip+lower, and nothing else. This literal set was
     re-implemented at least eleven times across the product packages; sites with the plain
-    semantics delegate here so the vocabulary cannot fork. Sites that deliberately differ —
-    `recall.store._env_opt_out` (a security opt-out that must not read a typo as consent),
-    the strict-raising reader in `recall.truth_extraction`, and
-    `recall_mcp.factories`' two-sided TRUE/FALSE pair — keep their own definitions on
-    purpose and say so in place.
+    semantics delegate here so the vocabulary cannot fork. Because anything unrecognised reads
+    as false, a security opt-out such as `recall.dsn_security._env_opt_out` delegates here too:
+    a typo keeps the guard. Strict readers, which refuse an unrecognised value instead of
+    reading it as false (`strict_bool` below, and the three-way readers that list their own
+    false values too), differ on purpose and keep their own checks.
     """
-    return raw is not None and raw.strip().lower() in {"1", "true", "yes", "on"}
+    return raw is not None and raw.strip().lower() in _TRUE_VALUES
 
 
 #: The values `strict_bool` reads as false. `recall setup` used to write `RECALL_ENTAILMENT="0"`
@@ -210,7 +214,7 @@ def parse_generation_dense_search(raw: str | None) -> str:
 def strict_bool(raw: str | None, *, name: str) -> bool:
     """Parse a security sensitive boolean and reject typos instead of treating them as false."""
     value = "" if raw is None else raw.strip().lower()
-    if value in {"1", "true", "yes", "on"}:
+    if value in _TRUE_VALUES:
         return True
     if value in _FALSE_VALUES:
         return False

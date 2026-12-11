@@ -524,12 +524,17 @@ OPENROUTER_API_KEY=
 # not as a replacement for the canonical evidence prompt.
 
 # --- Schema DDL ---
-# RECALL_SCHEMA_LOCK_TIMEOUT_MS=5000  # how long ensure_schema() may WAIT FOR A LOCK before
-#                                     # giving up. NOT a bound on the work — an HNSW build is
-#                                     # deliberately unbounded — only on queueing behind another
-#                                     # transaction. `0` waits forever. The DDL is idempotent and
-#                                     # retried on the next store open, so failing fast here
-#                                     # loses nothing and is diagnosable where a stall is not.
+# RECALL_SCHEMA_LOCK_TIMEOUT_MS=5000  # how long `recall schema apply` (recall.schema.
+#                                     # apply_migrations, also run by the setup, quickstart and
+#                                     # headless wizards and the ensure_schema and migrate_schema
+#                                     # store wrappers) and `recall schema compact` may WAIT FOR A
+#                                     # LOCK before giving up. The enterprise control plane's
+#                                     # migrations (`recall-enterprise migrate`) do not read it.
+#                                     # NOT a bound on the work (an HNSW build is deliberately
+#                                     # unbounded), only on queueing behind another transaction.
+#                                     # `0` waits forever. A timeout is not retried: the command
+#                                     # fails, and the operator re-runs it once the lock holder
+#                                     # is gone. A fast failure is diagnosable where a stall is not.
 # Immutable process profiles. Registered identifiers live in recall/embedding_registry.py and
 # nowhere else. They come in two kinds, and the kind decides which variables below apply.
 #
