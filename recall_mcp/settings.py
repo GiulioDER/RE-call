@@ -29,6 +29,7 @@ from recall.ops.secret_mapping import (  # noqa: F401  # re-exported
 )
 from recall._env import (  # noqa: F401  # re-exported
     _ATOMIC_RESCUE_MODES,
+    atomic_rescue_mode,
     atomic_rescue_modes_by_tenant,
     parse_generation_dense_search,
     tenant_retrieval_environment,
@@ -55,6 +56,7 @@ DEFAULT_MAX_TENANTS = 1000
 DEFAULT_READINESS_TENANT_PROBES = 3
 MAX_READINESS_TENANT_PROBES = 10
 DEFAULT_STATEMENT_TIMEOUT_MS = 15_000
+DEFAULT_SOURCE_CONDITIONING_SHADOW_POLICY = "alpha008"
 
 #: Transport to serve. `stdio` is a private pipe between one client and this process: there is no
 #: network listener and no remote caller to authenticate, so auth is not required there. The HTTP
@@ -268,7 +270,12 @@ ENVIRONMENT_SCHEMA: tuple[EnvironmentSpec, ...] = (
     EnvironmentSpec("RECALL_SOURCE_CONDITIONING_MODE", "Retrieval", "off or sampled shadow source conditioning", "off"),
     EnvironmentSpec("RECALL_SOURCE_CONDITIONING_ARTIFACT", "Retrieval", "versioned source conditioning model artifact"),
     EnvironmentSpec("RECALL_SOURCE_CONDITIONING_SHADOW_SAMPLE_RATE", "Retrieval", "deterministic shadow sampling fraction", "0"),
-    EnvironmentSpec("RECALL_SOURCE_CONDITIONING_SHADOW_POLICY", "Retrieval", "alpha008 or guarded spare slot shadow policy", "alpha008"),
+    EnvironmentSpec(
+        "RECALL_SOURCE_CONDITIONING_SHADOW_POLICY",
+        "Retrieval",
+        "alpha008 or guarded spare slot shadow policy",
+        DEFAULT_SOURCE_CONDITIONING_SHADOW_POLICY,
+    ),
     EnvironmentSpec("RECALL_ATOMIC_RESCUE_MODE", "Retrieval", "off, sampled shadow, or active atomic rescue", "off"),
     EnvironmentSpec("RECALL_ATOMIC_RESCUE_MODE_BY_TENANT", "Retrieval", "per-tenant atomic rescue mode, tenant:mode comma separated; overrides RECALL_ATOMIC_RESCUE_MODE for that tenant"),
     EnvironmentSpec("RECALL_ATOMIC_RESCUE_WHEN_MISSING", "Retrieval", "refuse, or skip to answer without an active rescue whose artifact is missing, mismatched or damaged (the server then builds it)", "refuse"),
@@ -359,6 +366,12 @@ def _number_or_off(source: Mapping[str, str], name: str, default: float) -> None
     _number({name: raw}, name, default, minimum=0.0)
 
 
+def source_conditioning_shadow_policy(source: Mapping[str, str]) -> str:
+    """`RECALL_SOURCE_CONDITIONING_SHADOW_POLICY` stripped and lower cased; unset means alpha008."""
+    name = "RECALL_SOURCE_CONDITIONING_SHADOW_POLICY"
+    return source.get(name, DEFAULT_SOURCE_CONDITIONING_SHADOW_POLICY).strip().lower()
+
+
 def unserved_atomic_rescue_tenants(values: Mapping[str, str], served: Iterable[str]) -> list[str]:
     """The tenants `RECALL_ATOMIC_RESCUE_MODE_BY_TENANT` names that `served` does not, sorted.
 
@@ -432,7 +445,10 @@ def _validate_feature_options(source: Mapping[str, str]) -> None:
     """Route plans, federation, providers and feature switches, as a request parses them."""
     from recall.query_class import configured_routing_mode
     from recall.retrieval_plan import RetrievalPlanResolver
-    from recall.source_conditioning import source_conditioning_mode
+    from recall.source_conditioning import (
+        SOURCE_CONDITIONING_SHADOW_POLICIES,
+        source_conditioning_mode,
+    )
 
     # Parse route plans at startup. A malformed plan must not survive until a request happens to
     # select it, because that would make configuration validity depend on traffic shape.
@@ -472,12 +488,10 @@ def _validate_feature_options(source: Mapping[str, str]) -> None:
     if source.get("RECALL_INDEX_MODE", "").strip().lower() not in {"", "legacy", "generation"}:
         raise ValueError("RECALL_INDEX_MODE must be legacy or generation")
     source_conditioning_mode(source)
-    if source.get("RECALL_SOURCE_CONDITIONING_SHADOW_POLICY", "alpha008").strip().lower() not in {
-        "alpha008",
-        "guarded_spare_slot",
-    }:
+    if source_conditioning_shadow_policy(source) not in SOURCE_CONDITIONING_SHADOW_POLICIES:
         raise ValueError(
-            "RECALL_SOURCE_CONDITIONING_SHADOW_POLICY must be alpha008 or guarded_spare_slot"
+            "RECALL_SOURCE_CONDITIONING_SHADOW_POLICY must be "
+            + " or ".join(sorted(SOURCE_CONDITIONING_SHADOW_POLICIES))
         )
     # The request path's own parser, so startup admits exactly what a request accepts.
     paged_evidence_mode(source.get("RECALL_PAGED_EVIDENCE"))
@@ -509,7 +523,7 @@ def _validate_atomic_rescue_options(source: Mapping[str, str]) -> None:
     """Atomic rescue, the compiled graph and the shadow sample rates."""
     from recall.atomic_rescue import atomic_rescue_when_missing
 
-    atomic_mode = source.get("RECALL_ATOMIC_RESCUE_MODE", "off").strip().lower()
+    atomic_mode = atomic_rescue_mode(source)
     if atomic_mode not in _ATOMIC_RESCUE_MODES:
         raise ValueError("RECALL_ATOMIC_RESCUE_MODE must be off, shadow, or active")
     tenant_modes = atomic_rescue_modes_by_tenant(source)

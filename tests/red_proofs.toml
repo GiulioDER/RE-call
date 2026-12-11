@@ -629,8 +629,8 @@ id = "atomic-sampler-refuses-active-mode"
 label = "the atomic rescue shadow sampler does not answer False for the documented mode active"
 target = "recall_mcp/reasoning_diagnostics.py"
 symbol = "_atomic_rescue_shadow_sampled"
-find = "    if values.get(\"RECALL_ATOMIC_RESCUE_MODE\", \"off\").strip().lower() != \"shadow\":"
-replace = "    if values.get(\"RECALL_ATOMIC_RESCUE_MODE\", \"off\").strip().lower() == \"off\":"
+find = "    if atomic_rescue_mode(values) != \"shadow\":"
+replace = "    if atomic_rescue_mode(values) == \"off\":"
 tests = [
     "tests/test_reasoning_hunt3_cca.py::test_atomic_rescue_active_mode_is_not_sampled_as_a_shadow",
 ]
@@ -2289,8 +2289,8 @@ id = "compact-yields-to-query-aware"
 label = "query-aware packing replaces the approved tenant's compact evidence in recall_evidence"
 target = "recall_mcp/retrieval.py"
 symbol = "_evidence_bundle"
-find = "    if compact is not None:\n        bundle = compact\n"
-replace = "    if compact is not None and not query_aware:\n        bundle = compact\n"
+find = "    if compact is not None:\n        return compact, result, frozenset()\n"
+replace = "    if compact is not None and not query_aware:\n        return compact, result, frozenset()\n"
 tests = [
     "tests/test_evidence_textual_compact.py::test_compact_evidence_takes_precedence_over_query_aware_packing",
 ]
@@ -9304,8 +9304,8 @@ id = "reasoning-engine-admission-audit-ignores-security"
 label = "the source admission benchmark audit runs under a source security scope"
 target = "recall_mcp/reasoning_engine.py"
 symbol = "_ReasoningQueryProviders._source_admission_benchmark_audit"
-find = "if self.security_policy is not None or self.access_context is not None:\n            raise ValueError(\n                \"source admission"
-replace = "if False:\n            raise ValueError(\n                \"source admission"
+find = "        self._refuse_benchmark_audit_under_security(\"source admission benchmark audit\")\n"
+replace = ""
 tests = [
     "tests/test_reasoning_engine_branches.py::test_benchmark_audit_refuses_a_security_scope[source-admission]",
 ]
@@ -9328,8 +9328,8 @@ id = "reasoning-engine-admission-audit-without-vector"
 label = "the source admission benchmark audit runs without a query vector"
 target = "recall_mcp/reasoning_engine.py"
 symbol = "_ReasoningQueryProviders._source_admission_benchmark_audit"
-find = "raise RuntimeError(\"source admission benchmark audit did not capture a query vector\")"
-replace = "pass"
+find = "_captured_query_vector(executed, \"source admission benchmark audit\")"
+replace = "executed.query_vector"
 tests = [
     "tests/test_reasoning_engine_branches.py::test_benchmark_audit_refuses_without_a_query_vector[source-admission]",
 ]
@@ -9448,8 +9448,8 @@ id = "reasoning-engine-document-audit-ignores-security"
 label = "the document expansion benchmark audit runs under a source security scope"
 target = "recall_mcp/reasoning_engine.py"
 symbol = "_ReasoningQueryProviders._document_expansion_benchmark_audit"
-find = "if self.security_policy is not None or self.access_context is not None:\n            raise ValueError(\n                \"document expansion"
-replace = "if False:\n            raise ValueError(\n                \"document expansion"
+find = "        self._refuse_benchmark_audit_under_security(\"document expansion benchmark audit\")\n"
+replace = ""
 tests = [
     "tests/test_reasoning_engine_branches.py::test_benchmark_audit_refuses_a_security_scope[document-expansion]",
 ]
@@ -9472,8 +9472,8 @@ id = "reasoning-engine-document-audit-without-vector"
 label = "the document expansion benchmark audit runs without a query vector"
 target = "recall_mcp/reasoning_engine.py"
 symbol = "_ReasoningQueryProviders._document_expansion_benchmark_audit"
-find = "raise RuntimeError(\n                \"document expansion benchmark audit did not capture a query vector\"\n            )"
-replace = "pass"
+find = "_captured_query_vector(executed, \"document expansion benchmark audit\")"
+replace = "executed.query_vector"
 tests = [
     "tests/test_reasoning_engine_branches.py::test_benchmark_audit_refuses_without_a_query_vector[document-expansion]",
 ]
@@ -9520,8 +9520,8 @@ id = "reasoning-engine-leg-audit-ignores-security"
 label = "the retrieval leg benchmark audit runs under a source security scope"
 target = "recall_mcp/reasoning_engine.py"
 symbol = "_ReasoningQueryProviders._retrieval_leg_benchmark_audit"
-find = "if self.security_policy is not None or self.access_context is not None:\n            raise ValueError(\n                \"retrieval leg"
-replace = "if False:\n            raise ValueError(\n                \"retrieval leg"
+find = "        self._refuse_benchmark_audit_under_security(\"retrieval leg benchmark audit\")\n"
+replace = ""
 tests = [
     "tests/test_reasoning_engine_branches.py::test_benchmark_audit_refuses_a_security_scope[retrieval-leg]",
 ]
@@ -9544,8 +9544,8 @@ id = "reasoning-engine-leg-audit-without-vector"
 label = "the retrieval leg benchmark audit runs without a query vector"
 target = "recall_mcp/reasoning_engine.py"
 symbol = "_ReasoningQueryProviders._retrieval_leg_benchmark_audit"
-find = "raise RuntimeError(\"retrieval leg benchmark audit did not capture a query vector\")"
-replace = "pass"
+find = "_captured_query_vector(executed, \"retrieval leg benchmark audit\")"
+replace = "executed.query_vector"
 tests = [
     "tests/test_reasoning_engine_branches.py::test_benchmark_audit_refuses_without_a_query_vector[retrieval-leg]",
 ]
@@ -9603,8 +9603,8 @@ id = "reasoning-engine-reuse-audit-without-vector"
 label = "the reuse audit recomputes without a query vector"
 target = "recall_mcp/reasoning_engine.py"
 symbol = "_ReasoningQueryProviders._source_conditioning_trace_reuse_audit"
-find = "raise RuntimeError(\"reuse benchmark did not capture a query vector\")"
-replace = "pass"
+find = "_captured_query_vector(executed, \"reuse benchmark\")"
+replace = "executed.query_vector"
 tests = [
     "tests/test_reasoning_engine_branches.py::test_a_reuse_audit_without_a_query_vector_reports_an_error",
 ]
@@ -11163,6 +11163,54 @@ tests = [
 recorded = "2026-12-06"
 
 [[proof]]
+id = "retrieval-query-aware-neighbours-keep-trusted-demoted-hit"
+label = "_evidence_bundle substitutes a demoted ranked hit for an ordinal neighbour the related read trusted, so the query aware bundle drops it"
+target = "recall_mcp/retrieval.py"
+symbol = "_evidence_bundle"
+find = "            hit.chunk.id: hit for hit in reversed(ranked_result.hits) if hit.verdict == \"ok\"\n"
+replace = "            hit.chunk.id: hit for hit in reversed(ranked_result.hits)\n"
+tests = [
+    "tests/test_evidence_related_scores.py::test_a_demoted_ranked_hit_the_ordinal_read_trusts_is_still_packed",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "retrieval-query-aware-neighbours-pool-keeps-one-copy"
+label = "_evidence_bundle filters the pool on trusted ranked ids only, so a demoted ranked hit packed as a neighbour enters the pool twice"
+target = "recall_mcp/retrieval.py"
+symbol = "_evidence_bundle"
+find = "        new_hits = [hit for hit in neighbours_added if hit.chunk.id not in ranked_ids]\n"
+replace = "        new_hits = [hit for hit in neighbours_added if hit.chunk.id not in ranked_ok]\n"
+tests = [
+    "tests/test_evidence_related_scores.py::test_a_demoted_ranked_hit_the_ordinal_read_trusts_is_still_packed",
+]
+recorded = "2026-12-11"
+
+[[proof]]
+id = "retrieval-query-aware-neighbours-share-one-snapshot"
+label = "_evidence_bundle builds the query aware bundle without a pin, so every anchor's neighbour read opens its own snapshot"
+target = "recall_mcp/retrieval.py"
+symbol = "_evidence_bundle"
+find = "                pin.enter_context(_one_snapshot(store))\n"
+replace = "                pin.enter_context(_one_snapshot(None))\n"
+tests = [
+    "tests/test_query_aware_neighbour_snapshot.py::test_the_neighbour_reads_of_one_bundle_share_one_snapshot",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "retrieval-query-aware-pin-opens-at-first-read"
+label = "_evidence_bundle opens the query aware snapshot pin before the build, so a bundle that reads no neighbour still pins the store"
+target = "recall_mcp/retrieval.py"
+symbol = "_evidence_bundle"
+find = "        pin = ExitStack()\n"
+replace = "        pin = ExitStack()\n        pin.enter_context(_one_snapshot(store))\n"
+tests = [
+    "tests/test_query_aware_neighbour_snapshot.py::test_a_bundle_that_reads_no_neighbour_opens_no_snapshot",
+]
+recorded = "2026-12-11"
+
+[[proof]]
 id = "retrieval-related-generation-always-mismatched"
 label = "_ranked_generation names a generation no related read reports, so every related item is dropped"
 target = "recall_mcp/retrieval.py"
@@ -11185,6 +11233,42 @@ replace = "    if False:\n"
 tests = [
     "tests/test_retrieval_related_generation.py::test_related_items_from_a_later_generation_are_dropped_and_reported[search]",
     "tests/test_retrieval_related_generation.py::test_related_items_from_a_later_generation_are_dropped_and_reported[evidence]",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "retrieval-related-ids-include-ranked-hits"
+label = "_merged_related marks a ranked hit the related expansion also returned as related, so recall_evidence nulls its scores"
+target = "recall_mcp/retrieval.py"
+symbol = "_merged_related"
+find = "        related_ids = {hit.chunk.id for hit in added}\n"
+replace = "        related_ids = {hit.chunk.id for hit in related_result.items}\n"
+tests = [
+    "tests/test_evidence_related_scores.py::test_a_ranked_hit_the_related_expansion_also_returns_keeps_its_scores",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "retrieval-related-ids-include-ranked-neighbours"
+label = "_evidence_bundle marks a ranked hit packed as a query aware neighbour as related, so recall_evidence nulls its scores"
+target = "recall_mcp/retrieval.py"
+symbol = "_evidence_bundle"
+find = "        related = frozenset(h.chunk.id for h in neighbours_added if h.chunk.id not in ranked_ok)\n"
+replace = "        related = frozenset(h.chunk.id for h in neighbours_added)\n"
+tests = [
+    "tests/test_evidence_related_scores.py::test_a_ranked_hit_packed_as_a_neighbour_keeps_its_ranked_scores",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "retrieval-related-ids-neighbour-keeps-related-scores"
+label = "_evidence_bundle packs a ranked hit read as a neighbour with the related read's scores instead of its ranked ones"
+target = "recall_mcp/retrieval.py"
+symbol = "_evidence_bundle"
+find = "            return [ranked_ok.get(hit.chunk.id, hit) for hit in related.items]\n"
+replace = "            return related.items\n"
+tests = [
+    "tests/test_evidence_related_scores.py::test_a_ranked_hit_packed_as_a_neighbour_keeps_its_ranked_scores",
 ]
 recorded = "2026-12-10"
 
