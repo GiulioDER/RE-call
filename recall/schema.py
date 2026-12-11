@@ -8,7 +8,8 @@ from __future__ import annotations
 
 import re
 import time
-from contextlib import nullcontext
+from collections.abc import Iterator
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
@@ -91,9 +92,10 @@ FACT_MATERIALIZATION_APPEND_FUNCTION = "recall_append_fact_materialization"
 FACT_REDACTION_FUNCTION = "recall_redact_fact_values"
 #: Enterprise control-plane objects, created by `recall/sql/001_enterprise_control_plane.sql`
 #: through `ControlPlane.apply_migrations()` rather than by the versioned migrator. The serving
-#: process reads the first two on every routed request and appends to the third on every shadow
-#: flush, so they belong in the serving role's grants even though a different framework creates
-#: them.
+#: process reads `recall_tenant_routes` joined to `recall_index_generations` when it routes a
+#: request, reads `recall_schema_versions` in its readiness check, and appends to
+#: `recall_migration_events` on every shadow flush, so they belong in the serving role's grants
+#: even though a different framework creates them.
 #: `recall_tenant_routes` is READ-only for the serving role. Only `set_route` and `cutover`
 #: write it, and both are reached solely from `recall/enterprise_cli.py` on the migration-role
 #: path, so granting the serving role INSERT/UPDATE here would let it repoint its own tenant's
@@ -152,6 +154,13 @@ class MigrationState:
     error: str | None = None
 
 
+_LEDGER_STATES: dict[str, Literal["running", "failed", "applied"]] = {
+    "running": "running",
+    "failed": "failed",
+    "applied": "applied",
+}
+
+
 @dataclass(frozen=True)
 class SchemaStatus:
     table: str
@@ -179,6 +188,16 @@ def _validate_target(table: str, dim: int) -> str:
     return table
 
 
+def _quoted_grantee(role: str) -> str:
+    if not role.isidentifier():
+        raise ValueError("role must be a valid SQL identifier")
+    if role.casefold() in _RESERVED_GRANTEES:
+        raise ValueError(f"{role!r} is a PostgreSQL grantee keyword, not a role name")
+    # Quoted so PostgreSQL cannot case-fold it onto a different role than the one the operator
+    # created; this makes `--role` case-sensitive.
+    return f'"{role}"'
+
+
 def serving_grants(
     role: str, *, table: str = DEFAULT_TABLE, enterprise: bool = False, strict: bool = False
 ) -> tuple[str, ...]:
@@ -202,25 +221,13 @@ def serving_grants(
     `RECALL_SERVER` raises `UndefinedObject` rather than silently granting elsewhere.
     `table` is emitted UNQUOTED, matching the migrator's own DDL.
     """
-    if not role.isidentifier():
-        raise ValueError("role must be a valid SQL identifier")
-    if not table.isidentifier():
-        raise ValueError("table must be a valid SQL identifier")
-    if role.casefold() in _RESERVED_GRANTEES:
-        # These are legal Python identifiers AND legal PostgreSQL grantee keywords, so an
-        # identifier check alone lets the statement target something other than a named role:
-        # `public` grants to every role in the database, `current_user` to whoever runs it.
-        raise ValueError(f"{role!r} is a PostgreSQL grantee keyword, not a role name")
-    # Quote the ROLE so PostgreSQL cannot case-fold it onto a different role than the one the
-    # operator created. This makes `--role` case-sensitive; see the docstring.
-    #
+    role, table = _quoted_grantee(role), _table_identifier(table)
     # Do NOT quote the TABLE. The migrator creates it with unquoted DDL (`__RECALL_TABLE__`
     # substitution in `_render`) and `PgVectorStore` interpolates it unquoted everywhere else,
     # so PostgreSQL folds every table this project creates to lower case. A quoted GRANT would
     # name an object no code path here can produce: `--table Probe_Chunks` would emit
     # `ON "Probe_Chunks"` against a table actually called `probe_chunks`, and fail with
     # UndefinedTable. Quoting is only correct if it is introduced everywhere at once.
-    role = f'"{role}"'
     statements = [
         f"GRANT SELECT ON {LEDGER_TABLE} TO {role};",
         f"GRANT SELECT, INSERT, UPDATE, DELETE ON {table} TO {role};",
@@ -281,11 +288,7 @@ def controller_grants(role: str) -> tuple[str, ...]:
     the redaction `recall_forget` runs through the same role (`recall.fact_redaction`). Migrations
     0021, 0022 and 0029 revoke PUBLIC execution on the protected functions.
     """
-    if not role.isidentifier():
-        raise ValueError("role must be a valid SQL identifier")
-    if role.casefold() in _RESERVED_GRANTEES:
-        raise ValueError(f"{role!r} is a PostgreSQL grantee keyword, not a role name")
-    quoted = f'"{role}"'
+    quoted = _quoted_grantee(role)
     return (
         f"GRANT SELECT ON {', '.join(FACT_LEDGER_TABLES)} TO {quoted};",
         f"REVOKE INSERT, UPDATE, DELETE ON {', '.join(FACT_LEDGER_TABLES)} FROM {quoted};",
@@ -319,6 +322,41 @@ def _take_migration_lock(conn: Connection) -> bool:
         if time.monotonic() >= deadline:
             return False
         time.sleep(_MIGRATION_LOCK_POLL_SECONDS)
+
+
+@contextmanager
+def _holding_migration_lock(conn: Connection) -> Iterator[None]:
+    """Run the body under the migration lock, its statements unbounded and its lock waits bounded.
+
+    The one protocol `apply_migrations` and `compact_tables` share. Both timeouts are restored, then
+    the lock released, whatever the body raises, so the connection leaves as it came.
+    """
+    if not _take_migration_lock(conn):
+        raise ConcurrentMigrator(
+            "a RE-call schema migrator or compaction is already running (the lock stayed held "
+            f"for {MIGRATION_LOCK_WAIT_SECONDS:g}s)"
+        )
+    lock_row = conn.execute("SHOW lock_timeout").fetchone()
+    statement_row = conn.execute("SHOW statement_timeout").fetchone()
+    prior_lock_timeout = str(lock_row[0]) if lock_row else "0"
+    prior_statement_timeout = str(statement_row[0]) if statement_row else "0"
+    try:
+        # Migration work, HNSW construction and a repack of the chunk table above all, is
+        # deliberately unbounded. Waiting for a table lock is not progress and stays bounded.
+        conn.execute("SET statement_timeout = 0")
+        conn.execute(f"SET lock_timeout = {_schema_lock_timeout_ms()}")
+        yield
+    finally:
+        # Use set_config because SHOW returns formatted values such as '5s' and '1min'.
+        try:
+            conn.execute(
+                "SELECT set_config('statement_timeout', %s, false)", (prior_statement_timeout,)
+            )
+            conn.execute("SELECT set_config('lock_timeout', %s, false)", (prior_lock_timeout,))
+        finally:
+            conn.execute(
+                "SELECT pg_advisory_unlock(hashtextextended(%s, 0))", (MIGRATION_LOCK_NAME,)
+            )
 
 
 def _ledger_exists(conn: Connection) -> bool:
@@ -398,14 +436,15 @@ def schema_status(
                 f"applied migration {migration.filename} has checksum {checksum}, "
                 f"package has {migration.checksum}",
             )
-        if state not in {"running", "failed", "applied"}:
+        ledger_state = _LEDGER_STATES.get(state)
+        if ledger_state is None:
             raise SchemaError(f"migration {migration.version} has invalid ledger state {state!r}")
         states.append(
             MigrationState(
                 migration.version,
                 migration.filename,
                 migration.checksum,
-                state,  # type: ignore[arg-type]
+                ledger_state,
                 str(applied_at) if applied_at else None,
                 str(error) if error else None,
             )
@@ -416,7 +455,7 @@ def schema_status(
         # The checks `check_schema` runs once the ledger is current, so `compatible` cannot say
         # yes for a database the serving gate refuses for drift (CCA DAT-004). SELECTs only.
         with (nullcontext(conn) if conn is not None else _connect(dsn)) as connection:
-            _validate_current_schema(connection, table, dim)
+            _validate_current_schema(connection, table, dim, known)
     return SchemaStatus(
         table=table,
         current_version=current,
@@ -455,7 +494,9 @@ def _validate_existing_table(conn: Connection, table: str, dim: int) -> None:
         )
 
 
-def _validate_current_schema(conn: Connection, table: str, dim: int) -> None:
+def _validate_current_schema(
+    conn: Connection, table: str, dim: int, packaged: set[str]
+) -> None:
     """Validate security and index invariants after the migration ledger is current."""
     _validate_existing_table(conn, table, dim)
     columns = conn.execute(
@@ -501,28 +542,62 @@ def _validate_current_schema(conn: Connection, table: str, dim: int) -> None:
         raise SchemaIncompatible(
             f"table {table!r} schema drift: missing/invalid indexes {missing_indexes}"
         )
-    _validate_generation_schema(conn, dim, enforce_dimension=table == DEFAULT_TABLE)
+    _validate_generation_schema(conn, dim, packaged, enforce_dimension=table == DEFAULT_TABLE)
     _validate_idempotency_receipt_schema(conn)
-    _validate_fact_state_schema(conn)
+    _validate_fact_state_schema(conn, packaged)
+    if _LEARNED_SPARSE_MIGRATION in packaged:
+        row = conn.execute("SELECT to_regclass(%s)", (SPARSE_TABLE,)).fetchone()
+        if not row or not row[0]:
+            raise SchemaIncompatible(f"learned sparse schema drift: missing table {SPARSE_TABLE}")
+        _require_tenant_isolation(
+            conn, SPARSE_TABLE, f"learned sparse table {SPARSE_TABLE!r} row-level-security policy drift"
+        )
 
 
-def _require_tenant_isolation(conn: Connection, table: str, message: str) -> None:
-    """Refuse `table` unless it enforces the one tenant-isolation policy every table here uses.
+def _tenant_isolation_drift(conn: Connection, tables: tuple[str, ...]) -> list[str]:
+    """The `tables`, in order, that do not enforce the one tenant-isolation policy every table
+    here uses, read in one catalog query however many tables are named (CCA PERF-001).
 
     One copy of the catalog query and of the expected shape (CCA CODE-003): it was written out
     three times, so a reviewed change to the policy had three places to land and a missed one
     would check one class of tables against a different invariant than the rest.
     """
-    state = conn.execute(
-        "SELECT c.relrowsecurity, c.relforcerowsecurity, p.polname IS NOT NULL, "
+    rows = conn.execute(
+        "SELECT t.name, c.relrowsecurity, c.relforcerowsecurity, p.polname IS NOT NULL, "
         "pg_get_expr(p.polqual, p.polrelid), pg_get_expr(p.polwithcheck, p.polrelid), "
-        "p.polroles = '{0}'::oid[], p.polcmd "
-        "FROM pg_class c LEFT JOIN pg_policy p "
-        "ON p.polrelid = c.oid AND p.polname = %s WHERE c.oid = %s::regclass",
-        (f"{table}_tenant_isolation", table),
-    ).fetchone()
+        "p.polroles = '{0}'::oid[], p.polcmd, p.polpermissive, NOT EXISTS ("
+        "SELECT 1 FROM pg_policy other WHERE other.polrelid = c.oid "
+        "AND other.polname <> t.name || '_tenant_isolation' "
+        "AND other.polpermissive) "
+        "FROM unnest(%s::text[]) AS t(name) JOIN pg_class c ON c.oid = t.name::regclass "
+        "LEFT JOIN pg_policy p ON p.polrelid = c.oid AND p.polname = t.name || '_tenant_isolation'",
+        (list(tables),),
+    ).fetchall()
+    states = {str(row[0]): tuple(row[1:]) for row in rows}
     want = f"(tenant_id = current_setting('{TENANT_GUC}'::text, true))"
-    if not state or state != (True, True, True, want, want, True, "*"):
+    return [
+        table
+        for table in tables
+        if (state := states.get(table)) is None
+        or state != (True, True, True, want, want, True, "*", True, True)
+    ]
+
+
+def _absent_tables(conn: Connection, tables: tuple[str, ...]) -> list[str]:
+    """The `tables`, in order, that do not exist, read in one catalog query (CCA PERF-001)."""
+    absent = {
+        str(name)
+        for (name,) in conn.execute(
+            "SELECT t.name FROM unnest(%s::text[]) AS t(name) WHERE to_regclass(t.name) IS NULL",
+            (list(tables),),
+        ).fetchall()
+    }
+    return [table for table in tables if table in absent]
+
+
+def _require_tenant_isolation(conn: Connection, table: str, message: str) -> None:
+    """Refuse `table` unless it enforces the one tenant-isolation policy every table here uses."""
+    if _tenant_isolation_drift(conn, (table,)):
         raise SchemaIncompatible(message)
 
 
@@ -550,7 +625,7 @@ _FACT_STATE_OBJECTS: dict[str, tuple[tuple[str, ...], tuple[tuple[str, str], ...
 }
 
 
-def _validate_fact_state_schema(conn: Connection) -> None:
+def _validate_fact_state_schema(conn: Connection, packaged: set[str]) -> None:
     """Validate the tenant-isolated fact and supersession tables (0029, 0030 and 0034) and triggers.
 
     These stay out of `GENERATION_TABLES` so that list's grants are not demanded of a database
@@ -560,17 +635,13 @@ def _validate_fact_state_schema(conn: Connection) -> None:
     policy, NO FORCE ROW LEVEL SECURITY or a dropped trigger on them reported compatible and
     served (CCA DAT-003).
     """
-    packaged = {migration.version for migration in load_migrations()}
-    for version, (tables, triggers) in _FACT_STATE_OBJECTS.items():
-        if version not in packaged:
-            continue
-        for table in tables:
-            row = conn.execute("SELECT to_regclass(%s)", (table,)).fetchone()
-            if not row or not row[0]:
-                raise SchemaIncompatible(f"fact state schema drift: missing table {table}")
-            _require_tenant_isolation(
-                conn, table, f"fact state table {table!r} row-level-security policy drift"
-            )
+    shipped = [objects for version, objects in _FACT_STATE_OBJECTS.items() if version in packaged]
+    tables = tuple(table for version_tables, _ in shipped for table in version_tables)
+    if missing := _absent_tables(conn, tables):
+        raise SchemaIncompatible(f"fact state schema drift: missing table {missing[0]}")
+    if drifted := _tenant_isolation_drift(conn, tables):
+        raise SchemaIncompatible(f"fact state table {drifted[0]!r} row-level-security policy drift")
+    for _, triggers in shipped:
         for trigger, table in triggers:
             enabled = conn.execute(
                 "SELECT t.tgenabled FROM pg_trigger t WHERE t.tgrelid = %s::regclass "
@@ -583,19 +654,28 @@ def _validate_fact_state_schema(conn: Connection) -> None:
                 )
 
 
-def _validate_generation_schema(conn: Connection, dim: int, *, enforce_dimension: bool) -> None:
+#: The uniqueness keys recall_chunks_v1 writes rely on, by the migration that creates each: the
+#: primary key of 0008 and the one-chunk-per-position index of 0036. The chunk writers use plain
+#: INSERTs, so without these a duplicate is stored instead of refused.
+_CHUNK_UNIQUE_KEYS: dict[str, tuple[str, ...]] = {
+    "0008": ("tenant_id", "generation_id", "chunk_id"),
+    "0036": ("tenant_id", "generation_id", "source_uri", "chunk_ordinal"),
+}
+
+#: The migration that creates the tenant-isolated learned sparse table `SPARSE_TABLE`.
+_LEARNED_SPARSE_MIGRATION = "0012"
+
+
+def _validate_generation_schema(
+    conn: Connection, dim: int, packaged: set[str], *, enforce_dimension: bool
+) -> None:
     """Validate the global v1 generation boundary after migration 0008."""
-    missing_tables = [
-        table
-        for table in GENERATION_TABLES
-        if not (row := conn.execute("SELECT to_regclass(%s)", (table,)).fetchone()) or not row[0]
-    ]
-    if missing_tables:
+    if missing_tables := _absent_tables(conn, GENERATION_TABLES):
         raise SchemaIncompatible(f"generation schema drift: missing tables {missing_tables}")
 
-    for table in GENERATION_TABLES:
-        _require_tenant_isolation(
-            conn, table, f"generation table {table!r} row-level-security policy drift"
+    if drifted := _tenant_isolation_drift(conn, GENERATION_TABLES):
+        raise SchemaIncompatible(
+            f"generation table {drifted[0]!r} row-level-security policy drift"
         )
 
     rows = conn.execute(
@@ -607,6 +687,24 @@ def _validate_generation_schema(conn: Connection, dim: int, *, enforce_dimension
     expected = {"recall_chunks_v1_tsv_idx", "recall_chunks_v1_embedding_idx"}
     if missing := sorted(expected - valid):
         raise SchemaIncompatible(f"generation schema drift: missing/invalid indexes {missing}")
+
+    for version, key in _CHUNK_UNIQUE_KEYS.items():
+        if version not in packaged:
+            continue
+        unique = conn.execute(
+            "SELECT EXISTS (SELECT 1 FROM pg_index i "
+            "WHERE i.indrelid = 'recall_chunks_v1'::regclass "
+            "AND i.indisunique AND i.indisvalid AND i.indimmediate AND NOT i.indisexclusion "
+            "AND i.indpred IS NULL AND i.indexprs IS NULL AND i.indnkeyatts = %s "
+            "AND ARRAY(SELECT a.attname FROM unnest(i.indkey) WITH ORDINALITY AS k(attnum, ord) "
+            "JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = k.attnum "
+            "WHERE k.ord <= i.indnkeyatts ORDER BY a.attname) = %s::name[])",
+            (len(key), sorted(key)),
+        ).fetchone()
+        if not unique or not unique[0]:
+            raise SchemaIncompatible(
+                f"generation schema drift: recall_chunks_v1 lacks a valid unique key on {list(key)}"
+            )
 
     if enforce_dimension:
         row = conn.execute(
@@ -785,27 +883,14 @@ def _run_concurrent_index(
 def apply_migrations(
     migration_dsn: str, *, table: str = DEFAULT_TABLE, dim: int
 ) -> tuple[MigrationState, ...]:
-    """Apply pending migrations under a process-wide PostgreSQL advisory lock."""
+    """Apply pending migrations under a database-wide session advisory lock shared with `compact_tables`."""
     table = _validate_target(table, dim)
     migrations = load_migrations()
     applied_now: list[MigrationState] = []
     with _connect(migration_dsn) as conn:
         _require_migration_privileges(conn)
         _require_pgvector_floor(conn)
-        if not _take_migration_lock(conn):
-            raise ConcurrentMigrator(
-                "another RE-call schema migrator is already running (the lock stayed held for "
-                f"{MIGRATION_LOCK_WAIT_SECONDS:g}s)"
-            )
-        lock_row = conn.execute("SHOW lock_timeout").fetchone()
-        statement_row = conn.execute("SHOW statement_timeout").fetchone()
-        prior_lock_timeout = str(lock_row[0]) if lock_row else "0"
-        prior_statement_timeout = str(statement_row[0]) if statement_row else "0"
-        try:
-            # Migration work, especially HNSW construction, is deliberately unbounded. Waiting
-            # for a table lock is not progress and stays bounded independently.
-            conn.execute("SET statement_timeout = 0")
-            conn.execute(f"SET lock_timeout = {_schema_lock_timeout_ms()}")
+        with _holding_migration_lock(conn):
             _create_ledger(conn)
             _validate_existing_table(conn, table, dim)
             table_existing = _read_applied(conn, table)
@@ -856,20 +941,7 @@ def apply_migrations(
                         "applied",
                     )
                 )
-            _validate_current_schema(conn, table, dim)
-        finally:
-            # Restore both settings before this connection can be reused by a caller. Use
-            # set_config because SHOW returns formatted values such as '5s' and '1min'.
-            try:
-                conn.execute(
-                    "SELECT set_config('statement_timeout', %s, false)",
-                    (prior_statement_timeout,),
-                )
-                conn.execute("SELECT set_config('lock_timeout', %s, false)", (prior_lock_timeout,))
-            finally:
-                conn.execute(
-                    "SELECT pg_advisory_unlock(hashtextextended(%s, 0))", (MIGRATION_LOCK_NAME,)
-                )
+            _validate_current_schema(conn, table, dim, known)
     return tuple(applied_now)
 
 
@@ -896,16 +968,7 @@ def compact_tables(migration_dsn: str, *, table: str = DEFAULT_TABLE) -> tuple[s
                 "each table against reads and writes for its whole run: run it yourself, in a "
                 "maintenance window, if that is acceptable."
             )
-        if not _take_migration_lock(conn):
-            raise ConcurrentMigrator(
-                "a RE-call schema migrator or compaction is already running (the lock stayed held "
-                f"for {MIGRATION_LOCK_WAIT_SECONDS:g}s)"
-            )
-        try:
-            # A repack of the chunk table rebuilds its HNSW index and takes minutes; waiting for
-            # its closing table lock is not progress and stays bounded.
-            conn.execute("SET statement_timeout = 0")
-            conn.execute(f"SET lock_timeout = {_schema_lock_timeout_ms()}")
+        with _holding_migration_lock(conn):
             for name in (table, *COMPACT_TABLES):
                 size = "SELECT pg_size_pretty(pg_total_relation_size(%s))"
                 if scalar("SELECT to_regclass(%s)", name) is None:
@@ -916,10 +979,6 @@ def compact_tables(migration_dsn: str, *, table: str = DEFAULT_TABLE) -> tuple[s
                 conn.execute(f"REPACK (CONCURRENTLY) {name}")
                 after = scalar(size, name)
                 lines.append(f"{name}: {before} -> {after} in {time.monotonic() - started:.1f}s")
-        finally:
-            conn.execute(
-                "SELECT pg_advisory_unlock(hashtextextended(%s, 0))", (MIGRATION_LOCK_NAME,)
-            )
     lines.append(
         "Not reached by a rewrite: the WAL, replicas, backups, and filesystem blocks the old files "
         "occupied."
@@ -942,16 +1001,15 @@ def check_schema(conn: Connection, *, table: str = DEFAULT_TABLE, dim: int) -> N
     for migration in migrations:
         applied = global_applied if migration.version >= GLOBAL_MIGRATION_START else table_applied
         row = applied.get(migration.version)
-        if row is None or row[1] != "applied":
-            pending.append(migration.version)
-            continue
-        if row[0] != migration.checksum:
+        if row is not None and row[0] != migration.checksum:
             raise _checksum_mismatch(
                 migration, row[4],
                 f"migration {migration.filename} checksum does not match the running package",
             )
+        if row is None or row[1] != "applied":
+            pending.append(migration.version)
     if pending:
         raise SchemaTooOld(
             f"table {table!r} needs schema migration(s) {pending}; run `recall schema apply`"
         )
-    _validate_current_schema(conn, table, dim)
+    _validate_current_schema(conn, table, dim, known)

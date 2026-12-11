@@ -1,0 +1,1 @@
+* The serving schema check now refuses a migration whose ledger checksum differs from the package's even when that migration is recorded as failed or running, reporting the same checksum mismatch as `recall schema status` and `recall schema apply` instead of telling the operator to run apply.

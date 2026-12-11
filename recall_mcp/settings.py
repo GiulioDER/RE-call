@@ -112,7 +112,7 @@ ENVIRONMENT_SCHEMA: tuple[EnvironmentSpec, ...] = (
     EnvironmentSpec("RECALL_EMBED_CACHE", "Core runtime", "embedding cache file, unset for the platform cache directory; empty, 0, off, no, false or none disables it"),
     EnvironmentSpec("RECALL_EMBED_CACHE_MAX_MB", "Core runtime", "embedding cache vector budget in MB, least recently used evicted past it; 0 is unbounded", "512"),
     EnvironmentSpec("RECALL_MAX_PRUNE_FRACTION", "Core runtime", "maximum source prune fraction", "0.5"),
-    EnvironmentSpec("RECALL_INDEX_ALLOW_CONCURRENT", "Core runtime", "disable the single writer lock"),
+    EnvironmentSpec("RECALL_INDEX_ALLOW_CONCURRENT", "Core runtime", "1, true, yes or on disables the single writer lock; any other value keeps it"),
     EnvironmentSpec("RECALL_DEPENDENCY_INVALIDATION", "Core runtime", "dependency invalidation mode", "off"),
     EnvironmentSpec(
         "RECALL_UNKNOWN_TERM_GATE", "Retrieval",

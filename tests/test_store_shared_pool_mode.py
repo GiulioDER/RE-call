@@ -196,6 +196,39 @@ class TestAuditRegressions:
             with p.tenant_transaction("acme"):
                 pass
 
+    def test_stats_reads_the_pool_once_when_close_races_it(self) -> None:
+        """BUG-001: `stats()` read `_pool` for its None check and again for `get_stats()`, so a
+        `close()` in between raised AttributeError instead of returning telemetry.
+        red_proofs.toml#shared-pool-stats-reads-pool-once"""
+        from recall.pool import SharedPool
+
+        class _FakePool:
+            def get_stats(self) -> dict[str, int]:
+                return {"pool_size": 1, "pool_available": 1}
+
+        class _ClosedAfterFirstRead(SharedPool):
+            reads = 0
+
+            @property
+            def _pool(self):
+                self.reads += 1
+                return _FakePool() if self.reads == 1 else None
+
+            @_pool.setter
+            def _pool(self, value) -> None:
+                pass
+
+        p = _ClosedAfterFirstRead(TEST_DSN, min_size=1, max_size=2)
+        reread_a_dropped_pool = False
+        stats: dict = {}
+        try:
+            stats = p.stats()
+        except AttributeError:
+            reread_a_dropped_pool = True
+        assert not reread_a_dropped_pool, "stats() re-read a pool that close() had dropped"
+        assert stats["open"] is True
+        assert stats["pool_size"] == 1
+
     def test_a_non_owning_store_does_not_close_the_pool(self, pool, shared_table) -> None:
         store = PgVectorStore(TEST_DSN, dim=8, table=shared_table, tenant="acme", shared_pool=pool)
         assert store._owns_shared is False

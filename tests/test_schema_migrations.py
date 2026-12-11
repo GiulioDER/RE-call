@@ -24,6 +24,7 @@ from recall.schema import (
     MIGRATION_LOCK_WAIT_SECONDS,
     ConcurrentMigrator,
     MigrationChecksumMismatch,
+    SchemaError,
     SchemaTooNew,
     SchemaIncompatible,
     SchemaTooOld,
@@ -200,6 +201,68 @@ def test_schema_compact_rewrites_the_chunk_and_fact_tables(capsys):
     unchanged = [t for t in tables if before[t] == after[t]]
     assert unchanged == [], f"not rewritten: {unchanged}"
     assert all(t in report for t in tables), report
+
+
+class _RecordingConnection:
+    """Answers the queries `compact_tables` makes and records every statement, in order."""
+
+    def __init__(self) -> None:
+        self.statements: list[tuple[str, tuple]] = []
+
+    def __enter__(self) -> "_RecordingConnection":
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        return None
+
+    def execute(self, query: str, params: tuple = ()):
+        self.statements.append((query, tuple(params)))
+        if query.startswith("REPACK"):
+            raise psycopg.errors.LockNotAvailable("canceling statement due to lock timeout")
+        answers = {
+            "SHOW server_version_num": "190000",
+            "SHOW lock_timeout": "7s",
+            "SHOW statement_timeout": "2min",
+        }
+        if query.startswith("SELECT pg_try_advisory_lock"):
+            value: object = True
+        elif query.startswith("SELECT to_regclass"):
+            value = params[0]
+        else:
+            value = answers.get(query)
+        return _Rows(value)
+
+
+class _Rows:
+    def __init__(self, value: object) -> None:
+        self._value = value
+
+    def fetchone(self):
+        return (self._value,)
+
+
+def test_schema_compact_restores_both_timeouts_before_releasing_the_lock(monkeypatch):
+    """red_proofs.toml#schema-compact-restores-timeouts-under-the-migration-lock"""
+    import recall.schema as schema
+
+    conn = _RecordingConnection()
+    monkeypatch.setattr(schema, "_connect", lambda _dsn: conn)
+    with pytest.raises(psycopg.errors.LockNotAvailable):
+        schema.compact_tables("postgresql://migrator@localhost/recall")
+    restored = {
+        params for query, params in conn.statements if query.startswith("SELECT set_config(")
+    }
+    unlock = next(
+        index for index, (query, _params) in enumerate(conn.statements)
+        if query.startswith("SELECT pg_advisory_unlock")
+    )
+    last_restore = max(
+        (index for index, (query, _params) in enumerate(conn.statements)
+         if query.startswith("SELECT set_config(")),
+        default=len(conn.statements),
+    )
+    assert restored == {("2min",), ("7s",)}, conn.statements
+    assert last_restore < unlock, conn.statements
 
 
 @requires_db
@@ -467,6 +530,67 @@ def test_serving_check_detects_policy_and_index_drift_without_repairing_it():
                 (f"{table}_tenant_isolation",),
             ).fetchone()[0]
         assert expression == "true", "serving compatibility check mutated the policy"
+
+
+@requires_db
+@pytest.mark.parametrize(
+    "drift",
+    [
+        "CREATE POLICY {table}_open ON {table} USING (true) WITH CHECK (true)",
+        "DROP POLICY {table}_tenant_isolation ON {table}; "
+        "CREATE POLICY {table}_tenant_isolation ON {table} AS RESTRICTIVE "
+        "USING (tenant_id = current_setting('recall.tenant_id', true)) "
+        "WITH CHECK (tenant_id = current_setting('recall.tenant_id', true))",
+        "CREATE POLICY {table}_open ON {table} TO {role} USING (true) WITH CHECK (true)",
+    ],
+    ids=["extra_permissive_policy", "restrictive_named_policy", "permissive_policy_for_another_role"],
+)
+def test_serving_check_refuses_a_policy_set_that_does_not_isolate_tenants(drift):
+    """Postgres ORs permissive policies, so only the named policy may be permissive and present.
+
+    `schema_status` must refuse it too, checked as a role outside every role the drift names, as
+    `recall schema status` runs as the migration role rather than the serving role.
+
+    red_proofs.toml#schema-tenant-isolation-requires-sole-permissive-policy
+    red_proofs.toml#schema-tenant-isolation-counts-permissive-policies-for-every-role
+    """
+    role = checker = None
+    created: list[str] = []
+    with psycopg.connect(TEST_DSN, autocommit=True) as conn:
+        privileges = conn.execute(
+            "SELECT rolsuper, rolsuper OR rolcreaterole FROM pg_roles WHERE rolname = current_user"
+        ).fetchone()
+    superuser = bool(privileges and privileges[0])
+    if "{role}" in drift and not (privileges and privileges[1]):
+        pytest.skip("RECALL_TEST_DSN's role cannot CREATE ROLE, which this case requires")
+    with _target() as table:
+        apply_migrations(TEST_DSN, table=table, dim=DIM)
+        try:
+            with psycopg.connect(TEST_DSN, autocommit=True) as conn:
+                if "{role}" in drift:
+                    role, checker = _name("recall_pol_"), _name("recall_chk_")
+                    conn.execute(f'CREATE ROLE "{role}" NOLOGIN')
+                    created.append(role)
+                    conn.execute(f'CREATE ROLE "{checker}" NOLOGIN')
+                    created.append(checker)
+                    conn.execute(f'GRANT SELECT ON TABLE {LEDGER_TABLE} TO "{checker}"')
+                conn.execute(drift.format(table=table, role=f'"{role}"'))
+            with PgVectorStore(TEST_DSN, dim=DIM, table=table) as store:
+                with pytest.raises(SchemaIncompatible, match="policy drift"):
+                    store.check_schema()
+            with psycopg.connect(TEST_DSN, autocommit=True) as conn:
+                # A superuser is a member of every role, so it checks as a role that is not.
+                if checker and superuser:
+                    conn.execute(f'SET ROLE "{checker}"')
+                with pytest.raises(SchemaIncompatible, match="policy drift"):
+                    schema_status(TEST_DSN, table=table, dim=DIM, conn=conn)
+        finally:
+            if created:
+                with psycopg.connect(TEST_DSN, autocommit=True) as conn:
+                    conn.execute(f"DROP POLICY IF EXISTS {table}_open ON {table}")
+                    for name in created:
+                        conn.execute(f'REVOKE ALL ON TABLE {LEDGER_TABLE} FROM "{name}"')
+                        conn.execute(f'DROP ROLE IF EXISTS "{name}"')
 
 
 @requires_db
@@ -984,6 +1108,18 @@ def test_serving_grants_cover_every_table_the_migrator_manages():
     assert any("GRANT EXECUTE ON FUNCTION recall_append_fact_materialization" in s for s in grants)
 
 
+def test_serving_grants_name_the_table_as_the_migrator_folds_it():
+    """The GRANT names the table as `_table_identifier` folds it for the migrator's DDL.
+
+    red_proofs.toml#serving-grants-table-identifier
+    """
+    statements = " ".join(serving_grants("recall_server", table="Probe_Chunks"))
+    assert "ON probe_chunks TO" in statements
+    assert "Probe_Chunks" not in statements
+    with pytest.raises(ValueError, match="table must be a valid SQL identifier"):
+        serving_grants("recall_server", table="probe chunks")
+
+
 @requires_db
 @pytest.mark.parametrize(
     ("drift", "undo"),
@@ -1023,6 +1159,84 @@ def test_serving_check_refuses_fact_state_drift(drift, undo):
 
 
 @requires_db
+@pytest.mark.parametrize(
+    ("drift", "undo"),
+    [
+        (
+            "ALTER TABLE recall_sparse_v1 NO FORCE ROW LEVEL SECURITY",
+            "ALTER TABLE recall_sparse_v1 FORCE ROW LEVEL SECURITY",
+        ),
+        (
+            "DROP POLICY recall_sparse_v1_tenant_isolation ON recall_sparse_v1",
+            "CREATE POLICY recall_sparse_v1_tenant_isolation ON recall_sparse_v1 "
+            "USING (tenant_id = current_setting('recall.tenant_id', true)) "
+            "WITH CHECK (tenant_id = current_setting('recall.tenant_id', true))",
+        ),
+    ],
+    ids=["sparse-rls", "sparse-policy"],
+)
+def test_serving_check_refuses_learned_sparse_isolation_drift(drift, undo):
+    """CCA STAKES-002: the learned sparse table is validated like every other tenant table.
+
+    red_proofs.toml#schema-validates-learned-sparse-isolation
+    """
+    with _target() as table:
+        apply_migrations(TEST_DSN, table=table, dim=DIM)
+        with PgVectorStore(TEST_DSN, dim=DIM, table=table) as store:
+            store.check_schema()
+            with psycopg.connect(TEST_DSN, autocommit=True) as conn:
+                conn.execute(drift)
+            try:
+                with pytest.raises(SchemaIncompatible, match="learned sparse"):
+                    store.check_schema()
+            finally:
+                with psycopg.connect(TEST_DSN, autocommit=True) as conn:
+                    conn.execute(undo)
+            store.check_schema()
+
+
+@requires_db
+@pytest.mark.parametrize(
+    ("drift", "undo"),
+    [
+        (
+            "DROP INDEX recall_chunks_v1_source_ordinal_uidx",
+            "CREATE UNIQUE INDEX recall_chunks_v1_source_ordinal_uidx "
+            "ON recall_chunks_v1 (tenant_id, generation_id, source_uri, chunk_ordinal)",
+        ),
+        (
+            "ALTER TABLE recall_chunks_v1 DROP CONSTRAINT recall_chunks_v1_pkey CASCADE",
+            "ALTER TABLE recall_chunks_v1 ADD PRIMARY KEY (tenant_id, generation_id, chunk_id); "
+            "ALTER TABLE recall_graph_mentions_v1 ADD FOREIGN KEY (tenant_id, generation_id, chunk_id) "
+            "REFERENCES recall_chunks_v1 (tenant_id, generation_id, chunk_id) ON DELETE CASCADE; "
+            "ALTER TABLE recall_graph_relation_evidence_v1 "
+            "ADD FOREIGN KEY (tenant_id, generation_id, chunk_id) "
+            "REFERENCES recall_chunks_v1 (tenant_id, generation_id, chunk_id) ON DELETE CASCADE",
+        ),
+    ],
+    ids=["source-ordinal-uidx", "primary-key"],
+)
+def test_serving_check_refuses_chunk_unique_key_drift(drift, undo):
+    """CCA DAT-001: the chunk table's uniqueness keys are validated, since its writers rely on them.
+
+    red_proofs.toml#schema-validates-generation-unique-keys
+    """
+    with _target() as table:
+        apply_migrations(TEST_DSN, table=table, dim=DIM)
+        with PgVectorStore(TEST_DSN, dim=DIM, table=table) as store:
+            store.check_schema()
+            with psycopg.connect(TEST_DSN, autocommit=True) as conn:
+                conn.execute(drift)
+            try:
+                with pytest.raises(SchemaIncompatible, match="lacks a valid unique key"):
+                    store.check_schema()
+            finally:
+                with psycopg.connect(TEST_DSN, autocommit=True) as conn:
+                    conn.execute(undo)
+            store.check_schema()
+
+
+@requires_db
 def test_schema_status_reports_the_drift_the_serving_check_refuses():
     """DEF-6 (CCA DAT-004): `schema status` cannot say compatible when `check_schema` refuses.
 
@@ -1041,6 +1255,41 @@ def test_schema_status_reports_the_drift_the_serving_check_refuses():
         finally:
             with psycopg.connect(TEST_DSN, autocommit=True) as conn:
                 conn.execute("ALTER TABLE recall_fact_current FORCE ROW LEVEL SECURITY")
+
+
+@requires_db
+def test_generation_schema_check_names_the_first_drifted_table_in_a_bounded_number_of_queries():
+    """CCA PERF-001: /readyz runs this every cache expiry, so its catalog queries must not grow
+    with `GENERATION_TABLES`, and the refusal still names the first drifted table in that order.
+
+    red_proofs.toml#schema-generation-tenant-isolation-is-one-query
+    """
+    from recall.schema import _validate_generation_schema
+
+    class CountingConnection:
+        def __init__(self, conn):
+            self.conn, self.queries = conn, 0
+
+        def execute(self, *args, **kwargs):
+            self.queries += 1
+            return self.conn.execute(*args, **kwargs)
+
+    packaged = {migration.version for migration in load_migrations()}
+    drifted = [GENERATION_TABLES[3], GENERATION_TABLES[-1]]
+    with _target() as table:
+        apply_migrations(TEST_DSN, table=table, dim=DIM)
+        with psycopg.connect(TEST_DSN) as conn:
+            counting = CountingConnection(conn)
+            _validate_generation_schema(counting, DIM, packaged, enforce_dimension=False)
+            assert counting.queries <= 6, counting.queries
+            for name in drifted:
+                conn.execute(f"ALTER POLICY {name}_tenant_isolation ON {name} USING (true)")
+            with pytest.raises(SchemaIncompatible) as caught:
+                _validate_generation_schema(conn, DIM, packaged, enforce_dimension=False)
+            conn.rollback()
+        assert str(caught.value) == (
+            f"generation table {drifted[0]!r} row-level-security policy drift"
+        )
 
 
 @requires_db
@@ -1065,6 +1314,38 @@ def test_a_migration_number_collision_names_both_files():
                 store.check_schema()
         assert first.filename in str(raised.value)
         assert "from_another_branch" in str(raised.value)
+
+
+@requires_db
+@pytest.mark.parametrize("state", ["failed", "running"])
+def test_serving_check_refuses_checksum_drift_on_an_unfinished_ledger_row(state):
+    """CCA CODE-002: the serving gate reports drift as `schema status` does, whatever the state.
+
+    red_proofs.toml#check-schema-compares-checksum-of-every-ledger-row
+    """
+    first = load_migrations()[0]
+    with _target() as table:
+        apply_migrations(TEST_DSN, table=table, dim=DIM)
+        with psycopg.connect(TEST_DSN, autocommit=True) as conn:
+            conn.execute(
+                f"UPDATE {LEDGER_TABLE} SET state = %s, checksum = %s "
+                "WHERE target_table = %s AND version = %s",
+                (state, "0" * 64, table, first.version),
+            )
+        try:
+            with pytest.raises(MigrationChecksumMismatch):
+                schema_status(TEST_DSN, table=table, dim=DIM)
+            with PgVectorStore(TEST_DSN, dim=DIM, table=table) as store:
+                with pytest.raises(SchemaError) as raised:
+                    store.check_schema()
+                assert isinstance(raised.value, MigrationChecksumMismatch), repr(raised.value)
+        finally:
+            with psycopg.connect(TEST_DSN, autocommit=True) as conn:
+                conn.execute(
+                    f"UPDATE {LEDGER_TABLE} SET state = 'applied', checksum = %s "
+                    "WHERE target_table = %s AND version = %s",
+                    (first.checksum, table, first.version),
+                )
 
 
 

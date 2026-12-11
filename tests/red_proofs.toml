@@ -1568,6 +1568,19 @@ tests = ["tests/test_check.py::test_prompt_displays_file_name_as_readable_text"]
 recorded = "2026-12-10"
 
 [[proof]]
+id = "check-schema-compares-checksum-of-every-ledger-row"
+label = "check_schema compares the checksum only for applied rows, so a drifted failed or running row reads as pending"
+target = "recall/schema.py"
+symbol = "check_schema"
+find = "if row is not None and row[0] != migration.checksum:"
+replace = "if row is not None and row[1] == \"applied\" and row[0] != migration.checksum:"
+tests = [
+    "tests/test_schema_migrations.py::test_serving_check_refuses_checksum_drift_on_an_unfinished_ledger_row[failed]",
+    "tests/test_schema_migrations.py::test_serving_check_refuses_checksum_drift_on_an_unfinished_ledger_row[running]",
+]
+recorded = "2026-12-11"
+
+[[proof]]
 id = "citation-scan-freezes-ok-verdicts"
 label = "the citation scan freezes OK verdicts in frozen documents too"
 target = "scripts/check_citation_anchors.py"
@@ -3652,6 +3665,66 @@ tests = [
 recorded = "2026-12-09"
 
 [[proof]]
+id = "dsn-scrub-uri-after-leading-whitespace"
+label = "the URI scheme is matched only at the first character, so a DSN after any leading character, which libpq echoes whole, keeps its password"
+target = "recall/dsn_security.py"
+symbol = "_uri_passwords"
+find = "    scheme = _URI_SCHEME.search(dsn)\n"
+replace = "    scheme = _URI_SCHEME.match(dsn)\n"
+tests = ["tests/test_security_hardening.py::test_a_uri_password_is_scrubbed_after_a_leading_character[space]", "tests/test_security_hardening.py::test_a_uri_password_is_scrubbed_after_a_leading_character[control-byte]", "tests/test_security_hardening.py::test_a_uri_password_is_scrubbed_after_a_leading_character[digit]"]
+recorded = "2026-12-11"
+
+[[proof]]
+id = "dsn-scrub-uri-query-key-decoded"
+label = "a URI query key is compared undecoded, though libpq reads pass%77ord as password"
+target = "recall/dsn_security.py"
+symbol = "_uri_passwords"
+find = "        if equals and unquote(key) == \"password\":\n"
+replace = "        if equals and key == \"password\":\n"
+tests = ["tests/test_security_hardening.py::test_a_uri_query_password_under_an_encoded_key_is_scrubbed"]
+recorded = "2026-12-11"
+
+[[proof]]
+id = "dsn-scrub-uri-query-password-ends-at-ampersand"
+label = "a URI query password is read to the end of the query instead of to the next &"
+target = "recall/dsn_security.py"
+symbol = "_uri_passwords"
+find = "    for parameter in query.split(\"&\") if question else ():\n"
+replace = "    for parameter in [query] if question else ():\n"
+tests = ["tests/test_security_hardening.py::test_a_uri_query_password_followed_by_another_parameter_is_scrubbed"]
+recorded = "2026-12-11"
+
+[[proof]]
+id = "dsn-scrub-uri-userinfo-ends-at-first-at"
+label = "the URI userinfo ends at the last @, as urlsplit reads it, instead of the first, as libpq does"
+target = "recall/dsn_security.py"
+symbol = "_uri_passwords"
+find = "    end = next((index for index, char in enumerate(rest) if char in \"@/\"), len(rest))\n"
+replace = "    end = rest.rfind(\"@\") if \"@\" in rest else len(rest)\n"
+tests = ["tests/test_security_hardening.py::test_a_userinfo_password_is_read_as_libpq_reads_it[second-at-is-host]"]
+recorded = "2026-12-11"
+
+[[proof]]
+id = "dsn-scrub-uri-userinfo-keeps-hash"
+label = "the URI is cut at #, as urlsplit cuts a fragment, though libpq keeps # in the password"
+target = "recall/dsn_security.py"
+symbol = "_uri_passwords"
+find = "    rest = dsn[scheme.end():]\n"
+replace = "    rest = dsn[scheme.end():].split(\"#\")[0]\n"
+tests = ["tests/test_security_hardening.py::test_a_userinfo_password_is_read_as_libpq_reads_it[hash-in-userinfo]"]
+recorded = "2026-12-11"
+
+[[proof]]
+id = "dsn-scrub-uri-userinfo-without-urlsplit"
+label = "the URI password is read only when urlsplit accepts the DSN, so a host libpq takes and urlsplit refuses loses it"
+target = "recall/dsn_security.py"
+symbol = "_uri_passwords"
+find = "    scheme = _URI_SCHEME.search(dsn)\n"
+replace = "    try:\n        urlsplit(dsn).password\n    except ValueError:\n        return []\n    scheme = _URI_SCHEME.search(dsn)\n"
+tests = ["tests/test_security_hardening.py::test_a_userinfo_password_is_scrubbed_when_urlsplit_rejects_the_host"]
+recorded = "2026-12-11"
+
+[[proof]]
 id = "ecs-bootstrap-tags-loaded-secret-version"
 label = "ECS bootstrap reads independently changing stage metadata"
 target = "recall/ops/secrets.py"
@@ -4568,6 +4641,27 @@ tests = [
     "tests/test_setup.py::test_file_calibration_refuses_nonboolean_labels",
 ]
 recorded = "2026-12-10"
+
+[[proof]]
+id = "file-lock-non-contention-errno-raises"
+label = "try_lock reads every OSError from the lock call as contention, so EBADF reports a busy lock"
+target = "recall/file_lock.py"
+symbol = "_raise_unless_contention"
+find = "    if exc.errno not in _CONTENTION_ERRNOS:\n        raise exc\n"
+replace = "    return None\n"
+tests = ["tests/test_file_lock.py::test_try_lock_raises_a_lock_call_that_cannot_work"]
+expect = "did-not-raise"
+recorded = "2026-12-11"
+
+[[proof]]
+id = "file-lock-wait-backs-off"
+label = "wait_for_lock polls a contended lock at a fixed 2 ms instead of backing off to a 50 ms cap"
+target = "recall/file_lock.py"
+symbol = "wait_for_lock"
+find = "time.sleep(min(delay, remaining))"
+replace = "time.sleep(0.002)"
+tests = ["tests/test_file_lock.py::test_wait_for_lock_backs_off_and_still_honours_the_deadline"]
+recorded = "2026-12-11"
 
 [[proof]]
 id = "forget-aborts-on-unreadable-rescue-ledger"
@@ -6706,6 +6800,22 @@ tests = [
     "tests/test_mcp_rewrite_plan.py::test_include_extracted_is_described_as_always_refusing",
 ]
 recorded = "2026-12-09"
+
+[[proof]]
+id = "index-lock-allow-concurrent-affirmative-only"
+label = "any non-empty RECALL_INDEX_ALLOW_CONCURRENT, 0 included, skips the single-writer lock"
+target = "recall/index_lock.py"
+symbol = "single_writer"
+find = "    if truthy(source.get(ENV_ALLOW_CONCURRENT)):"
+replace = "    if source.get(ENV_ALLOW_CONCURRENT, \"\").strip():"
+tests = [
+    "tests/test_index_lock.py::test_a_negative_escape_hatch_value_keeps_the_lock[0]",
+    "tests/test_index_lock.py::test_a_negative_escape_hatch_value_keeps_the_lock[false]",
+    "tests/test_index_lock.py::test_a_negative_escape_hatch_value_keeps_the_lock[no]",
+    "tests/test_index_lock.py::test_a_negative_escape_hatch_value_keeps_the_lock[off]",
+]
+expect = "did-not-raise"
+recorded = "2026-12-11"
 
 [[proof]]
 id = "index-memory-step-ambiguous-count"
@@ -10000,6 +10110,16 @@ timeout_seconds = 60
 recorded = "2026-11-29"
 
 [[proof]]
+id = "refusal-names-no-dsn-variable"
+label = "the insecure-credentials warning tells the operator to set RECALL_DSN whatever the DSN's real source"
+target = "recall/dsn_security.py"
+symbol = "warn_if_insecure_dsn"
+find = "Set a strong password in this connection string before"
+replace = "Set a strong password via RECALL_DSN before"
+tests = ["tests/test_security_hardening.py::test_the_refusal_names_no_environment_variable_as_the_dsn_source"]
+recorded = "2026-12-11"
+
+[[proof]]
 id = "related-drops-trust-state"
 label = "trusted_related computes a degraded trust state and returns it as trusted"
 target = "recall/related.py"
@@ -10793,6 +10913,16 @@ find = "raise RuntimeError(f\"restore validation failed: {', '.join(validation.f
 replace = "pass"
 tests = ["tests/test_aws_deploy_contract.py::test_a_failed_validation_names_its_failures_and_still_cleans_up"]
 recorded = "2026-12-10"
+
+[[proof]]
+id = "restore-rls-counts-permissive-policies-for-every-role"
+label = "restore validation only counts an extra permissive policy granted to a role the checking session belongs to"
+target = "recall/ops/restore.py"
+symbol = "_check_structure"
+find = "\"AND other.polpermissive)) \""
+replace = "\"AND other.polpermissive AND (0 = ANY(other.polroles) OR EXISTS (\"\n                \"SELECT 1 FROM unnest(other.polroles) AS role_id \"\n                \"WHERE pg_has_role(current_user, NULLIF(role_id, 0), 'USAGE')\"\n                \")))) \""
+tests = ["tests/test_restore_validation_vector_ties.py::test_restore_refuses_an_extra_permissive_policy_granted_to_a_role_the_checker_is_not_in"]
+recorded = "2026-12-11"
 
 [[proof]]
 id = "restore-smoke-application-error-ignored"
@@ -11862,6 +11992,82 @@ tests = ["tests/test_runtime_options_characterisation.py::test_textual_packing_l
 recorded = "2026-12-10"
 
 [[proof]]
+id = "schema-compact-restores-timeouts-under-the-migration-lock"
+label = "the shared migration lock protocol leaves lock_timeout as the migration set it, so compaction and migration hand back a connection with a changed setting"
+target = "recall/schema.py"
+symbol = "_holding_migration_lock"
+find = "            conn.execute(\"SELECT set_config('lock_timeout', %s, false)\", (prior_lock_timeout,))\n"
+replace = ""
+tests = ["tests/test_schema_migrations.py::test_schema_compact_restores_both_timeouts_before_releasing_the_lock"]
+recorded = "2026-12-11"
+
+[[proof]]
+id = "schema-generation-tenant-isolation-is-one-query"
+label = "the generation schema check goes back to one tenant isolation catalog query per generation table"
+target = "recall/schema.py"
+symbol = "_validate_generation_schema"
+find = "if drifted := _tenant_isolation_drift(conn, GENERATION_TABLES):"
+replace = "if drifted := [t for t in GENERATION_TABLES if _tenant_isolation_drift(conn, (t,))]:"
+tests = ["tests/test_schema_migrations.py::test_generation_schema_check_names_the_first_drifted_table_in_a_bounded_number_of_queries"]
+recorded = "2026-12-11"
+
+[[proof]]
+id = "schema-tenant-isolation-counts-permissive-policies-for-every-role"
+label = "the extra permissive policy check only counts policies granted to a role the checking session belongs to"
+target = "recall/schema.py"
+symbol = "_tenant_isolation_drift"
+find = "\"AND other.polpermissive) \""
+replace = "\"AND other.polpermissive AND (0 = ANY(other.polroles) OR EXISTS (SELECT 1 FROM unnest(other.polroles) AS role_id WHERE pg_has_role(current_user, NULLIF(role_id, 0), 'USAGE')))) \""
+tests = [
+    "tests/test_schema_migrations.py::test_serving_check_refuses_a_policy_set_that_does_not_isolate_tenants[permissive_policy_for_another_role]",
+]
+expect = "did-not-raise"
+recorded = "2026-12-11"
+
+[[proof]]
+id = "schema-tenant-isolation-requires-sole-permissive-policy"
+label = "the serving schema gate ignores whether the tenant policy is permissive and whether another permissive policy exists"
+target = "recall/schema.py"
+symbol = "_tenant_isolation_drift"
+find = "state != (True, True, True, want, want, True, \"*\", True, True)"
+replace = "state[:7] != (True, True, True, want, want, True, \"*\")"
+tests = [
+    "tests/test_schema_migrations.py::test_serving_check_refuses_a_policy_set_that_does_not_isolate_tenants[extra_permissive_policy]",
+    "tests/test_schema_migrations.py::test_serving_check_refuses_a_policy_set_that_does_not_isolate_tenants[restrictive_named_policy]",
+    "tests/test_schema_migrations.py::test_serving_check_refuses_a_policy_set_that_does_not_isolate_tenants[permissive_policy_for_another_role]",
+]
+expect = "did-not-raise"
+recorded = "2026-12-11"
+
+[[proof]]
+id = "schema-validates-generation-unique-keys"
+label = "the serving gate stops checking recall_chunks_v1's primary key and source ordinal unique index"
+target = "recall/schema.py"
+symbol = "_validate_generation_schema"
+find = "for version, key in _CHUNK_UNIQUE_KEYS.items():"
+replace = "for version, key in {}.items():"
+tests = [
+    "tests/test_schema_migrations.py::test_serving_check_refuses_chunk_unique_key_drift[source-ordinal-uidx]",
+    "tests/test_schema_migrations.py::test_serving_check_refuses_chunk_unique_key_drift[primary-key]",
+]
+expect = "did-not-raise"
+recorded = "2026-12-11"
+
+[[proof]]
+id = "schema-validates-learned-sparse-isolation"
+label = "the serving schema gate stops checking recall_sparse_v1's existence and tenant isolation"
+target = "recall/schema.py"
+symbol = "_validate_current_schema"
+find = "if _LEARNED_SPARSE_MIGRATION in packaged:"
+replace = "if _LEARNED_SPARSE_MIGRATION in set():"
+tests = [
+    "tests/test_schema_migrations.py::test_serving_check_refuses_learned_sparse_isolation_drift[sparse-rls]",
+    "tests/test_schema_migrations.py::test_serving_check_refuses_learned_sparse_isolation_drift[sparse-policy]",
+]
+expect = "did-not-raise"
+recorded = "2026-12-11"
+
+[[proof]]
 id = "scope-argument-is-replaced-with-read-scope"
 label = "scope argument is replaced with read scope"
 target = "recall_mcp/server.py"
@@ -12314,6 +12520,16 @@ tests = [
 recorded = "2026-12-10"
 
 [[proof]]
+id = "serving-grants-table-identifier"
+label = "serving_grants emits the table as typed instead of folding it with _table_identifier"
+target = "recall/schema.py"
+symbol = "serving_grants"
+find = "role, table = _quoted_grantee(role), _table_identifier(table)"
+replace = "role, table = _quoted_grantee(role), table if table.isidentifier() else _table_identifier(table)"
+tests = ["tests/test_schema_migrations.py::test_serving_grants_name_the_table_as_the_migrator_folds_it"]
+recorded = "2026-12-11"
+
+[[proof]]
 id = "setup-enables-reasoning-without-its-sdk"
 label = "setup enables local reasoning without the required SDK"
 target = "recall/setup.py"
@@ -12612,6 +12828,16 @@ symbol = "shard_rows"
 find = '''        sizes[target] += len(members)'''
 replace = '''        sizes[target] += 1'''
 tests = ["tests/test_red_proof_shard.py::test_shards_balance_rows_not_node_sets"]
+recorded = "2026-12-11"
+
+[[proof]]
+id = "shared-pool-stats-reads-pool-once"
+label = "stats() re-reads self._pool after its None check, so a close() in between raises AttributeError"
+target = "recall/pool.py"
+symbol = "SharedPool.stats"
+find = "raw = pool.get_stats()"
+replace = "raw = self._pool.get_stats()"
+tests = ["tests/test_store_shared_pool_mode.py::TestAuditRegressions::test_stats_reads_the_pool_once_when_close_races_it"]
 recorded = "2026-12-11"
 
 [[proof]]

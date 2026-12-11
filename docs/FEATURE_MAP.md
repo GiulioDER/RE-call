@@ -579,7 +579,7 @@ RE-call with no database server: the store, its calibration, facts, graph, refre
 - **Kind:** command
 - **Entry points:** `recall lite`
 - **Files:** `recall/lite/*`, `recall/backends.py`, `recall/eval_clock.py`, `recall/file_lock.py`, `recall/cli_commands/lite_cmd.py`, `recall_mcp/lite_refresh.py`
-- **Tests:** `tests/test_lite*.py`, `tests/test_cross_folder_erasure_journals.py`, `tests/test_memo_corrections*.py`, `tests/test_memo_journal_*.py`, `tests/test_pre016_audit_fixes.py`, `tests/test_release_memo_corrections.py`, `tests/test_small_corpus_rescue_release.py`
+- **Tests:** `tests/test_lite*.py`, `tests/test_cross_folder_erasure_journals.py`, `tests/test_memo_corrections*.py`, `tests/test_memo_journal_*.py`, `tests/test_pre016_audit_fixes.py`, `tests/test_release_memo_corrections.py`, `tests/test_small_corpus_rescue_release.py`, `tests/test_file_lock.py`
 - **Docs:** `docs/LITE.md`
 - **Verify:** [`docs/verify/lite.md`](../docs/verify/lite.md)
 - **Change also:** the command recipe, and `docs/LITE.md`, `docs/verify/lite.md`

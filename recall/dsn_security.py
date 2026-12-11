@@ -11,6 +11,7 @@ import re
 from ipaddress import ip_address
 from urllib.parse import unquote, urlsplit
 
+from recall._env import truthy
 from recall.observability import get_logger
 
 _log = get_logger("store")  # the store's own logger name, which tests filter on
@@ -32,11 +33,6 @@ _LOCAL_HOSTS = ("", "localhost", "::1", "0.0.0.0")  # noqa: S104
 #: refusal so the compose quickstart keeps working, and the warning says what it reaches.
 _WARN_ONLY_HOSTS = ("host.docker.internal",)
 
-#: Values that count as "yes" for an opt-OUT of a safety guard. Deliberately an allowlist rather
-#: than a truthiness test: `0`/`false`/`no` must read as "keep the guard", and anything
-#: unrecognised must too, because a typo in a security switch may not grant permission.
-_ENV_TRUE = frozenset({"1", "true", "yes", "on"})
-
 
 #: Opt-out for `require_secure_dsn`. Named so it cannot be set by accident, and so its presence
 #: in a deploy is a visible, greppable decision rather than an oversight.
@@ -53,6 +49,43 @@ def _is_local_host(host: str) -> bool:
         return False
 
 
+#: Any URI scheme, not only libpq's two, found anywhere: a mistyped scheme, or one after any
+#: leading character, is a DSN libpq reads as keyword form and echoes as one whole token.
+_URI_SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://")
+
+
+def _uri_passwords(dsn: str) -> list[str]:
+    """The passwords a URI DSN carries, read by libpq's rules rather than `urlsplit`'s.
+
+    libpq ends the userinfo at the FIRST `@` (there is none when a `/` comes first), takes the
+    password after its first `:`, splits the query on `&` alone and gives `#` no meaning;
+    `urlsplit` takes the last `@`, cuts at `#` and refuses some hosts libpq accepts. libpq also
+    percent-decodes a query key, so `pass%77ord` is the password. Each value is
+    kept raw, as libpq echoes a value it cannot decode, and decoded, as libpq uses it: measured,
+    `postgresql://u:p%40ss@h/db` was scrubbed as `p%40ss` while the error text carried `p@ss`.
+    """
+    scheme = _URI_SCHEME.search(dsn)
+    if scheme is None:
+        return []
+    rest = dsn[scheme.end():]
+    raw: list[str] = []
+    end = next((index for index, char in enumerate(rest) if char in "@/"), len(rest))
+    if rest[end:end + 1] == "@":
+        _user, colon, password = rest[:end].partition(":")
+        if colon:
+            raw.append(password)
+        rest = rest[end + 1:]
+    _location, question, query = rest.partition("?")
+    for parameter in query.split("&") if question else ():
+        key, equals, value = parameter.partition("=")
+        if equals and unquote(key) == "password":
+            raw.append(value)
+    found: list[str] = []
+    for value in raw:
+        found.extend(dict.fromkeys(spelling for spelling in (value, unquote(value)) if spelling))
+    return found
+
+
 def _dsn_passwords(dsn: str) -> tuple[str, ...]:
     """Every password this DSN could carry, in either libpq form. Never raises.
 
@@ -61,21 +94,7 @@ def _dsn_passwords(dsn: str) -> tuple[str, ...]:
     which is the honest answer: this is a redaction helper, not a validator, and a malformed DSN is
     exactly when the caller most needs it to keep working.
     """
-    found: list[str] = []
-    try:
-        uri_password = urlsplit(dsn).password
-    except ValueError:
-        uri_password = None
-    if uri_password:
-        found.append(uri_password)
-        # ⛔ **The DECODED form too.** `urlsplit` does not percent-decode and libpq does, so a
-        # password containing a reserved character (which MUST be encoded in a URI DSN, making this
-        # the ordinary case rather than an edge one) was scrubbed in a spelling that never appears
-        # in an error message. Measured: `postgresql://u:p%40ss@h/db` scrubbed `p%40ss` while the
-        # text carried `p@ss`. Three auditors found this independently.
-        decoded = unquote(uri_password)
-        if decoded != uri_password:
-            found.append(decoded)
+    found = _uri_passwords(dsn)
 
     # The keyword form. libpq allows single-quoted values with backslash escapes, so a password
     # containing a space or a quote is reachable and must still be matched in full.
@@ -85,6 +104,10 @@ def _dsn_passwords(dsn: str) -> tuple[str, ...]:
         if value:
             found.append(value)
     return tuple(found)
+
+
+#: The shortest password `scrub_dsn_secrets` removes; its docstring says why there is a floor.
+_MIN_SCRUBBED_PASSWORD_LENGTH = 4
 
 
 def scrub_dsn_secrets(text: str, *dsns: str) -> str:
@@ -106,8 +129,9 @@ def scrub_dsn_secrets(text: str, *dsns: str) -> str:
     rather than in one caller, because it was written twice before this: once in
     `recall/wizard/headless.py` and once, nearly, in the preflight.
 
-    ⚠️ **A password shorter than 4 characters is NOT removed.** A blind `str.replace` of a
-    one-character password rewrote every occurrence of that letter: measured, a password of `a`
+    ⚠️ **A password shorter than `_MIN_SCRUBBED_PASSWORD_LENGTH` (4) characters is NOT
+    removed.** A blind `str.replace` of a one-character password rewrote every occurrence of that
+    letter: measured, a password of `a`
     turned "cannot connect to database at host a" into
     "c***nnot connect to d***t***b***se ***t host ***". An unreadable error is its own kind of
     failure, and the callers put this on screen. So the guarantee below has a floor, and it is
@@ -124,13 +148,7 @@ def scrub_dsn_secrets(text: str, *dsns: str) -> str:
     """
     for dsn in dsns:
         for password in _dsn_passwords(dsn):
-            # ⚠️ **Short passwords are skipped, deliberately.** A blind `str.replace` of a
-            # one-character password rewrote every occurrence of that letter: measured, a password
-            # of `a` turned "cannot connect to database at host a" into
-            # "c***nnot connect to d***t***b***se ***t host ***". An unreadable error is its own
-            # kind of failure, and a password that short is not the secret worth protecting at the
-            # cost of every diagnosis the user needs.
-            if len(password) < 4:
+            if len(password) < _MIN_SCRUBBED_PASSWORD_LENGTH:
                 continue
             text = text.replace(password, "***")
     return text
@@ -222,7 +240,7 @@ def warn_if_insecure_dsn(dsn: str) -> str | None:
             continue
         msg = (
             f"recall: WARNING — using the default 'recall:recall' credentials against non-local host "
-            f"{host!r}. Set a strong password via RECALL_DSN before using a remote database."
+            f"{host!r}. Set a strong password in this connection string before using a remote database."
         )
         _log.warning(msg)
         return msg
@@ -230,8 +248,8 @@ def warn_if_insecure_dsn(dsn: str) -> str | None:
 
 
 def _env_opt_out(name: str) -> bool:
-    """True only when `name` is set to an explicit affirmative (see `_ENV_TRUE`)."""
-    return os.environ.get(name, "").strip().lower() in _ENV_TRUE
+    """True only when `name` is set to an explicit affirmative; a typo keeps the guard."""
+    return truthy(os.environ.get(name))
 
 
 def require_secure_dsn(dsn: str) -> None:
