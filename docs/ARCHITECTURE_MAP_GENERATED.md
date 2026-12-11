@@ -866,7 +866,7 @@ They are observations, not automatic failures.
 | `recall.fact_ledger_local` | 3 | 225 |
 | `recall.fact_ledger_records` | 3 | 225 |
 | `recall.fact_observations` | 7 | 225 |
-| `recall.fact_probes` | 4 | 226 |
+| `recall.fact_probes` | 5 | 226 |
 | `recall.fact_projection` | 2 | 6 |
 | `recall.fact_redaction` | 10 | 225 |
 | `recall.fact_retraction` | 11 | 225 |
