@@ -10,6 +10,7 @@ lock sits at `_WIN_LOCK_OFFSET`, past any content.
 
 from __future__ import annotations
 
+import errno
 import sys
 import time
 from collections.abc import Iterator
@@ -20,17 +21,29 @@ __all__ = ["DEFAULT_LOCK_WAIT_S", "try_lock", "unlock", "wait_for_lock"]
 
 DEFAULT_LOCK_WAIT_S = 30.0
 
+_FIRST_POLL_S = 0.002
+_MAX_POLL_S = 0.05
+
 _WIN_LOCK_OFFSET = 1 << 30
+
+
+def _raise_unless_contention(exc: OSError) -> None:
+    """Re-raise `exc` unless its errno says another holder has the lock."""
+    if exc.errno not in _CONTENTION_ERRNOS:
+        raise exc
 
 if sys.platform == "win32":
     import msvcrt
+
+    _CONTENTION_ERRNOS = frozenset({errno.EACCES, errno.EDEADLOCK})
 
     def try_lock(fh: IO[bytes]) -> bool:
         """Try, without waiting, to take the exclusive OS lock on the open file `fh`; whether it is held."""
         fh.seek(_WIN_LOCK_OFFSET)
         try:
             msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
-        except OSError:
+        except OSError as exc:
+            _raise_unless_contention(exc)
             return False
         return True
 
@@ -42,11 +55,14 @@ if sys.platform == "win32":
 else:
     import fcntl
 
+    _CONTENTION_ERRNOS = frozenset({errno.EWOULDBLOCK, errno.EAGAIN, errno.EACCES})
+
     def try_lock(fh: IO[bytes]) -> bool:
         """Try, without waiting, to take the exclusive OS lock on the open file `fh`; whether it is held."""
         try:
             fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError:
+        except OSError as exc:
+            _raise_unless_contention(exc)
             return False
         return True
 
@@ -59,11 +75,14 @@ else:
 def wait_for_lock(fh: IO[bytes], timeout_s: float = DEFAULT_LOCK_WAIT_S) -> Iterator[bool]:
     """Wait for the exclusive lock, yield whether it was acquired, and release it on exit."""
     deadline = time.monotonic() + timeout_s
+    delay = _FIRST_POLL_S
     while not try_lock(fh):
-        if time.monotonic() > deadline:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
             yield False
             return
-        time.sleep(0.002)
+        time.sleep(min(delay, remaining))
+        delay = min(delay * 2, _MAX_POLL_S)
     try:
         yield True
     finally:

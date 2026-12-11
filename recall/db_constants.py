@@ -27,11 +27,16 @@ SPARSE_TABLE = "recall_sparse_v1"
 #: a dot) set per connection, so the policy compares against the connection's own tenant.
 TENANT_GUC = "recall.tenant_id"
 
-#: How long schema DDL may WAIT FOR A LOCK before giving up (ms). Not a bound on the work — the
-#: HNSW build is deliberately unbounded, see `ensure_schema` — only on queueing. Short on purpose:
-#: waiting on a lock is never progress, the DDL is idempotent and retried on the next open, and a
-#: fast failure is diagnosable where an indefinite stall is not. Overridable because it can refuse
-#: where the previous code waited: `0` restores the old unbounded wait.
+#: How long schema DDL may WAIT FOR A LOCK before giving up (ms). Read only by
+#: `recall.schema.apply_migrations` (`recall schema apply`, the setup, quickstart and headless
+#: wizards, and the `ensure_schema` and `migrate_schema` store wrappers) and by
+#: `recall.schema.compact_tables` (`recall schema compact`). The enterprise control plane's own
+#: migrations (`recall.control_plane.ControlPlane.apply_migrations`) do not read it. Not a bound on
+#: the work (the HNSW build is deliberately unbounded, see `apply_migrations`), only on queueing.
+#: Short on purpose: waiting on a lock is never progress, and a fast failure is diagnosable where
+#: an indefinite stall is not. A timeout is not retried: the command fails and the operator re-runs
+#: it. Overridable because it can refuse where the previous code waited: `0` restores the old
+#: unbounded wait.
 DEFAULT_SCHEMA_LOCK_TIMEOUT_MS = 5000
 #: PostgreSQL stores `lock_timeout` as a signed 32-bit int; anything larger is a parameter error.
 _PG_MAX_INT = 2147483647

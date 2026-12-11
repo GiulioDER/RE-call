@@ -4571,6 +4571,27 @@ tests = [
 recorded = "2026-12-10"
 
 [[proof]]
+id = "file-lock-non-contention-errno-raises"
+label = "try_lock reads every OSError from the lock call as contention, so EBADF reports a busy lock"
+target = "recall/file_lock.py"
+symbol = "_raise_unless_contention"
+find = "    if exc.errno not in _CONTENTION_ERRNOS:\n        raise exc\n"
+replace = "    return None\n"
+tests = ["tests/test_file_lock.py::test_try_lock_raises_a_lock_call_that_cannot_work"]
+expect = "did-not-raise"
+recorded = "2026-12-11"
+
+[[proof]]
+id = "file-lock-wait-backs-off"
+label = "wait_for_lock polls a contended lock at a fixed 2 ms instead of backing off to a 50 ms cap"
+target = "recall/file_lock.py"
+symbol = "wait_for_lock"
+find = "time.sleep(min(delay, remaining))"
+replace = "time.sleep(0.002)"
+tests = ["tests/test_file_lock.py::test_wait_for_lock_backs_off_and_still_honours_the_deadline"]
+recorded = "2026-12-11"
+
+[[proof]]
 id = "forget-aborts-on-unreadable-rescue-ledger"
 label = "a corrupt Lite rescue ledger stops primary deletion"
 target = "recall/lite/atomic.py"
@@ -10017,6 +10038,16 @@ timeout_seconds = 60
 recorded = "2026-11-29"
 
 [[proof]]
+id = "refusal-names-no-dsn-variable"
+label = "the insecure-credentials warning tells the operator to set RECALL_DSN whatever the DSN's real source"
+target = "recall/dsn_security.py"
+symbol = "warn_if_insecure_dsn"
+find = "Set a strong password in this connection string before"
+replace = "Set a strong password via RECALL_DSN before"
+tests = ["tests/test_security_hardening.py::test_the_refusal_names_no_environment_variable_as_the_dsn_source"]
+recorded = "2026-12-11"
+
+[[proof]]
 id = "related-drops-trust-state"
 label = "trusted_related computes a degraded trust state and returns it as trusted"
 target = "recall/related.py"
@@ -11866,10 +11897,20 @@ tests = ["tests/test_runtime_options_characterisation.py::test_textual_packing_l
 recorded = "2026-12-10"
 
 [[proof]]
+id = "schema-generation-tenant-isolation-is-one-query"
+label = "the generation schema check goes back to one tenant isolation catalog query per generation table"
+target = "recall/schema.py"
+symbol = "_validate_generation_schema"
+find = "if drifted := _tenant_isolation_drift(conn, GENERATION_TABLES):"
+replace = "if drifted := [t for t in GENERATION_TABLES if _tenant_isolation_drift(conn, (t,))]:"
+tests = ["tests/test_schema_migrations.py::test_generation_schema_check_names_the_first_drifted_table_in_a_bounded_number_of_queries"]
+recorded = "2026-12-11"
+
+[[proof]]
 id = "schema-tenant-isolation-counts-permissive-policies-for-every-role"
 label = "the extra permissive policy check only counts policies granted to a role the checking session belongs to"
 target = "recall/schema.py"
-symbol = "_require_tenant_isolation"
+symbol = "_tenant_isolation_drift"
 find = "\"AND other.polpermissive) \""
 replace = "\"AND other.polpermissive AND (0 = ANY(other.polroles) OR EXISTS (SELECT 1 FROM unnest(other.polroles) AS role_id WHERE pg_has_role(current_user, NULLIF(role_id, 0), 'USAGE')))) \""
 tests = [
@@ -11882,7 +11923,7 @@ recorded = "2026-12-11"
 id = "schema-tenant-isolation-requires-sole-permissive-policy"
 label = "the serving schema gate ignores whether the tenant policy is permissive and whether another permissive policy exists"
 target = "recall/schema.py"
-symbol = "_require_tenant_isolation"
+symbol = "_tenant_isolation_drift"
 find = "state != (True, True, True, want, want, True, \"*\", True, True)"
 replace = "state[:7] != (True, True, True, want, want, True, \"*\")"
 tests = [
@@ -12374,6 +12415,16 @@ tests = [
 recorded = "2026-12-10"
 
 [[proof]]
+id = "serving-grants-table-identifier"
+label = "serving_grants emits the table as typed instead of folding it with _table_identifier"
+target = "recall/schema.py"
+symbol = "serving_grants"
+find = "role, table = _quoted_grantee(role), _table_identifier(table)"
+replace = "role, table = _quoted_grantee(role), table if table.isidentifier() else _table_identifier(table)"
+tests = ["tests/test_schema_migrations.py::test_serving_grants_name_the_table_as_the_migrator_folds_it"]
+recorded = "2026-12-11"
+
+[[proof]]
 id = "setup-enables-reasoning-without-its-sdk"
 label = "setup enables local reasoning without the required SDK"
 target = "recall/setup.py"
@@ -12672,6 +12723,16 @@ symbol = "shard_rows"
 find = '''        sizes[target] += len(members)'''
 replace = '''        sizes[target] += 1'''
 tests = ["tests/test_red_proof_shard.py::test_shards_balance_rows_not_node_sets"]
+recorded = "2026-12-11"
+
+[[proof]]
+id = "shared-pool-stats-reads-pool-once"
+label = "stats() re-reads self._pool after its None check, so a close() in between raises AttributeError"
+target = "recall/pool.py"
+symbol = "SharedPool.stats"
+find = "raw = pool.get_stats()"
+replace = "raw = self._pool.get_stats()"
+tests = ["tests/test_store_shared_pool_mode.py::TestAuditRegressions::test_stats_reads_the_pool_once_when_close_races_it"]
 recorded = "2026-12-11"
 
 [[proof]]

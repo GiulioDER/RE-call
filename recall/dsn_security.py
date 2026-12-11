@@ -11,6 +11,7 @@ import re
 from ipaddress import ip_address
 from urllib.parse import unquote, urlsplit
 
+from recall._env import truthy
 from recall.observability import get_logger
 
 _log = get_logger("store")  # the store's own logger name, which tests filter on
@@ -31,11 +32,6 @@ _LOCAL_HOSTS = ("", "localhost", "::1", "0.0.0.0")  # noqa: S104
 #: container HOST, which can be a shared, network-reachable machine. It stays out of the
 #: refusal so the compose quickstart keeps working, and the warning says what it reaches.
 _WARN_ONLY_HOSTS = ("host.docker.internal",)
-
-#: Values that count as "yes" for an opt-OUT of a safety guard. Deliberately an allowlist rather
-#: than a truthiness test: `0`/`false`/`no` must read as "keep the guard", and anything
-#: unrecognised must too, because a typo in a security switch may not grant permission.
-_ENV_TRUE = frozenset({"1", "true", "yes", "on"})
 
 
 #: Opt-out for `require_secure_dsn`. Named so it cannot be set by accident, and so its presence
@@ -87,6 +83,10 @@ def _dsn_passwords(dsn: str) -> tuple[str, ...]:
     return tuple(found)
 
 
+#: The shortest password `scrub_dsn_secrets` removes; its docstring says why there is a floor.
+_MIN_SCRUBBED_PASSWORD_LENGTH = 4
+
+
 def scrub_dsn_secrets(text: str, *dsns: str) -> str:
     """Remove any of these DSNs' passwords from `text`.
 
@@ -106,8 +106,9 @@ def scrub_dsn_secrets(text: str, *dsns: str) -> str:
     rather than in one caller, because it was written twice before this: once in
     `recall/wizard/headless.py` and once, nearly, in the preflight.
 
-    ⚠️ **A password shorter than 4 characters is NOT removed.** A blind `str.replace` of a
-    one-character password rewrote every occurrence of that letter: measured, a password of `a`
+    ⚠️ **A password shorter than `_MIN_SCRUBBED_PASSWORD_LENGTH` (4) characters is NOT
+    removed.** A blind `str.replace` of a one-character password rewrote every occurrence of that
+    letter: measured, a password of `a`
     turned "cannot connect to database at host a" into
     "c***nnot connect to d***t***b***se ***t host ***". An unreadable error is its own kind of
     failure, and the callers put this on screen. So the guarantee below has a floor, and it is
@@ -124,13 +125,7 @@ def scrub_dsn_secrets(text: str, *dsns: str) -> str:
     """
     for dsn in dsns:
         for password in _dsn_passwords(dsn):
-            # ⚠️ **Short passwords are skipped, deliberately.** A blind `str.replace` of a
-            # one-character password rewrote every occurrence of that letter: measured, a password
-            # of `a` turned "cannot connect to database at host a" into
-            # "c***nnot connect to d***t***b***se ***t host ***". An unreadable error is its own
-            # kind of failure, and a password that short is not the secret worth protecting at the
-            # cost of every diagnosis the user needs.
-            if len(password) < 4:
+            if len(password) < _MIN_SCRUBBED_PASSWORD_LENGTH:
                 continue
             text = text.replace(password, "***")
     return text
@@ -222,7 +217,7 @@ def warn_if_insecure_dsn(dsn: str) -> str | None:
             continue
         msg = (
             f"recall: WARNING — using the default 'recall:recall' credentials against non-local host "
-            f"{host!r}. Set a strong password via RECALL_DSN before using a remote database."
+            f"{host!r}. Set a strong password in this connection string before using a remote database."
         )
         _log.warning(msg)
         return msg
@@ -230,8 +225,8 @@ def warn_if_insecure_dsn(dsn: str) -> str | None:
 
 
 def _env_opt_out(name: str) -> bool:
-    """True only when `name` is set to an explicit affirmative (see `_ENV_TRUE`)."""
-    return os.environ.get(name, "").strip().lower() in _ENV_TRUE
+    """True only when `name` is set to an explicit affirmative; a typo keeps the guard."""
+    return truthy(os.environ.get(name))
 
 
 def require_secure_dsn(dsn: str) -> None:

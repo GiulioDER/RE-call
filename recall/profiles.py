@@ -5,6 +5,7 @@ import os
 import threading
 from dataclasses import dataclass
 from typing import Literal
+from recall._env import truthy
 from recall.errors import RecallError
 
 RetrievalProfileName = Literal["legacy", "fast", "quality", "code", "hosted-quality"]
@@ -182,7 +183,7 @@ def resolve_retrieval_profile(env: dict[str, str] | None = None) -> RetrievalPro
             "RECALL_RETRIEVAL_PROFILE must be 'fast', 'quality', 'code', or 'hosted-quality'"
         )
     if selected and legacy_rerank:
-        enabled = legacy_rerank in {"1", "true", "yes", "on"}
+        enabled = truthy(legacy_rerank)
         if enabled != (selected in {"quality", "code", "hosted-quality"}):
             raise ValueError(
                 "RECALL_RETRIEVAL_PROFILE conflicts with the legacy RECALL_RERANK setting"

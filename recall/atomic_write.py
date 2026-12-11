@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import os
 import shutil
+import sys
 import tempfile
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -51,11 +52,10 @@ def atomic_write_bytes(path: Path, data: bytes, *, private: bool = False) -> Non
     path = Path(os.path.realpath(path))
     with _staged_bytes(path, data) as tmp_name:
         if not private and path.exists():
-            if os.name == "posix":
+            if sys.platform != "win32":
                 owner = path.stat()
                 # chown can clear special mode bits, so preserve ownership before copymode.
-                chown = getattr(os, "chown")
-                chown(tmp_name, owner.st_uid, owner.st_gid)
+                os.chown(tmp_name, owner.st_uid, owner.st_gid)
             # The temp file is created 0600 by mkstemp; carry the original's permission bits over
             # so the atomic swap does not silently tighten the user's memo.
             shutil.copymode(path, tmp_name)

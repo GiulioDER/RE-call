@@ -1,0 +1,1 @@
+* A file lock call that cannot work at all (for example EBADF, ENOLCK or EOPNOTSUPP) now raises its real error instead of being reported as a busy lock after a 30 second wait; only the platform contention errors still mean the lock is held elsewhere.

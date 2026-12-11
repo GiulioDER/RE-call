@@ -296,14 +296,15 @@ class SharedPool:
 
     def stats(self) -> dict[str, Any]:
         """Pool telemetry for the saturation alert. No tenant identifiers, no query text."""
-        if self._pool is None:
+        pool = self._pool
+        if pool is None:
             return {
                 "open": False,
                 "closed": self._is_closed,
                 "max_size": self._max_size,
                 "reset_discards": self.reset_discards,
             }
-        raw = self._pool.get_stats()
+        raw = pool.get_stats()
         return {
             "open": True,
             "max_size": self._max_size,
