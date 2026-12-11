@@ -890,7 +890,7 @@ They are observations, not automatic failures.
 | `recall.index_budget` | 0 | 0 |
 | `recall.index_discovery` | 3 | 14 |
 | `recall.index_fingerprint` | 6 | 24 |
-| `recall.index_lock` | 3 | 56 |
+| `recall.index_lock` | 4 | 56 |
 | `recall.index_pruning` | 8 | 224 |
 | `recall.integrations` | 1 | 5 |
 | `recall.integrations.langchain` | 10 | 226 |

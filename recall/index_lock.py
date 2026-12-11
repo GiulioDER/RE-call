@@ -44,6 +44,7 @@ from typing import TYPE_CHECKING, Any
 
 import psycopg
 
+from recall._env import truthy
 from recall.observability import get_logger
 from recall.errors import RecallError
 
@@ -142,7 +143,8 @@ def single_writer(
 
     * **the store has no DSN or connection factory** — an in-memory or stubbed store used by a test. There is no shared
       database, so there is nothing to serialise against;
-    * **the escape hatch is set** — `RECALL_INDEX_ALLOW_CONCURRENT`, which logs a warning.
+    * **the escape hatch is set** — `RECALL_INDEX_ALLOW_CONCURRENT` to 1, true, yes or on (any
+      other value, `0` included, keeps the lock), which logs a warning.
 
     A failure to CONNECT is not one of those cases and is not swallowed: the caller is about to
     write to that same database, so a DSN this cannot reach is a problem the caller wants raised
@@ -159,7 +161,7 @@ def single_writer(
         yield False
         return
     source = os.environ if env is None else env
-    if source.get(ENV_ALLOW_CONCURRENT, "").strip():
+    if truthy(source.get(ENV_ALLOW_CONCURRENT)):
         _log.warning(
             "%s is set: indexing %s/%s WITHOUT the single-writer lock. Two runs against one "
             "corpus multiply the embedder's peak memory and can overwrite each other's rows.",

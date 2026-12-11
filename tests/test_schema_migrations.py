@@ -24,6 +24,7 @@ from recall.schema import (
     MIGRATION_LOCK_WAIT_SECONDS,
     ConcurrentMigrator,
     MigrationChecksumMismatch,
+    SchemaError,
     SchemaTooNew,
     SchemaIncompatible,
     SchemaTooOld,
@@ -467,6 +468,67 @@ def test_serving_check_detects_policy_and_index_drift_without_repairing_it():
                 (f"{table}_tenant_isolation",),
             ).fetchone()[0]
         assert expression == "true", "serving compatibility check mutated the policy"
+
+
+@requires_db
+@pytest.mark.parametrize(
+    "drift",
+    [
+        "CREATE POLICY {table}_open ON {table} USING (true) WITH CHECK (true)",
+        "DROP POLICY {table}_tenant_isolation ON {table}; "
+        "CREATE POLICY {table}_tenant_isolation ON {table} AS RESTRICTIVE "
+        "USING (tenant_id = current_setting('recall.tenant_id', true)) "
+        "WITH CHECK (tenant_id = current_setting('recall.tenant_id', true))",
+        "CREATE POLICY {table}_open ON {table} TO {role} USING (true) WITH CHECK (true)",
+    ],
+    ids=["extra_permissive_policy", "restrictive_named_policy", "permissive_policy_for_another_role"],
+)
+def test_serving_check_refuses_a_policy_set_that_does_not_isolate_tenants(drift):
+    """Postgres ORs permissive policies, so only the named policy may be permissive and present.
+
+    `schema_status` must refuse it too, checked as a role outside every role the drift names, as
+    `recall schema status` runs as the migration role rather than the serving role.
+
+    red_proofs.toml#schema-tenant-isolation-requires-sole-permissive-policy
+    red_proofs.toml#schema-tenant-isolation-counts-permissive-policies-for-every-role
+    """
+    role = checker = None
+    created: list[str] = []
+    with psycopg.connect(TEST_DSN, autocommit=True) as conn:
+        privileges = conn.execute(
+            "SELECT rolsuper, rolsuper OR rolcreaterole FROM pg_roles WHERE rolname = current_user"
+        ).fetchone()
+    superuser = bool(privileges and privileges[0])
+    if "{role}" in drift and not (privileges and privileges[1]):
+        pytest.skip("RECALL_TEST_DSN's role cannot CREATE ROLE, which this case requires")
+    with _target() as table:
+        apply_migrations(TEST_DSN, table=table, dim=DIM)
+        try:
+            with psycopg.connect(TEST_DSN, autocommit=True) as conn:
+                if "{role}" in drift:
+                    role, checker = _name("recall_pol_"), _name("recall_chk_")
+                    conn.execute(f'CREATE ROLE "{role}" NOLOGIN')
+                    created.append(role)
+                    conn.execute(f'CREATE ROLE "{checker}" NOLOGIN')
+                    created.append(checker)
+                    conn.execute(f'GRANT SELECT ON TABLE {LEDGER_TABLE} TO "{checker}"')
+                conn.execute(drift.format(table=table, role=f'"{role}"'))
+            with PgVectorStore(TEST_DSN, dim=DIM, table=table) as store:
+                with pytest.raises(SchemaIncompatible, match="policy drift"):
+                    store.check_schema()
+            with psycopg.connect(TEST_DSN, autocommit=True) as conn:
+                # A superuser is a member of every role, so it checks as a role that is not.
+                if checker and superuser:
+                    conn.execute(f'SET ROLE "{checker}"')
+                with pytest.raises(SchemaIncompatible, match="policy drift"):
+                    schema_status(TEST_DSN, table=table, dim=DIM, conn=conn)
+        finally:
+            if created:
+                with psycopg.connect(TEST_DSN, autocommit=True) as conn:
+                    conn.execute(f"DROP POLICY IF EXISTS {table}_open ON {table}")
+                    for name in created:
+                        conn.execute(f'REVOKE ALL ON TABLE {LEDGER_TABLE} FROM "{name}"')
+                        conn.execute(f'DROP ROLE IF EXISTS "{name}"')
 
 
 @requires_db
@@ -1023,6 +1085,84 @@ def test_serving_check_refuses_fact_state_drift(drift, undo):
 
 
 @requires_db
+@pytest.mark.parametrize(
+    ("drift", "undo"),
+    [
+        (
+            "ALTER TABLE recall_sparse_v1 NO FORCE ROW LEVEL SECURITY",
+            "ALTER TABLE recall_sparse_v1 FORCE ROW LEVEL SECURITY",
+        ),
+        (
+            "DROP POLICY recall_sparse_v1_tenant_isolation ON recall_sparse_v1",
+            "CREATE POLICY recall_sparse_v1_tenant_isolation ON recall_sparse_v1 "
+            "USING (tenant_id = current_setting('recall.tenant_id', true)) "
+            "WITH CHECK (tenant_id = current_setting('recall.tenant_id', true))",
+        ),
+    ],
+    ids=["sparse-rls", "sparse-policy"],
+)
+def test_serving_check_refuses_learned_sparse_isolation_drift(drift, undo):
+    """CCA STAKES-002: the learned sparse table is validated like every other tenant table.
+
+    red_proofs.toml#schema-validates-learned-sparse-isolation
+    """
+    with _target() as table:
+        apply_migrations(TEST_DSN, table=table, dim=DIM)
+        with PgVectorStore(TEST_DSN, dim=DIM, table=table) as store:
+            store.check_schema()
+            with psycopg.connect(TEST_DSN, autocommit=True) as conn:
+                conn.execute(drift)
+            try:
+                with pytest.raises(SchemaIncompatible, match="learned sparse"):
+                    store.check_schema()
+            finally:
+                with psycopg.connect(TEST_DSN, autocommit=True) as conn:
+                    conn.execute(undo)
+            store.check_schema()
+
+
+@requires_db
+@pytest.mark.parametrize(
+    ("drift", "undo"),
+    [
+        (
+            "DROP INDEX recall_chunks_v1_source_ordinal_uidx",
+            "CREATE UNIQUE INDEX recall_chunks_v1_source_ordinal_uidx "
+            "ON recall_chunks_v1 (tenant_id, generation_id, source_uri, chunk_ordinal)",
+        ),
+        (
+            "ALTER TABLE recall_chunks_v1 DROP CONSTRAINT recall_chunks_v1_pkey CASCADE",
+            "ALTER TABLE recall_chunks_v1 ADD PRIMARY KEY (tenant_id, generation_id, chunk_id); "
+            "ALTER TABLE recall_graph_mentions_v1 ADD FOREIGN KEY (tenant_id, generation_id, chunk_id) "
+            "REFERENCES recall_chunks_v1 (tenant_id, generation_id, chunk_id) ON DELETE CASCADE; "
+            "ALTER TABLE recall_graph_relation_evidence_v1 "
+            "ADD FOREIGN KEY (tenant_id, generation_id, chunk_id) "
+            "REFERENCES recall_chunks_v1 (tenant_id, generation_id, chunk_id) ON DELETE CASCADE",
+        ),
+    ],
+    ids=["source-ordinal-uidx", "primary-key"],
+)
+def test_serving_check_refuses_chunk_unique_key_drift(drift, undo):
+    """CCA DAT-001: the chunk table's uniqueness keys are validated, since its writers rely on them.
+
+    red_proofs.toml#schema-validates-generation-unique-keys
+    """
+    with _target() as table:
+        apply_migrations(TEST_DSN, table=table, dim=DIM)
+        with PgVectorStore(TEST_DSN, dim=DIM, table=table) as store:
+            store.check_schema()
+            with psycopg.connect(TEST_DSN, autocommit=True) as conn:
+                conn.execute(drift)
+            try:
+                with pytest.raises(SchemaIncompatible, match="lacks a valid unique key"):
+                    store.check_schema()
+            finally:
+                with psycopg.connect(TEST_DSN, autocommit=True) as conn:
+                    conn.execute(undo)
+            store.check_schema()
+
+
+@requires_db
 def test_schema_status_reports_the_drift_the_serving_check_refuses():
     """DEF-6 (CCA DAT-004): `schema status` cannot say compatible when `check_schema` refuses.
 
@@ -1065,6 +1205,38 @@ def test_a_migration_number_collision_names_both_files():
                 store.check_schema()
         assert first.filename in str(raised.value)
         assert "from_another_branch" in str(raised.value)
+
+
+@requires_db
+@pytest.mark.parametrize("state", ["failed", "running"])
+def test_serving_check_refuses_checksum_drift_on_an_unfinished_ledger_row(state):
+    """CCA CODE-002: the serving gate reports drift as `schema status` does, whatever the state.
+
+    red_proofs.toml#check-schema-compares-checksum-of-every-ledger-row
+    """
+    first = load_migrations()[0]
+    with _target() as table:
+        apply_migrations(TEST_DSN, table=table, dim=DIM)
+        with psycopg.connect(TEST_DSN, autocommit=True) as conn:
+            conn.execute(
+                f"UPDATE {LEDGER_TABLE} SET state = %s, checksum = %s "
+                "WHERE target_table = %s AND version = %s",
+                (state, "0" * 64, table, first.version),
+            )
+        try:
+            with pytest.raises(MigrationChecksumMismatch):
+                schema_status(TEST_DSN, table=table, dim=DIM)
+            with PgVectorStore(TEST_DSN, dim=DIM, table=table) as store:
+                with pytest.raises(SchemaError) as raised:
+                    store.check_schema()
+                assert isinstance(raised.value, MigrationChecksumMismatch), repr(raised.value)
+        finally:
+            with psycopg.connect(TEST_DSN, autocommit=True) as conn:
+                conn.execute(
+                    f"UPDATE {LEDGER_TABLE} SET state = 'applied', checksum = %s "
+                    "WHERE target_table = %s AND version = %s",
+                    (first.checksum, table, first.version),
+                )
 
 
 

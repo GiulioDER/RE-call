@@ -1568,6 +1568,19 @@ tests = ["tests/test_check.py::test_prompt_displays_file_name_as_readable_text"]
 recorded = "2026-12-10"
 
 [[proof]]
+id = "check-schema-compares-checksum-of-every-ledger-row"
+label = "check_schema compares the checksum only for applied rows, so a drifted failed or running row reads as pending"
+target = "recall/schema.py"
+symbol = "check_schema"
+find = "if row is not None and row[0] != migration.checksum:"
+replace = "if row is not None and row[1] == \"applied\" and row[0] != migration.checksum:"
+tests = [
+    "tests/test_schema_migrations.py::test_serving_check_refuses_checksum_drift_on_an_unfinished_ledger_row[failed]",
+    "tests/test_schema_migrations.py::test_serving_check_refuses_checksum_drift_on_an_unfinished_ledger_row[running]",
+]
+recorded = "2026-12-11"
+
+[[proof]]
 id = "citation-scan-freezes-ok-verdicts"
 label = "the citation scan freezes OK verdicts in frozen documents too"
 target = "scripts/check_citation_anchors.py"
@@ -6694,6 +6707,22 @@ tests = [
     "tests/test_mcp_rewrite_plan.py::test_include_extracted_is_described_as_always_refusing",
 ]
 recorded = "2026-12-09"
+
+[[proof]]
+id = "index-lock-allow-concurrent-affirmative-only"
+label = "any non-empty RECALL_INDEX_ALLOW_CONCURRENT, 0 included, skips the single-writer lock"
+target = "recall/index_lock.py"
+symbol = "single_writer"
+find = "    if truthy(source.get(ENV_ALLOW_CONCURRENT)):"
+replace = "    if source.get(ENV_ALLOW_CONCURRENT, \"\").strip():"
+tests = [
+    "tests/test_index_lock.py::test_a_negative_escape_hatch_value_keeps_the_lock[0]",
+    "tests/test_index_lock.py::test_a_negative_escape_hatch_value_keeps_the_lock[false]",
+    "tests/test_index_lock.py::test_a_negative_escape_hatch_value_keeps_the_lock[no]",
+    "tests/test_index_lock.py::test_a_negative_escape_hatch_value_keeps_the_lock[off]",
+]
+expect = "did-not-raise"
+recorded = "2026-12-11"
 
 [[proof]]
 id = "index-memory-step-ambiguous-count"
@@ -11835,6 +11864,62 @@ find = "if textual_packing_config(source)[0] != \"off\":"
 replace = "if textual_packing_config(source)[0] == \"off\":"
 tests = ["tests/test_runtime_options_characterisation.py::test_textual_packing_loads_its_encoding_only_when_on"]
 recorded = "2026-12-10"
+
+[[proof]]
+id = "schema-tenant-isolation-counts-permissive-policies-for-every-role"
+label = "the extra permissive policy check only counts policies granted to a role the checking session belongs to"
+target = "recall/schema.py"
+symbol = "_require_tenant_isolation"
+find = "\"AND other.polpermissive) \""
+replace = "\"AND other.polpermissive AND (0 = ANY(other.polroles) OR EXISTS (SELECT 1 FROM unnest(other.polroles) AS role_id WHERE pg_has_role(current_user, NULLIF(role_id, 0), 'USAGE')))) \""
+tests = [
+    "tests/test_schema_migrations.py::test_serving_check_refuses_a_policy_set_that_does_not_isolate_tenants[permissive_policy_for_another_role]",
+]
+expect = "did-not-raise"
+recorded = "2026-12-11"
+
+[[proof]]
+id = "schema-tenant-isolation-requires-sole-permissive-policy"
+label = "the serving schema gate ignores whether the tenant policy is permissive and whether another permissive policy exists"
+target = "recall/schema.py"
+symbol = "_require_tenant_isolation"
+find = "state != (True, True, True, want, want, True, \"*\", True, True)"
+replace = "state[:7] != (True, True, True, want, want, True, \"*\")"
+tests = [
+    "tests/test_schema_migrations.py::test_serving_check_refuses_a_policy_set_that_does_not_isolate_tenants[extra_permissive_policy]",
+    "tests/test_schema_migrations.py::test_serving_check_refuses_a_policy_set_that_does_not_isolate_tenants[restrictive_named_policy]",
+    "tests/test_schema_migrations.py::test_serving_check_refuses_a_policy_set_that_does_not_isolate_tenants[permissive_policy_for_another_role]",
+]
+expect = "did-not-raise"
+recorded = "2026-12-11"
+
+[[proof]]
+id = "schema-validates-generation-unique-keys"
+label = "the serving gate stops checking recall_chunks_v1's primary key and source ordinal unique index"
+target = "recall/schema.py"
+symbol = "_validate_generation_schema"
+find = "for version, key in _CHUNK_UNIQUE_KEYS.items():"
+replace = "for version, key in {}.items():"
+tests = [
+    "tests/test_schema_migrations.py::test_serving_check_refuses_chunk_unique_key_drift[source-ordinal-uidx]",
+    "tests/test_schema_migrations.py::test_serving_check_refuses_chunk_unique_key_drift[primary-key]",
+]
+expect = "did-not-raise"
+recorded = "2026-12-11"
+
+[[proof]]
+id = "schema-validates-learned-sparse-isolation"
+label = "the serving schema gate stops checking recall_sparse_v1's existence and tenant isolation"
+target = "recall/schema.py"
+symbol = "_validate_current_schema"
+find = "if _LEARNED_SPARSE_MIGRATION in packaged:"
+replace = "if _LEARNED_SPARSE_MIGRATION in set():"
+tests = [
+    "tests/test_schema_migrations.py::test_serving_check_refuses_learned_sparse_isolation_drift[sparse-rls]",
+    "tests/test_schema_migrations.py::test_serving_check_refuses_learned_sparse_isolation_drift[sparse-policy]",
+]
+expect = "did-not-raise"
+recorded = "2026-12-11"
 
 [[proof]]
 id = "scope-argument-is-replaced-with-read-scope"
