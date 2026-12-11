@@ -338,7 +338,7 @@ def test_restore_catalog_validation_verifies_the_full_isolation_contract() -> No
     assert "p.polpermissive" in statement
     assert "p.polqual, p.polrelid) = " in statement
     assert "p.polwithcheck, p.polrelid) = " in statement
-    assert "NOT EXISTS" in statement and "pg_has_role" in statement
+    assert "NOT EXISTS" in statement
 
 
 

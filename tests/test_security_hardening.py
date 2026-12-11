@@ -65,6 +65,17 @@ def test_require_secure_dsn_refuses_default_credentials_on_a_remote_host():
         require_secure_dsn(REMOTE_DEFAULT)
 
 
+def test_the_refusal_names_no_environment_variable_as_the_dsn_source():
+    """The judged DSN may come from RECALL_SERVING_DSN, a controller DSN or `--existing-dsn`.
+
+    red_proofs.toml#refusal-names-no-dsn-variable
+    """
+    with pytest.raises(PermissionError) as exc:
+        require_secure_dsn(REMOTE_DEFAULT)
+    assert "RECALL_DSN" not in str(exc.value)
+    assert "this connection string" in str(exc.value)
+
+
 def test_require_secure_dsn_allows_an_explicit_opt_out(monkeypatch):
     monkeypatch.setenv("RECALL_ALLOW_INSECURE_DSN", "1")
     require_secure_dsn(REMOTE_DEFAULT)  # must not raise

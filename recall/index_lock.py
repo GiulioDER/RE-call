@@ -40,16 +40,13 @@ import socket
 import time
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager, nullcontext, suppress
-from typing import TYPE_CHECKING, Any
 
 import psycopg
 
 from recall._env import truthy
+from recall.db_constants import DEFAULT_TABLE, DEFAULT_TENANT
 from recall.observability import get_logger
 from recall.errors import RecallError
-
-if TYPE_CHECKING:  # pragma: no cover - typing only
-    from recall.store import PgVectorStore
 
 _log = get_logger(__name__)
 
@@ -131,7 +128,7 @@ def _holder(conn: "psycopg.Connection", key: str) -> str:
 
 @contextmanager
 def single_writer(
-    store: "PgVectorStore | Any",
+    store: object,
     *,
     wait_seconds: float = DEFAULT_WAIT_SECONDS,
     env: Mapping[str, str] | None = None,
@@ -155,8 +152,8 @@ def single_writer(
     # `str(... or default)`: a store is duck-typed here on purpose (tests pass stubs, and the
     # generation store is a subclass), so neither attribute is guaranteed to be a string. A `None`
     # tenant reaching the key would build a lock name that reads plausibly and matches nothing.
-    table = str(getattr(store, "_table", None) or "chunks")
-    tenant = str(getattr(store, "_tenant", None) or getattr(store, "tenant", None) or "default")
+    table = str(getattr(store, "_table", None) or DEFAULT_TABLE)
+    tenant = str(getattr(store, "_tenant", None) or getattr(store, "tenant", None) or DEFAULT_TENANT)
     if not dsn and connect is None:
         yield False
         return

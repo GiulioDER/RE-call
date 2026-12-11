@@ -1,0 +1,1 @@
+* The warning and startup refusal for the built-in `recall:recall` credentials against a remote host no longer tell you to set the password via `RECALL_DSN`. The connection string being judged often comes from `RECALL_SERVING_DSN`, a migration or controller DSN, or `--existing-dsn`, so the message now points at the connection string itself.

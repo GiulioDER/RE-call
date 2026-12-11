@@ -1108,6 +1108,18 @@ def test_serving_grants_cover_every_table_the_migrator_manages():
     assert any("GRANT EXECUTE ON FUNCTION recall_append_fact_materialization" in s for s in grants)
 
 
+def test_serving_grants_name_the_table_as_the_migrator_folds_it():
+    """The GRANT names the table as `_table_identifier` folds it for the migrator's DDL.
+
+    red_proofs.toml#serving-grants-table-identifier
+    """
+    statements = " ".join(serving_grants("recall_server", table="Probe_Chunks"))
+    assert "ON probe_chunks TO" in statements
+    assert "Probe_Chunks" not in statements
+    with pytest.raises(ValueError, match="table must be a valid SQL identifier"):
+        serving_grants("recall_server", table="probe chunks")
+
+
 @requires_db
 @pytest.mark.parametrize(
     ("drift", "undo"),
@@ -1243,6 +1255,41 @@ def test_schema_status_reports_the_drift_the_serving_check_refuses():
         finally:
             with psycopg.connect(TEST_DSN, autocommit=True) as conn:
                 conn.execute("ALTER TABLE recall_fact_current FORCE ROW LEVEL SECURITY")
+
+
+@requires_db
+def test_generation_schema_check_names_the_first_drifted_table_in_a_bounded_number_of_queries():
+    """CCA PERF-001: /readyz runs this every cache expiry, so its catalog queries must not grow
+    with `GENERATION_TABLES`, and the refusal still names the first drifted table in that order.
+
+    red_proofs.toml#schema-generation-tenant-isolation-is-one-query
+    """
+    from recall.schema import _validate_generation_schema
+
+    class CountingConnection:
+        def __init__(self, conn):
+            self.conn, self.queries = conn, 0
+
+        def execute(self, *args, **kwargs):
+            self.queries += 1
+            return self.conn.execute(*args, **kwargs)
+
+    packaged = {migration.version for migration in load_migrations()}
+    drifted = [GENERATION_TABLES[3], GENERATION_TABLES[-1]]
+    with _target() as table:
+        apply_migrations(TEST_DSN, table=table, dim=DIM)
+        with psycopg.connect(TEST_DSN) as conn:
+            counting = CountingConnection(conn)
+            _validate_generation_schema(counting, DIM, packaged, enforce_dimension=False)
+            assert counting.queries <= 6, counting.queries
+            for name in drifted:
+                conn.execute(f"ALTER POLICY {name}_tenant_isolation ON {name} USING (true)")
+            with pytest.raises(SchemaIncompatible) as caught:
+                _validate_generation_schema(conn, DIM, packaged, enforce_dimension=False)
+            conn.rollback()
+        assert str(caught.value) == (
+            f"generation table {drifted[0]!r} row-level-security policy drift"
+        )
 
 
 @requires_db

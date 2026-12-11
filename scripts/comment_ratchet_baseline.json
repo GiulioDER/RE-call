@@ -164,9 +164,6 @@
  "recall/runtime_route.py": {
   "bare-suppression": 1
  },
- "recall/schema.py": {
-  "bare-suppression": 1
- },
  "recall/stale_reports.py": {
   "bare-suppression": 1
  },

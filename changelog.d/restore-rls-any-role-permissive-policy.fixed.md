@@ -1,0 +1,1 @@
+* Restore validation now fails its row level security check when a restored tenant table carries any extra permissive policy, whatever role it names. It used to ignore a policy granted only to a role the checking session was not a member of, so a restored database could pass validation that the serving gate refuses.

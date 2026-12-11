@@ -1,0 +1,1 @@
+* A process waiting for a contended lite writer mutex, the `recall fix` supersession lock or the view erase lock now backs off from 2 ms to at most 50 ms between attempts, instead of polling every 2 ms (about 15,000 lock calls in a 30 s wait); it still gives up at the same deadline.
