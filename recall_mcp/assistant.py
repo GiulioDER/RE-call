@@ -247,6 +247,7 @@ class AssistantMemos(MemoFolder):
         access_context: Any = None,
         read_facts: bool = True,
         settle: bool = False,
+        claim: object = None,
         **refresh_kwargs: Any,
     ) -> dict[str, Any]:
         """`write` then `refresh`, both under the store's write lane.
@@ -284,7 +285,7 @@ class AssistantMemos(MemoFolder):
                 )
             def write_with(target: str | None, note: dict[str, Any] | None) -> dict[str, Any]:
                 return self.write(
-                    text, kind, valid_from, valid_until, target, fact, author=author,
+                    text, kind, valid_from, valid_until, target, fact, claim=claim, author=author,
                     request_id=request_id, expected_revision=expected_revision, include_receipt=include_receipt,
                     has_successor=lambda target, own: self._indexed_successor(store, target, own),
                     settled_by=STATED_KEY_SUCCESSOR_RULE if note is not None and note.get("settled") else None,

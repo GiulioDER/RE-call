@@ -14,7 +14,7 @@ from pydantic import (
 
 from recall.calibration import Calibration
 from recall.records import RecordsQueryError, lookup_records
-from recall.related import trusted_related
+from recall.related import related_relation, trusted_related
 from recall.security_policy import (
     AccessContext,
     SourceSecurityPolicy,
@@ -23,7 +23,7 @@ from recall.store import PgVectorStore
 from recall.trust_policy import TrustPolicy
 
 from recall_mcp.models import EvidenceItemModel
-from recall_mcp.retrieval import _trusted_evidence_item_model
+from recall_mcp.response_shaping import _trusted_evidence_item_model
 
 
 class RelatedResult(BaseModel):
@@ -70,15 +70,24 @@ def related_memory(
         max_items: returned-item limit, from 1 to 50. Supersession evaluates the complete matching
             lineage before limiting returned items; source, ordinal, and `caused_by` relations also limit candidates.
         calibration: optional trust calibration, resolved from the store when omitted.
+        policy: trust policy; when omitted, a development policy if `calibration` is given,
+            otherwise `TrustPolicy.from_env()`, which is strict by default.
         explain: include stable machine readable explanation metadata.
+        security_policy: source security policy; when given, `access_context` is required, a seed
+            outside the caller's scope is refused as not found, and denied candidates are dropped.
+        access_context: the caller's tenant and scope, checked against `security_policy`.
 
     Raises:
-        ValueError: if the relation, seed, or item limit is invalid.
+        ValueError: if the relation or item limit is invalid, the seed is not found or is outside
+            the caller's scope, or `security_policy` is given without `access_context`.
+        PermissionError: if the access context names a tenant other than the store's.
+        recall.trust_policy.TrustRefusal: under a strict policy, when the calibration is not
+            certified (including when the store has no active generation).
     """
     result = trusted_related(
         store,
         seed_chunk_id,
-        relation=relation,  # type: ignore[arg-type]
+        relation=related_relation(relation),
         max_items=max_items,
         calibration=calibration,
         policy=policy,

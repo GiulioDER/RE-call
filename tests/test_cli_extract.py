@@ -218,6 +218,31 @@ def test_recheck_without_cache_refuses_before_extracting(corpus, monkeypatch, ca
     assert "claim(s) for review" not in captured.out, "it extracted before refusing"
 
 
+def test_recheck_without_cache_does_not_read_the_corpus(corpus, monkeypatch, capsys):
+    """red_proofs.toml#extract-recheck-refuses-before-reading"""
+    _enable(monkeypatch)
+    from recall.cli_commands import extract_cmd
+
+    reads = []
+    real_read_documents = extract_cmd._read_documents
+
+    def track_read_documents(paths, corpus_root):
+        reads.append(tuple(paths))
+        return real_read_documents(paths, corpus_root)
+
+    monkeypatch.setattr(extract_cmd, "_read_documents", track_read_documents)
+    refusal = None
+    try:
+        main(["extract", "run", str(corpus), "--recheck"])
+    except SystemExit as exc:
+        refusal = exc
+
+    assert refusal is not None
+    assert refusal.code == 2
+    assert "--recheck needs --cache" in capsys.readouterr().err
+    assert reads == [], "invalid arguments should be refused before reading any memo"
+
+
 def test_recheck_actually_checks_the_files_it_extracted(corpus, tmp_path, monkeypatch, capsys):
     """Passing different corpus_names than the run made every lookup miss, silently."""
     _enable(monkeypatch)

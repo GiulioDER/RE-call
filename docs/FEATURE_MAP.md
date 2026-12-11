@@ -132,6 +132,7 @@ flowchart LR
     f_repair_checks["Repair check selection"]
     f_agent_reports["Agent stale and use reports"]
     f_supersession_proposals["Write-time supersession proposals"]
+    f_lessons["Rules apart from observations"]
   end
   subgraph a_5["Surfaces"]
     f_mcp_server["MCP server"]
@@ -246,6 +247,7 @@ flowchart LR
 | [Test harness, fixtures and the per-checkout database](#test-harness) | repository | Repository | library only |
 | [Repair rule shadow selection](#repair-rule-shadow) | library | Read path | library only |
 | [Write-time supersession proposals](#supersession-proposals) | tool | Memory truth | `recall_decide_supersession` |
+| [Rules apart from observations](#lessons) | library | Memory truth | library only |
 
 <a id="install"></a>
 ## Install, setup wizard and uninstall
@@ -344,7 +346,7 @@ Immutable blue green index generations: build, promote, roll back, the routing c
 
 - **Kind:** command
 - **Entry points:** `recall-enterprise` (script), `recall generation`
-- **Files:** `recall/generations.py`, `recall/generation_build.py`, `recall/generation_build_execution.py`, `recall/generation_lifecycle.py`, `recall/generation_retention.py`, `recall/generation_source_build.py`, `recall/generation_validation.py`, `recall/generation_store.py`, `recall/generation_queries.py`, `recall/generation_types.py`, `recall/control_plane.py`, `recall/lineage.py`, `recall/migration.py`, `recall/promotion.py`, `recall/generation_promotion.py`, `recall/build_progress.py`, `recall/runtime_route.py`, `recall/enterprise_cli.py`, `recall/source_conditioning.py`, `recall/cli_commands/generation_cmd.py`, `recall_mcp/generation_admin.py`
+- **Files:** `recall/generations.py`, `recall/generation_build.py`, `recall/generation_build_execution.py`, `recall/generation_lifecycle.py`, `recall/generation_retention.py`, `recall/generation_source_build.py`, `recall/generation_validation.py`, `recall/generation_store.py`, `recall/generation_queries.py`, `recall/generation_types.py`, `recall/control_plane.py`, `recall/lineage.py`, `recall/migration.py`, `recall/promotion.py`, `recall/generation_promotion.py`, `recall/build_progress.py`, `recall/runtime_route.py`, `recall/enterprise_cli.py`, `recall/source_conditioning.py`, `recall/cli_commands/generation_cmd.py`, `recall/cli_commands/generation_lifecycle_cmd.py`, `recall_mcp/generation_admin.py`
 - **Tests:** `tests/test_generation*.py`, `tests/test_promotion*.py`, `tests/test_enterprise*.py`, `tests/test_lineage.py`, `tests/test_runtime_route.py`, `tests/test_build_progress.py`, `tests/test_source_conditioning.py`, `tests/test_local_manifest_gate.py`, `tests/test_code_anchor_chunks.py`, `tests/test_pr449_440_calibration_budget.py`, `tests/test_pr449_440_rollback_seed.py`, `tests/test_pr522_hosted_persistence.py`, `tests/test_pr525_manifest_bytes.py`, `tests/test_pr543_dependency_cache.py`, `tests/test_pr545_reuse_paths.py`, `tests/test_fts_stemmer_probe.py`
 - **Docs:** `docs/GENERATIONS.md`, `docs/ENTERPRISE_RETRIEVAL.md`, `docs/adr/0002-index-identity-is-the-pipeline-fingerprint.md`
 - **Verify:** [`docs/verify/generations.md`](../docs/verify/generations.md)
@@ -396,7 +398,7 @@ Fit, publish and carry forward the per-embedder abstention threshold, watch drif
 
 - **Kind:** command-and-tool
 - **Entry points:** `recall calibration`, `recall_calibration_status`, `recall_calibration_run`, `recall_calibration_publish`
-- **Files:** `recall/calibration.py`, `recall/calibration_admin.py`, `recall/calibration_v2.py`, `recall/calibration_v2_bundle.py`, `recall/calibration_v2_artifact.py`, `recall/calibration_v2_bounds.py`, `recall/drift.py`, `recall/near_miss.py`, `recall/near_miss_certificate.py`, `recall/served_gap.py`, `recall/cli_commands/calibration_cmd.py`, `recall/cli_commands/query_review.py`, `recall_mcp/server_calibration.py`
+- **Files:** `recall/calibration.py`, `recall/calibration_admin.py`, `recall/calibration_v2.py`, `recall/calibration_v2_bundle.py`, `recall/calibration_v2_artifact.py`, `recall/calibration_v2_bounds.py`, `recall/drift.py`, `recall/near_miss.py`, `recall/near_miss_certificate.py`, `recall/served_gap.py`, `recall/cli_commands/calibration_cmd.py`, `recall/cli_commands/calibration_admin_cmd.py`, `recall/cli_commands/calibration_reports_cmd.py`, `recall/cli_commands/query_review.py`, `recall_mcp/server_calibration.py`
 - **Tests:** `tests/test_calibration*.py`, `tests/test_near*.py`, `tests/test_postgres_near_miss_parity.py`, `tests/test_served_gap.py`, `tests/test_uncalibrated_warning.py`, `tests/test_pr449_440_drift_order.py`
 - **Docs:** `docs/CALIBRATION.md`, `docs/FIRST_CALIBRATION.md`, `docs/UNCALIBRATED_FIRST_RUN_DESIGN.md`
 - **Verify:** [`docs/verify/calibration.md`](../docs/verify/calibration.md)
@@ -473,7 +475,7 @@ Model-backed extraction of structured claims from memo prose, and writing a revi
 
 - **Kind:** command
 - **Entry points:** `recall extract`, `recall rewrite`
-- **Files:** `recall/truth_extraction/*`, `recall/rewrite.py`, `recall/rewrite_derived.py`, `recall/cli_commands/extract_rewrite.py`
+- **Files:** `recall/truth_extraction/*`, `recall/rewrite.py`, `recall/rewrite_derived.py`, `recall/cli_commands/extract_rewrite.py`, `recall/cli_commands/extract_cmd.py`, `recall/cli_commands/rewrite_cmd.py`
 - **Tests:** `tests/test_truth*.py`, `tests/test_rewrite*.py`
 - **Docs:** `docs/TRUTH_EXTRACTION_DESIGN.md`
 - **Verify:** [`docs/verify/claim-extraction.md`](../docs/verify/claim-extraction.md)
@@ -688,8 +690,8 @@ Repo-only runners for the published benchmarks (LOCOMO, BEAM, MTRAG, ATM-Bench, 
 The checks CI runs on the repository itself: no private content in the public tree, the comment and citation ratchets, docs, environment and API parity, packaging and dependency policy, the red proof ledger, mutation testing, the prior art registry, the generated maps, and the release and tag guards.
 
 - **Kind:** repository, the example to copy for this kind
-- **Files:** `scripts/check_public_tree.py`, `scripts/public_tree_*`, `scripts/check_comment_ratchet.py`, `scripts/check_module_size.py`, `scripts/check_function_length.py`, `scripts/check_citation_anchors.py`, `scripts/check_doc_citations.py`, `scripts/check_docs.py`, `scripts/doc_check_baseline.json`, `scripts/check_broad_exception_intent.py`, `scripts/check_optional_imports.py`, `scripts/check_requirements_hashes.py`, `scripts/capped_audit_ignores.py`, `scripts/generate_env_docs.py`, `scripts/red_proof*`, `scripts/mutation_*`, `scripts/mutmut_type_filter.py`, `scripts/bounded.py`, `scripts/release.py`, `scripts/changelog_fragments.py`, `scripts/verify_release_tag.py`, `tools/*`, `scripts/check`, `scripts/new`, `scripts/contract_*.py`, `.github/workflows/*`, `.github/scripts/*`, `.github/requirements/*`, `.github/dependabot.yml`, `hooks/pre-commit`, `sgconfig.yml`, `Makefile`, `scripts/comment_ratchet_baseline.json`, `scripts/module_size_baseline.json`, `scripts/function_length_baseline.json`, `scripts/upgrade_smoke.py`, `scripts/first_run_smoke.py`, `scripts/redact_memo_traces.py`, `.claude/skills/verify-recall/SKILL.md`, `.claude/skills/verify-recall/*.py`, `docs/verify/README.md`, `docs/citation-policy.toml`, `docs/citation_anchor_baseline.txt`, `docs/feature_map.toml`, `docs/prior_art/*`
-- **Tests:** `tests/test_public_tree*.py`, `tests/test_redirect_credentials.py`, `tests/test_contract_commands.py`, `tests/test_comment_ratchet.py`, `tests/test_module_size.py`, `tests/test_function_length.py`, `tests/test_citation_anchors.py`, `tests/test_doc_citations.py`, `tests/test_check_docs.py`, `tests/test_findings_crossrefs.py`, `tests/test_broad_exception_*.py`, `tests/test_optional_import_profiles.py`, `tests/test_api_doc_drift.py`, `tests/test_env_example_parity.py`, `tests/test_readme_test_count_is_a_floor.py`, `tests/test_dependency_audit_policy.py`, `tests/test_capped_audit_ignores.py`, `tests/test_dependabot_ignores_match_pins.py`, `tests/test_license_metadata.py`, `tests/test_sdist_allowlist.py`, `tests/test_wheel_import_closure.py`, `tests/test_compatibility_policy.py`, `tests/test_results_artifact_*.py`, `tests/test_red_proof_*.py`, `tests/test_mutation_*.py`, `tests/test_mutmut_*.py`, `tests/test_prior_art_*.py`, `tests/test_feature_map.py`, `tests/test_architecture_map.py`, `tests/test_verify_recall.py`, `tests/test_recall_skill_contract.py`, `tests/test_requires_db_coverage.py`, `tests/test_paid_api_guard.py`, `tests/test_provider_stub_teardown.py`, `tests/test_openrouter_security_scan.py`, `tests/test_bounded_command.py`, `tests/test_release_script.py`, `tests/test_release_tag_workflow.py`, `tests/test_verify_release_tag.py`
+- **Files:** `scripts/check_public_tree.py`, `scripts/public_tree_*`, `scripts/check_comment_ratchet.py`, `scripts/check_module_size.py`, `scripts/check_function_length.py`, `scripts/check_ratchet_rise.py`, `scripts/check_citation_anchors.py`, `scripts/check_doc_citations.py`, `scripts/check_docs.py`, `scripts/doc_check_baseline.json`, `scripts/check_broad_exception_intent.py`, `scripts/check_optional_imports.py`, `scripts/check_requirements_hashes.py`, `scripts/capped_audit_ignores.py`, `scripts/generate_env_docs.py`, `scripts/red_proof*`, `scripts/mutation_*`, `scripts/mutmut_type_filter.py`, `scripts/bounded.py`, `scripts/release.py`, `scripts/changelog_fragments.py`, `scripts/verify_release_tag.py`, `tools/*`, `scripts/check`, `scripts/new`, `scripts/contract_*.py`, `.github/workflows/*`, `.github/scripts/*`, `.github/requirements/*`, `.github/dependabot.yml`, `hooks/pre-commit`, `sgconfig.yml`, `Makefile`, `scripts/comment_ratchet_baseline.json`, `scripts/module_size_baseline.json`, `scripts/function_length_baseline.json`, `scripts/upgrade_smoke.py`, `scripts/first_run_smoke.py`, `scripts/redact_memo_traces.py`, `.claude/skills/verify-recall/SKILL.md`, `.claude/skills/verify-recall/*.py`, `docs/verify/README.md`, `docs/citation-policy.toml`, `docs/citation_anchor_baseline.txt`, `docs/feature_map.toml`, `docs/prior_art/*`
+- **Tests:** `tests/test_public_tree*.py`, `tests/test_redirect_credentials.py`, `tests/test_contract_commands.py`, `tests/test_comment_ratchet.py`, `tests/test_module_size.py`, `tests/test_function_length.py`, `tests/test_ratchet_rise.py`, `tests/test_citation_anchors.py`, `tests/test_doc_citations.py`, `tests/test_check_docs.py`, `tests/test_findings_crossrefs.py`, `tests/test_broad_exception_*.py`, `tests/test_optional_import_profiles.py`, `tests/test_api_doc_drift.py`, `tests/test_env_example_parity.py`, `tests/test_readme_test_count_is_a_floor.py`, `tests/test_dependency_audit_policy.py`, `tests/test_capped_audit_ignores.py`, `tests/test_dependabot_ignores_match_pins.py`, `tests/test_license_metadata.py`, `tests/test_sdist_allowlist.py`, `tests/test_wheel_import_closure.py`, `tests/test_compatibility_policy.py`, `tests/test_results_artifact_*.py`, `tests/test_red_proof_*.py`, `tests/test_mutation_*.py`, `tests/test_mutmut_*.py`, `tests/test_prior_art_*.py`, `tests/test_feature_map.py`, `tests/test_architecture_map.py`, `tests/test_verify_recall.py`, `tests/test_recall_skill_contract.py`, `tests/test_requires_db_coverage.py`, `tests/test_paid_api_guard.py`, `tests/test_provider_stub_teardown.py`, `tests/test_openrouter_security_scan.py`, `tests/test_bounded_command.py`, `tests/test_release_script.py`, `tests/test_release_tag_workflow.py`, `tests/test_verify_release_tag.py`
 - **Docs:** `docs/REPOSITORY_MAP.md`, `docs/ARCHITECTURE_MAP_GENERATED.md`, `docs/FEATURE_MAP.md`, `docs/RED_PROOF_LEDGER_DESIGN.md`, `docs/RED_PROOF_LEDGER_PLAN.md`, `docs/PRIOR_ART.md`
 - **Verify:** [`docs/verify/repo-gates.md`](../docs/verify/repo-gates.md)
 - **Change also:** the repository recipe, and `docs/REPOSITORY_MAP.md`, `docs/verify/repo-gates.md`
@@ -777,3 +779,15 @@ A lite refresh that indexes a new memo proposes the older memo it likely replace
 - **Docs:** `docs/API.md`
 - **Verify:** [`docs/verify/supersession-proposals.md`](../docs/verify/supersession-proposals.md)
 - **Change also:** the tool recipe, and `docs/verify/supersession-proposals.md`, `docs/LITE.md`
+
+<a id="lessons"></a>
+## Rules apart from observations
+
+A memo classes itself as an observation of one episode or a rule with cited evidence; a rule is served as a rule only once enough distinct episodes support it and nothing later contradicts it.
+
+- **Kind:** library
+- **Files:** `recall/lessons.py`
+- **Tests:** `tests/test_lessons.py`
+- **Docs:** `docs/API.md`
+- **Verify:** [`docs/verify/lessons.md`](../docs/verify/lessons.md)
+- **Change also:** the library recipe, and `docs/verify/lessons.md`, `recall/lite/assistant_memos.py#claim`

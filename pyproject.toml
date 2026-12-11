@@ -394,6 +394,15 @@ exclude = [
   "recall/eval/promotion",
 ]
 
+[tool.uv]
+# orjson reaches the lock only through langsmith (langchain-core), which falls back to the
+# standard json module when orjson is absent (langsmith/_internal/_orjson.py, checked against
+# langsmith 0.14.13 on 2026-12-11). No RE-call package imports it, and every orjson release up to
+# 3.13.0 carries PYSEC-2026-4403, PYSEC-2026-4405 and PYSEC-2026-4406, so it is kept out of the
+# resolution: a marker that is never true drops it. tests/test_integrations_no_orjson.py holds
+# both the lock and the import path.
+override-dependencies = ["orjson; sys_platform == 'never'"]
+
 [tool.pytest.ini_options]
 # `pytest-timeout` was a declared dependency with nothing configuring it, which made it inert:
 # the comment beside it in `[project.optional-dependencies].dev` explains that a test which
@@ -494,7 +503,7 @@ forbidden_modules = ["recall_mcp"]
 ignore_imports = [
     "recall.cli_commands.erasure -> recall_mcp.lifecycle",
     "recall.cli_commands.search_cmd -> recall_mcp.translation",
-    "recall.cli_commands.calibration_cmd -> recall_mcp.service",
+    "recall.cli_commands.calibration_reports_cmd -> recall_mcp.service",
     "recall.cli_commands.provenance_cmd -> recall_mcp.provenance",
     "recall.cli_commands.reasoning_cmd -> recall_mcp.graph_projection",
     "recall.cli_commands.reasoning_cmd -> recall_mcp.reasoning_admin",

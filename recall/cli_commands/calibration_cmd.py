@@ -17,10 +17,20 @@ from recall.calibration_v2 import (
     DEFAULT_MAX_CORPUS_DELTA,
 )
 from recall.drift import DRIFT_SCREEN_DELTA
-from recall.security_policy import source_policy_configured
 from recall.setup import CalibrationResult
 
 from recall.cli_commands._shared import CALIBRATION_DOC_URL, _make_embedder, _rescue_embedder
+from recall.cli_commands.calibration_admin_cmd import register_admin as _add_admin_parsers
+from recall.cli_commands.calibration_admin_cmd import register_import as _add_import_parser
+from recall.cli_commands.calibration_reports_cmd import (
+    active_generation as _reports_active_generation,
+    cmd_near_miss as _reports_cmd_near_miss,
+    cmd_served_gap as _reports_cmd_served_gap,
+    register_near_miss as _add_near_miss_parser,
+    register_served_gap as _register_served_gap,
+    serving_calibration_id as _reports_serving_calibration_id,
+    tolerance as _reports_tolerance,
+)
 
 if TYPE_CHECKING:
     from recall.calibration_v2 import CalibrationRepository
@@ -61,7 +71,7 @@ def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     _add_drift_parser(calibration_sub)
     _add_auto_parser(calibration_sub)
     _add_near_miss_parser(calibration_sub)
-    _add_served_gap_parser(calibration_sub)
+    _register_served_gap(calibration_sub, tolerance_type=_tolerance)
     _add_admin_parsers(calibration_sub)
     _add_import_parser(calibration_sub)
 
@@ -194,96 +204,11 @@ def _add_auto_parser(calibration_sub: argparse._SubParsersAction[argparse.Argume
     p_cal_auto.add_argument("--json", action="store_true")
 
 
-def _add_near_miss_parser(
-    calibration_sub: argparse._SubParsersAction[argparse.ArgumentParser],
-) -> None:
-    """`recall calibration near-miss`."""
-    p_cal_near = calibration_sub.add_parser(
-        "near-miss",
-        help="score held-out in-domain near-miss questions against a calibration; a report, "
-        "never a gate (without --queries, print the stored report)",
-    )
-    p_cal_near.add_argument(
-        "--calibration",
-        dest="calibration_id",
-        default=None,
-        help="calibration to measure (default: the one serving the active generation)",
-    )
-    p_cal_near.add_argument(
-        "--queries",
-        dest="query_file",
-        default=None,
-        help="JSON array of {query, answerable: false}, reviewed by a person and held out from "
-        "any fit; its text is never stored, only its digest",
-    )
-    p_cal_near.add_argument(
-        "--no-record",
-        dest="record",
-        action="store_false",
-        help="measure and print without appending the report to the audit ledger",
-    )
-    p_cal_near.add_argument("--json", action="store_true")
-
-
 def _add_served_gap_parser(
     calibration_sub: argparse._SubParsersAction[argparse.ArgumentParser],
 ) -> None:
-    """`recall calibration served-gap`."""
-    p_cal_gap = calibration_sub.add_parser(
-        "served-gap",
-        help="compare the best cosine serving returns with the exact best cosine calibration "
-        "samples, over the calibration's own labelled queries; a report, never a gate",
-    )
-    p_cal_gap.add_argument(
-        "--calibration",
-        dest="calibration_id",
-        default=None,
-        help="calibration to measure (default: the one serving the active generation)",
-    )
-    from recall.served_gap import DEFAULT_TOLERANCE
-
-    p_cal_gap.add_argument(
-        "-k", type=int, default=SERVED_GAP_DEFAULT_K, help="hits served per search (default %(default)s)"
-    )
-    p_cal_gap.add_argument(
-        "--tolerance",
-        type=_tolerance,
-        default=None,
-        help=f"maxima closer than this agree (default {DEFAULT_TOLERANCE}); widen it for an "
-        "embedder whose repeated calls differ",
-    )
-    p_cal_gap.add_argument("--json", action="store_true")
-
-
-def _add_admin_parsers(
-    calibration_sub: argparse._SubParsersAction[argparse.ArgumentParser],
-) -> None:
-    """`recall calibration list`, `show` and `export`."""
-    calibration_sub.add_parser("list")
-    p_cal_show = calibration_sub.add_parser("show")
-    p_cal_show.add_argument("calibration_id")
-    p_cal_export = calibration_sub.add_parser("export")
-    p_cal_export.add_argument("calibration_id")
-    p_cal_export.add_argument("--output", required=True)
-
-
-def _add_import_parser(
-    calibration_sub: argparse._SubParsersAction[argparse.ArgumentParser],
-) -> None:
-    """`recall calibration import`."""
-    p_cal_import = calibration_sub.add_parser(
-        "import",
-        help="store a calibration bundle after re-scoring YOUR labelled queries on its generation "
-        "with --embedder (one embedding call per query); a legacy file is stored unbound",
-    )
-    p_cal_import.add_argument("path")
-    p_cal_import.add_argument(
-        "--labels",
-        dest="labels_file",
-        default=None,
-        help="your labelled query set (the one the bundle was fitted on, digest checked); "
-        "required for a v2 bundle, whose own labels are not evidence",
-    )
+    """Compatibility wrapper retaining the original parser type binding."""
+    _register_served_gap(calibration_sub, tolerance_type=_tolerance)
 
 
 #: The `recall calibration` subcommands either store serves, through `recall.calibration_admin`.
@@ -293,26 +218,9 @@ _ADMIN_COMMANDS = frozenset({"list", "show", "export"})
 
 def _cmd_calibration_admin(args: argparse.Namespace) -> None:
     """`recall calibration list`, `show` and `export`, on whichever store the DSN names."""
-    from recall.calibration_admin import open_calibration_admin
-    from recall.calibration_v2 import CalibrationError
+    from recall.cli_commands.calibration_admin_cmd import cmd_admin
 
-    route = getattr(args, "_runtime_route", None)
-    try:
-        with open_calibration_admin(args.dsn, args.tenant, table=getattr(args, "table", None), route=route) as admin:
-            if args.calibration_cmd == "list":
-                listing = admin.list_records()
-                print(json.dumps(listing.records, indent=2, default=str))
-                for problem in listing.problems:
-                    print(problem, file=sys.stderr)
-            elif args.calibration_cmd == "show":
-                print(json.dumps(admin.show_record(args.calibration_id), indent=2, default=str))
-            else:
-                exported = admin.export(args.calibration_id, args.output)
-                print(exported.path)
-                if exported.note:
-                    print(exported.note)
-    except CalibrationError as exc:
-        raise SystemExit(str(exc)) from exc
+    cmd_admin(args)
 
 
 def _refuse_on_lite(args: argparse.Namespace) -> NoReturn:
@@ -375,19 +283,10 @@ def _cmd_calibration(args: argparse.Namespace) -> None:
 
 def _cmd_calibration_import(args: argparse.Namespace, repository: CalibrationRepository) -> None:
     """`recall calibration import`: store a bundle once the operator's labels re-score it."""
-    from recall.calibration_v2 import load_query_set
+    from recall.cli_commands.calibration_admin_cmd import cmd_import
 
-    # The operator's labels, scored by the generation's embedder, are what authenticate
-    # an import. The embedder is built only once the bundle has passed every cheaper
-    # check, and never for a legacy file, which needs none.
-    labels = load_query_set(args.labels_file)[0] if args.labels_file else None
-    print(
-        repository.import_bundle(
-            args.path,
-            labels=labels,
-            make_embedder=lambda: _make_embedder(args.embedder),
-        )
-    )
+    # Keep the original module binding as the monkeypatch seam used by callers and tests.
+    cmd_import(args, repository, make_embedder=_make_embedder)
 
 
 def _cmd_calibration_calibrate(args: argparse.Namespace, repository: CalibrationRepository) -> None:
@@ -544,156 +443,44 @@ def _cmd_auto(args: argparse.Namespace, repository: CalibrationRepository) -> No
         raise SystemExit(1)
 
 
-#: Hits a served-gap search serves, the MCP service's own default for `recall_search`.
-SERVED_GAP_DEFAULT_K = 5
-
-
 def _tolerance(value: str) -> float:
-    """`--tolerance`: a finite number >= 0. A negative or NaN one inverts the agreement test."""
-    import math
-
-    try:
-        number = float(value)
-    except ValueError as exc:
-        raise argparse.ArgumentTypeError(f"not a number: {value!r}") from exc
-    if not (math.isfinite(number) and number >= 0):
-        raise argparse.ArgumentTypeError(f"must be a finite number >= 0, got {value!r}")
-    return number
+    """Compatibility wrapper for the served-gap argparse type."""
+    return _reports_tolerance(value)
 
 
 def _active_generation(args: argparse.Namespace) -> str:
-    from recall.generations import GenerationManager, NoActiveGeneration
-
-    try:
-        return GenerationManager(args.dsn, args.tenant).active_generation_id()
-    except NoActiveGeneration as exc:
-        raise SystemExit(f"no active generation for tenant {args.tenant!r}; pass --calibration") from exc
+    """Compatibility wrapper for report callers that patch this module binding."""
+    return _reports_active_generation(args)
 
 
 def _serving_calibration_id(
     args: argparse.Namespace, repository: CalibrationRepository, active: str | None = None
 ) -> str:
-    """The calibration serving the active generation, unless `--calibration` names one.
-
-    `active` is the active generation when the caller has already read it.
-    """
-    from recall.calibration_v2 import CalibrationStatus
-
-    if args.calibration_id is not None:
-        return str(args.calibration_id)
-    resolution = repository.resolve(_active_generation(args) if active is None else active)
-    if resolution.status is not CalibrationStatus.CERTIFIED or resolution.artifact is None:
-        raise SystemExit(
-            f"the active generation's calibration is {resolution.status.value}, not serving a "
-            "certified threshold; pass --calibration to measure a specific artifact"
-        )
-    return resolution.artifact.calibration_id
+    """Compatibility wrapper preserving the report helper's original patch seam."""
+    return _reports_serving_calibration_id(
+        args, repository, active, get_active_generation=_active_generation
+    )
 
 
 def _cmd_served_gap(args: argparse.Namespace, repository: CalibrationRepository) -> None:
-    """`recall calibration served-gap`: served against exact best cosine. Never a gate."""
-    import os
-
-    from recall.decision_ledger import LEDGER_ENV
-    from recall.generation_store import GenerationStore
-    from recall.served_gap import describe
-    from recall.trust_policy import TrustPolicy
-    from recall_mcp.service import _retrieve_trusted
-
-    active = _active_generation(args)
-    calibration_id = _serving_calibration_id(args, repository, active)
-    generation_id = repository.get(calibration_id).generation_id
-    if generation_id != active:
-        raise SystemExit(
-            f"calibration {calibration_id} is bound to {generation_id}, which is not the active "
-            "generation; serving searches only the active one, so the two would not be comparable"
-        )
-    if source_policy_configured():
-        raise SystemExit(
-            "recall calibration served-gap: RECALL_SOURCE_POLICY_FILE is set, and a served search "
-            "under a source policy depends on the caller's access context, which a CLI run does not "
-            "have; the diagnostic measures unconstrained searches only. Unset it to run."
-        )
-    embedder = _make_embedder(args.embedder)
-    # Read only: the decision ledger would record every labelled question as a served search.
-    env = {**os.environ, LEDGER_ENV: "0"}
-    policy = TrustPolicy.from_env(env)
-    store = GenerationStore(args.dsn, embedder.dim, tenant=args.tenant)
-
-    def search(query: str) -> tuple[float | None, bool]:
-        # The MCP service's own trusted retrieval (what `search_memory` formats), under this
-        # process's environment, so the retrieval profile, reranker and rescue settings are the
-        # ones a server started here would use. The hits' cosines are read unrounded: the response
-        # model rounds scores to 4 places, while the gate compares the unrounded cosine with the
-        # threshold, so a rounded score near the threshold would report flips serving never made.
-        result = _retrieve_trusted(
-            store, embedder, query, None, args.k, None, policy, env=env
-        ).result
-        scores = [hit.cosine for hit in result.hits]
-        return (max(scores) if scores else None), bool(result.abstained)
-
-    try:
-        report = repository.served_gap(calibration_id, embedder, search, tolerance=args.tolerance)
-    finally:
-        store.close()
-    # The exact side is pinned to the calibration's generation and the served side searches the
-    # active one, so a promotion during the run would pair two generations under one label.
-    if _active_generation(args) != generation_id:
-        raise SystemExit(
-            f"the active generation moved off {generation_id} while served-gap ran; the served "
-            "and exact sides read different generations, so no report is printed. Run it again."
-        )
-    if args.json:
-        print(json.dumps(report, indent=2, default=str))
-        return
-    print(f"calibration: {calibration_id}")
-    print(f"generation: {generation_id}")
-    print(f"labelled queries: {report['n']} (searched at k={args.k} through the MCP service path)")
-    print(describe(report))
-    for flip in report["flips"]:
-        kind = "answerable" if flip["answerable"] else "unanswerable"
-        print(f"  flip: {kind} query, exact {flip['exact']}, served {flip['served']}")
+    """Compatibility wrapper for the extracted served-gap command."""
+    _reports_cmd_served_gap(
+        args,
+        repository,
+        make_embedder=_make_embedder,
+        get_active_generation=_active_generation,
+        get_serving_calibration_id=_serving_calibration_id,
+    )
 
 
 def _cmd_near_miss(args: argparse.Namespace, repository: CalibrationRepository) -> None:
-    """`recall calibration near-miss`: measure or print the near-miss certificate. Never a gate."""
-    from recall.calibration_v2 import load_query_set
-    from recall.near_miss_certificate import CERTIFICATE_POPULATION, describe
-
-    calibration_id = _serving_calibration_id(args, repository)
-    if args.query_file is None:
-        try:
-            report = repository.near_miss_report(calibration_id)
-        except Exception as exc:  # BROAD-CATCH: fail-open, a damaged optional report is reported
-            if args.json:
-                print(json.dumps({"calibration_id": calibration_id, "near_miss_certificate": None,
-                                  "error": type(exc).__name__}, indent=2))
-                return
-            print(f"calibration: {calibration_id}")
-            print(f"near-miss certificate unavailable: the stored report could not be read "
-                  f"({type(exc).__name__})")
-            return
-    else:
-        labels, _digest = load_query_set(args.query_file)
-        report = repository.measure_near_miss(
-            calibration_id, labels, _make_embedder(args.embedder), record=args.record
-        )
-    if args.json:
-        print(json.dumps({"calibration_id": calibration_id, "near_miss_certificate": report},
-                         indent=2, default=str))
-        return
-    print(f"calibration: {calibration_id}")
-    if report is not None:
-        print(f"generation: {report.get('generation_id')}")
-        print(f"near-miss set: {report.get('query_set_digest')}")
-        rate = report.get("false_confirm_rate")
-        if rate is not None:
-            print(f"false confirm at the threshold: {rate:.1%} of {report['in_vocabulary']['n']}")
-        print(f"certificate: {report.get('certification_reason')}")
-    print(describe(report))
-    print(f"the calibration's own certificate: {CERTIFICATE_POPULATION}")
-    if args.query_file is not None:
-        print("recorded in the audit ledger" if args.record else "not recorded (--no-record)")
+    """Compatibility wrapper for the extracted near-miss command."""
+    _reports_cmd_near_miss(
+        args,
+        repository,
+        make_embedder=_make_embedder,
+        get_serving_calibration_id=_serving_calibration_id,
+    )
 
 
 def _cmd_calibrate(args: argparse.Namespace) -> None:

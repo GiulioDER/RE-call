@@ -8,8 +8,8 @@ already over the limit.
 The count is RATCHETED: ``scripts/module_size_baseline.json`` records, per file over the limit, its
 line count when the check was added (2026-12-07), and a file over its count fails. A file moved or
 renamed is a new path, so it is held to the limit until it is recorded. ``--write-baseline``
-rewrites the record from the current tree; its diff is the review, so a count may fall freely and a
-rise has to be argued for in the pull request that makes it.
+rewrites the record from the current tree; a count may fall freely, and a rise fails CI
+(``scripts/check_ratchet_rise.py``) until the owner labels the pull request that makes it.
 
     python scripts/check_module_size.py                   # every tracked .py file outside tests/
     python scripts/check_module_size.py --write-baseline  # record the current counts

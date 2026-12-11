@@ -15,8 +15,9 @@ The count is RATCHETED: ``scripts/function_length_baseline.json`` records, per f
 limit, its own line count when the check was added (2026-12-09), and a function over its count
 fails. A function moved or renamed is a new key, so it is held to the limit until it is recorded. A
 change that legitimately grows a recorded function (a bug fix inside it) reruns
-``--write-baseline`` and argues for the rise in its pull request, as with the module ratchet; a
-count may fall freely.
+``--write-baseline`` and argues for the rise in its pull request, which fails CI
+(``scripts/check_ratchet_rise.py``) until the owner labels it, as with the module ratchet; a count
+may fall freely.
 
     python scripts/check_function_length.py                   # every function in PACKAGES
     python scripts/check_function_length.py --write-baseline  # record the current counts

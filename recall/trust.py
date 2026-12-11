@@ -46,6 +46,7 @@ if TYPE_CHECKING:
     from recall.decision_ledger import DecisionLedger
 
 from recall.calibration import Calibration
+from recall._env import _ATOMIC_RESCUE_MODES, atomic_rescue_mode
 from recall.atomic_rescue import (
     ATOMIC_RESCUE_PLACEMENTS,
     AtomicRescueArtifactError,
@@ -662,8 +663,8 @@ def _build_retriever(
     """
     dense_transform: DenseTransform | None = None
     post_fusion_transform: PostFusionTransform | None = None
-    atomic_mode = environment_source.get("RECALL_ATOMIC_RESCUE_MODE", "off").strip().lower()
-    if atomic_mode not in {"off", "shadow", "active"}:
+    atomic_mode = atomic_rescue_mode(environment_source)
+    if atomic_mode not in _ATOMIC_RESCUE_MODES:
         raise AtomicRescueArtifactError("RECALL_ATOMIC_RESCUE_MODE is invalid")
     atomic_placement = (
         environment_source.get("RECALL_ATOMIC_RESCUE_PLACEMENT", "dense").strip().lower()

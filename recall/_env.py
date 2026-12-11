@@ -234,6 +234,16 @@ def env_is_production(env: "dict[str, str] | None" = None) -> bool:
 _ATOMIC_RESCUE_MODES = ("off", "shadow", "active")
 
 
+def atomic_rescue_mode(source: Mapping[str, str]) -> str:
+    """`RECALL_ATOMIC_RESCUE_MODE` stripped and lower cased; unset means off.
+
+    Startup validation, the trusted search's retriever and the reasoning path's shadow all read
+    the mode here. Startup and the retriever refuse a value outside `_ATOMIC_RESCUE_MODES`; a
+    reader that only compares it with `shadow` treats any other value as no shadow.
+    """
+    return source.get("RECALL_ATOMIC_RESCUE_MODE", "off").strip().lower()
+
+
 def atomic_rescue_modes_by_tenant(source: Mapping[str, str]) -> dict[str, str]:
     """Parse `RECALL_ATOMIC_RESCUE_MODE_BY_TENANT` (`tenant:mode,...`) into a tenant to mode map.
 

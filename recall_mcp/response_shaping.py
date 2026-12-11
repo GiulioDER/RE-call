@@ -113,15 +113,17 @@ def _evidence_card_model(card: EvidenceCard) -> EvidenceCardModel:
     )
 
 
-#: Two sentences that qualify ANY advice, on either tool and on every exit path. Module constants
-#: rather than two literals, because `search_memory` and `_evidence_advice` had byte-identical
-#: copies — the exact drift `_cost_surface`'s docstring argues against, one function away from it.
+#: Two sentences that qualify the advice on either tool, on every exit path except the out of
+#: scope one, which returns `OUT_OF_SCOPE_ADVICE` before either is appended. Module constants
+#: rather than literals in each builder, so that `_search_advice` and `_evidence_advice` append
+#: one definition (through `_quality_notes`) and the two tools cannot word them differently.
 UNCALIBRATED_NOTE = (
     " NOTE: confidence is UNCALIBRATED (default threshold) — create and publish a "
     "calibration for this exact tenant and generation before treating it as certified."
 )
 STALE_INDEX_NOTE = " NOTE: the memory index is stale — consider re-indexing."
 _NO_SUPPORTING_EVIDENCE_ADVICE = "No retrieved passage qualified as supporting evidence."
+_CORPUS_GAP_ADVICE = "Memory probably has no answer to this (corpus gap)."
 OUT_OF_SCOPE_ADVICE = (
     "Out of scope: this question asks when something happened, and the image tenant does not hold "
     "that, so it was not searched. This is neither an empty memory nor a trust refusal. Answer "
@@ -169,11 +171,15 @@ def search_evidence_enabled(env: Mapping[str, str]) -> bool:
 def _search_evidence(result: TrustedResult, limit: int) -> SearchEvidence:
     """The citable part of `recall_evidence`'s bundle, from the trusted result search already has.
 
-    Same projection and same cap as the evidence tool (`build_evidence_bundle`, `max_items` bounded
-    by the effective `k`), so the two tools cannot disagree about the same hits. The evidence tool
-    can still cite more: it folds related items into its bundle and, with RECALL_PAGED_EVIDENCE=on
-    and no explicit `k`, retrieves deeper into paged documents. No cards are registered here:
-    that is a write, and search is read only.
+    With RECALL_QUERY_AWARE_EVIDENCE off (the default), this is the evidence tool's projection and
+    cap (`build_evidence_bundle`, `max_items` bounded by the effective `k`), so the two tools cannot
+    disagree about the same hits. The evidence tool can still cite more: it folds related items
+    into its bundle and, with RECALL_PAGED_EVIDENCE=on and no explicit `k`, retrieves deeper into
+    paged documents. With RECALL_QUERY_AWARE_EVIDENCE on, the evidence tool instead packs its
+    bundle with `build_query_aware_evidence_bundle`, which selects by token budgets, adds ordinal
+    neighbours and backfills by query linked words, so its citable hits can differ from this rank
+    prefix in both directions. No cards are registered here: that is a write, and search is read
+    only.
     """
     policy = EvidencePolicy(max_items=limit, include_cards=False)
     bundle = build_evidence_bundle(result, policy)
@@ -192,7 +198,7 @@ def _search_advice(
     superseded = [hit for hit in hits if hit.verdict == "superseded"]
     if result.abstained:
         cause = (
-            "Memory probably has no answer to this (corpus gap)."
+            _CORPUS_GAP_ADVICE
             if result.gap_warning
             else _NO_SUPPORTING_EVIDENCE_ADVICE
         )
@@ -218,11 +224,12 @@ def _search_advice(
             advice += REASONING_BLOCKED_NOTE
         elif superseded:
             advice += REASONING_SUPERSEDED_NOTE
-    if not result.calibrated:
-        advice += UNCALIBRATED_NOTE
-    if result.staleness.stale:
-        advice += STALE_INDEX_NOTE
-    return advice
+    return advice + _quality_notes(calibrated=result.calibrated, stale=result.staleness.stale)
+
+
+def _quality_notes(*, calibrated: bool, stale: bool) -> str:
+    """The uncalibrated and stale index notes, in that order, for advice on either tool."""
+    return ("" if calibrated else UNCALIBRATED_NOTE) + (STALE_INDEX_NOTE if stale else "")
 
 
 def _degraded_note(failure_code: str | None) -> str:
@@ -241,11 +248,7 @@ def _advice_suffixes(advice: str, bundle: EvidenceBundle) -> str:
         # client is told what to do, and "the items look fine" is exactly the inference the
         # empty-bundle assumption used to license.
         advice += _degraded_note(bundle.failure_code)
-    if not bundle.calibrated:
-        advice += UNCALIBRATED_NOTE
-    if bundle.stale:
-        advice += STALE_INDEX_NOTE
-    return advice
+    return advice + _quality_notes(calibrated=bundle.calibrated, stale=bundle.stale)
 
 
 def _evidence_advice(bundle: EvidenceBundle) -> str:
@@ -264,7 +267,7 @@ def _evidence_advice(bundle: EvidenceBundle) -> str:
         return OUT_OF_SCOPE_ADVICE
     if bundle.decision == "abstain":
         cause = {
-            "corpus_gap": "Memory probably has no answer to this (corpus gap).",
+            "corpus_gap": _CORPUS_GAP_ADVICE,
             "no_supporting_evidence": _NO_SUPPORTING_EVIDENCE_ADVICE,
             "evidence_budget_exhausted": "Trusted evidence exists but none of it fits the "
             "configured token budget.",
@@ -274,9 +277,9 @@ def _evidence_advice(bundle: EvidenceBundle) -> str:
             f"insufficient_evidence=true with no citations, or say you don't know."
         )
         # Falls through to the shared suffixes below rather than returning. `search_memory`
-        # appends them on every path including abstention, and the stale note is the ONE
-        # remediation that could turn an abstention into an answer — so returning early here
-        # withheld it from precisely the result that needed it.
+        # appends them on every path but out of scope, abstention included, and the stale
+        # note is the ONE remediation that could turn an abstention into an answer, so returning
+        # early here withheld it from precisely the result that needed it.
         return _advice_suffixes(advice, bundle)
     advice = (
         f"{len(bundle.items)} citable passage(s), in retrieval order. Send `system_prompt` and "
