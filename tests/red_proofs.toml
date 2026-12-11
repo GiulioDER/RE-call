@@ -3653,6 +3653,66 @@ tests = [
 recorded = "2026-12-09"
 
 [[proof]]
+id = "dsn-scrub-uri-after-leading-whitespace"
+label = "the URI scheme is matched only at the first character, so a DSN after any leading character, which libpq echoes whole, keeps its password"
+target = "recall/dsn_security.py"
+symbol = "_uri_passwords"
+find = "    scheme = _URI_SCHEME.search(dsn)\n"
+replace = "    scheme = _URI_SCHEME.match(dsn)\n"
+tests = ["tests/test_security_hardening.py::test_a_uri_password_is_scrubbed_after_a_leading_character"]
+recorded = "2026-12-11"
+
+[[proof]]
+id = "dsn-scrub-uri-query-key-decoded"
+label = "a URI query key is compared undecoded, though libpq reads pass%77ord as password"
+target = "recall/dsn_security.py"
+symbol = "_uri_passwords"
+find = "        if equals and unquote(key) == \"password\":\n"
+replace = "        if equals and key == \"password\":\n"
+tests = ["tests/test_security_hardening.py::test_a_uri_query_password_under_an_encoded_key_is_scrubbed"]
+recorded = "2026-12-11"
+
+[[proof]]
+id = "dsn-scrub-uri-query-password-ends-at-ampersand"
+label = "a URI query password is read to the end of the query instead of to the next &"
+target = "recall/dsn_security.py"
+symbol = "_uri_passwords"
+find = "    for parameter in query.split(\"&\") if question else ():\n"
+replace = "    for parameter in [query] if question else ():\n"
+tests = ["tests/test_security_hardening.py::test_a_uri_query_password_followed_by_another_parameter_is_scrubbed"]
+recorded = "2026-12-11"
+
+[[proof]]
+id = "dsn-scrub-uri-userinfo-ends-at-first-at"
+label = "the URI userinfo ends at the last @, as urlsplit reads it, instead of the first, as libpq does"
+target = "recall/dsn_security.py"
+symbol = "_uri_passwords"
+find = "    end = next((index for index, char in enumerate(rest) if char in \"@/\"), len(rest))\n"
+replace = "    end = rest.rfind(\"@\") if \"@\" in rest else len(rest)\n"
+tests = ["tests/test_security_hardening.py::test_a_userinfo_password_is_read_as_libpq_reads_it[second-at-is-host]"]
+recorded = "2026-12-11"
+
+[[proof]]
+id = "dsn-scrub-uri-userinfo-keeps-hash"
+label = "the URI is cut at #, as urlsplit cuts a fragment, though libpq keeps # in the password"
+target = "recall/dsn_security.py"
+symbol = "_uri_passwords"
+find = "    rest = dsn[scheme.end():]\n"
+replace = "    rest = dsn[scheme.end():].split(\"#\")[0]\n"
+tests = ["tests/test_security_hardening.py::test_a_userinfo_password_is_read_as_libpq_reads_it[hash-in-userinfo]"]
+recorded = "2026-12-11"
+
+[[proof]]
+id = "dsn-scrub-uri-userinfo-without-urlsplit"
+label = "the URI password is read only when urlsplit accepts the DSN, so a host libpq takes and urlsplit refuses loses it"
+target = "recall/dsn_security.py"
+symbol = "_uri_passwords"
+find = "    scheme = _URI_SCHEME.search(dsn)\n"
+replace = "    try:\n        urlsplit(dsn).password\n    except ValueError:\n        return []\n    scheme = _URI_SCHEME.search(dsn)\n"
+tests = ["tests/test_security_hardening.py::test_a_userinfo_password_is_scrubbed_when_urlsplit_rejects_the_host"]
+recorded = "2026-12-11"
+
+[[proof]]
 id = "ecs-bootstrap-tags-loaded-secret-version"
 label = "ECS bootstrap reads independently changing stage metadata"
 target = "recall/ops/secrets.py"

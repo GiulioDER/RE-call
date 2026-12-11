@@ -53,6 +53,43 @@ def _is_local_host(host: str) -> bool:
         return False
 
 
+#: Any URI scheme, not only libpq's two, found anywhere: a mistyped scheme, or one after any
+#: leading character, is a DSN libpq reads as keyword form and echoes as one whole token.
+_URI_SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://")
+
+
+def _uri_passwords(dsn: str) -> list[str]:
+    """The passwords a URI DSN carries, read by libpq's rules rather than `urlsplit`'s.
+
+    libpq ends the userinfo at the FIRST `@` (there is none when a `/` comes first), takes the
+    password after its first `:`, splits the query on `&` alone and gives `#` no meaning;
+    `urlsplit` takes the last `@`, cuts at `#` and refuses some hosts libpq accepts. libpq also
+    percent-decodes a query key, so `pass%77ord` is the password. Each value is
+    kept raw, as libpq echoes a value it cannot decode, and decoded, as libpq uses it: measured,
+    `postgresql://u:p%40ss@h/db` was scrubbed as `p%40ss` while the error text carried `p@ss`.
+    """
+    scheme = _URI_SCHEME.search(dsn)
+    if scheme is None:
+        return []
+    rest = dsn[scheme.end():]
+    raw: list[str] = []
+    end = next((index for index, char in enumerate(rest) if char in "@/"), len(rest))
+    if rest[end:end + 1] == "@":
+        _user, colon, password = rest[:end].partition(":")
+        if colon:
+            raw.append(password)
+        rest = rest[end + 1:]
+    _location, question, query = rest.partition("?")
+    for parameter in query.split("&") if question else ():
+        key, equals, value = parameter.partition("=")
+        if equals and unquote(key) == "password":
+            raw.append(value)
+    found: list[str] = []
+    for value in raw:
+        found.extend(dict.fromkeys(spelling for spelling in (value, unquote(value)) if spelling))
+    return found
+
+
 def _dsn_passwords(dsn: str) -> tuple[str, ...]:
     """Every password this DSN could carry, in either libpq form. Never raises.
 
@@ -61,21 +98,7 @@ def _dsn_passwords(dsn: str) -> tuple[str, ...]:
     which is the honest answer: this is a redaction helper, not a validator, and a malformed DSN is
     exactly when the caller most needs it to keep working.
     """
-    found: list[str] = []
-    try:
-        uri_password = urlsplit(dsn).password
-    except ValueError:
-        uri_password = None
-    if uri_password:
-        found.append(uri_password)
-        # ⛔ **The DECODED form too.** `urlsplit` does not percent-decode and libpq does, so a
-        # password containing a reserved character (which MUST be encoded in a URI DSN, making this
-        # the ordinary case rather than an edge one) was scrubbed in a spelling that never appears
-        # in an error message. Measured: `postgresql://u:p%40ss@h/db` scrubbed `p%40ss` while the
-        # text carried `p@ss`. Three auditors found this independently.
-        decoded = unquote(uri_password)
-        if decoded != uri_password:
-            found.append(decoded)
+    found = _uri_passwords(dsn)
 
     # The keyword form. libpq allows single-quoted values with backslash escapes, so a password
     # containing a space or a quote is reachable and must still be matched in full.
