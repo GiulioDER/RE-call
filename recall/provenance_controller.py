@@ -21,7 +21,7 @@ import hashlib
 import threading
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import AbstractContextManager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import Any, cast, get_args
 
@@ -119,6 +119,7 @@ from recall.provenance_listing import (
     project_current as project_current,
 )
 
+from recall.fact_observations import Observation, contradiction, refuted_ids
 
 #: The writer and policy version of the events the stated path appends.
 STATED_WRITER = "recall_stated"
@@ -396,6 +397,7 @@ class InMemoryFactLedger:
         now: datetime | None = None,
         served: ServedSources | None = None,
         stated: bool = False,
+        refuted: frozenset[str] = frozenset(),
     ) -> LedgerApplyResult:
         del controller_version
         with self._lock:
@@ -434,7 +436,7 @@ class InMemoryFactLedger:
                 return LedgerApplyResult(event, duplicate=True)
             # A fact whose memos the store no longer serves is a DUPLICATE above (a re-application
             # must not list it twice) but never a conflict: a deleted memo cannot block a new value.
-            absent = absent_fact_ids(history, served, now)
+            absent = absent_fact_ids(history, served, now) | refuted
             # A stated fact that disagrees is recorded, not refused (`assertion_is_duplicate`).
             if not stated and unresolved_conflicts(
                 history, fact, supersedes_fact_ids, absent, moment=now, index=index
@@ -547,6 +549,9 @@ class _ConflictSet:
     history: Sequence[FactEvent] | None
     absent: frozenset[str]
     instant: datetime
+    #: The fact ids a live captured observation refutes, which the claim (having passed the
+    #: observation gate) fits: no conflict for it, here or in the ledger's own check.
+    refuted: frozenset[str] = frozenset()
 
 
 class ProvenanceController:
@@ -568,6 +573,7 @@ class ProvenanceController:
         writer: str = "unknown",
         served_sources: ServedSources | None = None,
         card_permitted: Callable[[EvidenceCard], bool] | None = None,
+        observations: Callable[[AtomicFact], Sequence[Observation]] | None = None,
     ) -> None:
         if not tenant_id or not generation_id:
             raise ValueError("tenant_id and generation_id must be non-empty")
@@ -594,6 +600,10 @@ class ProvenanceController:
         #: fact with that memo's card, and learn from the answer what the memo states (2026-11-04
         #: hunt, SEC-002).
         self.card_permitted = card_permitted
+        #: The observations of a claim's key (`recall.fact_observations`): a claim that
+        #: contradicts a live captured one is refused, and a value one refutes is no conflict.
+        #: None checks nothing.
+        self.observations = observations
 
     def _resolve(
         self, request: FactApplicationRequest, instant: datetime
@@ -948,6 +958,10 @@ class ProvenanceController:
                 retried=retried,
                 detail=type(exc).__name__,
             )
+        observed = self._observation_gate(request, cards, in_force, retried=retried)
+        if isinstance(observed, ControllerDecision):
+            return observed
+        in_force = observed
         index = in_force.index
         conflicts = tuple(
             event
@@ -964,17 +978,51 @@ class ProvenanceController:
         # contradicts and neither names nor hides through what it names.
         unsettled = (
             unresolved_conflicts(
-                in_force.history, request.claim, supersedes, in_force.absent,
+                in_force.history, request.claim, supersedes, in_force.absent | in_force.refuted,
                 moment=in_force.instant, index=index,
             )
             if in_force.history is not None
-            else tuple(event for event in conflicts if event.fact_id not in supersedes)
+            else tuple(
+                event for event in conflicts
+                if event.fact_id not in supersedes and event.fact_id not in in_force.refuted
+            )
         )
         if unsettled:
             return self._record_refusal(
                 request, DecisionCode.CONTRADICTION_WITHOUT_SUPERSESSION, cards, retried=retried
             )
         return in_force, supersedes
+
+    def _observation_gate(
+        self,
+        request: FactApplicationRequest,
+        cards: tuple[EvidenceCard, ...],
+        in_force: _ConflictSet,
+        *,
+        retried: bool,
+    ) -> _ConflictSet | ControllerDecision:
+        """`in_force` with the values the claim's observations refute, or the refusal of a claim
+        that contradicts one (`CONTRADICTS_OBSERVATION`, not recorded). A failed read of the
+        observations refuses the write, as a failed ledger read does."""
+        if self.observations is None:
+            return in_force
+        try:
+            rows = tuple(self.observations(request.claim))
+        except Exception as exc:  # BROAD-CATCH: fail-closed
+            return self._record_refusal(
+                request, DecisionCode.LEDGER_UNAVAILABLE, cards, retried=retried,
+                detail=f"observations: {type(exc).__name__}",
+            )
+        found = contradiction(request.claim, in_force.instant, rows)
+        if found is not None:
+            return self._decision(
+                request, DecisionCode.CONTRADICTS_OBSERVATION, cards=cards, retried=retried,
+                detail=(
+                    f"observation {found.observation_id} ({found.method}) measured "
+                    f"{canonical_json(found.value)} at {found.observed_at.isoformat() if found.observed_at else None}"
+                ),
+            )
+        return replace(in_force, refuted=refuted_ids(in_force.candidates, rows))
 
     def _append(
         self,
@@ -1013,6 +1061,7 @@ class ProvenanceController:
                     supersedes_fact_ids=supersedes,
                     now=in_force.instant,
                     served=self.served_sources,
+                    refuted=in_force.refuted,
                 )
             else:
                 result = self.ledger.apply_assertion(
@@ -1026,6 +1075,7 @@ class ProvenanceController:
                     supersedes_fact_ids=supersedes,
                     now=in_force.instant,
                     served=self.served_sources,
+                    refuted=in_force.refuted,
                 )
         except ValueError as exc:
             return self._record_refusal(

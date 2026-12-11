@@ -801,6 +801,49 @@
     }
   },
   {
+    "_meta": {
+      "recall/requiredScope": "recall:fact_write"
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": true,
+      "readOnlyHint": false,
+      "title": "Check a fact against a registered probe"
+    },
+    "description": "Measure one fact key with a probe the operator registered, and check its facts.\n\n`probe` is the id of an entry in the server's probe registry; the server runs it, parses\nits output and records the value as a captured observation. You supply nothing else: the\nkey, the command and the parser are the operator's. Each fact of that key either fits the\nobservation (`fits`) or is refuted by it (`refuted`): a refuted fact leaves\n`recall_current_facts`, which lists it under `refuted` beside the observation, and\n`recall_apply_fact` refuses a claim that contradicts a live observation\n(`CONTRADICTS_OBSERVATION`). A claim that fits it needs no supersession link to replace\nthe refuted value. A check that can tell competing values apart is the one to choose.\nA probe runs at most once a minute; `recorded` false names why nothing was recorded.\n\nGive `probe` or `signed`, not both. `signed` is the text `recall observe <id>` printed on\nthe owner's workstation, for a probe that runs there: pass it unchanged. The server\naccepts it only if its signature verifies and it was measured in the last five minutes.",
+    "inputSchema": {
+      "properties": {
+        "probe": {
+          "default": "",
+          "title": "Probe",
+          "type": "string"
+        },
+        "signed": {
+          "default": "",
+          "title": "Signed",
+          "type": "string"
+        }
+      },
+      "title": "recall_observe_factArguments",
+      "type": "object"
+    },
+    "name": "recall_observe_fact",
+    "outputSchema": {
+      "properties": {
+        "result": {
+          "title": "Result",
+          "type": "string"
+        }
+      },
+      "required": [
+        "result"
+      ],
+      "title": "recall_observe_factOutput",
+      "type": "object"
+    }
+  },
+  {
     "annotations": {
       "destructiveHint": false,
       "idempotentHint": true,

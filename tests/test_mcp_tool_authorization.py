@@ -95,6 +95,7 @@ TOOLS: dict[str, tuple[str, str, dict]] = {
         },
     ),
     "recall_current_facts": (SCOPE_READ, "read", {}),
+    "recall_observe_fact": (SCOPE_FACT_WRITE, "write", {"probe": "p"}),
     "recall_related": (SCOPE_READ, "read", {"seed_chunk_id": "c1"}),
     "recall_records": (SCOPE_READ, "read", {"ids": ["RE-call:x:BUG-1"]}),
     "recall_current_state": (SCOPE_READ, "read", {}),
@@ -216,7 +217,10 @@ def _service_entry_points() -> tuple[str, ...]:
         use_reports_api.__name__,
     }
     names = []
-    for name in dir(service_module):
+    candidates = set(dir(service_module)).union(
+        *(dir(importlib.import_module(module)) for module in boundary_modules)
+    )
+    for name in sorted(candidates):
         if name.startswith("_"):
             continue
         server_fn = next(

@@ -36,6 +36,8 @@ ALL_TOOL_NAMES: frozenset[str] = frozenset(
         "recall_evidence",
         "recall_current_facts",
         "recall_apply_fact",
+        # Runs one operator-registered probe and records what it measured (`recall.fact_probes`).
+        "recall_observe_fact",
         "recall_related",
         # Exact-key lookup of audit records (`recall.records`); no embedding, read only.
         "recall_records",

@@ -14,7 +14,7 @@ from mcp.types import ToolAnnotations
 
 from recall.declared_keys import subject_view
 from recall_mcp.auth import SCOPE_FACT_WRITE, SCOPE_READ
-from recall_mcp.provenance import apply_fact_memory, current_facts_memory
+from recall_mcp.provenance import apply_fact_memory, current_facts_memory, observe_fact_memory
 from recall_mcp.threads import _to_thread
 from recall_mcp.tool_surface import ToolRegistrar
 from recall_mcp.server_common import (
@@ -30,6 +30,7 @@ from recall_mcp.server_common import (
 def _register_fact_tools(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
     _register_recall_current_facts(mcp, deps)
     _register_recall_apply_fact(mcp, deps)
+    _register_recall_observe_fact(mcp, deps)
 
 
 def _register_recall_current_facts(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
@@ -144,11 +145,7 @@ def _register_recall_apply_fact(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
         if replay is not None:
             return replay
         assert store is not None
-        token = get_access_token()
-        writer = "stdio"
-        if token is not None:
-            claims = token.claims or {}
-            writer = str(claims.get("principal", token.client_id or "authenticated"))
+        writer = _writer()
         try:
             result = await _to_thread(
                 lambda: apply_fact_memory(
@@ -189,3 +186,60 @@ def _register_recall_apply_fact(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
             idempotency_fingerprint=fingerprint,
         )
         return payload
+
+
+def _writer() -> str:
+    """The server-owned writer of a fact or an observation: the token's principal, or `stdio`."""
+    token = get_access_token()
+    if token is None:
+        return "stdio"
+    claims = token.claims or {}
+    return str(claims.get("principal", token.client_id or "authenticated"))
+
+
+def _register_recall_observe_fact(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
+    _require = deps.require
+    _state = deps.state
+    _access_context = deps.access_context
+
+    @mcp.tool(
+        name="recall_observe_fact",
+        annotations=ToolAnnotations(
+            title="Check a fact against a registered probe",
+            read_only_hint=False,
+            destructive_hint=False,
+            idempotent_hint=False,
+            open_world_hint=True,
+        ),
+        meta={_META_REQUIRED_SCOPE: SCOPE_FACT_WRITE},
+    )
+    async def recall_observe_fact(
+        ctx: Context[dict, object], probe: str = "", signed: str = ""
+    ) -> str:
+        """Measure one fact key with a probe the operator registered, and check its facts.
+
+        `probe` is the id of an entry in the server's probe registry; the server runs it, parses
+        its output and records the value as a captured observation. You supply nothing else: the
+        key, the command and the parser are the operator's. Each fact of that key either fits the
+        observation (`fits`) or is refuted by it (`refuted`): a refuted fact leaves
+        `recall_current_facts`, which lists it under `refuted` beside the observation, and
+        `recall_apply_fact` refuses a claim that contradicts a live observation
+        (`CONTRADICTS_OBSERVATION`). A claim that fits it needs no supersession link to replace
+        the refuted value. A check that can tell competing values apart is the one to choose.
+        A probe runs at most once a minute; `recorded` false names why nothing was recorded.
+
+        Give `probe` or `signed`, not both. `signed` is the text `recall observe <id>` printed on
+        the owner's workstation, for a probe that runs there: pass it unchanged. The server
+        accepts it only if its signature verifies and it was measured in the last five minutes.
+        """
+        store = await _require(SCOPE_FACT_WRITE, ctx)
+        state = _state(ctx)
+        writer = _writer()
+        result = await _to_thread(
+            lambda: observe_fact_memory(
+                store, probe_id=probe, signed=signed, writer=writer,
+                security_policy=state.get("source_security_policy"),
+                access_context=_access_context(state, store),
+            )
+        )
+        return json.dumps(result, ensure_ascii=False, indent=2, sort_keys=True)
