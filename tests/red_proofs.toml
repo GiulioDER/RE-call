@@ -11866,6 +11866,16 @@ tests = ["tests/test_runtime_options_characterisation.py::test_textual_packing_l
 recorded = "2026-12-10"
 
 [[proof]]
+id = "schema-compact-restores-timeouts-under-the-migration-lock"
+label = "the shared migration lock protocol leaves lock_timeout as the migration set it, so compaction and migration hand back a connection with a changed setting"
+target = "recall/schema.py"
+symbol = "_holding_migration_lock"
+find = "            conn.execute(\"SELECT set_config('lock_timeout', %s, false)\", (prior_lock_timeout,))\n"
+replace = ""
+tests = ["tests/test_schema_migrations.py::test_schema_compact_restores_both_timeouts_before_releasing_the_lock"]
+recorded = "2026-12-11"
+
+[[proof]]
 id = "schema-tenant-isolation-counts-permissive-policies-for-every-role"
 label = "the extra permissive policy check only counts policies granted to a role the checking session belongs to"
 target = "recall/schema.py"
