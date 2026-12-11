@@ -10812,6 +10812,16 @@ tests = ["tests/test_aws_deploy_contract.py::test_a_failed_validation_names_its_
 recorded = "2026-12-10"
 
 [[proof]]
+id = "restore-rls-counts-permissive-policies-for-every-role"
+label = "restore validation only counts an extra permissive policy granted to a role the checking session belongs to"
+target = "recall/ops/restore.py"
+symbol = "_check_structure"
+find = "\"AND other.polpermissive)) \""
+replace = "\"AND other.polpermissive AND (0 = ANY(other.polroles) OR EXISTS (\"\n                \"SELECT 1 FROM unnest(other.polroles) AS role_id \"\n                \"WHERE pg_has_role(current_user, NULLIF(role_id, 0), 'USAGE')\"\n                \")))) \""
+tests = ["tests/test_restore_validation_vector_ties.py::test_restore_refuses_an_extra_permissive_policy_granted_to_a_role_the_checker_is_not_in"]
+recorded = "2026-12-11"
+
+[[proof]]
 id = "restore-smoke-application-error-ignored"
 label = "a recall_search result flagged isError passes the smoke"
 target = "recall/ops/restore_smoke.py"
