@@ -1,7 +1,8 @@
 """Execution of one `recall_reasoning_query`: generation binding, trusted retrieval, graph
 expansion, proposals and the strict refusal.
 
-Moved out of `recall_mcp.service`, which re-exports every name defined here. A name imported
+Moved out of `recall_mcp.service`, which re-exports only `_execute_reasoning_query` and
+`_strict_reasoning_refusal` from here, not the other names defined here. A name imported
 here by name is patched on THIS module; a collaborator called as an attribute of the module
 that owns it (`_retrieval._retrieve_trusted`) is patched on that module, its one patch point.
 """
@@ -19,10 +20,9 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import (
     Any,
-    cast,
 )
 
-from recall._env import truthy
+from recall._env import atomic_rescue_mode, truthy
 from recall.answer_provider import OllamaAnswerProvider
 from recall.atomic_rescue import (
     AtomicRescueArtifactError,
@@ -58,7 +58,7 @@ from recall.reasoning import (
 )
 from recall.reasoning_expansion import (
     ExpansionProposal,
-    ReasoningExpansionRetriever,
+    ReasoningRequestLike,
     resolve_expansion_provider,
 )
 from recall.reasoning_graph import ReasoningGraphProjection
@@ -114,7 +114,11 @@ from recall_mcp.semantic_graph_cache import (
     _resolve_graph_calibration,
     _retrieval_graph,
 )
-from recall_mcp.settings import runtime_environment, tenant_retrieval_environment
+from recall_mcp.settings import (
+    runtime_environment,
+    source_conditioning_shadow_policy,
+    tenant_retrieval_environment,
+)
 
 _log = _get_logger("mcp.service")
 
@@ -194,6 +198,13 @@ class _ShadowSettings:
     atomic_mode: str
     atomic_sampled: bool
     atomic_configuration_error: bool
+
+
+def _captured_query_vector(executed: _retrieval._Retrieval, subject: str) -> list[float]:
+    query_vector = executed.query_vector
+    if query_vector is None:
+        raise RuntimeError(f"{subject} did not capture a query vector")
+    return query_vector
 
 
 @dataclass(frozen=True, eq=False)
@@ -331,11 +342,7 @@ class _ReasoningQueryProviders:
             if performance is not None
             else {}
         )
-        shadow_policy = (
-            shadow_values.get("RECALL_SOURCE_CONDITIONING_SHADOW_POLICY", "alpha008")
-            .strip()
-            .lower()
-        )
+        shadow_policy = source_conditioning_shadow_policy(shadow_values)
         benchmark_pin = truthy(shadow_values.get("RECALL_BENCHMARK_PIN"))
         shadow_sampled = False
         shadow_configuration_error = False
@@ -350,7 +357,7 @@ class _ReasoningQueryProviders:
                 shadow_sampled = _source_conditioning_shadow_sampled(self.query, shadow_values)
             except SourceConditioningArtifactError:
                 shadow_configuration_error = True
-        atomic_mode = shadow_values.get("RECALL_ATOMIC_RESCUE_MODE", "off").strip().lower()
+        atomic_mode = atomic_rescue_mode(shadow_values)
         atomic_sampled = False
         atomic_configuration_error = False
         if performance is not None and atomic_mode == "shadow":
@@ -396,16 +403,15 @@ class _ReasoningQueryProviders:
                 capture_candidate_trace=capture_shadow_trace,
             )
 
+    def _refuse_benchmark_audit_under_security(self, audit: str) -> None:
+        if self.security_policy is not None or self.access_context is not None:
+            raise ValueError(f"{audit} is unavailable with source security policy")
+
     def _retrieval_leg_benchmark_audit(
         self, performance: PerformanceTrace, executed: _retrieval._Retrieval
     ) -> None:
-        if self.security_policy is not None or self.access_context is not None:
-            raise ValueError(
-                "retrieval leg benchmark audit is unavailable with source security policy"
-            )
-        query_vector = executed.query_vector
-        if query_vector is None:
-            raise RuntimeError("retrieval leg benchmark audit did not capture a query vector")
+        self._refuse_benchmark_audit_under_security("retrieval leg benchmark audit")
+        query_vector = _captured_query_vector(executed, "retrieval leg benchmark audit")
         with performance.span("retrieval_leg_benchmark_audit_ms"):
             leg_audit = _reasoning_diagnostics._retrieval_leg_benchmark_audit_payload(
                 self.store,
@@ -418,15 +424,8 @@ class _ReasoningQueryProviders:
     def _document_expansion_benchmark_audit(
         self, performance: PerformanceTrace, executed: _retrieval._Retrieval
     ) -> None:
-        if self.security_policy is not None or self.access_context is not None:
-            raise ValueError(
-                "document expansion benchmark audit is unavailable with source security policy"
-            )
-        query_vector = executed.query_vector
-        if query_vector is None:
-            raise RuntimeError(
-                "document expansion benchmark audit did not capture a query vector"
-            )
+        self._refuse_benchmark_audit_under_security("document expansion benchmark audit")
+        query_vector = _captured_query_vector(executed, "document expansion benchmark audit")
         with performance.span("document_expansion_benchmark_audit_ms"):
             document_audit = _reasoning_diagnostics._document_expansion_benchmark_audit_payload(
                 self.store,
@@ -444,13 +443,8 @@ class _ReasoningQueryProviders:
     def _source_admission_benchmark_audit(
         self, performance: PerformanceTrace, executed: _retrieval._Retrieval
     ) -> None:
-        if self.security_policy is not None or self.access_context is not None:
-            raise ValueError(
-                "source admission benchmark audit is unavailable with source security policy"
-            )
-        query_vector = executed.query_vector
-        if query_vector is None:
-            raise RuntimeError("source admission benchmark audit did not capture a query vector")
+        self._refuse_benchmark_audit_under_security("source admission benchmark audit")
+        query_vector = _captured_query_vector(executed, "source admission benchmark audit")
         with performance.span("source_admission_benchmark_audit_ms"):
             source_admission_audit = (
                 _reasoning_diagnostics._source_admission_benchmark_audit_payload(
@@ -597,9 +591,7 @@ class _ReasoningQueryProviders:
     ) -> None:
         duplicate_started = time.perf_counter()
         try:
-            query_vector = executed.query_vector
-            if query_vector is None:
-                raise RuntimeError("reuse benchmark did not capture a query vector")
+            query_vector = _captured_query_vector(executed, "reuse benchmark")
             duplicate_legs = _reasoning_diagnostics._retrieval_leg_benchmark_audit_payload(
                 self.store, self.query, query_vector, self.source
             )
@@ -784,7 +776,7 @@ class _ReasoningQueryProviders:
 
     def expansion_retriever(
         self,
-        request: ReasoningRequest,
+        request: ReasoningRequestLike,
         proposal: ExpansionProposal,
         initial: TrustedResult,
     ) -> TrustedResult:
@@ -811,6 +803,7 @@ def _execute_reasoning_query(
     store: PgVectorStore,
     embedder: Embedder,
     query: str,
+    *,
     source: str | None,
     k: int,
     calibration: Calibration | None,
@@ -823,7 +816,6 @@ def _execute_reasoning_query(
     reasoning_policy: ReasoningPolicy,
     budget: ReasoningBudget,
     as_of: datetime | None,
-    *,
     answer_profile: AnswerProfile = "dated",
 ) -> ReasoningResponse:
     """Execute one generation bound reasoning request inside the store snapshot."""
@@ -851,7 +843,7 @@ def _execute_reasoning_query(
             graph_provider=providers.graph_provider,
             proposal_provider=providers.proposal_provider,
             expansion_provider=expansion_provider,
-            expansion_retriever=cast(ReasoningExpansionRetriever, providers.expansion_retriever),
+            expansion_retriever=providers.expansion_retriever,
             graph_expansion_provider=providers.graph_expansion_provider,
             answer_provider=answer_provider,
         ),

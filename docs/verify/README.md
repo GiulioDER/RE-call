@@ -74,3 +74,4 @@ One file per feature id. The seven marked *walked* are also driven step by step 
 - [test-harness](test-harness.md): Test harness, fixtures and the per-checkout database.
 - [repair-rule-shadow](repair-rule-shadow.md): Repair rule shadow selection.
 - [supersession-proposals](supersession-proposals.md): Write-time supersession proposals.
+- [lessons](lessons.md): Rules apart from observations.

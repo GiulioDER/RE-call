@@ -24,7 +24,7 @@ from recall.atomic_rescue import (
     load_atomic_rescue_artifact,
     select_atomic_rescue,
 )
-from recall._env import truthy
+from recall._env import atomic_rescue_mode, truthy
 from recall.calibration import Calibration
 from recall.embeddings import Embedder, embedding_profile_id
 from recall.evidence import (
@@ -58,7 +58,11 @@ from recall.types import (
     TrustedResult,
 )
 from recall_mcp import factories as _factories
-from recall_mcp.settings import runtime_environment, tenant_retrieval_environment
+from recall_mcp.settings import (
+    DEFAULT_SOURCE_CONDITIONING_SHADOW_POLICY,
+    runtime_environment,
+    tenant_retrieval_environment,
+)
 
 BENCHMARK_RETRIEVAL_LEG_DEPTH = 100
 BENCHMARK_DOCUMENT_EXPANSION_SOURCES = 2
@@ -129,7 +133,7 @@ def _atomic_rescue_shadow_sampled(query: str, values: Mapping[str, str]) -> bool
 
     Only `shadow` samples: `off` and `active` run no shadow, and startup refuses any other value.
     """
-    if values.get("RECALL_ATOMIC_RESCUE_MODE", "off").strip().lower() != "shadow":
+    if atomic_rescue_mode(values) != "shadow":
         return False
     return _shadow_sampled(
         query,
@@ -193,7 +197,7 @@ def _source_conditioning_shadow_payload(
     baseline: TrustedResult,
     embedder: Embedder,
     profile: RetrievalProfile,
-    policy: str = "alpha008",
+    policy: str = DEFAULT_SOURCE_CONDITIONING_SHADOW_POLICY,
 ) -> dict[str, object]:
     """Compute a non-serving source-conditioned selection without exposing candidate data."""
     if policy not in SOURCE_CONDITIONING_SHADOW_POLICIES:
@@ -375,6 +379,11 @@ def _trust_pool_payload(
     }
 
 
+def _trust_pool_limit(profile: RetrievalProfile) -> int:
+    """The trust pool depth both audits record, so the reused and refetched pools agree."""
+    return profile.candidate_k * 2
+
+
 def _source_conditioning_reused_audits(
     candidate_trace: tuple[RetrievalCandidateTrace, TrustedResult, Calibration],
     profile: RetrievalProfile,
@@ -395,7 +404,7 @@ def _source_conditioning_reused_audits(
             raw.result.hits,
             trusted_by_id,
             candidate_k=profile.candidate_k,
-            pool_limit=profile.candidate_k * 2,
+            pool_limit=_trust_pool_limit(profile),
             calibration=calibration,
         ),
     )
@@ -449,7 +458,7 @@ def _source_admission_benchmark_audit_payload(
         captured.extend(result.hits)
         return result
 
-    pool_limit = profile.candidate_k * 2
+    pool_limit = _trust_pool_limit(profile)
     result = trusted_search(
         store,
         pinned,

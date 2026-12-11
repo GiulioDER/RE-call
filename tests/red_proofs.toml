@@ -629,8 +629,8 @@ id = "atomic-sampler-refuses-active-mode"
 label = "the atomic rescue shadow sampler does not answer False for the documented mode active"
 target = "recall_mcp/reasoning_diagnostics.py"
 symbol = "_atomic_rescue_shadow_sampled"
-find = "    if values.get(\"RECALL_ATOMIC_RESCUE_MODE\", \"off\").strip().lower() != \"shadow\":"
-replace = "    if values.get(\"RECALL_ATOMIC_RESCUE_MODE\", \"off\").strip().lower() == \"off\":"
+find = "    if atomic_rescue_mode(values) != \"shadow\":"
+replace = "    if atomic_rescue_mode(values) == \"off\":"
 tests = [
     "tests/test_reasoning_hunt3_cca.py::test_atomic_rescue_active_mode_is_not_sampled_as_a_shadow",
 ]
@@ -2289,8 +2289,8 @@ id = "compact-yields-to-query-aware"
 label = "query-aware packing replaces the approved tenant's compact evidence in recall_evidence"
 target = "recall_mcp/retrieval.py"
 symbol = "_evidence_bundle"
-find = "    if compact is not None:\n        bundle = compact\n"
-replace = "    if compact is not None and not query_aware:\n        bundle = compact\n"
+find = "    if compact is not None:\n        return compact, result, frozenset()\n"
+replace = "    if compact is not None and not query_aware:\n        return compact, result, frozenset()\n"
 tests = [
     "tests/test_evidence_textual_compact.py::test_compact_evidence_takes_precedence_over_query_aware_packing",
 ]
@@ -6866,6 +6866,96 @@ tests = ["tests/test_red_proof_ledger_valid.py::test_the_repository_ledger_is_va
 recorded = "2026-11-29"
 
 [[proof]]
+id = "lessons-cases-need-shared-instance"
+label = "an observation reaches a task only through a shared instance key"
+target = "recall/lessons.py"
+symbol = "task_lessons"
+find = "block = \"cases\" if _shares_instance(claim.instance, instance) else None"
+replace = "block = \"cases\""
+tests = ["tests/test_lessons.py::test_an_observation_from_another_instance_is_in_no_block"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "lessons-contradiction-time-ordered"
+label = "only an observation after a rule can contradict it"
+target = "recall/lessons.py"
+symbol = "_contradicts"
+find = "    if observation.at <= rule.at:\n        return False\n"
+replace = ""
+tests = ["tests/test_lessons.py::test_a_contradiction_before_the_rule_is_history"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "lessons-later-failure-contests"
+label = "a later failed episode that followed a rule contests it"
+target = "recall/lessons.py"
+symbol = "_contradicts"
+find = "    if observation.outcome == \"fail\" and rule_stem in observation.follows:\n        return True\n"
+replace = ""
+tests = ["tests/test_lessons.py::test_a_later_failure_that_followed_the_rule_contests_it", "tests/test_lessons.py::test_only_established_rules_in_scope_are_rules_and_candidates_only_on_request"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "lessons-only-established-rules"
+label = "only established rules in scope are served as rules"
+target = "recall/lessons.py"
+symbol = "task_lessons"
+find = "block = (\"rules\" if status == \"established\" and in_scope"
+replace = "block = (\"rules\" if status != \"retired\" and in_scope"
+tests = ["tests/test_lessons.py::test_only_established_rules_in_scope_are_rules_and_candidates_only_on_request"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "lessons-rule-needs-evidence"
+label = "a rule that cites no observation is refused"
+target = "recall/lessons.py"
+symbol = "parse_claim"
+find = "        if not evidence:\n            raise ValueError(\"a rule must cite the observations it rests on in claim.evidence\")\n"
+replace = ""
+tests = ["tests/test_lessons.py::test_a_rule_without_evidence_is_refused", "tests/test_lessons.py::test_a_written_claim_reaches_the_store_and_a_bad_one_is_refused", "tests/test_lessons.py::test_an_unclassed_memo_is_never_a_rule"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "lessons-superseded-retired"
+label = "a rule the store no longer holds current is retired"
+target = "recall/lessons.py"
+symbol = "rule_statuses"
+find = "        if not record.current:\n"
+replace = "        if False:\n"
+tests = ["tests/test_lessons.py::test_a_superseded_rule_is_retired"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "lessons-support-counts-episodes"
+label = "a rule's support counts distinct episodes, not cited memos"
+target = "recall/lessons.py"
+symbol = "rule_statuses"
+find = "            cited.claim.episode for name in rule.evidence"
+replace = "            cited.source for name in rule.evidence"
+tests = ["tests/test_lessons.py::test_the_same_episode_twice_does_not_establish_a_rule"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "lessons-unclassed-is-not-a-rule"
+label = "a memo with a malformed claim is in no block"
+target = "recall/lessons.py"
+symbol = "claim_of"
+find = "    except ValueError:\n        return None\n"
+replace = "    except ValueError:\n        return Claim(\"rule\", datetime.min.replace(tzinfo=UTC))\n"
+tests = ["tests/test_lessons.py::test_an_unclassed_memo_is_never_a_rule"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "lessons-untrusted-hit-dropped"
+label = "a hit without verdict ok is never a lesson"
+target = "recall/lessons.py"
+symbol = "task_lessons"
+find = "if hit.verdict != \"ok\" or record is None or source in seen:"
+replace = "if record is None or source in seen:"
+tests = ["tests/test_lessons.py::test_an_untrusted_hit_is_dropped"]
+recorded = "2026-12-10"
+
+[[proof]]
 id = "lifecycle-abandon-allows-any-state"
 label = "the abandon step starts from any state, a move the lifecycle document does not list"
 target = "recall/generation_lifecycle.py"
@@ -7753,6 +7843,16 @@ tests = [
     "tests/test_near_miss.py::test_coverage_embeds_every_scored_probe_in_one_call",
 ]
 recorded = "2026-12-09"
+
+[[proof]]
+id = "no-orjson-integration-import"
+label = "the langchain integration imports orjson, so it breaks where orjson is absent"
+target = "recall/integrations/langchain.py"
+symbol = "_hit_to_document"
+find = "    metadata: dict[str, Any] = dict(hit.chunk.metadata)\n"
+replace = "    import orjson  # noqa: F401\n    metadata: dict[str, Any] = dict(hit.chunk.metadata)\n"
+tests = ["tests/test_integrations_no_orjson.py::test_the_langchain_retriever_works_without_orjson"]
+recorded = "2026-12-11"
 
 [[proof]]
 id = "oidc-config-claim-names-after-tenants"
@@ -9064,6 +9164,56 @@ tests = [
 recorded = "2026-12-09"
 
 [[proof]]
+id = "ratchet-rise-fall-counted"
+label = "a lowered count is reported as a rise"
+target = "scripts/check_ratchet_rise.py"
+symbol = "rises"
+find = "        if key not in before or count > before[key]\n"
+replace = "        if key not in before or count != before[key]\n"
+tests = [
+    "tests/test_ratchet_rise.py::test_an_added_or_raised_entry_rises_and_a_lowered_or_removed_one_does_not",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "ratchet-rise-new-entry-ignored"
+label = "an entry the base did not record passes unreported"
+target = "scripts/check_ratchet_rise.py"
+symbol = "rises"
+find = "        if key not in before or count > before[key]\n"
+replace = "        if key in before and count > before[key]\n"
+tests = [
+    "tests/test_ratchet_rise.py::test_an_added_or_raised_entry_rises_and_a_lowered_or_removed_one_does_not",
+    "tests/test_ratchet_rise.py::test_the_command_fails_on_a_rise_passes_when_approved_and_passes_a_fall",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "ratchet-rise-raised-count-ignored"
+label = "a raised count passes unreported"
+target = "scripts/check_ratchet_rise.py"
+symbol = "rises"
+find = "        if key not in before or count > before[key]\n"
+replace = "        if key not in before\n"
+tests = [
+    "tests/test_ratchet_rise.py::test_an_added_or_raised_entry_rises_and_a_lowered_or_removed_one_does_not",
+    "tests/test_ratchet_rise.py::test_the_command_fails_on_a_rise_passes_when_approved_and_passes_a_fall",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "ratchet-rise-unapproved-passes"
+label = "an unapproved rise exits zero"
+target = "scripts/check_ratchet_rise.py"
+symbol = "main"
+find = "        return 1\n"
+replace = "        return 0\n"
+tests = [
+    "tests/test_ratchet_rise.py::test_the_command_fails_on_a_rise_passes_when_approved_and_passes_a_fall",
+]
+recorded = "2026-12-10"
+
+[[proof]]
 id = "readiness-older-probe-overwrites-cache"
 label = "an earlier readiness observation replaces a newer result"
 target = "recall/ops/health.py"
@@ -9176,8 +9326,8 @@ id = "reasoning-engine-admission-audit-ignores-security"
 label = "the source admission benchmark audit runs under a source security scope"
 target = "recall_mcp/reasoning_engine.py"
 symbol = "_ReasoningQueryProviders._source_admission_benchmark_audit"
-find = "if self.security_policy is not None or self.access_context is not None:\n            raise ValueError(\n                \"source admission"
-replace = "if False:\n            raise ValueError(\n                \"source admission"
+find = "        self._refuse_benchmark_audit_under_security(\"source admission benchmark audit\")\n"
+replace = ""
 tests = [
     "tests/test_reasoning_engine_branches.py::test_benchmark_audit_refuses_a_security_scope[source-admission]",
 ]
@@ -9200,8 +9350,8 @@ id = "reasoning-engine-admission-audit-without-vector"
 label = "the source admission benchmark audit runs without a query vector"
 target = "recall_mcp/reasoning_engine.py"
 symbol = "_ReasoningQueryProviders._source_admission_benchmark_audit"
-find = "raise RuntimeError(\"source admission benchmark audit did not capture a query vector\")"
-replace = "pass"
+find = "_captured_query_vector(executed, \"source admission benchmark audit\")"
+replace = "executed.query_vector"
 tests = [
     "tests/test_reasoning_engine_branches.py::test_benchmark_audit_refuses_without_a_query_vector[source-admission]",
 ]
@@ -9320,8 +9470,8 @@ id = "reasoning-engine-document-audit-ignores-security"
 label = "the document expansion benchmark audit runs under a source security scope"
 target = "recall_mcp/reasoning_engine.py"
 symbol = "_ReasoningQueryProviders._document_expansion_benchmark_audit"
-find = "if self.security_policy is not None or self.access_context is not None:\n            raise ValueError(\n                \"document expansion"
-replace = "if False:\n            raise ValueError(\n                \"document expansion"
+find = "        self._refuse_benchmark_audit_under_security(\"document expansion benchmark audit\")\n"
+replace = ""
 tests = [
     "tests/test_reasoning_engine_branches.py::test_benchmark_audit_refuses_a_security_scope[document-expansion]",
 ]
@@ -9344,8 +9494,8 @@ id = "reasoning-engine-document-audit-without-vector"
 label = "the document expansion benchmark audit runs without a query vector"
 target = "recall_mcp/reasoning_engine.py"
 symbol = "_ReasoningQueryProviders._document_expansion_benchmark_audit"
-find = "raise RuntimeError(\n                \"document expansion benchmark audit did not capture a query vector\"\n            )"
-replace = "pass"
+find = "_captured_query_vector(executed, \"document expansion benchmark audit\")"
+replace = "executed.query_vector"
 tests = [
     "tests/test_reasoning_engine_branches.py::test_benchmark_audit_refuses_without_a_query_vector[document-expansion]",
 ]
@@ -9392,8 +9542,8 @@ id = "reasoning-engine-leg-audit-ignores-security"
 label = "the retrieval leg benchmark audit runs under a source security scope"
 target = "recall_mcp/reasoning_engine.py"
 symbol = "_ReasoningQueryProviders._retrieval_leg_benchmark_audit"
-find = "if self.security_policy is not None or self.access_context is not None:\n            raise ValueError(\n                \"retrieval leg"
-replace = "if False:\n            raise ValueError(\n                \"retrieval leg"
+find = "        self._refuse_benchmark_audit_under_security(\"retrieval leg benchmark audit\")\n"
+replace = ""
 tests = [
     "tests/test_reasoning_engine_branches.py::test_benchmark_audit_refuses_a_security_scope[retrieval-leg]",
 ]
@@ -9416,11 +9566,21 @@ id = "reasoning-engine-leg-audit-without-vector"
 label = "the retrieval leg benchmark audit runs without a query vector"
 target = "recall_mcp/reasoning_engine.py"
 symbol = "_ReasoningQueryProviders._retrieval_leg_benchmark_audit"
-find = "raise RuntimeError(\"retrieval leg benchmark audit did not capture a query vector\")"
-replace = "pass"
+find = "_captured_query_vector(executed, \"retrieval leg benchmark audit\")"
+replace = "executed.query_vector"
 tests = [
     "tests/test_reasoning_engine_branches.py::test_benchmark_audit_refuses_without_a_query_vector[retrieval-leg]",
 ]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "reasoning-engine-query-arguments-positional"
+label = "_execute_reasoning_query lets the arguments after the query bind by position"
+target = "recall_mcp/reasoning_engine.py"
+symbol = "_execute_reasoning_query"
+find = "    query: str,\n    *,\n    source: str | None,\n"
+replace = "    query: str,\n    source: str | None,\n"
+tests = ["tests/test_reasoning_engine_branches.py::test_every_parameter_after_the_query_is_keyword_only"]
 recorded = "2026-12-10"
 
 [[proof]]
@@ -9465,8 +9625,8 @@ id = "reasoning-engine-reuse-audit-without-vector"
 label = "the reuse audit recomputes without a query vector"
 target = "recall_mcp/reasoning_engine.py"
 symbol = "_ReasoningQueryProviders._source_conditioning_trace_reuse_audit"
-find = "raise RuntimeError(\"reuse benchmark did not capture a query vector\")"
-replace = "pass"
+find = "_captured_query_vector(executed, \"reuse benchmark\")"
+replace = "executed.query_vector"
 tests = [
     "tests/test_reasoning_engine_branches.py::test_a_reuse_audit_without_a_query_vector_reports_an_error",
 ]
@@ -10820,6 +10980,26 @@ tests = ["tests/test_restore_validation_steps.py::test_restore_catalog_validatio
 recorded = "2026-12-10"
 
 [[proof]]
+id = "retrieval-evidence-result-arguments-positional"
+label = "_evidence_result lets the arguments after the query bind by position"
+target = "recall_mcp/retrieval.py"
+symbol = "_evidence_result"
+find = "def _evidence_result(\n    query: str,\n    *,\n"
+replace = "def _evidence_result(\n    query: str,\n"
+tests = ["tests/test_retrieval_keyword_arguments.py::test_every_parameter_after_the_query_is_keyword_only[evidence_result]"]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "retrieval-pipeline-arguments-positional"
+label = "_run_pipeline lets the arguments after the query bind by position"
+target = "recall_mcp/retrieval.py"
+symbol = "_run_pipeline"
+find = "    query: str,\n    *,\n    source: str | None,\n    k: int | None,\n"
+replace = "    query: str,\n    source: str | None,\n    k: int | None,\n"
+tests = ["tests/test_retrieval_keyword_arguments.py::test_every_parameter_after_the_query_is_keyword_only[run_pipeline]"]
+recorded = "2026-12-10"
+
+[[proof]]
 id = "retrieval-plan-accepts-leg-limit-mismatch"
 label = "a plan carries legs whose limits differ from its declared limits"
 target = "recall/retrieval_plan.py"
@@ -11003,6 +11183,126 @@ tests = [
     "tests/test_retrieval_plan.py::test_query_signal_with_inner_whitespace_matches_the_collapsed_query",
 ]
 recorded = "2026-12-06"
+
+[[proof]]
+id = "retrieval-query-aware-neighbours-keep-trusted-demoted-hit"
+label = "_evidence_bundle substitutes a demoted ranked hit for an ordinal neighbour the related read trusted, so the query aware bundle drops it"
+target = "recall_mcp/retrieval.py"
+symbol = "_evidence_bundle"
+find = "            hit.chunk.id: hit for hit in reversed(ranked_result.hits) if hit.verdict == \"ok\"\n"
+replace = "            hit.chunk.id: hit for hit in reversed(ranked_result.hits)\n"
+tests = [
+    "tests/test_evidence_related_scores.py::test_a_demoted_ranked_hit_the_ordinal_read_trusts_is_still_packed",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "retrieval-query-aware-neighbours-pool-keeps-one-copy"
+label = "_evidence_bundle filters the pool on trusted ranked ids only, so a demoted ranked hit packed as a neighbour enters the pool twice"
+target = "recall_mcp/retrieval.py"
+symbol = "_evidence_bundle"
+find = "        new_hits = [hit for hit in neighbours_added if hit.chunk.id not in ranked_ids]\n"
+replace = "        new_hits = [hit for hit in neighbours_added if hit.chunk.id not in ranked_ok]\n"
+tests = [
+    "tests/test_evidence_related_scores.py::test_a_demoted_ranked_hit_the_ordinal_read_trusts_is_still_packed",
+]
+recorded = "2026-12-11"
+
+[[proof]]
+id = "retrieval-query-aware-neighbours-share-one-snapshot"
+label = "_evidence_bundle builds the query aware bundle without a pin, so every anchor's neighbour read opens its own snapshot"
+target = "recall_mcp/retrieval.py"
+symbol = "_evidence_bundle"
+find = "                pin.enter_context(_one_snapshot(store))\n"
+replace = "                pin.enter_context(_one_snapshot(None))\n"
+tests = [
+    "tests/test_query_aware_neighbour_snapshot.py::test_the_neighbour_reads_of_one_bundle_share_one_snapshot",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "retrieval-query-aware-pin-opens-at-first-read"
+label = "_evidence_bundle opens the query aware snapshot pin before the build, so a bundle that reads no neighbour still pins the store"
+target = "recall_mcp/retrieval.py"
+symbol = "_evidence_bundle"
+find = "        pin = ExitStack()\n"
+replace = "        pin = ExitStack()\n        pin.enter_context(_one_snapshot(store))\n"
+tests = [
+    "tests/test_query_aware_neighbour_snapshot.py::test_a_bundle_that_reads_no_neighbour_opens_no_snapshot",
+]
+recorded = "2026-12-11"
+
+[[proof]]
+id = "retrieval-related-generation-always-mismatched"
+label = "_ranked_generation names a generation no related read reports, so every related item is dropped"
+target = "recall_mcp/retrieval.py"
+symbol = "_ranked_generation"
+find = "    return result.generation_id or result.diagnostics.index_generation or \"legacy\"\n"
+replace = "    return \"legacy\"\n"
+tests = [
+    "tests/test_retrieval_related_generation.py::test_related_items_from_the_ranked_generation_are_served[search]",
+    "tests/test_retrieval_related_generation.py::test_related_items_from_the_ranked_generation_are_served[evidence]",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "retrieval-related-generation-unchecked"
+label = "_expanded_related serves related items read in another generation than the ranked hits"
+target = "recall_mcp/retrieval.py"
+symbol = "_expanded_related"
+find = "    if related.generation_id != _ranked_generation(retrieval.result):\n"
+replace = "    if False:\n"
+tests = [
+    "tests/test_retrieval_related_generation.py::test_related_items_from_a_later_generation_are_dropped_and_reported[search]",
+    "tests/test_retrieval_related_generation.py::test_related_items_from_a_later_generation_are_dropped_and_reported[evidence]",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "retrieval-related-ids-include-ranked-hits"
+label = "_merged_related marks a ranked hit the related expansion also returned as related, so recall_evidence nulls its scores"
+target = "recall_mcp/retrieval.py"
+symbol = "_merged_related"
+find = "        related_ids = {hit.chunk.id for hit in added}\n"
+replace = "        related_ids = {hit.chunk.id for hit in related_result.items}\n"
+tests = [
+    "tests/test_evidence_related_scores.py::test_a_ranked_hit_the_related_expansion_also_returns_keeps_its_scores",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "retrieval-related-ids-include-ranked-neighbours"
+label = "_evidence_bundle marks a ranked hit packed as a query aware neighbour as related, so recall_evidence nulls its scores"
+target = "recall_mcp/retrieval.py"
+symbol = "_evidence_bundle"
+find = "        related = frozenset(h.chunk.id for h in neighbours_added if h.chunk.id not in ranked_ok)\n"
+replace = "        related = frozenset(h.chunk.id for h in neighbours_added)\n"
+tests = [
+    "tests/test_evidence_related_scores.py::test_a_ranked_hit_packed_as_a_neighbour_keeps_its_ranked_scores",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "retrieval-related-ids-neighbour-keeps-related-scores"
+label = "_evidence_bundle packs a ranked hit read as a neighbour with the related read's scores instead of its ranked ones"
+target = "recall_mcp/retrieval.py"
+symbol = "_evidence_bundle"
+find = "            return [ranked_ok.get(hit.chunk.id, hit) for hit in related.items]\n"
+replace = "            return related.items\n"
+tests = [
+    "tests/test_evidence_related_scores.py::test_a_ranked_hit_packed_as_a_neighbour_keeps_its_ranked_scores",
+]
+recorded = "2026-12-10"
+
+[[proof]]
+id = "retrieval-search-result-arguments-positional"
+label = "_search_result lets the arguments after the query bind by position"
+target = "recall_mcp/retrieval.py"
+symbol = "_search_result"
+find = "def _search_result(\n    query: str,\n    *,\n"
+replace = "def _search_result(\n    query: str,\n"
+tests = ["tests/test_retrieval_keyword_arguments.py::test_every_parameter_after_the_query_is_keyword_only[search_result]"]
+recorded = "2026-12-10"
 
 [[proof]]
 id = "retriever-fused-blank-history-accepted"
