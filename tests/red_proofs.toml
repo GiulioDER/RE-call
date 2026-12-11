@@ -1,5 +1,6 @@
-# The red proof ledger: each row is a mutation of one symbol and the test nodes that must fail
-# under it. `python scripts/check` validates it; CI's red-proofs job re-runs the rows.
+# The red proof ledger: each row is a mutation of one symbol (a function, a `Class.method`, or a
+# module or class level assignment) and the test nodes that must fail under it.
+# `python scripts/check` validates it; CI's red-proofs job re-runs the rows.
 # Schema and rules: docs/RED_PROOF_LEDGER_DESIGN.md. Rows are sorted by `id`, so add a new row at
 # its sorted place; `check` names a row that is out of place.
 
@@ -11769,6 +11770,16 @@ tests = ["tests/test_red_proof_rows.py::test_an_anchor_ending_in_a_newline_on_th
 recorded = "2026-11-28"
 
 [[proof]]
+id = "rows-annotated-assignment-unresolved"
+label = "a row anchored in an annotated module level assignment is refused as outside its symbol"
+target = "scripts/red_proof/rows.py"
+symbol = "_assigned_names"
+find = "    elif isinstance(node, ast.AnnAssign):"
+replace = "    elif False:"
+tests = ["tests/test_red_proof_rows.py::test_an_anchor_inside_an_annotated_module_level_assignment_is_valid"]
+recorded = "2026-12-12"
+
+[[proof]]
 id = "rows-backslash-node-accepted"
 label = "a node with a backslash in its file part is accepted"
 target = "scripts/red_proof/rows.py"
@@ -11790,6 +11801,16 @@ tests = [
     "tests/test_red_proof_rows.py::test_a_parametrized_test_named_without_its_parameter_id_is_refused[class]",
 ]
 recorded = "2026-12-11"
+
+[[proof]]
+id = "rows-module-assignment-unresolved"
+label = "a row anchored in a module level assignment is refused as outside its symbol"
+target = "scripts/red_proof/rows.py"
+symbol = "_assigned_names"
+find = "    if isinstance(node, ast.Assign):"
+replace = "    if False:"
+tests = ["tests/test_red_proof_rows.py::test_an_anchor_inside_a_module_level_assignment_is_valid"]
+recorded = "2026-12-12"
 
 [[proof]]
 id = "rows-out-of-order-accepted"
@@ -12248,6 +12269,16 @@ replace = '''        return {row.id: row for row in parse_ledger(ledger.read_tex
 '''
 tests = ["tests/test_red_proof_select.py::test_a_missing_ledger_at_base_selects_every_row"]
 recorded = "2026-11-29"
+
+[[proof]]
+id = "select-module-constant-edit-ignored"
+label = "any edit to a target selects a row anchored to one of its module constants"
+target = "scripts/red_proof/rows.py"
+symbol = "_names"
+find = "    return _assigned_names(node)"
+replace = "    return []"
+tests = ["tests/test_red_proof_select.py::test_a_row_anchored_to_a_module_constant_is_selected_only_by_an_edit_to_it"]
+recorded = "2026-12-12"
 
 [[proof]]
 id = "select-new-target-ignored"
