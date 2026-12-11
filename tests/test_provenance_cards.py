@@ -1,0 +1,123 @@
+from datetime import UTC, datetime
+
+import pytest
+
+from recall.provenance_cards import _put_cards
+from recall.types import EvidenceCard
+
+
+NOW = datetime(2026, 9, 4, 12, tzinfo=UTC)
+
+
+def _card(chunk_id: str) -> EvidenceCard:
+    return EvidenceCard(
+        card_id="",
+        chunk_id=chunk_id,
+        source="owner.md",
+        source_digest="digest",
+        valid_from=None,
+        valid_until=None,
+        first_indexed_at=NOW,
+        indexed_at=NOW,
+        tenant_id="tenant-a",
+        generation_id="generation-a",
+        pipeline_fingerprint="p" * 64,
+        corpus_fingerprint="c" * 64,
+        calibration_id="calibration-a",
+        calibration_status="certified",
+        trust_state="trusted",
+        verdict="ok",
+        confidence=0.99,
+        rank=1,
+    )
+
+
+class _Cursor:
+    def __init__(self, rows=()):
+        self._rows = list(rows)
+
+    def fetchone(self):
+        return self._rows[0] if self._rows else None
+
+    def fetchall(self):
+        return list(self._rows)
+
+
+class _RecordingConnection:
+    def __init__(self, existing=None):
+        self.calls = []
+        self.existing = existing or {}
+        self.rejected_parameter_count = None
+
+    def execute(self, query, params):
+        if len(params) > 65_535:
+            self.rejected_parameter_count = len(params)
+            raise ValueError("too many PostgreSQL bind parameters")
+        self.calls.append((query, params))
+        if query.startswith("INSERT"):
+            inserted = [(card_id,) for card_id in params[::7] if card_id not in self.existing]
+            return _Cursor(inserted)
+        if query.startswith("SELECT card"):
+            ids = params[0] if isinstance(params[0], (list, tuple, set)) else (params[0],)
+            return _Cursor(
+                (card_id, self.existing[card_id].to_payload())
+                for card_id in ids
+                if card_id in self.existing
+            )
+        raise AssertionError(f"unexpected SQL: {query}")
+
+
+def test_put_cards_batches_inserts_and_preserves_identity_checks():
+    """red_proofs.toml#provenance-cards-use-batched-insert"""
+    cards = (_card("chunk-a"), _card("chunk-b"), _card("chunk-c"))
+    connection = _RecordingConnection()
+
+    _put_cards(connection, "tenant-a", cards)
+
+    assert len(connection.calls) == 1
+    assert connection.calls[0][0].startswith("INSERT")
+    assert "RETURNING card_id" in connection.calls[0][0]
+
+    duplicate_connection = _RecordingConnection()
+    _put_cards(duplicate_connection, "tenant-a", (cards[0], cards[0]))
+    assert len(duplicate_connection.calls) == 1
+
+    existing_connection = _RecordingConnection({cards[0].card_id: cards[0]})
+    _put_cards(existing_connection, "tenant-a", (cards[0],))
+    assert len(existing_connection.calls) == 2
+    assert existing_connection.calls[1][0].startswith("SELECT card")
+
+    mixed_connection = _RecordingConnection({cards[0].card_id: cards[0]})
+    _put_cards(mixed_connection, "tenant-a", cards)
+    assert len(mixed_connection.calls) == 2
+    assert mixed_connection.calls[0][0].startswith("INSERT")
+    assert mixed_connection.calls[1][0].startswith("SELECT card")
+
+    corrupted = _card("chunk-d")
+    object.__setattr__(corrupted, "card_id", cards[0].card_id)
+    before_calls = len(connection.calls)
+    with pytest.raises(ValueError, match="identity collision"):
+        _put_cards(connection, "tenant-a", (cards[0], corrupted))
+    assert len(connection.calls) == before_calls
+
+    conflicting_connection = _RecordingConnection({cards[0].card_id: cards[1]})
+    with pytest.raises(ValueError, match="identity collision"):
+        _put_cards(conflicting_connection, "tenant-a", (cards[0],))
+    assert len(conflicting_connection.calls) == 2
+
+
+def test_put_cards_chunks_large_batches_below_postgres_parameter_limit():
+    """red_proofs.toml#provenance-cards-bounds-bind-parameters"""
+    cards = tuple(_card(f"chunk-{index}") for index in range(9_363))
+    connection = _RecordingConnection()
+    error = None
+
+    try:
+        _put_cards(connection, "tenant-a", cards)
+    except ValueError as exc:
+        error = str(exc)
+
+    assert error is None, "card batches must stay under PostgreSQL's bind parameter limit"
+    inserts = [call for call in connection.calls if call[0].startswith("INSERT")]
+    assert len(inserts) == 2
+    assert all(len(params) <= 65_535 for _, params in inserts)

@@ -148,6 +148,8 @@ short leases, retry attempts, and failure diagnostics. `MaterializationRecovery.
 bounded pending work and retries it without re-running fact authorization. A process crash after
 claiming is recoverable when the lease expires. The controller enqueues and claims the event before
 calling the materializer, so a successful replay never creates a second fact event.
+An event ID names one immutable snapshot: re-enqueueing that ID with a different tenant or event
+payload is refused by the durable outbox adapters.
 
 If a process crashes after the ledger commit but before the outbox insert, a recovery job calls
 `MaterializationRecovery.reconcile(ledger.events)`. It re-enqueues the immutable events of the types

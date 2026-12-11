@@ -8725,6 +8725,30 @@ tests = ["tests/test_red_proof_prose.py::test_update_lowers_but_never_raises"]
 recorded = "2026-11-29"
 
 [[proof]]
+id = "provenance-cards-bounds-bind-parameters"
+label = "registration batches exceed PostgreSQL's bind-parameter limit"
+target = "recall/provenance_cards.py"
+symbol = "_put_cards"
+find = "    for offset in range(0, len(batch), _POSTGRES_CARD_INSERT_BATCH_SIZE):\n"
+replace = "    for offset in range(0, len(batch), len(batch)):\n"
+tests = [
+    "tests/test_provenance_cards.py::test_put_cards_chunks_large_batches_below_postgres_parameter_limit",
+]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "provenance-cards-use-batched-insert"
+label = "a k-card registration sends one batch insert per card"
+target = "recall/provenance_cards.py"
+symbol = "_put_cards"
+find = "    inserted_rows = conn.execute(insert_sql, params).fetchall()\n"
+replace = "    inserted_rows = [\n        row\n        for _card in batch\n        for row in conn.execute(insert_sql, params).fetchall()\n    ]\n"
+tests = [
+    "tests/test_provenance_cards.py::test_put_cards_batches_inserts_and_preserves_identity_checks",
+]
+recorded = "2026-12-11"
+
+[[proof]]
 id = "provenance-ledger-imports-the-controller"
 label = "the split-out ledger module imports the controller back"
 target = "recall/provenance_ledger.py"
@@ -12890,6 +12914,30 @@ tests = [
 ]
 timeout_seconds = 60
 recorded = "2026-11-29"
+
+[[proof]]
+id = "sqlite-ledger-reloads-only-after-external-commit"
+label = "a SQLite ledger reloads its full history on every local write"
+target = "recall/fact_ledger_local.py"
+symbol = "SQLiteFactLedger._refresh_if_database_changed"
+find = "        if self._data_version is None or version != self._data_version:\n"
+replace = "        if True:\n"
+tests = [
+    "tests/test_fact_supersession_windows.py::test_sqlite_ledger_reloads_only_for_external_commits",
+]
+recorded = "2026-12-11"
+
+[[proof]]
+id = "sqlite-materialization-persisted-event-id-collision"
+label = "a persisted event ID accepts a different event snapshot"
+target = "recall/fact_ledger_local.py"
+symbol = "SQLiteMaterializationOutbox.enqueue"
+find = "                if row is None or row[0] != event.tenant_id or row[1] != payload:\n"
+replace = "                if False:\n"
+tests = [
+    "tests/test_provenance_controller.py::test_sqlite_materialization_outboxes_reject_persisted_event_id_collisions",
+]
+recorded = "2026-12-11"
 
 [[proof]]
 id = "sqlite-snapshot-exclusions-unrecorded"

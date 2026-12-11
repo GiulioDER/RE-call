@@ -10,6 +10,7 @@ from recall import (
     EvidenceCard,
     EvidenceCardStore,
     FactApplicationRequest,
+    FactEvent,
     InMemoryFactLedger,
     InMemoryMaterializationOutbox,
     MaterializationRecovery,
@@ -477,6 +478,38 @@ def test_sqlite_materialization_outbox_survives_reopen(tmp_path):
     assert delivered == 1
     assert reopened.status(event_id) == "applied"
     reopened.close()
+
+
+def test_sqlite_materialization_outboxes_reject_persisted_event_id_collisions(tmp_path):
+    """An event ID keeps its persisted snapshot across independently opened outboxes.
+
+    See red_proofs.toml#sqlite-materialization-persisted-event-id-collision.
+    """
+    path = str(tmp_path / "materialization-collision.sqlite")
+    first = FactEvent(
+        event_id="shared-event", event_type="asserted", tenant_id="tenant-a",
+        generation_id="gen-a", fact=fact("team:platform"), fact_id="fact-a",
+        evidence_cards=(), supersedes_fact_ids=(), request_id="request-a", writer="test",
+        decision_code="APPLIED", policy_version="1", controller_version=1, created_at=NOW,
+    )
+    collision = replace(first, fact=fact("team:security"))
+    outbox_a = SQLiteMaterializationOutbox(path, tenant_id="tenant-a")
+    outbox_b = SQLiteMaterializationOutbox(path, tenant_id="tenant-a")
+    outbox_a.enqueue(first)
+    claimed = outbox_a.claim(tenant_id="tenant-a", event_id=first.event_id)[0]
+    outbox_a.mark_applied(
+        tenant_id="tenant-a", event_id=first.event_id, lease_token=claimed.lease_token,
+    )
+
+    with pytest.raises(ValueError, match="materialization event collision"):
+        outbox_b.enqueue(collision)
+
+    assert first.event_id not in outbox_b._events
+    assert outbox_b.status(first.event_id) == "applied"
+    outbox_b.enqueue(first)
+    assert outbox_b.status(first.event_id) == "applied"
+    outbox_a.close()
+    outbox_b.close()
 
 
 def test_replaying_a_recorded_refusal_cannot_become_an_allowed_duplicate():
