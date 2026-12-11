@@ -12,6 +12,7 @@ red_proofs.toml#cli-json-file-is-written,
 red_proofs.toml#cli-json-file-keeps-the-text-report,
 red_proofs.toml#cli-check-refuses-an-invalid-ledger,
 red_proofs.toml#cli-collect-refuses-a-missing-node,
+red_proofs.toml#cli-collect-refuses-a-bare-parametrized-node,
 red_proofs.toml#cli-restore-failure-reports-results,
 red_proofs.toml#run-restore-error-carries-results,
 red_proofs.toml#cli-changed-rechecks-on-base,
@@ -115,6 +116,32 @@ def test_check_collect_refuses_a_node_that_does_not_exist(
     assert main(["check", *_paths(root)]) == 0
     assert main(["check", "--collect", *_paths(root)]) == 2
     assert "test_gone" in capsys.readouterr().out
+
+
+def test_check_collect_refuses_a_parametrized_test_named_without_its_parameter_id(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    checks = root / "checks" / "check_calc.py"
+    checks.write_text(
+        checks.read_text(encoding="utf-8")
+        + "\n\n@pytest.fixture(params=[1, 2])\ndef number(request):\n    return request.param\n"
+        + "\n\ndef test_adds_each(number):\n    assert add(number, 0) == number\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    ledger = root / "red_proofs.toml"
+    text = ledger.read_text(encoding="utf-8").replace("::test_adds\"", "::test_adds_each\"")
+    ledger.write_text(text, encoding="utf-8", newline="\n")
+    assert main(["check", *_paths(root)]) == 0
+    assert main(["check", "--collect", *_paths(root)]) == 2
+    out = capsys.readouterr().out
+    assert "kills: checks/check_calc.py::test_adds_each collects only as parametrized nodes" in out
+    assert "fix:" in out
+    assert "checks/check_calc.py::test_adds_each[1], checks/check_calc.py::test_adds_each[2]" in out
+    assert "collected every one" not in out
+    text = text.replace("::test_adds_each\"", "::test_adds_each[1]\"")
+    ledger.write_text(text, encoding="utf-8", newline="\n")
+    assert main(["check", "--collect", *_paths(root)]) == 0
 
 
 def test_a_restore_failure_prints_the_results_so_far_and_exits_three(
