@@ -203,6 +203,68 @@ def test_schema_compact_rewrites_the_chunk_and_fact_tables(capsys):
     assert all(t in report for t in tables), report
 
 
+class _RecordingConnection:
+    """Answers the queries `compact_tables` makes and records every statement, in order."""
+
+    def __init__(self) -> None:
+        self.statements: list[tuple[str, tuple]] = []
+
+    def __enter__(self) -> "_RecordingConnection":
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        return None
+
+    def execute(self, query: str, params: tuple = ()):
+        self.statements.append((query, tuple(params)))
+        if query.startswith("REPACK"):
+            raise psycopg.errors.LockNotAvailable("canceling statement due to lock timeout")
+        answers = {
+            "SHOW server_version_num": "190000",
+            "SHOW lock_timeout": "7s",
+            "SHOW statement_timeout": "2min",
+        }
+        if query.startswith("SELECT pg_try_advisory_lock"):
+            value: object = True
+        elif query.startswith("SELECT to_regclass"):
+            value = params[0]
+        else:
+            value = answers.get(query)
+        return _Rows(value)
+
+
+class _Rows:
+    def __init__(self, value: object) -> None:
+        self._value = value
+
+    def fetchone(self):
+        return (self._value,)
+
+
+def test_schema_compact_restores_both_timeouts_before_releasing_the_lock(monkeypatch):
+    """red_proofs.toml#schema-compact-restores-timeouts-under-the-migration-lock"""
+    import recall.schema as schema
+
+    conn = _RecordingConnection()
+    monkeypatch.setattr(schema, "_connect", lambda _dsn: conn)
+    with pytest.raises(psycopg.errors.LockNotAvailable):
+        schema.compact_tables("postgresql://migrator@localhost/recall")
+    restored = {
+        params for query, params in conn.statements if query.startswith("SELECT set_config(")
+    }
+    unlock = next(
+        index for index, (query, _params) in enumerate(conn.statements)
+        if query.startswith("SELECT pg_advisory_unlock")
+    )
+    last_restore = max(
+        (index for index, (query, _params) in enumerate(conn.statements)
+         if query.startswith("SELECT set_config(")),
+        default=len(conn.statements),
+    )
+    assert restored == {("2min",), ("7s",)}, conn.statements
+    assert last_restore < unlock, conn.statements
+
+
 @requires_db
 def test_schema_compact_refuses_before_postgresql_19():
     """Before 19 the only rewrite is `VACUUM FULL`, which blocks the table; the command must say so

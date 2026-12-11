@@ -8,7 +8,8 @@ from __future__ import annotations
 
 import re
 import time
-from contextlib import nullcontext
+from collections.abc import Iterator
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
@@ -321,6 +322,41 @@ def _take_migration_lock(conn: Connection) -> bool:
         if time.monotonic() >= deadline:
             return False
         time.sleep(_MIGRATION_LOCK_POLL_SECONDS)
+
+
+@contextmanager
+def _holding_migration_lock(conn: Connection) -> Iterator[None]:
+    """Run the body under the migration lock, its statements unbounded and its lock waits bounded.
+
+    The one protocol `apply_migrations` and `compact_tables` share. Both timeouts are restored, then
+    the lock released, whatever the body raises, so the connection leaves as it came.
+    """
+    if not _take_migration_lock(conn):
+        raise ConcurrentMigrator(
+            "a RE-call schema migrator or compaction is already running (the lock stayed held "
+            f"for {MIGRATION_LOCK_WAIT_SECONDS:g}s)"
+        )
+    lock_row = conn.execute("SHOW lock_timeout").fetchone()
+    statement_row = conn.execute("SHOW statement_timeout").fetchone()
+    prior_lock_timeout = str(lock_row[0]) if lock_row else "0"
+    prior_statement_timeout = str(statement_row[0]) if statement_row else "0"
+    try:
+        # Migration work, HNSW construction and a repack of the chunk table above all, is
+        # deliberately unbounded. Waiting for a table lock is not progress and stays bounded.
+        conn.execute("SET statement_timeout = 0")
+        conn.execute(f"SET lock_timeout = {_schema_lock_timeout_ms()}")
+        yield
+    finally:
+        # Use set_config because SHOW returns formatted values such as '5s' and '1min'.
+        try:
+            conn.execute(
+                "SELECT set_config('statement_timeout', %s, false)", (prior_statement_timeout,)
+            )
+            conn.execute("SELECT set_config('lock_timeout', %s, false)", (prior_lock_timeout,))
+        finally:
+            conn.execute(
+                "SELECT pg_advisory_unlock(hashtextextended(%s, 0))", (MIGRATION_LOCK_NAME,)
+            )
 
 
 def _ledger_exists(conn: Connection) -> bool:
@@ -854,20 +890,7 @@ def apply_migrations(
     with _connect(migration_dsn) as conn:
         _require_migration_privileges(conn)
         _require_pgvector_floor(conn)
-        if not _take_migration_lock(conn):
-            raise ConcurrentMigrator(
-                "another RE-call schema migrator is already running (the lock stayed held for "
-                f"{MIGRATION_LOCK_WAIT_SECONDS:g}s)"
-            )
-        lock_row = conn.execute("SHOW lock_timeout").fetchone()
-        statement_row = conn.execute("SHOW statement_timeout").fetchone()
-        prior_lock_timeout = str(lock_row[0]) if lock_row else "0"
-        prior_statement_timeout = str(statement_row[0]) if statement_row else "0"
-        try:
-            # Migration work, especially HNSW construction, is deliberately unbounded. Waiting
-            # for a table lock is not progress and stays bounded independently.
-            conn.execute("SET statement_timeout = 0")
-            conn.execute(f"SET lock_timeout = {_schema_lock_timeout_ms()}")
+        with _holding_migration_lock(conn):
             _create_ledger(conn)
             _validate_existing_table(conn, table, dim)
             table_existing = _read_applied(conn, table)
@@ -919,19 +942,6 @@ def apply_migrations(
                     )
                 )
             _validate_current_schema(conn, table, dim, known)
-        finally:
-            # Restore both settings before this connection can be reused by a caller. Use
-            # set_config because SHOW returns formatted values such as '5s' and '1min'.
-            try:
-                conn.execute(
-                    "SELECT set_config('statement_timeout', %s, false)",
-                    (prior_statement_timeout,),
-                )
-                conn.execute("SELECT set_config('lock_timeout', %s, false)", (prior_lock_timeout,))
-            finally:
-                conn.execute(
-                    "SELECT pg_advisory_unlock(hashtextextended(%s, 0))", (MIGRATION_LOCK_NAME,)
-                )
     return tuple(applied_now)
 
 
@@ -958,16 +968,7 @@ def compact_tables(migration_dsn: str, *, table: str = DEFAULT_TABLE) -> tuple[s
                 "each table against reads and writes for its whole run: run it yourself, in a "
                 "maintenance window, if that is acceptable."
             )
-        if not _take_migration_lock(conn):
-            raise ConcurrentMigrator(
-                "a RE-call schema migrator or compaction is already running (the lock stayed held "
-                f"for {MIGRATION_LOCK_WAIT_SECONDS:g}s)"
-            )
-        try:
-            # A repack of the chunk table rebuilds its HNSW index and takes minutes; waiting for
-            # its closing table lock is not progress and stays bounded.
-            conn.execute("SET statement_timeout = 0")
-            conn.execute(f"SET lock_timeout = {_schema_lock_timeout_ms()}")
+        with _holding_migration_lock(conn):
             for name in (table, *COMPACT_TABLES):
                 size = "SELECT pg_size_pretty(pg_total_relation_size(%s))"
                 if scalar("SELECT to_regclass(%s)", name) is None:
@@ -978,10 +979,6 @@ def compact_tables(migration_dsn: str, *, table: str = DEFAULT_TABLE) -> tuple[s
                 conn.execute(f"REPACK (CONCURRENTLY) {name}")
                 after = scalar(size, name)
                 lines.append(f"{name}: {before} -> {after} in {time.monotonic() - started:.1f}s")
-        finally:
-            conn.execute(
-                "SELECT pg_advisory_unlock(hashtextextended(%s, 0))", (MIGRATION_LOCK_NAME,)
-            )
     lines.append(
         "Not reached by a rewrite: the WAL, replicas, backups, and filesystem blocks the old files "
         "occupied."
