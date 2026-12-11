@@ -121,7 +121,7 @@ def test_a_promotion_during_one_call_is_not_seen_by_it(monkeypatch) -> None:
         assert controller_ledger is ledger
         cards.put(found)
 
-    monkeypatch.setattr(provenance, "_fact_backends", lambda _store: (ledger, cards))
+    monkeypatch.setattr(provenance, "_fact_backends", lambda _store: (ledger, cards, SimpleNamespace(rows=lambda key=None: ())))
     monkeypatch.setattr(retrieval, "_retrieve_trusted", fake_retrieve_trusted)
     monkeypatch.setattr(provenance, "cards_from_trusted_result", lambda gen: (_card(gen),))
     monkeypatch.setattr(provenance, "register_evidence_cards", register_cards)

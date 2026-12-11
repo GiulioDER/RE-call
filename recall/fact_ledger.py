@@ -478,6 +478,7 @@ class PostgresFactLedger:
         materialization_outbox: Any | None = None,
         served: ServedSources | None = None,
         stated: bool = False,
+        refuted: frozenset[str] = frozenset(),
     ) -> LedgerApplyResult:
         del controller_version
         if tenant_id != self.tenant_id:
@@ -507,7 +508,7 @@ class PostgresFactLedger:
             index = fact_supersession(history)
             candidates = project_candidates(history, index=index)
             moment = ordered_after(moment, history, fact)
-            absent = absent_fact_ids(history, served, moment)
+            absent = absent_fact_ids(history, served, moment) | refuted
             if assertion_is_duplicate(
                 candidates, fact, supersedes_fact_ids, absent, stated=stated, index=index,
                 history=history, moment=moment,

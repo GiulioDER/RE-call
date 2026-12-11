@@ -10,6 +10,7 @@ the source policy's card filter. The values were observed on the unsplit functio
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -72,7 +73,7 @@ def _controller_ports(monkeypatch, store: _Store, **kwargs: Any) -> dict[str, An
             raise _Stop
 
     monkeypatch.setattr(provenance, "ProvenanceController", _Controller)
-    monkeypatch.setattr(provenance, "_fact_backends", lambda _store: (object(), object()))
+    monkeypatch.setattr(provenance, "_fact_backends", lambda _store: (object(), object(), SimpleNamespace(rows=lambda key=None: ())))
     monkeypatch.setattr(provenance, "served_sources", lambda _store, **_kw: None)
     with pytest.raises(_Stop):
         provenance.apply_fact_memory(

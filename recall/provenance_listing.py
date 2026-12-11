@@ -8,7 +8,7 @@ from __future__ import annotations
 from collections.abc import Callable, Collection, Mapping, Sequence
 from datetime import datetime
 from types import MappingProxyType
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from recall.fact_events import FactEvent, _as_utc, canonical_json
 from recall.fact_projection import (
@@ -24,6 +24,12 @@ from recall.fact_projection import (
 )
 from recall.provenance_ledger import ServedSources
 from recall.types import AtomicFact, EvidenceCard, FactCardinality, RedactedEvidenceCard
+
+if TYPE_CHECKING:
+    from recall.fact_observations import Observation
+
+#: How many of a key's latest live observations a listed fact carries, and a refuted one cites.
+OBSERVATIONS_SHOWN = 3
 
 
 #: The trust state of a card the server builds from a memo that states its own facts
@@ -238,8 +244,14 @@ def listing_payload(
     events: Sequence[FactEvent],
     evidence: Mapping[str, tuple[EvidenceCard, ...]],
     permitted: Callable[[str], bool] | None = None,
+    observations: Sequence[Observation] | None = None,
 ) -> dict[str, list[dict[str, object]]]:
     """The `facts` and `contested` halves of a current-facts listing, as both surfaces print them.
+
+    With `observations` (the tenant's observation rows, `recall.fact_observations`), a fact that
+    misfits a live one is listed under `refuted`, with the observations that refuted it, and
+    takes no part in `facts` or `contested`; every listed fact carries its key's latest live
+    observations under `observations`.
 
     A fact lists its memos in `sources` and their cards in `evidence_card_ids`. With `permitted`,
     a memo it refuses is left out of both, and a fact left with no permitted memo is not listed.
@@ -262,8 +274,28 @@ def listing_payload(
     def names(event: FactEvent) -> list[str]:
         return list(sources.get(event.fact_id or "", ()))
 
+    refuted: Mapping[str, tuple[Observation, ...]] = {}
+    shown: Mapping[str, list[Observation]] = {}
+    refuted_events: dict[str, FactEvent] = {}
+    if observations is not None:
+        from recall.fact_observations import live, refutations
+
+        refuted = refutations(events, observations)
+        refuted_events = {event.event_id: event for event in events if event.event_id in refuted}
+        events = tuple(event for event in events if event.event_id not in refuted)
+        by_key: dict[str, list[Observation]] = {}
+        for row in sorted(live(observations), key=lambda row: _as_utc(row.recorded_at)):
+            by_key.setdefault(row.key, []).append(row)
+        shown = by_key
+
+    def observed(event: FactEvent) -> dict[str, object]:
+        if observations is None or event.fact is None:
+            return {}
+        rows = shown.get(fact_conflict_key(event.fact), [])[-OBSERVATIONS_SHOWN:]
+        return {"observations": [row.to_payload() for row in rows]}
+
     standing, contested = split_contested(events)
-    return {
+    payload: dict[str, list[dict[str, object]]] = {
         "facts": [
             {
                 "event_id": event.event_id,
@@ -274,6 +306,7 @@ def listing_payload(
                 "writer": event.writer,
                 "asserted_at": event.created_at.isoformat(),
                 "sources": names(event),
+                **observed(event),
             }
             for event in standing
         ],
@@ -289,6 +322,7 @@ def listing_payload(
                         "fact_id": event.fact_id,
                         "sources": names(event),
                         "evidence_card_ids": card_ids(event),
+                        **observed(event),
                     }
                     for event in group
                 ],
@@ -296,6 +330,20 @@ def listing_payload(
             for group in contested
         ],
     }
+    if observations is not None:
+        payload["refuted"] = [
+            {
+                "event_id": event_id,
+                "fact_id": event.fact_id,
+                "fact": event.fact.to_payload() if event.fact else None,
+                "sources": names(event),
+                "evidence_card_ids": card_ids(event),
+                "refuted_by": [row.to_payload() for row in rows[-OBSERVATIONS_SHOWN:]],
+            }
+            for event_id, rows in refuted.items()
+            for event in (refuted_events[event_id],)
+        ]
+    return payload
 
 
 def split_contested(

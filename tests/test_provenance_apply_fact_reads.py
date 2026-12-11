@@ -72,7 +72,7 @@ def test_each_cited_chunk_is_read_once_per_call(monkeypatch) -> None:
     cards = EvidenceCardStore()
     card = _card()
     cards.put((card,))
-    monkeypatch.setattr(provenance, "_fact_backends", lambda _store: (InMemoryFactLedger(), cards))
+    monkeypatch.setattr(provenance, "_fact_backends", lambda _store: (InMemoryFactLedger(), cards, SimpleNamespace(rows=lambda key=None: ())))
     monkeypatch.setattr(provenance, "served_sources", lambda _store, **_kwargs: None)
 
     result = provenance.apply_fact_memory(
@@ -114,7 +114,7 @@ def test_a_memo_forgotten_between_the_passes_is_not_cited(monkeypatch) -> None:
     cited = _card()
     fresh = replace(cited, card_id="", rank=2)
     cards.put((cited,))
-    monkeypatch.setattr(provenance, "_fact_backends", lambda _store: (InMemoryFactLedger(), cards))
+    monkeypatch.setattr(provenance, "_fact_backends", lambda _store: (InMemoryFactLedger(), cards, SimpleNamespace(rows=lambda key=None: ())))
     monkeypatch.setattr(provenance, "served_sources", lambda _store, **_kwargs: None)
     monkeypatch.setattr(
         retrieval, "_retrieve_trusted", lambda *_args, **_kwargs: SimpleNamespace(result=None)

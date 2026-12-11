@@ -50,7 +50,7 @@ __all__ = [
 #: lite store's own refresh command.
 LITE_SERVED: frozenset[str] = frozenset(
     {
-        "index", "search", "lite", "forget", "scopes", "doctor", "dashboard", "calibration", "provenance",
+        "index", "search", "lite", "forget", "scopes", "doctor", "dashboard", "calibration", "provenance", "observations",
         # `forget`'s flow with a withdrawal: the same lite store path (`recall.lite.store`).
         "withdraw",
         # Exact lookup of audit records by key: metadata only, the same query on both stores.
@@ -60,6 +60,7 @@ LITE_SERVED: frozenset[str] = frozenset(
         "graph",
         # Never open the store a DSN names: files, manifests, backups, secrets, client config.
         "check", "extract", "rewrite", "manifest", "backup", "secret", "uninstall", "repair-checks",
+        "observe",
         # Takes its database from its own config file, not from the global DSN.
         "wizard",
         # Partly served, partly refused: the refused forms are decided in `lite_command_refusal`.

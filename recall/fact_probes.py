@@ -1,0 +1,324 @@
+"""Probes: the operator's registered ways to measure one fact key, run and parsed by the server.
+
+A probe binds ONE tenant's fact key to a measurement and a parser. The agent names a probe; it
+never supplies the command, the file, the parser or the value, so a captured observation carries
+no model output (`recall.fact_observations`).
+
+The registry is a TOML file on the serving host named by `RECALL_PROBE_REGISTRY`, read on each
+observation. Nothing in RE-call writes it: no MCP tool and no `recall` command can add, change or
+remove a probe, so registering one (and choosing its parser) is a decision made by whoever
+controls the serving host. **A probe must be read-only**: it runs as the server's own user on the
+serving host, which may run other services.
+
+The owner's workstation keeps a second registry of the same shape, `~/.recall/probes.toml`, for
+commands that run there rather than on the serving host. `recall observe <id>` runs one of its
+probes, parses the output, and signs the observation with the key in `~/.recall/probe.key`
+(`sign`); the agent passes the signed text to `recall_observe_fact(signed=...)`, and the server
+accepts it only if it verifies against its copy of that key (`RECALL_LOCAL_PROBE_KEY_FILE`) and
+was measured in the last `SIGNED_MAX_AGE_S` seconds (`verify_signed`). The agent picks the id;
+the command, the parser and the value are not its to choose, and an edited text fails the
+signature. Both files run and sign as the owner's own user, so a guard that refuses an agent
+command touching them makes forging visible and harder; it is not a security boundary.
+
+    [[probe]]
+    id = "service-port"
+    tenant = "memory"
+    namespace = "ops"
+    subject = "billing service"
+    predicate = "port"
+    context = {}                       # optional
+    kind = "command"                   # or "file"
+    argv = ["/usr/bin/cat", "/etc/billing/port"]  # kind = "command": absolute path, no shell
+    path = "/etc/billing/port"         # kind = "file"
+    parser = "number"                  # exact | regex | number | json_pointer
+    pattern = "(\\d+)"                 # regex and number: exactly one capture group
+    pointer = "/port"                  # json_pointer
+    ttl_seconds = 86400                # optional: when an observation stops judging new claims
+"""
+from __future__ import annotations
+
+import base64
+import hmac
+import json
+import re
+import subprocess  # noqa: S404 (probes are argv lists from the operator's registry, never a shell)
+import tomllib
+from dataclasses import asdict, dataclass, field
+from datetime import datetime, timedelta
+from decimal import Decimal, InvalidOperation
+from pathlib import Path
+from typing import Any
+
+from recall.errors import RecallError
+from recall.fact_events import canonical_json
+from recall.fact_observations import (
+    Observation,
+    Provenance,
+    new_observation_id,
+    output_digest,
+)
+from recall.provenance_listing import predicate_cardinality
+from recall.types import AtomicFact
+
+PROBE_REGISTRY_ENV = "RECALL_PROBE_REGISTRY"
+#: The serving host's copy of the key `recall observe` signs local observations with.
+LOCAL_PROBE_KEY_ENV = "RECALL_LOCAL_PROBE_KEY_FILE"
+#: A signed observation older than this, or this far in the future, is refused.
+SIGNED_MAX_AGE_S = 300
+PROBE_TIMEOUT_S = 10
+PROBE_OUTPUT_CAP = 64 * 1024
+#: One captured observation per probe per this many seconds.
+PROBE_MIN_INTERVAL_S = 60
+PARSERS = ("exact", "regex", "number", "json_pointer")
+KINDS = ("command", "file")
+_FIELDS = {
+    "id", "tenant", "namespace", "subject", "predicate", "context", "kind", "argv", "path",
+    "parser", "pattern", "pointer", "ttl_seconds",
+}
+
+
+class ProbeError(ValueError, RecallError):
+    """A probe that is not registered, is malformed, or could not be measured or parsed."""
+
+
+@dataclass(frozen=True)
+class Probe:
+    id: str
+    tenant: str
+    namespace: str
+    subject: str
+    predicate: str
+    kind: str
+    parser: str
+    context: dict[str, Any] = field(default_factory=dict)
+    argv: tuple[str, ...] = ()
+    path: str = ""
+    pattern: str = ""
+    pointer: str = ""
+    ttl_seconds: int | None = None
+
+    @property
+    def definition_sha256(self) -> str:
+        """The sha256 of the probe as registered: kept on each observation it makes, so an
+        observation shows when the registry entry behind it changed."""
+        return output_digest(canonical_json(asdict(self)).encode("utf-8"))
+
+    @property
+    def method(self) -> str:
+        return f"probe {self.id} ({self.kind}, {self.parser})"
+
+
+def load_registry(path: str | Path) -> dict[str, Probe]:
+    """The registry's probes by id; a malformed registry raises `ProbeError` as a whole."""
+    try:
+        data = tomllib.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, tomllib.TOMLDecodeError) as exc:
+        raise ProbeError(f"probe registry {path} cannot be read: {exc}") from exc
+    entries = data.get("probe", [])
+    if set(data) - {"probe"} or not isinstance(entries, list):
+        raise ProbeError("the probe registry holds only [[probe]] tables")
+    probes: dict[str, Probe] = {}
+    for entry in entries:
+        probe = _probe(entry)
+        if probe.id in probes:
+            raise ProbeError(f"probe {probe.id!r} is registered twice")
+        probes[probe.id] = probe
+    return probes
+
+
+def _probe(entry: object) -> Probe:
+    if not isinstance(entry, dict):
+        raise ProbeError("a probe must be a table")
+    if unknown := set(entry) - _FIELDS:
+        raise ProbeError(f"probe {entry.get('id')!r} has unknown fields {sorted(unknown)}")
+    for name in ("id", "tenant", "namespace", "subject", "predicate", "kind", "parser"):
+        if not isinstance(entry.get(name), str) or not entry[name].strip():
+            raise ProbeError(f"probe {entry.get('id')!r} needs a non-empty {name}")
+    probe = Probe(
+        id=entry["id"], tenant=entry["tenant"], namespace=entry["namespace"],
+        subject=entry["subject"], predicate=entry["predicate"], kind=entry["kind"],
+        parser=entry["parser"], context=dict(entry.get("context") or {}),
+        argv=tuple(entry.get("argv") or ()), path=str(entry.get("path") or ""),
+        pattern=str(entry.get("pattern") or ""), pointer=str(entry.get("pointer") or ""),
+        ttl_seconds=entry.get("ttl_seconds"),
+    )
+    _check(probe)
+    return probe
+
+
+def _check(probe: Probe) -> None:
+    name = probe.id
+    if probe.kind not in KINDS:
+        raise ProbeError(f"probe {name!r}: kind must be one of {KINDS}")
+    if probe.parser not in PARSERS:
+        raise ProbeError(f"probe {name!r}: parser must be one of {PARSERS}")
+    if probe.kind == "command" and (
+        not probe.argv or not all(isinstance(part, str) and part for part in probe.argv)
+    ):
+        raise ProbeError(f"probe {name!r}: a command probe needs argv, a list of strings")
+    if probe.kind == "command" and not _absolute(probe.argv[0]):
+        raise ProbeError(f"probe {name!r}: argv must start with the executable's absolute path")
+    if probe.kind == "file" and not probe.path:
+        raise ProbeError(f"probe {name!r}: a file probe needs a path")
+    if probe.parser in ("regex", "number"):
+        try:
+            groups = re.compile(probe.pattern).groups if probe.pattern else 0
+        except re.error as exc:
+            raise ProbeError(f"probe {name!r}: pattern does not compile: {exc}") from exc
+        if groups != 1:
+            raise ProbeError(f"probe {name!r}: pattern needs exactly one capture group")
+    if probe.parser == "json_pointer" and not probe.pointer.startswith("/"):
+        raise ProbeError(f"probe {name!r}: pointer must start with /")
+    ttl = probe.ttl_seconds
+    if ttl is not None and (isinstance(ttl, bool) or not isinstance(ttl, int) or ttl < 1):
+        raise ProbeError(f"probe {name!r}: ttl_seconds must be a positive integer")
+    fact = AtomicFact(probe.namespace, probe.subject, probe.predicate, None, probe.context)
+    if predicate_cardinality(fact) != "single":
+        raise ProbeError(f"probe {name!r}: only a single-valued predicate can be checked")
+
+
+def _absolute(path: str) -> bool:
+    """Absolute on this platform, or POSIX-absolute (a server registry read on Windows)."""
+    return Path(path).is_absolute() or path.startswith("/")
+
+
+def local_registry() -> Path:
+    """The owner's workstation registry; fixed, so a command line cannot name another."""
+    return Path.home() / ".recall" / "probes.toml"
+
+
+def local_key() -> Path:
+    """The key `recall observe` signs with; fixed for the same reason as `local_registry`."""
+    return Path.home() / ".recall" / "probe.key"
+
+
+def read_key(path: str | Path) -> bytes:
+    try:
+        key = Path(path).read_bytes().strip()
+    except OSError as exc:
+        raise ProbeError(f"probe key {path} cannot be read: {exc}") from exc
+    if len(key) < 32:
+        raise ProbeError(f"probe key {path} holds fewer than 32 bytes")
+    return key
+
+
+def measure(probe: Probe) -> bytes:
+    """The probe's raw output: the command's stdout, or the file's bytes, at most the cap."""
+    if probe.kind == "file":
+        try:
+            with open(probe.path, "rb") as handle:
+                output = handle.read(PROBE_OUTPUT_CAP + 1)
+        except OSError as exc:
+            raise ProbeError(f"probe {probe.id!r}: {exc}") from exc
+    else:
+        try:
+            done = subprocess.run(  # noqa: S603 (argv from the operator's registry, no shell)
+                list(probe.argv), capture_output=True, timeout=PROBE_TIMEOUT_S, check=False,
+                stdin=subprocess.DEVNULL,
+            )
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            raise ProbeError(f"probe {probe.id!r}: {exc}") from exc
+        if done.returncode != 0:
+            raise ProbeError(f"probe {probe.id!r} exited {done.returncode}")
+        output = done.stdout
+    if len(output) > PROBE_OUTPUT_CAP:
+        raise ProbeError(f"probe {probe.id!r}: output exceeds {PROBE_OUTPUT_CAP} bytes")
+    return output
+
+
+def parse(probe: Probe, output: bytes) -> Any:
+    """The value the probe's parser reads from `output`; a probe that reads none raises."""
+    try:
+        text = output.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise ProbeError(f"probe {probe.id!r}: output is not UTF-8") from exc
+    if probe.parser == "exact":
+        return text.strip()
+    if probe.parser == "json_pointer":
+        return _pointer(probe, text)
+    found = re.search(probe.pattern, text)
+    if found is None:
+        raise ProbeError(f"probe {probe.id!r}: pattern found nothing")
+    if probe.parser == "regex":
+        return found.group(1)
+    try:
+        number = Decimal(found.group(1).strip())
+    except InvalidOperation as exc:
+        raise ProbeError(f"probe {probe.id!r}: {found.group(1)!r} is not a number") from exc
+    if not number.is_finite():
+        raise ProbeError(f"probe {probe.id!r}: {found.group(1)!r} is not a finite number")
+    if number == number.to_integral_value():
+        return int(number)
+    as_float = float(number)
+    return as_float if Decimal(str(as_float)) == number else str(number)
+
+
+def _pointer(probe: Probe, text: str) -> Any:
+    try:
+        value: Any = json.loads(text)
+    except json.JSONDecodeError as exc:
+        raise ProbeError(f"probe {probe.id!r}: output is not JSON") from exc
+    for raw in probe.pointer.split("/")[1:]:
+        token = raw.replace("~1", "/").replace("~0", "~")
+        if isinstance(value, dict) and token in value:
+            value = value[token]
+        elif isinstance(value, list) and token.isdigit() and int(token) < len(value):
+            value = value[int(token)]
+        else:
+            raise ProbeError(f"probe {probe.id!r}: pointer {probe.pointer} names nothing")
+    return value
+
+
+def capture(
+    probe: Probe, *, now: datetime, writer: str, session_id: str,
+    provenance: Provenance = "captured-server",
+) -> Observation:
+    """Run `probe` and return the captured observation it makes, stamped `now`."""
+    output = measure(probe)
+    value = parse(probe, output)
+    return Observation(
+        observation_id=new_observation_id(), tenant_id=probe.tenant, row_kind="observed",
+        namespace=probe.namespace, subject=probe.subject, predicate=probe.predicate,
+        context=probe.context, value=value, observed_at=now,
+        expires_at=None if probe.ttl_seconds is None else now + timedelta(seconds=probe.ttl_seconds),
+        provenance=provenance, probe=probe.id, probe_sha256=probe.definition_sha256,
+        output_sha256=output_digest(output), method=probe.method, writer=writer,
+        session_id=session_id, recorded_at=now,
+    )
+
+
+def sign(observation: Observation, key: bytes) -> str:
+    """`observation` as the text `recall_observe_fact(signed=...)` accepts: its payload, then an
+    HMAC-SHA256 of the payload under `key`."""
+    payload = {**observation.to_payload(), "tenant_id": observation.tenant_id}
+    body = base64.urlsafe_b64encode(canonical_json(payload).encode("utf-8")).decode("ascii")
+    return f"{body}.{_mac(key, body)}"
+
+
+def _mac(key: bytes, body: str) -> str:
+    return hmac.new(key, body.encode("ascii"), "sha256").hexdigest()
+
+
+def verify_signed(signed: str, key: bytes, *, now: datetime) -> Observation:
+    """The `captured-local` observation `signed` carries, if its HMAC verifies under `key` and it
+    was observed within `SIGNED_MAX_AGE_S` of `now`; `recorded_at`, `writer` and `session_id` are
+    left for the server to set."""
+    body, _, mac = signed.strip().rpartition(".")
+    if not body or not hmac.compare_digest(mac, _mac(key, body)):
+        raise ProbeError("the signed observation does not verify under this server's probe key")
+    data = json.loads(base64.urlsafe_b64decode(body.encode("ascii")))
+    observed = datetime.fromisoformat(data["observed_at"])
+    if data["provenance"] != "captured-local" or abs((now - observed).total_seconds()) > SIGNED_MAX_AGE_S:
+        raise ProbeError(
+            f"a signed observation must be captured-local and observed within {SIGNED_MAX_AGE_S} s"
+        )
+    expires = data["expires_at"]
+    return Observation(
+        observation_id=data["observation_id"], tenant_id=data["tenant_id"], row_kind="observed",
+        namespace=data["namespace"], subject=data["subject"], predicate=data["predicate"],
+        context=data["context"], value=data["value"], observed_at=observed,
+        expires_at=None if expires is None else datetime.fromisoformat(expires),
+        provenance="captured-local", probe=data["probe"], probe_sha256=data["probe_sha256"],
+        output_sha256=data["output_sha256"], method=data["method"], writer="",
+        recorded_at=now,
+    )

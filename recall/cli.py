@@ -123,6 +123,7 @@ _COMMAND_REGISTRATIONS: tuple[tuple[frozenset[str], str, str], ...] = (
     (frozenset({"lint", "check"}), "recall.cli_commands.lint_check", "register"),
     (frozenset({"calibration"}), "recall.cli_commands.calibration_cmd", "register"),
     (frozenset({"provenance"}), "recall.cli_commands.provenance_cmd", "register"),
+    (frozenset({"observations", "observe"}), "recall.cli_commands.observations_cmd", "register"),
     (frozenset({"backup"}), "recall.cli_commands.backup_cmd", "register"),
     (frozenset({"secret"}), "recall.cli_commands.secret_cmd", "register"),
     (frozenset({"idempotency"}), "recall.cli_commands.idempotency_cmd", "register"),

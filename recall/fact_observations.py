@@ -1,0 +1,392 @@
+"""Observations: exact measurements of a fact key, checked against the facts served for it.
+
+An observation is the value one key had at one instant, measured by a probe the server ran and
+parsed itself (`recall.fact_probes`), never typed by a model. A claim **fits** an observation when
+the observation's instant lies outside the claim's validity window, or the two values are equal
+(`values_equal`). Everything here follows from that one rule:
+
+- a served fact that misfits a live observation of its key is **refuted**: it is listed under
+  `refuted`, beside the observations that refuted it, and not as current (`refutations`);
+- a claim that misfits a live, unexpired observation is refused before the ledger is read
+  (`contradiction`, decision `CONTRADICTS_OBSERVATION`);
+- a ledger value an observation refutes is no conflict for a claim that fits it, so writing the
+  measured value needs no authored supersession link (`refuted_ids`);
+- a refuted value comes back only with a window that excludes every instant that refuted it, or
+  when the observation is removed: nothing is stored about the fact, so a removal undoes it all.
+
+An observation judges only assertions recorded before it expires (`expires_at`): what it refuted
+stays refuted, and a claim recorded after it expired is neither refused nor hidden by it. Only a
+single-valued predicate is checked: one observed email does not refute another.
+
+The rows are append-only. A `removed` row names the observation it removes (`target_id`); an
+observation with such a row is not live. Two provenances judge facts (`CAPTURED`):
+`captured-server`, a probe the serving host ran, and `captured-local`, a probe of the owner's
+workstation registry that `recall observe` ran and signed. The `provenance` column also admits
+`reported`, which nothing writes yet and nothing here reads as evidence.
+"""
+# The SQL identifiers in this module are fixed module constants; values are bound parameters.
+# ruff: noqa: S608
+from __future__ import annotations
+
+import hashlib
+import json
+import uuid
+from collections.abc import Iterable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from decimal import Decimal, InvalidOperation
+from typing import TYPE_CHECKING, Any, Literal
+
+from recall.fact_events import canonical_json
+from recall.fact_projection import _as_utc, _holds, fact_conflict_key, fact_window
+from recall.provenance_listing import predicate_cardinality
+from recall.schema import FACT_OBSERVATION_APPEND_FUNCTION, FACT_OBSERVATION_TABLES
+from recall.types import AtomicFact
+
+if TYPE_CHECKING:
+    import psycopg
+
+    from recall.fact_events import FactEvent
+    from recall.lite import LiteStore
+
+OBSERVATION_TABLE = FACT_OBSERVATION_TABLES[0]
+RowKind = Literal["observed", "removed"]
+Provenance = Literal["captured-server", "captured-local", "reported"]
+#: The provenances that judge facts: the serving host ran the probe (`captured-server`), or
+#: `recall observe` ran a probe of the owner's local registry and signed what it measured
+#: (`captured-local`, `recall.fact_probes.verify_signed`).
+CAPTURED: frozenset[str] = frozenset({"captured-server", "captured-local"})
+
+
+@dataclass(frozen=True)
+class Observation:
+    """One row of the observation table; `removed` rows carry only their target and writer."""
+
+    observation_id: str
+    tenant_id: str
+    row_kind: RowKind
+    namespace: str
+    subject: str
+    predicate: str
+    recorded_at: datetime
+    writer: str
+    context: Mapping[str, Any] = field(default_factory=dict)
+    value: Any = None
+    observed_at: datetime | None = None
+    expires_at: datetime | None = None
+    provenance: Provenance = "captured-server"
+    probe: str | None = None
+    probe_sha256: str | None = None
+    output_sha256: str | None = None
+    method: str = ""
+    session_id: str = ""
+    target_id: str | None = None
+
+    @property
+    def key(self) -> str:
+        """The conflict key of the facts this observation measures (`fact_conflict_key`)."""
+        return fact_conflict_key(
+            AtomicFact(self.namespace, self.subject, self.predicate, None, dict(self.context))
+        )
+
+    def to_payload(self) -> dict[str, Any]:
+        """The observation as the tool and the CLI print it."""
+        return {
+            "observation_id": self.observation_id,
+            "namespace": self.namespace,
+            "subject": self.subject,
+            "predicate": self.predicate,
+            "context": dict(self.context),
+            "value": self.value,
+            "observed_at": _iso(self.observed_at),
+            "expires_at": _iso(self.expires_at),
+            "provenance": self.provenance,
+            "probe": self.probe,
+            "probe_sha256": self.probe_sha256,
+            "output_sha256": self.output_sha256,
+            "method": self.method,
+            "writer": self.writer,
+            "recorded_at": _iso(self.recorded_at),
+        }
+
+
+def _iso(moment: datetime | None) -> str | None:
+    return None if moment is None else _as_utc(moment).isoformat()
+
+
+def new_observation_id() -> str:
+    return f"obs_{uuid.uuid4().hex}"
+
+
+def live(rows: Iterable[Observation]) -> tuple[Observation, ...]:
+    """The `observed` rows no `removed` row names."""
+    rows = tuple(rows)
+    removed = {row.target_id for row in rows if row.row_kind == "removed"}
+    return tuple(
+        row for row in rows if row.row_kind == "observed" and row.observation_id not in removed
+    )
+
+
+def values_equal(left: object, right: object) -> bool:
+    """Whether a fact's value and an observed value are the same value.
+
+    Equal canonical JSON, or two scalars that read as the same decimal number (a fact `5432` and a
+    probe that read the text `5432`), so a type the operator's parser could not choose never
+    refutes a true fact.
+    """
+    if canonical_json(left) == canonical_json(right):
+        return True
+    left_number, right_number = _decimal(left), _decimal(right)
+    return left_number is not None and left_number == right_number
+
+
+def _decimal(value: object) -> Decimal | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float, str)):
+        return None
+    try:
+        number = Decimal(str(value).strip())
+    except InvalidOperation:
+        return None
+    return number if number.is_finite() else None
+
+
+def judges(observation: Observation, recorded_at: datetime) -> bool:
+    """Whether `observation` judges a claim recorded at `recorded_at`: a live captured row that
+    had not expired by then."""
+    return (
+        observation.row_kind == "observed"
+        and observation.provenance in CAPTURED
+        and observation.observed_at is not None
+        and (observation.expires_at is None or _as_utc(recorded_at) < _as_utc(observation.expires_at))
+    )
+
+
+def misfits(fact: AtomicFact, recorded_at: datetime, observation: Observation) -> bool:
+    """Whether `fact`, recorded at `recorded_at`, contradicts `observation`: one key, a
+    single-valued predicate, the observed instant inside the fact's window, another value."""
+    if not judges(observation, recorded_at) or predicate_cardinality(fact) != "single":
+        return False
+    if fact_conflict_key(fact) != observation.key:
+        return False
+    assert observation.observed_at is not None
+    if not _holds(fact_window(fact), _as_utc(observation.observed_at)):
+        return False
+    return not values_equal(fact.object, observation.value)
+
+
+def contradiction(
+    fact: AtomicFact, now: datetime, observations: Iterable[Observation]
+) -> Observation | None:
+    """The latest live observation a claim recorded at `now` would contradict, if any."""
+    found = [row for row in live(observations) if misfits(fact, now, row)]
+    return max(found, key=_observed_order, default=None)
+
+
+def refutations(
+    events: Iterable[FactEvent], observations: Iterable[Observation]
+) -> dict[str, tuple[Observation, ...]]:
+    """Per refuted assertion's event id, the live observations it misfits, latest last."""
+    rows = sorted(live(observations), key=_observed_order)
+    out: dict[str, tuple[Observation, ...]] = {}
+    for event in events:
+        if event.fact is None:
+            continue
+        found = tuple(row for row in rows if misfits(event.fact, event.created_at, row))
+        if found:
+            out[event.event_id] = found
+    return out
+
+
+def refuted_ids(events: Iterable[FactEvent], observations: Iterable[Observation]) -> frozenset[str]:
+    """The fact ids of the assertions in `events` that a live observation refutes."""
+    events = tuple(events)
+    refuted = refutations(events, observations)
+    return frozenset(
+        event.fact_id for event in events if event.event_id in refuted and event.fact_id
+    )
+
+
+def _observed_order(row: Observation) -> tuple[datetime, datetime]:
+    assert row.observed_at is not None
+    return _as_utc(row.observed_at), _as_utc(row.recorded_at)
+
+
+def output_digest(output: bytes) -> str:
+    return hashlib.sha256(output).hexdigest()
+
+
+# --------------------------------------------------------------------------------------------
+# Stores: the lite file's table, and PostgreSQL's behind its protected append function.
+
+_COLUMNS = (
+    "observation_id", "tenant_id", "row_kind", "target_id", "namespace", "subject", "predicate",
+    "context", "conflict_key", "value", "observed_at", "expires_at", "provenance", "probe",
+    "probe_sha256", "output_sha256", "method", "writer", "session_id", "recorded_at",
+)
+
+SQLITE_OBSERVATION_DDL = f"""
+CREATE TABLE IF NOT EXISTS {OBSERVATION_TABLE} (
+    observation_id TEXT PRIMARY KEY,
+    tenant_id TEXT NOT NULL,
+    row_kind TEXT NOT NULL CHECK (row_kind IN ('observed', 'removed')),
+    target_id TEXT,
+    namespace TEXT NOT NULL,
+    subject TEXT NOT NULL,
+    predicate TEXT NOT NULL,
+    context TEXT NOT NULL,
+    conflict_key TEXT NOT NULL,
+    value TEXT,
+    observed_at TEXT,
+    expires_at TEXT,
+    provenance TEXT NOT NULL CHECK (provenance IN ('captured-server', 'captured-local', 'reported')),
+    probe TEXT,
+    probe_sha256 TEXT,
+    output_sha256 TEXT,
+    method TEXT NOT NULL,
+    writer TEXT NOT NULL,
+    session_id TEXT NOT NULL,
+    recorded_at TEXT NOT NULL,
+    CHECK ((row_kind = 'removed') = (target_id IS NOT NULL))
+);
+CREATE INDEX IF NOT EXISTS {OBSERVATION_TABLE}_key_idx
+    ON {OBSERVATION_TABLE} (tenant_id, conflict_key);
+CREATE TRIGGER IF NOT EXISTS {OBSERVATION_TABLE}_no_update
+    BEFORE UPDATE ON {OBSERVATION_TABLE}
+    BEGIN SELECT RAISE(ABORT, 'recall fact observations are append-only'); END;
+CREATE TRIGGER IF NOT EXISTS {OBSERVATION_TABLE}_no_delete
+    BEFORE DELETE ON {OBSERVATION_TABLE}
+    BEGIN SELECT RAISE(ABORT, 'recall fact observations are append-only'); END;
+"""
+
+
+def removal(target: Observation, *, writer: str, now: datetime) -> Observation:
+    """The `removed` row that takes `target` back."""
+    return Observation(
+        observation_id=new_observation_id(), tenant_id=target.tenant_id, row_kind="removed",
+        namespace=target.namespace, subject=target.subject, predicate=target.predicate,
+        context=target.context, recorded_at=now, writer=writer, target_id=target.observation_id,
+        provenance=target.provenance, method="removed",
+    )
+
+
+def _row(observation: Observation, stamp: Any) -> tuple[Any, ...]:
+    value = None if observation.row_kind == "removed" else canonical_json(observation.value)
+    return (
+        observation.observation_id, observation.tenant_id, observation.row_kind,
+        observation.target_id, observation.namespace, observation.subject, observation.predicate,
+        canonical_json(dict(observation.context)), observation.key, value,
+        stamp(observation.observed_at), stamp(observation.expires_at), observation.provenance,
+        observation.probe, observation.probe_sha256, observation.output_sha256,
+        observation.method, observation.writer, observation.session_id,
+        stamp(observation.recorded_at),
+    )
+
+
+def _decode(record: Sequence[Any]) -> Observation:
+    data = dict(zip(_COLUMNS, record, strict=True))
+
+    def moment(value: Any) -> datetime | None:
+        if value is None or isinstance(value, datetime):
+            return value
+        return datetime.fromisoformat(str(value))
+
+    def loaded(value: Any) -> Any:
+        return json.loads(value) if isinstance(value, str) else value
+
+    recorded = moment(data["recorded_at"])
+    assert recorded is not None
+    return Observation(
+        observation_id=data["observation_id"], tenant_id=data["tenant_id"],
+        row_kind=data["row_kind"], namespace=data["namespace"], subject=data["subject"],
+        predicate=data["predicate"], recorded_at=recorded, writer=data["writer"],
+        context=loaded(data["context"]) or {},
+        value=None if data["value"] is None else loaded(data["value"]),
+        observed_at=moment(data["observed_at"]), expires_at=moment(data["expires_at"]),
+        provenance=data["provenance"], probe=data["probe"], probe_sha256=data["probe_sha256"],
+        output_sha256=data["output_sha256"], method=data["method"],
+        session_id=data["session_id"], target_id=data["target_id"],
+    )
+
+
+def _sqlite_stamp(moment: datetime | None) -> str | None:
+    return None if moment is None else _as_utc(moment).astimezone(UTC).isoformat(timespec="microseconds")
+
+
+class SQLiteObservationStore:
+    """The observation table in a lite store's file: written in one `LiteStore._write()`
+    transaction, read through the store's own reader, as the lite fact ledger is."""
+
+    def __init__(self, store: LiteStore) -> None:
+        self._store = store
+        self.tenant_id = store.tenant
+        store.ensure_schema(SQLITE_OBSERVATION_DDL)
+
+    def append(self, observation: Observation) -> Observation:
+        if observation.tenant_id != self.tenant_id:
+            raise ValueError("observation tenant mismatch")
+        placeholders = ", ".join("?" for _ in _COLUMNS)
+        with self._store._write():
+            self._store._conn.execute(
+                f"INSERT INTO {OBSERVATION_TABLE} ({', '.join(_COLUMNS)}) VALUES ({placeholders})",
+                _row(observation, _sqlite_stamp),
+            )
+        return observation
+
+    def rows(self, key: str | None = None) -> tuple[Observation, ...]:
+        sql = f"SELECT {', '.join(_COLUMNS)} FROM {OBSERVATION_TABLE} WHERE tenant_id = ?"
+        params: list[Any] = [self.tenant_id]
+        if key is not None:
+            sql += " AND conflict_key = ?"
+            params.append(key)
+        records = self._store._metadata_values(sql + " ORDER BY recorded_at", params)
+        return tuple(_decode(record) for record in records)
+
+
+class PostgresObservationStore:
+    """The observation table on PostgreSQL (migration 0037), appended through its protected
+    function and read under the tenant's row-level security."""
+
+    def __init__(self, dsn: str, *, tenant_id: str, statement_timeout_ms: int = 15000) -> None:
+        if not dsn or not tenant_id:
+            raise ValueError("dsn and tenant_id must be non-empty")
+        self.dsn = dsn
+        self.tenant_id = tenant_id
+        self.statement_timeout_ms = statement_timeout_ms
+
+    @contextmanager
+    def _connection(self) -> Iterator[psycopg.Connection]:
+        from recall.fact_ledger import connect_tenant
+
+        conn = connect_tenant(self.dsn, self.tenant_id, self.statement_timeout_ms)
+        try:
+            yield conn
+        finally:
+            conn.close()
+
+    def append(self, observation: Observation) -> Observation:
+        if observation.tenant_id != self.tenant_id:
+            raise ValueError("observation tenant mismatch")
+        values = list(_row(observation, lambda moment: moment))
+        # PostgreSQL keeps JSON values as jsonb: pass the canonical text for the cast.
+        placeholders = ", ".join(
+            "%s::jsonb" if column in ("context", "value") else "%s" for column in _COLUMNS
+        )
+        with self._connection() as conn:
+            conn.execute(f"SELECT {FACT_OBSERVATION_APPEND_FUNCTION}({placeholders})", values)
+        return observation
+
+    def rows(self, key: str | None = None) -> tuple[Observation, ...]:
+        sql = (
+            f"SELECT {', '.join(_COLUMNS)} FROM {OBSERVATION_TABLE} WHERE tenant_id = %s"
+        )
+        params: list[Any] = [self.tenant_id]
+        if key is not None:
+            sql += " AND conflict_key = %s"
+            params.append(key)
+        with self._connection() as conn:
+            records = conn.execute(sql + " ORDER BY recorded_at", params).fetchall()
+        return tuple(_decode(record) for record in records)
+
+
+ObservationStore = SQLiteObservationStore | PostgresObservationStore

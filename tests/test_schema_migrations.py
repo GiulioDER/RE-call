@@ -68,7 +68,7 @@ def test_packaged_migrations_have_committed_checksums_and_explicit_modes():
     inventory assertion. The mutation RED/GREEN receipt is recorded with the audit.
     """
     migrations = load_migrations()
-    assert [m.version for m in migrations] == [f"{n:04d}" for n in range(1, 37)]
+    assert [m.version for m in migrations] == [f"{n:04d}" for n in range(1, 38)]
     assert migrations[0].transactional
     assert migrations[7].transactional
     assert all(m.concurrent_index for m in (*migrations[1:7], *migrations[8:10]))
@@ -95,6 +95,7 @@ def test_packaged_migrations_have_committed_checksums_and_explicit_modes():
     assert migrations[33].transactional  # 0034_supersession_revision
     assert migrations[34].concurrent_index == "recall_supersession_latest_idx"  # 0035
     assert migrations[35].concurrent_index == "recall_chunks_v1_source_ordinal_uidx"  # 0036
+    assert migrations[36].transactional  # 0037_fact_observations
     assert len({m.checksum for m in migrations}) == len(migrations)
 
 
@@ -811,7 +812,7 @@ def test_previous_release_checkpoint_upgrades_without_losing_graph_rows(monkeypa
         applied = apply_migrations(dsn, table="chunks", dim=DIM)
         assert [migration.version for migration in applied] == [
             "0025", "0026", "0027", "0028", "0029", "0030", "0031", "0032", "0033", "0034", "0035",
-            "0036",
+            "0036", "0037",
         ]
 
         with psycopg.connect(dsn, autocommit=True) as conn:

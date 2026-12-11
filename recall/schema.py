@@ -75,6 +75,9 @@ FACT_CURRENT_TABLES = (
 #: whose validation would then demand it of a database checked at an earlier migration.
 FACT_REDACTION_TABLES = ("recall_fact_redactions",)
 SUPERSESSION_REVISION_TABLES = ("recall_supersession_revisions",)
+#: Observations of a fact key (migration 0037, `recall.fact_observations`): read by every role,
+#: appended only through `FACT_OBSERVATION_APPEND_FUNCTION`, which the controller role executes.
+FACT_OBSERVATION_TABLES = ("recall_fact_observations",)
 #: What `compact_tables` rewrites besides the legacy table: the tables `recall forget` deletes
 #: from or rewrites (migration 0029's `recall_redact_fact_values`, and the generation erase path).
 COMPACT_TABLES = (
@@ -90,6 +93,7 @@ REPACK_MIN_SERVER_VERSION_NUM = 190000
 FACT_LEDGER_APPEND_FUNCTION = "recall_append_fact_ledger_event"
 FACT_MATERIALIZATION_APPEND_FUNCTION = "recall_append_fact_materialization"
 FACT_REDACTION_FUNCTION = "recall_redact_fact_values"
+FACT_OBSERVATION_APPEND_FUNCTION = "recall_append_fact_observation"
 #: Enterprise control-plane objects, created by `recall/sql/001_enterprise_control_plane.sql`
 #: through `ControlPlane.apply_migrations()` rather than by the versioned migrator. The serving
 #: process reads `recall_tenant_routes` joined to `recall_index_generations` when it routes a
@@ -262,6 +266,7 @@ def serving_grants(
         "GRANT SELECT ON " + ", ".join(FACT_CURRENT_TABLES) + f" TO {role};",
         "GRANT SELECT ON " + ", ".join(FACT_REDACTION_TABLES) + f" TO {role};",
         "GRANT SELECT, INSERT, UPDATE ON " + ", ".join(SUPERSESSION_REVISION_TABLES) + f" TO {role};",
+        "GRANT SELECT ON " + ", ".join(FACT_OBSERVATION_TABLES) + f" TO {role};",
     ]
     if enterprise:
         statements += [
@@ -299,6 +304,9 @@ def controller_grants(role: str) -> tuple[str, ...]:
         f"GRANT SELECT, INSERT, UPDATE, DELETE ON {', '.join(FACT_CURRENT_TABLES)} TO {quoted};",
         f"GRANT EXECUTE ON FUNCTION {FACT_REDACTION_FUNCTION}(text, text, text, text, integer, jsonb, jsonb, jsonb, boolean) TO {quoted};",
         f"GRANT SELECT ON {', '.join(FACT_REDACTION_TABLES)} TO {quoted};",
+        f"GRANT SELECT ON {', '.join(FACT_OBSERVATION_TABLES)} TO {quoted};",
+        f"REVOKE INSERT, UPDATE, DELETE ON {', '.join(FACT_OBSERVATION_TABLES)} FROM {quoted};",
+        f"GRANT EXECUTE ON FUNCTION {FACT_OBSERVATION_APPEND_FUNCTION}(text, text, text, text, text, text, text, jsonb, text, jsonb, timestamptz, timestamptz, text, text, text, text, text, text, text, timestamptz) TO {quoted};",
     )
 
 
@@ -611,7 +619,7 @@ def _validate_idempotency_receipt_schema(conn: Connection) -> None:
         )
 
 
-#: What 0029, 0030 and 0034 create that the fact and supersession state depends on: tenant-isolated
+#: What 0029, 0030, 0034 and 0037 create that the fact and supersession state depends on: tenant-isolated
 #: tables, and triggers with the table each fires on. The revision trigger is what moves
 #: `GenerationStore.supersession_graph`'s cache key on a withdrawal; without it a stale supersession
 #: graph keeps being served.
@@ -622,11 +630,15 @@ _FACT_STATE_OBJECTS: dict[str, tuple[tuple[str, ...], tuple[tuple[str, str], ...
         SUPERSESSION_REVISION_TABLES,
         (("recall_supersession_revision_insert", "recall_audit_events"),),
     ),
+    "0037": (
+        FACT_OBSERVATION_TABLES,
+        (("recall_fact_observations_no_update", "recall_fact_observations"),),
+    ),
 }
 
 
 def _validate_fact_state_schema(conn: Connection, packaged: set[str]) -> None:
-    """Validate the tenant-isolated fact and supersession tables (0029, 0030 and 0034) and triggers.
+    """Validate the tenant-isolated fact and supersession tables (0029, 0030, 0034, 0037) and triggers.
 
     These stay out of `GENERATION_TABLES` so that list's grants are not demanded of a database
     at an earlier migration. This runs only once every PACKAGED migration is applied

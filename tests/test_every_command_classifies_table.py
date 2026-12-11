@@ -44,6 +44,8 @@ NO_CHUNK_TABLE = {
     "uninstall": "removes installed integration files",
     "check": "checks memo files",
     "repair-checks": "reads caller JSON files and opens no store",
+    "observations": "reads and appends the fact observation table only",
+    "observe": "runs a local probe and prints the signed observation; opens no store",
 }
 
 #: Commands that use a table of their own whatever `--table` says. Listed so the gap is visible.

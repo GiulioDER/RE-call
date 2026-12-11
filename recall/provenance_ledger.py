@@ -206,6 +206,7 @@ class FactLedger(Protocol):
         now: datetime | None = None,
         served: ServedSources | None = None,
         stated: bool = False,
+        refuted: frozenset[str] = frozenset(),
     ) -> LedgerApplyResult: ...
 
     def record_decision(

@@ -63,6 +63,7 @@ ALL_TOOLS = ORIGINAL_TOOLS | {
     "recall_withdraw",
     "recall_current_facts",
     "recall_apply_fact",
+    "recall_observe_fact",
     "recall_inventory",
     "recall_resolve_reference",
 }

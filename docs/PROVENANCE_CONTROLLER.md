@@ -60,7 +60,8 @@ The decision code vocabulary is fixed: `APPLIED`, `DUPLICATE`, `CARD_NOT_FOUND`,
 `LINEAGE_MISMATCH`, `TRUST_UNAVAILABLE`, `UNSUPPORTED_CLAIM`,
 `CONTRADICTION_WITHOUT_SUPERSESSION`, `FRESH_SEARCH_UNAVAILABLE`, `FRESH_SEARCH_INSUFFICIENT`,
 `LEDGER_UNAVAILABLE`, `MATERIALIZATION_UNAVAILABLE`, `REQUEST_ID_REUSED`,
-`REQUEST_ID_RESERVED`, and the codes of the events forget, generation gc and withdraw write:
+`REQUEST_ID_RESERVED`, `CONTRADICTS_OBSERVATION` (returned, never recorded; see
+[Observations](#observations)), and the codes of the events forget, generation gc and withdraw write:
 `SOURCE_FORGOTTEN`, `SOURCE_REMOVED` and `WITHDRAWN`.
 
 A request id names one application, a fact on a set of cards. Reusing it for another fact is
@@ -286,6 +287,66 @@ after the forget's retraction: never retracted, its value never erased. On Postg
 session advisory lock on a connection of its own, waiting up to `ERASURE_LOCK_WAIT_S` (300
 seconds); on a lite store it is the file's write lane, so applications there also take turns with
 each other and with index runs. The fresh search an application may make runs outside it.
+
+## Observations
+
+An observation records what a check measured for one fact key at one instant. It is kept in
+`recall_fact_observations` (migration 0037), append-only like the ledger, and written only through
+`recall_append_fact_observation`. Only a captured observation judges facts, of two provenances:
+`captured-server`, a probe the serving host ran ([Probes](#probes)), and `captured-local`, a probe
+the owner's workstation ran and signed ([Local probes](#local-probes)). Each stores the probe
+definition's SHA256, the raw output's SHA256 and the value a fixed parser read from it. A value
+an agent merely reports does not retire anything.
+
+A fact fits an observation when the observed instant is outside the fact's validity window or the
+two values are equal. While an observation is live (not removed, and before its `expires_at`):
+
+- a served fact it misfits is not served, and `recall_current_facts` lists it under `refuted` with
+  the observation that retired it. Nothing is written about the fact, so the refutation is
+  computed whenever facts are read;
+- a claim it misfits is refused `CONTRADICTS_OBSERVATION`, and the refusal is not recorded;
+- a value it refutes does not conflict with a new value of the key, so the measured value can be
+  applied without a supersession link.
+
+An expired observation keeps retiring the facts recorded before it expired and judges no later
+claim. `recall observations remove <id>` appends a removal row that undoes all of it: the retired
+facts are served again, and a value applied as their successor is contested with them until a
+supersession settles it.
+
+A private study of agents reusing stored lessons measured a gain from checking a lesson against
+the live system before reusing it. That result was measured for observations the system captured
+itself and applies to the captured tier only (both provenances); nothing here claims it for
+values an agent reports.
+
+### Probes
+
+`RECALL_PROBE_REGISTRY` names an operator TOML file; nothing an agent sends can add a probe. Each
+`[[probe]]` binds one `id` to one `tenant` and one single-valued fact key (`namespace`, `subject`,
+`predicate`, optional `context`), a `kind` (`command` with an `argv` list run without a shell, or
+`file` with a `path`), a `parser` (`exact`, `number`, `regex` with exactly one group, or
+`json_pointer`), and `ttl_seconds`, the observation's lifetime. A command is stopped after 10
+seconds and its output refused past 64 KB. **A probe must be read-only**: it runs as the server's
+own user on the serving host, which may run other services. The format is documented in
+`recall/fact_probes.py`.
+
+### Local probes
+
+Most commands an agent relies on run on the owner's workstation, not on the serving host. The
+owner keeps a second registry of the same shape there, `~/.recall/probes.toml`, and a key,
+`~/.recall/probe.key` (at least 32 bytes). `recall observe <id>` runs the probe, parses its output
+and prints the observation with `signed`: its payload and an HMAC-SHA256 of it under the key. The
+agent passes that text to `recall_observe_fact(signed=...)`. The server holds a copy of the key
+(`RECALL_LOCAL_PROBE_KEY_FILE`) and records the observation as `captured-local` only if the HMAC
+verifies, it is for the server's tenant, it was observed in the last five minutes, and its id was
+never recorded. A `captured-local` observation retires facts and gates writes exactly as a
+`captured-server` one does; the stored provenance lets that be narrowed later without a migration.
+
+The agent chooses only the probe id. The command, the parser and the value are fixed by the
+registry and the signature, so this stops a misread, a value the model typed and an instruction
+injected into text. It does not stop an agent that deliberately forges a value: `recall observe`
+runs as the owner's own user, as the agent does, so an agent that edits the registry or reads the
+key can sign anything. A guard that refuses agent commands touching the registry or the key
+raises the bar and makes such an attempt visible; it is not a security boundary.
 
 ## Failure behavior
 
