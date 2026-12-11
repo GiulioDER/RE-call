@@ -1,4 +1,4 @@
-"""Command line for the red proof ledger: `check`, `run`, `discover` and `prose-ratchet`.
+"""Command line for the red proof ledger: `check`, `run`, `shards`, `discover` and `prose-ratchet`.
 
 Exit codes: 0 when every selected row is killed (or broken on base, under `run --changed`); 1 when
 any row survived, was inconclusive or stale, or `discover` found no failing node; 2 when the ledger
@@ -26,6 +26,7 @@ from scripts.red_proof.run import (
     CHILD_ENV, OUTPUT_TAIL_CHARS, RestoreError, RowResult, mutated, run_nodes, run_rows,
 )
 from scripts.red_proof.select import select_rows
+from scripts.red_proof.shard import parse_shard, shard_count, shard_rows
 
 ROOT = Path(__file__).resolve().parents[2]
 LEDGER = "tests/red_proofs.toml"
@@ -126,6 +127,9 @@ def _run(args: argparse.Namespace) -> int:
     selected = _selection(args, rows, ledger)
     if selected is None:
         return 2
+    if args.shard is not None:
+        selected = shard_rows(selected, *args.shard)
+        print(f"shard {args.shard[0]}/{args.shard[1]}: {len(selected)} rows", file=sys.stderr)
     results: list[RowResult] = []
     try:
         results = run_rows(selected, args.root)
@@ -140,6 +144,25 @@ def _run(args: argparse.Namespace) -> int:
         return 3
     _report(results, args)
     return 0 if all(result.status in PASSING for result in results) else 1
+
+
+def _shards(args: argparse.Namespace) -> int:
+    ledger = args.ledger or args.root / LEDGER
+    rows = _load(ledger)
+    if rows is None:
+        return 2
+    selected = _selection(args, rows, ledger)
+    if selected is None:
+        return 2
+    print(json.dumps(list(range(1, shard_count(len(selected)) + 1))))
+    return 0
+
+
+def _shard_argument(text: str) -> tuple[int, int]:
+    try:
+        return parse_shard(text)
+    except ValueError as error:
+        raise argparse.ArgumentTypeError(str(error)) from error
 
 
 def _node_id(classname: str, name: str, modules: dict[str, str]) -> str:
@@ -250,16 +273,24 @@ def _parser() -> argparse.ArgumentParser:
     check = commands.add_parser("check", parents=[common], help="load and validate the ledger")
     check.add_argument("--collect", action="store_true", help="also collect every node")
     check.set_defaults(handler=_check)
-    run = commands.add_parser("run", parents=[common], help="mutate and run rows")
-    which = run.add_mutually_exclusive_group(required=True)
+    select = argparse.ArgumentParser(add_help=False)
+    which = select.add_mutually_exclusive_group(required=True)
     which.add_argument("--all", action="store_true")
     which.add_argument("--changed", metavar="BASE", help="rows a change against BASE touches")
     which.add_argument("--id", action="append", metavar="ID")
+    run = commands.add_parser("run", parents=[common, select], help="mutate and run rows")
+    run.add_argument(
+        "--shard", type=_shard_argument, metavar="K/N", help="run only shard K of N of the selection"
+    )
     run.add_argument("--json", action="store_true", help="print a JSON report instead of lines")
     run.add_argument(
         "--json-file", type=Path, metavar="PATH", help="also write the JSON report to PATH"
     )
     run.set_defaults(handler=_run)
+    shards = commands.add_parser(
+        "shards", parents=[common, select], help="print the shard numbers the selection needs, as JSON"
+    )
+    shards.set_defaults(handler=_shards)
     discover = commands.add_parser(
         "discover", parents=[common], help=f"print the nodes a row's mutation fails (default ledger {LEDGER})"
     )
