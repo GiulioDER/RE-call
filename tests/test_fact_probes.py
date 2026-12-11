@@ -104,6 +104,13 @@ def test_a_parser_that_reads_nothing_raises() -> None:
         parse(probe, b"no number here")
 
 
+def test_number_parser_preserves_decimal_precision() -> None:
+    """red_proofs.toml#observation-number-parser-preserves-decimal-precision"""
+    probe = Probe(id="p", tenant="t", namespace="n", subject="s", predicate="x",
+                  kind="file", path="unused", parser="number", pattern="value=(.+)")
+    assert parse(probe, b"value=0.123456789012345678901") == "0.123456789012345678901"
+
+
 @pytest.mark.parametrize(
     ("extra", "message"),
     [

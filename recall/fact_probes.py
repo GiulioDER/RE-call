@@ -247,7 +247,10 @@ def parse(probe: Probe, output: bytes) -> Any:
         raise ProbeError(f"probe {probe.id!r}: {found.group(1)!r} is not a number") from exc
     if not number.is_finite():
         raise ProbeError(f"probe {probe.id!r}: {found.group(1)!r} is not a finite number")
-    return int(number) if number == number.to_integral_value() else float(number)
+    if number == number.to_integral_value():
+        return int(number)
+    as_float = float(number)
+    return as_float if Decimal(str(as_float)) == number else str(number)
 
 
 def _pointer(probe: Probe, text: str) -> Any:

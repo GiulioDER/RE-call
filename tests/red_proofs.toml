@@ -8094,6 +8094,16 @@ tests = ["tests/test_fact_observations_lite_mcp.py::test_a_probe_refutes_a_fact_
 recorded = "2026-12-11"
 
 [[proof]]
+id = "observation-number-parser-preserves-decimal-precision"
+label = "the numeric probe parser rounds a finite decimal before recording it"
+target = "recall/fact_probes.py"
+symbol = "parse"
+find = "    return as_float if Decimal(str(as_float)) == number else str(number)\n"
+replace = "    return as_float\n"
+tests = ["tests/test_fact_probes.py::test_number_parser_preserves_decimal_precision"]
+recorded = "2026-12-12"
+
+[[proof]]
 id = "observation-observe-signs-server-provenance"
 label = "recall observe signs its observation as captured-server"
 target = "recall/cli_commands/observations_cmd.py"
