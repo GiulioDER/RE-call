@@ -54,7 +54,7 @@ def _sentinel(*_args: object, **_kwargs: object) -> None:
 
 def test_cli_search_refuses_before_any_model_work(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("RECALL_ENTAILMENT", "1")
-    monkeypatch.setattr("recall.cli_commands.index_search._make_embedder", _sentinel)
+    monkeypatch.setattr("recall.cli_commands.search_cmd._make_embedder", _sentinel)
     with pytest.raises(SystemExit) as raised:
         main(["search", "caching"])
     assert str(raised.value) == REMOVED_ENTAILMENT_MESSAGE
@@ -62,7 +62,7 @@ def test_cli_search_refuses_before_any_model_work(monkeypatch: pytest.MonkeyPatc
 
 def test_a_leftover_false_value_lets_the_cli_proceed(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("RECALL_ENTAILMENT", "0")
-    monkeypatch.setattr("recall.cli_commands.index_search._make_embedder", _sentinel)
+    monkeypatch.setattr("recall.cli_commands.search_cmd._make_embedder", _sentinel)
     with pytest.raises(_Reached):
         main(["search", "caching"])
 
@@ -117,8 +117,8 @@ def test_demo_and_code_refuse_before_any_model_work(
     both cases fail the same way. Restored, green.
     """
     monkeypatch.setenv("RECALL_ENTAILMENT", "1")
-    monkeypatch.setattr("recall.cli_commands.index_search._make_embedder", _sentinel)
-    monkeypatch.setattr("recall.cli_commands.index_search.PgVectorStore", _sentinel)
+    monkeypatch.setattr("recall.cli_commands.demo_code._make_embedder", _sentinel)
+    monkeypatch.setattr("recall.cli_commands.demo_code.PgVectorStore", _sentinel)
     with pytest.raises(SystemExit) as raised:
         main([command])
     assert str(raised.value) == REMOVED_ENTAILMENT_MESSAGE

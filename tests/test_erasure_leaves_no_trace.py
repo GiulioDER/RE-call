@@ -117,13 +117,16 @@ def _derive_everything(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple
     # it forget builds the default embedder, which needs an extra CI does not install. The copies are
     # patched first: resolving it may be its first import, which must bind the real factory, not
     # this patch (`test_the_cli_embedder_patch_does_not_outlive_the_test`).
-    for module in ("recall.cli_commands.index_search", "recall.cli_commands.erasure", "recall.cli_commands._shared"):
+    for module in (*_CLI_COPIES, "recall.cli_commands._shared"):
         monkeypatch.setattr(f"{module}._make_embedder", lambda *_a, **_k: ContentWordEmbedder())
     dsn = "sqlite:///" + store_path.as_posix()
     applied = _run(["--dsn", dsn, "provenance", "apply", "--claim", str(inputs / "claim.json"),
                     "--cards", str(inputs / "cards.json"), "--request-id", "r1", "--generation", generation])
     assert json.loads(applied)["decision_code"] == "APPLIED", applied
     return folder, store_path, memo
+
+
+_CLI_COPIES = ("recall.cli_commands.index_cmd", "recall.cli_commands.search_cmd", "recall.cli_commands.erasure")
 
 
 def test_a_forgotten_memo_leaves_no_byte_of_its_text(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -145,7 +148,7 @@ def test_a_forgotten_memo_leaves_no_byte_of_its_text(tmp_path: Path, monkeypatch
 def test_the_cli_embedder_patch_does_not_outlive_the_test(tmp_path: Path) -> None:
     """Once the patches are undone, `recall --embedder hashing index` builds a hashing store again.
 
-    Failure mode: patching `_shared` before `index_search` was first imported let that import bind
+    Failure mode: patching `_shared` before a CLI command module was first imported let that import bind
     the patch as its own `_make_embedder`, so the undo "restored" the patch, and every later
     `--embedder hashing` in the process built this file's 2048-dimension embedder. Five tests of
     `tests/test_erasure_authorization.py` failed after this file in one serial run, opening such a
@@ -153,13 +156,16 @@ def test_the_cli_embedder_patch_does_not_outlive_the_test(tmp_path: Path) -> Non
     red_proofs.toml#erasure-trace-patch-undone
     """
     (tmp_path / "patched").mkdir()
-    importlib.import_module("recall.cli_commands.index_search")
+    package = importlib.import_module("recall.cli_commands")
+    for module in _CLI_COPIES:
+        importlib.import_module(module)
     with pytest.MonkeyPatch.context() as fresh:
-        # An earlier test may already have imported it, and the defect shows only on a first
-        # import, so this test imports it afresh and puts the earlier module back when done.
+        # An earlier test may already have imported them, and the defect shows only on a first
+        # import, so this test imports them afresh and puts the earlier modules back when done.
         # monkeypatch resolves a dotted target through the package attribute, so both go.
-        fresh.delitem(sys.modules, "recall.cli_commands.index_search")
-        fresh.delattr(importlib.import_module("recall.cli_commands"), "index_search")
+        for module in _CLI_COPIES:
+            fresh.delitem(sys.modules, module)
+            fresh.delattr(package, module.rsplit(".", 1)[1])
         with pytest.MonkeyPatch.context() as patch:
             _derive_everything(tmp_path / "patched", patch)
         folder = tmp_path / "later"
@@ -173,4 +179,5 @@ def test_the_cli_embedder_patch_does_not_outlive_the_test(tmp_path: Path) -> Non
         except LiteStoreError as error:
             refused = str(error)
         assert refused == ""
-        assert sys.modules["recall.cli_commands.index_search"]._make_embedder.__name__ == "_make_embedder"
+        for module in _CLI_COPIES:
+            assert sys.modules[module]._make_embedder.__name__ == "_make_embedder", module

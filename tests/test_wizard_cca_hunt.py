@@ -490,7 +490,7 @@ def test_scopes_follows_the_runtime_route_not_the_environment_name(
     alone and listed the legacy table, whose folders search then never found.
     Target: `index_search._cmd_scopes`."""
     import recall.generation_store as generation_store
-    from recall.cli_commands import index_search
+    from recall.cli_commands import scopes_cmd
 
     monkeypatch.setenv("RECALL_ENV", "development")
     monkeypatch.setenv("RECALL_INDEX_MODE", "generation")
@@ -514,8 +514,8 @@ def test_scopes_follows_the_runtime_route_not_the_environment_name(
             return 0
 
     monkeypatch.setattr(generation_store, "GenerationStore", lambda *a, **k: _Store("generation"))
-    monkeypatch.setattr(index_search, "PgVectorStore", lambda *a, **k: _Store("legacy"))
-    index_search._cmd_scopes(
+    monkeypatch.setattr(scopes_cmd, "PgVectorStore", lambda *a, **k: _Store("legacy"))
+    scopes_cmd._cmd_scopes(
         argparse.Namespace(
             dsn="postgresql://u:p@127.0.0.1:1/recall", tenant="t", table="chunks",
             dimension="folder", _runtime_route=None,
@@ -535,7 +535,7 @@ def test_loading_the_index_and_search_commands_does_not_load_the_mcp_lifecycle_m
     use and which drags in pydantic. Failure caught: a module-level import charged every index and
     search about half a second. Target: `index_search` module imports."""
     probe = (
-        "import sys, recall.cli_commands.index_search; "
+        "import sys, recall.cli_commands.index_cmd, recall.cli_commands.search_cmd; "
         "print('recall_mcp.lifecycle' in sys.modules)"
     )
     out = subprocess.run(

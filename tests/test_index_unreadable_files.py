@@ -110,7 +110,7 @@ def test_index_summary_names_refused_files() -> None:
     Red proof: a mutation that omits either refused count makes the exact assertion fail. The
     production line under test is `_index_summary` in `recall.cli_commands.index_search`.
     """
-    from recall.cli_commands.index_search import _index_summary
+    from recall.cli_commands.index_cmd import _index_summary
     from recall.index import IndexStats
 
     summary = _index_summary(

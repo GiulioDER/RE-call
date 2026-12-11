@@ -5,7 +5,7 @@ import sys
 import pytest
 
 from recall.cli import main
-from recall.cli_commands import index_search
+from recall.cli_commands import _shared, scopes_cmd
 from recall.cli_commands._shared import EXIT_ABSTAINED
 
 from tests.conftest import TEST_DSN, requires_db
@@ -38,7 +38,7 @@ def test_command_specific_parser_imports_only_its_registration_module(monkeypatc
 
     parser = cli.build_parser("search")
 
-    assert imported == ["recall.cli_commands.index_search"]
+    assert imported == ["recall.cli_commands.search_cmd"]
     assert parser.parse_args(["search", "query"]).cmd == "search"
 
 
@@ -72,12 +72,13 @@ def test_scopes_does_not_resolve_an_optional_embedder(monkeypatch, capsys):
         def check_schema(self):
             pytest.fail("metadata-only scopes must not perform vector schema validation")
 
-    monkeypatch.setattr(
-        index_search,
-        "_make_embedder",
-        lambda _name: pytest.fail("metadata-only scopes must not resolve an embedder"),
-    )
-    monkeypatch.setattr(index_search, "PgVectorStore", _MetadataStore)
+    def _no_embedder(_name):
+        pytest.fail("metadata-only scopes must not resolve an embedder")
+
+    monkeypatch.setattr(_shared, "_make_embedder", _no_embedder)
+    # `scopes_cmd` imports no embedder factory; set one anyway so an added import is covered too.
+    monkeypatch.setattr(scopes_cmd, "_make_embedder", _no_embedder, raising=False)
+    monkeypatch.setattr(scopes_cmd, "PgVectorStore", _MetadataStore)
 
     main(["--dsn", TEST_DSN, "scopes"])
 

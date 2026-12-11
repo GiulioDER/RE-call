@@ -24,7 +24,7 @@ from typing import Any
 
 import pytest
 
-from recall.cli_commands import index_search
+from recall.cli_commands import erasure, index_cmd, scopes_cmd, search_cmd
 
 GOLDEN = Path(__file__).resolve().parent / "fixtures" / "cli_parser_tree.json"
 REGENERATE = "RECALL_REGENERATE_CLI_GOLDEN"
@@ -82,7 +82,8 @@ def _parser(parser: argparse.ArgumentParser) -> dict[str, Any]:
 def _tree() -> dict[str, Any]:
     root = argparse.ArgumentParser(prog="recall")
     sub = root.add_subparsers(dest="cmd", required=True)
-    index_search.register(sub)
+    for owner in (index_cmd, erasure, search_cmd, scopes_cmd):
+        owner.register(sub)
     helps = {choice.dest: choice.help for choice in sub._choices_actions}
     return {
         "order": list(sub.choices),

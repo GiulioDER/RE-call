@@ -1721,14 +1721,55 @@ jobs:
       - name: Unit, port and contract tests
         run: bun run test:all
 
+  # How many shards the `red-proofs` matrix needs for the rows this run selects, at most 150 rows
+  # each (`scripts/red_proof/shard.py`). A runner or `tests/` conftest change selects every row,
+  # and one runner took about 4.8 s a row, so the complete ledger (1327 rows, measured 2026-12-11)
+  # no longer fit one job. The selection is standard library only and needs no install.
+  red-proofs-plan:
+    name: Red proof ledger shards
+    runs-on: ubuntu-latest
+    outputs:
+      shards: ${{ steps.plan.outputs.shards }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Count the shards
+        id: plan
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          DISCOVER_IDS: ${{ inputs.red_proof_discover }}
+        run: |
+          if [ "$EVENT" = pull_request ]; then
+            shards=$(python scripts/red_proof_ledger.py shards --changed "origin/$BASE_REF")
+          elif [ "$EVENT" = workflow_dispatch ] && [ -n "$DISCOVER_IDS" ]; then
+            shards=$(python scripts/red_proof_ledger.py shards --all)
+          else
+            shards='[1]'
+          fi
+          echo "shards=$shards" >> "$GITHUB_OUTPUT"
+
   # Required, because a test that was only ever seen green is not regression evidence: this job
   # kills each ledger row's mutation and fails if any survives. A push to master runs only the
-  # cheap checks; the nightly workflow runs every row.
+  # cheap checks; the nightly workflow runs every row. Each shard runs its own part of the same
+  # selection, and the merge gate sees the matrix as failed unless every shard succeeded.
   red-proofs:
-    name: Red proof ledger
+    name: Red proof ledger (shard ${{ matrix.shard }})
+    needs: red-proofs-plan
     runs-on: ubuntu-latest
-    # Runner changes execute the complete ledger, as in the nightly workflow.
-    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.red-proofs-plan.outputs.shards) }}
+    # A shard holds at most 150 rows, about 12 minutes; the rest is the install.
+    timeout-minutes: 45
 
     services:
       db:
@@ -1768,22 +1809,26 @@ jobs:
           pip show mcp | grep -E '^(Name|Version):'
 
       - name: Check the ledger and collect its nodes
+        if: matrix.shard == 1
         run: python scripts/red_proof_ledger.py check --collect
 
       - name: Run the rows this change touches
         if: github.event_name == 'pull_request'
         env:
           BASE_REF: ${{ github.base_ref }}
+          SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
         run: |
-          python scripts/red_proof_ledger.py run --changed "origin/$BASE_REF" --json-file "$RUNNER_TEMP/red-proofs.json"
+          python scripts/red_proof_ledger.py run --changed "origin/$BASE_REF" --shard "$SHARD" --json-file "$RUNNER_TEMP/red-proofs.json"
 
       - name: Discover rows and time every row
         if: github.event_name == 'workflow_dispatch' && inputs.red_proof_discover != ''
         env:
           DISCOVER_IDS: ${{ inputs.red_proof_discover }}
+          SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
         run: |
           rc=0
           IFS=',' read -ra ids <<< "$DISCOVER_IDS"
+          [ "${SHARD%%/*}" = 1 ] || ids=()
           for id in "${ids[@]}"; do
             id="${id//[[:space:]]/}"
             [ -n "$id" ] || continue
@@ -1795,10 +1840,11 @@ jobs:
             python scripts/red_proof_ledger.py discover --id "$id" \
               > "$RUNNER_TEMP/discover-$id.txt" 2>&1 || { echo "::error::discover failed for $id"; rc=1; }
           done
-          python scripts/red_proof_ledger.py run --all --json-file "$RUNNER_TEMP/red-proofs.json"
+          python scripts/red_proof_ledger.py run --all --shard "$SHARD" --json-file "$RUNNER_TEMP/red-proofs.json"
           exit "$rc"
 
       - name: Ratchet the red proof prose in test files
+        if: matrix.shard == 1
         run: python scripts/red_proof_ledger.py prose-ratchet
 
       - name: Summary
@@ -1816,7 +1862,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
-          name: red-proofs
+          name: red-proofs-${{ matrix.shard }}
           path: |
             ${{ runner.temp }}/red-proofs.json
             ${{ runner.temp }}/discover-*.txt

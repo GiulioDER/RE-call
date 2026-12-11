@@ -195,7 +195,7 @@ def test_the_cli_flags_a_degraded_result(capsys) -> None:
 
 def test_the_cli_evidence_json_carries_the_trust_state(capsys) -> None:
     """The bundle is what a generator is built from, so the signal has to be IN it."""
-    from recall.cli_commands.index_search import _print_evidence
+    from recall.cli_commands.search_cmd import _print_evidence
 
     degraded = replace(
         _result([_hit()]), trust_state="degraded", failure_code="CALIBRATION_UNCERTIFIED"
@@ -209,7 +209,7 @@ def test_the_cli_evidence_json_carries_the_trust_state(capsys) -> None:
 
 
 def test_the_cli_can_print_the_evidence_bundle_and_the_prompt_it_renders_to(capsys) -> None:
-    from recall.cli_commands.index_search import _print_evidence
+    from recall.cli_commands.search_cmd import _print_evidence
 
     _print_evidence(_result([_hit(), _hit("notes.md#3", verdict="superseded")]), max_items=5)
 
@@ -228,7 +228,7 @@ def test_sqlite_snapshot_evidence_corrects_format_and_keeps_other_supported_note
     import sqlite3
     from contextlib import closing
 
-    from recall.cli_commands.index_search import _print_evidence
+    from recall.cli_commands.search_cmd import _print_evidence
 
     database = tmp_path / "analytics.sqlite"
     with closing(sqlite3.connect(database)) as conn:
@@ -288,7 +288,7 @@ def test_sqlite_snapshot_evidence_corrects_format_and_keeps_other_supported_note
 
 
 def _snapshot_statuses(database, notes, capsys) -> tuple[dict[str, str], dict]:
-    from recall.cli_commands.index_search import _print_evidence
+    from recall.cli_commands.search_cmd import _print_evidence
 
     hits = [_hit(chunk_id, text=text) for chunk_id, text in notes]
     _print_evidence(_result(hits), max_items=10, sqlite_snapshot=database)
@@ -566,7 +566,7 @@ def test_the_cli_evidence_output_neutralises_a_terminal_payload(capsys) -> None:
     An operator debugging an injection needs to see the byte that is really in their corpus, so
     this surface escapes instead: `\\u001b` is inert to a terminal and still tells the truth.
     """
-    from recall.cli_commands.index_search import _print_evidence
+    from recall.cli_commands.search_cmd import _print_evidence
 
     _print_evidence(_result([_hit(text="danger\x1b[2K\rgone")]), max_items=5)
 

@@ -14,7 +14,7 @@ import pytest
 from recall import eval_clock
 from recall.cli_commands import EXIT_ABSTAINED, EXIT_OUT_OF_SCOPE
 from recall.cli_commands._shared import _print_result
-from recall.cli_commands.index_search import _exit_for
+from recall.cli_commands.search_cmd import _exit_for
 from recall.decision_ledger import DecisionLedger
 from recall.evidence import build_evidence_bundle
 from recall.multimodal import MULTIMODAL_TENANT

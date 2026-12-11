@@ -171,7 +171,7 @@ def _reasoning_query_or_trace(
 
 def _cmd_reasoning(args: argparse.Namespace) -> None:
     # Legacy process-global calibration is deliberately never auto-loaded here. See the longer
-    # note in `_cmd_search` (recall/cli_commands/index_search.py), kept beside the search path
+    # note in `_cmd_search` (recall/cli_commands/search_cmd.py), kept beside the search path
     # where the design question originated.
     calibration = None
 

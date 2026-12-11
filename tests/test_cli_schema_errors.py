@@ -98,7 +98,7 @@ class TestTheCliConvertsItRatherThanCrashing:
 
         # Patched before `main` builds the parser: `register` reads this module global when it
         # calls `set_defaults(func=...)`, and that happens inside `main`.
-        monkeypatch.setattr("recall.cli_commands.index_search._cmd_search", boom)
+        monkeypatch.setattr("recall.cli_commands.search_cmd._cmd_search", boom)
 
         with pytest.raises(SystemExit) as excinfo:
             main(["--dsn", DSN, "search", "anything"])
@@ -113,7 +113,7 @@ class TestTheCliConvertsItRatherThanCrashing:
         def boom(_args):
             raise RuntimeError("a genuine bug, not an operator-fixable condition")
 
-        monkeypatch.setattr("recall.cli_commands.index_search._cmd_search", boom)
+        monkeypatch.setattr("recall.cli_commands.search_cmd._cmd_search", boom)
 
         with pytest.raises(RuntimeError, match="a genuine bug"):
             main(["--dsn", DSN, "search", "anything"])

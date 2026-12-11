@@ -55,21 +55,6 @@ def isolated_lite_environment(monkeypatch):
     monkeypatch.setenv("RECALL_RUN_PAID_TESTS", "0")
 
 
-@pytest.fixture
-def reloaded_cli(monkeypatch):
-    """`recall.cli`, reloaded again after this test's environment and directory are undone.
-
-    `recall.cli` computes `DEFAULT_DSN` and its other defaults from os.environ at import, and a
-    reload rebinds the module every later test calls into. Without the second reload, a test that
-    reloads it under a lite DSN leaves that store as the CLI default for the rest of the process.
-    """
-    import recall.cli as cli
-
-    yield cli
-    monkeypatch.undo()
-    importlib.reload(cli)
-
-
 def registered_case(root, monkeypatch, *, memos=48, custom=False, ignored=False):
     root.mkdir(parents=True, exist_ok=True)
     notes = root / "notes"
@@ -179,7 +164,8 @@ def test_registered_policy_refuses_missing_calibration(tmp_path, monkeypatch):
         raise AssertionError("registered strict policy allowed a missing-calibration answer")
 
 
-def test_lite_dispatch_ignores_unused_postgres_credentials(tmp_path, monkeypatch, reloaded_cli):
+def test_lite_dispatch_ignores_unused_postgres_credentials(tmp_path, monkeypatch):
+    import recall.cli as cli
     import recall.cli_commands.setup_wizard as setup
 
     for key in (
@@ -200,7 +186,7 @@ def test_lite_dispatch_ignores_unused_postgres_credentials(tmp_path, monkeypatch
     project.mkdir()
     _write_memos(project / "notes", 6)
     monkeypatch.chdir(project)
-    cli = importlib.reload(reloaded_cli)
+    cli = importlib.reload(cli)
     monkeypatch.setattr(setup, "_make_embedder", lambda name: ContentWordEmbedder())
     tail = ["setup", "--lite", "--memory", str(project / "notes"), "--no-register"]
     safe = "postgresql://recall:recall@localhost:5432/recall"
@@ -218,7 +204,7 @@ def test_lite_dispatch_ignores_unused_postgres_credentials(tmp_path, monkeypatch
     assert not errors, f"SQLite setup rejected unused PostgreSQL credentials: {errors}"
 
 
-def test_printed_followups_select_the_created_store(tmp_path, monkeypatch, capsys, reloaded_cli):
+def test_printed_followups_select_the_created_store(tmp_path, monkeypatch, capsys):
     """DOC001/ENV002/DEPLOY001: original setup printed no executable configured guide.
 
     Raw baseline repro separately demonstrated that the advertised bare commands
@@ -226,6 +212,7 @@ def test_printed_followups_select_the_created_store(tmp_path, monkeypatch, capsy
     commands; exercise those actual commands rather than requiring silent dotenv
     edits. Explicit doctor and dashboard controls preserve existing behavior.
     """
+    import recall.cli as cli
     import recall.cli_commands.setup_wizard as setup
     import recall.doctor as doctor
     import recall.dashboard.server as dashboard
@@ -234,7 +221,7 @@ def test_printed_followups_select_the_created_store(tmp_path, monkeypatch, capsy
     root.mkdir()
     _write_memos(root / "notes", 6)
     monkeypatch.chdir(root)
-    cli = importlib.reload(reloaded_cli)
+    cli = importlib.reload(cli)
     monkeypatch.setattr(setup, "_make_embedder", lambda name: ContentWordEmbedder())
     cli.main(["setup", "--lite", "--memory", str(root / "notes"), "--no-register"])
     printed = capsys.readouterr().out

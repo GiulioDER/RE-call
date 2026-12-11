@@ -281,7 +281,7 @@ recorded = "2026-12-01"
 [[proof]]
 id = "answerability-gate-reaches-cli"
 label = "recall search runs gate mode as admit mode"
-target = "recall/cli_commands/index_search.py"
+target = "recall/cli_commands/search_cmd.py"
 symbol = "_cmd_search"
 find = 'veto=mode == "gate")'
 replace = "veto=False)"
@@ -1676,7 +1676,7 @@ recorded = "2026-11-28"
 [[proof]]
 id = "cli-abstention-code-value"
 label = "recall search reports abstention with the same exit code as an error"
-target = "recall/cli_commands/index_search.py"
+target = "recall/cli_commands/search_cmd.py"
 symbol = "_exit_for"
 find = "raise SystemExit(EXIT_ABSTAINED)"
 replace = "raise SystemExit(1)"
@@ -1854,7 +1854,7 @@ recorded = "2026-12-03"
 [[proof]]
 id = "cli-help-documents-development-refusal"
 label = "search help reserves exit 5 for strict trust refusal"
-target = "recall/cli_commands/index_search.py"
+target = "recall/cli_commands/search_cmd.py"
 symbol = "_register_search"
 find = "5 for a trust refusal (including dependency failures in development mode)"
 replace = "5 when strict trust refused"
@@ -1864,7 +1864,7 @@ recorded = "2026-12-04"
 [[proof]]
 id = "cli-index-concurrent-message"
 label = "a concurrent index escapes as a traceback instead of its message"
-target = "recall/cli_commands/index_search.py"
+target = "recall/cli_commands/index_cmd.py"
 symbol = "_cmd_index"
 find = "except ConcurrentIndex as exc:\n                        # Same reasoning: this is an expected outcome of two sessions closing at once,\n                        # not a defect, and its message names the holder and what to do about it.\n                        raise SystemExit(str(exc)) from exc"
 replace = "except ConcurrentIndex as exc:\n                        # Same reasoning: this is an expected outcome of two sessions closing at once,\n                        # not a defect, and its message names the holder and what to do about it.\n                        raise"
@@ -1874,7 +1874,7 @@ recorded = "2026-12-10"
 [[proof]]
 id = "cli-index-generation-route-refused"
 label = "index on the generation route is not refused by name"
-target = "recall/cli_commands/index_search.py"
+target = "recall/cli_commands/index_cmd.py"
 symbol = "_cmd_index"
 find = "    if route.uses_generation:\n        raise SystemExit(\n            f\"{route.describe()}: local filesystem indexing"
 replace = "    if False:\n        raise SystemExit(\n            f\"{route.describe()}: local filesystem indexing"
@@ -1884,7 +1884,7 @@ recorded = "2026-12-10"
 [[proof]]
 id = "cli-index-prune-guard-message"
 label = "a tripped prune guard escapes as a traceback instead of its message"
-target = "recall/cli_commands/index_search.py"
+target = "recall/cli_commands/index_cmd.py"
 symbol = "_cmd_index"
 find = "except PruneGuardTripped as exc:\n                        # The message carries the recovery instructions; a traceback would bury them.\n                        raise SystemExit(str(exc)) from exc"
 replace = "except PruneGuardTripped as exc:\n                        # The message carries the recovery instructions; a traceback would bury them.\n                        raise"
@@ -1894,7 +1894,7 @@ recorded = "2026-12-10"
 [[proof]]
 id = "cli-index-search-parser-golden"
 label = "the scopes dimension defaults to facet"
-target = "recall/cli_commands/index_search.py"
+target = "recall/cli_commands/scopes_cmd.py"
 symbol = "_register_scopes"
 find = "        default=\"folder\","
 replace = "        default=\"facet\","
@@ -2158,6 +2158,17 @@ tests = ["tests/test_red_proof_cli.py::test_a_restore_failure_prints_the_results
 recorded = "2026-11-29"
 
 [[proof]]
+id = "cli-run-shard-applies-the-split"
+label = "run --shard runs the whole selection in every shard"
+target = "scripts/red_proof/cli.py"
+symbol = "_run"
+find = '''        selected = shard_rows(selected, *args.shard)
+'''
+replace = ''''''
+tests = ["tests/test_red_proof_cli.py::test_run_with_shards_runs_each_selected_row_once"]
+recorded = "2026-12-11"
+
+[[proof]]
 id = "cli-schema-grants-opens-no-database"
 label = "recall schema grants is held to the credential guard of a command that connects"
 target = "recall/cli.py"
@@ -2170,7 +2181,7 @@ recorded = "2026-12-10"
 [[proof]]
 id = "cli-search-exit-abstained"
 label = "recall search exits 0 when it abstained"
-target = "recall/cli_commands/index_search.py"
+target = "recall/cli_commands/search_cmd.py"
 symbol = "_exit_for"
 find = "raise SystemExit(EXIT_ABSTAINED)"
 replace = "return"
@@ -2180,7 +2191,7 @@ recorded = "2026-12-03"
 [[proof]]
 id = "cli-search-exit-refused"
 label = "a strict trust refusal exits 1 with its message, like every other error"
-target = "recall/cli_commands/index_search.py"
+target = "recall/cli_commands/search_cmd.py"
 symbol = "_cmd_search"
 find = "print(refusal_message(exc), file=sys.stderr)\n            raise SystemExit(EXIT_REFUSED) from exc"
 replace = "raise SystemExit(refusal_message(exc)) from exc"
@@ -2190,7 +2201,7 @@ recorded = "2026-12-03"
 [[proof]]
 id = "cli-search-prints-localized-listing"
 label = "recall search --locale prints no localized listing"
-target = "recall/cli_commands/index_search.py"
+target = "recall/cli_commands/search_cmd.py"
 symbol = "_print_search_listing"
 find = "    if args.locale:\n        _print_localized_result(result, args.locale)\n"
 replace = "    if False:\n        _print_localized_result(result, args.locale)\n"
@@ -2200,7 +2211,7 @@ recorded = "2026-12-10"
 [[proof]]
 id = "cli-search-snapshot-refuses-locale"
 label = "recall search accepts --sqlite-snapshot together with --locale"
-target = "recall/cli_commands/index_search.py"
+target = "recall/cli_commands/search_cmd.py"
 symbol = "_cmd_search"
 find = "    if sqlite_snapshot is not None and args.locale:\n"
 replace = "    if False:\n"
@@ -2208,9 +2219,19 @@ tests = ["tests/test_cli_command_branches.py::test_search_refuses_a_snapshot_wit
 recorded = "2026-12-10"
 
 [[proof]]
+id = "cli-shards-numbers-from-one"
+label = "shards prints shard numbers from zero"
+target = "scripts/red_proof/cli.py"
+symbol = "_shards"
+find = '''list(range(1, shard_count(len(selected)) + 1))'''
+replace = '''list(range(shard_count(len(selected))))'''
+tests = ["tests/test_red_proof_cli.py::test_shards_prints_the_shard_numbers_the_selection_needs"]
+recorded = "2026-12-11"
+
+[[proof]]
 id = "cli-snapshot-exit-matches-bundle"
 label = "snapshot search exits 0 when verification removed every retrieved note"
-target = "recall/cli_commands/index_search.py"
+target = "recall/cli_commands/search_cmd.py"
 symbol = "_cmd_search"
 find = "_exit_for(snapshot_abstained, result.decision_state)"
 replace = "_exit_for(result.abstained, result.decision_state)"
@@ -2220,7 +2241,7 @@ recorded = "2026-12-06"
 [[proof]]
 id = "cli-snapshot-preserves-unavailable-gate"
 label = "snapshot search reports an unavailable development trust gate as an abstention"
-target = "recall/cli_commands/index_search.py"
+target = "recall/cli_commands/search_cmd.py"
 symbol = "_print_evidence"
 find = 'return result.abstained or (initial_decision == "answer" and bundle.decision == "abstain")'
 replace = 'return bundle.decision == "abstain"'
@@ -2701,6 +2722,16 @@ tests = ["tests/test_validity_instants.py::test_lite_dashboard_updates_around_an
 recorded = "2026-12-05"
 
 [[proof]]
+id = "dashboard-tunnel-timeout-reaps-process"
+label = "a tunnel timeout does not wait for or reap its SSH process"
+target = "recall/cli_commands/dashboard_cmd.py"
+symbol = "_open_tunnel"
+find = "        process.wait(timeout=5)"
+replace = "        process.poll()"
+tests = ["tests/test_dashboard_tunnel_cleanup.py::test_tunnel_timeout_kills_and_reaps_ssh_after_terminate_times_out"]
+recorded = "2026-12-10"
+
+[[proof]]
 id = "dashboard-validity-uses-noon"
 label = "live dashboard validity uses noon instead of the current UTC instant"
 target = "recall/dashboard/corpus.py"
@@ -2784,7 +2815,7 @@ recorded = "2026-12-04"
 [[proof]]
 id = "delivery-cli-exit-unrecorded"
 label = "recall search returns without a delivery record"
-target = "recall/cli_commands/index_search.py"
+target = "recall/cli_commands/search_cmd.py"
 symbol = "_print_search_listing"
 find = "        record_delivery(\n            surface=\"cli_search\","
 replace = "        (lambda **_: None)(\n            surface=\"cli_search\","
@@ -2796,7 +2827,7 @@ recorded = "2026-12-04"
 [[proof]]
 id = "delivery-disabled-cli"
 label = "CLI assembles delivery payloads even with INFO disabled"
-target = "recall/cli_commands/index_search.py"
+target = "recall/cli_commands/search_cmd.py"
 symbol = "_print_search_listing"
 find = "    if delivery_logging_enabled():\n        record_delivery(\n            surface=\"cli_search\","
 replace = "    if True:\n        record_delivery(\n            surface=\"cli_search\","
@@ -3703,8 +3734,8 @@ id = "erasure-trace-patch-undone"
 label = "the definition site is patched before the CLI copy is first imported"
 target = "tests/test_erasure_leaves_no_trace.py"
 symbol = "_derive_everything"
-find = "for module in (\"recall.cli_commands.index_search\", \"recall.cli_commands.erasure\", \"recall.cli_commands._shared\"):"
-replace = "for module in (\"recall.cli_commands._shared\", \"recall.cli_commands.index_search\", \"recall.cli_commands.erasure\"):"
+find = "for module in (*_CLI_COPIES, \"recall.cli_commands._shared\"):"
+replace = "for module in (\"recall.cli_commands._shared\", *_CLI_COPIES):"
 tests = ["tests/test_erasure_leaves_no_trace.py::test_the_cli_embedder_patch_does_not_outlive_the_test"]
 recorded = "2026-11-30"
 
@@ -3829,6 +3860,18 @@ tests = [
     "tests/test_search_evidence.py::test_explicit_retriever_can_be_falsey[evidence]",
 ]
 recorded = "2026-12-02"
+
+[[proof]]
+id = "extract-recheck-refuses-before-reading"
+label = "extract reads the corpus before refusing recheck without a cache"
+target = "recall/cli_commands/extract_cmd.py"
+symbol = "_run_extract"
+find = "    if getattr(args, \"recheck\", False) and getattr(args, \"cache\", None) is None:\n"
+replace = "    if False:\n"
+tests = [
+    "tests/test_cli_extract.py::test_recheck_without_cache_does_not_read_the_corpus",
+]
+recorded = "2026-12-10"
 
 [[proof]]
 id = "fact-connections-reuse-a-dead-session"
@@ -5032,7 +5075,7 @@ recorded = "2026-12-09"
 [[proof]]
 id = "generation-cmd-gc-hides-a-failed-retraction"
 label = "gc says nothing when retracting the collected generations' facts failed"
-target = "recall/cli_commands/generation_cmd.py"
+target = "recall/cli_commands/generation_lifecycle_cmd.py"
 symbol = "_cmd_gc"
 find = "    elif retracted < 0:\n"
 replace = "    elif False:\n"
@@ -5044,7 +5087,7 @@ recorded = "2026-12-09"
 [[proof]]
 id = "generation-cmd-list-drops-the-hold"
 label = "generation list no longer says which generations are held"
-target = "recall/cli_commands/generation_cmd.py"
+target = "recall/cli_commands/generation_lifecycle_cmd.py"
 symbol = "_cmd_list"
 find = "            + (f\" held={holds[generation.generation_id]!r}\" if held else \"\")\n"
 replace = "            + \"\"\n"
@@ -5068,9 +5111,9 @@ recorded = "2026-12-09"
 [[proof]]
 id = "generation-cmd-rollback-skips-stated-facts"
 label = "a rollback does not report what recording the stated facts did"
-target = "recall/cli_commands/generation_cmd.py"
+target = "recall/cli_commands/generation_lifecycle_cmd.py"
 symbol = "_cmd_rollback"
-find = "    print(f\"active generation: {restored}\")\n    _report_stated_facts(manager.last_stated_facts)\n"
+find = "    print(f\"active generation: {restored}\")\n    report_stated_facts(manager.last_stated_facts)\n"
 replace = "    print(f\"active generation: {restored}\")\n"
 tests = [
     "tests/test_generation_cmd_output.py::test_promote_and_rollback_print_the_rescue_the_target_and_the_stated_facts",
@@ -5092,7 +5135,7 @@ recorded = "2026-12-09"
 [[proof]]
 id = "generation-cmd-stated-facts-prints-a-negative-count"
 label = "a failed stated facts recording prints a negative count"
-target = "recall/cli_commands/generation_cmd.py"
+target = "recall/cli_commands/generation_lifecycle_cmd.py"
 symbol = "_cmd_stated_facts"
 find = "    print(f\"stated facts: {max(count, 0)} recorded for {generation_id}\")\n"
 replace = "    print(f\"stated facts: {count} recorded for {generation_id}\")\n"
@@ -7334,7 +7377,7 @@ recorded = "2026-12-03"
 [[proof]]
 id = "lite-index-finishes-upkeep-after-stdout-error"
 label = "a progress write error can stop Lite upkeep before rescue"
-target = "recall/cli_commands/index_search.py"
+target = "recall/cli_commands/index_cmd.py"
 symbol = "_lite_index_upkeep"
 find = "progress_error = exc"
 replace = "raise"
@@ -7344,7 +7387,7 @@ recorded = "2026-12-02"
 [[proof]]
 id = "lite-index-preserves-stdout-buffering"
 label = "explicit stdout flushing can stop Lite upkeep before rescue"
-target = "recall/cli_commands/index_search.py"
+target = "recall/cli_commands/index_cmd.py"
 symbol = "_lite_index_upkeep"
 find = '''                print(results.stated.render())
             elif results.calibration is not None:
@@ -7360,7 +7403,7 @@ recorded = "2026-12-02"
 [[proof]]
 id = "lite-index-prints-rescue-artifact"
 label = "lite index does not print the rescue artifact it built"
-target = "recall/cli_commands/index_search.py"
+target = "recall/cli_commands/index_cmd.py"
 symbol = "_lite_index_upkeep"
 find = "        print(upkeep.atomic.render())\n"
 replace = "        pass\n"
@@ -7370,7 +7413,7 @@ recorded = "2026-12-10"
 [[proof]]
 id = "lite-index-progress-before-rescue"
 label = "the CLI does not receive upkeep results before an interrupted rescue"
-target = "recall/cli_commands/index_search.py"
+target = "recall/cli_commands/index_cmd.py"
 symbol = "_lite_index_upkeep"
 find = "progress=show_progress,"
 replace = "progress=None,"
@@ -7380,7 +7423,7 @@ recorded = "2026-12-02"
 [[proof]]
 id = "lite-index-progress-without-calibration"
 label = "lite index progress reads a calibration outcome that is absent"
-target = "recall/cli_commands/index_search.py"
+target = "recall/cli_commands/index_cmd.py"
 symbol = "_lite_index_upkeep"
 find = "            elif results.calibration is not None:\n"
 replace = "            else:\n"
@@ -7390,7 +7433,7 @@ recorded = "2026-12-10"
 [[proof]]
 id = "lite-index-reraises-other-upkeep-failure"
 label = "lite index turns a calibration failure into the rescue message"
-target = "recall/cli_commands/index_search.py"
+target = "recall/cli_commands/index_cmd.py"
 symbol = "_lite_index_upkeep"
 find = "        if stage != ATOMIC_RESCUE:\n"
 replace = "        if stage == ATOMIC_RESCUE:\n"
@@ -7400,7 +7443,7 @@ recorded = "2026-12-10"
 [[proof]]
 id = "lite-index-rescue-failure-message"
 label = "lite index raises a rescue failure instead of refusing with a message"
-target = "recall/cli_commands/index_search.py"
+target = "recall/cli_commands/index_cmd.py"
 symbol = "_lite_index_upkeep"
 find = "        if stage != ATOMIC_RESCUE:\n"
 replace = "        if stage:\n"
@@ -8179,7 +8222,7 @@ recorded = "2026-12-06"
 [[proof]]
 id = "out-of-scope-exits-as-abstention"
 label = "recall search exits 4, as an abstention, for a question set aside as out of scope"
-target = "recall/cli_commands/index_search.py"
+target = "recall/cli_commands/search_cmd.py"
 symbol = "_exit_for"
 find = "    if decision_state == \"out_of_scope\":\n        raise SystemExit(EXIT_OUT_OF_SCOPE)\n"
 replace = ""
@@ -9090,6 +9133,15 @@ tests = ["tests/test_decision_ledger.py::test_query_review_opt_in_records_margin
 recorded = "2026-12-05"
 
 [[proof]]
+id = "query-review-import-batches-inserts"
+label = "query archive imports insert eligible rows in one batch"
+target = "recall/cli_commands/query_review.py"
+symbol = "_import"
+find = "insert_sql = \"\"\"INSERT INTO recall_audit_events\n                    (tenant_id, event_id, event_type, actor, payload, created_at)\n                    VALUES (%s, %s, %s, %s, %s, %s)\n                    ON CONFLICT (tenant_id, event_id) DO NOTHING\"\"\"\n    with conn.cursor() as cursor:\n        cursor.executemany(insert_sql, rows)"
+replace = "insert_sql = \"\"\"INSERT INTO recall_audit_events\n                    (tenant_id, event_id, event_type, actor, payload, created_at)\n                    VALUES (%s, %s, %s, %s, %s, %s)\n                    ON CONFLICT (tenant_id, event_id) DO NOTHING\"\"\"\n    with conn.cursor() as cursor:\n        for row in rows:\n            cursor.execute(insert_sql, row)"
+tests = ["tests/test_query_review_batch.py::test_import_batches_eligible_archive_inserts_and_counts_conflicts"]
+recorded = "2026-12-10"
+[[proof]]
 id = "query-review-reads-human-label"
 label = "a reviewed retrieval abstention retains its independent human label"
 target = "recall/cli_commands/query_review.py"
@@ -9099,6 +9151,15 @@ replace = "'unreviewed' AS answerability_label"
 tests = ["tests/test_decision_query_review.py::test_query_review_cli_roundtrip"]
 recorded = "2026-12-05"
 
+[[proof]]
+id = "query-review-record-batches-inserts"
+label = "query reviews insert rows in one batch"
+target = "recall/cli_commands/query_review.py"
+symbol = "_record"
+find = "insert_sql = \"\"\"INSERT INTO recall_audit_events (tenant_id, event_id, event_type, actor, payload)\n                    VALUES (%s, %s, %s, %s, %s)\n                    ON CONFLICT (tenant_id, event_id) DO NOTHING\"\"\"\n    with conn.cursor() as cursor:\n        cursor.executemany(insert_sql, rows)"
+replace = "insert_sql = \"\"\"INSERT INTO recall_audit_events (tenant_id, event_id, event_type, actor, payload)\n                    VALUES (%s, %s, %s, %s, %s)\n                    ON CONFLICT (tenant_id, event_id) DO NOTHING\"\"\"\n    with conn.cursor() as cursor:\n        for row in rows:\n            cursor.execute(insert_sql, row)"
+tests = ["tests/test_query_review_batch.py::test_record_batches_review_inserts"]
+recorded = "2026-12-10"
 [[proof]]
 id = "quickstart-transcript-already-indexed"
 label = "the already indexed line counts what this run wrote"
@@ -9779,6 +9840,16 @@ find = "description=None if deps.assistant is None else REPORT_USE_DESCRIPTION,"
 replace = "description=None,"
 tests = ["tests/test_mcp_reasoning_registration.py::test_the_reasoning_tools_register_in_order_with_their_declarations"]
 recorded = "2026-12-09"
+
+[[proof]]
+id = "recall-check-caches-corpus-names"
+label = "CLI and pre-commit checks enumerate each shared corpus once"
+target = "recall/check.py"
+symbol = "_cached_corpus_names"
+find = "if root not in cache:"
+replace = "if True:"
+tests = ["tests/test_cli_check.py::test_multi_file_check_enumerates_a_shared_corpus_once", "tests/test_cli_check.py::test_precommit_check_enumerates_a_shared_corpus_once"]
+recorded = "2026-12-10"
 
 [[proof]]
 id = "recorded-sources-keep-pruned-ones"
@@ -11366,7 +11437,7 @@ recorded = "2026-12-04"
 [[proof]]
 id = "rewrite-apply-preview-ignores-a-rejection"
 label = "the apply preview promises a write for a claim a reviewer already rejected"
-target = "recall/cli_commands/extract_rewrite.py"
+target = "recall/cli_commands/rewrite_cmd.py"
 symbol = "_rewrite_apply"
 find = "        if any(key in rejected for key in claim_keys(chosen.proposed_relation, chosen.subject_id, chosen.object_id, shared)):\n"
 replace = "        if False:\n"
@@ -11378,7 +11449,7 @@ recorded = "2026-12-09"
 [[proof]]
 id = "rewrite-plan-blocked-reads-as-review"
 label = "a proposal blocked by a declared value is listed as ordinary review work"
-target = "recall/cli_commands/extract_rewrite.py"
+target = "recall/cli_commands/rewrite_cmd.py"
 symbol = "_print_plan_entry"
 find = "        mark = \"BLOCKED \"\n"
 replace = "        mark = \"review  \"\n"
@@ -11390,7 +11461,7 @@ recorded = "2026-12-09"
 [[proof]]
 id = "rewrite-verify-hides-an-unreadable-memo"
 label = "rewrite verify skips an unreadable memo without naming it"
-target = "recall/cli_commands/extract_rewrite.py"
+target = "recall/cli_commands/rewrite_cmd.py"
 symbol = "_rewrite_verify"
 find = "            print(f\"  UNREADABLE {_rel(path)}: {exc}\")\n            continue\n"
 replace = "            continue\n"
@@ -12506,6 +12577,77 @@ tests = [
     "tests/test_setup_wizard_transcript.py::test_the_interview_matches_its_recorded_transcript[wiring_requested_without_the_mcp_extra]",
 ]
 recorded = "2026-12-08"
+
+[[proof]]
+id = "shard-count-at-least-one"
+label = "an empty selection gets no shard"
+target = "scripts/red_proof/shard.py"
+symbol = "shard_count"
+find = '''max(1, -(-selected'''
+replace = '''max(0, -(-selected'''
+tests = ["tests/test_red_proof_shard.py::test_shard_count_rounds_up_and_never_drops_to_zero"]
+recorded = "2026-12-11"
+
+[[proof]]
+id = "shard-count-rounds-up"
+label = "the shard count rounds down and drops the remainder"
+target = "scripts/red_proof/shard.py"
+symbol = "shard_count"
+find = '''-(-selected // rows_per_shard)'''
+replace = '''selected // rows_per_shard'''
+tests = ["tests/test_red_proof_shard.py::test_shard_count_rounds_up_and_never_drops_to_zero"]
+recorded = "2026-12-11"
+
+[[proof]]
+id = "shard-groups-by-node-set"
+label = "rows sharing a node set are split across shards"
+target = "scripts/red_proof/shard.py"
+symbol = "shard_rows"
+find = '''groups.setdefault(row.tests, [])'''
+replace = '''groups.setdefault((row.id,), [])'''
+tests = ["tests/test_red_proof_shard.py::test_rows_that_share_nodes_stay_in_one_shard"]
+recorded = "2026-12-11"
+
+[[proof]]
+id = "shard-index-is-one-based"
+label = "shard K takes the rows of shard K plus one"
+target = "scripts/red_proof/shard.py"
+symbol = "shard_rows"
+find = '''owner[row.id] == index - 1]'''
+replace = '''owner[row.id] == index]'''
+tests = ["tests/test_red_proof_shard.py::test_every_row_lands_in_exactly_one_shard_in_ledger_order"]
+recorded = "2026-12-11"
+
+[[proof]]
+id = "shard-largest-node-set-first"
+label = "node sets are placed smallest first"
+target = "scripts/red_proof/shard.py"
+symbol = "shard_rows"
+find = '''key=lambda members: -len(members)'''
+replace = '''key=lambda members: len(members)'''
+tests = ["tests/test_red_proof_shard.py::test_shards_balance_rows_not_node_sets"]
+recorded = "2026-12-11"
+
+[[proof]]
+id = "shard-parse-refuses-zero"
+label = "shard 0 of N is accepted"
+target = "scripts/red_proof/shard.py"
+symbol = "parse_shard"
+find = '''    if not 1 <= index <= count:'''
+replace = '''    if not 0 <= index <= count:'''
+tests = ["tests/test_red_proof_shard.py::test_parse_shard_refuses_a_shard_outside_one_to_n[0/3]"]
+expect = "did-not-raise"
+recorded = "2026-12-11"
+
+[[proof]]
+id = "shard-sizes-count-rows"
+label = "shards are balanced by node sets instead of rows"
+target = "scripts/red_proof/shard.py"
+symbol = "shard_rows"
+find = '''        sizes[target] += len(members)'''
+replace = '''        sizes[target] += 1'''
+tests = ["tests/test_red_proof_shard.py::test_shards_balance_rows_not_node_sets"]
+recorded = "2026-12-11"
 
 [[proof]]
 id = "snapshot-fingerprint-ignores-change-counter"

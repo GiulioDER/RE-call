@@ -332,3 +332,99 @@ def _erase(
         if callable(vacuum):
             vacuum()
             print("vacuumed the lite store file")
+
+
+def _register_forget(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    p_forget = sub.add_parser(
+        "forget",
+        description=(
+            "Permanently delete every chunk belonging to the named source(s). This is the "
+            "right-to-erasure path and it is IRREVERSIBLE in both stores. On the legacy table the "
+            "rows are deleted, and only re-indexing a file still on disk restores them. On the "
+            "generation route (RECALL_INDEX_MODE=generation, the default under RECALL_ENV="
+            "production) a PERMANENT TOMBSTONE is also written, and no future generation "
+            "build will re-admit that URI even if the file is there; nothing deletes a tombstone "
+            "and there is no `unforget`. Name a source exactly as stored, which is the `source` "
+            "field printed by `recall search`; a name matching more than one stored source (a `recall index` path and a generation's file:// URI for one memo) is refused as ambiguous, and the refusal lists the exact names to pass. A source this store has never seen is reported as NOT "
+            "erased and NOT tombstoned rather than acted on, though the facts it supplied are still "
+            "erased, which is how a forget whose fact erasure failed is completed. The fact values "
+            "these sources supplied are erased with them: a fact whose only evidence they were is "
+            "retracted, so it is no longer listed, and its value and every evidence card citing these "
+            "sources are rewritten in place under fresh ids, and the replay receipts naming them are "
+            "deleted, so the fact ledger keeps the shape of its history and not the value. A value another "
+            "surviving memo also states stays. On a lite store or the legacy table a memo whose "
+            "file was deleted from disk, and pruned by the next index, counts as surviving: its "
+            "fact is hidden until the file comes back, unless this forget names that memo too "
+            "(a memo pruned before 0.15.0 left no record and counts as forgotten). On a lite store the freed bytes are zeroed in the "
+            "file and its write-ahead log; PostgreSQL keeps dead row versions until VACUUM, and its "
+            "WAL, replicas and backups are the operator's to manage. Whatever a forgotten memo "
+            "superseded stays retired: to give it back, because the memo was a mistake, use "
+            "`recall withdraw`."
+        ),
+        help="permanently delete indexed memory for the given source(s) — irreversible",
+    )
+
+    p_forget.set_defaults(_opens_db=True, func=_cmd_forget)
+    p_forget.add_argument(
+        "sources",
+        nargs="+",
+        help="source value(s) to forget, exactly as stored (see the `source` field in "
+        "`recall search` output)",
+    )
+    p_forget.add_argument(
+        "--yes",
+        action="store_true",
+        help="actually delete. Without this flag, forget only PREVIEWS what would be removed "
+        "and changes nothing — this command is the right-to-erasure path, it is "
+        "irreversible, and it is also invoked from scripts, so a typo or an unattended "
+        "run must not silently wipe a corpus. Re-run with --yes once the preview looks right.",
+    )
+    p_forget.add_argument(
+        "--vacuum",
+        action="store_true",
+        help="lite store only: VACUUM the file after the forget, which rewrites it without its "
+        "free pages. The bytes the forget freed are already zeroed without it; VACUUM also "
+        "compacts the file and needs about its size again in free disk.",
+    )
+
+
+def _register_withdraw(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    p_withdraw = sub.add_parser(
+        "withdraw",
+        description=(
+            "Withdraw memory that was a MISTAKE: erase the named source(s) exactly as `recall "
+            "forget` does (IRREVERSIBLE, and tombstoned on the generation route, "
+            "RECALL_INDEX_MODE=generation, the default under RECALL_ENV=production), and give back "
+            "what they superseded. `forget` keeps retired whatever a memo superseded; `withdraw` "
+            "voids its `supersedes:` claims, so what it replaced is current again, and whatever "
+            "superseded it now supersedes what it replaced (in a -> b -> c, withdrawing b leaves a "
+            "retired by c). In the fact ledger each fact it alone supported is withdrawn, which "
+            "also undoes the supersession that fact made, and the fact values these sources "
+            "supplied are erased as `recall forget` erases them. A memo forgotten or pruned "
+            "earlier can be withdrawn by the name it had."
+        ),
+        help="erase memory that was a mistake and bring back what it replaced — irreversible",
+    )
+    p_withdraw.set_defaults(_opens_db=True, func=_cmd_withdraw)
+    p_withdraw.add_argument(
+        "sources",
+        nargs="+",
+        help="source value(s) to withdraw, exactly as stored (see the `source` field in "
+        "`recall search` output)",
+    )
+    p_withdraw.add_argument(
+        "--yes",
+        action="store_true",
+        help="actually withdraw. Without this flag, withdraw only PREVIEWS what it would do and "
+        "changes nothing, for the reason `recall forget --yes` gives.",
+    )
+    p_withdraw.add_argument(
+        "--vacuum",
+        action="store_true",
+        help="lite store only: VACUUM the file after the withdrawal, as `recall forget --vacuum` does.",
+    )
+
+
+def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    _register_forget(sub)
+    _register_withdraw(sub)

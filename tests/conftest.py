@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import functools
+import importlib
 import logging
 import os
 import socket
@@ -843,6 +844,24 @@ def _isolate_recall_logger() -> Iterator[None]:
         logger.setLevel(saved[1])
         logger.propagate = saved[2]
         logger.disabled = saved[3]
+
+
+@pytest.fixture(autouse=True)
+def _restore_reloaded_cli(monkeypatch) -> Iterator[None]:
+    """Reload `recall.cli` after a test that reloaded or first imported it, once its env is undone.
+
+    `recall.cli` computes `DEFAULT_DSN` and its other defaults from os.environ and the current
+    directory's `.env` at import. A test that reloads it under its own environment rebinds the
+    module every later test calls into, and monkeypatch restores the environment but not the
+    module, so the next test that runs `main` without `--dsn` reaches the earlier test's store.
+    """
+    before = getattr(sys.modules.get("recall.cli"), "main", None)
+    yield
+    module = sys.modules.get("recall.cli")
+    if module is None or module.main is before:
+        return
+    monkeypatch.undo()
+    importlib.reload(module)
 
 
 #: What a test sees in place of a real `docker` command. An `OSError`, because that is what

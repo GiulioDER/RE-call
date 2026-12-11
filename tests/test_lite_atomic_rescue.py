@@ -416,7 +416,7 @@ def test_the_artifact_root_ignores_itself(tmp_path: Path) -> None:
 
 
 def test_the_cli_search_resolves_the_tenant_rescue_mode_as_the_builder_does(tmp_path: Path, monkeypatch) -> None:
-    from recall.cli_commands import index_search
+    from recall.cli_commands import search_cmd
     from tests.lite_cli_support import run_cli
 
     for name in ("RECALL_ENV", "RECALL_INDEX_MODE", "RECALL_SERVING_DSN", "RECALL_DSN", "RECALL_TRUST_MODE"):
@@ -437,7 +437,7 @@ def test_the_cli_search_resolves_the_tenant_rescue_mode_as_the_builder_does(tmp_
         seen["env"] = kwargs.get("env")
         raise SystemExit("search captured")
 
-    monkeypatch.setattr(index_search, "trusted_search", captured)
+    monkeypatch.setattr(search_cmd, "trusted_search", captured)
     out = run_cli([*base, "search", "rate limit"])
     assert "search captured" in out, out
     assert atomic.configured_root("default") is None, "the fixture no longer turns the tenant off for the builder"
