@@ -647,7 +647,9 @@ def lookup_records(
     policy = _lookup_policy(store, security_policy, access_context)
     code_files = _code_files_to_read(wanted_kinds, query_anchors)
 
-    snapshot = getattr(store, "snapshot", None)
+    snapshot = getattr(store, "read_snapshot", None)
+    if not callable(snapshot):
+        snapshot = getattr(store, "snapshot", None)
     instant = as_utc(now)
     allowed_keys: set[str] | None = None
     successor_files: dict[str, str] = {}

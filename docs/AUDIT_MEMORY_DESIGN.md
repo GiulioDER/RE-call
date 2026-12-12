@@ -320,6 +320,8 @@ Claude settings is approved.
    - No calibration and no abstention: an exact key match is not a relevance claim. Superseded and
      expired records are returned and marked, never hidden.
    - Read-only, tenant-scoped like every other read tool, bounded result count.
+   - On legacy PostgreSQL stores, the record rows and their supersession graph are read from one
+     repeatable-read snapshot, so a concurrent write cannot mix states in one response.
    - The CLI command is classified for lite (served on `sqlite:///`), per the rule that every new
      CLI command is either served there or refused by name.
 3. **Generation and calibration.** Generation build reuses an earlier chunk set without re-parsing

@@ -254,9 +254,14 @@ def test_direction_comes_from_metadata_one_signal_at_a_time() -> None:
 
 
 def test_a_confident_claim_needs_two_grounded_quotes() -> None:
+    """The finite score gate refuses infinity.
+
+    See red_proofs.toml#arbiter-score-rejects-nonfinite-probability.
+    """
     a, b = "The service listens on port 8080 today.", "The service listens on port 9090 today."
     good = {"probability": 95, "quote_a": "listens on port 8080 today", "quote_b": "listens on port 9090 today"}
     assert score(good, a, b) == 0.95
+    assert score({**good, "probability": float("inf")}, a, b) == 0.0
     assert score({**good, "quote_b": "listens on port 9999 today"}, a, b) == 0.0
     assert score({**good, "quote_a": "port 8080"}, a, b) == 0.0  # under 20 characters
     assert score({"probability": 30}, a, b) == 0.30  # below 0.5 needs no quotes

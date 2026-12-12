@@ -388,9 +388,15 @@ def score(answer: Mapping[str, Any] | None, shown_a: str, shown_b: str) -> float
     if answer is None:
         return 0.0
     value = answer.get("probability")
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or math.isnan(value):
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
         return 0.0
-    probability = min(max(float(value), 0.0), 100.0) / 100.0
+    try:
+        value = float(value)
+    except OverflowError:
+        return 0.0
+    if not math.isfinite(value):
+        return 0.0
+    probability = min(max(value, 0.0), 100.0) / 100.0
     if probability >= QUOTE_REQUIRED_AT and not (
         grounded(answer.get("quote_a"), shown_a) and grounded(answer.get("quote_b"), shown_b)
     ):

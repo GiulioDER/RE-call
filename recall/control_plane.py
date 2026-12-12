@@ -719,6 +719,29 @@ class ControlPlane:
             for row in rows
         ]
 
+    def pending_event_generations(self, tenant: str) -> list[str]:
+        """Return distinct generation ids referenced by pending events.
+
+        Replay needs these ids to open stores, not one row per outbox event. Keep this query's
+        result proportional to the number of generations while leaving event payloads for the
+        bounded replay path.
+        """
+        with self._connect() as conn:
+            self._set_tenant(conn, tenant)
+            rows = conn.execute(
+                "SELECT generation_id FROM ("
+                "SELECT payload ->> 'active_generation' AS generation_id "
+                "FROM recall_migration_events WHERE tenant_id = %s AND status = 'pending' "
+                "UNION "
+                "SELECT payload ->> 'shadow_generation' AS generation_id "
+                "FROM recall_migration_events WHERE tenant_id = %s AND status = 'pending'"
+                ") AS pending_generations "
+                "WHERE generation_id IS NOT NULL AND generation_id <> '' "
+                "ORDER BY generation_id",
+                (tenant, tenant),
+            ).fetchall()
+        return [str(row[0]) for row in rows]
+
     def pending_count(self, tenant: str) -> int:
         with self._connect() as conn:
             self._set_tenant(conn, tenant)

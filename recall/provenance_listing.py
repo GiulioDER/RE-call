@@ -145,7 +145,7 @@ def absent_fact_ids(
     """
     if served is None:
         return frozenset()
-    cards = assertion_cards(events)
+    cards = assertion_cards(events, index=fact_supersession(events))
     names = frozenset(card.source for group in cards.values() for card in group)
     live = card_liveness(served, names, now)
     return frozenset(
@@ -237,7 +237,34 @@ def current_fact_listing(
             else ledger.current(tenant_id=tenant_id, now=now, served=served)
         )
         history = events
+    history = _current_episode_support(events, history)
+    absent = absent_fact_ids(history, served, now)
+    events = tuple(event for event in events if event.fact_id not in absent)
     return tuple(events), live_cards(history, served, now)
+
+
+def _current_episode_support(
+    events: Sequence[FactEvent], support: Sequence[FactEvent]
+) -> tuple[FactEvent, ...]:
+    """Keep the asserted cards from each listed fact's current application episode."""
+    by_fact: dict[str, list[FactEvent]] = {}
+    for event in sorted(support, key=lambda row: (_as_utc(row.created_at), row.event_id)):
+        if event.event_type == "asserted" and event.fact_id is not None:
+            by_fact.setdefault(event.fact_id, []).append(event)
+    selected: set[str] = set()
+    for current in events:
+        if current.fact_id is None:
+            continue
+        episode = by_fact.get(current.fact_id, ())
+        start = next((i for i, event in enumerate(episode) if event.event_id == current.event_id), None)
+        if start is None:
+            continue
+        selected.add(current.event_id)
+        for event in episode[start + 1:]:
+            if event.decision_code != "DUPLICATE":
+                break
+            selected.add(event.event_id)
+    return tuple(event for event in support if event.event_id in selected)
 
 
 def listing_payload(
@@ -362,19 +389,24 @@ def split_contested(
             by_key.setdefault(fact_conflict_key(event.fact), []).append(event)
     contested: set[str] = set()
     for group in by_key.values():
-        # Two values of one multi-valued cardinality never conflict (`facts_conflict`), so only a
-        # pair with a single-valued side, or of two different cardinalities, is compared. Every
-        # pair was: a subject's k emails or visits cost k^2 / 2 comparisons on each current-facts
-        # listing, about 53 s at k=1000 (2026-11-04 hunt, PERF-001).
         kinds = [predicate_cardinality(event.fact) for event in group if event.fact is not None]
         if "single" not in kinds and len(set(kinds)) == 1:
             continue
-        for index, left in enumerate(group):
-            for offset, right in enumerate(group[index + 1:], start=index + 1):
-                if kinds[index] == kinds[offset] != "single":
-                    continue
-                if left.fact and right.fact and facts_conflict(left.fact, right.fact):
-                    contested.update((left.event_id, right.event_id))
+        value_groups: dict[str, list[int]] = {}
+        for index, event in enumerate(group):
+            if event.fact is not None:
+                value_groups.setdefault(canonical_json(event.fact.object), []).append(index)
+        distinct_values = list(value_groups.values())
+        for left_offset, left_indices in enumerate(distinct_values):
+            for right_indices in distinct_values[left_offset + 1:]:
+                for left_index in left_indices:
+                    left = group[left_index]
+                    for right_index in right_indices:
+                        if kinds[left_index] == kinds[right_index] != "single":
+                            continue
+                        right = group[right_index]
+                        if left.fact and right.fact and facts_conflict(left.fact, right.fact):
+                            contested.update((left.event_id, right.event_id))
     standing = tuple(event for event in current if event.event_id not in contested)
     groups = tuple(
         tuple(event for event in group if event.event_id in contested)

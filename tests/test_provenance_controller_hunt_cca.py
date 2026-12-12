@@ -2,6 +2,7 @@
 
 Each test names the finding it pins and how its red state was proved (run 20261104T131626Z).
 """
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
@@ -261,6 +262,36 @@ def test_perf001_values_of_one_multi_valued_key_are_not_compared_pairwise(monkey
     monkeypatch.setattr(provenance_listing, "facts_conflict", counting)
     current = [_event(i, f"place-{i}", "visited") for i in range(60)]
     standing, groups = pc.split_contested(current)
+    assert calls == 0
+    assert len(standing) == 60 and groups == ()
+
+
+def test_perf001_equal_single_valued_facts_are_not_compared_pairwise(monkeypatch):
+    """PERF-001: red_proofs.toml#split-contested-identical-values."""
+    import recall.provenance_controller as pc
+
+    calls = 0
+    real = pc.facts_conflict
+
+    def counting(left, right):
+        nonlocal calls
+        calls += 1
+        return real(left, right)
+
+    from recall import provenance_listing
+
+    monkeypatch.setattr(provenance_listing, "facts_conflict", counting)
+    current = []
+    for index in range(60):
+        claim = AtomicFact(
+            namespace="memory", subject="user", predicate="status", object="busy", context={},
+            valid_from=NOW - timedelta(seconds=index + 1), valid_until=NOW + timedelta(hours=1),
+        )
+        event = _event(index, "busy", "status")
+        current.append(replace(event, fact=claim, fact_id=pc.fact_identity(claim)))
+
+    standing, groups = pc.split_contested(current)
+
     assert calls == 0
     assert len(standing) == 60 and groups == ()
 

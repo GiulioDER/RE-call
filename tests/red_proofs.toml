@@ -424,6 +424,16 @@ tests = ["tests/test_apply_fact_revalidation_characterisation.py::test_no_policy
 recorded = "2026-12-10"
 
 [[proof]]
+id = "arbiter-score-rejects-nonfinite-probability"
+label = "the supersession arbiter rejects infinite confidence scores"
+target = "recall/supersession_arbiter.py"
+symbol = "score"
+find = "    if not math.isfinite(value):\n        return 0.0"
+replace = "    if math.isnan(value):\n        return 0.0"
+tests = ["tests/test_supersession_arbiter.py::test_a_confident_claim_needs_two_grounded_quotes"]
+recorded = "2026-12-12"
+
+[[proof]]
 id = "assistant-erasure-refreshes-under-the-receipt-lane"
 label = "recall_forget refreshes an assistant memo's folder under the write lane, before its receipt, so it waits on the provider"
 target = "recall_mcp/server_memory_admin.py"
@@ -4086,6 +4096,16 @@ tests = [
 recorded = "2026-12-10"
 
 [[proof]]
+id = "fact-absent-facts-ignore-retired-episodes"
+label = "a retired assertion keeps a reasserted fact visible"
+target = "recall/provenance_listing.py"
+symbol = "absent_fact_ids"
+find = "    cards = assertion_cards(events, index=fact_supersession(events))\n"
+replace = "    cards = assertion_cards(events)\n"
+tests = ["tests/test_provenance_listing_hunt_cca.py::test_replay_listing_uses_only_the_current_assertion_episode[memory]"]
+recorded = "2026-12-12"
+
+[[proof]]
 id = "fact-connections-reuse-a-dead-session"
 label = "an idle fact connection is reused without checking the server still holds it"
 target = "recall/fact_ledger.py"
@@ -4277,6 +4297,16 @@ tests = [
     "tests/test_fact_connection_reuse.py::test_one_ledger_answers_many_operations_on_one_connection",
 ]
 recorded = "2026-12-05"
+
+[[proof]]
+id = "fact-listing-filters-materialized-support-episodes"
+label = "materialized support includes cards from retired assertion episodes"
+target = "recall/provenance_listing.py"
+symbol = "current_fact_listing"
+find = "    history = _current_episode_support(events, history)\n"
+replace = "    history = tuple(history)\n"
+tests = ["tests/test_provenance_listing_hunt_cca.py::test_replay_listing_uses_only_the_current_assertion_episode[lite]"]
+recorded = "2026-12-12"
 
 [[proof]]
 id = "fact-supersession-enters-an-unindexed-target"
@@ -8723,6 +8753,18 @@ tests = ["tests/test_enterprise_integration.py::test_voiding_a_later_pending_bat
 recorded = "2026-12-10"
 
 [[proof]]
+id = "pending-event-generations-are-distinct"
+label = "pending replay generation ids contain no per-event duplicates"
+target = "recall/control_plane.py"
+symbol = "ControlPlane.pending_event_generations"
+find = "                \"UNION \"\n"
+replace = "                \"UNION ALL \"\n"
+tests = [
+    "tests/test_enterprise_control_plane.py::test_pending_event_generations_returns_distinct_generation_ids",
+]
+recorded = "2026-12-12"
+
+[[proof]]
 id = "per-tenant-rate-limit-check-is-removed-assertion"
 label = "per tenant rate limit check is removed"
 target = "recall_mcp/server.py"
@@ -10325,6 +10367,18 @@ find = "found = {s for s in found if s not in latest or latest[s].kind != PRUNE_
 replace = "found = found"
 tests = ["tests/test_withdraw_retry_by_name.py::test_w8_a_bare_name_never_revives_the_forget_of_a_pruned_namesake"]
 recorded = "2026-12-04"
+
+[[proof]]
+id = "records-legacy-shared-read-snapshot"
+label = "legacy records and supersession reads share a repeatable read snapshot"
+target = "recall/store_connection.py"
+symbol = "_begin_read_snapshot"
+find = "conn.execute(\"SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY\")"
+replace = "conn.execute(\"SET TRANSACTION ISOLATION LEVEL READ COMMITTED READ ONLY\")"
+tests = [
+    "tests/test_records_lookup_steps.py::test_legacy_postgres_records_and_graph_share_one_read_snapshot",
+]
+recorded = "2026-12-12"
 
 [[proof]]
 id = "records-lookup-step-refusals"
@@ -13351,6 +13405,18 @@ timeout_seconds = 60
 recorded = "2026-11-29"
 
 [[proof]]
+id = "split-contested-identical-values"
+label = "equal-valued facts avoid pairwise comparisons"
+target = "recall/provenance_listing.py"
+symbol = "split_contested"
+find = "distinct_values = list(value_groups.values())"
+replace = "distinct_values = [[index] for index in range(len(group))]"
+tests = [
+    "tests/test_provenance_controller_hunt_cca.py::test_perf001_equal_single_valued_facts_are_not_compared_pairwise",
+]
+recorded = "2026-12-12"
+
+[[proof]]
 id = "sqlite-card-store-preserves-write-error"
 label = "a card store rollback masks the original SQLite write error"
 target = "recall/provenance_cards.py"
@@ -16199,6 +16265,7 @@ tests = [
     "tests/test_wizard_split_characterisation.py::test_a_volume_that_will_not_go_keeps_the_retry_files",
 ]
 recorded = "2026-12-09"
+
 
 [[proof]]
 id = "write-memo-journalled-retries"
