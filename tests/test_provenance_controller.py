@@ -456,7 +456,11 @@ def test_in_memory_materialization_outbox_status_returns_none_for_unknown_event(
 
     See red_proofs.toml#inmemory-outbox-status-missing.
     """
-    assert InMemoryMaterializationOutbox().status("missing-event") is None
+    try:
+        status = InMemoryMaterializationOutbox().status("missing-event")
+    except KeyError as error:
+        status = error
+    assert status is None
 
 
 def test_sqlite_materialization_outbox_survives_reopen(tmp_path):
@@ -509,8 +513,13 @@ def test_sqlite_materialization_outboxes_reject_persisted_event_id_collisions(tm
         tenant_id="tenant-a", event_id=first.event_id, lease_token=claimed.lease_token,
     )
 
-    with pytest.raises(ValueError, match="materialization event collision"):
+    collision_error = None
+    try:
         outbox_b.enqueue(collision)
+    except ValueError as error:
+        collision_error = error
+    assert collision_error is not None
+    assert "materialization event collision" in str(collision_error)
 
     assert first.event_id not in outbox_b._events
     assert outbox_b.status(first.event_id) == "applied"
