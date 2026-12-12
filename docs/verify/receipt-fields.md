@@ -8,18 +8,33 @@ Call `recall.receipt_fields.extract_receipt_fields` with the caller's existing e
 Pass `source` when the caller can verify the exact canonical source shown on its evidence items.
 Call `recall.receipt_fields.sum_receipt_item_totals` for an explicit whole-receipt sum with a
 verified canonical source. Each printed item line contributes its own operand span.
+For MCP, enable `RECALL_MCP_RECEIPT_SUM` on a dedicated server and include
+`recall_sum_receipt_items` in the tool surface. Supply the verified source and
+`scope="whole_receipt"`.
 
 ## Drive it
 
 Run from the checkout root. The test drives the public Python entry point.
 
 ```verify
-python -m pytest -q tests/test_receipt_fields.py
+python -m pytest -q tests/test_receipt_fields.py tests/test_caller_model_tools.py -k receipt
 ```
 
 ## Evidence
 
 The tests check exact character spans, the scope of the subtotal, and the trusted bundle requirement.
+The MCP checks cover opt-in registration, read authorization, and fallback when a source has
+multiple chunks. The source completeness and evidence checks share a read snapshot.
+
+## Shadow configuration
+
+On a dedicated server, set `RECALL_MCP_RECEIPT_SUM=1` and
+`RECALL_MCP_TOOLS="search recall_sum_receipt_items"`. Route only requests with
+a caller-supplied receipt source and explicit whole-receipt scope to the tool.
+During shadow evaluation, serve the normal reader's answer and compare the
+calculated value and operand spans. Measure source coverage, fallback,
+exact numeric accuracy, and end-to-end p95. Remove the receipt-sum setting
+to disable the tool and restart the server to apply the change.
 
 ## Gotchas
 

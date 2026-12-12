@@ -203,6 +203,7 @@ flowchart LR
   s_mcp --> f_supersession_proposals
   s_cli --> f_fact_observations
   s_mcp --> f_fact_observations
+  s_mcp --> f_receipt_fields
 ```
 
 ## Index
@@ -253,7 +254,7 @@ flowchart LR
 | [Write-time supersession proposals](#supersession-proposals) | tool | Memory truth | `recall_decide_supersession` |
 | [Rules apart from observations](#lessons) | library | Memory truth | library only |
 | [Fact observations and probes](#fact-observations) | command-and-tool | Memory truth | `recall observations`, `recall observe`, `recall_observe_fact` |
-| [Receipt evidence fields](#receipt-fields) | library | Read path | library only |
+| [Receipt evidence fields](#receipt-fields) | tool | Read path | `recall_sum_receipt_items` |
 
 <a id="install"></a>
 ## Install, setup wizard and uninstall
@@ -816,9 +817,10 @@ Check a typed fact against a value a registered probe measured, on the serving h
 
 Extract item names, quantities and reconciled integer amounts from one trusted receipt chunk.
 
-- **Kind:** library
-- **Files:** `recall/receipt_fields.py`
-- **Tests:** `tests/test_receipt_fields.py`
-- **Docs:** `docs/API.md`
+- **Kind:** tool
+- **Entry points:** `recall_sum_receipt_items`
+- **Files:** `recall/receipt_fields.py`, `recall_mcp/server_caller_model.py#async def recall_sum_receipt_items`
+- **Tests:** `tests/test_receipt_fields.py`, `tests/test_caller_model_tools.py`
+- **Docs:** `docs/API.md`, `docs/ENVIRONMENT.md`
 - **Verify:** [`docs/verify/receipt-fields.md`](../docs/verify/receipt-fields.md)
-- **Change also:** the library recipe, and `docs/API.md`, `docs/verify/receipt-fields.md`
+- **Change also:** the tool recipe, and `docs/API.md`, `docs/verify/receipt-fields.md`

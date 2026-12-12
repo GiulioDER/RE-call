@@ -96,7 +96,7 @@ import subprocess
 import sys
 import threading
 import time
-from contextlib import closing
+from contextlib import closing, contextmanager
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
@@ -293,6 +293,17 @@ def test_the_tools_are_offered_only_when_turned_on(lite_env: dict[str, str], tmp
         _offered({**lite_env, caller_model.SNAPSHOT_ROOT_ENV: str(tmp_path / "missing")})
 
 
+def test_receipt_sum_is_opt_in(lite_env: dict[str, str]) -> None:
+    """Proof in red_proofs.toml#receipt-mcp-default-off."""
+    name = caller_model.RECEIPT_SUM_TOOL
+    on = {**lite_env, caller_model.RECEIPT_SUM_ENV: "on"}
+    assert name not in _offered(lite_env)
+    assert name in _offered({**on, "RECALL_MCP_TOOLS": "search caller-model"})
+    assert name not in _offered({**on, "RECALL_MCP_TOOLS": "search"})
+    with pytest.raises(ValueError, match=caller_model.RECEIPT_SUM_ENV):
+        _offered({**lite_env, caller_model.RECEIPT_SUM_ENV: "yse"})
+
+
 def test_a_snapshot_outside_the_callers_directory_is_refused(tmp_path: Path) -> None:
     """C5."""
     root = tmp_path / "root"
@@ -328,6 +339,81 @@ def _invoke(name: str, token: _Token, registry: _Registry, root: Path | str, mon
     state = {**_state(registry, _Limiter()), "settings": Settings.from_env({caller_model.SNAPSHOT_ROOT_ENV: str(root)})}
     ctx = SimpleNamespace(request_context=SimpleNamespace(lifespan_context=state))
     return asyncio.run(tools[name].fn(ctx=ctx, **kwargs))
+
+
+def test_receipt_sum_only_accepts_a_complete_source(tmp_path: Path, monkeypatch) -> None:
+    """Proof in red_proofs.toml#receipt-mcp-complete-source and red_proofs.toml#receipt-mcp-one-snapshot."""
+    monkeypatch.setenv(caller_model.RECEIPT_SUM_ENV, "on")
+    bundle = _bundle("Tea 3000\nBread 2000\nTOTAL 5000", "Other receipt 4000\nTOTAL 4000")
+    active = set()
+    siblings = []
+    events = []
+
+    @contextmanager
+    def snapshot(name):
+        active.add(name)
+        try:
+            yield
+        finally:
+            active.remove(name)
+
+    def evidence(state, store, access_context, query, source, k):
+        events.append(("read", store.tenant, source, set(active)))
+        return bundle
+
+    def related(chunk_id, relation, limit):
+        events.append(("related", chunk_id, relation, limit, set(active)))
+        return SimpleNamespace(id=chunk_id), siblings
+
+    class Registry(_Registry):
+        def get(self, tenant):
+            store = super().get(tenant)
+            store.read_snapshot = lambda: snapshot("transaction")
+            store.snapshot = lambda: snapshot("generation")
+            store.related_chunks = related
+            return store
+
+    monkeypatch.setattr(caller_model, "_trusted_evidence_bundle", evidence)
+    token = _Token([SCOPE_READ], {"tenant": _CALLER})
+
+    def call():
+        return json.loads(_invoke(
+            caller_model.RECEIPT_SUM_TOOL, token, Registry(), tmp_path, monkeypatch,
+            query="Total of all items", source="field-0.md", scope="whole_receipt",
+        ))
+
+    accepted = call()
+    assert accepted["status"] == "calculated" and accepted["value"] == 5000
+    assert accepted["index_generation"] == "gen-1"
+    assert [field["chunk_id"] for field in accepted["operands"]] == ["0", "0"]
+    pinned = {"generation", "transaction"}
+    assert events == [("read", _CALLER, "field-0.md", pinned), ("related", "0", "source", 1, pinned)]
+    siblings.append(object())
+    fallback = call()
+    assert fallback["status"] == "fallback" and fallback["reason_code"] == "receipt_ineligible"
+    assert "Tea 3000" in fallback["user_message"]
+
+
+def test_receipt_sum_fallback_only_forwards_current_scoped_evidence() -> None:
+    """Proof in red_proofs.toml#receipt-mcp-fallback-scope and red_proofs.toml#receipt-mcp-fallback-trust."""
+    bundle = _bundle("Tea 3000", "Other receipt 4000")
+    fallback = caller_model._receipt_sum_fallback(bundle, "field-0.md")
+    assert "Tea 3000" in fallback["user_message"] and "Other receipt 4000" not in fallback["user_message"]
+    degraded = replace(bundle, trust_state="degraded")
+    assert caller_model._receipt_sum_fallback(degraded, "field-0.md") == {
+        "status": "fallback", "reason_code": "receipt_ineligible",
+    }
+
+
+def test_receipt_sum_requires_read_scope_before_retrieval(tmp_path: Path, monkeypatch) -> None:
+    """Proof in red_proofs.toml#receipt-mcp-read-scope."""
+    monkeypatch.setenv(caller_model.RECEIPT_SUM_ENV, "on")
+    registry = _Registry()
+    monkeypatch.setattr(caller_model, "_whole_receipt_sum", lambda *_args: {"status": "calculated"})
+    with pytest.raises(PermissionError, match="recall:read"):
+        _invoke(caller_model.RECEIPT_SUM_TOOL, _Token([], {"tenant": _CALLER}), registry, tmp_path, monkeypatch,
+                query="Total of all items", source="field-0.md", scope="whole_receipt")
+    assert not registry.requested
 
 
 def test_the_sql_tool_reads_the_authorised_tenants_snapshot(tmp_path: Path, monkeypatch) -> None:
@@ -566,7 +652,7 @@ GOLDEN = Path(__file__).resolve().parent / "fixtures" / "mcp_caller_model_tool_s
 
 
 def test_the_gated_tools_match_their_golden_schemas(tmp_path: Path, monkeypatch) -> None:
-    """C11: the default golden builds with every gate off, so it cannot see these two tools.
+    """C11 and red_proofs.toml#receipt-mcp-explicit-scope.
 
     Regenerate with `RECALL_REGENERATE_TOOL_GOLDEN=1`, as for `tests/fixtures/mcp_tool_schemas.json`.
     """
@@ -575,7 +661,9 @@ def test_the_gated_tools_match_their_golden_schemas(tmp_path: Path, monkeypatch)
     monkeypatch.delenv("RECALL_MCP_TOOLS", raising=False)
     monkeypatch.setenv(caller_model.SNAPSHOT_ROOT_ENV, str(tmp_path))
     monkeypatch.setenv(caller_model.REPAIR_CHECKS_ENV, "on")
-    rendered = _render([t for t in _published_tools() if t["name"] in {"recall_sql_plan", "recall_repair_checks"}])
+    monkeypatch.setenv(caller_model.RECEIPT_SUM_ENV, "on")
+    names = {caller_model.SQL_PLAN_TOOL, caller_model.REPAIR_CHECKS_TOOL, caller_model.RECEIPT_SUM_TOOL}
+    rendered = _render([t for t in _published_tools() if t["name"] in names])
     if os.environ.get(REGENERATE) == "1":
         GOLDEN.write_text(rendered, encoding="utf-8", newline="\n")
         pytest.skip(f"regenerated {GOLDEN.name}; review its diff before committing")

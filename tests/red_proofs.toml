@@ -10826,6 +10826,76 @@ tests = ["tests/test_receipt_fields.py::test_trust_degradation_rejects_a_balance
 recorded = "2026-12-12"
 
 [[proof]]
+id = "receipt-mcp-complete-source"
+label = "a related chunk can hide additional item lines"
+target = "recall_mcp/server_caller_model.py"
+symbol = "_whole_receipt_sum"
+find = "            if related is not None and not related[1]:"
+replace = "            if related is not None:"
+tests = ["tests/test_caller_model_tools.py::test_receipt_sum_only_accepts_a_complete_source"]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "receipt-mcp-default-off"
+label = "the receipt calculator is published without an operator opt-in"
+target = "recall_mcp/server_caller_model.py"
+symbol = "caller_model_tools_off"
+find = "        off.add(RECEIPT_SUM_TOOL)"
+replace = "        pass"
+tests = ["tests/test_caller_model_tools.py::test_receipt_sum_is_opt_in"]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "receipt-mcp-explicit-scope"
+label = "the published scope admits a filtered calculation"
+target = "recall_mcp/server_caller_model.py"
+symbol = "_register_recall_receipt_sum"
+find = "        scope: Literal[\"whole_receipt\"],"
+replace = "        scope: Literal[\"whole_receipt\", \"filtered\"],"
+tests = ["tests/test_caller_model_tools.py::test_the_gated_tools_match_their_golden_schemas"]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "receipt-mcp-fallback-scope"
+label = "fallback can carry evidence from another receipt"
+target = "recall_mcp/server_caller_model.py"
+symbol = "_receipt_sum_fallback"
+find = "if item.source == source and item.verdict == \"ok\""
+replace = "if item.verdict == \"ok\""
+tests = ["tests/test_caller_model_tools.py::test_receipt_sum_fallback_only_forwards_current_scoped_evidence"]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "receipt-mcp-fallback-trust"
+label = "fallback can carry evidence from a degraded bundle"
+target = "recall_mcp/server_caller_model.py"
+symbol = "_receipt_sum_fallback"
+find = "        or bundle.trust_state != \"trusted\"\n"
+replace = ""
+tests = ["tests/test_caller_model_tools.py::test_receipt_sum_fallback_only_forwards_current_scoped_evidence"]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "receipt-mcp-one-snapshot"
+label = "receipt evidence and the source check can read different corpus views"
+target = "recall_mcp/server_caller_model.py"
+symbol = "_whole_receipt_sum"
+find = "    with read_snapshot(), snapshot():"
+replace = "    with snapshot():"
+tests = ["tests/test_caller_model_tools.py::test_receipt_sum_only_accepts_a_complete_source"]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "receipt-mcp-read-scope"
+label = "the receipt calculation can run before verifying the caller's read scope"
+target = "recall_mcp/server_caller_model.py"
+symbol = "_register_recall_receipt_sum"
+find = "        store = await deps.require(SCOPE_READ, ctx)\n        if scope != \"whole_receipt\""
+replace = "        store = cast(PgVectorStore, object())\n        if scope != \"whole_receipt\""
+tests = ["tests/test_caller_model_tools.py::test_receipt_sum_requires_read_scope_before_retrieval"]
+recorded = "2026-12-12"
+
+[[proof]]
 id = "recorded-sources-keep-pruned-ones"
 label = "a bare name reads an earlier forget of a namesake pruned since as this erasure's evidence and withdraws its fact"
 target = "recall/fact_retraction.py"

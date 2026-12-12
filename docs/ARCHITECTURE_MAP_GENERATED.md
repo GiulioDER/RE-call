@@ -9,7 +9,7 @@ design violation.
 
 Packages: `recall`, `recall_mcp`, `recall_agent`, `recall_hooks`, `recall_interop`, `recall_consistency`
 Modules: 516
-Cross package edges: 562
+Cross package edges: 563
 
 ## Highest fan in modules
 
@@ -21,9 +21,9 @@ Cross package edges: 562
 | 322 | `recall.desktop.ui` |
 | 321 | `recall.desktop.main_window` |
 | 317 | `recall.cli_commands.dashboard_cmd` |
+| 317 | `recall_mcp.codex_server` |
 | 316 | `recall.dashboard.server` |
-| 316 | `recall_mcp.codex_server` |
-| 315 | `recall_mcp.server` |
+| 316 | `recall_mcp.server` |
 | 312 | `recall.desktop.settings_page` |
 | 311 | `recall.cli_commands.doctor_cmd` |
 | 310 | `recall.doctor` |
@@ -86,10 +86,10 @@ Cross package edges: 562
 | 18 | `recall.generations` |
 | 18 | `recall.store` |
 | 18 | `recall_mcp.assistant` |
+| 18 | `recall_mcp.server_caller_model` |
 | 18 | `recall_mcp.server_memory_admin` |
 | 17 | `recall.compiled_graph.service` |
 | 17 | `recall_mcp.semantic_graph_cache` |
-| 17 | `recall_mcp.server_caller_model` |
 | 16 | `recall.cli_commands.graph_cmd` |
 | 16 | `recall.cli_commands.provenance_cmd` |
 | 16 | `recall.dashboard.server` |
@@ -497,6 +497,7 @@ They are observations, not automatic failures.
 | `recall_mcp.server_caller_model` | `recall.evidence` |
 | `recall_mcp.server_caller_model` | `recall.paged_evidence` |
 | `recall_mcp.server_caller_model` | `recall.profiles` |
+| `recall_mcp.server_caller_model` | `recall.receipt_fields` |
 | `recall_mcp.server_caller_model` | `recall.repair_checks` |
 | `recall_mcp.server_caller_model` | `recall.security_policy` |
 | `recall_mcp.server_caller_model` | `recall.sqlite_planning` |
@@ -1134,7 +1135,7 @@ They are observations, not automatic failures.
 | `recall_mcp.access_log` | 1 | 1 |
 | `recall_mcp.assistant` | 18 | 261 |
 | `recall_mcp.auth` | 4 | 57 |
-| `recall_mcp.codex_server` | 2 | 316 |
+| `recall_mcp.codex_server` | 2 | 317 |
 | `recall_mcp.compat` | 0 | 0 |
 | `recall_mcp.config_report` | 3 | 247 |
 | `recall_mcp.desktop_ingest` | 15 | 253 |
@@ -1168,11 +1169,11 @@ They are observations, not automatic failures.
 | `recall_mcp.response_shaping` | 4 | 11 |
 | `recall_mcp.retrieval` | 30 | 256 |
 | `recall_mcp.semantic_graph_cache` | 17 | 246 |
-| `recall_mcp.server` | 28 | 315 |
+| `recall_mcp.server` | 28 | 316 |
 | `recall_mcp.server_assistant` | 11 | 268 |
 | `recall_mcp.server_auth` | 5 | 251 |
 | `recall_mcp.server_calibration` | 6 | 277 |
-| `recall_mcp.server_caller_model` | 17 | 277 |
+| `recall_mcp.server_caller_model` | 18 | 278 |
 | `recall_mcp.server_common` | 11 | 265 |
 | `recall_mcp.server_facts` | 6 | 268 |
 | `recall_mcp.server_ingest` | 21 | 290 |
