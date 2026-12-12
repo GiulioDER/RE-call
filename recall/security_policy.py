@@ -119,8 +119,11 @@ _SECRET_ASSIGNMENT = re.compile(_SECRET_PATTERN)
 #: An authorization header names no key, so its value is read by the credentials grammar of
 #: RFC 9110 section 11.4: a scheme, then a token68 or a list of `name=value` parameters. Reading
 #: the grammar, not a character class, is what stops a credential before the prose after it.
-_AUTH_LABEL = re.compile(r"(?i)\bauthorization[\"']?[ \t]*[:=][ \t]*")
-_AUTH_WORD = re.compile(r"[A-Za-z0-9._~+/-]+=*")
+#: The value may start on the next, indented line (YAML, a folded header).
+_AUTH_LABEL = re.compile(r"(?i)\bauthorization[\"']?[ \t]*[:=][ \t]*(?:\r?\n[ \t]+)?")
+#: A word runs to a blank or a delimiter: a raw credential may hold `:` (`Basic user:pass`),
+#: `%`, `!` or `@`, and keeping any of its tail would disclose it.
+_AUTH_WORD = re.compile(r"[^\s,;\"']+")
 _AUTH_BLANK = re.compile(r"[ \t]+")
 _AUTH_PARAM = r"[\w-]+[ \t]*=[ \t]*(?:\"(?:[^\"\\\n]|\\.)*\"?|[^\s,\"]+)"
 _AUTH_PARAMS = re.compile(_AUTH_PARAM + r"(?:[ \t]*,[ \t]*" + _AUTH_PARAM + r")*")
@@ -175,9 +178,11 @@ def _authorization_spans(text: str) -> Iterator[tuple[int, int]]:
             yield span
 
 
-_URI_SCHEME = re.compile(r"(?i)\b[a-z][a-z0-9+.-]*://")
+#: The lookbehind lets a scheme start only where a run of scheme characters starts, so a long
+#: dotted run with no `://` is scanned once, not once per word in it.
+_URI_SCHEME = re.compile(r"(?i)(?<![a-z0-9+.-])[a-z][a-z0-9+.-]*://")
 #: Where a URI's authority ends whatever came before.
-_AUTHORITY_END = frozenset(" \t\r\n\f\v/?#<>`")
+_AUTHORITY_END = frozenset(" \t\r\n\f\v/?#<>`|")
 #: After a quote, these mean the quote closed a JSON or CSV field the URI sat in.
 _FIELD_CLOSE = frozenset(",:;}])")
 

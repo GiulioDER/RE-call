@@ -254,6 +254,10 @@ def _redact(rule: str, text: str) -> str:
                      id="auth-digest-params"),
         pytest.param(f'"Authorization": "Bearer {_KEY}", "date": "2024-12-12"', '"date": "2024-12-12"',
                      id="auth-quoted-then-date"),
+        pytest.param(f"Authorization: Basic admin:{_KEY} sent", " sent", id="auth-basic-user-colon-password"),
+        pytest.param(f"Authorization: Bearer abc%2F{_KEY} sent", " sent", id="auth-bearer-percent-encoded"),
+        pytest.param(f"Authorization: key={_KEY} sent", " sent", id="auth-key-equals"),
+        pytest.param(f"authorization:\n  Basic {_KEY}\nnext: 1", "\nnext: 1", id="auth-value-on-next-line"),
     ],
 )
 def test_secret_rule_redacts_each_credential_and_stops_at_its_end(text: str, kept: str) -> None:
@@ -278,6 +282,7 @@ def test_secret_rule_redacts_each_credential_and_stops_at_its_end(text: str, kep
         pytest.param('see "https://example.com", then mail bob@example.com', id="uri-quoted-then-email"),
         pytest.param("host:8080,ops@example.com http://h:8080/x", id="uri-port-then-email"),
         pytest.param('{"url":"https://example.com","owner":"ops@example.com"}', id="uri-in-compact-json-then-email"),
+        pytest.param("see https://example.com|ops@team.org for help", id="uri-then-pipe-then-email"),
     ],
 )
 def test_secret_rule_leaves_prose_and_plain_uris_alone(text: str) -> None:
@@ -343,3 +348,16 @@ def test_a_redaction_rule_change_reindexes_but_keeps_reads(monkeypatch: pytest.M
     after = SourceSecurityPolicy(rules)
     assert after.content_digest != before.content_digest
     assert after.digest == before.digest
+
+
+def test_secret_rule_scans_a_long_run_without_a_scheme_in_linear_time() -> None:
+    """A redaction runs on a whole file, so a long dotted run must not cost a scan per word.
+
+    Proof: red_proofs.toml#policy-uri-scheme-starts-a-run.
+    """
+    import time
+
+    text = "a." * 20000
+    started = time.perf_counter()
+    assert _redact("secret", text) == text
+    assert time.perf_counter() - started < 2.0

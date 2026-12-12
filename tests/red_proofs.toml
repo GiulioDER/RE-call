@@ -8820,6 +8820,20 @@ tests = ["tests/test_validity_instants.py::test_a_supersession_between_ticks_nev
 recorded = "2026-12-05"
 
 [[proof]]
+id = "policy-auth-credential-runs-to-a-delimiter"
+label = "a header credential stops at the first character outside token68"
+target = "recall/security_policy.py"
+symbol = "_AUTH_WORD"
+find = "r\"[^\\s,;\\\"']+\""
+replace = "r\"[A-Za-z0-9._~+/-]+=*\""
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_redacts_each_credential_and_stops_at_its_end[auth-basic-user-colon-password]",
+    "tests/test_security_policy.py::test_secret_rule_redacts_each_credential_and_stops_at_its_end[auth-bearer-percent-encoded]",
+    "tests/test_security_policy.py::test_secret_rule_redacts_each_credential_and_stops_at_its_end[auth-key-equals]",
+]
+recorded = "2026-12-12"
+
+[[proof]]
 id = "policy-auth-params-are-one-credential"
 label = "a Digest parameter list is no longer read as one credential"
 target = "recall/security_policy.py"
@@ -8851,6 +8865,16 @@ tests = [
     "tests/test_security_policy.py::test_secret_rule_leaves_prose_and_plain_uris_alone[auth-label-then-capitalised-prose]",
     "tests/test_security_policy.py::test_secret_rule_leaves_prose_and_plain_uris_alone[auth-quoted-prose-with-date]",
 ]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "policy-auth-value-may-start-next-line"
+label = "a header value on the next line is not read"
+target = "recall/security_policy.py"
+symbol = "_AUTH_LABEL"
+find = "[:=][ \\t]*(?:\\r?\\n[ \\t]+)?"
+replace = "[:=][ \\t]*"
+tests = ["tests/test_security_policy.py::test_secret_rule_redacts_each_credential_and_stops_at_its_end[auth-value-on-next-line]"]
 recorded = "2026-12-12"
 
 [[proof]]
@@ -8931,6 +8955,26 @@ tests = [
     "tests/test_security_policy.py::test_secret_rule_redacts_each_credential_and_stops_at_its_end[uri-raw-at-in-password]",
     "tests/test_security_policy.py::test_secret_rule_redacts_each_credential_and_stops_at_its_end[uri-raw-quote-in-password]",
 ]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "policy-uri-authority-ends-at-a-pipe"
+label = "a pipe no longer ends a URI authority"
+target = "recall/security_policy.py"
+symbol = "_AUTHORITY_END"
+find = "<>`|\")"
+replace = "<>`\")"
+tests = ["tests/test_security_policy.py::test_secret_rule_leaves_prose_and_plain_uris_alone[uri-then-pipe-then-email]"]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "policy-uri-scheme-starts-a-run"
+label = "a scheme may start inside a run of scheme characters"
+target = "recall/security_policy.py"
+symbol = "_URI_SCHEME"
+find = "(?<![a-z0-9+.-])[a-z]"
+replace = "\\b[a-z]"
+tests = ["tests/test_security_policy.py::test_secret_rule_scans_a_long_run_without_a_scheme_in_linear_time"]
 recorded = "2026-12-12"
 
 [[proof]]
@@ -16317,7 +16361,6 @@ tests = [
     "tests/test_wizard_split_characterisation.py::test_a_volume_that_will_not_go_keeps_the_retry_files",
 ]
 recorded = "2026-12-09"
-
 
 [[proof]]
 id = "write-memo-journalled-retries"
