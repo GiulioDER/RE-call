@@ -17,7 +17,7 @@ import pytest
 
 from benchmarks.atm_answer_diagnosis import token_coverage
 from recall import cli, quickstart
-from recall.cli_commands import setup_wizard
+from recall.cli_commands import quickstart_cmd as setup_wizard
 from recall.embeddings import HashingEmbedder
 from recall.index import Indexer
 from recall.index_lock import ConcurrentIndex, single_writer

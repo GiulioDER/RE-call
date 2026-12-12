@@ -1,6 +1,6 @@
 """`recall wizard`'s refusals, prints and the order of its steps, pinned literally.
 
-Invariant: `setup_wizard._cmd_wizard` refuses each ignored global flag, a `--headless` without a
+Invariant: `wizard_cmd._cmd_wizard` refuses each ignored global flag, a `--headless` without a
 config, a typed `--tenant` or `--table`, an insecure DSN in the config and a machine with install
 blockers with the same messages; the interview prints the same save lines and hands the saved file
 to the run; the state file is derived the same way; and a refusal, a value error and the report
@@ -24,8 +24,8 @@ from typing import Any
 
 import pytest
 
-from recall.cli_commands import setup_wizard
-from recall.cli_commands.setup_wizard import _cmd_wizard
+from recall.cli_commands import wizard_cmd as setup_wizard
+from recall.cli_commands.wizard_cmd import _cmd_wizard
 from recall.store import DEFAULT_TABLE, DEFAULT_TENANT
 from recall.wizard import headless, interactive, probe
 

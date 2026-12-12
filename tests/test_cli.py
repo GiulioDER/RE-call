@@ -342,7 +342,7 @@ def test_broken_dotenv_setup_requires_a_known_database_target(monkeypatch, tmp_p
     import recall.cli as cli
     import recall.setup as setup
     from recall._env import load_dotenv
-    from recall.cli_commands import setup_wizard
+    from recall.cli_commands import setup_cmd as setup_wizard
 
     monkeypatch.chdir(tmp_path)
     for name in ("RECALL_SERVING_DSN", "RECALL_DSN", "RECALL_IGNORE_BROKEN_DOTENV", "BROKEN_AUDIT_VALUE"):

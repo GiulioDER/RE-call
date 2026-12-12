@@ -494,7 +494,7 @@ def test_cli_does_not_declare_that_it_opens_a_database(monkeypatch) -> None:
     second definition free to agree with this test while disagreeing with the CLI.
     """
     from recall import cli
-    from recall.cli_commands import setup_wizard
+    from recall.cli_commands import quickstart_cmd as setup_wizard
 
     captured: dict[str, object] = {}
     monkeypatch.setattr(setup_wizard, "_quickstart", lambda args: captured.update(args=args))
@@ -513,7 +513,7 @@ def test_cli_existing_dsn_is_a_distinct_flag_from_the_global_one(monkeypatch) ->
     side of the word `quickstart` the reader typed it, and only one of the two would ever be read.
     """
     from recall import cli
-    from recall.cli_commands import setup_wizard
+    from recall.cli_commands import quickstart_cmd as setup_wizard
 
     captured: dict[str, object] = {}
     monkeypatch.setattr(setup_wizard, "_quickstart", lambda args: captured.update(args=args))
@@ -535,7 +535,7 @@ def test_cli_existing_dsn_is_a_distinct_flag_from_the_global_one(monkeypatch) ->
 def _run_quickstart_recording_migrations(monkeypatch, apply) -> list[str]:
     """Drive `recall quickstart --existing-dsn` with `apply_migrations` replaced, reporting calls.
 
-    ⚠️ Patched on `recall.schema`, NOT on `recall.cli_commands.setup_wizard`. `_quickstart`
+    ⚠️ Patched on `recall.schema`, NOT on `recall.cli_commands.quickstart_cmd`. `_quickstart`
     imports the name locally (`from recall.schema import ...`), so that import rebinds it inside
     the function on every call and a patch on the command module's attribute is never consulted.
     The first version of this test did exactly that, and its "stub" reached a real
@@ -543,7 +543,7 @@ def _run_quickstart_recording_migrations(monkeypatch, apply) -> list[str]:
     """
     import recall.schema
     from recall import cli
-    from recall.cli_commands import setup_wizard
+    from recall.cli_commands import quickstart_cmd as setup_wizard
 
     migrated: list[str] = []
 

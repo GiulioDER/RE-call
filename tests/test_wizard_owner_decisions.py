@@ -129,7 +129,7 @@ def test_the_wizard_refuses_a_missing_compose_plugin_before_anything_starts(
     """DEPLOY-002. Invariant: with a Docker data folder, a missing Docker Compose v2 plugin stops
     `recall wizard` before the install starts, naming the plugin. Failure caught: the stack file was
     written and `docker compose up` then failed under advice to start Docker Desktop.
-    Target: the preflight in `setup_wizard._cmd_wizard`."""
+    Target: the preflight in `wizard_cmd._cmd_wizard`."""
     started, message = _run_wizard(
         tmp_path, monkeypatch,
         {"docker version --format": (0, "27.3.1"), "docker compose version": (1, "")},
@@ -143,7 +143,7 @@ def test_the_wizard_refuses_the_microsoft_store_python(
 ) -> None:
     """DEPLOY-004. Invariant: the Microsoft Store Python is refused before the install starts.
     Failure caught: `blockers()` had no caller, so the Store build indexed nothing and reported
-    success. Target: the preflight in `setup_wizard._cmd_wizard`."""
+    success. Target: the preflight in `wizard_cmd._cmd_wizard`."""
     started, message = _run_wizard(
         tmp_path, monkeypatch,
         {"docker version --format": (0, "27.3.1"), "docker compose version": (0, "2.29.7")},

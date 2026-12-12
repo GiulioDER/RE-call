@@ -96,7 +96,7 @@ def test_quickstart_refuses_before_docker_or_the_database(monkeypatch: pytest.Mo
     """`recall quickstart` applied the judge whenever RECALL_ENTAILMENT was on, so it refuses too.
 
     Red proof, 2026-10-28 (CCA of #849, STAKES-001): with the `_refuse_removed_entailment()` call
-    removed from `setup_wizard._quickstart`, this fails because the Docker sentinel is reached
+    removed from `quickstart_cmd._quickstart`, this fails because the Docker sentinel is reached
     (`_Reached`) instead of the refusal. Restored, green.
     """
     monkeypatch.setenv("RECALL_ENTAILMENT", "1")
