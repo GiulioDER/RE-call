@@ -223,3 +223,141 @@ def test_enterprise_startup_refuses_without_a_source_policy(monkeypatch: pytest.
 
     with pytest.raises(RuntimeError, match="requires RECALL_SOURCE_POLICY_FILE"):
         asyncio.run(enter())
+
+
+_KEY = "S3cretPw9xQ7mZ2kL8vN"
+
+
+def _redact(rule: str, text: str) -> str:
+    policy = SourceSecurityPolicy((SourceRule("notes", redactions=(rule,)),))
+    return policy.redact("notes/a.md", text, AccessContext("alice", "t"))[0]
+
+
+@pytest.mark.parametrize(
+    ("text", "kept"),
+    [
+        pytest.param(f'{{"dsn":"postgresql://app:{_KEY}@db","owner":"ops@example.com"}}',
+                     '@db","owner":"ops@example.com"}', id="uri-in-compact-json"),
+        pytest.param(f"postgresql://app:{_KEY}@db:5432,ops@example.com,3", "@db:5432,ops@example.com,3",
+                     id="uri-in-csv"),
+        pytest.param(f"https://{_KEY}@github.com/org/repo.git", "@github.com/org/repo.git", id="uri-token-alone"),
+        pytest.param(f"postgresql://app:p@ss{_KEY}@db/x", "@db/x", id="uri-raw-at-in-password"),
+        pytest.param(f'postgresql://app:pa"ss{_KEY}@db/x', "@db/x", id="uri-raw-quote-in-password"),
+        pytest.param(f"Authorization: Custom {_KEY} was rotated", "was rotated", id="auth-unknown-scheme-token"),
+        pytest.param(f"Authorization: {_KEY}", "Authorization: ", id="auth-token-without-scheme"),
+        pytest.param("Authorization: Basic dXNlcjpwYXNzd29yZA plus prose", "plus prose", id="auth-basic"),
+        pytest.param(f'{{"Authorization": "Basic it\'s{_KEY}", "next": "kept"}}', '"next": "kept"',
+                     id="auth-apostrophe-in-double-quotes"),
+        pytest.param(f"headers={{'Authorization': 'Bearer {_KEY}', 'X': 'kept'}}", "'X': 'kept'",
+                     id="auth-single-quoted"),
+        pytest.param(f'Authorization: Digest username="bob", response="{_KEY}" then prose', "then prose",
+                     id="auth-digest-params"),
+        pytest.param(f'"Authorization": "Bearer {_KEY}", "date": "2024-12-12"', '"date": "2024-12-12"',
+                     id="auth-quoted-then-date"),
+        pytest.param(f"Authorization: Basic admin:{_KEY} sent", " sent", id="auth-basic-user-colon-password"),
+        pytest.param(f"Authorization: Bearer abc%2F{_KEY} sent", " sent", id="auth-bearer-percent-encoded"),
+        pytest.param(f"Authorization: key={_KEY} sent", " sent", id="auth-key-equals"),
+        pytest.param(f"authorization:\n  Basic {_KEY}\nnext: 1", "\nnext: 1", id="auth-value-on-next-line"),
+    ],
+)
+def test_secret_rule_redacts_each_credential_and_stops_at_its_end(text: str, kept: str) -> None:
+    """SEC-001: the credential is gone and the text after it survives.
+
+    Proofs: red_proofs.toml#policy-userinfo-stops-at-a-closed-field,
+    #policy-userinfo-host-holds-no-comma, #policy-userinfo-ends-at-the-last-at,
+    #policy-auth-quote-ends-at-its-own-quote, #policy-auth-params-are-one-credential,
+    #policy-secret-rule-reads-userinfo.
+    """
+    redacted = _redact("secret", text)
+    assert _KEY not in redacted and "dXNlcjpw" not in redacted and "bob" not in redacted
+    assert kept in redacted
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        pytest.param("Authorization: see the docs", id="auth-label-then-prose"),
+        pytest.param("Authorization: Required for write endpoints", id="auth-label-then-capitalised-prose"),
+        pytest.param('"Authorization": "see the docs on 2024-12-12"', id="auth-quoted-prose-with-date"),
+        pytest.param('see "https://example.com", then mail bob@example.com', id="uri-quoted-then-email"),
+        pytest.param("host:8080,ops@example.com http://h:8080/x", id="uri-port-then-email"),
+        pytest.param('{"url":"https://example.com","owner":"ops@example.com"}', id="uri-in-compact-json-then-email"),
+        pytest.param("see https://example.com|ops@team.org for help", id="uri-then-pipe-then-email"),
+    ],
+)
+def test_secret_rule_leaves_prose_and_plain_uris_alone(text: str) -> None:
+    """SEC-001 upper bound: a redaction cannot be undone, so prose stays readable.
+
+    Proofs: red_proofs.toml#policy-auth-unknown-scheme-needs-a-token,
+    #policy-userinfo-stops-at-a-closed-field.
+    """
+    assert _redact("secret", text) == text
+
+
+@pytest.mark.parametrize(
+    ("text", "kept"),
+    [
+        pytest.param("call +39 06 1234 5678 today", "call [REDACTED:phone] today", id="international-with-plus"),
+        pytest.param("call 555 123 4567 2026-12-12T10:00", "[REDACTED:phone] 2026-12-12T10:00",
+                     id="phone-then-datetime"),
+        pytest.param("2024-12-12 555 123 4567", "2024-12-12 [REDACTED:phone]", id="date-then-phone"),
+        pytest.param("ext 0201-12-1234", "ext [REDACTED:phone]", id="four-two-four"),
+        pytest.param("ext 0201-12-12", "ext [REDACTED:phone]", id="year-below-1000"),
+        pytest.param("ext 3024-12-12", "ext [REDACTED:phone]", id="year-above-2999"),
+    ],
+)
+def test_phone_rule_redacts_phones_beside_dates(text: str, kept: str) -> None:
+    """BUG-003: a phone is redacted whole and a date beside it is not.
+
+    Proofs: red_proofs.toml#policy-phone-keeps-its-plus, #policy-phone-runs-split-at-dates,
+    #policy-phone-date-years-start-with-1-or-2.
+    """
+    assert kept in _redact("phone", text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        pytest.param("on 2024-12-12 we met", id="date"),
+        pytest.param("at 2026-12-12T10:00 sharp", id="datetime-t"),
+        pytest.param("at 2026-12-12 10:00:00 sharp", id="datetime-space"),
+        pytest.param('"met on 2024-12-12, notes"', id="quoted-prose-with-date"),
+        pytest.param("born 1850-03-14", id="year-1850"),
+        pytest.param("due 2100-01-01", id="year-2100"),
+        pytest.param("order 1234567890abc", id="digits-glued-to-a-word"),
+    ],
+)
+def test_phone_rule_keeps_dates_and_datetimes(text: str) -> None:
+    """BUG-003: a date in any year from 1000 to 2999 (owner, 2026-12-12) is not a phone.
+
+    Proofs: red_proofs.toml#policy-phone-runs-split-at-dates, #policy-phone-date-years-not-only-1900s.
+    """
+    assert _redact("phone", text) == text
+
+
+def test_a_redaction_rule_change_reindexes_but_keeps_reads(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Stored text is re-redacted after a rule change; served chunks stay readable meanwhile.
+
+    Proof: red_proofs.toml#policy-content-digest-follows-the-rules.
+    """
+    import recall.security_policy as security_policy
+
+    rules = (SourceRule("notes", redactions=("secret",)),)
+    before = SourceSecurityPolicy(rules)
+    monkeypatch.setattr(security_policy, "_REDACTION_RULES_VERSION", 999)
+    after = SourceSecurityPolicy(rules)
+    assert after.content_digest != before.content_digest
+    assert after.digest == before.digest
+
+
+def test_secret_rule_scans_a_long_run_without_a_scheme_in_linear_time() -> None:
+    """A redaction runs on a whole file, so a long dotted run must not cost a scan per word.
+
+    Proof: red_proofs.toml#policy-uri-scheme-starts-a-run.
+    """
+    import time
+
+    text = "a." * 20000
+    started = time.perf_counter()
+    assert _redact("secret", text) == text
+    assert time.perf_counter() - started < 2.0

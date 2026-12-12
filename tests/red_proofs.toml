@@ -8820,6 +8820,194 @@ tests = ["tests/test_validity_instants.py::test_a_supersession_between_ticks_nev
 recorded = "2026-12-05"
 
 [[proof]]
+id = "policy-auth-credential-runs-to-a-delimiter"
+label = "a header credential stops at the first character outside token68"
+target = "recall/security_policy.py"
+symbol = "_AUTH_WORD"
+find = "r\"[^\\s,;\\\"']+\""
+replace = "r\"[A-Za-z0-9._~+/-]+=*\""
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_redacts_each_credential_and_stops_at_its_end[auth-basic-user-colon-password]",
+    "tests/test_security_policy.py::test_secret_rule_redacts_each_credential_and_stops_at_its_end[auth-bearer-percent-encoded]",
+    "tests/test_security_policy.py::test_secret_rule_redacts_each_credential_and_stops_at_its_end[auth-key-equals]",
+]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "policy-auth-params-are-one-credential"
+label = "a Digest parameter list is no longer read as one credential"
+target = "recall/security_policy.py"
+symbol = "_auth_credential_end"
+find = "    if params is not None:\n        return blank.end(), params.end()\n"
+replace = "    if False:\n        return blank.end(), params.end()\n"
+tests = ["tests/test_security_policy.py::test_secret_rule_redacts_each_credential_and_stops_at_its_end[auth-digest-params]"]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "policy-auth-quote-ends-at-its-own-quote"
+label = "a quoted authorization value ends at either quote"
+target = "recall/security_policy.py"
+symbol = "_authorization_spans"
+find = "re.compile(r\"(?:[^%s\\\\\\n]|\\\\.)*\" % quote)"
+replace = "re.compile(r\"(?:[^\\\"'\\\\\\n]|\\\\.)*\")"
+tests = ["tests/test_security_policy.py::test_secret_rule_redacts_each_credential_and_stops_at_its_end[auth-apostrophe-in-double-quotes]"]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "policy-auth-unknown-scheme-needs-a-token"
+label = "any word after an unknown scheme is taken for a credential"
+target = "recall/security_policy.py"
+symbol = "_auth_credential_end"
+find = "not (known or _TOKEN_SHAPED.fullmatch(word.group()))"
+replace = "not word.group()"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_leaves_prose_and_plain_uris_alone[auth-label-then-prose]",
+    "tests/test_security_policy.py::test_secret_rule_leaves_prose_and_plain_uris_alone[auth-label-then-capitalised-prose]",
+    "tests/test_security_policy.py::test_secret_rule_leaves_prose_and_plain_uris_alone[auth-quoted-prose-with-date]",
+]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "policy-auth-value-may-start-next-line"
+label = "a header value on the next line is not read"
+target = "recall/security_policy.py"
+symbol = "_AUTH_LABEL"
+find = "[:=][ \\t]*(?:\\r?\\n[ \\t]+)?"
+replace = "[:=][ \\t]*"
+tests = ["tests/test_security_policy.py::test_secret_rule_redacts_each_credential_and_stops_at_its_end[auth-value-on-next-line]"]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "policy-content-digest-follows-the-rules"
+label = "the content digest ignores the redaction rules version"
+target = "recall/security_policy.py"
+symbol = "SourceSecurityPolicy.__init__"
+find = "            \"redaction_rules_version\": _REDACTION_RULES_VERSION,\n"
+replace = ""
+tests = ["tests/test_security_policy.py::test_a_redaction_rule_change_reindexes_but_keeps_reads"]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "policy-phone-date-years-not-only-1900s"
+label = "only years 1900 to 2099 make a date"
+target = "recall/security_policy.py"
+symbol = "_ISO_DATE"
+find = "[12]\\d{3}-"
+replace = "(?:19|20)\\d{2}-"
+tests = [
+    "tests/test_security_policy.py::test_phone_rule_keeps_dates_and_datetimes[year-1850]",
+    "tests/test_security_policy.py::test_phone_rule_keeps_dates_and_datetimes[year-2100]",
+]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "policy-phone-date-years-start-with-1-or-2"
+label = "any four digit year makes a date"
+target = "recall/security_policy.py"
+symbol = "_ISO_DATE"
+find = "[12]\\d{3}-"
+replace = "\\d{4}-"
+tests = [
+    "tests/test_security_policy.py::test_phone_rule_redacts_phones_beside_dates[year-below-1000]",
+    "tests/test_security_policy.py::test_phone_rule_redacts_phones_beside_dates[year-above-2999]",
+]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "policy-phone-keeps-its-plus"
+label = "a phone match starts after its leading plus"
+target = "recall/security_policy.py"
+symbol = "_PHONE_PATTERN"
+find = "r\"(?<![\\w+])\\+?\\d"
+replace = "r\"\\b\\d"
+tests = ["tests/test_security_policy.py::test_phone_rule_redacts_phones_beside_dates[international-with-plus]"]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "policy-phone-runs-split-at-dates"
+label = "a date no longer splits a phone digit run"
+target = "recall/security_policy.py"
+symbol = "_phone_spans"
+find = "[*_ISO_DATE.finditer(text), None]"
+replace = "[None]"
+tests = [
+    "tests/test_security_policy.py::test_phone_rule_redacts_phones_beside_dates[phone-then-datetime]",
+    "tests/test_security_policy.py::test_phone_rule_redacts_phones_beside_dates[date-then-phone]",
+    "tests/test_security_policy.py::test_phone_rule_keeps_dates_and_datetimes[date]",
+    "tests/test_security_policy.py::test_phone_rule_keeps_dates_and_datetimes[datetime-space]",
+    "tests/test_security_policy.py::test_phone_rule_keeps_dates_and_datetimes[quoted-prose-with-date]",
+    "tests/test_security_policy.py::test_phone_rule_keeps_dates_and_datetimes[year-1850]",
+    "tests/test_security_policy.py::test_phone_rule_keeps_dates_and_datetimes[year-2100]",
+]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "policy-secret-rule-reads-userinfo"
+label = "the secret rule skips a URI's userinfo"
+target = "recall/security_policy.py"
+symbol = "_secret_spans"
+find = "    yield from _userinfo_spans(text)\n"
+replace = ""
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_redacts_each_credential_and_stops_at_its_end[uri-in-compact-json]",
+    "tests/test_security_policy.py::test_secret_rule_redacts_each_credential_and_stops_at_its_end[uri-in-csv]",
+    "tests/test_security_policy.py::test_secret_rule_redacts_each_credential_and_stops_at_its_end[uri-token-alone]",
+    "tests/test_security_policy.py::test_secret_rule_redacts_each_credential_and_stops_at_its_end[uri-raw-at-in-password]",
+    "tests/test_security_policy.py::test_secret_rule_redacts_each_credential_and_stops_at_its_end[uri-raw-quote-in-password]",
+]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "policy-uri-authority-ends-at-a-pipe"
+label = "a pipe no longer ends a URI authority"
+target = "recall/security_policy.py"
+symbol = "_AUTHORITY_END"
+find = "<>`|\")"
+replace = "<>`\")"
+tests = ["tests/test_security_policy.py::test_secret_rule_leaves_prose_and_plain_uris_alone[uri-then-pipe-then-email]"]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "policy-uri-scheme-starts-a-run"
+label = "a scheme may start inside a run of scheme characters"
+target = "recall/security_policy.py"
+symbol = "_URI_SCHEME"
+find = "(?<![a-z0-9+.-])[a-z]"
+replace = "\\b[a-z]"
+tests = ["tests/test_security_policy.py::test_secret_rule_scans_a_long_run_without_a_scheme_in_linear_time"]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "policy-userinfo-ends-at-the-last-at"
+label = "the userinfo ends at the first @"
+target = "recall/security_policy.py"
+symbol = "_userinfo_spans"
+find = "            if char == \"@\":\n"
+replace = "            if char == \"@\" and at < 0:\n"
+tests = ["tests/test_security_policy.py::test_secret_rule_redacts_each_credential_and_stops_at_its_end[uri-raw-at-in-password]"]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "policy-userinfo-host-holds-no-comma"
+label = "a comma after the @ no longer ends the authority"
+target = "recall/security_policy.py"
+symbol = "_userinfo_spans"
+find = "(at >= 0 and char in \",;)\")"
+replace = "False"
+tests = ["tests/test_security_policy.py::test_secret_rule_redacts_each_credential_and_stops_at_its_end[uri-in-csv]"]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "policy-userinfo-stops-at-a-closed-field"
+label = "a quote that closes a JSON field no longer ends the authority"
+target = "recall/security_policy.py"
+symbol = "_userinfo_spans"
+find = "following in _FIELD_CLOSE"
+replace = "following in \"\""
+tests = ["tests/test_security_policy.py::test_secret_rule_leaves_prose_and_plain_uris_alone[uri-in-compact-json-then-email]"]
+recorded = "2026-12-12"
+
+[[proof]]
 id = "postgres-carry-forward-bounds"
 label = "the postgres carry accepts a negative error bound"
 target = "recall/calibration_v2.py"
@@ -9568,6 +9756,7 @@ find = "insert_sql = \"\"\"INSERT INTO recall_audit_events\n                    
 replace = "insert_sql = \"\"\"INSERT INTO recall_audit_events\n                    (tenant_id, event_id, event_type, actor, payload, created_at)\n                    VALUES (%s, %s, %s, %s, %s, %s)\n                    ON CONFLICT (tenant_id, event_id) DO NOTHING\"\"\"\n    with conn.cursor() as cursor:\n        for row in rows:\n            cursor.execute(insert_sql, row)"
 tests = ["tests/test_query_review_batch.py::test_import_batches_eligible_archive_inserts_and_counts_conflicts"]
 recorded = "2026-12-10"
+
 [[proof]]
 id = "query-review-reads-human-label"
 label = "a reviewed retrieval abstention retains its independent human label"
@@ -9597,6 +9786,7 @@ find = '    shown = "<quickstart DSN>" if provisioned else "<your dsn>"'
 replace = '    shown = dsn if provisioned else "<your dsn>"'
 tests = ["tests/test_quickstart.py::test_next_steps_prints_the_quickstarts_own_dsn_in_full"]
 recorded = "2026-12-12"
+
 [[proof]]
 id = "quickstart-transcript-already-indexed"
 label = "the already indexed line counts what this run wrote"
@@ -16171,7 +16361,6 @@ tests = [
     "tests/test_wizard_split_characterisation.py::test_a_volume_that_will_not_go_keeps_the_retry_files",
 ]
 recorded = "2026-12-09"
-
 
 [[proof]]
 id = "write-memo-journalled-retries"

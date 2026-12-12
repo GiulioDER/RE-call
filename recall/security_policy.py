@@ -7,7 +7,7 @@ import json
 import os
 import re
 from dataclasses import dataclass, field, replace
-from collections.abc import Mapping
+from collections.abc import Callable, Iterator, Mapping
 from typing import TYPE_CHECKING, Literal
 
 from recall._env import strict_bool
@@ -106,8 +106,6 @@ _SECRET_PATTERN = (
     # the fields that follow.
     + r"(?:" + _QUOTED + r"(?:" + _QUOTED + r"|(?![\"'])" + _VALUE_CHAR + r")*" + _VALUE_CHAR + r"*"
     + r"|" + _VALUE_CHAR + r"+)"
-    # A bearer header names no key at all, so it is matched as a header, quoted or not.
-    + r"|\bauthorization[\"']?\s*[:=]\s*[\"']?bearer\s+[^\s,;\"']+"
     # A bare bearer value is redacted only when it is token shaped: 16 or more token characters,
     # at least one a digit. "The bearer of bad news" is prose, and a redaction cannot be undone
     # in the stored text. Accepted: a 16+ character hyphenated phrase with a digit after
@@ -116,11 +114,155 @@ _SECRET_PATTERN = (
     + r"|\bbearer\s+(?=[a-z0-9._~+/=-]*[0-9])"
     + r"[a-z0-9._~+/=-]{16,})"
 )
-_REDACTIONS: dict[str, re.Pattern[str]] = {
-    "email": re.compile(r"\b[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}\b"),
-    "phone": re.compile(r"\b(?:\+?\d[\d ()-]{7,}\d)\b"),
-    "secret": re.compile(_SECRET_PATTERN),
+_SECRET_ASSIGNMENT = re.compile(_SECRET_PATTERN)
+
+#: An authorization header names no key, so its value is read by the credentials grammar of
+#: RFC 9110 section 11.4: a scheme, then a token68 or a list of `name=value` parameters. Reading
+#: the grammar, not a character class, is what stops a credential before the prose after it.
+#: The value may start on the next, indented line (YAML, a folded header).
+_AUTH_LABEL = re.compile(r"(?i)\bauthorization[\"']?[ \t]*[:=][ \t]*(?:\r?\n[ \t]+)?")
+#: A word runs to a blank or a delimiter: a raw credential may hold `:` (`Basic user:pass`),
+#: `%`, `!` or `@`, and keeping any of its tail would disclose it.
+_AUTH_WORD = re.compile(r"[^\s,;\"']+")
+_AUTH_BLANK = re.compile(r"[ \t]+")
+_AUTH_PARAM = r"[\w-]+[ \t]*=[ \t]*(?:\"(?:[^\"\\\n]|\\.)*\"?|[^\s,\"]+)"
+_AUTH_PARAMS = re.compile(_AUTH_PARAM + r"(?:[ \t]*,[ \t]*" + _AUTH_PARAM + r")*")
+#: The registered HTTP schemes and common vendor ones: their credential is redacted whatever it
+#: looks like, since a Basic credential can be plain letters.
+_AUTH_SCHEMES = frozenset({
+    "basic", "bearer", "digest", "negotiate", "ntlm", "kerberos", "token", "apikey", "api-key",
+    "hoba", "mutual", "vapid", "hawk", "oauth", "dpop", "privatetoken", "scram-sha-1",
+    "scram-sha-256", "aws4-hmac-sha256", "sharedkey", "signature",
+})
+#: Any other word counts as a credential only when token shaped: eight or more characters with a
+#: digit or `=` among them, or 24 or more. So `Authorization: see the docs` stays readable.
+_TOKEN_SHAPED = re.compile(r"(?=.*[0-9=]).{8,}|.{24,}", re.DOTALL)
+
+
+def _auth_credential_end(text: str, start: int, end: int) -> tuple[int, int] | None:
+    """The credential span of the header value `text[start:end]`, or None when it holds none."""
+    first = _AUTH_WORD.match(text, start, end)
+    if first is None:
+        return None
+    known = first.group().lower() in _AUTH_SCHEMES
+    if not known and _TOKEN_SHAPED.fullmatch(first.group()):
+        return start, first.end()
+    blank = _AUTH_BLANK.match(text, first.end(), end)
+    if blank is None:
+        return None
+    params = _AUTH_PARAMS.match(text, blank.end(), end)
+    if params is not None:
+        return blank.end(), params.end()
+    word = _AUTH_WORD.match(text, blank.end(), end)
+    if word is None or not (known or _TOKEN_SHAPED.fullmatch(word.group())):
+        return None
+    return blank.end(), word.end()
+
+
+def _authorization_spans(text: str) -> Iterator[tuple[int, int]]:
+    """Each authorization credential; a quoted value is redacted to its own closing quote."""
+    for label in _AUTH_LABEL.finditer(text):
+        start = label.end()
+        quote = text[start : start + 1]
+        if quote in {'"', "'"}:
+            # The value ends at the quote that opened it (an apostrophe inside "..." is text).
+            close = re.compile(r"(?:[^%s\\\n]|\\.)*" % quote).match(text, start + 1)
+            assert close is not None  # a `*` pattern always matches
+            span = _auth_credential_end(text, start + 1, close.end())
+            if span is not None:
+                yield span[0], close.end()
+            continue
+        line_end = text.find("\n", start)
+        span = _auth_credential_end(text, start, len(text) if line_end < 0 else line_end)
+        if span is not None:
+            yield span
+
+
+#: The lookbehind lets a scheme start only where a run of scheme characters starts, so a long
+#: dotted run with no `://` is scanned once, not once per word in it.
+_URI_SCHEME = re.compile(r"(?i)(?<![a-z0-9+.-])[a-z][a-z0-9+.-]*://")
+#: Where a URI's authority ends whatever came before.
+_AUTHORITY_END = frozenset(" \t\r\n\f\v/?#<>`|")
+#: After a quote, these mean the quote closed a JSON or CSV field the URI sat in.
+_FIELD_CLOSE = frozenset(",:;}])")
+
+
+def _userinfo_spans(text: str) -> Iterator[tuple[int, int]]:
+    """The userinfo of each `scheme://userinfo@host`, user and password both.
+
+    The userinfo ends at the LAST `@` of the authority, so a raw `@` or quote in a password is
+    covered. Once an `@` is seen, a `,`, `;` or `)` ends the authority, since a host holds none:
+    `u:p@h,ops@example.com` keeps `h,ops@example.com`.
+    """
+    scanned = 0
+    for scheme in _URI_SCHEME.finditer(text):
+        if scheme.start() < scanned:
+            continue
+        start = index = scheme.end()
+        at = -1
+        while index < len(text):
+            char = text[index]
+            following = text[index + 1 : index + 2]
+            if char in _AUTHORITY_END or (at >= 0 and char in ",;)"):
+                break
+            if char in "\"'" and (not following or following.isspace() or following in _FIELD_CLOSE):
+                break
+            if char == "@":
+                at = index
+            index += 1
+        scanned = index
+        if at > start:
+            yield start, at
+
+
+def _secret_spans(text: str) -> Iterator[tuple[int, int]]:
+    yield from (match.span() for match in _SECRET_ASSIGNMENT.finditer(text))
+    yield from _authorization_spans(text)
+    yield from _userinfo_spans(text)
+
+
+#: A date a phone must not swallow: dash-joined year, month and day, years 1000 to 2999 (owner,
+#: 2026-12-12). A 4-2-4 group such as `0201-12-1234` is no date, so it stays a phone.
+_ISO_DATE = re.compile(r"(?<!\d)[12]\d{3}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])(?!\d)")
+_PHONE_PATTERN = re.compile(r"(?<![\w+])\+?\d[\d ()-]{7,}\d(?!\w)")
+
+
+def _phone_spans(text: str) -> Iterator[tuple[int, int]]:
+    """Phones found between dates: a date splits a digit run, so it and its time survive."""
+    start = 0
+    for date in [*_ISO_DATE.finditer(text), None]:
+        end = len(text) if date is None else date.start()
+        yield from (match.span() for match in _PHONE_PATTERN.finditer(text, start, end))
+        if date is not None:
+            start = date.end()
+
+
+#: Raise when what a redaction rule matches changes, so the next index run re-redacts text an
+#: older rule stored (it is folded into `content_digest` only; the read side `digest` stays).
+#: 2: the phone rule keeps dates, the secret rule reads any authorization scheme and URI userinfo.
+_REDACTION_RULES_VERSION = 2
+_EMAIL = re.compile(r"\b[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}\b")
+_REDACTIONS: dict[str, Callable[[str], Iterator[tuple[int, int]]]] = {
+    "email": lambda text: (match.span() for match in _EMAIL.finditer(text)),
+    "phone": _phone_spans,
+    "secret": _secret_spans,
 }
+
+
+def _redacted(text: str, name: str) -> str:
+    """`text` with every span the named rule finds replaced; overlapping spans become one."""
+    merged: list[list[int]] = []
+    for start, end in sorted(_REDACTIONS[name](text)):
+        if merged and start < merged[-1][1]:
+            merged[-1][1] = max(merged[-1][1], end)
+        elif start < end:
+            merged.append([start, end])
+    pieces: list[str] = []
+    done = 0
+    for start, end in merged:
+        pieces.extend((text[done:start], f"[REDACTED:{name}]"))
+        done = end
+    return "".join(pieces) + text[done:]
 #: The only keys a policy file may use. An unknown key is refused rather than ignored, because
 #: every rule default is the permissive one: a misspelled `classification` silently became
 #: `internal`, and a misspelled `allow_egress` silently dropped the egress requirement.
@@ -195,6 +337,7 @@ class SourceSecurityPolicy:
         #: What the stored text depends on (prefixes and redactions), folded into the indexer's
         #: per-file fingerprint (`recall.index`), so a change re-indexes the files it affects.
         content_payload = {
+            "redaction_rules_version": _REDACTION_RULES_VERSION,
             "rules": [
                 {"prefix": rule.prefix, "redactions": list(rule.redactions)}
                 for rule in self._rules
@@ -267,10 +410,9 @@ class SourceSecurityPolicy:
             raise PermissionError(f"source {decision.source!r} denied: {decision.reason}")
         redacted = text
         for name in decision.redactions:
-            pattern = _REDACTIONS.get(name)
-            if pattern is None:
+            if name not in _REDACTIONS:
                 raise ValueError(f"unknown redaction rule {name!r}")
-            redacted = pattern.sub(f"[REDACTED:{name}]", redacted)
+            redacted = _redacted(redacted, name)
         return redacted, decision
 
     def scope_for(self, context: AccessContext) -> Scope:

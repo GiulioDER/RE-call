@@ -217,7 +217,7 @@ def test_secret_redaction_is_no_narrower_than_before_the_hunt(text: str) -> None
     """
     from recall.security_policy import _REDACTIONS
 
-    new_spans = [m.span() for m in _REDACTIONS["secret"].finditer(text)]
+    new_spans = list(_REDACTIONS["secret"](text))
     for old in _PRE_HUNT_SECRET.finditer(text):
         assert any(start <= old.start() and old.end() <= end for start, end in new_spans), (
             f"pre-hunt span {old.span()} {old.group()!r} is no longer redacted whole in {text!r}"
