@@ -109,7 +109,9 @@ authorization input.
 
 ## Conflict policy
 
-Facts are canonicalized with stable JSON and Unicode NFC normalization. Two facts conflict when
+Facts are canonicalized with stable JSON and Unicode NFC normalization. Current fact listing groups
+assertions by canonical value before comparing groups, so repeated assertions of the same value do
+not create pairwise comparison work. Two facts conflict when
 namespace, subject, predicate, and context match, object values differ, validity intervals
 overlap, and they are not both of one multi-valued cardinality. A fact repeating one already in
 force is a DUPLICATE when it adds nothing; one that names a fact to supersede which the earlier

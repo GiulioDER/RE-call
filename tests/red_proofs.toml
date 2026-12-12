@@ -10257,6 +10257,18 @@ tests = ["tests/test_withdraw_retry_by_name.py::test_w8_a_bare_name_never_revive
 recorded = "2026-12-04"
 
 [[proof]]
+id = "records-legacy-shared-read-snapshot"
+label = "legacy records and supersession reads share a repeatable read snapshot"
+target = "recall/store_connection.py"
+symbol = "_begin_read_snapshot"
+find = "conn.execute(\"SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY\")"
+replace = "conn.execute(\"SET TRANSACTION ISOLATION LEVEL READ COMMITTED READ ONLY\")"
+tests = [
+    "tests/test_records_lookup_steps.py::test_legacy_postgres_records_and_graph_share_one_read_snapshot",
+]
+recorded = "2026-12-12"
+
+[[proof]]
 id = "records-lookup-step-refusals"
 label = "a records lookup with a limit of zero is answered instead of refused"
 target = "recall/records.py"
@@ -13279,6 +13291,18 @@ tests = [
 ]
 timeout_seconds = 60
 recorded = "2026-11-29"
+
+[[proof]]
+id = "split-contested-identical-values"
+label = "equal-valued facts avoid pairwise comparisons"
+target = "recall/provenance_listing.py"
+symbol = "split_contested"
+find = "distinct_values = list(value_groups.values())"
+replace = "distinct_values = [[index] for index in range(len(group))]"
+tests = [
+    "tests/test_provenance_controller_hunt_cca.py::test_perf001_equal_single_valued_facts_are_not_compared_pairwise",
+]
+recorded = "2026-12-12"
 
 [[proof]]
 id = "sqlite-card-store-preserves-write-error"

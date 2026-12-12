@@ -28,6 +28,9 @@ _log = get_logger("store")
 _INDEX_CONNECTIONS: ContextVar[Mapping[StoreConnectionMixin, psycopg.Connection] | None] = ContextVar(
     "recall_index_connections", default=None
 )
+_READ_SNAPSHOT_CONNECTIONS: ContextVar[Mapping[StoreConnectionMixin, psycopg.Connection] | None] = ContextVar(
+    "recall_read_snapshot_connections", default=None
+)
 
 
 class _CountingCursor:
@@ -135,6 +138,10 @@ def _read_committed_transaction(
         return op(conn)
 
 
+def _begin_read_snapshot(conn: "psycopg.Connection") -> None:
+    conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+
+
 def _prepare_connection(
     conn: "psycopg.Connection", tenant: str, statement_timeout_ms: int | None
 ) -> None:
@@ -178,6 +185,9 @@ class StoreConnectionMixin:
         _statement_timeout_ms: int | None
         _connect_timeout_s: int | None
         _closed: bool
+
+        @property
+        def generation_id(self) -> str: ...
         _conn: psycopg.Connection | None
         _pool: ConnectionPool | None
         _shared: SharedPool | None
@@ -273,6 +283,56 @@ class StoreConnectionMixin:
         finally:
             _INDEX_CONNECTIONS.reset(token)
 
+    @contextmanager
+    def read_snapshot(self) -> "Iterator[str]":
+        """Pin store reads to one PostgreSQL repeatable-read transaction."""
+        if self._closed:
+            raise RuntimeError("store is closed")
+        current = (_READ_SNAPSHOT_CONNECTIONS.get() or {}).get(self)
+        if current is not None:
+            yield str(self.generation_id)
+            return
+
+        if self._shared is not None:
+            with self._shared.tenant_transaction(self._tenant, repeatable_read=True) as conn:
+                token = _READ_SNAPSHOT_CONNECTIONS.set(
+                    {**(_READ_SNAPSHOT_CONNECTIONS.get() or {}), self: conn}
+                )
+                try:
+                    yield str(self.generation_id)
+                finally:
+                    _READ_SNAPSHOT_CONNECTIONS.reset(token)
+            return
+
+        if self._pool is not None:
+            with self._pool.connection() as conn:
+                with conn.transaction():
+                    _begin_read_snapshot(conn)
+                    token = _READ_SNAPSHOT_CONNECTIONS.set(
+                        {**(_READ_SNAPSHOT_CONNECTIONS.get() or {}), self: conn}
+                    )
+                    try:
+                        yield str(self.generation_id)
+                    finally:
+                        _READ_SNAPSHOT_CONNECTIONS.reset(token)
+            return
+
+        writer = (_INDEX_CONNECTIONS.get() or {}).get(self)
+        conn = self._connect() if writer is not None else self._direct
+        try:
+            with conn.transaction():
+                _begin_read_snapshot(conn)
+                token = _READ_SNAPSHOT_CONNECTIONS.set(
+                    {**(_READ_SNAPSHOT_CONNECTIONS.get() or {}), self: conn}
+                )
+                try:
+                    yield str(self.generation_id)
+                finally:
+                    _READ_SNAPSHOT_CONNECTIONS.reset(token)
+        finally:
+            if writer is not None:
+                conn.close()
+
     def _index_connection(self) -> "psycopg.Connection":
         """Open a dedicated guard/write session with the normal store policy."""
         if self._closed:
@@ -304,7 +364,9 @@ class StoreConnectionMixin:
     def _borrowed_session(self) -> "Iterator[psycopg.Connection]":
         if self._closed:
             raise RuntimeError("store is closed")
-        pinned = (_INDEX_CONNECTIONS.get() or {}).get(self)
+        pinned = (_READ_SNAPSHOT_CONNECTIONS.get() or {}).get(self)
+        if pinned is None:
+            pinned = (_INDEX_CONNECTIONS.get() or {}).get(self)
         if pinned is not None:
             yield pinned
         elif self._shared is not None:
@@ -353,7 +415,9 @@ class StoreConnectionMixin:
     ) -> _T:
         if self._closed:
             raise RuntimeError("store is closed")
-        pinned = (_INDEX_CONNECTIONS.get() or {}).get(self)
+        pinned = (_READ_SNAPSHOT_CONNECTIONS.get() or {}).get(self)
+        if pinned is None:
+            pinned = (_INDEX_CONNECTIONS.get() or {}).get(self)
         if pinned is None and self._shared is not None:
             return self._with_retry_shared(op, read_committed=read_committed)
         if read_committed:
