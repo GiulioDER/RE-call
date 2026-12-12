@@ -1013,6 +1013,66 @@ def test_subject_shortlist_keeps_best_source_scores_and_breaks_ties_without_a_fu
     assert store.similar_sources("query", {"alpha", "zeta", "overall"}, 2) == ["overall", "alpha"]
 
 
+def test_a_proposal_batch_scores_all_new_memos_in_one_matrix_pass(
+    store: LiteStore, memory: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """red_proofs.toml#supersession-proposals-rank-new-memos-in-one-batch"""
+    from recall.supersession_proposals import propose
+    from recall.scope import Scope
+
+    monkeypatch.setenv("RECALL_SUPERSESSION_PROPOSALS", "off")
+    (memory / "raised.md").write_text(RAISED, encoding="utf-8")
+    (memory / "raised-again.md").write_text(RAISED.replace("50", "60"), encoding="utf-8")
+    _refresh(store, memory)
+    new_sources = {
+        chunk.source
+        for chunk in store.iter_scoped_chunks(Scope(), include_text=False)
+        if chunk.metadata.get("file") in {"raised.md", "raised-again.md"}
+    }
+    assert len(new_sources) == 2
+
+    matrix = store._load()
+
+    class CountedVectors:
+        def __init__(self, values: Any, matrix_passes: list[int]) -> None:
+            self.values = values
+            self.matrix_passes = matrix_passes
+
+        def __matmul__(self, other: Any) -> Any:
+            self.matrix_passes[0] += 1
+            return self.values @ other
+
+        def __getitem__(self, index: Any) -> Any:
+            value = self.values[index]
+            return CountedVectors(value, self.matrix_passes) if value.ndim == 2 else value
+
+        def __getattr__(self, name: str) -> Any:
+            return getattr(self.values, name)
+
+    matrix_passes = [0]
+    vectors = CountedVectors(matrix.vectors, matrix_passes)
+    tracked = SimpleNamespace(by_id=matrix.by_id, rows=matrix.rows, vectors=vectors, version=matrix.version)
+    monkeypatch.setattr(store, "_load", lambda: tracked)
+
+    proposals = propose(store, memory, new_sources)
+
+    assert [(item.stale, item.replacing) for item in proposals] == [
+        ("pool.md", "raised-again.md"),
+        ("pool.md", "raised.md"),
+    ]
+    assert matrix_passes[0] == 1, "each new memo rescanned the full existing embedding matrix"
+
+    from recall.lite import store_query
+
+    query_ids = [f"batch-{index}" for index in range(store_query.SIMILARITY_QUERY_BATCH_SIZE + 1)]
+    query_position = next(iter(matrix.by_id.values()))
+    tracked.by_id = {chunk_id: query_position for chunk_id in query_ids}
+    matrix_passes[0] = 0
+    rankings = store.similar_sources_many(query_ids, {row.source for row in matrix.rows}, 2)
+    assert len(rankings) == len(query_ids)
+    assert matrix_passes[0] == 2, "the score matrix exceeded the query batch bound"
+
+
 @pytest.mark.parametrize("mode", ["strict", "development"])
 def test_search_does_not_dispatch_disabled_proposal_projection(
     lite_env: dict[str, str], monkeypatch: pytest.MonkeyPatch, mode: str,  # noqa: F811 (pytest injects the imported fixture by this name)

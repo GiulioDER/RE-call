@@ -50,6 +50,7 @@ _NUMERIC_TOKEN = re.compile(
     r"(?<![\w.])[+-]?(?:[1-9]\d{0,2}(?:,\d{3})+(?:\.\d+)?|\d+(?:[.,]\d+)?)%?(?![\w.])"
 )
 _GROUPED_NUMBER = re.compile(r"[+-]?[1-9]\d{0,2}(?:,\d{3})+(?:\.\d+)?%?")
+SIMILARITY_QUERY_BATCH_SIZE = 64
 
 
 #: `ts_rank` pieces: pi**2/6 normalises the occurrence series, and a tsvector keeps at most 255
@@ -280,20 +281,42 @@ class LiteQueryMixin:
 
     def similar_sources(self, chunk_id: str, eligible: Set[str], limit: int) -> list[str]:
         """Rank distinct eligible sources by their best cosine against an indexed passage."""
+        return self.similar_sources_many((chunk_id,), eligible, limit)[chunk_id]
+
+    def similar_sources_many(
+        self, chunk_ids: Sequence[str], eligible: Set[str], limit: int
+    ) -> dict[str, list[str]]:
+        """Rank distinct eligible sources for each query, bounding each score matrix."""
         from heapq import nsmallest
 
+        query_ids = tuple(dict.fromkeys(chunk_ids))
+        rankings: dict[str, list[str]] = {chunk_id: [] for chunk_id in query_ids}
+        if not query_ids or not eligible:
+            return rankings
         matrix = self._load()
-        position = matrix.by_id.get(chunk_id)
-        if position is None or not eligible:
-            return []
-        best: dict[str, float] = {}
-        scores = matrix.vectors @ matrix.vectors[position]
-        for row, score in zip(matrix.rows, scores, strict=True):
-            if row.source in eligible:
-                best[row.source] = max(best.get(row.source, -1.0), float(score))
-        if limit < 0:
-            limit += len(best)
-        return nsmallest(limit, best, key=lambda source: (-best[source], source))
+        queries = [(chunk_id, matrix.by_id[chunk_id]) for chunk_id in query_ids if chunk_id in matrix.by_id]
+        if not queries:
+            return rankings
+        eligible_positions = [position for position, row in enumerate(matrix.rows) if row.source in eligible]
+        if not eligible_positions:
+            return rankings
+        import numpy as np
+
+        row_positions: np.ndarray = np.asarray(eligible_positions, dtype=np.intp)
+        eligible_rows = [matrix.rows[position] for position in eligible_positions]
+        for start in range(0, len(queries), SIMILARITY_QUERY_BATCH_SIZE):
+            query_batch = queries[start : start + SIMILARITY_QUERY_BATCH_SIZE]
+            query_positions: np.ndarray = np.fromiter(
+                (position for _, position in query_batch), dtype=np.intp
+            )
+            scores = matrix.vectors[row_positions] @ matrix.vectors[query_positions].T
+            for query_index, (chunk_id, _) in enumerate(query_batch):
+                best: dict[str, float] = {}
+                for row, score in zip(eligible_rows, scores[:, query_index], strict=True):
+                    best[row.source] = max(best.get(row.source, -1.0), float(score))
+                count = limit + len(best) if limit < 0 else limit
+                rankings[chunk_id] = nsmallest(count, best, key=lambda source: (-best[source], source))
+        return rankings
 
     def top_cosine(self, vector: list[float]) -> float:
         """The best cosine any chunk has with `vector`, exactly; 0.0 for an empty store."""

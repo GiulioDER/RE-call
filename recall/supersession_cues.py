@@ -55,6 +55,8 @@ import re
 from collections.abc import Iterable
 from typing import Literal
 
+SUPERSESSION_CUE_PATTERN = r"(?:replaces|supersedes|supercedes|deprecates|updates|revises)"
+
 #: Characters read on each side of a cue. A sentence longer than this is judged on its nearest part.
 _WINDOW = 2000
 

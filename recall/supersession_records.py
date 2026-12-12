@@ -54,9 +54,9 @@ def record_kind(withdraw: bool) -> str:
 def pg_records(conn: Any, tenant: str, scope: str, sources: Sequence[str] | None = None) -> list[SupersessionRecord]:
     """Latest usable records, in first-usable-source order, without transferring their history.
 
-    Rank IDs before joining winning payloads. An older truthy noniterable `claims` still raises
-    through the ordinary parser: a later usable event must not hide a corrupt ledger. The bad
-    event and winners share one SQL snapshot, including under READ COMMITTED.
+    Rank IDs before joining winning payloads. A malformed `claims` value still raises through
+    the ordinary parser: a later usable event must not hide a corrupt ledger. The bad event and
+    winners share one SQL snapshot, including under READ COMMITTED.
     """
     if sources is not None and not sources:
         return []
@@ -70,8 +70,21 @@ def pg_records(conn: Any, tenant: str, scope: str, sources: Sequence[str] | None
         f"""
         WITH eligible AS (
             SELECT event_id, source_uri, created_at,
-                   (jsonb_typeof(payload->'claims') = 'number' AND payload->'claims' <> '0'::jsonb)
-                   OR payload->'claims' = 'true'::jsonb AS bad_claims
+                   COALESCE(jsonb_typeof(payload->'claims') NOT IN ('array', 'null'), false)
+                   OR EXISTS (
+                       SELECT 1
+                       FROM jsonb_array_elements(
+                           CASE WHEN jsonb_typeof(payload->'claims') = 'array'
+                                THEN payload->'claims' ELSE '[]'::jsonb END
+                       ) AS claim(item)
+                       WHERE CASE
+                           WHEN jsonb_typeof(claim.item) <> 'array' THEN true
+                           WHEN jsonb_array_length(claim.item) <> 4 THEN true
+                           WHEN jsonb_typeof(claim.item -> 0) <> 'string' THEN true
+                           WHEN claim.item ->> 0 = '' THEN true
+                           ELSE false
+                       END
+                   ) AS bad_claims
             FROM recall_audit_events
             WHERE tenant_id = %s AND event_type IN {_RECORD_TYPES_SQL}
               AND source_uri <> '' AND jsonb_typeof(payload) = 'object'
@@ -263,6 +276,28 @@ def erasure_subjects(
     return subjects
 
 
+def _sqlite_bad_claims_sql(safe_json: str) -> str:
+    return f"""(
+        (
+            json_type({safe_json}, '$.claims') IS NOT NULL
+            AND json_type({safe_json}, '$.claims') NOT IN ('array', 'null')
+        )
+        OR CASE
+            WHEN json_type({safe_json}, '$.claims') = 'array' THEN EXISTS (
+                SELECT 1 FROM json_each({safe_json}, '$.claims') AS claim
+                WHERE CASE
+                    WHEN claim.type <> 'array' THEN 1
+                    WHEN json_array_length(claim.value) <> 4 THEN 1
+                    WHEN json_type(claim.value, '$[0]') <> 'text' THEN 1
+                    WHEN json_extract(claim.value, '$[0]') = '' THEN 1
+                    ELSE 0
+                END
+            )
+            ELSE 0
+        END
+    )"""
+
+
 def sqlite_records(conn: sqlite3.Connection, scope: str, sources: Sequence[str] | None = None) -> list[SupersessionRecord]:
     """`pg_records` for a lite file, preserving timestamp/rowid order and JSON parser refusals.
 
@@ -296,9 +331,7 @@ def sqlite_records(conn: sqlite3.Connection, scope: str, sources: Sequence[str] 
             ORDER BY created_at, rowid LIMIT 1
         ), eligible AS (
             SELECT rowid AS event_rowid, source_uri, created_at,
-                   json_type({safe}, '$.claims') = 'true'
-                   OR (json_type({safe}, '$.claims') IN ('integer', 'real')
-                       AND json_extract({safe}, '$.claims') <> 0) AS bad_claims
+                   {_sqlite_bad_claims_sql(safe)} AS bad_claims
             FROM audit_events
             WHERE event_type IN {_RECORD_TYPES_SQL} AND json_valid(payload)
               AND source_uri <> '' AND json_type({safe}) = 'object'

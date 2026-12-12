@@ -14079,8 +14079,8 @@ id = "supersession-proposal-stated-key-rule-off"
 label = "two memos stating one single-valued key are not paired"
 target = "recall/supersession_proposals.py"
 symbol = "propose"
-find = "rule, stale = \"stated_key\", _fact_predecessor(stated, new_file, candidates)"
-replace = "rule, stale = \"stated_key\", None"
+find = "predecessor = _fact_predecessor(stated, new_file, candidates)"
+replace = "predecessor = None"
 tests = ["tests/test_supersession_proposals.py::test_a_stated_fact_key_pairs_memos_without_shared_words"]
 recorded = "2026-12-03"
 
@@ -14135,6 +14135,16 @@ tests = ["tests/test_fix_maintenance.py::test_repair_uses_prose_instead_of_fence
 recorded = "2026-12-10"
 
 [[proof]]
+id = "supersession-proposals-rank-new-memos-in-one-batch"
+label = "a proposal batch rescans the embedding matrix for every new memo"
+target = "recall/lite/store_query.py"
+symbol = "LiteQueryMixin.similar_sources_many"
+find = "scores = matrix.vectors[row_positions] @ matrix.vectors[query_positions].T"
+replace = "scores = np.column_stack([matrix.vectors[row_positions] @ matrix.vectors[position] for position in query_positions])"
+tests = ["tests/test_supersession_proposals.py::test_a_proposal_batch_scores_all_new_memos_in_one_matrix_pass"]
+recorded = "2026-12-12"
+
+[[proof]]
 id = "supersession-proposes-explicit-empty"
 label = "explicit empty supersedes is treated as an absent declaration"
 target = "recall/supersession_proposals.py"
@@ -14153,6 +14163,19 @@ find = '        _close_report(root, item, "accepted", reviewer, note, now, plan=
 replace = '            _close_report(root, item, "accepted", reviewer, note, now, plan=plan)'
 tests = ["tests/test_supersession_proposals.py::test_proposal_decision_leaves_lite_lane_free_during_sidecar_work[queue_close]"]
 recorded = "2026-12-04"
+
+[[proof]]
+id = "supersession-records-reject-malformed-claims"
+label = "a malformed claims value silently erases a forgotten supersession edge"
+target = "recall/supersession_record_types.py"
+symbol = "SupersessionRecord.from_event"
+find = "raw_claims = payload.get(\"claims\")"
+replace = "raw_claims = payload.get(\"claims\") if isinstance(payload.get(\"claims\"), list) else None"
+tests = [
+    "tests/test_supersession_records.py::test_a_malformed_later_record_refuses_the_ghost_history[string]",
+    "tests/test_supersession_records.py::test_a_malformed_later_record_refuses_the_ghost_history[object]",
+]
+recorded = "2026-12-12"
 
 [[proof]]
 id = "supersession-refresh-ignores-second-root"
@@ -14260,9 +14283,9 @@ recorded = "2026-12-04"
 id = "supersession-shortlist-fully-sorts-candidates"
 label = "the subject shortlist fully sorts the eligible sources"
 target = "recall/lite/store_query.py"
-symbol = "LiteQueryMixin.similar_sources"
-find = "return nsmallest(limit, best, key=lambda source: (-best[source], source))"
-replace = "return sorted(best, key=lambda source: (-best[source], source))[:limit]"
+symbol = "LiteQueryMixin.similar_sources_many"
+find = "rankings[chunk_id] = nsmallest(count, best, key=lambda source: (-best[source], source))"
+replace = "rankings[chunk_id] = sorted(best, key=lambda source: (-best[source], source))[:count]"
 tests = ["tests/test_supersession_proposals.py::test_subject_shortlist_keeps_best_source_scores_and_breaks_ties_without_a_full_sort"]
 recorded = "2026-12-04"
 
@@ -14652,6 +14675,32 @@ tests = [
     "tests/test_trusted_search_stages.py::test_a_stemmer_drift_is_a_lineage_mismatch",
 ]
 recorded = "2026-12-08"
+
+[[proof]]
+id = "truth-extraction-shared-supersession-cue-vocabulary"
+label = "both deterministic readers recognize the same direct supersession cues"
+target = "recall/supersession_cues.py"
+symbol = "SUPERSESSION_CUE_PATTERN"
+find = 'SUPERSESSION_CUE_PATTERN = r"(?:replaces|supersedes|supercedes|deprecates|updates|revises)"'
+replace = 'SUPERSESSION_CUE_PATTERN = r"(?:replaces|supersedes|deprecates|updates|revises)"'
+tests = [
+    "tests/test_reasoning_proposals.py::test_a_supported_supersession_cue_is_shared_by_both_deterministic_paths",
+]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "truth-extraction-timeout-rejects-nonfinite"
+label = "the extraction client accepts non-finite request timeouts"
+target = "recall/truth_extraction/_openai_engine.py"
+symbol = "_client_from_env"
+find = "    if not math.isfinite(timeout) or timeout <= 0:"
+replace = "    if timeout <= 0:"
+tests = [
+    "tests/test_truth_extraction_engine_openai.py::test_a_nonfinite_timeout_is_rejected[inf]",
+    "tests/test_truth_extraction_engine_openai.py::test_a_nonfinite_timeout_is_rejected[nan]",
+]
+expect = "did-not-raise"
+recorded = "2026-12-12"
 
 [[proof]]
 id = "untrusted-evidence-cards-are-accepted"

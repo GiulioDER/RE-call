@@ -440,3 +440,36 @@ def test_s3_a_record_is_dormant_while_its_file_is_indexed_under_another_root() -
         [_record(FORGOTTEN_RECORD, "b.md", "a.md", source="/old/b.md")],
     )
     assert graph.successor("a.md") is None, "a record stood beside its own re-indexed memo"
+
+
+@pytest.mark.parametrize("claims", ["malformed", {"target": "old.md"}], ids=["string", "object"])
+def test_a_malformed_later_record_refuses_the_ghost_history(
+    tmp_path: Path, claims: object
+) -> None:
+    """red_proofs.toml#supersession-records-reject-malformed-claims."""
+
+    path = tmp_path / "malformed-record.db"
+    with LiteStore(path, dim=DIM) as writer:
+        writer.upsert(
+            [
+                Chunk("old", "/notes/old.md", "Old text", {"file": "old.md"}),
+                Chunk("new", "/notes/new.md", "New text", {"file": "new.md", "supersedes": "old.md"}),
+            ],
+            [[1.0] + [0.0] * (DIM - 1), [1.0] + [0.0] * (DIM - 1)],
+        )
+        assert writer.delete_sources(["/notes/new.md"]) == 1
+        assert writer.supersession_graph().successor("old.md") == "new.md"
+        writer.append_audit_event(
+            "supersession_forgotten",
+            {"scope": writer.table, "file": "new.md", "claims": claims},
+            source_uri="/notes/new.md",
+            actor="pytest",
+        )
+
+    with LiteStore(path, dim=DIM) as reader:
+        refused = False
+        try:
+            reader.supersession_graph()
+        except TypeError:
+            refused = True
+        assert refused, "a malformed claims event must refuse the supersession history"

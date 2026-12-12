@@ -27,7 +27,7 @@ import re
 from collections.abc import Callable, Mapping
 from typing import Any, Protocol
 
-from recall.supersession_cues import unasserted
+from recall.supersession_cues import SUPERSESSION_CUE_PATTERN, unasserted
 from recall.truth_extraction._prompt import ExtractionPrompt
 
 DETERMINISTIC_EXTRACTION_ENGINE_ID = "recall.truth_extraction.deterministic"
@@ -38,11 +38,8 @@ DETERMINISTIC_EXTRACTION_REVISION = "truth-extraction-rules-v3"
 _TRUE = frozenset({"1", "true", "yes", "on"})
 _FALSE = frozenset({"", "0", "false", "no", "off"})
 
-#: The same verb set `recall.reasoning_proposals._deterministic._DIRECT_REF_RE` uses, so this
-#: engine cannot find strictly less than the rules it is meant to replace. Looser verbs are
-#: contained by the ladder: the target must still resolve to exactly one corpus file.
 _ACTIVE_SUPERSESSION_RE = re.compile(
-    r"\b(?P<cue>replaces|supersedes|supercedes|deprecates|updates|revises)\s+"
+    rf"\b(?P<cue>{SUPERSESSION_CUE_PATTERN})\s+"
     r"`?(?P<target>[\w./\-[\]]+)`?",
     re.IGNORECASE,
 )

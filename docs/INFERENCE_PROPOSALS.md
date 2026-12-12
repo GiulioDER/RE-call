@@ -82,10 +82,10 @@ Session 3 implements high precision non model rules first:
   both proposals say that the two disagree. This detects only exact opposite emitted pairs:
   with v1 dated March, v2 January and v3 February, the version proposal from v1 to v2 remains
   `candidate`, since the date rule instead emits v2 to v3 and v3 to v1.
-* Direct textual references such as replaces, supersedes, deprecates, updates, or revises. The
-  file that holds the sentence is the superseder, unless a document is named right before the cue
-  ("new.md replaces old.md" in meeting notes): then the named document is, and the proposal is
-  `requires_review`. A negated or conditional cue proposes nothing.
+* Direct textual references such as replaces, supersedes, supercedes, deprecates, updates, or
+  revises. The file that holds the sentence is the superseder, unless a document is named right
+  before the cue ("new.md replaces old.md" in meeting notes): then the named document is, and the
+  proposal is `requires_review`. A negated or conditional cue proposes nothing.
 * Repeated decision subjects with later validity starts. The subject is what a `decision:`,
   `decided:`, `choice:` or `policy:` line names (a status or a verdict names a state, not a
   subject), else the file name without its version. A subject is shared only inside one folder,
