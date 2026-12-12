@@ -10706,6 +10706,16 @@ tests = ["tests/test_cli_check.py::test_multi_file_check_enumerates_a_shared_cor
 recorded = "2026-12-10"
 
 [[proof]]
+id = "receipt-fields-before-parsing-source-scope"
+label = "an unverified source is parsed even if the caller identifies a different receipt"
+target = "recall/receipt_fields.py"
+symbol = "extract_receipt_fields"
+find = "    scoped_items = (item for item in bundle.items if source is None or item.source == source)"
+replace = "    scoped_items = iter(bundle.items)"
+tests = ["tests/test_receipt_fields.py::test_verified_source_can_select_one_receipt_from_several", "tests/test_receipt_fields.py::test_missing_source_cannot_use_another_receipt"]
+recorded = "2026-12-12"
+
+[[proof]]
 id = "receipt-fields-decimal-quantity"
 label = "a leading decimal quantity becomes part of the accepted item name"
 target = "recall/receipt_fields.py"
@@ -10713,6 +10723,16 @@ symbol = "_parse_receipt"
 find = "        if _DECIMAL_QUANTITY.search(name) or _SERVING_UNIT.match(name):"
 replace = "        if _SERVING_UNIT.match(name):"
 tests = ["tests/test_receipt_fields.py::test_decimal_quantity_cannot_become_part_of_the_item_name"]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "receipt-fields-lexical-item-name"
+label = "an unresolved numeric column is accepted as part of the name"
+target = "recall/receipt_fields.py"
+symbol = "_parse_receipt"
+find = "        if any(_NUMERIC_COLUMN.fullmatch(word) for word in item_name.split()):\n            return None\n"
+replace = ""
+tests = ["tests/test_receipt_fields.py::test_unresolved_numeric_column_cannot_become_part_of_the_item_name[sku]", "tests/test_receipt_fields.py::test_unresolved_numeric_column_cannot_become_part_of_the_item_name[unit-price]"]
 recorded = "2026-12-12"
 
 [[proof]]

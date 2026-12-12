@@ -44,16 +44,20 @@ decision, with an empty `cards` tuple. The default includes provenance cards.
 
 ### Receipt evidence fields
 
-`extract_receipt_fields(bundle)` is an explicit Python call. It handles a receipt in one
+`extract_receipt_fields(bundle, source=None)` is an explicit Python call. It handles a receipt in one
 current, certified evidence item. The supported format contains item rows with a name
 and a final printed integer amount, followed by a subtotal or total that reconciles with
 those rows. Quantities require an explicit multiplication marker or a consistent position
 across multiple rows. Grouped thousands separators denote integer grouping in this format.
 
+When the caller knows the receipt's canonical source, pass that exact `EvidenceItem.source`
+value as `source`. Extraction then considers only items from the selected source. An
+unresolved numeric column in an item name makes the receipt ineligible.
+
 The result gives each field's value, chunk ID, and character offsets into the original text.
 Use `field.quote(item.text)` with the matching evidence item to obtain its exact source span.
 The caller receives `None` if the bundle is degraded or abstained, the layout is ambiguous,
-or more than one reconciled receipt is present.
+or the selected evidence contains zero or multiple reconciled receipts.
 
 ## Unknown-term vocabulary check
 

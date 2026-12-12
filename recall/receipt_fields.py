@@ -26,6 +26,7 @@ _LEADING_QUANTITY = re.compile(r"(?P<qty>[1-9][0-9]?)[ \t]+(?P<name>\S.*)")
 _TRAILING_QUANTITY = re.compile(r"(?P<name>\S(?:.*?\S)?)[ \t]+(?P<qty>[1-9][0-9]?)")
 _DECIMAL_QUANTITY = re.compile(r"(?:^[0-9]+[.,][0-9]+[ \t]|[ \t][0-9]+[.,][0-9]+$)")
 _SERVING_UNIT = re.compile(r"[1-9][0-9]?[ \t]+(?:prs|pot|gls|btl)[ \t]+", re.IGNORECASE)
+_NUMERIC_COLUMN = re.compile(r"[^\w]*[0-9]+(?:[.,:/-][0-9]+)*[^\w]*")
 
 
 @dataclass(frozen=True)
@@ -139,26 +140,30 @@ def _parse_receipt(item: EvidenceItem) -> ReceiptFields | None:
     lines = []
     for index, ((label, start), amount) in enumerate(zip(labels, amounts, strict=True)):
         line_id = f"line{index + 1}"
-        if layout is None:
-            name = _field(item, f"{line_id}_name", "name", label, start, start + len(label))
-            quantity = None
-        else:
+        left, right = 0, len(label)
+        quantity = None
+        if layout is not None:
             match = layout[index]
-            name = _field(item, f"{line_id}_name", "name", match["name"],
-                          start + match.start("name"), start + match.end("name"))
+            left, right = match.span("name")
             quantity = _field(item, f"{line_id}_quantity", "quantity", int(match["qty"]),
                               start + match.start("qty"), start + match.end("qty"))
+        item_name = label[left:right]
+        if any(_NUMERIC_COLUMN.fullmatch(word) for word in item_name.split()):
+            return None
+        name = _field(item, f"{line_id}_name", "name", item_name, start + left, start + right)
         lines.append(ReceiptLine(name, amount, quantity))
     return ReceiptFields(item.chunk_id, tuple(lines), subtotal)
 
 
-def extract_receipt_fields(bundle: EvidenceBundle) -> ReceiptFields | None:
+def extract_receipt_fields(bundle: EvidenceBundle, *, source: str | None = None) -> ReceiptFields | None:
     """Return one reconciled receipt when the caller provides current trusted evidence.
 
     This format uses printed integer line amounts and a positive terminal subtotal or total.
     Grouped thousands separators are interpreted as integer grouping. Quantity is recognized
     from explicit multiplication markers or a consistent position across multiple rows.
-    Visible decimal quantities and recognized serving-unit layouts are ineligible.
+    Names with an unresolved numeric column, visible decimal quantities, and recognized
+    serving-unit layouts are ineligible. Pass a caller-verified canonical source to
+    limit extraction to matching evidence items before parsing.
     Character offsets refer to the unchanged text of the cited evidence item.
     """
     if (
@@ -170,7 +175,8 @@ def extract_receipt_fields(bundle: EvidenceBundle) -> ReceiptFields | None:
         or not bundle.index_generation
     ):
         return None
-    receipts = [receipt for item in bundle.items
+    scoped_items = (item for item in bundle.items if source is None or item.source == source)
+    receipts = [receipt for item in scoped_items
                 if item.verdict == "ok" and (receipt := _parse_receipt(item)) is not None]
     if len(receipts) != 1:
         return None

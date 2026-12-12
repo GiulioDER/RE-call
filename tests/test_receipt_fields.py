@@ -2,6 +2,8 @@
 
 from dataclasses import replace
 
+import pytest
+
 from recall.evidence_contract import EvidenceBundle, EvidenceItem
 from recall.receipt_fields import extract_receipt_fields
 
@@ -82,3 +84,27 @@ def test_serving_unit_cannot_become_part_of_the_item_name() -> None:
     """Proof in red_proofs.toml#receipt-fields-serving-unit."""
     bundle = _bundle("1 Gls Tea 3000\n2 Btl Juice 2000\nTOTAL 5000")
     assert extract_receipt_fields(bundle) is None
+
+
+def test_verified_source_can_select_one_receipt_from_several() -> None:
+    """Proof in red_proofs.toml#receipt-fields-before-parsing-source-scope."""
+    bundle = _bundle("Tea 3000\nTOTAL 3000", "Bread 2000\nTOTAL 2000")
+    receipt = extract_receipt_fields(bundle, source="source-1")
+    assert receipt is not None
+    assert receipt.chunk_id == "chunk-1"
+    assert receipt.lines[0].name.value == "Bread"
+
+
+def test_missing_source_cannot_use_another_receipt() -> None:
+    """Proof in red_proofs.toml#receipt-fields-before-parsing-source-scope."""
+    bundle = _bundle("Tea 3000\nTOTAL 3000")
+    assert extract_receipt_fields(bundle, source="source") is None
+
+
+@pytest.mark.parametrize("text", [
+    "01110000 Tea 3000\n[04100000 Bread 2000\nTOTAL 5000",
+    "Tea 3,000 1 3,000\nBread 1,000 2 2,000\nTOTAL 5,000",
+], ids=["sku", "unit-price"])
+def test_unresolved_numeric_column_cannot_become_part_of_the_item_name(text: str) -> None:
+    """Proof in red_proofs.toml#receipt-fields-lexical-item-name."""
+    assert extract_receipt_fields(_bundle(text)) is None

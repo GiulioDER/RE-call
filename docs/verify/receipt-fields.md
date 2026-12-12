@@ -5,6 +5,7 @@ Extract item fields with exact source positions from a reconciled receipt in tru
 ## Reach it
 
 Call `recall.receipt_fields.extract_receipt_fields` with the caller's existing evidence bundle.
+Pass `source` when the caller can verify the exact canonical source shown on its evidence items.
 
 ## Drive it
 
@@ -21,4 +22,4 @@ The tests check exact character spans, the scope of the subtotal, and the truste
 ## Gotchas
 
 - The caller can continue through its existing answer path when extraction returns `None`.
-- Use the extractor for simple integer layouts. Decimal quantities and common abbreviated serving units make receipt names ambiguous.
+- Use the extractor for simple integer layouts. An additional numeric column, decimal quantities, and common abbreviated serving units make receipt names ambiguous.
