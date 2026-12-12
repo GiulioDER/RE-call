@@ -578,6 +578,20 @@ class GenerationSourceBuildMixin:
         ).fetchone()
         if source is None:
             return 0
+        return self._copy_reused_chunks(
+            conn, generation_id, object_version_id, str(source[0]), source_uri, provenance
+        )
+
+    def _copy_reused_chunks(
+        self,
+        conn: psycopg.Connection,
+        generation_id: str,
+        object_version_id: str,
+        source_generation: str,
+        source_uri: str,
+        provenance: dict | None,
+    ) -> int:
+        """Copy one source's chunks from `source_generation` into `generation_id`."""
         copied = conn.execute(
             "INSERT INTO recall_chunks_v1 "
             "(tenant_id, generation_id, chunk_id, source_uri, object_version_id, "
@@ -604,7 +618,7 @@ class GenerationSourceBuildMixin:
                 _METADATA_RULE_VERSION_KEY,
                 _METADATA_RULE_VERSION,
                 self.tenant_id,
-                str(source[0]),
+                source_generation,
                 source_uri,
             ),
         )
