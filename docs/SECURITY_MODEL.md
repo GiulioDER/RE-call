@@ -317,7 +317,7 @@ choice of backend is for the embedder.
 - **The Postgres DSNs (`RECALL_SERVING_DSN` and `RECALL_MIGRATION_DSN`)** carry passwords in their
   connection strings. The serving credential must not own schema objects or have DDL privileges;
   the migration credential must not be present in the MCP process. `RECALL_DSN` is a deprecated
-  local-development fallback for the serving DSN. `recall/store.py`
+  local-development fallback for the serving DSN. `recall/dsn_security.py`
   redacts it before logging (`redacted_dsn`) so a connection failure never writes a plaintext
   password to a log file or a systemd journal — but the DSN itself, wherever you configure it
   (environment, `.env`, an MCP client's config block), is a credential and should be handled as one.
@@ -489,7 +489,7 @@ are now refused before the embedder or the database is touched. Both are refusal
 truncations: silently searching a prefix answers a question the caller did not ask.
 
 **Deletion is exposed; retention is mechanism, not schedule.**
-`PgVectorStore.delete_sources()` (in `recall/store.py`) is now wired into `recall forget` (CLI,
+`PgVectorStore.delete_sources()` (`SourceMutationMixin.delete_sources` in `recall/store_mutation.py`) is now wired into `recall forget` (CLI,
 dry-run by default — pass `--yes` to actually delete) and into the `recall_forget` MCP tool
 (`recall_mcp/server_memory_admin.py`, delegating to `forget_memory` in `recall_mcp/service.py`), both
 tenant-scoped like every other write path. That closes the original gap — there is a supported

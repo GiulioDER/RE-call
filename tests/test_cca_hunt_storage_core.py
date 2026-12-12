@@ -1,4 +1,5 @@
-"""Fixes from the CCA hunt over the storage core (run 20261031T190444Z).
+"""Fixes from the CCA hunt over the storage core (run 20261031T190444Z), and two regression
+tests from its follow-up run 20261212T114822Z, in their own section.
 
 Each test names the finding it covers. Red proof (`python -m cca_checks tautology verify` for the
 P1, a recorded production mutation for the others) is in the docstring of each behaviour test.
@@ -295,6 +296,34 @@ def test_secret_redaction_leaves_prose_alone(text: str) -> None:
     assert redacted == text
 
 
+# --- Run 20261212T114822Z, FA-1-1 and FA-1-3: a redaction match ends where its value does ---
+
+
+def test_secret_redaction_keeps_a_url_port_apart_from_a_later_email() -> None:
+    """FA-1-1: a URL with a port, then an email, in compact JSON is no credential.
+
+    red_proofs.toml#policy-secret-uri-userinfo-crosses-json-fields
+    """
+    text = '{"url":"http://localhost:8080","email":"a@b.com"}'
+    policy = SourceSecurityPolicy((SourceRule("notes", redactions=("secret",)),))
+    redacted, _ = policy.redact("notes/a.md", text, AccessContext("alice", "t"))
+    assert redacted == text
+
+
+@pytest.mark.parametrize(
+    "text", ["tel +49 30 8812-11-05", "Tel 089 5551-03-15"], ids=["plus-4-2-2", "local-4-2-2"]
+)
+def test_phone_redaction_takes_a_number_ending_in_a_date_shaped_group(text: str) -> None:
+    """FA-1-3: a phone whose last groups look like a month and a day is redacted digit for digit.
+
+    red_proofs.toml#policy-phone-spares-a-date-shaped-tail
+    """
+    policy = SourceSecurityPolicy((SourceRule("notes", redactions=("phone",)),))
+    redacted, _ = policy.redact("notes/a.md", text, AccessContext("alice", "t"))
+    assert "[REDACTED:phone]" in redacted
+    assert not re.search(r"\d", redacted), redacted
+
+
 # --- DAT-002: a reorder of overlapping redactions changes the text, so it changes the digests -
 
 
@@ -334,7 +363,7 @@ def test_blank_hnsw_setting_takes_the_default(
 
     Red proof: on 6eee13d87 each case raised ValueError from `int('')` or the vocabulary check,
     the failure every filtered dense search hit. Production line: `_env_setting` in
-    `recall/store.py`, called by `_hnsw_filtered_tuning` and `_ef_search_multiplier`.
+    `recall/store_dense.py`, called by `_hnsw_filtered_tuning` and `_ef_search_multiplier`.
     """
     from recall import store
 

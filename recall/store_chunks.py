@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from contextlib import AbstractContextManager
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, TypeVar
@@ -15,6 +15,22 @@ from recall.store_sql import _first_write_sql, _integer_ord_sql, _ord_rank_sql
 from recall.types import Chunk
 
 _T = TypeVar("_T")
+
+
+def _wanted_chunk_ids(chunk_ids: Sequence[str]) -> list[str]:
+    """Validate a batch of chunk ids and return them deduplicated in request order."""
+    if isinstance(chunk_ids, (str, bytes, bytearray)):
+        raise ValueError("chunk_ids must be a sequence of strings")
+    wanted = list(dict.fromkeys(chunk_ids))
+    if any(not isinstance(chunk_id, str) or not chunk_id for chunk_id in wanted):
+        raise ValueError("chunk_ids must contain only non-empty strings")
+    return wanted
+
+
+def _in_request_order(wanted: list[str], chunks: Iterable[Chunk]) -> dict[str, Chunk]:
+    """Key fetched chunks by id, in the order they were requested, dropping ids not found."""
+    found = {str(chunk.id): chunk for chunk in chunks}
+    return {chunk_id: found[chunk_id] for chunk_id in wanted if chunk_id in found}
 
 
 class ChunkReadMixin:
@@ -51,11 +67,7 @@ class ChunkReadMixin:
         that set in one statement keeps database round trips constant and keeps text transfer
         proportional to the admitted candidates rather than the corpus.
         """
-        if isinstance(chunk_ids, (str, bytes, bytearray)):
-            raise ValueError("chunk_ids must be a sequence of strings")
-        wanted = list(dict.fromkeys(chunk_ids))
-        if any(not isinstance(chunk_id, str) or not chunk_id for chunk_id in wanted):
-            raise ValueError("chunk_ids must contain only non-empty strings")
+        wanted = _wanted_chunk_ids(chunk_ids)
         if not wanted:
             return {}
         scope, scope_args = self._row_scope_args()
@@ -66,19 +78,14 @@ class ChunkReadMixin:
                 (self._tenant, *scope_args, wanted),
             ).fetchall()
         )
-        found = {
-            str(row[0]): Chunk(id=row[0], source=row[1], text=row[2], metadata=row[3] or {})
-            for row in rows
-        }
-        return {chunk_id: found[chunk_id] for chunk_id in wanted if chunk_id in found}
+        return _in_request_order(
+            wanted,
+            (Chunk(id=row[0], source=row[1], text=row[2], metadata=row[3] or {}) for row in rows),
+        )
 
     def chunk_metadata_by_ids(self, chunk_ids: Sequence[str]) -> dict[str, Chunk]:
         """Return candidate identity and metadata without transferring passage text."""
-        if isinstance(chunk_ids, (str, bytes, bytearray)):
-            raise ValueError("chunk_ids must be a sequence of strings")
-        wanted = list(dict.fromkeys(chunk_ids))
-        if any(not isinstance(chunk_id, str) or not chunk_id for chunk_id in wanted):
-            raise ValueError("chunk_ids must contain only non-empty strings")
+        wanted = _wanted_chunk_ids(chunk_ids)
         if not wanted:
             return {}
         scope, scope_args = self._row_scope_args()
@@ -89,11 +96,10 @@ class ChunkReadMixin:
                 (self._tenant, *scope_args, wanted),
             ).fetchall()
         )
-        found = {
-            str(row[0]): Chunk(id=row[0], source=row[1], text="", metadata=row[2] or {})
-            for row in rows
-        }
-        return {chunk_id: found[chunk_id] for chunk_id in wanted if chunk_id in found}
+        return _in_request_order(
+            wanted,
+            (Chunk(id=row[0], source=row[1], text="", metadata=row[2] or {}) for row in rows),
+        )
 
     def chunks_for_source(self, source: str) -> list[Chunk]:
         """Return all chunks for one exact source in stable ingestion order.

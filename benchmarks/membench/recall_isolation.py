@@ -14,7 +14,8 @@ binds one tenant per store, sets a per-connection GUC that a Postgres RLS policy
 not filtered out of the results -- it is never a candidate. That is the pre-filter shape axis 2's
 T3 was built to distinguish from post-hoc scrubbing.
 
-One store per tenant, which is what the library's own docstring says a multi-tenant server does.
+One store per tenant, the per-store mode; a multi-tenant server shares one `SharedPool` instead,
+which sets the tenant per transaction and leaves the RLS isolation measured here unchanged.
 
 Run it:
 

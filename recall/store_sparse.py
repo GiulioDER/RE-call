@@ -111,6 +111,24 @@ def sparse_ef_search(k: int) -> int:
 SPARSE_MAX_NONZERO = 1000
 
 
+def _sparse_sidecar_exists(conn: "psycopg.Connection") -> bool:
+    """Whether the learned sparse sidecar exists; a pre-0012 install has none to scrub."""
+    row = conn.execute("SELECT to_regclass(%s)", (SPARSE_TABLE,)).fetchone()
+    return bool(row and row[0])
+
+
+def _sparse_scrub_statement(ids: psycopg.sql.Composable) -> psycopg.sql.Composed:
+    """The sidecar DELETE for one chunk table's rows, the ids given by `ids` (`= ANY(%s)` or a
+    subquery).
+
+    Tenant-filtered, so RLS-safe under a non-BYPASSRLS role; `profile_id` is absent on purpose, so
+    a dead chunk's rows die under every profile. Bind the tenant, then the chunk table as a VALUE.
+    """
+    return psycopg.sql.SQL(
+        "DELETE FROM {} WHERE tenant_id = %s AND chunk_table = %s AND id {}"
+    ).format(psycopg.sql.Identifier(SPARSE_TABLE), ids)
+
+
 class SparseSearchMixin:
     if TYPE_CHECKING:  # what this mixin uses of the store it is mixed into
         _tenant: str
@@ -250,14 +268,9 @@ class SparseSearchMixin:
         non-BYPASSRLS role. `chunk_table` travels as a bound VALUE: it is a column value in
         the sidecar, never an identifier here.
         """
-        if not chunk_ids:
+        if not chunk_ids or not _sparse_sidecar_exists(conn):
             return 0
-        sidecar = conn.execute("SELECT to_regclass(%s)", (SPARSE_TABLE,)).fetchone()
-        if not (sidecar and sidecar[0]):
-            return 0  # pre-0012 install: no sidecar exists to scrub
-        statement = psycopg.sql.SQL(
-            "DELETE FROM {} WHERE tenant_id = %s AND chunk_table = %s AND id = ANY(%s)"
-        ).format(psycopg.sql.Identifier(SPARSE_TABLE))
+        statement = _sparse_scrub_statement(psycopg.sql.SQL("= ANY(%s)"))
         return conn.execute(statement, (self._tenant, chunk_table, chunk_ids)).rowcount or 0
 
     def upsert_sparse(self, profile_id: str, vectors: dict[str, dict[int, float]]) -> int:

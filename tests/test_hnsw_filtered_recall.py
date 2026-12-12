@@ -5,7 +5,7 @@
 neighbours and only THEN discards the ones that fail the filter, so a selective filter can
 silently return fewer than `k` rows, or omit true nearest neighbours the table certainly
 contains. The fix tunes `hnsw.ef_search` + `hnsw.iterative_scan` (see
-`DEFAULT_HNSW_EF_SEARCH_FILTERED` / `DEFAULT_HNSW_ITERATIVE_SCAN_FILTERED` in `recall/store.py`),
+`DEFAULT_HNSW_EF_SEARCH_FILTERED` / `DEFAULT_HNSW_ITERATIVE_SCAN_FILTERED` in `recall/store_dense.py`),
 applied to every tenant-scoped query and the optional `source`-filtered branch.
 
 These run against the REAL pgvector container (`@requires_db`) — the pathology is a genuine

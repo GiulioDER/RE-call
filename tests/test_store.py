@@ -334,6 +334,27 @@ def test_hnsw_filtered_tuning_rejects_out_of_range_ef_search(monkeypatch):
             store._hnsw_filtered_tuning()
 
 
+class _ConnectReached(Exception):
+    """Raised by a stubbed `_connect`: the constructor got past its argument checks."""
+
+
+@pytest.mark.parametrize("blank", ["", "  ", "\t"], ids=["empty", "spaces", "tab"])
+def test_constructor_refuses_a_blank_tenant(monkeypatch, blank):
+    """A blank tenant scopes every read and write to an id no caller can address.
+
+    red_proofs.toml#store-constructor-accepts-whitespace-tenant
+    """
+
+    def _refuse_connect(self):
+        raise _ConnectReached
+
+    monkeypatch.setattr(PgVectorStore, "_connect", _refuse_connect)
+    with pytest.raises(Exception) as raised:
+        PgVectorStore("postgresql://unused", 3, tenant=blank)
+    assert type(raised.value) is ValueError
+    assert "tenant must be a non-empty str" in str(raised.value)
+
+
 # --- analyze / analyze_if_stale: keeping the planner's statistics current ----------------------
 # (pure/DB-free: the decision rule and the best-effort contract, against a recording connection)
 
@@ -623,6 +644,59 @@ def test_delete_tenant_data_removes_chunks_and_receipts_without_touching_peer(ma
         assert peer.count() == 1
     finally:
         peer.close()
+
+
+@requires_db
+def test_delete_tenant_data_strands_no_sparse_row_for_a_concurrent_insert(make_store, monkeypatch):
+    """A chunk committed while the erasure runs leaves no sparse row behind it.
+
+    red_proofs.toml#delete-tenant-data-sparse-ids-from-delete
+    """
+    table = make_store(3).table
+    tenant = "erase-" + uuid.uuid4().hex
+    eraser = PgVectorStore(TEST_DSN, 3, table=table, tenant=tenant)
+    writer = PgVectorStore(TEST_DSN, 3, table=table, tenant=tenant)
+    try:
+        eraser.upsert([Chunk("early", "early.md", "early")], [[1.0, 0.0, 0.0]])
+        eraser.upsert_sparse("profile", {"early": {1: 1.0}})
+        inserted = []
+
+        class _InsertAfterFirstChunkStatement:
+            def __init__(self, connection):
+                self._connection = connection
+
+            def __getattr__(self, name):
+                return getattr(self._connection, name)
+
+            def execute(self, query, *args, **kwargs):
+                result = self._connection.execute(query, *args, **kwargs)
+                text = query if isinstance(query, str) else query.as_string(self._connection)
+                if not inserted and f" {table} " in text:
+                    writer.upsert([Chunk("late", "late.md", "late")], [[0.0, 1.0, 0.0]])
+                    writer.upsert_sparse("profile", {"late": {2: 1.0}})
+                    inserted.append(True)
+                return result
+
+        real_with_retry = eraser._with_retry
+        monkeypatch.setattr(
+            eraser,
+            "_with_retry",
+            lambda op: real_with_retry(lambda conn: op(_InsertAfterFirstChunkStatement(conn))),
+        )
+        eraser.delete_tenant_data()
+
+        assert inserted == [True]
+        with psycopg.connect(TEST_DSN) as conn:
+            stranded = conn.execute(
+                "SELECT id FROM recall_sparse_v1 s WHERE s.tenant_id = %s AND s.chunk_table = %s "
+                f"AND NOT EXISTS (SELECT 1 FROM {table} c WHERE c.tenant_id = s.tenant_id "
+                "AND c.id = s.id)",
+                (tenant, table),
+            ).fetchall()
+        assert stranded == []
+    finally:
+        writer.close()
+        eraser.close()
 
 
 @requires_db

@@ -235,3 +235,37 @@ class TestAuditRegressions:
         store.close()
         with pool.tenant_transaction("acme"):  # must still work
             pass
+
+
+class TestDenseQueriesReuseTheTenantTransaction:
+    def test_dense_queries_open_no_savepoint_inside_the_tenant_transaction(
+        self, pool, shared_table, monkeypatch
+    ) -> None:
+        """A dense query sets its planner GUCs in the pool's transaction, without a SAVEPOINT.
+
+        red_proofs.toml#dense-local-settings-always-nest-a-transaction
+        """
+        import psycopg
+
+        store = PgVectorStore(TEST_DSN, dim=8, table=shared_table, tenant="acme",
+                              shared_pool=pool)
+        store.upsert([Chunk("a", "notes.md", "the rate limit is 100 rps")], [_vec(1.0)])
+        empty_view = store.for_tenant("globex")
+
+        statuses: list = []
+        original = psycopg.Connection.transaction
+
+        def _spy(conn, *args, **kwargs):
+            statuses.append(conn.info.transaction_status)
+            return original(conn, *args, **kwargs)
+
+        monkeypatch.setattr(psycopg.Connection, "transaction", _spy)
+
+        assert [h.chunk.id for h in store.query_dense(_vec(1.0), k=5)] == ["a"]
+        assert [h.chunk.id for h in store.query_dense_exact(_vec(1.0), k=5)] == ["a"]
+        assert store.top_cosine(_vec(1.0)) > 0.99
+        assert empty_view.query_dense(_vec(1.0), k=5) == []
+
+        idle = psycopg.pq.TransactionStatus.IDLE
+        assert idle in statuses
+        assert [s for s in statuses if s != idle] == []

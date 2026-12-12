@@ -7,7 +7,8 @@ from __future__ import annotations
 
 import os
 import warnings
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any, TypeVar
 
 import psycopg
@@ -15,6 +16,7 @@ from pgvector import Vector
 
 from recall.observability import get_logger
 from recall.scope import Scope, coerce_scope
+from recall.store_connection import _in_transaction
 from recall.store_sql import (
     _HNSW_EF_SEARCH_MAX,
     _PGVECTOR_DEFAULT_EF_SEARCH,
@@ -131,6 +133,22 @@ _HNSW_FILTERED_TUNING_SQL = (
     "SELECT set_config('hnsw.ef_search', %s, true), "
     "set_config('hnsw.iterative_scan', %s, true)"
 )
+
+
+@contextmanager
+def _local_settings_scope(conn: "psycopg.Connection") -> Iterator[None]:
+    """Give a `SET LOCAL` a transaction to live in, opening one only on an idle connection.
+
+    Per-store connections are autocommit, so they need a transaction opened here. A shared-pool
+    connection is already inside `SharedPool.tenant_transaction`, which ends with the caller's
+    operation; nesting would cost a SAVEPOINT and a RELEASE and scope nothing, because PostgreSQL
+    keeps a released savepoint's `SET LOCAL` until the enclosing transaction ends.
+    """
+    if _in_transaction(conn):
+        yield
+        return
+    with conn.transaction():
+        yield
 
 
 def _env_setting(name: str, default: str) -> str:
@@ -277,7 +295,7 @@ class DenseSearchMixin:
         params.update(scope_params)
 
         def _op(conn: "psycopg.Connection") -> list[tuple]:
-            with conn.transaction():
+            with _local_settings_scope(conn):
                 for guard in _EXACT_SCAN_GUARDS:
                     conn.execute(guard)
                 return conn.execute(sql, params).fetchall()
@@ -333,14 +351,14 @@ class DenseSearchMixin:
             # Every PgVectorStore query is tenant-filtered, even when `source` is absent. The
             # tenant predicate is a post-filter on the shared HNSW index just like the source
             # predicate, so the filtered tuning is required for the normal tenant-scoped path too.
-            # A transaction-local setting only takes effect inside a transaction block; on the
-            # autocommit connections this store uses, that means explicitly opening one here,
-            # tuning the GUCs, then running the query, all before the transaction closes and the
-            # tuning reverts. Both GUCs are set in one statement (`_HNSW_FILTERED_TUNING_SQL`).
+            # A transaction-local setting only takes effect inside a transaction block
+            # (`_local_settings_scope`); the GUCs are tuned and the query run before it closes
+            # and the tuning reverts. Both GUCs are set in one statement
+            # (`_HNSW_FILTERED_TUNING_SQL`).
             ef_search, iterative_scan = self._hnsw_filtered_tuning(k)
 
             def _op(conn: "psycopg.Connection") -> list[tuple]:
-                with conn.transaction():
+                with _local_settings_scope(conn):
                     conn.execute(_HNSW_FILTERED_TUNING_SQL, (str(ef_search), iterative_scan))
                     return conn.execute(sql, params).fetchall()
 
@@ -378,10 +396,9 @@ class DenseSearchMixin:
             }
 
             def _op_unfiltered(conn: "psycopg.Connection") -> list[tuple]:
-                # SET LOCAL / set_config(local) only survive inside a transaction block, and this
-                # store's connections are autocommit, so the transaction is opened explicitly —
-                # same shape as the filtered arm above, same reason.
-                with conn.transaction():
+                # set_config(local) only survives inside a transaction block, as in the
+                # filtered arm above.
+                with _local_settings_scope(conn):
                     conn.execute(_RAISE_ONLY_EF_SEARCH_SQL, widen_params)
                     return conn.execute(sql, params).fetchall()
 
@@ -405,15 +422,22 @@ class DenseSearchMixin:
         tests got zero rows from one-chunk generations that a green run of the same commit had
         found.
 
-        Zero is the one result that is CHEAP to distrust: if the scope is truly empty the exact
-        retry scans nothing and agrees, and if it is not, returning [] would have been wrong. A
-        partial result stays as-is — fewer-than-k from a populated scope is the approximate
-        contract this store documents, and re-running every short result would put an exact scan
-        on the serving path.
+        Only zero rows trigger it: returning [] from a populated scope would be wrong, while a
+        partial result is the approximate contract this store documents, and re-running every
+        short result would put an exact scan on the serving path.
+
+        The retry is not cheap. With ordered index scans off, a bitmap scan on the tenant (and
+        generation) index can narrow the rows, but every row in that tenant or generation is then
+        read, its distance computed and the scope predicate tested before the sort; the cost
+        grows with the tenant's size, not with `k`, even when the scope matches nothing. An exact
+        `source=` scope can be narrowed further through the `file` and `source` indexes. A
+        `source_prefixes` scope cannot: its predicate is a regular expression over
+        `COALESCE(NULLIF(metadata->>'file', ''), source)`, which no index serves, so it is tested
+        row by row across the whole tenant.
         """
 
         def _op(conn: "psycopg.Connection") -> list[tuple]:
-            with conn.transaction():
+            with _local_settings_scope(conn):
                 for guard in _EXACT_SCAN_GUARDS:
                     conn.execute(guard)
                 return conn.execute(sql, params).fetchall()
@@ -498,9 +522,9 @@ class DenseSearchMixin:
         rows_scope, rows_params = self._row_scope()
 
         def _op(conn: "psycopg.Connection") -> "tuple[Any, ...] | None":
-            # SET LOCAL needs a transaction block, and this store's connections are autocommit —
-            # same shape, same reason as the tuned arms of `_query_dense`.
-            with conn.transaction():
+            # SET LOCAL needs a transaction block (`_local_settings_scope`), as in the tuned
+            # arms of `_query_dense`.
+            with _local_settings_scope(conn):
                 for guard in _EXACT_SCAN_GUARDS:
                     conn.execute(guard)
                 return conn.execute(

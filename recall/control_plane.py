@@ -165,7 +165,7 @@ class ControlPlane:
 
     @staticmethod
     def _set_tenant(conn: "psycopg.Connection", tenant: str) -> None:
-        if not tenant:
+        if not tenant or not tenant.strip():
             raise ValueError("tenant must be non-empty")
         conn.execute("SELECT set_config('recall.tenant_id', %s, false)", (tenant,))
 

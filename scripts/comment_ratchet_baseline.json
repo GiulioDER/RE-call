@@ -167,9 +167,6 @@
  "recall/stale_reports.py": {
   "bare-suppression": 1
  },
- "recall/store.py": {
-  "bare-suppression": 3
- },
  "recall/supersession.py": {
   "bare-suppression": 1
  },

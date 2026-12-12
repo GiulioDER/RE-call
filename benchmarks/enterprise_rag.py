@@ -396,7 +396,7 @@ def _question_type(question: EnterpriseQuestion) -> str:
 #: ⚠️ NOT 1, and the reason is not politeness about recall. `PgVectorStore._query_dense` widens
 #: `hnsw.ef_search` only when `k * multiplier` exceeds pgvector's default of 40, so a `k=1` probe
 #: runs the graph walk at ef_search=40 while the retrieval leg it is compared against runs at
-#: k=200 and therefore ef_search=800. `recall/store.py` records ef_search=40 at 0.385 recall
+#: k=200 and therefore ef_search=800. `recall/store_dense.py` records ef_search=40 at 0.385 recall
 #: against 0.942 at 200. An approximate walk can only UNDER-report the top score, and under-
 #: reporting moves questions below a floor they do not really fall below, which is the direction
 #: that silently breaks a claim phrased as "at least". Measured at k=1 this repo has seen a top

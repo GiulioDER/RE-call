@@ -83,11 +83,11 @@ Cross package edges: 560
 | 19 | `recall.wizard.headless_services` |
 | 18 | `recall.generation_source_build` |
 | 18 | `recall.generation_store` |
+| 18 | `recall.generations` |
 | 18 | `recall.store` |
 | 18 | `recall_mcp.assistant` |
 | 18 | `recall_mcp.server_memory_admin` |
 | 17 | `recall.compiled_graph.service` |
-| 17 | `recall.generations` |
 | 17 | `recall_mcp.semantic_graph_cache` |
 | 17 | `recall_mcp.server_caller_model` |
 | 16 | `recall.cli_commands.graph_cmd` |
@@ -891,14 +891,14 @@ They are observations, not automatic failures.
 | `recall.generation_store` | 18 | 225 |
 | `recall.generation_types` | 2 | 16 |
 | `recall.generation_validation` | 9 | 39 |
-| `recall.generations` | 17 | 225 |
+| `recall.generations` | 18 | 225 |
 | `recall.graph_first` | 3 | 41 |
 | `recall.guards` | 1 | 5 |
 | `recall.idempotency_receipts` | 3 | 18 |
 | `recall.images` | 5 | 29 |
 | `recall.index` | 19 | 225 |
 | `recall.index_budget` | 0 | 0 |
-| `recall.index_discovery` | 3 | 14 |
+| `recall.index_discovery` | 4 | 14 |
 | `recall.index_fingerprint` | 6 | 24 |
 | `recall.index_lock` | 4 | 4 |
 | `recall.index_pruning` | 8 | 225 |
@@ -1025,7 +1025,7 @@ They are observations, not automatic failures.
 | `recall.store` | 18 | 55 |
 | `recall.store_chunks` | 3 | 7 |
 | `recall.store_connection` | 4 | 55 |
-| `recall.store_dense` | 4 | 7 |
+| `recall.store_dense` | 5 | 55 |
 | `recall.store_mutation` | 4 | 34 |
 | `recall.store_receipts` | 6 | 24 |
 | `recall.store_scope` | 3 | 3 |

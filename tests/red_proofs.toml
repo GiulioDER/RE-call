@@ -2611,6 +2611,18 @@ tests = ["tests/test_enterprise_control_plane.py::test_route_assignment_and_reti
 recorded = "2026-12-10"
 
 [[proof]]
+id = "control-plane-set-tenant-accepts-whitespace"
+label = "ControlPlane._set_tenant sets the RLS tenant GUC to a whitespace-only tenant"
+target = "recall/control_plane.py"
+symbol = "ControlPlane._set_tenant"
+find = """        if not tenant or not tenant.strip():
+            raise ValueError("tenant must be non-empty")"""
+replace = """        if not tenant:
+            raise ValueError("tenant must be non-empty")"""
+tests = ["tests/test_enterprise_control_plane.py::test_set_tenant_refuses_a_blank_tenant_before_setting_the_guc[spaces]", "tests/test_enterprise_control_plane.py::test_set_tenant_refuses_a_blank_tenant_before_setting_the_guc[tab]"]
+recorded = "2026-12-12"
+
+[[proof]]
 id = "core-voyage-admission"
 label = "original rank overrides Voyage admission inside the trusted bundle"
 target = "recall/evidence.py"
@@ -2851,6 +2863,34 @@ find = "            if older_version < newer_version and older not in superseded
 replace = "            if older not in superseded_files:\n"
 tests = ["tests/test_deferred_corpus_references.py::test_equal_version_spellings_do_not_imply_succession"]
 recorded = "2026-12-10"
+
+[[proof]]
+id = "delete-tenant-data-sparse-ids-from-delete"
+label = "delete_tenant_data takes sparse ids from a SELECT before the DELETE, stranding a concurrent chunk's sparse row"
+target = "recall/store.py"
+symbol = "PgVectorStore.delete_tenant_data"
+find = """                    statement = psycopg.sql.SQL(
+                        "WITH gone AS (DELETE FROM {} WHERE tenant_id = %s RETURNING id),"
+                        " scrubbed AS ({}) SELECT count(*) FROM gone"
+                    ).format(
+                        psycopg.sql.SQL(self._table),
+                        _sparse_scrub_statement(psycopg.sql.SQL("IN (SELECT id FROM gone)")),
+                    )
+                    params = (self._tenant, self._tenant, self._table)
+                    row = conn.execute(statement, params).fetchone()
+                    deleted = row[0] if row else 0"""
+replace = """                    ids = [
+                        r[0]
+                        for r in conn.execute(
+                            f"SELECT id FROM {self._table} WHERE tenant_id = %s", (self._tenant,)
+                        ).fetchall()
+                    ]
+                    self._scrub_sparse_rows(conn, self._table, ids)
+                    deleted = conn.execute(
+                        f"DELETE FROM {self._table} WHERE tenant_id = %s", (self._tenant,)
+                    ).rowcount"""
+tests = ["tests/test_store.py::test_delete_tenant_data_strands_no_sparse_row_for_a_concurrent_insert"]
+recorded = "2026-12-12"
 
 [[proof]]
 id = "delivery-caption-misuses-exclusion"
@@ -3174,6 +3214,16 @@ find = "ORDER BY distance + 0, {_lexical_tie_order(\"\", \"hit_source\", \"hit_i
 replace = ""
 tests = ["tests/test_store_ef_search_ceiling.py::test_a_filtered_walk_is_sorted_by_distance_after_the_index_scan"]
 recorded = "2026-12-11"
+
+[[proof]]
+id = "dense-local-settings-always-nest-a-transaction"
+label = "dense GUC sites open conn.transaction() even inside the shared pool's tenant transaction, adding a SAVEPOINT and RELEASE"
+target = "recall/store_dense.py"
+symbol = "_local_settings_scope"
+find = '    if _in_transaction(conn):'
+replace = '    if False:'
+tests = ["tests/test_store_shared_pool_mode.py::TestDenseQueriesReuseTheTenantTransaction::test_dense_queries_open_no_savepoint_inside_the_tenant_transaction"]
+recorded = "2026-12-12"
 
 [[proof]]
 id = "dependency-path-depth-limit-repeats-its-node"
@@ -8778,6 +8828,26 @@ tests = ["tests/test_validity_instants.py::test_a_supersession_between_ticks_nev
 recorded = "2026-12-05"
 
 [[proof]]
+id = "policy-phone-spares-a-date-shaped-tail"
+label = "the phone rule may not end a match on a 4-2-2 group shaped like a date, so it backtracks and leaves the last digits of the number unredacted"
+target = "recall/security_policy.py"
+symbol = "_REDACTIONS"
+find = '''"phone": re.compile(r"\b(?:\+?\d[\d ()-]{7,}\d)\b"),'''
+replace = '''"phone": re.compile(r"\b(?:\+?\d[\d ()-]{7,}\d)\b(?<!\d{4}-\d\d-\d\d)"),'''
+tests = ["tests/test_cca_hunt_storage_core.py::test_phone_redaction_takes_a_number_ending_in_a_date_shaped_group[plus-4-2-2]", "tests/test_cca_hunt_storage_core.py::test_phone_redaction_takes_a_number_ending_in_a_date_shaped_group[local-4-2-2]"]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "policy-secret-uri-userinfo-crosses-json-fields"
+label = "the secret rule takes URI userinfo whose password may hold quotes and commas, so a URL port runs on to a later email"
+target = "recall/security_policy.py"
+symbol = "_SECRET_PATTERN"
+find = '''    + r"|\bauthorization[\"']?\s*[:=]\s*[\"']?bearer\s+[^\s,;\"']+"'''
+replace = '''    + r"|\bauthorization[\"']?\s*[:=]\s*[\"']?bearer\s+[^\s,;\"']+" + r"|(?<=://)[^\s/?#:@]*:[^\s/?#]*(?=@)"'''
+tests = ["tests/test_cca_hunt_storage_core.py::test_secret_redaction_keeps_a_url_port_apart_from_a_later_email"]
+recorded = "2026-12-12"
+
+[[proof]]
 id = "postgres-carry-forward-bounds"
 label = "the postgres carry accepts a negative error bound"
 target = "recall/calibration_v2.py"
@@ -13382,6 +13452,20 @@ expect = "did-not-raise"
 recorded = "2026-12-08"
 
 [[proof]]
+id = "store-constructor-accepts-whitespace-tenant"
+label = "PgVectorStore.__init__ accepts a whitespace-only tenant and goes on to connect"
+target = "recall/store.py"
+symbol = "PgVectorStore.__init__"
+find = """or not tenant.strip():
+            raise ValueError("tenant must be a non-empty str")
+        if not isinstance(generation_id"""
+replace = """or not tenant:
+            raise ValueError("tenant must be a non-empty str")
+        if not isinstance(generation_id"""
+tests = ["tests/test_store.py::test_constructor_refuses_a_blank_tenant[spaces]", "tests/test_store.py::test_constructor_refuses_a_blank_tenant[tab]"]
+recorded = "2026-12-12"
+
+[[proof]]
 id = "store-holds-any-record-type"
 label = "holds_record_type answers for the rows of every other type"
 target = "recall/store.py"
@@ -13392,6 +13476,16 @@ tests = [
     "tests/test_image_memory.py::test_the_store_reports_whether_it_holds_a_record_type",
 ]
 recorded = "2026-12-04"
+
+[[proof]]
+id = "store-pool-open-surfaces-schema-too-old"
+label = "a per-store pool opens without a plain prepared connection first, so SchemaTooOld from configure becomes a PoolTimeout"
+target = "recall/store_connection.py"
+symbol = "StoreConnectionMixin._open_pool"
+find = "        self._connect().close()\n"
+replace = ""
+tests = ["tests/test_store_pool.py::test_pooled_store_on_an_unmigrated_database_raises_schema_too_old"]
+recorded = "2026-12-12"
 
 [[proof]]
 id = "store-sparse-timer-off-the-store-metric"

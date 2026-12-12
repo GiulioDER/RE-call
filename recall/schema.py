@@ -750,7 +750,7 @@ def _create_ledger(conn: Connection) -> None:
 
 
 #: The oldest pgvector this package serves. Filtered dense search sets `hnsw.iterative_scan`
-#: (`recall/store.py`, `_HNSW_FILTERED_TUNING_SQL`), which pgvector added in 0.8.0.
+#: (`recall/store_dense.py`, `_HNSW_FILTERED_TUNING_SQL`), which pgvector added in 0.8.0.
 PGVECTOR_MIN_VERSION = (0, 8, 0)
 
 

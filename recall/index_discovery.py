@@ -16,6 +16,7 @@ from recall.confinement import within
 from recall.extraction import (
     DOCUMENT_EXTENSIONS,
 )
+from recall.scope import _normalize_path
 from recall.security_policy import SourceRule, SourceSecurityPolicy
 
 DEFAULT_INDEX_GLOB = "**/*"
@@ -181,7 +182,7 @@ def _governing_rule(policy: SourceSecurityPolicy, source: str) -> SourceRule | N
     Two paths under one rule share its principals, purposes, egress and redactions, which is the
     only condition under which a link may store one file under the other's path (CCA SEC-001).
     """
-    normalized = source.replace("\\", "/").strip("/")
+    normalized = _normalize_path(source)
     matches = [
         rule for rule in policy.rules
         if normalized == rule.prefix or normalized.startswith(rule.prefix + "/")

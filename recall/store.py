@@ -7,18 +7,15 @@ from typing import TYPE_CHECKING, Any
 import psycopg
 from pgvector import Vector
 
-from recall.supersession import (  # noqa: F401  # re-exported: public names of this module
+from recall.supersession import (  # noqa: F401  # re-exported: imported from recall.store by callers and tests
     EdgeCandidates,
     SupersessionGraph,
     resolve_supersession_graph,
     supersession_rows_sql,
-    _resolve_rows,
     resolve_supersession,
-    SUPERSEDES_TARGET_ROWS_SQL,
     resolve_supersession_candidates,
 )
-from recall.db_constants import (  # noqa: F401  # re-exported: public names of this module
-    _PG_MAX_INT,
+from recall.db_constants import (  # noqa: F401  # re-exported: imported from recall.store by callers and tests
     DEFAULT_SCHEMA_LOCK_TIMEOUT_MS,
     DEFAULT_TABLE,
     DEFAULT_TENANT,
@@ -29,13 +26,7 @@ from recall.db_constants import (  # noqa: F401  # re-exported: public names of 
 from recall.observability import METRICS, get_logger
 from recall.scope import Scope, coerce_scope
 from recall.types import Chunk, ScoredChunk
-from recall.dsn_security import (  # noqa: F401  # re-exported: public names of this module
-    _DEFAULT_CREDS,
-    _LOCAL_HOSTS,
-    _WARN_ONLY_HOSTS,
-    INSECURE_DSN_OPT_OUT,
-    _is_local_host,
-    _dsn_passwords,
+from recall.dsn_security import (  # noqa: F401  # re-exported: imported from recall.store by callers and tests
     scrub_dsn_secrets,
     redacted_dsn,
     warn_if_insecure_dsn,
@@ -49,37 +40,30 @@ from recall.store_connection import (  # noqa: F401  # re-exported: imported fro
     _prepare_connection,
     register_vector,
 )
-from recall.store_dense import (  # noqa: F401  # re-exported: public names of this module
+from recall.store_dense import (  # noqa: F401  # re-exported: imported from recall.store by callers and tests
     DEFAULT_HNSW_EF_SEARCH_FILTERED,
     DEFAULT_HNSW_EF_SEARCH_MULTIPLIER,
     DEFAULT_HNSW_ITERATIVE_SCAN_FILTERED,
     DenseSearchMixin,
     _EXACT_SCAN_GUARDS,
     _HNSW_FILTERED_TUNING_SQL,
-    _HNSW_ITERATIVE_SCAN_VALUES,
     _bounded_ef_search,
     _ef_search_multiplier,
-    _env_setting,
 )
-from recall.store_mutation import SourceMutationMixin, _chunk_identity  # noqa: F401
+from recall.store_mutation import SourceMutationMixin, _chunk_identity  # noqa: F401  # re-exported: _chunk_identity is read from recall.store by tests/test_lite_store.py
 from recall.store_receipts import ReceiptsAuditMixin
 from recall.store_scope import ScopeAnalyticsMixin
 from recall.store_sources import SourceCatalogMixin
-from recall.store_sparse import (  # noqa: F401  # re-exported: public names of this module
-    _GROUPED_NUMBER_RE,
+from recall.store_sparse import (  # noqa: F401  # re-exported: imported from recall.store by callers and tests
     _NUMERIC_TOKEN_RE,
-    SPARSE_DIM,
-    SPARSE_EF_SEARCH_MULTIPLIER,
-    SPARSE_MAX_NONZERO,
     SparseSearchMixin,
     _normalize_numeric,
     _numeric_query_terms,
     sparse_ef_search,
 )
-from recall.store_sql import (  # noqa: F401  # re-exported: public names of this module
+from recall.store_sparse import _sparse_scrub_statement, _sparse_sidecar_exists
+from recall.store_sql import (  # noqa: F401  # re-exported: imported from recall.store by callers and tests
     _HNSW_EF_SEARCH_MAX,
-    _PGVECTOR_DEFAULT_EF_SEARCH,
-    _RAISE_ONLY_EF_SEARCH_SQL,
     LEG_DENSE,
     LEG_LEARNED_SPARSE,
     LEG_RESCORE,
@@ -243,7 +227,7 @@ class PgVectorStore(
             raise ValueError("table must be a valid SQL identifier")
         if pool_size is not None and (not isinstance(pool_size, int) or pool_size < 1):
             raise ValueError("pool_size must be a positive int or None")
-        if not isinstance(tenant, str) or not tenant:
+        if not isinstance(tenant, str) or not tenant.strip():
             raise ValueError("tenant must be a non-empty str")
         if not isinstance(generation_id, str) or not generation_id:
             raise ValueError("generation_id must be a non-empty str")
@@ -360,19 +344,22 @@ class PgVectorStore(
 
         def _op(conn: "psycopg.Connection") -> int:
             with conn.transaction():
-                ids = [
-                    str(row[0])
-                    for row in conn.execute(
-                        f"SELECT id FROM {self._table} WHERE tenant_id = %s", (self._tenant,)
-                    ).fetchall()
-                ]
-                self._scrub_sparse_rows(conn, self._table, ids)
-                deleted = (
-                    conn.execute(
-                        f"DELETE FROM {self._table} WHERE tenant_id = %s", (self._tenant,)
+                if _sparse_sidecar_exists(conn):
+                    statement = psycopg.sql.SQL(
+                        "WITH gone AS (DELETE FROM {} WHERE tenant_id = %s RETURNING id),"
+                        " scrubbed AS ({}) SELECT count(*) FROM gone"
+                    ).format(
+                        psycopg.sql.SQL(self._table),
+                        _sparse_scrub_statement(psycopg.sql.SQL("IN (SELECT id FROM gone)")),
+                    )
+                    params = (self._tenant, self._tenant, self._table)
+                    row = conn.execute(statement, params).fetchone()
+                    deleted = row[0] if row else 0
+                else:
+                    deleted = conn.execute(
+                        f"DELETE FROM {self._table} WHERE tenant_id = %s",
+                        (self._tenant,),
                     ).rowcount
-                    or 0
-                )
                 conn.execute(
                     "DELETE FROM recall_idempotency_receipts WHERE tenant_id = %s",
                     (self._tenant,),

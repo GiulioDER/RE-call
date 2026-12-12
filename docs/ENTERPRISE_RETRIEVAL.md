@@ -174,7 +174,7 @@ nothing in this repository derives it.
 * **The pgvector EXTENSION**, installed once by a database operator: `CREATE EXTENSION vector;`. The
   migration role must not be elevated to do this. It must be **extension** version `0.8.0` or later:
   migration 0012 needs `sparsevec` (0.7), and every tenant-filtered dense search sets
-  `hnsw.iterative_scan`, which `0.8.0` introduced (`recall/store.py`, `_HNSW_FILTERED_TUNING_SQL`).
+  `hnsw.iterative_scan`, which `0.8.0` introduced (`recall/store_dense.py`, `_HNSW_FILTERED_TUNING_SQL`).
   `recall schema apply` refuses an older extension before migrating anything, and `recall doctor`
   reports it as `fail`; the server itself does not check at startup, so an extension downgraded
   after migration still starts cleanly and then fails those searches. Check with `select extversion from pg_extension where extname = 'vector'`. ⚠️ Do not confuse this with the

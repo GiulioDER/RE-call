@@ -188,6 +188,27 @@ def test_enterprise_registry_opens_with_read_only_catalog_validation(monkeypatch
         registry.close()
 
 
+@pytest.mark.parametrize("blank", ["", "  ", "\t"], ids=["empty", "spaces", "tab"])
+def test_set_tenant_refuses_a_blank_tenant_before_setting_the_guc(blank) -> None:
+    """A blank tenant GUC matches no row under RLS, so control plane reads come back empty.
+
+    red_proofs.toml#control-plane-set-tenant-accepts-whitespace
+    """
+    executed: list[str] = []
+
+    class _Connection:
+        def execute(self, sql, _params=None):
+            executed.append(sql)
+
+    raised: Exception | None = None
+    try:
+        ControlPlane._set_tenant(_Connection(), blank)  # type: ignore[arg-type]  # a recording double, not a psycopg connection
+    except ValueError as exc:
+        raised = exc
+    assert executed == []
+    assert type(raised) is ValueError
+
+
 @requires_db
 def test_cutover_refuses_a_shadow_that_does_not_match_the_active_generation() -> None:
     """`state = 'ready'` is an operator assertion, so something must check the tables.
