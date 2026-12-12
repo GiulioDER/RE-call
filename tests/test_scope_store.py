@@ -144,6 +144,13 @@ def test_scope_centroids_group_by_folder_and_report_size(scoped_store):
 
 
 @requires_db
+def test_scope_centroids_apply_source_prefixes_before_aggregating(scoped_store):
+    rows = scoped_store.scope_centroids(
+        dimension="folder", scope=Scope(source_prefixes=("python",))
+    )
+    assert {value: n for value, n, _vec in rows} == {"python": 2, "python/lib": 1}
+
+@requires_db
 def test_scope_centroids_group_by_facet_and_exclude_the_undeclared(scoped_store):
     rows = scoped_store.scope_centroids(dimension="facet")
     sizes = {value: n for value, n, _vec in rows}

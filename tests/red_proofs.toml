@@ -12755,6 +12755,16 @@ tests = ["tests/test_scope.py::test_the_bound_is_reached_where_the_float_sum_fal
 recorded = "2026-12-09"
 
 [[proof]]
+id = "scope-prior-request-scope-filters-centroids"
+label = "the folder prior lets an excluded centroid change scoped hit ordering"
+target = "recall/retriever.py"
+symbol = "HybridRetriever._scope_centroids"
+find = "                if not scope.is_empty:"
+replace = "                if False:"
+tests = ["tests/test_mcp_auth_hunt_regressions.py::test_mcp_client_intruder_search_ignores_excluded_centroid_changes"]
+recorded = "2026-12-12"
+
+[[proof]]
 id = "scope-source-only-counts-every-constraint"
 label = "the source-only test lists the scope fields by hand and misses the policy digest"
 target = "recall/scope.py"
