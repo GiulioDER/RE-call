@@ -8,7 +8,7 @@ design violation.
 ## Scope
 
 Packages: `recall`, `recall_mcp`, `recall_agent`, `recall_hooks`, `recall_interop`, `recall_consistency`
-Modules: 506
+Modules: 510
 Cross package edges: 560
 
 ## Highest fan in modules
@@ -16,7 +16,7 @@ Cross package edges: 560
 | Upstream modules | Module |
 |---:|---|
 | 331 | `recall.cli_commands.calibration_cmd` |
-| 323 | `recall.cli_commands.setup_wizard` |
+| 319 | `recall.cli_commands.wizard_cmd` |
 | 318 | `recall.desktop.main` |
 | 317 | `recall.desktop.ui` |
 | 316 | `recall.desktop.main_window` |
@@ -29,7 +29,9 @@ Cross package edges: 560
 | 305 | `recall.doctor` |
 | 304 | `recall.cli_commands.lite_cmd` |
 | 304 | `recall.desktop.install_ui` |
+| 303 | `recall.cli_commands.setup_cmd` |
 | 302 | `recall.dashboard.config_page` |
+| 300 | `recall.cli_commands.uninstall_cmd` |
 | 300 | `recall.dashboard.config` |
 | 300 | `recall.wizard.llm` |
 | 300 | `recall.wizard.projects` |
@@ -53,8 +55,6 @@ Cross package edges: 560
 | 299 | `recall_hooks.command_parsing` |
 | 299 | `recall_hooks.credentials` |
 | 299 | `recall_hooks.general_knowledge` |
-| 299 | `recall_hooks.hosted` |
-| 299 | `recall_hooks.knowledge_failure` |
 
 ## Modules with the most direct imports
 
@@ -76,7 +76,6 @@ Cross package edges: 560
 | 21 | `recall.rewrite` |
 | 21 | `recall_mcp.server_ingest` |
 | 21 | `recall_mcp.trusted_retrieval` |
-| 20 | `recall.cli_commands.setup_wizard` |
 | 20 | `recall.doctor` |
 | 20 | `recall_mcp.settings` |
 | 19 | `recall.cli_commands.search_cmd` |
@@ -100,6 +99,7 @@ Cross package edges: 560
 | 15 | `recall.cli_commands._shared` |
 | 15 | `recall.supersession_proposals` |
 | 15 | `recall_mcp.desktop_ingest` |
+| 15 | `recall_mcp.query_construction_api` |
 
 ## Cross package edges
 
@@ -729,6 +729,7 @@ They are observations, not automatic failures.
 | `recall.cli_commands.policy` | 1 | 8 |
 | `recall.cli_commands.provenance_cmd` | 16 | 257 |
 | `recall.cli_commands.query_review` | 3 | 227 |
+| `recall.cli_commands.quickstart_cmd` | 8 | 233 |
 | `recall.cli_commands.reasoning_cmd` | 13 | 259 |
 | `recall.cli_commands.records_cmd` | 11 | 230 |
 | `recall.cli_commands.repair_checks` | 2 | 3 |
@@ -737,7 +738,10 @@ They are observations, not automatic failures.
 | `recall.cli_commands.scopes_cmd` | 9 | 231 |
 | `recall.cli_commands.search_cmd` | 19 | 235 |
 | `recall.cli_commands.secret_cmd` | 1 | 4 |
-| `recall.cli_commands.setup_wizard` | 20 | 323 |
+| `recall.cli_commands.setup_cmd` | 9 | 303 |
+| `recall.cli_commands.setup_wizard` | 0 | 0 |
+| `recall.cli_commands.uninstall_cmd` | 1 | 300 |
+| `recall.cli_commands.wizard_cmd` | 5 | 319 |
 | `recall.codex` | 4 | 299 |
 | `recall.compiled_graph` | 0 | 0 |
 | `recall.compiled_graph.anchors` | 0 | 0 |
