@@ -19,6 +19,10 @@ The default path uses local embeddings plus hybrid dense and keyword retrieval. 
 its full text search; Lite uses SQLite `FTS5`. It needs no memory-layer LLM call. Additional retrieval,
 reasoning, and structured-fact modules are optional.
 
+The folder-affinity prior is also opt in. When enabled for a scoped search, it computes and caches
+folder centroids using that same request scope, so sources outside the scope cannot affect the
+ordering of its hits.
+
 For the agent reading this, [RE-call for agents](FOR_AGENTS.md) explains the experience loop
 and how to use persistent memory as a trustworthy past rather than an unverified scratchpad.
 

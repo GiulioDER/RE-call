@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any, TypeVar
 import psycopg
 
 from recall.observability import METRICS
-from recall.scope import group_expression
+from recall.scope import Scope, group_expression
 from recall.store_sql import LEG_RESCORE, STORE_QUERY_METRIC
 
 _T = TypeVar("_T")
@@ -77,9 +77,12 @@ class ScopeAnalyticsMixin:
         return 0 if row is None else int(row[0])
 
     def scope_centroids(
-        self, dimension: str = "folder", min_chunks: int = 1
+        self,
+        dimension: str = "folder",
+        min_chunks: int = 1,
+        scope: Scope | None = None,
     ) -> list[tuple[str, int, list[float]]]:
-        """``[(value, chunk_count, centroid)]`` for one scope dimension, over this tenant.
+        """``[(value, chunk_count, centroid)]`` for one dimension within the request scope.
 
         The centroid is the MEAN of the chunk embeddings already stored, so building it costs one
         aggregate scan and **no embedding calls**. That is the whole reason the folder prior is
@@ -103,15 +106,23 @@ class ScopeAnalyticsMixin:
         # so no caller string reaches the statement. The tenant travels as a bound parameter.
         value_sql = group_expression(dimension, "c")
         rows_scope, rows_params = self._row_scope("c.")
+        request_scope, request_params = (scope or Scope()).predicate(
+            "c", source_column=self._SOURCE_COL
+        )
         sql = f"""
             SELECT {value_sql} AS scope_value, count(*) AS n, AVG(c.embedding) AS centroid
             FROM {t} c
-            WHERE c.tenant_id = %(tenant)s{rows_scope} AND {value_sql} IS NOT NULL
+            WHERE c.tenant_id = %(tenant)s{rows_scope} {request_scope} AND {value_sql} IS NOT NULL
             GROUP BY {value_sql}
             HAVING count(*) >= %(min_chunks)s
             ORDER BY n DESC
         """
-        params = {"tenant": self._tenant, **rows_params, "min_chunks": min_chunks}
+        params = {
+            "tenant": self._tenant,
+            **rows_params,
+            **request_params,
+            "min_chunks": min_chunks,
+        }
         rows = self._with_retry(lambda conn: conn.execute(sql, params).fetchall())
         # `AVG(vector)` comes back as a pgvector `Vector` here and as a numpy array where
         # `register_vector` has been applied to the connection. Neither is a plain list and only
