@@ -18,7 +18,7 @@ the subject. The seed already holds two such pairs.
 The nightly walk drives the steps below through `control_recall.py` and checks each end state (`walk.py`). This block runs the feature's own tests and exits 0 when it works:
 
 ```verify
-python -m pytest -q tests/test_check.py tests/test_supersession_freshness.py tests/test_fix_confinement.py tests/test_fix_maintenance.py
+python -m pytest -q tests/test_check.py tests/test_supersession_freshness.py tests/test_fix_confinement.py tests/test_fix_maintenance.py tests/test_supersession_arbiter.py
 ```
 
 - **CLI.** Run `search --run <run> --development "how long do pricing snapshot cache entries live"`.
