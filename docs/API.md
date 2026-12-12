@@ -59,6 +59,11 @@ Use `field.quote(item.text)` with the matching evidence item to obtain its exact
 The caller receives `None` if the bundle is degraded or abstained, the layout is ambiguous,
 or the selected evidence contains zero or multiple reconciled receipts.
 
+`sum_receipt_item_totals(bundle, source=source)` computes the whole receipt's item-line sum
+in printed integer units and returns the operand fields. Use it when the caller explicitly
+requests every item line and has verified the canonical source. The result retains repeated
+lines as separate operands. An unresolved source or ineligible receipt returns `None`.
+
 ## Unknown-term vocabulary check
 
 `trusted_search` checks entity-like query tokens when the store supports a global vocabulary

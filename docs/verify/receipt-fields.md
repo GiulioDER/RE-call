@@ -6,6 +6,8 @@ Extract item fields with exact source positions from a reconciled receipt in tru
 
 Call `recall.receipt_fields.extract_receipt_fields` with the caller's existing evidence bundle.
 Pass `source` when the caller can verify the exact canonical source shown on its evidence items.
+Call `recall.receipt_fields.sum_receipt_item_totals` for an explicit whole-receipt sum with a
+verified canonical source. Each printed item line contributes its own operand span.
 
 ## Drive it
 

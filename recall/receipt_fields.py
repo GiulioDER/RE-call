@@ -61,6 +61,14 @@ class ReceiptFields:
     subtotal: ReceiptField
 
 
+@dataclass(frozen=True)
+class ReceiptItemSum:
+    """The sum in printed integer units and the source fields used to compute it."""
+
+    value: int
+    operands: tuple[ReceiptField, ...]
+
+
 def _integer(value: str) -> int:
     return int(value.replace(",", "").replace(".", ""))
 
@@ -181,3 +189,14 @@ def extract_receipt_fields(bundle: EvidenceBundle, *, source: str | None = None)
     if len(receipts) != 1:
         return None
     return receipts[0]
+
+
+def sum_receipt_item_totals(bundle: EvidenceBundle, *, source: str | None) -> ReceiptItemSum | None:
+    """Sum every item line when the caller requests a whole receipt and verifies its source."""
+    if not source:
+        return None
+    receipt = extract_receipt_fields(bundle, source=source)
+    if receipt is None:
+        return None
+    operands = tuple(line.line_total for line in receipt.lines)
+    return ReceiptItemSum(sum(int(field.value) for field in operands), operands)

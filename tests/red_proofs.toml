@@ -10786,6 +10786,26 @@ tests = ["tests/test_receipt_fields.py::test_multiple_receipts_have_no_implicit_
 recorded = "2026-12-12"
 
 [[proof]]
+id = "receipt-fields-sum-keeps-repeated-amounts"
+label = "repeated amounts are deduplicated before adding the printed item lines"
+target = "recall/receipt_fields.py"
+symbol = "sum_receipt_item_totals"
+find = "sum(int(field.value) for field in operands)"
+replace = "sum({int(field.value) for field in operands})"
+tests = ["tests/test_receipt_fields.py::test_whole_receipt_sum_keeps_each_printed_line"]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "receipt-fields-sum-requires-explicit-source"
+label = "the aggregate can use an implicit receipt source"
+target = "recall/receipt_fields.py"
+symbol = "sum_receipt_item_totals"
+find = "    if not source:\n        return None\n"
+replace = ""
+tests = ["tests/test_receipt_fields.py::test_whole_receipt_sum_requires_a_source_even_for_one_receipt"]
+recorded = "2026-12-12"
+
+[[proof]]
 id = "receipt-fields-trailing-item"
 label = "an additional item after the subtotal is ignored"
 target = "recall/receipt_fields.py"
@@ -10802,7 +10822,7 @@ target = "recall/receipt_fields.py"
 symbol = "extract_receipt_fields"
 find = "        or bundle.trust_state != \"trusted\"\n"
 replace = ""
-tests = ["tests/test_receipt_fields.py::test_trust_degradation_rejects_a_balanced_receipt"]
+tests = ["tests/test_receipt_fields.py::test_trust_degradation_rejects_a_balanced_receipt", "tests/test_receipt_fields.py::test_whole_receipt_sum_preserves_the_evidence_trust_gate"]
 recorded = "2026-12-12"
 
 [[proof]]

@@ -5,7 +5,7 @@ from dataclasses import replace
 import pytest
 
 from recall.evidence_contract import EvidenceBundle, EvidenceItem
-from recall.receipt_fields import extract_receipt_fields
+from recall.receipt_fields import extract_receipt_fields, sum_receipt_item_totals
 
 
 def _bundle(text: str, *other: str) -> EvidenceBundle:
@@ -108,3 +108,27 @@ def test_missing_source_cannot_use_another_receipt() -> None:
 def test_unresolved_numeric_column_cannot_become_part_of_the_item_name(text: str) -> None:
     """Proof in red_proofs.toml#receipt-fields-lexical-item-name."""
     assert extract_receipt_fields(_bundle(text)) is None
+
+
+def test_whole_receipt_sum_keeps_each_printed_line() -> None:
+    """Proof in red_proofs.toml#receipt-fields-sum-keeps-repeated-amounts."""
+    text = "Tea 1,000\nTea 1,000\nBread 4,000\nTOTAL 6,000"
+    bundle = _bundle("Tea 3000\nTOTAL 3000", text)
+    result = sum_receipt_item_totals(bundle, source="source-1")
+    assert result is not None
+    assert result.value == 6000
+    assert [field.quote(text) for field in result.operands] == ["1,000", "1,000", "4,000"]
+    assert {field.chunk_id for field in result.operands} == {"chunk-1"}
+
+
+def test_whole_receipt_sum_requires_a_source_even_for_one_receipt() -> None:
+    """Proof in red_proofs.toml#receipt-fields-sum-requires-explicit-source."""
+    bundle = _bundle("Tea 3000\nTOTAL 3000")
+    assert sum_receipt_item_totals(bundle, source=None) is None
+
+
+def test_whole_receipt_sum_preserves_the_evidence_trust_gate() -> None:
+    """Proof in red_proofs.toml#receipt-fields-trusted-bundle."""
+    bundle = _bundle("Tea 3000\nTOTAL 3000")
+    degraded = replace(bundle, trust_state="degraded")
+    assert sum_receipt_item_totals(degraded, source="source-0") is None
