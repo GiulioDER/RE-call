@@ -8,6 +8,8 @@ level in `tests/test_context_modes_index.py`, where the stored rows actually exi
 from __future__ import annotations
 
 import hashlib
+import inspect
+import sys
 import time
 from dataclasses import dataclass
 
@@ -27,6 +29,7 @@ from recall.context import (
     _degradation_ladder,
     document_title,
     root_relative_source,
+    structure_chunks,
 )
 from recall.embedding_registry import REGISTERED_PROFILES, context_version_for
 from recall.index import DEFAULT_MAX_CHARS, chunk_text
@@ -564,6 +567,39 @@ def raw_hash(chunks: list[str]) -> str:
         digest.update(chunk.encode("utf-8"))
         digest.update(b"\x00")
     return digest.hexdigest()
+
+
+def test_heading_events_are_visited_once_as_chunk_starts_advance() -> None:
+    """red_proofs.toml#context-heading-events-rescan-per-chunk"""
+    count = 40
+    body = "".join(f"## Section {i}\nbody chunk {i}\n" for i in range(count))
+    chunks = [f"body chunk {i}" for i in range(count)]
+    source_lines, first_line = inspect.getsourcelines(structure_chunks)
+    scan_line = first_line + next(
+        index for index, line in enumerate(source_lines)
+        if "while heading_index < len(heading_events):" in line
+    )
+    visits = 0
+
+    def trace(frame, event, _arg):
+        nonlocal visits
+        if frame.f_code is structure_chunks.__code__:
+            if event == "line" and frame.f_lineno == scan_line:
+                visits += 1
+            return trace
+        return None
+
+    previous_trace = sys.gettrace()
+    try:
+        sys.settrace(trace)
+        structured = structure_chunks(body, chunks)
+    finally:
+        sys.settrace(previous_trace)
+
+    assert visits <= 2 * count
+    assert [item.headings for item in structured] == [
+        (f"Section {i}",) for i in range(count)
+    ]
 
 
 @pytest.mark.parametrize("mode", CONTEXT_MODES)

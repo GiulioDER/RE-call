@@ -47,7 +47,7 @@ recorded = "2026-12-09"
 [[proof]]
 id = "admission-client-retries-connections"
 label = "the shared admission client retries connections"
-target = "recall/rerank.py"
+target = "recall/rerank_voyage.py"
 symbol = "voyage_admission_client"
 find = "timeout=VOYAGE_ADMISSION_SECONDS, connection_retries=0"
 replace = "timeout=VOYAGE_ADMISSION_SECONDS, connection_retries=2"
@@ -59,7 +59,7 @@ recorded = "2026-12-01"
 [[proof]]
 id = "admission-client-timeout-unbounded"
 label = "the shared admission client waits ten times the admission budget"
-target = "recall/rerank.py"
+target = "recall/rerank_voyage.py"
 symbol = "voyage_admission_client"
 find = "timeout=VOYAGE_ADMISSION_SECONDS, connection_retries=0"
 replace = "timeout=VOYAGE_ADMISSION_SECONDS * 10, connection_retries=0"
@@ -2386,6 +2386,16 @@ tests = [
     "tests/test_evidence_textual_compact.py::test_compact_evidence_takes_precedence_over_query_aware_packing",
 ]
 recorded = "2026-12-01"
+
+[[proof]]
+id = "context-heading-events-rescan-per-chunk"
+label = "heading events are rescanned from the beginning for every chunk"
+target = "recall/context.py"
+symbol = "structure_chunks"
+find = "        if start < processed_start:\n"
+replace = "        if start >= processed_start:\n"
+tests = ["tests/test_context_modes.py::test_heading_events_are_visited_once_as_chunk_starts_advance"]
+recorded = "2026-12-12"
 
 [[proof]]
 id = "contract-check-decodes-child-output"
@@ -9850,6 +9860,30 @@ tests = [
 recorded = "2026-12-10"
 
 [[proof]]
+id = "query-date-next-year-skips-unrepresentable-year"
+label = "a relative year outside Python's date range is skipped"
+target = "recall/query_entity_resolution.py"
+symbol = "_relative_from_match"
+find = "except (OverflowError, ValueError):"
+replace = "except OverflowError:"
+tests = [
+    "tests/test_query_entity_resolution.py::test_query_dates_skip_relative_year_after_maximum",
+]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "query-date-utc-boundary-skips-relative"
+label = "a reference instant outside UTC's year range skips relative dates"
+target = "recall/query_entity_resolution.py"
+symbol = "extract_query_dates"
+find = "except OverflowError:"
+replace = "except ValueError:"
+tests = [
+    "tests/test_query_entity_resolution.py::test_query_dates_skip_relative_values_beyond_utc_range",
+]
+recorded = "2026-12-12"
+
+[[proof]]
 id = "query-frame-artifact-cap-drifts-from-prompt"
 label = "the frame parser accepts fewer artifacts than the challenge asks for"
 target = "recall/query_construction.py"
@@ -9976,7 +10010,7 @@ recorded = "2026-12-09"
 [[proof]]
 id = "qwen-reranker-truncates-the-suffix"
 label = "the reranker cuts the joined prompt, losing the assistant turn"
-target = "recall/rerank.py"
+target = "recall/rerank_qwen.py"
 symbol = "QwenYesNoReranker._encode"
 find = "        budget = self._max_length - len(prefix_ids) - len(suffix_ids)\n"
 replace = "        budget = self._max_length\n"

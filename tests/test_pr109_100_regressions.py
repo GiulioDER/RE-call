@@ -273,7 +273,7 @@ def test_pinned_cross_encoder_refuses_a_local_model_shadow(tmp_path, monkeypatch
         verified_calls.append((path, digest))
         return path
 
-    monkeypatch.setattr("recall.rerank.verify_artifact", verify)
+    monkeypatch.setattr("recall.rerank_cross_encoder.verify_artifact", verify)
     CrossEncoderReranker(str(verified), local_files_only=True, artifact_sha256="digest")
     assert verified_calls == [(verified, "digest")]
     assert calls[-1][1] == {"revision": None, "local_files_only": True}
