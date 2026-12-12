@@ -703,7 +703,7 @@ They are observations, not automatic failures.
 | `recall.chunk_records` | 0 | 0 |
 | `recall.chunking` | 2 | 6 |
 | `recall.claude_code` | 7 | 304 |
-| `recall.cli` | 6 | 231 |
+| `recall.cli` | 7 | 231 |
 | `recall.cli_commands` | 0 | 0 |
 | `recall.cli_commands._input` | 0 | 0 |
 | `recall.cli_commands._lite` | 3 | 231 |

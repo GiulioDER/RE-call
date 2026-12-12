@@ -112,6 +112,19 @@ removal.
 | `recall-enterprise` | Manage generation routing and readiness for production deployments. `status` reports the outbox depth as `pending_event_count` and never returns pending event payloads. |
 | `recall repair-checks` | `prompt`: prepare a check selection prompt; `resolve`: validate the chosen checks; `feedback`: package the observations for a repair retry. See [Repair check selection](#repair-check-selection). |
 
+CLI commands that use the runtime route report invalid settings such as
+`RECALL_INDEX_MODE` as a command error and exit with status 1.
+
+`recall-enterprise status` reads the generation registry once and reports both valid and
+unusable entries. Tenant status shows the routed generation IDs even when a legacy table
+name is unusable for serving. `recall records --anchors` validates the request even when
+the Lite database file is absent.
+
+`recall schema apply` requires `--migration-dsn` or `RECALL_MIGRATION_DSN` before inferring
+the embedding dimension. `recall secret verify` rejects repeated names in `--versions`
+before contacting ECS. When quickstart provisions its own database, it checks for Docker
+Compose 2.3.3 or newer before provisioning.
+
 ### Snapshot-checked SQLite rules
 
 `recall search "account opening date" --sqlite-snapshot analytics.sqlite`

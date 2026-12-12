@@ -2299,6 +2299,16 @@ tests = ["tests/test_red_proof_cli.py::test_shards_prints_the_shard_numbers_the_
 recorded = "2026-12-11"
 
 [[proof]]
+id = "cli-shared-runtime-route-refusal"
+label = "CLI dispatch lets invalid runtime route settings escape as tracebacks"
+target = "recall/cli.py"
+symbol = "_main"
+find = "    try:\n        handler(args)\n    except RouteConfigurationError as exc:\n        raise SystemExit(f\"recall {args.cmd}: {exc}\") from exc"
+replace = "    handler(args)"
+tests = ["tests/test_cli_command_branches.py::test_shared_route_commands_report_invalid_configuration[demo]", "tests/test_cli_command_branches.py::test_shared_route_commands_report_invalid_configuration[code]", "tests/test_cli_command_branches.py::test_shared_route_commands_report_invalid_configuration[index]", "tests/test_cli_command_branches.py::test_shared_route_commands_report_invalid_configuration[search]", "tests/test_cli_command_branches.py::test_shared_route_commands_report_invalid_configuration[forget]", "tests/test_cli_command_branches.py::test_shared_route_commands_report_invalid_configuration[withdraw]"]
+recorded = "2026-12-13"
+
+[[proof]]
 id = "cli-snapshot-exit-matches-bundle"
 label = "snapshot search exits 0 when verification removed every retrieved note"
 target = "recall/cli_commands/search_cmd.py"

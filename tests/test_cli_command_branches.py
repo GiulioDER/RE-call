@@ -48,6 +48,34 @@ def _outcome(argv: list[str]) -> tuple[str, BaseException | None]:
     return out.getvalue(), caught
 
 
+@pytest.mark.parametrize(
+    "command",
+    [
+        ["demo"],
+        ["code"],
+        ["index", "."],
+        ["search", "query"],
+        ["forget", "unused"],
+        ["withdraw", "unused"],
+    ],
+    ids=["demo", "code", "index", "search", "forget", "withdraw"],
+)
+def test_shared_route_commands_report_invalid_configuration(
+    monkeypatch: pytest.MonkeyPatch, command: list[str],
+) -> None:
+    """red_proofs.toml#cli-shared-runtime-route-refusal"""
+    monkeypatch.setenv("RECALL_INDEX_MODE", "invalid-mode")
+    out, caught = _outcome(
+        ["--dsn", "postgresql://localhost/unused", "--table", "scratch", *command],
+    )
+    assert isinstance(caught, SystemExit), repr(caught)
+    assert caught.code == (
+        f"recall {command[0]}: RECALL_INDEX_MODE='invalid-mode' is invalid; "
+        "expected legacy or generation"
+    )
+    assert out == ""
+
+
 def _ghost_parser(command: str | None) -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="recall")
     parser.add_argument("--dsn")
