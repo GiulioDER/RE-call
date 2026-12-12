@@ -568,6 +568,36 @@ def test_status_reports_generations_routes_and_outbox_depth(cli, capsys) -> None
     assert report["control_plane_ledger"] == "control plane ledger is current"
 
 
+def test_tenant_status_reports_an_unusable_routed_generation(cli, capsys) -> None:
+    """red_proofs.toml#enterprise-status-validates-routed-physical-table"""
+    import json
+
+    cli.run("set-route", cli.tenant, cli.active_id, "--shadow-generation", cli.shadow_id)
+    legacy_table = f"BadTable_{uuid.uuid4().hex[:6]}"
+    with psycopg.connect(cli.dsn, autocommit=True) as conn:
+        conn.execute(
+            "UPDATE recall_index_generations SET physical_table = %s WHERE generation_id = %s",
+            (legacy_table, cli.shadow_id),
+        )
+
+    with pytest.raises(ValueError, match="physical table must match"):
+        cli.control.route(cli.tenant)
+    try:
+        exit_code = cli.run("status", "--tenant", cli.tenant, "--json")
+    except ValueError as exc:
+        pytest.fail(f"status rejected the legacy generation it should report: {exc}")
+    assert exit_code == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report["route"]["active"] == cli.active_id
+    assert report["route"]["shadow"] == cli.shadow_id
+    assert report["route"]["updated_at"]
+    assert report["pending_event_count"] == 0
+    assert any(
+        item["generation_id"] == cli.shadow_id and item["physical_table"] == legacy_table
+        for item in report["invalid_generations"]
+    )
+
+
 def test_status_never_prints_a_pending_events_payload(cli, capsys) -> None:
     """A status command is not a retrieval path.
 

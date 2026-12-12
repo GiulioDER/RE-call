@@ -17,7 +17,7 @@ def test_status_counts_pending_events_without_loading_summaries(capsys) -> None:
         def ledger_state(self):
             return SimpleNamespace(describe=lambda: "control plane ledger is current")
 
-        def route(self, tenant):
+        def route_summary(self, tenant):
             return None
 
         def pending_count(self, tenant):

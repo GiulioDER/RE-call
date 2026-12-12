@@ -117,3 +117,17 @@ class TestTheCliConvertsItRatherThanCrashing:
 
         with pytest.raises(RuntimeError, match="a genuine bug"):
             main(["--dsn", DSN, "search", "anything"])
+
+
+def test_schema_apply_checks_missing_migration_dsn_before_embedder(monkeypatch) -> None:
+    """red_proofs.toml#schema-apply-infers-dimension-before-guard"""
+    from recall.cli_commands import schema_cmd
+
+    def no_embedder(_name):
+        raise SystemExit("embedder initialization reached")
+
+    monkeypatch.delenv("RECALL_MIGRATION_DSN", raising=False)
+    monkeypatch.setattr(schema_cmd, "_make_embedder", no_embedder)
+
+    with pytest.raises(SystemExit, match="schema apply requires --migration-dsn"):
+        main(["--dsn", DSN, "schema", "apply"])

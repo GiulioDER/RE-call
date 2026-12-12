@@ -24,11 +24,20 @@ def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     verify.add_argument("--region", default=None)
 
 
+def _unique_versions(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    versions: dict[str, object] = {}
+    for name, value in pairs:
+        if name in versions:
+            raise SystemExit("--versions contains a repeated secret name")
+        versions[name] = value
+    return versions
+
+
 def _cmd_secret(args: argparse.Namespace) -> None:
     if args.secret_cmd != "verify":  # noqa: S105 - parser subcommand, not a credential
         raise SystemExit(f"unknown secret subcommand: {args.secret_cmd}")
     try:
-        versions = json.loads(args.versions)
+        versions = json.loads(args.versions, object_pairs_hook=_unique_versions)
     except json.JSONDecodeError as exc:
         raise SystemExit("--versions must be a JSON object") from exc
     if not isinstance(versions, dict) or not all(isinstance(key, str) and isinstance(value, str) for key, value in versions.items()):

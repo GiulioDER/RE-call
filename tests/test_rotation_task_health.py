@@ -92,3 +92,32 @@ def test_version_tags_do_not_bypass_task_health(last_status, health_status, vers
     healthy = rotator.verify_tasks("cluster", "service", {"RECALL_SERVING_DSN": "v1"})
     assert healthy[0].healthy
     rotator.require_all_tasks_healthy(healthy)
+
+
+def test_secret_verify_refuses_repeated_expected_names(monkeypatch) -> None:
+    """red_proofs.toml#secret-verify-accepts-repeated-expected-names"""
+    from recall import cli
+    from recall.ops import rotation
+
+    rotator = Mock()
+    rotator.return_value.verify_tasks.return_value = []
+    monkeypatch.setattr(rotation, "EcsSecretRotator", rotator)
+    args = [
+        "secret", "verify", "--cluster", "demo-cluster", "--service", "demo-service",
+        "--region", "eu-west-1", "--versions",
+    ]
+    name = "RECALL_SERVING_DSN"
+    first_version = "1" * 32
+    second_version = "2" * 32
+
+    with pytest.raises(SystemExit, match="repeated secret name") as exc:
+        cli.main([*args, f'{{"{name}":"{first_version}","{name}":"{second_version}"}}'])
+    assert first_version not in str(exc.value)
+    assert second_version not in str(exc.value)
+    rotator.assert_not_called()
+
+    cli.main([*args, f'{{"{name}":"{second_version}"}}'])
+    rotator.assert_called_once_with(region="eu-west-1")
+    rotator.return_value.verify_tasks.assert_called_once_with(
+        "demo-cluster", "demo-service", {name: second_version}
+    )

@@ -584,6 +584,19 @@ class ControlPlane:
         shadow = self._generation(tuple(row[11:20])) if row[11] is not None else None
         return TenantRoute(row[0], active, shadow, row[1])
 
+    def route_summary(self, tenant: str) -> dict[str, str | None] | None:
+        """Read route metadata for diagnostics without resolving physical tables."""
+        with self._connect() as conn:
+            self._set_tenant(conn, tenant)
+            row = conn.execute(
+                "SELECT active_generation, shadow_generation, updated_at "
+                "FROM recall_tenant_routes WHERE tenant_id = %s",
+                (tenant,),
+            ).fetchone()
+        if row is None:
+            return None
+        return {"active": row[0], "shadow": row[1], "updated_at": row[2].isoformat()}
+
     def set_route(
         self, tenant: str, active_generation: str, shadow_generation: str | None = None
     ) -> None:
