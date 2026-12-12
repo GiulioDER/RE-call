@@ -16107,6 +16107,18 @@ tests = [
 recorded = "2026-12-09"
 
 [[proof]]
+id = "pending-event-generations-are-distinct"
+label = "pending replay generation ids contain no per-event duplicates"
+target = "recall/control_plane.py"
+symbol = "ControlPlane.pending_event_generations"
+find = "                \"UNION \"\n"
+replace = "                \"UNION ALL \"\n"
+tests = [
+    "tests/test_enterprise_control_plane.py::test_pending_event_generations_returns_distinct_generation_ids",
+]
+recorded = "2026-12-12"
+
+[[proof]]
 id = "write-memo-journalled-retries"
 label = "a retry of a written request whose memo was removed replays it"
 target = "recall/lite/memo_requests.py"
@@ -16141,15 +16153,3 @@ tests = [
     "tests/test_lite_calibration_split_characterisation.py::test_a_retry_of_a_journalled_request_that_cannot_complete_is_refused",
 ]
 recorded = "2026-12-10"
-
-[[proof]]
-id = "pending-event-generations-are-distinct"
-label = "pending replay generation ids contain no per-event duplicates"
-target = "recall/control_plane.py"
-symbol = "pending_event_generations"
-find = "                \"UNION \"\n"
-replace = "                \"UNION ALL \"\n"
-tests = [
-    "tests/test_enterprise_control_plane.py::test_pending_event_generations_returns_distinct_generation_ids",
-]
-recorded = "2026-12-12"
