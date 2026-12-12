@@ -39,7 +39,7 @@ class _FakeVoyage:
     def __init__(self) -> None:
         self.calls = 0
 
-    def rerank(self, query, documents, model=None, top_k=None):  # noqa: ANN001, ARG002
+    def rerank(self, query, documents, model=None, top_k=None):  # noqa: ANN001, ARG002  # mirrors the reranker protocol
         self.calls += 1
         order = list(range(len(documents)))[::-1][: (top_k or len(documents))]
 
@@ -50,13 +50,13 @@ class _FakeVoyage:
 
 
 class _BrokenVoyage:
-    def rerank(self, *a, **k):  # noqa: ANN002, ANN003, ARG002
+    def rerank(self, *a, **k):  # noqa: ANN002, ANN003, ARG002  # accepts any provider call before failing
         raise RuntimeError("voyage is down")
 
 
 def test_it_is_importable_from_the_shipped_package() -> None:
     """`benchmarks/` is not in the wheel, so serving code cannot import from there."""
-    from recall.rerank import VoyageReranker  # noqa: F401
+    from recall.rerank import VoyageReranker  # noqa: F401  # importing the public class is the behavior under test
 
 
 def test_it_reorders_and_never_rescores() -> None:
@@ -84,6 +84,58 @@ def test_empty_input_is_returned_untouched() -> None:
     client = _FakeVoyage()
     assert VoyageReranker(client=client).rerank("q", []) == []
     assert client.calls == 0, "an empty pool must not cost a network call"
+
+
+def test_lazy_voyage_client_lock_and_timeout_failure_are_observable(monkeypatch) -> None:
+    """Concurrent first use creates one bounded client; timeout failure reaches fallback."""
+    import threading
+    import time
+    from concurrent.futures import ThreadPoolExecutor
+
+    import recall.embedding_registry as registry_module
+    import recall.embeddings as embeddings_module
+    from recall.rerank import FallbackReranker, VoyageReranker
+
+    created: list[object] = []
+    started = threading.Event()
+
+    class _Client:
+        def __init__(self, *, api_key, timeout):  # noqa: ANN001  # mirrors the external HTTP client constructor
+            self.api_key = api_key
+            self.timeout = timeout
+
+    def make_client(_name):  # noqa: ANN001  # factory protocol argument is unused in this test
+        def factory(*, api_key, timeout):  # noqa: ANN001  # mirrors the external HTTP client constructor
+            started.set()
+            time.sleep(0.03)
+            client = _Client(api_key=api_key, timeout=timeout)
+            created.append(client)
+            return client
+
+        return factory
+
+    monkeypatch.setattr(embeddings_module, "_voyage_client_class", make_client)
+    monkeypatch.setattr(registry_module, "_voyage_timeout", lambda _env: 4.0)
+    reranker = VoyageReranker(api_key="test-key", timeout=0.25)
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        futures = [pool.submit(reranker._voyage_client) for _ in range(4)]
+        assert started.wait(timeout=1), "client creation did not start"
+        clients = [future.result(timeout=1) for future in futures]
+
+    assert len(created) == 1, "contended lazy initialization created duplicate clients"
+    assert all(client is created[0] for client in clients)
+    assert created[0].timeout == 0.25, "the request timeout was not passed to the HTTP client"
+
+    class _TimedOutVoyage:
+        def rerank(self, query, documents, model=None, top_k=None):  # noqa: ANN001, ARG002  # mirrors the reranker protocol
+            raise TimeoutError("Voyage request timed out")
+
+    fallback = FallbackReranker(
+        primary=VoyageReranker(client=_TimedOutVoyage()), fallback=_ReverseNoop()
+    )
+    assert fallback.rerank("q", _hits("a", "b")) == list(reversed(_hits("a", "b")))
+    assert fallback.served_by == "fallback"
+    assert fallback.fallback_count == 1
 
 
 def test_a_missing_key_raises_rather_than_degrading_silently(monkeypatch) -> None:
@@ -138,7 +190,7 @@ class TestFallback:
         from recall.rerank import FallbackReranker, VoyageReranker
 
         class _Boom:
-            def rerank(self, query, hits):  # noqa: ANN001, ARG002
+            def rerank(self, query, hits):  # noqa: ANN001, ARG002  # matches the reranker protocol
                 raise RuntimeError("local reranker unavailable too")
 
         r = FallbackReranker(primary=VoyageReranker(client=_BrokenVoyage()), fallback=_Boom())
@@ -147,7 +199,7 @@ class TestFallback:
 
 
 class _ReverseNoop:
-    def rerank(self, query, hits):  # noqa: ANN001, ARG002
+    def rerank(self, query, hits):  # noqa: ANN001, ARG002  # matches the reranker protocol
         return list(reversed(hits))
 
 

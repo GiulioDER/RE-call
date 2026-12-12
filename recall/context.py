@@ -231,6 +231,10 @@ def structure_chunks(body: str, chunks: list[str]) -> list[StructuredChunk]:
         cursor += len(line)
     output: list[StructuredChunk] = []
     previous_start = -1
+    processed_start = -1
+    heading_index = 0
+    hierarchy: list[str] = []
+    levels: list[int] = []
     for text in chunks:
         start = body.find(text, previous_start + 1)
         if start < 0:
@@ -251,9 +255,12 @@ def structure_chunks(body: str, chunks: list[str]) -> list[StructuredChunk]:
         else:
             source_end = start + len(text)
         previous_start = start
-        hierarchy: list[str] = []
-        levels: list[int] = []
-        for position, level, heading in heading_events:
+        if start < processed_start:
+            heading_index = 0
+            hierarchy.clear()
+            levels.clear()
+        while heading_index < len(heading_events):
+            position, level, heading = heading_events[heading_index]
             if position > start:
                 break
             while levels and levels[-1] >= level:
@@ -261,6 +268,8 @@ def structure_chunks(body: str, chunks: list[str]) -> list[StructuredChunk]:
                 hierarchy.pop()
             levels.append(level)
             hierarchy.append(heading)
+            heading_index += 1
+        processed_start = start
         output.append(
             StructuredChunk(text=text, start=start, end=source_end, headings=tuple(hierarchy))
         )

@@ -303,7 +303,9 @@ verify = "docs/verify/search.md"
 cli = ["search", "scopes", "demo", "code"]
 mcp = ["recall_search", "recall_evidence"]
 modules = [
-    "recall/retriever.py", "recall/rerank.py", "recall/vision_rerank.py", "recall/guards.py", "recall/trust.py",
+    "recall/retriever.py", "recall/rerank.py", "recall/rerank_base.py", "recall/rerank_cross_encoder.py",
+    "recall/rerank_voyage.py", "recall/rerank_qwen.py", "recall/rerank_late_interaction.py",
+    "recall/vision_rerank.py", "recall/guards.py", "recall/trust.py",
     "recall/trust_gate.py", "recall/trust_policy.py", "recall/trust_verdicts.py", "recall/evidence.py", "recall/evidence_contract.py", "recall/delivery.py",
     "recall/paged_evidence.py", "recall/explanations.py", "recall/support.py", "recall/answerability.py", "recall/unknown_terms.py",
     "recall/scope.py", "recall/scope_prior.py", "recall/retrieval_plan.py", "recall/query_class.py",
