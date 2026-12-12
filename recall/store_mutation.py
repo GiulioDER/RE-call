@@ -67,6 +67,8 @@ class SourceMutationMixin:
             self, conn: "psycopg.Connection", chunk_table: str, chunk_ids: list[str]
         ) -> int: ...
 
+        def _bump_supersession_revision(self, cur: "psycopg.Cursor") -> None: ...
+
         @property
         def record_scope(self) -> str: ...
 
@@ -134,21 +136,39 @@ class SourceMutationMixin:
                             (self._tenant, sources),
                         ).fetchall()
                     )
+                # The identity delete removes rows whose ids hash ANOTHER root's absolute path, so
+                # `preserved` cannot find them by id; their first writes are kept by the root-relative
+                # file and ordinal instead. An ordinal the old rows lacked is new text and keeps now(),
+                # as it does when the same root re-indexes the file.
+                by_slot: dict[tuple[str, int], datetime] = {}
                 identity_project, identity_files = _chunk_identity(chunks)
                 if identity_project and identity_files:
                     # Same transaction as the insert below, so a reader never sees the old rows
                     # gone without their replacement. The project is a scalar because one index run
                     # carries one project; PostgreSQL also refuses an anonymous composite as a
                     # bound parameter, so the pair was never an option.
-                    removed_ids.update(
-                        row[0]
-                        for row in conn.execute(
-                            f"DELETE FROM {self._table} "
-                            f"WHERE tenant_id = %s AND metadata->>'project' = %s "
-                            f"AND metadata->>'file' = ANY(%s) RETURNING id",
-                            (self._tenant, identity_project, identity_files),
-                        ).fetchall()
-                    )
+                    for cid, name, ordinal, first in conn.execute(
+                        f"DELETE FROM {self._table} "
+                        f"WHERE tenant_id = %s AND metadata->>'project' = %s "
+                        f"AND metadata->>'file' = ANY(%s) "
+                        f"RETURNING id, metadata->>'file', metadata->'ord', "
+                        f"COALESCE(first_indexed_at, indexed_at)",
+                        (self._tenant, identity_project, identity_files),
+                    ).fetchall():
+                        removed_ids.add(cid)
+                        if first is None or name is None:
+                            continue
+                        if type(ordinal) is int:
+                            slot = (name, ordinal)
+                            by_slot[slot] = min(by_slot.get(slot, first), first)
+
+                def first_write(chunk: Chunk) -> datetime | None:
+                    name, ordinal = chunk.metadata.get("file"), chunk.metadata.get("ord")
+                    if not isinstance(name, str):
+                        return preserved.get(chunk.id)
+                    slot = by_slot.get((name, ordinal)) if type(ordinal) is int else None
+                    known = [t for t in (preserved.get(chunk.id), slot) if t is not None]
+                    return min(known, default=None)
                 # Before the upsert: a re-inserted chunk id's old sparse vector is stale for the
                 # new text anyway, and the indexer's sparse hook re-encodes in the same run when
                 # an encoder is configured. Re-indexing WITHOUT an encoder therefore shrinks
@@ -159,11 +179,14 @@ class SourceMutationMixin:
                 if chunks:
                     self._upsert_in(conn, chunks, embeddings)  # savepoint, same commit
                     restore = [
-                        (preserved[c.id], self._tenant, c.id) for c in chunks if c.id in preserved
+                        (first, self._tenant, c.id)
+                        for c in chunks
+                        if (first := first_write(c)) is not None
                     ]
                     if restore:
-                        # executemany, matching `_upsert_in`: psycopg3 pipelines it. A chunk id
-                        # absent from `preserved` is genuinely new and keeps its now().
+                        # executemany, matching `_upsert_in`: psycopg3 pipelines it. A chunk with no
+                        # earlier row of its id or its file and ordinal is genuinely new and keeps
+                        # its now().
                         with conn.cursor() as cur:
                             cur.executemany(
                                 # LEAST(..., now()) mirrors `_upsert_in`. Without it the two
@@ -289,16 +312,22 @@ class SourceMutationMixin:
         if not files:
             return 0
         self._supersession_cache = None
-        # rowcount read inside the borrow — see `delete_sources` for why.
-        return self._with_retry(
-            lambda conn: (
-                conn.execute(
+
+        def _op(conn: "psycopg.Connection") -> int:
+            # rowcount read inside the borrow: see `delete_sources` for why.
+            with conn.transaction(), conn.cursor() as cur:
+                cur.execute(
                     f"UPDATE {self._table} SET "
                     f"first_indexed_at = LEAST(COALESCE(first_indexed_at, indexed_at), now()), "
                     f"indexed_at = now() "
                     f"WHERE tenant_id = %s AND metadata->>'file' = ANY(%s)",
                     (self._tenant, files),
-                ).rowcount
-                or 0
-            )
-        )
+                )
+                touched = cur.rowcount or 0
+                if touched:
+                    # The clamp can repair a future first write while leaving another row's
+                    # future `indexed_at` as the tenant maximum, so only the revision moves.
+                    self._bump_supersession_revision(cur)
+            return touched
+
+        return self._with_retry(_op)

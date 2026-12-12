@@ -3146,6 +3146,36 @@ tests = [
 recorded = "2026-12-04"
 
 [[proof]]
+id = "dense-filtered-walk-resorted-by-distance"
+label = "the filtered dense query's outer sort trusts the HNSW walk's order as a presorted key instead of sorting by distance"
+target = "recall/store_dense.py"
+symbol = "DenseSearchMixin._query_dense"
+find = "ORDER BY distance + 0, {_lexical_tie_order(\"\", \"hit_source\", \"hit_id\")}"
+replace = "ORDER BY distance, {_lexical_tie_order(\"\", \"hit_source\", \"hit_id\")}"
+tests = ["tests/test_store_ef_search_ceiling.py::test_a_filtered_walk_is_sorted_by_distance_after_the_index_scan"]
+recorded = "2026-12-11"
+
+[[proof]]
+id = "dense-filtered-walk-ties-follow-the-file"
+label = "the filtered dense query breaks distance ties by chunk id, a hash of the directory the corpus was indexed from"
+target = "recall/store_dense.py"
+symbol = "DenseSearchMixin._query_dense"
+find = "ORDER BY distance + 0, {_lexical_tie_order(\"\", \"hit_source\", \"hit_id\")}"
+replace = "ORDER BY distance + 0, hit_id"
+tests = ["tests/test_store_ef_search_ceiling.py::test_filtered_walk_ties_rank_the_same_wherever_the_corpus_lives"]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "dense-filtered-walk-unsorted"
+label = "the filtered dense query returns the HNSW walk's rows in the walk's order with no outer sort"
+target = "recall/store_dense.py"
+symbol = "DenseSearchMixin._query_dense"
+find = "ORDER BY distance + 0, {_lexical_tie_order(\"\", \"hit_source\", \"hit_id\")}"
+replace = ""
+tests = ["tests/test_store_ef_search_ceiling.py::test_a_filtered_walk_is_sorted_by_distance_after_the_index_scan"]
+recorded = "2026-12-11"
+
+[[proof]]
 id = "dependency-path-depth-limit-repeats-its-node"
 label = "a chain cut at the depth limit names its last node twice"
 target = "recall/dependency_invalidation.py"
@@ -3955,6 +3985,16 @@ tests = [
     "tests/test_retrieval_duplicate_work.py::test_evidence_cards_are_written_on_the_store_connection[shared]",
 ]
 recorded = "2026-12-10"
+
+[[proof]]
+id = "exact-dense-segment-tie-break-casts-to-numeric"
+label = "the exact dense query's segment tie-break casts to bigint, so a 24 digit segment fails the query"
+target = "recall/store_dense.py"
+symbol = "DenseSearchMixin._query_dense_exact"
+find = '{_segment_rank_sql("c.")},'
+replace = "CASE WHEN (c.metadata->>'segment') ~ '^[0-9]+$' THEN (c.metadata->>'segment')::bigint ELSE 0 END,"
+tests = ["tests/test_store.py::test_exact_dense_orders_a_segment_past_bigint_after_small_ones"]
+recorded = "2026-12-11"
 
 [[proof]]
 id = "expansion-binding-ignores-trust-state"
@@ -7718,6 +7758,26 @@ tests = [
 recorded = "2026-12-09"
 
 [[proof]]
+id = "lite-replace-sources-keeps-first-write-across-roots"
+label = "a lite file re-indexed from another root loses its first write to the identity delete"
+target = "recall/lite/store.py"
+symbol = "LiteStore.replace_sources"
+find = "return min(known, default=None)"
+replace = "return preserved.get(chunk.id)"
+tests = ["tests/test_lite_store.py::test_a_file_from_another_root_keeps_its_first_write"]
+recorded = "2026-12-11"
+
+[[proof]]
+id = "lite-replace-sources-new-ordinal-keeps-now"
+label = "a lite chunk at an ordinal the old rows lacked takes the file's oldest first write"
+target = "recall/lite/store.py"
+symbol = "LiteStore.replace_sources"
+find = "slot = by_slot.get((name, ordinal)) if type(ordinal) is int else None"
+replace = "slot = min(by_slot.values(), default=None)"
+tests = ["tests/test_lite_store.py::test_a_file_from_another_root_keeps_its_first_write"]
+recorded = "2026-12-12"
+
+[[proof]]
 id = "lite-rescue-takes-the-file-mutex-first"
 label = "a Lite build asks for the file mutex before taking its store lock"
 target = "recall/lite/atomic.py"
@@ -10353,6 +10413,16 @@ tests = ["tests/test_security_hardening.py::test_the_refusal_names_no_environmen
 recorded = "2026-12-11"
 
 [[proof]]
+id = "refused-single-file-index-keeps-the-forgotten-mark"
+label = "a refused index of one forgotten file by name clears its forgotten mark before the refusal"
+target = "recall/index.py"
+symbol = "Indexer._index_path"
+find = "        root_is_dir, keys, rel = self._index_source_keys(root, files, key_root)\n        if discovered.restore_forgotten:\n            getattr(self._store, \"restore_forgotten\")(sorted(discovered.forgotten))\n"
+replace = "        if discovered.restore_forgotten:\n            getattr(self._store, \"restore_forgotten\")(sorted(discovered.forgotten))\n        root_is_dir, keys, rel = self._index_source_keys(root, files, key_root)\n"
+tests = ["tests/test_lite_forget_stays_forgotten.py::test_f3_a_refused_index_by_name_leaves_the_memo_forgotten"]
+recorded = "2026-12-12"
+
+[[proof]]
 id = "related-drops-trust-state"
 label = "trusted_related computes a degraded trust state and returns it as trusted"
 target = "recall/related.py"
@@ -10872,6 +10942,26 @@ find = "    if tenant not in set(served):"
 replace = "    if False:"
 tests = ["tests/test_repair_rules.py::test_startup_names_an_unserved_shadow_tenant"]
 recorded = "2026-12-02"
+
+[[proof]]
+id = "replace-sources-keeps-first-write-across-roots"
+label = "a file re-indexed from another root loses its first write to the identity delete"
+target = "recall/store_mutation.py"
+symbol = "SourceMutationMixin.replace_sources"
+find = "return min(known, default=None)"
+replace = "return preserved.get(chunk.id)"
+tests = ["tests/test_index_incremental.py::test_a_changed_file_keeps_its_first_write_across_roots"]
+recorded = "2026-12-11"
+
+[[proof]]
+id = "replace-sources-new-ordinal-keeps-now"
+label = "a chunk at an ordinal the old rows lacked takes the file's oldest first write"
+target = "recall/store_mutation.py"
+symbol = "SourceMutationMixin.replace_sources"
+find = "slot = by_slot.get((name, ordinal)) if type(ordinal) is int else None"
+replace = "slot = min(by_slot.values(), default=None)"
+tests = ["tests/test_index_incremental.py::test_an_ordinal_the_other_root_lacked_keeps_its_own_first_write"]
+recorded = "2026-12-12"
 
 [[proof]]
 id = "replacement-hides-a-rescue-root-failure"
@@ -13104,6 +13194,17 @@ tests = ["tests/test_store_shared_pool_mode.py::TestAuditRegressions::test_stats
 recorded = "2026-12-11"
 
 [[proof]]
+id = "single-file-project-key-refused"
+label = "a single file under a declared project is keyed by its bare basename again and replaces a namesake"
+target = "recall/index.py"
+symbol = "Indexer._index_source_keys"
+find = "            if not root_is_dir:\n                self._refuse_basename_project_key(root)\n"
+replace = ""
+tests = ["tests/test_index_incremental.py::test_a_single_file_under_a_project_cannot_replace_a_namesake"]
+expect = "did-not-raise"
+recorded = "2026-12-12"
+
+[[proof]]
 id = "snapshot-fingerprint-ignores-change-counter"
 label = "a rollback journal commit that keeps the file's size and modification time is not seen"
 target = "recall/sqlite_planning.py"
@@ -13960,6 +14061,16 @@ find = "        return observed if isinstance(observed, str) else None"
 replace = "        return None"
 tests = ["tests/test_timing.py::test_timed_embedder_keeps_the_inner_embedders_fingerprint"]
 recorded = "2026-12-09"
+
+[[proof]]
+id = "touch-files-bumps-supersession-revision"
+label = "touch_files rewrites first_indexed_at and indexed_at without advancing the tenant's supersession revision"
+target = "recall/store_mutation.py"
+symbol = "SourceMutationMixin.touch_files"
+find = "                if touched:\n                    # The clamp can repair a future first write while leaving another row's\n                    # future `indexed_at` as the tenant maximum, so only the revision moves.\n                    self._bump_supersession_revision(cur)"
+replace = ""
+tests = ["tests/test_supersession_revision_cca.py::test_touch_files_advances_the_revision_only_when_it_touches_a_row"]
+recorded = "2026-12-12"
 
 [[proof]]
 id = "transaction-time-visibility-guard-is-removed"

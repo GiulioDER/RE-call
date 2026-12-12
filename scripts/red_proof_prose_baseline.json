@@ -419,7 +419,7 @@
  "tests/test_retrieval_slo.py": 1,
  "tests/test_retriever.py": 2,
  "tests/test_rotation_task_health.py": 1,
- "tests/test_schema_migrations.py": 11,
+ "tests/test_schema_migrations.py": 12,
  "tests/test_sdist_allowlist.py": 2,
  "tests/test_search_evidence.py": 15,
  "tests/test_secret_redactors.py": 1,

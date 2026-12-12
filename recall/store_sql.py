@@ -30,14 +30,25 @@ def _integer_ord_sql(alias: str = "") -> str:
     )
 
 
-def _ord_rank_sql(alias: str = "") -> str:
-    """A chunk's integer ord, else 0: `_ordinal(chunk) or 0`, and `records._sort_ordinal`.
+def _metadata_integer_rank_sql(key: str, guard: str, alias: str = "") -> str:
+    """A chunk's metadata `key` as a number where `guard` accepts it, else 0.
 
-    A CASE, because PostgreSQL does not promise to test an AND's predicate before casting.
-    numeric, not int or bigint, because Python ints are unbounded and a narrower cast raises on a
-    large ord, failing the whole query that orders by it.
+    The one cast every integer tie-break on chunk metadata goes through. A CASE, because
+    PostgreSQL does not promise to test an AND's predicate before casting. numeric, not int or
+    bigint, because metadata values are unbounded (Python ints, frontmatter strings) and a narrower
+    cast raises on a long one, failing the whole query that orders by it.
     """
-    return f"(CASE WHEN {_integer_ord_sql(alias)} THEN ({alias}metadata->>'ord')::numeric ELSE 0 END)"
+    return f"(CASE WHEN {guard} THEN ({alias}metadata->>'{key}')::numeric ELSE 0 END)"
+
+
+def _ord_rank_sql(alias: str = "") -> str:
+    """A chunk's integer ord, else 0: `_ordinal(chunk) or 0`, and `records._sort_ordinal`."""
+    return _metadata_integer_rank_sql("ord", _integer_ord_sql(alias), alias)
+
+
+def _segment_rank_sql(alias: str = "") -> str:
+    """A chunk's all-digit `segment`, else 0: the exact dense query's within-session tie-break."""
+    return _metadata_integer_rank_sql("segment", f"({alias}metadata->>'segment') ~ '^[0-9]+$'", alias)
 
 
 #: Wall time of one retrieval leg, in ms. ONE series with a `leg` label rather than two names,

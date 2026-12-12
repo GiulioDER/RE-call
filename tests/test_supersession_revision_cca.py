@@ -307,3 +307,38 @@ def test_record_only_withdrawal_refreshes_another_handles_warm_graph(
         )
     finally:
         reader.close()
+
+
+def test_touch_files_advances_the_revision_only_when_it_touches_a_row(tmp_path: Path) -> None:
+    """FIX-007: a touch rewrites dates, so it must move the revision other processes validate on.
+
+    Their cached graph is keyed on `(max(indexed_at), count(*), revision)`, and a touch that clamps
+    one row's future first write can leave the first two unchanged.
+    red_proofs.toml#touch-files-bumps-supersession-revision
+    """
+    corpus = Corpus("postgres", tmp_path)
+    try:
+        corpus.index({"a.md": {}, "b.md": {"supersedes": "a.md"}})
+
+        def revision() -> int:
+            with psycopg.connect(TEST_DSN, autocommit=True) as conn:
+                conn.execute("SELECT set_config(%s, %s, false)", (TENANT_GUC, corpus.tenant))
+                row = conn.execute(
+                    "SELECT revision FROM recall_supersession_revisions WHERE tenant_id = %s",
+                    (corpus.tenant,),
+                ).fetchone()
+            return int(row[0]) if row else 0
+
+        before = revision()
+        assert before > 0, "the indexing upsert did not seed the tenant's revision"
+        assert corpus.store.touch_files(["a.md"]) == 1
+        assert revision() == before + 1, "touch_files rewrote a row's dates without a revision"
+        assert corpus.store.touch_files(["absent.md"]) == 0
+        assert revision() == before + 1, "a touch that matched nothing advanced the revision"
+    finally:
+        corpus.close()
+        with psycopg.connect(TEST_DSN, autocommit=True) as conn:
+            conn.execute("SELECT set_config(%s, %s, false)", (TENANT_GUC, corpus.tenant))
+            conn.execute(
+                "DELETE FROM recall_supersession_revisions WHERE tenant_id = %s", (corpus.tenant,)
+            )

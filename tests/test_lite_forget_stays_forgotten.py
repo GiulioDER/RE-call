@@ -96,6 +96,22 @@ def test_f3_indexing_the_file_by_name_brings_it_back_for_good(tmp_path: Path) ->
     assert report["forgotten"] == 0, report
 
 
+def test_f3_a_refused_index_by_name_leaves_the_memo_forgotten(tmp_path: Path) -> None:
+    """Node tests/test_lite_forget_stays_forgotten.py::test_f3_a_refused_index_by_name_leaves_the_memo_forgotten.
+
+    `recall index <file> --project P` is refused, because a single file's key is its bare
+    basename; the refusal must come before the index clears the file's forgotten mark.
+    `red_proofs.toml#refused-single-file-index-keeps-the-forgotten-mark`
+    """
+    base, folder, secret = _setup(tmp_path)
+    run_cli([*base, "forget", secret, "--yes"])
+    out = run_cli([*base, "index", secret, "--project", "acme"])
+    assert "omit --project" in out, out
+    report = _refresh(tmp_path, base, folder)
+    assert _indexed(tmp_path) == {"keep.md"}, "a refused index by name un-forgot the memo"
+    assert report["forgotten"] == 1, report
+
+
 def test_f4_a_withdrawn_memo_is_not_refreshed_back(tmp_path: Path) -> None:
     """Node tests/test_lite_forget_stays_forgotten.py::test_f4_a_withdrawn_memo_is_not_refreshed_back.
 

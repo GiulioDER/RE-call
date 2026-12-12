@@ -496,6 +496,28 @@ def test_exact_dense_top100_uses_stable_session_window_ties(make_store):
 
 
 @requires_db
+def test_exact_dense_orders_a_segment_past_bigint_after_small_ones(make_store):
+    """A 24 digit `segment` ranks numerically instead of failing the query: red_proofs.toml#exact-dense-segment-tie-break-casts-to-numeric."""
+    store = make_store(3)
+    huge = "123456789012345678901234"
+    segments = {"z-text": "intro", "y-two": 2, "x-ten": "10", "w-huge": huge}
+    chunks = [
+        Chunk(chunk_id, "f.md", f"segment {segment}",
+              metadata={"source_session_id": "sessions/a.jsonl", "segment": segment})
+        for chunk_id, segment in segments.items()
+    ]
+    store.upsert(chunks, [[1.0, 0.0, 0.0]] * len(chunks))
+
+    # The overflow is the defect, so it is reported as the observed order, not as an error.
+    try:
+        ranked = [hit.chunk.id for hit in store.query_dense_exact([1.0, 0.0, 0.0], k=10)]
+    except psycopg.errors.NumericValueOutOfRange as exc:
+        ranked = [f"one long segment failed the whole exact dense query: {exc}"]
+
+    assert ranked == ["z-text", "y-two", "x-ten", "w-huge"]
+
+
+@requires_db
 def test_upsert_is_idempotent_on_id(make_store):
     store = make_store(3)
     store.upsert([Chunk("a", "f.md", "first")], [[1.0, 0.0, 0.0]])

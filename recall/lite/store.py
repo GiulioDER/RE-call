@@ -112,7 +112,7 @@ _DELETE_PROJECT_FILES = (
     "DELETE FROM chunks WHERE json_extract(metadata, '$.project') = ? "
     "AND json_extract(metadata, '$.file') IN (SELECT value FROM json_each(?))"
 )
-_SELECT_PROJECT_FILES = _DELETE_PROJECT_FILES.replace("DELETE FROM", "SELECT text, metadata FROM", 1)
+_SELECT_PROJECT_FILES = _DELETE_PROJECT_FILES.replace("DELETE FROM", "SELECT text, metadata, first_indexed_at FROM", 1)
 #: The `meta` key listing every root an atomic rescue build of this store wrote under, which a
 #: forget erases whatever root its own process names (CCA SEC-001).
 _RESCUE_ROOTS = "atomic_rescue_roots"
@@ -483,17 +483,32 @@ class LiteStore(
                 preserved = {cid: first for cid, first, _, _ in rows}
                 replaced = [(text, json.loads(metadata)) for _, _, text, metadata in rows]
                 self._conn.execute("DELETE FROM chunks WHERE source IN (SELECT value FROM json_each(?))", (wanted,))
+            # Rows of another root carry ids of another absolute path, so their first writes are kept
+            # by root-relative file and ordinal. An ordinal they lacked is new text and keeps now(), as it
+            # does when the same root re-indexes the file.
+            by_slot: dict[tuple[str, int], str] = {}
             project, files = _chunk_identity(chunks)
             if project and files:
-                replaced += [
-                    (text, json.loads(metadata))
-                    for text, metadata in self._conn.execute(_SELECT_PROJECT_FILES, (project, json.dumps(files)))
-                ]
+                for text, raw, first in self._conn.execute(_SELECT_PROJECT_FILES, (project, json.dumps(files))):
+                    metadata = json.loads(raw)
+                    replaced.append((text, metadata))
+                    name, ordinal = metadata.get("file"), metadata.get("ord")
+                    if type(ordinal) is int:
+                        by_slot[(name, ordinal)] = min(by_slot.get((name, ordinal), first), first)
                 self._conn.execute(_DELETE_PROJECT_FILES, (project, json.dumps(files)))
+
+            def first_write(chunk: Chunk) -> str | None:
+                name, ordinal = chunk.metadata.get("file"), chunk.metadata.get("ord")
+                if not isinstance(name, str):
+                    return preserved.get(chunk.id)
+                slot = by_slot.get((name, ordinal)) if type(ordinal) is int else None
+                known = [t for t in (preserved.get(chunk.id), slot) if t is not None]
+                return min(known, default=None)
+
             now = _now()
             if chunks:
                 self._insert(chunks, embeddings, now)
-                restore = [(min(preserved[c.id], now), c.id) for c in chunks if c.id in preserved]
+                restore = [(min(first, now), c.id) for c in chunks if (first := first_write(c)) is not None]
                 if restore:
                     self._conn.executemany("UPDATE chunks SET first_indexed_at = ? WHERE id = ?", restore)
             self._bump()

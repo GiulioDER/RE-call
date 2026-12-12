@@ -22,6 +22,7 @@ import pytest
 from recall.embeddings import HashingEmbedder
 from recall.index import Indexer
 from recall.store import _HNSW_EF_SEARCH_MAX, _ef_search_multiplier
+from recall.types import Chunk
 
 from .conftest import requires_db
 
@@ -153,3 +154,82 @@ def test_the_generation_store_widens_a_filtered_scan_for_a_large_k(monkeypatch) 
 
     tuning = [params for sql, params in statements if sql == _HNSW_FILTERED_TUNING_SQL]
     assert tuning and tuning[0][0] == str(expected)  # the value that reaches hnsw.ef_search
+
+
+def _plan_nodes(node: dict) -> list[dict]:
+    return [node, *(n for child in node.get("Plans", []) for n in _plan_nodes(child))]
+
+
+@requires_db
+def test_a_filtered_walk_is_sorted_by_distance_after_the_index_scan(
+    make_store, monkeypatch
+) -> None:
+    """The filtered dense arm sorts the walk's rows by distance; it never trusts the walk's order.
+
+    `hnsw.iterative_scan = relaxed_order` lets the HNSW walk return rows slightly out of distance
+    order, and the retriever fuses by list position. The plan of the statement `query_dense`
+    runs must therefore end in a Sort over the materialized walk, and the walk itself must still
+    be the HNSW index scan (so relaxed_order keeps its recall). Whether pgvector misorders a given
+    walk is not reproducible here; this pins the plan shape that makes the answer sorted whatever
+    the walk returns. Red proof: red_proofs.toml#dense-filtered-walk-resorted-by-distance.
+    """
+    monkeypatch.delenv("RECALL_HNSW_ITERATIVE_SCAN_FILTERED", raising=False)
+    store = make_store(3)
+    store.upsert(
+        [Chunk(f"c{i}", "src", f"text {i}") for i in range(20)],
+        [[1.0, i / 20, (i % 3) / 3] for i in range(20)],
+    )
+    plans: list[dict] = []
+    real_execute = store._conn.execute
+
+    def _spy(sql, *a, **kw):
+        if "ORDER BY c.embedding <=>" in str(sql):
+            # Take the seq scan, bitmap scan and sort away from the planner, so the only way to
+            # produce the walk's order is the HNSW index: the plan then shows whether anything
+            # re-sorts the index's output.
+            real_execute(
+                "SELECT set_config('enable_seqscan', 'off', true), "
+                "set_config('enable_bitmapscan', 'off', true), "
+                "set_config('enable_sort', 'off', true)"
+            )
+            explained = real_execute("EXPLAIN (FORMAT JSON) " + str(sql), *a, **kw).fetchone()
+            plans.append(explained[0][0]["Plan"])
+        return real_execute(sql, *a, **kw)
+
+    monkeypatch.setattr(store._conn, "execute", _spy)
+    hits = store.query_dense([1.0, 0.5, 0.3], k=5)
+
+    assert len(hits) == 5 and len(plans) == 1
+    root = plans[0]
+    assert root["Node Type"] == "Sort", f"the walk's rows reach the caller unsorted: {root}"
+    assert "Presorted Key" not in root, f"the sort trusts the walk's order: {root}"
+    assert any("distance" in key for key in root["Sort Key"])
+    assert any(
+        n.get("Index Name") == f"{store.table}_emb_idx" for n in _plan_nodes(root)
+    ), f"the walk no longer uses the HNSW index: {root}"
+
+
+@requires_db
+def test_filtered_walk_ties_rank_the_same_wherever_the_corpus_lives(
+    tmp_path: Path, make_store
+) -> None:
+    """Rows the walk returns at one distance come back in corpus order, not in chunk id order.
+
+    The chunk id is a hash of the absolute source path, so a tie broken by id ranked the same
+    corpus differently under each directory it was indexed from. Eight files with identical text
+    embed identically and tie exactly; `k` takes all of them, so only the outer sort decides their
+    order. red_proofs.toml#dense-filtered-walk-ties-follow-the-file
+    """
+    embedder = HashingEmbedder(64)
+    files_by_root = []
+    for root in (tmp_path / "a", tmp_path / "b" / "deeper"):
+        root.mkdir(parents=True)
+        for i in range(8):
+            (root / f"note_{i}.md").write_text("museum trip\n", encoding="utf-8")
+        store = make_store(64)
+        Indexer(store, embedder).index_path(root)
+        hits = store.query_dense(embedder.embed(["museum"])[0], k=8)
+        files_by_root.append([hit.chunk.metadata["file"] for hit in hits])
+
+    assert files_by_root[0] == [f"note_{i}.md" for i in range(8)], files_by_root
+    assert files_by_root[1] == files_by_root[0], files_by_root
