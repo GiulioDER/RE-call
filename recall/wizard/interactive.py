@@ -186,7 +186,7 @@ def ask_config(
     try:
         return build_config(answers)
     except ValueError as exc:
-        # ⛔ **Translated, because `recall.cli_commands.setup_wizard._cmd_wizard` handles
+        # ⛔ **Translated, because `recall.cli_commands.wizard_cmd._cmd_wizard` handles
         # `InteractiveRefusal` and not `ValueError`.**
         # The data-folder validation added alongside this is reachable by TYPING a relative path,
         # unlike the three corpus-root refusals which are effectively unreachable from a prompt that

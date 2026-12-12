@@ -368,7 +368,7 @@ def test_the_terminal_wizard_suggests_saving_beside_the_chosen_data_folder(
     it was `~/.recall/wizard.json` whatever folder was chosen, so uninstall could not find the
     install's MCP registrations and a second install overwrote the first one's config.
     Target: `setup_wizard._cmd_wizard`."""
-    from recall.cli_commands.setup_wizard import _cmd_wizard
+    from recall.cli_commands.wizard_cmd import _cmd_wizard
     from recall.wizard import interactive
 
     data_root = tmp_path / "D" / "recall-data"

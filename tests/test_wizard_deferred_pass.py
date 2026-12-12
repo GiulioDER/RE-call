@@ -214,7 +214,7 @@ def test_the_wizard_refuses_global_flags_it_would_ignore(
     `--embedder`, `--serving-dsn` (or `--dsn`) or `--migration-dsn`, naming the flag. Failure
     caught: they were silently ignored, so `recall --embedder voyage:voyage-4 wizard ...` built
     with the config's embedder and reported success.
-    Red proof: against the pre-fix `recall/cli_commands/setup_wizard.py` (`_cmd_wizard`) every case
+    Red proof: against the pre-fix `recall/cli_commands/wizard_cmd.py` (`_cmd_wizard`) every case
     went on to load the missing config and the 'does not accept' assertion failed."""
     monkeypatch.delenv("RECALL_EMBEDDER", raising=False)
     out = run_cli([*typed, "wizard", "--headless", "--config", str(tmp_path / "missing.json")])
