@@ -1298,3 +1298,42 @@ def test_a_supersession_already_authored_is_not_proposed_again_by_the_stated_key
         _stated("two", "coffee.md", "coffee", "2026-01-02", supersedes="tea.md"),
     ]
     assert _supersedes(chunks, STATED) == []
+
+
+def test_a_supported_supersession_cue_is_shared_by_both_deterministic_paths() -> None:
+    """The shared cue vocabulary reaches both readers.
+
+    See `red_proofs.toml#truth-extraction-shared-supersession-cue-vocabulary`.
+    """
+    from recall.truth_extraction import DeterministicExtractionEngine, SupersessionClaim
+    from recall.truth_extraction.extract import extract_file_claims
+
+    statement = "This memo supercedes old_policy.md."
+    graph = build_reasoning_graph(
+        [
+            _chunk("old", "old_policy.md", "The previous policy."),
+            _chunk("new", "new_policy.md", statement),
+        ],
+        tenant_id="acme",
+        generation_id="gen_1",
+        pipeline_fingerprint="pipe-a",
+        include_text=True,
+    )
+    proposals = [
+        proposal
+        for proposal in deterministic_inference_proposals(graph)
+        if proposal.rule_id == "deterministic.direct_textual_reference"
+    ]
+    extraction = extract_file_claims(
+        file="new_policy.md",
+        text=statement,
+        corpus_names=("old_policy.md", "new_policy.md"),
+        engine=DeterministicExtractionEngine(),
+    )
+
+    assert [(proposal.subject_id, proposal.object_id) for proposal in proposals] == [
+        ("old_policy.md", "new_policy.md")
+    ]
+    assert len(extraction.claims) == 1
+    assert isinstance(extraction.claims[0], SupersessionClaim)
+    assert extraction.claims[0].superseded == "old_policy.md"

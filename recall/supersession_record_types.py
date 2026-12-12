@@ -60,18 +60,21 @@ class SupersessionRecord:
 
     @classmethod
     def from_event(cls, kind: str, source: object, payload: object) -> SupersessionRecord | None:
-        """A record from its audit event, or None when the event is not one this module wrote."""
+        """A record from its event, or None for another event type; malformed claims raise."""
         if kind not in SUPERSESSION_RECORD_TYPES or not isinstance(source, str) or not source:
             return None
         if not isinstance(payload, Mapping) or not isinstance(payload.get("file"), str):
             return None
+        raw_claims = payload.get("claims")
+        if raw_claims is not None and not isinstance(raw_claims, list):
+            raise TypeError("supersession record claims must be a list")
         claims: list[RecordClaim] = []
-        for item in payload.get("claims") or ():
-            if not isinstance(item, Sequence) or isinstance(item, str) or len(item) != 4:
-                continue
+        for item in raw_claims or ():
+            if not isinstance(item, list) or len(item) != 4:
+                raise TypeError("supersession record claim must be a four-item list")
             target, first, valid_from, valid_until = item
             if not isinstance(target, str) or not target:
-                continue
+                raise TypeError("supersession record claim target must be a non-empty string")
             when = None
             if isinstance(first, str):
                 try:

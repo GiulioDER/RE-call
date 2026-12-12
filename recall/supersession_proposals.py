@@ -149,13 +149,9 @@ def _fact_predecessor(stated: Sequence[Any], new_file: str, older_files: Set[str
 
 
 def _subject_predecessor(
-    store: LiteStore, new: Chunk, new_text: str, older: Mapping[str, Chunk], read: Callable[[str], str | None]
+    subject: frozenset[str], names: Mapping[str, str], sources: Sequence[str], read: Callable[[str], str | None]
 ) -> str | None:
-    subject = subject_terms(new_text)
-    if len(subject) < MIN_SHARED_TERMS:
-        return None
-    names = {chunk.source: name for name, chunk in older.items()}
-    for source in store.similar_sources(new.id, names.keys(), NEIGHBOURS):
+    for source in sources:
         name = names[source]
         old_text = read(name)
         if old_text is not None and same_subject(subject, subject_terms(old_text)):
@@ -241,14 +237,34 @@ def propose(
             return None
 
     candidates = older.keys()
-    matches: list[tuple[str, str, str, str, str]] = []
+    names = {chunk.source: name for name, chunk in older.items()}
+    new_texts: dict[str, str] = {}
+    stated_predecessors: dict[str, str | None] = {}
+    subjects: dict[str, frozenset[str]] = {}
     for new_file in sorted(new_files):
         new_text = read(new_file)
         if new_text is None or "supersedes" in parse_document(new_text).meta:
             continue
-        rule, stale = "stated_key", _fact_predecessor(stated, new_file, candidates)
+        new_texts[new_file] = new_text
+        predecessor = _fact_predecessor(stated, new_file, candidates)
+        stated_predecessors[new_file] = predecessor
+        if predecessor is None:
+            subject = subject_terms(new_text)
+            if len(subject) >= MIN_SHARED_TERMS:
+                subjects[new_file] = subject
+    ranked_sources = store.similar_sources_many(
+        [memos[new_file].id for new_file in subjects], names.keys(), NEIGHBOURS
+    )
+    matches: list[tuple[str, str, str, str, str]] = []
+    for new_file in sorted(new_files):
+        new_text = new_texts.get(new_file)
+        if new_text is None:
+            continue
+        rule, stale = "stated_key", stated_predecessors[new_file]
         if stale is None:
-            rule, stale = "same_subject", _subject_predecessor(store, memos[new_file], new_text, older, read)
+            rule, stale = "same_subject", _subject_predecessor(
+                subjects.get(new_file, frozenset()), names, ranked_sources.get(memos[new_file].id, ()), read
+            )
         stale_text = read(stale) if stale is not None else None
         if stale is None or stale_text is None:
             continue

@@ -401,6 +401,28 @@ def test_a_non_numeric_timeout_names_the_variable():
         )
 
 
+@pytest.mark.parametrize("timeout", ["inf", "-inf", "nan"])
+def test_a_nonfinite_timeout_is_rejected(monkeypatch, timeout):
+    """Cites red_proofs.toml#extraction-timeout-rejects-nonfinite."""
+    import sys
+    from types import ModuleType
+
+    from recall.truth_extraction._openai_engine import _client_from_env
+
+    class _FakeOpenAI:
+        def __init__(self, **_kwargs):
+            pass
+
+    openai = ModuleType("openai")
+    openai.OpenAI = _FakeOpenAI
+    monkeypatch.setitem(sys.modules, "openai", openai)
+
+    with pytest.raises(ValueError, match="RECALL_EXTRACTION_TIMEOUT"):
+        _client_from_env(
+            {"RECALL_EXTRACTION_API_KEY": "test-key", "RECALL_EXTRACTION_TIMEOUT": timeout}
+        )
+
+
 def test_a_systemic_outage_stops_asking_once_per_file():
     """One failure is this memo's problem; every failure is the engine's.
 

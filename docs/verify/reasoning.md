@@ -12,7 +12,7 @@ Run from the checkout root; the block exits 0 when the feature works.
 
 ```verify
 python -m recall.cli reasoning --help >/dev/null
-python -m pytest -q tests/test_proof_obligations.py tests/test_reasoning_session1.py
+python -m pytest -q tests/test_proof_obligations.py tests/test_reasoning_session1.py tests/test_reasoning_proposals.py::test_a_supported_supersession_cue_is_shared_by_both_deterministic_paths
 ```
 
 ## Evidence

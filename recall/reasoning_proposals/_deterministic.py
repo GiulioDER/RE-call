@@ -16,7 +16,7 @@ from recall.declared_keys import STATED_KEY_SUCCESSOR_RULE, KeyedMemo, fact_key,
 from recall.frontmatter import supersedes_key
 from recall.lineage import canonical_sha256
 from recall.reasoning_graph import EVIDENCE_TEXT_METADATA_KEY, ReasoningGraphNode, ReasoningGraphProjection
-from recall.supersession_cues import sentence_head, unasserted
+from recall.supersession_cues import SUPERSESSION_CUE_PATTERN, sentence_head, unasserted
 from recall.reasoning_proposals.types import (
     DETERMINISTIC_MODEL_ID,
     DETERMINISTIC_PROVIDER_ID,
@@ -168,7 +168,7 @@ _DECISION_SUBJECT_RE = re.compile(
     re.IGNORECASE,
 )
 _DIRECT_REF_RE = re.compile(
-    r"\b(?P<cue>replaces|supersedes|deprecates|updates|revises)\s+`?(?P<target>[\w./\-[\]]+)`?",
+    rf"\b(?P<cue>{SUPERSESSION_CUE_PATTERN})\s+`?(?P<target>[\w./\-[\]]+)`?",
     re.IGNORECASE,
 )
 #: A document named as the subject before a cue: "new.md replaces old.md", "[[new]] supersedes".

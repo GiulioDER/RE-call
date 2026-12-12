@@ -30,6 +30,7 @@ Requires ``pip install "recall-rag[extract]"``.
 
 from __future__ import annotations
 
+import math
 import os
 from collections.abc import Mapping
 from typing import Protocol
@@ -232,9 +233,9 @@ def _client_from_env(
         raise ValueError(
             f"{prefix}_TIMEOUT={raw_timeout!r} is not a number of seconds"
         ) from None
-    if timeout <= 0:
+    if not math.isfinite(timeout) or timeout <= 0:
         raise ValueError(
-            f"{prefix}_TIMEOUT={raw_timeout!r} must be greater than zero"
+            f"{prefix}_TIMEOUT={raw_timeout!r} must be finite and greater than zero"
         )
     # `max_retries=0` because `retry_with_backoff` below owns the retry policy. The SDK default
     # is 2 retries against a 600 second read timeout, and layering our own on top of that
