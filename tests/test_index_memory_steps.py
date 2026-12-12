@@ -69,9 +69,7 @@ def calls(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, Any]]:
             recorded.append(("_index_path", (target, sorted(f.name for f in files), key_root)))
             return IndexStats(files=2, chunks=5)
 
-    def reconcile(
-        store: object, *, write_env: object, changed_sources: object = None
-    ) -> _Stated:
+    def reconcile(store: object, *, write_env: object) -> _Stated:
         recorded.append(("reconcile", write_env is not None))
         return _Stated()
 

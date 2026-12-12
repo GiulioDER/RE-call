@@ -926,15 +926,6 @@ def _forget_memory_unlocked(
     chunks_removed = _delete_chunks(
         store, shadow_store, targets.to_delete, withdraw=withdraw, erased=erased, roots=roots
     )
-    try:
-        from recall.stale_reports import forget_local_stale_reports
-        from recall_mcp.settings import runtime_environment
-
-        index_root = Path(runtime_environment().get("RECALL_INDEX_ROOT") or ".")
-        stale_reports_removed = forget_local_stale_reports(index_root, [*targets.requested, *targets.to_delete])
-    except Exception:  # BROAD-CATCH: error-translation
-        _log.exception("local stale report cleanup failed after chunk deletion for tenant %r", store.tenant)
-        stale_reports_removed = -1
     names = sorted({*targets.requested, *targets.to_delete})
     outbox_events_scrubbed = _scrub_outbox(store, scrub_pending, names) if scrub_pending is not None else 0
     facts_retracted, facts_redacted = _erase_facts(store, erasure) if erasure is not None else (0, 0)
@@ -968,21 +959,13 @@ def _forget_memory_unlocked(
         compiled_graph_unreached=compiled_graph_unreached,
         memo_requests_erased=memo_requests_erased,
     )
-    message = _erasure_message(
-        store, targets, outcome, roots, did=did, withdraw=withdraw, name_rescue_roots=name_rescue_roots
-    )
-    if stale_reports_removed < 0:
-        message += (
-            " WARNING: the memory deletion succeeded but its local stale reports could not be cleared; "
-            f"re-run this {verb} with the same source names."
-        )
-    elif stale_reports_removed:
-        message += f" Cleared {stale_reports_removed} local stale report(s)."
     return ForgetResult(
         chunks_removed=chunks_removed,
         sources_removed=targets.found,
         sources_not_found=targets.not_found,
-        message=message,
+        message=_erasure_message(
+            store, targets, outcome, roots, did=did, withdraw=withdraw, name_rescue_roots=name_rescue_roots
+        ),
         outbox_events_scrubbed=outbox_events_scrubbed,
         staged_files_removed=staged_files_removed,
         facts_retracted=facts_retracted,

@@ -429,9 +429,9 @@ def pending_reports(root: Path) -> list[StaleReport]:
     allow_automatic = not source_policy_configured()
     result = []
     for report in reports:
-        if not report.quotes_hashed:
+        if report.client != PROPOSAL_CLIENT:
             result.append(report)
-        elif report.client != PROPOSAL_CLIENT or allow_automatic:
+        elif allow_automatic and memo_path(root, report.stale_source) and memo_path(root, report.replacing_source):
             if (resolved := resolve_proposal_report(root, report)) is not None:
                 result.append(resolved)
     return result
