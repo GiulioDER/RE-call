@@ -117,6 +117,10 @@ class SQLiteFactLedger(InMemoryFactLedger):
         self.tenant_id = tenant_id
         self._sqlite_lock = threading.RLock()
         self._conn = sqlite3.connect(path, check_same_thread=False, isolation_level=None)
+        # None forces the first write to load the existing tenant history. Thereafter PRAGMA
+        # data_version lets this connection notice commits made by other connections without
+        # re-reading its own already committed events on every write.
+        self._data_version: int | None = None
         self._conn.executescript(SQLITE_FACT_LEDGER_DDL)
         rows = self._conn.execute(
             f"SELECT {LEDGER_COLUMNS} FROM {FACT_LEDGER_TABLE} WHERE tenant_id = ? ORDER BY created_at, event_id",
@@ -159,6 +163,12 @@ class SQLiteFactLedger(InMemoryFactLedger):
         self._by_request.clear()
         self._by_request.update(requests)
 
+    def _refresh_if_database_changed(self) -> int:
+        version = int(self._conn.execute("PRAGMA data_version").fetchone()[0])
+        if self._data_version is None or version != self._data_version:
+            self._reload_from_db()
+        return version
+
     def apply_assertion(self, **kwargs: Any) -> LedgerApplyResult:
         if kwargs.get("tenant_id") != self.tenant_id:
             raise ValueError("ledger tenant mismatch")
@@ -167,11 +177,12 @@ class SQLiteFactLedger(InMemoryFactLedger):
             old_requests = dict(self._by_request)
             self._conn.execute("BEGIN IMMEDIATE")
             try:
-                self._reload_from_db()
+                data_version = self._refresh_if_database_changed()
                 before = len(self._events)
                 result = super().apply_assertion(**kwargs)
                 self._persist_in_transaction(tuple(self._events[before:]))
                 self._conn.execute("COMMIT")
+                self._data_version = data_version
                 return result
             except Exception:  # BROAD-CATCH: fail-closed
                 # Restored first, and ROLLBACK only while a transaction is open: after SQLITE_FULL
@@ -192,11 +203,12 @@ class SQLiteFactLedger(InMemoryFactLedger):
             old_requests = dict(self._by_request)
             self._conn.execute("BEGIN IMMEDIATE")
             try:
-                self._reload_from_db()
+                data_version = self._refresh_if_database_changed()
                 before = len(self._events)
                 event = super().record_decision(**kwargs)
                 self._persist_in_transaction(tuple(self._events[before:]))
                 self._conn.execute("COMMIT")
+                self._data_version = data_version
                 return event
             except Exception:  # BROAD-CATCH: fail-closed
                 # Restored first, and ROLLBACK only while a transaction is open: after SQLITE_FULL
@@ -304,7 +316,8 @@ class InMemoryMaterializationOutbox:
 
     def status(self, event_id: str) -> str | None:
         with self._lock:
-            return self._state[event_id][0]
+            state = self._state.get(event_id)
+            return state[0] if state is not None else None
 
 
 class SQLiteMaterializationOutbox(InMemoryMaterializationOutbox):
@@ -378,6 +391,12 @@ class SQLiteMaterializationOutbox(InMemoryMaterializationOutbox):
                     "ON CONFLICT(event_id) DO NOTHING",
                     (event.event_id, event.tenant_id, payload, now, now),
                 )
+                row = self._conn.execute(
+                    "SELECT tenant_id, event FROM recall_fact_materialization_outbox WHERE event_id = ?",
+                    (event.event_id,),
+                ).fetchone()
+                if row is None or row[0] != event.tenant_id or row[1] != payload:
+                    raise ValueError(f"materialization event collision for {event.event_id}")
             except Exception:  # BROAD-CATCH: fail-closed
                 self._events.pop(event.event_id, None)
                 self._state.pop(event.event_id, None)

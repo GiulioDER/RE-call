@@ -1,7 +1,7 @@
 """Red proof ledger rows: loading and static validation.
 
-A row names a mutation (an exact anchor in a target file, inside one symbol) and the test nodes
-that must fail under it. This module only reads and checks; it mutates nothing and imports nothing
+A row names a mutation (an exact anchor in a target file, inside one symbol: a def, a method, or
+a module or class level assignment) and the test nodes that must fail under it. This module only reads and checks; it mutates nothing and imports nothing
 outside the standard library.
 
 Red proof for its tests: the rows listed in `tests/test_red_proof_rows.py`'s module docstring.
@@ -101,8 +101,29 @@ def parse_ledger(text: str) -> list[Row]:
     return rows
 
 
+def _assigned_names(node: ast.stmt) -> list[str]:
+    """Plain names an `Assign` (every target of a chain) or an `AnnAssign` binds; none otherwise."""
+    if isinstance(node, ast.Assign):
+        targets = node.targets
+    elif isinstance(node, ast.AnnAssign):
+        targets = [node.target]
+    else:
+        return []
+    return [target.id for target in targets if isinstance(target, ast.Name)]
+
+
+def _names(node: ast.stmt) -> list[str]:
+    if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+        return [node.name]
+    return _assigned_names(node)
+
+
 def symbol_span(source: str, symbol: str) -> range | None:
-    """Lines (1-based) of a module level def or a `Class.method`, decorators included."""
+    """Lines (1-based) of a def or an assigned name, at module level or in a class, decorators included.
+
+    `symbol` is `name` or `Class.name`; the name is a function, or the plain target of an assignment
+    such as `_PATTERN = re.compile(...)` or `TABLE: dict[str, int] = {...}`. The first binding wins.
+    """
     scope: list[ast.stmt] = ast.parse(source).body
     *owners, leaf = symbol.split(".")
     for owner in owners:
@@ -110,12 +131,12 @@ def symbol_span(source: str, symbol: str) -> range | None:
         if not classes:
             return None
         scope = classes[0].body
-    kinds = (ast.FunctionDef, ast.AsyncFunctionDef)
-    found = [n for n in scope if isinstance(n, kinds) and n.name == leaf]
+    found = [n for n in scope if leaf in _names(n)]
     if not found:
         return None
     node = found[0]
-    first = min([node.lineno, *(d.lineno for d in node.decorator_list)])
+    decorators = node.decorator_list if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) else []
+    first = min([node.lineno, *(d.lineno for d in decorators)])
     assert node.end_lineno is not None
     return range(first, node.end_lineno + 1)
 

@@ -209,6 +209,36 @@ def env(request: pytest.FixtureRequest, tmp_path: Path) -> Env:
     return Env(LEDGERS[request.param](tmp_path))
 
 
+def test_sqlite_ledger_reloads_only_for_external_commits(tmp_path: Path) -> None:
+    """red_proofs.toml#sqlite-ledger-reloads-only-after-external-commit"""
+    path = str(tmp_path / "ledger.db")
+    ledger_a = SQLiteFactLedger(path, tenant_id=TENANT)
+    ledger_b = SQLiteFactLedger(path, tenant_id=TENANT)
+    env_a = Env(ledger_a)
+    env_b = Env(ledger_b)
+    reloads = 0
+    original_reload = ledger_a._reload_from_db
+
+    def count_reload() -> None:
+        nonlocal reloads
+        reloads += 1
+        original_reload()
+
+    setattr(ledger_a, "_reload_from_db", count_reload)
+    try:
+        env_a.apply(city("Paris"), "a1.md", "a1")
+        env_a.apply(city("Rome"), "a2.md", "a2")
+        assert reloads == 1
+
+        env_b.apply(city("Milan"), "b1.md", "b1")
+        env_a.apply(city("Berlin"), "a3.md", "a3")
+        assert reloads == 2
+        assert any(event.request_id == "b1" for event in ledger_a._events)
+    finally:
+        ledger_a.close()
+        ledger_b.close()
+
+
 def test_f1_a_future_dated_successor_leaves_the_present_value_current(env: Env) -> None:
     """Node tests/test_fact_supersession_windows.py::test_f1_a_future_dated_successor_leaves_the_present_value_current.
 

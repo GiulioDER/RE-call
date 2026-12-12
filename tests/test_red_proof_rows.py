@@ -3,7 +3,8 @@
 Proofs: red_proofs.toml#rows-anchor-found-twice, red_proofs.toml#rows-anchor-running-past-its-symbol,
 red_proofs.toml#rows-anchor-trailing-newline, red_proofs.toml#rows-backslash-node-accepted,
 red_proofs.toml#rows-unparsable-target-reported-valid, red_proofs.toml#rows-out-of-order-accepted,
-red_proofs.toml#rows-bare-parametrized-node-accepted.
+red_proofs.toml#rows-bare-parametrized-node-accepted,
+red_proofs.toml#rows-module-assignment-unresolved, red_proofs.toml#rows-annotated-assignment-unresolved.
 """
 
 from __future__ import annotations
@@ -33,6 +34,15 @@ class Thing:
     def method(self):
         marker_three = 3
         return marker_three
+
+
+TABLE = {
+    "one": 1,
+    "two": 2,
+}
+LIMIT: int = (
+    30
+)
 """
 
 ROW_TEXT = """\
@@ -248,3 +258,13 @@ def test_symbol_span_finds_a_method_and_a_decorated_function() -> None:
     assert decorated is not None and 9 in decorated
     assert symbol_span(MODULE, "missing") is None
     assert symbol_span(MODULE, "Thing.missing") is None
+
+
+def test_an_anchor_inside_a_module_level_assignment_is_valid(root: Path) -> None:
+    assert _problems(root, symbol="TABLE", find='    "two": 2,', replace='    "two": 3,') == []
+    assert any("outside symbol TABLE" in p for p in _problems(root, symbol="TABLE"))
+
+
+def test_an_anchor_inside_an_annotated_module_level_assignment_is_valid(root: Path) -> None:
+    assert _problems(root, symbol="LIMIT", find="    30", replace="    31") == []
+    assert any("outside symbol LIMIT" in p for p in _problems(root, symbol="LIMIT"))

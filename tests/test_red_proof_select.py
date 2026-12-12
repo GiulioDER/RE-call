@@ -6,7 +6,7 @@ red_proofs.toml#select-changed-test-file-ignored, red_proofs.toml#select-conftes
 red_proofs.toml#select-runner-directory-ignored, red_proofs.toml#select-unreadable-ledger-unnamed,
 red_proofs.toml#select-missing-ledger-reads-the-current-one, red_proofs.toml#select-new-target-ignored,
 red_proofs.toml#select-target-checked-at-base-not-merge-base, red_proofs.toml#select-deleted-target-ignored,
-red_proofs.toml#select-paths-split-on-whitespace.
+red_proofs.toml#select-paths-split-on-whitespace, red_proofs.toml#select-module-constant-edit-ignored.
 
 Red proof left as prose, recorded 2026-11-29, because the failure is an exception rather than an
 assertion: `test_a_non_utf8_target_does_not_stop_the_selection` fails with `errors="replace"`
@@ -262,3 +262,32 @@ def test_a_missing_ledger_at_base_selects_every_row(tmp_path: Path) -> None:
     ids, reason = selected_ids(tmp_path, base)
     assert ids == ["alpha", "beta"]
     assert reason == "changed"
+
+
+CONSTANTS = """\
+LIMIT = 1
+
+PATTERN = (
+    1
+    + 2
+)
+"""
+
+
+def test_a_row_anchored_to_a_module_constant_is_selected_only_by_an_edit_to_it(tmp_path: Path) -> None:
+    write(tmp_path, "pkg/constants.py", CONSTANTS)
+    pattern = ROW.format(
+        id="pattern",
+        target="pkg/constants.py",
+        symbol="PATTERN",
+        find="    + 2",
+        replace="    + 3",
+        test="tests/test_pattern.py::test_pattern",
+    )
+    base = make_repo(tmp_path, ALPHA + BETA + pattern)
+    write(tmp_path, "pkg/constants.py", CONSTANTS.replace("LIMIT = 1", "LIMIT = 5"))
+    commit(tmp_path, "edit a neighbouring constant")
+    assert selected_ids(tmp_path, base) == ([], "none")
+    write(tmp_path, "pkg/constants.py", CONSTANTS.replace("+ 2", "+ 4"))
+    commit(tmp_path, "edit the anchored constant")
+    assert selected_ids(tmp_path, base) == (["pattern"], "changed")
