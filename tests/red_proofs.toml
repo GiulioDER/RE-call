@@ -8673,6 +8673,18 @@ tests = ["tests/test_enterprise_integration.py::test_voiding_a_later_pending_bat
 recorded = "2026-12-10"
 
 [[proof]]
+id = "pending-event-generations-are-distinct"
+label = "pending replay generation ids contain no per-event duplicates"
+target = "recall/control_plane.py"
+symbol = "ControlPlane.pending_event_generations"
+find = "                \"UNION \"\n"
+replace = "                \"UNION ALL \"\n"
+tests = [
+    "tests/test_enterprise_control_plane.py::test_pending_event_generations_returns_distinct_generation_ids",
+]
+recorded = "2026-12-12"
+
+[[proof]]
 id = "per-tenant-rate-limit-check-is-removed-assertion"
 label = "per tenant rate limit check is removed"
 target = "recall_mcp/server.py"
@@ -16106,17 +16118,6 @@ tests = [
 ]
 recorded = "2026-12-09"
 
-[[proof]]
-id = "pending-event-generations-are-distinct"
-label = "pending replay generation ids contain no per-event duplicates"
-target = "recall/control_plane.py"
-symbol = "ControlPlane.pending_event_generations"
-find = "                \"UNION \"\n"
-replace = "                \"UNION ALL \"\n"
-tests = [
-    "tests/test_enterprise_control_plane.py::test_pending_event_generations_returns_distinct_generation_ids",
-]
-recorded = "2026-12-12"
 
 [[proof]]
 id = "write-memo-journalled-retries"
