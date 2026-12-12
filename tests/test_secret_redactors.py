@@ -104,9 +104,9 @@ def _general_knowledge_pairs(shape: Shape) -> str:
 
 
 def _policy_secret_rule(shape: Shape) -> str:
-    from recall.security_policy import _REDACTIONS
+    from recall.security_policy import _redacted
 
-    return _REDACTIONS["secret"].sub("[REDACTED:secret]", shape.text)
+    return _redacted(shape.text, "secret")
 
 
 #: name -> (call on a shape, the shape kinds it promises to hide, the functions it covers).
@@ -135,7 +135,9 @@ REDACTORS: dict[str, tuple[Callable[[Shape], str], frozenset[str], tuple[str, ..
         _general_knowledge_pairs, frozenset({"assignment"}),
         ("recall_hooks.knowledge_failure:_redact_credential_pairs",),
     ),
-    "security_policy secret rule": (_policy_secret_rule, frozenset({"assignment", "header"}), ()),
+    "security_policy secret rule": (
+        _policy_secret_rule, frozenset({"assignment", "header", "url"}), ("recall.security_policy:_redacted",)
+    ),
 }
 
 #: Functions named like a redactor that do not redact credentials, with what they do instead.

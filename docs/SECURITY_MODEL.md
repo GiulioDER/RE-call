@@ -44,7 +44,10 @@ fingerprint, so changing policy cannot silently reuse old vectors.
 Configure it with `RECALL_SOURCE_POLICY_FILE`, a JSON document containing `default_deny: true` and
 source rules. Each rule names a source prefix, classification, allowed principals, purposes,
 redaction names such as `email`, `phone`, or `secret`, and whether egress requires explicit
-permission. Unmatched sources are denied. The MCP server binds the policy to the authenticated
+permission. `secret` hides credential assignments (`API_KEY=...`, a JSON `"password"` field),
+the credential of an `Authorization` header of any scheme, and the userinfo of a URI; `phone`
+keeps dates from year 1000 to 2999 (`2026-12-12`, `2026-12-12T10:00`) out of a phone match.
+Unmatched sources are denied. The MCP server binds the policy to the authenticated
 principal and tenant. `recall.security_policy.SourceSecurityPolicy` is also available to library
 callers and to local indexing.
 
