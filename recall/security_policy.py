@@ -7,7 +7,7 @@ import json
 import os
 import re
 from dataclasses import dataclass, field, replace
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from typing import TYPE_CHECKING, Literal, get_args
 
 from recall._env import strict_bool
@@ -142,7 +142,14 @@ def _auth_credential_end(text: str, start: int, end: int) -> tuple[int, int] | N
     first = _AUTH_WORD.match(text, start, end)
     if first is None:
         return None
-    known = first.group().lower() in _AUTH_SCHEMES
+    # `Bearer: <credential>` and `Bearer:<credential>` are malformed but written; the colon does
+    # not unmake the scheme.
+    head, colon, glued = first.group().partition(":")
+    if colon and glued and head.lower() in _AUTH_SCHEMES:
+        credential = start + len(head) + 1
+        params = _AUTH_PARAMS.match(text, credential, end)
+        return credential, first.end() if params is None else max(first.end(), params.end())
+    known = first.group().lower().rstrip(":") in _AUTH_SCHEMES
     if not known and _TOKEN_SHAPED.fullmatch(first.group()):
         return start, first.end()
     blank = _AUTH_BLANK.match(text, first.end(), end)
@@ -236,7 +243,8 @@ def _phone_spans(text: str) -> Iterator[tuple[int, int]]:
 
 
 #: Raise when what a redaction rule matches changes, so the next index run re-redacts text an
-#: older rule stored (it is folded into `content_digest` only; the read side `digest` stays).
+#: older rule stored: it reaches every reuse check through `build_digest`, and the read side
+#: `digest` stays, so chunks already stored remain readable until they are rebuilt.
 #: 2: the phone rule keeps dates, the secret rule reads any authorization scheme and URI userinfo.
 _REDACTION_RULES_VERSION = 2
 _EMAIL = re.compile(r"\b[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}\b")
@@ -247,20 +255,29 @@ _REDACTIONS: dict[str, Callable[[str], Iterator[tuple[int, int]]]] = {
 }
 
 
-def _redacted(text: str, name: str) -> str:
-    """`text` with every span the named rule finds replaced; overlapping spans become one."""
+def splice_spans(text: str, spans: Iterable[tuple[int, int]], marker: str) -> str:
+    """`text` with each span replaced by `marker`; overlapping or touching spans become one.
+
+    Spans may come in any order and nest: a label inside a credential yields a span inside the
+    credential's, and replacing them one by one would write the outer credential's tail back out.
+    """
     merged: list[list[int]] = []
-    for start, end in sorted(_REDACTIONS[name](text)):
-        if merged and start < merged[-1][1]:
+    for start, end in sorted(spans):
+        if merged and start <= merged[-1][1]:
             merged[-1][1] = max(merged[-1][1], end)
         elif start < end:
             merged.append([start, end])
     pieces: list[str] = []
     done = 0
     for start, end in merged:
-        pieces.extend((text[done:start], f"[REDACTED:{name}]"))
+        pieces.extend((text[done:start], marker))
         done = end
     return "".join(pieces) + text[done:]
+
+
+def _redacted(text: str, name: str) -> str:
+    """`text` with every span the named rule finds replaced."""
+    return splice_spans(text, _REDACTIONS[name](text), f"[REDACTED:{name}]")
 #: The only keys a policy file may use. An unknown key is refused rather than ignored, because
 #: every rule default is the permissive one: a misspelled `classification` silently became
 #: `internal`, and a misspelled `allow_egress` silently dropped the egress requirement.
@@ -320,9 +337,7 @@ class SourceSecurityPolicy:
         self.digest = hashlib.sha256(
             json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
         ).hexdigest()
-        #: What the stored text depends on (prefixes and redactions) only. The indexer's per-file
-        #: fingerprint (`recall.index`) folds the full `digest` above, not this one, so any rule
-        #: change re-indexes; no production code reads `content_digest` (only tests compare it).
+        #: What the stored text depends on (prefixes, redactions and the redaction rules version).
         content_payload = {
             "redaction_rules_version": _REDACTION_RULES_VERSION,
             "rules": [
@@ -332,6 +347,12 @@ class SourceSecurityPolicy:
         }
         self.content_digest = hashlib.sha256(
             json.dumps(content_payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        ).hexdigest()
+        #: What a stored chunk was built under. The index fingerprint, the generation build's
+        #: chunk reuse and the lite refresh key compare this, never `digest` alone, so a change to
+        #: a redaction rule's code rebuilds text an older rule stored.
+        self.build_digest = hashlib.sha256(
+            f"{self.digest}\x00{self.content_digest}".encode("utf-8")
         ).hexdigest()
 
     @property
@@ -555,4 +576,5 @@ __all__ = [
     "access_context_from_environment",
     "load_source_policy",
     "source_policy_configured",
+    "splice_spans",
 ]

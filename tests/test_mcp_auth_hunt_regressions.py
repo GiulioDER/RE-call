@@ -658,6 +658,208 @@ def test_policy_report_preserves_unrecoverable_receipt_status(monkeypatch, tool)
         pytest.fail(f"report retry parsed reconciliation as a source receipt: {exc}")
     assert json.loads(out)["status"] == "reconciliation_required"
 
+
+def _scoped_prior_http_fixture(tmp_path, monkeypatch):
+    """Build an authenticated Streamable HTTP app around a real LiteStore and retriever."""
+    import secrets
+    from contextlib import asynccontextmanager
+
+    from recall.lite import LiteStore
+    from recall.retrieval_plan import RetrievalPlanResolver
+    from recall.scope_prior import MAX_WEIGHT, ScopePrior
+    import recall.trust as trust
+    from mcp.client.session import ClientSession
+    from mcp.client.streamable_http import streamable_http_client
+    from mcp.server.transport_security import TransportSecuritySettings
+    import httpx2
+
+    policy = SourceSecurityPolicy((
+        SourceRule("alpha", principals=frozenset({"intruder", "owner"})),
+        SourceRule("beta", principals=frozenset({"intruder", "owner"})),
+        SourceRule("private", principals=frozenset({"owner"})),
+    ))
+    store = LiteStore(tmp_path / "scope-prior.db", dim=2, tenant="acme")
+    chunks = [
+        Chunk(
+            "beta-1", "/corpus/beta/1.md", "release memo one",
+            {"file": "beta/1.md", "security_policy_digest": policy.digest},
+        ),
+        Chunk(
+            "beta-2", "/corpus/beta/2.md", "release memo two",
+            {"file": "beta/2.md", "security_policy_digest": policy.digest},
+        ),
+        Chunk(
+            "alpha-3", "/corpus/alpha/3.md", "release memo three",
+            {"file": "alpha/3.md", "security_policy_digest": policy.digest},
+        ),
+        Chunk(
+            "private-4", "/corpus/private/4.md", "private release memo",
+            {"file": "private/4.md", "security_policy_digest": policy.digest},
+        ),
+    ]
+    store.upsert(chunks, [
+        [0.95, 0.3122499], [0.85, 0.5267827], [0.75, 0.6614378], [0.99, 0.14106736],
+    ])
+    excluded_centroid = {"vector": [0.7, 0.714142842854285]}
+    centroid_scopes = []
+
+    def scope_centroids(dimension="folder", min_chunks=1, scope=None):
+        centroid_scopes.append(scope)
+        rows = [
+            ("alpha", 9, [0.8, 0.6]),
+            ("beta", 9, [0.6, 0.8]),
+            ("private", 9, list(excluded_centroid["vector"])),
+        ]
+        if scope is not None:
+            rows = [
+                row for row in rows
+                if scope.matches_source_policy(f"{row[0]}/entry.md", policy.digest)
+            ]
+        return rows
+
+    store.scope_centroids = scope_centroids
+
+    class Registry:
+        control_plane = None
+
+        def get(self, tenant):
+            assert tenant == "acme"
+            return store
+
+    class FixedEmbedder:
+        name = "scope-prior-test"
+        dim = 2
+
+        def embed(self, texts):
+            return [[1.0, 0.0] for _ in texts]
+
+    intruder_token, owner_token = secrets.token_urlsafe(24), secrets.token_urlsafe(24)
+    token_file = tmp_path / "tokens.json"
+    token_file.write_text(json.dumps({
+        "principals": [
+            {"name": "intruder", "token": intruder_token, "tenant": "acme", "scopes": ["recall:read"]},
+            {"name": "owner", "token": owner_token, "tenant": "acme", "scopes": ["recall:read"]},
+        ]
+    }), encoding="utf-8")
+    token_file.chmod(0o600)
+    settings = Settings.from_env({
+        "RECALL_ENV": "development",
+        "RECALL_TRUST_MODE": "development",
+        "RECALL_SEARCH_EVIDENCE": "off",
+        "RECALL_TRANSPORT": "streamable-http",
+        "RECALL_MCP_STATELESS": "0",
+        "RECALL_DSN": f"sqlite:///{store.path.as_posix()}",
+        "RECALL_AUTH_MODE": "static",
+        "RECALL_AUTH_TOKENS_FILE": str(token_file),
+        "RECALL_AUTH_ISSUER_URL": "http://127.0.0.1",
+        "RECALL_AUTH_RESOURCE_URL": "http://127.0.0.1",
+    })
+    embedder = FixedEmbedder()
+    runtime_state = {
+        "store": None,
+        "stores": Registry(),
+        "embedder": embedder,
+        "calibration": None,
+        "settings": settings,
+        "source_security_policy": policy,
+        "retrieval_plan_resolver": RetrievalPlanResolver.from_env(settings.env),
+    }
+
+    @asynccontextmanager
+    async def lifespan(_server):
+        yield runtime_state
+
+    monkeypatch.setattr(server, "_make_lifespan", lambda *_args, **_kwargs: lifespan)
+    real_build_retriever = trust._build_retriever
+
+    def build_retriever_with_enabled_prior(*args, **kwargs):
+        retriever, skipped, graph = real_build_retriever(*args, **kwargs)
+        retriever._scope_prior = ScopePrior(weight=MAX_WEIGHT, min_chunks=1)
+        return retriever, skipped, graph
+
+    # Keep the production trust path, retriever builder, HybridRetriever.search, and prior call.
+    monkeypatch.setattr(trust, "_build_retriever", build_retriever_with_enabled_prior)
+    mcp_server = build_server(settings)
+    app = mcp_server.streamable_http_app(
+        stateless_http=False,
+        transport_security=TransportSecuritySettings(allowed_hosts=["127.0.0.1"]),
+    )
+    url = "http://127.0.0.1/mcp"
+
+    async def call_search(token, *, query, k):
+        transport = httpx2.ASGITransport(app=app)
+        async with httpx2.AsyncClient(
+            transport=transport,
+            base_url="http://127.0.0.1",
+            headers={"Authorization": f"Bearer {token}"},
+        ) as client:
+            async with streamable_http_client(url, http_client=client) as (read, write):
+                async with ClientSession(read, write) as session:
+                    await session.initialize()
+                    result = await session.call_tool(
+                        "recall_search", {"query": query, "k": k}
+                    )
+                    body = "\n".join(
+                        item.text for item in result.content if isinstance(getattr(item, "text", None), str)
+                    )
+                    assert not result.is_error, body
+                    return json.loads(body)
+
+    return app, call_search, settings, store, policy, excluded_centroid, centroid_scopes, intruder_token, owner_token
+
+
+def test_mcp_client_intruder_search_ignores_excluded_centroid_changes(tmp_path, monkeypatch):
+    """Authenticated MCP client searches cannot order allowed hits by excluded data.
+
+    Red proof: red_proofs.toml#scope-prior-request-scope-filters-centroids.
+    """
+    app, call_search, _settings, store, policy, excluded, scopes, intruder, _owner = (
+        _scoped_prior_http_fixture(tmp_path, monkeypatch)
+    )
+
+    async def scenario():
+        async with app.router.lifespan_context(app):
+            first = await call_search(intruder, query="unshared phrase", k=3)
+            excluded["vector"] = [1.0, 0.0]
+            second = await call_search(intruder, query="unshared phrase", k=3)
+            return first, second
+
+    try:
+        first, second = asyncio.run(scenario())
+        first_order = [hit["chunk_id"] for hit in first["hits"]]
+        second_order = [hit["chunk_id"] for hit in second["hits"]]
+        assert first_order == second_order == ["beta-1", "alpha-3", "beta-2"]
+        assert "private-4" not in first_order
+        assert len(scopes) == 2
+        assert all(
+            scope is not None
+            and scope.source_prefixes == ("alpha", "beta")
+            and scope.security_policy_digest == policy.digest
+            for scope in scopes
+        )
+    finally:
+        store.close()
+
+
+def test_mcp_client_owner_control_reads_the_same_query_scope(tmp_path, monkeypatch):
+    """The owner can read the denied-to-intruder source through the same MCP request."""
+    app, call_search, _settings, store, _policy, excluded, _scopes, _intruder, owner = (
+        _scoped_prior_http_fixture(tmp_path, monkeypatch)
+    )
+    excluded["vector"] = [1.0, 0.0]
+
+    async def scenario():
+        async with app.router.lifespan_context(app):
+            return await call_search(owner, query="unshared phrase", k=3)
+
+    try:
+        result = asyncio.run(scenario())
+        ids = [hit["chunk_id"] for hit in result["hits"]]
+        assert "private-4" in ids
+    finally:
+        store.close()
+
+
 def test_policy_stale_report_uses_only_named_lite_rows(tmp_path, monkeypatch):
     """FIX-006. The pre-fix Lite report attempted a full body scan before resolving names."""
     from recall.lite import LiteStore

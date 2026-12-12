@@ -11,7 +11,7 @@ from recall.security_policy import (
     load_source_policy,
 )
 from recall.embeddings import HashingEmbedder
-from recall.index import Indexer
+from recall.index import IndexStats, Indexer
 from recall.extraction import ExtractedBlock
 from recall.generations import _secure_generation_text
 
@@ -273,6 +273,29 @@ def test_secret_rule_redacts_each_credential_and_stops_at_its_end(text: str, kep
     assert kept in redacted
 
 
+@pytest.mark.parametrize("scheme", ["Bearer", "Basic"])
+def test_secret_rule_reads_a_scheme_written_with_a_colon(scheme: str) -> None:
+    """A registered scheme followed by a colon still makes its credential a secret, whatever its shape.
+
+    red_proofs.toml#policy-auth-scheme-colon-unmakes-the-scheme
+    """
+    redacted = _redact("secret", f"Authorization: {scheme}: correcthorsebattery sent")
+    assert "correcthorsebattery" not in redacted
+    assert redacted.endswith(" sent")
+
+
+@pytest.mark.parametrize("scheme", ["Bearer", "Basic"])
+def test_secret_rule_reads_a_scheme_glued_to_its_credential(scheme: str) -> None:
+    """`Scheme:credential` with no blank keeps the scheme and makes the rest a secret.
+
+    red_proofs.toml#policy-auth-scheme-glued-to-its-credential
+    """
+    redacted = _redact("secret", f"Authorization: {scheme}:letmein sent")
+    assert "letmein" not in redacted
+    assert redacted.startswith(f"Authorization: {scheme}:")
+    assert redacted.endswith(" sent")
+
+
 @pytest.mark.parametrize(
     "text",
     [
@@ -336,7 +359,7 @@ def test_phone_rule_keeps_dates_and_datetimes(text: str) -> None:
 
 
 def test_a_redaction_rule_change_reindexes_but_keeps_reads(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Stored text is re-redacted after a rule change; served chunks stay readable meanwhile.
+    """The rules version moves the digests reuse compares; the read side digest stays.
 
     Proof: red_proofs.toml#policy-content-digest-follows-the-rules.
     """
@@ -347,7 +370,70 @@ def test_a_redaction_rule_change_reindexes_but_keeps_reads(monkeypatch: pytest.M
     monkeypatch.setattr(security_policy, "_REDACTION_RULES_VERSION", 999)
     after = SourceSecurityPolicy(rules)
     assert after.content_digest != before.content_digest
+    assert after.build_digest != before.build_digest
     assert after.digest == before.digest
+
+
+def _widen_secret_rule(monkeypatch: pytest.MonkeyPatch, widened: object) -> None:
+    """Ship a secret rule that matches more, raising the rules version as a release must."""
+    import recall.security_policy as security_policy
+
+    monkeypatch.setitem(security_policy._REDACTIONS, "secret", widened)
+    monkeypatch.setattr(
+        security_policy, "_REDACTION_RULES_VERSION", security_policy._REDACTION_RULES_VERSION + 1
+    )
+
+
+@pytest.mark.parametrize("widened", [True, False], ids=["rules-widened", "rules-unchanged"])
+def test_a_widened_redaction_rule_reindexes_text_an_older_rule_stored(
+    tmp_path, monkeypatch: pytest.MonkeyPatch, widened: bool
+) -> None:
+    """A file stored under a secret rule that missed a credential is re-indexed and re-redacted
+    once the rule is widened; with the rules unchanged the same file is still skipped.
+
+    Proof: red_proofs.toml#policy-build-digest-follows-the-rules-version,
+    #index-fingerprint-folds-the-policy-build-digest.
+    """
+    import recall.security_policy as security_policy
+    from recall.lite.store import LiteStore
+
+    root = tmp_path / "corpus"
+    (root / "finance").mkdir(parents=True)
+    (root / "finance" / "budget.md").write_text("contact api_key=secret-value", encoding="utf-8")
+    store = LiteStore(tmp_path / "store" / "memory.db", dim=64, tenant="tenant")
+    context = AccessContext("alice", "tenant", clearance="confidential")
+
+    def index() -> IndexStats:
+        return Indexer(
+            store, HashingEmbedder(dim=64), security_policy=_policy(), security_context=context
+        ).index_path(root)
+
+    original = security_policy._REDACTIONS["secret"]
+    monkeypatch.setitem(security_policy._REDACTIONS, "secret", lambda text: iter(()))
+    index()
+    assert any("secret-value" in chunk.text for chunk in store.iter_chunks())
+    if widened:
+        _widen_secret_rule(monkeypatch, original)
+    stats = index()
+    assert (stats.files, stats.skipped) == ((1, 0) if widened else (0, 1))
+    assert any("secret-value" in chunk.text for chunk in store.iter_chunks()) is not widened
+
+
+def test_a_redaction_rules_version_bump_makes_a_lite_refresh_stale(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A lite refresh with unchanged files still runs after the rules version is raised.
+
+    Proof: red_proofs.toml#lite-policy-key-folds-the-policy-build-digest.
+    """
+    import recall.security_policy as security_policy
+    from recall.lite.refresh import policy_key
+
+    context = AccessContext("local", "tenant")
+    before = policy_key(_policy(), context)
+    assert policy_key(_policy(), context) == before
+    _widen_secret_rule(monkeypatch, security_policy._REDACTIONS["secret"])
+    assert policy_key(_policy(), context) != before
 
 
 def test_secret_rule_scans_a_long_run_without_a_scheme_in_linear_time() -> None:

@@ -47,7 +47,7 @@ recorded = "2026-12-09"
 [[proof]]
 id = "admission-client-retries-connections"
 label = "the shared admission client retries connections"
-target = "recall/rerank.py"
+target = "recall/rerank_voyage.py"
 symbol = "voyage_admission_client"
 find = "timeout=VOYAGE_ADMISSION_SECONDS, connection_retries=0"
 replace = "timeout=VOYAGE_ADMISSION_SECONDS, connection_retries=2"
@@ -59,7 +59,7 @@ recorded = "2026-12-01"
 [[proof]]
 id = "admission-client-timeout-unbounded"
 label = "the shared admission client waits ten times the admission budget"
-target = "recall/rerank.py"
+target = "recall/rerank_voyage.py"
 symbol = "voyage_admission_client"
 find = "timeout=VOYAGE_ADMISSION_SECONDS, connection_retries=0"
 replace = "timeout=VOYAGE_ADMISSION_SECONDS * 10, connection_retries=0"
@@ -2426,6 +2426,16 @@ tests = [
 recorded = "2026-12-01"
 
 [[proof]]
+id = "context-heading-events-rescan-per-chunk"
+label = "heading events are rescanned from the beginning for every chunk"
+target = "recall/context.py"
+symbol = "structure_chunks"
+find = "        if start < processed_start:\n"
+replace = "        if start >= processed_start:\n"
+tests = ["tests/test_context_modes.py::test_heading_events_are_visited_once_as_chunk_starts_advance"]
+recorded = "2026-12-12"
+
+[[proof]]
 id = "contract-check-decodes-child-output"
 label = "the checker inherits the Windows stream encoding from the caller"
 target = "scripts/contract_check.py"
@@ -4392,6 +4402,16 @@ timeout_seconds = 60
 recorded = "2026-12-01"
 
 [[proof]]
+id = "failed-single-file-index-keeps-the-forgotten-mark"
+label = "an index of one forgotten file by name clears its forgotten mark before indexing, so an index that raises still un-forgets it"
+target = "recall/index.py"
+symbol = "Indexer._index_path"
+find = "        tally = self._index_files(files, rel, stored)\n"
+replace = "        if discovered.restore_forgotten:\n            getattr(self._store, \"restore_forgotten\")(sorted(discovered.forgotten))\n        tally = self._index_files(files, rel, stored)\n"
+tests = ["tests/test_lite_forget_stays_forgotten.py::test_f3_a_failed_index_by_name_leaves_the_memo_forgotten"]
+recorded = "2026-12-12"
+
+[[proof]]
 id = "fastembed-declared-width-not-checked"
 label = "a FastEmbed profile whose declared width the artifact does not produce is built"
 target = "recall/embedding_providers/local.py"
@@ -5486,6 +5506,17 @@ tests = [
     "tests/test_calibration_v2.py::test_generation_gc_removes_only_unreferenced_calibration_query_sets",
 ]
 recorded = "2026-12-11"
+
+[[proof]]
+id = "generation-reuse-requires-the-policy-build-digest"
+label = "generation reuse compares the read side policy digest, so a widened redaction rule reuses leaked text"
+target = "recall/generation_source_build.py"
+symbol = "GenerationSourceBuildMixin._reuse_source"
+find = "                security_policy_build_digest,\n                _POLICY_BUILD_DIGEST_KEY,\n                security_policy_build_digest,\n                _POLICY_BUILD_DIGEST_KEY,\n                security_policy_build_digest,\n"
+replace = "                security_policy_digest,\n                \"security_policy_digest\",\n                security_policy_digest,\n                \"security_policy_digest\",\n                security_policy_digest,\n"
+tests = ["tests/test_code_anchor_chunks.py::test_a_widened_redaction_rule_rebuilds_instead_of_reusing[rules-widened]"]
+db = true
+recorded = "2026-12-12"
 
 [[proof]]
 id = "generation-s3-manifest-object-preflight"
@@ -7059,6 +7090,16 @@ tests = [
 recorded = "2026-12-09"
 
 [[proof]]
+id = "index-fingerprint-folds-the-policy-build-digest"
+label = "the index fingerprint folds the read side policy digest, so a widened redaction rule skips the file"
+target = "recall/index.py"
+symbol = "Indexer._prepare_index_file"
+find = "            None if self._security_policy is None else self._security_policy.build_digest,\n            context_group_id,\n        )\n        shadow_fingerprint"
+replace = "            None if self._security_policy is None else self._security_policy.digest,\n            context_group_id,\n        )\n        shadow_fingerprint"
+tests = ["tests/test_security_policy.py::test_a_widened_redaction_rule_reindexes_text_an_older_rule_stored[rules-widened]"]
+recorded = "2026-12-12"
+
+[[proof]]
 id = "index-lock-allow-concurrent-affirmative-only"
 label = "any non-empty RECALL_INDEX_ALLOW_CONCURRENT, 0 included, skips the single-writer lock"
 target = "recall/index_lock.py"
@@ -7227,6 +7268,23 @@ tests = [
     "tests/test_query_entity_resolution.py::test_a_year_followed_by_a_count_is_a_year_not_a_month",
 ]
 recorded = "2026-12-09"
+
+[[proof]]
+id = "knowledge-failure-auth-header-grammar"
+label = "the knowledge failure redactor reads authorization headers with a scheme list of its own instead of the security policy's grammar, so a Token, ApiKey or Digest credential, or one after a scheme written with a colon, survives"
+target = "recall_hooks/knowledge_failure.py"
+symbol = "_redact_authorization"
+find = "    return splice_spans(line, _authorization_spans(line), \"<redacted>\")\n"
+replace = "    return line\n"
+tests = [
+    "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[general_knowledge._redact-apikey-header]",
+    "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[general_knowledge._redact-apikey-plain-word-header]",
+    "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[general_knowledge._redact-bearer-colon-header]",
+    "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[general_knowledge._redact-digest-header]",
+    "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[general_knowledge._redact-token-colon-header]",
+    "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[general_knowledge._redact-token-header]",
+]
+recorded = "2026-12-12"
 
 [[proof]]
 id = "label-date-prefilter-misses-a-form"
@@ -7914,6 +7972,16 @@ find = "p_lite = sub.add_parser("
 replace = "import recall.cli_commands._shared\n    p_lite = sub.add_parser("
 tests = ["tests/test_cli.py::test_lite_parser_does_not_import_search_stack"]
 recorded = "2026-12-04"
+
+[[proof]]
+id = "lite-policy-key-folds-the-policy-build-digest"
+label = "the lite refresh key ignores the redaction rules version"
+target = "recall/lite/refresh.py"
+symbol = "policy_key"
+find = "    material = [policy.build_digest,"
+replace = "    material = [policy.digest,"
+tests = ["tests/test_security_policy.py::test_a_redaction_rules_version_bump_makes_a_lite_refresh_stale"]
+recorded = "2026-12-12"
 
 [[proof]]
 id = "lite-refit-logs-provider-error"
@@ -9038,6 +9106,19 @@ tests = [
 recorded = "2026-12-12"
 
 [[proof]]
+id = "policy-auth-glued-scheme-reads-its-params"
+label = "a scheme glued to its credential ends the credential at the first word, so a glued Digest parameter list keeps its quoted values and later parameters"
+target = "recall/security_policy.py"
+symbol = "_auth_credential_end"
+find = "        params = _AUTH_PARAMS.match(text, credential, end)\n"
+replace = "        params = None\n"
+tests = [
+    "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[general_knowledge._redact-digest-glued-params-header]",
+    "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[security_policy secret rule-digest-glued-params-header]",
+]
+recorded = "2026-12-12"
+
+[[proof]]
 id = "policy-auth-params-are-one-credential"
 label = "a Digest parameter list is no longer read as one credential"
 target = "recall/security_policy.py"
@@ -9055,6 +9136,32 @@ symbol = "_authorization_spans"
 find = "re.compile(r\"(?:[^%s\\\\\\n]|\\\\.)*\" % quote)"
 replace = "re.compile(r\"(?:[^\\\"'\\\\\\n]|\\\\.)*\")"
 tests = ["tests/test_security_policy.py::test_secret_rule_redacts_each_credential_and_stops_at_its_end[auth-apostrophe-in-double-quotes]"]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "policy-auth-scheme-colon-unmakes-the-scheme"
+label = "a registered authorization scheme written with a colon is read as an unknown word, so a credential that is not token shaped survives"
+target = "recall/security_policy.py"
+symbol = "_auth_credential_end"
+find = "    known = first.group().lower().rstrip(\":\") in _AUTH_SCHEMES\n"
+replace = "    known = first.group().lower() in _AUTH_SCHEMES\n"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_reads_a_scheme_written_with_a_colon[Bearer]",
+    "tests/test_security_policy.py::test_secret_rule_reads_a_scheme_written_with_a_colon[Basic]",
+]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "policy-auth-scheme-glued-to-its-credential"
+label = "a registered scheme glued to its credential with a colon is compared case sensitively, so `Bearer:password` is one unknown word and a credential that is not token shaped survives"
+target = "recall/security_policy.py"
+symbol = "_auth_credential_end"
+find = "    if colon and glued and head.lower() in _AUTH_SCHEMES:\n"
+replace = "    if colon and glued and head in _AUTH_SCHEMES:\n"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_reads_a_scheme_glued_to_its_credential[Bearer]",
+    "tests/test_security_policy.py::test_secret_rule_reads_a_scheme_glued_to_its_credential[Basic]",
+]
 recorded = "2026-12-12"
 
 [[proof]]
@@ -9079,6 +9186,22 @@ symbol = "_AUTH_LABEL"
 find = "[:=][ \\t]*(?:\\r?\\n[ \\t]+)?"
 replace = "[:=][ \\t]*"
 tests = ["tests/test_security_policy.py::test_secret_rule_redacts_each_credential_and_stops_at_its_end[auth-value-on-next-line]"]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "policy-build-digest-follows-the-rules-version"
+label = "the policy build digest ignores the redaction rules version"
+target = "recall/security_policy.py"
+symbol = "SourceSecurityPolicy.__init__"
+find = "            f\"{self.digest}\\x00{self.content_digest}\".encode(\"utf-8\")\n"
+replace = "            self.digest.encode(\"utf-8\")\n"
+tests = [
+    "tests/test_security_policy.py::test_a_redaction_rule_change_reindexes_but_keeps_reads",
+    "tests/test_security_policy.py::test_a_widened_redaction_rule_reindexes_text_an_older_rule_stored[rules-widened]",
+    "tests/test_security_policy.py::test_a_redaction_rules_version_bump_makes_a_lite_refresh_stale",
+    "tests/test_code_anchor_chunks.py::test_a_widened_redaction_rule_rebuilds_instead_of_reusing[rules-widened]",
+]
+db = true
 recorded = "2026-12-12"
 
 [[proof]]
@@ -9781,6 +9904,16 @@ tests = ["tests/test_query_aware_evidence.py::test_cold_tokenizer_cache_refuses_
 recorded = "2026-12-01"
 
 [[proof]]
+id = "query-aware-tokenizer-guard-is-thread-safe"
+label = "concurrent tokenizer loads restore the global file reader out of order and allow a remote read"
+target = "recall_mcp/retrieval.py"
+symbol = "_tiktoken_cache_only"
+find = "with _TIKTOKEN_LOAD_LOCK:"
+replace = "with nullcontext():"
+tests = ["tests/test_query_aware_evidence.py::test_offline_tokenizer_guard_survives_concurrent_loads"]
+recorded = "2026-12-12"
+
+[[proof]]
 id = "query-construction-baseline-keeps-a-blank-tenant"
 label = "a baseline retrieved without a tenant is returned without the store's tenant"
 target = "recall_mcp/query_construction_api.py"
@@ -9938,6 +10071,30 @@ tests = [
 recorded = "2026-12-10"
 
 [[proof]]
+id = "query-date-next-year-skips-unrepresentable-year"
+label = "a relative year outside Python's date range is skipped"
+target = "recall/query_entity_resolution.py"
+symbol = "_relative_from_match"
+find = "except (OverflowError, ValueError):"
+replace = "except OverflowError:"
+tests = [
+    "tests/test_query_entity_resolution.py::test_query_dates_skip_relative_year_after_maximum",
+]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "query-date-utc-boundary-skips-relative"
+label = "a reference instant outside UTC's year range skips relative dates"
+target = "recall/query_entity_resolution.py"
+symbol = "extract_query_dates"
+find = "except OverflowError:"
+replace = "except ValueError:"
+tests = [
+    "tests/test_query_entity_resolution.py::test_query_dates_skip_relative_values_beyond_utc_range",
+]
+recorded = "2026-12-12"
+
+[[proof]]
 id = "query-frame-artifact-cap-drifts-from-prompt"
 label = "the frame parser accepts fewer artifacts than the challenge asks for"
 target = "recall/query_construction.py"
@@ -10064,7 +10221,7 @@ recorded = "2026-12-09"
 [[proof]]
 id = "qwen-reranker-truncates-the-suffix"
 label = "the reranker cuts the joined prompt, losing the assistant turn"
-target = "recall/rerank.py"
+target = "recall/rerank_qwen.py"
 symbol = "QwenYesNoReranker._encode"
 find = "        budget = self._max_length - len(prefix_ids) - len(suffix_ids)\n"
 replace = "        budget = self._max_length\n"
@@ -10885,7 +11042,7 @@ id = "refused-single-file-index-keeps-the-forgotten-mark"
 label = "a refused index of one forgotten file by name clears its forgotten mark before the refusal"
 target = "recall/index.py"
 symbol = "Indexer._index_path"
-find = "        root_is_dir, keys, rel = self._index_source_keys(root, files, key_root)\n        if discovered.restore_forgotten:\n            getattr(self._store, \"restore_forgotten\")(sorted(discovered.forgotten))\n"
+find = "        root_is_dir, keys, rel = self._index_source_keys(root, files, key_root)\n"
 replace = "        if discovered.restore_forgotten:\n            getattr(self._store, \"restore_forgotten\")(sorted(discovered.forgotten))\n        root_is_dir, keys, rel = self._index_source_keys(root, files, key_root)\n"
 tests = ["tests/test_lite_forget_stays_forgotten.py::test_f3_a_refused_index_by_name_leaves_the_memo_forgotten"]
 recorded = "2026-12-12"
@@ -12909,6 +13066,16 @@ tests = ["tests/test_scope.py::test_the_bound_is_reached_where_the_float_sum_fal
 recorded = "2026-12-09"
 
 [[proof]]
+id = "scope-prior-request-scope-filters-centroids"
+label = "the folder prior lets an excluded centroid change scoped hit ordering"
+target = "recall/retriever.py"
+symbol = "HybridRetriever._scope_centroids"
+find = "                if not scope.is_empty:"
+replace = "                if False:"
+tests = ["tests/test_mcp_auth_hunt_regressions.py::test_mcp_client_intruder_search_ignores_excluded_centroid_changes"]
+recorded = "2026-12-12"
+
+[[proof]]
 id = "scope-source-only-counts-every-constraint"
 label = "the source-only test lists the scope fields by hand and misses the policy digest"
 target = "recall/scope.py"
@@ -13747,6 +13914,31 @@ tests = [
 ]
 timeout_seconds = 60
 recorded = "2026-11-29"
+
+[[proof]]
+id = "sparse-local-settings-nest-a-transaction"
+label = "the learned sparse leg opens conn.transaction() even inside the shared pool's tenant transaction, adding a SAVEPOINT and RELEASE"
+target = "recall/store_sparse.py"
+symbol = "SparseSearchMixin._query_learned_sparse"
+find = "            with _local_settings_scope(conn):\n                conn.execute(_RAISE_ONLY_EF_SEARCH_SQL, widen_params)\n"
+replace = "            with conn.transaction():\n                conn.execute(_RAISE_ONLY_EF_SEARCH_SQL, widen_params)\n"
+tests = ["tests/test_store_shared_pool_mode.py::TestLearnedSparseQueryReusesTheTenantTransaction::test_the_learned_sparse_query_opens_no_savepoint_inside_the_tenant_transaction"]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "splice-spans-nested-span-keeps-the-outer-end"
+label = "a span nested inside an earlier one moves the splice back to its own end, so the tail of the outer credential is written out again"
+target = "recall/security_policy.py"
+symbol = "splice_spans"
+find = "            merged[-1][1] = max(merged[-1][1], end)\n"
+replace = "            merged[-1][1] = end\n"
+tests = [
+    "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[general_knowledge._redact-nested-label-in-params-header]",
+    "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[general_knowledge._redact-nested-label-in-quoted-param-header]",
+    "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[security_policy secret rule-nested-label-in-params-header]",
+    "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[security_policy secret rule-nested-label-in-quoted-param-header]",
+]
+recorded = "2026-12-12"
 
 [[proof]]
 id = "split-contested-identical-values"

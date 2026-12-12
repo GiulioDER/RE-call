@@ -481,33 +481,33 @@ class HybridRetriever:
         self._dense_transform = dense_transform
         self._post_fusion_transform = post_fusion_transform
         self._graph_transform = graph_transform
-        #: Centroids are a property of the corpus, not of the query, so they are fetched once per
-        #: retriever and reused. `None` means "not fetched yet"; an empty list means "fetched, and
-        #: this corpus has no folder worth a centroid", which must not be retried on every query.
-        self._centroids: list[tuple[str, int, list[float]]] | None = None
+        self._centroids: dict[Scope, list[tuple[str, int, list[float]]]] = {}
 
-    def _scope_centroids(self) -> list[tuple[str, int, list[float]]]:
-        """This corpus's centroids for the configured dimension, fetched at most once.
+    def _scope_centroids(self, scope: Scope) -> list[tuple[str, int, list[float]]]:
+        """Centroids for this request scope and configured dimension, fetched at most once.
 
         A failure to build them is NOT fatal and NOT silent: the prior is an optional reordering,
         so a store that cannot answer (an older schema, a permission, a corpus mid-build) leaves
         retrieval exactly as it would have been without the prior, and says so in the log. Failing
         the query instead would make an optional tilt into a new way for search to break.
         """
-        if self._centroids is None:
+        if scope not in self._centroids:
             try:
-                self._centroids = self._store.scope_centroids(
-                    dimension=self._scope_prior.dimension,
-                    min_chunks=self._scope_prior.min_chunks,
-                )
+                kwargs: dict[str, Any] = {
+                    "dimension": self._scope_prior.dimension,
+                    "min_chunks": self._scope_prior.min_chunks,
+                }
+                if not scope.is_empty:
+                    kwargs["scope"] = scope
+                self._centroids[scope] = self._store.scope_centroids(**kwargs)
             except Exception as exc:  # noqa: BLE001 - reported, then degraded to no prior  # BROAD-CATCH: error-translation
                 log.warning(
                     "scope prior disabled for this retriever: centroids unavailable (%s: %s)",
                     type(exc).__name__,
                     exc,
                 )
-                self._centroids = []
-        return self._centroids
+                self._centroids[scope] = []
+        return self._centroids[scope]
 
     def _retrieve_legs(
         self,
@@ -711,7 +711,7 @@ class HybridRetriever:
         if self._scope_prior.enabled:
             started = time.perf_counter()
             hits = apply_scope_prior(
-                hits, affinities(legs.qvec, self._scope_centroids()), self._scope_prior
+                hits, affinities(legs.qvec, self._scope_centroids(effective)), self._scope_prior
             )
             timings["scope_prior"] = (time.perf_counter() - started) * 1000.0
         # A post-fusion transform runs on the FINAL order, after reranking and the prior, and

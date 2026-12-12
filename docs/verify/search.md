@@ -42,6 +42,8 @@ The walk's report lists each block it ran with its exit code, and prints a faili
 - The strict refusal is printed to stderr and the degraded answer to stdout; `control_recall`
   reads both for `code`.
 - `conf` is not `cos`: a superseded row can have the highest cosine and still lose (see supersession).
+- If the opt-in folder-affinity prior is enabled, its centroids are computed under the same request
+  scope as retrieval, including source-prefix restrictions.
 - Development mode applies a fixed 0.5 demonstration threshold bound to nothing; its `state`
   values (`ok`, `low_confidence`) say nothing about a certified store.
 - With `RECALL_ANSWERABILITY_JUDGE_MODE=gate` (judge on, paid), a row can also carry the verdict

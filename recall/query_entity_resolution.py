@@ -170,12 +170,17 @@ def _relative_range(value: str, reference: date) -> tuple[date, date] | None:
     return None
 
 
-def _relative_from_match(match: re.Match[str], reference: date) -> QueryDate | None:
-    bounds = _relative_range(match.group("value"), reference)
+def _relative_from_match(match: re.Match[str], reference: date | None) -> QueryDate | None:
+    if reference is None:
+        return None
+    try:
+        bounds = _relative_range(match.group("value"), reference)
+    except (OverflowError, ValueError):
+        return None
     return None if bounds is None else QueryDate(match.group(0), *bounds, "relative")
 
 
-def _year_from_match(match: re.Match[str], _reference: date) -> QueryDate | None:
+def _year_from_match(match: re.Match[str], _reference: date | None) -> QueryDate | None:
     try:
         return QueryDate(match.group(0), *_year_range(int(match.group("year"))), "year")
     except ValueError:
@@ -185,7 +190,7 @@ def _year_from_match(match: re.Match[str], _reference: date) -> QueryDate | None
 
 #: Every date form, in the order a match claims its span: the one list both the parser and the
 #: label index's date prefilter read, so a form added here is matched in labels as well.
-_DATE_PARSERS: tuple[tuple[re.Pattern[str], Callable[[re.Match[str], date], QueryDate | None]], ...] = (
+_DATE_PARSERS: tuple[tuple[re.Pattern[str], Callable[[re.Match[str], date | None], QueryDate | None]], ...] = (
     (_ISO_DATE_RE, lambda match, _reference: _date_from_match(match)),
     (_D_MONTH_DATE_RE, lambda match, _reference: _named_date_from_match(match)),
     (_MONTH_D_DATE_RE, lambda match, _reference: _named_date_from_match(match)),
@@ -198,7 +203,10 @@ _DATE_PARSERS: tuple[tuple[re.Pattern[str], Callable[[re.Match[str], date], Quer
 def extract_query_dates(value: str, *, reference_time: datetime | None = None) -> tuple[QueryDate, ...]:
     """Extract bounded absolute and relative dates without a model call."""
 
-    reference = (reference_time or datetime.now(UTC)).astimezone(UTC).date()
+    try:
+        reference = (reference_time or datetime.now(UTC)).astimezone(UTC).date()
+    except OverflowError:
+        reference = None
     found: list[tuple[int, int, QueryDate]] = []
     occupied: list[tuple[int, int]] = []
 
