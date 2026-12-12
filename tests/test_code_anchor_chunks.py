@@ -525,6 +525,45 @@ def test_original_python_still_passes_source_security(manager, tmp_path, allowed
 
 
 @requires_db
+@pytest.mark.parametrize("widened", [True, False], ids=["rules-widened", "rules-unchanged"])
+def test_a_widened_redaction_rule_rebuilds_instead_of_reusing(
+    manager: GenerationManager, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, widened: bool
+) -> None:
+    """A source built under a secret rule that missed a credential is rebuilt, not reused, once
+    the rule is widened; with the rules unchanged the same source is still reused.
+
+    Proof: red_proofs.toml#policy-build-digest-follows-the-rules-version,
+    #generation-reuse-requires-the-policy-build-digest.
+    """
+    import recall.security_policy as security_policy
+    from recall.security_policy import AccessContext, SourceRule, SourceSecurityPolicy
+
+    def options() -> dict[str, object]:
+        return {
+            "security_policy": SourceSecurityPolicy((SourceRule(
+                "source.py", purposes=frozenset({"indexing"}), redactions=("secret",),
+            ),)),
+            "security_context": AccessContext("anyone", manager.tenant_id, purpose="indexing"),
+        }
+
+    source = 'KEY = "api_key=secret-value"\n'
+    original = security_policy._REDACTIONS["secret"]
+    monkeypatch.setitem(security_policy._REDACTIONS, "secret", lambda text: iter(()))
+    first, rows = _source_build(manager, tmp_path, source, "owner/name", **options())
+    assert any("secret-value" in text for text, _ in rows)
+    manager.validate(first.generation_id)
+    if widened:
+        monkeypatch.setitem(security_policy._REDACTIONS, "secret", original)
+        monkeypatch.setattr(
+            security_policy, "_REDACTION_RULES_VERSION", security_policy._REDACTION_RULES_VERSION + 1
+        )
+    second, rows = _source_build(manager, tmp_path, source, "owner/name", **options())
+    assert rows
+    assert second.reused_objects == int(not widened)
+    assert any("secret-value" in text for text, _ in rows) is not widened
+
+
+@requires_db
 def test_original_python_keeps_extraction_bounds(manager, tmp_path, monkeypatch):  # type: ignore[no-untyped-def]
     """BUG-001 control: preserving bytes must retain the extracting reader's refusal.
 

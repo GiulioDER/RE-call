@@ -209,6 +209,9 @@ class GenerationBuildExecutionMixin(GenerationSourceBuildMixin, GenerationValida
                     manifest,
                     pipeline.fingerprint,
                     security_policy_digest=security_policy_digest,
+                    security_policy_build_digest=(
+                        None if security_policy is None else security_policy.build_digest
+                    ),
                     group_fingerprints=(
                         {
                             entry.uri: group_fingerprints[group_keys[entry.uri]]
@@ -227,6 +230,9 @@ class GenerationBuildExecutionMixin(GenerationSourceBuildMixin, GenerationValida
             provenance=provenance,
             relative_paths=relative_paths,
             security_policy_digest=security_policy_digest,
+            security_policy_build_digest=(
+                None if security_policy is None else security_policy.build_digest
+            ),
             security_policy=security_policy,
             security_context=security_context,
             grouped_passages=grouped_passages,

@@ -737,7 +737,7 @@ class Indexer(_IndexPruning):
             derived_hash,
             self._embedder,
             self._context_policy,
-            None if self._security_policy is None else self._security_policy.digest,
+            None if self._security_policy is None else self._security_policy.build_digest,
             context_group_id,
         )
         shadow_fingerprint = (
@@ -746,7 +746,7 @@ class Indexer(_IndexPruning):
                 derived_hash,
                 self._shadow.embedder,
                 self._shadow.context_policy,
-                None if self._security_policy is None else self._security_policy.digest,
+                None if self._security_policy is None else self._security_policy.build_digest,
                 context_group_id,
             )
         )
