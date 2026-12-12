@@ -16,7 +16,6 @@ from recall.generation_lifecycle import BUILD
 from recall.generation_source_build import (
     Chunker,
     GenerationSourceBuildMixin,
-    _POLICY_BUILD_DIGEST_KEY,
     _BuildInputs,
     _PreparedSource,
     _context_groups,
@@ -340,7 +339,6 @@ class GenerationBuildExecutionMixin(GenerationSourceBuildMixin, GenerationValida
             )
             if inputs.security_policy_digest is not None:
                 image_row.metadata["security_policy_digest"] = inputs.security_policy_digest
-                image_row.metadata[_POLICY_BUILD_DIGEST_KEY] = inputs.security_policy_build_digest
             run.chunks_written += self._write_source(
                 conn,
                 generation_id,
