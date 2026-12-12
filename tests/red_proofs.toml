@@ -2388,6 +2388,16 @@ tests = [
 recorded = "2026-12-01"
 
 [[proof]]
+id = "context-heading-events-rescan-per-chunk"
+label = "heading events are rescanned from the beginning for every chunk"
+target = "recall/context.py"
+symbol = "structure_chunks"
+find = "        if start < processed_start:\n"
+replace = "        if start >= processed_start:\n"
+tests = ["tests/test_context_modes.py::test_heading_events_are_visited_once_as_chunk_starts_advance"]
+recorded = "2026-12-12"
+
+[[proof]]
 id = "contract-check-decodes-child-output"
 label = "the checker inherits the Windows stream encoding from the caller"
 target = "scripts/contract_check.py"
@@ -9782,6 +9792,30 @@ tests = [
     "tests/test_query_construction_service.py::test_round_index_error_names_the_configured_round_limit",
 ]
 recorded = "2026-12-10"
+
+[[proof]]
+id = "query-date-next-year-skips-unrepresentable-year"
+label = "a relative year outside Python's date range is skipped"
+target = "recall/query_entity_resolution.py"
+symbol = "_relative_from_match"
+find = "except (OverflowError, ValueError):"
+replace = "except OverflowError:"
+tests = [
+    "tests/test_query_entity_resolution.py::test_query_dates_skip_relative_year_after_maximum",
+]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "query-date-utc-boundary-skips-relative"
+label = "a reference instant outside UTC's year range skips relative dates"
+target = "recall/query_entity_resolution.py"
+symbol = "extract_query_dates"
+find = "except OverflowError:"
+replace = "except ValueError:"
+tests = [
+    "tests/test_query_entity_resolution.py::test_query_dates_skip_relative_values_beyond_utc_range",
+]
+recorded = "2026-12-12"
 
 [[proof]]
 id = "query-frame-artifact-cap-drifts-from-prompt"

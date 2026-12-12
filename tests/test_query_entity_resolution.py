@@ -27,6 +27,33 @@ def test_query_dates_support_equivalent_formats_and_relative_ranges() -> None:
     ]
 
 
+def test_query_dates_skip_relative_values_beyond_utc_range() -> None:
+    """red_proofs.toml#query-date-utc-boundary-skips-relative"""
+    reference = datetime.fromisoformat("9999-12-31T23:59:59-01:00")
+
+    try:
+        dates = extract_query_dates("2026-03-04 and today", reference_time=reference)
+    except OverflowError:
+        dates = None
+
+    assert dates is not None
+    assert [(item.text, item.start, item.end) for item in dates] == [
+        ("2026-03-04", date(2026, 3, 4), date(2026, 3, 4))
+    ]
+
+
+def test_query_dates_skip_relative_year_after_maximum() -> None:
+    """red_proofs.toml#query-date-next-year-skips-unrepresentable-year"""
+    reference = datetime(9999, 6, 1, tzinfo=UTC)
+
+    try:
+        dates = extract_query_dates("next year", reference_time=reference)
+    except ValueError:
+        dates = None
+
+    assert dates == ()
+
+
 def test_query_decomposition_retains_full_query_and_bounded_clauses() -> None:
     assert decompose_query("What changed for A, and why did B change?") == (
         "What changed for A, and why did B change?",
