@@ -204,6 +204,26 @@ def test_a_file_from_another_root_replaces_its_old_rows(store: LiteStore) -> Non
     assert store.project_file_hashes("acme") == {"note.md": ""}
 
 
+def test_a_file_from_another_root_keeps_its_first_write(store: LiteStore) -> None:
+    """The rows of another root have other ids, so their first write is found by file and ordinal.
+
+    `red_proofs.toml#lite-replace-sources-keeps-first-write-across-roots`
+    """
+    aged = "2001-01-01T00:00:00.000000+00:00"
+    old = Chunk(id="x1", source="/home/a/memory/note.md", text="old", metadata={"project": "acme", "file": "note.md", "ord": 0})
+    store.replace_sources([old.source], [old], [_vec(1, 0)])
+    with store._write():
+        store._conn.execute("UPDATE chunks SET first_indexed_at = ?", (aged,))
+    new = [
+        Chunk(id=f"y{i}", source="C:/memstores/acme/note.md", text=f"new {i}", metadata={"project": "acme", "file": "note.md", "ord": i})
+        for i in (0, 1)
+    ]
+    store.replace_sources([new[0].source], new, [_vec(1, 0), _vec(0, 1)])
+    firsts = dict(store._conn.execute("SELECT id, first_indexed_at FROM chunks").fetchall())
+    assert firsts["y0"] == aged, "re-indexing from another root moved the first write forward"
+    assert firsts["y1"] > aged, "an ordinal the old rows lacked took the file's first write"
+
+
 def test_scopes_filter_like_the_postgres_predicate(store: LiteStore) -> None:
     rows = [
         Chunk(id="r1", source="/m/top.md", text="t", metadata={"file": "top.md", "type": "Decision"}),

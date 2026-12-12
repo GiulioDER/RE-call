@@ -609,6 +609,106 @@ def test_a_changed_file_replaces_its_rows_across_roots(tmp_path, store):
 
 
 @requires_db
+def test_a_changed_file_keeps_its_first_write_across_roots(tmp_path, store):
+    """The identity delete removes rows whose ids hash the other root's path; their first write stays.
+
+    `red_proofs.toml#replace-sources-keeps-first-write-across-roots`
+    """
+    from datetime import UTC, datetime
+
+    first = tmp_path / "one"
+    second = tmp_path / "two"
+    first.mkdir()
+    second.mkdir()
+    (first / "note.md").write_text("the original text", encoding="utf-8")
+    (second / "note.md").write_text("rewritten, so the skip does not apply", encoding="utf-8")
+    aged = datetime(2001, 1, 1, tzinfo=UTC)
+
+    emb = _CountingEmbedder()
+    Indexer(store, emb, project="acme").index_path(first)
+    store._with_retry(
+        lambda connection: connection.execute(
+            f"UPDATE {store.table} SET first_indexed_at = %s WHERE tenant_id = %s",
+            (aged, store.tenant),
+        )
+    )
+    Indexer(store, emb, project="acme").index_path(second)
+
+    rows = store._with_retry(
+        lambda connection: connection.execute(
+            f"SELECT source, first_indexed_at FROM {store.table} WHERE tenant_id = %s",
+            (store.tenant,),
+        ).fetchall()
+    )
+    assert [source for source, _ in rows] == [str(second / "note.md")]
+    assert [when for _, when in rows] == [aged], (
+        "re-indexing from another root moved the first write forward"
+    )
+
+
+@requires_db
+def test_an_ordinal_the_other_root_lacked_keeps_its_own_first_write(store):
+    """Only the file and ordinal an old row held carry its first write; a new ordinal is new text.
+
+    `red_proofs.toml#replace-sources-new-ordinal-keeps-now`
+    """
+    from datetime import UTC, datetime
+
+    from recall.types import Chunk
+
+    aged = datetime(2001, 1, 1, tzinfo=UTC)
+    meta = {"project": "acme", "file": "note.md"}
+    old = Chunk("x0", "/home/a/memory/note.md", "old", metadata={**meta, "ord": 0})
+    store.replace_sources([old.source], [old], [[1.0] + [0.0] * (DIM - 1)])
+    store._with_retry(
+        lambda connection: connection.execute(
+            f"UPDATE {store.table} SET first_indexed_at = %s WHERE tenant_id = %s",
+            (aged, store.tenant),
+        )
+    )
+    new = [
+        Chunk(f"y{i}", "C:/memstores/acme/note.md", f"new {i}", metadata={**meta, "ord": i})
+        for i in (0, 1)
+    ]
+    store.replace_sources([new[0].source], new, [[1.0] + [0.0] * (DIM - 1)] * 2)
+
+    firsts = dict(
+        store._with_retry(
+            lambda connection: connection.execute(
+                f"SELECT id, first_indexed_at FROM {store.table} WHERE tenant_id = %s",
+                (store.tenant,),
+            ).fetchall()
+        )
+    )
+    assert firsts["y0"] == aged, "re-indexing from another root moved the first write forward"
+    assert firsts["y1"] > aged, "an ordinal the old rows lacked took the file's first write"
+
+
+@requires_db
+def test_a_single_file_under_a_project_cannot_replace_a_namesake(tmp_path, store):
+    """A single file's key is its bare basename, so a declared project refuses it.
+
+    `red_proofs.toml#single-file-project-key-refused`
+    """
+    corpus = tmp_path / "corpus"
+    elsewhere = tmp_path / "elsewhere"
+    corpus.mkdir()
+    elsewhere.mkdir()
+    (corpus / "notes.md").write_text("the project's own notes", encoding="utf-8")
+    (elsewhere / "notes.md").write_text("an unrelated file with the same name", encoding="utf-8")
+
+    emb = _CountingEmbedder()
+    Indexer(store, emb, project="acme").index_path(corpus)
+
+    with pytest.raises(ValueError, match="omit --project"):
+        Indexer(store, emb, project="acme").index_path(elsewhere / "notes.md")
+
+    assert set(store.source_content_hashes()) == {str(corpus / "notes.md")}, (
+        "a single file under the project replaced the project's own file of the same name"
+    )
+
+
+@requires_db
 def test_without_a_project_the_old_behaviour_is_unchanged(tmp_path, store):
     """⚠️ The control. No `--project` means no identity merge, exactly as before.
 

@@ -490,9 +490,9 @@ class Indexer(_IndexPruning):
         """
         discovered = self._discover_index_sources(path, glob, files)
         root, files, dropped = discovered.root, discovered.files, discovered.dropped
+        root_is_dir, keys, rel = self._index_source_keys(root, files, key_root)
         if discovered.restore_forgotten:
             getattr(self._store, "restore_forgotten")(sorted(discovered.forgotten))
-        root_is_dir, keys, rel = self._index_source_keys(root, files, key_root)
 
         stored = self._known_hashes(root, root_is_dir)
         known = stored.known
@@ -656,7 +656,8 @@ class Indexer(_IndexPruning):
         # Identify each file by its ROOT-RELATIVE path, not its bare basename: two files with the
         # same basename in different directories (a/notes.md, b/notes.md) must not collide in the
         # supersession map or in provenance. Mirrors recall.lint's `rel` keying. A single-file
-        # index has no root to relativize against, so it falls back to the basename.
+        # index has no root to relativize against, so it falls back to the basename, which is
+        # refused under a declared project (see `_refuse_basename_project_key`).
         # One stat, hoisted: evaluated inside the comprehension it was N syscalls for a
         # loop-invariant answer, and a root vanishing mid-comprehension could split one corpus
         # across both keying schemes — the exact collision this comment exists to prevent.
@@ -670,10 +671,28 @@ class Indexer(_IndexPruning):
             # `root` is resolved and every file was walked from it, so each is under `keys` too.
             rel = {f: f.relative_to(keys).as_posix() for f in files}
         else:
+            if not root_is_dir:
+                self._refuse_basename_project_key(root)
             rel = {f: (f.relative_to(root).as_posix() if root_is_dir else f.name) for f in files}
 
         self._enforce_source_policy(root, root_is_dir, rel, key_root)
         return root_is_dir, keys, rel
+
+    def _refuse_basename_project_key(self, root: Path) -> None:
+        """Refuse a declared project for a single file keyed by its bare basename.
+
+        Within a declared project a file's stored name is its identity: `replace_sources` deletes
+        the project's rows of that name and the skip test trusts a matching hash. A bare basename
+        is not a path within the project, so `/a/notes.md` would replace or shadow `/b/notes.md`,
+        or the `notes.md` a folder index of the project stored.
+        """
+        project = self.provenance.get("project")
+        if project is not None:
+            raise ValueError(
+                f"{root.name!r} is a single file, so its stored name would be the bare basename, "
+                f"which any other file of that name in project {project!r} would replace; index "
+                "the folder that holds it (with --glob to narrow it), or omit --project"
+            )
 
     def _prepare_index_file(
         self,

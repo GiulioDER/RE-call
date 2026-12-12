@@ -15,7 +15,12 @@ from pgvector import Vector
 
 from recall.observability import get_logger
 from recall.scope import Scope, coerce_scope
-from recall.store_sql import _HNSW_EF_SEARCH_MAX, _PGVECTOR_DEFAULT_EF_SEARCH, _RAISE_ONLY_EF_SEARCH_SQL
+from recall.store_sql import (
+    _HNSW_EF_SEARCH_MAX,
+    _PGVECTOR_DEFAULT_EF_SEARCH,
+    _RAISE_ONLY_EF_SEARCH_SQL,
+    _segment_rank_sql,
+)
 from recall.types import ScoredChunk
 
 _T = TypeVar("_T")
@@ -262,8 +267,7 @@ class DenseSearchMixin:
             WHERE c.tenant_id = %(tenant)s{rows_scope} {where}
             ORDER BY c.embedding <=> %(vec)s,
                      COALESCE(c.metadata->>'source_session_id', '') COLLATE "C",
-                     CASE WHEN (c.metadata->>'segment') ~ '^[0-9]+$'
-                          THEN (c.metadata->>'segment')::bigint ELSE 0 END,
+                     {_segment_rank_sql("c.")},
                      c.{self._ID_COL}
             LIMIT %(k)s
         """
@@ -297,14 +301,27 @@ class DenseSearchMixin:
         effective = coerce_scope(scope, source)
         where, scope_params = effective.predicate("c", source_column=self._SOURCE_COL)
         rows_scope, rows_params = self._row_scope("c.")
+        # `hnsw.iterative_scan = relaxed_order` (the filtered default) lets the index walk return
+        # rows slightly out of distance order, and every consumer ranks by position. pgvector's
+        # documented remedy: take the walk's k rows in a MATERIALIZED CTE, which keeps the index
+        # scan and its recall, then sort those rows by their distance, ties by id, outside it. The
+        # `+ 0` is load-bearing: PostgreSQL 17 carries the CTE's ORDER BY out as a presorted key,
+        # and a bare `ORDER BY distance` then becomes an Incremental Sort that trusts the walk.
         sql = f"""
-            SELECT c.{self._ID_COL}, c.{self._SOURCE_COL}, c.text, c.metadata, c.indexed_at,
-                   {self._hit_first_write("c.")},
-                   1 - (c.embedding <=> %(vec)s) AS score
-            FROM {t} c
-            WHERE c.tenant_id = %(tenant)s{rows_scope} {where}
-            ORDER BY c.embedding <=> %(vec)s
-            LIMIT %(k)s
+            WITH walked AS MATERIALIZED (
+                SELECT c.{self._ID_COL} AS hit_id, c.{self._SOURCE_COL} AS hit_source,
+                       c.text, c.metadata, c.indexed_at,
+                       {self._hit_first_write("c.")} AS hit_first_indexed_at,
+                       c.embedding <=> %(vec)s AS distance
+                FROM {t} c
+                WHERE c.tenant_id = %(tenant)s{rows_scope} {where}
+                ORDER BY c.embedding <=> %(vec)s
+                LIMIT %(k)s
+            )
+            SELECT hit_id, hit_source, text, metadata, indexed_at, hit_first_indexed_at,
+                   1 - distance AS score
+            FROM walked
+            ORDER BY distance + 0, hit_id
         """
         params: dict = {"vec": Vector(vector), "k": k, "tenant": self._tenant}
         params.update(rows_params)

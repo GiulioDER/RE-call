@@ -615,13 +615,21 @@ class PgVectorStore(
                 ],
             )
             if chunks:
-                # Transaction-start timestamps can commit out of order; the revision cannot.
-                cur.execute(
-                    "INSERT INTO recall_supersession_revisions (tenant_id, revision) VALUES (%s, 1) "
-                    "ON CONFLICT (tenant_id) DO UPDATE "
-                    "SET revision = recall_supersession_revisions.revision + 1",
-                    (self._tenant,),
-                )
+                self._bump_supersession_revision(cur)
+
+    def _bump_supersession_revision(self, cur: "psycopg.Cursor") -> None:
+        """Advance this tenant's supersession revision, on the caller's transaction.
+
+        Every write that changes a row's dates calls this, because other processes validate their
+        cached graph on `(max(indexed_at), count(*), revision)`, and a write can leave the first
+        two unchanged. Transaction-start timestamps can commit out of order; the revision cannot.
+        """
+        cur.execute(
+            "INSERT INTO recall_supersession_revisions (tenant_id, revision) VALUES (%s, 1) "
+            "ON CONFLICT (tenant_id) DO UPDATE "
+            "SET revision = recall_supersession_revisions.revision + 1",
+            (self._tenant,),
+        )
 
     def analyze(self) -> bool:
         """Refresh the planner's statistics for this table. Best-effort; never raises.
