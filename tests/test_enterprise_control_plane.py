@@ -795,6 +795,24 @@ def test_route_assignment_and_retirement_share_tenant_exclusion(enterprise, monk
 
 
 @requires_db
+def test_pending_event_generations_returns_distinct_generation_ids(enterprise):
+    """red_proofs.toml#pending-event-generations-are-distinct"""
+    control = enterprise.control
+    tenant = enterprise.tenant
+    for index in range(100):
+        control.append_event(
+            tenant,
+            f"pending-generation-{index}",
+            "index",
+            {"active_generation": enterprise.active_id, "shadow_generation": enterprise.shadow_id},
+        )
+
+    assert control.pending_event_generations(tenant) == sorted(
+        [enterprise.active_id, enterprise.shadow_id]
+    )
+
+
+@requires_db
 def test_replay_fetches_one_payload_at_a_time_in_sequence(enterprise, monkeypatch):
     """red_proofs.toml#outbox-replay-bounds-payload-query
     red_proofs.toml#outbox-replay-resumes-after-completed-sequence

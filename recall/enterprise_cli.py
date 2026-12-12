@@ -177,16 +177,10 @@ def _cmd_replay(control: ControlPlane, dsn: str, tenant: str) -> int:
     # batch, and all this needs is two generation ids per event; pulling the full outbox to read
     # them moved megabytes per event, three times over, in the command whose whole purpose is to
     # run when the outbox is at its largest.
-    summaries = control.pending_event_summaries(tenant)
-    if not summaries:
+    if control.pending_count(tenant) == 0:
         print(f"no pending migration events for tenant {tenant!r}")
         return 0
-    wanted: set[str] = set()
-    for summary in summaries:
-        for key in ("active_generation", "shadow_generation"):
-            value = summary.get(key)
-            if isinstance(value, str) and value:
-                wanted.add(value)
+    wanted = control.pending_event_generations(tenant)
     stores: dict[str, PgVectorStore] = {}
     try:
         for generation_id in sorted(wanted):
