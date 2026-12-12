@@ -145,7 +145,7 @@ def absent_fact_ids(
     """
     if served is None:
         return frozenset()
-    cards = assertion_cards(events)
+    cards = assertion_cards(events, index=fact_supersession(events))
     names = frozenset(card.source for group in cards.values() for card in group)
     live = card_liveness(served, names, now)
     return frozenset(
@@ -237,7 +237,34 @@ def current_fact_listing(
             else ledger.current(tenant_id=tenant_id, now=now, served=served)
         )
         history = events
+    history = _current_episode_support(events, history)
+    absent = absent_fact_ids(history, served, now)
+    events = tuple(event for event in events if event.fact_id not in absent)
     return tuple(events), live_cards(history, served, now)
+
+
+def _current_episode_support(
+    events: Sequence[FactEvent], support: Sequence[FactEvent]
+) -> tuple[FactEvent, ...]:
+    """Keep the asserted cards from each listed fact's current application episode."""
+    by_fact: dict[str, list[FactEvent]] = {}
+    for event in sorted(support, key=lambda row: (_as_utc(row.created_at), row.event_id)):
+        if event.event_type == "asserted" and event.fact_id is not None:
+            by_fact.setdefault(event.fact_id, []).append(event)
+    selected: set[str] = set()
+    for current in events:
+        if current.fact_id is None:
+            continue
+        episode = by_fact.get(current.fact_id, ())
+        start = next((i for i, event in enumerate(episode) if event.event_id == current.event_id), None)
+        if start is None:
+            continue
+        selected.add(current.event_id)
+        for event in episode[start + 1:]:
+            if event.decision_code != "DUPLICATE":
+                break
+            selected.add(event.event_id)
+    return tuple(event for event in support if event.event_id in selected)
 
 
 def listing_payload(

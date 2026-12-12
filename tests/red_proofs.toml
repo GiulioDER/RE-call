@@ -4036,6 +4036,16 @@ tests = [
 recorded = "2026-12-10"
 
 [[proof]]
+id = "fact-absent-facts-ignore-retired-episodes"
+label = "a retired assertion keeps a reasserted fact visible"
+target = "recall/provenance_listing.py"
+symbol = "absent_fact_ids"
+find = "    cards = assertion_cards(events, index=fact_supersession(events))\n"
+replace = "    cards = assertion_cards(events)\n"
+tests = ["tests/test_provenance_listing_hunt_cca.py::test_replay_listing_uses_only_the_current_assertion_episode[memory]"]
+recorded = "2026-12-12"
+
+[[proof]]
 id = "fact-connections-reuse-a-dead-session"
 label = "an idle fact connection is reused without checking the server still holds it"
 target = "recall/fact_ledger.py"
@@ -4227,6 +4237,16 @@ tests = [
     "tests/test_fact_connection_reuse.py::test_one_ledger_answers_many_operations_on_one_connection",
 ]
 recorded = "2026-12-05"
+
+[[proof]]
+id = "fact-listing-filters-materialized-support-episodes"
+label = "materialized support includes cards from retired assertion episodes"
+target = "recall/provenance_listing.py"
+symbol = "current_fact_listing"
+find = "    history = _current_episode_support(events, history)\n"
+replace = "    history = tuple(history)\n"
+tests = ["tests/test_provenance_listing_hunt_cca.py::test_replay_listing_uses_only_the_current_assertion_episode[lite]"]
+recorded = "2026-12-12"
 
 [[proof]]
 id = "fact-supersession-enters-an-unindexed-target"
