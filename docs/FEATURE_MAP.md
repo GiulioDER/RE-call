@@ -122,6 +122,7 @@ flowchart LR
     f_graph["Semantic graph and related evidence"]
     f_reasoning["Reasoning, proposals and query construction"]
     f_repair_rule_shadow["Repair rule shadow selection"]
+    f_receipt_fields["Receipt evidence fields"]
   end
   subgraph a_4["Memory truth"]
     f_supersession["Supersession and write-time lint"]
@@ -252,6 +253,7 @@ flowchart LR
 | [Write-time supersession proposals](#supersession-proposals) | tool | Memory truth | `recall_decide_supersession` |
 | [Rules apart from observations](#lessons) | library | Memory truth | library only |
 | [Fact observations and probes](#fact-observations) | command-and-tool | Memory truth | `recall observations`, `recall observe`, `recall_observe_fact` |
+| [Receipt evidence fields](#receipt-fields) | library | Read path | library only |
 
 <a id="install"></a>
 ## Install, setup wizard and uninstall
@@ -808,3 +810,15 @@ Check a typed fact against a value a registered probe measured, on the serving h
 - **Docs:** `docs/API.md`
 - **Verify:** [`docs/verify/fact-observations.md`](../docs/verify/fact-observations.md)
 - **Change also:** the command-and-tool recipe, and `docs/verify/fact-observations.md`, `docs/PROVENANCE_CONTROLLER.md`, `recall/migrations/sql/0037_fact_observations.sql`
+
+<a id="receipt-fields"></a>
+## Receipt evidence fields
+
+Extract item names, quantities and reconciled integer amounts from one trusted receipt chunk.
+
+- **Kind:** library
+- **Files:** `recall/receipt_fields.py`
+- **Tests:** `tests/test_receipt_fields.py`
+- **Docs:** `docs/API.md`
+- **Verify:** [`docs/verify/receipt-fields.md`](../docs/verify/receipt-fields.md)
+- **Change also:** the library recipe, and `docs/API.md`, `docs/verify/receipt-fields.md`

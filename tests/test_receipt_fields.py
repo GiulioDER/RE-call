@@ -1,0 +1,72 @@
+"""Prove receipt extraction against the evidence contract."""
+
+from dataclasses import replace
+
+from recall.evidence_contract import EvidenceBundle, EvidenceItem
+from recall.receipt_fields import extract_receipt_fields
+
+
+def _bundle(text: str, *other: str) -> EvidenceBundle:
+    return EvidenceBundle(
+        query="How much were the notebooks?",
+        decision="answer",
+        reason_code=None,
+        decision_state="supported",
+        calibrated=True,
+        stale=False,
+        embedding_profile="test",
+        retrieval_profile="test",
+        index_generation="generation",
+        items=tuple(
+            EvidenceItem(
+                chunk_id=f"chunk-{index}", text=value, source=f"source-{index}", ordinal=0,
+                indexed_at=None, valid_from=None, valid_until=None, cosine=0.8, confidence=0.9,
+            )
+            for index, value in enumerate((text, *other))
+        ),
+    )
+
+
+def test_reconciled_receipt_keeps_original_spans() -> None:
+    """Proof in red_proofs.toml#receipt-fields-offset-origin."""
+    text = "\r\n2 Notebooks 40,000\r\n1 Pencil 3,500\r\nSUBTOTAL 43,500\r\nCash 50,000"
+    receipt = extract_receipt_fields(_bundle(text, "Meeting notes"))
+    assert receipt is not None
+    notebooks, pencil = receipt.lines
+    assert receipt.chunk_id == "chunk-0"
+    assert notebooks.name.quote(text) == "Notebooks"
+    assert notebooks.quantity is not None
+    assert notebooks.quantity.value == 2
+    assert notebooks.quantity.quote(text) == "2"
+    assert pencil.line_total.quote(text) == "3,500"
+    assert receipt.subtotal.quote(text) == "43,500"
+    assert receipt.subtotal.value == 43500
+
+
+def test_reconciliation_requires_the_complete_item_amounts() -> None:
+    """Proof in red_proofs.toml#receipt-fields-reconciliation."""
+    assert extract_receipt_fields(_bundle("Tea 3000\nBread 2000\nTOTAL 6000")) is None
+
+
+def test_trust_degradation_rejects_a_balanced_receipt() -> None:
+    """Proof in red_proofs.toml#receipt-fields-trusted-bundle."""
+    bundle = _bundle("Tea 3000\nBread 2000\nTOTAL 5000")
+    assert extract_receipt_fields(replace(bundle, trust_state="degraded")) is None
+
+
+def test_multiple_receipts_have_no_implicit_scope() -> None:
+    """Proof in red_proofs.toml#receipt-fields-single-receipt-scope."""
+    bundle = _bundle("Tea 3000\nTOTAL 3000", "Bread 2000\nTOTAL 2000")
+    assert extract_receipt_fields(bundle) is None
+
+
+def test_item_after_subtotal_leaves_scope_ambiguous() -> None:
+    """Proof in red_proofs.toml#receipt-fields-trailing-item."""
+    bundle = _bundle("Tea 3000\nSUBTOTAL 3000\nBread 2000\nTOTAL 5000")
+    assert extract_receipt_fields(bundle) is None
+
+
+def test_incoherent_quantity_layout_refuses_the_receipt() -> None:
+    """Proof in red_proofs.toml#receipt-fields-quantity-layout."""
+    bundle = _bundle("2 Notebooks 40000\nPencil 1 3500\nTOTAL 43500")
+    assert extract_receipt_fields(bundle) is None

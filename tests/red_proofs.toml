@@ -10706,6 +10706,66 @@ tests = ["tests/test_cli_check.py::test_multi_file_check_enumerates_a_shared_cor
 recorded = "2026-12-10"
 
 [[proof]]
+id = "receipt-fields-offset-origin"
+label = "receipt fields use line-local offsets in a multiline chunk"
+target = "recall/receipt_fields.py"
+symbol = "_parse_receipt"
+find = "        start = offset"
+replace = "        start = 0"
+tests = ["tests/test_receipt_fields.py::test_reconciled_receipt_keeps_original_spans"]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "receipt-fields-quantity-layout"
+label = "incoherent quantity placement can pass as item names"
+target = "recall/receipt_fields.py"
+symbol = "_parse_receipt"
+find = "    if layout is None and any("
+replace = "    if False and any("
+tests = ["tests/test_receipt_fields.py::test_incoherent_quantity_layout_refuses_the_receipt"]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "receipt-fields-reconciliation"
+label = "a printed subtotal is accepted without checking its item amounts"
+target = "recall/receipt_fields.py"
+symbol = "_parse_receipt"
+find = " or sum(int(field.value) for field in amounts) != subtotal.value"
+replace = ""
+tests = ["tests/test_receipt_fields.py::test_reconciliation_requires_the_complete_item_amounts"]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "receipt-fields-single-receipt-scope"
+label = "the first receipt is silently picked from several"
+target = "recall/receipt_fields.py"
+symbol = "extract_receipt_fields"
+find = "    if len(receipts) != 1:"
+replace = "    if not receipts:"
+tests = ["tests/test_receipt_fields.py::test_multiple_receipts_have_no_implicit_scope"]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "receipt-fields-trailing-item"
+label = "an additional item after the subtotal is ignored"
+target = "recall/receipt_fields.py"
+symbol = "_parse_receipt"
+find = "            if _FOOTER_ROW.match(text) is None:\n                return None\n            continue"
+replace = "            continue"
+tests = ["tests/test_receipt_fields.py::test_item_after_subtotal_leaves_scope_ambiguous"]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "receipt-fields-trusted-bundle"
+label = "degraded evidence may produce actionable receipt fields"
+target = "recall/receipt_fields.py"
+symbol = "extract_receipt_fields"
+find = "        or bundle.trust_state != \"trusted\"\n"
+replace = ""
+tests = ["tests/test_receipt_fields.py::test_trust_degradation_rejects_a_balanced_receipt"]
+recorded = "2026-12-12"
+
+[[proof]]
 id = "recorded-sources-keep-pruned-ones"
 label = "a bare name reads an earlier forget of a namesake pruned since as this erasure's evidence and withdraws its fact"
 target = "recall/fact_retraction.py"

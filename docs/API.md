@@ -16,6 +16,7 @@ Compatibility and upgrade rules for this surface are in [COMPATIBILITY.md](COMPA
 | Multimodal provenance | `recall.multimodal.build_media_ref`, `project_media_evidence` | Validate bounded media references and authorize original object references in the isolated multimodal tenant. |
 | Image memory | `recall.images.remember_images`, `ImageMemory` | Validate images, keep each original once under its digest in a `file://` object root, and write one row per image (reference and supplied text, no bytes) with its multimodal vector. |
 | Delivery record | `recall.delivery.record_delivery`; `recall.evidence.Exclusion` | Log what one search answer retrieved, delivered (and how: `image`, `caption` or `text`) and left out, with a reason per tenant and hashed chunk ID ([MULTIMODAL.md](MULTIMODAL.md#the-delivery-record)); a bundle names every hit it left out and the step that did, as `Exclusion` items in `EvidenceBundle.excluded`. |
+| Receipt evidence fields | `recall.receipt_fields.extract_receipt_fields` | Extract reconciled item names, amounts, and quantities from trusted receipt text. |
 | Generation store | `recall.generation_store.GenerationStore` | Serve immutable, tenant-scoped generations. |
 | pgvector store | `recall.store.PgVectorStore` | Local indexing and retrieval over PostgreSQL plus pgvector. |
 | Related evidence | `recall.related.trusted_related` | Opt in, independently trusted source, ordinal, supersession, or `caused_by` related evidence, returning at most 50 items. Supersession evaluates the complete matching lineage before limiting returned items; source, ordinal, and `caused_by` relations also limit candidates. `caused_by` follows the regression edge between audit records in both directions. The result's `trust_state` and `failure_code` say when the trust gate could not certify it. |
@@ -40,6 +41,19 @@ no UTC offset for either bound, the bounds follow Python's native datetime compa
 Callers that need only an evidence bundle's selection and decision can pass `EvidencePolicy(include_cards=False)`
 to `build_evidence_bundle`. The bundle still contains the selected items and
 decision, with an empty `cards` tuple. The default includes provenance cards.
+
+### Receipt evidence fields
+
+`extract_receipt_fields(bundle)` is an explicit Python call. It handles a receipt in one
+current, certified evidence item. The supported format contains item rows with a name
+and a final printed integer amount, followed by a subtotal or total that reconciles with
+those rows. Quantities require an explicit multiplication marker or a consistent position
+across multiple rows. Grouped thousands separators denote integer grouping in this format.
+
+The result gives each field's value, chunk ID, and character offsets into the original text.
+Use `field.quote(item.text)` with the matching evidence item to obtain its exact source span.
+The caller receives `None` if the bundle is degraded or abstained, the layout is ambiguous,
+or more than one reconciled receipt is present.
 
 ## Unknown-term vocabulary check
 

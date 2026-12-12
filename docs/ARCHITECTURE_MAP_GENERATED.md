@@ -8,7 +8,7 @@ design violation.
 ## Scope
 
 Packages: `recall`, `recall_mcp`, `recall_agent`, `recall_hooks`, `recall_interop`, `recall_consistency`
-Modules: 515
+Modules: 516
 Cross package edges: 562
 
 ## Highest fan in modules
@@ -987,6 +987,7 @@ They are observations, not automatic failures.
 | `recall.reasoning_proposals.types` | 2 | 40 |
 | `recall.reasoning_response` | 7 | 230 |
 | `recall.reasoning_result` | 11 | 230 |
+| `recall.receipt_fields` | 1 | 7 |
 | `recall.records` | 8 | 57 |
 | `recall.records_files` | 5 | 60 |
 | `recall.related` | 10 | 230 |
