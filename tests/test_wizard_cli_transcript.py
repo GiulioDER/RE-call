@@ -24,8 +24,8 @@ from typing import Any
 
 import pytest
 
-from recall.cli_commands import setup_wizard
-from recall.cli_commands.setup_wizard import _cmd_wizard
+from recall.cli_commands import wizard_cmd as setup_wizard
+from recall.cli_commands.wizard_cmd import _cmd_wizard
 from recall.store import DEFAULT_TABLE, DEFAULT_TENANT
 from recall.wizard import headless, interactive, probe
 

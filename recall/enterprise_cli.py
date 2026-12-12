@@ -337,22 +337,14 @@ def _cmd_status(control: ControlPlane, tenant: str | None, as_json: bool) -> int
     }
     if tenant:
         route = control.route(tenant)
-        pending = control.pending_event_summaries(tenant)
+        pending_count = control.pending_count(tenant)
         report["tenant"] = tenant
         report["route"] = None if route is None else {
             "active": route.active.generation_id,
             "shadow": None if route.shadow is None else route.shadow.generation_id,
             "updated_at": route.updated_at.isoformat(),
         }
-        # Operation ids and counts only, and the QUERY projects them too. Saying "we do not
-        # print the payload" while selecting it still moves the corpus text out of the
-        # database and into this process; an operator status command is not a retrieval path,
-        # so it must not read one.
-        report["pending_events"] = [
-            {k: event[k] for k in
-             ("sequence_id", "operation_id", "operation_kind", "active_count", "shadow_count")}
-            for event in pending
-        ]
+        report["pending_event_count"] = pending_count
     if as_json:
         print(json.dumps(report, indent=2, sort_keys=True))
         return 0
@@ -367,11 +359,7 @@ def _cmd_status(control: ControlPlane, tenant: str | None, as_json: bool) -> int
     if tenant:
         route_report = report["route"]
         print(f"tenant {tenant}: route={route_report}")
-        events = report["pending_events"]
-        assert isinstance(events, list)
-        print(f"  pending events: {len(events)}")
-        for event in events:
-            print(f"    {event}")
+        print(f"  pending events: {report['pending_event_count']}")
     return 0
 
 

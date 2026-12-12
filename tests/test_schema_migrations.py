@@ -68,7 +68,7 @@ def test_packaged_migrations_have_committed_checksums_and_explicit_modes():
     inventory assertion. The mutation RED/GREEN receipt is recorded with the audit.
     """
     migrations = load_migrations()
-    assert [m.version for m in migrations] == [f"{n:04d}" for n in range(1, 38)]
+    assert [m.version for m in migrations] == [f"{n:04d}" for n in range(1, 39)]
     assert migrations[0].transactional
     assert migrations[7].transactional
     assert all(m.concurrent_index for m in (*migrations[1:7], *migrations[8:10]))
@@ -95,7 +95,8 @@ def test_packaged_migrations_have_committed_checksums_and_explicit_modes():
     assert migrations[33].transactional  # 0034_supersession_revision
     assert migrations[34].concurrent_index == "recall_supersession_latest_idx"  # 0035
     assert migrations[35].concurrent_index == "recall_chunks_v1_source_ordinal_uidx"  # 0036
-    assert migrations[36].concurrent_index == "__RECALL_TABLE___tenant_indexed_at_idx"  # 0037
+    assert migrations[36].transactional  # 0037_fact_observations
+    assert migrations[37].concurrent_index == "__RECALL_TABLE___tenant_indexed_at_idx"  # 0038
     assert len({m.checksum for m in migrations}) == len(migrations)
 
 
@@ -812,7 +813,7 @@ def test_previous_release_checkpoint_upgrades_without_losing_graph_rows(monkeypa
         applied = apply_migrations(dsn, table="chunks", dim=DIM)
         assert [migration.version for migration in applied] == [
             "0025", "0026", "0027", "0028", "0029", "0030", "0031", "0032", "0033", "0034", "0035",
-            "0036", "0037",
+            "0036", "0037", "0038",
         ]
 
         with psycopg.connect(dsn, autocommit=True) as conn:
@@ -936,7 +937,7 @@ def test_the_ledger_order_index_serves_the_replay_without_a_sort():
 
 @requires_db
 def test_the_newest_indexed_at_read_probes_one_tenant_range():
-    """Migration 0037 lets the per-search freshness read find a tenant's newest row in one probe.
+    """Migration 0038 lets the per-search freshness read find a tenant's newest row in one probe.
 
     `PgVectorStore._newest_indexed_at` runs `max(indexed_at) WHERE tenant_id = %s` on every search.
     On a fresh database migrated to head, `(tenant_id, indexed_at DESC)` exists and is valid, and
@@ -944,7 +945,7 @@ def test_the_newest_indexed_at_read_probes_one_tenant_range():
     condition and stops at its first entry (the `Limit` of the min/max rewrite), rather than
     filtering the global `indexed_at` index or aggregating every row of the tenant.
     Red proof (prose: the mutation is in a SQL migration, which a ledger row cannot anchor):
-    0037 deleted with its checksums.json entry fails "left no valid index"; 0037 built on
+    0038 deleted with its checksums.json entry fails "left no valid index"; 0038 built on
     `(tenant_id)` alone fails the `Limit` assertion.
     """
     with _fresh_database(prefix="freshidx_") as dsn:
@@ -954,7 +955,7 @@ def test_the_newest_indexed_at_read_probes_one_tenant_range():
                 "SELECT i.indisvalid FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid "
                 "WHERE c.relname = 'chunks_tenant_indexed_at_idx'"
             ).fetchone()
-            assert row is not None and row[0], "migration 0037 left no valid chunks_tenant_indexed_at_idx"
+            assert row is not None and row[0], "migration 0038 left no valid chunks_tenant_indexed_at_idx"
             conn.execute("SET enable_seqscan = off")
             conn.execute("SET enable_bitmapscan = off")
             plan = "\n".join(str(line[0]) for line in conn.execute(

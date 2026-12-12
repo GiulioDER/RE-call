@@ -23,7 +23,7 @@ import pytest
 
 from recall import cli
 from recall import quickstart as Q
-from recall.cli_commands import setup_wizard
+from recall.cli_commands import quickstart_cmd as setup_wizard
 
 
 @pytest.fixture(autouse=True)

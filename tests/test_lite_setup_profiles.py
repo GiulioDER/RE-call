@@ -377,7 +377,7 @@ def test_cli_omits_guide_advice_when_model_settings_are_unavailable(tmp_path, mo
     Repair tree680282af printed advice referring to commands it did not render.
     CLI indexes with an explicit offline model; only construction is replaced.
     """
-    from recall.cli_commands import setup_wizard
+    from recall.cli_commands import setup_cmd as setup_wizard
 
     root = tmp_path / "project"
     root.mkdir()

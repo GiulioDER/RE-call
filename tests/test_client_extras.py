@@ -49,6 +49,24 @@ CODEX_EVENTS = {
     "SessionStart", "PreCompact", "UserPromptSubmit", "PreToolUse", "PostToolUse", "SubagentStart",
     "SessionEnd",
 }
+_GIT_ROUTING_ENV = (
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_COMMON_DIR",
+    "GIT_INDEX_FILE",
+    "GIT_IMPLICIT_WORK_TREE",
+    "GIT_CONFIG_COUNT",
+    "GIT_CONFIG_PARAMETERS",
+    "GIT_CONFIG_GLOBAL",
+    "GIT_CONFIG_SYSTEM",
+    "GIT_CONFIG_NOSYSTEM",
+)
+
+
+@pytest.fixture(autouse=True)
+def _clear_git_routing_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in _GIT_ROUTING_ENV:
+        monkeypatch.delenv(name, raising=False)
 
 
 @pytest.fixture

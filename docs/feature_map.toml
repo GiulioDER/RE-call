@@ -115,7 +115,9 @@ cli = ["setup", "wizard", "uninstall", "quickstart"]
 modules = [
     "recall/wizard/*", "recall/setup.py", "recall/setup_choices.py", "recall/setup_files.py",
     "recall/quickstart.py", "recall/seed.py",
-    "recall/claude_code.py", "recall/codex.py", "recall/cli_commands/setup_wizard.py",
+    "recall/claude_code.py", "recall/codex.py", "recall/cli_commands/setup_cmd.py",
+    "recall/cli_commands/quickstart_cmd.py", "recall/cli_commands/uninstall_cmd.py",
+    "recall/cli_commands/wizard_cmd.py", "recall/cli_commands/setup_wizard.py",
     "packaging/*",
 ]
 tests = [
@@ -477,7 +479,7 @@ modules = [
     "recall/provenance_listing.py",
     "recall/provenance_cards.py", "recall/provenance_card_hash.py", "recall/provenance_json.py",
     "recall/provenance_ledger.py", "recall/cli_commands/provenance_cmd.py",
-    "recall_mcp/provenance.py", "recall_mcp/evidence_cards.py", "recall_mcp/server_facts.py",
+    "recall_mcp/provenance.py", "recall_mcp/evidence_cards.py", "recall_mcp/server_facts.py#def _register_fact_tools",
     "scripts/fact_identity_normalisation_check.py",
 ]
 tests = [
@@ -943,3 +945,22 @@ modules = ["recall/lessons.py"]
 tests = ["tests/test_lessons.py"]
 docs = ["docs/API.md"]
 change = ["docs/verify/lessons.md", "recall/lite/assistant_memos.py#claim"]
+
+[[feature]]
+id = "fact-observations"
+area = "Memory truth"
+name = "Fact observations and probes"
+summary = "Check a typed fact against a value a registered probe measured, on the serving host or signed by recall observe on the workstation: a misfitting fact is refuted and served beside the observation, and a contradicting write is refused."
+kind = "command-and-tool"
+verify = "docs/verify/fact-observations.md"
+cli = ["observations", "observe"]
+mcp = ["recall_observe_fact"]
+modules = [
+    "recall/fact_observations.py", "recall/fact_probes.py", "recall/cli_commands/observations_cmd.py",
+    "recall_mcp/server_facts.py#async def recall_observe_fact",
+]
+tests = [
+    "tests/test_fact_observations*.py", "tests/test_fact_probes.py", "tests/test_lite_cli_observations.py",
+]
+docs = ["docs/API.md"]
+change = ["docs/verify/fact-observations.md", "docs/PROVENANCE_CONTROLLER.md", "recall/migrations/sql/0037_fact_observations.sql"]

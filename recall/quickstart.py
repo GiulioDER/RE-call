@@ -322,17 +322,15 @@ def provision(root: Path | None = None) -> tuple[str, int, Path, bool]:
 def next_steps(dsn: str, *, provisioned: bool, compose_path: Path | None) -> tuple[str, ...]:
     """The closing block, as lines, so the one security decision in it is testable directly.
 
-    ⛔ **The literal DSN is emitted only for the stack this module created.** Those credentials are
-    `recall:recall`, they are published in this project's README, and the port is bound to loopback,
-    so printing them costs nothing and saves the reader retyping. A DSN the reader SUPPLIED is
-    theirs and may carry a real password: echoing it would write that password into their
-    scrollback, their shell history, and any transcript or recording of the session. The
-    placeholder is the whole point of this function existing separately.
+    ⛔ **Never emit a DSN's password.** Even the quickstart's generated credentials can end up in
+    terminal scrollback, shell history, and transcripts. The compose file contains the local
+    connection settings; the closing block names the generated DSN without exposing its password.
+    A DSN the reader supplied is represented by a separate placeholder and is never echoed.
 
     Returned rather than printed because the alternative is testing a security property by parsing
     stdout, and this project already has enough functions that both decide and print.
     """
-    shown = dsn if provisioned else "<your dsn>"
+    shown = "<quickstart DSN>" if provisioned else "<your dsn>"
     lines = [
         "Next, in the order most people want them:",
         "  index your own notes    recall setup        (a separate corpus from this demo)",

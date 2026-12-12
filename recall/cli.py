@@ -103,12 +103,10 @@ def _require_secure(dsn: str) -> None:
 
 _COMMAND_REGISTRATIONS: tuple[tuple[frozenset[str], str, str], ...] = (
     (frozenset({"doctor"}), "recall.cli_commands.doctor_cmd", "register"),
-    (
-        frozenset({"setup", "wizard", "uninstall"}),
-        "recall.cli_commands.setup_wizard",
-        "register",
-    ),
-    (frozenset({"quickstart"}), "recall.cli_commands.setup_wizard", "register_quickstart"),
+    (frozenset({"setup"}), "recall.cli_commands.setup_cmd", "register"),
+    (frozenset({"wizard"}), "recall.cli_commands.wizard_cmd", "register"),
+    (frozenset({"uninstall"}), "recall.cli_commands.uninstall_cmd", "register"),
+    (frozenset({"quickstart"}), "recall.cli_commands.quickstart_cmd", "register"),
     (frozenset({"schema"}), "recall.cli_commands.schema_cmd", "register"),
     (frozenset({"manifest"}), "recall.cli_commands.manifest_cmd", "register"),
     (frozenset({"generation"}), "recall.cli_commands.generation_cmd", "register"),
@@ -123,6 +121,7 @@ _COMMAND_REGISTRATIONS: tuple[tuple[frozenset[str], str, str], ...] = (
     (frozenset({"lint", "check"}), "recall.cli_commands.lint_check", "register"),
     (frozenset({"calibration"}), "recall.cli_commands.calibration_cmd", "register"),
     (frozenset({"provenance"}), "recall.cli_commands.provenance_cmd", "register"),
+    (frozenset({"observations", "observe"}), "recall.cli_commands.observations_cmd", "register"),
     (frozenset({"backup"}), "recall.cli_commands.backup_cmd", "register"),
     (frozenset({"secret"}), "recall.cli_commands.secret_cmd", "register"),
     (frozenset({"idempotency"}), "recall.cli_commands.idempotency_cmd", "register"),

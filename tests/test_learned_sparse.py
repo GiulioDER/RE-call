@@ -152,18 +152,19 @@ def test_pooled_batch_transfers_once_before_sparse_scalar_conversion(monkeypatch
         assert as_tuple is False
         return Tensor(np.argwhere(row.values), row.device)
 
-    monkeypatch.setitem(sys.modules, "torch", SimpleNamespace(
-        relu=lambda tensor: Tensor(np.maximum(tensor.values, 0), tensor.device),
-        log1p=lambda tensor: Tensor(np.log1p(tensor.values), tensor.device),
-        nonzero=nonzero,
-    ))
     logits = Tensor([
         [[0.0, 5.0, -1.0, 0.0], [10.0, 0.0, 0.0, 9.0]],
         [[1.0, 0.0, 2.0, -3.0], [0.0, 3.0, 4.0, -1.0]],
     ])
     mask = Tensor([[1, 0], [1, 1]])
 
-    weights = splade_weights(logits, mask)
+    with monkeypatch.context() as scoped:
+        scoped.setitem(sys.modules, "torch", SimpleNamespace(
+            relu=lambda tensor: Tensor(np.maximum(tensor.values, 0), tensor.device),
+            log1p=lambda tensor: Tensor(np.log1p(tensor.values), tensor.device),
+            nonzero=nonzero,
+        ))
+        weights = splade_weights(logits, mask)
 
     assert transfers == [(2, 4)], "transfer one pooled batch, not individual terms or logits"
     assert weights == [

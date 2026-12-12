@@ -166,7 +166,7 @@ def test_registered_policy_refuses_missing_calibration(tmp_path, monkeypatch):
 
 def test_lite_dispatch_ignores_unused_postgres_credentials(tmp_path, monkeypatch):
     import recall.cli as cli
-    import recall.cli_commands.setup_wizard as setup
+    import recall.cli_commands.setup_cmd as setup
 
     for key in (
         "OPENROUTER_API_KEY",
@@ -213,7 +213,7 @@ def test_printed_followups_select_the_created_store(tmp_path, monkeypatch, capsy
     edits. Explicit doctor and dashboard controls preserve existing behavior.
     """
     import recall.cli as cli
-    import recall.cli_commands.setup_wizard as setup
+    import recall.cli_commands.setup_cmd as setup
     import recall.doctor as doctor
     import recall.dashboard.server as dashboard
 
