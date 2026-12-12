@@ -329,6 +329,7 @@ def _read_manifest(
         ExtractingS3ObjectReader,
         S3ObjectReader,
         reader_for_manifest,
+        require_manifest_objects,
     )
 
     # The reader is chosen AFTER the manifest is known, not before. Building the S3 reader
@@ -355,6 +356,7 @@ def _read_manifest(
         # An s3:// manifest needs the S3 reader to fetch the manifest itself.
         base_reader = S3ObjectReader.from_environment()
         manifest = IndexManifestV1.from_json(base_reader.fetch(reference).data)
+        require_manifest_objects(manifest)
         reader = ExtractingS3ObjectReader(base_reader)
     else:
         manifest_data = _verify_local_manifest(

@@ -27,6 +27,7 @@ from pathlib import Path
 import pytest
 
 from recall.compiled_graph import service
+from recall.lite import LiteStore
 from recall.lite.atomic import ensure_rescue_artifact
 from recall_mcp.lifecycle import forget_memory
 from tests.test_lite_atomic_rescue import _certified
@@ -293,11 +294,18 @@ def test_an_authenticated_forget_whose_erasure_fails_names_no_source_paths(built
     assert source not in shown.message and "source name(s) the server log names" in shown.message, shown.message
 
 
-def _cli(store, monkeypatch: pytest.MonkeyPatch, *flags: str) -> str:  # type: ignore[no-untyped-def]  # store is a LiteStore
+def _cli(
+    store: LiteStore, monkeypatch: pytest.MonkeyPatch, *flags: str, embedder_calls: list[str] | None = None,
+) -> str:
     from tests.lite_cli_support import run_cli
     from tests.test_lite_atomic_rescue import ContentWordEmbedder
 
-    monkeypatch.setattr("recall.cli_commands._shared._make_embedder", lambda name: ContentWordEmbedder())
+    def make_embedder(name: str) -> ContentWordEmbedder:
+        if embedder_calls is not None:
+            embedder_calls.append(name)
+        return ContentWordEmbedder()
+
+    monkeypatch.setattr("recall.cli_commands._shared._make_embedder", make_embedder)
     for name in ("RECALL_ENV", "RECALL_INDEX_MODE", "RECALL_SERVING_DSN", "RECALL_DSN", "RECALL_TRUST_MODE"):
         monkeypatch.delenv(name, raising=False)
     return run_cli(["--dsn", "sqlite:///" + store.path.as_posix(), "--tenant", store.tenant, "graph", "compile", *flags])
@@ -319,6 +327,32 @@ def test_cli_dry_run_sends_nothing(built, monkeypatch: pytest.MonkeyPatch) -> No
     monkeypatch.setattr(service, "urllib_transport", refuse)
     out = _cli(store, monkeypatch, "--dry-run")
     assert "0 source(s) to compile" in out and "nothing was sent" in out, out
+
+
+def test_cli_dry_run_does_not_initialize_the_embedder(
+    built: tuple[LiteStore, Path], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """red_proofs.toml#graph-compile-dry-run-skips-embedder"""
+    store, _ = built
+    embedder_calls: list[str] = []
+
+    out = _cli(store, monkeypatch, "--dry-run", embedder_calls=embedder_calls)
+
+    assert "0 source(s) to compile" in out and "nothing was sent" in out, out
+    assert not embedder_calls, "a dry run constructed the embedder"
+
+
+def test_cli_dry_run_refuses_non_object_chunk_metadata(
+    built: tuple[LiteStore, Path], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """red_proofs.toml#graph-estimate-requires-object-metadata"""
+    store, _ = built
+    with store._write():
+        store._conn.execute("UPDATE chunks SET metadata = ?", ("[]",))
+
+    out = _cli(store, monkeypatch, "--dry-run")
+
+    assert "EXIT:" in out and "metadata must be a JSON object" in out, out
 
 
 def test_cli_compile_reports_the_artifact_in_force(built, monkeypatch: pytest.MonkeyPatch) -> None:  # type: ignore[no-untyped-def]  # fixture

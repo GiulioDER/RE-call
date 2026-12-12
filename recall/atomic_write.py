@@ -20,13 +20,20 @@ to give callers no text-mode door to walk through.
 """
 from __future__ import annotations
 
+import errno
+import hashlib
 import os
+import re
 import shutil
+import stat
 import sys
 import tempfile
+import unicodedata
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
+
+from recall.file_lock import wait_for_lock
 
 
 def atomic_write_bytes(path: Path, data: bytes, *, private: bool = False) -> None:
@@ -71,6 +78,107 @@ def atomic_create_bytes(path: Path, data: bytes) -> None:
         else:
             os.link(staged, path)
     _flush_directory(path.parent)
+
+
+def atomic_publish_bytes(path: Path, data: bytes) -> None:
+    """Publish a regular output with normal file creation permissions.
+
+    Follow symlinks to the output, and require write access to an existing target.
+    Hard-linked outputs cannot be replaced without splitting their aliases. Publishers
+    coordinate through a stable sibling lock from metadata lookup through replacement.
+    """
+    target = path.resolve()
+    # mkstemp would give a newly published file mode 0600 instead of applying the
+    # caller's umask to 0666. The private sibling directory inherits the group
+    # policy of the destination directory and keeps the normal-mode stage private.
+    with _manifest_output_lock(target), tempfile.TemporaryDirectory(
+        dir=target.parent, prefix=".recall-output-", ignore_cleanup_errors=True,
+    ) as stage_dir:
+        staged = Path(stage_dir) / "output"
+        with staged.open("wb") as handle:
+            handle.write(data)
+            handle.flush()
+            _preserve_output_metadata(target, staged, handle.fileno())
+            os.fsync(handle.fileno())
+        os.replace(staged, target)
+    _flush_directory(target.parent)
+
+
+def _open_output_lock(path: str, flags: int) -> int:
+    flags |= getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    return os.open(path, flags, 0o666)
+
+
+@contextmanager
+def _manifest_output_lock(target: Path) -> Iterator[None]:
+    name = target.name.rstrip(" .") if os.name == "nt" else target.name
+    # Aliases on case-insensitive or normalization-insensitive filesystems take the same lock.
+    normalized = unicodedata.normalize("NFC", name.casefold())
+    if re.fullmatch(r"\.recall-output-[0-9a-f]{64}\.lock", normalized):
+        raise OSError(f"{target} uses a reserved manifest lock name")
+    key = hashlib.sha256(os.fsencode(normalized)).hexdigest()
+    lock_path = target.with_name(f".recall-output-{key}.lock")
+    # Keep the sidecar inode so every waiting publisher acquires the same lock.
+    if lock_path.is_symlink():
+        raise OSError(f"{lock_path} is not a regular manifest lock file")
+    with open(lock_path, "a+b", opener=_open_output_lock) as lock:
+        if not stat.S_ISREG(os.fstat(lock.fileno()).st_mode):
+            raise OSError(f"{lock_path} is not a regular manifest lock file")
+        with wait_for_lock(lock) as held:
+            if not held:
+                raise OSError(f"another publisher holds the manifest output lock for {target}; retry")
+            yield
+
+
+def _require_replaceable_output(path: Path, info: os.stat_result) -> None:
+    if not stat.S_ISREG(info.st_mode):
+        raise OSError(f"{path} is not a regular file")
+    if info.st_nlink != 1:
+        raise OSError(f"{path} has multiple hard links; choose a different output path")
+
+
+def _preserve_output_metadata(path: Path, staged: Path, staged_fd: int) -> None:
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        return
+    _require_replaceable_output(path, info)
+    flags = os.O_WRONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_NOFOLLOW", 0)
+    fd = os.open(path, flags)
+    try:
+        info = os.fstat(fd)
+        _require_replaceable_output(path, info)
+        if os.name != "nt":
+            staged_info = os.fstat(staged_fd)
+            if (staged_info.st_uid, staged_info.st_gid) != (info.st_uid, info.st_gid):
+                os.chown(staged, info.st_uid, info.st_gid)
+        os.chmod(staged, stat.S_IMODE(info.st_mode))
+        if sys.platform == "linux":
+            _copy_output_xattrs(fd, staged_fd)
+    finally:
+        os.close(fd)
+
+
+def _output_xattr_names(fd: int) -> set[str]:
+    try:
+        return set(os.listxattr(fd))
+    except OSError as exc:
+        if exc.errno not in (errno.ENOTSUP, errno.EOPNOTSUPP):
+            raise
+        return set()
+
+
+def _copy_output_xattrs(source: int, staged: int) -> None:
+    # Creation can inherit an ACL or label from the directory. Reconcile attributes
+    # after chown and chmod, which can clear or rewrite some of them.
+    desired = _output_xattr_names(source)
+    inherited = _output_xattr_names(staged)
+    for name in sorted(inherited - desired):
+        os.removexattr(staged, name)
+    for name in sorted(desired):
+        value = os.getxattr(source, name)
+        if name not in inherited or value != os.getxattr(staged, name):
+            os.setxattr(staged, name, value)
 
 
 @contextmanager
@@ -121,4 +229,4 @@ def _flush_directory(directory: Path) -> None:
         os.close(dir_fd)
 
 
-__all__ = ["atomic_create_bytes", "atomic_write_bytes"]
+__all__ = ["atomic_create_bytes", "atomic_publish_bytes", "atomic_write_bytes"]

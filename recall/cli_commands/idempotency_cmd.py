@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 
 from recall.errors import IdempotencyConflict
-from recall.store import PgVectorStore
+from recall.store import DEFAULT_TABLE, PgVectorStore
 
 
 _CONFIRMATION = "RECONCILE_IDEMPOTENCY"
@@ -72,11 +72,30 @@ def _read_result(path_text: str) -> str:
     return result
 
 
+def _read_receipt(store: PgVectorStore, args: argparse.Namespace) -> str | None:
+    try:
+        return store.get_operation_receipt(
+            args.key,
+            operation=args.operation,
+            request_fingerprint=args.fingerprint,
+        )
+    except IdempotencyConflict as exc:
+        raise SystemExit(
+            "idempotency reconcile: the durable receipt conflicts with the supplied "
+            "operation or fingerprint"
+        ) from exc
+
+
 def _cmd_idempotency(args: argparse.Namespace) -> None:
     if args.idempotency_cmd != "reconcile":  # noqa: S105, parser subcommand, not a credential
         raise SystemExit(f"unknown idempotency subcommand: {args.idempotency_cmd}")
     if args.dim < 1:
         raise SystemExit("idempotency reconcile: --dim must be at least 1")
+    if args.table != DEFAULT_TABLE:
+        raise SystemExit(
+            f"idempotency reconcile: --table {args.table!r} cannot select a receipt ledger. "
+            "Drop --table and use the database and --tenant to select the ledger."
+        )
 
     with PgVectorStore(
         args.dsn,
@@ -84,17 +103,7 @@ def _cmd_idempotency(args: argparse.Namespace) -> None:
         table=args.table,
         tenant=args.tenant,
     ) as store:
-        try:
-            existing = store.get_operation_receipt(
-                args.key,
-                operation=args.operation,
-                request_fingerprint=args.fingerprint,
-            )
-        except IdempotencyConflict as exc:
-            raise SystemExit(
-                "idempotency reconcile: the durable receipt conflicts with the supplied "
-                "operation or fingerprint"
-            ) from exc
+        existing = _read_receipt(store, args)
         if existing is not None:
             print(
                 json.dumps(
@@ -133,11 +142,7 @@ def _cmd_idempotency(args: argparse.Namespace) -> None:
             operation=args.operation,
             request_fingerprint=args.fingerprint,
         )
-        recorded = store.get_operation_receipt(
-            args.key,
-            operation=args.operation,
-            request_fingerprint=args.fingerprint,
-        )
+        recorded = _read_receipt(store, args)
         if recorded != result:
             raise SystemExit(
                 "idempotency reconcile: another receipt already exists with a different result"

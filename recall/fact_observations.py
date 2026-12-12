@@ -31,7 +31,7 @@ from __future__ import annotations
 import hashlib
 import json
 import uuid
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -313,6 +313,19 @@ def _sqlite_stamp(moment: datetime | None) -> str | None:
     return None if moment is None else _as_utc(moment).astimezone(UTC).isoformat(timespec="microseconds")
 
 
+def sqlite_observation_rows(
+    read: Callable[[str, Sequence[str]], Iterable[Sequence[Any]]],
+    tenant_id: str,
+    key: str | None = None,
+) -> tuple[Observation, ...]:
+    sql = f"SELECT {', '.join(_COLUMNS)} FROM {OBSERVATION_TABLE} WHERE tenant_id = ?"
+    params = [tenant_id]
+    if key is not None:
+        sql += " AND conflict_key = ?"
+        params.append(key)
+    return tuple(_decode(record) for record in read(sql + " ORDER BY recorded_at", params))
+
+
 class SQLiteObservationStore:
     """The observation table in a lite store's file: written in one `LiteStore._write()`
     transaction, read through the store's own reader, as the lite fact ledger is."""
@@ -334,13 +347,7 @@ class SQLiteObservationStore:
         return observation
 
     def rows(self, key: str | None = None) -> tuple[Observation, ...]:
-        sql = f"SELECT {', '.join(_COLUMNS)} FROM {OBSERVATION_TABLE} WHERE tenant_id = ?"
-        params: list[Any] = [self.tenant_id]
-        if key is not None:
-            sql += " AND conflict_key = ?"
-            params.append(key)
-        records = self._store._metadata_values(sql + " ORDER BY recorded_at", params)
-        return tuple(_decode(record) for record in records)
+        return sqlite_observation_rows(self._store._metadata_values, self.tenant_id, key)
 
 
 class PostgresObservationStore:

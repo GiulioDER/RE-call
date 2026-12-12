@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import os
 from pathlib import Path
 
 from recall.lint import DEFAULT_GLOB
@@ -53,6 +54,7 @@ def _cmd_manifest(args: argparse.Namespace) -> None:
         S3ObjectReader,
         load_inventory,
         reader_for_manifest,
+        require_manifest_objects,
     )
 
     if args.manifest_cmd == "inventory":
@@ -89,10 +91,16 @@ def _cmd_manifest(args: argparse.Namespace) -> None:
             args.corpus_version,
             load_inventory(args.objects),
         )
-        Path(args.output).write_text(manifest.to_json(), encoding="utf-8")
+        from recall.atomic_write import atomic_publish_bytes
+
+        data = manifest.to_json().replace("\n", os.linesep).encode("utf-8")
+        try:
+            atomic_publish_bytes(Path(args.output), data)
+        except OSError as exc:
+            raise SystemExit(f"cannot publish manifest: {exc}") from exc
         print(
             f"wrote {args.output} sha256={manifest.digest} objects={len(manifest.objects)} "
-            f"{_file_pins(Path(args.output).read_bytes())}"
+            f"{_file_pins(data)}"
         )
         return
     # Chosen from the manifest's own objects rather than assumed. `manifest verify` on a
@@ -134,6 +142,8 @@ def _cmd_manifest(args: argparse.Namespace) -> None:
         )
     if reader is None:
         reader = reader_for_manifest(manifest)
+    else:
+        require_manifest_objects(manifest)
     reader.verify(manifest)
     print(f"verified sha256={manifest.digest} objects={len(manifest.objects)}{pins}")
 

@@ -70,6 +70,25 @@ def test_manifest_create_and_verify_cli(tmp_path, monkeypatch, capsys) -> None:
     assert "verified sha256=" in capsys.readouterr().out
 
 
+def test_manifest_verify_refuses_empty_s3_manifest(tmp_path, monkeypatch) -> None:
+    """red_proofs.toml#manifest-verify-refuses-empty-s3"""
+    data = IndexManifestV1("tenant-a", "corpus-v1", ()).to_json().encode("utf-8")
+    local = tmp_path / "manifest.json"
+    local.write_bytes(data)
+    reader = S3ObjectReader(_S3(data), S3Allowlist.parse("approved/corpora/"))
+    monkeypatch.setattr(S3ObjectReader, "from_environment", classmethod(lambda cls: reader))
+    command = ["--tenant", "tenant-a", "manifest", "verify"]
+
+    with pytest.raises(ValueError, match="no objects"):
+        main([*command, str(local)])
+    with pytest.raises(ValueError, match="no objects"):
+        main(
+            [*command, "s3://approved/corpora/tenant-a/manifest.json",
+             "--version-id", "manifest-v1", "--sha256", hashlib.sha256(data).hexdigest(),
+             "--size", str(len(data))]
+        )
+
+
 # ---------------------------------------------------------------------------------------
 # `manifest inventory` — the producer `manifest create --objects` never had
 # ---------------------------------------------------------------------------------------

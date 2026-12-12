@@ -1,8 +1,8 @@
 """`recall graph`: inspect or rebuild the derived semantic evidence graph.
 
-On PostgreSQL the graph belongs to a generation (`recall.generations`); on a lite store it belongs
-to the file's one corpus (`recall.lite.graph`), so `--generation` is optional there and, when
-given, must name that corpus.
+On PostgreSQL the graph belongs to a generation (`recall.generations`). On a lite store it belongs
+to the file's one corpus (`recall.lite.graph`). An optional `--generation` on Lite status or rebuild
+must name that corpus. Compile accepts `--generation` on PostgreSQL only.
 """
 
 from __future__ import annotations
@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING
 from recall.lite import is_lite_dsn, lite_dsn_path
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Generator, Mapping
 
     from recall.semantic_graph import GraphReadiness
     from recall.types import Chunk
@@ -90,10 +90,8 @@ def _cmd_graph(args: argparse.Namespace) -> None:
     print(json.dumps(readiness.__dict__, indent=2, default=str))
 
 
-def _lite_graph(args: argparse.Namespace) -> GraphReadiness:
-    from recall.backends import write_session
+def _require_lite_graph_target(args: argparse.Namespace) -> dict[str, str]:
     from recall.cli_commands._lite import lite_read_meta
-    from recall.lite import LiteStore
     from recall.trust import terminal_safe
 
     command = f"recall graph {args.graph_cmd}"
@@ -103,6 +101,16 @@ def _lite_graph(args: argparse.Namespace) -> GraphReadiness:
     if meta.get("tenant") != args.tenant:
         held = terminal_safe(meta.get("tenant"))
         raise SystemExit(f"{command}: {lite_dsn_path(args.dsn)} holds tenant {held!r}; pass --tenant {held} to read it")
+    return meta
+
+
+def _lite_graph(args: argparse.Namespace) -> GraphReadiness:
+    from recall.backends import write_session
+    from recall.lite import LiteStore
+    from recall.trust import terminal_safe
+
+    command = f"recall graph {args.graph_cmd}"
+    meta = _require_lite_graph_target(args)
 
     def refuse_another(current: str) -> None:
         if args.generation and args.generation != current:
@@ -142,11 +150,58 @@ def _lite_graph(args: argparse.Namespace) -> GraphReadiness:
             return result
 
 
+def _iter_lite_compile_chunks(args: argparse.Namespace) -> Generator[Chunk, None, None]:
+    from recall.lite.store_schema import SCHEMA_VERSION
+    from recall.types import Chunk
+
+    path = lite_dsn_path(args.dsn).resolve()
+    if not path.exists():
+        raise ValueError(f"no lite store at {path}; `recall index <memory folder>` creates it")
+    try:
+        with closing(sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True)) as conn:
+            conn.execute("BEGIN")
+            meta = dict(conn.execute("SELECT key, value FROM meta"))
+            if meta.get("tenant") != args.tenant:
+                raise ValueError("the lite store does not hold the requested tenant")
+            if meta.get("schema_version") != SCHEMA_VERSION:
+                raise ValueError(f"unsupported Lite store schema version, expected {SCHEMA_VERSION}")
+            width = meta.get("dim", "")
+            if not (isinstance(width, str) and width.isascii() and width.isdecimal() and width[0] != "0"):
+                raise ValueError("invalid Lite store embedding width")
+            for cid, source, text, stored_metadata in conn.execute(
+                "SELECT id, source, text, metadata FROM chunks ORDER BY id"
+            ):
+                metadata = json.loads(stored_metadata)
+                if not isinstance(metadata, dict):
+                    raise ValueError("the Lite chunk metadata must be a JSON object")
+                yield Chunk(id=cid, source=source, text=text, metadata=metadata)
+    except sqlite3.Error as exc:
+        raise ValueError(f"cannot read the Lite store ({type(exc).__name__})") from None
+
+
+def _compile_estimate(args: argparse.Namespace, env: Mapping[str, str]) -> None:
+    from recall.compiled_graph.artifact import CompiledGraphArtifactError
+    from recall.compiled_graph.service import estimate_compile
+
+    try:
+        if is_lite_dsn(args.dsn):
+            with closing(_iter_lite_compile_chunks(args)) as chunks:
+                print(estimate_compile(args.tenant, chunks, env, retry_rejected=args.retry_rejected))
+            return
+
+        from recall.generation_store import GenerationStore
+
+        with closing(GenerationStore(args.dsn, 1, tenant=args.tenant)) as store:
+            store.set_fixed_generation(args.generation or store.active_generation_id())
+            print(estimate_compile(args.tenant, store.iter_chunks(), env, retry_rejected=args.retry_rejected))
+    except (CompiledGraphArtifactError, ValueError) as exc:
+        raise SystemExit(f"recall graph compile: {exc}") from None
+
+
 def _compile(args: argparse.Namespace) -> None:
     import os
 
     from recall.cli_commands._shared import _make_embedder
-    from recall.compiled_graph.artifact import CompiledGraphArtifactError
     from recall.compiled_graph.provider import CompiledGraphConfigError
     from recall.compiled_graph.service import (
         MODE_BY_TENANT_ENV,
@@ -156,15 +211,7 @@ def _compile(args: argparse.Namespace) -> None:
         artifact_root,
         compiled_graph_mode,
         ensure_for_store,
-        estimate_compile,
     )
-
-    def dry_run(chunks: Iterable[Chunk]) -> None:
-        # An unreadable source policy or clearance stops the dry run as it stops the build.
-        try:
-            print(estimate_compile(args.tenant, chunks, env, retry_rejected=args.retry_rejected))
-        except (CompiledGraphArtifactError, ValueError) as exc:
-            raise SystemExit(f"recall graph compile: {exc}") from None
 
     env = dict(os.environ)
     try:
@@ -178,30 +225,51 @@ def _compile(args: argparse.Namespace) -> None:
         )
     if root is None:
         raise SystemExit(f"recall graph compile: {ROOT_ENV} is not set, so there is nowhere to build")
-    embedder = _make_embedder(args.embedder)
-    if is_lite_dsn(args.dsn):
+    lite = is_lite_dsn(args.dsn)
+    if lite and args.generation is not None:
+        raise SystemExit("recall graph compile: --generation is only supported on PostgreSQL")
+    lite_meta = _require_lite_graph_target(args) if lite else None
+    if args.dry_run:
+        _compile_estimate(args, env)
+        return
+    if lite_meta is not None:
         from recall.backends import write_session
+        from recall.cli_commands._shared import _require_lite_read_profile, _typed_and_shell_embedder
+        from recall.embedding_core import profile_lineage_mismatch
         from recall.lite import LiteStore
+        from recall.lite.refresh import embedder_refusal
 
+        _require_lite_read_profile(lite_meta.get("embedder_profile"), lite_dsn_path(args.dsn), "graph compile")
+        typed, shell = _typed_and_shell_embedder(args)
+        recorded = lite_meta.get("embedder_spec")
+        spec = typed or shell or recorded or str(args.embedder)
+        if recorded and spec != recorded:
+            selector = "--embedder" if typed else "RECALL_EMBEDDER"
+            raise SystemExit(
+                f"recall graph compile: {selector}={spec!r} differs from the store's embedder "
+                f"{recorded!r}. Remove the override or use the recorded embedder"
+            )
+        embedder = _make_embedder(spec)
+        settings = {**env, "RECALL_EMBEDDER": spec}
         with LiteStore.from_dsn(args.dsn, dim=embedder.dim, tenant=args.tenant) as store:
-            if args.dry_run:
-                dry_run(store.iter_chunks())
-                return
             # The write lane, so a forget cannot run while this build reads the corpus.
             with write_session(store, "graph compile"):
+                refusal = embedder_refusal(store, embedder, settings) or profile_lineage_mismatch(
+                    embedder, settings.get("RECALL_EMBED_PROFILE", "").strip()
+                )
+                if refusal is not None:
+                    raise SystemExit(f"recall graph compile: {refusal}")
                 message = ensure_for_store(
                     store, embedder, env, force=args.force, retry_rejected=args.retry_rejected
                 )
     else:
         from recall.generation_store import GenerationStore
 
+        embedder = _make_embedder(args.embedder)
         generations = GenerationStore(args.dsn, embedder.dim, tenant=args.tenant)
         try:
             serving = active_binding(generations)
             generations.set_fixed_generation(args.generation or generations.active_generation_id())
-            if args.dry_run:
-                dry_run(generations.iter_chunks())
-                return
             message = ensure_for_store(
                 generations, embedder, env, force=args.force, retry_rejected=args.retry_rejected,
                 serving_binding=serving,

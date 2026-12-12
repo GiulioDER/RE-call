@@ -119,6 +119,44 @@ def test_reconciliation_command_is_idempotent_and_rejects_invalid_json(
         idempotency_cmd._cmd_idempotency(invalid_args)
 
 
+def test_reconciliation_reports_a_conflicting_receipt_that_wins_the_insert(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """red_proofs.toml#idempotency-reconcile-concurrent-conflict"""
+    from recall import cli
+    from recall.cli_commands import idempotency_cmd
+    from recall.errors import IdempotencyConflict
+
+    winner = ("other-fingerprint", '{"files":2}')
+
+    class ConcurrentReceiptStore(_ReceiptStore):
+        def record_operation_receipt(
+            self, key: str, result: str, *, operation: str, request_fingerprint: str
+        ) -> None:
+            self.receipts[(key, operation)] = winner
+            super().record_operation_receipt(
+                key, result, operation=operation, request_fingerprint=request_fingerprint
+            )
+
+    result_file = tmp_path / "verified-result.json"
+    result_file.write_text('{"files":1}', encoding="utf-8")
+    store = ConcurrentReceiptStore()
+    monkeypatch.setattr(cli, "_DOTENV_ERROR", None)
+    monkeypatch.setattr(idempotency_cmd, "PgVectorStore", lambda *_args, **_kwargs: store)
+
+    with pytest.raises((SystemExit, IdempotencyConflict)) as stopped:
+        cli.main([
+            "--dsn", "postgresql://localhost/unused",
+            "idempotency", "reconcile", "--key", "mutation-1", "--operation", "recall_index",
+            "--fingerprint", "operator-fingerprint", "--result-file", str(result_file),
+            "--confirm", "RECONCILE_IDEMPOTENCY",
+        ])
+
+    assert store.receipts == {("mutation-1", "recall_index"): winner}
+    assert isinstance(stopped.value, SystemExit)
+    assert "the durable receipt conflicts with the supplied operation or fingerprint" in str(stopped.value)
+
+
 def test_server_bootstrap_resolves_secrets_before_auth_and_lifespan_configuration() -> None:
     class Provider:
         def resolve_env(self, mapping):

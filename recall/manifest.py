@@ -450,6 +450,11 @@ class ExtractingS3ObjectReader:
         return tuple(self._base.fetch(entry) for entry in manifest.objects)
 
 
+def require_manifest_objects(manifest: IndexManifestV1) -> None:
+    if not manifest.objects:
+        raise ValueError("manifest has no objects, so no reader can be chosen for it")
+
+
 def reader_for_manifest(
     manifest: IndexManifestV1,
     *,
@@ -469,9 +474,7 @@ def reader_for_manifest(
 
     `s3_factory` is injectable so the choice can be tested without boto3 or an allowlist.
     """
-    if not manifest.objects:
-        raise ValueError("manifest has no objects, so no reader can be chosen for it")
-
+    require_manifest_objects(manifest)
     schemes = {urlsplit(entry.uri).scheme for entry in manifest.objects}
     if len(schemes) > 1:
         raise ValueError(

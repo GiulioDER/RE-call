@@ -347,9 +347,14 @@ def test_an_s3_build_fetches_the_pinned_manifest_and_wraps_its_reader(monkeypatc
     monkeypatch.setattr(
         manifest_module.S3ObjectReader, "from_environment", classmethod(lambda cls: base)
     )
-    monkeypatch.setattr(
-        IndexManifestV1, "from_json", classmethod(lambda cls, data: f"manifest<{data!r}>")
-    )
+    pinned_manifest = SimpleNamespace(objects=(object(),))
+    decoded: list[bytes] = []
+
+    def decode(_cls, data: bytes):  # noqa: ANN001, ANN202 (a double of IndexManifestV1.from_json)
+        decoded.append(data)
+        return pinned_manifest
+
+    monkeypatch.setattr(IndexManifestV1, "from_json", classmethod(decode))
     monkeypatch.setattr(generation_cmd, "_make_embedder", lambda name: "embedder")
     monkeypatch.setattr(generation_cmd, "load_source_policy", lambda: None)
     readers: list[object] = []
@@ -370,7 +375,8 @@ def test_an_s3_build_fetches_the_pinned_manifest_and_wraps_its_reader(monkeypatc
 
     assert fetched == [("s3://bucket/m.json", "v7", "application/json", 11, "ab" * 32)]
     [(manifest, reader)] = readers
-    assert manifest == "manifest<b's3 manifest'>"
+    assert decoded == [b"s3 manifest"]
+    assert manifest is pinned_manifest
     assert type(reader).__name__ == "ExtractingS3ObjectReader"
     assert reader._base is base
     assert capsys.readouterr().out == (

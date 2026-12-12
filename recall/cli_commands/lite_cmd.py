@@ -101,6 +101,7 @@ def _cmd_review(args: argparse.Namespace) -> None:
     import sqlite3
     from contextlib import closing
 
+    from recall.db_constants import DEFAULT_TABLE
     from recall.lite import is_lite_dsn, lite_dsn_path
     from recall.lite.setup import default_store_path
     from recall.security_policy import source_policy_configured
@@ -109,6 +110,11 @@ def _cmd_review(args: argparse.Namespace) -> None:
 
     if source_policy_configured():
         raise SystemExit("recall lite review is unavailable while a source policy is configured")
+    if args.table != DEFAULT_TABLE:
+        raise SystemExit(
+            f"recall lite review: a lite store has one table, {DEFAULT_TABLE!r}; --table "
+            f"{args.table!r} cannot be honoured. Use another sqlite:/// file instead"
+        )
 
     db = (
         args.store
@@ -124,6 +130,15 @@ def _cmd_review(args: argparse.Namespace) -> None:
         roots = sorted({_key_base(folder.resolve(), key_root) for folder in _roots(args, db)})
     try:
         with closing(sqlite3.connect(db.as_uri() + "?mode=ro", uri=True, timeout=0.1)) as store:
+            if getattr(args, "tenant_given", False):
+                recorded = store.execute("SELECT value FROM meta WHERE key = 'tenant'").fetchone()
+                if recorded is None:
+                    raise DecisionRefused("cannot verify the Lite store's recorded tenant for --tenant")
+                if recorded != (args.tenant,):
+                    raise DecisionRefused(
+                        f"this store holds tenant {recorded[0]!r}, but --tenant names {args.tenant!r}. "
+                        "Select the matching store or omit --tenant to use this store's tenant."
+                    )
             if args.action == "list":
                 found = [proposal for root in roots for proposal in pending(root, None, store=store)]
                 print("\n".join(render(found)) if found else "no supersession proposal waits for a decision")
@@ -245,12 +260,10 @@ def _print_report(values: dict[str, object], text: str, tenant: str | None, *, a
 
 
 def _cmd_refresh(args: argparse.Namespace) -> None:
-    from recall.lite.refresh import Outcome, check, policy_key, refresh, snapshot
-
-    from recall.lite.inspect import inspect_lite_file
-
     from recall.db_constants import DEFAULT_TABLE, DEFAULT_TENANT
     from recall.lite import is_lite_dsn, lite_dsn_path
+    from recall.lite.inspect import inspect_lite_file
+    from recall.lite.refresh import Outcome, RecordedEmbedderBinding, check, policy_key, refresh, snapshot
     from recall.lite.setup import default_store_path
 
     # Refused before any store is opened: a lite store has one table, so a typed --table would
@@ -331,6 +344,7 @@ def _cmd_refresh(args: argparse.Namespace) -> None:
     # One walk serves both the refresh's change check and the budget warning below (CCA
     # PERF-004): the memo files are the same before and after, and the walk is the cost.
     snap = snapshot(roots)
+    binding = RecordedEmbedderBinding(info.embedder_spec, info.embedder_profile, info.embedder_model)
     with LiteStore(db, dim=embedder.dim, tenant=tenant) as store:
         policy, context = _policy(store.tenant)
         result = refresh(
@@ -350,6 +364,7 @@ def _cmd_refresh(args: argparse.Namespace) -> None:
             # rebind, so the binding names the new vectors.
             record_spec=spec if spec and (switched or rebind or adopt) else None,
             record_profile=profile,
+            expected_embedder_binding=binding,
         )
     _print_report(result.to_dict(), result.render(), info.tenant, as_json=args.json)
     _warn_if_over_budget(snap, budget)

@@ -9,7 +9,7 @@ the same ideas map onto less machinery:
 |---|---|
 | manifest of the memo folders | `snapshot`: (relative path, size, mtime_ns) of every file `index_path` would read |
 | short-circuit when unchanged | the snapshot and the store's corpus equal those the last successful refresh left |
-| `embed.lock` queue | the store's write lane, `lite_lane(..., purpose=refresh_purpose(roots), coalesce=True)` |
+| `embed.lock` queue | the store's write lane, with same-folder coalescing for ordinary refreshes |
 | build | `Indexer.index_path`, which already skips unchanged content and prunes vanished files |
 | calibrate | `ensure_calibrated` (carry forward, refit when needed), through `recall.lite.upkeep` |
 | semantic graph | `LiteStore.rebuild_semantic_graph`, when a write cleared it (`recall.lite.graph`), through `recall.lite.upkeep` |
@@ -57,6 +57,7 @@ __all__ = [
     "CheckReport",
     "Outcome",
     "PURPOSE",
+    "RecordedEmbedderBinding",
     "RefreshReport",
     "Snapshot",
     "check",
@@ -73,8 +74,7 @@ __all__ = [
 
 _log = logging.getLogger(__name__)
 
-#: The write lane purpose's prefix; `refresh_purpose` adds the folders, so only a refresh of the
-#: same folders coalesces.
+#: The write lane purpose's prefix. Coalescing requires the same folders and embedder guard.
 PURPOSE = "refresh"
 STATE_SCHEMA = 1
 #: A whole-second mtime this close to "now" may be followed, within the same tick, by an edit the
@@ -102,6 +102,32 @@ def profile_mismatch(recorded: str | None, current: str) -> str | None:
     return f"set RECALL_EMBED_PROFILE={recorded!r}" if recorded else "unset RECALL_EMBED_PROFILE"
 
 
+@dataclass(frozen=True)
+class RecordedEmbedderBinding:
+    """The recorded settings used to choose the CLI refresh embedder."""
+
+    spec: str | None
+    profile: str | None
+    model: str | None
+
+    def refusal_if_changed(self, db: Path) -> str | None:
+        from recall.lite.inspect import lite_file_meta
+
+        meta = lite_file_meta(db)
+        if meta is None:
+            return "could not read the store's embedder settings; retry the refresh"
+        if self != RecordedEmbedderBinding(
+            meta.get("embedder_spec"), meta.get("embedder_profile"), meta.get("embedder_model")
+        ):
+            return "the store's embedder settings changed before indexing; retry the refresh"
+        return None
+
+
+def _configured_embedder_binding(env: Mapping[str, str]) -> tuple[str, str]:
+    # The MCP server uses fastembed when no embedder was configured.
+    return env.get("RECALL_EMBEDDER", "").strip() or "fastembed", env.get("RECALL_EMBED_PROFILE", "").strip()
+
+
 def embedder_refusal(store: LiteStore, embedder: Embedder, env: Mapping[str, str]) -> str | None:
     """Why a refresher with no `--force` and no typed `--embedder`, the MCP server's, must not
     refresh `store` with `embedder` built from `env`; None when it may (owner decision 2026-11-06).
@@ -119,12 +145,11 @@ def embedder_refusal(store: LiteStore, embedder: Embedder, env: Mapping[str, str
         # recorded"; skipping the checks then would fail open (CCA DAT-003).
         return "the store's embedder record could not be read, so the embedder cannot be checked"
     rerun = "run `recall setup --lite` again to register the embedder the store now holds"
-    # Unset, the server builds its default (`recall_mcp.settings`), so that is what is compared
-    # (CCA STAKES-003); an empty value must not skip the check.
-    recorded, configured = meta.get("embedder_spec"), env.get("RECALL_EMBEDDER", "").strip() or "fastembed"
+    configured, profile = _configured_embedder_binding(env)
+    recorded = meta.get("embedder_spec")
     if recorded and configured != recorded:
         return f"the store records the embedder {recorded!r}, and this server runs {configured!r}; {rerun}"
-    recorded_profile, profile = meta.get("embedder_profile"), env.get("RECALL_EMBED_PROFILE", "").strip()
+    recorded_profile = meta.get("embedder_profile")
     if profile_mismatch(recorded_profile, profile) is not None:
         return (
             f"the store records RECALL_EMBED_PROFILE={recorded_profile!r}, and this server runs "
@@ -146,7 +171,7 @@ class Outcome(str, enum.Enum):
     - `refreshed`: indexed what changed and recalibrated. A cold start below the calibration
       floor is still `refreshed`; its calibration reason says why trusted answers wait.
     - `unchanged`: no memo changed since the last success; nothing was taken or written.
-    - `coalesced`: a refresh of the same folders is already queued and will see these changes.
+    - `coalesced`: an ordinary refresh with matching folders and embedder guard is already queued.
     - `busy`: the write lane stayed held past the wait.
     - `failed`: nothing was recorded as current (missing folder, over the budget, denied by the
       policy, an indexing or calibration error); the reason says which.
@@ -507,6 +532,23 @@ def _unchanged(
     return False
 
 
+def _prepare_refresh(
+    store_path: str | Path, roots: Sequence[str | Path], before: Snapshot | None, *, force: bool,
+) -> tuple[Path, list[Path], RefreshReport, Snapshot | None]:
+    db = Path(store_path).resolve()
+    resolved = [Path(r).resolve() for r in roots]
+    report = RefreshReport(Outcome.UNCHANGED, "", started_utc=_utc())
+    # A forced refresh never takes the short-circuit below, so its folders are walked once, under
+    # the lane: a memo write (`AssistantMemos.refresh`) walked them twice (CCA PERF-002).
+    if before is None and not force:
+        before = snapshot(resolved)
+    if before is not None:
+        report.fingerprint, report.files_seen = before.fingerprint, before.count
+    # A missing folder is refused under the lane (`_refresh_locked`), where the refusal is written
+    # safely; nothing outside the lane writes the state file (CCA BUG-004).
+    return db, resolved, report, before
+
+
 def refresh(
     store: LiteStore,
     roots: Sequence[str | Path],
@@ -523,6 +565,7 @@ def refresh(
     key_root: str | Path | None = None,
     record_spec: str | None = None,
     record_profile: str | None = None,
+    expected_embedder_binding: RecordedEmbedderBinding | None = None,
     refusal_env: Mapping[str, str] | None = None,
     rescue_env: Mapping[str, str] | None = None,
     proposal_env: Mapping[str, str] | None = None,
@@ -562,7 +605,8 @@ def refresh(
     environment. `rescue_env`, when given, replaces `refusal_env` for that build and for nothing
     else (setup's, which registers settings its own shell does not hold). The proposal switch
     uses the server environment, or the process environment for a direct refresh. A caller can
-    supply its own runtime settings with proposal_env.
+    supply its own runtime settings with proposal_env. A CLI `expected_embedder_binding` is checked
+    under the write lane before indexing.
 
     `recall.lite.upkeep.after_write` handles calibration, an optional embedder spec, stated facts,
     the rescue artifact and the semantic graph. Errors in calibration, rescue or graph upkeep
@@ -572,22 +616,28 @@ def refresh(
     if security_policy is not None and security_context is None:
         raise ValueError("security_context is required when security_policy is configured")
     key = policy_key(security_policy, security_context)
-    db = Path(store.path).resolve()
-    resolved = [Path(r).resolve() for r in roots]
-    report = RefreshReport(Outcome.UNCHANGED, "", started_utc=_utc())
-    # A forced refresh never takes the short-circuit below, so its folders are walked once, under
-    # the lane: a memo write (`AssistantMemos.refresh`) walked them twice (CCA PERF-002).
-    if before is None and not force:
-        before = snapshot(resolved)
-    if before is not None:
-        report.fingerprint, report.files_seen = before.fingerprint, before.count
-    # A missing folder is refused under the lane (`_refresh_locked`), where the refusal is written
-    # safely; nothing outside the lane writes the state file (CCA BUG-004).
+    db, resolved, report, before = _prepare_refresh(store.path, roots, before, force=force)
     upkeep_env = refusal_env if rescue_env is None else rescue_env
     if _unchanged(store, db, resolved, report, before, force=force, key=key, upkeep_env=upkeep_env):
         return report
+    coalesce = not (force or allow_prune or record_spec is not None)
+    purpose = refresh_purpose(resolved)
+    if not coalesce:
+        purpose += ":explicit"
+    elif expected_embedder_binding is not None or refusal_env is not None:
+        # A waiter with a different guard can refuse work that this request could still perform.
+        binding = (
+            None if expected_embedder_binding is None else asdict(expected_embedder_binding),
+            None if refusal_env is None else _configured_embedder_binding(refusal_env),
+            str(embedder.name),
+            int(embedder.dim),
+        )
+        purpose += ":" + hashlib.sha256(json.dumps(binding).encode("utf-8")).hexdigest()
     try:
-        with lite_lane(db, lane="write", purpose=refresh_purpose(resolved), wait_s=wait_s, coalesce=True):
+        with lite_lane(db, lane="write", purpose=purpose, wait_s=wait_s, coalesce=coalesce):
+            if expected_embedder_binding and (refusal := expected_embedder_binding.refusal_if_changed(db)):
+                report.outcome, report.reason, report.finished_utc = Outcome.FAILED, refusal, _utc()
+                return report
             return _refresh_locked(
                 store,
                 db,

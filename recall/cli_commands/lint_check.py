@@ -115,6 +115,12 @@ def _cmd_lint(args: argparse.Namespace) -> None:
         raise SystemExit(refusal)
     if args.semantic and args.threshold is not None and not -1 <= args.threshold <= 1:
         raise SystemExit("recall lint: --threshold must be a finite cosine between -1 and 1")
+    if args.semantic:
+        from recall.cli_commands.policy import _refuse_under_source_policy
+
+        _refuse_under_source_policy(
+            "recall lint --semantic", "semantic lint cannot enforce source authorization"
+        )
     if args.apply is not None and not args.fix:
         print("recall lint: --apply writes the edges --fix proposes; add --fix", file=sys.stderr)
         raise SystemExit(2)
