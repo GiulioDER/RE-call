@@ -12,7 +12,7 @@ Run from the checkout root; the block exits 0 when the feature works.
 
 ```verify
 python -m recall.cli records --help >/dev/null
-python -m pytest -q tests/test_records_cli.py tests/test_anchors.py
+python -m pytest -q tests/test_records_cli.py tests/test_anchors.py tests/test_records_lookup_steps.py
 ```
 
 ## Evidence

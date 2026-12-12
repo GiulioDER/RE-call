@@ -100,3 +100,92 @@ def test_a_successor_outside_the_record_rows_is_read_through_iter_chunks() -> No
         ids=["OLD"], security_policy=policy, access_context=AccessContext("reader", "t"), now=NOW,
     )
     assert withheld["records"][0]["superseded_by"] == "<withheld>"
+
+
+def test_legacy_postgres_records_and_graph_share_one_read_snapshot() -> None:
+    """red_proofs.toml#records-legacy-shared-read-snapshot"""
+    from contextlib import contextmanager
+
+    from recall.store import PgVectorStore
+
+    class State:
+        version = 1
+
+    state = State()
+
+    class Connection:
+        snapshot_version: int | None = None
+        repeatable_read = False
+
+        @contextmanager
+        def transaction(self):
+            try:
+                yield self
+            finally:
+                self.snapshot_version = None
+                self.repeatable_read = False
+
+        def execute(self, query: str) -> None:
+            self.repeatable_read = "REPEATABLE READ" in query
+            return None
+
+        def records(self):
+            if self.repeatable_read and self.snapshot_version is None:
+                self.snapshot_version = state.version
+            version = state.version if self.snapshot_version is None else self.snapshot_version
+            result = [Chunk("old", "/corpus/old.md", "", {
+                "file": "old.md", "recall_record": BUG,
+            })]
+            state.version = 2
+            return version, result
+
+        def graph(self):
+            from recall.supersession import SupersessionGraph
+
+            if self.repeatable_read and self.snapshot_version is None:
+                self.snapshot_version = state.version
+            version = state.version if self.snapshot_version is None else self.snapshot_version
+            edges = {"old.md": "new.md"} if version == 2 else {}
+            return SupersessionGraph(edges=edges)
+
+    class Pool:
+        def __init__(self, conn):
+            self.conn = conn
+
+        @contextmanager
+        def connection(self):
+            yield self.conn
+
+    class SharedPool:
+        def __init__(self, conn):
+            self.conn = conn
+
+        @contextmanager
+        def tenant_transaction(self, _tenant, *, repeatable_read=False):
+            with self.conn.transaction():
+                if repeatable_read:
+                    self.conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+                yield self.conn
+
+    class LegacyStore(PgVectorStore):
+        def record_chunks(self, **_kwargs):
+            return self._with_retry(lambda conn: conn.records())[1]
+
+        def supersession_graph(self):
+            return self._with_retry(lambda conn: conn.graph())
+
+    for mode in ("direct", "pool", "shared"):
+        state.version = 1
+        connection = Connection()
+        store = object.__new__(LegacyStore)
+        store._conn = connection
+        store._pool = Pool(connection) if mode == "pool" else None
+        store._shared = SharedPool(connection) if mode == "shared" else None
+        store._closed = False
+        store._tenant = "t"
+        store._index_generation_id = "legacy"
+        store._statement_timeout_ms = None
+        store._connect_timeout_s = 1
+
+        result = lookup_records(store, ids=[BUG["id"]], now=NOW)
+        assert result["records"][0]["superseded_by"] is None, mode

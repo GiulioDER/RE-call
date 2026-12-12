@@ -362,19 +362,24 @@ def split_contested(
             by_key.setdefault(fact_conflict_key(event.fact), []).append(event)
     contested: set[str] = set()
     for group in by_key.values():
-        # Two values of one multi-valued cardinality never conflict (`facts_conflict`), so only a
-        # pair with a single-valued side, or of two different cardinalities, is compared. Every
-        # pair was: a subject's k emails or visits cost k^2 / 2 comparisons on each current-facts
-        # listing, about 53 s at k=1000 (2026-11-04 hunt, PERF-001).
         kinds = [predicate_cardinality(event.fact) for event in group if event.fact is not None]
         if "single" not in kinds and len(set(kinds)) == 1:
             continue
-        for index, left in enumerate(group):
-            for offset, right in enumerate(group[index + 1:], start=index + 1):
-                if kinds[index] == kinds[offset] != "single":
-                    continue
-                if left.fact and right.fact and facts_conflict(left.fact, right.fact):
-                    contested.update((left.event_id, right.event_id))
+        value_groups: dict[str, list[int]] = {}
+        for index, event in enumerate(group):
+            if event.fact is not None:
+                value_groups.setdefault(canonical_json(event.fact.object), []).append(index)
+        distinct_values = list(value_groups.values())
+        for left_offset, left_indices in enumerate(distinct_values):
+            for right_indices in distinct_values[left_offset + 1:]:
+                for left_index in left_indices:
+                    left = group[left_index]
+                    for right_index in right_indices:
+                        if kinds[left_index] == kinds[right_index] != "single":
+                            continue
+                        right = group[right_index]
+                        if left.fact and right.fact and facts_conflict(left.fact, right.fact):
+                            contested.update((left.event_id, right.event_id))
     standing = tuple(event for event in current if event.event_id not in contested)
     groups = tuple(
         tuple(event for event in group if event.event_id in contested)

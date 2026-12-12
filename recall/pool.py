@@ -258,7 +258,7 @@ class SharedPool:
 
     @contextmanager
     def tenant_transaction(
-        self, tenant: str, *, read_committed: bool = False
+        self, tenant: str, *, read_committed: bool = False, repeatable_read: bool = False
     ) -> Iterator["psycopg.Connection"]:
         """Check out a connection, open a transaction, and scope the tenant GUC to it.
 
@@ -276,11 +276,15 @@ class SharedPool:
             # against the RLS policy silently matches nothing. Refuse rather than return zero rows
             # that look like an honest answer.
             raise ValueError("tenant must be a non-empty string")
+        if read_committed and repeatable_read:
+            raise ValueError("transaction isolation options are mutually exclusive")
         pool = self.open()
         with pool.connection() as conn:
             with conn.transaction():
                 if read_committed:
                     conn.execute("SET TRANSACTION ISOLATION LEVEL READ COMMITTED")
+                elif repeatable_read:
+                    conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
                 conn.execute(
                     f"SELECT set_config('{TENANT_GUC}', %s, true)",  # true => LOCAL
                     (tenant,),
