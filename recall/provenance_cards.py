@@ -26,6 +26,7 @@ from recall.types import EvidenceCard, RedactedEvidenceCard
 
 
 EVIDENCE_CARD_TABLE = "recall_evidence_cards"
+_POSTGRES_CARD_INSERT_BATCH_SIZE = 9_000
 
 # The SQLite card table: `SQLiteEvidenceCardStore` and the lite store's `recall.lite.facts` run it.
 # As on PostgreSQL (migration 0029), an UPDATE is admitted only inside a redaction session, and only
@@ -72,36 +73,62 @@ def _put_cards(conn: Any, tenant_id: str, cards: tuple[EvidenceCard, ...]) -> No
     Idempotent: a card already present with identical content is accepted, a different card under
     the same identity is refused.
     """
+    unique_cards: dict[str, EvidenceCard] = {}
     for card in cards:
-        payload = encode_jsonb(card.to_payload())
-        inserted = conn.execute(
-            f"INSERT INTO {EVIDENCE_CARD_TABLE} "
-            "(card_id, tenant_id, generation_id, chunk_id, source_digest, card, indexed_at) "
-            "VALUES (%s, %s, %s, %s, %s, %s, %s) "
-            "ON CONFLICT (card_id) DO NOTHING RETURNING card_id",
-            (
+        existing_input = unique_cards.get(card.card_id)
+        if existing_input is not None:
+            if existing_input != card:
+                raise ValueError(f"evidence card identity collision for {card.card_id}")
+            continue
+        unique_cards[card.card_id] = card
+
+    batch = tuple(unique_cards.values())
+    if not batch:
+        return
+
+    for offset in range(0, len(batch), _POSTGRES_CARD_INSERT_BATCH_SIZE):
+        chunk = batch[offset : offset + _POSTGRES_CARD_INSERT_BATCH_SIZE]
+        values = ", ".join(["(%s, %s, %s, %s, %s, %s, %s)"] * len(chunk))
+        params = tuple(
+            value
+            for card in chunk
+            for value in (
                 card.card_id,
                 tenant_id,
                 card.generation_id,
                 card.chunk_id,
                 card.source_digest,
-                Jsonb(payload),
+                Jsonb(encode_jsonb(card.to_payload())),
                 card.indexed_at,
-            ),
-        ).fetchone()
-        if inserted is not None:
-            continue
-        existing = conn.execute(
-            f"SELECT card FROM {EVIDENCE_CARD_TABLE} WHERE card_id = %s",
-            (card.card_id,),
-        ).fetchone()
-        existing_card = (
-            evidence_card_from_payload(existing[0])
-            if existing is not None and isinstance(existing[0], Mapping)
-            else None
+            )
         )
-        if existing_card != card:
-            raise ValueError(f"evidence card identity collision for {card.card_id}")
+        insert_sql = (
+            f"INSERT INTO {EVIDENCE_CARD_TABLE} "
+            "(card_id, tenant_id, generation_id, chunk_id, source_digest, card, indexed_at) "
+            f"VALUES {values} ON CONFLICT (card_id) DO NOTHING RETURNING card_id"
+        )
+        inserted_rows = conn.execute(insert_sql, params).fetchall()
+        inserted_ids = {row[0] for row in inserted_rows}
+
+        pending = tuple(card for card in chunk if card.card_id not in inserted_ids)
+        if not pending:
+            continue
+
+        existing_rows = conn.execute(
+            f"SELECT card_id, card FROM {EVIDENCE_CARD_TABLE} WHERE card_id = ANY(%s)",
+            ([card.card_id for card in pending],),
+        ).fetchall()
+        existing_by_id = {
+            card_id: (
+                evidence_card_from_payload(payload)
+                if isinstance(payload, Mapping)
+                else None
+            )
+            for card_id, payload in existing_rows
+        }
+        for card in pending:
+            if existing_by_id.get(card.card_id) != card:
+                raise ValueError(f"evidence card identity collision for {card.card_id}")
 
 
 def _sqlite_put_cards(conn: sqlite3.Connection, tenant_id: str, cards: tuple[EvidenceCard, ...]) -> None:
@@ -262,7 +289,8 @@ class SQLiteEvidenceCardStore(EvidenceCardStore):
             _sqlite_put_cards(self._conn, self.tenant_id, materialized)
             self._conn.execute("COMMIT")
         except Exception:  # BROAD-CATCH: fail-closed
-            self._conn.execute("ROLLBACK")
+            if self._conn.in_transaction:
+                self._conn.execute("ROLLBACK")
             raise
 
     def resolve(self, card_id: str) -> EvidenceCard | None:
