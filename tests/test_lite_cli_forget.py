@@ -170,6 +170,34 @@ def test_forget_checks_the_recorded_profile_before_upkeep(
         assert f"Calibration: stale. set RECALL_EMBED_PROFILE={profile!r}" in out, out
 
 
+@pytest.mark.parametrize(("command", "receipt"), [("forget", "forgot"), ("withdraw", "withdrew")])
+def test_lite_erasure_prints_receipt_when_upkeep_is_interrupted(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+    command: str, receipt: str,
+) -> None:
+    """red_proofs.toml#lite-cli-erasure-interrupted-upkeep-receipt"""
+    from recall.cli import main
+    from recall.cli_commands import erasure
+
+    path = _store_path(tmp_path)
+    path.parent.mkdir()
+    memo = Chunk("rate-chunk", "rate.md", "The rate limit is ten requests.")
+    embedder = resolve_embedder("hashing", env={})
+    with LiteStore(path, dim=embedder.dim) as store:
+        store.record_embedder_spec("hashing", profile="")
+        store.upsert([memo], embedder.embed([memo.text]))
+
+    def interrupt(_spec: str) -> None:
+        raise KeyboardInterrupt
+
+    monkeypatch.delenv("RECALL_EMBED_PROFILE", raising=False)
+    monkeypatch.setattr(erasure, "_make_embedder", interrupt)
+    with pytest.raises(KeyboardInterrupt):
+        main(["--dsn", _dsn(tmp_path), command, memo.source, "--yes"])
+    assert _sources(tmp_path) == set()
+    assert f"{receipt} 1 chunk(s) from 1 source(s)" in capsys.readouterr().out
+
+
 def test_k9_forget_by_the_name_a_search_shows(tmp_path: Path) -> None:
     """The preview and the delete find a memo by its root-relative `file`, the name a search hit
     shows, and only an unmatched name is called a typo. Red proof: red_proofs.toml#forget-preview-matches-source-only."""

@@ -336,9 +336,11 @@ def _erase(
         except ErasurePreflightRefused as exc:
             raise SystemExit(f"{command}: {exc}; nothing deleted") from None
         message = result.message
-        if lite_meta is not None and result.chunks_removed:
-            message = _lite_erasure_upkeep(args, lite_meta, store, message)
-        print(message[:1].lower() + message[1:])
+        try:
+            if lite_meta is not None and result.chunks_removed:
+                message = _lite_erasure_upkeep(args, lite_meta, store, message)
+        finally:
+            print(message[:1].lower() + message[1:])
     if found.unseen:
         print(found.unseen_note)
     if getattr(args, "vacuum", False):

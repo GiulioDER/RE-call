@@ -74,8 +74,8 @@ Every `recall` subcommand, in `recall --help` order. `tests/test_api_doc_drift.p
 table against the registered parsers, so a command cannot ship undocumented or linger here after
 removal.
 
-Global option abbreviations have the same meaning for every command. If the database driver
-reports an operation failure, the CLI gives a diagnostic without including the driver text.
+Global option abbreviations have the same meaning for every command. PostgreSQL driver exceptions
+that reach the CLI entry point produce a generic diagnostic without the original driver text.
 
 | Command | Purpose |
 |---|---|

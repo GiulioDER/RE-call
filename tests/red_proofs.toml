@@ -7688,6 +7688,19 @@ tests = ["tests/test_lite_cli_forget.py::test_forget_ignores_an_inherited_profil
 recorded = "2026-12-12"
 
 [[proof]]
+id = "lite-cli-erasure-interrupted-upkeep-receipt"
+label = "interrupted Lite erasure upkeep suppresses a committed receipt"
+target = "recall/cli_commands/erasure.py"
+symbol = "_erase"
+find = "        try:\n            if lite_meta is not None and result.chunks_removed:\n                message = _lite_erasure_upkeep(args, lite_meta, store, message)\n        finally:\n            print(message[:1].lower() + message[1:])"
+replace = "        if lite_meta is not None and result.chunks_removed:\n            message = _lite_erasure_upkeep(args, lite_meta, store, message)\n        print(message[:1].lower() + message[1:])"
+tests = [
+    "tests/test_lite_cli_forget.py::test_lite_erasure_prints_receipt_when_upkeep_is_interrupted[forget-forgot]",
+    "tests/test_lite_cli_forget.py::test_lite_erasure_prints_receipt_when_upkeep_is_interrupted[withdraw-withdrew]",
+]
+recorded = "2026-12-13"
+
+[[proof]]
 id = "lite-cli-erasure-skips-mismatched-profile-upkeep"
 label = "Lite erasure initializes a provider despite an incompatible upkeep profile"
 target = "recall/cli_commands/erasure.py"
