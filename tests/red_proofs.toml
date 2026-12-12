@@ -10706,6 +10706,16 @@ tests = ["tests/test_cli_check.py::test_multi_file_check_enumerates_a_shared_cor
 recorded = "2026-12-10"
 
 [[proof]]
+id = "receipt-fields-decimal-quantity"
+label = "a leading decimal quantity becomes part of the accepted item name"
+target = "recall/receipt_fields.py"
+symbol = "_parse_receipt"
+find = "        if _DECIMAL_QUANTITY.search(name) or _SERVING_UNIT.match(name):"
+replace = "        if _SERVING_UNIT.match(name):"
+tests = ["tests/test_receipt_fields.py::test_decimal_quantity_cannot_become_part_of_the_item_name"]
+recorded = "2026-12-12"
+
+[[proof]]
 id = "receipt-fields-offset-origin"
 label = "receipt fields use line-local offsets in a multiline chunk"
 target = "recall/receipt_fields.py"
@@ -10733,6 +10743,16 @@ symbol = "_parse_receipt"
 find = " or sum(int(field.value) for field in amounts) != subtotal.value"
 replace = ""
 tests = ["tests/test_receipt_fields.py::test_reconciliation_requires_the_complete_item_amounts"]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "receipt-fields-serving-unit"
+label = "a serving-unit token becomes part of the accepted item name"
+target = "recall/receipt_fields.py"
+symbol = "_parse_receipt"
+find = "        if _DECIMAL_QUANTITY.search(name) or _SERVING_UNIT.match(name):"
+replace = "        if _DECIMAL_QUANTITY.search(name):"
+tests = ["tests/test_receipt_fields.py::test_serving_unit_cannot_become_part_of_the_item_name"]
 recorded = "2026-12-12"
 
 [[proof]]

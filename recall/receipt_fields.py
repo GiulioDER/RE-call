@@ -24,6 +24,8 @@ _FOOTER_ROW = re.compile(
 _QUANTITY = re.compile(r"(?P<qty>[1-9][0-9]?)[ \t]*[x×][ \t]+(?P<name>\S.*)", re.IGNORECASE)
 _LEADING_QUANTITY = re.compile(r"(?P<qty>[1-9][0-9]?)[ \t]+(?P<name>\S.*)")
 _TRAILING_QUANTITY = re.compile(r"(?P<name>\S(?:.*?\S)?)[ \t]+(?P<qty>[1-9][0-9]?)")
+_DECIMAL_QUANTITY = re.compile(r"(?:^[0-9]+[.,][0-9]+[ \t]|[ \t][0-9]+[.,][0-9]+$)")
+_SERVING_UNIT = re.compile(r"[1-9][0-9]?[ \t]+(?:prs|pot|gls|btl)[ \t]+", re.IGNORECASE)
 
 
 @dataclass(frozen=True)
@@ -121,6 +123,8 @@ def _parse_receipt(item: EvidenceItem) -> ReceiptFields | None:
         name, amount = row["label"], _integer(row["amount"])
         if not any(char.isalpha() for char in name):
             return None
+        if _DECIMAL_QUANTITY.search(name) or _SERVING_UNIT.match(name):
+            return None
         labels.append((name, start + row.start("label")))
         left, right = row.span("amount")
         amounts.append(_field(item, f"line{len(labels)}_total", "line_total", amount, start + left, start + right))
@@ -154,6 +158,7 @@ def extract_receipt_fields(bundle: EvidenceBundle) -> ReceiptFields | None:
     This format uses printed integer line amounts and a positive terminal subtotal or total.
     Grouped thousands separators are interpreted as integer grouping. Quantity is recognized
     from explicit multiplication markers or a consistent position across multiple rows.
+    Visible decimal quantities and recognized serving-unit layouts are ineligible.
     Character offsets refer to the unchanged text of the cited evidence item.
     """
     if (

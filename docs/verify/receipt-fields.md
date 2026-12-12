@@ -21,3 +21,4 @@ The tests check exact character spans, the scope of the subtotal, and the truste
 ## Gotchas
 
 - The caller can continue through its existing answer path when extraction returns `None`.
+- Use the extractor for simple integer layouts. Decimal quantities and common abbreviated serving units make receipt names ambiguous.
