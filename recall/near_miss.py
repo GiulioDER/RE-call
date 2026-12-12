@@ -8,11 +8,12 @@ answer in it, and those are the questions an agent actually asks. Measured 2026-
 corpus the offline probes certified at 0.960 while realistic near-misses separated at 0.699; on
 another, 20 of 20 questions about invented subjects got a trusted hit about something else.
 
-This module measures that gap at calibration time without changing the fit. Two probe classes are
-built from the corpus, never from any labelled set:
+This module measures that gap at calibration time without changing the fit. The two probe classes
+have different sources:
 
-* **unknown entity**: an answerable probe asked about a code the corpus never contains
-  ("... in QK4817?"). The unknown-term gate (`recall.unknown_terms`) exists to reject these.
+* **unknown entity**: starts from an answerable query drawn from calibration labels, then asks about
+  a synthetic code the corpus never contains ("... in QK4817?"). The unknown-term gate
+  (`recall.unknown_terms`) exists to reject these.
 * **in-vocabulary**: one chunk's heading (or, without a usable heading, its two most distinctive
   terms) joined to another chunk's distinctive term, kept only when no single chunk contains every
   content word. Every word is the corpus's own; no chunk

@@ -86,6 +86,58 @@ def test_empty_input_is_returned_untouched() -> None:
     assert client.calls == 0, "an empty pool must not cost a network call"
 
 
+def test_lazy_voyage_client_lock_and_timeout_failure_are_observable(monkeypatch) -> None:
+    """Concurrent first use creates one bounded client; timeout failure reaches fallback."""
+    import threading
+    import time
+    from concurrent.futures import ThreadPoolExecutor
+
+    import recall.embedding_registry as registry_module
+    import recall.embeddings as embeddings_module
+    from recall.rerank import FallbackReranker, VoyageReranker
+
+    created: list[object] = []
+    started = threading.Event()
+
+    class _Client:
+        def __init__(self, *, api_key, timeout):  # noqa: ANN001
+            self.api_key = api_key
+            self.timeout = timeout
+
+    def make_client(_name):  # noqa: ANN001
+        def factory(*, api_key, timeout):  # noqa: ANN001
+            started.set()
+            time.sleep(0.03)
+            client = _Client(api_key=api_key, timeout=timeout)
+            created.append(client)
+            return client
+
+        return factory
+
+    monkeypatch.setattr(embeddings_module, "_voyage_client_class", make_client)
+    monkeypatch.setattr(registry_module, "_voyage_timeout", lambda _env: 4.0)
+    reranker = VoyageReranker(api_key="test-key", timeout=0.25)
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        futures = [pool.submit(reranker._voyage_client) for _ in range(4)]
+        assert started.wait(timeout=1), "client creation did not start"
+        clients = [future.result(timeout=1) for future in futures]
+
+    assert len(created) == 1, "contended lazy initialization created duplicate clients"
+    assert all(client is created[0] for client in clients)
+    assert created[0].timeout == 0.25, "the request timeout was not passed to the HTTP client"
+
+    class _TimedOutVoyage:
+        def rerank(self, query, documents, model=None, top_k=None):  # noqa: ANN001, ARG002
+            raise TimeoutError("Voyage request timed out")
+
+    fallback = FallbackReranker(
+        primary=VoyageReranker(client=_TimedOutVoyage()), fallback=_ReverseNoop()
+    )
+    assert fallback.rerank("q", _hits("a", "b")) == list(reversed(_hits("a", "b")))
+    assert fallback.served_by == "fallback"
+    assert fallback.fallback_count == 1
+
+
 def test_a_missing_key_raises_rather_than_degrading_silently(monkeypatch) -> None:
     from recall.rerank import VoyageReranker
 
