@@ -424,6 +424,16 @@ tests = ["tests/test_apply_fact_revalidation_characterisation.py::test_no_policy
 recorded = "2026-12-10"
 
 [[proof]]
+id = "arbiter-score-rejects-nonfinite-probability"
+label = "the supersession arbiter rejects infinite confidence scores"
+target = "recall/supersession_arbiter.py"
+symbol = "score"
+find = "    if not math.isfinite(value):\n        return 0.0"
+replace = "    if math.isnan(value):\n        return 0.0"
+tests = ["tests/test_supersession_arbiter.py::test_a_confident_claim_needs_two_grounded_quotes"]
+recorded = "2026-12-12"
+
+[[proof]]
 id = "assistant-erasure-refreshes-under-the-receipt-lane"
 label = "recall_forget refreshes an assistant memo's folder under the write lane, before its receipt, so it waits on the provider"
 target = "recall_mcp/server_memory_admin.py"
