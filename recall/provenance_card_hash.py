@@ -27,6 +27,13 @@ def _canonical(value: object) -> object:
 
 
 def card_payload(card: Any) -> dict[str, object]:
+    """Return every evidence-card field included in its immutable identity.
+
+    The payload includes chunk and source identity, validity and indexing times, tenant and
+    generation identity, pipeline and corpus fingerprints, calibration and trust state, verdict,
+    confidence, rank, relationship links, support references, structured facts, and schema version.
+    It omits ``card_id`` so callers can derive that identifier from the payload.
+    """
     return {
         "chunk_id": card.chunk_id,
         "source": card.source,
@@ -54,5 +61,15 @@ def card_payload(card: Any) -> dict[str, object]:
 
 
 def card_id_for_payload(payload: Mapping[str, object]) -> str:
+    """Return the immutable identifier for a card payload.
+
+    Values are canonicalized before JSON encoding: strings use NFC, datetimes use
+    ``isoformat()``, mapping keys are sorted by their string form and normalized to NFC, and
+    lists and tuples both encode as lists. Strings, numbers, booleans, and ``None`` retain their
+    values. Unsupported values raise ``TypeError``. The compact, sorted JSON text is encoded as
+    UTF-8 and hashed with SHA-256. The identifier is ``card_`` followed by the first 32 lowercase
+    hexadecimal characters of that digest. Changing a payload field or its canonical form changes
+    the identifier.
+    """
     encoded = json.dumps(_canonical(payload), ensure_ascii=False, separators=(",", ":"), sort_keys=True)
     return "card_" + hashlib.sha256(encoded.encode("utf-8")).hexdigest()[:32]

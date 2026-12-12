@@ -121,3 +121,38 @@ def test_put_cards_chunks_large_batches_below_postgres_parameter_limit():
     inserts = [call for call in connection.calls if call[0].startswith("INSERT")]
     assert len(inserts) == 2
     assert all(len(params) <= 65_535 for _, params in inserts)
+
+
+def test_sqlite_card_store_preserves_original_error_when_commit_has_rolled_back(tmp_path):
+    """A failure after SQLite rolls back must preserve the write error.
+
+    See red_proofs.toml#sqlite-card-store-preserves-write-error.
+    """
+    import sqlite3
+
+    from recall.provenance_cards import SQLiteEvidenceCardStore
+
+    class _RollbackAtCommit:
+        def __init__(self, connection):
+            self._connection = connection
+
+        def execute(self, sql, *args):
+            if sql == "COMMIT":
+                self._connection.execute("ROLLBACK")
+                raise sqlite3.OperationalError("disk full")
+            return self._connection.execute(sql, *args)
+
+        def __getattr__(self, name):
+            return getattr(self._connection, name)
+
+    evidence = _card("chunk-a")
+    with SQLiteEvidenceCardStore(str(tmp_path / "cards.db"), tenant_id="tenant-a") as store:
+        connection = store._conn
+        object.__setattr__(store, "_conn", _RollbackAtCommit(connection))
+        try:
+            with pytest.raises(sqlite3.OperationalError, match="disk full"):
+                store.put((evidence,))
+        finally:
+            object.__setattr__(store, "_conn", connection)
+
+        assert store.resolve(evidence.card_id) is None

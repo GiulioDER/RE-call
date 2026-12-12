@@ -289,7 +289,8 @@ class SQLiteEvidenceCardStore(EvidenceCardStore):
             _sqlite_put_cards(self._conn, self.tenant_id, materialized)
             self._conn.execute("COMMIT")
         except Exception:  # BROAD-CATCH: fail-closed
-            self._conn.execute("ROLLBACK")
+            if self._conn.in_transaction:
+                self._conn.execute("ROLLBACK")
             raise
 
     def resolve(self, card_id: str) -> EvidenceCard | None:

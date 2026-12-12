@@ -316,7 +316,8 @@ class InMemoryMaterializationOutbox:
 
     def status(self, event_id: str) -> str | None:
         with self._lock:
-            return self._state[event_id][0]
+            state = self._state.get(event_id)
+            return state[0] if state is not None else None
 
 
 class SQLiteMaterializationOutbox(InMemoryMaterializationOutbox):

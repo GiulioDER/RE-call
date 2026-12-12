@@ -6938,6 +6938,16 @@ tests = [
 recorded = "2026-12-09"
 
 [[proof]]
+id = "inmemory-outbox-status-missing"
+label = "a missing in-memory outbox event raises instead of returning None"
+target = "recall/fact_ledger_local.py"
+symbol = "InMemoryMaterializationOutbox.status"
+find = "return state[0] if state is not None else None"
+replace = "return self._state[event_id][0]"
+tests = ["tests/test_provenance_controller.py::test_in_memory_materialization_outbox_status_returns_none_for_unknown_event"]
+recorded = "2026-12-12"
+
+[[proof]]
 id = "iso-date-reads-a-space-as-a-separator"
 label = "a space separates an ISO year from its month"
 target = "recall/query_entity_resolution.py"
@@ -12914,6 +12924,16 @@ tests = [
 ]
 timeout_seconds = 60
 recorded = "2026-11-29"
+
+[[proof]]
+id = "sqlite-card-store-preserves-write-error"
+label = "a card store rollback masks the original SQLite write error"
+target = "recall/provenance_cards.py"
+symbol = "SQLiteEvidenceCardStore.put"
+find = "if self._conn.in_transaction:"
+replace = "if True:"
+tests = ["tests/test_provenance_cards.py::test_sqlite_card_store_preserves_original_error_when_commit_has_rolled_back"]
+recorded = "2026-12-12"
 
 [[proof]]
 id = "sqlite-ledger-reloads-only-after-external-commit"

@@ -451,6 +451,14 @@ def test_materialization_reconcile_recovers_ledger_outbox_crash_window():
     assert len([event for event in ledger.events if event.event_type == "asserted"]) == 1
 
 
+def test_in_memory_materialization_outbox_status_returns_none_for_unknown_event() -> None:
+    """An event that is not queued has no in-memory delivery status.
+
+    See red_proofs.toml#inmemory-outbox-status-missing.
+    """
+    assert InMemoryMaterializationOutbox().status("missing-event") is None
+
+
 def test_sqlite_materialization_outbox_survives_reopen(tmp_path):
     claim = fact("team:platform")
     evidence = card(claim)
