@@ -16147,8 +16147,8 @@ id = "pending-event-generations-are-distinct"
 label = "pending replay generation ids contain no per-event duplicates"
 target = "recall/control_plane.py"
 symbol = "pending_event_generations"
-find = '                "UNION "\n'
-replace = '                "UNION ALL "\n'
+find = "                \"UNION \"\n"
+replace = "                \"UNION ALL \"\n"
 tests = [
     "tests/test_enterprise_control_plane.py::test_pending_event_generations_returns_distinct_generation_ids",
 ]
