@@ -81,7 +81,7 @@ Stated plainly, because the failure mode this library exists to prevent is confi
   0/30 in two measurements). Those two **disagree on recall** — 0.36–0.43 → 0.88–0.94 on the test
   fixture, **0.523 → 0.483** on a normally-built corpus — because `relaxed_order` fills to `k` with
   approximate matches. It trades truncation for approximation. `relaxed_order` may also return the
-  walk's rows slightly out of distance order, so `query_dense` sorts them by distance (ties by id)
+  walk's rows slightly out of distance order, so `query_dense` sorts them by distance (ties by root-relative file, ordinal, then id)
   after the walk: the approximation is in which rows come back, never in their order. The
   unfiltered path still runs at the defaults. The tenant-and-generation filtered walk was measured on a copy of a production
   multi-tenant table in #847 and lost true neighbours at every tuning tried, so generation-scoped

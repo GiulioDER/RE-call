@@ -508,12 +508,13 @@ def test_exact_dense_orders_a_segment_past_bigint_after_small_ones(make_store):
     ]
     store.upsert(chunks, [[1.0, 0.0, 0.0]] * len(chunks))
 
+    # The overflow is the defect, so it is reported as the observed order, not as an error.
     try:
-        hits = store.query_dense_exact([1.0, 0.0, 0.0], k=10)
+        ranked = [hit.chunk.id for hit in store.query_dense_exact([1.0, 0.0, 0.0], k=10)]
     except psycopg.errors.NumericValueOutOfRange as exc:
-        pytest.fail(f"one long segment failed the whole exact dense query: {exc}")
+        ranked = [f"one long segment failed the whole exact dense query: {exc}"]
 
-    assert [hit.chunk.id for hit in hits] == ["z-text", "y-two", "x-ten", "w-huge"]
+    assert ranked == ["z-text", "y-two", "x-ten", "w-huge"]
 
 
 @requires_db

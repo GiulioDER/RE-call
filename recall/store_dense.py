@@ -19,6 +19,7 @@ from recall.store_sql import (
     _HNSW_EF_SEARCH_MAX,
     _PGVECTOR_DEFAULT_EF_SEARCH,
     _RAISE_ONLY_EF_SEARCH_SQL,
+    _lexical_tie_order,
     _segment_rank_sql,
 )
 from recall.types import ScoredChunk
@@ -304,7 +305,8 @@ class DenseSearchMixin:
         # `hnsw.iterative_scan = relaxed_order` (the filtered default) lets the index walk return
         # rows slightly out of distance order, and every consumer ranks by position. pgvector's
         # documented remedy: take the walk's k rows in a MATERIALIZED CTE, which keeps the index
-        # scan and its recall, then sort those rows by their distance, ties by id, outside it. The
+        # scan and its recall, then sort those rows by their distance outside it, ties by
+        # where a chunk sits inside its corpus (`_lexical_tie_order`), never by the id alone. The
         # `+ 0` is load-bearing: PostgreSQL 17 carries the CTE's ORDER BY out as a presorted key,
         # and a bare `ORDER BY distance` then becomes an Incremental Sort that trusts the walk.
         sql = f"""
@@ -321,7 +323,7 @@ class DenseSearchMixin:
             SELECT hit_id, hit_source, text, metadata, indexed_at, hit_first_indexed_at,
                    1 - distance AS score
             FROM walked
-            ORDER BY distance + 0, hit_id
+            ORDER BY distance + 0, {_lexical_tie_order("", "hit_source", "hit_id")}
         """
         params: dict = {"vec": Vector(vector), "k": k, "tenant": self._tenant}
         params.update(rows_params)

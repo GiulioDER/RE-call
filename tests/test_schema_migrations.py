@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import threading
 import time
 import uuid
@@ -961,7 +962,9 @@ def test_the_newest_indexed_at_read_probes_one_tenant_range():
             plan = "\n".join(str(line[0]) for line in conn.execute(
                 "EXPLAIN SELECT max(indexed_at) FROM chunks WHERE tenant_id = 'probe'"
             ).fetchall())
-        assert "chunks_tenant_indexed_at_idx" in plan and "Index Cond: (tenant_id" in plan, plan
+        # PostgreSQL 16 adds the min/max rewrite's `indexed_at IS NOT NULL` to the same condition,
+        # so it opens with two parentheses there and with one from 17.
+        assert "chunks_tenant_indexed_at_idx" in plan and re.search(r"Index Cond: \(+tenant_id", plan), plan
         assert "Limit" in plan, plan
 
 

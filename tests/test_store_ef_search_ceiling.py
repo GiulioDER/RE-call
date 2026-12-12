@@ -207,3 +207,29 @@ def test_a_filtered_walk_is_sorted_by_distance_after_the_index_scan(
     assert any(
         n.get("Index Name") == f"{store.table}_emb_idx" for n in _plan_nodes(root)
     ), f"the walk no longer uses the HNSW index: {root}"
+
+
+@requires_db
+def test_filtered_walk_ties_rank_the_same_wherever_the_corpus_lives(
+    tmp_path: Path, make_store
+) -> None:
+    """Rows the walk returns at one distance come back in corpus order, not in chunk id order.
+
+    The chunk id is a hash of the absolute source path, so a tie broken by id ranked the same
+    corpus differently under each directory it was indexed from. Eight files with identical text
+    embed identically and tie exactly; `k` takes all of them, so only the outer sort decides their
+    order. red_proofs.toml#dense-filtered-walk-ties-follow-the-file
+    """
+    embedder = HashingEmbedder(64)
+    files_by_root = []
+    for root in (tmp_path / "a", tmp_path / "b" / "deeper"):
+        root.mkdir(parents=True)
+        for i in range(8):
+            (root / f"note_{i}.md").write_text("museum trip\n", encoding="utf-8")
+        store = make_store(64)
+        Indexer(store, embedder).index_path(root)
+        hits = store.query_dense(embedder.embed(["museum"])[0], k=8)
+        files_by_root.append([hit.chunk.metadata["file"] for hit in hits])
+
+    assert files_by_root[0] == [f"note_{i}.md" for i in range(8)], files_by_root
+    assert files_by_root[1] == files_by_root[0], files_by_root

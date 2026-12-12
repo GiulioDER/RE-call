@@ -3149,17 +3149,27 @@ id = "dense-filtered-walk-resorted-by-distance"
 label = "the filtered dense query's outer sort trusts the HNSW walk's order as a presorted key instead of sorting by distance"
 target = "recall/store_dense.py"
 symbol = "DenseSearchMixin._query_dense"
-find = "ORDER BY distance + 0, hit_id"
-replace = "ORDER BY distance, hit_id"
+find = "ORDER BY distance + 0, {_lexical_tie_order(\"\", \"hit_source\", \"hit_id\")}"
+replace = "ORDER BY distance, {_lexical_tie_order(\"\", \"hit_source\", \"hit_id\")}"
 tests = ["tests/test_store_ef_search_ceiling.py::test_a_filtered_walk_is_sorted_by_distance_after_the_index_scan"]
 recorded = "2026-12-11"
+
+[[proof]]
+id = "dense-filtered-walk-ties-follow-the-file"
+label = "the filtered dense query breaks distance ties by chunk id, a hash of the directory the corpus was indexed from"
+target = "recall/store_dense.py"
+symbol = "DenseSearchMixin._query_dense"
+find = "ORDER BY distance + 0, {_lexical_tie_order(\"\", \"hit_source\", \"hit_id\")}"
+replace = "ORDER BY distance + 0, hit_id"
+tests = ["tests/test_store_ef_search_ceiling.py::test_filtered_walk_ties_rank_the_same_wherever_the_corpus_lives"]
+recorded = "2026-12-12"
 
 [[proof]]
 id = "dense-filtered-walk-unsorted"
 label = "the filtered dense query returns the HNSW walk's rows in the walk's order with no outer sort"
 target = "recall/store_dense.py"
 symbol = "DenseSearchMixin._query_dense"
-find = "ORDER BY distance + 0, hit_id"
+find = "ORDER BY distance + 0, {_lexical_tie_order(\"\", \"hit_source\", \"hit_id\")}"
 replace = ""
 tests = ["tests/test_store_ef_search_ceiling.py::test_a_filtered_walk_is_sorted_by_distance_after_the_index_scan"]
 recorded = "2026-12-11"
