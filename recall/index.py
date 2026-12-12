@@ -3,7 +3,7 @@ from __future__ import annotations
 import hashlib
 import os
 from collections.abc import Callable, Mapping, Set as AbstractSet
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Literal
 from uuid import uuid4
@@ -225,8 +225,6 @@ class IndexStats:
     undecodable: int = 0   # files whose contents are not valid UTF-8, so not read
     unrepresentable: int = 0   # files whose name is not valid UTF-8, so not stored
     forgotten: int = 0   # files a person forgot, left out of this walk of their folder
-    changed_sources: tuple[str, ...] = ()  # sources replaced during this index write
-    deleted_sources: tuple[str, ...] = ()  # sources pruned because they were gone from disk
 
 
 @dataclass(frozen=True)
@@ -307,7 +305,6 @@ class _IndexTally:
     vanished_before_read: int = 0
     undecodable: int = 0
     unrepresentable: int = 0
-    changed_sources: list[str] = field(default_factory=list)
 
 
 class Indexer(_IndexPruning):
@@ -515,7 +512,6 @@ class Indexer(_IndexPruning):
         deleted = self._prune_vanished(
             root, files, known, key_root=keys
         ) if root.is_dir() else 0
-        deleted_sources = getattr(self, "_last_pruned_sources", ()) if root.is_dir() else ()
 
         tally = self._index_files(files, rel, stored)
         self._refuse_unreadable_corpus(root, files, dropped, tally)
@@ -544,8 +540,6 @@ class Indexer(_IndexPruning):
             undecodable=tally.undecodable,
             unrepresentable=tally.unrepresentable,
             forgotten=len(discovered.forgotten) if root.is_dir() else 0,
-            changed_sources=tuple(tally.changed_sources),
-            deleted_sources=tuple(deleted_sources),
         )
 
     def _index_files(
@@ -566,7 +560,6 @@ class Indexer(_IndexPruning):
             if isinstance(prepared, str):
                 if prepared == "empty":
                     pending_sources.append(str(f))
-                    tally.changed_sources.append(str(f))
                     tally.indexed += 1
                     _log.info("indexed empty source %s as zero chunks", f)
                 elif prepared == "unchanged":
@@ -579,7 +572,6 @@ class Indexer(_IndexPruning):
                     tally.unrepresentable += 1
                 continue
             pending_sources.append(str(f))
-            tally.changed_sources.append(str(f))
             tally.indexed += 1
             self._queue_chunks(
                 f=f, rel=rel, raw=prepared.raw, body=prepared.body, meta=prepared.meta,

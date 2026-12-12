@@ -9,7 +9,7 @@ design violation.
 
 Packages: `recall`, `recall_mcp`, `recall_agent`, `recall_hooks`, `recall_interop`, `recall_consistency`
 Modules: 510
-Cross package edges: 561
+Cross package edges: 560
 
 ## Highest fan in modules
 
@@ -63,9 +63,9 @@ Cross package edges: 561
 | 59 | `recall_mcp.service` |
 | 34 | `recall_mcp.server_lifespan` |
 | 30 | `recall_mcp.retrieval` |
-| 28 | `recall_mcp.lifecycle` |
 | 28 | `recall_mcp.server` |
 | 28 | `recall_mcp.server_reasoning` |
+| 27 | `recall_mcp.lifecycle` |
 | 26 | `recall.trust` |
 | 25 | `recall_mcp.server_search` |
 | 23 | `recall_mcp.reasoning_engine` |
@@ -314,7 +314,6 @@ They are observations, not automatic failures.
 | `recall_mcp.lifecycle` | `recall.rescue_build` |
 | `recall_mcp.lifecycle` | `recall.security_policy` |
 | `recall_mcp.lifecycle` | `recall.source_identity` |
-| `recall_mcp.lifecycle` | `recall.stale_reports` |
 | `recall_mcp.lifecycle` | `recall.store` |
 | `recall_mcp.lifecycle` | `recall.uploads` |
 | `recall_mcp.limits` | `recall._env` |
@@ -1022,7 +1021,7 @@ They are observations, not automatic failures.
 | `recall.sqlite_rules` | 2 | 8 |
 | `recall.stale_reports` | 5 | 225 |
 | `recall.state_dir` | 0 | 0 |
-| `recall.stated_facts` | 13 | 225 |
+| `recall.stated_facts` | 12 | 225 |
 | `recall.store` | 18 | 55 |
 | `recall.store_chunks` | 3 | 7 |
 | `recall.store_connection` | 4 | 55 |
@@ -1141,7 +1140,7 @@ They are observations, not automatic failures.
 | `recall_mcp.graph_ranking` | 7 | 241 |
 | `recall_mcp.indexing` | 22 | 245 |
 | `recall_mcp.jira_native` | 8 | 242 |
-| `recall_mcp.lifecycle` | 28 | 243 |
+| `recall_mcp.lifecycle` | 27 | 243 |
 | `recall_mcp.limits` | 5 | 19 |
 | `recall_mcp.lite_refresh` | 8 | 226 |
 | `recall_mcp.memory_inspection` | 6 | 59 |

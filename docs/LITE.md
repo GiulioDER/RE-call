@@ -252,11 +252,6 @@ ways.
   This is also the fallback when the client cannot show a form dialog.
 - The review page of `recall dashboard` lists the same queue.
 
-The local report queue stores quote fingerprints rather than copied memo text. The dashboard
-shows a report only while it can recover both quoted passages from the current memo files. A
-`recall forget` of either indexed source also clears its local reports, even when the memo file
-remains on disk.
-
 Set `RECALL_SUPERSESSION_PROPOSALS=off` to stop proposing.
 
 ## See how memos link

@@ -79,7 +79,6 @@ def after_write(
     write_env: Mapping[str, str] | None = None,
     background_calibration: bool = False,
     roots: Sequence[Path] | None = None,
-    changed_sources: Sequence[str] | None = None,
     record_spec: str | None = None,
     record_profile: str | None = None,
     graph: bool = False,
@@ -140,9 +139,7 @@ def after_write(
         except Exception as exc:  # BROAD-CATCH: fail-closed  # returned as the failure; the caller reports or raises it
             done.failure = (EMBEDDER_SPEC, exc)
             return done
-    done.stated = reconcile_stated_facts(
-        store, roots=roots, write_env=write_env, changed_sources=changed_sources
-    )
+    done.stated = reconcile_stated_facts(store, roots=roots, write_env=write_env)
     if progress is not None:
         progress(done)
     try:
