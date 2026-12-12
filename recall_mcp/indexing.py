@@ -422,14 +422,20 @@ def _index_receipt(
         # memory changed, so strict search starts answering on its own. A changed memory carries
         # its calibration forward when the threshold still re-verifies (milliseconds, no
         # embedding); a refit, when one is due, runs in the background so the write returns now.
-        upkeep = after_write(store, embedder, env=values, write_env=values, background_calibration=True)
+        upkeep = after_write(
+            store, embedder, env=values, write_env=values, background_calibration=True,
+            changed_sources=(*stats.changed_sources, *stats.deleted_sources),
+        )
         if upkeep.failure is not None and upkeep.failure[0] != ATOMIC_RESCUE:
             raise upkeep.failure[1]
         assert upkeep.calibration is not None and upkeep.stated is not None  # only the rescue can have failed
         message += f" Calibration: {upkeep.calibration.status.value}. {upkeep.calibration.reason}"
         stated = upkeep.stated
     else:
-        stated = reconcile_stated_facts(store, write_env=values)
+        stated = reconcile_stated_facts(
+            store, write_env=values,
+            changed_sources=(*stats.changed_sources, *stats.deleted_sources),
+        )
     if stated.enabled:
         message += f" Stated facts: {stated.summary()}."
     if upkeep is not None and upkeep.failure is not None:

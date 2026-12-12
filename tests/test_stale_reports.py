@@ -26,8 +26,11 @@ named test for the stated reason (JUnit XML), then restored; all 13 green after.
 
 from __future__ import annotations
 
+import sqlite3
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from pathlib import Path
+from threading import Barrier, BrokenBarrierError
 
 import pytest
 
@@ -111,6 +114,111 @@ def test_a_report_must_name_two_different_memos_inside_the_corpus(corpus: Path, 
         assert queue.count("pending") == 0
 
 
+def test_local_dashboard_reports_resolve_quotes_from_live_memos_only(corpus: Path) -> None:
+    """red_proofs.toml#stale-report-dashboard-rechecks-live-quotes"""
+    from recall.dashboard.review import pending_reports
+
+    path = default_queue_path(corpus)
+    with StaleReportQueue(path) as queue:
+        report = _submit(queue, corpus, client="mcp:local")
+        stored = queue._conn.execute(
+            "SELECT stale_quote, current_quote FROM stale_reports"
+        ).fetchone()
+        assert stored is not None
+        assert all(value.startswith("sha256:") for value in stored)
+        assert [report.stale_quote for report in pending_reports(corpus)] == [OLD_QUOTE]
+
+    sidecar = path.read_bytes()
+    assert OLD_QUOTE.encode("utf-8") not in sidecar
+    assert NEW_QUOTE.encode("utf-8") not in sidecar
+
+    (corpus / "old.md").write_text("This source has been rewritten without the cited passage.\n", encoding="utf-8")
+    assert pending_reports(corpus) == []
+    with StaleReportQueue(path) as queue:
+        assert queue.get(report.claim_key) is None
+        assert queue.list() == []
+
+
+def test_legacy_local_quote_rows_are_redacted_when_the_queue_opens(corpus: Path) -> None:
+    """red_proofs.toml#stale-report-upgrades-legacy-local-quotes"""
+    from recall.dashboard.review import pending_reports
+
+    path = default_queue_path(corpus)
+    path.parent.mkdir(parents=True)
+    connection = sqlite3.connect(path)
+    connection.execute(
+        "CREATE TABLE stale_reports ("
+        "claim_key TEXT PRIMARY KEY, stale_source TEXT NOT NULL, replacing_source TEXT NOT NULL, "
+        "stale_quote TEXT NOT NULL, current_quote TEXT NOT NULL, client TEXT NOT NULL, task TEXT, "
+        "first_reported_at TEXT NOT NULL, last_reported_at TEXT NOT NULL, report_count INTEGER NOT NULL, "
+        "status TEXT NOT NULL, reviewer_id TEXT, review_note TEXT, reviewed_at TEXT)"
+    )
+    connection.execute(
+        "INSERT INTO stale_reports VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (
+            "legacy-claim",
+            "old.md",
+            "notes/new.md",
+            OLD_QUOTE,
+            NEW_QUOTE,
+            "mcp:local",
+            "which release is current?",
+            NOW.isoformat(),
+            NOW.isoformat(),
+            1,
+            "pending",
+            None,
+            None,
+            None,
+        ),
+    )
+    connection.commit()
+    connection.close()
+
+    assert [report.stale_quote for report in pending_reports(corpus)] == [OLD_QUOTE]
+    sidecar = path.read_bytes()
+    assert OLD_QUOTE.encode("utf-8") not in sidecar
+    assert NEW_QUOTE.encode("utf-8") not in sidecar
+    (corpus / "old.md").unlink()
+    assert pending_reports(corpus) == []
+    with StaleReportQueue(path) as queue:
+        assert queue.get("legacy-claim") is None
+        assert queue.list() == []
+
+
+def test_forget_purges_pending_quotes_while_source_files_remain(
+    corpus: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """red_proofs.toml#stale-report-forget-purges-local-queue"""
+    from recall.dashboard.review import pending_reports
+    from recall.lite import LiteStore
+    from recall.types import Chunk
+    from recall_mcp.lifecycle import forget_memory
+
+    monkeypatch.setenv("RECALL_INDEX_ROOT", str(corpus))
+    old_path = corpus / "old.md"
+    new_path = corpus / "notes" / "new.md"
+    with LiteStore(tmp_path / "memory.db", dim=2) as store:
+        store.upsert(
+            [
+                Chunk("old", str(old_path), OLD_TEXT, {"file": "old.md"}),
+                Chunk("new", str(new_path), NEW_TEXT, {"file": "notes/new.md"}),
+            ],
+            [[1.0, 0.0], [0.0, 1.0]],
+        )
+        with StaleReportQueue(default_queue_path(corpus)) as queue:
+            _submit(queue, corpus, client="mcp:local")
+        assert [report.stale_quote for report in pending_reports(corpus)] == [OLD_QUOTE]
+
+        result = forget_memory(store, [str(old_path)])
+
+        assert result.sources_removed == [str(old_path)]
+        assert old_path.is_file()
+        with StaleReportQueue(default_queue_path(corpus)) as queue:
+            assert queue.count("pending") == 0
+        assert pending_reports(corpus) == []
+
+
 def test_an_absolute_path_is_refused_even_inside_the_root(corpus: Path) -> None:
     with StaleReportQueue(default_queue_path(corpus)) as queue:
         with pytest.raises(StaleReportRefused):
@@ -158,3 +266,99 @@ def test_a_review_needs_a_named_person_and_closes_once(corpus: Path) -> None:
         # a closed claim is not reopened by a new report
         with pytest.raises(StaleReportRefused, match="already accepted"):
             _submit(queue, corpus)
+
+
+def test_a_losing_concurrent_review_is_refused(corpus: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """red_proofs.toml#stale-report-losing-review-is-refused"""
+    path = default_queue_path(corpus)
+    winner = StaleReportQueue(path)
+    loser = StaleReportQueue(path)
+    try:
+        key = _submit(winner, corpus).claim_key
+        original_get = loser.get
+        interleaved = False
+
+        def get_after_winner(claim_key: str):
+            nonlocal interleaved
+            pending = original_get(claim_key)
+            if not interleaved:
+                interleaved = True
+                winner.mark_reviewed(
+                    claim_key,
+                    status="accepted",
+                    reviewer_id="first reviewer",
+                    note="confirmed",
+                    reviewed_at=NOW,
+                )
+            return pending
+
+        monkeypatch.setattr(loser, "get", get_after_winner)
+        refused = False
+        try:
+            loser.mark_reviewed(
+                key,
+                status="rejected",
+                reviewer_id="second reviewer",
+                note="disagree",
+                reviewed_at=NOW,
+            )
+        except StaleReportRefused as exc:
+            refused = "already accepted" in str(exc)
+        assert refused, "a losing reviewer received a successful review result"
+        stored = original_get(key)
+        assert stored is not None
+        assert (stored.status, stored.reviewer_id) == ("accepted", "first reviewer")
+    finally:
+        loser.close()
+        winner.close()
+
+
+def test_distinct_concurrent_submissions_respect_pending_bound(
+    corpus: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """red_proofs.toml#stale-report-pending-limit-is-serialized"""
+    path = default_queue_path(corpus)
+    counted = Barrier(2)
+    original_count = StaleReportQueue.count
+
+    def count_before_peer(queue: StaleReportQueue, status: str) -> int:
+        count = original_count(queue, status)
+        try:
+            counted.wait(timeout=1)
+        except BrokenBarrierError:
+            # The fixed implementation holds the write lock before counting, so the second
+            # writer reaches this barrier only after the first has committed.
+            pass
+        return count
+
+    monkeypatch.setattr(StaleReportQueue, "count", count_before_peer)
+
+    def submit_first():
+        with StaleReportQueue(path) as queue:
+            return _submit(queue, corpus, max_pending=1)
+
+    def submit_second():
+        with StaleReportQueue(path) as queue:
+            return _submit(
+                queue,
+                corpus,
+                stale_source="notes/new.md",
+                replacing_source="old.md",
+                stale_quote="was published to PyPI on 2 September",
+                current_quote="it is still being prepared for PyPI",
+                max_pending=1,
+            )
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        futures = [pool.submit(submit_first), pool.submit(submit_second)]
+        accepted = 0
+        refused = 0
+        for future in futures:
+            try:
+                future.result(timeout=5)
+                accepted += 1
+            except StaleReportRefused:
+                refused += 1
+    assert (accepted, refused) == (1, 1)
+    with StaleReportQueue(path) as queue:
+        assert queue.count("pending") == 1

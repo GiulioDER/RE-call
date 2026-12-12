@@ -260,6 +260,8 @@ def test_only_the_changed_file_is_re_embedded(tmp_path, store):
     assert stats.skipped == 4
     assert stats.files == 1
     assert store.count() == 5  # the other four rows are still there, untouched
+    assert stats.changed_sources == (str((root / "note2.md").resolve()),)
+    assert stats.deleted_sources == ()
 
 
 @requires_db
@@ -292,6 +294,8 @@ def test_rows_of_a_file_deleted_from_disk_are_pruned(tmp_path, store):
     stats = ix.index_path(root)
 
     assert stats.deleted == 1
+    assert stats.changed_sources == ()
+    assert stats.deleted_sources == (str((root / "note1.md").resolve()),)
     assert store.count() == 2
     texts = store._with_retry(
         lambda c: c.execute(f"SELECT text FROM {store.table}").fetchall()

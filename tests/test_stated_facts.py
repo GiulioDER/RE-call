@@ -228,6 +228,85 @@ def test_s9_reconciling_an_unchanged_store_appends_nothing(store: LiteStore, fol
     assert second.facts_stated == 0 and first.enabled
 
 
+def test_s9b_same_named_sources_get_distinct_stated_request_ids(
+    store: LiteStore, tmp_path: Path
+) -> None:
+    """red_proofs.toml#stated-facts-distinguishes-source-origins"""
+    from recall.stated_facts import reconcile_stated_facts
+    from recall.types import Chunk
+
+    roots = (tmp_path / "origin-a", tmp_path / "origin-b")
+    chunks = [
+        Chunk(
+            id=f"chunk-{index}",
+            source=str(root / "same.md"),
+            text="A note about the front door.",
+            metadata={
+                "file": "same.md",
+                "ord": 0,
+                "content_hash": "identical-content",
+                "recall_graph": {"facts": [DOOR]},
+            },
+        )
+        for index, root in enumerate(roots)
+    ]
+    store.upsert(chunks, [[0.0] * DIM for _ in chunks])
+
+    first = reconcile_stated_facts(store, roots=roots)
+    events_before = LiteFactLedger(store).events
+    assertions = [event for event in events_before if event.event_type == "asserted"]
+    assert first.facts_stated == 1 and first.facts_duplicate == 1
+    assert len(assertions) == 2
+    assert len({event.request_id for event in assertions}) == 2
+    assert len({card.chunk_id for event in assertions for card in event.evidence_cards}) == 2
+
+    second = reconcile_stated_facts(store, roots=roots)
+    assert len(LiteFactLedger(store).events) == len(events_before)
+    assert second.facts_stated == 0
+
+
+def test_incremental_reconcile_scans_changed_sources_and_falls_back_on_rule_change(
+    store: LiteStore, folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """red_proofs.toml#stated-facts-incremental-source-scan"""
+    import recall.stated_facts as stated
+
+    first = memo(folder, "door-a.md", facts=[DOOR])
+    memo(folder, "door-b.md", facts=[{**DOOR, "predicate": "gate_code", "object": "8888"}])
+    refreshed(store, folder)
+
+    observed: list[tuple[str, ...] | None] = []
+    original = stated._admitted_memos
+
+    def observe_sources(
+        candidate_store: object, rule: object, *, sources: tuple[str, ...] | list[str] | None = None
+    ):
+        observed.append(None if sources is None else tuple(sources))
+        return original(candidate_store, rule, sources=sources)
+
+    monkeypatch.setattr(stated, "_admitted_memos", observe_sources)
+    source = str(first.resolve())
+    # A store with no marker is a backfill, even if the caller has an index delta.
+    with store._write():
+        store._conn.execute("DELETE FROM meta WHERE key = ?", ("stated_rule_marker",))
+    stated.reconcile_stated_facts(store, roots=[folder], changed_sources=[source])
+    assert observed.pop() is None, "a missing rule marker did not trigger a full backfill scan"
+
+    incremental = stated.reconcile_stated_facts(
+        store, roots=[folder], changed_sources=[source]
+    )
+    assert observed.pop() == (source,), "a routine reconcile read unrelated sources"
+    assert incremental.memos_read == 1
+
+    stated.reconcile_stated_facts(
+        store,
+        roots=[folder],
+        env={"RECALL_STATED_FACT_SOURCES": "not-a-real-prefix"},
+        changed_sources=[source],
+    )
+    assert observed.pop() is None, "a changed stating rule did not trigger a full scan"
+
+
 def test_s12_none_and_a_store_that_is_not_lite_state_nothing(
     store: LiteStore, folder: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

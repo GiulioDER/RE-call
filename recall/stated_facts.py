@@ -42,6 +42,7 @@ from recall.provenance_controller import (
     erasure_lock_for,
     fact_identity,
 )
+from recall.source_identity import source_identity as document_source_identity
 from recall.types import AtomicFact, Chunk, EvidenceCard
 from recall.uploads import (  # the source-location helpers, shared with dependency invalidation
     _fold,
@@ -88,6 +89,7 @@ _STATED_LOCK_CHUNK = 100
 #: one statement (records, refuses or drops it), so a reconcile whose appends each outlast the
 #: budget still finishes, one statement per hold.
 _STATED_LOCK_SECONDS = 30.0
+_STATED_RULE_MARKER_KEY = "stated_rule_marker"
 
 
 def _under(path: Path, root: Path) -> bool:
@@ -311,10 +313,24 @@ def stated_marker(
     return f"{STATED_POLICY_VERSION}:{digest}"
 
 
-def stated_request_id(tenant: str, name: str, content_hash: str, fact: AtomicFact) -> str:
+def stated_request_id(
+    tenant: str,
+    name: str,
+    content_hash: str,
+    fact: AtomicFact,
+    source_identity: str | None = None,
+) -> str:
     """One request per (memo, content, fact), ever: the generation is left out on purpose, so a
-    re-run, an unchanged re-index and a new generation of the same content append nothing."""
-    key = f"{tenant}\0{name}\0{content_hash}\0{fact_identity(fact)}"
+    re-run, an unchanged re-index and a new generation of the same content append nothing.
+
+    `source_identity` distinguishes stores that expose the same relative name for different
+    origins. Omitting it preserves the original public helper result for callers that do not have
+    a source identity.
+    """
+    if source_identity is None:
+        key = f"{tenant}\0{name}\0{content_hash}\0{fact_identity(fact)}"
+    else:
+        key = f"{tenant}\0{name}\0{content_hash}\0{source_identity}\0{fact_identity(fact)}"
     return STATED_REQUEST_PREFIX + hashlib.sha256(key.encode("utf-8")).hexdigest()[:32]
 
 
@@ -346,13 +362,20 @@ class StatedFactsReport:
         return f"stated facts {self.summary()}"
 
 
-def _admitted_memos(store: Any, rule: StatingRule) -> list[tuple[str, Chunk]]:
+def _admitted_memos(
+    store: Any, rule: StatingRule, *, sources: Sequence[str] | None = None
+) -> list[tuple[str, Chunk]]:
     """`(name, first chunk)` of every served memo with a `recall_graph` the rule admits, by name."""
     chosen: dict[str, tuple[int, str, Chunk]] = {}
-    # Nothing here reads chunk text, so a store that can leave it out does: this runs after every
-    # index write and reads every row of the corpus.
-    reader = getattr(store, "_iter_chunks_with_times", None)
-    chunks = (c for c, _t in reader(1000, include_text=False)) if callable(reader) else store.iter_chunks()
+    if sources is not None:
+        # Ordinary indexing supplies only sources it replaced. A source-level read avoids
+        # transferring and decoding every row in the tenant for one changed file.
+        chunks = (chunk for source in sources for chunk in store.chunks_for_source(source))
+    else:
+        # Initial backfill, a changed rule, and callers without an index delta must examine the
+        # whole served store. Nothing here reads chunk text, so metadata-only readers are used.
+        reader = getattr(store, "_iter_chunks_with_times", None)
+        chunks = (c for c, _t in reader(1000, include_text=False)) if callable(reader) else store.iter_chunks()
     for chunk in chunks:
         metadata = chunk.metadata or {}
         graph = metadata.get(GRAPH_KEY)
@@ -375,15 +398,82 @@ def _admitted_memos(store: Any, rule: StatingRule) -> list[tuple[str, Chunk]]:
     )
 
 
+def _read_stated_rule_marker(store: Any) -> str | None:
+    """Read the last fully reconciled rule marker, or None when this store predates it."""
+    from recall.lite import LiteStore
+
+    if isinstance(store, LiteStore):
+        rows = store._metadata_values(
+            "SELECT value FROM meta WHERE key = ?", (_STATED_RULE_MARKER_KEY,)
+        )
+        return str(rows[0][0]) if rows else None
+    tenant = getattr(store, "tenant", None)
+    query = getattr(store, "_with_retry", None)
+    if not isinstance(tenant, str) or not callable(query):
+        return None
+    try:
+        row = query(
+            lambda conn: conn.execute(
+                "SELECT stated_rule_marker FROM recall_tenant_state WHERE tenant_id = %s",
+                (tenant,),
+            ).fetchone()
+        )
+    except Exception as exc:  # BROAD-CATCH: fail-open  # a missing marker only triggers a full scan
+        # Older legacy-table installs have no generation state table/column. Keep correctness by
+        # using the full scan until their migration is applied; other database failures still
+        # propagate through the normal reconcile failure report.
+        if getattr(exc, "sqlstate", None) in {"42P01", "42703"}:
+            return None
+        raise
+    return str(row[0]) if row and row[0] is not None else None
+
+
+def _write_stated_rule_marker(store: Any, marker: str) -> None:
+    """Persist a completed rule scan. Marker failures only lose the optimization, not facts."""
+    from recall.lite import LiteStore
+
+    try:
+        if isinstance(store, LiteStore):
+            with store._write():
+                store._conn.execute(
+                    "INSERT INTO meta (key, value) VALUES (?, ?) "
+                    "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                    (_STATED_RULE_MARKER_KEY, marker),
+                )
+            return
+        tenant = getattr(store, "tenant", None)
+        query = getattr(store, "_with_retry", None)
+        if not isinstance(tenant, str) or not callable(query):
+            return
+        query(
+            lambda conn: conn.execute(
+                "INSERT INTO recall_tenant_state (tenant_id, stated_rule_marker) VALUES (%s, %s) "
+                "ON CONFLICT (tenant_id) DO UPDATE SET stated_rule_marker = EXCLUDED.stated_rule_marker",
+                (tenant, marker),
+            )
+        )
+    except Exception as exc:  # BROAD-CATCH: fail-open  # a failed marker write only loses the optimization
+        # This marker is only a scan optimization. If it cannot be saved, the next call safely
+        # repeats a full scan rather than skipping any source.
+        if getattr(exc, "sqlstate", None) in {"42P01", "42703"}:
+            return
+        _log.warning("stated facts rule marker could not be stored: %s", exc)
+
+
 def reconcile_stated_facts(
     store: Any,
     *,
     roots: Sequence[Path] | None = None,
     env: Mapping[str, str] | None = None,
     write_env: Mapping[str, str] | None = None,
+    changed_sources: Sequence[str] | None = None,
 ) -> StatedFactsReport:
     """Record, once, every fact an admitted memo of `store` states. Never raises: the write that
     called it has already succeeded, and a failure is reported in the result instead.
+
+    `changed_sources` is the indexer's source delta (updated and pruned URIs). It narrows ordinary
+    index and Lite refresh runs only when the persisted marker matches this rule. Omit it for
+    generation activation, initial backfill, and any caller that needs the full-store scan.
 
     `env` is where the stating rule is read, and it should be the process environment, because the
     same rule is applied again whenever facts are read. `write_env` is where the controller role's
@@ -394,7 +484,16 @@ def reconcile_stated_facts(
         rule = stating_rule(store, roots=roots, env=env)
         if isinstance(rule, str):
             return StatedFactsReport(False, rule)
-        return _reconcile(store, rule, write_env)
+        marker = stated_marker(store, roots=roots, env=env)
+        sources = changed_sources
+        if changed_sources is not None and _read_stated_rule_marker(store) != marker:
+            # First backfill and any rule change can admit unchanged sources, so only these
+            # cases retain the full-store scan.
+            sources = None
+        report = _reconcile(store, rule, write_env, sources=sources)
+        if report.facts_stated >= 0 and report.facts_malformed == 0:
+            _write_stated_rule_marker(store, marker)
+        return report
     except Exception as exc:  # BROAD-CATCH: fail-open  # the index that called this succeeded
         _log.warning(
             "recording stated facts for tenant %r failed: %s", getattr(store, "tenant", "?"), exc
@@ -453,50 +552,36 @@ def _next_request_id(request_id: str, removed: set[str]) -> str:
     return request_id
 
 
-def _reconcile(store: Any, rule: StatingRule, write_env: Mapping[str, str] | None = None) -> StatedFactsReport:
+def _reconcile(
+    store: Any,
+    rule: StatingRule,
+    write_env: Mapping[str, str] | None = None,
+    *,
+    sources: Sequence[str] | None = None,
+) -> StatedFactsReport:
     report = StatedFactsReport(True, "")
-    memos = _admitted_memos(store, rule)
-    report.memos_read = len(memos)
     generation_id = store.generation_id
-    cards: list[EvidenceCard] = []
-    pending: list[tuple[AtomicFact, EvidenceCard, str]] = []
-    source_of: dict[str, str] = {}  # card id -> the absolute source its memo is stored under
-    for name, chunk in memos:
-        # One memo's failure is that memo's, never the store's: an error nobody anticipated (a
-        # RecursionError from JSON nested deeper than a recursive walk survives) counts it
-        # malformed and the rest are still recorded.
-        try:
-            facts, malformed = memo_facts(chunk)
-            report.facts_malformed += malformed
-            if not facts:
-                continue
-            try:
-                card = stated_card(store.tenant, generation_id, chunk, name, facts)
-            except ValueError:
-                card = None
-            if card is None:
-                report.facts_malformed += len(facts)
-                continue
-            requests = [
-                (fact, card, stated_request_id(store.tenant, name, card.source_digest, fact))
-                for fact in facts
-            ]
-        except Exception as exc:  # BROAD-CATCH: fail-open  # this memo is skipped and counted
-            _log.warning("skipping the facts memo %r states: %s: %s", name, type(exc).__name__, exc)
-            report.facts_malformed += 1
-            continue
-        cards.append(card)
-        source_of[card.card_id] = chunk.source
-        pending.extend(requests)
+    cards, pending, source_of = _build_stated_requests(store, rule, generation_id, report, sources)
     if not pending:
         report.reason = "no admitted memo states a fact"
         return report
     ledger, card_store = _fact_stores(store, write_env)
-    known, removed = _current_request_ids(ledger.events)
+    events = ledger.events
+    known, removed = _current_request_ids(events)
+    legacy_card_ids = {
+        (event.request_id, card.chunk_id, card.source_digest)
+        for event in events
+        for card in event.evidence_cards
+    }
     todo = [
         (fact, card, rid)
-        for fact, card, request_id in pending
+        for fact, card, request_id, legacy_request_id in pending
         if (rid := _next_request_id(request_id, removed)) not in known
+        and not (
+            legacy_request_id in known
+            and legacy_request_id not in removed
+            and (legacy_request_id, card.chunk_id, card.source_digest) in legacy_card_ids
+        )
     ]
     if not todo:
         # Nothing to write, so nothing to order against a forget: taking the lock here opened a
@@ -561,6 +646,58 @@ def _reconcile(store: Any, rule: StatingRule, write_env: Mapping[str, str] | Non
         else f"{dropped} statement(s) dropped: their memos are no longer served"
     )
     return report
+
+
+def _build_stated_requests(
+    store: Any,
+    rule: StatingRule,
+    generation_id: str,
+    report: StatedFactsReport,
+    sources: Sequence[str] | None,
+) -> tuple[list[EvidenceCard], list[tuple[AtomicFact, EvidenceCard, str, str]], dict[str, str]]:
+    """Build cards and both current and legacy request IDs for served stated facts."""
+    memos = _admitted_memos(store, rule, sources=sources)
+    report.memos_read = len(memos)
+    cards: list[EvidenceCard] = []
+    pending: list[tuple[AtomicFact, EvidenceCard, str, str]] = []
+    source_of: dict[str, str] = {}
+    for name, chunk in memos:
+        # One memo's failure is that memo's, never the store's: an error nobody anticipated (a
+        # RecursionError from JSON nested deeper than a recursive walk survives) counts it
+        # malformed and the rest are still recorded.
+        try:
+            facts, malformed = memo_facts(chunk)
+            report.facts_malformed += malformed
+            if not facts:
+                continue
+            try:
+                card = stated_card(store.tenant, generation_id, chunk, name, facts)
+            except ValueError:
+                card = None
+            if card is None:
+                report.facts_malformed += len(facts)
+                continue
+            identity = document_source_identity(chunk.source, name)
+            source_key = f"{identity.root or ''}\0{identity.file}"
+            requests = [
+                (
+                    fact,
+                    card,
+                    stated_request_id(
+                        store.tenant, name, card.source_digest, fact, source_identity=source_key
+                    ),
+                    stated_request_id(store.tenant, name, card.source_digest, fact),
+                )
+                for fact in facts
+            ]
+        except Exception as exc:  # BROAD-CATCH: fail-open  # this memo is skipped and counted
+            _log.warning("skipping the facts memo %r states: %s: %s", name, type(exc).__name__, exc)
+            report.facts_malformed += 1
+            continue
+        cards.append(card)
+        source_of[card.card_id] = chunk.source
+        pending.extend(requests)
+    return cards, pending, source_of
 
 
 

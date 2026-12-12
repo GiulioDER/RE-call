@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+from collections.abc import Sequence
 from recall.cache import default_cache
 from recall.context import context_policy_for_profile
 from recall.embeddings import Embedder, embedding_profile_id
@@ -190,19 +191,23 @@ def _cmd_index(args: argparse.Namespace) -> None:
                     from recall.stated_facts import reconcile_stated_facts
 
                     # The legacy table says only once the operator turned stating on.
-                    stated = reconcile_stated_facts(store)
+                    stated = reconcile_stated_facts(
+                        store, changed_sources=(*stats.changed_sources, *stats.deleted_sources)
+                    )
                     if stated.enabled:
                         print(stated.render())
                     return
                 # Also on a store this command built, so the next plain index or refresh
                 # resolves this embedder and refuses a different one (CCA ENV-003).
                 record_spec = name if switched or recorded is None or meta.get("embedder_profile") is None else None
-                _lite_index_upkeep(store, embedder, record_spec, profile)
+                _lite_index_upkeep(store, embedder, record_spec, profile,
+                                   (*stats.changed_sources, *stats.deleted_sources))
         except LiteWriterBusy as exc:
             raise SystemExit(str(exc)) from exc
 
 def _lite_index_upkeep(
-    store: LiteStore, embedder: Embedder, record_spec: str | None, profile: str
+    store: LiteStore, embedder: Embedder, record_spec: str | None, profile: str,
+    changed_sources: Sequence[str] | None = None,
 ) -> None:
     """Fit a lite store after `recall index` wrote to it, printing each stage as it lands."""
     # A lite install has nobody to run a calibration by hand, so indexing fits one
@@ -229,6 +234,7 @@ def _lite_index_upkeep(
         embedder,
         record_spec=record_spec,
         record_profile=profile,
+        changed_sources=changed_sources,
         progress=show_progress,
     )
     if progress_error is not None:

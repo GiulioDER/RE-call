@@ -75,6 +75,7 @@ class _IndexPruning:
         _allow_prune: bool
         _max_prune_fraction: float
         _env: dict[str, str]
+        _last_pruned_sources: tuple[str, ...]
 
     def _record_pruned_chunks(self, vanished: list[str]) -> None:
         """Record, before the rows go, the chunk ids each vanished source loses.
@@ -169,6 +170,7 @@ class _IndexPruning:
         # computing it a second way is how the numerator and denominator drift apart.
         indexed_here = [s for s in known if under_root(s)]
         vanished = [s for s in indexed_here if s not in present and gone_from_disk(s)]
+        self._last_pruned_sources = tuple(sorted(vanished))
         if not vanished:
             return 0
 

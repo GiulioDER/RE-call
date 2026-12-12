@@ -347,6 +347,7 @@ class RefreshReport:
     _proposals: list[SupersessionProposal] = field(default_factory=list)
     #: Why this run made no proposals although it indexed new memos: the error's type.
     proposal_error: str = ""
+    _changed_sources: set[str] = field(default_factory=set, repr=False)
 
     @property
     def proposals(self) -> list[dict[str, str]]:
@@ -356,6 +357,7 @@ class RefreshReport:
         values = asdict(self)
         values["outcome"] = self.outcome.value
         values["proposals"] = values.pop("_proposals")
+        values.pop("_changed_sources", None)
         return values
 
     def render(self) -> str:
@@ -795,6 +797,7 @@ def _index_roots(
                 report.skipped += stats.skipped
                 report.deleted += stats.deleted
                 report.forgotten += stats.forgotten
+                report._changed_sources.update((*stats.changed_sources, *stats.deleted_sources))
     except Exception as exc:  # BROAD-CATCH: fail-open  # recorded in the state file and returned
         _log.warning("lite refresh of %s failed: %s", db, exc)
         _fail(report, exc)
@@ -834,6 +837,7 @@ def _refresh_upkeep(
         env=rescue_env,
         background_calibration=background_calibration,
         roots=roots,
+        changed_sources=sorted(report._changed_sources),
         record_spec=record_spec,
         record_profile=record_profile,
         graph=True,

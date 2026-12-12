@@ -36,5 +36,6 @@
   "0035_supersession_latest_index.sql": "f3fdd9cc373134a40db7cbb72af85babd5a696f1962e4f55eb09741b6512f360",
   "0036_chunk_source_ordinal_unique.sql": "6ee02b3a26f9b18298adabbde70a13f67192504573ba75a82d7cd16d944bcc91",
   "0037_fact_observations.sql": "4f1c61c6bffdbb8966b9b9f70439eb93cfc20161fcc2a76fae4cfc2e64a5b8c1",
-  "0038_tenant_indexed_at_index.sql": "2b4ab29cb252a3ff04331c0977b4acee8675ae2a972529ea97b73461082751b9"
+  "0038_tenant_indexed_at_index.sql": "2b4ab29cb252a3ff04331c0977b4acee8675ae2a972529ea97b73461082751b9",
+  "0039_stated_facts_rule_marker.sql": "c42f463876917cf5d8f4b4edcb37010bdf2491a6a6a86daff79a3f58f812d3bd"
 }

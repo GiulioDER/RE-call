@@ -535,12 +535,13 @@ class ArbiterCache:
 
 def open_cache(env: Mapping[str, str] | None = None) -> ArbiterCache | None:
     """Open the cache, or None. Never raises: an unwritable cache costs a re-run, not the run."""
-    path = default_cache_path(env)
-    if path is None:
-        return None
+    path: Path | None = None
     try:
+        path = default_cache_path(env)
+        if path is None:
+            return None
         return ArbiterCache(path)
-    except (OSError, sqlite3.Error) as exc:
+    except (OSError, RuntimeError, sqlite3.Error) as exc:
         _log.warning("arbiter cache unavailable at %s (%s); every pair will be called", path, exc)
         return None
 
