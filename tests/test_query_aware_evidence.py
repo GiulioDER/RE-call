@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from dataclasses import replace
 from datetime import timedelta
+import threading
 from types import SimpleNamespace
 
 from recall.evidence import build_query_aware_evidence_bundle
@@ -202,6 +203,66 @@ def test_cold_tokenizer_cache_refuses_startup_without_a_request(monkeypatch, tmp
     assert requested == []
     assert isinstance(caught.value, ValueError) and "TIKTOKEN_CACHE_DIR" in str(caught.value)
     assert tiktoken.load.read_file is read_file
+
+
+def test_offline_tokenizer_guard_survives_concurrent_loads() -> None:
+    """red_proofs.toml#query-aware-tokenizer-guard-is-thread-safe"""
+    from recall_mcp.retrieval import _tiktoken_cache_only
+
+    reads: list[str] = []
+
+    def read_file(path: str) -> bytes:
+        reads.append(path)
+        return b"remote"
+
+    load = SimpleNamespace(read_file=read_file)
+    first_entered = threading.Event()
+    release_first = threading.Event()
+    second_entered = threading.Event()
+    allow_second_read = threading.Event()
+    failures: list[BaseException] = []
+
+    def first_load() -> None:
+        try:
+            with _tiktoken_cache_only(load):
+                first_entered.set()
+                release_first.wait(5)
+        except BaseException as exc:
+            failures.append(exc)
+
+    def second_load() -> None:
+        try:
+            first_entered.wait(5)
+            with _tiktoken_cache_only(load):
+                second_entered.set()
+                allow_second_read.wait(5)
+                try:
+                    load.read_file("https://example.invalid/encoding")
+                except FileNotFoundError:
+                    pass
+        except BaseException as exc:
+            failures.append(exc)
+
+    first = threading.Thread(target=first_load)
+    second = threading.Thread(target=second_load)
+    first.start()
+    assert first_entered.wait(5)
+    second.start()
+    second_entered.wait(1)
+    release_first.set()
+    try:
+        assert second_entered.wait(5)
+        allow_second_read.set()
+    finally:
+        release_first.set()
+        allow_second_read.set()
+        first.join(5)
+        second.join(5)
+
+    assert not first.is_alive() and not second.is_alive()
+    assert failures == []
+    assert reads == []
+    assert load.read_file is read_file
 
 
 def test_query_aware_audit_counts_only_the_pool_it_packed(monkeypatch) -> None:

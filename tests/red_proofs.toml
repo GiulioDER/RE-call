@@ -9627,6 +9627,16 @@ tests = ["tests/test_query_aware_evidence.py::test_cold_tokenizer_cache_refuses_
 recorded = "2026-12-01"
 
 [[proof]]
+id = "query-aware-tokenizer-guard-is-thread-safe"
+label = "concurrent tokenizer loads restore the global file reader out of order and allow a remote read"
+target = "recall_mcp/retrieval.py"
+symbol = "_tiktoken_cache_only"
+find = "with _TIKTOKEN_LOAD_LOCK:"
+replace = "with nullcontext():"
+tests = ["tests/test_query_aware_evidence.py::test_offline_tokenizer_guard_survives_concurrent_loads"]
+recorded = "2026-12-12"
+
+[[proof]]
 id = "query-construction-baseline-keeps-a-blank-tenant"
 label = "a baseline retrieved without a tenant is returned without the store's tenant"
 target = "recall_mcp/query_construction_api.py"
