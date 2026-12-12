@@ -11,7 +11,7 @@ from concurrent.futures import Future
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, replace
 from functools import cache, partial
-from threading import BoundedSemaphore, Thread
+from threading import BoundedSemaphore, Lock, Thread
 from urllib.parse import urlsplit
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from typing import Any
@@ -116,6 +116,7 @@ from recall_mcp.settings import (
 )
 
 _QUERY_AWARE_ENCODING = "o200k_base"
+_TIKTOKEN_LOAD_LOCK = Lock()
 # Each of the 12 JSON keys contributes a letter token and a separate punctuation token
 # under o200k_base's pretokenization. Appending can replace at most the three final `"}]` bytes.
 _O200K_MIN_EVIDENCE_ITEM_TOKENS = 2 * 12 - 3
@@ -140,18 +141,19 @@ def _tiktoken_cache_only(load: Any) -> Iterator[None]:
     fetches through `read_file`, which calls `requests.get` with no timeout: a stalled proxy then
     blocks startup without bound (measured 2026-12-01).
     """
-    read_file: Callable[[str], bytes] = load.read_file
+    with _TIKTOKEN_LOAD_LOCK:
+        read_file: Callable[[str], bytes] = load.read_file
 
-    def local_only(blobpath: str) -> bytes:
-        if "://" in blobpath:
-            raise FileNotFoundError(f"{blobpath} is not in the tiktoken cache")
-        return read_file(blobpath)
+        def local_only(blobpath: str) -> bytes:
+            if "://" in blobpath:
+                raise FileNotFoundError(f"{blobpath} is not in the tiktoken cache")
+            return read_file(blobpath)
 
-    load.read_file = local_only
-    try:
-        yield
-    finally:
-        load.read_file = read_file
+        load.read_file = local_only
+        try:
+            yield
+        finally:
+            load.read_file = read_file
 
 
 @cache
