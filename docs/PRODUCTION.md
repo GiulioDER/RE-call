@@ -347,6 +347,7 @@ environment and prewarm it there during provisioning, with the same value, using
 `python -c "import tiktoken; tiktoken.get_encoding('o200k_base')"`. Without it tiktoken looks
 under the system temporary directory, which a reboot may clear. Setting
 `RECALL_QUERY_AWARE_EVIDENCE=off` restores ranked prefix selection.
+Concurrent cold loads are serialized so the offline guard remains in effect.
 
 The policy takes a ranked prefix up to
 4,000<!--@ citation-pending: source constant _ANCHOR_TOKENS in recall/evidence.py --> tokens,
