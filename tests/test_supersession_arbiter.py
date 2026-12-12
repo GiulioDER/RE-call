@@ -555,6 +555,20 @@ def test_a_cache_only_arbiter_needs_no_key_and_cannot_call(tmp_path: Path, monke
         resolved.close()
 
 
+def test_cache_home_lookup_failure_disables_optional_cache(monkeypatch) -> None:
+    """red_proofs.toml#supersession-arbiter-cache-home-failure-is-optional"""
+    def no_home() -> Path:
+        raise RuntimeError("home directory unavailable")
+
+    monkeypatch.setattr(arb.Path, "home", staticmethod(no_home))
+
+    try:
+        cache = arb.open_cache({})
+    except RuntimeError:
+        cache = "raised"
+    assert cache is None, "failure to locate the optional cache escaped to the arbiter"
+
+
 def test_corpus_proposals_cache_only_uses_no_extraction_engine_and_no_model(
     tmp_path: Path, monkeypatch
 ) -> None:

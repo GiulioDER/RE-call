@@ -13651,6 +13651,46 @@ tests = ["tests/test_evidence_wiring.py::test_sqlite_snapshot_evidence_corrects_
 recorded = "2026-12-05"
 
 [[proof]]
+id = "stale-report-dashboard-rechecks-live-quotes"
+label = "a dashboard report is hidden once its quoted source passage changes"
+target = "recall/stale_reports.py"
+symbol = "resolve_proposal_report"
+find = "    if older is None or newer is None:\n"
+replace = "    if False:\n"
+tests = ["tests/test_stale_reports.py::test_local_dashboard_reports_resolve_quotes_from_live_memos_only"]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "stale-report-forget-purges-local-queue"
+label = "forgetting a source clears reports even while its memo file remains"
+target = "recall_mcp/lifecycle.py"
+symbol = "_forget_memory_unlocked"
+find = "        stale_reports_removed = forget_local_stale_reports(index_root, [*targets.requested, *targets.to_delete])"
+replace = "        stale_reports_removed = forget_local_stale_reports(index_root, [])"
+tests = ["tests/test_stale_reports.py::test_forget_purges_pending_quotes_while_source_files_remain"]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "stale-report-losing-review-is-refused"
+label = "a second reviewer cannot receive the first reviewer's successful result"
+target = "recall/stale_reports.py"
+symbol = "StaleReportQueue.mark_reviewed"
+find = "        if updated.rowcount != 1:\n"
+replace = "        if False:\n"
+tests = ["tests/test_stale_reports.py::test_a_losing_concurrent_review_is_refused"]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "stale-report-pending-limit-is-serialized"
+label = "two different reports cannot both exceed the pending queue bound"
+target = "recall/stale_reports.py"
+symbol = "StaleReportQueue.submit"
+find = "        # The key check and pending bound must share the write transaction with the insert.\n        self._conn.execute(\"BEGIN IMMEDIATE\")"
+replace = "        # The key check and pending bound must share the write transaction with the insert.\n        pass"
+tests = ["tests/test_stale_reports.py::test_distinct_concurrent_submissions_respect_pending_bound"]
+recorded = "2026-12-12"
+
+[[proof]]
 id = "stale-report-queue-task-normalization"
 label = "the stale report queue receives the task without storage normalization"
 target = "recall_mcp/stale_reports_api.py"
@@ -13661,6 +13701,16 @@ tests = ["tests/test_mcp_report_stale_ledger.py::test_both_report_stores_persist
 recorded = "2026-12-10"
 
 [[proof]]
+id = "stale-report-upgrades-legacy-local-quotes"
+label = "opening an old queue removes stored local quote text"
+target = "recall/stale_reports.py"
+symbol = "_upgrade_proposal_quotes"
+find = "                return value if value.startswith(_QUOTE_REF) else _quote_reference(value)"
+replace = "                return value"
+tests = ["tests/test_stale_reports.py::test_legacy_local_quote_rows_are_redacted_when_the_queue_opens"]
+recorded = "2026-12-12"
+
+[[proof]]
 id = "staleness-accounts-for-clock-offset-changes"
 label = "staleness ignores different UTC offsets during the repeated hour"
 target = "recall/guards.py"
@@ -13669,6 +13719,26 @@ find = "    age = now - newest_indexed_at\n    if now.tzinfo is newest_indexed_a
 replace = "    age = now - newest_indexed_at\n"
 tests = ["tests/test_guards.py::test_staleness_uses_elapsed_time_during_clock_change"]
 recorded = "2026-12-10"
+
+[[proof]]
+id = "stated-facts-distinguishes-source-origins"
+label = "same-named source files retain separate stated-fact evidence"
+target = "recall/stated_facts.py"
+symbol = "_build_stated_requests"
+find = "store.tenant, name, card.source_digest, fact, source_identity=source_key"
+replace = "store.tenant, name, card.source_digest, fact"
+tests = ["tests/test_stated_facts.py::test_s9b_same_named_sources_get_distinct_stated_request_ids"]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "stated-facts-incremental-source-scan"
+label = "routine reconciliation reads changed source rows only"
+target = "recall/stated_facts.py"
+symbol = "_admitted_memos"
+find = "        chunks = (chunk for source in sources for chunk in store.chunks_for_source(source))"
+replace = "        chunks = store.iter_chunks()"
+tests = ["tests/test_stated_facts.py::test_incremental_reconcile_scans_changed_sources_and_falls_back_on_rule_change"]
+recorded = "2026-12-12"
 
 [[proof]]
 id = "store-borrowed-narrowed-return-type"
@@ -13869,6 +13939,16 @@ tests = ["tests/test_supersession_proposals.py::test_an_answered_search_carries_
 recorded = "2026-12-03"
 
 [[proof]]
+id = "supersession-arbiter-cache-home-failure-is-optional"
+label = "an unavailable home directory leaves the arbiter's optional cache off"
+target = "recall/supersession_arbiter.py"
+symbol = "open_cache"
+find = "    except (OSError, RuntimeError, sqlite3.Error) as exc:\n"
+replace = "    except (OSError, sqlite3.Error) as exc:\n"
+tests = ["tests/test_supersession_arbiter.py::test_cache_home_lookup_failure_disables_optional_cache"]
+recorded = "2026-12-12"
+
+[[proof]]
 id = "supersession-corpus-admission"
 label = "corpus reads bypass root admission"
 target = "recall/lint.py"
@@ -14019,8 +14099,8 @@ id = "supersession-persists-automatic-excerpts-queue"
 label = "automatic report rows retain verbatim excerpts"
 target = "recall/stale_reports.py"
 symbol = "StaleReportQueue.submit"
-find = "if client == PROPOSAL_CLIENT:"
-replace = "if False:"
+find = "stale_quote, current_quote = _quote_reference(stale_quote), _quote_reference(current_quote)"
+replace = "stale_quote, current_quote = stale_quote, current_quote"
 tests = ["tests/test_supersession_proposals.py::test_automatic_proposal_persistence_excludes_verbatim_excerpts[queue]"]
 recorded = "2026-12-04"
 

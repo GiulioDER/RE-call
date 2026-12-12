@@ -32,12 +32,14 @@ the verbatim check.
 from __future__ import annotations
 
 import hashlib
+import os
 import sqlite3
-from collections.abc import Generator, Set
+from collections.abc import Generator, Sequence, Set
 from contextlib import closing
 from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path
+from urllib.parse import unquote, urlsplit
 
 from recall.confinement import confined
 from recall.errors import RecallError
@@ -54,7 +56,7 @@ DEFAULT_MAX_PENDING = 500
 STATUSES = ("pending", "accepted", "rejected")
 PROPOSAL_CLIENT = "write-time proposal"
 _QUOTE_REF = "sha256:"
-_QUOTE_FORMAT_VERSION = 1
+_QUOTE_FORMAT_VERSION = 2
 _REPORT_COLUMNS = (
     "claim_key, stale_source, replacing_source, stale_quote, current_quote, client, task, "
     "first_reported_at, last_reported_at, report_count, status, reviewer_id, review_note, reviewed_at"
@@ -151,6 +153,33 @@ def resolve_quote(text: str, reference: str, *, hashed: bool) -> str | None:
     return find_quote(text, digest, length)
 
 
+def _local_source_name(root: Path, source: str) -> str | None:
+    value = source.strip()
+    if not value:
+        return None
+    if value.lower().startswith("file://"):
+        parsed = urlsplit(value)
+        path_text = unquote(parsed.path)
+        if os.name == "nt" and len(path_text) > 3 and path_text[0] == "/" and path_text[2] == ":":
+            path_text = path_text[1:]
+        if parsed.netloc:
+            path_text = f"//{parsed.netloc}{path_text}"
+        candidate = Path(path_text)
+    elif "://" in value:
+        return None
+    else:
+        candidate = Path(value)
+    try:
+        resolved_root = root.resolve()
+        resolved = (candidate if candidate.is_absolute() else resolved_root / candidate).resolve(strict=False)
+        relative = resolved.relative_to(resolved_root)
+    except (OSError, RuntimeError, ValueError):
+        return None
+    if not relative.parts or relative.parts[0] == _SIDECAR_DIR:
+        return None
+    return encodable_name(relative.as_posix())
+
+
 def resolve_proposal_report(root: Path, report: StaleReport) -> StaleReport | None:
     """Recover excerpts for a local dashboard review from the two confined current files."""
     try:
@@ -198,20 +227,28 @@ def _uses_quote_hashes(connection: sqlite3.Connection) -> bool:
 def _upgrade_proposal_quotes(connection: sqlite3.Connection) -> None:
     if _uses_quote_hashes(connection):
         return
+    connection.execute("PRAGMA secure_delete = ON")
     connection.execute("BEGIN IMMEDIATE")
-    # A second writer may have upgraded the queue while this one waited.
-    if _uses_quote_hashes(connection):
-        return
-    previous = connection.execute(
-        "SELECT claim_key, stale_quote, current_quote FROM stale_reports WHERE client = ?", (PROPOSAL_CLIENT,)
-    ).fetchall()
-    if previous:
-        connection.execute("PRAGMA secure_delete = ON")
-        connection.executemany(
-            "UPDATE stale_reports SET stale_quote = ?, current_quote = ? WHERE claim_key = ?",
-            [(_quote_reference(stale), _quote_reference(current), key) for key, stale, current in previous],
-        )
-    connection.execute(f"PRAGMA user_version = {_QUOTE_FORMAT_VERSION}")
+    try:
+        # A second writer may have upgraded the queue while this one waited.
+        if _uses_quote_hashes(connection):
+            connection.commit()
+            return
+        previous = connection.execute(
+            "SELECT claim_key, stale_quote, current_quote FROM stale_reports"
+        ).fetchall()
+        if previous:
+            def reference(value: str) -> str:
+                return value if value.startswith(_QUOTE_REF) else _quote_reference(value)
+            connection.executemany(
+                "UPDATE stale_reports SET stale_quote = ?, current_quote = ? WHERE claim_key = ?",
+                [(reference(stale), reference(current), key) for key, stale, current in previous],
+            )
+        connection.execute(f"PRAGMA user_version = {_QUOTE_FORMAT_VERSION}")
+        connection.commit()
+    except BaseException:
+        connection.rollback()
+        raise
 
 def find_quote(text: str, sha256: object, chars: object) -> str | None:
     """The normalised quote in `text` that has this fingerprint, or None when the text holds none.
@@ -341,32 +378,33 @@ class StaleReportQueue:
                         )
             except RewriteRefused as exc:
                 raise StaleReportRefused(str(exc)) from exc
-        if client == PROPOSAL_CLIENT:
-            stale_quote, current_quote = _quote_reference(stale_quote), _quote_reference(current_quote)
+        stale_quote, current_quote = _quote_reference(stale_quote), _quote_reference(current_quote)
         stamp = reported_at.isoformat()
-        # A row stored before folders counted keeps its key: the same claim reported again
-        # counts on it rather than opening a second pending row beside it.
-        existing = next((found for k in keys if (found := self.get(k)) is not None), None)
-        if existing is not None:
-            key = existing.claim_key
-        if existing is not None and existing.status != "pending":
-            raise StaleReportRefused(f"this claim was already {existing.status} by {existing.reviewer_id}")
-        if existing is None and self.count("pending") >= max_pending:
-            raise StaleReportRefused(
-                f"the review queue already holds {max_pending} pending reports; a person has to review them first"
+        # The key check and pending bound must share the write transaction with the insert.
+        self._conn.execute("BEGIN IMMEDIATE")
+        try:
+            existing = next((found for k in keys if (found := self._stored(k)) is not None), None)
+            if existing is not None:
+                key = existing.claim_key
+            if existing is not None and existing.status != "pending":
+                raise StaleReportRefused(f"this claim was already {existing.status} by {existing.reviewer_id}")
+            if existing is None and self.count("pending") >= max_pending:
+                raise StaleReportRefused(
+                    f"the review queue already holds {max_pending} pending reports; a person has to review them first"
+                )
+            self._conn.execute(
+                "INSERT INTO stale_reports (claim_key, stale_source, replacing_source, stale_quote, "
+                "current_quote, client, task, first_reported_at, last_reported_at, report_count, status) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 'pending') "
+                "ON CONFLICT(claim_key) DO UPDATE SET report_count = report_count + 1, "
+                "last_reported_at = excluded.last_reported_at, stale_quote = excluded.stale_quote, "
+                "current_quote = excluded.current_quote WHERE status = 'pending'",
+                (key, stale_name, replacing_name, stale_quote, current_quote, client, task, stamp, stamp),
             )
-        # One statement, so two agents reporting the same pair at once cannot race a read against
-        # an insert: the second becomes a count, never a primary-key error. A claim closed in
-        # between is left untouched by the WHERE and refused just below.
-        self._conn.execute(
-            "INSERT INTO stale_reports (claim_key, stale_source, replacing_source, stale_quote, "
-            "current_quote, client, task, first_reported_at, last_reported_at, report_count, status) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 'pending') "
-            "ON CONFLICT(claim_key) DO UPDATE SET report_count = report_count + 1, "
-            "last_reported_at = excluded.last_reported_at WHERE status = 'pending'",
-            (key, stale_name, replacing_name, stale_quote, current_quote, client, task, stamp, stamp),
-        )
-        self._conn.commit()
+            self._conn.commit()
+        except BaseException:
+            self._conn.rollback()
+            raise
         stored = self.get(key)
         assert stored is not None
         if stored.status != "pending":
@@ -374,11 +412,20 @@ class StaleReportQueue:
         return stored
 
     def get(self, key: str) -> StaleReport | None:
+        report = self._stored(key)
+        if report is None:
+            return None
+        # Validate the fingerprints against live files, but keep the stored references in this
+        # low-level lookup. `list` and dashboard reads expose recovered excerpts for review.
+        return report if resolve_proposal_report(self._path.parent.parent, report) is not None else None
+
+    def _stored(self, key: str) -> StaleReport | None:
+        """Read a row without deciding whether its quotes still resolve from current memo files."""
         row = self._conn.execute(
             f"SELECT {_REPORT_COLUMNS} FROM stale_reports WHERE claim_key = ?",  # noqa: S608  # fixed columns
             (key,),
         ).fetchone()
-        return replace(StaleReport(*row), quotes_hashed=row[5] == PROPOSAL_CLIENT) if row else None
+        return replace(StaleReport(*row), quotes_hashed=_uses_quote_hashes(self._conn)) if row else None
 
     def list(self, status: str = "pending") -> list[StaleReport]:
         if status not in STATUSES:
@@ -387,10 +434,35 @@ class StaleReportQueue:
             f"SELECT {_REPORT_COLUMNS} FROM stale_reports WHERE status = ? ORDER BY first_reported_at",  # noqa: S608  # fixed columns
             (status,),
         ).fetchall()
-        return [replace(StaleReport(*row), quotes_hashed=row[5] == PROPOSAL_CLIENT) for row in rows]
+        hashed = _uses_quote_hashes(self._conn)
+        reports = [replace(StaleReport(*row), quotes_hashed=hashed) for row in rows]
+        return [
+            report for item in reports
+            if (report := resolve_proposal_report(self._path.parent.parent, item)) is not None
+        ]
 
     def count(self, status: str) -> int:
         return int(self._conn.execute("SELECT COUNT(*) FROM stale_reports WHERE status = ?", (status,)).fetchone()[0])
+
+    def forget_sources(self, root: Path, sources: Sequence[str]) -> int:
+        names = {name for source in sources if (name := _local_source_name(root, source)) is not None}
+        if not names:
+            return 0
+        self._conn.execute("PRAGMA secure_delete = ON")
+        self._conn.execute("BEGIN IMMEDIATE")
+        try:
+            removed = 0
+            for name in sorted(names):
+                result = self._conn.execute(
+                    "DELETE FROM stale_reports WHERE stale_source = ? OR replacing_source = ?",
+                    (name, name),
+                )
+                removed += max(0, result.rowcount)
+            self._conn.commit()
+            return removed
+        except BaseException:
+            self._conn.rollback()
+            raise
 
     def mark_reviewed(self, key: str, *, status: str, reviewer_id: str, note: str, reviewed_at: datetime) -> StaleReport:
         """Close a pending report as accepted or rejected, by a named person with a note."""
@@ -403,11 +475,27 @@ class StaleReportQueue:
             raise StaleReportRefused(f"no report {key!r}")
         if current.status != "pending":
             raise StaleReportRefused(f"report {key!r} is already {current.status}")
-        self._conn.execute(
+        updated = self._conn.execute(
             "UPDATE stale_reports SET status = ?, reviewer_id = ?, review_note = ?, reviewed_at = ? "
             "WHERE claim_key = ? AND status = 'pending'",
             (status, reviewer_id, note, reviewed_at.isoformat(), key),
         )
+        if updated.rowcount != 1:
+            self._conn.rollback()
+            current = self.get(key)
+            if current is None:
+                raise StaleReportRefused(f"no report {key!r}")
+            if current.status != "pending":
+                raise StaleReportRefused(f"report {key!r} is already {current.status}")
+            raise StaleReportRefused(f"report {key!r} changed while it was being reviewed")
         self._conn.commit()
         return self.get(key)  # type: ignore[return-value]
+
+
+def forget_local_stale_reports(root: Path, sources: Sequence[str]) -> int:
+    path = default_queue_path(root)
+    if not path.is_file():
+        return 0
+    with StaleReportQueue(path) as queue:
+        return queue.forget_sources(root, sources)
 
