@@ -291,6 +291,14 @@ def reasoning_projection(
     security_policy: SourceSecurityPolicy | None = None,
     access_context: AccessContext | None = None,
 ) -> ReasoningProjectionResult:
+    """Return the reasoning graph projection for this tenant.
+
+    Set ``include_text`` to include source chunk text in projected nodes. When a
+    ``security_policy`` is configured, ``access_context`` is required. A missing
+    context raises ``ValueError``; a context for another tenant raises
+    ``PermissionError``. The result reports the projection and generation
+    identities, trust and readiness state, and graph counts and diagnostics.
+    """
     graph, readiness = _store_graph_with_readiness(
         store,
         include_text=include_text,
