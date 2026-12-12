@@ -146,7 +146,7 @@ def test_a_long_space_run_under_a_bare_title_is_read_in_linear_time() -> None:
     """red_proofs.toml#frontmatter-bare-title-reads-indented-lines"""
     raw = "---\ntitle:\n  a" + " " * 40_000 + "b\n---\n# Real H1\nbody\n"
     started = time.perf_counter()
-    document_title(raw, "# Real H1\nbody\n", "team/notes.md")
+    assert document_title(raw, "# Real H1\nbody\n", "team/notes.md") == "Real H1"
     assert time.perf_counter() - started < 1.0
 
 
