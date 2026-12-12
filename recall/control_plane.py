@@ -347,7 +347,7 @@ class ControlPlane:
         the command that crashes on it. A diagnostic that dies on the thing it diagnoses is not a
         diagnostic. Serving still refuses: `route()` validates the routed rows and is unchanged.
         """
-        valid, _invalid = self._read_generations()
+        valid, _invalid = self.generation_registry()
         return valid
 
     def invalid_generations(self) -> list[tuple[str, str, str]]:
@@ -356,10 +356,11 @@ class ControlPlane:
         The upgrade preflight. A deployment carrying such a row will fail to serve that tenant
         after this change, and the operator needs to see WHICH row before that happens.
         """
-        _valid, invalid = self._read_generations()
+        _valid, invalid = self.generation_registry()
         return invalid
 
-    def _read_generations(self) -> tuple[list[IndexGeneration], list[tuple[str, str, str]]]:
+    def generation_registry(self) -> tuple[list[IndexGeneration], list[tuple[str, str, str]]]:
+        """Read valid generations and invalid rows from one registry scan."""
         with self._connect() as conn:
             rows = conn.execute(
                 f"SELECT {self._GENERATION_COLUMNS} FROM recall_index_generations "

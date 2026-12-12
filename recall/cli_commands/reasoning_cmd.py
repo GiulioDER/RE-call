@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 from recall.store import PgVectorStore
 
 from recall.cli_commands._shared import _cli_trust, _make_embedder
-from recall.runtime_route import RuntimeRoute, resolve_runtime_route
+from recall.runtime_route import RouteConfigurationError, RuntimeRoute, resolve_runtime_route
 from recall.security_policy import access_context_from_environment, load_source_policy
 
 if TYPE_CHECKING:
@@ -175,7 +175,10 @@ def _cmd_reasoning(args: argparse.Namespace) -> None:
     # where the design question originated.
     calibration = None
 
-    route = _runtime_route(args)
+    try:
+        route = _runtime_route(args)
+    except RouteConfigurationError as exc:
+        raise SystemExit(f"recall reasoning: {exc}") from exc
     if (refusal := route.table_refusal(args.table, "recall reasoning")) is not None:
         raise SystemExit(refusal)
     embedder = _make_embedder(args.embedder)

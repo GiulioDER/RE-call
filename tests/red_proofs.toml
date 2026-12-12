@@ -2148,6 +2148,16 @@ tests = ["tests/test_cli_command_branches.py::test_reasoning_audit_prints_its_re
 recorded = "2026-12-10"
 
 [[proof]]
+id = "cli-reasoning-invalid-route-configuration"
+label = "reasoning leaks the route configuration exception"
+target = "recall/cli_commands/reasoning_cmd.py"
+symbol = "_cmd_reasoning"
+find = "    try:\n        route = _runtime_route(args)\n    except RouteConfigurationError as exc:\n        raise SystemExit(f\"recall reasoning: {exc}\") from exc"
+replace = "    route = _runtime_route(args)"
+tests = ["tests/test_cli_command_branches.py::test_reasoning_rejects_invalid_route_configuration"]
+recorded = "2026-12-13"
+
+[[proof]]
 id = "cli-reasoning-projection-prints"
 label = "a trusted reasoning projection is not printed"
 target = "recall/cli_commands/reasoning_cmd.py"
@@ -3892,6 +3902,16 @@ tests = [
     "tests/test_enterprise_cli_status_unit.py::test_status_counts_pending_events_without_loading_summaries",
 ]
 recorded = "2026-12-11"
+
+[[proof]]
+id = "enterprise-status-double-registry-scan"
+label = "enterprise status reads the generation registry twice"
+target = "recall/enterprise_cli.py"
+symbol = "_cmd_status"
+find = "    generations, invalid = control.generation_registry()"
+replace = "    generations = control.generations()\n    invalid = control.invalid_generations()"
+tests = ["tests/test_enterprise_cli_status_unit.py::test_status_partitions_the_generation_registry_once"]
+recorded = "2026-12-13"
 
 [[proof]]
 id = "enterprise-status-validates-routed-physical-table"

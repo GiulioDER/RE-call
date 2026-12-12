@@ -283,6 +283,18 @@ def test_reasoning_proposals_refusal_is_one_line_and_exit_two(
     assert (out, err) == ("", "recall reasoning: extraction replay is not persisted\n")
 
 
+def test_reasoning_rejects_invalid_route_configuration(monkeypatch: pytest.MonkeyPatch) -> None:
+    """red_proofs.toml#cli-reasoning-invalid-route-configuration"""
+    monkeypatch.setenv("RECALL_INDEX_MODE", "invalid-mode")
+    out, caught = _outcome(
+        ["--dsn", "postgresql://localhost/unused", "reasoning", "projection"],
+    )
+    assert isinstance(caught, SystemExit), repr(caught)
+    assert str(caught.code).startswith("recall reasoning: RECALL_INDEX_MODE=")
+    assert "expected legacy or generation" in str(caught.code)
+    assert out == ""
+
+
 def test_reasoning_query_refuses_a_bad_answer_setting_in_one_line(
     reasoning_fakes: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ) -> None:

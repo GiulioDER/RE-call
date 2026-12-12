@@ -306,8 +306,7 @@ def _cmd_readiness(
 
 
 def _cmd_status(control: ControlPlane, tenant: str | None, as_json: bool) -> int:
-    generations = control.generations()
-    invalid = control.invalid_generations()
+    generations, invalid = control.generation_registry()
     report: dict[str, object] = {
         "control_plane_ledger": control.ledger_state().describe(),
         # Named, not raised. These rows predate the identifier allowlist and will refuse to serve;
