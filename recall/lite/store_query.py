@@ -290,7 +290,7 @@ class LiteQueryMixin:
         from heapq import nsmallest
 
         query_ids = tuple(dict.fromkeys(chunk_ids))
-        rankings = {chunk_id: [] for chunk_id in query_ids}
+        rankings: dict[str, list[str]] = {chunk_id: [] for chunk_id in query_ids}
         if not query_ids or not eligible:
             return rankings
         matrix = self._load()
@@ -302,11 +302,13 @@ class LiteQueryMixin:
             return rankings
         import numpy as np
 
-        row_positions = np.asarray(eligible_positions, dtype=np.intp)
+        row_positions: np.ndarray = np.asarray(eligible_positions, dtype=np.intp)
         eligible_rows = [matrix.rows[position] for position in eligible_positions]
         for start in range(0, len(queries), SIMILARITY_QUERY_BATCH_SIZE):
             query_batch = queries[start : start + SIMILARITY_QUERY_BATCH_SIZE]
-            query_positions = np.fromiter((position for _, position in query_batch), dtype=np.intp)
+            query_positions: np.ndarray = np.fromiter(
+                (position for _, position in query_batch), dtype=np.intp
+            )
             scores = matrix.vectors[row_positions] @ matrix.vectors[query_positions].T
             for query_index, (chunk_id, _) in enumerate(query_batch):
                 best: dict[str, float] = {}

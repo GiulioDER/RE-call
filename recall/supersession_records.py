@@ -276,6 +276,28 @@ def erasure_subjects(
     return subjects
 
 
+def _sqlite_bad_claims_sql(safe_json: str) -> str:
+    return f"""(
+        (
+            json_type({safe_json}, '$.claims') IS NOT NULL
+            AND json_type({safe_json}, '$.claims') NOT IN ('array', 'null')
+        )
+        OR CASE
+            WHEN json_type({safe_json}, '$.claims') = 'array' THEN EXISTS (
+                SELECT 1 FROM json_each({safe_json}, '$.claims') AS claim
+                WHERE CASE
+                    WHEN claim.type <> 'array' THEN 1
+                    WHEN json_array_length(claim.value) <> 4 THEN 1
+                    WHEN json_type(claim.value, '$[0]') <> 'text' THEN 1
+                    WHEN json_extract(claim.value, '$[0]') = '' THEN 1
+                    ELSE 0
+                END
+            )
+            ELSE 0
+        END
+    )"""
+
+
 def sqlite_records(conn: sqlite3.Connection, scope: str, sources: Sequence[str] | None = None) -> list[SupersessionRecord]:
     """`pg_records` for a lite file, preserving timestamp/rowid order and JSON parser refusals.
 
@@ -309,23 +331,7 @@ def sqlite_records(conn: sqlite3.Connection, scope: str, sources: Sequence[str] 
             ORDER BY created_at, rowid LIMIT 1
         ), eligible AS (
             SELECT rowid AS event_rowid, source_uri, created_at,
-                   (
-                       json_type({safe}, '$.claims') IS NOT NULL
-                       AND json_type({safe}, '$.claims') NOT IN ('array', 'null')
-                   )
-                   OR CASE
-                       WHEN json_type({safe}, '$.claims') = 'array' THEN EXISTS (
-                           SELECT 1 FROM json_each({safe}, '$.claims') AS claim
-                           WHERE CASE
-                               WHEN claim.type <> 'array' THEN 1
-                               WHEN json_array_length(claim.value) <> 4 THEN 1
-                               WHEN json_type(claim.value, '$[0]') <> 'text' THEN 1
-                               WHEN json_extract(claim.value, '$[0]') = '' THEN 1
-                               ELSE 0
-                           END
-                       )
-                       ELSE 0
-                   END AS bad_claims
+                   {_sqlite_bad_claims_sql(safe)} AS bad_claims
             FROM audit_events
             WHERE event_type IN {_RECORD_TYPES_SQL} AND json_valid(payload)
               AND source_uri <> '' AND json_type({safe}) = 'object'
