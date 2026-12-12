@@ -112,6 +112,25 @@ def test_f3_a_refused_index_by_name_leaves_the_memo_forgotten(tmp_path: Path) ->
     assert report["forgotten"] == 1, report
 
 
+def test_f3_a_failed_index_by_name_leaves_the_memo_forgotten(tmp_path: Path) -> None:
+    """Node tests/test_lite_forget_stays_forgotten.py::test_f3_a_failed_index_by_name_leaves_the_memo_forgotten.
+
+    `recall index <file>` that raises while indexing (here the file is not valid UTF-8) wrote
+    nothing, so it must not clear the file's forgotten mark: once the file is readable again, a
+    refresh still leaves it out.
+    `red_proofs.toml#failed-single-file-index-keeps-the-forgotten-mark`
+    """
+    base, folder, secret = _setup(tmp_path)
+    run_cli([*base, "forget", secret, "--yes"])
+    (folder / "secret.md").write_bytes(b"\xff\xfe not utf-8 \xc3\x28\n")
+    out = run_cli([*base, "index", secret])
+    assert "could be read" in out, out
+    (folder / "secret.md").write_text(MEMOS["secret.md"], encoding="utf-8")
+    report = _refresh(tmp_path, base, folder)
+    assert _indexed(tmp_path) == {"keep.md"}, "a failed index by name un-forgot the memo"
+    assert report["forgotten"] == 1, report
+
+
 def test_f4_a_withdrawn_memo_is_not_refreshed_back(tmp_path: Path) -> None:
     """Node tests/test_lite_forget_stays_forgotten.py::test_f4_a_withdrawn_memo_is_not_refreshed_back.
 

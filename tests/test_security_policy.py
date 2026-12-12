@@ -273,6 +273,29 @@ def test_secret_rule_redacts_each_credential_and_stops_at_its_end(text: str, kep
     assert kept in redacted
 
 
+@pytest.mark.parametrize("scheme", ["Bearer", "Basic"])
+def test_secret_rule_reads_a_scheme_written_with_a_colon(scheme: str) -> None:
+    """A registered scheme followed by a colon still makes its credential a secret, whatever its shape.
+
+    red_proofs.toml#policy-auth-scheme-colon-unmakes-the-scheme
+    """
+    redacted = _redact("secret", f"Authorization: {scheme}: correcthorsebattery sent")
+    assert "correcthorsebattery" not in redacted
+    assert redacted.endswith(" sent")
+
+
+@pytest.mark.parametrize("scheme", ["Bearer", "Basic"])
+def test_secret_rule_reads_a_scheme_glued_to_its_credential(scheme: str) -> None:
+    """`Scheme:credential` with no blank keeps the scheme and makes the rest a secret.
+
+    red_proofs.toml#policy-auth-scheme-glued-to-its-credential
+    """
+    redacted = _redact("secret", f"Authorization: {scheme}:letmein sent")
+    assert "letmein" not in redacted
+    assert redacted.startswith(f"Authorization: {scheme}:")
+    assert redacted.endswith(" sent")
+
+
 @pytest.mark.parametrize(
     "text",
     [

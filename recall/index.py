@@ -491,8 +491,6 @@ class Indexer(_IndexPruning):
         discovered = self._discover_index_sources(path, glob, files)
         root, files, dropped = discovered.root, discovered.files, discovered.dropped
         root_is_dir, keys, rel = self._index_source_keys(root, files, key_root)
-        if discovered.restore_forgotten:
-            getattr(self._store, "restore_forgotten")(sorted(discovered.forgotten))
 
         stored = self._known_hashes(root, root_is_dir)
         known = stored.known
@@ -515,6 +513,10 @@ class Indexer(_IndexPruning):
 
         tally = self._index_files(files, rel, stored)
         self._refuse_unreadable_corpus(root, files, dropped, tally)
+        # Only an index that wrote the file clears its forgotten mark: one that raised before here
+        # leaves it forgotten, so the next walk of its folder still leaves it out.
+        if discovered.restore_forgotten:
+            getattr(self._store, "restore_forgotten")(sorted(discovered.forgotten))
         # Hand the planner statistics for the rows this run just wrote, before anyone queries
         # them. Without this the table a first run builds is never-analyzed until autovacuum
         # gets to it (60s naptime by default), and for that window the planner estimates ONE

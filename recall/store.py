@@ -445,8 +445,7 @@ class PgVectorStore(
                 # BYPASSRLS the policy would engage, this DELETE would silently narrow to one
                 # tenant, and the drop would strand every other tenant's rows. Nothing here
                 # detects that; it is a property of the connecting role.
-                sidecar = conn.execute(f"SELECT to_regclass('{SPARSE_TABLE}')").fetchone()
-                if sidecar and sidecar[0]:
+                if _sparse_sidecar_exists(conn):
                     conn.execute(
                         f"DELETE FROM {SPARSE_TABLE} WHERE chunk_table = %s", (self._table,)
                     )
