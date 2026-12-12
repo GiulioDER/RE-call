@@ -39,7 +39,9 @@ experiments, incident notes, sometimes a secret pasted into prose because someon
 in a markdown file. The optional source security policy adds source classification, principal,
 purpose, clearance, egress, and redaction decisions before embedding, and constrains retrieval with
 SQL predicates. The policy digest is stored in chunk metadata and in the incremental index
-fingerprint, so changing policy cannot silently reuse old vectors.
+fingerprint, so changing policy cannot silently reuse old vectors. The fingerprint, the generation
+build's chunk reuse and the lite refresh also carry the redaction rules version, so a release that
+widens a redaction rule re-indexes the files a policy governs and re-redacts their stored text.
 
 Configure it with `RECALL_SOURCE_POLICY_FILE`, a JSON document containing `default_deny: true` and
 source rules. Each rule names a source prefix, classification, allowed principals, purposes,

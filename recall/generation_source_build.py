@@ -170,6 +170,7 @@ class _BuildInputs:
     provenance: dict | None
     relative_paths: dict[str, str]
     security_policy_digest: str | None
+    security_policy_build_digest: str | None
     security_policy: SourceSecurityPolicy | None
     security_context: AccessContext | None
     grouped_passages: bool
@@ -219,6 +220,9 @@ _MARKDOWN_MEDIA_TYPES = frozenset({"text/markdown", "text/x-markdown"})
 _BODY_RULE_VERSION_KEY = "body_rule_version"
 _BODY_RULE_VERSION = "body-evidence-2026-11-01"
 _METADATA_RULE_VERSION_KEY = "metadata_rule_version"
+#: `SourceSecurityPolicy.build_digest` the chunk was built under. Reuse requires it, not the read
+#: side `security_policy_digest` alone, so text an older redaction rule stored is rebuilt.
+_POLICY_BUILD_DIGEST_KEY = "security_policy_build_digest"
 #: Bump whenever the code that derives chunk metadata from a document changes, so sources whose
 #: bytes are unchanged are re-derived instead of reused. "recall-record-2026-10-21": the parser
 #: learned `recall_record` (`recall.records`), the previous value being
@@ -440,7 +444,10 @@ def _source_chunk(
             "ord": ordinal,
             "content_hash": entry.sha256,
             **(
-                {"security_policy_digest": security_policy_digest}
+                {
+                    "security_policy_digest": security_policy_digest,
+                    _POLICY_BUILD_DIGEST_KEY: inputs.security_policy_build_digest,
+                }
                 if security_policy_digest is not None
                 else {}
             ),
@@ -508,6 +515,7 @@ class GenerationSourceBuildMixin:
         require_body_rule_version: str | None = None,
         accepted_metadata_rules: Sequence[str] = (_METADATA_RULE_VERSION,),
         security_policy_digest: str | None = None,
+        security_policy_build_digest: str | None = None,
         context_group_fingerprint: str | None = None,
         require_code_anchor_repo: bool = False,
         code_anchor_repo: str | None = None,
@@ -528,6 +536,8 @@ class GenerationSourceBuildMixin:
             "AND ((%s::text IS NULL AND c.metadata ->> %s IS NULL) "
             "OR (%s::text IS NOT NULL AND c.metadata ->> %s = %s)) "
             "AND c.metadata ->> %s = ANY(%s) "
+            "AND ((%s::text IS NULL AND c.metadata ->> %s IS NULL) "
+            "OR (%s::text IS NOT NULL AND c.metadata ->> %s = %s)) "
             "AND ((%s::text IS NULL AND c.metadata ->> %s IS NULL) "
             "OR (%s::text IS NOT NULL AND c.metadata ->> %s = %s)) "
             "AND (%s::text IS NULL OR c.metadata ->> %s = %s) "
@@ -552,6 +562,11 @@ class GenerationSourceBuildMixin:
                 security_policy_digest,
                 "security_policy_digest",
                 security_policy_digest,
+                security_policy_build_digest,
+                _POLICY_BUILD_DIGEST_KEY,
+                security_policy_build_digest,
+                _POLICY_BUILD_DIGEST_KEY,
+                security_policy_build_digest,
                 context_group_fingerprint,
                 "context_group_fingerprint",
                 context_group_fingerprint,
@@ -601,6 +616,7 @@ class GenerationSourceBuildMixin:
         pipeline_fingerprint: str,
         *,
         security_policy_digest: str | None,
+        security_policy_build_digest: str | None,
         group_fingerprints: Mapping[str, str] | None,
         cache_enabled: bool,
     ) -> BuildPlan:
@@ -645,11 +661,16 @@ class GenerationSourceBuildMixin:
                 rows = (
                     conn.execute(
                         "SELECT DISTINCT source_uri, source_sha256, metadata ->> %s, "
-                        "metadata ->> 'security_policy_digest', "
+                        "metadata ->> 'security_policy_digest', metadata ->> %s, "
                         "metadata ->> 'context_group_fingerprint' "
                         "FROM recall_chunks_v1 "
                         "WHERE tenant_id = %s AND generation_id = ANY(%s)",
-                        (_METADATA_RULE_VERSION_KEY, self.tenant_id, generations),
+                        (
+                            _METADATA_RULE_VERSION_KEY,
+                            _POLICY_BUILD_DIGEST_KEY,
+                            self.tenant_id,
+                            generations,
+                        ),
                     ).fetchall()
                     if generations
                     else []
@@ -665,17 +686,18 @@ class GenerationSourceBuildMixin:
                 cache_enabled=cache_enabled,
                 estimate_error=f"{type(exc).__name__}: {exc}",
             )
-        available: dict[tuple[str, str], list[tuple[Any, Any, Any]]] = {}
-        for uri, sha, rule, digest, group in rows:
-            available.setdefault((str(uri), str(sha)), []).append((rule, digest, group))
+        available: dict[tuple[str, str], list[tuple[Any, Any, Any, Any]]] = {}
+        for uri, sha, rule, digest, build_digest, group in rows:
+            available.setdefault((str(uri), str(sha)), []).append((rule, digest, build_digest, group))
         reusable = 0
         for entry in manifest.objects:
             wanted_group = group_fingerprints.get(entry.uri) if group_fingerprints else None
             if any(
                 rule in (_METADATA_RULE_VERSION, _PRE_RECORD_METADATA_RULE_VERSION)
                 and digest == security_policy_digest
+                and build_digest == security_policy_build_digest
                 and (wanted_group is None or group == wanted_group)
-                for rule, digest, group in available.get((entry.uri, entry.sha256), [])
+                for rule, digest, build_digest, group in available.get((entry.uri, entry.sha256), [])
             ):
                 reusable += 1
         return BuildPlan(
@@ -929,6 +951,7 @@ class GenerationSourceBuildMixin:
                         entry.media_type, None if extract_after_reuse else text
                     ),
                     security_policy_digest=inputs.security_policy_digest,
+                    security_policy_build_digest=inputs.security_policy_build_digest,
                     context_group_fingerprint=(
                         inputs.group_fingerprints[inputs.group_keys[entry.uri]]
                         if inputs.grouped_passages

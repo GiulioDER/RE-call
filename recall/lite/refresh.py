@@ -193,11 +193,12 @@ def refresh_access_context(tenant: str) -> AccessContext:
 
 
 def policy_key(policy: SourceSecurityPolicy | None, context: AccessContext | None) -> str | None:
-    """What a refresh's policy decisions depend on: the policy digest and the deciding context."""
+    """What a refresh's policy decisions and stored text depend on: the policy's build digest
+    (its rules and the redaction rules version) and the deciding context."""
     if policy is None:
         return None
     assert context is not None
-    material = [policy.digest, context.principal, context.tenant, context.purpose, context.clearance,
+    material = [policy.build_digest, context.principal, context.tenant, context.purpose, context.clearance,
                 str(context.egress_allowed)]
     return hashlib.sha256("\x00".join(material).encode("utf-8")).hexdigest()
 
