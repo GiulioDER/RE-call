@@ -112,6 +112,27 @@ def test_statement_timeout_fails_closed_and_is_not_retried():
 
 
 @requires_db
+def test_pooled_store_on_an_unmigrated_database_raises_schema_too_old(monkeypatch):
+    """A schema refusal reaches the operator with its fix, not as a pool timeout.
+
+    red_proofs.toml#store-pool-open-surfaces-schema-too-old
+    """
+    import recall.store_connection as store_connection
+    from recall.schema import SchemaTooOld
+
+    def _absent(conn: object) -> None:
+        raise psycopg.ProgrammingError("vector type not found in the database")
+
+    monkeypatch.setattr(store_connection, "register_vector", _absent)
+    table = "p_" + uuid.uuid4().hex[:8]
+    # The defect raises another exception (PoolTimeout), so the type is asserted, not filtered.
+    with pytest.raises(Exception) as raised:
+        PgVectorStore(TEST_DSN, dim=8, table=table, pool_size=2, connect_timeout_s=2)
+    assert type(raised.value) is SchemaTooOld, repr(raised.value)
+    assert "recall schema apply" in str(raised.value)
+
+
+@requires_db
 def test_close_is_sticky_for_a_pooled_store():
     table = "p_" + uuid.uuid4().hex[:8]
     store = PgVectorStore(TEST_DSN, dim=8, table=table, pool_size=2)

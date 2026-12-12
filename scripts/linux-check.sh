@@ -146,7 +146,7 @@ if [ "$WANT_DB" = "1" ]; then
   # independent non-local guards, and each would have to be switched off to proceed:
   #   1. `conftest.py::_reject_unsafe_test_dsn` refuses a non-local DSN, because the suite DROPs
   #      tables (`RECALL_ALLOW_REMOTE_TEST_DB`);
-  #   2. `recall/store.py` refuses the published `recall:recall` credentials against a non-local
+  #   2. `recall/dsn_security.py` refuses the published `recall:recall` credentials against a non-local
   #      host (`RECALL_ALLOW_INSECURE_DSN`).
   # Needing two security escapes to run a test suite is the design telling you it is wrong. Both
   # guards stay ARMED here, which also means this script keeps testing them.

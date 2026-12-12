@@ -20,6 +20,7 @@ if TYPE_CHECKING:  # the pool extra is optional; the annotation must not require
     from recall.pool import SharedPool
 
 _log = get_logger("store")
+_T = TypeVar("_T")
 
 
 # An indexing operation must write on the session holding its advisory lock. A
@@ -69,6 +70,12 @@ class _CountingCursor:
         return getattr(self._cursor, name)
 
 
+def _in_transaction(conn: Any) -> bool:
+    """Whether `conn` is inside a transaction; a connection that reports no status is not."""
+    idle = psycopg.pq.TransactionStatus.IDLE
+    return getattr(getattr(conn, "info", None), "transaction_status", idle) != idle
+
+
 class _CountingConnection:
     """Duck typed psycopg connection proxy used only while a performance trace is active."""
 
@@ -95,12 +102,7 @@ class _CountingConnection:
         A nested rollback sends both `ROLLBACK TO` and `RELEASE`, including when
         requested by `force_rollback` or `psycopg.Rollback`.
         """
-        status = getattr(
-            getattr(self._connection, "info", None),
-            "transaction_status",
-            psycopg.pq.TransactionStatus.IDLE,
-        )
-        nested = status != psycopg.pq.TransactionStatus.IDLE
+        nested = _in_transaction(self._connection)
         self._trace.add("db_statement_count")
         try:
             with self._connection.transaction(*args, **kwargs) as tx:
@@ -125,9 +127,6 @@ def _observed_db_call(connection: Any, operation: Callable[[Any], _T]) -> _T:
     if trace is None:
         return operation(connection)
     return operation(_CountingConnection(connection, trace))
-
-
-_T = TypeVar("_T")
 
 
 def _read_committed_transaction(
@@ -172,7 +171,8 @@ def _prepare_connection(
         ) from exc
     # Per-connection tenant for the RLS policy. Safe to set once at connection setup because a
     # store is bound to ONE tenant: the pool belongs to the store, so no connection is ever shared
-    # between tenants. A server handling many tenants opens a store per tenant.
+    # between tenants. A server handling many tenants does not come here: it shares one
+    # `SharedPool` (`shared_pool=`), which sets the tenant per transaction instead.
     conn.execute(f"SELECT set_config('{TENANT_GUC}', %s, false)", (tenant,))
     if statement_timeout_ms is not None:
         conn.execute(f"SET statement_timeout = {int(statement_timeout_ms)}")
@@ -210,6 +210,10 @@ class StoreConnectionMixin:
             raise ImportError(
                 'pool_size requires the pool extra: pip install "recall-rag[pool]"'
             ) from exc
+
+        # psycopg_pool logs and retries any error raised by `configure`, so a schema refusal there
+        # reaches the caller only as a PoolTimeout. One plain prepared connection raises it as is.
+        self._connect().close()
 
         # `configure` runs on every connection the pool creates, not just the first — the vector
         # type registration is per-connection state, so a pool that skipped it would work until

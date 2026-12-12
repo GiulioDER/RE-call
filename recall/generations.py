@@ -74,6 +74,7 @@ from recall.observability import get_logger
 from recall.semantic_graph import (  # noqa: F401  # re-exported: tests read it through this module
     semantic_graph_marker as _semantic_graph_marker,
 )
+from recall.store_sparse import _sparse_scrub_statement, _sparse_sidecar_exists
 from recall.supersession_records import pg_record_removals
 from recall.types import Chunk
 
@@ -467,14 +468,10 @@ class GenerationManager(
 
     def _scrub_sparse_rows(self, conn: psycopg.Connection, chunk_ids: list[str]) -> None:
         """Remove learned sparse sidecars for generation chunks in this transaction."""
-        if not chunk_ids:
-            return
-        sidecar = conn.execute("SELECT to_regclass(%s)", ("recall_sparse_v1",)).fetchone()
-        if not (sidecar and sidecar[0]):
+        if not chunk_ids or not _sparse_sidecar_exists(conn):
             return
         conn.execute(
-            "DELETE FROM recall_sparse_v1 "
-            "WHERE tenant_id = %s AND chunk_table = %s AND id = ANY(%s)",
+            _sparse_scrub_statement(psycopg.sql.SQL("= ANY(%s)")),
             (self.tenant_id, "recall_chunks_v1", chunk_ids),
         )
 

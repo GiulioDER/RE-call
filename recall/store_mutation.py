@@ -275,13 +275,14 @@ class SourceMutationMixin:
 
     def touch_files(self, files: list[str]) -> int:
         """Reset ``indexed_at`` to now(), carrying ``first_indexed_at`` across, for every chunk
-        whose metadata file name matches.
+        whose ``file`` metadata key equals one of ``files``.
 
         A timestamp-only touch — text and embeddings are untouched by construction, so it is
         the honest way to simulate a re-sync (the eval's recency arm uses it; re-indexing
         identical text would also re-embed, which is only a no-op for deterministic
-        embedders). Matches on the ``file`` metadata key (basename), so it works for nested
-        corpora too. Returns rows updated.
+        embedders). The match is exact: ``file`` holds the root-relative POSIX path the indexer
+        recorded (a bare name only for a single-file root), so a file in a nested corpus must be
+        given by that relative path, not its basename. Returns rows updated.
 
         **`first_indexed_at` is carried across the touch.** A row predating that column holds NULL
         there, and both read paths COALESCE the NULL to `indexed_at` — so `indexed_at` IS that

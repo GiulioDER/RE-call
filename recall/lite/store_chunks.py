@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any
 
 from recall.lite.store_query import _Matrix
 from recall.lite.store_schema import _BUSY_TIMEOUT_S
-from recall.scope import Scope
+from recall.scope import Scope, _normalize_path
 from recall.types import Chunk, ORDINAL_WINDOW, metadata_ordinal
 
 def _parse_time(value: str | None) -> datetime | None:
@@ -86,7 +86,7 @@ class LiteChunkReadsMixin:
                 "EXISTS (SELECT 1 FROM json_each(?) AS p WHERE "  # noqa: S608  # fixed file expression
                 f"{file} = p.value OR substr({file}, 1, length(p.value) + 1) = p.value || '/')"
             )
-            params.append(json.dumps([prefix.replace(chr(92), "/").strip("/") for prefix in scope.source_prefixes]))
+            params.append(json.dumps([_normalize_path(prefix) for prefix in scope.source_prefixes]))
         where = " WHERE " + " AND ".join(clauses) if clauses else ""
         text_column = "text" if include_text else "''"
         yield from self._iter_chunk_rows(

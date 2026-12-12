@@ -8,10 +8,10 @@ import os
 import re
 from dataclasses import dataclass, field, replace
 from collections.abc import Callable, Iterator, Mapping
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Literal, get_args
 
 from recall._env import strict_bool
-from recall.scope import Scope
+from recall.scope import Scope, _normalize_path
 
 if TYPE_CHECKING:
     from recall.types import Chunk
@@ -51,7 +51,7 @@ class SourceRule:
     allow_egress: bool = False
 
     def __post_init__(self) -> None:
-        normalized = self.prefix.replace("\\", "/").strip("/")
+        normalized = _normalize_path(self.prefix)
         if not normalized:
             raise ValueError("source rule prefix must be non empty")
         object.__setattr__(self, "prefix", normalized)
@@ -67,11 +67,9 @@ class PolicyDecision:
     policy_digest: str
 
 
+_CLASSIFICATIONS: tuple[Classification, ...] = get_args(Classification)
 _CLEARANCE_ORDER: dict[Classification, int] = {
-    "public": 0,
-    "internal": 1,
-    "confidential": 2,
-    "restricted": 3,
+    level: rank for rank, level in enumerate(_CLASSIFICATIONS)
 }
 #: The word that makes a name a credential. `pgpassword` because libpq's own variable has no
 #: separator before the word (`PGPASSWORD=`), so the prefix rule below never reached it.
@@ -296,19 +294,7 @@ class SourceSecurityPolicy:
         prefixes = [rule.prefix for rule in rules]
         if len(prefixes) != len(set(prefixes)):
             raise ValueError("source security policy cannot contain duplicate prefixes")
-        self._rules = tuple(
-            sorted(
-                rules,
-                key=lambda rule: (
-                    rule.prefix,
-                    rule.classification,
-                    tuple(sorted(rule.principals)),
-                    tuple(sorted(rule.purposes)),
-                    tuple(sorted(rule.redactions)),
-                    rule.allow_egress,
-                ),
-            )
-        )
+        self._rules = tuple(sorted(rules, key=lambda rule: rule.prefix))
         self._matching_rules = tuple(
             sorted(self._rules, key=lambda rule: (len(rule.prefix), rule.prefix), reverse=True)
         )
@@ -334,8 +320,9 @@ class SourceSecurityPolicy:
         self.digest = hashlib.sha256(
             json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
         ).hexdigest()
-        #: What the stored text depends on (prefixes and redactions), folded into the indexer's
-        #: per-file fingerprint (`recall.index`), so a change re-indexes the files it affects.
+        #: What the stored text depends on (prefixes and redactions) only. The indexer's per-file
+        #: fingerprint (`recall.index`) folds the full `digest` above, not this one, so any rule
+        #: change re-indexes; no production code reads `content_digest` (only tests compare it).
         content_payload = {
             "redaction_rules_version": _REDACTION_RULES_VERSION,
             "rules": [
@@ -352,7 +339,7 @@ class SourceSecurityPolicy:
         return self._rules
 
     def _matching(self, source: str) -> tuple[SourceRule, ...]:
-        normalized = source.replace("\\", "/").strip("/")
+        normalized = _normalize_path(source)
         return tuple(
             rule
             for rule in self._matching_rules
@@ -544,7 +531,7 @@ def access_context_from_environment(
     clearance = values.get("RECALL_CLEARANCE", "internal").strip().lower()
     if clearance not in _CLEARANCE_ORDER:
         raise ValueError(
-            "RECALL_CLEARANCE must be one of public, internal, confidential, restricted"
+            f"RECALL_CLEARANCE must be one of {', '.join(_CLASSIFICATIONS)}"
         )
     egress_allowed = _strict_bool(
         values.get("RECALL_EGRESS_ALLOWED", "0"), field_name="RECALL_EGRESS_ALLOWED"

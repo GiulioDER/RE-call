@@ -86,7 +86,7 @@ cell for a reason that has nothing to do with retrieval quality. `trusted_search
 exists for exactly this, and the value used is recorded in `RecallBackend.describe()`.
 
 The same class of cap exists one level down: an HNSW scan cannot return more rows than it examined,
-so `LIMIT k` with `k > hnsw.ef_search` silently yields `ef_search` rows. `recall/store.py` widens
+so `LIMIT k` with `k > hnsw.ef_search` silently yields `ef_search` rows. `recall/store_dense.py` widens
 `ef_search` to `4 * k` on the unfiltered arm as of **0.6.0** — earlier versions, including the
 `bench/head-to-head` branch that produced the paired-harness article (0.5.2), do **not**, and would
 cap the dense leg at ~40 regardless of `candidate_k`. Their-protocol runs must therefore be done on
