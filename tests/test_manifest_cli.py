@@ -70,6 +70,68 @@ def test_manifest_create_and_verify_cli(tmp_path, monkeypatch, capsys) -> None:
     assert "verified sha256=" in capsys.readouterr().out
 
 
+def test_s3_verify_refuses_an_empty_object_inventory(monkeypatch, capsys) -> None:
+    """Red proof: red_proofs.toml#manifest-s3-verify-rejects-empty-inventory"""
+    data = IndexManifestV1("tenant-a", "corpus-v1", ()).to_json().encode("utf-8")
+    reader = S3ObjectReader(_S3(data), S3Allowlist.parse("approved/corpora/"))
+    monkeypatch.setattr(S3ObjectReader, "from_environment", classmethod(lambda cls: reader))
+
+    error = None
+    try:
+        main(
+            [
+                "--tenant", "tenant-a", "manifest", "verify",
+                "s3://approved/corpora/tenant-a/manifest.json",
+                "--version-id", "manifest-v1",
+                "--sha256", hashlib.sha256(data).hexdigest(),
+                "--size", str(len(data)),
+            ]
+        )
+    except (ValueError, SystemExit) as exc:
+        error = str(exc)
+
+    assert "verified sha256=" not in capsys.readouterr().out
+    assert error == "manifest has no objects, so no reader can be chosen for it"
+
+
+def test_s3_verify_checks_the_object_scheme_before_initializing_a_reader(monkeypatch) -> None:
+    """Red proof: red_proofs.toml#manifest-s3-scheme-checked-before-reader"""
+    from recall.lineage import ManifestObjectV1
+    from recall.manifest import ExtractingLocalObjectReader, LocalObjectReader
+
+    digest = hashlib.sha256(b"memo").hexdigest()
+    entry = ManifestObjectV1("file:///notes/memo.md", digest, "text/markdown", 4, digest)
+    data = IndexManifestV1("tenant-a", "corpus-v1", (entry,)).to_json().encode("utf-8")
+    reader = S3ObjectReader(_S3(data), S3Allowlist.parse("approved/corpora/"))
+    monkeypatch.setattr(S3ObjectReader, "from_environment", classmethod(lambda cls: reader))
+    monkeypatch.delenv("RECALL_LOCAL_ALLOWLIST", raising=False)
+
+    local_initializations: list[type[ExtractingLocalObjectReader]] = []
+    original = ExtractingLocalObjectReader.from_environment
+
+    def initialize_local(cls: type[ExtractingLocalObjectReader]) -> LocalObjectReader:
+        local_initializations.append(cls)
+        return original()
+
+    monkeypatch.setattr(
+        ExtractingLocalObjectReader, "from_environment", classmethod(initialize_local)
+    )
+
+    with pytest.raises(ValueError) as stopped:
+        main(
+            [
+                "--tenant", "tenant-a", "manifest", "verify",
+                "s3://approved/corpora/tenant-a/manifest.json",
+                "--version-id", "manifest-v1",
+                "--sha256", hashlib.sha256(data).hexdigest(),
+                "--size", str(len(data)),
+            ]
+        )
+
+    assert local_initializations == []
+    assert str(stopped.value) == "an S3 manifest must contain only S3 objects"
+
+
 # ---------------------------------------------------------------------------------------
 # `manifest inventory` — the producer `manifest create --objects` never had
 # ---------------------------------------------------------------------------------------

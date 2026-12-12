@@ -452,3 +452,21 @@ def test_an_unknown_provenance_subcommand_is_refused_by_name() -> None:
         caught = exc
     assert isinstance(caught, SystemExit), repr(caught)
     assert caught.code == "unknown provenance command 'bogus'"
+
+
+def test_cli_driver_errors_use_safe_diagnostic(monkeypatch: pytest.MonkeyPatch) -> None:
+    """See red_proofs.toml#cli-driver-errors-use-safe-diagnostic."""
+    from psycopg import OperationalError
+
+    detail = "synthetic transport detail"
+
+    def fail(_argv: list[str] | None) -> None:
+        raise OperationalError(detail)
+
+    monkeypatch.setattr(cli, "_main", fail)
+    out, caught = _outcome(["generation", "list"])
+
+    assert isinstance(caught, SystemExit), "the CLI must translate driver errors into an operator diagnostic"
+    assert caught.code == "recall: database operation failed. Check the database configuration and connection."
+    assert out == ""
+    assert caught.__suppress_context__ and caught.__cause__ is None

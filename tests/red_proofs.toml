@@ -834,6 +834,26 @@ tests = [
 recorded = "2026-12-10"
 
 [[proof]]
+id = "backup-empty-receipt-destination-is-refused"
+label = "explicit empty destination reaches backup snapshot creation"
+target = "recall/cli_commands/backup_cmd.py"
+symbol = "_receipt_destination"
+find = "    if not value.strip():\n        raise argparse.ArgumentTypeError(\"must not be blank\")\n"
+replace = ""
+tests = ["tests/test_production_resilience.py::test_backup_create_refuses_an_explicitly_empty_receipt_destination[empty-bucket]","tests/test_production_resilience.py::test_backup_create_refuses_an_explicitly_empty_receipt_destination[empty-key]"]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "backup-empty-restore-time-is-refused"
+label = "explicit empty restore time reaches the backup manager"
+target = "recall/cli_commands/backup_cmd.py"
+symbol = "register"
+find = "type=_restore_timestamp, default=None"
+replace = "default=None"
+tests = ["tests/test_production_resilience.py::test_backup_restore_refuses_an_explicitly_empty_time"]
+recorded = "2026-12-12"
+
+[[proof]]
 id = "base-any-base-result-is-broken"
 label = "a row the base kills is still reported broken on base"
 target = "scripts/red_proof/base.py"
@@ -1722,6 +1742,16 @@ tests = ["tests/test_red_proof_classify.py::test_an_unknown_expect_is_inconclusi
 recorded = "2026-11-28"
 
 [[proof]]
+id = "cli-abbreviated-options-select-correct-command"
+label = "lazy registration interprets an abbreviated root option value as a command"
+target = "recall/cli.py"
+symbol = "_command_from_argv"
+find = "        if token.startswith(\"-\"):\n            return None\n        return token\n"
+replace = "        if token.startswith(\"-\"):\n            continue\n        return token\n"
+tests = ["tests/test_cli_discoverability.py::test_abbreviated_root_option_keeps_the_requested_command"]
+recorded = "2026-12-12"
+
+[[proof]]
 id = "cli-abstention-code-value"
 label = "recall search reports abstention with the same exit code as an error"
 target = "recall/cli_commands/search_cmd.py"
@@ -1874,6 +1904,16 @@ tests = ["tests/test_red_proof_cli.py::test_discover_reports_a_did_not_raise_and
 recorded = "2026-11-29"
 
 [[proof]]
+id = "cli-driver-errors-use-safe-diagnostic"
+label = "the CLI passes an unhandled driver error through"
+target = "recall/cli.py"
+symbol = "main"
+find = "    except psycopg.Error:\n        raise SystemExit(\n            \"recall: database operation failed. Check the database configuration and connection.\"\n        ) from None\n"
+replace = ""
+tests = ["tests/test_cli_command_branches.py::test_cli_driver_errors_use_safe_diagnostic"]
+recorded = "2026-12-12"
+
+[[proof]]
 id = "cli-erasure-generation-unseen-note"
 label = "a forget preview on the generation route stops naming the names it will not erase or tombstone"
 target = "recall/cli_commands/erasure.py"
@@ -1904,10 +1944,8 @@ id = "cli-forget-passes-no-embedder"
 label = "recall forget hands no embedder to the erasure, so a lite store is not refitted"
 target = "recall/cli_commands/erasure.py"
 symbol = "_erase"
-find = """                embedder=embedder,
-"""
-replace = """                embedder=None,
-"""
+find = "            message = _lite_erasure_upkeep(args, lite_meta, store, message)\n"
+replace = "            message = result.message\n"
 tests = ["tests/test_lite_forget_recalibrates.py::test_the_cli_forget_keeps_search_answering"]
 recorded = "2026-12-03"
 
@@ -2794,10 +2832,30 @@ tests = ["tests/test_validity_instants.py::test_lite_dashboard_updates_around_an
 recorded = "2026-12-05"
 
 [[proof]]
+id = "dashboard-tunnel-handoff-reaps-process"
+label = "dashboard loses an owned SSH process when readiness output fails"
+target = "recall/cli_commands/dashboard_cmd.py"
+symbol = "_open_tunnel"
+find = "        if not handed_off:\n            _stop_tunnel(process)\n"
+replace = "        if not handed_off:\n            pass\n"
+tests = ["tests/test_dashboard_tunnel_cleanup.py::test_readiness_output_failure_reaps_tunnel_before_handoff"]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "dashboard-tunnel-shutdown-reaps-after-kill"
+label = "dashboard fails to reap its SSH process after a forced kill"
+target = "recall/cli_commands/dashboard_cmd.py"
+symbol = "_stop_tunnel"
+find = "        process.kill()\n        process.wait()\n"
+replace = "        process.kill()\n"
+tests = ["tests/test_dashboard_tunnel_cleanup.py::test_dashboard_shutdown_reaps_tunnel_after_kill"]
+recorded = "2026-12-12"
+
+[[proof]]
 id = "dashboard-tunnel-timeout-reaps-process"
 label = "a tunnel timeout does not wait for or reap its SSH process"
 target = "recall/cli_commands/dashboard_cmd.py"
-symbol = "_open_tunnel"
+symbol = "_stop_tunnel"
 find = "        process.wait(timeout=5)"
 replace = "        process.poll()"
 tests = ["tests/test_dashboard_tunnel_cleanup.py::test_tunnel_timeout_kills_and_reaps_ssh_after_terminate_times_out"]
@@ -5388,7 +5446,7 @@ id = "generation-cmd-s3-reader-unwrapped"
 label = "an S3 build reads its objects without format extraction"
 target = "recall/cli_commands/generation_cmd.py"
 symbol = "_read_manifest"
-find = "        reader = ExtractingS3ObjectReader(base_reader)\n"
+find = "        reader = reader_for_manifest(\n            manifest, s3_factory=lambda: base_reader, required_scheme=\"s3\",\n        )\n"
 replace = "        reader = base_reader\n"
 tests = [
     "tests/test_generation_cmd_output.py::test_an_s3_build_fetches_the_pinned_manifest_and_wraps_its_reader",
@@ -5408,6 +5466,16 @@ tests = [
 recorded = "2026-12-09"
 
 [[proof]]
+id = "generation-drift-reuses-build-embedder"
+label = "post-build drift constructs a second embedder"
+target = "recall/cli_commands/generation_cmd.py"
+symbol = "_report_drift_after_build"
+find = "            embedder=embedder,"
+replace = "            embedder=_make_embedder(args.embedder),"
+tests = ["tests/test_generation_cmd_output.py::test_build_reuses_its_embedder_for_the_drift_probe"]
+recorded = "2026-12-12"
+
+[[proof]]
 id = "generation-gc-prunes-orphaned-query-sets"
 label = "generation GC preserves shared query sets and removes orphans"
 target = "recall/generation_retention.py"
@@ -5418,6 +5486,16 @@ tests = [
     "tests/test_calibration_v2.py::test_generation_gc_removes_only_unreferenced_calibration_query_sets",
 ]
 recorded = "2026-12-11"
+
+[[proof]]
+id = "generation-s3-manifest-object-preflight"
+label = "S3 manifest transport bypasses object list validation"
+target = "recall/cli_commands/generation_cmd.py"
+symbol = "_read_manifest"
+find = "        reader = reader_for_manifest(\n            manifest, s3_factory=lambda: base_reader, required_scheme=\"s3\",\n        )\n"
+replace = "        from recall.manifest import ExtractingS3ObjectReader\n\n        reader = ExtractingS3ObjectReader(base_reader)\n"
+tests = ["tests/test_generation_cmd_output.py::test_an_s3_build_refuses_invalid_object_lists_before_building[empty]","tests/test_generation_cmd_output.py::test_an_s3_build_refuses_invalid_object_lists_before_building[mixed]"]
+recorded = "2026-12-12"
 
 [[proof]]
 id = "generation-source-step-table-bounds"
@@ -7590,6 +7668,49 @@ tests = [
 recorded = "2026-12-10"
 
 [[proof]]
+id = "lite-cli-erasure-ignores-inherited-profile"
+label = "an unrelated inherited profile blocks a Lite forget preview"
+target = "recall/cli_commands/erasure.py"
+symbol = "_cmd_remove"
+find = "            dim = int(lite_meta[\"dim\"])"
+replace = "            dim = _make_embedder(lite_meta.get(\"embedder_spec\") or str(args.embedder)).dim"
+tests = ["tests/test_lite_cli_forget.py::test_forget_ignores_an_inherited_embedder_profile"]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "lite-cli-erasure-ignores-profile-on-legacy-store"
+label = "a legacy Lite store with an embedder spec inherits an incompatible profile"
+target = "recall/cli_commands/erasure.py"
+symbol = "_cmd_remove"
+find = "            dim = int(lite_meta[\"dim\"])"
+replace = "            spec = lite_meta.get(\"embedder_spec\") or str(args.embedder)\n            dim = _make_embedder(spec, env={**os.environ, \"RECALL_EMBED_PROFILE\": lite_meta.get(\"embedder_profile\", \"\")}).dim"
+tests = ["tests/test_lite_cli_forget.py::test_forget_ignores_an_inherited_profile_on_a_legacy_lite_store"]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "lite-cli-erasure-skips-mismatched-profile-upkeep"
+label = "Lite erasure initializes a provider despite an incompatible upkeep profile"
+target = "recall/cli_commands/erasure.py"
+symbol = "_lite_erasure_upkeep"
+find = "    if restore is not None:\n"
+replace = "    if False:\n"
+tests = ["tests/test_lite_cli_forget.py::test_forget_checks_the_recorded_profile_before_upkeep[mismatch]"]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "lite-cli-erasure-upkeep-uses-recorded-spec"
+label = "confirmed Lite erasure upkeep ignores the recorded embedder spec"
+target = "recall/cli_commands/erasure.py"
+symbol = "_lite_erasure_upkeep"
+find = "    spec = typed or lite_meta.get(\"embedder_spec\") or str(args.embedder)\n"
+replace = "    spec = typed or str(args.embedder)\n"
+tests = [
+    "tests/test_lite_refresh.py::test_search_and_forget_of_a_lite_store_build_the_embedder_it_recorded",
+    "tests/test_lite_refresh.py::test_forget_ignores_a_shell_embedder_and_uses_the_recorded_one",
+]
+recorded = "2026-12-12"
+
+[[proof]]
 id = "lite-erasure-binding-read-outside-receipt"
 label = "a binding read failure discards the committed result"
 target = "recall_mcp/lifecycle.py"
@@ -8002,6 +8123,26 @@ tests = [
 ]
 timeout_seconds = 60
 recorded = "2026-11-29"
+
+[[proof]]
+id = "manifest-s3-scheme-checked-before-reader"
+label = "local reader initialization precedes the S3 object scheme refusal"
+target = "recall/manifest.py"
+symbol = "reader_for_manifest"
+find = "    if required_scheme is not None and scheme != required_scheme:\n        raise ValueError(\"an S3 manifest must contain only S3 objects\")\n"
+replace = "    if required_scheme is not None and scheme != required_scheme:\n        if scheme == \"file\":\n            ExtractingLocalObjectReader.from_environment()\n        raise ValueError(\"an S3 manifest must contain only S3 objects\")\n"
+tests = ["tests/test_manifest_cli.py::test_s3_verify_checks_the_object_scheme_before_initializing_a_reader"]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "manifest-s3-verify-rejects-empty-inventory"
+label = "manifest verify reports an empty S3 inventory as verified"
+target = "recall/cli_commands/manifest_cmd.py"
+symbol = "_cmd_manifest"
+find = "        reader = reader_for_manifest(\n            manifest, s3_factory=lambda: s3_reader, required_scheme=\"s3\",\n        )\n"
+replace = "        from recall.manifest import ExtractingS3ObjectReader\n\n        reader = ExtractingS3ObjectReader(s3_reader)\n"
+tests = ["tests/test_manifest_cli.py::test_s3_verify_refuses_an_empty_object_inventory"]
+recorded = "2026-12-12"
 
 [[proof]]
 id = "materialization-failure-handling-is-skipped"

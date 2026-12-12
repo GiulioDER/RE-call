@@ -1242,16 +1242,14 @@ def test_a_switch_whose_refit_saved_no_calibration_leaves_the_next_plain_refresh
 def test_search_and_forget_of_a_lite_store_build_the_embedder_it_recorded(
     project: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """CCA ENV-002. Invariant: `recall search` and `recall forget` against a sqlite:/// store, with
-    no --embedder and no RECALL_EMBEDDER, build the embedder the store recorded rather than the
-    global fastembed default; a differing RECALL_EMBEDDER is refused before any is built.
+    """Search and confirmed forget use the recorded embedder when no explicit flag is supplied.
 
-    Red proof, 2026-11-06 on the remote test host: with `recorded` dropped from the return of
-    `recall.cli_commands._shared._lite_read_embedder` (`typed or env or str(args.embedder)`), this
-    failed at the search assertion with ['fastembed']; restored, it passed."""
+    The search still refuses a differing RECALL_EMBEDDER before it builds a model.
+    red_proofs.toml#lite-cli-erasure-upkeep-uses-recorded-spec
+    """
     db, asked = _setup_with_model_name(project, monkeypatch)
     dsn = f"sqlite:///{db.as_posix()}"
-    for argv in (["search", "flange valve"], ["forget", "memo-000.md"]):
+    for argv in (["search", "flange valve"], ["forget", "memo-000.md", "--yes"]):
         asked.clear()
         _cli("--dsn", dsn, *argv)
         assert asked == ["content-words"], f"{argv[0]} ignored the recorded embedder: {asked}"
@@ -1289,17 +1287,13 @@ def test_a_lite_store_first_built_by_index_records_its_embedder(
 def test_forget_ignores_a_shell_embedder_and_uses_the_recorded_one(
     project: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """CCA ENV-002 (run 20261106T152931Z). Invariant: `recall forget` on a sqlite:/// store embeds
-    nothing, so a RECALL_EMBEDDER that differs from the recorded spec neither refuses it nor is
-    built: the recorded embedder supplies the width. Failure caught: a stray shell variable
-    refused an erasure.
+    """Confirmed forget uses the recorded embedder for upkeep despite a differing RECALL_EMBEDDER.
 
-    Red proof, 2026-11-06 on the remote test host: with `erasure=True` dropped from the
-    `_lite_read_embedder` call in `recall.cli_commands.index_search._cmd_remove`, this failed at
-    the `asked` assertion ([], the forget refused with 'differs from'); restored, it passed."""
+    red_proofs.toml#lite-cli-erasure-upkeep-uses-recorded-spec
+    """
     db, asked = _setup_with_model_name(project, monkeypatch)
     monkeypatch.setenv("RECALL_EMBEDDER", "typed-words")
-    _cli("--dsn", f"sqlite:///{db.as_posix()}", "forget", "memo-000.md")
+    _cli("--dsn", f"sqlite:///{db.as_posix()}", "forget", "memo-000.md", "--yes")
     err = capsys.readouterr().err
     assert asked == ["content-words"], f"forget did not build the recorded embedder: {asked} {err}"
 

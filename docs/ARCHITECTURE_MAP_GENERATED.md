@@ -713,7 +713,7 @@ They are observations, not automatic failures.
 | `recall.cli_commands.dashboard_cmd` | 4 | 312 |
 | `recall.cli_commands.demo_code` | 6 | 230 |
 | `recall.cli_commands.doctor_cmd` | 1 | 306 |
-| `recall.cli_commands.erasure` | 11 | 247 |
+| `recall.cli_commands.erasure` | 12 | 247 |
 | `recall.cli_commands.extract_cmd` | 9 | 230 |
 | `recall.cli_commands.extract_rewrite` | 2 | 232 |
 | `recall.cli_commands.generation_cmd` | 13 | 234 |

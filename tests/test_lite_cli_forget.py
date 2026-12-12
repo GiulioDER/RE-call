@@ -30,6 +30,7 @@ import pytest
 
 from recall.embeddings import resolve_embedder
 from recall.lite import LiteStore
+from recall.types import Chunk
 from tests.conftest import TEST_DSN, requires_db
 from tests.lite_cli_support import _offline, run_cli, without_lite_calibration  # noqa: F401  # _offline: autouse fixture
 from tests.test_lite_cli import _MEMOS, _dsn, _memos
@@ -66,6 +67,107 @@ def test_k1_forget_on_a_lite_dsn(tmp_path: Path) -> None:
     assert "forgot 1 chunk(s) from 1 source(s)" in done, done
     assert "not found" in done and "typo-source" in done, done
     assert _sources(tmp_path) == {str((folder / "deploy.md").resolve())}, "forget left the memo or took another"
+
+
+def test_forget_ignores_an_inherited_embedder_profile(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """red_proofs.toml#lite-cli-erasure-ignores-inherited-profile"""
+    from recall import embeddings
+
+    path = _store_path(tmp_path)
+    path.parent.mkdir()
+    memo = Chunk("rate-chunk", "rate.md", "The rate limit is ten requests.")
+    embedder = resolve_embedder("hashing", env={})
+    with LiteStore(path, dim=embedder.dim) as store:
+        store.record_embedder_spec("hashing", profile="")
+        store.upsert([memo], embedder.embed([memo.text]))
+
+    def unexpected_profile(*_args: object) -> None:
+        pytest.fail("the forget preview attempted to construct a registered embedder")
+
+    monkeypatch.setattr(embeddings, "resolve_registered_embedder", unexpected_profile)
+    monkeypatch.setenv("RECALL_EMBED_PROFILE", "bge-small-context-section-v1")
+    out = _run(["--dsn", _dsn(tmp_path), "forget", memo.source])
+
+    assert "DRY RUN: would forget 1 source(s): rate.md" in out, out
+    assert _sources(tmp_path) == {memo.source}
+
+
+def test_forget_ignores_an_inherited_profile_on_a_legacy_lite_store(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """red_proofs.toml#lite-cli-erasure-ignores-profile-on-legacy-store"""
+    from recall import embeddings
+
+    path = _store_path(tmp_path)
+    path.parent.mkdir()
+    memo = Chunk("rate-chunk", "rate.md", "The rate limit is ten requests.")
+    embedder = resolve_embedder("hashing", env={})
+    with LiteStore(path, dim=embedder.dim) as store:
+        store.record_embedder_spec("hashing")
+        store.upsert([memo], embedder.embed([memo.text]))
+
+    def unexpected_profile(*_args: object) -> None:
+        pytest.fail("the forget preview attempted to construct a registered embedder")
+
+    monkeypatch.setattr(embeddings, "resolve_registered_embedder", unexpected_profile)
+    monkeypatch.setenv("RECALL_EMBED_PROFILE", "bge-small-context-section-v1")
+    out = _run(["--dsn", _dsn(tmp_path), "forget", memo.source])
+
+    assert "DRY RUN: would forget 1 source(s): rate.md" in out, out
+    assert _sources(tmp_path) == {memo.source}
+
+    wide_root = tmp_path / "wide"
+    wide_path = _store_path(wide_root)
+    wide_path.parent.mkdir(parents=True)
+    wide = embeddings.HashingEmbedder(dim=1024)
+    with LiteStore(wide_path, dim=wide.dim) as store:
+        store.record_embedder_spec("fastembed")
+        store.upsert([memo], wide.embed([memo.text]))
+
+    narrow = embeddings.HashingEmbedder(dim=384)
+    monkeypatch.setattr(embeddings, "FastEmbedEmbedder", lambda **_kwargs: narrow)
+    monkeypatch.setattr(embeddings, "resolve_registered_embedder", lambda _profile, _env: wide)
+    monkeypatch.setenv("RECALL_EMBED_PROFILE", "bge-large-context-section-v1")
+    out = _run(["--dsn", _dsn(wide_root), "forget", memo.source])
+
+    assert "DRY RUN: would forget 1 source(s): rate.md" in out, out
+
+
+@pytest.mark.parametrize("profile_matches", [True, False], ids=["matches", "mismatch"])
+def test_forget_checks_the_recorded_profile_before_upkeep(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, profile_matches: bool,
+) -> None:
+    """red_proofs.toml#lite-cli-erasure-skips-mismatched-profile-upkeep"""
+    from recall import embeddings
+
+    path = _store_path(tmp_path)
+    path.parent.mkdir()
+    memo = Chunk("rate-chunk", "rate.md", "The rate limit is ten requests.")
+    profile = "openai-text-embedding-3-small-v1"
+    stand_in = embeddings.HashingEmbedder(dim=1536)
+    with LiteStore(path, dim=stand_in.dim) as store:
+        store.record_embedder_spec("openai", profile=profile)
+        store.upsert([memo], stand_in.embed([memo.text]))
+
+    profiles: list[str] = []
+
+    def registered_embedder(profile_id: str, _env: object) -> embeddings.Embedder:
+        profiles.append(profile_id)
+        return stand_in
+
+    monkeypatch.setattr(embeddings, "resolve_registered_embedder", registered_embedder)
+    monkeypatch.setattr(embeddings, "_resolve_openai_embedder", lambda _name, _env: stand_in)
+    monkeypatch.setenv("RECALL_EMBED_PROFILE", profile if profile_matches else "bge-small-context-section-v1")
+    out = _run(["--dsn", _dsn(tmp_path), "--embedder", "openrouter", "forget", memo.source, "--yes"])
+
+    assert "forgot 1 chunk(s) from 1 source(s)" in out, out
+    if profile_matches:
+        assert profiles == [profile], "the explicit compatible alias discarded the recorded profile"
+    else:
+        assert profiles == [], "upkeep initialized a provider despite the mismatched profile"
+        assert f"Calibration: stale. set RECALL_EMBED_PROFILE={profile!r}" in out, out
 
 
 def test_k9_forget_by_the_name_a_search_shows(tmp_path: Path) -> None:

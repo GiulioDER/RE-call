@@ -172,3 +172,51 @@ def test_tunnel_timeout_kills_and_reaps_ssh_after_terminate_times_out(
 
     assert stopped.value.code == 2
     assert events == ["terminate", "wait", "kill", "reap"]
+
+
+def test_readiness_output_failure_reaps_tunnel_before_handoff(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """See red_proofs.toml#dashboard-tunnel-handoff-reaps-process."""
+    events: list[str] = []
+    ports = iter((False, True))
+    monkeypatch.setattr(dashboard_cmd, "_port_open", lambda port: next(ports))
+    monkeypatch.setattr(dashboard_cmd.subprocess, "Popen", lambda *args, **kwargs: FakeTunnel(events))
+
+    def broken_output(*args: Any, **kwargs: Any) -> None:
+        raise BrokenPipeError("readiness output failed")
+
+    monkeypatch.setattr(dashboard_cmd, "print", broken_output, raising=False)
+
+    with pytest.raises(BrokenPipeError, match="readiness output failed"):
+        dashboard_cmd._open_tunnel("test-host", "55433:5432")
+
+    assert events == ["terminate", "wait"], "failed readiness output left the SSH process unreaped"
+
+
+def test_dashboard_shutdown_reaps_tunnel_after_kill(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """See red_proofs.toml#dashboard-tunnel-shutdown-reaps-after-kill."""
+    args = _arguments(monkeypatch, tmp_path)
+    events: list[str] = []
+    tunnel = FakeTunnel(events)
+
+    def wait(timeout: float | None = None) -> int:
+        if "kill" not in events:
+            assert timeout is not None and 0 < timeout <= 5
+            events.append("wait")
+            raise dashboard_cmd.subprocess.TimeoutExpired("ssh", timeout)
+        assert timeout is None
+        events.append("reap")
+        tunnel.returncode = 0
+        return 0
+
+    monkeypatch.setattr(tunnel, "wait", wait)
+    monkeypatch.setattr(tunnel, "kill", lambda: events.append("kill"), raising=False)
+    monkeypatch.setattr(dashboard_cmd, "_open_tunnel", lambda host, ports: tunnel)
+    monkeypatch.setattr(dashboard_server, "serve", lambda app: FakeServer(events))
+
+    args.func(args)
+
+    assert events == ["serve_forever", "server_close", "terminate", "wait", "kill", "reap"]

@@ -5,6 +5,8 @@ import importlib
 import os
 import sys
 
+import psycopg
+
 from recall._env import load_dotenv, refuse_current_directory_executables
 from recall.observability import configure_logging
 from recall.schema import (
@@ -232,11 +234,12 @@ def _command_from_argv(argv: list[str]) -> str | None:
         if skip_next:
             skip_next = False
             continue
-        if token in _GLOBAL_OPTIONS_WITH_VALUES:
-            skip_next = True
+        option, separator, _ = token.partition("=")
+        if option in _GLOBAL_OPTIONS_WITH_VALUES:
+            skip_next = not separator
             continue
         if token.startswith("-"):
-            continue
+            return None
         return token
     return None
 
@@ -427,6 +430,10 @@ def main(argv: list[str] | None = None) -> None:
         if lite is not None and isinstance(exc, lite.LiteStoreError):
             raise SystemExit(f"recall: {exc}") from exc
         raise
+    except psycopg.Error:
+        raise SystemExit(
+            "recall: database operation failed. Check the database configuration and connection."
+        ) from None
 
 
 if __name__ == "__main__":
