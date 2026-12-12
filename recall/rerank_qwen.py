@@ -49,7 +49,7 @@ class QwenYesNoReranker:
                 _refuse_shadowing_path(model, "coreb-code")
             try:
                 from transformers import AutoModelForCausalLM, AutoTokenizer
-            except ImportError as exc:  # pragma: no cover
+            except ImportError as exc:  # pragma: no cover  # transformers is an optional dependency
                 raise ImportError(
                     'QwenYesNoReranker requires: pip install "recall-rag[rerank]"'
                 ) from exc

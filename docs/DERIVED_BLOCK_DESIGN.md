@@ -40,7 +40,7 @@ document as evidence. That is the whole design.
 ### Placement: last in the body, after one blank line
 
 Not a preference. `structure_chunks` computes offsets with `body.find(text, ...)`
-(`recall/context.py:235`). If `human_body` is a strict prefix of `body`, every offset is identical
+(`recall/context.py:239`). If `human_body` is a strict prefix of `body`, every offset is identical
 with or without the block, so `text_start` / `text_end` (set in `Indexer.index_path`, `recall/index.py`) are invariant.
 Prepending shifts every offset in every chunk of every file that gains a block.
 
