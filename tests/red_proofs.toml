@@ -9,8 +9,8 @@ id = "admin-tool-registration-apply-fact-meta"
 label = "recall_apply_fact registers without the scope it requires in its meta"
 target = "recall_mcp/server_facts.py"
 symbol = "_register_recall_apply_fact"
-find = "        meta={_META_REQUIRED_SCOPE: SCOPE_FACT_WRITE},\n"
-replace = ""
+find = "        meta={_META_REQUIRED_SCOPE: SCOPE_FACT_WRITE},\n    )\n    async def recall_apply_fact("
+replace = "    )\n    async def recall_apply_fact("
 tests = ["tests/test_mcp_admin_tool_registration.py::test_each_family_registers_its_pinned_tools_in_order"]
 recorded = "2026-12-09"
 
@@ -8042,6 +8042,136 @@ symbol = "_hit_to_document"
 find = "    metadata: dict[str, Any] = dict(hit.chunk.metadata)\n"
 replace = "    import orjson  # noqa: F401\n    metadata: dict[str, Any] = dict(hit.chunk.metadata)\n"
 tests = ["tests/test_integrations_no_orjson.py::test_the_langchain_retriever_works_without_orjson"]
+recorded = "2026-12-11"
+
+[[proof]]
+id = "observation-controller-grant-missing"
+label = "the controller role is not granted the observation append function"
+target = "recall/schema.py"
+symbol = "controller_grants"
+find = "        f\"GRANT EXECUTE ON FUNCTION {FACT_OBSERVATION_APPEND_FUNCTION}(text, text, text, text, text, text, text, jsonb, text, jsonb, timestamptz, timestamptz, text, text, text, text, text, text, text, timestamptz) TO {quoted};\",\n"
+replace = ""
+tests = ["tests/test_fact_observations_postgres.py::test_the_controller_role_appends_and_a_strict_serving_role_only_reads"]
+recorded = "2026-12-11"
+
+[[proof]]
+id = "observation-fit-ignores-the-window"
+label = "an observation outside a claim's window still judges its value"
+target = "recall/fact_observations.py"
+symbol = "misfits"
+find = "    if not _holds(fact_window(fact), _as_utc(observation.observed_at)):\n        return False\n"
+replace = ""
+tests = ["tests/test_fact_observations.py::test_a_claim_misfits_only_inside_its_window_and_on_another_value"]
+recorded = "2026-12-11"
+
+[[proof]]
+id = "observation-gate-removed"
+label = "a claim that contradicts a live observation is not refused"
+target = "recall/provenance_controller.py"
+symbol = "ProvenanceController._observation_gate"
+find = "        found = contradiction(request.claim, in_force.instant, rows)\n"
+replace = "        found = None\n"
+tests = ["tests/test_fact_observations.py::test_a_claim_that_contradicts_an_observation_is_refused_and_not_recorded[lite]", "tests/test_fact_observations.py::test_a_claim_that_contradicts_an_observation_is_refused_and_not_recorded[memory]", "tests/test_fact_observations.py::test_a_claim_that_contradicts_an_observation_is_refused_and_not_recorded[sqlite]"]
+recorded = "2026-12-11"
+
+[[proof]]
+id = "observation-judges-after-expiry"
+label = "an observation judges claims recorded after it expired"
+target = "recall/fact_observations.py"
+symbol = "judges"
+find = "        and (observation.expires_at is None or _as_utc(recorded_at) < _as_utc(observation.expires_at))\n"
+replace = ""
+tests = ["tests/test_fact_observations.py::test_only_a_live_captured_unexpired_observation_of_the_same_single_valued_key_judges"]
+recorded = "2026-12-11"
+
+[[proof]]
+id = "observation-listing-ignores-refutation"
+label = "the fact listing still serves a fact an observation refuted"
+target = "recall/provenance_listing.py"
+symbol = "listing_payload"
+find = "        events = tuple(event for event in events if event.event_id not in refuted)\n"
+replace = ""
+tests = ["tests/test_fact_observations_lite_mcp.py::test_a_probe_refutes_a_fact_and_gates_the_next_write"]
+recorded = "2026-12-11"
+
+[[proof]]
+id = "observation-number-parser-preserves-decimal-precision"
+label = "the numeric probe parser rounds a finite decimal before recording it"
+target = "recall/fact_probes.py"
+symbol = "parse"
+find = "    return as_float if Decimal(str(as_float)) == number else str(number)\n"
+replace = "    return as_float\n"
+tests = ["tests/test_fact_probes.py::test_number_parser_preserves_decimal_precision"]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "observation-observe-signs-server-provenance"
+label = "recall observe signs its observation as captured-server"
+target = "recall/cli_commands/observations_cmd.py"
+symbol = "_cmd_observe"
+find = "            provenance=\"captured-local\",\n"
+replace = ""
+tests = ["tests/test_lite_cli_observations.py::test_observe_runs_the_local_registry_and_prints_a_signed_observation"]
+recorded = "2026-12-11"
+
+[[proof]]
+id = "observation-remove-writes-nothing"
+label = "removing an already removed observation appends another removal"
+target = "recall/cli_commands/observations_cmd.py"
+symbol = "_remove"
+find = "    current = {row.observation_id: row for row in live(rows)}\n"
+replace = "    current = {row.observation_id: row for row in rows}\n"
+tests = ["tests/test_lite_cli_observations.py::test_list_then_remove_then_remove_again"]
+recorded = "2026-12-11"
+
+[[proof]]
+id = "observation-rows-ignore-the-key"
+label = "the PostgreSQL observation read returns every key of the tenant"
+target = "recall/fact_observations.py"
+symbol = "PostgresObservationStore.rows"
+find = "        if key is not None:\n            sql += \" AND conflict_key = %s\"\n            params.append(key)\n"
+replace = ""
+tests = ["tests/test_fact_observations_postgres.py::test_rows_round_trip_by_key_and_tenant"]
+recorded = "2026-12-11"
+
+[[proof]]
+id = "observation-signature-unchecked"
+label = "a signed observation is accepted without checking its HMAC"
+target = "recall/fact_probes.py"
+symbol = "verify_signed"
+find = "    if not body or not hmac.compare_digest(mac, _mac(key, body)):\n"
+replace = "    if not body:\n"
+tests = ["tests/test_fact_probes.py::test_a_signed_local_observation_verifies_only_unchanged_fresh_and_under_its_key"]
+recorded = "2026-12-11"
+
+[[proof]]
+id = "observation-signed-tenant-unchecked"
+label = "a signed observation of another tenant is recorded"
+target = "recall_mcp/provenance.py"
+symbol = "_measured"
+find = "        if observation.tenant_id != store.tenant:\n"
+replace = "        if observation.tenant_id == '':\n"
+tests = ["tests/test_fact_observations_lite_mcp.py::test_a_signed_local_observation_is_recorded_once_and_only_as_signed"]
+recorded = "2026-12-11"
+
+[[proof]]
+id = "observation-successor-still-conflicts"
+label = "a value an observation refuted still conflicts with its successor"
+target = "recall/provenance_controller.py"
+symbol = "ProvenanceController._superseded_or_refused"
+find = "in_force.absent | in_force.refuted,"
+replace = "in_force.absent,"
+tests = ["tests/test_fact_observations.py::test_the_measured_value_replaces_a_refuted_one_without_a_link[lite]", "tests/test_fact_observations.py::test_the_measured_value_replaces_a_refuted_one_without_a_link[memory]", "tests/test_fact_observations.py::test_the_measured_value_replaces_a_refuted_one_without_a_link[sqlite]"]
+recorded = "2026-12-11"
+
+[[proof]]
+id = "observation-tool-ignores-required-store"
+label = "recall_observe_fact reads the unauthenticated fallback store, not the one _require returned"
+target = "recall_mcp/server_facts.py"
+symbol = "_register_recall_observe_fact"
+find = "            lambda: observe_fact_memory(\n                store, probe_id"
+replace = "            lambda: observe_fact_memory(\n                state[\"store\"], probe_id"
+tests = ["tests/test_mcp_tool_authorization.py::test_a_tool_uses_the_store_require_handed_back[recall_observe_fact]"]
 recorded = "2026-12-11"
 
 [[proof]]

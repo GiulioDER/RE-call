@@ -3,20 +3,37 @@
 from __future__ import annotations
 
 import json
+import uuid
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import ExitStack, contextmanager, nullcontext
 from dataclasses import replace
-from datetime import UTC, datetime
-from typing import TYPE_CHECKING
+from datetime import UTC, datetime, timedelta
+from typing import TYPE_CHECKING, Any, cast
 
 from recall import eval_clock
 from recall.evidence import cards_from_trusted_result, evidence_source_digest
 from recall.fact_ledger import PostgresFactLedger
+from recall.fact_observations import (
+    Observation,
+    ObservationStore,
+    PostgresObservationStore,
+    SQLiteObservationStore,
+)
+from recall.fact_probes import (
+    LOCAL_PROBE_KEY_ENV,
+    PROBE_MIN_INTERVAL_S,
+    PROBE_REGISTRY_ENV,
+    ProbeError,
+    capture,
+    load_registry,
+    read_key,
+    verify_signed,
+)
+from recall.fact_projection import fact_conflict_key
 from recall.fact_retraction import served_sources
 from recall.frontmatter import validity_bounds
 from recall.generations import NoActiveGeneration
 from recall.provenance_cards import PostgresEvidenceCardStore
-from recall_mcp.evidence_cards import register_evidence_cards  # re-exported
 from recall.provenance_controller import (
     ControllerDecision,
     EvidenceCardResolver,
@@ -28,15 +45,18 @@ from recall.provenance_controller import (
 )
 from recall.trust_policy import TrustPolicy
 from recall.types import AtomicFact, Chunk, EvidenceCard
+from recall_mcp.evidence_cards import register_evidence_cards  # re-exported
 from recall_mcp.settings import runtime_environment
 
 if TYPE_CHECKING:
-    from recall.lite import LiteStore
     from recall.embeddings import Embedder
+    from recall.lite import LiteStore
     from recall.security_policy import AccessContext, SourceSecurityPolicy
     from recall.store import PgVectorStore
 
 FACT_WRITE_DSN_ENV = "RECALL_FACT_WRITE_DSN"
+#: This server process: one stdio client session, recorded on the observations it captures.
+_SESSION_ID = f"proc_{uuid.uuid4().hex}"
 
 
 def _fact_write_dsn(store: PgVectorStore) -> str:
@@ -45,8 +65,12 @@ def _fact_write_dsn(store: PgVectorStore) -> str:
     return configured.strip() if configured and configured.strip() else store.dsn
 
 
-def _fact_backends(store: PgVectorStore | LiteStore) -> tuple[FactLedger, EvidenceCardResolver]:
-    """The ledger and card store for `store`: the lite file's own, or the PostgreSQL ones.
+def _fact_backends(
+    store: PgVectorStore | LiteStore,
+) -> tuple[FactLedger, EvidenceCardResolver, ObservationStore]:
+    """The ledger, card store and observation table (`recall.fact_observations`) for `store`:
+    the lite file's own, or the PostgreSQL ones, the observations written through the controller
+    role as the ledger is.
 
     A lite file serves one local client, so `RECALL_FACT_WRITE_DSN` (a separate controller role
     on PostgreSQL) has nothing to name there and is not read.
@@ -56,10 +80,11 @@ def _fact_backends(store: PgVectorStore | LiteStore) -> tuple[FactLedger, Eviden
     if isinstance(store, LiteStore):
         from recall.lite.facts import LiteEvidenceCardStore, LiteFactLedger
 
-        return LiteFactLedger(store), LiteEvidenceCardStore(store)
+        return LiteFactLedger(store), LiteEvidenceCardStore(store), SQLiteObservationStore(store)
     return (
         PostgresFactLedger(_fact_write_dsn(store), tenant_id=store.tenant),
         PostgresEvidenceCardStore(store.dsn, tenant_id=store.tenant),
+        PostgresObservationStore(_fact_write_dsn(store), tenant_id=store.tenant),
     )
 
 
@@ -225,7 +250,7 @@ def apply_fact_memory(
     _require_access_context(store, security_policy, access_context)
     fact = AtomicFact.from_payload(dict(claim))
     request = FactApplicationRequest(fact, tuple(evidence_card_ids), request_id)
-    ledger, card_store = _fact_backends(store)
+    ledger, card_store, observations = _fact_backends(store)
     chunks: dict[str, Chunk | None] = {}
 
     def chunk_for(card: EvidenceCard) -> Chunk | None:
@@ -286,6 +311,7 @@ def apply_fact_memory(
             # drop out of the conflict set (`served_sources`).
             served_sources=served_sources(store, strict=True),
             card_permitted=card_permitted,
+            observations=lambda fact: observations.rows(fact_conflict_key(fact)),
         )
         cards_read = (
             card_store.one_connection()
@@ -321,10 +347,11 @@ def current_facts_memory(
     failures: list[str] = []
     with _read_generation(store) as generation_id:
         served = served_sources(store, failures=failures)
-        ledger = _fact_backends(store)[0]
+        ledger, _cards, observation_rows = _fact_backends(store)
         # The listing rule and its payload are shared with `recall provenance current`
         # (`recall.provenance_controller.current_fact_listing`), so the two cannot disagree.
         events, evidence = current_fact_listing(ledger, store.tenant, instant, served)
+        observations = observation_rows.rows()
     permitted = None
     if security_policy is not None:
         assert access_context is not None
@@ -337,7 +364,92 @@ def current_facts_memory(
         "tenant_id": store.tenant,
         "generation_id": generation_id,
         "as_of": instant.isoformat(),
-        **listing_payload(events, evidence, permitted),
+        **listing_payload(events, evidence, permitted, observations),
         "served_state": "unchecked" if served is None else ("degraded" if failures else "ok"),
         "served_lookups_failed": list(failures),
     }
+
+
+def observe_fact_memory(
+    store: PgVectorStore,
+    *,
+    probe_id: str = "",
+    signed: str = "",
+    writer: str,
+    security_policy: SourceSecurityPolicy | None = None,
+    access_context: AccessContext | None = None,
+) -> dict[str, object]:
+    """Record one captured observation and check the facts of its key.
+
+    With `probe_id` the server runs the probe the operator registered under that id
+    (`RECALL_PROBE_REGISTRY`) and records it as `captured-server`. With `signed` it records the
+    `captured-local` observation `recall observe` measured on the owner's workstation, once it
+    verifies under `RECALL_LOCAL_PROBE_KEY_FILE` (`recall.fact_probes.verify_signed`). Either way
+    the probe, its parser, its fact key and its value are never the caller's. The answer names the
+    observation and, for its key, the facts it fits (`fits`) and the ones it or an earlier live
+    observation refutes (`refuted`), as `recall_current_facts` lists them now. An observation that
+    is not for this tenant, comes from a probe that ran in the last minute, or could not be
+    measured, parsed or verified records nothing and says why under `error`.
+    """
+    _require_access_context(store, security_policy, access_context)
+    now = eval_clock.now() or datetime.now(UTC)
+    try:
+        measured = _measured(store, probe_id=probe_id, signed=signed, writer=writer, now=now)
+        observations = _fact_backends(store)[2]
+        since = now - timedelta(seconds=PROBE_MIN_INTERVAL_S)
+        rows = observations.rows(measured.key)
+        if any(row.observation_id == measured.observation_id for row in rows):
+            raise ProbeError(f"observation {measured.observation_id} is already recorded")
+        if any(row.probe == measured.probe and row.recorded_at > since for row in rows):
+            raise ProbeError(f"probe {measured.probe!r} ran less than {PROBE_MIN_INTERVAL_S} s ago")
+        observation = observations.append(measured)
+    except ProbeError as exc:
+        return {"recorded": False, "probe": probe_id or None, "error": str(exc)}
+    listing = current_facts_memory(
+        store, as_of=now, security_policy=security_policy, access_context=access_context
+    )
+
+    def of_key(name: str) -> list[dict[str, Any]]:
+        entries = cast(list[dict[str, Any]], listing[name])
+        return [entry for entry in entries if _keyed(entry, observation.key)]
+
+    return {
+        "recorded": True,
+        "observation": observation.to_payload(),
+        "fits": of_key("facts"),
+        "refuted": of_key("refuted"),
+        "contested": of_key("contested"),
+    }
+
+
+def _measured(
+    store: PgVectorStore, *, probe_id: str, signed: str, writer: str, now: datetime
+) -> Observation:
+    """The observation `probe_id` measures here, or the one `signed` carries; exactly one."""
+    if bool(probe_id) == bool(signed):
+        raise ProbeError("name exactly one of probe and signed")
+    environment = runtime_environment()
+    if signed:
+        key_path = environment.get(LOCAL_PROBE_KEY_ENV, "").strip()
+        if not key_path:
+            raise ProbeError(f"no local probe key: {LOCAL_PROBE_KEY_ENV} is not set on this server")
+        observation = verify_signed(signed, read_key(key_path), now=now)
+        if observation.tenant_id != store.tenant:
+            raise ProbeError(f"the signed observation is for tenant {observation.tenant_id!r}")
+        return replace(observation, writer=writer, session_id=_SESSION_ID, recorded_at=now)
+    path = environment.get(PROBE_REGISTRY_ENV, "").strip()
+    if not path:
+        raise ProbeError(f"no probe registry: {PROBE_REGISTRY_ENV} is not set on this server")
+    probe = load_registry(path).get(probe_id)
+    if probe is None or probe.tenant != store.tenant:
+        raise ProbeError(f"probe {probe_id!r} is not registered for tenant {store.tenant!r}")
+    return capture(probe, now=now, writer=writer, session_id=_SESSION_ID)
+
+
+def _keyed(entry: Mapping[str, Any], key: str) -> bool:
+    """Whether a listing entry (a fact, or a contested group of values) is about conflict `key`."""
+    payloads = [entry["fact"]] if "fact" in entry else [value["fact"] for value in entry["values"]]
+    return any(
+        payload is not None and fact_conflict_key(AtomicFact.from_payload(payload)) == key
+        for payload in payloads
+    )

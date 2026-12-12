@@ -126,7 +126,15 @@ def test_current_facts_still_answers_before_any_generation_is_promoted(monkeypat
         def current(self, **_k: object) -> list[object]:
             return []
 
+    class _Observations:
+        def __init__(self, *_a: object, **_k: object) -> None:
+            pass
+
+        def rows(self, key: str | None = None) -> tuple[object, ...]:
+            return ()
+
     monkeypatch.setattr(provenance, "PostgresFactLedger", _Ledger)
+    monkeypatch.setattr(provenance, "PostgresObservationStore", _Observations)
 
     result = provenance.current_facts_memory(_NoActiveGenerationStore(None))
 

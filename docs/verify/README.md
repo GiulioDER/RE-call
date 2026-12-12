@@ -75,3 +75,4 @@ One file per feature id. The seven marked *walked* are also driven step by step 
 - [repair-rule-shadow](repair-rule-shadow.md): Repair rule shadow selection.
 - [supersession-proposals](supersession-proposals.md): Write-time supersession proposals.
 - [lessons](lessons.md): Rules apart from observations.
+- [fact-observations](fact-observations.md): Fact observations and probes.

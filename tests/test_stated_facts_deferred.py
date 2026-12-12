@@ -21,6 +21,7 @@ Red proof, 2026-10-28, on this workstation (no database), CCA deferred run 20261
 from __future__ import annotations
 
 from contextvars import ContextVar
+from types import SimpleNamespace
 from typing import Any
 
 import recall_mcp.provenance as provenance
@@ -75,7 +76,7 @@ def test_s3_current_facts_name_the_generation_their_checks_read(monkeypatch) -> 
         return object()
 
     monkeypatch.setattr(provenance, "served_sources", served_sources)
-    monkeypatch.setattr(provenance, "_fact_backends", lambda _store: (object(), object()))
+    monkeypatch.setattr(provenance, "_fact_backends", lambda _store: (object(), object(), SimpleNamespace(rows=lambda key=None: ())))
     monkeypatch.setattr(provenance, "current_fact_listing", lambda *args: ([], []))
     monkeypatch.setattr(provenance, "listing_payload", lambda *args: {})
     result = provenance.current_facts_memory(store)

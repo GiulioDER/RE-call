@@ -133,6 +133,7 @@ flowchart LR
     f_agent_reports["Agent stale and use reports"]
     f_supersession_proposals["Write-time supersession proposals"]
     f_lessons["Rules apart from observations"]
+    f_fact_observations["Fact observations and probes"]
   end
   subgraph a_5["Surfaces"]
     f_mcp_server["MCP server"]
@@ -199,6 +200,8 @@ flowchart LR
   s_cli --> f_storage
   s_cli --> f_operations
   s_mcp --> f_supersession_proposals
+  s_cli --> f_fact_observations
+  s_mcp --> f_fact_observations
 ```
 
 ## Index
@@ -248,6 +251,7 @@ flowchart LR
 | [Repair rule shadow selection](#repair-rule-shadow) | library | Read path | library only |
 | [Write-time supersession proposals](#supersession-proposals) | tool | Memory truth | `recall_decide_supersession` |
 | [Rules apart from observations](#lessons) | library | Memory truth | library only |
+| [Fact observations and probes](#fact-observations) | command-and-tool | Memory truth | `recall observations`, `recall observe`, `recall_observe_fact` |
 
 <a id="install"></a>
 ## Install, setup wizard and uninstall
@@ -462,7 +466,7 @@ Structured facts with provenance: the append-only ledger, what is in force now, 
 
 - **Kind:** command-and-tool
 - **Entry points:** `recall provenance`, `recall_current_facts`, `recall_apply_fact`
-- **Files:** `recall/fact_current.py`, `recall/fact_current_replay.py`, `recall/fact_events.py`, `recall/fact_ledger.py`, `recall/fact_ledger_local.py`, `recall/fact_ledger_records.py`, `recall/fact_projection.py`, `recall/stated_facts.py`, `recall/declared_keys.py`, `recall/provenance_controller.py`, `recall/provenance_listing.py`, `recall/provenance_cards.py`, `recall/provenance_card_hash.py`, `recall/provenance_json.py`, `recall/provenance_ledger.py`, `recall/cli_commands/provenance_cmd.py`, `recall_mcp/provenance.py`, `recall_mcp/evidence_cards.py`, `recall_mcp/server_facts.py`, `scripts/fact_identity_normalisation_check.py`
+- **Files:** `recall/fact_current.py`, `recall/fact_current_replay.py`, `recall/fact_events.py`, `recall/fact_ledger.py`, `recall/fact_ledger_local.py`, `recall/fact_ledger_records.py`, `recall/fact_projection.py`, `recall/stated_facts.py`, `recall/declared_keys.py`, `recall/provenance_controller.py`, `recall/provenance_listing.py`, `recall/provenance_cards.py`, `recall/provenance_card_hash.py`, `recall/provenance_json.py`, `recall/provenance_ledger.py`, `recall/cli_commands/provenance_cmd.py`, `recall_mcp/provenance.py`, `recall_mcp/evidence_cards.py`, `recall_mcp/server_facts.py#def _register_fact_tools`, `scripts/fact_identity_normalisation_check.py`
 - **Tests:** `tests/test_fact*.py`, `tests/test_provenance*.py`, `tests/test_stated*.py`, `tests/test_declared_keys*.py`, `tests/test_apply_fact*.py`, `tests/test_absent_memo_facts.py`, `tests/test_gc_retraction.py`, `tests/test_gc_audit_regressions.py`, `tests/test_pr530_provenance.py`, `tests/test_pr589_580_regressions.py`
 - **Docs:** `docs/PROVENANCE_CONTROLLER.md`, `docs/REFERENCE_TIME_DESIGN.md`
 - **Verify:** [`docs/verify/facts.md`](../docs/verify/facts.md)
@@ -791,3 +795,16 @@ A memo classes itself as an observation of one episode or a rule with cited evid
 - **Docs:** `docs/API.md`
 - **Verify:** [`docs/verify/lessons.md`](../docs/verify/lessons.md)
 - **Change also:** the library recipe, and `docs/verify/lessons.md`, `recall/lite/assistant_memos.py#claim`
+
+<a id="fact-observations"></a>
+## Fact observations and probes
+
+Check a typed fact against a value a registered probe measured, on the serving host or signed by recall observe on the workstation: a misfitting fact is refuted and served beside the observation, and a contradicting write is refused.
+
+- **Kind:** command-and-tool
+- **Entry points:** `recall observations`, `recall observe`, `recall_observe_fact`
+- **Files:** `recall/fact_observations.py`, `recall/fact_probes.py`, `recall/cli_commands/observations_cmd.py`, `recall_mcp/server_facts.py#async def recall_observe_fact`
+- **Tests:** `tests/test_fact_observations*.py`, `tests/test_fact_probes.py`, `tests/test_lite_cli_observations.py`
+- **Docs:** `docs/API.md`
+- **Verify:** [`docs/verify/fact-observations.md`](../docs/verify/fact-observations.md)
+- **Change also:** the command-and-tool recipe, and `docs/verify/fact-observations.md`, `docs/PROVENANCE_CONTROLLER.md`, `recall/migrations/sql/0037_fact_observations.sql`
