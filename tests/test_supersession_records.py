@@ -126,7 +126,7 @@ class Corpus:
             if self.backend == "postgres":
                 conn.execute(f"DROP TABLE IF EXISTS {self.table}")
             tables = ("recall_source_tombstones", "recall_audit_events", "recall_ingest_jobs",
-                      "recall_tenant_state", "recall_generations")
+                      "recall_tenant_state", "recall_generations", "recall_supersession_revisions")
             for table in tables:
                 conn.execute(f"DELETE FROM {table} WHERE tenant_id = %s", (self.tenant,))  # noqa: S608
 

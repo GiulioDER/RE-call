@@ -66,6 +66,26 @@ SHAPES: dict[str, Shape] = {
     "pgpassword": Shape("assignment", f"PGPASSWORD={SECRET} psql -h db.example"),
     "json-password": Shape("assignment", f'{{"password": "{SECRET}"}}'),
     "bearer-header": Shape("header", f"Authorization: Bearer {SECRET}"),
+    "token-header": Shape("header", f"Authorization: Token {SECRET}"),
+    "token-colon-header": Shape("header", f"Authorization: Token: {SECRET}"),
+    "bearer-colon-header": Shape("header", f"Authorization: Bearer: {SECRET}"),
+    "apikey-header": Shape("header", f"Authorization: ApiKey {SECRET}"),
+    "digest-header": Shape("header", f'Authorization: Digest username="alice", response="{SECRET}"'),
+    "apikey-plain-word-header": Shape(
+        "header", "Authorization: ApiKey letmeinplease", secrets=("letmeinplease",)
+    ),
+    "bearer-glued-plain-word-header": Shape(
+        "header", "Authorization: Bearer:letmeinplease", secrets=("letmeinplease",)
+    ),
+    "digest-glued-params-header": Shape(
+        "header", f'Authorization: Digest:username="alice", response="{SECRET}"'
+    ),
+    "nested-label-in-params-header": Shape(
+        "header", f"Authorization: Digest authorization=abcdefgh1, response={SECRET}"
+    ),
+    "nested-label-in-quoted-param-header": Shape(
+        "header", f'Authorization: Digest username=alice, realm="authorization: basic x", response={SECRET}'
+    ),
     "url-query-api-key": Shape("url", f"https://api.example.com/v1/x?api_key={SECRET}"),
     "url-query-access-token": Shape("url", f"https://h.example/cb?access_token={SECRET}&state=1"),
     "url-userinfo-token": Shape("url", f"https://{SECRET}@github.com/org/repo.git"),

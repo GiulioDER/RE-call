@@ -35,6 +35,7 @@ import sys
 from collections.abc import Mapping
 from typing import Any
 
+from recall.security_policy import splice_spans
 from recall_mcp.settings import ENVIRONMENT_SCHEMA, Settings
 
 __all__ = ["REPORT_VERSION", "build_report", "main", "redact_argv", "redact_value", "withheld"]
@@ -109,24 +110,13 @@ def withheld(name: str) -> bool:
 
 def _withhold_spans(value: str) -> str:
     """One pass: every rule matched on `value` as given, overlapping spans withheld together."""
-    spans = sorted(
+    spans = (
         [m.span("userinfo") for m in _URL_USERINFO.finditer(value)]
         + [m.span("value") for m in _QUERY_CREDENTIAL.finditer(value)]
         + [m.span("pw") for m in _KEYWORD_PASSWORD.finditer(value)]
         + [m.span("value") for m in _AUTHORIZATION.finditer(value)]
     )
-    merged: list[list[int]] = []
-    for start, end in spans:
-        if merged and start <= merged[-1][1]:
-            merged[-1][1] = max(merged[-1][1], end)
-        else:
-            merged.append([start, end])
-    pieces: list[str] = []
-    at = 0
-    for start, end in merged:
-        pieces += [value[at:start], "***"]
-        at = end
-    return "".join(pieces) + value[at:]
+    return splice_spans(value, spans, "***")
 
 
 def redact_value(value: str) -> str:

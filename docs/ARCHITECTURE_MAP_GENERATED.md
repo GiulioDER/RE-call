@@ -9,7 +9,7 @@ design violation.
 
 Packages: `recall`, `recall_mcp`, `recall_agent`, `recall_hooks`, `recall_interop`, `recall_consistency`
 Modules: 510
-Cross package edges: 560
+Cross package edges: 562
 
 ## Highest fan in modules
 
@@ -154,6 +154,7 @@ They are observations, not automatic failures.
 | `recall_hooks.codex` | `recall.codex` |
 | `recall_hooks.codex` | `recall.confinement` |
 | `recall_hooks.hosted` | `recall.confinement` |
+| `recall_hooks.knowledge_failure` | `recall.security_policy` |
 | `recall_hooks.memory_refresh` | `recall` |
 | `recall_hooks.memory_refresh` | `recall.atomic_write` |
 | `recall_hooks.memory_refresh` | `recall.memory_index` |
@@ -189,6 +190,7 @@ They are observations, not automatic failures.
 | `recall_mcp.auth` | `recall.store` |
 | `recall_mcp.codex_server` | `recall._env` |
 | `recall_mcp.config_report` | `recall.dsn_security` |
+| `recall_mcp.config_report` | `recall.security_policy` |
 | `recall_mcp.desktop_ingest` | `recall.calibration_v2` |
 | `recall_mcp.desktop_ingest` | `recall.embeddings` |
 | `recall_mcp.desktop_ingest` | `recall.generation_build` |
@@ -1030,7 +1032,7 @@ They are observations, not automatic failures.
 | `recall.store_receipts` | 6 | 24 |
 | `recall.store_scope` | 3 | 3 |
 | `recall.store_sources` | 2 | 33 |
-| `recall.store_sparse` | 5 | 8 |
+| `recall.store_sparse` | 6 | 55 |
 | `recall.store_sql` | 0 | 0 |
 | `recall.store_supersession` | 6 | 35 |
 | `recall.supersession` | 5 | 27 |
@@ -1113,7 +1115,7 @@ They are observations, not automatic failures.
 | `recall_hooks.general_knowledge` | 3 | 299 |
 | `recall_hooks.hosted` | 4 | 299 |
 | `recall_hooks.hosted_manifest` | 1 | 1 |
-| `recall_hooks.knowledge_failure` | 3 | 299 |
+| `recall_hooks.knowledge_failure` | 4 | 299 |
 | `recall_hooks.mcp_cleanup` | 0 | 0 |
 | `recall_hooks.memory_refresh` | 4 | 299 |
 | `recall_hooks.prompt_time` | 5 | 299 |
@@ -1128,7 +1130,7 @@ They are observations, not automatic failures.
 | `recall_mcp.auth` | 4 | 57 |
 | `recall_mcp.codex_server` | 2 | 311 |
 | `recall_mcp.compat` | 0 | 0 |
-| `recall_mcp.config_report` | 2 | 242 |
+| `recall_mcp.config_report` | 3 | 242 |
 | `recall_mcp.desktop_ingest` | 15 | 248 |
 | `recall_mcp.evidence_cards` | 9 | 226 |
 | `recall_mcp.factories` | 6 | 20 |

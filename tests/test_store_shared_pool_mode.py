@@ -269,3 +269,34 @@ class TestDenseQueriesReuseTheTenantTransaction:
         idle = psycopg.pq.TransactionStatus.IDLE
         assert idle in statuses
         assert [s for s in statuses if s != idle] == []
+
+class TestLearnedSparseQueryReusesTheTenantTransaction:
+    def test_the_learned_sparse_query_opens_no_savepoint_inside_the_tenant_transaction(
+        self, pool, shared_table, monkeypatch
+    ) -> None:
+        """The learned sparse leg widens ef_search in the pool's transaction, without a SAVEPOINT.
+
+        red_proofs.toml#sparse-local-settings-nest-a-transaction
+        """
+        import psycopg
+
+        store = PgVectorStore(TEST_DSN, dim=8, table=shared_table, tenant="acme",
+                              shared_pool=pool)
+        store.upsert([Chunk("a", "notes.md", "the rate limit is 100 rps")], [_vec(1.0)])
+        store.upsert_sparse("profile", {"a": {7: 1.0}})
+
+        statuses: list = []
+        original = psycopg.Connection.transaction
+
+        def _spy(conn, *args, **kwargs):
+            statuses.append(conn.info.transaction_status)
+            return original(conn, *args, **kwargs)
+
+        monkeypatch.setattr(psycopg.Connection, "transaction", _spy)
+
+        hits = store.query_learned_sparse({7: 1.0}, k=5, profile_id="profile")
+
+        assert [h.chunk.id for h in hits] == ["a"]
+        idle = psycopg.pq.TransactionStatus.IDLE
+        assert idle in statuses
+        assert [s for s in statuses if s != idle] == []

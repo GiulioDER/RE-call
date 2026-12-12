@@ -4334,6 +4334,16 @@ timeout_seconds = 60
 recorded = "2026-12-01"
 
 [[proof]]
+id = "failed-single-file-index-keeps-the-forgotten-mark"
+label = "an index of one forgotten file by name clears its forgotten mark before indexing, so an index that raises still un-forgets it"
+target = "recall/index.py"
+symbol = "Indexer._index_path"
+find = "        tally = self._index_files(files, rel, stored)\n"
+replace = "        if discovered.restore_forgotten:\n            getattr(self._store, \"restore_forgotten\")(sorted(discovered.forgotten))\n        tally = self._index_files(files, rel, stored)\n"
+tests = ["tests/test_lite_forget_stays_forgotten.py::test_f3_a_failed_index_by_name_leaves_the_memo_forgotten"]
+recorded = "2026-12-12"
+
+[[proof]]
 id = "fastembed-declared-width-not-checked"
 label = "a FastEmbed profile whose declared width the artifact does not produce is built"
 target = "recall/embedding_providers/local.py"
@@ -7151,6 +7161,23 @@ tests = [
 recorded = "2026-12-09"
 
 [[proof]]
+id = "knowledge-failure-auth-header-grammar"
+label = "the knowledge failure redactor reads authorization headers with a scheme list of its own instead of the security policy's grammar, so a Token, ApiKey or Digest credential, or one after a scheme written with a colon, survives"
+target = "recall_hooks/knowledge_failure.py"
+symbol = "_redact_authorization"
+find = "    return splice_spans(line, _authorization_spans(line), \"<redacted>\")\n"
+replace = "    return line\n"
+tests = [
+    "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[general_knowledge._redact-apikey-header]",
+    "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[general_knowledge._redact-apikey-plain-word-header]",
+    "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[general_knowledge._redact-bearer-colon-header]",
+    "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[general_knowledge._redact-digest-header]",
+    "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[general_knowledge._redact-token-colon-header]",
+    "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[general_knowledge._redact-token-header]",
+]
+recorded = "2026-12-12"
+
+[[proof]]
 id = "label-date-prefilter-misses-a-form"
 label = "the label index's date prefilter reads fewer date forms than the parser"
 target = "recall/query_entity_resolution.py"
@@ -8884,6 +8911,19 @@ tests = [
 recorded = "2026-12-12"
 
 [[proof]]
+id = "policy-auth-glued-scheme-reads-its-params"
+label = "a scheme glued to its credential ends the credential at the first word, so a glued Digest parameter list keeps its quoted values and later parameters"
+target = "recall/security_policy.py"
+symbol = "_auth_credential_end"
+find = "        params = _AUTH_PARAMS.match(text, credential, end)\n"
+replace = "        params = None\n"
+tests = [
+    "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[general_knowledge._redact-digest-glued-params-header]",
+    "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[security_policy secret rule-digest-glued-params-header]",
+]
+recorded = "2026-12-12"
+
+[[proof]]
 id = "policy-auth-params-are-one-credential"
 label = "a Digest parameter list is no longer read as one credential"
 target = "recall/security_policy.py"
@@ -8901,6 +8941,32 @@ symbol = "_authorization_spans"
 find = "re.compile(r\"(?:[^%s\\\\\\n]|\\\\.)*\" % quote)"
 replace = "re.compile(r\"(?:[^\\\"'\\\\\\n]|\\\\.)*\")"
 tests = ["tests/test_security_policy.py::test_secret_rule_redacts_each_credential_and_stops_at_its_end[auth-apostrophe-in-double-quotes]"]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "policy-auth-scheme-colon-unmakes-the-scheme"
+label = "a registered authorization scheme written with a colon is read as an unknown word, so a credential that is not token shaped survives"
+target = "recall/security_policy.py"
+symbol = "_auth_credential_end"
+find = "    known = first.group().lower().rstrip(\":\") in _AUTH_SCHEMES\n"
+replace = "    known = first.group().lower() in _AUTH_SCHEMES\n"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_reads_a_scheme_written_with_a_colon[Bearer]",
+    "tests/test_security_policy.py::test_secret_rule_reads_a_scheme_written_with_a_colon[Basic]",
+]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "policy-auth-scheme-glued-to-its-credential"
+label = "a registered scheme glued to its credential with a colon is compared case sensitively, so `Bearer:password` is one unknown word and a credential that is not token shaped survives"
+target = "recall/security_policy.py"
+symbol = "_auth_credential_end"
+find = "    if colon and glued and head.lower() in _AUTH_SCHEMES:\n"
+replace = "    if colon and glued and head in _AUTH_SCHEMES:\n"
+tests = [
+    "tests/test_security_policy.py::test_secret_rule_reads_a_scheme_glued_to_its_credential[Bearer]",
+    "tests/test_security_policy.py::test_secret_rule_reads_a_scheme_glued_to_its_credential[Basic]",
+]
 recorded = "2026-12-12"
 
 [[proof]]
@@ -10731,7 +10797,7 @@ id = "refused-single-file-index-keeps-the-forgotten-mark"
 label = "a refused index of one forgotten file by name clears its forgotten mark before the refusal"
 target = "recall/index.py"
 symbol = "Indexer._index_path"
-find = "        root_is_dir, keys, rel = self._index_source_keys(root, files, key_root)\n        if discovered.restore_forgotten:\n            getattr(self._store, \"restore_forgotten\")(sorted(discovered.forgotten))\n"
+find = "        root_is_dir, keys, rel = self._index_source_keys(root, files, key_root)\n"
 replace = "        if discovered.restore_forgotten:\n            getattr(self._store, \"restore_forgotten\")(sorted(discovered.forgotten))\n        root_is_dir, keys, rel = self._index_source_keys(root, files, key_root)\n"
 tests = ["tests/test_lite_forget_stays_forgotten.py::test_f3_a_refused_index_by_name_leaves_the_memo_forgotten"]
 recorded = "2026-12-12"
@@ -13593,6 +13659,31 @@ tests = [
 ]
 timeout_seconds = 60
 recorded = "2026-11-29"
+
+[[proof]]
+id = "sparse-local-settings-nest-a-transaction"
+label = "the learned sparse leg opens conn.transaction() even inside the shared pool's tenant transaction, adding a SAVEPOINT and RELEASE"
+target = "recall/store_sparse.py"
+symbol = "SparseSearchMixin._query_learned_sparse"
+find = "            with _local_settings_scope(conn):\n                conn.execute(_RAISE_ONLY_EF_SEARCH_SQL, widen_params)\n"
+replace = "            with conn.transaction():\n                conn.execute(_RAISE_ONLY_EF_SEARCH_SQL, widen_params)\n"
+tests = ["tests/test_store_shared_pool_mode.py::TestLearnedSparseQueryReusesTheTenantTransaction::test_the_learned_sparse_query_opens_no_savepoint_inside_the_tenant_transaction"]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "splice-spans-nested-span-keeps-the-outer-end"
+label = "a span nested inside an earlier one moves the splice back to its own end, so the tail of the outer credential is written out again"
+target = "recall/security_policy.py"
+symbol = "splice_spans"
+find = "            merged[-1][1] = max(merged[-1][1], end)\n"
+replace = "            merged[-1][1] = end\n"
+tests = [
+    "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[general_knowledge._redact-nested-label-in-params-header]",
+    "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[general_knowledge._redact-nested-label-in-quoted-param-header]",
+    "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[security_policy secret rule-nested-label-in-params-header]",
+    "tests/test_secret_redactors.py::test_redactor_hides_every_shape_it_promises[security_policy secret rule-nested-label-in-quoted-param-header]",
+]
+recorded = "2026-12-12"
 
 [[proof]]
 id = "split-contested-identical-values"

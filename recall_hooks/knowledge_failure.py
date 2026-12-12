@@ -339,13 +339,23 @@ def _redact_credential_pairs(line: str) -> str:
 
 
 _URL_USERINFO = re.compile(r"(\b[a-z][a-z0-9+.-]*://)[^\s/?#]+@")
-_AUTH_SCHEME = re.compile(r"\b(bearer|basic)\s+[^\s,;\"']+")
+#: A bearer or basic credential with no authorization label before it; a labelled header is read
+#: by `recall.security_policy`'s grammar instead (`_redact_authorization`).
+_BARE_SCHEME = re.compile(r"\b(bearer|basic)\s+[^\s,;\"']+")
+
+
+def _redact_authorization(line: str) -> str:
+    """`line` with the credential of each authorization header as `<redacted>`."""
+    from recall.security_policy import _authorization_spans, splice_spans
+
+    return splice_spans(line, _authorization_spans(line), "<redacted>")
 
 
 def _redact(line: str) -> str:
     """`line` (lower case) with fingerprints, mailboxes, credential values and addresses replaced."""
     line = _URL_USERINFO.sub(r"\1<redacted>@", line)
-    line = _AUTH_SCHEME.sub(r"\1 <redacted>", line)
+    line = _redact_authorization(line)
+    line = _BARE_SCHEME.sub(r"\1 <redacted>", line)
     line = _FINGERPRINT.sub("<fingerprint>", line)
     line = _redact_emails(line)
     line = _redact_credential_pairs(line)

@@ -129,7 +129,9 @@ REDACTORS: dict[str, tuple[Callable[[Shape], str], frozenset[str], tuple[str, ..
         ("recall_mcp.config_report:_scrub_message",),
     ),
     "general_knowledge._redact": (
-        _general_knowledge_redact, frozenset({"assignment", "header", "url"}), ("recall_hooks.knowledge_failure:_redact",)
+        _general_knowledge_redact,
+        frozenset({"assignment", "header", "url"}),
+        ("recall_hooks.knowledge_failure:_redact", "recall_hooks.knowledge_failure:_redact_authorization"),
     ),
     "general_knowledge._redact_credential_pairs": (
         _general_knowledge_pairs, frozenset({"assignment"}),

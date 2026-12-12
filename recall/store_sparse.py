@@ -17,6 +17,7 @@ from pgvector import SparseVector, Vector
 from recall.db_constants import SPARSE_TABLE
 from recall.observability import METRICS
 from recall.scope import Scope, coerce_scope
+from recall.store_dense import _local_settings_scope
 from recall.store_sql import (
     _PGVECTOR_DEFAULT_EF_SEARCH,
     _HNSW_EF_SEARCH_MAX,
@@ -508,15 +509,15 @@ class SparseSearchMixin:
 
         # Widen the HNSW walk, exactly as `_query_dense` does and for the same reason. See
         # SPARSE_EF_SEARCH_MULTIPLIER: at pgvector's default this leg returned 6 of 100.
-        # `SET LOCAL` only survives inside a transaction, and this store's connections are
-        # autocommit, so the transaction is opened explicitly. `set_config(..., is_local => true)`
-        # rather than a literal SET so the value can be GREATEST(current, wanted): an operator who
-        # already raised ef_search must not have it LOWERED here.
+        # `SET LOCAL` only survives inside a transaction (`_local_settings_scope`).
+        # `set_config(..., is_local => true)` rather than a literal SET so the value can be
+        # GREATEST(current, wanted): an operator who already raised ef_search must not have it
+        # LOWERED here.
         ef_search = sparse_ef_search(k)
         widen_params = {"default_ef": str(_PGVECTOR_DEFAULT_EF_SEARCH), "want_ef": ef_search}
 
         def _op(conn: "psycopg.Connection") -> list[tuple]:
-            with conn.transaction():
+            with _local_settings_scope(conn):
                 conn.execute(_RAISE_ONLY_EF_SEARCH_SQL, widen_params)
                 return conn.execute(sql, params).fetchall()
 
