@@ -183,3 +183,37 @@ def test_the_source_policy_applies_as_it_does_to_the_mcp_tool(
         "a denied record was named through `caused`"
     )
     assert found[EXPECTED["RE-call__fedcba987654__P2-4.md"]["id"]]["superseded_by"] == "<withheld>"
+
+
+def test_fix_selection_accepts_the_legacy_read_snapshot(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """red_proofs.toml#records-select-fix-legacy-read-snapshot"""
+    from contextlib import contextmanager, nullcontext
+
+    from tests.test_fix_selection import REVISION, candidate
+
+    reads = []
+
+    @contextmanager
+    def read_snapshot():
+        reads.append("enter")
+        yield
+        reads.append("exit")
+
+    def record_chunks(**_kwargs):
+        reads.append("records")
+        return []
+
+    from types import SimpleNamespace
+
+    store = SimpleNamespace(tenant="default", read_snapshot=read_snapshot, record_chunks=record_chunks)
+    monkeypatch.delenv("RECALL_INDEX_MODE", raising=False)
+    monkeypatch.setattr(records_cmd, "open_legacy_store", lambda *args, **kwargs: nullcontext(store))
+    request = tmp_path / "request.json"
+    request.write_text(
+        json.dumps({"report": "duplicate question rows", "revision": REVISION, "candidates": [candidate()]}),
+        encoding="utf-8",
+    )
+    out = run_cli(["--dsn", "postgresql://localhost/unused", "records", "--repo", REPO,
+                   "--select-fix", str(request)])
+    assert json.loads(out)["reason"] == "no_relevant_candidates", out
+    assert reads == ["enter", "records", "exit"]

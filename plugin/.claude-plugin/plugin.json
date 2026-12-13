@@ -36,7 +36,7 @@
     "serving_dsn": {
       "type": "string",
       "title": "Database DSN",
-      "description": "The store RE-call reads. For a local store with no database server, run `recall setup --lite` and paste the sqlite:/// address it prints. For PostgreSQL, run `recall quickstart` or `recall setup` first; both print the DSN when they finish. Looks like postgresql://recall:recall@127.0.0.1:5497/recall",
+      "description": "The store RE-call reads. For a local store with no database server, run `recall setup --lite` and paste the sqlite:/// address it prints. For a provisioned PostgreSQL quickstart, use the connection settings in the Compose file named by `recall quickstart`. For an existing PostgreSQL database, enter its DSN.",
       "sensitive": true,
       "required": true
     },

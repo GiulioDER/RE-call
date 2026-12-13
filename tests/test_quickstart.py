@@ -9,11 +9,9 @@ That defect is not visible in this repository: every developer running `recall d
 a checkout where the path resolves. `test_demo_corpus_*` pin the property that makes the quickstart
 different, which is that its corpus is found from `__file__` and ships inside the wheel.
 
-**The teardown destroys a volume, so the project name is a safety control.** `remove_stack` runs
-`docker compose down -v`. Compose namespaces a named volume under its project, so the volume it
-destroys is exactly the one this module created, and ONLY because `PROJECT_NAME` is not shared with
-`recall.wizard.stack`. Making them equal would turn `recall quickstart --remove` into a command that
-deletes a reader's real index, and nothing about the call site would look different.
+**The teardown destroys a volume, so the project name is a safety control.** Removal uses
+the project recorded when the stack was created. Compose namespaces the volume under that
+project so different quickstart stacks on the same engine have separate volumes.
 
 **Re-running must not strand a container.** `choose_port` returns a free port, so a second run that
 chose again would publish a new one, leave the first container bound to a port nothing refers to,
@@ -29,6 +27,7 @@ the plumbing can do.
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -38,6 +37,11 @@ from recall import quickstart as Q
 from recall.store import DEFAULT_TABLE, DEFAULT_TENANT
 
 from .conftest import TEST_DSN, requires_db
+
+_LOCAL_DOCKER_HOST = "unix:///var/run/docker.sock"
+_LOCAL_ENGINE_ID = "test-docker-engine"
+_ENGINE_ID_FIELD = "x-recall-docker-engine-id"
+_TRACKED_PROJECT = f"{Q.PROJECT_NAME}-123e4567e89b42d3a456426614174000"
 
 
 @pytest.fixture(autouse=True)
@@ -54,12 +58,13 @@ def _confine_quickstart_root(tmp_path, monkeypatch) -> None:
 
 @pytest.fixture
 def no_docker(monkeypatch) -> list[tuple]:
-    """Replace the two functions that need a daemon, and record what they were asked to do."""
+    """Replace calls to Docker and the database, and record the lifecycle operations."""
     calls: list[tuple] = []
+    monkeypatch.setattr(Q, "_local_docker_engine", lambda: (_LOCAL_DOCKER_HOST, _LOCAL_ENGINE_ID), raising=False)
     monkeypatch.setattr(
         Q,
         "bring_up",
-        lambda path, *, project_name, services=(), timeout=300.0: calls.append(
+        lambda path, *, project_name, services=(), docker_host=None: calls.append(
             ("bring_up", path, project_name, services)
         ),
     )
@@ -274,8 +279,73 @@ def test_provision_writes_the_compose_file_and_waits_on_the_published_dsn(
     assert compose_path.is_file()
     assert dsn == f"postgresql://recall:recall@127.0.0.1:{port}/recall"
     assert reused is False
-    assert ("bring_up", compose_path, Q.PROJECT_NAME, ("db",)) in no_docker
+    project_name = json.loads(compose_path.read_text(encoding="utf-8"))["name"]
+    assert ("bring_up", compose_path, project_name, ("db",)) in no_docker
     assert ("wait", dsn) in no_docker
+
+
+def test_provision_records_the_local_docker_engine_id(tmp_path, monkeypatch) -> None:
+    """Protect the successful provisioning contract.
+
+    See red_proofs.toml#quickstart-records-docker-engine and
+    red_proofs.toml#quickstart-records-unique-compose-project.
+    """
+    from subprocess import CompletedProcess
+
+    root = tmp_path / "qs"
+    compose_path = root / Q.COMPOSE_NAME
+    compose_documents = []
+    calls = []
+
+    monkeypatch.setattr(Q, "wait_for_database", lambda dsn: None)
+    monkeypatch.setattr(Q, "choose_port", lambda preferred: preferred)
+
+    def fake_docker(command, **kwargs):
+        calls.append(command)
+        if "inspect" in command:
+            assert command == ["docker", "context", "inspect", "--format", "{{.Endpoints.docker.Host}}"]
+            return CompletedProcess(command, 0, stdout=_LOCAL_DOCKER_HOST + "\n", stderr="")
+        if "info" in command:
+            return CompletedProcess(command, 0, stdout=_LOCAL_ENGINE_ID + "\n", stderr="")
+        if "compose" in command:
+            compose_documents.append(json.loads(compose_path.read_text(encoding="utf-8")))
+            return _completed()
+        pytest.fail(f"unexpected Docker command: {command}")
+
+    monkeypatch.setattr(Q.subprocess, "run", fake_docker)
+    _, _, _, reused = Q.provision(root)
+
+    assert compose_documents and all(doc.get(_ENGINE_ID_FIELD) == _LOCAL_ENGINE_ID for doc in compose_documents)
+    assert not reused
+    assert [command[1:4] for command in calls[1:]] == [
+        ["--host", _LOCAL_DOCKER_HOST, step] for step in ("info", "compose", "compose")
+    ]
+    project_name = compose_documents[0]["name"]
+    assert re.fullmatch(r"recall-quickstart-[0-9a-f]{12}4[0-9a-f]{3}[89ab][0-9a-f]{15}", project_name)
+    assert all(doc["name"] == project_name for doc in compose_documents)
+    assert [command[command.index("-p") + 1] for command in calls[2:]] == [project_name, project_name]
+
+
+def test_local_docker_engine_refuses_a_failed_identity_probe(monkeypatch) -> None:
+    from subprocess import CalledProcessError, CompletedProcess
+
+    def fake_docker(command, *, check, **kwargs):
+        if command[1:3] == ["context", "inspect"]:
+            return CompletedProcess(command, 0, stdout=_LOCAL_DOCKER_HOST + "\n", stderr="")
+        assert command[1:4] == ["--host", _LOCAL_DOCKER_HOST, "info"]
+        result = CompletedProcess(command, 1, stdout=_LOCAL_ENGINE_ID + "\n", stderr="probe failed")
+        if check:
+            result.check_returncode()
+        return result
+
+    monkeypatch.setattr(Q.subprocess, "run", fake_docker)
+    refusal = None
+    try:
+        Q._local_docker_engine()
+    except (CalledProcessError, SystemExit) as exc:
+        refusal = exc
+    assert isinstance(refusal, SystemExit)
+    assert "could not verify the Docker engine identity" in str(refusal)
 
 
 def test_provision_reuses_the_port_it_already_chose(tmp_path, no_docker, monkeypatch) -> None:
@@ -286,7 +356,8 @@ def test_provision_reuses_the_port_it_already_chose(tmp_path, no_docker, monkeyp
     data sat in a container nothing referred to any more.
     """
     root = tmp_path / "qs"
-    _, first_port, _, first_reused = Q.provision(root)
+    _, first_port, compose_path, first_reused = Q.provision(root)
+    project_name = json.loads(compose_path.read_text(encoding="utf-8"))["name"]
 
     # Made loud rather than merely unused: if the second run reaches `choose_port` at all, that is
     # the defect, and a test that only compared the two ports would pass whenever the stub happened
@@ -298,18 +369,24 @@ def test_provision_reuses_the_port_it_already_chose(tmp_path, no_docker, monkeyp
 
     assert first_reused is False and second_reused is True
     assert second_port == first_port
+    assert json.loads(compose_path.read_text(encoding="utf-8"))["name"] == project_name
 
 
-def test_provision_survives_an_unparseable_compose_file(tmp_path, no_docker) -> None:
-    """A truncated compose file is not a reason to refuse; it is a reason to write a good one."""
+@pytest.mark.parametrize(
+    "original", ["{not json", json.dumps(Q.compose_document(Q.QUICKSTART_PORT))],
+    ids=["unreadable-compose", "unbound-compose"],
+)
+def test_provision_preserves_unidentifiable_compose_metadata(tmp_path, no_docker, original) -> None:
     root = tmp_path / "qs"
-    root.mkdir(parents=True)
-    (root / Q.COMPOSE_NAME).write_text("{not json", encoding="utf-8")
+    root.mkdir()
+    compose_path = root / Q.COMPOSE_NAME
+    compose_path.write_text(original, encoding="utf-8")
 
-    dsn, port, compose_path, reused = Q.provision(root)
-    assert reused is False
-    assert json.loads(compose_path.read_text(encoding="utf-8"))["name"] == Q.PROJECT_NAME
-    assert str(port) in dsn
+    with pytest.raises(SystemExit, match="Identify the original Docker engine"):
+        Q.provision(root)
+
+    assert compose_path.read_text(encoding="utf-8") == original
+    assert no_docker == []
 
 
 # --------------------------------------------------------------------------------------------
@@ -327,7 +404,8 @@ def test_remove_tears_down_this_project_only_and_deletes_the_compose_file(
 ) -> None:
     """The `-p` argument is what confines `down -v` to the volume this module created."""
     root = tmp_path / "qs"
-    Q.provision(root)
+    _, _, compose_path, _ = Q.provision(root)
+    project_name = json.loads(compose_path.read_text(encoding="utf-8"))["name"]
 
     seen: list[list[str]] = []
     monkeypatch.setattr(
@@ -336,8 +414,8 @@ def test_remove_tears_down_this_project_only_and_deletes_the_compose_file(
     assert Q.remove_stack(root) is True
 
     (command,) = seen
-    assert command[:2] == ["docker", "compose"]
-    assert "-p" in command and command[command.index("-p") + 1] == Q.PROJECT_NAME
+    assert command[:4] == ["docker", "--host", _LOCAL_DOCKER_HOST, "compose"]
+    assert "-p" in command and command[command.index("-p") + 1] == project_name
     assert command[-2:] == ["down", "-v"]
     assert not (root / Q.COMPOSE_NAME).exists()
 
@@ -352,6 +430,114 @@ def test_remove_does_not_raise_when_the_stack_is_already_gone(tmp_path, no_docke
     monkeypatch.setattr(Q.subprocess, "run", lambda cmd, **kw: _completed())
     assert Q.remove_stack(root) is True
     assert Q.remove_stack(root) is False
+
+
+@pytest.mark.parametrize("operation", ["provision", "remove"])
+def test_quickstart_holds_a_shared_lock_during_docker_operations(
+    tmp_path, no_docker, monkeypatch, operation
+) -> None:
+    """red_proofs.toml#quickstart-serializes-compose-lifecycle
+    red_proofs.toml#quickstart-serializes-compose-removal
+    """
+    from itertools import count
+
+    from recall.wizard import config_lock
+
+    root = tmp_path / "qs"
+    competed = []
+
+    def competing_operation(*args, **kwargs):
+        ticks = count(0, 31)
+        with monkeypatch.context() as patch:
+            patch.setattr(config_lock, "time", SimpleNamespace(monotonic=lambda: next(ticks)))
+            refusal = None
+            try:
+                with config_lock.configuration_lock(root / Q._LIFECYCLE_LOCK_MARKER):
+                    pass
+            except OSError as exc:
+                refusal = str(exc)
+            assert refusal is not None and "configuration is busy" in refusal
+        competed.append(True)
+        return _completed()
+
+    if operation == "provision":
+        monkeypatch.setattr(Q, "bring_up", competing_operation)
+        Q.provision(root)
+    else:
+        Q.provision(root)
+        monkeypatch.setattr(Q.subprocess, "run", competing_operation)
+        assert Q.remove_stack(root) is True
+    assert competed == [True]
+
+
+def test_quickstart_keeps_lifecycle_lock_after_unlinking_compose_symlink(tmp_path, no_docker, monkeypatch) -> None:
+    """red_proofs.toml#quickstart-lifecycle-lock-survives-compose-unlink"""
+    from itertools import count
+
+    from recall.wizard import config_lock
+
+    root = tmp_path / "qs"
+    root.mkdir()
+    target = tmp_path / "saved-compose.yml"
+    document = Q.compose_document(Q.QUICKSTART_PORT)
+    document["name"] = _TRACKED_PROJECT
+    document[_ENGINE_ID_FIELD] = _LOCAL_ENGINE_ID
+    Q.write_compose(target, document)
+    compose_path = root / Q.COMPOSE_NAME
+    try:
+        compose_path.symlink_to(target)
+    except (OSError, NotImplementedError):
+        pytest.skip("this host cannot create symlinks")
+
+    unlink = Path.unlink
+    competed = []
+
+    def unlink_and_compete(path, *, missing_ok=False):
+        unlink(path, missing_ok=missing_ok)
+        if path == compose_path:
+            ticks = count(0, 31)
+            refusal = None
+            with monkeypatch.context() as patch:
+                patch.setattr(config_lock, "time", SimpleNamespace(monotonic=lambda: next(ticks)))
+                try:
+                    Q.provision(root)
+                except (OSError, SystemExit) as exc:
+                    refusal = str(exc)
+            assert refusal is not None and "configuration is busy" in refusal
+            competed.append(True)
+
+    monkeypatch.setattr(Path, "unlink", unlink_and_compete)
+    monkeypatch.setattr(Q.subprocess, "run", lambda *args, **kwargs: _completed())
+
+    assert Q.remove_stack(root) is True
+    assert competed == [True]
+    assert target.is_file()
+    assert not compose_path.exists()
+
+
+@pytest.mark.parametrize("operation", [Q.provision, Q.remove_stack], ids=["provision", "remove"])
+def test_quickstart_reports_lock_entry_failure(tmp_path, monkeypatch, operation) -> None:
+    """red_proofs.toml#quickstart-reports-lifecycle-lock-error"""
+    root = tmp_path / "qs"
+    root.mkdir()
+
+    class UnavailableLock:
+        def __enter__(self):
+            raise OSError("configuration is busy")
+
+        def __exit__(self, *exc):
+            return None
+
+    monkeypatch.setattr(Q, "configuration_lock", lambda path: UnavailableLock())
+
+    refusal = None
+    try:
+        operation(root)
+    except (OSError, SystemExit) as exc:
+        refusal = exc
+    assert isinstance(refusal, SystemExit)
+    assert "could not lock the quickstart stack" in str(refusal)
+    assert "configuration is busy" in str(refusal)
 
 
 def _completed():
@@ -667,6 +853,16 @@ def test_next_steps_prints_the_quickstarts_own_dsn_in_full() -> None:
     assert "postgresql://recall:recall@" not in lines
     assert "<quickstart DSN>" in lines
     assert "quickstart --remove" in lines
+
+
+def test_next_steps_explains_how_to_build_the_quickstart_dsn(tmp_path: Path) -> None:
+    """red_proofs.toml#quickstart-dsn-compose-guidance"""
+    compose_path = tmp_path / Q.COMPOSE_NAME
+    lines = "\n".join(Q.next_steps("postgresql://x/y", provisioned=True, compose_path=compose_path))
+    assert str(compose_path) in lines
+    assert "postgresql://USER:PASSWORD@127.0.0.1:HOST_PORT/DATABASE" in lines
+    assert "POSTGRES_USER, POSTGRES_PASSWORD and POSTGRES_DB" in lines
+    assert "middle number of the mapping in services.db.ports as HOST_PORT" in lines
 
 
 def test_next_steps_offers_removal_only_for_a_stack_it_created() -> None:

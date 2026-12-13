@@ -7,6 +7,17 @@ import argparse
 from recall.cli_commands._shared import _make_embedder
 
 
+def schema_cli_dsn(args: argparse.Namespace) -> str | None:
+    """The database a schema command will open, if it has a target."""
+    command = getattr(args, "schema_cmd", None)
+    if command == "grants":
+        return None
+    migration = getattr(args, "migration_dsn", None)
+    if command in {"apply", "compact"}:
+        return migration or None
+    return migration or getattr(args, "dsn", None)
+
+
 def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     p_schema = sub.add_parser("schema", help="inspect or apply versioned database migrations")
 
@@ -44,7 +55,10 @@ def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     p_schema_grants.add_argument(
         "--strict",
         action="store_true",
-        help="make serving ledger and outbox access read-only; pair with --controller",
+        help=(
+            "make the serving role's fact ledger, outbox, and current facts read-only. "
+            "Run --controller separately for the controller role."
+        ),
     )
 
 
@@ -66,26 +80,27 @@ def _cmd_schema(args: argparse.Namespace) -> None:
         for statement in statements:
             print(statement)
         return
+    dsn = schema_cli_dsn(args)
     if args.schema_cmd == "compact":
         from recall.schema import compact_tables
 
-        if not args.migration_dsn:
+        if not dsn:
             raise SystemExit(
                 "schema compact requires --migration-dsn or RECALL_MIGRATION_DSN; only the "
                 "tables' owner may rewrite them, and the serving role must not own them"
             )
-        for line in compact_tables(args.migration_dsn, table=args.table):
+        for line in compact_tables(dsn, table=args.table):
             print(line)
         return
-    if args.schema_cmd == "apply" and not args.migration_dsn:
+    if args.schema_cmd == "apply" and not dsn:
         raise SystemExit(
             "schema apply requires --migration-dsn or RECALL_MIGRATION_DSN; "
             "the serving DSN is never used for DDL"
         )
+    assert dsn is not None
     dim = args.dim if args.dim is not None else _make_embedder(args.embedder).dim
-    inspect_dsn = args.migration_dsn or args.dsn
     if args.schema_cmd == "status":
-        status = schema_status(inspect_dsn, table=args.table, dim=dim)
+        status = schema_status(dsn, table=args.table, dim=dim)
         print(f"table: {status.table}")
         print(f"current: {status.current_version or 'none'}")
         print(f"required: {status.required_version}")
@@ -96,14 +111,14 @@ def _cmd_schema(args: argparse.Namespace) -> None:
             raise SystemExit(1)
         return
     if args.schema_cmd == "plan":
-        pending = schema_plan(inspect_dsn, table=args.table, dim=dim)
+        pending = schema_plan(dsn, table=args.table, dim=dim)
         if not pending:
             print("schema is current; no changes planned")
         else:
             for migration in pending:
                 print(f"would apply {migration.version} {migration.filename}")
         return
-    applied = apply_migrations(args.migration_dsn, table=args.table, dim=dim)
+    applied = apply_migrations(dsn, table=args.table, dim=dim)
     if not applied:
         print("schema is current; nothing applied")
     else:

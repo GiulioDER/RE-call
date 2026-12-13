@@ -2004,6 +2004,37 @@ tests = ["tests/test_cli_command_branches.py::test_cli_driver_errors_use_safe_di
 recorded = "2026-12-12"
 
 [[proof]]
+id = "cli-enterprise-retire-global-help"
+label = "retire help omits the database-wide effect"
+target = "recall/enterprise_cli.py"
+symbol = "_parser"
+find = "Retire a generation across the database."
+replace = "Retire a generation after checking its route."
+tests = ["tests/test_enterprise_cli_status_unit.py::test_retire_help_explains_global_scope_and_tenant_check"]
+recorded = "2026-12-13"
+
+[[proof]]
+id = "cli-enterprise-retire-pending-generation"
+label = "retirement ignores pending events for the generation"
+target = "recall/control_plane.py"
+symbol = "ControlPlane.retire_generation"
+find = "            if generation_id in self._pending_event_generations(conn, tenant):"
+replace = "            if False and generation_id in self._pending_event_generations(conn, tenant):"
+tests = ["tests/test_enterprise_cli.py::test_retire_refuses_a_detached_generation_until_pending_replay_finishes"]
+recorded = "2026-12-13"
+db = true
+
+[[proof]]
+id = "cli-enterprise-retire-pending-help"
+label = "retirement help omits the named tenant's pending event check"
+target = "recall/enterprise_cli.py"
+symbol = "_parser"
+find = "check only this tenant's route and pending migration events."
+replace = "check this tenant's route only. It must not reference the generation."
+tests = ["tests/test_enterprise_cli_status_unit.py::test_retire_help_explains_global_scope_and_tenant_check"]
+recorded = "2026-12-13"
+
+[[proof]]
 id = "cli-erasure-generation-unseen-note"
 label = "a forget preview on the generation route stops naming the names it will not erase or tombstone"
 target = "recall/cli_commands/erasure.py"
@@ -2357,14 +2388,59 @@ tests = ["tests/test_red_proof_cli.py::test_run_with_shards_runs_each_selected_r
 recorded = "2026-12-11"
 
 [[proof]]
+id = "cli-schema-compact-lite-vacuum-guidance"
+label = "compact ignores the Lite diagnostic fallback when a migration DSN is absent"
+target = "recall/backends.py"
+symbol = "lite_command_refusal"
+find = "        if dsn is None and getattr(args, \"schema_cmd\", None) == \"compact\":\n            dsn = getattr(args, \"dsn\", None)\n"
+replace = ""
+tests = ["tests/test_lite_cli_refusals.py::test_schema_compact_points_a_lite_store_to_vacuum"]
+recorded = "2026-12-13"
+
+[[proof]]
+id = "cli-schema-grants-distinct-roles"
+label = "help omits that controller grants need a separate invocation"
+target = "recall/cli_commands/schema_cmd.py"
+symbol = "register"
+find = "Run --controller separately for the controller role."
+replace = "Pair with --controller."
+tests = ["tests/test_cli_schema_errors.py::test_schema_grants_help_says_to_run_controller_grants_separately"]
+recorded = "2026-12-13"
+
+[[proof]]
+id = "cli-schema-grants-keeps-lite-store-lazy"
+label = "PostgreSQL schema grants loads the Lite store"
+target = "recall/cli_commands/schema_cmd.py"
+symbol = "_cmd_schema"
+find = "    from recall.schema import apply_migrations, schema_plan, schema_status\n"
+replace = "    import recall.backends\n    from recall.schema import apply_migrations, schema_plan, schema_status\n"
+tests = ["tests/test_lite_cli_refusals.py::test_r6_a_postgres_run_does_not_import_the_lite_store"]
+recorded = "2026-12-13"
+
+[[proof]]
 id = "cli-schema-grants-opens-no-database"
 label = "recall schema grants is held to the credential guard of a command that connects"
 target = "recall/cli.py"
 symbol = "_command_opens_db"
 find = "        opens_db = False  # prints SQL for an operator to run; opens nothing\n"
 replace = "        pass  # prints SQL for an operator to run; opens nothing\n"
-tests = ["tests/test_cli_command_branches.py::test_schema_grants_on_an_insecure_remote_dsn_prints_sql"]
+tests = ["tests/test_cli_command_branches.py::test_schema_grants_on_an_insecure_remote_dsn_prints_sql[broken-dotenv]"]
 recorded = "2026-12-10"
+
+[[proof]]
+id = "cli-schema-selected-dsn-guard"
+label = "schema checks the unused serving credential"
+target = "recall/cli.py"
+symbol = "_main"
+find = "            if schema_dsn is not None:\n                _require_secure(schema_dsn)"
+replace = "            if schema_dsn is not None:\n                _require_secure(args.dsn)\n                _require_secure(schema_dsn)"
+tests = [
+    "tests/test_cli_schema_errors.py::test_schema_guards_only_the_selected_dsn[status-schema_status]",
+    "tests/test_cli_schema_errors.py::test_schema_guards_only_the_selected_dsn[plan-schema_plan]",
+    "tests/test_cli_schema_errors.py::test_schema_guards_only_the_selected_dsn[apply-apply_migrations]",
+    "tests/test_cli_schema_errors.py::test_schema_guards_only_the_selected_dsn[compact-compact_tables]",
+]
+recorded = "2026-12-13"
 
 [[proof]]
 id = "cli-search-exit-abstained"
@@ -4103,20 +4179,20 @@ recorded = "2026-12-10"
 [[proof]]
 id = "enterprise-recovery-status-selects-tenant"
 label = "the documented recovery command does not list the tenant's pending events"
-target = "recall/enterprise_cli.py"
-symbol = "_cmd_status"
-find = "pending_count = control.pending_count(tenant)"
-replace = "pending_count = 0"
+target = "recall/control_plane.py"
+symbol = "ControlPlane.status_snapshot"
+find = "                pending_event_count = self._pending_count(conn, tenant)"
+replace = "                pending_event_count = 0"
 tests = ["tests/test_enterprise_cli.py::test_documented_replay_recovery_lists_pending_events"]
 recorded = "2026-12-10"
 
 [[proof]]
 id = "enterprise-status-count-only-outbox"
 label = "enterprise status materializes the pending event summaries instead of counting them"
-target = "recall/enterprise_cli.py"
-symbol = "_cmd_status"
-find = "pending_count = control.pending_count(tenant)"
-replace = "pending_count = len(control.pending_event_summaries(tenant))"
+target = "recall/control_plane.py"
+symbol = "ControlPlane.status_snapshot"
+find = "                pending_event_count = self._pending_count(conn, tenant)"
+replace = "                pending_event_count = len(self.pending_event_summaries(tenant))"
 tests = [
     "tests/test_enterprise_cli_status_unit.py::test_status_counts_pending_events_without_loading_summaries",
 ]
@@ -4125,20 +4201,31 @@ recorded = "2026-12-11"
 [[proof]]
 id = "enterprise-status-double-registry-scan"
 label = "enterprise status reads the generation registry twice"
-target = "recall/enterprise_cli.py"
-symbol = "_cmd_status"
-find = "    generations, invalid = control.generation_registry()"
-replace = "    generations = control.generations()\n    invalid = control.invalid_generations()"
+target = "recall/control_plane.py"
+symbol = "ControlPlane.status_snapshot"
+find = "            generations, invalid = self._generation_registry(conn)"
+replace = "            generations, _ = self._generation_registry(conn)\n            _, invalid = self._generation_registry(conn)"
 tests = ["tests/test_enterprise_cli_status_unit.py::test_status_partitions_the_generation_registry_once"]
 recorded = "2026-12-13"
 
 [[proof]]
+id = "enterprise-status-mixed-snapshot"
+label = "enterprise status reads its registry, route and outbox from different snapshots"
+target = "recall/control_plane.py"
+symbol = "ControlPlane.status_snapshot"
+find = "            conn.execute(\"SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY\")"
+replace = "            conn.execute(\"SET TRANSACTION ISOLATION LEVEL READ COMMITTED READ ONLY\")"
+tests = ["tests/test_enterprise_cli.py::test_status_reads_registry_route_and_outbox_in_one_snapshot"]
+recorded = "2026-12-13"
+db = true
+
+[[proof]]
 id = "enterprise-status-validates-routed-physical-table"
 label = "tenant status uses the serving route reader"
-target = "recall/enterprise_cli.py"
-symbol = "_cmd_status"
-find = "        report[\"route\"] = control.route_summary(tenant)"
-replace = "        route = control.route(tenant)\n        report[\"route\"] = None if route is None else {\n            \"active\": route.active.generation_id,\n            \"shadow\": None if route.shadow is None else route.shadow.generation_id,\n            \"updated_at\": route.updated_at.isoformat(),\n        }"
+target = "recall/control_plane.py"
+symbol = "ControlPlane.status_snapshot"
+find = "                route = self._route_summary(conn, tenant)"
+replace = "                self.route(tenant)\n                route = self._route_summary(conn, tenant)"
 tests = ["tests/test_enterprise_cli.py::test_tenant_status_reports_an_unusable_routed_generation"]
 recorded = "2026-12-12"
 
@@ -9602,9 +9689,9 @@ recorded = "2026-12-10"
 id = "pending-event-generations-are-distinct"
 label = "pending replay generation ids contain no per-event duplicates"
 target = "recall/control_plane.py"
-symbol = "ControlPlane.pending_event_generations"
-find = "                \"UNION \"\n"
-replace = "                \"UNION ALL \"\n"
+symbol = "ControlPlane._pending_event_generations"
+find = "            \"UNION \"\n"
+replace = "            \"UNION ALL \"\n"
 tests = [
     "tests/test_enterprise_control_plane.py::test_pending_event_generations_returns_distinct_generation_ids",
 ]
@@ -10815,6 +10902,16 @@ tests = ["tests/test_query_review_batch.py::test_record_batches_review_inserts"]
 recorded = "2026-12-10"
 
 [[proof]]
+id = "quickstart-dsn-compose-guidance"
+label = "quickstart omits the DSN format from plugin setup guidance"
+target = "recall/quickstart.py"
+symbol = "next_steps"
+find = "Enter postgresql://USER:PASSWORD@127.0.0.1:HOST_PORT/DATABASE in the plugin."
+replace = "Enter the quickstart DSN in the plugin."
+tests = ["tests/test_quickstart.py::test_next_steps_explains_how_to_build_the_quickstart_dsn"]
+recorded = "2026-12-13"
+
+[[proof]]
 id = "quickstart-ignores-compose-prerequisite"
 label = "quickstart ignores the availability of its Compose plugin"
 target = "recall/quickstart.py"
@@ -10828,6 +10925,16 @@ tests = [
 recorded = "2026-12-12"
 
 [[proof]]
+id = "quickstart-lifecycle-lock-survives-compose-unlink"
+label = "quickstart locks the mutable Compose leaf instead of a stable root marker"
+target = "recall/quickstart.py"
+symbol = "_lifecycle_lock"
+find = "root.resolve() / _LIFECYCLE_LOCK_MARKER"
+replace = "root / COMPOSE_NAME"
+tests = ["tests/test_quickstart.py::test_quickstart_keeps_lifecycle_lock_after_unlinking_compose_symlink"]
+recorded = "2026-12-13"
+
+[[proof]]
 id = "quickstart-no-password-in-closing-dsn"
 label = "quickstart closing steps do not print the generated database password"
 target = "recall/quickstart.py"
@@ -10836,6 +10943,56 @@ find = '    shown = "<quickstart DSN>" if provisioned else "<your dsn>"'
 replace = '    shown = dsn if provisioned else "<your dsn>"'
 tests = ["tests/test_quickstart.py::test_next_steps_prints_the_quickstarts_own_dsn_in_full"]
 recorded = "2026-12-12"
+
+[[proof]]
+id = "quickstart-records-docker-engine"
+label = "quickstart publishes its Compose file without the Docker engine identity"
+target = "recall/quickstart.py"
+symbol = "_provision_locked"
+find = "    document[_DOCKER_ENGINE_ID] = engine_id"
+replace = "    document.pop(_DOCKER_ENGINE_ID, None)"
+tests = ["tests/test_quickstart.py::test_provision_records_the_local_docker_engine_id"]
+recorded = "2026-12-13"
+
+[[proof]]
+id = "quickstart-records-unique-compose-project"
+label = "quickstart publishes its Compose file under the legacy fixed project name"
+target = "recall/quickstart.py"
+symbol = "_provision_locked"
+find = '        project_name = f"{PROJECT_NAME}-{uuid4().hex}"'
+replace = "        project_name = PROJECT_NAME"
+tests = ["tests/test_quickstart.py::test_provision_records_the_local_docker_engine_id"]
+recorded = "2026-12-13"
+
+[[proof]]
+id = "quickstart-reports-lifecycle-lock-error"
+label = "quickstart lets a lock-entry failure escape as an OSError"
+target = "recall/quickstart.py"
+symbol = "_lifecycle_lock"
+find = "raise SystemExit(f\"could not lock the quickstart stack at {root}: {exc}\") from exc"
+replace = "raise"
+tests = ["tests/test_quickstart.py::test_quickstart_reports_lock_entry_failure[provision]", "tests/test_quickstart.py::test_quickstart_reports_lock_entry_failure[remove]"]
+recorded = "2026-12-13"
+
+[[proof]]
+id = "quickstart-serializes-compose-lifecycle"
+label = "quickstart provisions without the shared lifecycle lock"
+target = "recall/quickstart.py"
+symbol = "provision"
+find = "    with _lifecycle_lock(target):\n        return _provision_locked(compose_path)"
+replace = "    return _provision_locked(compose_path)"
+tests = ["tests/test_quickstart.py::test_quickstart_holds_a_shared_lock_during_docker_operations[provision]"]
+recorded = "2026-12-13"
+
+[[proof]]
+id = "quickstart-serializes-compose-removal"
+label = "quickstart removes without the shared lifecycle lock"
+target = "recall/quickstart.py"
+symbol = "remove_stack"
+find = "    with _lifecycle_lock(target):\n        return _remove_locked(compose_path)"
+replace = "    return _remove_locked(compose_path)"
+tests = ["tests/test_quickstart.py::test_quickstart_holds_a_shared_lock_during_docker_operations[remove]"]
+recorded = "2026-12-13"
 
 [[proof]]
 id = "quickstart-transcript-already-indexed"
@@ -11599,6 +11756,16 @@ tests = [
     "tests/test_records_cli.py::test_a_missing_lite_file_still_refuses_invalid_anchor_queries[missing-repo]",
 ]
 recorded = "2026-12-12"
+
+[[proof]]
+id = "records-select-fix-legacy-read-snapshot"
+label = "verified fix selection ignores the legacy read snapshot"
+target = "recall/cli_commands/records_cmd.py"
+symbol = "_select"
+find = "if records_read_snapshot(store) is None:"
+replace = "if not callable(getattr(store, \"snapshot\", None)):"
+tests = ["tests/test_records_cli.py::test_fix_selection_accepts_the_legacy_read_snapshot"]
+recorded = "2026-12-13"
 
 [[proof]]
 id = "redis-check-fallback-never-spent"
@@ -13657,8 +13824,8 @@ id = "schema-apply-infers-dimension-before-guard"
 label = "schema apply initializes the embedder before checking for credentials"
 target = "recall/cli_commands/schema_cmd.py"
 symbol = "_cmd_schema"
-find = "    if args.schema_cmd == \"apply\" and not args.migration_dsn:"
-replace = "    if args.schema_cmd == \"apply\" and not args.migration_dsn and args.dim is not None:"
+find = "    if args.schema_cmd == \"apply\" and not dsn:"
+replace = "    if args.schema_cmd == \"apply\" and not dsn:\n        if args.dim is None:\n            _make_embedder(args.embedder)"
 tests = ["tests/test_cli_schema_errors.py::test_schema_apply_checks_missing_migration_dsn_before_embedder"]
 recorded = "2026-12-12"
 

@@ -398,7 +398,13 @@ def _main(argv: list[str] | None = None) -> None:
         )
 
     if opens_db:
-        if args.cmd == "setup":
+        if args.cmd == "schema":
+            from recall.cli_commands.schema_cmd import schema_cli_dsn
+
+            schema_dsn = schema_cli_dsn(args)
+            if schema_dsn is not None:
+                _require_secure(schema_dsn)
+        elif args.cmd == "setup":
             # The wizard is the command you run to REPAIR a bad configuration, so a bare
             # refusal is a dead end: it takes `dsn=args.dsn` verbatim and never prompts for
             # one. Still guarded, because it does connect: to prepare the schema, and when the
@@ -424,7 +430,7 @@ def _main(argv: list[str] | None = None) -> None:
     # The DDL-owner credential was never checked or even warned about on any path, which is the
     # wrong way round: it is the most privileged DSN this CLI accepts.
     migration_dsn = getattr(args, "migration_dsn", None)
-    if migration_dsn and opens_db:  # grants stays exempt because it does not open a database
+    if migration_dsn and opens_db and args.cmd != "schema":
         _require_secure(migration_dsn)
 
     handler = getattr(args, "func", None)

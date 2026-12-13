@@ -108,7 +108,7 @@ until a readiness check.
 | 8 | `recall-enterprise parity` | `RECALL_SERVING_DSN` | sources, hashes or counts disagree; an index is invalid; RLS is not forced; **both generations are empty** |
 | 9 | `recall-enterprise readiness` | `RECALL_SERVING_DSN` | any startup check fails. ⚠️ It evaluates the **ACTIVE** generation, not the shadow |
 | 10 | `recall-enterprise cutover` | `RECALL_MIGRATION_DSN` | an event is pending, or the shadow is not ready |
-| 11 | `recall-enterprise retire` | `RECALL_MIGRATION_DSN` | the named tenant still routes at that generation, in **either** slot |
+| 11 | `recall-enterprise retire` | `RECALL_MIGRATION_DSN` | the named tenant still routes at that generation in **either** slot or has pending migration events for it |
 | R | rollback: `recall-enterprise set-route` | `RECALL_MIGRATION_DSN` | the previous generation is not servable |
 
 ⚠️ **"Takes the serving credential" is a credential statement, not a read/write one.** `replay` is a
@@ -446,10 +446,10 @@ checks.
 
 ⚠️ **Not immediately after step 10.** `cutover` SWAPS the slots: the old generation becomes the
 tenant's **shadow**, and `retire` refuses while the named tenant routes at that generation in
-*either* slot. Detach it from the shadow slot first, then retire.
+*either* slot. Detach it from the shadow slot and drain any pending migration events for it before retiring.
 
 ⚠️ **Retirement is DATABASE-GLOBAL.** `recall_index_generations` has no tenant column: `retire`
-checks one tenant's route and then sets `state='retired'` for the whole database, so every other
+checks one tenant's route and pending migration events, then sets `state='retired'` for the whole database, so every other
 tenant still routed at that generation is refused by the serving path immediately. Enumerate every
 tenant routed at the generation before retiring. Afterwards `set-route` rejects it as an active
 generation, so **section R no longer works as written**.
@@ -460,8 +460,8 @@ order a restore: `mark-ready` has no state guard (step 5), so
 and `set-route` will then accept it. Treat that as an incident procedure, not a rollback step:
 nothing re-validates the table, `retired_at` is left set, and the counts you pass are unchecked.
 
-⚠️ `retire` has **no state precondition**: it checks only the named tenant's two route slots, so a
-`failed` or `building` generation, which is never routed, can be retired too. Do not read the
+⚠️ `retire` has **no state precondition**. A `failed` or `building` generation can be retired if
+neither of the named tenant's route slots nor its pending migration events references it. Do not read the
 un-retire path above as safe for any generation that happens to be in state `retired` — it says
 nothing about whether that table was ever complete.
 
@@ -721,4 +721,4 @@ After the rollback window, retire the old generation:
 recall-enterprise retire g2026_07 --tenant acme
 ```
 
-Retirement is confirmed one tenant at a time, and the reason is the isolation model rather than convenience: `recall_tenant_routes` carries forced row level security keyed on the tenant, and neither the migration role nor the runtime role may enumerate every tenant's routes to prove a generation is globally unrouted. The command therefore refuses while the named tenant's route references the generation, and the serving path refuses a retired or failed generation independently, per request. That second refusal is the one that protects a request; weakening the isolation model to make a single global check possible would have cost more than it bought.
+Retirement is confirmed one tenant at a time, and the reason is the isolation model rather than convenience: `recall_tenant_routes` carries forced row level security keyed on the tenant, and neither the migration role nor the runtime role may enumerate every tenant's routes to prove a generation is globally unrouted. The command refuses while the named tenant's route or pending migration events reference the generation. The serving path refuses a retired or failed generation independently, per request. That second refusal is the one that protects a request; weakening the isolation model to make a single global check possible would have cost more than it bought.

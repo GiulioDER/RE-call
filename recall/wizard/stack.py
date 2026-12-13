@@ -51,6 +51,7 @@ import socket
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 from urllib.parse import quote, urlsplit
 
 from .stack_recipe import (
@@ -77,6 +78,7 @@ from .stack_recipe import (
 
 __all__ = [
     "StackSpec",
+    "compose_database_port",
     "compose_document",
     "choose_port",
     "container_dsn",
@@ -275,8 +277,16 @@ def existing_port(compose_path: Path) -> int | None:
     """
     try:
         document = json.loads(compose_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return compose_database_port(document)
+
+
+def compose_database_port(document: Any) -> int | None:
+    """Read the published database port from a parsed Compose document."""
+    try:
         published = document["services"]["db"]["ports"][0]
-    except (OSError, ValueError, KeyError, IndexError, TypeError):
+    except (KeyError, IndexError, TypeError):
         return None
     # ⚠️ **Parse from the RIGHT, because the mapping now carries a host IP.**
     # It is `127.0.0.1:5487:5432`, not `5487:5432`, so taking field 0 returns "127.0.0.1", which
@@ -764,6 +774,7 @@ def bring_up(
     project_name: str,
     services: tuple[str, ...] = (),
     timeout: float = 300.0,
+    docker_host: str | None = None,
 ) -> None:
     """Start the stack and wait for the healthchecks to pass.
 
@@ -772,10 +783,11 @@ def bring_up(
 
     `services` narrows what is started. The database must come up before the recall image is even
     built, since the build is the slow part of a first install and there is no reason to make the
-    user wait for it before their store exists.
+    user wait for it before their store exists. A supplied docker_host pins both Compose calls.
     """
     _no_current_directory_search()
-    compose = ["docker", "compose", "-f", str(compose_path), "-p", project_name]
+    docker = ["docker"] if docker_host is None else ["docker", "--host", docker_host]
+    compose = [*docker, "compose", "-f", str(compose_path), "-p", project_name]
     command = [*compose, "up", "-d", "--wait", *services]
     # A MISSING image is pulled first, on its own and much longer clock: a first pull of the
     # pgvector image over a slow link can take longer than `timeout` by itself, and inside `up` it
