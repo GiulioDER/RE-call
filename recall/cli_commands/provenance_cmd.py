@@ -28,6 +28,7 @@ if TYPE_CHECKING:
     from recall.fact_events import FactEvent
     from recall.fact_retraction import FactOperation
     from recall.lite import LiteStore
+    from recall.security_policy import AccessContext, SourceSecurityPolicy
     from recall.store import PgVectorStore
 
 
@@ -388,6 +389,20 @@ def _cmd_current(args: argparse.Namespace, lite: bool) -> None:
     }, ensure_ascii=False, indent=2, sort_keys=True))
 
 
+def _managed_apply_access(tenant: str) -> tuple[SourceSecurityPolicy | None, AccessContext | None]:
+    from recall.security_policy import access_context_from_environment, load_source_policy
+
+    try:
+        policy = load_source_policy()
+        if policy is None:
+            return None, None
+        return policy, access_context_from_environment(tenant, purpose="retrieval")
+    except (OSError, TypeError, ValueError) as exc:
+        raise SystemExit(
+            f"provenance apply: invalid source policy or access context ({type(exc).__name__})"
+        ) from None
+
+
 def _cmd_provenance(args: argparse.Namespace) -> None:
     from recall.backends import is_lite_dsn
     from recall.fact_ledger import SQLiteFactLedger
@@ -453,6 +468,7 @@ def _cmd_provenance(args: argparse.Namespace) -> None:
     from recall.cli_commands._shared import _make_embedder
     from recall.store import PgVectorStore
 
+    security_policy, access_context = _managed_apply_access(args.tenant)
     embedder = _make_embedder(args.embedder)
     if lite:
         path, meta, _tables = _lite_target(args)
@@ -472,7 +488,10 @@ def _cmd_provenance(args: argparse.Namespace) -> None:
                     f"provenance apply: --generation {args.generation!r} is not this lite store's; "
                     f"it is {lite_store.generation_id} now (it moves with every write to the store)"
                 )
-            _print_applied(cast("PgVectorStore", lite_store), embedder, claim_payload, cards, args)
+            _print_applied(
+                cast("PgVectorStore", lite_store), embedder, claim_payload, cards, args,
+                security_policy=security_policy, access_context=access_context,
+            )
         return
     with PgVectorStore(
         args.dsn,
@@ -481,7 +500,10 @@ def _cmd_provenance(args: argparse.Namespace) -> None:
         tenant=args.tenant,
         generation_id=args.generation,
     ) as store:
-        _print_applied(store, embedder, claim_payload, cards, args)
+        _print_applied(
+            store, embedder, claim_payload, cards, args,
+            security_policy=security_policy, access_context=access_context,
+        )
 
 
 def _erase(args: argparse.Namespace, *, lite: bool) -> None:
@@ -560,6 +582,9 @@ def _print_applied(
     claim_payload: Any,
     cards: Sequence[EvidenceCard],
     args: argparse.Namespace,
+    *,
+    security_policy: SourceSecurityPolicy | None,
+    access_context: AccessContext | None,
 ) -> None:
     """Apply the claim through the MCP path on `store` and print its decision, for either backend."""
     from recall_mcp.provenance import apply_fact_memory
@@ -571,4 +596,6 @@ def _print_applied(
         evidence_card_ids=[card.card_id for card in cards],
         request_id=args.request_id,
         writer=args.writer,
+        security_policy=security_policy,
+        access_context=access_context,
     ), ensure_ascii=False, indent=2, sort_keys=True))
