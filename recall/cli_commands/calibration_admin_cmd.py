@@ -58,7 +58,10 @@ def cmd_admin(args: argparse.Namespace) -> None:
             elif args.calibration_cmd == "show":
                 print(json.dumps(admin.show_record(args.calibration_id), indent=2, default=str))
             else:
-                exported = admin.export(args.calibration_id, args.output)
+                try:
+                    exported = admin.export(args.calibration_id, args.output)
+                except OSError as exc:
+                    raise SystemExit(f"cannot export calibration to {args.output!r}: {exc}") from exc
                 print(exported.path)
                 if exported.note:
                     print(exported.note)

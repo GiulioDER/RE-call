@@ -99,9 +99,11 @@ def write_calibration_bundle(payload: dict[str, Any], path: str | Path) -> Path:
 
     The one bundle format: `CalibrationRepository.export_bundle` and the lite store's export use it.
     """
+    from recall.atomic_write import atomic_publish_bytes
+
     payload["bundle_checksum"] = canonical_sha256(payload)
     target = Path(path)
-    target.write_bytes(canonical_json(payload) + b"\n")
+    atomic_publish_bytes(target, canonical_json(payload) + b"\n")
     return target
 
 
