@@ -10716,24 +10716,14 @@ tests = ["tests/test_receipt_fields.py::test_verified_source_can_select_one_rece
 recorded = "2026-12-12"
 
 [[proof]]
-id = "receipt-fields-decimal-quantity"
-label = "a leading decimal quantity becomes part of the accepted item name"
-target = "recall/receipt_fields.py"
-symbol = "_parse_receipt"
-find = "        if _DECIMAL_QUANTITY.search(name) or _SERVING_UNIT.match(name):"
-replace = "        if _SERVING_UNIT.match(name):"
-tests = ["tests/test_receipt_fields.py::test_decimal_quantity_cannot_become_part_of_the_item_name"]
-recorded = "2026-12-12"
-
-[[proof]]
 id = "receipt-fields-lexical-item-name"
 label = "an unresolved numeric column is accepted as part of the name"
 target = "recall/receipt_fields.py"
 symbol = "_parse_receipt"
 find = "        if any(_NUMERIC_COLUMN.fullmatch(word) for word in item_name.split()):\n            return None\n"
 replace = ""
-tests = ["tests/test_receipt_fields.py::test_unresolved_numeric_column_cannot_become_part_of_the_item_name[sku]", "tests/test_receipt_fields.py::test_unresolved_numeric_column_cannot_become_part_of_the_item_name[unit-price]"]
-recorded = "2026-12-12"
+tests = ["tests/test_receipt_fields.py::test_decimal_quantity_cannot_become_part_of_the_item_name", "tests/test_receipt_fields.py::test_unresolved_numeric_column_cannot_become_part_of_the_item_name[sku]", "tests/test_receipt_fields.py::test_unresolved_numeric_column_cannot_become_part_of_the_item_name[unit-price]"]
+recorded = "2026-12-13"
 
 [[proof]]
 id = "receipt-fields-offset-origin"
@@ -10747,13 +10737,13 @@ recorded = "2026-12-12"
 
 [[proof]]
 id = "receipt-fields-quantity-layout"
-label = "incoherent quantity placement can pass as item names"
+label = "mixed explicit and unspecified quantities can pass as item names"
 target = "recall/receipt_fields.py"
 symbol = "_parse_receipt"
 find = "    if layout is None and any("
 replace = "    if False and any("
 tests = ["tests/test_receipt_fields.py::test_incoherent_quantity_layout_refuses_the_receipt"]
-recorded = "2026-12-12"
+recorded = "2026-12-13"
 
 [[proof]]
 id = "receipt-fields-reconciliation"
@@ -10770,10 +10760,10 @@ id = "receipt-fields-serving-unit"
 label = "a serving-unit token becomes part of the accepted item name"
 target = "recall/receipt_fields.py"
 symbol = "_parse_receipt"
-find = "        if _DECIMAL_QUANTITY.search(name) or _SERVING_UNIT.match(name):"
-replace = "        if _DECIMAL_QUANTITY.search(name):"
+find = "        if _SERVING_UNIT.match(name):\n            return None\n"
+replace = ""
 tests = ["tests/test_receipt_fields.py::test_serving_unit_cannot_become_part_of_the_item_name"]
-recorded = "2026-12-12"
+recorded = "2026-12-13"
 
 [[proof]]
 id = "receipt-fields-single-receipt-scope"
@@ -10893,7 +10883,8 @@ symbol = "_register_recall_receipt_sum"
 find = "        store = await deps.require(SCOPE_READ, ctx)\n        if scope != \"whole_receipt\""
 replace = "        store = cast(PgVectorStore, object())\n        if scope != \"whole_receipt\""
 tests = ["tests/test_caller_model_tools.py::test_receipt_sum_requires_read_scope_before_retrieval"]
-recorded = "2026-12-12"
+expect = "did-not-raise"
+recorded = "2026-12-13"
 
 [[proof]]
 id = "recorded-sources-keep-pruned-ones"

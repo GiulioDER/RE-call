@@ -24,7 +24,6 @@ _FOOTER_ROW = re.compile(
 _QUANTITY = re.compile(r"(?P<qty>[1-9][0-9]?)[ \t]*[x×][ \t]+(?P<name>\S.*)", re.IGNORECASE)
 _LEADING_QUANTITY = re.compile(r"(?P<qty>[1-9][0-9]?)[ \t]+(?P<name>\S.*)")
 _TRAILING_QUANTITY = re.compile(r"(?P<name>\S(?:.*?\S)?)[ \t]+(?P<qty>[1-9][0-9]?)")
-_DECIMAL_QUANTITY = re.compile(r"(?:^[0-9]+[.,][0-9]+[ \t]|[ \t][0-9]+[.,][0-9]+$)")
 _SERVING_UNIT = re.compile(r"[1-9][0-9]?[ \t]+(?:prs|pot|gls|btl)[ \t]+", re.IGNORECASE)
 _NUMERIC_COLUMN = re.compile(r"[^\w]*[0-9]+(?:[.,:/-][0-9]+)*[^\w]*")
 
@@ -132,7 +131,7 @@ def _parse_receipt(item: EvidenceItem) -> ReceiptFields | None:
         name, amount = row["label"], _integer(row["amount"])
         if not any(char.isalpha() for char in name):
             return None
-        if _DECIMAL_QUANTITY.search(name) or _SERVING_UNIT.match(name):
+        if _SERVING_UNIT.match(name):
             return None
         labels.append((name, start + row.start("label")))
         left, right = row.span("amount")
@@ -146,7 +145,7 @@ def _parse_receipt(item: EvidenceItem) -> ReceiptFields | None:
     ):
         return None
     lines = []
-    for index, ((label, start), amount) in enumerate(zip(labels, amounts, strict=True)):
+    for index, ((label, start), line_total) in enumerate(zip(labels, amounts, strict=True)):
         line_id = f"line{index + 1}"
         left, right = 0, len(label)
         quantity = None
@@ -158,8 +157,8 @@ def _parse_receipt(item: EvidenceItem) -> ReceiptFields | None:
         item_name = label[left:right]
         if any(_NUMERIC_COLUMN.fullmatch(word) for word in item_name.split()):
             return None
-        name = _field(item, f"{line_id}_name", "name", item_name, start + left, start + right)
-        lines.append(ReceiptLine(name, amount, quantity))
+        name_field = _field(item, f"{line_id}_name", "name", item_name, start + left, start + right)
+        lines.append(ReceiptLine(name_field, line_total, quantity))
     return ReceiptFields(item.chunk_id, tuple(lines), subtotal)
 
 

@@ -70,12 +70,12 @@ def test_item_after_subtotal_leaves_scope_ambiguous() -> None:
 
 def test_incoherent_quantity_layout_refuses_the_receipt() -> None:
     """Proof in red_proofs.toml#receipt-fields-quantity-layout."""
-    bundle = _bundle("2 Notebooks 40000\nPencil 1 3500\nTOTAL 43500")
+    bundle = _bundle("2x Notebooks 40000\nPencil 3500\nTOTAL 43500")
     assert extract_receipt_fields(bundle) is None
 
 
 def test_decimal_quantity_cannot_become_part_of_the_item_name() -> None:
-    """Proof in red_proofs.toml#receipt-fields-decimal-quantity."""
+    """Proof in red_proofs.toml#receipt-fields-lexical-item-name."""
     bundle = _bundle("1.0 Tea 3000\n2.0 Bread 2000\nTOTAL 5000")
     assert extract_receipt_fields(bundle) is None
 
