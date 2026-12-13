@@ -331,6 +331,17 @@ def _refuse_dashboard_root_fallback(args: argparse.Namespace) -> None:
         )
 
 
+def _validate_dependency_mode() -> None:
+    # Validate before dispatch. The unset mode needs no trust policy import.
+    if "RECALL_DEPENDENCY_INVALIDATION" in os.environ:
+        from recall.trust_policy import dependency_mode_from_env
+
+        try:
+            dependency_mode_from_env(os.environ)
+        except ValueError as exc:
+            raise SystemExit(f"recall: {exc}") from exc
+
+
 def _main(argv: list[str] | None = None) -> None:
     _reconfigure_stdio()
     # Without this the library's loggers have no handler, so every _log.info is discarded — which
@@ -344,16 +355,7 @@ def _main(argv: list[str] | None = None) -> None:
     dsn_explicit = bool(args.dsn)
     if args.dsn is None:
         args.dsn = DEFAULT_DSN
-    # Once, here, rather than on the first search: an unknown dependency mode, which every search
-    # would refuse, refuses the command instead. Imported only when it is set, since unset is valid
-    # and the import costs about 130 ms.
-    if "RECALL_DEPENDENCY_INVALIDATION" in os.environ:
-        from recall.trust_policy import dependency_mode_from_env
-
-        try:
-            dependency_mode_from_env(os.environ)
-        except ValueError as exc:
-            raise SystemExit(f"recall: {exc}") from exc
+    _validate_dependency_mode()
     # A command that cannot serve a lite store (`sqlite:///`) stops here, by name, before any
     # guard or handler opens anything; `recall.backends.LITE_REFUSED` lists them, and every
     # command must be classified there or in `LITE_SERVED`.

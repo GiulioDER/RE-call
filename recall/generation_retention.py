@@ -7,7 +7,6 @@ are pure functions in `recall.generation_lifecycle`; this module applies them to
 
 from __future__ import annotations
 
-import os
 from collections.abc import Collection, Mapping
 from contextlib import AbstractContextManager
 from datetime import datetime, timedelta, timezone
@@ -496,11 +495,10 @@ class GenerationRetentionMixin:
         audit trail, which is what lets a later gc finish a retraction an earlier one failed.
         """
         from recall.fact_ledger import GC_RETRACTION_WRITER, PostgresFactLedger
-        from recall.fact_retraction import FACT_WRITE_DSN_ENV
+        from recall.fact_retraction import fact_write_dsn_for
         from recall.provenance_controller import DecisionCode, erasure_lock_for
 
-        environment = os.environ if env is None else env
-        dsn = environment.get(FACT_WRITE_DSN_ENV, "").strip() or self._dsn
+        dsn = fact_write_dsn_for(self._dsn, env)
         ledger = PostgresFactLedger(dsn, tenant_id=self.tenant_id)
         names = sorted({
             card.source

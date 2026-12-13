@@ -14,6 +14,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -41,6 +42,65 @@ def _two_roots(path: Path) -> LiteStore:
             [[1.0] + [0.0] * (DIM - 1)],
         )
     return opened
+
+
+@pytest.mark.parametrize("entry_point", ["redactor", "ledger", "generation-gc"])
+def test_fact_write_siblings_bind_controller_database(
+    entry_point: str, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """red_proofs.toml#provenance-erase-binds-controller-database"""
+    from recall import fact_ledger, fact_redaction, fact_retraction, store as store_module
+    from recall.generation_retention import GenerationRetentionMixin
+
+    serving = "postgresql://serving@localhost:5432/selected"
+    other_target = "postgresql://controller@localhost:5432/elsewhere"
+    same_target = "postgresql://controller@localhost:5432/selected"
+    monkeypatch.delenv("PGSERVICE", raising=False)
+    monkeypatch.delenv("PGHOSTADDR", raising=False)
+    monkeypatch.setattr(fact_retraction, "_fact_relations_in_public", lambda _dsn, **_kw: True, raising=False)
+    constructed: list[tuple[str, str, str | None]] = []
+
+    class StoreStub:
+        dsn = serving
+        tenant = "tenant-a"
+
+    class RetentionStub(GenerationRetentionMixin):
+        _dsn = serving
+        tenant_id = "tenant-a"
+
+    def build_stub(dsn: str, *, tenant_id: str, card_dsn: str | None = None) -> SimpleNamespace:
+        constructed.append((dsn, tenant_id, card_dsn))
+        return SimpleNamespace(events=())
+
+    monkeypatch.setattr(store_module, "PgVectorStore", StoreStub)
+    monkeypatch.setattr(fact_ledger, "PostgresFactLedger", build_stub)
+    monkeypatch.setattr(fact_redaction, "PostgresFactRedactor", build_stub)
+
+    def invoke(controller: str) -> None:
+        env = {fact_retraction.FACT_WRITE_DSN_ENV: controller}
+        if entry_point == "redactor":
+            fact_redaction.fact_redactor_for(StoreStub(), env)
+        elif entry_point == "ledger":
+            fact_retraction.fact_ledger_for(StoreStub(), env)
+        else:
+            assert RetentionStub().retract_collected_facts(env=env) == 0
+
+    with pytest.raises(ValueError, match="RECALL_FACT_WRITE_DSN"):
+        invoke(other_target)
+    assert constructed == []
+
+    invoke(same_target)
+    from psycopg.conninfo import conninfo_to_dict
+
+    (writer, tenant, reader), = constructed
+    assert tenant == "tenant-a"
+    assert conninfo_to_dict(writer)["user"] == "controller"
+    assert conninfo_to_dict(writer)["options"].endswith("-c search_path=pg_catalog,public,pg_temp")
+    if entry_point == "redactor":
+        assert conninfo_to_dict(reader)["user"] == "serving"
+        assert conninfo_to_dict(reader)["options"].endswith("-c search_path=pg_catalog,public,pg_temp")
+    else:
+        assert reader is None
 
 
 @pytest.fixture
@@ -543,3 +603,44 @@ def test_a_source_forgotten_then_indexed_again_and_pruned_keeps_its_receipts(
     assert '"/B/x.md"' not in recorded_needles[-1], (
         f"a pruned source an old forget recorded became a receipt needle: {recorded_needles[-1]}"
     )
+
+
+def test_controller_requires_public_fact_relations(monkeypatch):
+    """red_proofs.toml#controller-requires-public-fact-relations"""
+    from recall import fact_retraction
+
+    monkeypatch.delenv("PGSERVICE", raising=False)
+    monkeypatch.delenv("PGHOSTADDR", raising=False)
+    serving = "postgresql://serving@localhost/fixture"
+    controller = "postgresql://controller@localhost/fixture"
+    env = {fact_retraction.FACT_WRITE_DSN_ENV: controller}
+    monkeypatch.setattr(fact_retraction, "_fact_relations_in_public",
+                        lambda dsn, **_kw: dsn == serving, raising=False)
+    with pytest.raises(ValueError, match="public"):
+        fact_retraction.fact_write_dsn_for(serving, env)
+
+
+def test_prune_validates_controller_before_erasing_request_journal(tmp_path, monkeypatch):
+    """red_proofs.toml#prune-validates-controller-before-journal"""
+    from recall import fact_retraction, store as store_module
+    from recall.index_pruning import _IndexPruning
+    from recall.lite import assistant_memos
+
+    class StoreStub:
+        pass
+
+    pruner = _IndexPruning()
+    pruner._store = StoreStub()
+    pruner._env = {}
+    journal_writes = []
+
+    def refuse(_store, _env):
+        raise ValueError("unverified controller target")
+
+    monkeypatch.setattr(store_module, "PgVectorStore", StoreStub)
+    monkeypatch.setattr(fact_retraction, "fact_ledger_for", refuse)
+    monkeypatch.setattr(assistant_memos, "forget_memo_requests",
+                        lambda sources, **_kw: journal_writes.extend(sources))
+    with pytest.raises(ValueError, match="unverified controller target"):
+        pruner._prune_vanished(tmp_path, [], {str(tmp_path / "vanished.md"): ""})
+    assert journal_writes == []

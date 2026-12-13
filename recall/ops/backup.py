@@ -9,6 +9,7 @@ from dataclasses import dataclass, asdict
 from datetime import UTC, datetime
 from typing import Any
 
+from recall.errors import RecallError
 from recall.ops.secrets import aws_region
 from recall.schema import load_migrations
 
@@ -47,7 +48,7 @@ def _is_drill_resource(resource: Mapping[str, Any]) -> bool:
     return any(DRILL_TAG.items() <= tag.items() for tag in resource.get("TagList") or ())
 
 
-class BackupEncryptionError(RuntimeError):
+class BackupEncryptionError(RuntimeError, RecallError):
     """The source or snapshot did not confirm storage encryption."""
 
 

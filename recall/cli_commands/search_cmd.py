@@ -53,8 +53,8 @@ def _register_search(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -
             "UNCONFIRMED, with ok hits printed as ok?, means no positive judge verdict or qualifying "
             "near-miss coverage applies. Read the hit before relying on it. "
             "Exit 0 for an answer or a development diagnostic without abstention, 4 for abstention, "
-            "5 for a trust refusal (including dependency failures in development mode), 1 for other errors, "
-            "and 2 for usage. The refusal diagnostic starts with its code on stderr."
+            "5 for a trust refusal (including dependency failures in development mode), 6 when the question is "
+            "out of scope, 1 for other errors, and 2 for usage. The refusal diagnostic starts with its code on stderr."
         ),
     )
 

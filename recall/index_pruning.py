@@ -193,12 +193,15 @@ class _IndexPruning:
         # An assistant memo deleted by hand is forgotten here: its request journal hashes go
         # before its rows, so a journal that cannot be rewritten fails this index with the rows
         # still in place and the next one tries again.
+        from recall.fact_retraction import fact_ledger_for
         from recall.lite.assistant_memos import forget_memo_requests
+        from recall.provenance_controller import erasure_lock_for
+        from recall.store import PgVectorStore
 
+        postgres = isinstance(self._store, PgVectorStore)
+        ledger = fact_ledger_for(self._store, self._env) if postgres else None
         journal_root = Path(key_root).resolve() if key_root is not None else root
         forget_memo_requests(vanished, index_roots={source: [str(journal_root)] for source in vanished})
-        from recall.fact_retraction import fact_ledger_for
-        from recall.provenance_controller import erasure_lock_for
 
         # Held shared from the chunks it records to the delete, as a forget holds it exclusively
         # from its plan to its delete: a prune that read a memo's chunks while a forget erased
@@ -208,7 +211,9 @@ class _IndexPruning:
         # The Indexer's own environment, as the forget passes its runtime one: a controller DSN
         # resolved from a secret is not in os.environ, and a lock taken on another database would
         # exclude nothing (owner decision 2026-11-07).
-        with erasure_lock_for(fact_ledger_for(self._store, self._env), shared=True):
+        if not postgres:
+            ledger = fact_ledger_for(self._store, self._env)
+        with erasure_lock_for(ledger, shared=True):
             self._record_pruned_chunks(vanished)
             if self._shadow is not None:
                 self._store.delete_sources_across(
