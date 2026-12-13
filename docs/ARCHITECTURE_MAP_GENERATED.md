@@ -828,7 +828,7 @@ They are observations, not automatic failures.
 | `recall.eval._research_trust` | 3 | 231 |
 | `recall.eval._scoring` | 0 | 0 |
 | `recall.eval._show_ids` | 1 | 231 |
-| `recall.eval.arm_check` | 5 | 231 |
+| `recall.eval.arm_check` | 5 | 66 |
 | `recall.eval.beir` | 0 | 0 |
 | `recall.eval.bm25` | 2 | 56 |
 | `recall.eval.calibrate` | 6 | 230 |
@@ -1001,7 +1001,7 @@ They are observations, not automatic failures.
 | `recall.rescue_build` | 7 | 230 |
 | `recall.retrieval_plan` | 1 | 1 |
 | `recall.retrieval_slo` | 0 | 0 |
-| `recall.retriever` | 10 | 230 |
+| `recall.retriever` | 8 | 28 |
 | `recall.rewrite` | 21 | 230 |
 | `recall.rewrite_derived` | 3 | 4 |
 | `recall.runtime_route` | 2 | 3 |

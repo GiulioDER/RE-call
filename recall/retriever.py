@@ -6,17 +6,15 @@ from datetime import datetime, timedelta, timezone
 import os
 import re
 import time
-from typing import Any, Literal
+from typing import Any, Literal, Protocol
 
 from recall.embeddings import Embedder, embed_query, embedding_profile_id
 from recall.guards import DEFAULT_GAP_THRESHOLD, gap_warning, staleness
-from recall.lite.store import LiteStore
 from recall.observability import get_logger
 from recall.rerank import Reranker
 from recall.scope import Scope, coerce_scope
 from recall.scope_prior import ScopePrior, affinities, apply_scope_prior
 from recall.sparse import SparseEncoderProtocol
-from recall.store import PgVectorStore
 from recall.types import GraphTransform, RetrievalDiagnostics, RetrievalResult, ScoredChunk
 
 log = get_logger("retriever")
@@ -388,6 +386,28 @@ class RetrievalCandidateTrace:
     learned: tuple[ScoredChunk, ...]
 
 
+class _RetrievalStore(Protocol):
+    """The store operations used by hybrid retrieval across backends."""
+
+    def query_dense(
+        self, vector: list[float], k: int, source: str | None = None, scope: Scope | None = None,
+    ) -> list[ScoredChunk]: ...
+
+    def query_sparse(
+        self, text: str, k: int, source: str | None = None, vec: list[float] | None = None,
+        scope: Scope | None = None,
+    ) -> list[ScoredChunk]: ...
+
+    def query_learned_sparse(
+        self, weights: dict[int, float], k: int, profile_id: str, source: str | None = None,
+        vec: list[float] | None = None, scope: Scope | None = None,
+    ) -> list[ScoredChunk]: ...
+
+    def newest_indexed_at(self) -> datetime | None: ...
+
+    def cosines_for(self, ids: Sequence[str], vec: list[float]) -> dict[str, float]: ...
+
+
 class HybridRetriever:
     """Hybrid dense + sparse retrieval with the self-recall honesty guards.
 
@@ -414,7 +434,7 @@ class HybridRetriever:
 
     def __init__(
         self,
-        store: PgVectorStore | LiteStore,
+        store: _RetrievalStore,
         embedder: Embedder,
         reranker: Reranker | None = None,
         *,
