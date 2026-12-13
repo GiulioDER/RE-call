@@ -68,3 +68,62 @@ def test_wait_for_lock_backs_off_and_still_honours_the_deadline(
     assert sleeps[:6] == pytest.approx([0.002, 0.004, 0.008, 0.016, 0.032, 0.05]), sleeps
     assert max(sleeps) <= 0.05, "a poll slept past the backoff cap"
     assert clock["now"] == pytest.approx(100.2), "the wait overran or fell short of its deadline"
+
+
+def test_wait_for_lock_does_not_retry_after_deadline(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Cites red_proofs.toml#file-lock-refuses-retry-after-deadline."""
+    now = 0.0
+    timeout_s = 0.01
+
+    def sleep(_seconds: float) -> None:
+        nonlocal now
+        now = timeout_s + 0.001
+
+    fake_time = types.SimpleNamespace(monotonic=lambda: now, sleep=sleep)
+    monkeypatch.setattr(file_lock, "time", fake_time)
+    probes = []
+
+    def try_lock(fh) -> bool:
+        probes.append(fh)
+        return now >= timeout_s
+
+    monkeypatch.setattr(file_lock, "try_lock", try_lock)
+    monkeypatch.setattr(file_lock, "unlock", lambda _fh: None)
+    with open(tmp_path / "lock", "a+b") as fh:
+        with file_lock.wait_for_lock(fh, timeout_s=timeout_s) as held:
+            assert held is False
+            assert probes == [fh]
+        with file_lock.wait_for_lock(fh, timeout_s=0) as held:
+            assert held is True
+
+def test_wait_for_lock_releases_a_retry_that_finishes_after_deadline(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Cites red_proofs.toml#file-lock-releases-a-late-retry."""
+    now = 0.0
+    timeout_s = 0.01
+    attempts = 0
+    releases = []
+
+    def sleep(seconds: float) -> None:
+        nonlocal now
+        now += seconds
+
+    def try_lock(_fh) -> bool:
+        nonlocal attempts, now
+        attempts += 1
+        if attempts == 1:
+            return False
+        now = timeout_s + 0.001
+        return True
+
+    fake_time = types.SimpleNamespace(monotonic=lambda: now, sleep=sleep)
+    monkeypatch.setattr(file_lock, "time", fake_time)
+    monkeypatch.setattr(file_lock, "try_lock", try_lock)
+    monkeypatch.setattr(file_lock, "unlock", releases.append)
+    with open(tmp_path / "lock", "a+b") as fh:
+        with file_lock.wait_for_lock(fh, timeout_s=timeout_s) as held:
+            assert held is False
+            assert releases == [fh]
