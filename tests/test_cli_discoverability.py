@@ -142,3 +142,20 @@ def test_the_executable_parser_registers_doctor(monkeypatch: pytest.MonkeyPatch)
     assert len(seen) == 1
     assert seen[0].cmd == "doctor"
     assert seen[0].as_json is True
+
+
+def test_abbreviated_root_option_keeps_the_requested_command(monkeypatch: pytest.MonkeyPatch) -> None:
+    """See red_proofs.toml#cli-abbreviated-options-select-correct-command."""
+    import recall.cli_commands.doctor_cmd as doctor_cmd
+
+    seen: list[tuple[str, str, bool]] = []
+    monkeypatch.setattr(doctor_cmd, "_cmd_doctor", lambda args: seen.append((args.cmd, args.tenant, args.as_json)))
+
+    exit_code = None
+    try:
+        main(["--ten", "search", "doctor", "--json"])
+    except SystemExit as exc:
+        exit_code = exc.code
+
+    assert exit_code is None, f"the abbreviated tenant flag made doctor exit with {exit_code!r}"
+    assert seen == [("doctor", "search", True)]

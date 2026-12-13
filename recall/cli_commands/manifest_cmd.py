@@ -48,8 +48,6 @@ def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
 def _cmd_manifest(args: argparse.Namespace) -> None:
     from recall.lineage import IndexManifestV1, ManifestObjectV1
     from recall.manifest import (
-        ExtractingS3ObjectReader,
-        ObjectReader,
         S3ObjectReader,
         load_inventory,
         reader_for_manifest,
@@ -97,7 +95,7 @@ def _cmd_manifest(args: argparse.Namespace) -> None:
         return
     # Chosen from the manifest's own objects rather than assumed. `manifest verify` on a
     # file:// manifest previously failed with an S3 allowlist error before reading anything.
-    reader: ObjectReader | None = None
+    base_reader: S3ObjectReader | None = None
     pins = ""
     if args.manifest.startswith("s3://"):
         if args.version_id is None or args.sha256 is None or args.size is None:
@@ -111,7 +109,6 @@ def _cmd_manifest(args: argparse.Namespace) -> None:
         )
         base_reader = S3ObjectReader.from_environment()
         manifest = IndexManifestV1.from_json(base_reader.fetch(reference).data)
-        reader = ExtractingS3ObjectReader(base_reader)
     else:
         if args.version_id is not None:
             raise SystemExit(
@@ -132,8 +129,13 @@ def _cmd_manifest(args: argparse.Namespace) -> None:
         raise SystemExit(
             f"manifest tenant {manifest.tenant_id!r} does not match --tenant {args.tenant!r}"
         )
-    if reader is None:
+    if base_reader is None:
         reader = reader_for_manifest(manifest)
+    else:
+        s3_reader = base_reader
+        reader = reader_for_manifest(
+            manifest, s3_factory=lambda: s3_reader, required_scheme="s3",
+        )
     reader.verify(manifest)
     print(f"verified sha256={manifest.digest} objects={len(manifest.objects)}{pins}")
 
