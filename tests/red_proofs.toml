@@ -4400,7 +4400,7 @@ recorded = "2026-12-05"
 id = "fact-listing-filters-materialized-support-episodes"
 label = "materialized support includes cards from retired assertion episodes"
 target = "recall/provenance_listing.py"
-symbol = "current_fact_listing"
+symbol = "listing_from_current_view"
 find = "    history = _current_episode_support(events, history)\n"
 replace = "    history = tuple(history)\n"
 tests = ["tests/test_provenance_listing_hunt_cca.py::test_replay_listing_uses_only_the_current_assertion_episode[lite]"]
@@ -5555,7 +5555,7 @@ target = "recall/cli_commands/generation_cmd.py"
 symbol = "_read_manifest"
 find = "        reader = reader_for_manifest(\n            manifest, s3_factory=lambda: base_reader, required_scheme=\"s3\",\n        )\n"
 replace = "        from recall.manifest import ExtractingS3ObjectReader\n\n        reader = ExtractingS3ObjectReader(base_reader)\n"
-tests = ["tests/test_generation_cmd_output.py::test_an_s3_build_refuses_invalid_object_lists_before_building[empty]","tests/test_generation_cmd_output.py::test_an_s3_build_refuses_invalid_object_lists_before_building[mixed]"]
+tests = ["tests/test_generation_cmd_output.py::test_an_s3_build_refuses_invalid_object_lists_before_building[empty]","tests/test_generation_cmd_output.py::test_an_s3_build_refuses_invalid_object_lists_before_building[mixed]", "tests/test_generation_build_assembly.py::test_generation_build_refuses_empty_s3_manifest_before_provider_or_writer"]
 recorded = "2026-12-12"
 
 [[proof]]
@@ -5718,6 +5718,16 @@ tests = ["tests/test_graph_function_branches.py::test_a_queued_claim_against_a_s
 recorded = "2026-12-10"
 
 [[proof]]
+id = "graph-compile-dry-run-skips-embedder"
+label = "graph dry run constructs the embedder before estimating"
+target = "recall/cli_commands/graph_cmd.py"
+symbol = "_compile"
+find = "    if args.dry_run:\n        _compile_estimate(args, env)\n        return\n"
+replace = "    if args.dry_run:\n        _make_embedder(args.embedder)\n        _compile_estimate(args, env)\n        return\n"
+tests = ["tests/test_compiled_graph_lite_hooks.py::test_cli_dry_run_does_not_initialize_the_embedder"]
+recorded = "2026-12-12"
+
+[[proof]]
 id = "graph-controls-use-runtime-settings"
 label = "graph precision ignores the validated settings snapshot"
 target = "recall_mcp/semantic_graph_cache.py"
@@ -5728,6 +5738,16 @@ tests = [
     "tests/test_semantic_graph.py::test_graph_controls_use_the_validated_runtime_settings",
 ]
 recorded = "2026-12-10"
+
+[[proof]]
+id = "graph-estimate-requires-object-metadata"
+label = "graph estimate silently substitutes empty metadata for a non-object value"
+target = "recall/cli_commands/graph_cmd.py"
+symbol = "_iter_lite_compile_chunks"
+find = "                metadata = json.loads(stored_metadata)"
+replace = "                metadata = {}"
+tests = ["tests/test_compiled_graph_lite_hooks.py::test_cli_dry_run_refuses_non_object_chunk_metadata"]
+recorded = "2026-12-12"
 
 [[proof]]
 id = "graph-expansion-budgets-tail-replacement"
@@ -6140,6 +6160,36 @@ tests = [
 ]
 timeout_seconds = 60
 recorded = "2026-11-29"
+
+[[proof]]
+id = "idempotency-reconcile-bounds-result-before-parsing"
+label = "receipt reconciliation parses a normalized result that exceeds the UTF-8 byte limit"
+target = "recall/cli_commands/idempotency_cmd.py"
+symbol = "_read_result"
+find = "        check_result_size(result)\n"
+replace = "        pass\n"
+tests = ["tests/test_idempotency_reconciliation.py::test_result_file_checks_normalized_utf8_limit_before_parsing"]
+recorded = "2026-12-13"
+
+[[proof]]
+id = "idempotency-reconcile-concurrent-conflict"
+label = "reconciliation lets the conflict from a concurrent receipt escape without CLI translation"
+target = "recall/cli_commands/idempotency_cmd.py"
+symbol = "_cmd_idempotency"
+find = "        recorded = _read_receipt(store, args)"
+replace = "        recorded = store.get_operation_receipt(\n            args.key,\n            operation=args.operation,\n            request_fingerprint=args.fingerprint,\n        )"
+tests = ["tests/test_idempotency_reconciliation.py::test_reconciliation_reports_a_conflicting_receipt_that_wins_the_insert"]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "idempotency-reconcile-refuses-scratch-table"
+label = "reconciliation opens the tenant receipt ledger for a scratch table selection"
+target = "recall/cli_commands/idempotency_cmd.py"
+symbol = "_cmd_idempotency"
+find = "    if args.table != DEFAULT_TABLE:\n        raise SystemExit(\n            f\"idempotency reconcile: --table {args.table!r} cannot select a receipt ledger. \"\n            \"Drop --table and use the database and --tenant to select the ledger.\"\n        )\n"
+replace = ""
+tests = ["tests/test_cli_receipt_table.py::test_reconcile_refuses_a_scratch_table_before_opening_the_receipt_store"]
+recorded = "2026-12-12"
 
 [[proof]]
 id = "image-admission-budget-after-decode"
@@ -7812,6 +7862,26 @@ tests = [
 recorded = "2026-12-12"
 
 [[proof]]
+id = "lite-commands-refuse-broken-dotenv"
+label = "Lite commands silently fall back to another store after rejecting dotenv"
+target = "recall/cli.py"
+symbol = "_main"
+find = "        (opens_db or args.cmd == \"lite\")\n        and args.cmd != \"wizard\""
+replace = "        opens_db\n        and args.cmd != \"wizard\""
+tests = ["tests/test_lite_cli_broken_config.py::test_lite_commands_refuse_broken_dotenv_before_resolving_store[refresh]", "tests/test_lite_cli_broken_config.py::test_lite_commands_refuse_broken_dotenv_before_resolving_store[refresh-check]", "tests/test_lite_cli_broken_config.py::test_lite_commands_refuse_broken_dotenv_before_resolving_store[review-list]", "tests/test_lite_cli_broken_config.py::test_lite_commands_refuse_broken_dotenv_before_resolving_store[review-accept]"]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "lite-erase-preview-keeps-card-parse-failure"
+label = "Lite erasure preview silently ignores malformed stored evidence card JSON"
+target = "recall/fact_redaction.py"
+symbol = "_lite_plan_inputs"
+find = "        (str(card_id), json.loads(card)) for card_id, card in read("
+replace = "        (str(card_id), json.loads(\"{}\")) for card_id, card in read("
+tests = ["tests/test_provenance_preview_read_only.py::test_lite_provenance_erase_preview_refuses_unreadable_card"]
+recorded = "2026-12-12"
+
+[[proof]]
 id = "lite-erasure-binding-read-outside-receipt"
 label = "a binding read failure discards the committed result"
 target = "recall_mcp/lifecycle.py"
@@ -7886,6 +7956,46 @@ tests = [
     "tests/test_lite_forget_recalibrates.py::test_the_cli_forget_keeps_search_answering",
 ]
 recorded = "2026-12-03"
+
+[[proof]]
+id = "lite-graph-compile-refuses-a-mismatched-embedder-model"
+label = "Lite graph compilation goes ahead with an embedder that does not match the stored model"
+target = "recall/cli_commands/graph_cmd.py"
+symbol = "_compile"
+find = "                refusal = embedder_refusal(store, embedder, settings) or profile_lineage_mismatch(\n                    embedder, settings.get(\"RECALL_EMBED_PROFILE\", \"\").strip()\n                )\n                if refusal is not None:\n                    raise SystemExit(f\"recall graph compile: {refusal}\")\n"
+replace = ""
+tests = ["tests/test_cli_graph_embedder_binding.py::test_lite_graph_compile_refuses_a_mismatched_embedder_model"]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "lite-graph-compile-refuses-alternate-embedder-before-initialization"
+label = "Lite graph compile borrows the search override and can initialize the wrong embedder"
+target = "recall/cli_commands/graph_cmd.py"
+symbol = "_compile"
+find = "        _require_lite_read_profile(lite_meta.get(\"embedder_profile\"), lite_dsn_path(args.dsn), \"graph compile\")\n        typed, shell = _typed_and_shell_embedder(args)\n        recorded = lite_meta.get(\"embedder_spec\")\n        spec = typed or shell or recorded or str(args.embedder)\n        if recorded and spec != recorded:\n            selector = \"--embedder\" if typed else \"RECALL_EMBEDDER\"\n            raise SystemExit(\n                f\"recall graph compile: {selector}={spec!r} differs from the store's embedder \"\n                f\"{recorded!r}. Remove the override or use the recorded embedder\"\n            )\n"
+replace = "        from recall.cli_commands._shared import _lite_read_embedder\n\n        spec = _lite_read_embedder(args, \"graph compile\")\n"
+tests = ["tests/test_cli_graph_embedder_binding.py::test_lite_graph_compile_refuses_an_alternate_spec_before_provider_initialization[typed]", "tests/test_cli_graph_embedder_binding.py::test_lite_graph_compile_refuses_an_alternate_spec_before_provider_initialization[shell]"]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "lite-graph-compile-refuses-alternate-table"
+label = "Lite graph compile discards a selected alternate table"
+target = "recall/cli_commands/graph_cmd.py"
+symbol = "_compile"
+find = "    lite_meta = _require_lite_graph_target(args) if lite else None\n"
+replace = "    if lite:\n        args.table = \"chunks\"\n    lite_meta = _require_lite_graph_target(args) if lite else None\n"
+tests = ["tests/test_cli_graph_target.py::test_lite_graph_compile_refuses_an_alternate_table_before_initialization"]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "lite-graph-compile-refuses-generation"
+label = "Lite graph compile accepts a PostgreSQL generation selector and proceeds without applying it"
+target = "recall/cli_commands/graph_cmd.py"
+symbol = "_compile"
+find = "    if lite and args.generation is not None:\n        raise SystemExit(\"recall graph compile: --generation is only supported on PostgreSQL\")\n"
+replace = ""
+tests = ["tests/test_cli_graph_target.py::test_lite_graph_compile_refuses_generation_before_initialization[build]", "tests/test_cli_graph_target.py::test_lite_graph_compile_refuses_generation_before_initialization[dry-run]"]
+recorded = "2026-12-12"
 
 [[proof]]
 id = "lite-index-finishes-upkeep-after-stdout-error"
@@ -7994,6 +8104,16 @@ tests = ["tests/test_lite_forget_recalibrates.py::test_missing_source_only_fence
 recorded = "2026-12-04"
 
 [[proof]]
+id = "lite-observations-list-keeps-existing-schema"
+label = "listing observations recreates an optional index in an existing Lite store"
+target = "recall/cli_commands/observations_cmd.py"
+symbol = "_list_lite"
+find = "    with _lite_fact_snapshot(path, args, \"observations list\") as (conn, snapshot_tables):\n        if OBSERVATION_TABLE not in snapshot_tables:\n            return ()\n        return sqlite_observation_rows(conn.execute, args.tenant)"
+replace = "    from recall.cli_commands.provenance_cmd import _open_lite\n\n    with _open_lite(args, int(meta[\"dim\"])) as store:\n        return SQLiteObservationStore(store).rows()"
+tests = ["tests/test_lite_cli_observations.py::test_list_keeps_existing_observation_schema"]
+recorded = "2026-12-12"
+
+[[proof]]
 id = "lite-parser-keeps-search-lazy"
 label = "building the Lite parser eagerly loads the trust and search modules"
 target = "recall/cli_commands/lite_cmd.py"
@@ -8014,6 +8134,46 @@ tests = ["tests/test_security_policy.py::test_a_redaction_rules_version_bump_mak
 recorded = "2026-12-12"
 
 [[proof]]
+id = "lite-provenance-current-keeps-existing-schema"
+label = "listing current Lite facts recreates an optional projection index"
+target = "recall/cli_commands/provenance_cmd.py"
+symbol = "_current_lite"
+find = "    with _lite_fact_snapshot(path, args, \"provenance current\") as (conn, snapshot_tables):\n        if FACT_LEDGER_TABLE not in snapshot_tables:\n            return (), {}\n        ledger = SQLiteTables(conn, args.tenant)\n        current_tables = {CURRENT_EVENTS_TABLE, CURRENT_STATE_TABLE, CURRENT_TABLE}\n        if current_tables <= snapshot_tables and (view := current_view(ledger, instant, None)) is not None:\n            return listing_from_current_view(view.current, view.support, instant, None)\n        history = ledger.events(None)\n        return listing_from_current_view(project_current(history, instant), history, instant, None)"
+replace = "    from recall.lite.facts import LiteFactLedger\n    from recall.provenance_listing import current_fact_listing\n\n    with _open_lite(args, int(meta[\"dim\"])) as store:\n        return current_fact_listing(LiteFactLedger(store), args.tenant, instant, None)"
+tests = ["tests/test_provenance_cli_read_only.py::test_lite_provenance_current_keeps_existing_schema"]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "lite-provenance-erase-preview-keeps-existing-schema"
+label = "Lite fact cleanup preview upgrades SQLite instead of reading existing state"
+target = "recall/cli_commands/provenance_cmd.py"
+symbol = "_erase"
+find = "            with _lite_fact_snapshot(path, args, \"provenance erase\") as (conn, snapshot_tables):\n                report = preview_lite_redaction(conn, args.tenant, snapshot_tables)"
+replace = "            with _open_lite(args, int(meta[\"dim\"])) as store:\n                report = LiteFactRedactor(store).preview()"
+tests = ["tests/test_provenance_preview_read_only.py::test_lite_provenance_erase_preview_leaves_schema_untouched"]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "lite-provenance-erase-receipt-survives-vacuum-failure"
+label = "an explicit vacuum failure suppresses the receipt for committed Lite fact erasure"
+target = "recall/cli_commands/provenance_cmd.py"
+symbol = "_erase"
+find = "                try:\n                    store.vacuum()\n                except sqlite3.Error as exc:\n                    compaction_error = exc\n                    warning = f\"{warning} Explicit VACUUM failed after the erasure committed ({exc}).\".strip()"
+replace = "                store.vacuum()"
+tests = ["tests/test_lite_cli_provenance.py::test_erase_reports_the_committed_receipt_when_explicit_vacuum_fails"]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "lite-provenance-rebuild-check-keeps-existing-schema"
+label = "the Lite provenance check repairs an optional index in an existing projection"
+target = "recall/cli_commands/provenance_cmd.py"
+symbol = "_rebuild_lite"
+find = "    if action == \"check\":\n        return _check_lite(path, args)"
+replace = "    if action == \"check\":\n        if FACT_LEDGER_TABLE in tables:\n            with _open_lite(args, int(meta[\"dim\"])) as store:\n                ensure_fact_tables(store)\n        return _check_lite(path, args)"
+tests = ["tests/test_provenance_cli_read_only.py::test_lite_provenance_rebuild_check_keeps_existing_schema"]
+recorded = "2026-12-12"
+
+[[proof]]
 id = "lite-refit-logs-provider-error"
 label = "a failed Lite refit logs provider exception text"
 target = "recall/lite/calibration.py"
@@ -8022,6 +8182,26 @@ find = "                job.error = type(exc).__name__"
 replace = "                job.error = f\"{type(exc).__name__}: {exc}\""
 tests = ["tests/test_lite_forget_recalibrates.py::test_refit_failure_logs_only_exception_type[refit]"]
 recorded = "2026-12-03"
+
+[[proof]]
+id = "lite-refresh-coalesces-only-equivalent-embedder-bindings"
+label = "a valid ordinary refresh joins a waiter with a different recorded embedder binding"
+target = "recall/lite/refresh.py"
+symbol = "_refresh_queue_purpose"
+find = "        purpose += \":\" + hashlib.sha256(json.dumps(binding).encode(\"utf-8\")).hexdigest()\n"
+replace = ""
+tests = ["tests/test_lite_refresh_intent.py::test_lite_refresh_coalesces_only_equivalent_embedder_bindings"]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "lite-refresh-coalesces-only-equivalent-intent"
+label = "force and other explicit refresh intents coalesce with ordinary same-root work"
+target = "recall/lite/refresh.py"
+symbol = "refresh"
+find = "    coalesce = not (force or allow_prune or record_spec is not None)"
+replace = "    coalesce = True"
+tests = ["tests/test_lite_refresh_intent.py::test_lite_refresh_coalesces_only_equivalent_intent[force]", "tests/test_lite_refresh_intent.py::test_lite_refresh_coalesces_only_equivalent_intent[allow-prune]", "tests/test_lite_refresh_intent.py::test_lite_refresh_coalesces_only_equivalent_intent[switch-embedder]"]
+recorded = "2026-12-12"
 
 [[proof]]
 id = "lite-refresh-policy-without-context"
@@ -8034,6 +8214,16 @@ tests = [
     "tests/test_lite_calibration_split_characterisation.py::test_a_refresh_with_a_policy_and_no_context_is_refused",
 ]
 recorded = "2026-12-10"
+
+[[proof]]
+id = "lite-refresh-rechecks-writer-binding"
+label = "Lite refresh writes with an old embedder after the observed binding changes during wait"
+target = "recall/lite/refresh.py"
+symbol = "refresh"
+find = "            if expected_embedder_binding and (refusal := expected_embedder_binding.refusal_if_changed(db)):\n                report.outcome, report.reason, report.finished_utc = Outcome.FAILED, refusal, _utc()\n                return report\n"
+replace = ""
+tests = ["tests/test_lite_refresh_binding.py::test_lite_refresh_refuses_an_embedder_binding_changed_while_waiting"]
+recorded = "2026-12-12"
 
 [[proof]]
 id = "lite-refresh-resolves-rescue-root-once"
@@ -8111,6 +8301,16 @@ replace = """        if carried.artifact is None:
 expect = "did-not-raise"
 tests = ["tests/test_lite_forget_recalibrates.py::test_forget_below_the_floor_still_refuses"]
 recorded = "2026-12-03"
+
+[[proof]]
+id = "lite-review-validates-target-before-work"
+label = "Lite review reads or decides proposals for an unmatched selector"
+target = "recall/cli_commands/lite_cmd.py"
+symbol = "_cmd_review"
+find = "    if args.table != DEFAULT_TABLE:\n        raise SystemExit(\n            f\"recall lite review: a lite store has one table, {DEFAULT_TABLE!r}; --table \"\n            f\"{args.table!r} cannot be honoured. Use another sqlite:/// file instead\"\n        )\n\n    db = (\n        args.store\n        or (lite_dsn_path(args.dsn) if is_lite_dsn(args.dsn) else default_store_path(Path.cwd()))\n    ).resolve()\n    key_root = _key_root(db)\n    if args.memory is not None:\n        roots = [args.memory.resolve()]\n    else:\n        from recall.lite.refresh import _key_base\n\n        key_root = None if key_root is None else key_root.resolve()\n        roots = sorted({_key_base(folder.resolve(), key_root) for folder in _roots(args, db)})\n    try:\n        with closing(sqlite3.connect(db.as_uri() + \"?mode=ro\", uri=True, timeout=0.1)) as store:\n            if getattr(args, \"tenant_given\", False):\n                recorded = store.execute(\"SELECT value FROM meta WHERE key = 'tenant'\").fetchone()\n                if recorded is None:\n                    raise DecisionRefused(\"cannot verify the Lite store's recorded tenant for --tenant\")\n                if recorded != (args.tenant,):\n                    raise DecisionRefused(\n                        f\"this store holds tenant {recorded[0]!r}, but --tenant names {args.tenant!r}. \"\n                        \"Select the matching store or omit --tenant to use this store's tenant.\"\n                    )\n"
+replace = "    db = (\n        args.store\n        or (lite_dsn_path(args.dsn) if is_lite_dsn(args.dsn) else default_store_path(Path.cwd()))\n    ).resolve()\n    key_root = _key_root(db)\n    if args.memory is not None:\n        roots = [args.memory.resolve()]\n    else:\n        from recall.lite.refresh import _key_base\n\n        key_root = None if key_root is None else key_root.resolve()\n        roots = sorted({_key_base(folder.resolve(), key_root) for folder in _roots(args, db)})\n    try:\n        with closing(sqlite3.connect(db.as_uri() + \"?mode=ro\", uri=True, timeout=0.1)) as store:\n"
+tests = ["tests/test_lite_review_target.py::test_lite_review_refuses_target_before_work[list-tenant]", "tests/test_lite_review_target.py::test_lite_review_refuses_target_before_work[list-table]", "tests/test_lite_review_target.py::test_lite_review_refuses_target_before_work[reject-tenant]", "tests/test_lite_review_target.py::test_lite_review_refuses_target_before_work[reject-table]"]
+recorded = "2026-12-12"
 
 [[proof]]
 id = "lite-setup-failed-refresh"
@@ -8234,6 +8434,87 @@ tests = [
 ]
 timeout_seconds = 60
 recorded = "2026-11-29"
+
+[[proof]]
+id = "manifest-create-keeps-first-publisher-mode"
+label = "a concurrent first publisher loses the file mode it established"
+target = "recall/atomic_write.py"
+symbol = "atomic_publish_bytes"
+find = "    with _manifest_output_lock(target), tempfile.TemporaryDirectory("
+replace = "    with tempfile.TemporaryDirectory("
+tests = ["tests/test_manifest_atomic_publication.py::test_manifest_create_keeps_mode_when_another_writer_publishes_first"]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "manifest-create-keeps-linux-output-metadata"
+label = "replacing an existing manifest drops its Linux extended attributes and access ACL"
+target = "recall/atomic_write.py"
+symbol = "_preserve_output_metadata"
+find = "            _copy_output_xattrs(fd, staged_fd)"
+replace = "            pass"
+tests = ["tests/test_manifest_atomic_publication.py::test_manifest_create_keeps_existing_linux_metadata[user-attribute]", "tests/test_manifest_atomic_publication.py::test_manifest_create_keeps_existing_linux_metadata[access-acl]"]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "manifest-create-keeps-output-permissions"
+label = "new manifest mode ignores the normal file creation mask"
+target = "recall/atomic_write.py"
+symbol = "atomic_publish_bytes"
+find = "        with staged.open(\"wb\") as handle:"
+replace = "        with os.fdopen(os.open(staged, os.O_CREAT | os.O_WRONLY, 0o600), \"wb\") as handle:"
+tests = ["tests/test_manifest_atomic_publication.py::test_manifest_create_keeps_creation_and_replacement_permissions"]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "manifest-create-keeps-previous-output"
+label = "manifest create can overwrite the previous complete output before publication succeeds"
+target = "recall/cli_commands/manifest_cmd.py"
+symbol = "_cmd_manifest"
+find = "            atomic_publish_bytes(Path(args.output), data)"
+replace = "            Path(args.output).write_bytes(data)"
+tests = ["tests/test_manifest_atomic_publication.py::test_manifest_create_keeps_previous_output_if_publication_fails"]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "manifest-create-pins-own-publication"
+label = "manifest create rereads the destination for byte pins after another complete publication"
+target = "recall/cli_commands/manifest_cmd.py"
+symbol = "_cmd_manifest"
+find = "f\"{_file_pins(data)}\""
+replace = "f\"{_file_pins(Path(args.output).read_bytes())}\""
+tests = ["tests/test_manifest_atomic_publication.py::test_manifest_create_prints_pins_for_its_own_publication"]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "manifest-create-refuses-hard-linked-output"
+label = "atomic manifest publication silently splits existing hard links"
+target = "recall/atomic_write.py"
+symbol = "_require_replaceable_output"
+find = "    if info.st_nlink != 1:\n        raise OSError(f\"{path} has multiple hard links; choose a different output path\")\n"
+replace = ""
+tests = ["tests/test_manifest_atomic_publication.py::test_manifest_create_refuses_a_multiply_linked_output"]
+expect = "did-not-raise"
+recorded = "2026-12-12"
+
+[[proof]]
+id = "manifest-publication-no-stage-alias"
+label = "a new manifest is briefly visible with a second link to its private stage"
+target = "recall/atomic_write.py"
+symbol = "atomic_publish_bytes"
+find = "        os.replace(staged, target)"
+replace = "        os.link(staged, target)"
+tests = ["tests/test_manifest_atomic_publication.py::test_manifest_is_visible_without_a_second_link_to_its_staged_file"]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "manifest-publish-needs-no-hard-links"
+label = "first publication refuses filesystems that provide rename but no hard links"
+target = "recall/atomic_write.py"
+symbol = "atomic_publish_bytes"
+find = "        os.replace(staged, target)"
+replace = "        os.link(staged, target)"
+tests = ["tests/test_manifest_atomic_publication.py::test_manifest_create_publishes_on_a_filesystem_without_hard_links"]
+recorded = "2026-12-12"
 
 [[proof]]
 id = "manifest-s3-scheme-checked-before-reader"
@@ -9625,6 +9906,16 @@ tests = [
     "tests/test_provenance_cards.py::test_put_cards_batches_inserts_and_preserves_identity_checks",
 ]
 recorded = "2026-12-11"
+
+[[proof]]
+id = "provenance-checks-controller-dsn"
+label = "the actual PostgreSQL controller connection skips secure DSN validation"
+target = "recall/cli_commands/provenance_cmd.py"
+symbol = "_controller_dsn"
+find = "            require_secure_dsn(controller_dsn)"
+replace = "            pass"
+tests = ["tests/test_provenance_cli_controller_preflight.py::test_provenance_checks_the_controller_dsn_before_opening_an_adapter[rebuild]", "tests/test_provenance_cli_controller_preflight.py::test_provenance_checks_the_controller_dsn_before_opening_an_adapter[reconcile]", "tests/test_provenance_cli_controller_preflight.py::test_provenance_checks_the_controller_dsn_before_opening_an_adapter[erase]"]
+recorded = "2026-12-12"
 
 [[proof]]
 id = "provenance-ledger-imports-the-controller"
@@ -13541,6 +13832,16 @@ tests = [
 recorded = "2026-12-10"
 
 [[proof]]
+id = "semantic-lint-guard-precedes-work"
+label = "semantic lint starts work under a configured source policy"
+target = "recall/cli_commands/lint_check.py"
+symbol = "_cmd_lint"
+find = "    if args.semantic:\n        from recall.cli_commands.policy import _refuse_under_source_policy\n\n        _refuse_under_source_policy(\n            \"recall lint --semantic\", \"semantic lint cannot enforce source authorization\"\n        )\n"
+replace = ""
+tests = ["tests/test_semantic_lint.py::test_cli_semantic_lint_refuses_before_work_under_source_policy"]
+recorded = "2026-12-12"
+
+[[proof]]
 id = "semantic-lint-ignores-warm-passage-cache"
 label = "semantic lint recomputes passages already available in the shared cache"
 target = "recall/semantic_lint.py"
@@ -14322,6 +14623,36 @@ tests = ["tests/test_supersession_proposals.py::test_an_answered_search_carries_
 recorded = "2026-12-03"
 
 [[proof]]
+id = "supersession-apply-refreshes-unreadable-corpus"
+label = "a lint batch keeps stale empty metadata after a transient memo read error"
+target = "recall/fix.py"
+symbol = "_apply_proposal_batch"
+find = "            if snapshot is None or not snapshot.complete or snapshot.versions != versions:\n"
+replace = "            if snapshot is None or snapshot.versions != versions:\n"
+tests = ["tests/test_fix.py::test_lint_fix_batch_rechecks_a_memo_that_was_temporarily_unreadable[False]", "tests/test_fix.py::test_lint_fix_batch_rechecks_a_memo_that_was_temporarily_unreadable[True]"]
+recorded = "2026-12-13"
+
+[[proof]]
+id = "supersession-apply-refuses-incomplete-corpus-scan"
+label = "a lint batch publishes after a memo is omitted from its admitted graph"
+target = "recall/fix.py"
+symbol = "_apply_proposal_batch"
+find = "                if versions.keys() != {name for name, _ in documents}:\n                    raise UnreadableMemo(\"the corpus scan missed a memo while its edge was being checked; run again\")\n"
+replace = ""
+tests = ["tests/test_fix.py::test_lint_fix_batch_refuses_a_proposal_when_scan_omits_a_memo"]
+recorded = "2026-12-13"
+
+[[proof]]
+id = "supersession-apply-shares-corpus-graph"
+label = "applying reviewed edges rereads every memo and rebuilds the corpus graph for each edge"
+target = "recall/fix.py"
+symbol = "_apply_proposal_batch"
+find = "            if snapshot is None or not snapshot.complete or snapshot.versions != versions:\n"
+replace = "            if True:\n"
+tests = ["tests/test_fix.py::test_lint_fix_batch_reuses_the_corpus_graph"]
+recorded = "2026-12-13"
+
+[[proof]]
 id = "supersession-corpus-admission"
 label = "corpus reads bypass root admission"
 target = "recall/lint.py"
@@ -14776,7 +15107,7 @@ recorded = "2026-12-04"
 id = "supersession-write-admission"
 label = "supersession write bypasses the selected corpus boundary"
 target = "recall/fix.py"
-symbol = "apply_proposal"
+symbol = "_read_proposal_file"
 find = "    f = confinement.confined(root, p.edit_file) if root.is_dir() else root"
 replace = "    f = root / p.edit_file if root.is_dir() else root"
 tests = ["tests/test_fix_confinement.py::test_apply_honors_the_write_admission_decision"]

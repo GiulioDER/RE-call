@@ -349,7 +349,7 @@ def _main(argv: list[str] | None = None) -> None:
     opens_db = _command_opens_db(args, lite_setup)
 
     if (
-        opens_db
+        (opens_db or args.cmd == "lite")
         and args.cmd != "wizard"
         # Setup can repair a broken file only when its database target is independently known.
         # The parser records explicit flags; exported settings must match the selected default.

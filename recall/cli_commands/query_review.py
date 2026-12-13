@@ -51,14 +51,15 @@ class ArchivedCall(BaseModel):
 _T = TypeVar('_T')
 _REVIEWS = TypeAdapter(list[Review])
 _ARCHIVES = TypeAdapter(list[ArchivedCall])
+_RETENTION_INTERVAL = sql.Literal(f"{RETENTION_DAYS} days")
 _VISIBLE = sql.SQL("""
     d.tenant_id = %s AND d.event_type IN ('search_review_decision', 'search_review_refusal', 'search_review_archive')
     AND d.payload->>'review_version' = '1'
     AND d.payload->>'query_status' = 'complete'
-    AND d.created_at >= now() - interval '30 days'
+    AND d.created_at >= now() - interval {retention}
     AND CASE WHEN d.event_type = 'search_review_archive'
         THEN (d.payload->>'expires_at')::timestamptz > now() ELSE TRUE END
-""")
+""").format(retention=_RETENTION_INTERVAL)
 _ORDER = {
     "recent": sql.SQL("d.created_at DESC, d.event_id"),
     "above": sql.SQL("margin ASC, d.event_id"),
@@ -112,7 +113,7 @@ def _sample(conn: psycopg.Connection[dict[str, Any]], args: argparse.Namespace) 
                 payload->>'decision_id' AS decision_id, payload, actor, created_at
             FROM recall_audit_events
             WHERE tenant_id = %s AND event_type = 'search_answerability_review'
-              AND created_at >= now() - interval '30 days'
+              AND created_at >= now() - interval {retention}
             ORDER BY payload->>'decision_id', created_at DESC, event_id DESC
         )
         SELECT d.event_id, d.actor, d.created_at, d.payload - 'query' AS observation,
@@ -126,7 +127,9 @@ def _sample(conn: psycopg.Connection[dict[str, Any]], args: argparse.Namespace) 
           AND (%s::text IS NULL OR d.payload->>'calibration_id' = %s)
           AND (COALESCE(r.payload->>'label', 'unreviewed') <> 'unreviewed') = %s
         ORDER BY {order} LIMIT %s OFFSET %s
-    """).format(visible=_VISIBLE, band=_BAND[args.band], order=_ORDER[args.band]),
+    """).format(
+        retention=_RETENTION_INTERVAL, visible=_VISIBLE, band=_BAND[args.band], order=_ORDER[args.band],
+    ),
         (args.tenant, args.include_query, args.tenant, args.calibration, args.calibration,
          args.reviewed, args.limit, args.offset),
     ).fetchall()

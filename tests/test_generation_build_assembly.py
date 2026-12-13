@@ -551,3 +551,43 @@ def test_s3_manifest_generation_uses_the_extracting_reader(
     )
 
     assert isinstance(captured["reader"], ExtractingS3ObjectReader)
+
+
+def test_generation_build_refuses_empty_s3_manifest_before_provider_or_writer(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """red_proofs.toml#generation-build-refuses-empty-s3-manifest"""
+    from unittest.mock import Mock
+
+    from recall.manifest import S3Allowlist, S3ObjectReader
+    from tests.test_manifest_s3 import _S3
+
+    data = IndexManifestV1(TENANT, "2026-01-01", ()).to_json().encode("utf-8")
+    client = _S3(data, version="manifest-v1")
+    reader = S3ObjectReader(client, S3Allowlist.parse("s3://approved/"))
+    provider = Mock(return_value=object())
+    writer = Mock(return_value=BuildStats("gen_assembly", 0, 0, 0, 0, 0, 0))
+    monkeypatch.setattr(S3ObjectReader, "from_environment", classmethod(lambda cls: reader))
+    monkeypatch.setattr("recall.cli_commands.generation_cmd._make_embedder", provider)
+    monkeypatch.setattr("recall.cli_commands.generation_cmd.load_source_policy", lambda: None)
+    monkeypatch.setattr("recall.generation_build.build_generation", writer)
+    monkeypatch.setenv("RECALL_AUTO_CALIBRATE", "off")
+
+    refusal = None
+    try:
+        cli_main(
+            [
+                "--serving-dsn", DSN, "--tenant", TENANT, "--embedder", "hashing",
+                "generation", "build", "s3://approved/manifests/current.json",
+                "--manifest-version-id", "manifest-v1",
+                "--manifest-sha256", hashlib.sha256(data).hexdigest(),
+                "--manifest-size", str(len(data)),
+            ]
+        )
+    except (ValueError, SystemExit) as exc:
+        refusal = str(exc)
+
+    assert len(client.calls) == 1
+    provider.assert_not_called()
+    writer.assert_not_called()
+    assert refusal is not None and "no objects" in refusal

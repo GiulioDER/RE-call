@@ -1643,3 +1643,203 @@ def test_the_text_before_each_cue_is_read_within_a_window(monkeypatch):
     # `finditer` is the scan behind a cue; `search` looks forward, to the next sentence end.
     assert max(sentence_ends.scans) <= lint.SENTENCE_LOOKBACK
     assert max(hedges.searches) <= 64
+
+
+def test_lint_fix_batch_reuses_the_corpus_graph(tmp_path, capsys, monkeypatch):
+    """Cites red_proofs.toml#supersession-apply-shares-corpus-graph."""
+    from collections import Counter
+
+    from recall import fix, lint
+
+    _two_edges(tmp_path)
+    _out, ids = _ids(capsys, tmp_path)
+    scan = fix.corpus_frontmatter
+    build = lint.supersession_graph_of
+    calls = Counter()
+
+    def count_scan(*args, **kwargs):
+        calls["scan"] += 1
+        return scan(*args, **kwargs)
+
+    def count_graph(*args, **kwargs):
+        calls["graph"] += 1
+        return build(*args, **kwargs)
+
+    monkeypatch.setattr(fix, "corpus_frontmatter", count_scan)
+    monkeypatch.setattr(lint, "supersession_graph_of", count_graph)
+    main(["lint", str(tmp_path), "--fix", "--apply", ",".join(ids.values())])
+
+    assert "wrote 2 edge(s), skipped 0; 0 not selected." in capsys.readouterr().out
+    for name, predecessor in (
+        ("aaa_2026-05-01.md", "zzz_2026-04-01"),
+        ("bbb_2026-05-01.md", "yyy_2026-04-01"),
+    ):
+        meta, _ = parse_frontmatter((tmp_path / name).read_text(encoding="utf-8"))
+        assert meta["supersedes"] == predecessor
+    assert calls == {"scan": 1, "graph": 1}
+
+
+def test_lint_fix_batch_checks_later_edges_and_keeps_applying(tmp_path, capsys, monkeypatch):
+    from recall import fix
+
+    _corpus(tmp_path, {name: "A memo.\n" for name in ("alpha.md", "beta.md", "later.md", "older.md")})
+    first = Proposal("alpha.md", "beta", "alpha.md", "Alpha supersedes beta")
+    cycle = Proposal("beta.md", "alpha", "beta.md", "Beta supersedes alpha")
+    independent = Proposal("later.md", "older", "later.md", "Later supersedes older")
+    proposals = (first, cycle, independent)
+    monkeypatch.setattr(fix, "propose_fixes", lambda *args, **kwargs: (proposals, []))
+    before = (tmp_path / "beta.md").read_bytes()
+    main(["lint", str(tmp_path), "--fix", "--apply", ",".join(p.id for p in proposals)])
+
+    out = capsys.readouterr().out
+    assert "SKIP beta.md:" in out
+    assert "cycle" in out
+    assert "wrote 2 edge(s), skipped 1; 0 not selected." in out
+    assert (tmp_path / "beta.md").read_bytes() == before
+    for name, predecessor in (("alpha.md", "beta"), ("later.md", "older")):
+        meta, _ = parse_frontmatter((tmp_path / name).read_text(encoding="utf-8"))
+        assert meta["supersedes"] == predecessor
+
+
+def test_lint_fix_batch_refreshes_after_an_editor_writes(tmp_path, capsys, monkeypatch):
+    from recall import fix
+
+    _corpus(tmp_path, {name: "A memo.\n" for name in ("alpha.md", "beta.md", "child.md", "older.md")})
+    first = Proposal("alpha.md", "beta", "alpha.md", "Alpha supersedes beta")
+    second = Proposal("older.md", "child", "older.md", "Older supersedes child")
+    monkeypatch.setattr(fix, "propose_fixes", lambda *args, **kwargs: ([first, second], []))
+    publish = fix.atomic_write_bytes
+
+    def publish_then_edit(path, updated):
+        publish(path, updated)
+        if path.name == "alpha.md":
+            (tmp_path / "child.md").write_text("---\nsupersedes: older\n---\n", encoding="utf-8")
+
+    monkeypatch.setattr(fix, "atomic_write_bytes", publish_then_edit)
+    before = (tmp_path / "older.md").read_bytes()
+    main(["lint", str(tmp_path), "--fix", "--apply", f"{first.id},{second.id}"])
+
+    out = capsys.readouterr().out
+    assert "SKIP older.md:" in out
+    assert "wrote 1 edge(s), skipped 1; 0 not selected." in out
+    assert (tmp_path / "older.md").read_bytes() == before
+
+
+def test_lint_fix_batch_updates_every_alias_of_the_written_memo(tmp_path, capsys, monkeypatch):
+    from recall import fix
+
+    _corpus(tmp_path, {"shared.txt": "A shared memo.\n", "older.md": "An older memo.\n"})
+    for name in ("first_alias.md", "second_alias.md"):
+        try:
+            (tmp_path / name).symlink_to(tmp_path / "shared.txt")
+        except OSError as exc:
+            pytest.skip(f"Cannot create memo symlinks: {exc}")
+    first = Proposal("first_alias.md", "older", "first_alias.md", "The shared memo supersedes older")
+    second = Proposal("older.md", "second_alias", "older.md", "Older supersedes the shared memo")
+    monkeypatch.setattr(fix, "propose_fixes", lambda *args, **kwargs: ([first, second], []))
+    before = (tmp_path / "older.md").read_bytes()
+    main(["lint", str(tmp_path), "--fix", "--apply", f"{first.id},{second.id}"])
+
+    out = capsys.readouterr().out
+    assert "SKIP older.md:" in out
+    assert "wrote 1 edge(s), skipped 1; 0 not selected." in out
+    assert (tmp_path / "older.md").read_bytes() == before
+    for name in ("first_alias.md", "second_alias.md"):
+        meta, _ = parse_frontmatter((tmp_path / name).read_text(encoding="utf-8"))
+        assert meta["supersedes"] == "older"
+
+
+@pytest.mark.parametrize("first_refused", [False, True])
+def test_lint_fix_batch_rechecks_a_memo_that_was_temporarily_unreadable(
+    tmp_path, capsys, monkeypatch, first_refused,
+):
+    """Cites red_proofs.toml#supersession-apply-refreshes-unreadable-corpus."""
+    from pathlib import Path
+
+    from recall import fix
+
+    _corpus(tmp_path, {
+        "alpha.md": "The first memo.\n",
+        "beta.md": "An independent predecessor.\n",
+        "child.md": "---\nsupersedes: older\n---\n",
+        "older.md": "The older memo.\n",
+    })
+    first = Proposal("alpha.md", "alpha" if first_refused else "beta", "alpha.md", "A reviewed first edge")
+    second = Proposal("older.md", "child", "older.md", "A reviewed second edge")
+    monkeypatch.setattr(fix, "propose_fixes", lambda *args, **kwargs: ([first, second], []))
+    scan = fix.corpus_frontmatter
+    read_text = Path.read_text
+    scanning = False
+    read_failed = False
+
+    def in_writer_scan(*args, **kwargs):
+        nonlocal scanning
+        scanning = True
+        try:
+            return scan(*args, **kwargs)
+        finally:
+            scanning = False
+
+    def fail_one_read(path, *args, **kwargs):
+        nonlocal read_failed
+        if scanning and path.name == "child.md" and not read_failed:
+            read_failed = True
+            raise OSError("Temporary read failure")
+        return read_text(path, *args, **kwargs)
+
+    monkeypatch.setattr(fix, "corpus_frontmatter", in_writer_scan)
+    monkeypatch.setattr(Path, "read_text", fail_one_read)
+    before = (tmp_path / "older.md").read_bytes()
+    main(["lint", str(tmp_path), "--fix", "--apply", f"{first.id},{second.id}"])
+
+    out = capsys.readouterr().out
+    assert read_failed
+    assert "SKIP older.md:" in out
+    assert f"wrote {int(not first_refused)} edge(s), skipped {1 + int(first_refused)};" in out
+    assert (tmp_path / "older.md").read_bytes() == before
+
+
+def test_lint_fix_batch_refuses_a_proposal_when_scan_omits_a_memo(tmp_path, capsys, monkeypatch):
+    """Cites red_proofs.toml#supersession-apply-refuses-incomplete-corpus-scan."""
+    from recall import confinement, fix
+
+    _corpus(tmp_path, {
+        "alpha.md": "The first memo.\n",
+        "beta.md": "An independent predecessor.\n",
+        "child.md": "---\nsupersedes: older\n---\n",
+        "older.md": "The older memo.\n",
+    })
+    first = Proposal("alpha.md", "beta", "alpha.md", "A reviewed first edge")
+    second = Proposal("older.md", "child", "older.md", "A reviewed second edge")
+    monkeypatch.setattr(fix, "propose_fixes", lambda *args, **kwargs: ([first, second], []))
+    scan = fix.corpus_frontmatter
+    within = confinement.within
+    scanning = False
+    omitted = False
+
+    def in_writer_scan(*args, **kwargs):
+        nonlocal scanning
+        scanning = True
+        try:
+            return scan(*args, **kwargs)
+        finally:
+            scanning = False
+
+    def omit_one_memo(root, path):
+        nonlocal omitted
+        if scanning and path == tmp_path / "child.md" and not omitted:
+            omitted = True
+            return None
+        return within(root, path)
+
+    monkeypatch.setattr(fix, "corpus_frontmatter", in_writer_scan)
+    monkeypatch.setattr(confinement, "within", omit_one_memo)
+    before = {name: (tmp_path / name).read_bytes() for name in ("alpha.md", "older.md")}
+    main(["lint", str(tmp_path), "--fix", "--apply", f"{first.id},{second.id}"])
+
+    out = capsys.readouterr().out
+    assert omitted
+    assert "SKIP alpha.md: the corpus scan missed a memo" in out
+    assert "SKIP older.md:" in out and "cycle" in out
+    assert "wrote 0 edge(s), skipped 2; 0 not selected." in out
+    assert {name: (tmp_path / name).read_bytes() for name in before} == before

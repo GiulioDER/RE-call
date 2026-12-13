@@ -338,3 +338,35 @@ def test_p9_erase_reports_a_blocked_checkpoint(tmp_path: Path, monkeypatch: pyte
     # Control: an erase whose checkpoint completed says nothing more.
     monkeypatch.setattr(LiteStore, "checkpoint", lambda self: True)
     assert "warning" not in json.loads(_run([*base, "provenance", "erase", "--yes"]))
+
+
+def test_erase_reports_the_committed_receipt_when_explicit_vacuum_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """red_proofs.toml#lite-provenance-erase-receipt-survives-vacuum-failure"""
+    from recall.fact_redaction import LiteFactRedactor
+
+    path = tmp_path / "memory.db"
+    with LiteStore(path, dim=DIM) as store:
+        _seed(LiteEvidenceCardStore(store), LiteFactLedger(store), store.tenant)
+        expected = LiteFactRedactor(store).preview().facts_redacted
+    assert expected > 0
+
+    vacuum_attempts = []
+
+    def blocked_vacuum(store: LiteStore) -> None:
+        vacuum_attempts.append(store.path)
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr(LiteStore, "vacuum", blocked_vacuum)
+    output = _run(["--dsn", _dsn(path), "provenance", "erase", "--yes", "--vacuum"]).lstrip()
+    assert vacuum_attempts == [path]
+    with LiteStore(path, dim=DIM) as store:
+        assert LiteFactRedactor(store).preview().facts_redacted == 0
+    assert output.startswith("{"), f"the committed erase did not emit a receipt: {output}"
+    receipt, _ = json.JSONDecoder().raw_decode(output)
+    assert receipt["dry_run"] is False
+    assert receipt["facts_redacted"] == expected
+    assert receipt["redaction_id"]
+    assert "VACUUM" in receipt["warning"]
+    assert "could not" in receipt["warning"] or "failed" in receipt["warning"]
