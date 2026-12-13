@@ -9020,7 +9020,7 @@ recorded = "2026-12-12"
 id = "manifest-s3-verify-rejects-empty-inventory"
 label = "manifest verify reports an empty S3 inventory as verified"
 target = "recall/cli_commands/manifest_cmd.py"
-symbol = "_cmd_manifest"
+symbol = "_verify_manifest"
 find = "        reader = reader_for_manifest(\n            manifest, s3_factory=lambda: s3_reader, required_scheme=\"s3\",\n        )\n"
 replace = "        from recall.manifest import ExtractingS3ObjectReader\n\n        reader = ExtractingS3ObjectReader(s3_reader)\n"
 tests = ["tests/test_manifest_cli.py::test_s3_verify_refuses_an_empty_object_inventory"]

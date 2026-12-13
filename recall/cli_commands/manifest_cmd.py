@@ -47,12 +47,8 @@ def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
 
 
 def _cmd_manifest(args: argparse.Namespace) -> None:
-    from recall.lineage import IndexManifestV1, ManifestObjectV1
-    from recall.manifest import (
-        S3ObjectReader,
-        load_inventory,
-        reader_for_manifest,
-    )
+    from recall.lineage import IndexManifestV1
+    from recall.manifest import load_inventory
 
     if args.manifest_cmd == "inventory":
         # Handled before anything tenant- or reader-shaped is built. An inventory describes a
@@ -100,7 +96,14 @@ def _cmd_manifest(args: argparse.Namespace) -> None:
             f"{_file_pins(data)}"
         )
         return
+
+    _verify_manifest(args)
+
+
+def _verify_manifest(args: argparse.Namespace) -> None:
     from recall.cli_commands.generation_cmd import _decode_manifest, _verify_local_manifest
+    from recall.lineage import ManifestObjectV1
+    from recall.manifest import S3ObjectReader, reader_for_manifest
 
     # Chosen from the manifest's own objects rather than assumed. `manifest verify` on a
     # file:// manifest previously failed with an S3 allowlist error before reading anything.

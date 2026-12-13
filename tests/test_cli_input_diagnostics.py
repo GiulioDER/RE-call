@@ -8,8 +8,7 @@ import pytest
 from recall.cli import main
 from recall.cli_commands import dashboard_cmd
 from tests.conftest import requires_db
-
-pytest_plugins = ["tests.test_calibration_carry_forward"]
+from tests.test_calibration_carry_forward import carry_tenant as carry_tenant
 
 DSN = "postgresql://cli-double@127.0.0.1:1/none"
 
