@@ -66,8 +66,9 @@ class ContentWordEmbedder:
 
     dim = DIM
 
-    def __init__(self, name: str = "test-content-words") -> None:
+    def __init__(self, name: str = "test-content-words", *, observed_artifact: str | None = None) -> None:
         self.name = name
+        self.observed_artifact = observed_artifact
 
     def embed(self, texts: list[str]) -> list[list[float]]:
         out: list[list[float]] = []
@@ -156,6 +157,51 @@ def test_enough_text_certifies_and_strict_search_answers(tmp_path: Path) -> None
     assert result.trust_state == "trusted", "a certified lite store did not serve trusted answers"
     assert result.calibrated is True
     assert result.hits[0].provenance.file == "memo-007.md"
+
+
+def test_lite_calibration_requires_the_recorded_embedding_fingerprint(tmp_path: Path) -> None:
+    """red_proofs.toml#lite-calibration-embedding-fingerprint"""
+    from recall.lite.refresh import Outcome, refresh
+
+    root = tmp_path / "m"
+    _write_memos(root, 48)
+    indexed = ContentWordEmbedder(observed_artifact="local-build-1")
+    updated = ContentWordEmbedder(observed_artifact="local-build-2")
+    with LiteStore(tmp_path / "memory.db", dim=DIM) as store:
+        assert refresh(store, [root], indexed, rescue_env={}).outcome is Outcome.REFRESHED
+        assert _strict(store, indexed).trust_state == "trusted"
+        with pytest.raises(TrustRefusal) as refused:
+            _strict(store, updated)
+        assert refused.value.code is TrustFailureCode.LINEAGE_MISMATCH
+
+
+@pytest.mark.parametrize("operation", ["calibration", "rescue"])
+def test_lite_upkeep_refuses_a_different_runtime_fingerprint(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, operation: str,
+) -> None:
+    """red_proofs.toml#lite-calibration-upkeep-fingerprint and red_proofs.toml#lite-rescue-embedding-fingerprint"""
+    from recall.compiled_graph import service
+    from recall.lite.atomic import ensure_rescue_artifact
+    from recall.lite.refresh import Outcome, refresh
+
+    root = tmp_path / "m"
+    _write_memos(root, 48)
+    indexed = ContentWordEmbedder(observed_artifact="local-build-1")
+    updated = ContentWordEmbedder(observed_artifact="local-build-2")
+    with LiteStore(tmp_path / "memory.db", dim=DIM) as store:
+        assert refresh(store, [root], indexed, rescue_env={}).outcome is Outcome.REFRESHED
+        assert store.resolve_calibration().status is CalibrationStatus.CERTIFIED
+        if operation == "calibration":
+            assert ensure_calibrated(store, updated).status is CalibrationStatus.STALE
+            return
+
+        def unexpected(*args: object, **kwargs: object) -> None:
+            pytest.fail("upkeep started building with an incompatible embedder")
+
+        monkeypatch.setattr(service, "ensure_for_store", unexpected)
+        refused = ensure_rescue_artifact(store, updated, env={})
+        assert refused is not None
+        assert refused.manifest is None
 
 
 def test_a_changed_corpus_is_stale_until_refitted(tmp_path: Path) -> None:

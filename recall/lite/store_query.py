@@ -111,6 +111,7 @@ class _Matrix:
     by_rowid: dict[int, int]
     vectors: Any  # numpy float32 array, rows normalised
     fingerprint: str  # `recall.lite.calibration.corpus_digest` of these rows
+    embedding_fingerprints: frozenset[str | None]
     newest: str | None  # max `indexed_at`; the fixed-width UTC format sorts as text, as SQL's max does
     #: Row positions each scope allows, as int64 arrays, filled by `LiteStore._allowed`. A write
     #: replaces the whole matrix, so an entry can never outlive the rows it was computed on (CCA

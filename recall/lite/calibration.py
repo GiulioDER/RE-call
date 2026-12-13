@@ -77,7 +77,7 @@ from recall.calibration_v2 import (
     require_distinct_scored_queries,
     stored_query_set,
 )
-from recall.embedding_core import embed_query
+from recall.embedding_core import embed_query, embedding_profile, profile_lineage_mismatch
 from recall.eval.calibrate import measure_top_cosines
 from recall.lineage import canonical_json, canonical_sha256
 from recall.lite.store import LiteStoreError
@@ -258,6 +258,8 @@ class CarrySource(Protocol):
 
     def corpus_fingerprint(self) -> str: ...
 
+    def embedding_fingerprints(self) -> frozenset[str | None]: ...
+
     def source_manifest(self) -> dict[str, str]: ...
 
     def lite_generation_id(self) -> str: ...
@@ -308,8 +310,15 @@ def carry_forward(
     if width is None:
         return refuse("the fit records no usable embedding width, so it cannot be shown to be any model's")
     fit_identity = (str(fit.embedder_identity.get("model")), width)
-    if embedder is not None and _identity(embedder.name, embedder.dim) != fit_identity:
+    if embedder is not None and (
+        _identity(embedder.name, embedder.dim) != fit_identity
+        or profile_lineage_mismatch(
+            embedder, fit.embedder_identity.get("profile_id"), fit.embedder_identity.get("profile_fingerprint")
+        ) is not None
+    ):
         return refuse("the embedder is not the one the fit used, and a threshold binds to one model")
+    if fitted_for_another_profile(store.embedding_fingerprints(), fit):
+        return refuse("the current vectors and previous calibration use different embedding profiles")
     evidence = _stored_evidence(store, fit, fit_identity[1])
     if isinstance(evidence, str):
         return refuse(evidence)
@@ -477,8 +486,27 @@ def fitted_for_another_model(bound: tuple[str, int] | None, fit: CalibrationArti
     return width is None or bound != (str(fit.embedder_identity.get("model")), width)
 
 
+def fitted_for_another_profile(fingerprints: frozenset[str | None], fit: CalibrationArtifactV2) -> bool:
+    """A partially rebuilt or mixed corpus cannot share a calibrated threshold."""
+    expected = fit.embedder_identity.get("profile_fingerprint")
+    profile_id = fit.embedder_identity.get("profile_id")
+    if expected is None:
+        return profile_id is not None or any(fingerprints)
+    return (
+        not isinstance(profile_id, str) or not profile_id or not isinstance(expected, str)
+        or not expected or fingerprints != {expected}
+    )
+
+
+def vectors_match_embedding(fingerprints: frozenset[str | None], embedder: Embedder) -> bool:
+    """Keep the legacy fallback only when no vectors carry a recorded embedding fingerprint."""
+    return not any(fingerprints) or fingerprints == {embedding_profile(embedder).fingerprint()}
+
+
 def _fitted_for_another_model(store: LiteStore, fit: CalibrationArtifactV2) -> bool:
-    return fitted_for_another_model(store.bound_embedder(), fit)
+    return fitted_for_another_model(store.bound_embedder(), fit) or fitted_for_another_profile(
+        store.embedding_fingerprints(), fit
+    )
 
 
 def resolve(store: LiteStore) -> CalibrationResolution:
@@ -524,6 +552,17 @@ def auto_calibrate(
     changed corpus, which `carry_forward` re-verifies like any other.
     """
     snapshot = snapshot if snapshot is not None else store.calibration_snapshot()
+    model, dimension = str(embedder.name), int(embedder.dim)
+    identity: dict[str, Any] = {"model": model, "dimension": dimension}
+    fingerprints = snapshot.embedding_fingerprints
+    if not vectors_match_embedding(fingerprints, embedder):
+        return CalibrationOutcome(
+            CalibrationStatus.STALE,
+            "Memory contains vectors from a different or unknown embedding profile. Refresh all indexed folders.",
+        )
+    if any(fingerprints):
+        profile = embedding_profile(embedder)
+        identity.update(profile_id=profile.profile_id, profile_fingerprint=profile.fingerprint())
     sources = snapshot.source_manifest()
     texts = snapshot.texts()
     entries, why = ([dict(q) for q in queries], "") if queries is not None else _query_set(texts)
@@ -546,12 +585,11 @@ def auto_calibrate(
     if runtime.separability is None or runtime.separability_ci is None:
         return CalibrationOutcome(CalibrationStatus.UNCERTIFIED, "both kinds of test question are needed to calibrate")
     certified = runtime.certified is True
-    model, dimension = str(embedder.name), int(embedder.dim)
     draft = CalibrationArtifactV2(
         calibration_id="cal_" + uuid.uuid4().hex,
         tenant_id=store.tenant,
         generation_id=snapshot.generation_id,
-        embedder_identity={"model": model, "dimension": dimension},
+        embedder_identity=identity,
         pipeline_fingerprint=pipeline_fingerprint(model, dimension),
         corpus_fingerprint=fingerprint,
         query_set_digest=query_digest,
@@ -678,6 +716,8 @@ def ensure_calibrated(
     thread (`schedule_refit`) and this returns at once, with the carried calibration in force when
     it re-verified and `stale` (strict search refuses) when it did not.
     """
+    if not vectors_match_embedding(store.embedding_fingerprints(), embedder):
+        return CalibrationOutcome(CalibrationStatus.STALE, "The runtime embedder does not match the stored vectors")
     raw = store.latest_calibration_json()
     if raw is None:
         return auto_calibrate(store, embedder, snapshot=snapshot)
@@ -688,7 +728,8 @@ def ensure_calibrated(
         # threshold to keep, and refitting is the way out: the new fit becomes the newest row.
         _log.warning("the newest lite calibration does not verify (%s); refitting", type(exc).__name__)
         return auto_calibrate(store, embedder, snapshot=snapshot)
-    if fit.corpus_fingerprint == store.corpus_fingerprint():
+    incompatible = _fitted_for_another_model(store, fit)
+    if not incompatible and fit.corpus_fingerprint == store.corpus_fingerprint():
         if fit.certified:
             return CalibrationOutcome(CalibrationStatus.CERTIFIED, "already certified for this corpus", fit)
         # A fit recorded before the count was kept is refitted at the next change (CCA CODE-009).
@@ -706,7 +747,10 @@ def ensure_calibrated(
             "the last fit did not certify, so strict search refuses; it is refitted once memory has grown or "
             f"shrunk by {DEFAULT_MAX_CORPUS_DELTA:.0%}",
         )
-    carried = carry_forward(store, fit, embedder=embedder)
+    carried = (
+        CarryForward(None, "the current vectors and previous calibration use different embedding profiles", refit_due=True)
+        if incompatible else carry_forward(store, fit, embedder=embedder)
+    )
     _record_carry(store, carried)
     if carried.artifact is not None and not carried.refit_due:
         return CalibrationOutcome(CalibrationStatus.CERTIFIED, carried.reason, carried.artifact)
@@ -890,7 +934,11 @@ def status_report(store: LiteStore) -> dict[str, object]:
     if latest is None:
         report["message"] = "No calibration yet: indexing fits one once memory holds enough text to test itself."
         return report
-    carried = carry_forward(store, latest) if latest.corpus_fingerprint != store.corpus_fingerprint() else None
+    carried = (
+        carry_forward(store, latest)
+        if not _fitted_for_another_model(store, latest) and latest.corpus_fingerprint != store.corpus_fingerprint()
+        else None
+    )
     coverage_report, coverage_message = coverage_summary(store.near_miss_coverage, latest.calibration_id)
     if resolution.status is CalibrationStatus.STALE and _uncertified_refit_waits(store, latest):
         # Indexing does not refit here (`ensure_calibrated`), so it is not offered (CCA DOC-001).

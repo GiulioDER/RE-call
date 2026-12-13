@@ -76,6 +76,7 @@ from pathlib import Path
 import pytest
 
 from recall.calibration_v2 import CalibrationStatus
+from recall.embeddings import embedding_profile
 from recall.index import Indexer
 from recall.lite import LiteStore
 from recall.lite import calibration as cal
@@ -236,7 +237,8 @@ class _WritesDuringTheFit(ContentWordEmbedder):
         if self._store is not None:
             store, self._store = self._store, None
             late = "The late kalomiru flange is serviced by the vozapi team."
-            store.upsert([Chunk(id="late-1", source="late.md", text=late, metadata={})], super().embed([late]))
+            metadata = {"lite_embedding_fingerprint": embedding_profile(self).fingerprint()}
+            store.upsert([Chunk(id="late-1", source="late.md", text=late, metadata=metadata)], super().embed([late]))
         return super().embed(texts)
 
 
@@ -266,7 +268,8 @@ class _KeepsWriting(ContentWordEmbedder):
         self._calls += 1
         if self._calls % 50 == 1:
             text = f"The kalomiru{self._calls} gasket is serviced by the vozapi{self._calls} team."
-            chunk = Chunk(id=f"late-{self._calls}", source=f"late-{self._calls}.md", text=text, metadata={})
+            metadata = {"lite_embedding_fingerprint": embedding_profile(self).fingerprint()}
+            chunk = Chunk(id=f"late-{self._calls}", source=f"late-{self._calls}.md", text=text, metadata=metadata)
             self._store.upsert([chunk], super().embed([text]))
         return super().embed(texts)
 
@@ -286,9 +289,11 @@ def test_a_carry_is_refused_for_another_embedder(tmp_path: Path) -> None:
     """F8: the content-word embedder under another name gives the same vectors, so only identity differs."""
     store = _fitted(tmp_path)
     _add(store, tmp_path, 2)
-    attempt = cal.carry_forward(store, embedder=ContentWordEmbedder(name="another-model"))
+    new_embedder = ContentWordEmbedder(name="another-model")
+    attempt = cal.carry_forward(store, embedder=new_embedder)
     assert attempt.artifact is None, "a threshold fitted with one model was carried for another"
-    cal.ensure_calibrated(store, ContentWordEmbedder(name="another-model"))
+    Indexer(store, new_embedder, env={}).index_path(tmp_path / "m")
+    cal.ensure_calibrated(store, new_embedder)
     raw = store.latest_calibration_json()
     assert raw is not None and cal.artifact_from_json(raw).embedder_identity["model"] == "another-model"
 

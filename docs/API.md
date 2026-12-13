@@ -703,6 +703,12 @@ these additive fields remain readable, defaulting to not checked support and unm
 The refusal diagnostic starts with its failure code on stderr. Other warnings can precede it.
 Dependency failures can cause a trust refusal in development mode too.
 CLI errors use exit 1 and usage errors use exit 2. `recall lite refresh` uses 3 for a busy store.
+Lite search checks the full embedding fingerprint when the current vectors and calibration record
+one. A refresh reindexes unchanged memo files when that fingerprint changes. The first refresh of
+a legacy store records the fingerprint by indexing its memos again. Existing image rows without a
+fingerprint must be imported again if the store also has newly indexed rows. Until a legacy store
+records a fingerprint, its original model and width checks still apply. The read-only
+`recall lite refresh --check` compares files and stored state without loading the runtime embedder.
 Out of scope is a question that asks when something happened, put to the image tenant without an
 image: that tenant is not searched ([the multimodal guide](MULTIMODAL.md#temporal-questions)).
 `--evidence` prints a bundle alongside the listing. The exit code follows the listing.

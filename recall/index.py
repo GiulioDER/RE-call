@@ -327,7 +327,10 @@ class Indexer(_IndexPruning):
         context_group_for_file: Callable[[Path], str] | None = None,
         indexed_via: str | None = None,
     ) -> None:
+        from recall.lite.store import LiteStore
+
         self._store = store
+        self._lite_embedding_fingerprint = embedding_profile(embedder).fingerprint() if isinstance(store, LiteStore) else None
         #: The write channel (`recall index`, `recall_index`, `recall_ingest`, ...) stamped on each
         #: chunk as `indexed_via` when its source enters the index; a re-index keeps the first one
         #: (`_flush`), so a person re-indexing a file an agent wrote does not relabel it.
@@ -742,6 +745,9 @@ class Indexer(_IndexPruning):
             None if self._security_policy is None else self._security_policy.build_digest,
             context_group_id,
         )
+        if self._lite_embedding_fingerprint is not None:
+            # Refresh legacy rows once so their vectors have recorded embedding lineage.
+            index_fingerprint += ":lite-embedding-lineage-v1"
         shadow_fingerprint = (
             None if self._shadow is None
             else _index_fingerprint(
@@ -1123,6 +1129,8 @@ class Indexer(_IndexPruning):
                    if embedding_text != raw_chunks[i] else {}),
                 **extra_metadata,
                 **self.apply_provenance(meta),
+                **({"lite_embedding_fingerprint": self._lite_embedding_fingerprint}
+                   if self._lite_embedding_fingerprint is not None and embedder is self._embedder else {}),
                 **({"file": rel[f], "security_policy_digest": self._security_policy.digest}
                    if self._security_policy is not None else {}),
             }

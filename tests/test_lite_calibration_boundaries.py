@@ -26,6 +26,8 @@ from typing import Any
 import pytest
 
 from recall.calibration_v2 import CalibrationStatus
+from recall.embeddings import embedding_profile
+from recall.index import Indexer
 from recall.lite import LiteStore
 from recall.lite import calibration as cal
 from recall.trust_policy import TrustFailureCode, TrustRefusal
@@ -68,7 +70,11 @@ def test_a_concurrent_write_never_relabels_a_fit(tmp_path: Path, monkeypatch: py
         def change() -> None:
             nonlocal written
             if not written:
-                writer.upsert([Chunk(id="new", source="/m/new.md", text="new rotor maintenance")], [[0.0] * DIM])
+                chunk = Chunk(
+                    id="new", source="/m/new.md", text="new rotor maintenance",
+                    metadata={"lite_embedding_fingerprint": embedding_profile(embedder).fingerprint()},
+                )
+                writer.upsert([chunk], [[0.0] * DIM])
                 written = True
 
         if stage == "after_scores":
@@ -117,11 +123,20 @@ def test_backdated_fit_keeps_selected_model(tmp_path: Path, other_writer: bool) 
         selected = store.latest_calibration_json()
         writer = LiteStore(store.path, dim=DIM) if other_writer else store
         other = ContentWordEmbedder(name="another-model")
+        backdated = datetime(2026, 10, 6, tzinfo=UTC)
         try:
-            cal.auto_calibrate(writer, other, now=datetime(2026, 10, 6, tzinfo=UTC))
+            with LiteStore(tmp_path / "other.db", dim=DIM) as candidate:
+                Indexer(candidate, other, env={}).index_path(tmp_path / "m")
+                fit = cal.auto_calibrate(candidate, other, now=backdated)
+                assert fit.artifact is not None
+                assert writer.save_calibration(
+                    cal.artifact_to_json(fit.artifact), created_at=backdated.isoformat(),
+                    model=other.name, dimension=DIM,
+                )
         finally:
             if other_writer:
                 writer.close()
+        assert len(store.calibration_rows()) == 2
         assert store.latest_calibration_json() == selected
         try:
             _strict(store, other)

@@ -94,6 +94,10 @@ class _ReadOnlyCorpus:
     def lite_generation_id(self) -> str:
         return generation_id_for(self._fingerprint)
 
+    def embedding_fingerprints(self) -> frozenset[str | None]:
+        rows = self._conn.execute("SELECT DISTINCT json_extract(metadata, '$.lite_embedding_fingerprint') FROM chunks")
+        return frozenset(value if isinstance(value, str) and value else None for (value,) in rows)
+
     def source_manifest(self) -> dict[str, str]:
         from recall.lite.calibration import source_digests
 
@@ -177,6 +181,7 @@ def inspect_lite_file(path: str | Path, *, include_timestamps: bool = False) -> 
         bound_from_meta,
         carry_forward,
         fitted_for_another_model,
+        fitted_for_another_profile,
     )
     from recall.lite.store import corpus_fingerprint_of
 
@@ -235,16 +240,20 @@ def inspect_lite_file(path: str | Path, *, include_timestamps: bool = False) -> 
                 return replace(report, error=f"the stored calibration does not verify: {exc}")
             threshold, separability, calibrated_at = artifact.threshold, artifact.separability, artifact.created_at
             bound = bound_from_meta(meta)
-            if fitted_for_another_model(bound, artifact):
+            corpus = _ReadOnlyCorpus(
+                conn, str(meta.get("tenant", "")), dim, rows, fingerprint, str(latest[0]), meta
+            )
+            model_mismatch = fitted_for_another_model(bound, artifact)
+            if model_mismatch or fitted_for_another_profile(
+                corpus.embedding_fingerprints(), artifact
+            ):
                 # Search refuses such a fit (`recall.lite.calibration.resolve`); the report must not
                 # call it current, and says which model it was fitted for (CCA DOC-001).
                 status = CalibrationStatus.STALE
-                stale_for_model = str(artifact.embedder_identity.get("model"))
+                if model_mismatch:
+                    stale_for_model = str(artifact.embedder_identity.get("model"))
             elif artifact.corpus_fingerprint != fingerprint:
                 status = CalibrationStatus.STALE
-                corpus = _ReadOnlyCorpus(
-                    conn, str(meta.get("tenant", "")), dim, rows, fingerprint, str(latest[0]), meta
-                )
                 carried = carry_forward(corpus, artifact)
                 if carried.artifact is not None:
                     status, separability = CalibrationStatus.CERTIFIED, carried.artifact.separability
