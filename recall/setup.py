@@ -30,6 +30,7 @@ from recall.claude_code import (
 )
 from recall.codex import codex_code_detected, install_codex_integration
 from recall import setup_choices
+from recall.dsn_security import _database_target as _schema_database_target
 from recall.embedding_providers.local import default_fastembed_cache_dir
 from recall.seed import SeedPlan, plan_seed, seed_corpus
 from recall.setup_choices import (
@@ -272,32 +273,6 @@ def _schema_prepare_state(
     except Exception:  # BROAD-CATCH: fail-open
         return "unknown", None
     return "compatible", None
-
-
-def _schema_database_target(dsn: str) -> tuple[str, int, str]:
-    from ipaddress import ip_address
-
-    from recall.dsn_security import _connection_parameters
-
-    parameters = _connection_parameters(dsn)
-    if parameters.get("service") or any(
-        option in parameters and not parameters[option]
-        for option in ("host", "hostaddr", "port", "dbname")
-    ):
-        raise ValueError
-    host = parameters.get("host", "")
-    address = parameters.get("hostaddr", "")
-    port = parameters.get("port", "5432")
-    database = parameters.get("dbname") or parameters.get("user")
-    if not database or any("," in field for field in (host, address, port)):
-        raise ValueError
-    destination = address or host
-    if destination and not destination.startswith(("/", "@")):
-        try:
-            destination = str(ip_address(destination))
-        except ValueError:
-            destination = destination.lower()
-    return destination, int(port), database
 
 
 def _schema_serving_grants_error(table: str) -> SystemExit:

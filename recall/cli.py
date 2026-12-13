@@ -332,7 +332,7 @@ def _refuse_dashboard_root_fallback(args: argparse.Namespace) -> None:
 
 
 def _validate_dependency_mode() -> None:
-    # Validate before dispatch. The unset mode is valid and needs no trust-policy import.
+    # Validate before dispatch. The unset mode needs no trust policy import.
     if "RECALL_DEPENDENCY_INVALIDATION" in os.environ:
         from recall.trust_policy import dependency_mode_from_env
 

@@ -1,10 +1,57 @@
 """Local SQLite surface tests for structured provenance application."""
 
-from datetime import UTC, datetime
 import json
+from datetime import UTC, datetime
+from unittest.mock import Mock
+
+import pytest
 
 from recall.cli import main
 from recall.types import AtomicFact, EvidenceCard, source_content_digest
+
+
+def test_cli_provenance_erase_refuses_a_different_controller_database(monkeypatch, capsys):
+    """red_proofs.toml#provenance-erase-binds-controller-database"""
+    from recall import fact_redaction, fact_retraction
+
+    monkeypatch.delenv("PGSERVICE", raising=False)
+    monkeypatch.delenv("PGHOSTADDR", raising=False)
+    monkeypatch.setattr(fact_retraction, "_fact_relations_in_public", lambda _dsn, **_kw: True, raising=False)
+
+    serving = "postgresql://serving:fixture-serving-password@localhost:5432/selected"
+    controller = (
+        "postgresql://controller:fixture-controller-password@localhost:5432/selected"
+        "?dbname=elsewhere"
+    )
+    redactor = Mock()
+    redactor.return_value.preview.return_value = fact_redaction.RedactionReport()
+    monkeypatch.setattr(fact_redaction, "PostgresFactRedactor", redactor)
+    monkeypatch.setenv("RECALL_FACT_WRITE_DSN", controller)
+    argv = ["--serving-dsn", serving, "--tenant", "tenant-a", "provenance", "erase"]
+
+    with pytest.raises(SystemExit, match="RECALL_FACT_WRITE_DSN") as stopped:
+        main(argv)
+
+    assert "fixture-serving-password" not in str(stopped.value)
+    assert "fixture-controller-password" not in str(stopped.value)
+    redactor.assert_not_called()
+
+    controller = "host=localhost port=5432 dbname=selected user=controller password=fixture-controller-password"
+    monkeypatch.setenv("RECALL_FACT_WRITE_DSN", controller)
+    main(argv)
+
+    assert json.loads(capsys.readouterr().out)["dry_run"] is True
+    from psycopg.conninfo import conninfo_to_dict
+
+    redactor.assert_called_once()
+    writer, = redactor.call_args.args
+    reader = redactor.call_args.kwargs["card_dsn"]
+    assert conninfo_to_dict(writer)["user"] == "controller"
+    assert conninfo_to_dict(reader)["user"] == "serving"
+    for dsn in (writer, reader):
+        assert conninfo_to_dict(dsn)["options"].endswith("-c search_path=pg_catalog,public,pg_temp")
+    redactor.return_value.preview.assert_called_once_with()
+    redactor.return_value.redact.assert_not_called()
 
 
 def test_cli_sqlite_provenance_apply_current_and_source_revalidation(tmp_path, capsys):
