@@ -151,5 +151,10 @@ reason = "design record citation to the production route guard as recorded at th
 
 [[frozen_citations]]
 path = "docs/UNCALIBRATED_FIRST_RUN_DESIGN.md"
-citations = ["recall/cli_commands/index_search.py:451-452", "recall/cli_commands/index_search.py:611"]
-reason = "design record citations to the ingest and store routing as recorded at the time"
+citations = ["recall/cli_commands/index_search.py:451-452", "recall/cli_commands/index_search.py:611", "recall/retriever.py:458"]
+reason = "design record citations to the ingest, store routing and retrieval guard as recorded at the time"
+
+[[frozen_citations]]
+path = "docs/EVAL_CALIBRATION_FLEET_DESIGN.md"
+citations = ["recall/retriever.py:662"]
+reason = "design record citation to the dense score gap check as recorded at the time"
