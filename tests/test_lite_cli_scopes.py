@@ -198,3 +198,62 @@ def test_s11_a_scratch_table_is_refused_on_a_lite_dsn(tmp_path: Path) -> None:
     path = _indexed(tmp_path)
     out = _run(["--dsn", _dsn(path), "--table", "scratch", "scopes"])
     assert "python/tools" not in out and "EXIT" in out and "one table" in out, f"a scratch table listed the real memory: {out}"
+
+
+@pytest.mark.parametrize("command", [("scopes",), ("records", "--all", "--json")])
+@pytest.mark.parametrize("damaged", [False, True], ids=["foreign", "damaged"])
+def test_metadata_read_refuses_a_lite_identity_without_chunks(
+    tmp_path: Path, command: tuple[str, ...], damaged: bool
+) -> None:
+    """Red proof: red_proofs.toml#lite-metadata-read-requires-chunks."""
+    from contextlib import closing
+
+    if damaged:
+        path = _indexed(tmp_path)
+        assert "EXIT" not in _run(["--dsn", _dsn(path), *command])
+        with closing(sqlite3.connect(path)) as conn, conn:
+            conn.execute("DROP TABLE chunks")
+    else:
+        path = tmp_path / "foreign.db"
+        with closing(sqlite3.connect(path)) as conn, conn:
+            conn.execute("CREATE TABLE notes (text TEXT)")
+            conn.execute("INSERT INTO notes VALUES ('unchanged')")
+            conn.execute("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+            conn.executemany("INSERT INTO meta VALUES (?, ?)", [("dim", "1"), ("tenant", "default"), ("schema_version", "1")])
+
+    before = path.read_bytes()
+    out = _run(["--dsn", _dsn(path), *command])
+
+    assert path.read_bytes() == before, f"{command[0]} wrote into {path.name}"
+    assert "EXIT" in out and "not a lite store" in out, out
+
+
+@pytest.mark.parametrize(
+    "command",
+    [("forget", "missing.md"), ("withdraw", "missing.md"), ("calibration", "list"), ("provenance", "rebuild")],
+    ids=["forget-preview", "withdraw-preview", "calibration-list", "provenance-rebuild"],
+)
+def test_lite_admin_commands_refuse_incomplete_corpus(tmp_path: Path, command: tuple[str, ...]) -> None:
+    """Red proof: red_proofs.toml#lite-erase-preview-requires-corpus,
+    red_proofs.toml#lite-calibration-inspection-requires-corpus, and
+    red_proofs.toml#lite-provenance-write-requires-corpus.
+    """
+    from contextlib import closing
+
+    from recall.lite import LiteStore
+    from recall.lite.facts import ensure_fact_tables
+
+    path = tmp_path / "memory.db"
+    with LiteStore(path, dim=4, tenant="default") as store:
+        ensure_fact_tables(store)
+    argv = ["--dsn", _dsn(path), *command]
+    valid = _run(argv)
+    assert "EXIT" not in valid and "RAISED" not in valid, valid
+
+    with closing(sqlite3.connect(path)) as conn, conn:
+        conn.execute("DROP TABLE chunks")
+    before = path.read_bytes()
+    refused = _run(argv)
+
+    assert path.read_bytes() == before, f"{command} changed a database with no corpus table"
+    assert "EXIT" in refused and "not a lite store" in refused, refused

@@ -36,9 +36,9 @@ def _check_lite_forget_target(dsn: str, tenant: str, command: str = "forget") ->
         raise SystemExit(f"{command}: {exc}; nothing deleted or created") from None
     if not path.exists():
         raise SystemExit(f"{command}: {path} does not exist; nothing deleted or created")
-    meta = lite_file_meta(path)
-    if meta is None or "dim" not in meta:
-        raise SystemExit(f"{command}: {path} is not a lite store (it has no RE-call meta table); nothing deleted or written")
+    meta = lite_file_meta(path, require_corpus=True)
+    if meta is None:
+        raise SystemExit(f"{command}: {path} is not a lite store (it lacks the RE-call corpus schema); nothing deleted or written")
     if meta.get("tenant") != tenant:
         raise SystemExit(
             f"{command}: {path} holds tenant {meta.get('tenant')!r}, not {tenant!r}; pass --tenant "
