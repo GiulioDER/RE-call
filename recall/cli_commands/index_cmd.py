@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+from typing import TYPE_CHECKING
 from recall.cache import default_cache
 from recall.context import context_policy_for_profile
 from recall.embeddings import Embedder, embedding_profile_id
@@ -24,6 +25,9 @@ from recall.cli_commands._shared import (
     _positive_int,
     _runtime_route,
 )
+
+if TYPE_CHECKING:
+    from recall.store import PgVectorStore
 
 def _batch_chunks(value: str) -> int:
     number = _positive_int(value)
@@ -98,31 +102,33 @@ def _register_index(sub: argparse._SubParsersAction[argparse.ArgumentParser]) ->
     p_index.add_argument(
         "--allow-prune",
         action="store_true",
-        help="permit this run to drop most of the indexed corpus. Re-indexing removes files that "
-        "are gone from disk; when most of them vanish at once that is refused, because it "
-        "usually means the corpus is missing rather than deleted. Pass this once you have "
-        "confirmed the files really are gone.",
+        help="override this run's prune guard after confirming the files are gone. For a folder "
+        "with at least five previously indexed files, the guard refuses to prune at or above "
+        "RECALL_MAX_PRUNE_FRACTION (default 0.5) of those files.",
     )
 
 def _cmd_index(args: argparse.Namespace) -> None:
     route = _runtime_route(args)
     name, profile, switched = args.embedder, "", False
+    binding = None
     if is_lite_dsn(args.dsn):
         # A lite file records the embedder it was built with; the global default (RECALL_EMBEDDER,
         # else fastembed) knows nothing of it (CCA DAT-007).
         from recall.lite.inspect import lite_file_meta
+        from recall.lite.refresh import RecordedEmbedderBinding
 
         db = lite_dsn_path(args.dsn)
         meta = lite_file_meta(db) or {}
-        recorded = meta.get("embedder_spec")
+        binding = RecordedEmbedderBinding.from_meta(meta)
+        recorded = binding.spec
         choice = _lite_embedder_spec(
             args, recorded, db, force=False,
             how_to_switch="re-embed it with `recall lite refresh --force`",
-            recorded_profile=meta.get("embedder_profile"),
+            recorded_profile=binding.profile,
         )
         name, profile, switched = choice.spec, choice.profile, choice.switched
         name = name or args.embedder
-        bound = meta.get("embedder_model")
+        bound = binding.model
     embedder = _make_embedder(name)
     if is_lite_dsn(args.dsn):
         _refuse_unbound_embedder(embedder, bound, db, args, switched=switched)
@@ -152,6 +158,8 @@ def _cmd_index(args: argparse.Namespace) -> None:
         # sessions indexing one file take turns (`recall.lite.writer_lock`); Postgres has its own.
         try:
             with write_session(store, "index", on_queued=queued_notice("recall index")):
+                if binding is not None and (refusal := binding.refusal_if_changed(db)) is not None:
+                    raise SystemExit(f"recall index: {refusal}")
                 with default_cache() as cache:
                     indexer = Indexer(
                         store,
@@ -181,35 +189,51 @@ def _cmd_index(args: argparse.Namespace) -> None:
                         # `--glob` or the policy), so it is printed rather than buried in a
                         # traceback.
                         raise SystemExit(f"recall index: {exc}") from exc
-                # `files` counts what was RE-indexed, not what is in the index, so an unchanged
-                # re-run reports 0/0 — which reads as "the index is empty" unless `skipped` is shown
-                # beside it. `deleted` matters more: pruning is the destructive half of `index`, and
-                # reporting it only through a log record meant a deletion could happen in silence.
-                print(_index_summary(stats))
-                if not isinstance(store, LiteStore):
-                    from recall.stated_facts import reconcile_stated_facts
-
-                    # The legacy table says only once the operator turned stating on.
-                    stated = reconcile_stated_facts(store)
-                    if stated.enabled:
-                        print(stated.render())
-                    return
                 # Also on a store this command built, so the next plain index or refresh
                 # resolves this embedder and refuses a different one (CCA ENV-003).
-                record_spec = name if switched or recorded is None or meta.get("embedder_profile") is None else None
-                _lite_index_upkeep(store, embedder, record_spec, profile)
+                record_spec = None
+                if binding is not None and (switched or binding.spec is None or binding.profile is None):
+                    record_spec = name
+                _finish_index(store, embedder, stats, record_spec, profile)
         except LiteWriterBusy as exc:
             raise SystemExit(str(exc)) from exc
 
+def _finish_index(
+    store: PgVectorStore | LiteStore, embedder: Embedder, stats: IndexStats,
+    record_spec: str | None, profile: str,
+) -> None:
+    """Report the committed index and finish upkeep even if output fails."""
+    # `files` counts what was RE-indexed, not what is in the index, so an unchanged
+    # re-run reports 0/0 — which reads as "the index is empty" unless `skipped` is shown
+    # beside it. `deleted` matters more: pruning is the destructive half of `index`, and
+    # reporting it only through a log record meant a deletion could happen in silence.
+    summary = _index_summary(stats)
+    summary_error: Exception | None = None
+    try:
+        print(summary)
+    except Exception as exc:  # BROAD-CATCH: error-translation  # re-raise after upkeep
+        summary_error = exc
+    if isinstance(store, LiteStore):
+        _lite_index_upkeep(store, embedder, record_spec, profile, summary_error)
+        return
+
+    from recall.stated_facts import reconcile_stated_facts
+
+    # The legacy table says only once the operator turned stating on.
+    stated = reconcile_stated_facts(store)
+    if summary_error is not None:
+        raise summary_error
+    if stated.enabled:
+        print(stated.render())
+
 def _lite_index_upkeep(
-    store: LiteStore, embedder: Embedder, record_spec: str | None, profile: str
+    store: LiteStore, embedder: Embedder, record_spec: str | None, profile: str,
+    progress_error: Exception | None,
 ) -> None:
     """Fit a lite store after `recall index` wrote to it, printing each stage as it lands."""
     # A lite install has nobody to run a calibration by hand, so indexing fits one
     # whenever the corpus changed, and says whether strict search can now answer.
     from recall.lite.upkeep import ATOMIC_RESCUE, Upkeep, after_write
-
-    progress_error: Exception | None = None
 
     def show_progress(results: Upkeep) -> None:
         nonlocal progress_error

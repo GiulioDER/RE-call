@@ -195,6 +195,43 @@ def test_the_review_command(store: LiteStore, memory: Path, capsys: pytest.Captu
     assert "supersedes: pool.md" in (memory / "raised.md").read_text(encoding="utf-8")
 
 
+@pytest.mark.parametrize(
+    ("decision", "action", "expected_exit"),
+    [
+        pytest.param("reconciliation_required", "accept", 1, id="needs-reconciliation"),
+        pytest.param("accepted", "accept", 0, id="accepted"),
+        pytest.param("rejected", "reject", 0, id="rejected"),
+    ],
+)
+def test_lite_review_reports_decision_exit(
+    store: LiteStore, memory: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+    decision: str, action: str, expected_exit: int,
+) -> None:
+    """The process status reports completion (red_proofs.toml#lite-review-reconciliation-exits-nonzero)."""
+    from recall import supersession_proposals
+
+    monkeypatch.delenv("RECALL_SOURCE_POLICY_FILE", raising=False)
+    memo = memory / "raised.md"
+    memo.write_text(RAISED, encoding="utf-8")
+    claim = _refresh(store, memory).proposals[0]["claim"]
+
+    def decide_stub(*_args: object, **_kwargs: object) -> dict[str, str]:
+        return {"decision": decision, "edited": "raised.md", "supersedes": "pool.md", "warning": "review notice"}
+
+    monkeypatch.setattr(supersession_proposals, "decide", decide_stub)
+    argv = ["lite", "review", action, claim, "--store", str(store.path), "--memory", str(memory)]
+    exit_code: object = 0
+    try:
+        cli_main(argv)
+    except SystemExit as exc:
+        exit_code = exc.code
+
+    captured = capsys.readouterr()
+    assert exit_code == expected_exit, captured
+    assert "review notice" in captured.out + captured.err
+    assert memo.read_text(encoding="utf-8") == RAISED
+
+
 def _decide_tool(
     memory: Path, monkeypatch: pytest.MonkeyPatch, answer: Any, *, dialogs: bool = True,
     during_dialog: Callable[[], None] | None = None, review_root: Path | None = None,

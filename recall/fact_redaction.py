@@ -549,7 +549,7 @@ class PostgresFactRedactor:
             # The function checks that this plan is a redaction and nothing else, and rebuilds the
             # outbox snapshots from the rows it rewrites (migration 0029).
             row = conn.execute(
-                f"SELECT {REDACTION_FUNCTION}(%s::text, %s::text, %s::text, %s::text, %s::integer, "
+                f"SELECT public.{REDACTION_FUNCTION}(%s::text, %s::text, %s::text, %s::text, %s::integer, "
                 "%s::jsonb, %s::jsonb, %s::jsonb, %s::boolean)",
                 (
                     self.tenant_id, plan.redaction_id, reason, writer, plan.facts,
@@ -761,17 +761,15 @@ def _preview(plan: RedactionPlan) -> RedactionReport:
 def fact_redactor_for(store: object, env: Mapping[str, str] | None = None) -> Any | None:
     """The redactor for `store`'s fact ledger (`recall.fact_retraction.fact_ledger_for`'s), or None
     for a store that has no ledger."""
-    import os
-
-    from recall.fact_retraction import FACT_WRITE_DSN_ENV
+    from recall.fact_retraction import fact_write_targets
     from recall.lite import LiteStore
     from recall.store import PgVectorStore
 
     if isinstance(store, LiteStore):
         return LiteFactRedactor(store)
     if isinstance(store, PgVectorStore):
-        configured = (os.environ if env is None else env).get(FACT_WRITE_DSN_ENV, "").strip()
-        return PostgresFactRedactor(configured or store.dsn, tenant_id=store.tenant, card_dsn=store.dsn)
+        ledger_dsn, card_dsn = fact_write_targets(store.dsn, env, operation="redaction")
+        return PostgresFactRedactor(ledger_dsn, tenant_id=store.tenant, card_dsn=card_dsn)
     return None
 
 

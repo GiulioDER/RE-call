@@ -20,6 +20,7 @@ from recall.provenance_controller import (
 from recall.types import AtomicFact, EvidenceCard
 
 if TYPE_CHECKING:
+    from recall.fact_retraction import FactOperation
     from recall.lite import LiteStore
     from recall.store import PgVectorStore
 
@@ -56,8 +57,9 @@ def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
             "Rebuild the tenant's materialized current facts (recall.fact_current) from its "
             "immutable fact ledger. They are derived state: a read replays the ledger whenever "
             "they lag it, so this changes how fast a read is answered, never what it answers. "
-            "--check reports without writing; --reconcile materializes only the ledger events "
-            "the tables lack, through the materialization outbox on PostgreSQL. --check --verify "
+            "--check reports without writing. --reconcile materializes only the events the tables lack. "
+            "On PostgreSQL it repairs derived rows directly in bounded batches while preserving the "
+            "materialization outbox's delivery state. --check --verify "
             "also recomputes every row from the ledger and compares, so an edited table is found "
             "even when the counts agree; it exits 1 on a difference."
         ),
@@ -176,14 +178,19 @@ def _open_lite(args: argparse.Namespace, dim: int) -> LiteStore:
     return cast("LiteStore", store)
 
 
+def _fact_write_targets(serving_dsn: str, operation: FactOperation) -> tuple[str, str]:
+    from recall.fact_retraction import fact_write_targets
+
+    try:
+        return fact_write_targets(serving_dsn, operation=operation)
+    except ValueError as exc:
+        raise SystemExit(f"provenance: {exc}") from None
+
+
 def _rebuild_postgres(args: argparse.Namespace, action: str) -> tuple[Any, int, dict[str, object] | None]:
     from recall.fact_current import PostgresCurrentFacts
-    from recall.fact_retraction import FACT_WRITE_DSN_ENV
-    import os
 
-    dsn = args.dsn
-    if action != "check":
-        dsn = os.environ.get(FACT_WRITE_DSN_ENV, "").strip() or dsn
+    dsn = args.dsn if action == "check" else _fact_write_targets(args.dsn, "projection")[0]
     facts = PostgresCurrentFacts(dsn, tenant_id=args.tenant)
     if action == "check":
         return facts.status(), 0, facts.verify().to_payload() if args.verify else None
@@ -400,8 +407,6 @@ def _cmd_provenance(args: argparse.Namespace) -> None:
 
 def _erase(args: argparse.Namespace, *, lite: bool) -> None:
     """`recall provenance erase`: redact every fact value of the tenant (`recall.fact_redaction`)."""
-    import os
-
     from recall.fact_ledger import FACT_LEDGER_TABLE
     from recall.fact_redaction import (
         TENANT_ERASE_WRITER,
@@ -409,7 +414,6 @@ def _erase(args: argparse.Namespace, *, lite: bool) -> None:
         PostgresFactRedactor,
         RedactionReport,
     )
-    from recall.fact_retraction import FACT_WRITE_DSN_ENV
 
     def emit(report: RedactionReport, *, dry_run: bool, warning: str = "") -> None:
         print(json.dumps({
@@ -451,8 +455,8 @@ def _erase(args: argparse.Namespace, *, lite: bool) -> None:
             "provenance erase: --vacuum applies to a lite store; on PostgreSQL, VACUUM the fact "
             "tables yourself; nothing erased"
         )
-    ledger_dsn = os.environ.get(FACT_WRITE_DSN_ENV, "").strip() or args.dsn
-    pg = PostgresFactRedactor(ledger_dsn, tenant_id=args.tenant, card_dsn=args.dsn)
+    ledger_dsn, card_dsn = _fact_write_targets(args.dsn, "redaction" if args.yes else "ledger")
+    pg = PostgresFactRedactor(ledger_dsn, tenant_id=args.tenant, card_dsn=card_dsn)
     if not args.yes:
         emit(pg.preview(), dry_run=True)
         return

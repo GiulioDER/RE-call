@@ -97,9 +97,9 @@ Cross package edges: 562
 | 16 | `recall_mcp.graph_first_api` |
 | 15 | `recall.calibration_v2` |
 | 15 | `recall.cli_commands._shared` |
+| 15 | `recall.cli_commands.index_cmd` |
+| 15 | `recall.fact_retraction` |
 | 15 | `recall.supersession_proposals` |
-| 15 | `recall_mcp.desktop_ingest` |
-| 15 | `recall_mcp.query_construction_api` |
 
 ## Cross package edges
 
@@ -723,7 +723,7 @@ They are observations, not automatic failures.
 | `recall.cli_commands.graph_cmd` | 16 | 235 |
 | `recall.cli_commands.idempotency_cmd` | 2 | 56 |
 | `recall.cli_commands.image_cmd` | 8 | 236 |
-| `recall.cli_commands.index_cmd` | 13 | 234 |
+| `recall.cli_commands.index_cmd` | 15 | 234 |
 | `recall.cli_commands.lint_check` | 8 | 237 |
 | `recall.cli_commands.lite_cmd` | 13 | 309 |
 | `recall.cli_commands.manifest_cmd` | 5 | 240 |
@@ -875,7 +875,7 @@ They are observations, not automatic failures.
 | `recall.fact_probes` | 5 | 231 |
 | `recall.fact_projection` | 2 | 6 |
 | `recall.fact_redaction` | 10 | 230 |
-| `recall.fact_retraction` | 11 | 230 |
+| `recall.fact_retraction` | 15 | 230 |
 | `recall.federation` | 4 | 230 |
 | `recall.file_lock` | 0 | 0 |
 | `recall.fix` | 11 | 40 |
