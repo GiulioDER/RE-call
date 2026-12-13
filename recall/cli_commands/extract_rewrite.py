@@ -9,8 +9,6 @@ from recall.cli_commands import extract_cmd, rewrite_cmd
 
 def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     extract_cmd.register(sub)
-    rewrite_cmd._declared_state = _declared_state
-    rewrite_cmd._rejected_claims = _rejected_claims
     rewrite_cmd.register(sub)
 
 

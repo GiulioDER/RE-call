@@ -260,6 +260,8 @@ recall --tenant acme calibration drift --generation gen_child
 recall --tenant acme calibration drift --path ./docs --strict
 ```
 
+Use `--glob` only with `--path` to select files from that directory. With `--no-probe`, a fired screen yields at most `recalibrate_recommended`. `--strict` exits with status 1 on a recommendation.
+
 Two tiers, and which one produced the verdict is always visible in the output.
 
 | Tier | Cost | What it establishes |

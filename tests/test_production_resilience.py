@@ -1195,6 +1195,25 @@ def test_backup_create_refuses_an_explicitly_empty_receipt_destination(
     assert f"argument {flag}:" in capsys.readouterr().err
 
 
+def test_backup_restore_requires_confirmation_before_opening_manager(monkeypatch, capsys) -> None:
+    """red_proofs.toml#backup-restore-confirmation-is-required"""
+    from recall.cli import main
+    from recall.cli_commands import backup_cmd
+
+    def started(_region):
+        raise AssertionError("restore without confirmation reached the backup manager")
+
+    monkeypatch.setattr(backup_cmd, "_manager", started)
+    with pytest.raises(SystemExit) as stopped:
+        main([
+            "backup", "restore", "--source-cluster", "prod", "--target-cluster", "restore-1",
+            "--subnet-group", "isolated", "--kms-key-id", "restore-key",
+        ])
+
+    assert stopped.value.code == 2
+    assert "the following arguments are required: --confirm" in capsys.readouterr().err
+
+
 def test_backup_restore_refuses_an_explicitly_empty_time(monkeypatch, capsys) -> None:
     """red_proofs.toml#backup-empty-restore-time-is-refused"""
     from recall.cli import main

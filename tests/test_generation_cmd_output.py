@@ -344,7 +344,8 @@ def test_a_build_reads_the_manifest_builds_and_then_reports_drift(
     out = capsys.readouterr().out
     assert out == (
         "built gen_built: 3 objects, 11 chunks, 1 objects reused; "
-        "run `recall generation validate gen_built`\n"
+        "run `recall --tenant TENANT generation validate GENERATION_ID` with "
+        "tenant 't-docs' and generation 'gen_built', using the same database selection\n"
     )
     from recall.index import DEFAULT_OVERLAP_CHARS
 
@@ -412,8 +413,32 @@ def test_an_s3_build_fetches_the_pinned_manifest_and_wraps_its_reader(monkeypatc
     assert type(reader).__name__ == "ExtractingS3ObjectReader"
     assert reader._base is base
     assert capsys.readouterr().out == (
-        "built gen_s3: 1 objects, 2 chunks, 0 objects reused; run `recall generation validate gen_s3`\n"
+        "built gen_s3: 1 objects, 2 chunks, 0 objects reused; "
+        "run `recall --tenant TENANT generation validate GENERATION_ID` with "
+        "tenant 't-docs' and generation 'gen_s3', using the same database selection\n"
     )
+
+
+def test_generation_build_validation_hint_preserves_the_selected_tenant(monkeypatch, capsys) -> None:
+    """Red proof: red_proofs.toml#generation-build-validation-hint-keeps-tenant"""
+    import recall.generation_build as generation_build
+
+    monkeypatch.setattr(generation_cmd, "_read_manifest", lambda *_: (object(), object()))
+    monkeypatch.setattr(generation_cmd, "_make_embedder", lambda _name: object())
+    monkeypatch.setattr(generation_cmd, "load_source_policy", lambda: None)
+    monkeypatch.setattr(
+        generation_build,
+        "build_generation",
+        lambda *_args, **_kwargs: SimpleNamespace(generation_id="gen_built", objects=1, chunks=2, reused_objects=0),
+    )
+
+    args = _build_args("corpus.json")
+    args.tenant = "team example"
+    _cmd_generation(args)
+
+    output = capsys.readouterr().out
+    assert "tenant 'team example' and generation 'gen_built', using the same database selection" in output
+    assert "`recall --tenant TENANT generation validate GENERATION_ID`" in output
 
 
 @pytest.mark.parametrize("mode", ["warn", "auto"])

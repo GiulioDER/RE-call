@@ -5,6 +5,8 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from collections.abc import Callable
+from functools import cache
 from pathlib import Path
 from typing import TYPE_CHECKING, NoReturn
 
@@ -35,9 +37,12 @@ from recall.cli_commands.calibration_reports_cmd import (
 if TYPE_CHECKING:
     from recall.calibration_v2 import CalibrationRepository
     from recall.calibration_v2_artifact import CalibrationArtifactV2
+    from recall.embeddings import Embedder
 
 
-def _rescue_after_publish(args: argparse.Namespace, generation_id: str) -> None:
+def _rescue_after_publish(
+    args: argparse.Namespace, generation_id: str, make_embedder: Callable[[], Embedder] | None = None,
+) -> None:
     """Rebuild the generation's atomic rescue for the calibration just published, when it is active.
 
     An artifact names its calibration, so without this every unscoped search on a serving
@@ -46,7 +51,9 @@ def _rescue_after_publish(args: argparse.Namespace, generation_id: str) -> None:
     from recall.generation_rescue import after_publish
 
     # The publication has committed, so a failed construction is reported with the retry command.
-    line = after_publish(args.dsn, args.tenant, generation_id, _rescue_embedder(args.embedder))
+    if make_embedder is None:
+        make_embedder = _rescue_embedder(args.embedder)
+    line = after_publish(args.dsn, args.tenant, generation_id, make_embedder)
     if line:
         # Under --json stdout is one JSON document, which this line would break (CCA BUG-003).
         quiet = line.startswith("WARNING") or getattr(args, "json", False)
@@ -71,7 +78,7 @@ def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     _add_drift_parser(calibration_sub)
     _add_auto_parser(calibration_sub)
     _add_near_miss_parser(calibration_sub)
-    _register_served_gap(calibration_sub, tolerance_type=_tolerance)
+    _add_served_gap_parser(calibration_sub)
     _add_admin_parsers(calibration_sub)
     _add_import_parser(calibration_sub)
 
@@ -176,8 +183,8 @@ def _add_drift_parser(calibration_sub: argparse._SubParsersAction[argparse.Argum
         "--no-probe",
         dest="probe",
         action="store_false",
-        help="screen only. Cheap enough for a post-index hook, and it can never reach a REQUIRED "
-        "verdict on error, only on delta",
+        help="screen only. A triggered screen can report RECALIBRATE_RECOMMENDED at most. "
+        "With --strict, a recommendation exits with status 1",
     )
     p_cal_drift.add_argument("--json", action="store_true", help="machine-readable report")
     p_cal_drift.add_argument(
@@ -294,12 +301,11 @@ def _cmd_calibration_calibrate(args: argparse.Namespace, repository: Calibration
     from recall.calibration_v2 import load_query_set
 
     labels, _digest = load_query_set(args.query_file)
-    artifact = repository.calibrate(
-        args.generation, labels, _make_embedder(args.embedder)
-    )
+    embedder = _make_embedder(args.embedder)
+    artifact = repository.calibrate(args.generation, labels, embedder)
     if args.publish:
         artifact = repository.publish(artifact.calibration_id)
-        _rescue_after_publish(args, artifact.generation_id)
+        _rescue_after_publish(args, artifact.generation_id, lambda: embedder)
     print(f"calibration: {artifact.calibration_id}")
     print(f"status: {artifact.status.value}")
     print(f"generation: {artifact.generation_id}")
@@ -324,9 +330,10 @@ def _cmd_carry_forward(args: argparse.Namespace, repository: CalibrationReposito
         if args.max_error is None
         else args.max_error
     )
+    embedder = _make_embedder(args.embedder)
     artifact = repository.carry_forward(
         args.generation,
-        _make_embedder(args.embedder),
+        embedder,
         parent_calibration_id=args.parent_calibration_id,
         max_corpus_delta=bound,
         max_error=error_bound,
@@ -341,7 +348,7 @@ def _cmd_carry_forward(args: argparse.Namespace, repository: CalibrationReposito
         )
     if args.publish:
         artifact = repository.publish(artifact.calibration_id)
-        _rescue_after_publish(args, artifact.generation_id)
+        _rescue_after_publish(args, artifact.generation_id, lambda: embedder)
         print(f"published: {artifact.calibration_id}")
 
 
@@ -383,6 +390,8 @@ def _print_carry_forward(artifact: CalibrationArtifactV2, bound: float, error_bo
 
 def _cmd_drift(args: argparse.Namespace, repository: CalibrationRepository) -> None:
     """`recall calibration drift`: screen the corpus delta, probing only when it is worth it."""
+    if args.path is None and args.glob is not None:
+        raise SystemExit("--glob requires --path")
     from recall.drift import (
         corpus_objects_for_directory,
         evaluate_drift,
@@ -421,14 +430,18 @@ def _cmd_auto(args: argparse.Namespace, repository: CalibrationRepository) -> No
     """`recall calibration auto`: carry forward or refit without labels; exit 1 only on failure."""
     from recall.drift import auto_recalibrate
 
+    @cache
+    def make_embedder() -> Embedder:
+        return _make_embedder(args.embedder)
+
     outcome = auto_recalibrate(
         repository,
         args.generation,
-        _make_embedder(args.embedder),
+        make_embedder,
         publish=args.publish,
     )
     if outcome.published:
-        _rescue_after_publish(args, args.generation)
+        _rescue_after_publish(args, args.generation, make_embedder)
     if args.json:
         print(json.dumps(outcome.to_dict(), indent=2))
     else:

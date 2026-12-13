@@ -55,7 +55,7 @@ def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     restore.add_argument("--kms-key-id", required=True)
     restore.add_argument("--region", default=None)
     restore.add_argument("--restore-time", type=_restore_timestamp, default=None, help="UTC ISO 8601 point in time")
-    restore.add_argument("--confirm", choices=["RESTORE_NEW_CLUSTER"], default=None)
+    restore.add_argument("--confirm", choices=["RESTORE_NEW_CLUSTER"], required=True)
 
 
 def _receipt_destination(value: str) -> str:
