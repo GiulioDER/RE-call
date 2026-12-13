@@ -40,7 +40,10 @@ uses the SQLite card and fact stores. `--source-root` is mandatory in this mode;
 is resolved beneath that root and hashed again before authorization; without `--sqlite-path`,
 `--source-root` is refused, since no other path reads it. PostgreSQL remains the default
 CLI backend. The MCP service uses PostgreSQL, or, on a lite `sqlite:///` store, the ledger and cards
-kept in that file (`recall.lite.facts`), with the same event ids and projection.
+kept in that file (`recall.lite.facts`), with the same event ids and projection. On either managed CLI
+backend, apply honors `RECALL_SOURCE_POLICY_FILE` using the CLI caller's retrieval context.
+Evidence can support an apply only if the caller can read its whole source. Invalid policy or
+access context configuration stops apply before opening the managed store.
 
 The low level ledger adapters also require a single use permit minted by the controller. A direct
 ledger assertion without one is refused. The permit guards against accidental direct appends by
