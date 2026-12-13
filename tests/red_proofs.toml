@@ -2289,6 +2289,16 @@ tests = ["tests/test_red_proof_cli.py::test_shards_prints_the_shard_numbers_the_
 recorded = "2026-12-11"
 
 [[proof]]
+id = "cli-shared-runtime-route-refusal"
+label = "CLI dispatch lets invalid runtime route settings escape as tracebacks"
+target = "recall/cli.py"
+symbol = "_main"
+find = "    try:\n        handler(args)\n    except RouteConfigurationError as exc:\n        raise SystemExit(f\"recall {args.cmd}: {exc}\") from exc"
+replace = "    handler(args)"
+tests = ["tests/test_cli_command_branches.py::test_reasoning_rejects_invalid_route_configuration", "tests/test_cli_command_branches.py::test_shared_route_commands_report_invalid_configuration[demo]", "tests/test_cli_command_branches.py::test_shared_route_commands_report_invalid_configuration[code]", "tests/test_cli_command_branches.py::test_shared_route_commands_report_invalid_configuration[index]", "tests/test_cli_command_branches.py::test_shared_route_commands_report_invalid_configuration[search]", "tests/test_cli_command_branches.py::test_shared_route_commands_report_invalid_configuration[forget]", "tests/test_cli_command_branches.py::test_shared_route_commands_report_invalid_configuration[withdraw]"]
+recorded = "2026-12-13"
+
+[[proof]]
 id = "cli-snapshot-exit-matches-bundle"
 label = "snapshot search exits 0 when verification removed every retrieved note"
 target = "recall/cli_commands/search_cmd.py"
@@ -3892,6 +3902,26 @@ tests = [
     "tests/test_enterprise_cli_status_unit.py::test_status_counts_pending_events_without_loading_summaries",
 ]
 recorded = "2026-12-11"
+
+[[proof]]
+id = "enterprise-status-double-registry-scan"
+label = "enterprise status reads the generation registry twice"
+target = "recall/enterprise_cli.py"
+symbol = "_cmd_status"
+find = "    generations, invalid = control.generation_registry()"
+replace = "    generations = control.generations()\n    invalid = control.invalid_generations()"
+tests = ["tests/test_enterprise_cli_status_unit.py::test_status_partitions_the_generation_registry_once"]
+recorded = "2026-12-13"
+
+[[proof]]
+id = "enterprise-status-validates-routed-physical-table"
+label = "tenant status uses the serving route reader"
+target = "recall/enterprise_cli.py"
+symbol = "_cmd_status"
+find = "        report[\"route\"] = control.route_summary(tenant)"
+replace = "        route = control.route(tenant)\n        report[\"route\"] = None if route is None else {\n            \"active\": route.active.generation_id,\n            \"shadow\": None if route.shadow is None else route.shadow.generation_id,\n            \"updated_at\": route.updated_at.isoformat(),\n        }"
+tests = ["tests/test_enterprise_cli.py::test_tenant_status_reports_an_unusable_routed_generation"]
+recorded = "2026-12-12"
 
 [[proof]]
 id = "env-loader-test-leaks-loaded-key"
@@ -10005,6 +10035,19 @@ tests = ["tests/test_query_review_batch.py::test_record_batches_review_inserts"]
 recorded = "2026-12-10"
 
 [[proof]]
+id = "quickstart-ignores-compose-prerequisite"
+label = "quickstart ignores the availability of its Compose plugin"
+target = "recall/quickstart.py"
+symbol = "docker_unavailable_reason"
+find = "    if missing or (version is not None and version < MIN_COMPOSE_VERSION):"
+replace = "    if missing and version is not None and version < MIN_COMPOSE_VERSION:"
+tests = [
+    "tests/test_quickstart.py::test_cli_refuses_unusable_compose_before_writing[missing]",
+    "tests/test_quickstart.py::test_cli_refuses_unusable_compose_before_writing[outdated]",
+]
+recorded = "2026-12-12"
+
+[[proof]]
 id = "quickstart-no-password-in-closing-dsn"
 label = "quickstart closing steps do not print the generated database password"
 target = "recall/quickstart.py"
@@ -10762,6 +10805,20 @@ tests = [
     "tests/test_records_lookup_steps.py::test_a_row_whose_record_cannot_be_read_is_not_a_record",
 ]
 recorded = "2026-12-10"
+
+[[proof]]
+id = "records-missing-lite-validates-anchors"
+label = "records defers anchor validation until opening the store"
+target = "recall/cli_commands/records_cmd.py"
+symbol = "_cmd_records"
+find = "anchors = validated_anchor_query(args.repo, _read_anchors(args.anchors))"
+replace = "anchors = _read_anchors(args.anchors)"
+tests = [
+    "tests/test_records_cli.py::test_a_missing_lite_file_still_refuses_invalid_anchor_queries[null]",
+    "tests/test_records_cli.py::test_a_missing_lite_file_still_refuses_invalid_anchor_queries[object]",
+    "tests/test_records_cli.py::test_a_missing_lite_file_still_refuses_invalid_anchor_queries[missing-repo]",
+]
+recorded = "2026-12-12"
 
 [[proof]]
 id = "redis-check-fallback-never-spent"
@@ -12806,6 +12863,16 @@ tests = ["tests/test_runtime_options_characterisation.py::test_textual_packing_l
 recorded = "2026-12-10"
 
 [[proof]]
+id = "schema-apply-infers-dimension-before-guard"
+label = "schema apply initializes the embedder before checking for credentials"
+target = "recall/cli_commands/schema_cmd.py"
+symbol = "_cmd_schema"
+find = "    if args.schema_cmd == \"apply\" and not args.migration_dsn:"
+replace = "    if args.schema_cmd == \"apply\" and not args.migration_dsn and args.dim is not None:"
+tests = ["tests/test_cli_schema_errors.py::test_schema_apply_checks_missing_migration_dsn_before_embedder"]
+recorded = "2026-12-12"
+
+[[proof]]
 id = "schema-compact-restores-timeouts-under-the-migration-lock"
 label = "the shared migration lock protocol leaves lock_timeout as the migration set it, so compaction and migration hand back a connection with a changed setting"
 target = "recall/schema.py"
@@ -12962,6 +13029,16 @@ tests = [
     "tests/test_mcp_search_ingest_registration.py::test_search_and_ingest_tool_definitions_are_unchanged",
 ]
 recorded = "2026-12-09"
+
+[[proof]]
+id = "secret-verify-accepts-repeated-expected-names"
+label = "secret verify collapses repeated expectations while parsing"
+target = "recall/cli_commands/secret_cmd.py"
+symbol = "_cmd_secret"
+find = "versions = json.loads(args.versions, object_pairs_hook=_unique_versions)"
+replace = "versions = json.loads(args.versions)"
+tests = ["tests/test_rotation_task_health.py::test_secret_verify_refuses_repeated_expected_names"]
+recorded = "2026-12-12"
 
 [[proof]]
 id = "select-any-edit-to-the-target"

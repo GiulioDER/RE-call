@@ -48,6 +48,34 @@ def _outcome(argv: list[str]) -> tuple[str, BaseException | None]:
     return out.getvalue(), caught
 
 
+@pytest.mark.parametrize(
+    "command",
+    [
+        ["demo"],
+        ["code"],
+        ["index", "."],
+        ["search", "query"],
+        ["forget", "unused"],
+        ["withdraw", "unused"],
+    ],
+    ids=["demo", "code", "index", "search", "forget", "withdraw"],
+)
+def test_shared_route_commands_report_invalid_configuration(
+    monkeypatch: pytest.MonkeyPatch, command: list[str],
+) -> None:
+    """red_proofs.toml#cli-shared-runtime-route-refusal"""
+    monkeypatch.setenv("RECALL_INDEX_MODE", "invalid-mode")
+    out, caught = _outcome(
+        ["--dsn", "postgresql://localhost/unused", "--table", "scratch", *command],
+    )
+    assert isinstance(caught, SystemExit), repr(caught)
+    assert caught.code == (
+        f"recall {command[0]}: RECALL_INDEX_MODE='invalid-mode' is invalid; "
+        "expected legacy or generation"
+    )
+    assert out == ""
+
+
 def _ghost_parser(command: str | None) -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="recall")
     parser.add_argument("--dsn")
@@ -281,6 +309,18 @@ def test_reasoning_proposals_refusal_is_one_line_and_exit_two(
     assert isinstance(caught, SystemExit), repr(caught)
     assert caught.code == 2
     assert (out, err) == ("", "recall reasoning: extraction replay is not persisted\n")
+
+
+def test_reasoning_rejects_invalid_route_configuration(monkeypatch: pytest.MonkeyPatch) -> None:
+    """red_proofs.toml#cli-shared-runtime-route-refusal"""
+    monkeypatch.setenv("RECALL_INDEX_MODE", "invalid-mode")
+    out, caught = _outcome(
+        ["--dsn", "postgresql://localhost/unused", "reasoning", "projection"],
+    )
+    assert isinstance(caught, SystemExit), repr(caught)
+    assert str(caught.code).startswith("recall reasoning: RECALL_INDEX_MODE=")
+    assert "expected legacy or generation" in str(caught.code)
+    assert out == ""
 
 
 def test_reasoning_query_refuses_a_bad_answer_setting_in_one_line(

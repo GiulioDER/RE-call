@@ -77,6 +77,11 @@ def _cmd_schema(args: argparse.Namespace) -> None:
         for line in compact_tables(args.migration_dsn, table=args.table):
             print(line)
         return
+    if args.schema_cmd == "apply" and not args.migration_dsn:
+        raise SystemExit(
+            "schema apply requires --migration-dsn or RECALL_MIGRATION_DSN; "
+            "the serving DSN is never used for DDL"
+        )
     dim = args.dim if args.dim is not None else _make_embedder(args.embedder).dim
     inspect_dsn = args.migration_dsn or args.dsn
     if args.schema_cmd == "status":
@@ -98,11 +103,6 @@ def _cmd_schema(args: argparse.Namespace) -> None:
             for migration in pending:
                 print(f"would apply {migration.version} {migration.filename}")
         return
-    if not args.migration_dsn:
-        raise SystemExit(
-            "schema apply requires --migration-dsn or RECALL_MIGRATION_DSN; "
-            "the serving DSN is never used for DDL"
-        )
     applied = apply_migrations(args.migration_dsn, table=args.table, dim=dim)
     if not applied:
         print("schema is current; nothing applied")

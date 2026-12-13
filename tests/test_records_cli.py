@@ -119,6 +119,30 @@ def test_a_missing_lite_file_lists_nothing_and_is_not_created(tmp_path: Path) ->
     assert not path.exists(), "a read-only lookup created the lite file"
 
 
+@pytest.mark.parametrize(
+    ("payload", "repo", "message"),
+    [
+        pytest.param("null", REPO, "anchors must be a list", id="null"),
+        pytest.param("{}", REPO, "anchors must be a list", id="object"),
+        pytest.param("[]", None, "needs `repo`", id="missing-repo"),
+    ],
+)
+def test_a_missing_lite_file_still_refuses_invalid_anchor_queries(
+    tmp_path: Path, payload: str, repo: str | None, message: str,
+) -> None:
+    """red_proofs.toml#records-missing-lite-validates-anchors"""
+    path = tmp_path / "absent" / "memory.db"
+    anchors = tmp_path / "anchors.json"
+    anchors.write_text(payload, encoding="utf-8")
+    argv = ["--dsn", lite_dsn(path), "records", "--anchors", str(anchors), "--json"]
+    if repo is not None:
+        argv.extend(["--repo", repo])
+    out = run_cli(argv)
+    assert out.strip().startswith("EXIT: recall records:"), out
+    assert message in out
+    assert not path.exists()
+
+
 def test_records_is_served_on_lite_and_refuses_the_generation_route(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

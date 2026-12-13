@@ -7,6 +7,7 @@ import sys
 
 from recall._env import load_dotenv, refuse_current_directory_executables
 from recall.observability import configure_logging
+from recall.runtime_route import RouteConfigurationError
 from recall.schema import (
     ConcurrentMigrator,
     InterruptedConcurrentIndex,
@@ -405,7 +406,10 @@ def _main(argv: list[str] | None = None) -> None:
     handler = getattr(args, "func", None)
     if handler is None:
         raise SystemExit(f"no handler registered for command: {args.cmd}")
-    handler(args)
+    try:
+        handler(args)
+    except RouteConfigurationError as exc:
+        raise SystemExit(f"recall {args.cmd}: {exc}") from exc
 
 
 def main(argv: list[str] | None = None) -> None:

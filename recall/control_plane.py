@@ -347,7 +347,7 @@ class ControlPlane:
         the command that crashes on it. A diagnostic that dies on the thing it diagnoses is not a
         diagnostic. Serving still refuses: `route()` validates the routed rows and is unchanged.
         """
-        valid, _invalid = self._read_generations()
+        valid, _invalid = self.generation_registry()
         return valid
 
     def invalid_generations(self) -> list[tuple[str, str, str]]:
@@ -356,10 +356,11 @@ class ControlPlane:
         The upgrade preflight. A deployment carrying such a row will fail to serve that tenant
         after this change, and the operator needs to see WHICH row before that happens.
         """
-        _valid, invalid = self._read_generations()
+        _valid, invalid = self.generation_registry()
         return invalid
 
-    def _read_generations(self) -> tuple[list[IndexGeneration], list[tuple[str, str, str]]]:
+    def generation_registry(self) -> tuple[list[IndexGeneration], list[tuple[str, str, str]]]:
+        """Read valid generations and invalid rows from one registry scan."""
         with self._connect() as conn:
             rows = conn.execute(
                 f"SELECT {self._GENERATION_COLUMNS} FROM recall_index_generations "
@@ -583,6 +584,19 @@ class ControlPlane:
         active = self._generation(tuple(row[2:11]))
         shadow = self._generation(tuple(row[11:20])) if row[11] is not None else None
         return TenantRoute(row[0], active, shadow, row[1])
+
+    def route_summary(self, tenant: str) -> dict[str, str | None] | None:
+        """Read route metadata for diagnostics without resolving physical tables."""
+        with self._connect() as conn:
+            self._set_tenant(conn, tenant)
+            row = conn.execute(
+                "SELECT active_generation, shadow_generation, updated_at "
+                "FROM recall_tenant_routes WHERE tenant_id = %s",
+                (tenant,),
+            ).fetchone()
+        if row is None:
+            return None
+        return {"active": row[0], "shadow": row[1], "updated_at": row[2].isoformat()}
 
     def set_route(
         self, tenant: str, active_generation: str, shadow_generation: str | None = None
