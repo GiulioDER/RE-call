@@ -627,12 +627,14 @@ def _skipped_without_parent(repository: CalibrationRepository, generation_id: st
 def auto_recalibrate(
     repository: CalibrationRepository,
     generation_id: str,
-    embedder: Embedder,
+    embedder: Embedder | Callable[[], Embedder],
     *,
     publish: bool = True,
     max_corpus_delta: float = DEFAULT_MAX_CORPUS_DELTA,
 ) -> AutoCalibrationOutcome:
     """Re-establish a certified calibration on `generation_id` without asking a human for labels.
+
+    An embedder factory is resolved only when the generation needs scoring.
 
     Two paths, cheapest first, and **neither loosens certification**. Both end in an artifact that
     had to clear the same bar a hand-driven `recall calibration calibrate` clears, so the automation
@@ -668,10 +670,14 @@ def auto_recalibrate(
             reason=f"calibration {artifact.calibration_id} is already bound to {generation_id}",
         )
 
+    if callable(embedder) and not hasattr(embedder, "embed"):
+        resolved = embedder()
+    else:
+        resolved = cast("Embedder", embedder)
     try:
         carried = repository.carry_forward(
             generation_id,
-            embedder,
+            resolved,
             parent_calibration_id=artifact.calibration_id,
             max_corpus_delta=max_corpus_delta,
         )
@@ -701,7 +707,7 @@ def auto_recalibrate(
     _log.info("carry-forward did not certify (%s); refitting on the stored query set", carry_refusal)
     try:
         labels, _digest = repository.stored_query_set(artifact.query_set_digest)
-        fitted = repository.calibrate(generation_id, labels, embedder)
+        fitted = repository.calibrate(generation_id, labels, resolved)
     except CalibrationError as exc:
         return AutoCalibrationOutcome(
             action="failed",

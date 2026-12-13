@@ -102,7 +102,7 @@ def repository(monkeypatch) -> _Repository:
     monkeypatch.setattr(calibration_cmd, "_make_embedder", lambda _name: _Embedder())
     monkeypatch.setattr(
         calibration_cmd, "_rescue_after_publish",
-        lambda _args, generation_id: double.rescues.append(generation_id),
+        lambda _args, generation_id, _make_embedder: double.rescues.append(generation_id),
     )
     return double
 
@@ -209,6 +209,82 @@ def test_calibrate_with_publish_publishes_then_rebuilds_the_rescue(repository, c
     assert repository.rescues == ["gen_fit"]
 
 
+
+@pytest.mark.parametrize("command", ["calibrate", "carry-forward", "auto"])
+def test_calibration_publication_reuses_the_scoring_embedder(monkeypatch, command) -> None:
+    """Red proof: red_proofs.toml#calibration-publish-reuses-scoring-embedder."""
+    import recall.drift as drift
+    import recall.generation_rescue as generation_rescue
+    from recall.cli_commands import _shared
+
+    repository = _Repository()
+    constructed: list[_Embedder] = []
+    scored: list[_Embedder] = []
+    upkeep: list[_Embedder] = []
+
+    def construct(_name):
+        embedder = _Embedder()
+        constructed.append(embedder)
+        return embedder
+
+    def calibrate(generation_id, labels, embedder):
+        scored.append(embedder)
+        return _Repository.calibrate(repository, generation_id, labels, embedder)
+
+    def carry_forward(generation_id, embedder, **kwargs):
+        scored.append(embedder)
+        return _Repository.carry_forward(repository, generation_id, embedder, **kwargs)
+
+    def rebuild(_dsn, _tenant, _generation_id, factory):
+        upkeep.extend((factory(), factory()))
+        return ""
+
+    monkeypatch.setattr(calibration_v2, "CalibrationRepository", lambda *_a, **_kw: repository)
+    monkeypatch.setattr(calibration_v2, "load_query_set", lambda _path: ([], "labels"))
+    monkeypatch.setattr(calibration_cmd, "_make_embedder", construct)
+    monkeypatch.setattr(_shared, "_make_embedder", construct)
+    monkeypatch.setattr(repository, "calibrate", calibrate)
+    monkeypatch.setattr(repository, "carry_forward", carry_forward)
+    monkeypatch.setattr(generation_rescue, "after_publish", rebuild)
+    monkeypatch.setattr(drift, "_published_calibration", lambda _repo: SimpleNamespace(
+        calibration_id="cal_parent", generation_id="gen_parent", threshold=0.5,
+    ))
+
+    if command == "carry-forward":
+        args = _carry_args(publish=True)
+    else:
+        args = _args(command, generation="gen_new", query_file="labels.json", publish=True, json=False)
+    calibration_cmd._cmd_calibration(args)
+
+    assert len(constructed) == 1, "scoring and publication upkeep constructed separate embedders"
+    assert scored == constructed
+    assert upkeep == constructed * 2
+
+
+@pytest.mark.parametrize("same_generation", [False, True], ids=["no-parent", "already-bound"])
+def test_calibration_auto_skips_without_loading_an_embedder(repository, monkeypatch, capsys, same_generation) -> None:
+    """Red proof: red_proofs.toml#calibration-auto-skips-before-loading-embedder."""
+    import recall.drift as drift
+
+    calls: list[str] = []
+
+    def construct(name):
+        calls.append(name)
+        return _Embedder()
+
+    parent = SimpleNamespace(calibration_id="cal_current", generation_id="gen_current") if same_generation else None
+    monkeypatch.setattr(drift, "_published_calibration", lambda _repo: parent)
+    monkeypatch.setattr(drift, "_superseded_on", lambda *_args: None)
+    monkeypatch.setattr(calibration_cmd, "_make_embedder", construct)
+
+    calibration_cmd._cmd_calibration(_args("auto", generation="gen_current", publish=True, json=False))
+
+    assert "action: skipped" in capsys.readouterr().out
+    assert calls == [], "a no-op calibration constructed an embedder"
+    assert not repository.calls
+    assert not repository.rescues
+
+
 def test_import_without_labels_passes_none_and_prints_the_result(repository, capsys) -> None:
     calibration_cmd._cmd_calibration(_args("import", path="bundle.json", labels_file=None))
     assert capsys.readouterr().out == "imported cal_imported\n"
@@ -233,7 +309,7 @@ def test_auto_prints_its_outcome_as_text(
     seen: list[tuple[Any, ...]] = []
 
     def auto_recalibrate(repo, generation_id, embedder, *, publish):
-        seen.append((repo is repository, generation_id, type(embedder).__name__, publish))
+        seen.append((repo is repository, generation_id, callable(embedder), publish))
         return SimpleNamespace(
             action=action, calibration_id="cal_auto" if published else None,
             published=published, reason=f"{action} reason",
@@ -253,7 +329,7 @@ def test_auto_prints_its_outcome_as_text(
         f"published: {'yes' if published else 'no'}",
         f"reason: {action} reason",
     ]
-    assert seen == [(True, "gen_auto", "_Embedder", True)]
+    assert seen == [(True, "gen_auto", True, True)]
     assert repository.rescues == rescued, "auto did not rebuild the rescue exactly when it published"
 
 
@@ -295,8 +371,13 @@ def test_auto_rebuilds_rescue_when_publication_output_fails(repository, monkeypa
              "embedder": None, "screen_delta": 0.2, "probe": False},
         ),
         (
-            {"generation": None, "path": "corpus", "probe": True, "screen_delta": None},
+            {"generation": None, "path": "corpus", "probe": True, "screen_delta": None, "glob": "*.md"},
             {"generation_id": None, "corpus_objects": ["objects:corpus:*.md"],
+             "candidate_label": "corpus", "embedder": None, "screen_delta": 0.05, "probe": True},
+        ),
+        (
+            {"generation": None, "path": "corpus", "probe": True, "screen_delta": None},
+            {"generation_id": None, "corpus_objects": ["objects:corpus:None"],
              "candidate_label": "corpus", "embedder": None, "screen_delta": 0.05, "probe": True},
         ),
     ],
@@ -325,10 +406,29 @@ def test_drift_hands_evaluate_drift_its_candidate_and_a_lazy_embedder(
         drift, "corpus_objects_for_directory", lambda path, glob: [f"objects:{path}:{glob}"]
     )
     calibration_cmd._cmd_calibration(
-        _args("drift", glob="*.md", json=False, strict=False, **extra)
+        _args("drift", **{"glob": None, "json": False, "strict": False, **extra})
     )
     assert capsys.readouterr().out == "drift: stable\n"
     assert seen == [expected]
+
+
+@pytest.mark.parametrize("pattern", ["*.txt", "**/*.md"], ids=["custom", "default"])
+def test_cli_drift_refuses_explicit_glob_without_path(repository, monkeypatch, pattern) -> None:
+    """Red proof: red_proofs.toml#calibration-drift-rejects-generation-glob."""
+    import recall.drift as drift
+    from recall.cli import main
+
+    def evaluate(*_args, **_kwargs):
+        raise AssertionError("the ignored --glob reached drift evaluation")
+
+    monkeypatch.setattr(drift, "evaluate_drift", evaluate)
+    refusal = None
+    try:
+        main(["--serving-dsn", DSN, "calibration", "drift", "--generation", "gen_d", "--glob", pattern])
+    except SystemExit as exc:
+        refusal = str(exc)
+    assert refusal is not None, "drift accepted a glob without a path"
+    assert "--glob requires --path" in refusal
 
 
 def test_drift_json_and_strict(repository, monkeypatch, capsys) -> None:

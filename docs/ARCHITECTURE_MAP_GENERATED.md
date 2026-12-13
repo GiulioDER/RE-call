@@ -710,7 +710,7 @@ They are observations, not automatic failures.
 | `recall.cli_commands._shared` | 15 | 233 |
 | `recall.cli_commands.backup_cmd` | 1 | 9 |
 | `recall.cli_commands.calibration_admin_cmd` | 3 | 233 |
-| `recall.cli_commands.calibration_cmd` | 13 | 336 |
+| `recall.cli_commands.calibration_cmd` | 14 | 336 |
 | `recall.cli_commands.calibration_reports_cmd` | 10 | 282 |
 | `recall.cli_commands.dashboard_cmd` | 4 | 317 |
 | `recall.cli_commands.demo_code` | 6 | 235 |

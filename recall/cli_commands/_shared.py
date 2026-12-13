@@ -398,7 +398,7 @@ def _positive_int(value: str) -> int:
 
 
 def _runtime_route(args: argparse.Namespace) -> RuntimeRoute:
-    """Use the route resolved by `recall.cli`, with a library-test fallback."""
+    """Use a supplied route or resolve it at the call site."""
 
     route = getattr(args, "_runtime_route", None)
     return route if route is not None else resolve_runtime_route()

@@ -300,7 +300,9 @@ def _cmd_build(args: argparse.Namespace, manager: GenerationManager) -> None:
     print(
         f"built {generation_stats.generation_id}: {generation_stats.objects} objects, "
         f"{generation_stats.chunks} chunks, {generation_stats.reused_objects} objects "
-        f"reused; run `recall generation validate {generation_stats.generation_id}`"
+        "reused; run `recall --tenant TENANT generation validate GENERATION_ID` with "
+        f"tenant {args.tenant!r} and generation {generation_stats.generation_id!r}, "
+        "using the same database selection"
     )
 
 
