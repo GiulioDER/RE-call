@@ -404,18 +404,19 @@ def reconcile_stated_facts(
 
 def _fact_stores(store: Any, write_env: Mapping[str, str] | None = None) -> tuple[Any, Any]:
     """The ledger and card store `recall_apply_fact` uses for `store`: a lite file's own, or
-    PostgreSQL's, whose ledger is written through the controller role (`fact_ledger_for`)."""
+    PostgreSQL's, whose ledger is written through the controller role."""
     from recall.lite import LiteStore
 
     if isinstance(store, LiteStore):
         from recall.lite.facts import LiteEvidenceCardStore, LiteFactLedger
 
         return LiteFactLedger(store), LiteEvidenceCardStore(store)
-    from recall.fact_retraction import _public_fact_dsn, fact_ledger_for
+    from recall.fact_ledger import PostgresFactLedger
+    from recall.fact_retraction import fact_write_targets
     from recall.provenance_cards import PostgresEvidenceCardStore
 
-    ledger = fact_ledger_for(store, write_env)
-    card_dsn = _public_fact_dsn(store.dsn) if ledger.dsn != store.dsn else store.dsn
+    ledger_dsn, card_dsn = fact_write_targets(store.dsn, write_env)
+    ledger = PostgresFactLedger(ledger_dsn, tenant_id=store.tenant)
     return ledger, PostgresEvidenceCardStore(card_dsn, tenant_id=store.tenant)
 
 
