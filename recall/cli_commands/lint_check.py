@@ -16,6 +16,7 @@ from recall.cli_commands._shared import _make_embedder
 #: What a bare `--apply` parses to. It used to mean "write every proposal", which put each edge the
 #: dry run listed into the corpus with nobody choosing it; it is refused now, with the new form.
 _NO_SELECTION = ""
+_DEFAULT_SEMANTIC_THRESHOLD = 0.70
 
 
 def _shown(text: str) -> str:
@@ -80,8 +81,8 @@ def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
         "--threshold",
         type=float,
         default=None,
-        help="cosine threshold for --semantic (default: the calibrated abstention threshold "
-        "for this embedder; must be calibrated per embedder — see FINDINGS section 2)",
+        help="cosine threshold for --semantic (default: this embedder's calibrated threshold, "
+        f"or {_DEFAULT_SEMANTIC_THRESHOLD:.2f} when no calibration matches)",
     )
 
     p_check = sub.add_parser(
@@ -159,7 +160,7 @@ def _run_fix(args: argparse.Namespace) -> Embedder | None:
 
     Returns the embedder `--semantic` was resolved with before anything was written, or None.
     """
-    from recall.fix import Proposal, apply_proposal, propose_fixes
+    from recall.fix import Proposal, apply_proposals, propose_fixes
 
     validated_emb: Embedder | None = None
     proposals, unfixable = propose_fixes(args.path, glob=args.glob)
@@ -219,37 +220,11 @@ def _run_fix(args: argparse.Namespace) -> Embedder | None:
             "with --apply <id>[,<id>...]."
         )
     else:
-        root = Path(args.path)
-        written = 0
-        for p in selected:
-            try:
-                apply_proposal(root, p, glob=args.glob)
-            except ValueError as exc:
-                # One memo the writer refuses must not discard the rest of the run. The
-                # loop previously had no guard, so a single undecodable file aborted with
-                # a traceback AFTER the earlier proposals had already been written — the
-                # worst of both, a partial apply the user has to reconstruct by hand.
-                #
-                # `ValueError`, not `UnreadableMemo`, because the writer has a second
-                # refusal now: `insert_frontmatter_line` rejects a value carrying a line
-                # break. `UnreadableMemo` subclasses `ValueError`, so this still catches
-                # everything it did, and the widening is what keeps that second refusal
-                # from reintroducing the exact partial apply this handler exists to stop.
-                # `propose_fixes` filters those values first, so reaching here means a
-                # caller built the `Proposal` itself.
-                #
-                # The memo is named explicitly rather than left to the exception's own
-                # text. `UnreadableMemo` opens with the path, but the widening admits
-                # exceptions raised further down that do not: a filename that is not
-                # valid UTF-8 arrives surrogate-escaped from `Path.glob`, passes the
-                # line-break check, and makes the writer's `.encode("utf-8")` raise
-                # `UnicodeEncodeError` — also a `ValueError`, and its message names a
-                # code point, not a file. A nameless SKIP in a list of many, followed by
-                # "skipped 1", leaves the operator of a destructive command unable to
-                # tell WHICH memo was passed over.
-                print(f"  SKIP {_shown(p.edit_file)}: {_shown(str(exc))}")
-                continue
-            written += 1
+        def show_skip(proposal: Proposal, exc: ValueError) -> None:
+            # Some writer refusals name the rejected value rather than the memo.
+            print(f"  SKIP {_shown(proposal.edit_file)}: {_shown(str(exc))}")
+
+        written = apply_proposals(Path(args.path), selected, show_skip, glob=args.glob)
         print(
             f"wrote {written} edge(s), skipped {len(selected) - written}; "
             f"{len(proposals) - len(selected)} not selected."
@@ -281,8 +256,9 @@ def _run_semantic(args: argparse.Namespace, validated_emb: Embedder | None) -> i
         # file exists — notably because the setup wizard keys it by the embedder
         # SPELLING while `recall calibrate` keys it by `embedder.name`. Saying which
         # threshold was used is the difference between a silent wrong answer and a
-        # visible one; the help text promises the calibrated value.
-        thr, _src = 0.70, f"UNCALIBRATED default, no calibration matched {emb.name} in {_where}"
+        # visible one.
+        thr = _DEFAULT_SEMANTIC_THRESHOLD
+        _src = f"UNCALIBRATED default, no calibration matched {emb.name} in {_where}"
     print(f"semantic threshold: {thr:.2f} ({_src})")
     chains = semantic_lint(args.dsn, emb, args.path, threshold=thr, glob=args.glob)
     for c in chains:

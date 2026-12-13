@@ -41,7 +41,7 @@ from __future__ import annotations
 
 import hashlib
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -62,6 +62,7 @@ from recall.frontmatter import (
 from recall.lint import (
     DEFAULT_GLOB,
     SENTENCE_LOOKBACK,
+    SupersessionCycleGraph,
     corpus_files,
     corpus_frontmatter,
     prose_sections,
@@ -584,6 +585,24 @@ def apply_proposal(root: Path, p: Proposal, *, glob: str = DEFAULT_GLOB) -> None
     every memo, so a cycle through one outside a narrower `--glob` is still a cycle, and a `glob`
     that selects other files (`**/*.txt`) adds those to the graph rather than replacing it.
     """
+    f, raw = _read_proposal_file(root, p)
+    lock_path = _repair_lock_path(root)
+    with lock_path.open("a+b") as lock_file, wait_for_lock(lock_file) as acquired:
+        if not acquired:
+            raise UnreadableMemo("another repair holds the corpus write lock; run again")
+        _publish_checked_proposal(root, p, f, raw, glob)
+
+
+def _repair_lock_path(root: Path) -> Path:
+    lock_root = root if root.is_dir() else root.parent
+    lock_path = confinement.confined(lock_root, Path(STATE_DIR) / "supersession.lock")
+    if lock_path is None:
+        raise UnreadableMemo("the supersession write lock must be within the corpus")
+    make_parent(lock_path)
+    return lock_path
+
+
+def _read_proposal_file(root: Path, p: Proposal) -> tuple[Path, bytes]:
     if NAME_STAND_IN_MARK in p.target:
         # The marker is stripped from the message: it carries a NUL, which is there to keep two
         # names apart and not for a reviewer to read.
@@ -614,15 +633,7 @@ def apply_proposal(root: Path, p: Proposal, *, glob: str = DEFAULT_GLOB) -> None
         # every time. The old `read_text` raised here; keep refusing, with a message that says
         # which file and why.
         raise UnreadableMemo(f"{p.edit_file} is not valid UTF-8 ({exc.reason})") from exc
-    lock_root = root if root.is_dir() else root.parent
-    lock_path = confinement.confined(lock_root, Path(STATE_DIR) / "supersession.lock")
-    if lock_path is None:
-        raise UnreadableMemo("the supersession write lock must be within the corpus")
-    make_parent(lock_path)
-    with lock_path.open("a+b") as lock_file, wait_for_lock(lock_file) as acquired:
-        if not acquired:
-            raise UnreadableMemo("another repair holds the corpus write lock; run again")
-        _publish_checked_proposal(root, p, f, raw, glob)
+    return f, raw
 
 
 def _publish_checked_proposal(root: Path, p: Proposal, f: Path, raw: bytes, glob: str) -> None:
@@ -633,6 +644,16 @@ def _publish_checked_proposal(root: Path, p: Proposal, f: Path, raw: bytes, glob
     directory = root.is_dir()
     corpus = [(path.relative_to(root).as_posix() if directory else path.name, meta) for path, meta in documents]
     index = ReferenceIndex((name, None) for name, _meta in corpus)
+    _publish_proposal(p, f, raw, index, lambda own, target: cycle_refusal(corpus, own, target))
+
+
+def _publish_proposal(
+    p: Proposal,
+    f: Path,
+    raw: bytes,
+    index: ReferenceIndex,
+    check_cycle: Callable[[str, str], str | None],
+) -> bytes | None:
     target_identity = _reference_identity(index, p.target, p.edit_file)
 
     def same_reference(_target: str, prior: str) -> bool:
@@ -647,8 +668,8 @@ def _publish_checked_proposal(root: Path, p: Proposal, f: Path, raw: bytes, glob
     line = f"supersedes: {p.target}"
     if updated is None:
         _log.info("%s already declares %s", p.edit_file, line)
-        return
-    refusal = cycle_refusal(corpus, p.edit_file, p.target)
+        return None
+    refusal = check_cycle(p.edit_file, p.target)
     if refusal is not None:
         raise SupersessionCycle(f"{p.edit_file} cannot declare supersedes: {p.target!r}: " + refusal)
     # The scan above reads the whole corpus, so it is the window in which an editor, an agent or
@@ -665,3 +686,123 @@ def _publish_checked_proposal(root: Path, p: Proposal, f: Path, raw: bytes, glob
         raise UnreadableMemo(f"{p.edit_file} changed while its edge was being checked; run again")
     atomic_write_bytes(f, updated)
     _log.info("declared %s in %s", line, p.edit_file)
+    return updated
+
+
+# Paths are part of the fingerprint: retargeting a symlink can change both the memo
+# that supplies declarations and the logical names that must receive our updates.
+_FileVersion = tuple[int, int, int, int, int]
+_CorpusVersions = dict[str, tuple[Path, _FileVersion | None]]
+
+
+def _file_version(path: Path) -> _FileVersion | None:
+    try:
+        version = path.stat()
+    except OSError:
+        return None
+    return (version.st_dev, version.st_ino, version.st_size, version.st_mtime_ns, version.st_ctime_ns)
+
+
+def _corpus_versions(root: Path, globs: tuple[str, ...]) -> _CorpusVersions:
+    directory = root.is_dir()
+    return {
+        (path.relative_to(root).as_posix() if directory else path.name): (resolved, _file_version(resolved))
+        for path, resolved in corpus_files(root, globs)
+    }
+
+
+@dataclass
+class _ProposalSnapshot:
+    versions: _CorpusVersions
+    graph: SupersessionCycleGraph
+    complete: bool
+
+    def record_write(self, f: Path, updated: bytes) -> bool:
+        # An editor does not take this lock. Only carry forward our own verified write.
+        version = _file_version(f)
+        try:
+            own_write = version is not None and f.read_bytes() == updated
+        except OSError:
+            return False
+        if not own_write or _file_version(f) != version:
+            return False
+        text = updated.decode("utf-8-sig").replace("\r\n", "\n").replace("\r", "\n")
+        meta = parse_document(text).meta
+        for name, (resolved, _) in self.versions.items():
+            if resolved == f:
+                self.graph.replace_declarations(name, meta)
+                self.versions[name] = (resolved, version)
+        return True
+
+
+def apply_proposals(
+    root: Path,
+    proposals: Sequence[Proposal],
+    on_skip: Callable[[Proposal, ValueError], None],
+    *,
+    glob: str = DEFAULT_GLOB,
+) -> int:
+    """Apply reviewed proposals in order and report individual refusals as they occur."""
+    if not proposals:
+        return 0
+    if len(proposals) == 1:
+        proposal = proposals[0]
+        try:
+            apply_proposal(root, proposal, glob=glob)
+        except ValueError as exc:
+            on_skip(proposal, exc)
+            return 0
+        return 1
+    try:
+        lock_path = _repair_lock_path(root)
+    except ValueError as exc:
+        for proposal in proposals:
+            on_skip(proposal, exc)
+        return 0
+    with lock_path.open("a+b") as lock_file, wait_for_lock(lock_file) as acquired:
+        if not acquired:
+            refusal = UnreadableMemo("another repair holds the corpus write lock; run again")
+            for proposal in proposals:
+                on_skip(proposal, refusal)
+            return 0
+        return _apply_proposal_batch(root, proposals, on_skip, glob)
+
+
+def _apply_proposal_batch(
+    root: Path,
+    proposals: Sequence[Proposal],
+    on_skip: Callable[[Proposal, ValueError], None],
+    glob: str,
+) -> int:
+    globs = (DEFAULT_GLOB,) if glob == DEFAULT_GLOB else (DEFAULT_GLOB, glob)
+    snapshot: _ProposalSnapshot | None = None
+    written = 0
+    for proposal in proposals:
+        try:
+            f, raw = _read_proposal_file(root, proposal)
+            versions = _corpus_versions(root, globs)
+            if snapshot is None or not snapshot.complete or snapshot.versions != versions:
+                # A read failure can clear without changing any file version.
+                unreadable: list[Path] = []
+                loaded = corpus_frontmatter(root, globs, include_unreadable=True, on_unreadable=unreadable.append)
+                if _corpus_versions(root, globs) != versions:
+                    raise UnreadableMemo("the corpus changed while its edge was being checked; run again")
+                directory = root.is_dir()
+                documents: list[tuple[str, Mapping[str, object]]] = [
+                    (path.relative_to(root).as_posix() if directory else path.name, meta)
+                    for path, meta in loaded
+                ]
+                # A path can fail confinement just during the scan, omitting a graph node
+                # even if both version checks captured it.
+                if versions.keys() != {name for name, _ in documents}:
+                    raise UnreadableMemo("the corpus scan missed a memo while its edge was being checked; run again")
+                complete = not unreadable and all(version is not None for _, version in versions.values())
+                snapshot = _ProposalSnapshot(versions, SupersessionCycleGraph(documents), complete=complete)
+            updated = _publish_proposal(proposal, f, raw, snapshot.graph.index, snapshot.graph.refusal)
+        except ValueError as exc:
+            on_skip(proposal, exc)
+            continue
+        if updated is not None and not snapshot.record_write(f, updated):
+            snapshot = None
+        written += 1
+    return written

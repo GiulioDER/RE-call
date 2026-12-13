@@ -6,7 +6,9 @@ import argparse
 import json
 from pathlib import Path
 
+from recall.constants import MAX_IDEMPOTENCY_RESULT_BYTES
 from recall.errors import IdempotencyConflict
+from recall.idempotency_receipts import check_result_size
 from recall.store import DEFAULT_TABLE, PgVectorStore
 
 
@@ -60,9 +62,15 @@ def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
 def _read_result(path_text: str) -> str:
     path = Path(path_text)
     try:
-        result = path.read_text(encoding="utf-8")
+        with path.open(encoding="utf-8") as handle:
+            result = handle.read(MAX_IDEMPOTENCY_RESULT_BYTES + 1)
     except OSError as exc:
         raise SystemExit(f"idempotency reconcile: cannot read result file: {exc}") from exc
+    # Text mode preserves newline normalization. The replay limit counts the resulting UTF-8 bytes.
+    try:
+        check_result_size(result)
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from exc
     if not result.strip():
         raise SystemExit("idempotency reconcile: result file is empty")
     try:
