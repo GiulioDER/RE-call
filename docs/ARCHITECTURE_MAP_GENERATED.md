@@ -1028,7 +1028,7 @@ They are observations, not automatic failures.
 | `recall.sqlite_rules` | 2 | 8 |
 | `recall.stale_reports` | 5 | 230 |
 | `recall.state_dir` | 0 | 0 |
-| `recall.stated_facts` | 13 | 230 |
+| `recall.stated_facts` | 12 | 230 |
 | `recall.store` | 18 | 55 |
 | `recall.store_chunks` | 3 | 7 |
 | `recall.store_connection` | 4 | 55 |
