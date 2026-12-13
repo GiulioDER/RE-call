@@ -33,8 +33,6 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
-from recall.file_lock import wait_for_lock
-
 
 def atomic_write_bytes(path: Path, data: bytes, *, private: bool = False) -> None:
     """Write `data` to `path` atomically: on any failure the original file is left intact.
@@ -111,6 +109,8 @@ def _open_output_lock(path: str, flags: int) -> int:
 
 @contextmanager
 def _manifest_output_lock(target: Path) -> Iterator[None]:
+    from recall.file_lock import wait_for_lock
+
     name = target.name.rstrip(" .") if os.name == "nt" else target.name
     # Aliases on case-insensitive or normalization-insensitive filesystems take the same lock.
     normalized = unicodedata.normalize("NFC", name.casefold())

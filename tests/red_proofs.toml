@@ -8023,7 +8023,7 @@ recorded = "2026-12-03"
 id = "lite-refresh-coalesces-only-equivalent-embedder-bindings"
 label = "a valid ordinary refresh joins a waiter with a different recorded embedder binding"
 target = "recall/lite/refresh.py"
-symbol = "refresh"
+symbol = "_refresh_queue_purpose"
 find = "        purpose += \":\" + hashlib.sha256(json.dumps(binding).encode(\"utf-8\")).hexdigest()\n"
 replace = ""
 tests = ["tests/test_lite_refresh_intent.py::test_lite_refresh_coalesces_only_equivalent_embedder_bindings"]
