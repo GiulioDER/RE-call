@@ -2148,16 +2148,6 @@ tests = ["tests/test_cli_command_branches.py::test_reasoning_audit_prints_its_re
 recorded = "2026-12-10"
 
 [[proof]]
-id = "cli-reasoning-invalid-route-configuration"
-label = "reasoning leaks the route configuration exception"
-target = "recall/cli_commands/reasoning_cmd.py"
-symbol = "_cmd_reasoning"
-find = "    try:\n        route = _runtime_route(args)\n    except RouteConfigurationError as exc:\n        raise SystemExit(f\"recall reasoning: {exc}\") from exc"
-replace = "    route = _runtime_route(args)"
-tests = ["tests/test_cli_command_branches.py::test_reasoning_rejects_invalid_route_configuration"]
-recorded = "2026-12-13"
-
-[[proof]]
 id = "cli-reasoning-projection-prints"
 label = "a trusted reasoning projection is not printed"
 target = "recall/cli_commands/reasoning_cmd.py"
@@ -2305,7 +2295,7 @@ target = "recall/cli.py"
 symbol = "_main"
 find = "    try:\n        handler(args)\n    except RouteConfigurationError as exc:\n        raise SystemExit(f\"recall {args.cmd}: {exc}\") from exc"
 replace = "    handler(args)"
-tests = ["tests/test_cli_command_branches.py::test_shared_route_commands_report_invalid_configuration[demo]", "tests/test_cli_command_branches.py::test_shared_route_commands_report_invalid_configuration[code]", "tests/test_cli_command_branches.py::test_shared_route_commands_report_invalid_configuration[index]", "tests/test_cli_command_branches.py::test_shared_route_commands_report_invalid_configuration[search]", "tests/test_cli_command_branches.py::test_shared_route_commands_report_invalid_configuration[forget]", "tests/test_cli_command_branches.py::test_shared_route_commands_report_invalid_configuration[withdraw]"]
+tests = ["tests/test_cli_command_branches.py::test_reasoning_rejects_invalid_route_configuration", "tests/test_cli_command_branches.py::test_shared_route_commands_report_invalid_configuration[demo]", "tests/test_cli_command_branches.py::test_shared_route_commands_report_invalid_configuration[code]", "tests/test_cli_command_branches.py::test_shared_route_commands_report_invalid_configuration[index]", "tests/test_cli_command_branches.py::test_shared_route_commands_report_invalid_configuration[search]", "tests/test_cli_command_branches.py::test_shared_route_commands_report_invalid_configuration[forget]", "tests/test_cli_command_branches.py::test_shared_route_commands_report_invalid_configuration[withdraw]"]
 recorded = "2026-12-13"
 
 [[proof]]

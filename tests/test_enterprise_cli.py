@@ -583,10 +583,10 @@ def test_tenant_status_reports_an_unusable_routed_generation(cli, capsys) -> Non
     with pytest.raises(ValueError, match="physical table must match"):
         cli.control.route(cli.tenant)
     try:
-        exit_code = cli.run("status", "--tenant", cli.tenant, "--json")
+        outcome: int | ValueError = cli.run("status", "--tenant", cli.tenant, "--json")
     except ValueError as exc:
-        pytest.fail(f"status rejected the legacy generation it should report: {exc}")
-    assert exit_code == 0
+        outcome = exc
+    assert outcome == 0, f"status rejected the legacy generation it should report: {outcome}"
     report = json.loads(capsys.readouterr().out)
     assert report["route"]["active"] == cli.active_id
     assert report["route"]["shadow"] == cli.shadow_id

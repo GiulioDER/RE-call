@@ -312,7 +312,7 @@ def test_reasoning_proposals_refusal_is_one_line_and_exit_two(
 
 
 def test_reasoning_rejects_invalid_route_configuration(monkeypatch: pytest.MonkeyPatch) -> None:
-    """red_proofs.toml#cli-reasoning-invalid-route-configuration"""
+    """red_proofs.toml#cli-shared-runtime-route-refusal"""
     monkeypatch.setenv("RECALL_INDEX_MODE", "invalid-mode")
     out, caught = _outcome(
         ["--dsn", "postgresql://localhost/unused", "reasoning", "projection"],

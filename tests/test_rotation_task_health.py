@@ -110,10 +110,15 @@ def test_secret_verify_refuses_repeated_expected_names(monkeypatch) -> None:
     first_version = "1" * 32
     second_version = "2" * 32
 
-    with pytest.raises(SystemExit, match="repeated secret name") as exc:
+    refusal = None
+    try:
         cli.main([*args, f'{{"{name}":"{first_version}","{name}":"{second_version}"}}'])
-    assert first_version not in str(exc.value)
-    assert second_version not in str(exc.value)
+    except SystemExit as exc:
+        refusal = str(exc)
+    assert refusal is not None, "secret verify accepted repeated expected names"
+    assert "repeated secret name" in refusal
+    assert first_version not in refusal
+    assert second_version not in refusal
     rotator.assert_not_called()
 
     cli.main([*args, f'{{"{name}":"{second_version}"}}'])
