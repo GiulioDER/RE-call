@@ -18,12 +18,15 @@ from recall_mcp import reasoning_engine as _s5b_reasoning_engine
 
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
+from pathlib import Path
 import threading
 
 import pytest
 
 import recall_mcp.service as service
+from recall.lite import LiteStore
 from recall.reasoning_graph import build_reasoning_graph
+from recall.types import Chunk
 from recall_mcp.service import reasoning_projection
 
 
@@ -96,6 +99,16 @@ def projector_spy(monkeypatch):
 
     monkeypatch.setattr(_s5b_graph_projection, "project_store_graph", _spy)
     return calls
+
+
+def test_reasoning_projection_keeps_lite_generation(tmp_path: Path) -> None:
+    """red_proofs.toml#reasoning-projection-keeps-lite-generation"""
+    with LiteStore(tmp_path / "memory.db", dim=2) as store:
+        store.upsert([Chunk(id="plan", source="plan.md", text="A project plan.")], [[1.0, 0.0]])
+
+        result = reasoning_projection(store)
+
+        assert result.generation_id == store.generation_id
 
 
 def test_a_second_call_with_the_same_generation_does_not_reproject(projector_spy) -> None:

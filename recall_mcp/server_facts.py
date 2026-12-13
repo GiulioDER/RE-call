@@ -15,7 +15,6 @@ from mcp.types import ToolAnnotations
 from recall.declared_keys import subject_view
 from recall_mcp.auth import SCOPE_FACT_WRITE, SCOPE_READ
 from recall_mcp.provenance import apply_fact_memory, current_facts_memory, observe_fact_memory
-from recall_mcp.threads import _to_thread
 from recall_mcp.tool_surface import ToolRegistrar
 from recall_mcp.server_common import (
     _META_REQUIRED_SCOPE,
@@ -23,6 +22,7 @@ from recall_mcp.server_common import (
     _mutation_fingerprint,
     _parse_as_of,
     _release_mutation_reservation,
+    _to_thread_with_settings,
     _trust_policy_for,
 )
 
@@ -81,7 +81,7 @@ def _register_recall_current_facts(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
                 result = subject_view(result, subject, predicate.strip() or None)
             return json.dumps(result, ensure_ascii=False, indent=2, sort_keys=True)
 
-        return await _to_thread(build)
+        return await _to_thread_with_settings(state, build)
 
 
 def _register_recall_apply_fact(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
@@ -147,7 +147,8 @@ def _register_recall_apply_fact(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
         assert store is not None
         writer = _writer()
         try:
-            result = await _to_thread(
+            result = await _to_thread_with_settings(
+                state,
                 lambda: apply_fact_memory(
                     store,
                     state["embedder"],
@@ -235,7 +236,8 @@ def _register_recall_observe_fact(mcp: ToolRegistrar, deps: _ToolDeps) -> None:
         store = await _require(SCOPE_FACT_WRITE, ctx)
         state = _state(ctx)
         writer = _writer()
-        result = await _to_thread(
+        result = await _to_thread_with_settings(
+            state,
             lambda: observe_fact_memory(
                 store, probe_id=probe, signed=signed, writer=writer,
                 security_policy=state.get("source_security_policy"),

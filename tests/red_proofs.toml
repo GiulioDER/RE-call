@@ -4452,6 +4452,27 @@ tests = ["tests/test_provenance_listing_hunt_cca.py::test_replay_listing_uses_on
 recorded = "2026-12-12"
 
 [[proof]]
+id = "fact-backends-reuse-verified-target-pair"
+label = "each MCP backend construction revalidates the same PostgreSQL DSN pair"
+target = "recall_mcp/provenance.py"
+symbol = "_fact_backends"
+find = "    controller_dsn, serving_dsn = _fact_backend_dsns(\n        store.dsn, runtime_environment().get(FACT_WRITE_DSN_ENV, \"\").strip()\n    )\n"
+replace = "    controller_dsn, serving_dsn = fact_write_targets(store.dsn, runtime_environment())\n"
+tests = ["tests/test_provenance_apply_fact_reads.py::test_fact_backends_reuse_verified_target_pair"]
+recorded = "2026-12-13"
+
+[[proof]]
+id = "fact-backends-validate-controller-target"
+label = "the fact backend builds stores before validating their PostgreSQL target"
+target = "recall_mcp/provenance.py"
+symbol = "_fact_backends"
+find = "    controller_dsn, serving_dsn = _fact_backend_dsns(\n        store.dsn, runtime_environment().get(FACT_WRITE_DSN_ENV, \"\").strip()\n    )\n"
+replace = "    controller_dsn = runtime_environment().get(FACT_WRITE_DSN_ENV, \"\").strip() or store.dsn\n    serving_dsn = store.dsn\n"
+tests = ["tests/test_provenance_apply_fact_reads.py::test_fact_backends_refuse_inconsistent_controller_target[database]","tests/test_provenance_apply_fact_reads.py::test_fact_backends_refuse_inconsistent_controller_target[schema]"]
+expect = "did-not-raise"
+recorded = "2026-12-13"
+
+[[proof]]
 id = "fact-connections-reuse-a-dead-session"
 label = "an idle fact connection is reused without checking the server still holds it"
 target = "recall/fact_ledger.py"
@@ -4655,6 +4676,16 @@ tests = ["tests/test_provenance_listing_hunt_cca.py::test_replay_listing_uses_on
 recorded = "2026-12-12"
 
 [[proof]]
+id = "fact-probe-refusal-sanitizes-internal-diagnostics"
+label = "a capture exception becomes the public measurement error without sanitization"
+target = "recall_mcp/provenance.py"
+symbol = "_measured"
+find = "    try:\n        captured_at = eval_clock.now() or datetime.now(UTC)\n        return capture(probe, now=captured_at, writer=writer, session_id=_SESSION_ID)\n    except ProbeError as exc:\n        raise ProbeError(\"probe measurement failed\") from exc\n"
+replace = "    captured_at = eval_clock.now() or datetime.now(UTC)\n    return capture(probe, now=captured_at, writer=writer, session_id=_SESSION_ID)\n"
+tests = ["tests/test_fact_observations_lite_mcp.py::test_a_fact_probe_refusal_sanitizes_internal_diagnostics"]
+recorded = "2026-12-13"
+
+[[proof]]
 id = "fact-supersession-enters-an-unindexed-target"
 label = "entering a successor indexes a superseded fact no assertion carries"
 target = "recall/fact_projection.py"
@@ -4663,6 +4694,16 @@ find = "            for fact_id in target_positions[claim]:\n                if 
 replace = "            for fact_id in target_positions[claim]:\n                indexes[fact_id].enter(claim)\n"
 tests = ["tests/test_fact_supersession_unknown_targets.py::test_a_repeated_and_an_unknown_target_leave_the_known_one_hidden"]
 recorded = "2026-12-10"
+
+[[proof]]
+id = "fact-tools-bind-request-settings-before-worker"
+label = "a fact worker runs without the validated settings snapshot"
+target = "recall_mcp/server_common.py"
+symbol = "_to_thread_with_settings"
+find = "    token = activate_runtime_settings(_runtime_settings_for(state))\n    try:\n        return await _to_thread(fn)\n    finally:\n        reset_runtime_settings(token)"
+replace = "    return await _to_thread(fn)"
+tests = ["tests/test_fact_observations_lite_mcp.py::test_a_fact_probe_uses_the_settings_from_request_state"]
+recorded = "2026-12-13"
 
 [[proof]]
 id = "failed-generations-are-retained-by-the-garbage-collector"
@@ -4983,6 +5024,17 @@ find = "primary_candidates = [primary_by_key[key] for key in primary_keys]"
 replace = "primary_candidates = [primary_by_key[_candidate_keys(hit)] for hit in valid_hits.get(0, [])]"
 tests = ["tests/test_federation.py::test_federation_hashes_each_accepted_hit_once"]
 recorded = "2026-12-10"
+
+[[proof]]
+id = "federation-primary-deadline-beats-late-worker"
+label = "the adapter uses a worker result after the federation deadline"
+target = "recall_mcp/federation_adapter.py"
+symbol = "_BoundFederation._serve"
+find = "        primary_retrieval = None if primary_timed_out else retrievals.get(primary_tenant)\n"
+replace = "        primary_retrieval = retrievals.get(primary_tenant)\n"
+tests = ["tests/test_federation_adapter.py::test_federation_primary_deadline_beats_late_worker"]
+expect = "did-not-raise"
+recorded = "2026-12-13"
 
 [[proof]]
 id = "federation-secondary-duplicate-loses-best-lineage"
@@ -6096,6 +6148,16 @@ tests = ["tests/test_graph_expansion_steps.py::test_tail_replacement_preserves_a
 recorded = "2026-12-10"
 
 [[proof]]
+id = "graph-expansion-keeps-seed-calibration-binding"
+label = "post-trust graph expansion uses a different artifact from the seeds"
+target = "recall_mcp/graph_expansion.py"
+symbol = "expand_semantic_graph"
+find = "    if not defer_trust_evaluation and calibration_binding != (\n        retrieval.calibration_id, retrieval.query_set_digest,\n    ):\n        return run.refuse(retrieval, \"calibration_binding_mismatch\", readiness=\"ready\")\n"
+replace = ""
+tests = ["tests/test_graph_expansion_steps.py::test_trusted_expansion_keeps_seed_calibration_binding"]
+recorded = "2026-12-13"
+
+[[proof]]
 id = "graph-expansion-materialize-not-yet-valid-admitted"
 label = "a neighbour not yet valid at the query time takes a candidate slot"
 target = "recall_mcp/graph_expansion.py"
@@ -6237,6 +6299,16 @@ tests = [
 recorded = "2026-12-09"
 
 [[proof]]
+id = "graph-materialization-avoids-work-without-capacity"
+label = "zero-capacity materialization still loads scoped candidate metadata"
+target = "recall_mcp/graph_expansion.py"
+symbol = "_materialize_candidates"
+find = "if fetch_budget == 0:"
+replace = "if False:"
+tests = ["tests/test_graph_expansion_materialize.py::test_scoped_materialization_skips_metadata_without_capacity"]
+recorded = "2026-12-13"
+
+[[proof]]
 id = "graph-metadata-prefetch-keeps-normalized-mapping"
 label = "the metadata prefetch copies an already normalized mapping"
 target = "recall_mcp/graph_expansion.py"
@@ -6275,6 +6347,16 @@ find = "values = _settings.runtime_environment() if env is None else env"
 replace = "values = {} if env is None else env"
 tests = ["tests/test_authorized_graph_cache.py::test_graph_precision_uses_the_active_server_snapshot"]
 recorded = "2026-12-10"
+
+[[proof]]
+id = "graph-ranking-rejects-nonfinite-cosines"
+label = "the graph scorer admits an undefined cosine and displaces finite evidence"
+target = "recall_mcp/graph_ranking.py"
+symbol = "_score_candidates"
+find = "        if not isfinite(cosine):\n            stats.reject(\"nonfinite_query_score\")\n            continue\n"
+replace = ""
+tests = ["tests/test_graph_expansion_steps.py::test_graph_first_keeps_finite_context_when_a_neighbor_cosine_is_undefined"]
+recorded = "2026-12-13"
 
 [[proof]]
 id = "graph-rejection-totals-count-only-candidates"
@@ -9210,6 +9292,46 @@ tests = ["tests/test_lite_cli_observations.py::test_observe_runs_the_local_regis
 recorded = "2026-12-11"
 
 [[proof]]
+id = "observation-postgres-probe-history-uses-application-cutoff"
+label = "PostgreSQL probe admission omits the application-clock observation history window"
+target = "recall/fact_observations.py"
+symbol = "PostgresObservationStore.reserve_probe"
+find = "            history_since = datetime.now(UTC) - cooldown\n"
+replace = "            history_since = datetime.now(UTC)\n"
+tests = ["tests/test_provenance_apply_fact_reads.py::test_postgres_probe_admission_binds_application_history_cutoff","tests/test_fact_observations_postgres.py::test_a_postgres_probe_uses_application_time_for_observation_history"]
+recorded = "2026-12-13"
+
+[[proof]]
+id = "observation-probe-context-requires-canonical-values"
+label = "the probe registry accepts context unsupported by canonical provenance"
+target = "recall/fact_probes.py"
+symbol = "_probe"
+find = "    try:\n        canonical_json(context)\n    except (TypeError, ValueError) as exc:\n        raise ProbeError(\n            f\"probe {entry['id']!r}: context must contain canonical provenance data\"\n        ) from exc\n"
+replace = ""
+tests = ["tests/test_fact_observations_lite_mcp.py::test_a_probe_context_with_unsupported_values_is_refused"]
+recorded = "2026-12-13"
+
+[[proof]]
+id = "observation-probe-cooldown-uses-admission-time"
+label = "Lite records a probe reservation before its actual admission time"
+target = "recall/fact_observations.py"
+symbol = "SQLiteObservationStore.reserve_probe"
+find = "                 \"now\": _sqlite_stamp(now), \"since\": _sqlite_stamp(since)},\n"
+replace = "                 \"now\": _sqlite_stamp(now - cooldown / 2), \"since\": _sqlite_stamp(since)},\n"
+tests = ["tests/test_fact_observations_lite_mcp.py::test_a_probe_cooldown_starts_at_admission_after_registry_loading"]
+recorded = "2026-12-13"
+
+[[proof]]
+id = "observation-probe-registry-read-refusal-is-stable"
+label = "the MCP response exposes local diagnostics for an unreadable probe registry"
+target = "recall_mcp/provenance.py"
+symbol = "_measured"
+find = "    try:\n        probe = load_registry(path).get(probe_id)\n    except ProbeRegistryReadError as exc:\n        raise ProbeError(\"probe registry cannot be read\") from exc\n"
+replace = "    probe = load_registry(path).get(probe_id)\n"
+tests = ["tests/test_fact_observations_lite_mcp.py::test_an_unreadable_probe_registry_has_a_stable_refusal"]
+recorded = "2026-12-13"
+
+[[proof]]
 id = "observation-remove-writes-nothing"
 label = "removing an already removed observation appends another removal"
 target = "recall/cli_commands/observations_cmd.py"
@@ -9228,6 +9350,26 @@ find = "        if key is not None:\n            sql += \" AND conflict_key = %s
 replace = ""
 tests = ["tests/test_fact_observations_postgres.py::test_rows_round_trip_by_key_and_tenant"]
 recorded = "2026-12-11"
+
+[[proof]]
+id = "observation-server-probe-rechecks-captured-history"
+label = "the server skips the history check after measuring a probe"
+target = "recall_mcp/provenance.py"
+symbol = "observe_fact_memory"
+find = "        if any(row.probe == measured.probe and row.recorded_at > since for row in rows):\n"
+replace = "        if signed and any(row.probe == measured.probe and row.recorded_at > since for row in rows):\n"
+tests = ["tests/test_fact_observations_lite_mcp.py::test_a_server_probe_defers_to_a_signed_observation_recorded_during_capture"]
+recorded = "2026-12-13"
+
+[[proof]]
+id = "observation-server-probe-reservation-bypassed"
+label = "the server measures even when it cannot reserve a probe attempt"
+target = "recall_mcp/provenance.py"
+symbol = "_measured"
+find = "    if not observations.reserve_probe(probe.id, key, cooldown=cooldown):\n"
+replace = "    if False:\n"
+tests = ["tests/test_fact_observations_lite_mcp.py::test_a_failed_probe_reserves_the_lite_cooldown_across_server_restarts","tests/test_fact_observations_postgres.py::test_a_probe_reserves_before_concurrent_postgres_capture"]
+recorded = "2026-12-13"
 
 [[proof]]
 id = "observation-signature-unchecked"
@@ -10102,6 +10244,16 @@ tests = [
 recorded = "2026-12-10"
 
 [[proof]]
+id = "probe-registry-validates-before-coercion"
+label = "the registry attempts to coerce a non-table context before validation"
+target = "recall/fact_probes.py"
+symbol = "_probe"
+find = "    context = entry.get(\"context\", {})\n    if not isinstance(context, dict):\n        raise ProbeError(f\"probe {entry['id']!r}: context must be a table\")\n"
+replace = "    context = dict(entry.get(\"context\") or {})\n"
+tests = ["tests/test_fact_observations_lite_mcp.py::test_an_invalid_probe_registry_is_refused_without_recording"]
+recorded = "2026-12-13"
+
+[[proof]]
 id = "production-calibration-gate-is-removed"
 label = "production calibration gate is removed"
 target = "recall/generations.py"
@@ -10800,6 +10952,26 @@ tests = [
     "tests/test_query_construction_challenge_characterisation.py::test_a_refinement_without_novelty_is_rejected_with_its_reason",
 ]
 recorded = "2026-12-10"
+
+[[proof]]
+id = "query-construction-reports-final-graph-evidence"
+label = "the summary omits the last trusted graph result"
+target = "recall_mcp/query_construction_api.py"
+symbol = "_finish_round"
+find = "    new_ids = _new_trusted_ids(baseline, graph_result)"
+replace = "    new_ids = _new_trusted_ids(baseline, replace(graph_result, hits=graph_result.hits[:-1]))"
+tests = ["tests/test_query_construction_service.py::test_query_construction_reports_final_graph_evidence"]
+recorded = "2026-12-13"
+
+[[proof]]
+id = "query-construction-reuses-matching-graph-query-vector"
+label = "the graph request discards the matching vector already computed by retrieval"
+target = "recall_mcp/query_construction_api.py"
+symbol = "_query_construction_graph"
+find = "    graph_request._context.query_vector = query_vector"
+replace = "    graph_request._context.query_vector = None"
+tests = ["tests/test_query_construction_service.py::test_query_construction_reuses_matching_graph_query_vector"]
+recorded = "2026-12-13"
 
 [[proof]]
 id = "query-construction-round-index-message-hard-coded"
@@ -11642,6 +11814,16 @@ find = "        or node.authored_supersession_refs\n"
 replace = ""
 tests = ["tests/test_reasoning_graph.py::test_graph_identity_pins_each_kind_of_authored_structure_alone[supersedes]"]
 recorded = "2026-12-10"
+
+[[proof]]
+id = "reasoning-projection-keeps-lite-generation"
+label = "the projector stringifies a missing snapshot identity"
+target = "recall/reasoning_graph.py"
+symbol = "project_store_graph"
+find = "            generation_id = store.generation_id if pinned is None else str(pinned)"
+replace = "            generation_id = str(pinned)"
+tests = ["tests/test_mcp_graph_projection_cache.py::test_reasoning_projection_keeps_lite_generation"]
+recorded = "2026-12-13"
 
 [[proof]]
 id = "reasoning-proposal-stop-drops-failures"

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
+from math import isfinite
 from typing import TYPE_CHECKING, Any, Callable, Mapping, Sequence
 
 from recall.calibration import Calibration
@@ -40,9 +41,12 @@ class GraphCandidate:
 
 def calibrated_graph_relevance(cosine: float, calibration: Calibration | None) -> float:
     """Map a query cosine into the bounded relevance feature used by graph reranking."""
+    cosine = float(cosine)
     if calibration is not None:
-        return calibration.confidence(float(cosine))
-    return max(0.0, min(1.0, (float(cosine) + 1.0) / 2.0))
+        return calibration.confidence(cosine)
+    if not isfinite(cosine):
+        return 0.0
+    return max(0.0, min(1.0, (cosine + 1.0) / 2.0))
 
 
 def relation_claim(relation: Any) -> str:
@@ -235,14 +239,18 @@ def _score_candidates(
         if chunk_id not in query_scores:
             stats.reject("missing_query_score")
             continue
+        cosine = float(query_scores[chunk_id])
+        if not isfinite(cosine):
+            stats.reject("nonfinite_query_score")
+            continue
         candidate_scores[chunk_id] = (
             graph_candidate_rerank_score(
                 candidate,
-                float(query_scores[chunk_id]),
+                cosine,
                 active_calibration,
             )
             if use_calibrated_rerank
-            else float(query_scores[chunk_id])
+            else cosine
         )
         admitted_ids.append(chunk_id)
 

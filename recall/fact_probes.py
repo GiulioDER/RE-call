@@ -81,6 +81,10 @@ class ProbeError(ValueError, RecallError):
     """A probe that is not registered, is malformed, or could not be measured or parsed."""
 
 
+class ProbeRegistryReadError(ProbeError):
+    """The registry file could not be read as TOML."""
+
+
 @dataclass(frozen=True)
 class Probe:
     id: str
@@ -112,8 +116,8 @@ def load_registry(path: str | Path) -> dict[str, Probe]:
     """The registry's probes by id; a malformed registry raises `ProbeError` as a whole."""
     try:
         data = tomllib.loads(Path(path).read_text(encoding="utf-8"))
-    except (OSError, tomllib.TOMLDecodeError) as exc:
-        raise ProbeError(f"probe registry {path} cannot be read: {exc}") from exc
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as exc:
+        raise ProbeRegistryReadError(f"probe registry {path} cannot be read: {exc}") from exc
     entries = data.get("probe", [])
     if set(data) - {"probe"} or not isinstance(entries, list):
         raise ProbeError("the probe registry holds only [[probe]] tables")
@@ -134,12 +138,26 @@ def _probe(entry: object) -> Probe:
     for name in ("id", "tenant", "namespace", "subject", "predicate", "kind", "parser"):
         if not isinstance(entry.get(name), str) or not entry[name].strip():
             raise ProbeError(f"probe {entry.get('id')!r} needs a non-empty {name}")
+    context = entry.get("context", {})
+    if not isinstance(context, dict):
+        raise ProbeError(f"probe {entry['id']!r}: context must be a table")
+    try:
+        canonical_json(context)
+    except (TypeError, ValueError) as exc:
+        raise ProbeError(
+            f"probe {entry['id']!r}: context must contain canonical provenance data"
+        ) from exc
+    argv = entry.get("argv", [])
+    if not isinstance(argv, list) or not all(isinstance(part, str) for part in argv):
+        raise ProbeError(f"probe {entry['id']!r}: argv must be a list of strings")
+    for name in ("path", "pattern", "pointer"):
+        if not isinstance(entry.get(name, ""), str):
+            raise ProbeError(f"probe {entry['id']!r}: {name} must be a string")
     probe = Probe(
         id=entry["id"], tenant=entry["tenant"], namespace=entry["namespace"],
         subject=entry["subject"], predicate=entry["predicate"], kind=entry["kind"],
-        parser=entry["parser"], context=dict(entry.get("context") or {}),
-        argv=tuple(entry.get("argv") or ()), path=str(entry.get("path") or ""),
-        pattern=str(entry.get("pattern") or ""), pointer=str(entry.get("pointer") or ""),
+        parser=entry["parser"], context=context, argv=tuple(argv), path=entry.get("path", ""),
+        pattern=entry.get("pattern", ""), pointer=entry.get("pointer", ""),
         ttl_seconds=entry.get("ttl_seconds"),
     )
     _check(probe)
@@ -152,9 +170,7 @@ def _check(probe: Probe) -> None:
         raise ProbeError(f"probe {name!r}: kind must be one of {KINDS}")
     if probe.parser not in PARSERS:
         raise ProbeError(f"probe {name!r}: parser must be one of {PARSERS}")
-    if probe.kind == "command" and (
-        not probe.argv or not all(isinstance(part, str) and part for part in probe.argv)
-    ):
+    if probe.kind == "command" and (not probe.argv or not all(probe.argv)):
         raise ProbeError(f"probe {name!r}: a command probe needs argv, a list of strings")
     if probe.kind == "command" and not _absolute(probe.argv[0]):
         raise ProbeError(f"probe {name!r}: argv must start with the executable's absolute path")

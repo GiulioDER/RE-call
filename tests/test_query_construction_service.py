@@ -6,7 +6,9 @@ from contextlib import contextmanager
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 import inspect
+from types import SimpleNamespace
 
+from recall.reasoning import ReasoningRequest, SemanticGraphExpansionResult
 from recall.trust_policy import TrustPolicy
 from recall.types import (
     Chunk,
@@ -260,6 +262,60 @@ def _one_hop_challenge(monkeypatch, retrieve, **kwargs):
         policy=TrustPolicy.development(),
         **kwargs,
     )
+
+
+def test_query_construction_reports_final_graph_evidence(monkeypatch) -> None:
+    """The new trusted evidence summary includes trusted hits added by the graph hop.
+
+    Red proof: red_proofs.toml#query-construction-reports-final-graph-evidence.
+    """
+
+    def fake_retrieve(*args, **_kwargs):
+        query = args[2]
+        chunk_ids = ("c0",) if query == "original query" else ("c1",)
+        return type("Wrapper", (), {"result": _result(query, chunk_ids)})()
+
+    def fake_graph(_store, _embedder, query, retrieval, *_args, **_kwargs):
+        expanded_hits = [*retrieval.hits, *_result(query, ("c2",)).hits]
+        return replace(retrieval, hits=expanded_hits), {"readiness": "ready"}
+
+    monkeypatch.setattr(service, "_query_construction_graph", fake_graph)
+    response = _one_hop_challenge(monkeypatch, fake_retrieve)
+
+    assert {hit["chunk_id"] for hit in response["retrieval"]["hits"]} == {"c0", "c1", "c2"}
+    assert (response["new_trusted_chunk_ids"], response["diagnostics"]["new_trusted_items"]) == (["c1", "c2"], 2)
+
+
+def test_query_construction_reuses_matching_graph_query_vector(monkeypatch) -> None:
+    """red_proofs.toml#query-construction-reuses-matching-graph-query-vector"""
+    refined = "refined release procedure"
+    matching_vector = [0.0, 1.0]
+    graph_queries: list[tuple[str, list[float] | None]] = []
+
+    def fake_retrieve(*args, **_kwargs):
+        query = args[2]
+        chunk_ids = ("c0",) if query == "original query" else ("c1",)
+        vector = matching_vector if query == refined else [1.0, 0.0]
+        return SimpleNamespace(result=_result(query, chunk_ids), query_vector=vector)
+
+    def fake_expand(_store, request: ReasoningRequest, retrieval, *_args, **_kwargs):
+        graph_queries.append((request.query, request._context.query_vector))
+        return SemanticGraphExpansionResult(retrieval, "ready")
+
+    monkeypatch.setattr(service, "_expand_semantic_graph", fake_expand)
+    _one_hop_challenge(monkeypatch, fake_retrieve, frame=_frame(f"  {refined}  "))
+    service.query_construction_challenge(
+        _Store(),
+        object(),
+        "User asks for the release procedure.",
+        "original query",
+        arm="pyramid",
+        frame=_frame("original"),
+        graph_expansion="one_hop",
+        policy=TrustPolicy.development(),
+    )
+
+    assert graph_queries == [(refined, matching_vector), ("original", None)]
 
 
 def test_a_source_scoped_construction_scopes_its_graph_hop(monkeypatch) -> None:

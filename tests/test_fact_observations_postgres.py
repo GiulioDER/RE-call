@@ -2,14 +2,22 @@
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from threading import Event
+from types import SimpleNamespace
 from uuid import uuid4
 
 import psycopg
 import pytest
 
+from recall import fact_observations
 from recall.fact_observations import Observation, PostgresObservationStore, new_observation_id, removal
+from recall.fact_probes import Probe, ProbeError
 from recall.schema import controller_grants, serving_grants
+from recall.store import PgVectorStore
+from recall_mcp import provenance
 from tests.conftest import TEST_DSN, requires_db
 from tests.test_fact_current_postgres import role
 
@@ -71,3 +79,65 @@ def test_the_controller_role_appends_and_a_strict_serving_role_only_reads() -> N
         assert PostgresObservationStore(dsn, tenant_id=tenant).rows() == (written,)
         with pytest.raises(psycopg.errors.InsufficientPrivilege):
             PostgresObservationStore(dsn, tenant_id=tenant).append(observed(tenant, 5434))
+
+
+def test_a_probe_reserves_before_concurrent_postgres_capture(monkeypatch: pytest.MonkeyPatch) -> None:
+    """red_proofs.toml#observation-server-probe-reservation-bypassed"""
+    tenant = f"obs-{uuid4().hex}"
+    probe = Probe(id="port", tenant=tenant, namespace="ops", subject="billing service",
+                  predicate="port", kind="file", parser="number")
+    first_started = Event()
+    finish_first = Event()
+    captures: list[str] = []
+
+    def slow_capture(registered: Probe, **kwargs: object) -> Observation:
+        captures.append(registered.id)
+        if len(captures) == 1:
+            first_started.set()
+            assert finish_first.wait(timeout=20), "the second request did not resolve during capture"
+        raise ProbeError("synthetic measurement failure")
+
+    monkeypatch.setenv("RECALL_PROBE_REGISTRY", "test-registry")
+    monkeypatch.setattr(provenance, "load_registry", lambda path: {probe.id: probe})
+    monkeypatch.setattr(provenance, "capture", slow_capture)
+
+    with role(controller_grants) as dsn, PgVectorStore(TEST_DSN, dim=64, tenant=tenant) as store:
+        monkeypatch.setenv(provenance.FACT_WRITE_DSN_ENV, dsn)
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            first = pool.submit(provenance.observe_fact_memory, store, probe_id=probe.id, writer="first")
+            try:
+                assert first_started.wait(timeout=10), "the first request did not enter capture"
+                second = provenance.observe_fact_memory(store, probe_id=probe.id, writer="second")
+                assert captures == ["port"], second
+                assert second["recorded"] is False and "less than 60 s" in str(second["error"]), second
+            finally:
+                finish_first.set()
+            assert first.result(timeout=10)["recorded"] is False
+        assert PostgresObservationStore(dsn, tenant_id=tenant).rows() == ()
+
+
+def test_a_postgres_probe_uses_application_time_for_observation_history(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """red_proofs.toml#observation-postgres-probe-history-uses-application-cutoff"""
+    tenant = f"obs-{uuid4().hex}"
+    cooldown = timedelta(minutes=1)
+    with psycopg.connect(TEST_DSN, autocommit=True) as conn:
+        row = conn.execute("SELECT clock_timestamp()").fetchone()
+    assert row is not None
+    app_now = row[0] - timedelta(minutes=3)
+    recorded_at = app_now - timedelta(seconds=10)
+    monkeypatch.setattr(fact_observations, "datetime", SimpleNamespace(now=lambda _tz: app_now))
+
+    with role(controller_grants) as dsn:
+        reservations = PostgresObservationStore(dsn, tenant_id=tenant)
+        recent = reservations.append(
+            replace(
+                observed(tenant, 5433), recorded_at=recorded_at, observed_at=recorded_at,
+                expires_at=recorded_at + timedelta(hours=1), provenance="captured-local",
+            )
+        )
+        assert reservations.reserve_probe("port", recent.key, cooldown=cooldown) is False
+
+        app_now = recorded_at + cooldown
+        assert reservations.reserve_probe("port", recent.key, cooldown=cooldown) is True

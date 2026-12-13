@@ -48,8 +48,8 @@ class ChunkIterable(Protocol):
     Beyond the required members, ``project_store_graph`` probes three optional extension
     points with ``getattr`` and uses each only when it is present and callable:
 
-    - ``snapshot()``: a context manager yielding a pinned generation id; when present the
-      whole projection runs against that one snapshot.
+    - ``snapshot()``: a context manager pinning the view for the whole projection. If it
+      yields no generation id, the projection reads ``generation_id`` within that view.
     - ``generation_binding()``: a mapping that may carry ``pipeline_fingerprint`` and
       ``corpus_fingerprint`` strings for the bound generation.
     - ``load_semantic_graph(generation_id)``: returns the persisted
@@ -966,7 +966,8 @@ def project_store_graph(
     """Project the chunks visible through a store into a graph without mutating the store."""
     snapshot = getattr(store, "snapshot", None)
     if callable(snapshot):
-        with snapshot() as generation_id:
+        with snapshot() as pinned:
+            generation_id = store.generation_id if pinned is None else str(pinned)
             pipeline, corpus = _store_binding_fingerprints(
                 store,
                 pipeline_fingerprint=pipeline_fingerprint,
@@ -976,13 +977,13 @@ def project_store_graph(
             return build_reasoning_graph(
                 list(store.iter_chunks()),
                 tenant_id=store.tenant,
-                generation_id=str(generation_id),
+                generation_id=generation_id,
                 pipeline_fingerprint=pipeline,
                 corpus_fingerprint=corpus,
                 authored_edge_candidates=candidates,
                 unresolved_references=unresolved,
                 include_text=include_text,
-                semantic_graph=_load_semantic_graph(store, str(generation_id)),
+                semantic_graph=_load_semantic_graph(store, generation_id),
             )
     pipeline, corpus = _store_binding_fingerprints(
         store,

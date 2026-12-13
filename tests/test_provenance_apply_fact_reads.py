@@ -12,10 +12,15 @@ from __future__ import annotations
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
+from unittest.mock import Mock, call
+
+import pytest
 
 import recall_mcp.provenance as provenance
 import recall_mcp.retrieval as retrieval
+from recall import dsn_security, fact_ledger, fact_observations, fact_retraction
 from recall.provenance_controller import EvidenceCardStore, InMemoryFactLedger, source_digest
+from recall.store import PgVectorStore
 from recall.types import AtomicFact, Chunk, EvidenceCard
 
 CLAIM = {"subject": "service:api", "predicate": "port", "object": 8080}
@@ -140,3 +145,102 @@ def test_a_memo_forgotten_between_the_passes_is_not_cited(monkeypatch) -> None:
 
     assert result["allowed"] is False, result
     assert result["decision_code"] == "SOURCE_CHANGED", result
+
+
+@pytest.mark.parametrize(
+    ("controller_database", "controller_uses_public", "message"),
+    [
+        ("other", True, "must identify the same PostgreSQL database"),
+        ("serving", False, "must resolve fact relations in public"),
+    ],
+    ids=["database", "schema"],
+)
+def test_fact_backends_refuse_inconsistent_controller_target(
+    monkeypatch: pytest.MonkeyPatch,
+    controller_database: str,
+    controller_uses_public: bool,
+    message: str,
+) -> None:
+    """red_proofs.toml#fact-backends-validate-controller-target"""
+    serving_dsn = "serving-dsn"
+    controller_dsn = "controller-dsn"
+    store = Mock(spec=PgVectorStore, dsn=serving_dsn, tenant="acme")
+    targets = {
+        serving_dsn: ("database.invalid", 5432, "serving"),
+        controller_dsn: ("database.invalid", 5432, controller_database),
+    }
+    monkeypatch.setattr(
+        provenance, "runtime_environment", lambda: {provenance.FACT_WRITE_DSN_ENV: controller_dsn}
+    )
+    monkeypatch.setattr(dsn_security, "_database_target", targets.__getitem__)
+    monkeypatch.setattr(
+        fact_retraction,
+        "_fact_relations_in_public",
+        lambda dsn, *, operation: dsn == serving_dsn or controller_uses_public,
+    )
+    backend = Mock()
+    for name in ("PostgresFactLedger", "PostgresEvidenceCardStore", "PostgresObservationStore"):
+        monkeypatch.setattr(provenance, name, backend)
+
+    with pytest.raises(ValueError, match=message):
+        provenance._fact_backends(store)
+    backend.assert_not_called()
+
+
+def test_fact_backends_reuse_verified_target_pair(monkeypatch: pytest.MonkeyPatch) -> None:
+    """red_proofs.toml#fact-backends-reuse-verified-target-pair"""
+    serving_dsn = "dbname=fact_reuse user=reader"
+    controller_dsn = "dbname=fact_reuse user=writer"
+    other_serving_dsn = "dbname=fact_reuse user=other_reader"
+    other_controller_dsn = "dbname=fact_reuse user=other_writer"
+    env = {provenance.FACT_WRITE_DSN_ENV: controller_dsn}
+    monkeypatch.setattr(provenance, "runtime_environment", lambda: env)
+    monkeypatch.setattr(
+        dsn_security, "_database_target", lambda _dsn: ("database.invalid", 5432, "fact_reuse")
+    )
+    verify_relations = Mock(return_value=True)
+    monkeypatch.setattr(fact_retraction, "_fact_relations_in_public", verify_relations)
+    for name in ("PostgresFactLedger", "PostgresEvidenceCardStore", "PostgresObservationStore"):
+        monkeypatch.setattr(provenance, name, Mock())
+
+    for reader, writer in (
+        (serving_dsn, controller_dsn),
+        (serving_dsn, controller_dsn),
+        (other_serving_dsn, controller_dsn),
+        (serving_dsn, other_controller_dsn),
+    ):
+        env[provenance.FACT_WRITE_DSN_ENV] = writer
+        provenance._fact_backends(Mock(spec=PgVectorStore, dsn=reader, tenant="acme"))
+
+    assert verify_relations.call_args_list == [
+        call(serving_dsn, operation="ledger"),
+        call(controller_dsn, operation="ledger"),
+        call(other_serving_dsn, operation="ledger"),
+        call(controller_dsn, operation="ledger"),
+        call(serving_dsn, operation="ledger"),
+        call(other_controller_dsn, operation="ledger"),
+    ]
+
+
+def test_postgres_probe_admission_binds_application_history_cutoff(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """red_proofs.toml#observation-postgres-probe-history-uses-application-cutoff"""
+    app_now = datetime(2026, 12, 13, tzinfo=UTC)
+    cooldown = timedelta(minutes=1)
+    connection = Mock()
+    connection.execute.return_value.fetchone.return_value = (False,)
+
+    def connect_tenant(*_args: object) -> Mock:
+        nonlocal app_now
+        app_now += timedelta(seconds=5)
+        return connection
+
+    monkeypatch.setattr(fact_ledger, "connect_tenant", connect_tenant)
+    monkeypatch.setattr(fact_observations, "datetime", SimpleNamespace(now=lambda _tz: app_now))
+
+    reservations = fact_observations.PostgresObservationStore("postgres", tenant_id="acme")
+    assert reservations.reserve_probe("port", "history-key", cooldown=cooldown) is False
+    assert connection.execute.call_args.args[1] == (
+        "acme", "port", "history-key", cooldown, app_now - cooldown,
+    )
