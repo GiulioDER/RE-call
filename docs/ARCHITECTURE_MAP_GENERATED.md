@@ -73,10 +73,10 @@ Cross package edges: 562
 | 22 | `recall.lite.store` |
 | 22 | `recall_mcp.indexing` |
 | 22 | `recall_mcp.provenance` |
+| 21 | `recall.cli_commands.provenance_cmd` |
 | 21 | `recall.rewrite` |
 | 21 | `recall_mcp.server_ingest` |
 | 21 | `recall_mcp.trusted_retrieval` |
-| 20 | `recall.cli_commands.provenance_cmd` |
 | 20 | `recall.doctor` |
 | 20 | `recall_mcp.settings` |
 | 19 | `recall.cli_commands.graph_cmd` |
@@ -729,7 +729,7 @@ They are observations, not automatic failures.
 | `recall.cli_commands.manifest_cmd` | 6 | 241 |
 | `recall.cli_commands.observations_cmd` | 4 | 264 |
 | `recall.cli_commands.policy` | 1 | 8 |
-| `recall.cli_commands.provenance_cmd` | 20 | 263 |
+| `recall.cli_commands.provenance_cmd` | 21 | 263 |
 | `recall.cli_commands.query_review` | 3 | 236 |
 | `recall.cli_commands.quickstart_cmd` | 8 | 310 |
 | `recall.cli_commands.reasoning_cmd` | 13 | 265 |
@@ -914,7 +914,7 @@ They are observations, not automatic failures.
 | `recall.lite.assistant_memos` | 9 | 234 |
 | `recall.lite.atomic` | 10 | 234 |
 | `recall.lite.calibration` | 13 | 234 |
-| `recall.lite.calibration_admin` | 7 | 236 |
+| `recall.lite.calibration_admin` | 8 | 236 |
 | `recall.lite.facts` | 9 | 234 |
 | `recall.lite.graph` | 5 | 234 |
 | `recall.lite.inspect` | 3 | 234 |
@@ -941,7 +941,7 @@ They are observations, not automatic failures.
 | `recall.near_miss_certificate` | 2 | 18 |
 | `recall.observability` | 0 | 0 |
 | `recall.ops` | 0 | 0 |
-| `recall.ops.backup` | 2 | 8 |
+| `recall.ops.backup` | 3 | 8 |
 | `recall.ops.db_retry` | 1 | 1 |
 | `recall.ops.health` | 1 | 1 |
 | `recall.ops.restore` | 1 | 2 |

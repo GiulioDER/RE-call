@@ -122,7 +122,7 @@ _COMMAND_REGISTRATIONS: tuple[tuple[frozenset[str], str, str], ...] = (
     (frozenset({"extract", "rewrite"}), "recall.cli_commands.extract_rewrite", "register"),
     (frozenset({"demo", "code"}), "recall.cli_commands.demo_code", "register"),
     (frozenset({"lint", "check"}), "recall.cli_commands.lint_check", "register"),
-    (frozenset({"calibration"}), "recall.cli_commands.calibration_cmd", "register"),
+    (frozenset({"calibrate", "calibration"}), "recall.cli_commands.calibration_cmd", "register"),
     (frozenset({"provenance"}), "recall.cli_commands.provenance_cmd", "register"),
     (frozenset({"observations", "observe"}), "recall.cli_commands.observations_cmd", "register"),
     (frozenset({"backup"}), "recall.cli_commands.backup_cmd", "register"),
@@ -177,7 +177,11 @@ def build_parser(command: str | None = None) -> argparse.ArgumentParser:
         "--migration-dsn",
         action=StoreGiven,
         default=DEFAULT_MIGRATION_DSN,
-        help="DDL-owner DSN used only by `schema apply` and `schema compact` (env: RECALL_MIGRATION_DSN)",
+        help=(
+            "DDL-owner DSN required by `schema apply` and `schema compact`. When set, it takes "
+            "precedence over the serving DSN for `schema status`, `schema plan`, and PostgreSQL "
+            "`setup` DDL (env: RECALL_MIGRATION_DSN)."
+        ),
     )
     parser.add_argument(
         "--embedder",
@@ -313,10 +317,22 @@ def _command_opens_db(args: argparse.Namespace, lite_setup: bool) -> bool:
     return opens_db
 
 
-def _validate_dependency_invalidation_mode() -> None:
-    # Once, here, rather than on the first search: an unknown dependency mode, which every search
-    # would refuse, refuses the command instead. Imported only when it is set, since unset is valid
-    # and the import costs about 130 ms.
+def _refuse_dashboard_root_fallback(args: argparse.Namespace) -> None:
+    if (
+        args.cmd == "dashboard"
+        and not args.root
+        and _DOTENV_ERROR is not None
+        and not _env_opt_out("RECALL_IGNORE_BROKEN_DOTENV")
+    ):
+        raise SystemExit(
+            f".env exists but could not be applied ({type(_DOTENV_ERROR).__name__}: {_DOTENV_ERROR}). "
+            "Fix the file, select the dashboard memo directory with --root or RECALL_INDEX_ROOT, "
+            "or set RECALL_IGNORE_BROKEN_DOTENV=1 to proceed with the current directory."
+        )
+
+
+def _validate_dependency_mode() -> None:
+    # Validate before dispatch. The unset mode needs no trust policy import.
     if "RECALL_DEPENDENCY_INVALIDATION" in os.environ:
         from recall.trust_policy import dependency_mode_from_env
 
@@ -339,7 +355,7 @@ def _main(argv: list[str] | None = None) -> None:
     dsn_explicit = bool(args.dsn)
     if args.dsn is None:
         args.dsn = DEFAULT_DSN
-    _validate_dependency_invalidation_mode()
+    _validate_dependency_mode()
     # A command that cannot serve a lite store (`sqlite:///`) stops here, by name, before any
     # guard or handler opens anything; `recall.backends.LITE_REFUSED` lists them, and every
     # command must be classified there or in `LITE_SERVED`.
@@ -351,6 +367,7 @@ def _main(argv: list[str] | None = None) -> None:
             raise SystemExit(lite_refusal)
     lite_setup = args.cmd == "setup" and getattr(args, "lite", False)
     opens_db = _command_opens_db(args, lite_setup)
+    _refuse_dashboard_root_fallback(args)
 
     if (
         (opens_db or args.cmd == "lite")

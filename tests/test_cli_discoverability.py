@@ -15,7 +15,7 @@ import argparse
 
 import pytest
 
-from recall.cli import build_parser, main
+from recall.cli import _COMMAND_REGISTRATIONS, build_parser, main
 
 
 def _subparsers() -> dict[str, argparse.ArgumentParser]:
@@ -24,6 +24,12 @@ def _subparsers() -> dict[str, argparse.ArgumentParser]:
     ]
     assert len(actions) == 1, "the CLI grew a second subparser group; this test assumes one"
     return dict(actions[0].choices)
+
+
+def test_command_registry_matches_the_top_level_parser() -> None:
+    """Red proof: red_proofs.toml#cli-command-registry-covers-calibrate."""
+    registered = {name for names, _, _ in _COMMAND_REGISTRATIONS for name in names}
+    assert set(_subparsers()) == registered
 
 
 def test_the_top_level_help_says_which_command_to_start_with() -> None:

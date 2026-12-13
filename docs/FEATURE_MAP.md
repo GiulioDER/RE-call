@@ -219,7 +219,7 @@ flowchart LR
 | [Corpus manifests](#manifests) | command | Write path | `recall manifest` |
 | [Search, evidence and the trust gate](#search) | command-and-tool | Read path | `recall search`, `recall scopes`, `recall demo`, `recall code`, `recall_search`, `recall_evidence` |
 | [SQLite query planning](#sqlite-planning) | tool (example) | Read path | `recall_sql_plan` |
-| [Calibration and drift](#calibration) | command-and-tool | Read path | `recall calibration`, `recall_calibration_status`, `recall_calibration_run`, `recall_calibration_publish` |
+| [Calibration and drift](#calibration) | command-and-tool | Read path | `recall calibrate`, `recall calibration`, `recall_calibration_status`, `recall_calibration_run`, `recall_calibration_publish` |
 | [Atomic rescue](#atomic-rescue) | library | Read path | library only |
 | [Semantic graph and related evidence](#graph) | command-and-tool | Read path | `recall graph`, `recall_related` |
 | [Reasoning, proposals and query construction](#reasoning) | command-and-tool | Read path | `recall reasoning`, `recall_reasoning_query`, `recall_reasoning_projection`, `recall_reasoning_proposals`, `recall_reasoning_audit`, `recall_query_construction_challenge`, `recall_rewrite_plan` |
@@ -401,7 +401,7 @@ Opt-in: check retrieved SQLite field rules against the query snapshot, then let 
 Fit, publish and carry forward the per-embedder abstention threshold, watch drift, and report near-miss coverage.
 
 - **Kind:** command-and-tool
-- **Entry points:** `recall calibration`, `recall_calibration_status`, `recall_calibration_run`, `recall_calibration_publish`
+- **Entry points:** `recall calibrate`, `recall calibration`, `recall_calibration_status`, `recall_calibration_run`, `recall_calibration_publish`
 - **Files:** `recall/calibration.py`, `recall/calibration_admin.py`, `recall/calibration_v2.py`, `recall/calibration_v2_bundle.py`, `recall/calibration_v2_artifact.py`, `recall/calibration_v2_bounds.py`, `recall/drift.py`, `recall/near_miss.py`, `recall/near_miss_certificate.py`, `recall/served_gap.py`, `recall/cli_commands/calibration_cmd.py`, `recall/cli_commands/calibration_admin_cmd.py`, `recall/cli_commands/calibration_reports_cmd.py`, `recall/cli_commands/query_review.py`, `recall_mcp/server_calibration.py`
 - **Tests:** `tests/test_calibration*.py`, `tests/test_near*.py`, `tests/test_postgres_near_miss_parity.py`, `tests/test_served_gap.py`, `tests/test_uncalibrated_warning.py`, `tests/test_pr449_440_drift_order.py`
 - **Docs:** `docs/CALIBRATION.md`, `docs/FIRST_CALIBRATION.md`, `docs/UNCALIBRATED_FIRST_RUN_DESIGN.md`

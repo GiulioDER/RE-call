@@ -43,3 +43,61 @@ def test_lite_commands_refuse_broken_dotenv_before_resolving_store(
 
     fallback.assert_called_once_with(tmp_path)
     credential_guard.assert_not_called()
+
+
+def test_dashboard_refuses_broken_dotenv_before_using_its_working_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    """red_proofs.toml#dashboard-refuses-broken-dotenv-root-fallback"""
+    from recall.dashboard import server
+
+    monkeypatch.chdir(tmp_path)
+    memo_root = tmp_path / "memos"
+    memo_root.mkdir()
+    monkeypatch.setattr(cli, "_DOTENV_ERROR", ValueError("invalid setting"))
+    monkeypatch.setattr(cli, "DEFAULT_DSN", "postgresql://localhost/unused")
+    for key in (
+        "RECALL_INDEX_ROOT", "RECALL_IGNORE_BROKEN_DOTENV", "RECALL_SERVING_DSN", "RECALL_DSN",
+        "RECALL_DASHBOARD_DSN_FILE", "RECALL_DASHBOARD_TUNNEL", "RECALL_DASHBOARD_CONFIG_HOST",
+        "RECALL_DASHBOARD_TENANTS",
+    ):
+        monkeypatch.delenv(key, raising=False)
+    serve = Mock()
+    monkeypatch.setattr(server, "serve", serve)
+    argv = ["dashboard", "--no-browser"]
+
+    refusal = None
+    try:
+        cli.main(argv)
+    except SystemExit as exc:
+        refusal = str(exc)
+    capsys.readouterr()
+    serve.assert_not_called()
+    assert refusal is not None
+    assert ".env exists but could not be applied" in refusal
+    assert "RECALL_INDEX_ROOT" in refusal
+    assert "RECALL_IGNORE_BROKEN_DOTENV=1" in refusal
+
+    cli.main([*argv, "--root", str(memo_root)])
+    serve.assert_called_once()
+    assert serve.call_args.args[0].root == memo_root.resolve()
+
+    monkeypatch.setenv("RECALL_INDEX_ROOT", str(memo_root))
+    serve.reset_mock()
+    cli.main(argv)
+    serve.assert_called_once()
+    assert serve.call_args.args[0].root == memo_root.resolve()
+
+    monkeypatch.delenv("RECALL_INDEX_ROOT")
+    monkeypatch.setenv("RECALL_IGNORE_BROKEN_DOTENV", "1")
+    serve.reset_mock()
+    cli.main(argv)
+    serve.assert_called_once()
+    assert serve.call_args.args[0].root == tmp_path.resolve()
+
+    monkeypatch.delenv("RECALL_IGNORE_BROKEN_DOTENV")
+    monkeypatch.setattr(cli, "_DOTENV_ERROR", None)
+    serve.reset_mock()
+    cli.main(argv)
+    serve.assert_called_once()
+    assert serve.call_args.args[0].root == tmp_path.resolve()

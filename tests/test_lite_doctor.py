@@ -31,7 +31,12 @@ Red proof, 2026-10-12, for the carry-forward changes (same method; JUnit XML on 
 
 from __future__ import annotations
 
+import sqlite3
+from functools import partial
 from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
 
 from recall.doctor import run_checks
 from recall.index import Indexer
@@ -52,6 +57,32 @@ def _certified_store(tmp_path: Path, memos: int = 48) -> Path:
         Indexer(store, ContentWordEmbedder(), env={}).index_path(tmp_path / "m")
         assert auto_calibrate(store, ContentWordEmbedder()).status.value == "certified"
     return db
+
+
+def test_lite_metadata_preflight_supports_legacy_sqlite_catalog(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Red proof: red_proofs.toml#lite-metadata-preflight-legacy-catalog."""
+    from recall.lite import inspect as lite_inspect
+
+    class LegacyCatalogConnection(sqlite3.Connection):
+        def execute(self, sql: str, parameters: tuple[object, ...] = (), /) -> sqlite3.Cursor:
+            if "sqlite_schema" in sql.lower():
+                raise sqlite3.OperationalError("no such table: sqlite_schema")
+            return super().execute(sql, parameters)
+
+    db = tmp_path / "memory.db"
+    with LiteStore(db, dim=DIM, tenant="legacy"):
+        pass
+    legacy_sqlite = SimpleNamespace(
+        connect=partial(sqlite3.connect, factory=LegacyCatalogConnection), Error=sqlite3.Error
+    )
+    monkeypatch.setattr(lite_inspect, "sqlite3", legacy_sqlite)
+
+    meta = lite_inspect.lite_file_meta(db, require_corpus=True)
+
+    assert meta is not None, "a valid Lite store was refused on the supported SQLite catalog"
+    assert (meta["tenant"], meta["dim"]) == ("legacy", str(DIM))
 
 
 def test_a_missing_file_is_reported_and_not_created(tmp_path: Path) -> None:

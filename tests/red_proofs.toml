@@ -834,6 +834,26 @@ tests = [
 recorded = "2026-12-10"
 
 [[proof]]
+id = "backup-create-requires-snapshot-encryption"
+label = "backup create continues without affirmative snapshot encryption"
+target = "recall/ops/backup.py"
+symbol = "BackupManager.create_snapshot"
+recorded = "2026-12-13"
+find = "        if snapshot.get(\"StorageEncrypted\") is not True:\n            identifier = snapshot.get(\"DBClusterSnapshotIdentifier\") or snapshot_identifier\n            raise BackupEncryptionError(f\"Cannot confirm encryption for snapshot {identifier!r}.\")\n"
+replace = ""
+tests = ["tests/test_production_resilience.py::test_backup_create_requires_encryption_before_receipt[snapshot-unencrypted]", "tests/test_production_resilience.py::test_backup_create_requires_encryption_before_receipt[snapshot-unknown]"]
+
+[[proof]]
+id = "backup-create-requires-source-encryption"
+label = "backup create continues without affirmative source encryption"
+target = "recall/ops/backup.py"
+symbol = "BackupManager.create_snapshot"
+recorded = "2026-12-13"
+find = "        if self.status(cluster_identifier).get(\"storage_encrypted\") is not True:\n            raise BackupEncryptionError(f\"Cannot confirm encryption for source cluster {cluster_identifier!r}.\")\n"
+replace = ""
+tests = ["tests/test_production_resilience.py::test_backup_create_requires_encryption_before_receipt[source-unencrypted]", "tests/test_production_resilience.py::test_backup_create_requires_encryption_before_receipt[source-unknown]"]
+
+[[proof]]
 id = "backup-empty-receipt-destination-is-refused"
 label = "explicit empty destination reaches backup snapshot creation"
 target = "recall/cli_commands/backup_cmd.py"
@@ -1150,6 +1170,16 @@ db = true
 recorded = "2026-12-01"
 
 [[proof]]
+id = "calibration-auto-rescue-before-output"
+label = "calibration output failure prevents rescue after publication"
+target = "recall/cli_commands/calibration_cmd.py"
+symbol = "_cmd_auto"
+find = "    if outcome.published:\n        _rescue_after_publish(args, args.generation)\n    if args.json:\n        print(json.dumps(outcome.to_dict(), indent=2))\n    else:\n        print(f\"action: {outcome.action}\")\n        print(f\"calibration: {outcome.calibration_id or 'none'}\")\n        print(f\"published: {'yes' if outcome.published else 'no'}\")\n        print(f\"reason: {outcome.reason}\")\n"
+replace = "    if args.json:\n        print(json.dumps(outcome.to_dict(), indent=2))\n    else:\n        print(f\"action: {outcome.action}\")\n        print(f\"calibration: {outcome.calibration_id or 'none'}\")\n        print(f\"published: {'yes' if outcome.published else 'no'}\")\n        print(f\"reason: {outcome.reason}\")\n    if outcome.published:\n        _rescue_after_publish(args, args.generation)\n"
+tests = ["tests/test_calibration_cli_dispatch.py::test_auto_rebuilds_rescue_when_publication_output_fails[text]", "tests/test_calibration_cli_dispatch.py::test_auto_rebuilds_rescue_when_publication_output_fails[json]"]
+recorded = "2026-12-13"
+
+[[proof]]
 id = "calibration-carry-forward-overflow-is-named"
 label = "an overflowing carry-forward delta raises a named refusal"
 target = "recall/calibration_v2_artifact.py"
@@ -1160,6 +1190,16 @@ tests = [
     "tests/test_calibration_v2_hunt_fixes.py::test_a_carry_forward_rejects_an_integer_that_overflows_float_validation",
 ]
 recorded = "2026-12-11"
+
+[[proof]]
+id = "calibration-carry-forward-rescue-before-output"
+label = "calibration output failure prevents rescue after publication"
+target = "recall/cli_commands/calibration_cmd.py"
+symbol = "_cmd_carry_forward"
+find = "        _rescue_after_publish(args, artifact.generation_id)\n        print(f\"published: {artifact.calibration_id}\")\n"
+replace = "        print(f\"published: {artifact.calibration_id}\")\n        _rescue_after_publish(args, artifact.generation_id)\n"
+tests = ["tests/test_calibration_cli_dispatch.py::test_carry_forward_rebuilds_rescue_when_publication_output_fails"]
+recorded = "2026-12-13"
 
 [[proof]]
 id = "calibration-cumulative-delta-covers-current-step"
@@ -1812,6 +1852,16 @@ find = "if done.returncode != 0:"
 replace = "if False:"
 tests = ["tests/test_red_proof_cli.py::test_check_collect_refuses_a_node_that_does_not_exist"]
 recorded = "2026-11-29"
+
+[[proof]]
+id = "cli-command-registry-covers-calibrate"
+label = "the command registry omits the public calibrate parser"
+target = "recall/cli.py"
+symbol = "_COMMAND_REGISTRATIONS"
+find = 'frozenset({"calibrate", "calibration"})'
+replace = 'frozenset({"calibration"})'
+tests = ["tests/test_cli_discoverability.py::test_command_registry_matches_the_top_level_parser"]
+recorded = "2026-12-13"
 
 [[proof]]
 id = "cli-command-without-handler"
@@ -2869,6 +2919,16 @@ tests = ["tests/test_dashboard_server.py::test_dashboard_requires_both_review_di
 recorded = "2026-12-04"
 
 [[proof]]
+id = "dashboard-explicit-lite-store"
+label = "dashboard dispatch drops the explicit Lite store selection"
+target = "recall/cli_commands/dashboard_cmd.py"
+symbol = "_cmd_dashboard"
+find = "        _database(args.db_dsn_file, explicit_dsn=args.dsn)"
+replace = "        _database(args.db_dsn_file)"
+tests = ["tests/test_lite_dashboard.py::test_dashboard_cli_honors_the_selected_lite_store"]
+recorded = "2026-12-13"
+
+[[proof]]
 id = "dashboard-forgotten-window-cached"
 label = "an assembled graph ignores intraday bounds retained by forgotten successors"
 target = "recall/dashboard/corpus.py"
@@ -2887,6 +2947,16 @@ find = "    if not isinstance(args, (list, tuple)) or any(not isinstance(arg, st
 replace = ""
 tests = ["tests/test_dashboard_config.py::test_registration_inventory_skips_malformed_args_and_keeps_valid_servers"]
 recorded = "2026-12-10"
+
+[[proof]]
+id = "dashboard-refuses-broken-dotenv-root-fallback"
+label = "dashboard opens the current directory when dotenv root configuration was rejected"
+target = "recall/cli.py"
+symbol = "_main"
+find = "    _refuse_dashboard_root_fallback(args)\n"
+replace = ""
+tests = ["tests/test_lite_cli_broken_config.py::test_dashboard_refuses_broken_dotenv_before_using_its_working_directory"]
+recorded = "2026-12-13"
 
 [[proof]]
 id = "dashboard-reject-omits-reviewed-versions"
@@ -5582,11 +5652,9 @@ id = "generation-cmd-rollback-skips-stated-facts"
 label = "a rollback does not report what recording the stated facts did"
 target = "recall/cli_commands/generation_lifecycle_cmd.py"
 symbol = "_cmd_rollback"
-find = "    print(f\"active generation: {restored}\")\n    report_stated_facts(manager.last_stated_facts)\n"
+find = "    print(f\"active generation: {restored}\")\n    _report_stated_facts(manager.last_stated_facts, args.tenant, restored)\n"
 replace = "    print(f\"active generation: {restored}\")\n"
-tests = [
-    "tests/test_generation_cmd_output.py::test_promote_and_rollback_print_the_rescue_the_target_and_the_stated_facts",
-]
+tests = ["tests/test_generation_cmd_output.py::test_promote_and_rollback_print_the_rescue_the_target_and_the_stated_facts"]
 recorded = "2026-12-09"
 
 [[proof]]
@@ -5614,14 +5682,14 @@ tests = [
 recorded = "2026-12-09"
 
 [[proof]]
-id = "generation-drift-reuses-build-embedder"
-label = "post-build drift constructs a second embedder"
+id = "generation-drift-waits-for-validation"
+label = "generation build probes before the validated generation is readable"
 target = "recall/cli_commands/generation_cmd.py"
-symbol = "_report_drift_after_build"
-find = "            embedder=embedder,"
-replace = "            embedder=_make_embedder(args.embedder),"
-tests = ["tests/test_generation_cmd_output.py::test_build_reuses_its_embedder_for_the_drift_probe"]
-recorded = "2026-12-12"
+symbol = "_cmd_build"
+find = "        f\"reused; run `recall generation validate {generation_stats.generation_id}`\"\n    )"
+replace = "        f\"reused; run `recall generation validate {generation_stats.generation_id}`\"\n    )\n    _report_drift_after_validation(args, manager, generation_stats.generation_id)"
+tests = ["tests/test_generation_cmd_output.py::test_generation_drift_waits_for_validation[warn]", "tests/test_generation_cmd_output.py::test_generation_drift_waits_for_validation[auto]"]
+recorded = "2026-12-13"
 
 [[proof]]
 id = "generation-gc-prunes-orphaned-query-sets"
@@ -5691,6 +5759,36 @@ tests = [
     "tests/test_generation_source_chunks.py::test_a_memo_with_an_empty_validity_window_names_its_source",
 ]
 recorded = "2026-12-09"
+
+[[proof]]
+id = "generation-stated-facts-retry-target"
+label = "activation recovery advice drops the selected tenant and generation"
+target = "recall/cli_commands/generation_lifecycle_cmd.py"
+symbol = "_report_stated_facts"
+find = "            \"retry `recall --tenant TENANT generation stated-facts GENERATION_ID` with \"\n            f\"tenant {tenant!r} and generation {generation_id!r}, using the same database selection\"\n"
+replace = "            \"`recall generation stated-facts` retries it\"\n"
+tests = ["tests/test_generation_cmd_output.py::test_stated_facts_retry_preserves_the_activation_target[promote]","tests/test_generation_cmd_output.py::test_stated_facts_retry_preserves_the_activation_target[rollback]"]
+recorded = "2026-12-13"
+
+[[proof]]
+id = "generation-validation-recalibrates-before-output"
+label = "the ready receipt can fail before automatic calibration"
+target = "recall/cli_commands/generation_cmd.py"
+symbol = "_cmd_validate"
+find = "    drift_lines = _report_drift_after_validation(args, manager, result.generation_id)\n    print(f\"ready {result.generation_id}: {result.sources} sources, {result.chunks} chunks\")"
+replace = "    print(f\"ready {result.generation_id}: {result.sources} sources, {result.chunks} chunks\")\n    drift_lines = _report_drift_after_validation(args, manager, result.generation_id)"
+tests = ["tests/test_generation_cmd_output.py::test_validation_recalibrates_before_writing_to_stdout[ready-receipt]"]
+recorded = "2026-12-13"
+
+[[proof]]
+id = "generation-validation-recalibrates-before-output-drift-report"
+label = "writing a drift report can fail before automatic calibration"
+target = "recall/cli_commands/generation_cmd.py"
+symbol = "_report_drift_after_validation"
+find = "    if mode is AutoCalibrationMode.AUTO and report.needs_action:\n        try:"
+replace = "    if mode is AutoCalibrationMode.AUTO and report.needs_action:\n        print(report.format())\n        try:"
+tests = ["tests/test_generation_cmd_output.py::test_validation_recalibrates_before_writing_to_stdout[drift-report]"]
+recorded = "2026-12-13"
 
 [[proof]]
 id = "gk-claim-unserialized"
@@ -7853,6 +7951,26 @@ tests = ["tests/test_lite_forget_recalibrates.py::test_calibration_report_and_re
 recorded = "2026-12-04"
 
 [[proof]]
+id = "lite-blank-embedder-is-not-a-model-choice"
+label = "Lite allows a model mismatch when an empty embedder option is treated as deliberate"
+target = "recall/cli_commands/_shared.py"
+symbol = "_refuse_unbound_embedder"
+find = "    typed, _ = _typed_and_shell_embedder(args)\n    if bound is None or switched or typed or embedder.name == bound:"
+replace = "    if bound is None or switched or getattr(args, \"embedder_given\", False) or embedder.name == bound:"
+tests = ["tests/test_lite_refresh.py::test_an_empty_embedder_does_not_authorize_a_model_switch[index]", "tests/test_lite_refresh.py::test_an_empty_embedder_does_not_authorize_a_model_switch[global-refresh]", "tests/test_lite_refresh.py::test_an_empty_embedder_does_not_authorize_a_model_switch[local-refresh]"]
+recorded = "2026-12-13"
+
+[[proof]]
+id = "lite-calibration-inspection-requires-corpus"
+label = "calibration inspection opens a store from partial Lite identity"
+target = "recall/lite/calibration_admin.py"
+symbol = "open_lite_calibration_admin"
+find = "    meta = lite_file_meta(path, require_corpus=True)\n"
+replace = "    meta = lite_file_meta(path)\n"
+tests = ["tests/test_lite_cli_scopes.py::test_lite_admin_commands_refuse_incomplete_corpus[calibration-list]"]
+recorded = "2026-12-13"
+
+[[proof]]
 id = "lite-carry-forward-artifact-fields"
 label = "a carried lite artifact keeps the fit's generation"
 target = "recall/lite/calibration.py"
@@ -8009,6 +8127,16 @@ find = "        (str(card_id), json.loads(card)) for card_id, card in read("
 replace = "        (str(card_id), json.loads(\"{}\")) for card_id, card in read("
 tests = ["tests/test_provenance_preview_read_only.py::test_lite_provenance_erase_preview_refuses_unreadable_card"]
 recorded = "2026-12-12"
+
+[[proof]]
+id = "lite-erase-preview-requires-corpus"
+label = "forget and withdraw preview open a store from partial Lite identity"
+target = "recall/cli_commands/erasure.py"
+symbol = "_check_lite_forget_target"
+find = "    meta = lite_file_meta(path, require_corpus=True)\n"
+replace = "    meta = lite_file_meta(path)\n"
+tests = ["tests/test_lite_cli_scopes.py::test_lite_admin_commands_refuse_incomplete_corpus[forget-preview]", "tests/test_lite_cli_scopes.py::test_lite_admin_commands_refuse_incomplete_corpus[withdraw-preview]"]
+recorded = "2026-12-13"
 
 [[proof]]
 id = "lite-erasure-binding-read-outside-receipt"
@@ -8226,6 +8354,26 @@ tests = ["tests/test_lite_forget_recalibrates.py::test_calibration_report_and_re
 recorded = "2026-12-04"
 
 [[proof]]
+id = "lite-metadata-preflight-legacy-catalog"
+label = "Lite metadata preflight queries a catalog alias unavailable before SQLite 3.33.0"
+target = "recall/lite/inspect.py"
+symbol = "lite_file_meta"
+find = "FROM sqlite_master WHERE type = 'table' AND name IN ('meta', 'chunks')"
+replace = "FROM sqlite_schema WHERE type = 'table' AND name IN ('meta', 'chunks')"
+tests = ["tests/test_lite_doctor.py::test_lite_metadata_preflight_supports_legacy_sqlite_catalog"]
+recorded = "2026-12-13"
+
+[[proof]]
+id = "lite-metadata-read-requires-chunks"
+label = "metadata-only reads accept a Lite identity without the corpus schema"
+target = "recall/cli_commands/_lite.py"
+symbol = "lite_read_meta"
+find = "lite_file_meta(path, require_corpus=True)"
+replace = "lite_file_meta(path)"
+tests = ["tests/test_lite_cli_scopes.py::test_metadata_read_refuses_a_lite_identity_without_chunks[foreign-command0]", "tests/test_lite_cli_scopes.py::test_metadata_read_refuses_a_lite_identity_without_chunks[foreign-command1]", "tests/test_lite_cli_scopes.py::test_metadata_read_refuses_a_lite_identity_without_chunks[damaged-command0]", "tests/test_lite_cli_scopes.py::test_metadata_read_refuses_a_lite_identity_without_chunks[damaged-command1]"]
+recorded = "2026-12-13"
+
+[[proof]]
 id = "lite-missing-source-delete-overtakes-fit"
 label = "an ordinary zero-row deletion rejects a valid incoming fit"
 target = "recall/lite/store_mutations.py"
@@ -8304,6 +8452,16 @@ find = "    if action == \"check\":\n        return _check_lite(path, args)"
 replace = "    if action == \"check\":\n        if FACT_LEDGER_TABLE in tables:\n            with _open_lite(args, int(meta[\"dim\"])) as store:\n                ensure_fact_tables(store)\n        return _check_lite(path, args)"
 tests = ["tests/test_provenance_cli_read_only.py::test_lite_provenance_rebuild_check_keeps_existing_schema"]
 recorded = "2026-12-12"
+
+[[proof]]
+id = "lite-provenance-write-requires-corpus"
+label = "provenance writes open a store from partial Lite identity"
+target = "recall/cli_commands/provenance_cmd.py"
+symbol = "_open_lite"
+find = "    if lite_file_meta(path, require_corpus=True) is None:\n        raise SystemExit(f\"{path} is not a lite store (it lacks the RE-call corpus schema); nothing was written\")\n"
+replace = ""
+tests = ["tests/test_lite_cli_scopes.py::test_lite_admin_commands_refuse_incomplete_corpus[provenance-rebuild]"]
+recorded = "2026-12-13"
 
 [[proof]]
 id = "lite-refit-logs-provider-error"
