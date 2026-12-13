@@ -235,10 +235,15 @@ def _database(dsn_file: str, *, explicit_dsn: str | None = None) -> DashboardDB 
 
 def _parse_ports(spec: str) -> tuple[int, int]:
     local, sep, remote = spec.partition(":")
+    diagnostic = f"recall dashboard: --tunnel-ports {spec!r} is not LOCAL:REMOTE"
     if not sep or not local.isdigit() or not remote.isdigit():
-        print(f"recall dashboard: --tunnel-ports {spec!r} is not LOCAL:REMOTE", file=sys.stderr)
+        print(diagnostic, file=sys.stderr)
         raise SystemExit(2)
-    pair = int(local), int(remote)
+    try:
+        pair = int(local), int(remote)
+    except ValueError as exc:
+        print(diagnostic, file=sys.stderr)
+        raise SystemExit(2) from exc
     if not all(1 <= port <= 65535 for port in pair):
         print(f"recall dashboard: --tunnel-ports {spec!r} names a port out of range", file=sys.stderr)
         raise SystemExit(2)

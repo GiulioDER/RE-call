@@ -1276,6 +1276,56 @@ tests = ["tests/test_calibration_cli_dispatch.py::test_cli_drift_refuses_explici
 recorded = "2026-12-13"
 
 [[proof]]
+id = "calibration-drift-rejects-mismatched-embedder"
+label = "drift scores a generation with the wrong model"
+target = "recall/calibration_v2.py"
+symbol = "CalibrationRepository.score_query_set"
+find = "        with self._connect() as conn:\n            lineage = self._generation(conn, generation_id)\n        pipeline = PipelineIdentity.from_dict(lineage.pipeline_identity)\n        _require_runtime_embedder(pipeline, embedder)\n\n        store = GenerationStore(self.dsn, embedder.dim, tenant=self.tenant_id)"
+replace = "        store = GenerationStore(self.dsn, embedder.dim, tenant=self.tenant_id)"
+tests = ["tests/test_cli_input_diagnostics.py::test_manual_drift_reports_a_same_width_embedder_mismatch"]
+recorded = "2026-12-13"
+
+[[proof]]
+id = "calibration-drift-reports-invalid-screen-delta"
+label = "CLI forwards invalid screen fractions to drift scoring"
+target = "recall/cli_commands/calibration_cmd.py"
+symbol = "_add_drift_parser"
+find = "        \"--screen-delta\",\n        type=_screen_delta,"
+replace = "        \"--screen-delta\",\n        type=float,"
+tests = ["tests/test_cli_input_diagnostics.py::test_drift_reports_invalid_screen_delta[out-of-range]", "tests/test_cli_input_diagnostics.py::test_drift_reports_invalid_screen_delta[nonfinite]", "tests/test_calibration_cli_parser_tree.py::test_the_calibration_parser_tree_is_unchanged"]
+recorded = "2026-12-13"
+
+[[proof]]
+id = "calibration-drift-reports-nonnumeric-screen-delta"
+label = "drift parser exposes a private type name on a nonnumeric fraction"
+target = "recall/cli_commands/calibration_cmd.py"
+symbol = "_screen_delta"
+find = "    except ValueError as exc:\n        raise argparse.ArgumentTypeError(error_message) from exc"
+replace = "    except ValueError:\n        raise"
+tests = ["tests/test_cli_input_diagnostics.py::test_drift_reports_invalid_screen_delta[nonnumeric]"]
+recorded = "2026-12-13"
+
+[[proof]]
+id = "calibration-export-preserves-previous-bundle"
+label = "calibration bundle export truncates the previous output"
+target = "recall/calibration_v2_bundle.py"
+symbol = "write_calibration_bundle"
+find = "    atomic_publish_bytes(target, canonical_json(payload) + b\"\\n\")"
+replace = "    target.write_bytes(canonical_json(payload) + b\"\\n\")"
+tests = ["tests/test_cli_input_diagnostics.py::test_failed_calibration_export_preserves_previous_bundle"]
+recorded = "2026-12-13"
+
+[[proof]]
+id = "calibration-export-reports-output-refusal"
+label = "calibration CLI lets an atomic output refusal escape"
+target = "recall/cli_commands/calibration_admin_cmd.py"
+symbol = "cmd_admin"
+find = "                try:\n                    exported = admin.export(args.calibration_id, args.output)\n                except OSError as exc:\n                    raise SystemExit(f\"cannot export calibration to {args.output!r}: {exc}\") from exc"
+replace = "                exported = admin.export(args.calibration_id, args.output)"
+tests = ["tests/test_cli_input_diagnostics.py::test_calibration_export_reports_atomic_output_refusal"]
+recorded = "2026-12-13"
+
+[[proof]]
 id = "calibration-import-stores-the-bundle-lifecycle"
 label = "an imported calibration is stored as published rather than as its draft or rejected state"
 target = "recall/calibration_v2.py"
@@ -3057,6 +3107,16 @@ find = "            + self._memo_card(\"newer\", item.replacing, item.current_qu
 replace = "            + self._memo_card(\"newer\", item.replacing, item.current_quote, review.memo_bytes(self.root, item.replacing))"
 tests = ["tests/test_dashboard_server.py::test_dashboard_renders_the_snapshot_it_hashes"]
 recorded = "2026-12-04"
+
+[[proof]]
+id = "dashboard-reports-invalid-tunnel-ports"
+label = "dashboard tunnel parsing propagates a conversion error"
+target = "recall/cli_commands/dashboard_cmd.py"
+symbol = "_parse_ports"
+find = "    try:\n        pair = int(local), int(remote)\n    except ValueError as exc:\n        print(diagnostic, file=sys.stderr)\n        raise SystemExit(2) from exc"
+replace = "    pair = int(local), int(remote)"
+tests = ["tests/test_cli_input_diagnostics.py::test_dashboard_reports_invalid_tunnel_ports[local]", "tests/test_cli_input_diagnostics.py::test_dashboard_reports_invalid_tunnel_ports[remote]"]
+recorded = "2026-12-13"
 
 [[proof]]
 id = "dashboard-retrieval-counts-scope"
@@ -5616,6 +5676,26 @@ tests = ["tests/test_guards.py::test_gap_warning_requires_a_finite_score_at_the_
 recorded = "2026-12-10"
 
 [[proof]]
+id = "generation-auto-recalibrates-stable-child"
+label = "generation validate skips automatic calibration when drift is stable"
+target = "recall/cli_commands/generation_cmd.py"
+symbol = "_report_drift_after_validation"
+find = "    if mode is AutoCalibrationMode.AUTO:\n        try:"
+replace = "    if mode is AutoCalibrationMode.AUTO and report.needs_action:\n        try:"
+tests = ["tests/test_cli_input_diagnostics.py::test_generation_auto_recalibrates_a_stable_child"]
+recorded = "2026-12-13"
+
+[[proof]]
+id = "generation-build-reports-invalid-manifest"
+label = "generation build leaks manifest decoding exceptions"
+target = "recall/cli_commands/generation_cmd.py"
+symbol = "_decode_manifest"
+find = "    try:\n        return IndexManifestV1.from_json(data)\n    except (OverflowError, TypeError, ValueError) as exc:\n        raise SystemExit(f\"{command}: {exc}\") from exc"
+replace = "    return IndexManifestV1.from_json(data)"
+tests = ["tests/test_cli_input_diagnostics.py::test_generation_build_reports_invalid_manifest_json[syntax]", "tests/test_cli_input_diagnostics.py::test_generation_build_reports_invalid_manifest_json[field]", "tests/test_cli_input_diagnostics.py::test_manifest_verify_reports_invalid_json"]
+recorded = "2026-12-13"
+
+[[proof]]
 id = "generation-build-step-counters-follow-each-branch"
 label = "a source that chunks to nothing is not counted empty"
 target = "recall/generation_build_execution.py"
@@ -5794,6 +5874,16 @@ tests = [
 recorded = "2026-12-11"
 
 [[proof]]
+id = "generation-manifest-reports-numeric-overflow"
+label = "the shared generation CLI decoder lets numeric overflow escape"
+target = "recall/cli_commands/generation_cmd.py"
+symbol = "_decode_manifest"
+find = "    except (OverflowError, TypeError, ValueError) as exc:"
+replace = "    except (TypeError, ValueError) as exc:"
+tests = ["tests/test_cli_input_diagnostics.py::test_generation_build_reports_invalid_manifest_json[overflow]"]
+recorded = "2026-12-13"
+
+[[proof]]
 id = "generation-reuse-requires-the-policy-build-digest"
 label = "generation reuse compares the read side policy digest, so a widened redaction rule reuses leaked text"
 target = "recall/generation_source_build.py"
@@ -5875,8 +5965,8 @@ id = "generation-validation-recalibrates-before-output-drift-report"
 label = "writing a drift report can fail before automatic calibration"
 target = "recall/cli_commands/generation_cmd.py"
 symbol = "_report_drift_after_validation"
-find = "    if mode is AutoCalibrationMode.AUTO and report.needs_action:\n        try:"
-replace = "    if mode is AutoCalibrationMode.AUTO and report.needs_action:\n        print(report.format())\n        try:"
+find = "    if mode is AutoCalibrationMode.AUTO:\n        try:"
+replace = "    if mode is AutoCalibrationMode.AUTO:\n        print(report.format())\n        try:"
 tests = ["tests/test_generation_cmd_output.py::test_validation_recalibrates_before_writing_to_stdout[drift-report]"]
 recorded = "2026-12-13"
 

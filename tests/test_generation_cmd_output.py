@@ -475,7 +475,7 @@ def test_generation_drift_waits_for_validation(monkeypatch, capsys, mode: str) -
 
     def recalibrate(_repository: object, generation_id: str, embedder: object) -> SimpleNamespace:
         events.append(f"auto {generation_id}")
-        recalibration_embedders.append(embedder)
+        recalibration_embedders.append(embedder() if callable(embedder) else embedder)
         return SimpleNamespace(action="carried", reason="fixture")
 
     monkeypatch.setenv("RECALL_AUTO_CALIBRATE", mode)

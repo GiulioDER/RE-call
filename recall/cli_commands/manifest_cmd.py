@@ -100,6 +100,8 @@ def _cmd_manifest(args: argparse.Namespace) -> None:
             f"{_file_pins(data)}"
         )
         return
+    from recall.cli_commands.generation_cmd import _decode_manifest, _verify_local_manifest
+
     # Chosen from the manifest's own objects rather than assumed. `manifest verify` on a
     # file:// manifest previously failed with an S3 allowlist error before reading anything.
     base_reader: S3ObjectReader | None = None
@@ -115,22 +117,22 @@ def _cmd_manifest(args: argparse.Namespace) -> None:
             args.sha256,
         )
         base_reader = S3ObjectReader.from_environment()
-        manifest = IndexManifestV1.from_json(base_reader.fetch(reference).data)
+        manifest = _decode_manifest(
+            base_reader.fetch(reference).data, command="recall manifest verify",
+        )
     else:
         if args.version_id is not None:
             raise SystemExit(
                 "--version-id pins an S3 object version, and a local manifest has none. "
                 "Pin a local manifest with --sha256 and --size instead."
             )
-        from recall.cli_commands.generation_cmd import _verify_local_manifest
-
         # "development" because production's admission rule (both pins required) governs
         # builds; verify compares the pins it is given, and the reader still enforces
         # RECALL_LOCAL_ALLOWLIST on every object.
         data = _verify_local_manifest(
             args.manifest, sha256=args.sha256, size=args.size, environment="development"
         )
-        manifest = IndexManifestV1.from_json(data)
+        manifest = _decode_manifest(data, command="recall manifest verify")
         pins = f" {_file_pins(data)}"
     if manifest.tenant_id != args.tenant:
         raise SystemExit(

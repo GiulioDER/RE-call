@@ -697,7 +697,7 @@ They are observations, not automatic failures.
 | `recall.calibration_v2` | 15 | 234 |
 | `recall.calibration_v2_artifact` | 3 | 20 |
 | `recall.calibration_v2_bounds` | 2 | 21 |
-| `recall.calibration_v2_bundle` | 3 | 22 |
+| `recall.calibration_v2_bundle` | 4 | 22 |
 | `recall.capabilities` | 0 | 0 |
 | `recall.check` | 5 | 236 |
 | `recall.chunk_records` | 0 | 0 |
