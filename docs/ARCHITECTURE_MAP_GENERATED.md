@@ -8,7 +8,7 @@ design violation.
 ## Scope
 
 Packages: `recall`, `recall_mcp`, `recall_agent`, `recall_hooks`, `recall_interop`, `recall_consistency`
-Modules: 515
+Modules: 516
 Cross package edges: 562
 
 ## Highest fan in modules
@@ -26,8 +26,8 @@ Cross package edges: 562
 | 315 | `recall_mcp.server` |
 | 312 | `recall.desktop.settings_page` |
 | 311 | `recall.cli_commands.doctor_cmd` |
+| 310 | `recall.cli_commands.lite_cmd` |
 | 310 | `recall.doctor` |
-| 309 | `recall.cli_commands.lite_cmd` |
 | 309 | `recall.cli_commands.quickstart_cmd` |
 | 309 | `recall.desktop.install_ui` |
 | 308 | `recall.cli_commands.setup_cmd` |
@@ -725,7 +725,7 @@ They are observations, not automatic failures.
 | `recall.cli_commands.image_cmd` | 8 | 236 |
 | `recall.cli_commands.index_cmd` | 13 | 234 |
 | `recall.cli_commands.lint_check` | 8 | 237 |
-| `recall.cli_commands.lite_cmd` | 13 | 309 |
+| `recall.cli_commands.lite_cmd` | 14 | 310 |
 | `recall.cli_commands.manifest_cmd` | 5 | 240 |
 | `recall.cli_commands.observations_cmd` | 4 | 263 |
 | `recall.cli_commands.policy` | 1 | 8 |
@@ -921,6 +921,7 @@ They are observations, not automatic failures.
 | `recall.lite.memo_requests` | 6 | 230 |
 | `recall.lite.receipts` | 3 | 230 |
 | `recall.lite.refresh` | 16 | 230 |
+| `recall.lite.session_review` | 5 | 231 |
 | `recall.lite.setup` | 8 | 304 |
 | `recall.lite.store` | 22 | 230 |
 | `recall.lite.store_calibration` | 3 | 230 |

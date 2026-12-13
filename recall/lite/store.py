@@ -281,7 +281,10 @@ class LiteStore(
 ):
     """One tenant's chunks in one SQLite file. See the module docstring."""
 
-    def __init__(self, path: str | Path, *, dim: int, tenant: str = "default", table: str = "chunks") -> None:
+    def __init__(
+        self, path: str | Path, *, dim: int, tenant: str = "default", table: str = "chunks",
+        readonly: bool = False,
+    ) -> None:
         if dim < 1:
             raise LiteStoreError(f"embedding width must be positive, got {dim}")
         if table != DEFAULT_TABLE:
@@ -296,16 +299,29 @@ class LiteStore(
         #: Set by `erasing()`: True when its one-time VACUUM failed after the erasure committed.
         self.erase_vacuum_failed = False
         _require_sqlite()
-        make_parent(self.path)
-        fresh = not self.path.exists() or self.path.stat().st_size == 0
-        self._conn = sqlite3.connect(self.path, check_same_thread=False, isolation_level=None, timeout=_BUSY_TIMEOUT_S)
+        fresh = False
+        if readonly:
+            target = f"{self.path.resolve().as_uri()}?mode=ro"
+        else:
+            make_parent(self.path)
+            fresh = not self.path.exists() or self.path.stat().st_size == 0
+            target = str(self.path)
+        self._conn = sqlite3.connect(
+            target, uri=readonly, check_same_thread=False, isolation_level=None, timeout=_BUSY_TIMEOUT_S,
+        )
         try:
-            self._conn.execute("PRAGMA journal_mode=WAL")
-            self._conn.execute("PRAGMA synchronous=NORMAL")
-            # Every free zeroes its bytes, not only a forget's: an edited memo's old text,
-            # freed by re-indexing or an FTS segment merge, would otherwise outlive a later forget.
-            self._conn.execute("PRAGMA secure_delete = ON")
-            self._create_schema(fresh=fresh)
+            if readonly:
+                expected = {"schema_version": SCHEMA_VERSION, "tenant": tenant, "dim": str(dim)}
+                actual = dict(self._conn.execute("SELECT key, value FROM meta"))
+                if any(actual.get(key) != value for key, value in expected.items()):
+                    raise LiteStoreError("the read-only store's schema, tenant or embedding width does not match")
+            else:
+                self._conn.execute("PRAGMA journal_mode=WAL")
+                self._conn.execute("PRAGMA synchronous=NORMAL")
+                # Zero freed pages so an older version of an edited memo cannot survive.
+                self._conn.execute("PRAGMA secure_delete = ON")
+                self._create_schema(fresh=fresh)
+            self._ensure_query_tables()
         except BaseException:
             # A refused open (another width or tenant, not a SQLite file) must not keep the file
             # handle open for as long as its traceback lives.
@@ -313,8 +329,6 @@ class LiteStore(
             raise
         self._matrix: _Matrix | None = None
         self._calibration_cache: tuple[tuple[int, int, str, str | None, str | None], CalibrationResolution, dict[str, str]] | None = None
-        with self._lock:
-            self._ensure_query_tables()
         self._supersession_cache: tuple[int, SupersessionGraph] | None = None
         self._manifest_cache: tuple[int, dict[str, str]] | None = None
         # The last `query_dense` product: (corpus version, query bytes, scores). The atomic rescue

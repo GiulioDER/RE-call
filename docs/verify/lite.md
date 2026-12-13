@@ -17,7 +17,7 @@ Run `recall lite refresh --store <store> --memory <folder> [--check] [--json]`.
 The nightly walk drives the steps below through `control_recall.py` and checks each end state (`walk.py`). This block runs the feature's own tests and exits 0 when it works:
 
 ```verify
-python -m pytest -q tests/test_lite_cli.py tests/test_lite_rank_positions.py
+python -m pytest -q tests/test_lite_cli.py tests/test_lite_rank_positions.py tests/test_lite_session_review.py
 ```
 
 - **Baseline.** On a fresh run, `refresh --run <run>` then `refresh --run <run> --check`:
@@ -28,6 +28,12 @@ python -m pytest -q tests/test_lite_cli.py tests/test_lite_rank_positions.py
   `chunks_total` 23.
 - **Second view.** Run `search --run <run> --development "zephyr rollout waves"`: the first row's
   `source` is `zephyr_rollout.md`.
+
+For session review, the same block drives archive build and all three search arms against a dated
+export using hashing. It checks the fixed body budget, chronological output, truncation,
+and safe retry after a refused build. On a launched run, drive
+`session-review --run <run> build` then `session-review --run <run> search`. The latter returns
+`historical_unverified` with `initial` before `revision` and a 33,000-character body cap.
 
 ## Evidence
 

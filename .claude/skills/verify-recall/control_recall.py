@@ -203,6 +203,31 @@ def mcp(args: argparse.Namespace) -> int:
     return _emit({"run": args.run, **out}, 1 if "error" in out else 0)
 
 
+def session_review(args: argparse.Namespace) -> int:
+    run = _run_dir(args.run)
+    scratch = run / "scratch"
+    export = scratch / "notes" / "session-review.jsonl"
+    archive = scratch / "session-review.sqlite"
+    action = args.action
+    if action == "build":
+        sessions = [
+            {"source": "initial", "date": "2026-03-01", "title": "Cobalt decision",
+             "body": "Cobalt initially rolled out on Tuesday."},
+            {"source": "revision", "date": "2026-03-02", "title": "Cobalt revision",
+             "body": "Cobalt moved to Thursday."},
+        ]
+        export.write_text("".join(json.dumps(session) + "\n" for session in sessions), encoding="utf-8")
+        options = ["--export", str(export), "--model", "hashing"]
+    else:
+        options = ["--arm", "fusion", "What did the Cobalt decision change?"]
+    result = _recall(run, f"session-review-{action}", [
+        "lite", "session-review", action, "--archive", str(archive), *options,
+    ])
+    if result["exit"] == 0:
+        result["review"] = json.loads(result["stdout"])
+    return _emit(result, result["exit"])
+
+
 def list_runs(args: argparse.Namespace) -> int:
     runs = []
     for marker in sorted(ROOT.glob("*/run.json")) if ROOT.is_dir() else []:
@@ -262,6 +287,10 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("tool")
     p.add_argument("--args", default="{}", help="the tool's arguments as a JSON object")
     p.set_defaults(handler=mcp)
+    p = sub.add_parser("session-review", help="build or search the run's disposable session archive")
+    p.add_argument("--run", required=True)
+    p.add_argument("action", choices=("build", "search"))
+    p.set_defaults(handler=session_review)
     p = sub.add_parser("list", help="every run under the verify root, and which are this checkout's")
     p.set_defaults(handler=list_runs)
     p = sub.add_parser("cleanup", help="remove a run's scratch (store and memos); its evidence stays")

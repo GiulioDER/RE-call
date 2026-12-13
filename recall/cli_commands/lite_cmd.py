@@ -95,6 +95,66 @@ def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     p_review.add_argument("--note", default="",
                           help="why, in your words (default: that you decided at the command line)")
 
+    p_sessions = lite_sub.add_parser(
+        "session-review", help="compare retrieval over an explicitly exported session archive",
+    )
+    sessions_sub = p_sessions.add_subparsers(dest="session_action", required=True)
+    p_build = sessions_sub.add_parser("build", help="build a new local session archive from JSONL")
+    p_build.add_argument("--export", type=Path, required=True, help="approved UTF-8 session export")
+    p_build.add_argument("--archive", type=Path, required=True, help="new SQLite archive path")
+    p_build.add_argument("--model", choices=("fastembed", "hashing"), default="fastembed",
+                         help="fastembed for local embeddings, hashing for deterministic smoke tests")
+    p_build.set_defaults(func=_cmd_session_review)
+    p_search = sessions_sub.add_parser("search", help="retrieve unverified historical session excerpts")
+    p_search.add_argument("--archive", type=Path, required=True, help="existing session review archive")
+    p_search.add_argument("--arm", choices=("bm25", "hybrid", "fusion"), default="fusion")
+    p_search.add_argument("query")
+    p_search.set_defaults(func=_cmd_session_review)
+
+
+def _cmd_session_review(args: argparse.Namespace) -> None:
+    import sqlite3
+    from dataclasses import asdict
+
+    from recall.cli_commands._shared import _make_embedder
+    from recall.lite.session_review import CONTEXT_CHARS, archive_embedder, build_archive, review_archive
+    from recall.security_policy import source_policy_configured
+
+    if source_policy_configured():
+        raise SystemExit("recall lite session-review: unavailable when a managed source policy is configured")
+    archive = args.archive.expanduser()
+    try:
+        if args.session_action == "build":
+            root = Path(os.environ.get("RECALL_INDEX_ROOT") or ".").expanduser().resolve()
+            export = args.export.expanduser().resolve(strict=True)
+            if export.suffix.lower() != ".jsonl" or not export.is_file() or not export.is_relative_to(root):
+                raise ValueError("the JSONL export must be a file inside RECALL_INDEX_ROOT")
+            if archive.exists() or archive.is_symlink():
+                raise FileExistsError("choose a new archive path")
+            count = build_archive(export, archive, args.model, _make_embedder(args.model))
+            payload = {"status": "built", "chunks": count}
+        else:
+            query = args.query.strip()
+            if not query:
+                raise ValueError("a non-empty query is required")
+            model = archive_embedder(archive)
+            if model not in {"fastembed", "hashing"}:
+                raise ValueError("the archive must use a supported local model")
+            excerpts = review_archive(archive, query, args.arm, _make_embedder(model))
+            payload = {
+                "status": "historical_unverified",
+                "arm": args.arm,
+                "body_budget": CONTEXT_CHARS,
+                "body_characters": sum(len(excerpt.body) for excerpt in excerpts),
+                "sessions": [asdict(excerpt) for excerpt in excerpts],
+            }
+    except (OSError, sqlite3.Error, ValueError) as exc:
+        # The brief JSONL diagnostic in the builder omits transcript text.
+        if isinstance(exc, UnicodeError):
+            raise SystemExit("recall lite session-review: the export must be valid UTF-8 JSONL") from exc
+        raise SystemExit(f"recall lite session-review: {exc}") from exc
+    print(json.dumps(payload))
+
 
 def _cmd_review(args: argparse.Namespace) -> None:
     import getpass

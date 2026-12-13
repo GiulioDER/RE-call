@@ -184,6 +184,15 @@ def run(walk: Walk, run_id: str, launched: dict[str, Any]) -> None:
             hits and hits[0].get("source") == "cache_ttl_v2.md" and any(h.get("source") == "cache_ttl_v1.md" and h.get("superseded_by") == "cache_ttl_v2.md" for h in hits),
             [(h.get("source"), h.get("superseded_by")) for h in hits])
 
+    d, _ = w.ctl("session-review", "--run", run_id, "build")
+    w.check("lite", "session archive builds two chunks", d.get("review") == {"status": "built", "chunks": 2}, d)
+    d, _ = w.ctl("session-review", "--run", run_id, "search")
+    review = d.get("review") or {}
+    ids = [row["source"] for row in review.get("sessions", [])]
+    w.check("lite", "fusion returns historical excerpts in date order",
+            (review.get("status"), review.get("body_budget"), ids)
+            == ("historical_unverified", 33_000, ["initial", "revision"]), review or d)
+
     w.ctl("refresh", "--run", run_id)
     d, _ = w.ctl("refresh", "--run", run_id, "--check")
     w.check("lite", "current after a refresh", (d.get("report") or {}).get("current") is True, d.get("report"))

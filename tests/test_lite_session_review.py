@@ -1,0 +1,82 @@
+"""Session review exercises local archive admission, ranking and release boundaries."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from recall.cli import main
+from recall.lite.session_review import _fuse
+from tests.lite_cli_support import _offline  # noqa: F401  # autouse fixture
+
+
+def _write_export(root: Path, *sessions: dict[str, str]) -> Path:
+    export = root / "sessions.jsonl"
+    export.write_text("".join(json.dumps(session) + "\n" for session in sessions), encoding="utf-8")
+    return export
+
+
+def _build(export: Path, archive: Path) -> None:
+    main(["lite", "session-review", "build", "--export", str(export), "--archive", str(archive),
+          "--model", "hashing"])
+
+
+def test_fusion_combines_session_positions() -> None:
+    """red_proofs.toml#session-review-fusion-counts-both-lanes"""
+    # Agreement beats either lane's first choice. One-lane ties break by input position.
+    assert _fuse([2, 8, 3], [1, 8, 4]) == [8, 1, 2, 3, 4]
+    assert _fuse(list(range(1, 22)), [21])[-1] == 20
+
+
+def test_session_review_cli_uses_same_character_budget(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    """red_proofs.toml#session-review-bounds-full-session-bodies"""
+    monkeypatch.setenv("RECALL_INDEX_ROOT", str(tmp_path))
+    sessions = [
+        {"source": "new", "date": "2026-03-02T00:00:00+02:00", "title": "Cobalt cobalt cobalt",
+         "body": "Cobalt decision is now 4.\n\n"},
+        {"source": "old", "date": "2026-02-01", "title": "Cobalt",
+         "body": "Old cobalt decision was 2. \n\n" + "η " * 17_000},
+    ]
+    export = _write_export(tmp_path, *sessions)
+    archive = tmp_path / "session.sqlite"
+    _build(export, archive)
+    assert json.loads(capsys.readouterr().out)["status"] == "built"
+    before = archive.read_bytes()
+    for arm in ("bm25", "hybrid", "fusion"):
+        main(["lite", "session-review", "search", "--archive", str(archive), "--arm", arm, "cobalt"])
+        review = json.loads(capsys.readouterr().out)
+        rows = review["sessions"]
+        assert review["status"] == "historical_unverified"
+        assert review["arm"] == arm
+        assert review["body_budget"] == 33_000
+        assert sum(len(row["body"]) for row in rows) == review["body_characters"] == 33_000
+        assert rows[0]["source"] == "old"
+        assert rows[0]["truncated"] is True
+        assert rows[0]["body"].startswith(sessions[1]["body"][:27])
+        assert [row["date"] for row in rows] == sorted(row["date"] for row in rows)
+        if arm == "bm25":
+            assert [(row["source"], row["rank"]) for row in rows] == [("old", 2), ("new", 1)]
+    assert archive.read_bytes() == before
+    assert {path.name for path in tmp_path.iterdir()} == {export.name, archive.name}
+
+
+def test_session_review_build_refuses_duplicates_and_existing_archive(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """red_proofs.toml#session-review-archive-refuses-duplicate-sources"""
+    monkeypatch.setenv("RECALL_INDEX_ROOT", str(tmp_path))
+    session = {"source": "one", "date": "2026-12-13", "title": "Example", "body": "An archived decision."}
+    archive = tmp_path / "session.sqlite"
+    export = _write_export(tmp_path, session, session)
+    with pytest.raises(SystemExit, match="source identifiers must be unique"):
+        _build(export, archive)
+    assert not archive.exists()
+    _build(_write_export(tmp_path, session), archive)
+    before = archive.read_bytes()
+    with pytest.raises(SystemExit, match="choose a new archive path"):
+        _build(export, archive)
+    assert archive.read_bytes() == before

@@ -13595,6 +13595,36 @@ tests = ["tests/test_schema_migrations.py::test_serving_grants_name_the_table_as
 recorded = "2026-12-11"
 
 [[proof]]
+id = "session-review-archive-refuses-duplicate-sources"
+label = "session archive accepts a repeated source identifier"
+target = "recall/lite/session_review.py"
+symbol = "_ArchiveStore.create_archive"
+find = "source TEXT UNIQUE NOT NULL,"
+replace = "source TEXT NOT NULL,"
+tests = ["tests/test_lite_session_review.py::test_session_review_build_refuses_duplicates_and_existing_archive"]
+recorded = "2026-12-13"
+
+[[proof]]
+id = "session-review-bounds-full-session-bodies"
+label = "session review includes the complete last session regardless of budget"
+target = "recall/lite/session_review.py"
+symbol = "_ArchiveStore.excerpts"
+find = "            text = body[:remaining]"
+replace = "            text = body"
+tests = ["tests/test_lite_session_review.py::test_session_review_cli_uses_same_character_budget"]
+recorded = "2026-12-13"
+
+[[proof]]
+id = "session-review-fusion-counts-both-lanes"
+label = "session fusion ranks agreement like a single lane"
+target = "recall/lite/session_review.py"
+symbol = "_fuse"
+find = "-sum(1 / (_RRF_K + position) for position in positions)"
+replace = "-max(1 / (_RRF_K + position) for position in positions)"
+tests = ["tests/test_lite_session_review.py::test_fusion_combines_session_positions"]
+recorded = "2026-12-13"
+
+[[proof]]
 id = "setup-enables-reasoning-without-its-sdk"
 label = "setup enables local reasoning without the required SDK"
 target = "recall/setup.py"

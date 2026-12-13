@@ -578,7 +578,7 @@ One fact per memo, remembered and forgotten by memo id, for an assistant on a li
 <a id="lite"></a>
 ## Lite store (one SQLite file)
 
-RE-call with no database server: the store, its calibration, facts, graph, refresh from memo folders and the writer lock.
+RE-call with no database server: the store, its calibration, facts, graph, refresh from memo folders, the writer lock and opt-in session archive review.
 
 - **Kind:** command
 - **Entry points:** `recall lite`

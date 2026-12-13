@@ -220,6 +220,38 @@ Apply setup's printed environment to CLI searches as well:
 recall search "what did I decide about caching?"
 ```
 
+## Review past sessions with rank fusion
+
+Use `recall lite session-review` to compare how whole-session BM25, Lite hybrid search, and
+session rank fusion retrieve from the same local export. Use a private, approved export that has
+been scrubbed of secrets and contains one UTF-8 JSON object per line. Each object has a stable and
+unique `source`, an ISO `date` or timezone-aware timestamp, a `title`, and the session's full
+Markdown `body`. Dates without a time are treated as midnight UTC. The line order supplies the
+tie-break position. Place the export inside `RECALL_INDEX_ROOT` (the current directory by default).
+The command uses the local BGE-small embedder. The `--model hashing` option is for smoke tests.
+
+```json
+{"source":"rollout-2026-03-02","date":"2026-03-02","title":"Rollout decision","body":"# Rollout decision\n\nWe moved the rollout to Thursday."}
+```
+
+```bash
+recall lite session-review build --export sessions.jsonl --archive session-review.sqlite
+recall lite session-review search --archive session-review.sqlite --arm fusion "What did we change about the rollout?"
+```
+
+Repeat the search with `--arm bm25` and `--arm hybrid` to compare the baselines. Fusion uses
+reciprocal rank fusion with constant 60 over each lane's first 20 distinct sessions. The full-session
+BM25 lane weights the title four times as much as the body. The Lite lane ranks chunks and keeps the
+first occurrence of each session. Each arm admits session bodies in rank order, truncates the last
+body when necessary, and returns the selected excerpts in date order with their original ranks.
+The 33,000-character cap covers body text. JSON framing and citation fields are additional.
+
+The JSON response labels excerpts `historical_unverified`. This pilot surface is for operator review
+of full session history. Trusted CLI and MCP search continue to use their existing retrieval and trust
+gate. The archive is a separate SQLite file holding plaintext transcripts and derived chunks.
+Keep it under the same access controls as the export. Build to a new path when the export changes,
+and retire the older archive when its source data must be removed.
+
 ## Supersession proposals
 
 Automatic proposals are available on a local Lite store without a source policy. When a refresh
