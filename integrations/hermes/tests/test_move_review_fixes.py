@@ -66,7 +66,7 @@ def test_an_entry_removed_before_its_memo_is_in_place_is_forgotten_once_it_is(
     provider = harness.start(dsn="")
     provider.on_memory_write("remove", "memory", "", {"previous_content": "Has a cat"})
     assert wait_for(
-        lambda: [cat, "note-0002"] in json.loads(path.read_bytes()).get("retire_when_read", []),
+        lambda: [cat, "note-0002"] in read_journal(path).get("retire_when_read", []),
         timeout=8,
     )
     assert harness.events("call") == []  # nothing forgotten while the memo is not in place
