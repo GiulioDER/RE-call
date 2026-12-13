@@ -5676,6 +5676,37 @@ tests = ["tests/test_guards.py::test_gap_warning_requires_a_finite_score_at_the_
 recorded = "2026-12-10"
 
 [[proof]]
+id = "gc-inventory-before-retraction-lock"
+label = "generation cleanup uses an inventory read before a build restored the fact's memo"
+target = "recall/generation_retention.py"
+symbol = "GenerationRetentionMixin.retract_collected_facts"
+find = """
+            with erasure_lock_for(ledger, shared=False):
+                lock_generation_publication(conn, self.tenant_id, shared=False)
+                rows = self._surviving_source_rows(conn)
+"""
+replace = """
+            rows = self._surviving_source_rows(conn)
+            with erasure_lock_for(ledger, shared=False):
+                lock_generation_publication(conn, self.tenant_id, shared=False)
+"""
+tests = ["tests/test_gc_retraction.py::test_gc_keeps_a_fact_when_a_build_restores_its_memo_before_retraction"]
+recorded = "2026-12-13"
+
+[[proof]]
+id = "gc-retraction-without-publication-lock"
+label = "generation source publication can proceed while cleanup permanently retracts facts"
+target = "recall/generation_retention.py"
+symbol = "GenerationRetentionMixin.retract_collected_facts"
+find = "                lock_generation_publication(conn, self.tenant_id, shared=False)"
+replace = ""
+tests = [
+    "tests/test_gc_retraction.py::test_gc_holds_generation_source_publication_until_the_retraction_finishes[fresh]",
+    "tests/test_gc_retraction.py::test_gc_holds_generation_source_publication_until_the_retraction_finishes[reuse]",
+]
+recorded = "2026-12-13"
+
+[[proof]]
 id = "generation-auto-recalibrates-stable-child"
 label = "generation validate skips automatic calibration when drift is stable"
 target = "recall/cli_commands/generation_cmd.py"
