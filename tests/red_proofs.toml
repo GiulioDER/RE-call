@@ -10716,6 +10716,16 @@ tests = ["tests/test_receipt_fields.py::test_verified_source_can_select_one_rece
 recorded = "2026-12-12"
 
 [[proof]]
+id = "receipt-fields-footer-amount"
+label = "a footer prefix hides a trailing item"
+target = "recall/receipt_fields.py"
+symbol = "_parse_receipt"
+find = "            if footer is None or _FOOTER_VALUE.fullmatch(text, footer.end()) is None:"
+replace = "            if footer is None:"
+tests = ["tests/test_receipt_fields.py::test_footer_prefix_cannot_hide_a_trailing_item"]
+recorded = "2026-12-13"
+
+[[proof]]
 id = "receipt-fields-lexical-item-name"
 label = "an unresolved numeric column is accepted as part of the name"
 target = "recall/receipt_fields.py"
@@ -10723,6 +10733,19 @@ symbol = "_parse_receipt"
 find = "        if any(_NUMERIC_COLUMN.fullmatch(word) for word in item_name.split()):\n            return None\n"
 replace = ""
 tests = ["tests/test_receipt_fields.py::test_decimal_quantity_cannot_become_part_of_the_item_name", "tests/test_receipt_fields.py::test_unresolved_numeric_column_cannot_become_part_of_the_item_name[sku]", "tests/test_receipt_fields.py::test_unresolved_numeric_column_cannot_become_part_of_the_item_name[unit-price]"]
+recorded = "2026-12-13"
+
+[[proof]]
+id = "receipt-fields-marked-quantity"
+label = "unsupported marked quantities become part of the item name"
+target = "recall/receipt_fields.py"
+symbol = "_parse_receipt"
+find = "        if _MARKED_QUANTITY.match(name) and _QUANTITY.fullmatch(name) is None:\n            return None\n"
+replace = ""
+tests = [
+    "tests/test_receipt_fields.py::test_unsupported_marked_quantity_cannot_become_part_of_the_item_name[1.5x]",
+    "tests/test_receipt_fields.py::test_unsupported_marked_quantity_cannot_become_part_of_the_item_name[100x]",
+]
 recorded = "2026-12-13"
 
 [[proof]]
@@ -10796,11 +10819,21 @@ tests = ["tests/test_receipt_fields.py::test_whole_receipt_sum_requires_a_source
 recorded = "2026-12-12"
 
 [[proof]]
+id = "receipt-fields-sum-requires-one-item"
+label = "the aggregate ignores another evidence item from the same source"
+target = "recall/receipt_fields.py"
+symbol = "sum_receipt_item_totals"
+find = "    if sum(item.source == source for item in bundle.items) > 1:\n        return None\n"
+replace = ""
+tests = ["tests/test_receipt_fields.py::test_whole_receipt_sum_refuses_multiple_items_from_one_source"]
+recorded = "2026-12-13"
+
+[[proof]]
 id = "receipt-fields-trailing-item"
 label = "an additional item after the subtotal is ignored"
 target = "recall/receipt_fields.py"
 symbol = "_parse_receipt"
-find = "            if _FOOTER_ROW.match(text) is None:\n                return None\n            continue"
+find = "            footer = _FOOTER_ROW.match(text)\n            if footer is None or _FOOTER_VALUE.fullmatch(text, footer.end()) is None:\n                return None\n            continue"
 replace = "            continue"
 tests = ["tests/test_receipt_fields.py::test_item_after_subtotal_leaves_scope_ambiguous"]
 recorded = "2026-12-12"

@@ -7,7 +7,8 @@ Extract item fields with exact source positions from a reconciled receipt in tru
 Call `recall.receipt_fields.extract_receipt_fields` with the caller's existing evidence bundle.
 Pass `source` when the caller can verify the exact canonical source shown on its evidence items.
 Call `recall.receipt_fields.sum_receipt_item_totals` for an explicit whole-receipt sum with a
-verified canonical source. Each printed item line contributes its own operand span.
+verified canonical source that fits in one evidence item. Each printed item line contributes
+its own operand span.
 For MCP, enable `RECALL_MCP_RECEIPT_SUM` on a dedicated server and include
 `recall_sum_receipt_items` in the tool surface. Supply the verified source and
 `scope="whole_receipt"`.
@@ -40,3 +41,4 @@ multiple chunks. The source completeness and evidence checks share a read snapsh
 
 - The caller can continue through its existing answer path when extraction returns `None`.
 - Use the extractor for simple integer layouts. An additional numeric column, decimal quantities, and common abbreviated serving units make receipt names ambiguous.
+- Rows after the subtotal must be recognized footer labels with integer amounts.

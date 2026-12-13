@@ -68,6 +68,12 @@ def test_item_after_subtotal_leaves_scope_ambiguous() -> None:
     assert extract_receipt_fields(bundle) is None
 
 
+def test_footer_prefix_cannot_hide_a_trailing_item() -> None:
+    """Proof in red_proofs.toml#receipt-fields-footer-amount."""
+    bundle = _bundle("Tea 3000\nSUBTOTAL 3000\nCash Gift Card 2000")
+    assert extract_receipt_fields(bundle) is None
+
+
 def test_incoherent_quantity_layout_refuses_the_receipt() -> None:
     """Proof in red_proofs.toml#receipt-fields-quantity-layout."""
     bundle = _bundle("2x Notebooks 40000\nPencil 3500\nTOTAL 43500")
@@ -77,6 +83,13 @@ def test_incoherent_quantity_layout_refuses_the_receipt() -> None:
 def test_decimal_quantity_cannot_become_part_of_the_item_name() -> None:
     """Proof in red_proofs.toml#receipt-fields-lexical-item-name."""
     bundle = _bundle("1.0 Tea 3000\n2.0 Bread 2000\nTOTAL 5000")
+    assert extract_receipt_fields(bundle) is None
+
+
+@pytest.mark.parametrize("quantity", ["1.5x", "100x"])
+def test_unsupported_marked_quantity_cannot_become_part_of_the_item_name(quantity: str) -> None:
+    """Proof in red_proofs.toml#receipt-fields-marked-quantity."""
+    bundle = _bundle(f"{quantity} Tea 3000\nTOTAL 3000")
     assert extract_receipt_fields(bundle) is None
 
 
@@ -125,6 +138,14 @@ def test_whole_receipt_sum_requires_a_source_even_for_one_receipt() -> None:
     """Proof in red_proofs.toml#receipt-fields-sum-requires-explicit-source."""
     bundle = _bundle("Tea 3000\nTOTAL 3000")
     assert sum_receipt_item_totals(bundle, source=None) is None
+
+
+def test_whole_receipt_sum_refuses_multiple_items_from_one_source() -> None:
+    """Proof in red_proofs.toml#receipt-fields-sum-requires-one-item."""
+    bundle = _bundle("Tea 3000\nTOTAL 3000", "Bread 2000")
+    partial, remainder = bundle.items
+    bundle = replace(bundle, items=(partial, replace(remainder, source=partial.source)))
+    assert sum_receipt_item_totals(bundle, source=partial.source) is None
 
 
 def test_whole_receipt_sum_preserves_the_evidence_trust_gate() -> None:

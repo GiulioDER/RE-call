@@ -47,8 +47,10 @@ decision, with an empty `cards` tuple. The default includes provenance cards.
 `extract_receipt_fields(bundle, source=None)` is an explicit Python call. It handles a receipt in one
 current, certified evidence item. The supported format contains item rows with a name
 and a final printed integer amount, followed by a subtotal or total that reconciles with
-those rows. Quantities require an explicit multiplication marker or a consistent position
-across multiple rows. Grouped thousands separators denote integer grouping in this format.
+those rows. Quantities are integers from 1 to 99 and require an explicit multiplication marker
+or a consistent position across multiple rows. Recognized footer rows after the subtotal or total
+contain a footer label and an integer amount. Grouped thousands separators denote integer grouping
+in this format.
 
 When the caller knows the receipt's canonical source, pass that exact `EvidenceItem.source`
 value as `source`. Extraction then considers only items from the selected source. An
@@ -61,8 +63,9 @@ or the selected evidence contains zero or multiple reconciled receipts.
 
 `sum_receipt_item_totals(bundle, source=source)` computes the whole receipt's item-line sum
 in printed integer units and returns the operand fields. Use it when the caller explicitly
-requests every item line and has verified the canonical source. The result retains repeated
-lines as separate operands. An unresolved source or ineligible receipt returns `None`.
+requests every item line and has verified that the canonical source is complete in one evidence
+item. The result retains repeated lines as separate operands. An unresolved source, multiple
+items from that source in the bundle, or an ineligible receipt returns `None`.
 
 The opt-in MCP tool `recall_sum_receipt_items(query, source, scope)` requires
 `scope="whole_receipt"` and the exact canonical source. Its read-scoped response

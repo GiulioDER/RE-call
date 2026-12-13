@@ -1,1 +1,1 @@
-* Add an opt-in Python extractor that returns source-bound fields from a reconciled receipt in trusted evidence.
+* Add a Python extractor for source-bound receipt fields and an opt-in MCP tool for whole-receipt item sums. The calculator requires a single chunk and falls back when the quantity or footer layout is ambiguous.

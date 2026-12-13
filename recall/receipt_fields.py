@@ -21,7 +21,9 @@ _FOOTER_ROW = re.compile(
     r"card payment|amount due|paid|service charge|items?)\b",
     re.IGNORECASE,
 )
+_FOOTER_VALUE = re.compile(r"[ \t:=]+" + _AMOUNT + r"[ \t]*")
 _QUANTITY = re.compile(r"(?P<qty>[1-9][0-9]?)[ \t]*[x×][ \t]+(?P<name>\S.*)", re.IGNORECASE)
+_MARKED_QUANTITY = re.compile(r"[0-9]+(?:[.,][0-9]+)*[ \t]*[x×][ \t]+", re.IGNORECASE)
 _LEADING_QUANTITY = re.compile(r"(?P<qty>[1-9][0-9]?)[ \t]+(?P<name>\S.*)")
 _TRAILING_QUANTITY = re.compile(r"(?P<name>\S(?:.*?\S)?)[ \t]+(?P<qty>[1-9][0-9]?)")
 _SERVING_UNIT = re.compile(r"[1-9][0-9]?[ \t]+(?:prs|pot|gls|btl)[ \t]+", re.IGNORECASE)
@@ -116,7 +118,8 @@ def _parse_receipt(item: EvidenceItem) -> ReceiptFields | None:
         if not text.strip():
             continue
         if subtotal is not None:
-            if _FOOTER_ROW.match(text) is None:
+            footer = _FOOTER_ROW.match(text)
+            if footer is None or _FOOTER_VALUE.fullmatch(text, footer.end()) is None:
                 return None
             continue
         total_match = _SUBTOTAL.fullmatch(text)
@@ -132,6 +135,8 @@ def _parse_receipt(item: EvidenceItem) -> ReceiptFields | None:
         if not any(char.isalpha() for char in name):
             return None
         if _SERVING_UNIT.match(name):
+            return None
+        if _MARKED_QUANTITY.match(name) and _QUANTITY.fullmatch(name) is None:
             return None
         labels.append((name, start + row.start("label")))
         left, right = row.span("amount")
@@ -193,6 +198,8 @@ def extract_receipt_fields(bundle: EvidenceBundle, *, source: str | None = None)
 def sum_receipt_item_totals(bundle: EvidenceBundle, *, source: str | None) -> ReceiptItemSum | None:
     """Sum every item line when the caller requests a whole receipt and verifies its source."""
     if not source:
+        return None
+    if sum(item.source == source for item in bundle.items) > 1:
         return None
     receipt = extract_receipt_fields(bundle, source=source)
     if receipt is None:
