@@ -46,7 +46,7 @@ import json
 import secrets
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from recall.fact_ledger import (
     FACT_LEDGER_TABLE,
@@ -65,6 +65,9 @@ from recall.provenance_controller import (
 )
 from recall.schema import FACT_REDACTION_FUNCTION
 from recall.types import AtomicFact, is_redaction_marker
+
+if TYPE_CHECKING:
+    import sqlite3
 
 _log = get_logger("fact_redaction")
 
@@ -620,6 +623,38 @@ def _lite_row(row: Sequence[Any]) -> LedgerRow:
     )
 
 
+def _lite_plan_inputs(
+    read: Callable[[str, tuple[str]], Iterable[Sequence[Any]]],
+    tenant_id: str,
+    *,
+    has_cards: bool = True,
+) -> tuple[list[LedgerRow], list[tuple[str, Mapping[str, Any]]]]:
+    rows = [
+        _lite_row(row) for row in read(
+            "SELECT event_id, event_type, generation_id, fact_id, fact, evidence_cards, "
+            f"supersedes_fact_ids, request_id FROM {FACT_LEDGER_TABLE} WHERE tenant_id = ? "
+            "ORDER BY created_at, event_id",
+            (tenant_id,),
+        )
+    ]
+    cards = [
+        (str(card_id), json.loads(card)) for card_id, card in read(
+            f"SELECT card_id, card FROM {EVIDENCE_CARD_TABLE} WHERE tenant_id = ?", (tenant_id,)
+        )
+    ] if has_cards else []
+    return rows, cards
+
+
+def preview_lite_redaction(
+    conn: sqlite3.Connection, tenant_id: str, tables: Collection[str],
+) -> RedactionReport:
+    """Preview a full tenant erase from the caller's Lite read snapshot."""
+    if FACT_LEDGER_TABLE not in tables:
+        return RedactionReport()
+    rows, cards = _lite_plan_inputs(conn.execute, tenant_id, has_cards=EVIDENCE_CARD_TABLE in tables)
+    return _preview(plan_redaction(tenant_id, rows, cards, erased=None, everything=True))
+
+
 class LiteFactRedactor:
     """Redaction on a lite file, under its write lane and its triggers' redaction session.
 
@@ -642,26 +677,10 @@ class LiteFactRedactor:
         )
         return {str(name) for (name,) in rows if name}
 
-    def _rows(self) -> list[LedgerRow]:
-        return [
-            _lite_row(row) for row in self._store._metadata_values(
-                "SELECT event_id, event_type, generation_id, fact_id, fact, evidence_cards, "
-                f"supersedes_fact_ids, request_id FROM {FACT_LEDGER_TABLE} WHERE tenant_id = ? "
-                "ORDER BY created_at, event_id",
-                (self.tenant_id,),
-            )
-        ]
-
-    def _cards(self) -> list[tuple[str, Mapping[str, Any]]]:
-        return [
-            (str(card_id), json.loads(card)) for card_id, card in self._store._metadata_values(
-                f"SELECT card_id, card FROM {EVIDENCE_CARD_TABLE} WHERE tenant_id = ?", (self.tenant_id,)
-            )
-        ]
-
     def preview(self, *, everything: bool = True) -> RedactionReport:
         """What `redact(everything=...)` would rewrite, writing nothing."""
-        return _preview(plan_redaction(self.tenant_id, self._rows(), self._cards(), erased=None, everything=everything))
+        rows, cards = _lite_plan_inputs(self._store._metadata_values, self.tenant_id)
+        return _preview(plan_redaction(self.tenant_id, rows, cards, erased=None, everything=everything))
 
     def _has_table(self, name: str) -> bool:
         return bool(self._store._metadata_values(
@@ -693,8 +712,9 @@ class LiteFactRedactor:
             raise ValueError(f"{reason!r} is not a redaction reason")
         conn = self._store._conn
         with self._store._write():
+            rows, cards = _lite_plan_inputs(self._store._metadata_values, self.tenant_id)
             plan = plan_redaction(
-                self.tenant_id, self._rows(), self._cards(), erased=erased, everything=everything, token=token,
+                self.tenant_id, rows, cards, erased=erased, everything=everything, token=token,
                 erased_chunk=erased_chunk, kept_chunk=kept_chunk, name_gone=name_gone, sources=sources,
             )
             if plan.empty:
@@ -784,4 +804,5 @@ __all__ = [
     "SQLITE_FACT_REDACTIONS_DDL",
     "fact_redactor_for",
     "plan_redaction",
+    "preview_lite_redaction",
 ]

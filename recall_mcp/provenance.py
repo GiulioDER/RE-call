@@ -35,12 +35,12 @@ from recall.frontmatter import validity_bounds
 from recall.generations import NoActiveGeneration
 from recall.provenance_cards import PostgresEvidenceCardStore
 from recall.provenance_controller import (
-    ControllerDecision,
     EvidenceCardResolver,
     FactApplicationRequest,
     FactLedger,
     ProvenanceController,
     current_fact_listing,
+    decision_payload,
     listing_payload,
 )
 from recall.trust_policy import TrustPolicy
@@ -216,20 +216,6 @@ def _revalidated_card(card: EvidenceCard, chunk: Chunk | None) -> EvidenceCard |
     )
 
 
-def _decision_payload(decision: ControllerDecision) -> dict[str, object]:
-    """The MCP reply for one controller decision."""
-    return {
-        "allowed": decision.allowed,
-        "decision_code": str(decision.code),
-        "request_id": decision.request_id,
-        "fact_id": decision.fact_id,
-        "retried": decision.retried,
-        "detail": decision.detail,
-        "event_id": decision.event.event_id if decision.event else None,
-        "evidence_card_ids": [card.card_id for card in decision.cards],
-    }
-
-
 def apply_fact_memory(
     store: PgVectorStore,
     embedder: Embedder,
@@ -320,7 +306,7 @@ def apply_fact_memory(
         )
         with cards_read:
             decision = controller.apply_fact(request)
-    return _decision_payload(decision)
+    return decision_payload(decision)
 
 
 def current_facts_memory(

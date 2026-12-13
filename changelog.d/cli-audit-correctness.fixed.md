@@ -1,10 +1,1 @@
-* Lite index and refresh now recheck the embedder binding under the write lock. Indexing
-  finishes upkeep even if writing the summary fails. Prune override help describes the
-  configured cutoff and its minimum file count.
-* Search help documents the out-of-scope exit code.
-* PostgreSQL erase and writable rebuild require the controller and serving DSNs to select
-  the same database and pass the public-schema relation preflight. The same
-  guard covers store-based fact erasure and retraction, including generation garbage collection.
-  Reconcile help explains which rows are repaired.
-* Lite refresh avoids redundant corpus inspection. Review returns a failure exit if the
-  decision requires reconciliation.
+* Receipt reconciliation now refuses scratch tables and reports a concurrent receipt conflict with a clear CLI error. Manifest creation publishes complete bytes and prints pins for that publication. Verification refuses empty manifests from both local and S3 sources. Lite fact erasure reports the committed operation even if explicit compaction fails. Graph compile estimates no longer initialize an embedder. Lite graph compile validates the selected store before a build or estimate. Forced Lite refreshes, prune overrides, and binding changes wait for their own write turn. Lite refresh refuses if its embedder binding changes while it waits. Lite review checks its tenant and table before acting, and Lite commands stop on a broken dotenv file before selecting a store. Lite rebuild checks and erase previews leave the schema untouched. PostgreSQL provenance validates the selected controller connection.

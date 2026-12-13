@@ -368,6 +368,71 @@ def test_duplicate_basenames_in_subdirs_are_not_misqueried(tmp_path):
                for f in findings)
 
 
+@pytest.fixture
+def semantic_lint_cli_doubles(tmp_path, monkeypatch):
+    from recall import cli, lint, semantic_lint
+    from recall.cli_commands import lint_check
+
+    corpus = tmp_path / "empty-corpus"
+    corpus.mkdir()
+    scan = Mock(return_value=[])
+    repair = Mock(return_value=None)
+    provider = Mock(return_value=SimpleNamespace(name="fixture-embedder"))
+    analyze = Mock(return_value=[])
+    monkeypatch.setattr(cli, "_DOTENV_ERROR", None)
+    monkeypatch.setattr(lint, "lint_corpus", scan)
+    monkeypatch.setattr(lint_check, "_run_fix", repair)
+    monkeypatch.setattr(lint_check, "_make_embedder", provider)
+    monkeypatch.setattr(lint_check, "load_for", lambda _name: None)
+    monkeypatch.setattr(lint_check, "resolved_path", lambda: tmp_path / "calibration.json")
+    monkeypatch.setattr(semantic_lint, "semantic_lint", analyze)
+    return corpus, scan, repair, provider, analyze
+
+
+def test_cli_semantic_lint_refuses_before_work_under_source_policy(
+    tmp_path, monkeypatch, semantic_lint_cli_doubles,
+):
+    """red_proofs.toml#semantic-lint-guard-precedes-work"""
+    from recall import cli
+    from recall.security_policy import SOURCE_POLICY_ENV
+
+    corpus, scan, repair, provider, analyze = semantic_lint_cli_doubles
+    policy = tmp_path / "policy.json"
+    policy.write_text('{"default_deny": true, "rules": []}', encoding="utf-8")
+    monkeypatch.setenv(SOURCE_POLICY_ENV, str(policy))
+    monkeypatch.setenv("RECALL_PRINCIPAL", "fixture-policy-operator")
+
+    refusal = None
+    try:
+        cli.main([
+            "--dsn", "postgresql://localhost/unused", "--embedder", "hashing",
+            "lint", str(corpus), "--semantic", "--fix", "--apply", "fixture-edge",
+        ])
+    except SystemExit as exc:
+        refusal = str(exc)
+
+    assert scan.call_count == repair.call_count == provider.call_count == analyze.call_count == 0
+    assert refusal is not None and "source policy is configured" in refusal
+
+
+def test_cli_semantic_lint_admits_command_without_source_policy(monkeypatch, semantic_lint_cli_doubles):
+    from recall import cli
+    from recall.security_policy import SOURCE_POLICY_ENV
+
+    corpus, scan, repair, provider, analyze = semantic_lint_cli_doubles
+    monkeypatch.delenv(SOURCE_POLICY_ENV, raising=False)
+    monkeypatch.setenv("RECALL_PRINCIPAL", "fixture-ordinary-operator")
+    cli.main([
+        "--dsn", "postgresql://localhost/unused", "--embedder", "hashing",
+        "lint", str(corpus), "--semantic", "--fix", "--apply", "fixture-edge",
+    ])
+
+    scan.assert_called_once()
+    repair.assert_called_once()
+    provider.assert_called_once()
+    analyze.assert_called_once()
+
+
 @requires_db
 def test_cli_lint_semantic_reports_the_orphan(tmp_path, capsys):
     import pytest

@@ -237,6 +237,15 @@ def current_fact_listing(
             else ledger.current(tenant_id=tenant_id, now=now, served=served)
         )
         history = events
+    return listing_from_current_view(events, history, now, served)
+
+
+def listing_from_current_view(
+    events: Sequence[FactEvent],
+    history: Sequence[FactEvent],
+    now: datetime,
+    served: ServedSources | None,
+) -> tuple[tuple[FactEvent, ...], dict[str, tuple[EvidenceCard, ...]]]:
     history = _current_episode_support(events, history)
     absent = absent_fact_ids(history, served, now)
     events = tuple(event for event in events if event.fact_id not in absent)
