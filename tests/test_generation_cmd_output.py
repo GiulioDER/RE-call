@@ -304,7 +304,7 @@ def test_a_build_reads_the_manifest_builds_and_then_reports_drift(
 
     monkeypatch.setattr(generation_build, "build_generation", build)
     monkeypatch.setattr(
-        generation_cmd, "_report_drift_after_build", lambda args, gid: events.append(("drift", gid))
+        generation_cmd, "_report_drift_after_build", lambda args, gid, embedder: events.append(("drift", gid))
     )
 
     _cmd_generation(_build_args(str(manifest_path)))
@@ -331,30 +331,33 @@ def test_an_s3_build_fetches_the_pinned_manifest_and_wraps_its_reader(monkeypatc
     """Red proof: red_proofs.toml#generation-cmd-s3-reader-unwrapped"""
     import recall.generation_build as generation_build
     import recall.manifest as manifest_module
-    from recall.lineage import IndexManifestV1
+    from recall.lineage import IndexManifestV1, ManifestObjectV1
 
-    fetched: list[object] = []
+    parsed = IndexManifestV1(
+        "t-docs", "v7",
+        (ManifestObjectV1("s3://bucket/note.md", "v1", "text/markdown", 1, "ab" * 32),),
+    )
 
-    class _Base:
-        def fetch(self, reference):  # noqa: ANN001, ANN202 (a double of S3ObjectReader.fetch)
-            fetched.append(
+    class _Base(manifest_module.S3ObjectReader):
+        def __init__(self) -> None:
+            self.fetched: list[object] = []
+
+        def fetch(self, reference: ManifestObjectV1) -> manifest_module.VerifiedObject:
+            self.fetched.append(
                 (reference.uri, reference.version_id, reference.media_type, reference.size,
                  reference.sha256)
             )
-            return SimpleNamespace(data=b"s3 manifest")
+            return manifest_module.VerifiedObject(reference, b"s3 manifest")
+
+    def parse_manifest(_cls: type, data: bytes) -> IndexManifestV1:
+        assert data == b"s3 manifest"
+        return parsed
 
     base = _Base()
     monkeypatch.setattr(
         manifest_module.S3ObjectReader, "from_environment", classmethod(lambda cls: base)
     )
-    pinned_manifest = SimpleNamespace(objects=(object(),))
-    decoded: list[bytes] = []
-
-    def decode(_cls, data: bytes):  # noqa: ANN001, ANN202 (a double of IndexManifestV1.from_json)
-        decoded.append(data)
-        return pinned_manifest
-
-    monkeypatch.setattr(IndexManifestV1, "from_json", classmethod(decode))
+    monkeypatch.setattr(IndexManifestV1, "from_json", classmethod(parse_manifest))
     monkeypatch.setattr(generation_cmd, "_make_embedder", lambda name: "embedder")
     monkeypatch.setattr(generation_cmd, "load_source_policy", lambda: None)
     readers: list[object] = []
@@ -364,7 +367,7 @@ def test_an_s3_build_fetches_the_pinned_manifest_and_wraps_its_reader(monkeypatc
         return SimpleNamespace(generation_id="gen_s3", objects=1, chunks=2, reused_objects=0)
 
     monkeypatch.setattr(generation_build, "build_generation", build)
-    monkeypatch.setattr(generation_cmd, "_report_drift_after_build", lambda args, gid: None)
+    monkeypatch.setattr(generation_cmd, "_report_drift_after_build", lambda args, gid, embedder: None)
 
     _cmd_generation(
         _build_args(
@@ -373,12 +376,113 @@ def test_an_s3_build_fetches_the_pinned_manifest_and_wraps_its_reader(monkeypatc
         )
     )
 
-    assert fetched == [("s3://bucket/m.json", "v7", "application/json", 11, "ab" * 32)]
+    assert base.fetched == [("s3://bucket/m.json", "v7", "application/json", 11, "ab" * 32)]
     [(manifest, reader)] = readers
-    assert decoded == [b"s3 manifest"]
-    assert manifest is pinned_manifest
+    assert manifest is parsed
     assert type(reader).__name__ == "ExtractingS3ObjectReader"
     assert reader._base is base
     assert capsys.readouterr().out == (
         "built gen_s3: 1 objects, 2 chunks, 0 objects reused; run `recall generation validate gen_s3`\n"
     )
+
+
+def test_build_reuses_its_embedder_for_the_drift_probe(monkeypatch, capsys) -> None:
+    """Red proof: red_proofs.toml#generation-drift-reuses-build-embedder"""
+    from collections.abc import Callable
+
+    import recall.drift as drift
+    import recall.generation_build as generation_build
+
+    factory_calls: list[str] = []
+    build_embedders: list[object] = []
+    probe_embedders: list[object] = []
+
+    def make_embedder(name: str) -> SimpleNamespace:
+        factory_calls.append(name)
+        return SimpleNamespace(embed=None)
+
+    def build(
+        _manager: object, _manifest: object, _reader: object, embedder: object,
+        _request: object, **_kwargs: object,
+    ) -> SimpleNamespace:
+        build_embedders.append(embedder)
+        return SimpleNamespace(generation_id="gen_built", objects=3, chunks=11, reused_objects=1)
+
+    def evaluate(
+        _repository: object, *, generation_id: str,
+        embedder: SimpleNamespace | Callable[[], SimpleNamespace],
+    ) -> SimpleNamespace:
+        assert generation_id == "gen_built"
+        probe_embedders.append(embedder() if callable(embedder) else embedder)
+        return SimpleNamespace(needs_action=False, format=lambda: "drift measured")
+
+    monkeypatch.setenv("RECALL_AUTO_CALIBRATE", "warn")
+    monkeypatch.setattr(generation_cmd, "_read_manifest", lambda *_: (object(), object()))
+    monkeypatch.setattr(generation_cmd, "_make_embedder", make_embedder)
+    monkeypatch.setattr(generation_cmd, "load_source_policy", lambda: None)
+    monkeypatch.setattr(generation_build, "build_generation", build)
+    monkeypatch.setattr(drift, "evaluate_drift", evaluate)
+
+    _cmd_generation(_build_args("corpus.json"))
+
+    assert factory_calls == ["hashing"]
+    [built] = build_embedders
+    [probed] = probe_embedders
+    assert probed is built
+    assert "drift measured" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("mixed", "expected_error"),
+    [(False, "manifest has no objects"), (True, "manifest mixes object schemes")],
+    ids=["empty", "mixed"],
+)
+def test_an_s3_build_refuses_invalid_object_lists_before_building(
+    monkeypatch, mixed: bool, expected_error: str,
+) -> None:
+    """Red proof: red_proofs.toml#generation-s3-manifest-object-preflight"""
+    import hashlib
+
+    import recall.generation_build as generation_build
+    from recall.lineage import IndexManifestV1, ManifestObjectV1
+    from recall.manifest import S3ObjectReader
+
+    objects: tuple[ManifestObjectV1, ...] = ()
+    if mixed:
+        objects = (
+            ManifestObjectV1("s3://bucket/remote.md", "v1", "text/markdown", 1, "ab" * 32),
+            ManifestObjectV1("file:///notes/local.md", "cd" * 32, "text/markdown", 1, "cd" * 32),
+        )
+    payload = IndexManifestV1("t-docs", "v1", objects).to_json().encode("utf-8")
+    transport = SimpleNamespace(fetch=lambda _reference: SimpleNamespace(data=payload))
+    effects: list[str] = []
+
+    def make_embedder(_name: str) -> object:
+        effects.append("embedder")
+        return object()
+
+    def build(*_args: object, **_kwargs: object) -> SimpleNamespace:
+        effects.append("build")
+        return SimpleNamespace(generation_id="gen_built", objects=0, chunks=0, reused_objects=0)
+
+    monkeypatch.setattr(S3ObjectReader, "from_environment", classmethod(lambda cls: transport))
+    monkeypatch.setattr(generation_cmd, "_make_embedder", make_embedder)
+    monkeypatch.setattr(generation_cmd, "load_source_policy", lambda: None)
+    monkeypatch.setattr(generation_build, "build_generation", build)
+    monkeypatch.setenv("RECALL_AUTO_CALIBRATE", "off")
+
+    error = None
+    try:
+        _cmd_generation(
+            _build_args(
+                "s3://bucket/m.json", manifest_version_id="v1",
+                manifest_sha256=hashlib.sha256(payload).hexdigest(),
+                manifest_size=len(payload),
+            )
+        )
+    except ValueError as exc:
+        error = str(exc)
+
+    assert effects == []
+    assert error is not None
+    assert expected_error in error

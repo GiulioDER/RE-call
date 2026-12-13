@@ -424,8 +424,8 @@ def test_the_daemon_probe_is_the_cheap_one_and_its_timeout_has_real_margin(monke
     seen: dict[str, object] = {}
 
     def _capture(argv, **kwargs):
-        seen["argv"] = argv
-        seen["timeout"] = kwargs.get("timeout")
+        seen.setdefault("argv", argv)
+        seen.setdefault("timeout", kwargs.get("timeout"))
         return _completed()
 
     monkeypatch.setattr(Q.shutil, "which", lambda name: "/usr/bin/docker")
@@ -742,3 +742,33 @@ def test_the_demo_corpus_actually_supersedes_and_actually_abstains(monkeypatch) 
     finally:
         store.drop_table()
         store.close()
+
+
+@pytest.mark.parametrize("version", [None, "2.3.2"], ids=["missing", "outdated"])
+def test_cli_refuses_unusable_compose_before_writing(monkeypatch, tmp_path, version) -> None:
+    """red_proofs.toml#quickstart-ignores-compose-prerequisite"""
+    import subprocess
+
+    from recall import cli
+    from recall.cli_commands import quickstart_cmd
+
+    root = tmp_path / "quickstart"
+    monkeypatch.setenv("RECALL_QUICKSTART_ROOT", str(root))
+    monkeypatch.setattr(Q.shutil, "which", lambda name: "/usr/bin/docker")
+
+    def docker_command(argv, **kwargs):
+        if argv[:2] == ["docker", "version"]:
+            return _completed()
+        assert argv == ["docker", "compose", "version", "--short"]
+        if version is None:
+            return _failed()
+        return subprocess.CompletedProcess(argv, 0, stdout=version, stderr="")
+
+    def no_embedder(_name):
+        raise SystemExit("embedder initialization reached")
+
+    monkeypatch.setattr(Q.subprocess, "run", docker_command)
+    monkeypatch.setattr(quickstart_cmd, "_make_embedder", no_embedder)
+    with pytest.raises(SystemExit, match=r"Docker Compose.*--existing-dsn"):
+        cli.main(["quickstart"])
+    assert not root.exists()

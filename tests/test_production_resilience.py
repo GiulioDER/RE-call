@@ -1114,3 +1114,51 @@ def test_backup_create_writes_the_receipt_under_the_key_it_is_given(monkeypatch,
     ])
     assert written == [("receipts-bucket", "custom/snap-1.json")]
     assert '"receipt"' in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("flag", "receipt_args"),
+    [
+        pytest.param("--receipt-bucket", ["--receipt-bucket", ""], id="empty-bucket"),
+        pytest.param(
+            "--receipt-key", ["--receipt-bucket", "receipts-bucket", "--receipt-key", ""],
+            id="empty-key",
+        ),
+    ],
+)
+def test_backup_create_refuses_an_explicitly_empty_receipt_destination(
+    monkeypatch, capsys, flag: str, receipt_args: list[str],
+) -> None:
+    """red_proofs.toml#backup-empty-receipt-destination-is-refused"""
+    from recall.cli import main
+    from recall.cli_commands import backup_cmd
+
+    def started(_region):
+        raise AssertionError(f"an empty {flag} reached the backup manager")
+
+    monkeypatch.setattr(backup_cmd, "_manager", started)
+    with pytest.raises(SystemExit) as stopped:
+        main(["backup", "create", "--cluster", "prod", "--snapshot", "snap-1", *receipt_args])
+
+    assert stopped.value.code == 2
+    assert f"argument {flag}:" in capsys.readouterr().err
+
+
+def test_backup_restore_refuses_an_explicitly_empty_time(monkeypatch, capsys) -> None:
+    """red_proofs.toml#backup-empty-restore-time-is-refused"""
+    from recall.cli import main
+    from recall.cli_commands import backup_cmd
+
+    def started(_region):
+        raise AssertionError("an empty restore time reached the backup manager")
+
+    monkeypatch.setattr(backup_cmd, "_manager", started)
+    with pytest.raises(SystemExit) as stopped:
+        main([
+            "backup", "restore", "--source-cluster", "prod", "--target-cluster", "restore-1",
+            "--subnet-group", "isolated", "--kms-key-id", "restore-key",
+            "--confirm", "RESTORE_NEW_CLUSTER", "--restore-time", "",
+        ])
+
+    assert stopped.value.code == 2
+    assert "--restore-time" in capsys.readouterr().err

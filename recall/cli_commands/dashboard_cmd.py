@@ -184,14 +184,11 @@ def _cmd_dashboard(args: argparse.Namespace) -> None:
         except KeyboardInterrupt:
             print("\nstopped")
     finally:
-        if server is not None:
-            server.server_close()
-        if tunnel is not None:
-            tunnel.terminate()
-            try:
-                tunnel.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                tunnel.kill()
+        try:
+            if server is not None:
+                server.server_close()
+        finally:
+            _stop_tunnel(tunnel)
 
 
 def _database(dsn_file: str) -> DashboardDB | None:
@@ -241,6 +238,18 @@ def _port_open(port: int) -> bool:
         return False
 
 
+def _stop_tunnel(process: subprocess.Popen[bytes] | None) -> None:
+    if process is None:
+        return
+    if process.poll() is None:
+        process.terminate()
+    try:
+        process.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.wait()
+
+
 def _open_tunnel(host: str, ports: str) -> subprocess.Popen[bytes] | None:
     """Forward 127.0.0.1:LOCAL to the host's 127.0.0.1:REMOTE; reuse a forward already listening."""
     local, remote = _parse_ports(ports)
@@ -253,20 +262,20 @@ def _open_tunnel(host: str, ports: str) -> subprocess.Popen[bytes] | None:
     command = ["ssh", "-N", "-o", "BatchMode=yes", "-o", "ExitOnForwardFailure=yes",
                "-L", f"127.0.0.1:{local}:127.0.0.1:{remote}", host]
     process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
-    deadline = time.monotonic() + TUNNEL_WAIT_SECONDS
-    while time.monotonic() < deadline:
-        if process.poll() is not None:
-            print(f"recall dashboard: ssh to {host} exited with {process.returncode}; the tunnel did not open", file=sys.stderr)
-            raise SystemExit(2)
-        if _port_open(local):
-            print(f"Tunnel: 127.0.0.1:{local} -> {host}:{remote}", flush=True)
-            return process
-        time.sleep(0.2)
-    process.terminate()
+    handed_off = False
     try:
-        process.wait(timeout=5)
-    except subprocess.TimeoutExpired:
-        process.kill()
-        process.wait()
-    print(f"recall dashboard: the tunnel to {host} did not open within {TUNNEL_WAIT_SECONDS:.0f}s", file=sys.stderr)
-    raise SystemExit(2)
+        deadline = time.monotonic() + TUNNEL_WAIT_SECONDS
+        while time.monotonic() < deadline:
+            if process.poll() is not None:
+                print(f"recall dashboard: ssh to {host} exited with {process.returncode}; the tunnel did not open", file=sys.stderr)
+                raise SystemExit(2)
+            if _port_open(local):
+                print(f"Tunnel: 127.0.0.1:{local} -> {host}:{remote}", flush=True)
+                handed_off = True
+                return process
+            time.sleep(0.2)
+        print(f"recall dashboard: the tunnel to {host} did not open within {TUNNEL_WAIT_SECONDS:.0f}s", file=sys.stderr)
+        raise SystemExit(2)
+    finally:
+        if not handed_off:
+            _stop_tunnel(process)

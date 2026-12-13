@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import functools
 import sys
 from collections.abc import Callable
 from typing import TYPE_CHECKING, get_args
@@ -148,7 +147,9 @@ def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     _lifecycle.register(generation_sub)
 
 
-def _report_drift_after_build(args: argparse.Namespace, generation_id: str) -> None:
+def _report_drift_after_build(
+    args: argparse.Namespace, generation_id: str, embedder: Embedder,
+) -> None:
     """Say what the new generation did to the calibration serving this tenant, per policy.
 
     Runs after a build reports success and **can never turn that success into a failure**. A build
@@ -181,20 +182,12 @@ def _report_drift_after_build(args: argparse.Namespace, generation_id: str) -> N
     from recall.calibration_v2 import CalibrationRepository
     from recall.drift import auto_recalibrate, evaluate_drift
 
-    # Memoised, and passed as a FACTORY rather than as an embedder. Two properties at once:
-    # `evaluate_drift` calls it only if it reaches the probe, so a build whose delta is under the
-    # screen loads no model at all; and when both the probe and the automatic recalibration below
-    # need one, they get the same instance rather than two loads of the same weights.
-    @functools.cache
-    def build_embedder() -> Embedder:
-        return _make_embedder(args.embedder)
-
     repository = CalibrationRepository(args.dsn, args.tenant)
     try:
         report = evaluate_drift(
             repository,
             generation_id=generation_id,
-            embedder=build_embedder,
+            embedder=embedder,
         )
     except Exception as exc:  # noqa: BLE001 - see the docstring: advice never fails a build  # BROAD-CATCH: fail-open
         print(f"drift: could not measure drift for {generation_id}: {exc}", file=sys.stderr)
@@ -211,7 +204,7 @@ def _report_drift_after_build(args: argparse.Namespace, generation_id: str) -> N
             )
         return
     try:
-        outcome = auto_recalibrate(repository, generation_id, build_embedder())
+        outcome = auto_recalibrate(repository, generation_id, embedder)
     except Exception as exc:  # noqa: BLE001 - as above  # BROAD-CATCH: fail-open
         print(f"drift: automatic recalibration failed for {generation_id}: {exc}", file=sys.stderr)
         return
@@ -317,7 +310,7 @@ def _cmd_build(args: argparse.Namespace, manager: GenerationManager) -> None:
         f"{generation_stats.chunks} chunks, {generation_stats.reused_objects} objects "
         f"reused; run `recall generation validate {generation_stats.generation_id}`"
     )
-    _report_drift_after_build(args, generation_stats.generation_id)
+    _report_drift_after_build(args, generation_stats.generation_id, embedder)
 
 
 def _read_manifest(
@@ -326,16 +319,13 @@ def _read_manifest(
     """The build's manifest, verified as its pins allow, and the reader for its objects."""
     from recall.lineage import IndexManifestV1, ManifestObjectV1
     from recall.manifest import (
-        ExtractingS3ObjectReader,
         S3ObjectReader,
         reader_for_manifest,
-        require_manifest_objects,
     )
 
     # The reader is chosen AFTER the manifest is known, not before. Building the S3 reader
     # up front needs boto3 and RECALL_S3_ALLOWLIST, so a local-only user hit an S3
     # configuration error while doing nothing that involved S3.
-    reader: ObjectReader | None = None
     if args.manifest.startswith("s3://"):
         if (
             args.manifest_version_id is None
@@ -356,19 +346,19 @@ def _read_manifest(
         # An s3:// manifest needs the S3 reader to fetch the manifest itself.
         base_reader = S3ObjectReader.from_environment()
         manifest = IndexManifestV1.from_json(base_reader.fetch(reference).data)
-        require_manifest_objects(manifest)
-        reader = ExtractingS3ObjectReader(base_reader)
-    else:
-        manifest_data = _verify_local_manifest(
-            args.manifest,
-            sha256=args.manifest_sha256,
-            size=args.manifest_size,
-            environment=environment,
+        reader = reader_for_manifest(
+            manifest, s3_factory=lambda: base_reader, required_scheme="s3",
         )
-        manifest = IndexManifestV1.from_json(manifest_data)
-    if reader is None:
-        reader = reader_for_manifest(manifest)
-    return manifest, reader
+        return manifest, reader
+
+    manifest_data = _verify_local_manifest(
+        args.manifest,
+        sha256=args.manifest_sha256,
+        size=args.manifest_size,
+        environment=environment,
+    )
+    manifest = IndexManifestV1.from_json(manifest_data)
+    return manifest, reader_for_manifest(manifest)
 
 
 def _build_request(args: argparse.Namespace) -> BuildRequest:

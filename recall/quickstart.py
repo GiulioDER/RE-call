@@ -169,10 +169,8 @@ def demo_corpus() -> Path:
 def docker_unavailable_reason() -> str | None:
     """Why Docker cannot be used, or None if it can.
 
-    Two checks and not one, because they fail differently and the remedies are different. A missing
-    executable means Docker is not installed. A present executable whose daemon does not answer
-    means Docker Desktop is not running, which is the overwhelmingly common case on Windows and
-    reads to the reader as "recall is broken" if the message does not say otherwise.
+    Check for the Docker executable, a responsive daemon and a compatible Compose plugin.
+    Each check gives the reader the corresponding installation or startup guidance.
 
     Checked before anything is written, so a reader without Docker gets advice instead of a
     half-provisioned directory.
@@ -224,6 +222,16 @@ def docker_unavailable_reason() -> str | None:
         return (
             "docker is installed but the daemon is not answering. Start Docker Desktop (or the "
             f"docker service) and run this again. Docker said: {detail}"
+        )
+
+    from recall.wizard.probe import MIN_COMPOSE_VERSION, probe_compose
+
+    missing, version = probe_compose()
+    if missing or (version is not None and version < MIN_COMPOSE_VERSION):
+        minimum = ".".join(map(str, MIN_COMPOSE_VERSION))
+        return (
+            f"Docker Compose {minimum} or newer is required. Install docker-compose-plugin on "
+            "Linux, update Docker Desktop, or use `recall quickstart --existing-dsn`."
         )
     return None
 

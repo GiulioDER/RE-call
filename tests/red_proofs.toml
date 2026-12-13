@@ -834,6 +834,26 @@ tests = [
 recorded = "2026-12-10"
 
 [[proof]]
+id = "backup-empty-receipt-destination-is-refused"
+label = "explicit empty destination reaches backup snapshot creation"
+target = "recall/cli_commands/backup_cmd.py"
+symbol = "_receipt_destination"
+find = "    if not value.strip():\n        raise argparse.ArgumentTypeError(\"must not be blank\")\n"
+replace = ""
+tests = ["tests/test_production_resilience.py::test_backup_create_refuses_an_explicitly_empty_receipt_destination[empty-bucket]","tests/test_production_resilience.py::test_backup_create_refuses_an_explicitly_empty_receipt_destination[empty-key]"]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "backup-empty-restore-time-is-refused"
+label = "explicit empty restore time reaches the backup manager"
+target = "recall/cli_commands/backup_cmd.py"
+symbol = "register"
+find = "type=_restore_timestamp, default=None"
+replace = "default=None"
+tests = ["tests/test_production_resilience.py::test_backup_restore_refuses_an_explicitly_empty_time"]
+recorded = "2026-12-12"
+
+[[proof]]
 id = "base-any-base-result-is-broken"
 label = "a row the base kills is still reported broken on base"
 target = "scripts/red_proof/base.py"
@@ -1722,6 +1742,16 @@ tests = ["tests/test_red_proof_classify.py::test_an_unknown_expect_is_inconclusi
 recorded = "2026-11-28"
 
 [[proof]]
+id = "cli-abbreviated-options-select-correct-command"
+label = "lazy registration interprets an abbreviated root option value as a command"
+target = "recall/cli.py"
+symbol = "_command_from_argv"
+find = "        if token.startswith(\"-\"):\n            return None\n        return token\n"
+replace = "        if token.startswith(\"-\"):\n            continue\n        return token\n"
+tests = ["tests/test_cli_discoverability.py::test_abbreviated_root_option_keeps_the_requested_command"]
+recorded = "2026-12-12"
+
+[[proof]]
 id = "cli-abstention-code-value"
 label = "recall search reports abstention with the same exit code as an error"
 target = "recall/cli_commands/search_cmd.py"
@@ -1874,6 +1904,16 @@ tests = ["tests/test_red_proof_cli.py::test_discover_reports_a_did_not_raise_and
 recorded = "2026-11-29"
 
 [[proof]]
+id = "cli-driver-errors-use-safe-diagnostic"
+label = "the CLI passes an unhandled driver error through"
+target = "recall/cli.py"
+symbol = "main"
+find = "    except psycopg.Error:\n        raise SystemExit(\n            \"recall: database operation failed. Check the database configuration and connection.\"\n        ) from None\n"
+replace = ""
+tests = ["tests/test_cli_command_branches.py::test_cli_driver_errors_use_safe_diagnostic"]
+recorded = "2026-12-12"
+
+[[proof]]
 id = "cli-erasure-generation-unseen-note"
 label = "a forget preview on the generation route stops naming the names it will not erase or tombstone"
 target = "recall/cli_commands/erasure.py"
@@ -1904,10 +1944,8 @@ id = "cli-forget-passes-no-embedder"
 label = "recall forget hands no embedder to the erasure, so a lite store is not refitted"
 target = "recall/cli_commands/erasure.py"
 symbol = "_erase"
-find = """                embedder=embedder,
-"""
-replace = """                embedder=None,
-"""
+find = "            message = _lite_erasure_upkeep(args, lite_meta, store, message)\n"
+replace = "            message = result.message\n"
 tests = ["tests/test_lite_forget_recalibrates.py::test_the_cli_forget_keeps_search_answering"]
 recorded = "2026-12-03"
 
@@ -2287,6 +2325,16 @@ find = '''list(range(1, shard_count(len(selected)) + 1))'''
 replace = '''list(range(shard_count(len(selected))))'''
 tests = ["tests/test_red_proof_cli.py::test_shards_prints_the_shard_numbers_the_selection_needs"]
 recorded = "2026-12-11"
+
+[[proof]]
+id = "cli-shared-runtime-route-refusal"
+label = "CLI dispatch lets invalid runtime route settings escape as tracebacks"
+target = "recall/cli.py"
+symbol = "_main"
+find = "    try:\n        handler(args)\n    except RouteConfigurationError as exc:\n        raise SystemExit(f\"recall {args.cmd}: {exc}\") from exc"
+replace = "    handler(args)"
+tests = ["tests/test_cli_command_branches.py::test_reasoning_rejects_invalid_route_configuration", "tests/test_cli_command_branches.py::test_shared_route_commands_report_invalid_configuration[demo]", "tests/test_cli_command_branches.py::test_shared_route_commands_report_invalid_configuration[code]", "tests/test_cli_command_branches.py::test_shared_route_commands_report_invalid_configuration[index]", "tests/test_cli_command_branches.py::test_shared_route_commands_report_invalid_configuration[search]", "tests/test_cli_command_branches.py::test_shared_route_commands_report_invalid_configuration[forget]", "tests/test_cli_command_branches.py::test_shared_route_commands_report_invalid_configuration[withdraw]"]
+recorded = "2026-12-13"
 
 [[proof]]
 id = "cli-snapshot-exit-matches-bundle"
@@ -2804,10 +2852,30 @@ tests = ["tests/test_validity_instants.py::test_lite_dashboard_updates_around_an
 recorded = "2026-12-05"
 
 [[proof]]
+id = "dashboard-tunnel-handoff-reaps-process"
+label = "dashboard loses an owned SSH process when readiness output fails"
+target = "recall/cli_commands/dashboard_cmd.py"
+symbol = "_open_tunnel"
+find = "        if not handed_off:\n            _stop_tunnel(process)\n"
+replace = "        if not handed_off:\n            pass\n"
+tests = ["tests/test_dashboard_tunnel_cleanup.py::test_readiness_output_failure_reaps_tunnel_before_handoff"]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "dashboard-tunnel-shutdown-reaps-after-kill"
+label = "dashboard fails to reap its SSH process after a forced kill"
+target = "recall/cli_commands/dashboard_cmd.py"
+symbol = "_stop_tunnel"
+find = "        process.kill()\n        process.wait()\n"
+replace = "        process.kill()\n"
+tests = ["tests/test_dashboard_tunnel_cleanup.py::test_dashboard_shutdown_reaps_tunnel_after_kill"]
+recorded = "2026-12-12"
+
+[[proof]]
 id = "dashboard-tunnel-timeout-reaps-process"
 label = "a tunnel timeout does not wait for or reap its SSH process"
 target = "recall/cli_commands/dashboard_cmd.py"
-symbol = "_open_tunnel"
+symbol = "_stop_tunnel"
 find = "        process.wait(timeout=5)"
 replace = "        process.poll()"
 tests = ["tests/test_dashboard_tunnel_cleanup.py::test_tunnel_timeout_kills_and_reaps_ssh_after_terminate_times_out"]
@@ -3892,6 +3960,26 @@ tests = [
     "tests/test_enterprise_cli_status_unit.py::test_status_counts_pending_events_without_loading_summaries",
 ]
 recorded = "2026-12-11"
+
+[[proof]]
+id = "enterprise-status-double-registry-scan"
+label = "enterprise status reads the generation registry twice"
+target = "recall/enterprise_cli.py"
+symbol = "_cmd_status"
+find = "    generations, invalid = control.generation_registry()"
+replace = "    generations = control.generations()\n    invalid = control.invalid_generations()"
+tests = ["tests/test_enterprise_cli_status_unit.py::test_status_partitions_the_generation_registry_once"]
+recorded = "2026-12-13"
+
+[[proof]]
+id = "enterprise-status-validates-routed-physical-table"
+label = "tenant status uses the serving route reader"
+target = "recall/enterprise_cli.py"
+symbol = "_cmd_status"
+find = "        report[\"route\"] = control.route_summary(tenant)"
+replace = "        route = control.route(tenant)\n        report[\"route\"] = None if route is None else {\n            \"active\": route.active.generation_id,\n            \"shadow\": None if route.shadow is None else route.shadow.generation_id,\n            \"updated_at\": route.updated_at.isoformat(),\n        }"
+tests = ["tests/test_enterprise_cli.py::test_tenant_status_reports_an_unusable_routed_generation"]
+recorded = "2026-12-12"
 
 [[proof]]
 id = "env-loader-test-leaks-loaded-key"
@@ -5280,16 +5368,6 @@ tests = ["tests/test_guards.py::test_gap_warning_requires_a_finite_score_at_the_
 recorded = "2026-12-10"
 
 [[proof]]
-id = "generation-build-refuses-empty-s3-manifest"
-label = "generation build initializes a provider for an empty pinned S3 manifest"
-target = "recall/cli_commands/generation_cmd.py"
-symbol = "_read_manifest"
-find = "        require_manifest_objects(manifest)\n        reader = ExtractingS3ObjectReader(base_reader)"
-replace = "        reader = ExtractingS3ObjectReader(base_reader)"
-tests = ["tests/test_generation_build_assembly.py::test_generation_build_refuses_empty_s3_manifest_before_provider_or_writer"]
-recorded = "2026-12-12"
-
-[[proof]]
 id = "generation-build-step-counters-follow-each-branch"
 label = "a source that chunks to nothing is not counted empty"
 target = "recall/generation_build_execution.py"
@@ -5418,7 +5496,7 @@ id = "generation-cmd-s3-reader-unwrapped"
 label = "an S3 build reads its objects without format extraction"
 target = "recall/cli_commands/generation_cmd.py"
 symbol = "_read_manifest"
-find = "        reader = ExtractingS3ObjectReader(base_reader)\n"
+find = "        reader = reader_for_manifest(\n            manifest, s3_factory=lambda: base_reader, required_scheme=\"s3\",\n        )\n"
 replace = "        reader = base_reader\n"
 tests = [
     "tests/test_generation_cmd_output.py::test_an_s3_build_fetches_the_pinned_manifest_and_wraps_its_reader",
@@ -5436,6 +5514,16 @@ tests = [
     "tests/test_generation_cmd_output.py::test_a_refused_release_and_a_failed_stated_facts_exit_with_their_reason",
 ]
 recorded = "2026-12-09"
+
+[[proof]]
+id = "generation-drift-reuses-build-embedder"
+label = "post-build drift constructs a second embedder"
+target = "recall/cli_commands/generation_cmd.py"
+symbol = "_report_drift_after_build"
+find = "            embedder=embedder,"
+replace = "            embedder=_make_embedder(args.embedder),"
+tests = ["tests/test_generation_cmd_output.py::test_build_reuses_its_embedder_for_the_drift_probe"]
+recorded = "2026-12-12"
 
 [[proof]]
 id = "generation-gc-prunes-orphaned-query-sets"
@@ -5458,6 +5546,16 @@ find = "                security_policy_build_digest,\n                _POLICY_B
 replace = "                security_policy_digest,\n                \"security_policy_digest\",\n                security_policy_digest,\n                \"security_policy_digest\",\n                security_policy_digest,\n"
 tests = ["tests/test_code_anchor_chunks.py::test_a_widened_redaction_rule_rebuilds_instead_of_reusing[rules-widened]"]
 db = true
+recorded = "2026-12-12"
+
+[[proof]]
+id = "generation-s3-manifest-object-preflight"
+label = "S3 manifest transport bypasses object list validation"
+target = "recall/cli_commands/generation_cmd.py"
+symbol = "_read_manifest"
+find = "        reader = reader_for_manifest(\n            manifest, s3_factory=lambda: base_reader, required_scheme=\"s3\",\n        )\n"
+replace = "        from recall.manifest import ExtractingS3ObjectReader\n\n        reader = ExtractingS3ObjectReader(base_reader)\n"
+tests = ["tests/test_generation_cmd_output.py::test_an_s3_build_refuses_invalid_object_lists_before_building[empty]","tests/test_generation_cmd_output.py::test_an_s3_build_refuses_invalid_object_lists_before_building[mixed]", "tests/test_generation_build_assembly.py::test_generation_build_refuses_empty_s3_manifest_before_provider_or_writer"]
 recorded = "2026-12-12"
 
 [[proof]]
@@ -7708,6 +7806,62 @@ tests = [
 recorded = "2026-12-10"
 
 [[proof]]
+id = "lite-cli-erasure-ignores-inherited-profile"
+label = "an unrelated inherited profile blocks a Lite forget preview"
+target = "recall/cli_commands/erasure.py"
+symbol = "_cmd_remove"
+find = "            dim = int(lite_meta[\"dim\"])"
+replace = "            dim = _make_embedder(lite_meta.get(\"embedder_spec\") or str(args.embedder)).dim"
+tests = ["tests/test_lite_cli_forget.py::test_forget_ignores_an_inherited_embedder_profile"]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "lite-cli-erasure-ignores-profile-on-legacy-store"
+label = "a legacy Lite store with an embedder spec inherits an incompatible profile"
+target = "recall/cli_commands/erasure.py"
+symbol = "_cmd_remove"
+find = "            dim = int(lite_meta[\"dim\"])"
+replace = "            spec = lite_meta.get(\"embedder_spec\") or str(args.embedder)\n            dim = _make_embedder(spec, env={**os.environ, \"RECALL_EMBED_PROFILE\": lite_meta.get(\"embedder_profile\", \"\")}).dim"
+tests = ["tests/test_lite_cli_forget.py::test_forget_ignores_an_inherited_profile_on_a_legacy_lite_store"]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "lite-cli-erasure-interrupted-upkeep-receipt"
+label = "interrupted Lite erasure upkeep suppresses a committed receipt"
+target = "recall/cli_commands/erasure.py"
+symbol = "_erase"
+find = "        try:\n            if lite_meta is not None and result.chunks_removed:\n                message = _lite_erasure_upkeep(args, lite_meta, store, message)\n        finally:\n            print(message[:1].lower() + message[1:])"
+replace = "        if lite_meta is not None and result.chunks_removed:\n            message = _lite_erasure_upkeep(args, lite_meta, store, message)\n        print(message[:1].lower() + message[1:])"
+tests = [
+    "tests/test_lite_cli_forget.py::test_lite_erasure_prints_receipt_when_upkeep_is_interrupted[forget-forgot]",
+    "tests/test_lite_cli_forget.py::test_lite_erasure_prints_receipt_when_upkeep_is_interrupted[withdraw-withdrew]",
+]
+recorded = "2026-12-13"
+
+[[proof]]
+id = "lite-cli-erasure-skips-mismatched-profile-upkeep"
+label = "Lite erasure initializes a provider despite an incompatible upkeep profile"
+target = "recall/cli_commands/erasure.py"
+symbol = "_lite_erasure_upkeep"
+find = "    if restore is not None:\n"
+replace = "    if False:\n"
+tests = ["tests/test_lite_cli_forget.py::test_forget_checks_the_recorded_profile_before_upkeep[mismatch]"]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "lite-cli-erasure-upkeep-uses-recorded-spec"
+label = "confirmed Lite erasure upkeep ignores the recorded embedder spec"
+target = "recall/cli_commands/erasure.py"
+symbol = "_lite_erasure_upkeep"
+find = "    spec = typed or lite_meta.get(\"embedder_spec\") or str(args.embedder)\n"
+replace = "    spec = typed or str(args.embedder)\n"
+tests = [
+    "tests/test_lite_refresh.py::test_search_and_forget_of_a_lite_store_build_the_embedder_it_recorded",
+    "tests/test_lite_refresh.py::test_forget_ignores_a_shell_embedder_and_uses_the_recorded_one",
+]
+recorded = "2026-12-12"
+
+[[proof]]
 id = "lite-commands-refuse-broken-dotenv"
 label = "Lite commands silently fall back to another store after rejecting dotenv"
 target = "recall/cli.py"
@@ -8363,14 +8517,23 @@ tests = ["tests/test_manifest_atomic_publication.py::test_manifest_create_publis
 recorded = "2026-12-12"
 
 [[proof]]
-id = "manifest-verify-refuses-empty-s3"
-label = "S3 manifest verification treats zero objects as a successful verification"
+id = "manifest-s3-scheme-checked-before-reader"
+label = "local reader initialization precedes the S3 object scheme refusal"
+target = "recall/manifest.py"
+symbol = "reader_for_manifest"
+find = "    if required_scheme is not None and scheme != required_scheme:\n        raise ValueError(\"an S3 manifest must contain only S3 objects\")\n"
+replace = "    if required_scheme is not None and scheme != required_scheme:\n        if scheme == \"file\":\n            ExtractingLocalObjectReader.from_environment()\n        raise ValueError(\"an S3 manifest must contain only S3 objects\")\n"
+tests = ["tests/test_manifest_cli.py::test_s3_verify_checks_the_object_scheme_before_initializing_a_reader"]
+recorded = "2026-12-12"
+
+[[proof]]
+id = "manifest-s3-verify-rejects-empty-inventory"
+label = "manifest verify reports an empty S3 inventory as verified"
 target = "recall/cli_commands/manifest_cmd.py"
 symbol = "_cmd_manifest"
-find = "    else:\n        require_manifest_objects(manifest)\n    reader.verify(manifest)"
-replace = "    reader.verify(manifest)"
-tests = ["tests/test_manifest_cli.py::test_manifest_verify_refuses_empty_s3_manifest"]
-expect = "did-not-raise"
+find = "        reader = reader_for_manifest(\n            manifest, s3_factory=lambda: s3_reader, required_scheme=\"s3\",\n        )\n"
+replace = "        from recall.manifest import ExtractingS3ObjectReader\n\n        reader = ExtractingS3ObjectReader(s3_reader)\n"
+tests = ["tests/test_manifest_cli.py::test_s3_verify_refuses_an_empty_object_inventory"]
 recorded = "2026-12-12"
 
 [[proof]]
@@ -10317,6 +10480,19 @@ tests = ["tests/test_query_review_batch.py::test_record_batches_review_inserts"]
 recorded = "2026-12-10"
 
 [[proof]]
+id = "quickstart-ignores-compose-prerequisite"
+label = "quickstart ignores the availability of its Compose plugin"
+target = "recall/quickstart.py"
+symbol = "docker_unavailable_reason"
+find = "    if missing or (version is not None and version < MIN_COMPOSE_VERSION):"
+replace = "    if missing and version is not None and version < MIN_COMPOSE_VERSION:"
+tests = [
+    "tests/test_quickstart.py::test_cli_refuses_unusable_compose_before_writing[missing]",
+    "tests/test_quickstart.py::test_cli_refuses_unusable_compose_before_writing[outdated]",
+]
+recorded = "2026-12-12"
+
+[[proof]]
 id = "quickstart-no-password-in-closing-dsn"
 label = "quickstart closing steps do not print the generated database password"
 target = "recall/quickstart.py"
@@ -11074,6 +11250,20 @@ tests = [
     "tests/test_records_lookup_steps.py::test_a_row_whose_record_cannot_be_read_is_not_a_record",
 ]
 recorded = "2026-12-10"
+
+[[proof]]
+id = "records-missing-lite-validates-anchors"
+label = "records defers anchor validation until opening the store"
+target = "recall/cli_commands/records_cmd.py"
+symbol = "_cmd_records"
+find = "anchors = validated_anchor_query(args.repo, _read_anchors(args.anchors))"
+replace = "anchors = _read_anchors(args.anchors)"
+tests = [
+    "tests/test_records_cli.py::test_a_missing_lite_file_still_refuses_invalid_anchor_queries[null]",
+    "tests/test_records_cli.py::test_a_missing_lite_file_still_refuses_invalid_anchor_queries[object]",
+    "tests/test_records_cli.py::test_a_missing_lite_file_still_refuses_invalid_anchor_queries[missing-repo]",
+]
+recorded = "2026-12-12"
 
 [[proof]]
 id = "redis-check-fallback-never-spent"
@@ -13118,6 +13308,16 @@ tests = ["tests/test_runtime_options_characterisation.py::test_textual_packing_l
 recorded = "2026-12-10"
 
 [[proof]]
+id = "schema-apply-infers-dimension-before-guard"
+label = "schema apply initializes the embedder before checking for credentials"
+target = "recall/cli_commands/schema_cmd.py"
+symbol = "_cmd_schema"
+find = "    if args.schema_cmd == \"apply\" and not args.migration_dsn:"
+replace = "    if args.schema_cmd == \"apply\" and not args.migration_dsn and args.dim is not None:"
+tests = ["tests/test_cli_schema_errors.py::test_schema_apply_checks_missing_migration_dsn_before_embedder"]
+recorded = "2026-12-12"
+
+[[proof]]
 id = "schema-compact-restores-timeouts-under-the-migration-lock"
 label = "the shared migration lock protocol leaves lock_timeout as the migration set it, so compaction and migration hand back a connection with a changed setting"
 target = "recall/schema.py"
@@ -13274,6 +13474,16 @@ tests = [
     "tests/test_mcp_search_ingest_registration.py::test_search_and_ingest_tool_definitions_are_unchanged",
 ]
 recorded = "2026-12-09"
+
+[[proof]]
+id = "secret-verify-accepts-repeated-expected-names"
+label = "secret verify collapses repeated expectations while parsing"
+target = "recall/cli_commands/secret_cmd.py"
+symbol = "_cmd_secret"
+find = "versions = json.loads(args.versions, object_pairs_hook=_unique_versions)"
+replace = "versions = json.loads(args.versions)"
+tests = ["tests/test_rotation_task_health.py::test_secret_verify_refuses_repeated_expected_names"]
+recorded = "2026-12-12"
 
 [[proof]]
 id = "select-any-edit-to-the-target"

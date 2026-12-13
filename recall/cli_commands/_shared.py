@@ -156,8 +156,8 @@ def _require_lite_read_profile(recorded: str | None, db: Path, command: str) -> 
         )
 
 
-def _lite_read_embedder(args: argparse.Namespace, command: str, *, erasure: bool = False) -> str:
-    """The embedder a command that only reads or erases `args.dsn` builds (CCA ENV-002): the global
+def _lite_read_embedder(args: argparse.Namespace, command: str) -> str:
+    """The embedder a command that reads `args.dsn` builds (CCA ENV-002): the global
     `--embedder` value unless the DSN is a Lite store, so no call site repeats that test (CCA
     CODE-002).
 
@@ -167,9 +167,6 @@ def _lite_read_embedder(args: argparse.Namespace, command: str, *, erasure: bool
     built the vectors ranks nonsense without raising. A RECALL_EMBED_PROFILE that differs from the
     recorded one is refused before any of that, even with a typed `--embedder`, because the profile
     outranks every spec when the embedder is built (CCA SEC-001).
-
-    An `erasure` embeds nothing and needs the embedder for the store's width only, so it takes the
-    recorded spec over RECALL_EMBEDDER and refuses nothing: a stray variable must not stop a forget.
     """
     from recall.lite import is_lite_dsn, lite_dsn_path
     from recall.lite.inspect import lite_file_meta
@@ -180,8 +177,6 @@ def _lite_read_embedder(args: argparse.Namespace, command: str, *, erasure: bool
     meta = lite_file_meta(db) or {}
     recorded = meta.get("embedder_spec")
     typed, env = _typed_and_shell_embedder(args)
-    if erasure:
-        return typed or recorded or str(args.embedder)
     _require_lite_read_profile(meta.get("embedder_profile"), db, command)
     if recorded and not typed and env and env != recorded:
         raise SystemExit(

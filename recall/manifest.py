@@ -7,7 +7,7 @@ import os
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Protocol, runtime_checkable
+from typing import Any, Literal, Protocol, runtime_checkable
 from collections.abc import Callable
 from urllib.request import url2pathname
 from urllib.parse import unquote, urlsplit
@@ -460,6 +460,7 @@ def reader_for_manifest(
     *,
     local_roots: "tuple[Path, ...] | list[Path] | None" = None,
     s3_factory: "Callable[[], ObjectReader] | None" = None,
+    required_scheme: Literal["s3"] | None = None,
 ) -> ObjectReader:
     """Pick the reader the manifest's objects actually need.
 
@@ -484,6 +485,8 @@ def reader_for_manifest(
         )
 
     scheme = schemes.pop()
+    if required_scheme is not None and scheme != required_scheme:
+        raise ValueError("an S3 manifest must contain only S3 objects")
     if scheme == "file":
         if local_roots is not None:
             return ExtractingLocalObjectReader(local_roots)

@@ -28,11 +28,13 @@ Cross package edges: 562
 | 311 | `recall.cli_commands.doctor_cmd` |
 | 310 | `recall.doctor` |
 | 309 | `recall.cli_commands.lite_cmd` |
+| 309 | `recall.cli_commands.quickstart_cmd` |
 | 309 | `recall.desktop.install_ui` |
 | 308 | `recall.cli_commands.setup_cmd` |
 | 307 | `recall.dashboard.config_page` |
 | 305 | `recall.cli_commands.uninstall_cmd` |
 | 305 | `recall.dashboard.config` |
+| 305 | `recall.quickstart` |
 | 305 | `recall.wizard.llm` |
 | 305 | `recall.wizard.projects` |
 | 305 | `recall_hooks.__main__` |
@@ -53,8 +55,6 @@ Cross package edges: 562
 | 304 | `recall_hooks` |
 | 304 | `recall_hooks.auditor_brief` |
 | 304 | `recall_hooks.command_parsing` |
-| 304 | `recall_hooks.credentials` |
-| 304 | `recall_hooks.general_knowledge` |
 
 ## Modules with the most direct imports
 
@@ -703,7 +703,7 @@ They are observations, not automatic failures.
 | `recall.chunk_records` | 0 | 0 |
 | `recall.chunking` | 2 | 6 |
 | `recall.claude_code` | 7 | 304 |
-| `recall.cli` | 6 | 231 |
+| `recall.cli` | 7 | 231 |
 | `recall.cli_commands` | 0 | 0 |
 | `recall.cli_commands._input` | 0 | 0 |
 | `recall.cli_commands._lite` | 3 | 231 |
@@ -715,7 +715,7 @@ They are observations, not automatic failures.
 | `recall.cli_commands.dashboard_cmd` | 4 | 317 |
 | `recall.cli_commands.demo_code` | 6 | 235 |
 | `recall.cli_commands.doctor_cmd` | 1 | 311 |
-| `recall.cli_commands.erasure` | 11 | 252 |
+| `recall.cli_commands.erasure` | 12 | 252 |
 | `recall.cli_commands.extract_cmd` | 9 | 235 |
 | `recall.cli_commands.extract_rewrite` | 2 | 237 |
 | `recall.cli_commands.generation_cmd` | 13 | 239 |
@@ -731,7 +731,7 @@ They are observations, not automatic failures.
 | `recall.cli_commands.policy` | 1 | 8 |
 | `recall.cli_commands.provenance_cmd` | 20 | 262 |
 | `recall.cli_commands.query_review` | 3 | 232 |
-| `recall.cli_commands.quickstart_cmd` | 8 | 238 |
+| `recall.cli_commands.quickstart_cmd` | 8 | 309 |
 | `recall.cli_commands.reasoning_cmd` | 13 | 264 |
 | `recall.cli_commands.records_cmd` | 11 | 235 |
 | `recall.cli_commands.repair_checks` | 2 | 3 |
@@ -966,7 +966,7 @@ They are observations, not automatic failures.
 | `recall.query_class` | 0 | 0 |
 | `recall.query_construction` | 0 | 0 |
 | `recall.query_entity_resolution` | 1 | 37 |
-| `recall.quickstart` | 2 | 234 |
+| `recall.quickstart` | 3 | 305 |
 | `recall.readiness` | 5 | 231 |
 | `recall.reasoning` | 13 | 230 |
 | `recall.reasoning_expansion` | 7 | 230 |

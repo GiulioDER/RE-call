@@ -306,8 +306,7 @@ def _cmd_readiness(
 
 
 def _cmd_status(control: ControlPlane, tenant: str | None, as_json: bool) -> int:
-    generations = control.generations()
-    invalid = control.invalid_generations()
+    generations, invalid = control.generation_registry()
     report: dict[str, object] = {
         "control_plane_ledger": control.ledger_state().describe(),
         # Named, not raised. These rows predate the identifier allowlist and will refuse to serve;
@@ -330,14 +329,9 @@ def _cmd_status(control: ControlPlane, tenant: str | None, as_json: bool) -> int
         ],
     }
     if tenant:
-        route = control.route(tenant)
-        pending_count = control.pending_count(tenant)
         report["tenant"] = tenant
-        report["route"] = None if route is None else {
-            "active": route.active.generation_id,
-            "shadow": None if route.shadow is None else route.shadow.generation_id,
-            "updated_at": route.updated_at.isoformat(),
-        }
+        report["route"] = control.route_summary(tenant)
+        pending_count = control.pending_count(tenant)
         report["pending_event_count"] = pending_count
     if as_json:
         print(json.dumps(report, indent=2, sort_keys=True))
