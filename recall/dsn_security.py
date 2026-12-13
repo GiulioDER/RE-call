@@ -190,6 +190,29 @@ def _connection_parameters(dsn: str) -> dict[str, str]:
     return defaults | {name: str(value) for name, value in explicit.items() if value is not None}
 
 
+def _database_target(dsn: str) -> tuple[str, int, str]:
+    """Resolve a single PostgreSQL database target independently of the connection's role."""
+    parameters = _connection_parameters(dsn)
+    if parameters.get("service") or any(
+        option in parameters and not parameters[option]
+        for option in ("host", "hostaddr", "port", "dbname")
+    ):
+        raise ValueError
+    host = parameters.get("host", "")
+    address = parameters.get("hostaddr", "")
+    port = parameters.get("port", "5432")
+    database = parameters.get("dbname") or parameters.get("user")
+    if not database or any("," in field for field in (host, address, port)):
+        raise ValueError
+    destination = address or host
+    if destination and not destination.startswith(("/", "@")):
+        try:
+            destination = str(ip_address(destination))
+        except ValueError:
+            destination = destination.lower()
+    return destination, int(port), database
+
+
 def warn_if_insecure_dsn(dsn: str) -> str | None:
     """Warn when published-credential safety cannot be established for the destination.
 

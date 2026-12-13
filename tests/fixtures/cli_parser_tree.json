@@ -120,7 +120,7 @@
             "const": true,
             "required": false,
             "metavar": null,
-            "help": "permit this run to drop most of the indexed corpus. Re-indexing removes files that are gone from disk; when most of them vanish at once that is refused, because it usually means the corpus is missing rather than deleted. Pass this once you have confirmed the files really are gone."
+            "help": "override this run's prune guard after confirming the files are gone. For a folder with at least five previously indexed files, the guard refuses to prune at or above RECALL_MAX_PRUNE_FRACTION (default 0.5) of those files."
           }
         ],
         "groups": [
@@ -335,7 +335,7 @@
       "help": "search the index",
       "parser": {
         "prog": "recall search",
-        "description": "Query --table/--tenant through the trust layer, printing a verdict, confidence, cosine and provenance for every hit rather than a ranked list. A hit whose memo was retracted comes back marked `superseded`, and a query nothing answers well enough is ABSTAINed on with a reason. DEGRADED:INDEX_NOT_READY means this corpus has no calibration fitted to it, which is a statement about the corpus and not an error. UNCONFIRMED, with ok hits printed as ok?, means no positive judge verdict or qualifying near-miss coverage applies. Read the hit before relying on it. Exit 0 for an answer or a development diagnostic without abstention, 4 for abstention, 5 for a trust refusal (including dependency failures in development mode), 1 for other errors, and 2 for usage. The refusal diagnostic starts with its code on stderr.",
+        "description": "Query --table/--tenant through the trust layer, printing a verdict, confidence, cosine and provenance for every hit rather than a ranked list. A hit whose memo was retracted comes back marked `superseded`, and a query nothing answers well enough is ABSTAINed on with a reason. DEGRADED:INDEX_NOT_READY means this corpus has no calibration fitted to it, which is a statement about the corpus and not an error. UNCONFIRMED, with ok hits printed as ok?, means no positive judge verdict or qualifying near-miss coverage applies. Read the hit before relying on it. Exit 0 for an answer or a development diagnostic without abstention, 4 for abstention, 5 for a trust refusal (including dependency failures in development mode), 6 when the question is out of scope, 1 for other errors, and 2 for usage. The refusal diagnostic starts with its code on stderr.",
         "epilog": null,
         "defaults": {
           "_opens_db": true,
