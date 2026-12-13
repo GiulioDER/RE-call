@@ -602,6 +602,14 @@ def match_candidates(
     return [item[2] for item in matched]
 
 
+def records_read_snapshot(store: object) -> Callable[[], contextlib.AbstractContextManager[object]] | None:
+    """Return the store's snapshot factory, preferring a dedicated read snapshot."""
+    snapshot: object = getattr(store, "read_snapshot", None)
+    if not callable(snapshot):
+        snapshot = getattr(store, "snapshot", None)
+    return snapshot if callable(snapshot) else None
+
+
 def lookup_records(
     store: Any,
     *,
@@ -647,13 +655,11 @@ def lookup_records(
     policy = _lookup_policy(store, security_policy, access_context)
     code_files = _code_files_to_read(wanted_kinds, query_anchors)
 
-    snapshot = getattr(store, "read_snapshot", None)
-    if not callable(snapshot):
-        snapshot = getattr(store, "snapshot", None)
+    snapshot = records_read_snapshot(store)
     instant = as_utc(now)
     allowed_keys: set[str] | None = None
     successor_files: dict[str, str] = {}
-    with snapshot() if callable(snapshot) else contextlib.nullcontext():
+    with snapshot() if snapshot is not None else contextlib.nullcontext():
         generation_id = _generation_id(store)
         chunks = _record_chunks(store, code_files=code_files)
         graph = store_supersession_graph(store)
@@ -936,6 +942,7 @@ __all__ = [
     "record_problem",
     "record_rows_condition",
     "record_schema",
+    "records_read_snapshot",
     "reported_successor",
     "validated_anchor_query",
     "validated_kinds",

@@ -126,6 +126,15 @@ class ControlPlaneLedgerState:
         return "control plane ledger is current" if not parts else "; ".join(parts)
 
 
+@dataclass(frozen=True)
+class ControlPlaneStatus:
+    generations: list[IndexGeneration]
+    invalid_generations: list[tuple[str, str, str]]
+    ledger: ControlPlaneLedgerState
+    route: dict[str, str | None] | None
+    pending_event_count: int | None
+
+
 class ControlPlane:
     """Small PostgreSQL control plane. Runtime calls are always tenant scoped."""
 
@@ -239,24 +248,25 @@ class ControlPlane:
         (database-global). Enterprise readiness checks BOTH, because a process whose control plane
         is behind routes requests using a schema it has not verified.
         """
-        bundled = {version: checksum for version, _sql, checksum in self.bundled_migrations()}
         with self._connect() as conn:
-            present = conn.execute(
-                "SELECT to_regclass('recall_schema_versions')"
-            ).fetchone()
-            if not present or present[0] is None:
-                return ControlPlaneLedgerState(
-                    ledger_present=False,
-                    missing=tuple(sorted(bundled)),
-                    unknown=(),
-                    checksum_mismatches=(),
-                )
-            recorded = {
-                int(version): str(checksum)
-                for version, checksum in conn.execute(
-                    "SELECT version, checksum FROM recall_schema_versions"
-                ).fetchall()
-            }
+            return self._ledger_state(conn)
+
+    def _ledger_state(self, conn: "psycopg.Connection") -> ControlPlaneLedgerState:
+        bundled = {version: checksum for version, _sql, checksum in self.bundled_migrations()}
+        present = conn.execute("SELECT to_regclass('recall_schema_versions')").fetchone()
+        if not present or present[0] is None:
+            return ControlPlaneLedgerState(
+                ledger_present=False,
+                missing=tuple(sorted(bundled)),
+                unknown=(),
+                checksum_mismatches=(),
+            )
+        recorded = {
+            int(version): str(checksum)
+            for version, checksum in conn.execute(
+                "SELECT version, checksum FROM recall_schema_versions"
+            ).fetchall()
+        }
         return ControlPlaneLedgerState(
             ledger_present=True,
             missing=tuple(sorted(set(bundled) - set(recorded))),
@@ -265,6 +275,20 @@ class ControlPlane:
                 sorted(v for v in set(bundled) & set(recorded) if bundled[v] != recorded[v])
             ),
         )
+
+    def status_snapshot(self, tenant: str | None) -> ControlPlaneStatus:
+        """Read the status report from one database snapshot."""
+        with self._connect() as conn, conn.transaction():
+            conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+            generations, invalid = self._generation_registry(conn)
+            ledger = self._ledger_state(conn)
+            route = None
+            pending_event_count = None
+            if tenant:
+                self._set_tenant(conn, tenant)
+                route = self._route_summary(conn, tenant)
+                pending_event_count = self._pending_count(conn, tenant)
+        return ControlPlaneStatus(generations, invalid, ledger, route, pending_event_count)
 
     def check_readiness(self) -> None:
         """Verify the shared control plane once, without opening a tenant store."""
@@ -362,10 +386,15 @@ class ControlPlane:
     def generation_registry(self) -> tuple[list[IndexGeneration], list[tuple[str, str, str]]]:
         """Read valid generations and invalid rows from one registry scan."""
         with self._connect() as conn:
-            rows = conn.execute(
-                f"SELECT {self._GENERATION_COLUMNS} FROM recall_index_generations "
-                "ORDER BY created_at, generation_id"
-            ).fetchall()
+            return self._generation_registry(conn)
+
+    def _generation_registry(
+        self, conn: "psycopg.Connection"
+    ) -> tuple[list[IndexGeneration], list[tuple[str, str, str]]]:
+        rows = conn.execute(
+            f"SELECT {self._GENERATION_COLUMNS} FROM recall_index_generations "
+            "ORDER BY created_at, generation_id"
+        ).fetchall()
         valid: list[IndexGeneration] = []
         invalid: list[tuple[str, str, str]] = []
         for row in rows:
@@ -376,7 +405,7 @@ class ControlPlane:
         return valid, invalid
 
     def retire_generation(self, generation_id: str, tenant: str) -> None:
-        """Retire a generation, refusing while `tenant`'s route still points at it.
+        """Refuse retirement while `tenant` routes to the generation or has pending events for it.
 
         Scoped to ONE tenant on purpose. `recall_tenant_routes` carries FORCE row level security
         and the migration role is neither superuser nor `BYPASSRLS`, so no caller can enumerate
@@ -405,6 +434,11 @@ class ControlPlane:
                 raise RuntimeError(
                     f"refusing to retire {generation_id!r}: it is tenant {tenant!r}'s {role} "
                     f"generation. Route the tenant elsewhere first."
+                )
+            if generation_id in self._pending_event_generations(conn, tenant):
+                raise RuntimeError(
+                    f"refusing to retire {generation_id!r}: tenant {tenant!r} has pending migration "
+                    "events for it. Replay those events before retiring the generation."
                 )
             updated = conn.execute(
                 "UPDATE recall_index_generations SET state = 'retired', retired_at = now() "
@@ -589,11 +623,15 @@ class ControlPlane:
         """Read route metadata for diagnostics without resolving physical tables."""
         with self._connect() as conn:
             self._set_tenant(conn, tenant)
-            row = conn.execute(
-                "SELECT active_generation, shadow_generation, updated_at "
-                "FROM recall_tenant_routes WHERE tenant_id = %s",
-                (tenant,),
-            ).fetchone()
+            return self._route_summary(conn, tenant)
+
+    @staticmethod
+    def _route_summary(conn: "psycopg.Connection", tenant: str) -> dict[str, str | None] | None:
+        row = conn.execute(
+            "SELECT active_generation, shadow_generation, updated_at "
+            "FROM recall_tenant_routes WHERE tenant_id = %s",
+            (tenant,),
+        ).fetchone()
         if row is None:
             return None
         return {"active": row[0], "shadow": row[1], "updated_at": row[2].isoformat()}
@@ -742,28 +780,36 @@ class ControlPlane:
         """
         with self._connect() as conn:
             self._set_tenant(conn, tenant)
-            rows = conn.execute(
-                "SELECT generation_id FROM ("
-                "SELECT payload ->> 'active_generation' AS generation_id "
-                "FROM recall_migration_events WHERE tenant_id = %s AND status = 'pending' "
-                "UNION "
-                "SELECT payload ->> 'shadow_generation' AS generation_id "
-                "FROM recall_migration_events WHERE tenant_id = %s AND status = 'pending'"
-                ") AS pending_generations "
-                "WHERE generation_id IS NOT NULL AND generation_id <> '' "
-                "ORDER BY generation_id",
-                (tenant, tenant),
-            ).fetchall()
+            return self._pending_event_generations(conn, tenant)
+
+    @staticmethod
+    def _pending_event_generations(conn: "psycopg.Connection", tenant: str) -> list[str]:
+        rows = conn.execute(
+            "SELECT generation_id FROM ("
+            "SELECT payload ->> 'active_generation' AS generation_id "
+            "FROM recall_migration_events WHERE tenant_id = %s AND status = 'pending' "
+            "UNION "
+            "SELECT payload ->> 'shadow_generation' AS generation_id "
+            "FROM recall_migration_events WHERE tenant_id = %s AND status = 'pending'"
+            ") AS pending_generations "
+            "WHERE generation_id IS NOT NULL AND generation_id <> '' "
+            "ORDER BY generation_id",
+            (tenant, tenant),
+        ).fetchall()
         return [str(row[0]) for row in rows]
 
     def pending_count(self, tenant: str) -> int:
         with self._connect() as conn:
             self._set_tenant(conn, tenant)
-            row = conn.execute(
-                "SELECT count(*) FROM recall_migration_events "
-                "WHERE tenant_id = %s AND status = 'pending'",
-                (tenant,),
-            ).fetchone()
+            return self._pending_count(conn, tenant)
+
+    @staticmethod
+    def _pending_count(conn: "psycopg.Connection", tenant: str) -> int:
+        row = conn.execute(
+            "SELECT count(*) FROM recall_migration_events "
+            "WHERE tenant_id = %s AND status = 'pending'",
+            (tenant,),
+        ).fetchone()
         return int(row[0]) if row else 0
 
     def complete_event(self, tenant: str, operation_id: str, shadow_count: int) -> None:

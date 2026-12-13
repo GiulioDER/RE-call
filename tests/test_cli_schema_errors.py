@@ -32,6 +32,16 @@ SELF_EXPLAINING = [
 ]
 
 
+def test_schema_grants_help_says_to_run_controller_grants_separately(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """red_proofs.toml#cli-schema-grants-distinct-roles"""
+    with pytest.raises(SystemExit) as excinfo:
+        main(["schema", "grants", "--help"])
+    assert excinfo.value.code == 0
+    assert "Run --controller separately for the controller role." in " ".join(capsys.readouterr().out.split())
+
+
 class TestTheMessageSurvives:
     @pytest.mark.parametrize(
         "exc",
@@ -131,3 +141,42 @@ def test_schema_apply_checks_missing_migration_dsn_before_embedder(monkeypatch) 
 
     with pytest.raises(SystemExit, match="schema apply requires --migration-dsn"):
         main(["--dsn", DSN, "schema", "apply"])
+
+
+@pytest.mark.parametrize(
+    ("command", "operation"),
+    [
+        ("status", "schema_status"),
+        ("plan", "schema_plan"),
+        ("apply", "apply_migrations"),
+        ("compact", "compact_tables"),
+    ],
+)
+def test_schema_guards_only_the_selected_dsn(monkeypatch, command: str, operation: str) -> None:
+    """red_proofs.toml#cli-schema-selected-dsn-guard"""
+    from recall import cli, schema
+
+    remote_default = "postgresql://recall:recall@db.example.invalid:5432/recall"
+    calls: list[tuple[str, str]] = []
+
+    def guard(dsn: str) -> None:
+        calls.append(("guard", dsn))
+
+    def open_schema(dsn: str, **_kwargs):
+        calls.append(("connection", dsn))
+        if command == "status":
+            return schema.SchemaStatus("chunks", "1", "1", True, ())
+        return ()
+
+    secure_guard = cli.require_secure_dsn
+    monkeypatch.setattr(cli, "require_secure_dsn", guard)
+    monkeypatch.setattr(schema, operation, open_schema)
+    main(["--dsn", remote_default, "--migration-dsn", DSN, "schema", "--dim", "8", command])
+    assert calls == [("guard", DSN), ("connection", DSN)]
+
+    calls.clear()
+    monkeypatch.setattr(cli, "require_secure_dsn", secure_guard)
+    monkeypatch.delenv("RECALL_ALLOW_INSECURE_DSN", raising=False)
+    with pytest.raises(PermissionError, match="refusing to start"):
+        main(["--dsn", DSN, "--migration-dsn", remote_default, "schema", "--dim", "8", command])
+    assert calls == []

@@ -568,6 +568,40 @@ def test_status_reports_generations_routes_and_outbox_depth(cli, capsys) -> None
     assert report["control_plane_ledger"] == "control plane ledger is current"
 
 
+def test_status_reads_registry_route_and_outbox_in_one_snapshot(cli, capsys, monkeypatch) -> None:
+    """red_proofs.toml#enterprise-status-mixed-snapshot"""
+    import json
+
+    assert cli.run("set-route", cli.tenant, cli.active_id) == 0
+    original_generation = ControlPlane._generation
+    updated = False
+
+    def change_route_after_reading_registry(row):
+        nonlocal updated
+        generation = original_generation(row)
+        if generation.generation_id == cli.active_id and not updated:
+            updated = True
+            cli.control.set_generation_state(cli.shadow_id, "ready")
+            cli.control.set_route(cli.tenant, cli.shadow_id)
+            cli.control.append_event(
+                cli.tenant, uuid.uuid4().hex, "forget",
+                {"active_generation": cli.shadow_id, "sources": ["old.md"]},
+            )
+        return generation
+
+    monkeypatch.setattr(ControlPlane, "_generation", staticmethod(change_route_after_reading_registry))
+    assert cli.run("status", "--tenant", cli.tenant, "--json") == 0
+
+    report = json.loads(capsys.readouterr().out)
+    generations = {generation["generation_id"]: generation for generation in report["generations"]}
+    assert updated
+    assert generations[cli.shadow_id]["state"] == "building"
+    assert report["route"]["active"] == cli.active_id
+    assert report["pending_event_count"] == 0
+    assert cli.control.route_summary(cli.tenant)["active"] == cli.shadow_id
+    assert cli.control.pending_count(cli.tenant) == 1
+
+
 def test_tenant_status_reports_an_unusable_routed_generation(cli, capsys) -> None:
     """red_proofs.toml#enterprise-status-validates-routed-physical-table"""
     import json
@@ -660,3 +694,21 @@ def test_documented_replay_recovery_lists_pending_events(cli, capsys):
     args = [cli.tenant if value == "TENANT" else value for value in command.split()[1:]]
     assert cli.run(*args) == 0
     assert "pending events: 1" in capsys.readouterr().out
+
+
+def test_retire_refuses_a_detached_generation_until_pending_replay_finishes(cli) -> None:
+    """red_proofs.toml#cli-enterprise-retire-pending-generation"""
+    cli.run("set-route", cli.tenant, cli.active_id, "--shadow-generation", cli.shadow_id)
+    event = _pending_index_event(cli, ["draft.md"])
+    cli.run("set-route", cli.tenant, cli.active_id)
+
+    refusal = ""
+    try:
+        cli.run("retire", cli.shadow_id, "--tenant", cli.tenant)
+    except RuntimeError as exc:
+        refusal = str(exc)
+    assert "pending migration" in refusal
+    assert cli.control.pending_count(cli.tenant) == 1
+
+    cli.control.complete_event(cli.tenant, event, shadow_count=1)
+    assert cli.run("retire", cli.shadow_id, "--tenant", cli.tenant) == 0

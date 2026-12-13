@@ -159,14 +159,15 @@ def _parser() -> argparse.ArgumentParser:
     status.add_argument("--tenant", help="also report this tenant's route and pending events")
     status.add_argument("--json", action="store_true", dest="as_json")
     retire = commands.add_parser(
-        "retire", help="mark a generation retired once it is no longer routed"
+        "retire",
+        help="retire a generation across the database",
+        description="Retire a generation across the database. Verify that every tenant has detached it first.",
     )
     retire.add_argument("generation_id")
     retire.add_argument(
         "--tenant",
         required=True,
-        help="tenant whose route must not reference the generation; routes are tenant isolated, "
-        "so retirement is confirmed one tenant at a time",
+        help="check only this tenant's route and pending migration events.",
     )
     return parser
 
@@ -306,9 +307,11 @@ def _cmd_readiness(
 
 
 def _cmd_status(control: ControlPlane, tenant: str | None, as_json: bool) -> int:
-    generations, invalid = control.generation_registry()
+    status = control.status_snapshot(tenant)
+    generations = status.generations
+    invalid = status.invalid_generations
     report: dict[str, object] = {
-        "control_plane_ledger": control.ledger_state().describe(),
+        "control_plane_ledger": status.ledger.describe(),
         # Named, not raised. These rows predate the identifier allowlist and will refuse to serve;
         # an operator has to be able to list them without the listing command dying on them.
         "invalid_generations": [
@@ -330,9 +333,8 @@ def _cmd_status(control: ControlPlane, tenant: str | None, as_json: bool) -> int
     }
     if tenant:
         report["tenant"] = tenant
-        report["route"] = control.route_summary(tenant)
-        pending_count = control.pending_count(tenant)
-        report["pending_event_count"] = pending_count
+        report["route"] = status.route
+        report["pending_event_count"] = status.pending_event_count
     if as_json:
         print(json.dumps(report, indent=2, sort_keys=True))
         return 0

@@ -26,6 +26,7 @@ from recall.records import (
     RECORD_KINDS,
     RecordsQueryError,
     lookup_records,
+    records_read_snapshot,
     validated_anchor_query,
 )
 from recall.runtime_route import RouteConfigurationError, RuntimeRoute, resolve_runtime_route
@@ -226,7 +227,7 @@ def _select(
     access_context: AccessContext | None,
 ) -> dict[str, Any]:
     # The tenant and generation name the snapshot a decision came from, as every records envelope does.
-    if not callable(getattr(store, "snapshot", None)):
+    if records_read_snapshot(store) is None:
         return {"tenant_id": args.tenant, "generation_id": None, **unavailable("snapshot_unavailable")}
     now = datetime.now(UTC)
     envelope = lookup_records(
