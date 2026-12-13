@@ -1398,8 +1398,10 @@ def test_generation_build_reports_progress_on_stderr_and_keeps_stdout_to_the_sum
 
     assert "[build]" not in captured.out
     assert re.fullmatch(
-        r"built gen_[0-9a-f]+: 1 objects, 1 chunks, 0 objects reused; "
-        r"run `recall generation validate gen_[0-9a-f]+`\n",
+        r"built (?P<generation_id>gen_[0-9a-f]+): 1 objects, 1 chunks, 0 objects reused; "
+        r"run `recall --tenant TENANT generation validate GENERATION_ID` with "
+        rf"tenant {re.escape(repr(manager.tenant_id))} and generation '(?P=generation_id)', "
+        r"using the same database selection\n",
         captured.out.split("\n", 1)[0] + "\n",
     )
     assert "[build] plan: 1 objects; up to 0 reusable" in captured.err

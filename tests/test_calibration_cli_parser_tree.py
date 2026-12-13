@@ -179,8 +179,8 @@ EXPECTED: dict[str, dict[str, Any]] = {
             ),
             (
                 "--no-probe", "probe", "_StoreFalseAction", True, False, None, 0, False, None,
-                "screen only. Cheap enough for a post-index hook, and it can never reach a "
-                "REQUIRED verdict on error, only on delta",
+                "screen only. A triggered screen can report RECALIBRATE_RECOMMENDED at most. "
+                "With --strict, a recommendation exits with status 1",
             ),
             (
                 "--json", "json", "_StoreTrueAction", False, False, None, 0, True, None,

@@ -874,6 +874,16 @@ tests = ["tests/test_production_resilience.py::test_backup_restore_refuses_an_ex
 recorded = "2026-12-12"
 
 [[proof]]
+id = "backup-restore-confirmation-is-required"
+label = "backup restore reaches the manager without explicit confirmation"
+target = "recall/cli_commands/backup_cmd.py"
+symbol = "register"
+find = 'restore.add_argument("--confirm", choices=["RESTORE_NEW_CLUSTER"], required=True)'
+replace = 'restore.add_argument("--confirm", choices=["RESTORE_NEW_CLUSTER"], default=None)'
+tests = ["tests/test_production_resilience.py::test_backup_restore_requires_confirmation_before_opening_manager"]
+recorded = "2026-12-13"
+
+[[proof]]
 id = "base-any-base-result-is-broken"
 label = "a row the base kills is still reported broken on base"
 target = "scripts/red_proof/base.py"
@@ -1174,9 +1184,19 @@ id = "calibration-auto-rescue-before-output"
 label = "calibration output failure prevents rescue after publication"
 target = "recall/cli_commands/calibration_cmd.py"
 symbol = "_cmd_auto"
-find = "    if outcome.published:\n        _rescue_after_publish(args, args.generation)\n    if args.json:\n        print(json.dumps(outcome.to_dict(), indent=2))\n    else:\n        print(f\"action: {outcome.action}\")\n        print(f\"calibration: {outcome.calibration_id or 'none'}\")\n        print(f\"published: {'yes' if outcome.published else 'no'}\")\n        print(f\"reason: {outcome.reason}\")\n"
-replace = "    if args.json:\n        print(json.dumps(outcome.to_dict(), indent=2))\n    else:\n        print(f\"action: {outcome.action}\")\n        print(f\"calibration: {outcome.calibration_id or 'none'}\")\n        print(f\"published: {'yes' if outcome.published else 'no'}\")\n        print(f\"reason: {outcome.reason}\")\n    if outcome.published:\n        _rescue_after_publish(args, args.generation)\n"
+find = "    if outcome.published:\n        _rescue_after_publish(args, args.generation, make_embedder)\n    if args.json:\n        print(json.dumps(outcome.to_dict(), indent=2))\n    else:\n        print(f\"action: {outcome.action}\")\n        print(f\"calibration: {outcome.calibration_id or 'none'}\")\n        print(f\"published: {'yes' if outcome.published else 'no'}\")\n        print(f\"reason: {outcome.reason}\")\n"
+replace = "    if args.json:\n        print(json.dumps(outcome.to_dict(), indent=2))\n    else:\n        print(f\"action: {outcome.action}\")\n        print(f\"calibration: {outcome.calibration_id or 'none'}\")\n        print(f\"published: {'yes' if outcome.published else 'no'}\")\n        print(f\"reason: {outcome.reason}\")\n    if outcome.published:\n        _rescue_after_publish(args, args.generation, make_embedder)\n"
 tests = ["tests/test_calibration_cli_dispatch.py::test_auto_rebuilds_rescue_when_publication_output_fails[text]", "tests/test_calibration_cli_dispatch.py::test_auto_rebuilds_rescue_when_publication_output_fails[json]"]
+recorded = "2026-12-13"
+
+[[proof]]
+id = "calibration-auto-skips-before-loading-embedder"
+label = "auto loads an embedder before checking whether it can do any work"
+target = "recall/cli_commands/calibration_cmd.py"
+symbol = "_cmd_auto"
+find = "        make_embedder,\n        publish=args.publish,"
+replace = "        make_embedder(),\n        publish=args.publish,"
+tests = ["tests/test_calibration_cli_dispatch.py::test_calibration_auto_skips_without_loading_an_embedder[no-parent]", "tests/test_calibration_cli_dispatch.py::test_calibration_auto_skips_without_loading_an_embedder[already-bound]"]
 recorded = "2026-12-13"
 
 [[proof]]
@@ -1196,8 +1216,8 @@ id = "calibration-carry-forward-rescue-before-output"
 label = "calibration output failure prevents rescue after publication"
 target = "recall/cli_commands/calibration_cmd.py"
 symbol = "_cmd_carry_forward"
-find = "        _rescue_after_publish(args, artifact.generation_id)\n        print(f\"published: {artifact.calibration_id}\")\n"
-replace = "        print(f\"published: {artifact.calibration_id}\")\n        _rescue_after_publish(args, artifact.generation_id)\n"
+find = "        _rescue_after_publish(args, artifact.generation_id, lambda: embedder)\n        print(f\"published: {artifact.calibration_id}\")\n"
+replace = "        print(f\"published: {artifact.calibration_id}\")\n        _rescue_after_publish(args, artifact.generation_id, lambda: embedder)\n"
 tests = ["tests/test_calibration_cli_dispatch.py::test_carry_forward_rebuilds_rescue_when_publication_output_fails"]
 recorded = "2026-12-13"
 
@@ -1228,8 +1248,8 @@ id = "calibration-dispatch-auto-rescue-on-publish"
 label = "recall calibration auto rebuilds the atomic rescue for an outcome it did not publish"
 target = "recall/cli_commands/calibration_cmd.py"
 symbol = "_cmd_auto"
-find = "    if outcome.published:\n        _rescue_after_publish(args, args.generation)\n"
-replace = "    if outcome.action != \"failed\":\n        _rescue_after_publish(args, args.generation)\n"
+find = "    if outcome.published:\n        _rescue_after_publish(args, args.generation, make_embedder)\n"
+replace = "    if outcome.action != \"failed\":\n        _rescue_after_publish(args, args.generation, make_embedder)\n"
 tests = ["tests/test_calibration_cli_dispatch.py::test_auto_prints_its_outcome_as_text[skipped]"]
 recorded = "2026-12-09"
 
@@ -1244,6 +1264,16 @@ tests = [
     "tests/test_calibration_cli_dispatch.py::test_carry_forward_reports_the_inherited_threshold_under_the_default_bounds",
 ]
 recorded = "2026-12-09"
+
+[[proof]]
+id = "calibration-drift-rejects-generation-glob"
+label = "generation drift silently ignores an explicit glob"
+target = "recall/cli_commands/calibration_cmd.py"
+symbol = "_cmd_drift"
+find = "    if args.path is None and args.glob is not None:\n        raise SystemExit(\"--glob requires --path\")\n"
+replace = ""
+tests = ["tests/test_calibration_cli_dispatch.py::test_cli_drift_refuses_explicit_glob_without_path[custom]", "tests/test_calibration_cli_dispatch.py::test_cli_drift_refuses_explicit_glob_without_path[default]"]
+recorded = "2026-12-13"
 
 [[proof]]
 id = "calibration-import-stores-the-bundle-lifecycle"
@@ -1309,6 +1339,16 @@ replace = """        assert store is not None
             lambda: publish_calibration("""
 tests = ["tests/test_mcp_calibration_erasure_bodies.py::test_calibration_publish_answers_a_replay_with_the_receipt"]
 recorded = "2026-12-10"
+
+[[proof]]
+id = "calibration-publish-reuses-scoring-embedder"
+label = "calibration upkeep constructs independent embedders instead of reusing the scoring instance"
+target = "recall/cli_commands/calibration_cmd.py"
+symbol = "_rescue_after_publish"
+find = "    if make_embedder is None:\n        make_embedder = _rescue_embedder(args.embedder)\n"
+replace = "    make_embedder = _rescue_embedder(args.embedder)\n"
+tests = ["tests/test_calibration_cli_dispatch.py::test_calibration_publication_reuses_the_scoring_embedder[calibrate]", "tests/test_calibration_cli_dispatch.py::test_calibration_publication_reuses_the_scoring_embedder[carry-forward]", "tests/test_calibration_cli_dispatch.py::test_calibration_publication_reuses_the_scoring_embedder[auto]"]
+recorded = "2026-12-13"
 
 [[proof]]
 id = "calibration-run-drops-queries"
@@ -2919,6 +2959,36 @@ tests = ["tests/test_dashboard_server.py::test_dashboard_requires_both_review_di
 recorded = "2026-12-04"
 
 [[proof]]
+id = "dashboard-bind-failure-does-not-increment-port"
+label = "dashboard bind failure suggests an invalid port after 65535"
+target = "recall/cli_commands/dashboard_cmd.py"
+symbol = "_cmd_dashboard"
+find = '                "or choose an available port and pass it with --port.",'
+replace = '                f"or start this one with --port {args.port + 1}.",'
+tests = ["tests/test_lite_dashboard.py::test_dashboard_bind_failure_suggests_an_available_port"]
+recorded = "2026-12-13"
+
+[[proof]]
+id = "dashboard-dsn-encoding-quotes-path"
+label = "dashboard displays the invalid-encoding file path without quoting it"
+target = "recall/cli_commands/dashboard_cmd.py"
+symbol = "_database"
+find = '        print(f"recall dashboard: --db-dsn-file {str(path)!r} must be UTF-8", file=sys.stderr)'
+replace = '        print(f"recall dashboard: --db-dsn-file {path} must be UTF-8", file=sys.stderr)'
+tests = ["tests/test_lite_dashboard.py::test_dashboard_cli_refuses_a_non_utf8_dsn_file"]
+recorded = "2026-12-13"
+
+[[proof]]
+id = "dashboard-dsn-file-requires-utf8"
+label = "dashboard lets an invalid DSN file encoding escape its usage diagnostic"
+target = "recall/cli_commands/dashboard_cmd.py"
+symbol = "_database"
+find = "    except UnicodeDecodeError:\n        print(f\"recall dashboard: --db-dsn-file {str(path)!r} must be UTF-8\", file=sys.stderr)\n        raise SystemExit(2) from None\n"
+replace = ""
+tests = ["tests/test_lite_dashboard.py::test_dashboard_cli_refuses_a_non_utf8_dsn_file"]
+recorded = "2026-12-13"
+
+[[proof]]
 id = "dashboard-explicit-lite-store"
 label = "dashboard dispatch drops the explicit Lite store selection"
 target = "recall/cli_commands/dashboard_cmd.py"
@@ -2997,6 +3067,16 @@ find = " · {out_of_scope} out of scope"
 replace = ""
 tests = ["tests/test_dashboard_refusal_outcomes.py::test_retrieval_keeps_answer_abstention_and_refusal_distinct"]
 recorded = "2026-12-06"
+
+[[proof]]
+id = "dashboard-ssh-startup-reports-usage-error"
+label = "dashboard lets an SSH startup error escape the usage diagnostic"
+target = "recall/cli_commands/dashboard_cmd.py"
+symbol = "_open_tunnel"
+find = "    try:\n        process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)\n    except OSError as exc:\n        print(f\"recall dashboard: could not start ssh: {exc}\", file=sys.stderr)\n        raise SystemExit(2) from None\n"
+replace = "    process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)\n"
+tests = ["tests/test_dashboard_cli_tunnel.py::test_ssh_launch_failure_prints_a_dashboard_diagnostic"]
+recorded = "2026-12-13"
 
 [[proof]]
 id = "dashboard-timed-state-cached"
@@ -5600,6 +5680,16 @@ tests = [
 recorded = "2026-12-09"
 
 [[proof]]
+id = "generation-build-validation-hint-keeps-tenant"
+label = "generation build omits the selected tenant in validation guidance"
+target = "recall/cli_commands/generation_cmd.py"
+symbol = "_cmd_build"
+find = "        \"reused; run `recall --tenant TENANT generation validate GENERATION_ID` with \"\n        f\"tenant {args.tenant!r} and generation {generation_stats.generation_id!r}, \"\n        \"using the same database selection\""
+replace = "        f\"reused; run `recall generation validate {generation_stats.generation_id}`\""
+tests = ["tests/test_generation_cmd_output.py::test_generation_build_validation_hint_preserves_the_selected_tenant"]
+recorded = "2026-12-13"
+
+[[proof]]
 id = "generation-cmd-build-drops-the-security-policy"
 label = "a generation build under a source policy is built without it"
 target = "recall/cli_commands/generation_cmd.py"
@@ -5686,8 +5776,8 @@ id = "generation-drift-waits-for-validation"
 label = "generation build probes before the validated generation is readable"
 target = "recall/cli_commands/generation_cmd.py"
 symbol = "_cmd_build"
-find = "        f\"reused; run `recall generation validate {generation_stats.generation_id}`\"\n    )"
-replace = "        f\"reused; run `recall generation validate {generation_stats.generation_id}`\"\n    )\n    _report_drift_after_validation(args, manager, generation_stats.generation_id)"
+find = "        \"reused; run `recall --tenant TENANT generation validate GENERATION_ID` with \"\n        f\"tenant {args.tenant!r} and generation {generation_stats.generation_id!r}, \"\n        \"using the same database selection\"\n    )"
+replace = "        \"reused; run `recall --tenant TENANT generation validate GENERATION_ID` with \"\n        f\"tenant {args.tenant!r} and generation {generation_stats.generation_id!r}, \"\n        \"using the same database selection\"\n    )\n    _report_drift_after_validation(args, manager, generation_stats.generation_id)"
 tests = ["tests/test_generation_cmd_output.py::test_generation_drift_waits_for_validation[warn]", "tests/test_generation_cmd_output.py::test_generation_drift_waits_for_validation[auto]"]
 recorded = "2026-12-13"
 
@@ -13275,6 +13365,16 @@ tests = [
     "tests/test_cli_rewrite_output.py::test_a_claim_is_previewed_rejected_and_then_refused",
 ]
 recorded = "2026-12-09"
+
+[[proof]]
+id = "rewrite-parser-preserves-handler-helpers"
+label = "registration restores cached compatibility helpers over the rewrite handlers' own references"
+target = "recall/cli_commands/extract_rewrite.py"
+symbol = "register"
+find = "    extract_cmd.register(sub)\n    rewrite_cmd.register(sub)\n"
+replace = "    extract_cmd.register(sub)\n    rewrite_cmd._declared_state = _declared_state\n    rewrite_cmd._rejected_claims = _rejected_claims\n    rewrite_cmd.register(sub)\n"
+tests = ["tests/test_cli_rewrite_output.py::test_rewrite_parser_registration_preserves_handler_helpers"]
+recorded = "2026-12-13"
 
 [[proof]]
 id = "rewrite-plan-blocked-reads-as-review"

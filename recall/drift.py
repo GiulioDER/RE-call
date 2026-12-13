@@ -627,36 +627,22 @@ def _skipped_without_parent(repository: CalibrationRepository, generation_id: st
 def auto_recalibrate(
     repository: CalibrationRepository,
     generation_id: str,
-    embedder: Embedder,
+    embedder: Embedder | Callable[[], Embedder],
     *,
     publish: bool = True,
     max_corpus_delta: float = DEFAULT_MAX_CORPUS_DELTA,
 ) -> AutoCalibrationOutcome:
     """Re-establish a certified calibration on `generation_id` without asking a human for labels.
 
-    Two paths, cheapest first, and **neither loosens certification**. Both end in an artifact that
-    had to clear the same bar a hand-driven `recall calibration calibrate` clears, so the automation
-    is in what gets run, never in what gets accepted.
+    After the skip checks, resolve any embedder factory once for both scoring paths.
 
-    1. **`carry_forward`.** Re-scores the parent's stored evidence and inherits the threshold only
-       if the frozen cut still holds on the new scores. Cheapest, and it keeps the operating point
-       an operator has already seen.
-    2. **A fresh fit against that same stored labelled set.** Reached when carry-forward is refused,
-       which is exactly the case where the threshold needs to MOVE rather than be re-verified.
+    Carry-forward re-scores the parent's labelled evidence and keeps the frozen threshold if it
+    still certifies. If it is refused, refit on the same labels under the usual certification
+    criteria. Neither path generates new labels.
 
-    ⚠️ **`max_corpus_delta` bounds only how far path 1 will try, and path 2 is NOT bounded by it.**
-    An earlier draft of this docstring claimed the opposite: that past that delta the stored
-    questions describe a corpus that no longer exists, so a refit would be fitting to stale
-    evidence. The measurement contradicts that, and the code never implemented it. At a delta of
-    0.981 on this repository's `docs/`, only 27.5% of the answerable queries' original evidence
-    chunks still existed and the false-abstain rate was 0.025: the questions kept working long
-    after the specific text that first answered them was gone. Certification still gates the refit,
-    so a set that genuinely has stopped describing the corpus is refused by the usual bar rather
-    than by a delta nobody measured.
-
-    ⛔ **What neither path does is invent questions.** Both reuse the stored labelled set. Producing
-    a fresh one is `recall.wizard.queryset`, and doing that unattended on a corpus nobody has looked
-    at is a different decision from re-running an existing measurement.
+    `max_corpus_delta` bounds carry-forward only. At a delta of 0.981 on this repository's
+    `docs/`, 27.5% of the original evidence chunks still existed and the false-abstain rate
+    was 0.025. A refit still has to meet the usual certification criteria.
     """
     artifact = _published_calibration(repository)
     if artifact is None:
@@ -668,10 +654,14 @@ def auto_recalibrate(
             reason=f"calibration {artifact.calibration_id} is already bound to {generation_id}",
         )
 
+    if callable(embedder) and not hasattr(embedder, "embed"):
+        resolved = embedder()
+    else:
+        resolved = cast("Embedder", embedder)
     try:
         carried = repository.carry_forward(
             generation_id,
-            embedder,
+            resolved,
             parent_calibration_id=artifact.calibration_id,
             max_corpus_delta=max_corpus_delta,
         )
@@ -701,7 +691,7 @@ def auto_recalibrate(
     _log.info("carry-forward did not certify (%s); refitting on the stored query set", carry_refusal)
     try:
         labels, _digest = repository.stored_query_set(artifact.query_set_digest)
-        fitted = repository.calibrate(generation_id, labels, embedder)
+        fitted = repository.calibrate(generation_id, labels, resolved)
     except CalibrationError as exc:
         return AutoCalibrationOutcome(
             action="failed",

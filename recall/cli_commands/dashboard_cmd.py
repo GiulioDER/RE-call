@@ -36,7 +36,8 @@ def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
         description=(
             "Serve a review page on this machine only. Accepting a claim writes `supersedes:` "
             "into the newer memo, exactly as `recall rewrite apply` does; rejecting records it "
-            "so it is not proposed again. Nothing is sent anywhere and no model is called."
+            "so it is not proposed again. Memo review calls no model. "
+            "Optional database and SSH features can connect to their configured hosts."
         ),
     )
     parser.add_argument(
@@ -170,7 +171,7 @@ def _cmd_dashboard(args: argparse.Namespace) -> None:
             print(
                 f"recall dashboard: cannot listen on 127.0.0.1:{args.port}: {exc}\n"
                 f"Another dashboard may already be running on that port: stop it (Ctrl+C in its window), "
-                f"or start this one with --port {args.port + 1}.",
+                "or choose an available port and pass it with --port.",
                 file=sys.stderr,
             )
             raise SystemExit(2) from exc
@@ -220,6 +221,9 @@ def _database(dsn_file: str, *, explicit_dsn: str | None = None) -> DashboardDB 
     path = Path(dsn_file).expanduser()
     try:
         dsn = path.read_text(encoding="utf-8").strip()
+    except UnicodeDecodeError:
+        print(f"recall dashboard: --db-dsn-file {str(path)!r} must be UTF-8", file=sys.stderr)
+        raise SystemExit(2) from None
     except OSError as exc:
         print(f"recall dashboard: cannot read --db-dsn-file {path}: {exc.strerror}", file=sys.stderr)
         raise SystemExit(2) from exc
@@ -272,7 +276,11 @@ def _open_tunnel(host: str, ports: str) -> subprocess.Popen[bytes] | None:
         return None
     command = ["ssh", "-N", "-o", "BatchMode=yes", "-o", "ExitOnForwardFailure=yes",
                "-L", f"127.0.0.1:{local}:127.0.0.1:{remote}", host]
-    process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
+    try:
+        process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
+    except OSError as exc:
+        print(f"recall dashboard: could not start ssh: {exc}", file=sys.stderr)
+        raise SystemExit(2) from None
     handed_off = False
     try:
         deadline = time.monotonic() + TUNNEL_WAIT_SECONDS

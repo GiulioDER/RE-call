@@ -77,3 +77,29 @@ def test_a_forward_already_listening_is_reused(ssh: NoSsh, monkeypatch: pytest.M
     reused = dashboard_cmd._open_tunnel("vps", "55433:55432")
     assert ssh.started == [], "a second ssh was started beside a working forward"
     assert reused is None
+
+
+def test_ssh_launch_failure_prints_a_dashboard_diagnostic(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Red proof: red_proofs.toml#dashboard-ssh-startup-reports-usage-error."""
+    monkeypatch.setattr(dashboard_cmd, "_port_open", lambda port: False)
+    launches: list[str] = []
+
+    def launch(command: list[str], **_kwargs: Any) -> None:
+        launches.append(command[0])
+        raise FileNotFoundError("ssh executable missing")
+
+    monkeypatch.setattr(dashboard_cmd.subprocess, "Popen", launch)
+    outcome = None
+    try:
+        dashboard_cmd._open_tunnel("test-host", "55433:55432")
+    except (OSError, SystemExit) as exc:
+        outcome = exc
+
+    assert launches == ["ssh"]
+    assert isinstance(outcome, SystemExit), "SSH launch failure escaped the dashboard diagnostic"
+    assert outcome.code == 2
+    captured = capsys.readouterr()
+    assert "recall dashboard: could not start ssh" in captured.err
+    assert captured.out == ""
