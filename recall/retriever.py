@@ -6,7 +6,7 @@ from datetime import datetime, timedelta, timezone
 import os
 import re
 import time
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from recall.embeddings import Embedder, embed_query, embedding_profile_id
 from recall.guards import DEFAULT_GAP_THRESHOLD, gap_warning, staleness
@@ -17,6 +17,10 @@ from recall.scope_prior import ScopePrior, affinities, apply_scope_prior
 from recall.sparse import SparseEncoderProtocol
 from recall.store import PgVectorStore
 from recall.types import GraphTransform, RetrievalDiagnostics, RetrievalResult, ScoredChunk
+
+if TYPE_CHECKING:
+    from recall.lite.store import LiteStore
+
 
 log = get_logger("retriever")
 
@@ -413,7 +417,7 @@ class HybridRetriever:
 
     def __init__(
         self,
-        store: PgVectorStore,
+        store: PgVectorStore | LiteStore,
         embedder: Embedder,
         reranker: Reranker | None = None,
         *,

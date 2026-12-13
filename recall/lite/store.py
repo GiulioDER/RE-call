@@ -26,7 +26,7 @@ from contextlib import contextmanager
 from copy import deepcopy
 from datetime import datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Self
 
 from recall.calibration_v2 import CalibrationResolution
 from recall.chunk_records import (
@@ -397,7 +397,7 @@ class LiteStore(
 
     _read = snapshot
 
-    def __enter__(self) -> LiteStore:
+    def __enter__(self) -> Self:
         return self
 
     def __exit__(self, *exc: object) -> None:

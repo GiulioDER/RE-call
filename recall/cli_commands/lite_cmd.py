@@ -117,6 +117,7 @@ def _cmd_session_review(args: argparse.Namespace) -> None:
     from dataclasses import asdict
 
     from recall.cli_commands._shared import _make_embedder
+    from recall.confinement import within
     from recall.lite.session_review import CONTEXT_CHARS, archive_embedder, build_archive, review_archive
     from recall.security_policy import source_policy_configured
 
@@ -126,8 +127,8 @@ def _cmd_session_review(args: argparse.Namespace) -> None:
     try:
         if args.session_action == "build":
             root = Path(os.environ.get("RECALL_INDEX_ROOT") or ".").expanduser().resolve()
-            export = args.export.expanduser().resolve(strict=True)
-            if export.suffix.lower() != ".jsonl" or not export.is_file() or not export.is_relative_to(root):
+            export = within(root, args.export.expanduser())
+            if export is None or export.suffix.lower() != ".jsonl" or not export.is_file():
                 raise ValueError("the JSONL export must be a file inside RECALL_INDEX_ROOT")
             if archive.exists() or archive.is_symlink():
                 raise FileExistsError("choose a new archive path")

@@ -97,9 +97,9 @@ Cross package edges: 562
 | 16 | `recall_mcp.graph_first_api` |
 | 15 | `recall.calibration_v2` |
 | 15 | `recall.cli_commands._shared` |
+| 15 | `recall.cli_commands.lite_cmd` |
 | 15 | `recall.supersession_proposals` |
 | 15 | `recall_mcp.desktop_ingest` |
-| 15 | `recall_mcp.query_construction_api` |
 
 ## Cross package edges
 
@@ -725,7 +725,7 @@ They are observations, not automatic failures.
 | `recall.cli_commands.image_cmd` | 8 | 236 |
 | `recall.cli_commands.index_cmd` | 13 | 234 |
 | `recall.cli_commands.lint_check` | 9 | 238 |
-| `recall.cli_commands.lite_cmd` | 14 | 310 |
+| `recall.cli_commands.lite_cmd` | 15 | 310 |
 | `recall.cli_commands.manifest_cmd` | 6 | 240 |
 | `recall.cli_commands.observations_cmd` | 4 | 263 |
 | `recall.cli_commands.policy` | 1 | 8 |
@@ -828,7 +828,7 @@ They are observations, not automatic failures.
 | `recall.eval._research_trust` | 3 | 231 |
 | `recall.eval._scoring` | 0 | 0 |
 | `recall.eval._show_ids` | 1 | 231 |
-| `recall.eval.arm_check` | 5 | 66 |
+| `recall.eval.arm_check` | 5 | 231 |
 | `recall.eval.beir` | 0 | 0 |
 | `recall.eval.bm25` | 2 | 56 |
 | `recall.eval.calibrate` | 6 | 230 |
@@ -1001,7 +1001,7 @@ They are observations, not automatic failures.
 | `recall.rescue_build` | 7 | 230 |
 | `recall.retrieval_plan` | 1 | 1 |
 | `recall.retrieval_slo` | 0 | 0 |
-| `recall.retriever` | 9 | 65 |
+| `recall.retriever` | 10 | 230 |
 | `recall.rewrite` | 21 | 230 |
 | `recall.rewrite_derived` | 3 | 4 |
 | `recall.runtime_route` | 2 | 3 |
