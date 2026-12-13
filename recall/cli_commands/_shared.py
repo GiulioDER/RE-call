@@ -145,8 +145,21 @@ def _lite_embedder_spec(
     return _LiteEmbedderChoice(spec, profile, True)
 
 
+def _require_lite_read_profile(recorded: str | None, db: Path, command: str) -> None:
+    from recall.lite.refresh import profile_mismatch
+
+    profile = os.environ.get("RECALL_EMBED_PROFILE", "").strip()
+    if (restore := profile_mismatch(recorded, profile)) is not None:
+        raise SystemExit(
+            f"recall {command}: RECALL_EMBED_PROFILE={profile!r} differs from {recorded!r}, the "
+            f"profile {db} was built with; {restore}"
+        )
+
+
 def _lite_read_embedder(args: argparse.Namespace, command: str) -> str:
-    """Resolve the embedder spec for reading `args.dsn`.
+    """The embedder a command that reads `args.dsn` builds (CCA ENV-002): the global
+    `--embedder` value unless the DSN is a Lite store, so no call site repeats that test (CCA
+    CODE-002).
 
     A typed `--embedder` wins, then RECALL_EMBEDDER, then the spec the store recorded, and only
     then the global default, which knows nothing of the store. A RECALL_EMBEDDER that differs from
@@ -164,16 +177,7 @@ def _lite_read_embedder(args: argparse.Namespace, command: str) -> str:
     meta = lite_file_meta(db) or {}
     recorded = meta.get("embedder_spec")
     typed, env = _typed_and_shell_embedder(args)
-    from recall.lite.refresh import profile_mismatch
-
-    recorded_profile = meta.get("embedder_profile")
-    profile = os.environ.get("RECALL_EMBED_PROFILE", "").strip()
-    if (restore := profile_mismatch(recorded_profile, profile)) is not None:
-        # The profile outranks a typed --embedder when the embedder is built (CCA SEC-001).
-        raise SystemExit(
-            f"recall {command}: RECALL_EMBED_PROFILE={profile!r} differs from {recorded_profile!r}, the "
-            f"profile {db} was built with; {restore}"
-        )
+    _require_lite_read_profile(meta.get("embedder_profile"), db, command)
     if recorded and not typed and env and env != recorded:
         raise SystemExit(
             f"recall {command}: RECALL_EMBEDDER={env!r} differs from {recorded!r}, the embedder {db} "

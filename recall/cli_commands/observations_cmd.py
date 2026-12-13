@@ -23,6 +23,7 @@ from recall.fact_observations import (
     SQLiteObservationStore,
     live,
     removal,
+    sqlite_observation_rows,
 )
 from recall.fact_probes import (
     ProbeError,
@@ -110,14 +111,16 @@ def _list(args: argparse.Namespace) -> tuple[Observation, ...]:
 
 
 def _list_lite(args: argparse.Namespace) -> tuple[Observation, ...]:
-    """A lite file's rows, read without creating the table in a file that has none."""
-    from recall.cli_commands.provenance_cmd import _lite_target, _open_lite
+    """Read observations from the existing Lite schema."""
+    from recall.cli_commands.provenance_cmd import _lite_fact_snapshot, _lite_target
 
-    _path, meta, tables = _lite_target(args)
+    path, meta, tables = _lite_target(args)
     if OBSERVATION_TABLE not in tables or meta.get("tenant") != args.tenant:
         return ()
-    with _open_lite(args, int(meta["dim"])) as store:
-        return SQLiteObservationStore(store).rows()
+    with _lite_fact_snapshot(path, args, "observations list") as (conn, snapshot_tables):
+        if OBSERVATION_TABLE not in snapshot_tables:
+            return ()
+        return sqlite_observation_rows(conn.execute, args.tenant)
 
 
 def _remove(args: argparse.Namespace, table: ObservationStore) -> None:

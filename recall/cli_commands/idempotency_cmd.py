@@ -6,8 +6,10 @@ import argparse
 import json
 from pathlib import Path
 
+from recall.constants import MAX_IDEMPOTENCY_RESULT_BYTES
 from recall.errors import IdempotencyConflict
-from recall.store import PgVectorStore
+from recall.idempotency_receipts import check_result_size
+from recall.store import DEFAULT_TABLE, PgVectorStore
 
 
 _CONFIRMATION = "RECONCILE_IDEMPOTENCY"
@@ -60,9 +62,15 @@ def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
 def _read_result(path_text: str) -> str:
     path = Path(path_text)
     try:
-        result = path.read_text(encoding="utf-8")
+        with path.open(encoding="utf-8") as handle:
+            result = handle.read(MAX_IDEMPOTENCY_RESULT_BYTES + 1)
     except OSError as exc:
         raise SystemExit(f"idempotency reconcile: cannot read result file: {exc}") from exc
+    # Text mode preserves newline normalization. The replay limit counts the resulting UTF-8 bytes.
+    try:
+        check_result_size(result)
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from exc
     if not result.strip():
         raise SystemExit("idempotency reconcile: result file is empty")
     try:
@@ -72,11 +80,30 @@ def _read_result(path_text: str) -> str:
     return result
 
 
+def _read_receipt(store: PgVectorStore, args: argparse.Namespace) -> str | None:
+    try:
+        return store.get_operation_receipt(
+            args.key,
+            operation=args.operation,
+            request_fingerprint=args.fingerprint,
+        )
+    except IdempotencyConflict as exc:
+        raise SystemExit(
+            "idempotency reconcile: the durable receipt conflicts with the supplied "
+            "operation or fingerprint"
+        ) from exc
+
+
 def _cmd_idempotency(args: argparse.Namespace) -> None:
     if args.idempotency_cmd != "reconcile":  # noqa: S105, parser subcommand, not a credential
         raise SystemExit(f"unknown idempotency subcommand: {args.idempotency_cmd}")
     if args.dim < 1:
         raise SystemExit("idempotency reconcile: --dim must be at least 1")
+    if args.table != DEFAULT_TABLE:
+        raise SystemExit(
+            f"idempotency reconcile: --table {args.table!r} cannot select a receipt ledger. "
+            "Drop --table and use the database and --tenant to select the ledger."
+        )
 
     with PgVectorStore(
         args.dsn,
@@ -84,17 +111,7 @@ def _cmd_idempotency(args: argparse.Namespace) -> None:
         table=args.table,
         tenant=args.tenant,
     ) as store:
-        try:
-            existing = store.get_operation_receipt(
-                args.key,
-                operation=args.operation,
-                request_fingerprint=args.fingerprint,
-            )
-        except IdempotencyConflict as exc:
-            raise SystemExit(
-                "idempotency reconcile: the durable receipt conflicts with the supplied "
-                "operation or fingerprint"
-            ) from exc
+        existing = _read_receipt(store, args)
         if existing is not None:
             print(
                 json.dumps(
@@ -133,11 +150,7 @@ def _cmd_idempotency(args: argparse.Namespace) -> None:
             operation=args.operation,
             request_fingerprint=args.fingerprint,
         )
-        recorded = store.get_operation_receipt(
-            args.key,
-            operation=args.operation,
-            request_fingerprint=args.fingerprint,
-        )
+        recorded = _read_receipt(store, args)
         if recorded != result:
             raise SystemExit(
                 "idempotency reconcile: another receipt already exists with a different result"

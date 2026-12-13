@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -43,6 +44,32 @@ def test_list_then_remove_then_remove_again(tmp_path: Path) -> None:
     assert "already removed; nothing was written" in again and "EXIT" in again
     unknown = run_cli(["--dsn", dsn, "observations", "remove", "obs_" + "0" * 32])
     assert "not an observation of tenant 'default'" in unknown
+
+
+def test_list_keeps_existing_observation_schema(tmp_path: Path) -> None:
+    """red_proofs.toml#lite-observations-list-keeps-existing-schema"""
+    path = tmp_path / "memory.db"
+    with LiteStore(path, dim=4, tenant="default") as store:
+        target = SQLiteObservationStore(store).append(Observation(
+            observation_id=new_observation_id(), tenant_id="default", row_kind="observed",
+            namespace="ops", subject="billing service", predicate="port", recorded_at=NOW,
+            writer="stdio", value=5433, observed_at=NOW, probe="port", method="probe port",
+        ))
+        with store._write():
+            store._conn.execute("DROP INDEX recall_fact_observations_key_idx")
+
+    output = run_cli(["--dsn", "sqlite:///" + path.as_posix(), "observations", "list"])
+
+    report = json.loads(output)
+    assert [(row["observation_id"], row["live"]) for row in report["observations"]] == [
+        (target.observation_id, True)
+    ]
+    with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as conn:
+        restored = conn.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'index' AND name = ?",
+            ("recall_fact_observations_key_idx",),
+        ).fetchone()
+    assert restored is None, "listing observations recreated a missing index"
 
 
 def test_observe_runs_the_local_registry_and_prints_a_signed_observation(

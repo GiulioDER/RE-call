@@ -1,0 +1,1 @@
+* Clarified CLI help for lint, manifests, and JPEG images. Shared the provenance decision response and the query review retention rule across their callers. Receipt reconciliation bounds result file reads and checks the replay limit before parsing JSON. Applying reviewed lint edges reuses the corpus graph while checking each write in order.

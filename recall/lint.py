@@ -35,7 +35,7 @@ from __future__ import annotations
 
 import re
 from collections import deque
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
@@ -274,11 +274,21 @@ def supersession_graph_of(documents: Iterable[tuple[str, Mapping[str, object]]])
     index = _reference_index(names)
     graph: dict[str, list[str]] = {}
     for own, meta in docs:
-        for written in supersedes_targets(meta.get("supersedes")):
-            status, found = index.match(written, own)
-            if status == "resolved":
-                graph.setdefault(keys[found[0]], []).append(keys[own])
+        for predecessor in _predecessor_keys(index, keys, own, meta):
+            graph.setdefault(predecessor, []).append(keys[own])
     return graph
+
+
+def _predecessor_keys(
+    index: _supersession.ReferenceIndex,
+    keys: Mapping[str, str],
+    own: str,
+    meta: Mapping[str, object],
+) -> Iterable[str]:
+    for written in supersedes_targets(meta.get("supersedes")):
+        status, found = index.match(written, own)
+        if status == "resolved":
+            yield keys[found[0]]
 
 
 def _reference_index(names: Iterable[str]) -> _supersession.ReferenceIndex:
@@ -303,13 +313,40 @@ def cycle_refusal(documents: Sequence[tuple[str, Mapping[str, object]]], superse
     it and ``target`` the reference as it will be written. The one call every writer makes, so
     each keys both ends as the graph does.
     """
-    names = [name for name, _meta in documents]
-    keys, index = cycle_keys(names), _reference_index(names)
-    start, goal = _cycle_key(index, keys, superseder), _cycle_key(index, keys, target, superseder)
-    # The keys are final: normalising them again would turn `y.md` (the key of `y.md.md`) into `y`
-    # and miss the cycle through it.
-    chain = _closed_by(supersession_graph_of(documents), start, goal)
-    return None if chain is None else _describe(start, goal, chain)
+    return SupersessionCycleGraph(documents).refusal(superseder, target)
+
+
+class SupersessionCycleGraph:
+    """A cycle check for a fixed set of memo names whose declarations can change."""
+
+    def __init__(self, documents: Sequence[tuple[str, Mapping[str, object]]]) -> None:
+        self._documents = dict(documents)
+        self._keys = cycle_keys(self._documents)
+        self.index = _reference_index(self._documents)
+        self._graph = supersession_graph_of(documents)
+        self._order = {key: position for position, key in enumerate(self._keys.values())}
+
+    def refusal(self, superseder: str, target: str) -> str | None:
+        start = _cycle_key(self.index, self._keys, superseder)
+        goal = _cycle_key(self.index, self._keys, target, superseder)
+        # Re-normalising a final key such as the key of y.md.md can miss a cycle.
+        chain = _closed_by(self._graph, start, goal)
+        return None if chain is None else _describe(start, goal, chain)
+
+    def replace_declarations(self, own: str, meta: Mapping[str, object]) -> None:
+        """Refresh one claim's edges using the same resolution as the initial corpus."""
+        previous = self._documents[own]
+        writer = self._keys[own]
+        for predecessor in _predecessor_keys(self.index, self._keys, own, previous):
+            writers = self._graph[predecessor]
+            writers.remove(writer)
+            if not writers:
+                del self._graph[predecessor]
+        for predecessor in _predecessor_keys(self.index, self._keys, own, meta):
+            writers = self._graph.setdefault(predecessor, [])
+            writers.append(writer)
+            writers.sort(key=self._order.__getitem__)
+        self._documents[own] = meta
 
 
 def _glob_memos(root: Path, glob: str) -> Iterable[Path]:
@@ -336,14 +373,20 @@ def corpus_files(root: Path, glob: str | tuple[str, ...]) -> Iterable[tuple[Path
 
 
 def corpus_frontmatter(
-    path: str | Path, glob: str | tuple[str, ...] = DEFAULT_GLOB, *, include_unreadable: bool = False,
+    path: str | Path,
+    glob: str | tuple[str, ...] = DEFAULT_GLOB,
+    *,
+    include_unreadable: bool = False,
+    on_unreadable: Callable[[Path], None] | None = None,
 ) -> list[tuple[Path, dict[str, object]]]:
-    """Read admitted frontmatter, optionally retaining unreadable names with an empty mapping."""
+    """Read admitted frontmatter, optionally reporting and retaining unreadable names."""
     found: list[tuple[Path, dict[str, object]]] = []
     for f, resolved in corpus_files(Path(path), glob):
         try:
             text = resolved.read_text(encoding="utf-8-sig")
         except (UnicodeDecodeError, OSError):
+            if on_unreadable is not None:
+                on_unreadable(f)
             if include_unreadable:
                 found.append((f, {}))
             continue

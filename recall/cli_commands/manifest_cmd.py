@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import os
 from pathlib import Path
 
 from recall.lint import DEFAULT_GLOB
@@ -14,7 +15,7 @@ def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     p_manifest.set_defaults(func=_cmd_manifest)
     manifest_sub = p_manifest.add_subparsers(dest="manifest_cmd", required=True)
     p_manifest_create = manifest_sub.add_parser(
-        "create", help="canonicalise an S3 object inventory"
+        "create", help="create a manifest from an object inventory"
     )
     p_manifest_create.add_argument("--corpus-version", required=True)
     p_manifest_create.add_argument("--objects", required=True, help="JSON array of object entries")
@@ -32,7 +33,7 @@ def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
         help="file glob to inventory — e.g. '**/*.py' for code. Default: markdown.",
     )
     p_manifest_inventory.add_argument("--output", required=True)
-    p_manifest_verify = manifest_sub.add_parser("verify", help="verify every immutable S3 object")
+    p_manifest_verify = manifest_sub.add_parser("verify", help="verify local or S3 objects in a manifest")
     p_manifest_verify.add_argument("manifest")
     p_manifest_verify.add_argument(
         "--version-id", help="the S3 manifest's object version; refused for a local manifest"
@@ -87,10 +88,16 @@ def _cmd_manifest(args: argparse.Namespace) -> None:
             args.corpus_version,
             load_inventory(args.objects),
         )
-        Path(args.output).write_text(manifest.to_json(), encoding="utf-8")
+        from recall.atomic_write import atomic_publish_bytes
+
+        data = manifest.to_json().replace("\n", os.linesep).encode("utf-8")
+        try:
+            atomic_publish_bytes(Path(args.output), data)
+        except OSError as exc:
+            raise SystemExit(f"cannot publish manifest: {exc}") from exc
         print(
             f"wrote {args.output} sha256={manifest.digest} objects={len(manifest.objects)} "
-            f"{_file_pins(Path(args.output).read_bytes())}"
+            f"{_file_pins(data)}"
         )
         return
     # Chosen from the manifest's own objects rather than assumed. `manifest verify` on a

@@ -534,6 +534,20 @@ class ControllerDecision:
     detail: str = ""
 
 
+def decision_payload(decision: ControllerDecision) -> dict[str, object]:
+    """Serialize one controller decision for the CLI and MCP."""
+    return {
+        "allowed": decision.allowed,
+        "decision_code": str(decision.code),
+        "request_id": decision.request_id,
+        "fact_id": decision.fact_id,
+        "retried": decision.retried,
+        "detail": decision.detail,
+        "event_id": decision.event.event_id if decision.event else None,
+        "evidence_card_ids": [card.card_id for card in decision.cards],
+    }
+
+
 class _FreshSearch:
     """`ProvenanceController._apply_fact`'s answer when the request's own cards failed and the
     fresh search, run outside the erasure lock, is to propose others."""
