@@ -206,9 +206,9 @@ from recall_mcp.indexing import (
     _set_candidate_files_provider,
     index_memory,  # noqa: F401  # legacy public import
 )
+from recall_mcp.provenance import _fact_write_dsn as _fact_write_dsn
 from recall_mcp.provenance import (
     FACT_WRITE_DSN_ENV,  # noqa: F401  # legacy public import
-    _fact_write_dsn,  # noqa: F401  # legacy public import
     apply_fact_memory,  # noqa: F401  # legacy public import
     current_facts_memory,  # noqa: F401  # legacy public import
     register_evidence_cards,  # noqa: F401  # legacy public import

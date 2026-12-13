@@ -147,6 +147,17 @@ def _add_carry_forward_parser(
     p_cal_carry.add_argument("--publish", action="store_true")
 
 
+def _screen_delta(value: str) -> float:
+    error_message = "must be a finite fraction between 0 and 1"
+    try:
+        fraction = float(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(error_message) from exc
+    if not 0.0 <= fraction <= 1.0:
+        raise argparse.ArgumentTypeError(error_message)
+    return fraction
+
+
 def _add_drift_parser(calibration_sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     """`recall calibration drift`."""
     p_cal_drift = calibration_sub.add_parser(
@@ -172,7 +183,7 @@ def _add_drift_parser(calibration_sub: argparse._SubParsersAction[argparse.Argum
     )
     p_cal_drift.add_argument(
         "--screen-delta",
-        type=float,
+        type=_screen_delta,
         default=None,
         help=f"corpus delta below which no probe is spent (default {DRIFT_SCREEN_DELTA}). Low on "
         f"purpose: firing costs one probe, staying quiet costs a threshold that has silently "

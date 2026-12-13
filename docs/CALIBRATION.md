@@ -305,7 +305,7 @@ not that a large delta is safe.
 |---|---|
 | `off` | no drift check or recalibration |
 | `warn` (default) | measure drift, print the report, leave the decision to the operator |
-| `auto` | additionally re-establish the calibration |
+| `auto` | additionally re-establish the calibration for a new generation, including when drift is stable |
 
 Under `auto`, two paths are tried cheapest first, and **neither loosens certification**:
 
@@ -335,7 +335,7 @@ recall --tenant acme --embedder <the generation's embedder> calibration import c
 ```
 
 Exports include the versioned artifact, reusable labels, artifact checksum, and a checksum over the
-whole bundle. Import verifies both checksums, the tenant, generation lineage, embedder identity, and
+whole bundle. Export stages the complete bundle before replacing an existing file, using the same atomic output rules as `recall manifest create`. Import verifies both checksums, the tenant, generation lineage, embedder identity, and
 query-set digest. None of that authenticates a bundle (the checksums are unkeyed), so import also:
 
 - requires **your own labelled query set** with `--labels`, which must be the set the bundle was
