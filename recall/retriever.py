@@ -503,7 +503,8 @@ class HybridRetriever:
                 }
                 if not scope.is_empty:
                     kwargs["scope"] = scope
-                self._centroids[scope] = self._store.scope_centroids(**kwargs)
+                read_centroids: Callable[..., list[tuple[str, int, list[float]]]] = getattr(self._store, "scope_centroids")
+                self._centroids[scope] = read_centroids(**kwargs)
             except Exception as exc:  # noqa: BLE001 - reported, then degraded to no prior  # BROAD-CATCH: error-translation
                 log.warning(
                     "scope prior disabled for this retriever: centroids unavailable (%s: %s)",
