@@ -13906,6 +13906,16 @@ tests = ["tests/test_lite_session_review.py::test_session_review_build_refuses_d
 recorded = "2026-12-13"
 
 [[proof]]
+id = "session-review-archive-refuses-serving-store"
+label = "the serving store opens a session archive"
+target = "recall/lite/store.py"
+symbol = "LiteStore.__init__"
+find = "            if not fresh and not self._accepts_session_archive:"
+replace = "            if not fresh and not self._accepts_session_archive and readonly:"
+tests = ["tests/test_lite_session_review.py::test_session_review_archive_refuses_serving_store"]
+recorded = "2026-12-13"
+
+[[proof]]
 id = "session-review-bounds-full-session-bodies"
 label = "session review includes the complete last session regardless of budget"
 target = "recall/lite/session_review.py"
@@ -13923,6 +13933,16 @@ symbol = "_fuse"
 find = "-sum(1 / (_RRF_K + position) for position in positions)"
 replace = "-max(1 / (_RRF_K + position) for position in positions)"
 tests = ["tests/test_lite_session_review.py::test_fusion_combines_session_positions"]
+recorded = "2026-12-13"
+
+[[proof]]
+id = "session-review-hybrid-expands-past-repeated-source"
+label = "repeated chunks fill the hybrid pool before other sessions appear"
+target = "recall/lite/session_review.py"
+symbol = "_ArchiveStore.hybrid"
+find = "            if len(ranking) >= target or depth == chunk_count:"
+replace = "            if len(ranking) >= target or depth == min(_LANE_SIZE, chunk_count):"
+tests = ["tests/test_lite_session_review.py::test_session_review_hybrid_reaches_distinct_sessions"]
 recorded = "2026-12-13"
 
 [[proof]]

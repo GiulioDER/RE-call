@@ -89,6 +89,8 @@ def _sessions(path: Path) -> Iterator[Session]:
 class _ArchiveStore(LiteStore):
     """The two retrieval lanes and their original session bodies share one SQLite snapshot."""
 
+    _accepts_session_archive = True
+
     def create_archive(self) -> None:
         self._conn.executescript(
             """
@@ -145,6 +147,18 @@ class _ArchiveStore(LiteStore):
         )
         for (position,) in rows:
             yield position
+
+    def hybrid(self, query: str, embedder: Embedder) -> list[int]:
+        session_count = self._conn.execute("SELECT COUNT(*) FROM review_sessions").fetchone()[0]
+        target = min(_LANE_SIZE, session_count)
+        chunk_count = self.count()
+        depth = min(_LANE_SIZE, chunk_count)
+        while True:
+            hits = HybridRetriever(self, embedder, candidate_k=depth).search(query, k=2 * depth).hits
+            ranking = list(dict.fromkeys(int(hit.chunk.source) for hit in hits))
+            if len(ranking) >= target or depth == chunk_count:
+                return ranking
+            depth = min(depth * 2, chunk_count)
 
     def excerpts(self, ranking: Iterable[int]) -> list[Excerpt]:
         remaining = CONTEXT_CHARS
@@ -227,7 +241,6 @@ def review_archive(archive: Path, query: str, arm: str, embedder: Embedder) -> l
             raise ValueError("the archive was built with a different embedding profile")
         if arm == "bm25":
             return store.excerpts(store.lexical(query, -1))
-        hits = HybridRetriever(store, embedder, candidate_k=_LANE_SIZE).search(query, k=2 * _LANE_SIZE).hits
-        hybrid = list(dict.fromkeys(int(hit.chunk.source) for hit in hits))
+        hybrid = store.hybrid(query, embedder)
         ranking = hybrid if arm == "hybrid" else _fuse(list(store.lexical(query, _LANE_SIZE)), hybrid)
         return store.excerpts(ranking)

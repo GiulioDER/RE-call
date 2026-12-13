@@ -281,6 +281,8 @@ class LiteStore(
 ):
     """One tenant's chunks in one SQLite file. See the module docstring."""
 
+    _accepts_session_archive = False
+
     def __init__(
         self, path: str | Path, *, dim: int, tenant: str = "default", table: str = "chunks",
         readonly: bool = False,
@@ -310,6 +312,12 @@ class LiteStore(
             target, uri=readonly, check_same_thread=False, isolation_level=None, timeout=_BUSY_TIMEOUT_S,
         )
         try:
+            if not fresh and not self._accepts_session_archive:
+                archive_table = self._conn.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'review_sessions'",
+                ).fetchone()
+                if archive_table is not None:
+                    raise LiteStoreError("this file is a session archive, use recall lite session-review")
             if readonly:
                 expected = {"schema_version": SCHEMA_VERSION, "tenant": tenant, "dim": str(dim)}
                 actual = dict(self._conn.execute("SELECT key, value FROM meta"))

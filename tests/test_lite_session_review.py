@@ -8,7 +8,9 @@ from pathlib import Path
 import pytest
 
 from recall.cli import main
-from recall.lite.session_review import _fuse
+from recall.embeddings import HashingEmbedder
+from recall.lite.session_review import ARCHIVE_TENANT, _fuse
+from recall.lite.store import LiteStore, LiteStoreError
 from tests.lite_cli_support import _offline  # noqa: F401  # autouse fixture
 
 
@@ -79,4 +81,37 @@ def test_session_review_build_refuses_duplicates_and_existing_archive(
     before = archive.read_bytes()
     with pytest.raises(SystemExit, match="choose a new archive path"):
         _build(export, archive)
+    assert archive.read_bytes() == before
+
+def test_session_review_hybrid_reaches_distinct_sessions(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    """red_proofs.toml#session-review-hybrid-expands-past-repeated-source"""
+    monkeypatch.setenv("RECALL_INDEX_ROOT", str(tmp_path))
+    sessions = [
+        {"source": "repeated", "date": "2026-03-01", "title": "", "body": "Cobalt decision.\n\n" * 1_500},
+        {"source": "brief", "date": "2026-03-02", "title": "", "body": "The cobalt change came later."},
+    ]
+    archive = tmp_path / "session.sqlite"
+    _build(_write_export(tmp_path, *sessions), archive)
+    assert json.loads(capsys.readouterr().out)["chunks"] > 20
+
+    main(["lite", "session-review", "search", "--archive", str(archive), "--arm", "hybrid", "cobalt decision"])
+    review = json.loads(capsys.readouterr().out)
+    assert {row["source"] for row in review["sessions"]} == {"repeated", "brief"}
+
+
+def test_session_review_archive_refuses_serving_store(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """red_proofs.toml#session-review-archive-refuses-serving-store"""
+    monkeypatch.setenv("RECALL_INDEX_ROOT", str(tmp_path))
+    archive = tmp_path / "session.sqlite"
+    session = {"source": "one", "date": "2026-03-01", "title": "", "body": "Cobalt decision."}
+    _build(_write_export(tmp_path, session), archive)
+    before = archive.read_bytes()
+
+    with pytest.raises(LiteStoreError, match="use recall lite session-review"):
+        with LiteStore(archive, dim=HashingEmbedder(dim=64).dim, tenant=ARCHIVE_TENANT):
+            pass
     assert archive.read_bytes() == before

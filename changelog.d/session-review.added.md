@@ -1,1 +1,1 @@
-* Add opt-in Lite session archive review with full-session BM25, chunk hybrid retrieval and session rank fusion under a shared 33,000-character body budget.
+* Add opt-in Lite session archive review with full-session BM25, chunk hybrid retrieval and session rank fusion under a shared 33,000-character body budget. Review archives are refused by serving stores, and the hybrid lane expands its candidate pool when repeated chunks crowd out distinct sessions.
