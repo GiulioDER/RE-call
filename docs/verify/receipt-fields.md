@@ -20,13 +20,7 @@ Run from the checkout root. The test drives the public Python entry point.
 python -m pytest -q tests/test_receipt_fields.py tests/test_caller_model_tools.py -k receipt
 ```
 
-## Evidence
-
-The tests check exact character spans, the scope of the subtotal, and the trusted bundle requirement.
-The MCP checks cover opt-in registration, read authorization, and fallback when a source has
-multiple chunks. The source completeness and evidence checks share a read snapshot.
-
-## Shadow configuration
+### Shadow configuration
 
 On a dedicated server, set `RECALL_MCP_RECEIPT_SUM=1` and
 `RECALL_MCP_TOOLS="search recall_sum_receipt_items"`. Route only requests with
@@ -35,6 +29,12 @@ During shadow evaluation, serve the normal reader's answer and compare the
 calculated value and operand spans. Measure source coverage, fallback,
 exact numeric accuracy, and end-to-end p95. Remove the receipt-sum setting
 to disable the tool and restart the server to apply the change.
+
+## Evidence
+
+The tests check exact character spans, the scope of the subtotal, and the trusted bundle requirement.
+The MCP checks cover opt-in registration, read authorization, and fallback when a source has
+multiple chunks. The source completeness and evidence checks share a read snapshot.
 
 ## Gotchas
 
