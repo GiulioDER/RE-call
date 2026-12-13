@@ -8,7 +8,6 @@ artifact, `export` ships the artifact alone, and a stored row that does not veri
 
 from __future__ import annotations
 
-import sqlite3
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from pathlib import Path
@@ -122,6 +121,7 @@ def open_lite_calibration_admin(
     """Open the Lite calibration adapter for inspection, with the normal Lite store initialization."""
     from recall.backends import lite_route_refusal, open_legacy_store
     from recall.lite import lite_dsn_path
+    from recall.lite.inspect import lite_file_meta
     from recall.runtime_route import resolve_runtime_route
 
     if (refusal := lite_route_refusal(dsn, route or resolve_runtime_route())) is not None:
@@ -130,12 +130,10 @@ def open_lite_calibration_admin(
     if not path.exists():
         yield _AbsentLiteCalibrations(path)
         return
-    # The width and tenant the file records, read without writing: opening a store at a guessed
-    # width stamped a file that is not a lite store with one, and broke every later `recall index`.
-    meta = _lite_meta(path)
-    if meta is None or "dim" not in meta:
+    meta = lite_file_meta(path, require_corpus=True)
+    if meta is None:
         raise CalibrationAdminRefused(
-            f"{path} is not a lite store (it has no RE-call meta table); nothing was read or written"
+            f"{path} is not a lite store (it lacks the RE-call corpus schema); nothing was read or written"
         )
     if meta.get("tenant") != tenant:
         raise CalibrationAdminRefused(
@@ -145,20 +143,6 @@ def open_lite_calibration_admin(
         dsn, dim=int(meta["dim"]), table=DEFAULT_TABLE if table is None else table, tenant=tenant
     ) as opened:
         yield LiteCalibrationAdmin(cast("LiteStore", opened))
-
-
-def _lite_meta(path: Path) -> dict[str, str] | None:
-    """A lite file's `meta` table, read over a read-only connection; None when it has none."""
-    try:
-        conn = sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True)
-    except sqlite3.Error:
-        return None
-    try:
-        return {str(key): str(value) for key, value in conn.execute("SELECT key, value FROM meta").fetchall()}
-    except sqlite3.Error:
-        return None
-    finally:
-        conn.close()
 
 
 def _stored_artifacts(

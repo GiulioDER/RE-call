@@ -140,7 +140,7 @@ calibration is per embedder and per corpus, so a new model or a substantially ch
 calibrating again. "Substantially changed" is a measurement rather than a judgement call —
 `recall calibration drift` compares your corpus against the one the serving calibration was
 fitted on and, where the corpus has been indexed, replays that calibration's own labeled queries
-to measure what the threshold now costs, per class. `RECALL_AUTO_CALIBRATE=auto` lets a rebuild
+to measure what the threshold now costs, per class. `RECALL_AUTO_CALIBRATE=auto` lets successful generation validation
 re-establish the calibration by itself, within the same certification bar a manual one has to
 clear (see [CALIBRATION.md](CALIBRATION.md)).
 

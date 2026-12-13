@@ -297,11 +297,11 @@ not that a large delta is safe.
 
 ### Automatic recalibration
 
-`RECALL_AUTO_CALIBRATE` decides how far a build is allowed to act on what it finds.
+`RECALL_AUTO_CALIBRATE` decides what happens after a successful `recall generation validate`, once the generation can be scored. Use the same embedder configuration as the build.
 
-| value | after a generation build |
+| value | after generation validation |
 |---|---|
-| `off` | nothing, including opening a connection |
+| `off` | no drift check or recalibration |
 | `warn` (default) | measure drift, print the report, leave the decision to the operator |
 | `auto` | additionally re-establish the calibration |
 
@@ -317,7 +317,7 @@ recall --tenant acme calibration auto --generation gen_child
 
 It **will not invent a first calibration**. A tenant with no published artifact reports `skipped`,
 because deciding what the labelled questions should be is not a decision to make unattended, and a
-post-build hook that failed on every fresh install is a hook that gets removed. For the same reason
+post-validation hook that failed on every fresh install is a hook that gets removed. For the same reason
 a missing calibration reports `unknown` rather than `stable`: an uncalibrated tenant has zero
 measured drift by every arithmetic definition, and calling that stable would say a threshold which
 does not exist is holding up fine.

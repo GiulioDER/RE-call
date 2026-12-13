@@ -105,13 +105,14 @@ def _cmd_rescue(
         raise SystemExit(f"atomic rescue not built for {generation_id}: {exc}") from exc
 
 
-def _report_stated_facts(count: int) -> None:
+def _report_stated_facts(count: int, tenant: str, generation_id: str) -> None:
     if count > 0:
         print(f"stated facts: {count} recorded")
     elif count < 0:
         print(
             "WARNING: recording the facts the memos state failed; "
-            "`recall generation stated-facts` retries it"
+            "retry `recall --tenant TENANT generation stated-facts GENERATION_ID` with "
+            f"tenant {tenant!r} and generation {generation_id!r}, using the same database selection"
         )
 
 
@@ -145,7 +146,6 @@ def _cmd_rollback(
     args: argparse.Namespace,
     manager: GenerationManager,
     rescue_embedder: Callable[[str], Callable[[], Embedder]] = _rescue_embedder,
-    report_stated_facts: Callable[[int], None] = _report_stated_facts,
 ) -> None:
     from recall.generation_types import InvalidGenerationTransition, NoActiveGeneration
     from recall import generation_promotion as promotion
@@ -160,7 +160,7 @@ def _cmd_rollback(
     if built:
         print(f"atomic rescue: {built}")
     print(f"active generation: {restored}")
-    report_stated_facts(manager.last_stated_facts)
+    _report_stated_facts(manager.last_stated_facts, args.tenant, restored)
 
 
 def _cmd_stated_facts(args: argparse.Namespace, manager: GenerationManager) -> None:
@@ -199,19 +199,10 @@ def _cmd_gc(args: argparse.Namespace, manager: GenerationManager) -> None:
         )
 
 
-def _cmd_validate(args: argparse.Namespace, manager: GenerationManager) -> None:
-    generation_validation = manager.validate(args.generation_id)
-    print(
-        f"ready {generation_validation.generation_id}: {generation_validation.sources} sources, "
-        f"{generation_validation.chunks} chunks"
-    )
-
-
 def _cmd_promote(
     args: argparse.Namespace,
     manager: GenerationManager,
     rescue_embedder: Callable[[str], Callable[[], Embedder]] = _rescue_embedder,
-    report_stated_facts: Callable[[int], None] = _report_stated_facts,
 ) -> None:
     from recall import generation_promotion as promotion
 
@@ -225,7 +216,7 @@ def _cmd_promote(
     if built:
         print(f"atomic rescue: {built}")
     print(f"active generation: {args.generation_id}")
-    report_stated_facts(manager.last_stated_facts)
+    _report_stated_facts(manager.last_stated_facts, args.tenant, args.generation_id)
 
 
 def _cmd_abandon(args: argparse.Namespace, manager: GenerationManager) -> None:
@@ -237,6 +228,6 @@ def handlers() -> dict[str, Callable[..., None]]:
     return {
         "list": _cmd_list, "hold": _cmd_hold, "release": _cmd_release,
         "rollback": _cmd_rollback, "stated-facts": _cmd_stated_facts,
-        "gc": _cmd_gc, "validate": _cmd_validate, "promote": _cmd_promote,
+        "gc": _cmd_gc, "promote": _cmd_promote,
         "abandon": _cmd_abandon,
     }

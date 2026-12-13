@@ -1193,6 +1193,36 @@ def test_a_store_bound_to_another_model_is_refused_unless_the_switch_is_typed(
     assert "refreshed:" in out, f"the typed embedder did not re-embed the store: {out}"
 
 
+@pytest.mark.parametrize("placement", ["index", "global-refresh", "local-refresh"])
+def test_an_empty_embedder_does_not_authorize_a_model_switch(
+    project: Path, monkeypatch: pytest.MonkeyPatch, placement: str
+) -> None:
+    """Red proof: red_proofs.toml#lite-blank-embedder-is-not-a-model-choice."""
+    import sqlite3
+    from contextlib import closing
+
+    db, _ = _setup_with_model_name(project, monkeypatch)
+    with closing(sqlite3.connect(db)) as conn, conn:
+        conn.execute("UPDATE meta SET value = 'server-model' WHERE key = 'embedder_model'")
+    memory = str(project / "memory")
+    refresh = ["--store", str(db), "--memory", memory]
+    if placement == "index":
+        argv = ["--embedder", "", "--dsn", f"sqlite:///{db.as_posix()}", "index", memory]
+    elif placement == "global-refresh":
+        argv = ["--embedder", "", "lite", "refresh", *refresh]
+    else:
+        argv = ["lite", "refresh", "--embedder", "", *refresh]
+
+    refusal = None
+    try:
+        cli_main(argv)
+    except SystemExit as stopped:
+        refusal = str(stopped.code)
+    assert refusal is not None, "an empty embedder authorized a model switch"
+    assert "bound to the model 'server-model'" in refusal
+    assert _meta(db, "embedder_model") == "server-model"
+
+
 def _meta(db: Path, key: str) -> str | None:
     import sqlite3
 

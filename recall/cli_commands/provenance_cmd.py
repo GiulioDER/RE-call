@@ -153,15 +153,19 @@ def _lite_target(args: argparse.Namespace) -> tuple[Path, dict[str, str], set[st
         raise SystemExit(f"{path} does not exist; nothing was read or created (build it with `recall setup --lite`)")
     meta, tables = _lite_file(path)
     if meta is None or "dim" not in meta:
-        raise SystemExit(f"{path} is not a lite store (it has no RE-call meta table); nothing was read or written")
+        raise SystemExit(f"{path} is not a lite store (its RE-call metadata is incomplete); nothing was read or written")
     return path, meta, tables
 
 
 def _open_lite(args: argparse.Namespace, dim: int) -> LiteStore:
     """The lite store at the width `dim`, a mismatch refused by name instead of a traceback."""
     from recall.backends import open_legacy_store
-    from recall.lite import LiteStoreError
+    from recall.lite import LiteStoreError, lite_dsn_path
+    from recall.lite.inspect import lite_file_meta
 
+    path = lite_dsn_path(args.dsn)
+    if lite_file_meta(path, require_corpus=True) is None:
+        raise SystemExit(f"{path} is not a lite store (it lacks the RE-call corpus schema); nothing was written")
     try:
         store = open_legacy_store(args.dsn, dim=dim, table=args.table, tenant=args.tenant)
     except LiteStoreError as exc:

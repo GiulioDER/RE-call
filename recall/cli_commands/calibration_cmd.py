@@ -341,8 +341,8 @@ def _cmd_carry_forward(args: argparse.Namespace, repository: CalibrationReposito
         )
     if args.publish:
         artifact = repository.publish(artifact.calibration_id)
-        print(f"published: {artifact.calibration_id}")
         _rescue_after_publish(args, artifact.generation_id)
+        print(f"published: {artifact.calibration_id}")
 
 
 def _print_carry_forward(artifact: CalibrationArtifactV2, bound: float, error_bound: float) -> None:
@@ -427,6 +427,8 @@ def _cmd_auto(args: argparse.Namespace, repository: CalibrationRepository) -> No
         _make_embedder(args.embedder),
         publish=args.publish,
     )
+    if outcome.published:
+        _rescue_after_publish(args, args.generation)
     if args.json:
         print(json.dumps(outcome.to_dict(), indent=2))
     else:
@@ -434,8 +436,6 @@ def _cmd_auto(args: argparse.Namespace, repository: CalibrationRepository) -> No
         print(f"calibration: {outcome.calibration_id or 'none'}")
         print(f"published: {'yes' if outcome.published else 'no'}")
         print(f"reason: {outcome.reason}")
-    if outcome.published:
-        _rescue_after_publish(args, args.generation)
     # `failed` is the only exit-1 case. `skipped` is a correct, expected outcome for a
     # tenant whose first calibration has not been made yet, and exiting non-zero on it
     # would make a post-index hook look broken on every fresh install.

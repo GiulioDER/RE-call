@@ -270,6 +270,41 @@ def test_the_dashboard_finds_a_lite_store_but_not_a_postgres_dsn(monkeypatch: py
     assert _database("") is None, "a Postgres DSN in RECALL_DSN was used by the dashboard"
 
 
+def test_dashboard_cli_honors_the_selected_lite_store(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Red proof: red_proofs.toml#dashboard-explicit-lite-store."""
+    from unittest.mock import Mock
+
+    from recall.cli import main
+    from recall.dashboard import server
+    from recall.lite import LiteStore
+
+    environment_path = tmp_path / "environment.db"
+    explicit_path = tmp_path / "explicit.db"
+    with LiteStore(environment_path, dim=4, tenant="environment"), LiteStore(explicit_path, dim=4, tenant="explicit"):
+        pass
+    environment_dsn = "sqlite:///" + environment_path.as_posix()
+    explicit_dsn = "sqlite:///" + explicit_path.as_posix()
+    monkeypatch.setenv("RECALL_SERVING_DSN", environment_dsn)
+    started: list[DashboardApp] = []
+
+    def serve(app: DashboardApp) -> Mock:
+        started.append(app)
+        return Mock()
+
+    monkeypatch.setattr(server, "serve", serve)
+    argv = ["--serving-dsn", explicit_dsn, "dashboard", "--root", str(tmp_path), "--no-browser", "--tunnel", ""]
+    main([*argv, "--db-dsn-file", ""])
+    assert started[0].db == DashboardDB(explicit_dsn)
+    assert started[0].default_tenant == "explicit"
+    assert started[0].reports_tenants == ("explicit",)
+
+    dsn_file = tmp_path / "dashboard.dsn"
+    dsn_file.write_text(environment_dsn, encoding="utf-8")
+    main([*argv, "--db-dsn-file", str(dsn_file)])
+    assert started[1].db == DashboardDB(environment_dsn)
+    assert started[1].reports_tenants == ("environment",)
+
+
 def test_ledger_rows_are_json(lite_store: tuple[str, Path]) -> None:
     """Sanity: the payloads the dashboard decodes are what the server wrote."""
     with sqlite3.connect(lite_store[1]) as raw:

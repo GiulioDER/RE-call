@@ -14,10 +14,10 @@ if TYPE_CHECKING:
 def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     parser = sub.add_parser(
         "backup",
-        help="manage Aurora backups and immutable receipts",
+        help="manage Aurora backups and upload snapshot receipts",
         description=(
-            "Inspect continuous backup status, create encrypted snapshots, verify immutable "
-            "receipts, or restore a new isolated Aurora cluster."
+            "Inspect continuous backup status, create encrypted snapshots and optionally upload "
+            "receipts, verify snapshot metadata, or restore a new isolated Aurora cluster."
         ),
     )
     parser.set_defaults(func=_cmd_backup)
@@ -89,8 +89,13 @@ def _cmd_backup(args: argparse.Namespace) -> None:
                 "--receipt-key names the receipt's object in --receipt-bucket; without a bucket "
                 "no receipt is written. Pass --receipt-bucket, or drop --receipt-key."
             )
+        from recall.ops.backup import BackupEncryptionError
+
         manager = _manager(args.region)
-        snapshot = manager.create_snapshot(args.cluster_identifier, args.snapshot_identifier)
+        try:
+            snapshot = manager.create_snapshot(args.cluster_identifier, args.snapshot_identifier)
+        except BackupEncryptionError as exc:
+            raise SystemExit(str(exc)) from exc
         result: dict[str, object] = {"snapshot": snapshot}
         if args.receipt_bucket is not None:
             from recall.ops.backup import receipt_from_metadata

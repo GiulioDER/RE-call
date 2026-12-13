@@ -122,7 +122,7 @@ _COMMAND_REGISTRATIONS: tuple[tuple[frozenset[str], str, str], ...] = (
     (frozenset({"extract", "rewrite"}), "recall.cli_commands.extract_rewrite", "register"),
     (frozenset({"demo", "code"}), "recall.cli_commands.demo_code", "register"),
     (frozenset({"lint", "check"}), "recall.cli_commands.lint_check", "register"),
-    (frozenset({"calibration"}), "recall.cli_commands.calibration_cmd", "register"),
+    (frozenset({"calibrate", "calibration"}), "recall.cli_commands.calibration_cmd", "register"),
     (frozenset({"provenance"}), "recall.cli_commands.provenance_cmd", "register"),
     (frozenset({"observations", "observe"}), "recall.cli_commands.observations_cmd", "register"),
     (frozenset({"backup"}), "recall.cli_commands.backup_cmd", "register"),
@@ -177,7 +177,11 @@ def build_parser(command: str | None = None) -> argparse.ArgumentParser:
         "--migration-dsn",
         action=StoreGiven,
         default=DEFAULT_MIGRATION_DSN,
-        help="DDL-owner DSN used only by `schema apply` and `schema compact` (env: RECALL_MIGRATION_DSN)",
+        help=(
+            "DDL-owner DSN required by `schema apply` and `schema compact`. When set, it takes "
+            "precedence over the serving DSN for `schema status`, `schema plan`, and PostgreSQL "
+            "`setup` DDL (env: RECALL_MIGRATION_DSN)."
+        ),
     )
     parser.add_argument(
         "--embedder",
@@ -313,6 +317,20 @@ def _command_opens_db(args: argparse.Namespace, lite_setup: bool) -> bool:
     return opens_db
 
 
+def _refuse_dashboard_root_fallback(args: argparse.Namespace) -> None:
+    if (
+        args.cmd == "dashboard"
+        and not args.root
+        and _DOTENV_ERROR is not None
+        and not _env_opt_out("RECALL_IGNORE_BROKEN_DOTENV")
+    ):
+        raise SystemExit(
+            f".env exists but could not be applied ({type(_DOTENV_ERROR).__name__}: {_DOTENV_ERROR}). "
+            "Fix the file, select the dashboard memo directory with --root or RECALL_INDEX_ROOT, "
+            "or set RECALL_IGNORE_BROKEN_DOTENV=1 to proceed with the current directory."
+        )
+
+
 def _main(argv: list[str] | None = None) -> None:
     _reconfigure_stdio()
     # Without this the library's loggers have no handler, so every _log.info is discarded — which
@@ -347,6 +365,7 @@ def _main(argv: list[str] | None = None) -> None:
             raise SystemExit(lite_refusal)
     lite_setup = args.cmd == "setup" and getattr(args, "lite", False)
     opens_db = _command_opens_db(args, lite_setup)
+    _refuse_dashboard_root_fallback(args)
 
     if (
         (opens_db or args.cmd == "lite")

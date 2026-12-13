@@ -160,6 +160,19 @@ def test_carry_forward_passes_explicit_bounds_and_publishes(repository, capsys) 
     assert repository.rescues == ["gen_new"]
 
 
+def test_carry_forward_rebuilds_rescue_when_publication_output_fails(repository, monkeypatch) -> None:
+    """Red proof: red_proofs.toml#calibration-carry-forward-rescue-before-output."""
+
+    def write(*_args: Any, **_kwargs: Any) -> None:
+        if repository.calls[-1] == ("publish", "cal_carried"):
+            raise BrokenPipeError("stdout closed")
+
+    monkeypatch.setattr(calibration_cmd, "print", write, raising=False)
+    with pytest.raises(BrokenPipeError, match="stdout closed"):
+        calibration_cmd._cmd_calibration(_carry_args(publish=True))
+    assert repository.rescues == ["gen_new"]
+
+
 def test_carry_forward_that_no_longer_certifies_exits_without_publishing(
     repository, capsys
 ) -> None:
@@ -242,6 +255,30 @@ def test_auto_prints_its_outcome_as_text(
     ]
     assert seen == [(True, "gen_auto", "_Embedder", True)]
     assert repository.rescues == rescued, "auto did not rebuild the rescue exactly when it published"
+
+
+@pytest.mark.parametrize("as_json", [False, True], ids=["text", "json"])
+def test_auto_rebuilds_rescue_when_publication_output_fails(repository, monkeypatch, as_json) -> None:
+    """Red proof: red_proofs.toml#calibration-auto-rescue-before-output."""
+    import recall.drift as drift
+
+    def auto_recalibrate(repo, generation_id, _embedder, *, publish):
+        assert publish
+        repo.publish("cal_auto")
+        return SimpleNamespace(
+            action="carried", calibration_id="cal_auto", published=True, reason="carried",
+            to_dict=lambda: {"published": True, "generation_id": generation_id},
+        )
+
+    def write(*_args: Any, **_kwargs: Any) -> None:
+        assert repository.calls == [("publish", "cal_auto")]
+        raise BrokenPipeError("stdout closed")
+
+    monkeypatch.setattr(drift, "auto_recalibrate", auto_recalibrate)
+    monkeypatch.setattr(calibration_cmd, "print", write, raising=False)
+    with pytest.raises(BrokenPipeError, match="stdout closed"):
+        calibration_cmd._cmd_calibration(_args("auto", generation="gen_auto", publish=True, json=as_json))
+    assert repository.rescues == ["gen_auto"]
 
 
 @pytest.mark.parametrize(

@@ -47,6 +47,10 @@ def _is_drill_resource(resource: Mapping[str, Any]) -> bool:
     return any(DRILL_TAG.items() <= tag.items() for tag in resource.get("TagList") or ())
 
 
+class BackupEncryptionError(RuntimeError):
+    """The source or snapshot did not confirm storage encryption."""
+
+
 class BackupManager:
     """Use native RDS APIs and upload receipts to S3 with the bucket's default retention.
 
@@ -89,6 +93,8 @@ class BackupManager:
         }
 
     def create_snapshot(self, cluster_identifier: str, snapshot_identifier: str) -> dict[str, object]:
+        if self.status(cluster_identifier).get("storage_encrypted") is not True:
+            raise BackupEncryptionError(f"Cannot confirm encryption for source cluster {cluster_identifier!r}.")
         rds, _ = self._clients()
         response = rds.create_db_cluster_snapshot(
             DBClusterIdentifier=cluster_identifier,
@@ -96,6 +102,9 @@ class BackupManager:
             Tags=[{"Key": "recall:backup", "Value": "true"}],
         )
         snapshot = response["DBClusterSnapshot"]
+        if snapshot.get("StorageEncrypted") is not True:
+            identifier = snapshot.get("DBClusterSnapshotIdentifier") or snapshot_identifier
+            raise BackupEncryptionError(f"Cannot confirm encryption for snapshot {identifier!r}.")
         return {
             "snapshot_identifier": snapshot.get("DBClusterSnapshotIdentifier"),
             "status": snapshot.get("Status"),
