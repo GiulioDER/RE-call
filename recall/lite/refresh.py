@@ -549,6 +549,29 @@ def _prepare_refresh(
     return db, resolved, report, before
 
 
+
+def _refresh_queue_purpose(
+    resolved: Sequence[Path],
+    embedder: Embedder,
+    coalesce: bool,
+    expected_embedder_binding: RecordedEmbedderBinding | None,
+    refusal_env: Mapping[str, str] | None,
+) -> str:
+    purpose = refresh_purpose(resolved)
+    if not coalesce:
+        purpose += ":explicit"
+    elif expected_embedder_binding is not None or refusal_env is not None:
+        # A waiter with a different guard can refuse work that this request could still perform.
+        binding = (
+            None if expected_embedder_binding is None else asdict(expected_embedder_binding),
+            None if refusal_env is None else _configured_embedder_binding(refusal_env),
+            str(embedder.name),
+            int(embedder.dim),
+        )
+        purpose += ":" + hashlib.sha256(json.dumps(binding).encode("utf-8")).hexdigest()
+    return purpose
+
+
 def refresh(
     store: LiteStore,
     roots: Sequence[str | Path],
@@ -621,18 +644,7 @@ def refresh(
     if _unchanged(store, db, resolved, report, before, force=force, key=key, upkeep_env=upkeep_env):
         return report
     coalesce = not (force or allow_prune or record_spec is not None)
-    purpose = refresh_purpose(resolved)
-    if not coalesce:
-        purpose += ":explicit"
-    elif expected_embedder_binding is not None or refusal_env is not None:
-        # A waiter with a different guard can refuse work that this request could still perform.
-        binding = (
-            None if expected_embedder_binding is None else asdict(expected_embedder_binding),
-            None if refusal_env is None else _configured_embedder_binding(refusal_env),
-            str(embedder.name),
-            int(embedder.dim),
-        )
-        purpose += ":" + hashlib.sha256(json.dumps(binding).encode("utf-8")).hexdigest()
+    purpose = _refresh_queue_purpose(resolved, embedder, coalesce, expected_embedder_binding, refusal_env)
     try:
         with lite_lane(db, lane="write", purpose=purpose, wait_s=wait_s, coalesce=coalesce):
             if expected_embedder_binding and (refusal := expected_embedder_binding.refusal_if_changed(db)):
