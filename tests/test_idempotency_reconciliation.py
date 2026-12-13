@@ -178,3 +178,36 @@ def test_server_bootstrap_resolves_secrets_before_auth_and_lifespan_configuratio
     assert settings.serving_dsn == "resolved"
     assert settings.secret_versions == {"RECALL_SERVING_DSN": "v1"}
     assert server.name == "recall_mcp"
+
+
+def test_result_file_checks_normalized_utf8_limit_before_parsing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """red_proofs.toml#idempotency-reconcile-bounds-result-before-parsing"""
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    from recall.cli_commands import idempotency_cmd
+    from recall.constants import MAX_IDEMPOTENCY_RESULT_BYTES
+
+    result_file = tmp_path / "receipt.json"
+    result_file.write_text('"' + 'é' * (MAX_IDEMPOTENCY_RESULT_BYTES // 2) + '"', encoding="utf-8")
+    parse = Mock(side_effect=AssertionError("attempted JSON parsing before the replay limit"))
+    mock_json = SimpleNamespace(loads=parse, JSONDecodeError=json.JSONDecodeError)
+    monkeypatch.setattr(idempotency_cmd, "json", mock_json)
+
+    with pytest.raises(SystemExit, match="replay limit"):
+        idempotency_cmd._read_result(str(result_file))
+
+    parse.assert_not_called()
+
+
+def test_result_file_preserves_normalized_newlines_at_the_replay_limit(tmp_path: Path) -> None:
+    from recall.cli_commands.idempotency_cmd import _read_result
+    from recall.constants import MAX_IDEMPOTENCY_RESULT_BYTES
+
+    result_file = tmp_path / "receipt.json"
+    normalized = b"[" + b"\n" * (MAX_IDEMPOTENCY_RESULT_BYTES - 2) + b"]"
+    result_file.write_bytes(normalized.replace(b"\n", b"\r\n"))
+
+    assert _read_result(str(result_file)).encode("utf-8") == normalized

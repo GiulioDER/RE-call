@@ -6064,6 +6064,16 @@ timeout_seconds = 60
 recorded = "2026-11-29"
 
 [[proof]]
+id = "idempotency-reconcile-bounds-result-before-parsing"
+label = "receipt reconciliation parses a normalized result that exceeds the UTF-8 byte limit"
+target = "recall/cli_commands/idempotency_cmd.py"
+symbol = "_read_result"
+find = "        check_result_size(result)\n"
+replace = "        pass\n"
+tests = ["tests/test_idempotency_reconciliation.py::test_result_file_checks_normalized_utf8_limit_before_parsing"]
+recorded = "2026-12-13"
+
+[[proof]]
 id = "idempotency-reconcile-concurrent-conflict"
 label = "reconciliation lets the conflict from a concurrent receipt escape without CLI translation"
 target = "recall/cli_commands/idempotency_cmd.py"
@@ -14373,6 +14383,36 @@ tests = ["tests/test_supersession_proposals.py::test_an_answered_search_carries_
 recorded = "2026-12-03"
 
 [[proof]]
+id = "supersession-apply-refreshes-unreadable-corpus"
+label = "a lint batch keeps stale empty metadata after a transient memo read error"
+target = "recall/fix.py"
+symbol = "_apply_proposal_batch"
+find = "            if snapshot is None or not snapshot.complete or snapshot.versions != versions:\n"
+replace = "            if snapshot is None or snapshot.versions != versions:\n"
+tests = ["tests/test_fix.py::test_lint_fix_batch_rechecks_a_memo_that_was_temporarily_unreadable[False]", "tests/test_fix.py::test_lint_fix_batch_rechecks_a_memo_that_was_temporarily_unreadable[True]"]
+recorded = "2026-12-13"
+
+[[proof]]
+id = "supersession-apply-refuses-incomplete-corpus-scan"
+label = "a lint batch publishes after a memo is omitted from its admitted graph"
+target = "recall/fix.py"
+symbol = "_apply_proposal_batch"
+find = "                if versions.keys() != {name for name, _ in documents}:\n                    raise UnreadableMemo(\"the corpus scan missed a memo while its edge was being checked; run again\")\n"
+replace = ""
+tests = ["tests/test_fix.py::test_lint_fix_batch_refuses_a_proposal_when_scan_omits_a_memo"]
+recorded = "2026-12-13"
+
+[[proof]]
+id = "supersession-apply-shares-corpus-graph"
+label = "applying reviewed edges rereads every memo and rebuilds the corpus graph for each edge"
+target = "recall/fix.py"
+symbol = "_apply_proposal_batch"
+find = "            if snapshot is None or not snapshot.complete or snapshot.versions != versions:\n"
+replace = "            if True:\n"
+tests = ["tests/test_fix.py::test_lint_fix_batch_reuses_the_corpus_graph"]
+recorded = "2026-12-13"
+
+[[proof]]
 id = "supersession-corpus-admission"
 label = "corpus reads bypass root admission"
 target = "recall/lint.py"
@@ -14827,7 +14867,7 @@ recorded = "2026-12-04"
 id = "supersession-write-admission"
 label = "supersession write bypasses the selected corpus boundary"
 target = "recall/fix.py"
-symbol = "apply_proposal"
+symbol = "_read_proposal_file"
 find = "    f = confinement.confined(root, p.edit_file) if root.is_dir() else root"
 replace = "    f = root / p.edit_file if root.is_dir() else root"
 tests = ["tests/test_fix_confinement.py::test_apply_honors_the_write_admission_decision"]

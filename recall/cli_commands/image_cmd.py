@@ -33,7 +33,7 @@ def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
         ),
     )
     commands = parser.add_subparsers(dest="image_cmd", required=True)
-    add = commands.add_parser("add", help="remember one or more .png, .jpg or .webp files")
+    add = commands.add_parser("add", help="remember one or more .png, .jpg, .jpeg or .webp files")
     add.add_argument("paths", nargs="+", type=Path)
     add.add_argument("--text", default="", help="text that travels with every image given")
     add.add_argument("--caption", default="", help="a caption for every image given")

@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any, cast
 from recall.provenance_controller import (
     FactApplicationRequest,
     ProvenanceController,
+    decision_payload,
     evidence_card_from_payload,
     source_digest,
 )
@@ -109,19 +110,6 @@ def _read_cards(path: str) -> tuple[EvidenceCard, ...]:
         return tuple(evidence_card_from_payload(item) for item in payload)
     except (KeyError, TypeError, ValueError) as exc:
         raise SystemExit(f"invalid evidence card payload: {exc}") from exc
-
-
-def _decision_payload(decision: Any) -> dict[str, object]:
-    return {
-        "allowed": decision.allowed,
-        "decision_code": str(decision.code),
-        "request_id": decision.request_id,
-        "fact_id": decision.fact_id,
-        "retried": decision.retried,
-        "detail": decision.detail,
-        "event_id": decision.event.event_id if decision.event else None,
-        "evidence_card_ids": [card.card_id for card in decision.cards],
-    }
 
 
 def _lite_file(path: Path) -> tuple[dict[str, str] | None, set[str]]:
@@ -445,7 +433,7 @@ def _cmd_provenance(args: argparse.Namespace) -> None:
                 source_digest_for=current_digest,
                 writer=args.writer,
             ).apply_fact(request)
-        print(json.dumps(_decision_payload(decision), ensure_ascii=False, indent=2, sort_keys=True))
+        print(json.dumps(decision_payload(decision), ensure_ascii=False, indent=2, sort_keys=True))
         return
 
     from recall.cli_commands._shared import _make_embedder

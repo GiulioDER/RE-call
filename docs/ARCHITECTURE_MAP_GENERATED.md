@@ -721,7 +721,7 @@ They are observations, not automatic failures.
 | `recall.cli_commands.generation_cmd` | 13 | 239 |
 | `recall.cli_commands.generation_lifecycle_cmd` | 8 | 235 |
 | `recall.cli_commands.graph_cmd` | 19 | 235 |
-| `recall.cli_commands.idempotency_cmd` | 2 | 56 |
+| `recall.cli_commands.idempotency_cmd` | 4 | 56 |
 | `recall.cli_commands.image_cmd` | 8 | 236 |
 | `recall.cli_commands.index_cmd` | 13 | 234 |
 | `recall.cli_commands.lint_check` | 9 | 238 |
