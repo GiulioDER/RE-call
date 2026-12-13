@@ -17,7 +17,8 @@ Red proof, 2026-10-07, each failing in its intended assertion (JUnit XML), then 
 
 from __future__ import annotations
 
-from contextlib import suppress
+from collections.abc import Iterator
+from contextlib import contextmanager, suppress
 from io import StringIO
 from pathlib import Path
 
@@ -69,6 +70,53 @@ def test_indexing_a_lite_store_calibrates_it(tmp_path: Path) -> None:
     assert "calibration: " in out, f"indexing did not calibrate: {out}"
     with LiteStore(tmp_path / "store" / "memory.db", dim=64) as store:
         assert store.latest_calibration_json() is not None, "indexing did not calibrate"
+
+
+def test_lite_index_rechecks_embedder_binding_after_waiting(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """red_proofs.toml#lite-cli-index-rechecks-writer-binding"""
+    from recall.backends import write_session
+    from recall.cli_commands import index_cmd
+    from recall.embeddings import HashingEmbedder
+    from recall.index import IndexStats
+
+    for name in ("RECALL_EMBEDDER", "RECALL_EMBED_PROFILE", "RECALL_SOURCE_POLICY_FILE"):
+        monkeypatch.delenv(name, raising=False)
+    embedder = HashingEmbedder(dim=64)
+    db = tmp_path / "store" / "memory.db"
+    with LiteStore(db, dim=embedder.dim) as store:
+        store.record_embedder_spec("hashing", profile="")
+        with store._write():
+            store._conn.executemany(
+                "INSERT INTO meta(key, value) VALUES (?, ?)",
+                [("embedder_model", embedder.name), ("embedder_dimension", str(embedder.dim))],
+            )
+
+    stages: list[str] = []
+
+    @contextmanager
+    def lane_after_switch(store: LiteStore, purpose: str, **kwargs: object) -> Iterator[None]:
+        with LiteStore(db, dim=embedder.dim) as other, write_session(other, "prior index"):
+            other.record_embedder_spec("other", profile="", model="other-64", dimension=embedder.dim)
+        stages.append("switch")
+        with write_session(store, purpose, **kwargs):
+            yield
+
+    def index_path(*args: object, **kwargs: object) -> IndexStats:
+        stages.append("index")
+        return IndexStats(files=1, chunks=1)
+
+    monkeypatch.setattr(index_cmd, "_make_embedder", lambda _name: embedder)
+    monkeypatch.setattr(index_cmd, "write_session", lane_after_switch)
+    monkeypatch.setattr(index_cmd.Indexer, "index_path", index_path)
+    monkeypatch.setattr(index_cmd, "_lite_index_upkeep", lambda *args: stages.append("upkeep"))
+    folder = _memos(tmp_path / "mem", _MEMOS)
+
+    out = _run(["--dsn", _dsn(tmp_path), "index", str(folder), "--no-commit-stamp"])
+
+    assert stages == ["switch"], f"index or upkeep ran after the embedder changed: {stages}, {out}"
+    assert "EXIT" in out and "retry" in out.lower(), out
 
 
 def test_lite_index_reports_progress_before_an_interrupted_rescue(
@@ -125,8 +173,9 @@ def test_lite_index_does_not_force_a_stdout_flush_before_rescue(
     assert not flushed, "Lite index forced a flush on buffered stdout"
 
 
+@pytest.mark.parametrize("rescue_fails", [False, True])
 def test_lite_index_finishes_upkeep_before_raising_a_stdout_write_error(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, rescue_fails: bool,
 ) -> None:
     """red_proofs.toml#lite-index-finishes-upkeep-after-stdout-error"""
     from recall.lite import atomic
@@ -140,15 +189,49 @@ def test_lite_index_finishes_upkeep_before_raising_a_stdout_write_error(
             return super().write(text)
 
     rescue_started: list[bool] = []
+    def rescue(*_args, **_kwargs):
+        rescue_started.append(True)
+        if rescue_fails:
+            raise OSError("the rescue output cannot be created")
+
+    monkeypatch.setattr(atomic, "ensure_rescue_artifact", rescue)
+    folder = _memos(tmp_path / "mem", _MEMOS)
+
+    with monkeypatch.context() as output:
+        output.setattr("sys.stdout", ClosedReader())
+        with pytest.raises((BrokenPipeError, SystemExit)) as caught:
+            cli_main(["--embedder", "hashing", "--dsn", _dsn(tmp_path), "index", str(folder)])
+
+    assert rescue_started, "a stdout write error stopped upkeep before rescue"
+    assert caught.value is error
+
+
+def test_lite_index_finishes_upkeep_after_the_summary_write_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """red_proofs.toml#index-summary-output-error-preserves-upkeep"""
+    from recall.lite import atomic
+
+    monkeypatch.delenv("RECALL_EMBED_PROFILE", raising=False)
+    monkeypatch.delenv("RECALL_SOURCE_POLICY_FILE", raising=False)
+    error = BrokenPipeError("the pipe reader has exited")
+
+    class ClosedReader(StringIO):
+        def write(self, text: str) -> int:
+            if text.startswith("indexed "):
+                raise error
+            return super().write(text)
+
+    rescue_started: list[bool] = []
     monkeypatch.setattr(atomic, "ensure_rescue_artifact", lambda *args, **kwargs: rescue_started.append(True))
     folder = _memos(tmp_path / "mem", _MEMOS)
 
     with monkeypatch.context() as output:
         output.setattr("sys.stdout", ClosedReader())
         with pytest.raises(BrokenPipeError) as caught:
-            cli_main(["--embedder", "hashing", "--dsn", _dsn(tmp_path), "index", str(folder)])
+            cli_main(["--embedder", "hashing", "--dsn", _dsn(tmp_path), "index", str(folder), "--no-commit-stamp"])
 
-    assert rescue_started, "a stdout write error stopped upkeep before rescue"
+    assert rescue_started, "the failed index summary stopped upkeep before rescue"
     assert caught.value is error
 
 

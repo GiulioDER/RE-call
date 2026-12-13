@@ -110,16 +110,18 @@ class RecordedEmbedderBinding:
     profile: str | None
     model: str | None
 
+    @classmethod
+    def from_meta(cls, meta: Mapping[str, str]) -> RecordedEmbedderBinding:
+        return cls(meta.get("embedder_spec"), meta.get("embedder_profile"), meta.get("embedder_model"))
+
     def refusal_if_changed(self, db: Path) -> str | None:
         from recall.lite.inspect import lite_file_meta
 
         meta = lite_file_meta(db)
         if meta is None:
-            return "could not read the store's embedder settings; retry the refresh"
-        if self != RecordedEmbedderBinding(
-            meta.get("embedder_spec"), meta.get("embedder_profile"), meta.get("embedder_model")
-        ):
-            return "the store's embedder settings changed before indexing; retry the refresh"
+            return "could not read the store's embedder settings; retry the command"
+        if self != self.from_meta(meta):
+            return "the store's embedder settings changed before indexing; retry the command"
         return None
 
 

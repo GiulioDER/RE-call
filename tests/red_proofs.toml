@@ -2691,6 +2691,17 @@ tests = ["tests/test_enterprise_control_plane.py::test_set_tenant_refuses_a_blan
 recorded = "2026-12-12"
 
 [[proof]]
+id = "controller-requires-public-fact-relations"
+label = "Controller accepts mismatched fact relations"
+target = "recall/fact_retraction.py"
+symbol = "fact_write_targets"
+find = "    if not same_relations:"
+replace = "    if False:"
+tests = ["tests/test_fact_retraction_hunt_cca.py::test_controller_requires_public_fact_relations"]
+recorded = "2026-12-13"
+expect = "did-not-raise"
+
+[[proof]]
 id = "core-voyage-admission"
 label = "original rank overrides Voyage admission inside the trusted bundle"
 target = "recall/evidence.py"
@@ -7316,6 +7327,27 @@ tests = [
 recorded = "2026-12-09"
 
 [[proof]]
+id = "index-progress-output-error-takes-precedence"
+label = "Rescue failure masks the earlier output error"
+target = "recall/cli_commands/index_cmd.py"
+symbol = "_lite_index_upkeep"
+find = "    if progress_error is not None:\n        raise progress_error\n    if upkeep.failure is not None:"
+replace = "    if progress_error is not None and upkeep.failure is None:\n        raise progress_error\n    if upkeep.failure is not None:"
+tests = ["tests/test_lite_cli.py::test_lite_index_finishes_upkeep_before_raising_a_stdout_write_error[True]"]
+recorded = "2026-12-13"
+expect = "assertion"
+
+[[proof]]
+id = "index-summary-output-error-preserves-upkeep"
+label = "Failure writing the index summary stops upkeep"
+target = "recall/cli_commands/index_cmd.py"
+symbol = "_finish_index"
+find = "        summary_error = exc\n"
+replace = "        raise\n"
+tests = ["tests/test_lite_cli.py::test_lite_index_finishes_upkeep_after_the_summary_write_fails"]
+recorded = "2026-12-12"
+
+[[proof]]
 id = "ingest-tools-register-out-of-order"
 label = "the ingest family registers recall_tenants before recall_index"
 target = "recall_mcp/server_ingest.py"
@@ -7862,6 +7894,16 @@ tests = [
 recorded = "2026-12-12"
 
 [[proof]]
+id = "lite-cli-index-rechecks-writer-binding"
+label = "The Lite index uses the binding it selected before waiting"
+target = "recall/cli_commands/index_cmd.py"
+symbol = "_cmd_index"
+find = "if binding is not None and (refusal := binding.refusal_if_changed(db)) is not None:"
+replace = "if False and binding is not None and (refusal := binding.refusal_if_changed(db)) is not None:"
+tests = ["tests/test_lite_cli.py::test_lite_index_rechecks_embedder_binding_after_waiting"]
+recorded = "2026-12-12"
+
+[[proof]]
 id = "lite-commands-refuse-broken-dotenv"
 label = "Lite commands silently fall back to another store after rejecting dotenv"
 target = "recall/cli.py"
@@ -8004,7 +8046,10 @@ target = "recall/cli_commands/index_cmd.py"
 symbol = "_lite_index_upkeep"
 find = "progress_error = exc"
 replace = "raise"
-tests = ["tests/test_lite_cli.py::test_lite_index_finishes_upkeep_before_raising_a_stdout_write_error"]
+tests = [
+    "tests/test_lite_cli.py::test_lite_index_finishes_upkeep_before_raising_a_stdout_write_error[False]",
+    "tests/test_lite_cli.py::test_lite_index_finishes_upkeep_before_raising_a_stdout_write_error[True]",
+]
 recorded = "2026-12-02"
 
 [[proof]]
@@ -8184,6 +8229,16 @@ tests = ["tests/test_lite_forget_recalibrates.py::test_refit_failure_logs_only_e
 recorded = "2026-12-03"
 
 [[proof]]
+id = "lite-refresh-check-inspects-corpus-once"
+label = "Lite refresh checks the whole corpus twice"
+target = "recall/cli_commands/lite_cmd.py"
+symbol = "_cmd_refresh"
+find = "    meta = (lite_file_meta(db) or {}) if exists else {}\n"
+replace = "    from recall.lite.inspect import inspect_lite_file\n    inspect_lite_file(db)\n    meta = (lite_file_meta(db) or {}) if exists else {}\n"
+tests = ["tests/test_lite_refresh.py::test_cli_refresh_check_inspects_the_corpus_once"]
+recorded = "2026-12-12"
+
+[[proof]]
 id = "lite-refresh-coalesces-only-equivalent-embedder-bindings"
 label = "a valid ordinary refresh joins a waiter with a different recorded embedder binding"
 target = "recall/lite/refresh.py"
@@ -8301,6 +8356,16 @@ replace = """        if carried.artifact is None:
 expect = "did-not-raise"
 tests = ["tests/test_lite_forget_recalibrates.py::test_forget_below_the_floor_still_refuses"]
 recorded = "2026-12-03"
+
+[[proof]]
+id = "lite-review-reconciliation-exits-nonzero"
+label = "Lite review returns success when a decision requires reconciliation"
+target = "recall/cli_commands/lite_cmd.py"
+symbol = "_cmd_review"
+find = "    if result[\"decision\"] == \"reconciliation_required\":\n        raise SystemExit(EXIT_FAILED)\n"
+replace = "    if result[\"decision\"] == \"reconciliation_required\":\n        return\n"
+tests = ["tests/test_supersession_proposals.py::test_lite_review_reports_decision_exit[needs-reconciliation]"]
+recorded = "2026-12-12"
 
 [[proof]]
 id = "lite-review-validates-target-before-work"
@@ -9918,6 +9983,17 @@ tests = ["tests/test_provenance_cli_controller_preflight.py::test_provenance_che
 recorded = "2026-12-12"
 
 [[proof]]
+id = "provenance-erase-binds-controller-database"
+label = "PostgreSQL provenance accepts an independently selected controller database"
+target = "recall/fact_retraction.py"
+symbol = "fact_write_targets"
+find = "        same_target = _database_target(serving_dsn) == _database_target(controller_dsn)"
+replace = "        same_target = True"
+tests = ["tests/test_cli_provenance.py::test_cli_provenance_erase_refuses_a_different_controller_database", "tests/test_fact_retraction_hunt_cca.py::test_fact_write_siblings_bind_controller_database[redactor]", "tests/test_fact_retraction_hunt_cca.py::test_fact_write_siblings_bind_controller_database[ledger]", "tests/test_fact_retraction_hunt_cca.py::test_fact_write_siblings_bind_controller_database[generation-gc]"]
+recorded = "2026-12-12"
+expect = "did-not-raise"
+
+[[proof]]
 id = "provenance-ledger-imports-the-controller"
 label = "the split-out ledger module imports the controller back"
 target = "recall/provenance_ledger.py"
@@ -9936,6 +10012,17 @@ find = "if 0 <= now - float(saved[1]) < PRUNE_INTERVAL_SECONDS:"
 replace = "if 0 <= now - stamp.stat().st_mtime < PRUNE_INTERVAL_SECONDS:"
 tests = ["tests/test_general_knowledge_cca_regressions.py::test_cleanup_throttle_ignores_a_stamp_mtime_ahead_of_the_clock"]
 recorded = "2026-12-01"
+
+[[proof]]
+id = "prune-validates-controller-before-journal"
+label = "Prune removes request journal state before validating its controller"
+target = "recall/index_pruning.py"
+symbol = "_IndexPruning._prune_vanished"
+find = "        ledger = fact_ledger_for(self._store, self._env) if postgres else None\n        journal_root = Path(key_root).resolve() if key_root is not None else root\n        forget_memo_requests(vanished, index_roots={source: [str(journal_root)] for source in vanished})"
+replace = "        journal_root = Path(key_root).resolve() if key_root is not None else root\n        forget_memo_requests(vanished, index_roots={source: [str(journal_root)] for source in vanished})\n        ledger = fact_ledger_for(self._store, self._env) if postgres else None"
+tests = ["tests/test_fact_retraction_hunt_cca.py::test_prune_validates_controller_before_erasing_request_journal"]
+recorded = "2026-12-13"
+expect = "assertion"
 
 [[proof]]
 id = "publish-warning-retains-invalid-policy"
