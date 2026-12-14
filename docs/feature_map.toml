@@ -274,7 +274,7 @@ modules = [
 tests = [
     "tests/test_generation*.py", "tests/test_promotion*.py", "tests/test_enterprise*.py", "tests/test_lineage.py",
     "tests/test_runtime_route.py", "tests/test_build_progress.py", "tests/test_source_conditioning.py",
-    "tests/test_local_manifest_gate.py",
+    "tests/test_local_manifest_gate.py", "tests/test_cutover_host_facts.py",
     "tests/test_code_anchor_chunks.py", "tests/test_pr449_440_calibration_budget.py", "tests/test_pr449_440_rollback_seed.py", "tests/test_pr522_hosted_persistence.py", "tests/test_pr525_manifest_bytes.py", "tests/test_pr543_dependency_cache.py", "tests/test_pr545_reuse_paths.py", "tests/test_fts_stemmer_probe.py",
 ]
 docs = ["docs/GENERATIONS.md", "docs/ENTERPRISE_RETRIEVAL.md", "docs/adr/0002-index-identity-is-the-pipeline-fingerprint.md"]
