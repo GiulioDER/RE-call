@@ -4,6 +4,7 @@ from pathlib import Path
 
 from pytest import MonkeyPatch
 
+from recall.embeddings import embedding_profile
 from recall.lite.calibration import CalibrationStatus, auto_calibrate
 from recall.security_policy import AccessContext, SourceRule, SourceSecurityPolicy
 from recall.types import Chunk
@@ -37,6 +38,7 @@ def test_exact_jira_connector_permissions_and_fallback(tmp_path: Path, monkeypat
     ]
     for chunk in sources:
         chunk.metadata.update(file=chunk.source, security_policy_digest=policy.digest)
+        chunk.metadata["lite_embedding_fingerprint"] = embedding_profile(embedder).fingerprint()
     scopes = []
     original = trusted_retrieval.trusted_search
 

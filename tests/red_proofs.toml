@@ -7022,6 +7022,16 @@ tests = [
 recorded = "2026-12-05"
 
 [[proof]]
+id = "image-lite-embedding-fingerprint"
+label = "Lite image ingestion writes vectors without their embedding fingerprint"
+target = "recall/images.py"
+symbol = "remember_images"
+find = '            chunk.metadata["lite_embedding_fingerprint"] = fingerprint'
+replace = "            pass"
+tests = ["tests/test_image_memory.py::test_lite_image_rows_record_the_embedding_fingerprint"]
+recorded = "2026-12-13"
+
+[[proof]]
 id = "image-original-discards-root-authority"
 label = "local object publication loses the URI authority"
 target = "recall/images.py"
@@ -7664,8 +7674,8 @@ id = "index-fingerprint-folds-the-policy-build-digest"
 label = "the index fingerprint folds the read side policy digest, so a widened redaction rule skips the file"
 target = "recall/index.py"
 symbol = "Indexer._prepare_index_file"
-find = "            None if self._security_policy is None else self._security_policy.build_digest,\n            context_group_id,\n        )\n        shadow_fingerprint"
-replace = "            None if self._security_policy is None else self._security_policy.digest,\n            context_group_id,\n        )\n        shadow_fingerprint"
+find = "            None if self._security_policy is None else self._security_policy.build_digest,\n            context_group_id,\n        )"
+replace = "            None if self._security_policy is None else self._security_policy.digest,\n            context_group_id,\n        )"
 tests = ["tests/test_security_policy.py::test_a_widened_redaction_rule_reindexes_text_an_older_rule_stored[rules-widened]"]
 recorded = "2026-12-12"
 
@@ -8255,6 +8265,17 @@ tests = ["tests/test_lite_refresh.py::test_an_empty_embedder_does_not_authorize_
 recorded = "2026-12-13"
 
 [[proof]]
+id = "lite-calibration-embedding-fingerprint"
+label = "trusted Lite search drops the recorded vector profile fingerprint"
+target = "recall/lite/store.py"
+symbol = "LiteStore._calibration_state"
+find = '                binding["embedder_profile_fingerprint"] = str(identity["profile_fingerprint"])'
+replace = ""
+tests = ["tests/test_lite_calibration.py::test_lite_calibration_requires_the_recorded_embedding_fingerprint"]
+expect = "did-not-raise"
+recorded = "2026-12-13"
+
+[[proof]]
 id = "lite-calibration-inspection-requires-corpus"
 label = "calibration inspection opens a store from partial Lite identity"
 target = "recall/lite/calibration_admin.py"
@@ -8262,6 +8283,16 @@ symbol = "open_lite_calibration_admin"
 find = "    meta = lite_file_meta(path, require_corpus=True)\n"
 replace = "    meta = lite_file_meta(path)\n"
 tests = ["tests/test_lite_cli_scopes.py::test_lite_admin_commands_refuse_incomplete_corpus[calibration-list]"]
+recorded = "2026-12-13"
+
+[[proof]]
+id = "lite-calibration-upkeep-fingerprint"
+label = "Lite upkeep reuses a fit with a different runtime embedding fingerprint"
+target = "recall/lite/calibration.py"
+symbol = "ensure_calibrated"
+find = "    if not vectors_match_embedding(store.embedding_fingerprints(), embedder):"
+replace = "    if False:"
+tests = ["tests/test_lite_calibration.py::test_lite_upkeep_refuses_a_different_runtime_fingerprint[calibration]"]
 recorded = "2026-12-13"
 
 [[proof]]
@@ -8798,6 +8829,16 @@ tests = ["tests/test_lite_refresh_intent.py::test_lite_refresh_coalesces_only_eq
 recorded = "2026-12-12"
 
 [[proof]]
+id = "lite-refresh-embedding-fingerprint"
+label = "unchanged Lite refresh drops the recorded vector profile fingerprint check"
+target = "recall/lite/refresh.py"
+symbol = "_unchanged"
+find = '        and last.get("embedder_fingerprint") == embedder_fingerprint'
+replace = ""
+tests = ["tests/test_lite_refresh.py::test_lite_refresh_reindexes_when_the_embedding_fingerprint_changes"]
+recorded = "2026-12-13"
+
+[[proof]]
 id = "lite-refresh-policy-without-context"
 label = "a refresh accepts a policy without its access context"
 target = "recall/lite/refresh.py"
@@ -8872,6 +8913,16 @@ find = "slot = by_slot.get((name, ordinal)) if type(ordinal) is int else None"
 replace = "slot = min(by_slot.values(), default=None)"
 tests = ["tests/test_lite_store.py::test_a_file_from_another_root_keeps_its_first_write"]
 recorded = "2026-12-12"
+
+[[proof]]
+id = "lite-rescue-embedding-fingerprint"
+label = "Lite builds derivatives with a runtime embedding fingerprint different from its vectors"
+target = "recall/lite/atomic.py"
+symbol = "ensure_rescue_artifact"
+find = "return vectors_match_embedding(store.embedding_fingerprints(), embedder) and ("
+replace = "return ("
+tests = ["tests/test_lite_calibration.py::test_lite_upkeep_refuses_a_different_runtime_fingerprint[rescue]"]
+recorded = "2026-12-13"
 
 [[proof]]
 id = "lite-rescue-takes-the-file-mutex-first"

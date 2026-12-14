@@ -26,7 +26,7 @@ import pytest
 from recall.lite import LiteStore
 from recall.lite.calibration import auto_calibrate
 from recall.trust_policy import TrustFailureCode, TrustRefusal
-from tests.test_lite_calibration import DIM, ContentWordEmbedder, _store, _strict
+from tests.test_lite_calibration import DIM, ContentWordEmbedder, _save_fit_by, _store, _strict
 
 _NEWER = datetime(2026, 10, 7, tzinfo=UTC)
 _OLDER = datetime(2026, 10, 6, tzinfo=UTC)
@@ -58,7 +58,7 @@ def test_strict_search_observes_changed_identity(tmp_path: Path) -> None:
         auto_calibrate(reader, ContentWordEmbedder(), now=_NEWER)
         assert _strict(reader).trust_state == "trusted"
         with closing(LiteStore(reader.path, dim=DIM)) as writer:
-            auto_calibrate(writer, ContentWordEmbedder(name="another-model"), now=_LATER)
+            _save_fit_by(writer, tmp_path, ContentWordEmbedder(name="another-model"), now=_LATER)
         try:
             _strict(reader)
         except TrustRefusal as exc:

@@ -160,6 +160,17 @@ def test_an_unchanged_folder_resolves_rescue_root_once(
     assert calls == 1, f"unchanged refresh resolved the rescue root {calls} times"
 
 
+def test_lite_refresh_reindexes_when_the_embedding_fingerprint_changes(store: LiteStore, project: Path) -> None:
+    """red_proofs.toml#lite-refresh-embedding-fingerprint"""
+    root = project / "memory"
+    indexed = ContentWordEmbedder(observed_artifact="local-build-1")
+    updated = ContentWordEmbedder(observed_artifact="local-build-2")
+    assert refresh(store, [root], indexed, rescue_env={}).outcome is Outcome.REFRESHED
+    assert refresh(store, [root], indexed, rescue_env={}).outcome is Outcome.UNCHANGED
+    switched = refresh(store, [root], updated, rescue_env={})
+    assert (switched.outcome, switched.indexed_files) == (Outcome.REFRESHED, 3), switched.to_dict()
+    assert refresh(store, [root], updated, rescue_env={}).outcome is Outcome.UNCHANGED
+
 def test_an_added_memo_and_a_same_size_edit_are_refreshed(store: LiteStore, project: Path) -> None:
     """R2."""
     _run(store, project)
@@ -194,10 +205,8 @@ def test_a_queued_refresh_coalesces_this_one(store: LiteStore, project: Path, tm
     Changed by the deferred pass: the lane purpose names the folders (STAKES-003), and a coalesced
     refresh writes nothing, because it holds no lane (BUG-004).
     """
-    from recall.lite.refresh import refresh_purpose
-
     db = Path(store.path)
-    purpose = refresh_purpose([project / "memory"])
+    purpose = refresh_mod._refresh_queue_purpose([project / "memory"], ContentWordEmbedder(), True, None, None)
     holder, release = _holder(db, tmp_path)
     queued = _spawn(db, tmp_path / "q.log", "queued", purpose=purpose, wait_s=60)
     try:

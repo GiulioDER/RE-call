@@ -27,7 +27,6 @@ from __future__ import annotations
 
 import json
 import re
-import sqlite3
 import sys
 import threading
 from pathlib import Path
@@ -268,10 +267,8 @@ def test_h11_a_fit_for_another_model_is_refitted_whatever_the_growth(tmp_path: P
     store, root, fits = _uncertified(tmp_path)
     try:
         _grow(store, root, 2, 30)
-        # What a model switch leaves: the store bound to the model that re-embedded it.
-        with sqlite3.connect(store.path) as conn:
-            conn.execute("UPDATE meta SET value = 'test-flat-2' WHERE key = 'embedder_model'")
-        conn.close()
+        # What a model switch leaves: every vector re-embedded by the new model.
+        Indexer(store, _FlatEmbedder("test-flat-2"), env={}).index_path(root)
         ensure_calibrated(store, _FlatEmbedder("test-flat-2"))
         assert len(store.calibration_rows()) == fits + 1, "the store kept another model's uncertified fit"
     finally:

@@ -303,12 +303,20 @@ def remember_images(
     a ``file://`` one refuses the whole call. Each source's rows are replaced, as `recall index`
     replaces a file's.
     """
+    from recall.embedding_core import EmbeddingProfile
+    from recall.lite.store import LiteStore
+
     _require_image_tenant(store.tenant)
     refs = _keep_originals(memories, object_root)
     if not refs:
         return 0
     vectors = embedder.embed_multimodal(_embedding_inputs(memories))
     chunks = [image_chunk(memory, ref) for memory, ref in zip(memories, refs, strict=True)]
+    profile = getattr(embedder, "profile", None)
+    if isinstance(store, LiteStore) and isinstance(profile, EmbeddingProfile):
+        fingerprint = profile.fingerprint()
+        for chunk in chunks:
+            chunk.metadata["lite_embedding_fingerprint"] = fingerprint
     with single_writer(store):
         return store.replace_sources([memory.source for memory in memories], chunks, vectors)
 

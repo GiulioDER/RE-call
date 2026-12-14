@@ -78,10 +78,10 @@ Cross package edges: 562
 | 21 | `recall_mcp.server_ingest` |
 | 21 | `recall_mcp.trusted_retrieval` |
 | 20 | `recall.doctor` |
+| 20 | `recall.index` |
 | 20 | `recall_mcp.settings` |
 | 19 | `recall.cli_commands.graph_cmd` |
 | 19 | `recall.cli_commands.search_cmd` |
-| 19 | `recall.index` |
 | 19 | `recall.wizard.headless_services` |
 | 18 | `recall.generation_source_build` |
 | 18 | `recall.generation_store` |
@@ -90,10 +90,10 @@ Cross package edges: 562
 | 18 | `recall_mcp.assistant` |
 | 18 | `recall_mcp.server_memory_admin` |
 | 17 | `recall.compiled_graph.service` |
+| 17 | `recall.lite.refresh` |
 | 17 | `recall_mcp.semantic_graph_cache` |
 | 17 | `recall_mcp.server_caller_model` |
 | 16 | `recall.dashboard.server` |
-| 16 | `recall.lite.refresh` |
 | 16 | `recall_mcp.graph_first_api` |
 | 15 | `recall.calibration_v2` |
 | 15 | `recall.cli_commands._shared` |
@@ -785,7 +785,7 @@ They are observations, not automatic failures.
 | `recall.db_constants` | 1 | 1 |
 | `recall.decision_ledger` | 3 | 234 |
 | `recall.declared_keys` | 2 | 234 |
-| `recall.delivery` | 2 | 31 |
+| `recall.delivery` | 2 | 235 |
 | `recall.dependency_invalidation` | 5 | 29 |
 | `recall.derived_block` | 3 | 19 |
 | `recall.desktop` | 1 | 2 |
@@ -883,7 +883,7 @@ They are observations, not automatic failures.
 | `recall.frontmatter` | 2 | 2 |
 | `recall.frontmatter_validity` | 1 | 1 |
 | `recall.generation_build` | 9 | 235 |
-| `recall.generation_build_execution` | 14 | 74 |
+| `recall.generation_build_execution` | 14 | 234 |
 | `recall.generation_lifecycle` | 1 | 16 |
 | `recall.generation_promotion` | 6 | 235 |
 | `recall.generation_queries` | 5 | 56 |
@@ -897,8 +897,8 @@ They are observations, not automatic failures.
 | `recall.graph_first` | 3 | 41 |
 | `recall.guards` | 1 | 5 |
 | `recall.idempotency_receipts` | 3 | 18 |
-| `recall.images` | 5 | 30 |
-| `recall.index` | 19 | 234 |
+| `recall.images` | 7 | 234 |
+| `recall.index` | 20 | 234 |
 | `recall.index_budget` | 0 | 0 |
 | `recall.index_discovery` | 4 | 14 |
 | `recall.index_fingerprint` | 6 | 24 |
@@ -912,7 +912,7 @@ They are observations, not automatic failures.
 | `recall.lint` | 6 | 35 |
 | `recall.lite` | 2 | 234 |
 | `recall.lite.assistant_memos` | 9 | 234 |
-| `recall.lite.atomic` | 10 | 234 |
+| `recall.lite.atomic` | 11 | 234 |
 | `recall.lite.calibration` | 13 | 234 |
 | `recall.lite.calibration_admin` | 8 | 236 |
 | `recall.lite.facts` | 9 | 234 |
@@ -920,7 +920,7 @@ They are observations, not automatic failures.
 | `recall.lite.inspect` | 3 | 234 |
 | `recall.lite.memo_requests` | 6 | 234 |
 | `recall.lite.receipts` | 3 | 234 |
-| `recall.lite.refresh` | 16 | 234 |
+| `recall.lite.refresh` | 17 | 234 |
 | `recall.lite.setup` | 8 | 308 |
 | `recall.lite.store` | 22 | 234 |
 | `recall.lite.store_calibration` | 3 | 234 |
@@ -1069,7 +1069,7 @@ They are observations, not automatic failures.
 | `recall.unknown_terms` | 4 | 234 |
 | `recall.uploads` | 3 | 23 |
 | `recall.version` | 0 | 0 |
-| `recall.vision_rerank` | 9 | 42 |
+| `recall.vision_rerank` | 9 | 235 |
 | `recall.wizard` | 0 | 0 |
 | `recall.wizard.config_lock` | 0 | 0 |
 | `recall.wizard.corpora` | 4 | 236 |
