@@ -84,9 +84,17 @@ def _application_name(table: str, tenant: str) -> str:
     Postgres truncates `application_name` at 63 bytes, so the identifying part (host and pid)
     comes FIRST: a truncated name that still says which machine and which process is useful,
     while one truncated to "recall index chunks/very-long-tena…" is not.
+
+    That 63 is a BYTE budget, the unit the server clips in, so the clip below counts bytes as
+    well and drops a character the cut splits in half. A character clip would let a non-ASCII
+    table or tenant reach the server over 63 bytes and be cut a second time, silently, by
+    `pg_mbcliplen`. The host is capped at 20 BYTES for the same reason, in the budget's own
+    unit: a 20-character hostname of 3-byte characters would spend 60 of the 63 bytes and leave
+    no room for the pid, which is the part that names the process.
     """
-    host = socket.gethostname()[:20]
-    return f"{host} pid={os.getpid()} recall index {table}/{tenant}"[:63]
+    host = socket.gethostname().encode("utf-8", "replace")[:20].decode("utf-8", "ignore")
+    name = f"{host} pid={os.getpid()} recall index {table}/{tenant}"
+    return name.encode("utf-8", "replace")[:63].decode("utf-8", "ignore")
 
 
 def _holder(conn: "psycopg.Connection", key: str) -> str:
@@ -104,6 +112,8 @@ def _holder(conn: "psycopg.Connection", key: str) -> str:
         JOIN pg_stat_activity a USING (pid), k
         WHERE l.locktype = 'advisory'
           AND l.granted
+          -- pg_locks is cluster-wide; scope it to this database, exactly as the acquire is.
+          AND l.database = (SELECT oid FROM pg_database WHERE datname = current_database())
           AND l.objsubid = 1
           AND l.classid = ((k.key >> 32) & 4294967295)::oid
           AND l.objid = (k.key & 4294967295)::oid
@@ -137,11 +147,18 @@ def single_writer(
 ) -> Iterator[bool]:
     """Hold this corpus's index lock for the duration of the block. Yields whether it was taken.
 
-    Yields `False`, having locked nothing, in exactly two cases, and both are reported rather than
-    assumed:
+    Yields `False`, having locked nothing, in exactly two cases. One of them logs a warning; the
+    other is silent, and its bullet says so:
 
-    * **the store has no DSN or connection factory** — an in-memory or stubbed store used by a test. There is no shared
-      database, so there is nothing to serialise against;
+    * **the store has no `_dsn` and no `_index_connection` factory** — any store shaped that way,
+      not only a stubbed one used by a test: the lock runs on a connection, so with neither
+      attribute there is no way to take it here. The shipped case is the lite store, which sets
+      neither; a lite file IS shared between processes, and what serialises a write to it is its
+      write lane, `recall.lite.writer_lock.lite_lane`, not this lock.
+      `recall.backends.write_session` wraps that lane for the CLI and MCP write paths, and
+      `recall.lite.refresh` takes it directly. This branch yields `False` and logs nothing: a
+      caller that took that lane first is serialised, while anything that reaches here without
+      it, the lite store included, is unguarded and this branch says nothing about it;
     * **the escape hatch is set** — `RECALL_INDEX_ALLOW_CONCURRENT`, which logs a warning.
 
     A failure to CONNECT is not one of those cases and is not swallowed: the caller is about to
