@@ -253,3 +253,11 @@ Generate and apply the grants first, as two separate commands:
 `recall schema grants --role <serving role> --strict` (see CHANGELOG.md). Then
 `recall provenance rebuild --check` reports `current: true`. Migration 0031 adds the ledger's
 ordering index, built CONCURRENTLY.
+
+### Migrations 0039 and 0040: Fact probe cooldowns
+
+Migration `0039_fact_probe_reservations.sql` installs a tenant-scoped reservation for registered
+server probes. Migration `0040_fact_observations_probe_cooldown_index.sql` builds the index for
+the recent observation lookup concurrently. After applying the migrations, generate and apply
+`recall schema grants --role <fact writer> --controller` for the login that writes facts. With a
+single fact-serving login, use that login as the grant target.

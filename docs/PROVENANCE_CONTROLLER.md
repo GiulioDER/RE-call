@@ -186,6 +186,10 @@ isolated controller role as well. Its ledger and outbox appends go through owner
 available to the controller worker. The functions are revoked from `PUBLIC` and exposed only by
 the generated controller grants. This protects the table boundary; the controller role remains a
 trusted deployment credential and must be kept separate from model-facing serving credentials.
+MCP fact tools use the validated settings captured by the server. With a separate fact writer DSN,
+MCP verifies that both connections resolve the managed fact schema in the same PostgreSQL database
+before opening the fact backends. Use a single explicit target in each DSN, with matching host or
+host address, port, and database name. Use explicit connection fields in place of a libpq service.
 
 The headless wizard also accepts an optional `fact_write_dsn` config key. When it is present, the
 wizard verifies that it reaches the same database through a distinct controller role, requires the
@@ -303,7 +307,9 @@ An observation records what a check measured for one fact key at one instant. It
 `captured-server`, a probe the serving host ran ([Probes](#probes)), and `captured-local`, a probe
 the owner's workstation ran and signed ([Local probes](#local-probes)). Each stores the probe
 definition's SHA256, the raw output's SHA256 and the value a fixed parser read from it. A value
-an agent merely reports does not retire anything.
+an agent merely reports does not retire anything. The MCP current-facts listing includes captured
+observations. The ledger-only `recall provenance current` CLI view does not apply observation
+refutations.
 
 A fact fits an observation when the observed instant is outside the fact's validity window or the
 two values are equal. While an observation is live (not removed, and before its `expires_at`):
@@ -347,6 +353,13 @@ agent passes that text to `recall_observe_fact(signed=...)`. The server holds a 
 verifies, it is for the server's tenant, it was observed in the last five minutes, and its id was
 never recorded. A `captured-local` observation retires facts and gates writes exactly as a
 `captured-server` one does; the stored provenance lets that be narrowed later without a migration.
+
+The server reserves a minute for each tenant and probe before starting a measurement. The
+reservation persists across restarts. A failed measurement still starts the cooldown, and a
+cooldown refusal adds no observation. PostgreSQL deployments apply the
+[fact probe migrations](MIGRATIONS.md#migrations-0039-and-0040-fact-probe-cooldowns) and reapply
+the controller grants to the fact-writing login. When the deployment uses only the serving DSN
+for fact operations, the serving login receives those controller grants.
 
 The agent chooses only the probe id. The command, the parser and the value are fixed by the
 registry and the signature, so this stops a misread, a value the model typed and an instruction

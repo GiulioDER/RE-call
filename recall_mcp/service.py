@@ -206,9 +206,9 @@ from recall_mcp.indexing import (
     _set_candidate_files_provider,
     index_memory,  # noqa: F401  # legacy public import
 )
+from recall_mcp.provenance import _fact_write_dsn as _fact_write_dsn
 from recall_mcp.provenance import (
     FACT_WRITE_DSN_ENV,  # noqa: F401  # legacy public import
-    _fact_write_dsn,  # noqa: F401  # legacy public import
     apply_fact_memory,  # noqa: F401  # legacy public import
     current_facts_memory,  # noqa: F401  # legacy public import
     register_evidence_cards,  # noqa: F401  # legacy public import
@@ -570,6 +570,7 @@ def _query_construction_graph(
     access_context: AccessContext | None = None,
     *,
     source: str | None = None,
+    query_vector: list[float] | None = None,
 ) -> tuple[TrustedResult, dict[str, object]]:
     """Compatibility wrapper for query graph orchestration owned by query_construction_api."""
     return _query_construction_api._query_construction_graph(
@@ -584,6 +585,7 @@ def _query_construction_graph(
         security_policy=security_policy,
         access_context=access_context,
         source=source,
+        query_vector=query_vector,
         _expand_semantic_graph_fn=_expand_semantic_graph,
     )
 

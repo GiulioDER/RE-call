@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
+from math import isfinite
 from typing import TYPE_CHECKING, Any, Callable, Mapping, Sequence
 
 from recall.calibration import Calibration
@@ -40,9 +41,12 @@ class GraphCandidate:
 
 def calibrated_graph_relevance(cosine: float, calibration: Calibration | None) -> float:
     """Map a query cosine into the bounded relevance feature used by graph reranking."""
+    cosine = float(cosine)
     if calibration is not None:
-        return calibration.confidence(float(cosine))
-    return max(0.0, min(1.0, (float(cosine) + 1.0) / 2.0))
+        return calibration.confidence(cosine)
+    if not isfinite(cosine):
+        return 0.0
+    return max(0.0, min(1.0, (cosine + 1.0) / 2.0))
 
 
 def relation_claim(relation: Any) -> str:
@@ -193,6 +197,29 @@ class ScoredGraphCandidates:
     scored: tuple[ScoredChunk, ...]
 
 
+def _scored_chunks(
+    admitted_ids: Sequence[str],
+    chunks_by_id: Mapping[str, Chunk],
+    query_scores: Mapping[str, float],
+    stats: ExpansionStats,
+) -> tuple[ScoredChunk, ...]:
+    scored: list[ScoredChunk] = []
+    for chunk_id in admitted_ids:
+        chunk = chunks_by_id.get(chunk_id)
+        if chunk is None:
+            stats.reject("missing_chunk")
+            continue
+        scored.append(
+            ScoredChunk(
+                chunk=chunk,
+                # Trust calibration is fitted on query dense cosine. Relation confidence is
+                # structural metadata and must never stand in for query relevance here.
+                score=query_scores[chunk_id],
+            )
+        )
+    return tuple(scored)
+
+
 def _score_candidates(
     *,
     store: PgVectorStore,
@@ -235,14 +262,18 @@ def _score_candidates(
         if chunk_id not in query_scores:
             stats.reject("missing_query_score")
             continue
+        cosine = float(query_scores[chunk_id])
+        if not isfinite(cosine):
+            stats.reject("nonfinite_query_score")
+            continue
         candidate_scores[chunk_id] = (
             graph_candidate_rerank_score(
                 candidate,
-                float(query_scores[chunk_id]),
+                cosine,
                 active_calibration,
             )
             if use_calibrated_rerank
-            else float(query_scores[chunk_id])
+            else cosine
         )
         admitted_ids.append(chunk_id)
 
@@ -275,21 +306,7 @@ def _score_candidates(
         for relation_type in candidates_by_chunk[chunk_id].relation_types:
             stats.relation_candidates_accepted[relation_type] += 1
 
-    scored: list[ScoredChunk] = []
-    for chunk_id in admitted_ids:
-        chunk = chunks_by_id.get(chunk_id)
-        if chunk is None:
-            stats.reject("missing_chunk")
-            continue
-        scored.append(
-            ScoredChunk(
-                chunk=chunk,
-                # Trust calibration is fitted on query dense cosine. Relation confidence is
-                # structural metadata and must never stand in for query relevance here.
-                score=query_scores[chunk_id],
-            )
-        )
     return ScoredGraphCandidates(
         candidate_scores=candidate_scores,
-        scored=tuple(scored),
+        scored=_scored_chunks(admitted_ids, chunks_by_id, query_scores, stats),
     )

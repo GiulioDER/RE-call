@@ -25,7 +25,7 @@ from recall.store import PgVectorStore
 from recall.lineage import canonical_sha256
 from recall.trust_policy import TrustPolicy, TrustRefusal
 from recall_mcp.limits import AsyncRateLimiter
-from recall_mcp.settings import Settings
+from recall_mcp.settings import Settings, activate_runtime_settings, reset_runtime_settings
 from recall_mcp.stores import StoreRegistry
 from recall_mcp.threads import _to_thread
 
@@ -248,6 +248,14 @@ def _runtime_settings_for(state: Mapping[str, object]) -> Settings:
 
 def _runtime_env_for(state: Mapping[str, object]) -> Mapping[str, str]:
     return _runtime_settings_for(state).env
+
+
+async def _to_thread_with_settings(state: Mapping[str, object], fn: Callable[[], _T]) -> _T:
+    token = activate_runtime_settings(_runtime_settings_for(state))
+    try:
+        return await _to_thread(fn)
+    finally:
+        reset_runtime_settings(token)
 
 
 def _tool_error_for_trust_refusal(
