@@ -7729,6 +7729,41 @@ expect = "did-not-raise"
 recorded = "2026-12-11"
 
 [[proof]]
+id = "index-lock-application-name-host-in-stored-form"
+label = "a non-ASCII host is capped in characters as sent, so the server's escaped copy loses the pid"
+target = "recall/index_lock.py"
+symbol = "_application_name"
+find = "    host = _clip(_server_form(socket.gethostname()), _HOST_BUDGET)"
+replace = "    host = socket.gethostname()[:20]"
+tests = [
+    "tests/test_index_lock.py::test_a_non_ascii_host_is_sent_in_the_form_the_server_stores",
+    "tests/test_index_lock.py::test_a_non_ascii_host_still_names_the_pid_in_pg_stat_activity",
+]
+db = true
+recorded = "2026-12-14"
+
+[[proof]]
+id = "index-lock-application-name-in-stored-form"
+label = "application_name is clipped as sent, not in the escaped form the server stores"
+target = "recall/index_lock.py"
+symbol = "_application_name"
+find = "    return _clip(_server_form(name), _APPLICATION_NAME_BUDGET)"
+replace = "    return name[:63]"
+tests = ["tests/test_index_lock.py::test_a_non_ascii_host_is_sent_in_the_form_the_server_stores"]
+recorded = "2026-12-14"
+
+[[proof]]
+id = "index-lock-holder-scoped-to-database"
+label = "the holder lookup names a backend holding the same key in another database"
+target = "recall/index_lock.py"
+symbol = "_holder"
+find = "          AND l.database = (SELECT oid FROM pg_database WHERE datname = current_database())\n"
+replace = "          AND true\n"
+tests = ["tests/test_index_lock.py::test_the_holder_lookup_ignores_the_same_key_held_in_another_database"]
+db = true
+recorded = "2026-12-14"
+
+[[proof]]
 id = "index-memory-step-ambiguous-count"
 label = "the receipt leaves out the ambiguous reference count"
 target = "recall_mcp/indexing.py"
