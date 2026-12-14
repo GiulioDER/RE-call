@@ -294,6 +294,8 @@ def test_a_probe_context_with_unsupported_values_is_refused(
         file.write("context = { nested = { day = 2000-01-01 } }\n")
     monkeypatch.setenv("RECALL_PROBE_REGISTRY", str(registry))
 
+    with pytest.raises(fact_probes.ProbeError, match="context must contain canonical provenance data"):
+        fact_probes.load_registry(registry)
     with LiteStore(tmp_path / "memory.db", dim=64) as store:
         assert provenance.observe_fact_memory(store, probe_id="drink", writer="server") == {
             "recorded": False,

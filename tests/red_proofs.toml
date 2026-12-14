@@ -9399,6 +9399,7 @@ symbol = "_probe"
 find = "    try:\n        canonical_json(context)\n    except (TypeError, ValueError) as exc:\n        raise ProbeError(\n            f\"probe {entry['id']!r}: context must contain canonical provenance data\"\n        ) from exc\n"
 replace = ""
 tests = ["tests/test_fact_observations_lite_mcp.py::test_a_probe_context_with_unsupported_values_is_refused"]
+expect = "did-not-raise"
 recorded = "2026-12-13"
 
 [[proof]]
