@@ -3062,7 +3062,9 @@ def test_a_source_s_chunks_reach_the_database_as_one_batch() -> None:
 
     class _Connection:
         def execute(self, query, params):
-            executes.append(tuple(params))
+            # The publication guard is separate from looking up dates or writing chunks.
+            if "pg_advisory_xact_lock_shared" not in query:
+                executes.append(tuple(params))
             return _Result()
 
         @contextmanager

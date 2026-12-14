@@ -257,3 +257,59 @@ def test_g6_gc_retracts_holding_the_exclusive_erasure_lock(
     assert probed == [False], "an application could take the shared erasure lock while gc retracted"
     assert manager.last_gc_facts_retracted == 1
     assert _bare_current(manager) == []
+
+
+def test_gc_keeps_a_fact_when_a_build_restores_its_memo_before_retraction(
+    three: tuple[Any, str], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """red_proofs.toml#gc-inventory-before-retraction-lock"""
+    from contextlib import contextmanager
+
+    from recall import provenance_controller
+
+    manager, first = three
+    real = provenance_controller.erasure_lock_for
+    restored: list[str] = []
+
+    @contextmanager
+    def finish_build_before_lock(ledger: object, *, shared: bool) -> Iterator[None]:
+        restored.append(_ready(manager, {"door.md": DOOR_MEMO}, "restored-before-retraction"))
+        with real(ledger, shared=shared):
+            yield
+
+    monkeypatch.setattr(provenance_controller, "erasure_lock_for", finish_build_before_lock)
+
+    assert _gc(manager) == (first,)
+    assert len(restored) == 1
+    assert DOOR.object in _bare_current(manager), "GC retracted a fact whose memo a build had restored"
+    assert manager.last_gc_facts_retracted == 0
+
+
+@pytest.mark.parametrize("publish", ["fresh", "reuse"])
+def test_gc_holds_generation_source_publication_until_the_retraction_finishes(
+    three: tuple[Any, str], monkeypatch: pytest.MonkeyPatch, publish: str,
+) -> None:
+    """red_proofs.toml#gc-retraction-without-publication-lock"""
+    import psycopg
+
+    from recall.fact_ledger import PostgresFactLedger
+    from recall.generations import GenerationManager
+    from tests.test_generations import _Embedder, _pipeline
+
+    manager, first = three
+    peer_dsn = psycopg.conninfo.make_conninfo(manager.dsn, options="-c lock_timeout=500ms")
+    peer = GenerationManager(peer_dsn, manager.tenant_id, actor="pytest-publisher", environment="test")
+    memos = {"other.md": OTHER_MEMO} if publish == "reuse" else {"door.md": DOOR_MEMO}
+    manifest, reader = _corpus(manager.tenant_id, memos, f"publication-{publish}")
+    candidate = peer.create(manifest, _pipeline("model-a"))
+    real = PostgresFactLedger.retract_forgotten
+
+    def probe(ledger: PostgresFactLedger, **kwargs: Any) -> Any:
+        with pytest.raises(psycopg.errors.LockNotAvailable):
+            peer.build(candidate.generation_id, reader, _Embedder(1), lambda text: [text])
+        return real(ledger, **kwargs)
+
+    monkeypatch.setattr(PostgresFactLedger, "retract_forgotten", probe)
+
+    assert _gc(manager) == (first,)
+    assert manager.last_gc_facts_retracted == 1
