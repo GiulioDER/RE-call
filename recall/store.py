@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 from datetime import datetime
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, TypedDict
 
 import psycopg
 from pgvector import Vector
@@ -151,6 +151,26 @@ _log = get_logger("store")
 #: autovacuum would.
 AUTOANALYZE_THRESHOLD = 50
 AUTOANALYZE_SCALE_FACTOR = 0.1
+
+
+class CatalogFacts(TypedDict):
+    """The catalog facts `readiness_facts` reads, spelled as keys a checker verifies.
+
+    An untyped `dict[str, object]` let a truthy non-bool satisfy the host-fact gate in
+    `recall.migration.generation_host_failures`, and a renamed key failed only at cutover time,
+    in front of the operator the gate exists to protect.
+    """
+
+    rls_enabled: bool
+    indexes_valid: bool
+    dimension: int | None
+
+
+class ReadinessFacts(CatalogFacts):
+    """The full readiness answer: the catalog facts plus this tenant's counts."""
+
+    rows: int
+    rows_without_profile: int
 
 
 class PgVectorStore(
@@ -509,34 +529,65 @@ class PgVectorStore(
         )
         return not (row and row[0])
 
-    def readiness_facts(self) -> dict[str, object]:
-        """Catalog facts used by enterprise readiness without exposing corpus content."""
-        expected = {f"{self._table}_tsv_idx", f"{self._table}_emb_idx"}
+    def _catalog_facts_in(self, conn: "psycopg.Connection", table: str) -> CatalogFacts:
+        """The two catalog statements, on the caller's connection.
 
-        def _op(conn: "psycopg.Connection") -> dict[str, object]:
-            table_row = conn.execute(
-                "SELECT c.relrowsecurity, c.relforcerowsecurity, a.atttypmod "
-                "FROM pg_class c JOIN pg_attribute a ON a.attrelid = c.oid "
-                "AND a.attname = 'embedding' AND NOT a.attisdropped "
-                "WHERE c.oid = %s::regclass",
-                (self._table,),
-            ).fetchone()
-            indexes = conn.execute(
-                "SELECT c.relname, i.indisvalid FROM pg_index i "
-                "JOIN pg_class c ON c.oid = i.indexrelid "
-                "WHERE i.indrelid = %s::regclass",
-                (self._table,),
-            ).fetchall()
+        Split out of `catalog_facts` so `readiness_facts` can run them and its counts aggregate
+        on ONE connection: in pooled mode each `_with_retry` is a separate checkout, and in
+        shared-pool mode a separate `tenant_transaction` with its `SET LOCAL`.
+        """
+        expected = {f"{table}_tsv_idx", f"{table}_emb_idx"}
+        table_row = conn.execute(
+            "SELECT c.relrowsecurity, c.relforcerowsecurity, a.atttypmod "
+            "FROM pg_class c JOIN pg_attribute a ON a.attrelid = c.oid "
+            "AND a.attname = 'embedding' AND NOT a.attisdropped "
+            "WHERE c.oid = %s::regclass",
+            (table,),
+        ).fetchone()
+        indexes = conn.execute(
+            "SELECT c.relname, i.indisvalid FROM pg_index i "
+            "JOIN pg_class c ON c.oid = i.indexrelid "
+            "WHERE i.indrelid = %s::regclass",
+            (table,),
+        ).fetchall()
+        valid = {str(name) for name, is_valid in indexes if is_valid}
+        return {
+            "rls_enabled": bool(table_row and table_row[0] and table_row[1]),
+            "indexes_valid": expected.issubset(valid),
+            "dimension": int(table_row[2]) if table_row and table_row[2] > 0 else None,
+        }
+
+    def catalog_facts(self) -> CatalogFacts:
+        """The table's catalog facts, read without scanning a single corpus row.
+
+        `readiness_facts` reports these three keys beside its counts, and the cutover host gate
+        (`recall.migration.generation_host_failures`) needs ONLY them: whether RLS is both
+        enabled and forced, whether the expected index set is valid, and the declared embedding
+        dimension are facts about the generation that no row count can change. Reading them
+        through `readiness_facts` made a parity run also issue a tenant-scoped `count(*)` and
+        `count(*) FILTER (WHERE NOT metadata ? 'embedding_profile')` that nothing on that path
+        reads, while `validate_generation_parity` runs `count()` for the same tenant scope. For
+        a base `PgVectorStore` `_row_scope_args()` is empty, so those are the same aggregate:
+        every generation table was scanned twice per parity run.
+        """
+        return self._with_retry(lambda conn: self._catalog_facts_in(conn, self._table))
+
+    def readiness_facts(self) -> ReadinessFacts:
+        """Catalog facts used by enterprise readiness without exposing corpus content.
+
+        All three statements run inside ONE `_with_retry` op, which is one connection for a
+        pooled store and one `tenant_transaction` for a shared-pool store.
+        """
+
+        def _op(conn: "psycopg.Connection") -> ReadinessFacts:
+            facts = self._catalog_facts_in(conn, self._table)
             counts = conn.execute(
                 f"SELECT count(*), count(*) FILTER (WHERE NOT metadata ? 'embedding_profile') "
                 f"FROM {self._table} WHERE tenant_id = %s",
                 (self._tenant,),
             ).fetchone()
-            valid = {str(name) for name, is_valid in indexes if is_valid}
             return {
-                "rls_enabled": bool(table_row and table_row[0] and table_row[1]),
-                "indexes_valid": expected.issubset(valid),
-                "dimension": int(table_row[2]) if table_row and table_row[2] > 0 else None,
+                **facts,
                 "rows": int(counts[0]) if counts else 0,
                 "rows_without_profile": int(counts[1]) if counts else 0,
             }

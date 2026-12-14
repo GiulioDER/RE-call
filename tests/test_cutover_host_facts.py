@@ -126,6 +126,9 @@ def _fake_store(facts, hashes, counts):
         def __exit__(self, *_exc):
             return None
 
+        def catalog_facts(self):
+            return dict(facts[self.table])
+
         def readiness_facts(self):
             return dict(facts[self.table])
 
@@ -179,7 +182,8 @@ def test_the_flag_does_not_promote_a_shadow_whose_index_is_invalid(monkeypatch) 
 
     message = _refusal(lambda: control.cutover(TENANT, allow_divergent_corpus=True))
 
-    assert "one or more generation indexes are invalid" in message, message
+    assert "one or more generation indexes are invalid on the shadow generation" in message, message
+    assert "on the active generation" not in message, message
     assert FLAG_HINT not in message, message
     assert not _swapped(connection), "the invalid-index shadow was promoted"
 
@@ -193,7 +197,8 @@ def test_the_flag_does_not_promote_a_generation_without_forced_rls(monkeypatch) 
 
     message = _refusal(lambda: control.cutover(TENANT, allow_divergent_corpus=True))
 
-    assert "row level security is not forced on both generations" in message, message
+    assert "row level security is not forced on the active generation" in message, message
+    assert "on both generations" not in message, message
     assert FLAG_HINT not in message, message
     assert not _swapped(connection), "a generation without forced RLS was promoted"
 
@@ -230,7 +235,8 @@ def test_a_default_path_host_refusal_does_not_name_the_flag(monkeypatch) -> None
 
     message = _refusal(lambda: control.cutover(TENANT))
 
-    assert "one or more generation indexes are invalid" in message, message
+    assert "one or more generation indexes are invalid on the shadow generation" in message, message
+    assert "on the active generation" not in message, message
     assert FLAG_HINT not in message, message
 
 
@@ -243,7 +249,7 @@ def test_a_combined_refusal_reports_both_causes_without_naming_the_flag(monkeypa
 
     message = _refusal(lambda: control.cutover(TENANT))
 
-    assert "one or more generation indexes are invalid" in message, message
+    assert "one or more generation indexes are invalid on the shadow generation" in message, message
     assert "shadow generation contains extra sources" in message, message
     assert FLAG_HINT not in message, message
     assert not _swapped(connection)

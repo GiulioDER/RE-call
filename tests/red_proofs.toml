@@ -9240,6 +9240,28 @@ tests = ["tests/test_observability.py::test_snapshot_sorts_captured_histograms_o
 recorded = "2026-12-10"
 
 [[proof]]
+id = "migration-host-gate-both-invalid-names-both-generations"
+label = "the both-invalid index failure names neither generation, so an operator cannot map it"
+target = "recall/migration.py"
+symbol = "_generation_host_failures"
+find = '        failures.append("one or more generation indexes are invalid on both generations")'
+replace = '        failures.append("one or more generation indexes are invalid")'
+expect = "assertion"
+tests = ["tests/test_generation_host_facts.py::test_the_both_invalid_index_message_names_both_generations"]
+recorded = "2026-12-14"
+
+[[proof]]
+id = "migration-host-gate-reads-readiness-facts"
+label = "the host gate runs the readiness count aggregate instead of reading the catalog facts"
+target = "recall/migration.py"
+symbol = "generation_host_failures"
+find = "    return _generation_host_failures(active.catalog_facts(), shadow.catalog_facts())"
+replace = "    return _generation_host_failures(active.readiness_facts(), shadow.readiness_facts())"
+expect = "assertion"
+tests = ["tests/test_generation_host_facts.py::test_host_gate_reads_catalog_facts_and_never_the_readiness_counts"]
+recorded = "2026-12-14"
+
+[[proof]]
 id = "migration-parity-counts-per-source-chunks"
 label = "generation parity accepts a chunking change whose per-source counts differ but cancel in the total"
 target = "recall/migration.py"
@@ -9256,6 +9278,28 @@ find = """    active_by_source = active.source_chunk_counts()
 """
 replace = ""
 tests = ["tests/test_generation_parity.py::test_a_chunking_change_whose_totals_cancel"]
+recorded = "2026-12-14"
+
+[[proof]]
+id = "migration-parity-equality-and-hash-read-the-evidence-map"
+label = "the record's equality and hash read the hash map it carries as evidence"
+target = "recall/migration.py"
+symbol = "GenerationParity.active_hashes"
+find = "    active_hashes: dict[str, str] = field(default_factory=dict, compare=False, hash=False)\n"
+replace = "    active_hashes: dict[str, str] = field(default_factory=dict)\n"
+expect = "assertion"
+tests = ["tests/test_generation_parity.py::test_the_verdict_hashes_and_equality_ignores_the_attached_evidence"]
+recorded = "2026-12-14"
+
+[[proof]]
+id = "migration-parity-re-reads-the-raw-hashes"
+label = "the parity controls call source_raw_hashes instead of attesting to the verdict's hash maps"
+target = "benchmarks/check_generation_parity.py"
+symbol = "_parity"
+find = "    active_hashes = result.active_hashes\n    shadow_hashes = result.shadow_hashes\n"
+replace = "    active_hashes = active.source_raw_hashes()\n    shadow_hashes = shadow.source_raw_hashes()\n"
+expect = "assertion"
+tests = ["tests/test_generation_parity_harness.py::test_parity_uses_the_verdicts_hash_maps_and_reads_each_once"]
 recorded = "2026-12-14"
 
 [[proof]]
@@ -11434,6 +11478,41 @@ tests = [
     "tests/test_ratchet_rise.py::test_the_command_fails_on_a_rise_passes_when_approved_and_passes_a_fall",
 ]
 recorded = "2026-12-10"
+
+[[proof]]
+id = "readiness-facts-splits-into-two-units"
+label = "readiness_facts runs its catalog statements and its counts as two execution units"
+target = "recall/store.py"
+symbol = "PgVectorStore.readiness_facts"
+find = """        def _op(conn: "psycopg.Connection") -> ReadinessFacts:
+            facts = self._catalog_facts_in(conn, self._table)
+            counts = conn.execute(
+                f"SELECT count(*), count(*) FILTER (WHERE NOT metadata ? 'embedding_profile') "
+                f"FROM {self._table} WHERE tenant_id = %s",
+                (self._tenant,),
+            ).fetchone()
+            return {
+                **facts,
+                "rows": int(counts[0]) if counts else 0,
+                "rows_without_profile": int(counts[1]) if counts else 0,
+            }
+
+        return self._with_retry(_op)"""
+replace = """        counts = self._with_retry(
+            lambda conn: conn.execute(
+                f"SELECT count(*), count(*) FILTER (WHERE NOT metadata ? 'embedding_profile') "
+                f"FROM {self._table} WHERE tenant_id = %s",
+                (self._tenant,),
+            ).fetchone()
+        )
+        return {
+            **self.catalog_facts(),
+            "rows": int(counts[0]) if counts else 0,
+            "rows_without_profile": int(counts[1]) if counts else 0,
+        }"""
+expect = "assertion"
+tests = ["tests/test_generation_host_facts.py::test_readiness_facts_still_answers_the_five_keys_it_always_answered"]
+recorded = "2026-12-14"
 
 [[proof]]
 id = "readiness-older-probe-overwrites-cache"

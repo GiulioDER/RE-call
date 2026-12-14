@@ -155,6 +155,7 @@ EXEMPT: dict[str, str] = {
     # table-level readiness. Listed so the gap is visible, not because it is known to be right.
     "explicit_superseded_chunk_ids": "pre-existing, tenant-wide on GenerationStore; undecided",
     "readiness_facts": "pre-existing, tenant-wide on GenerationStore; undecided",
+    "catalog_facts": "reads the catalog for the table, not its chunk rows; same basis as readiness_facts",
 }
 
 
