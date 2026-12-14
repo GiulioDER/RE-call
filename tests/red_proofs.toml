@@ -2989,6 +2989,21 @@ tests = ["tests/test_enterprise_control_plane.py::test_final_cutover_check_holds
 recorded = "2026-12-10"
 
 [[proof]]
+id = "cutover-flag-skips-host-facts"
+label = "the divergent-corpus flag skips parity entirely and leaves the host facts unchecked"
+target = "recall/control_plane.py"
+symbol = "ControlPlane.cutover"
+find = """            if allow_divergent_corpus:
+                self._require_host_facts(conn, tenant, expected[0], expected[1])
+            else:
+"""
+replace = """            if not allow_divergent_corpus:
+"""
+expect = "did-not-raise"
+tests = ["tests/test_cutover_host_facts.py::test_the_flag_does_not_promote_a_shadow_whose_index_is_invalid"]
+recorded = "2026-12-14"
+
+[[proof]]
 id = "dashboard-accept-omits-older-version"
 label = "dashboard approval omits the older reviewed version"
 target = "recall/dashboard/review_pages.py"
@@ -9109,6 +9124,25 @@ find = "            histograms = {k: tuple(v) for k, v in self._histograms.items
 replace = "            histograms = {k: sorted(v) for k, v in self._histograms.items()}\n            totals = dict(self._histogram_totals)\n        summary: dict[str, Any] = {}\n        for key, samples in histograms.items():\n            if not samples:\n                continue\n"
 tests = ["tests/test_observability.py::test_snapshot_sorts_captured_histograms_outside_writer_lock"]
 recorded = "2026-12-10"
+
+[[proof]]
+id = "migration-parity-counts-per-source-chunks"
+label = "generation parity accepts a chunking change whose per-source counts differ but cancel in the total"
+target = "recall/migration.py"
+symbol = "validate_generation_parity"
+find = """    active_by_source = active.source_chunk_counts()
+    shadow_by_source = shadow.source_chunk_counts()
+    rechunked = sum(
+        1
+        for source in active_sources & shadow_sources
+        if active_by_source.get(source, 0) != shadow_by_source.get(source, 0)
+    )
+    if rechunked:
+        failures.append(f"per-source chunk counts differ for {rechunked} sources")
+"""
+replace = ""
+tests = ["tests/test_generation_parity.py::test_a_chunking_change_whose_totals_cancel"]
+recorded = "2026-12-14"
 
 [[proof]]
 id = "module-size-at-limit-fails"

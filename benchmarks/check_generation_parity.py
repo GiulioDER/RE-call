@@ -220,6 +220,16 @@ def _parity(active: PgVectorStore, shadow: PgVectorStore, expected_sources: int)
     active_hashes = active.source_raw_hashes()
     shadow_hashes = shadow.source_raw_hashes()
     compared = sorted(set(active_hashes) & set(shadow_hashes))
+    # Per-source counts, from the same stores and the same intersection rule the validator applies:
+    # only sources BOTH generations hold are compared, so a source in one generation only is
+    # reported as missing or extra, not as rechunked.
+    active_by_source = active.source_chunk_counts()
+    shadow_by_source = shadow.source_chunk_counts()
+    rechunked = [
+        source
+        for source in compared
+        if active_by_source.get(source, 0) != shadow_by_source.get(source, 0)
+    ]
     # Control 1: an absent content_hash arrives here as '' and compares equal to another ''.
     degenerate = sorted(
         source
@@ -242,15 +252,22 @@ def _parity(active: PgVectorStore, shadow: PgVectorStore, expected_sources: int)
         # pair the shipped validator failed on `chunk counts differ between generations` was
         # written to the artifact with `valid: false` and a populated `failures` list, and the
         # process still exited 0. The verdict dropped a term the validator had already computed.
+        # The aggregate term alone repeats that defect at a smaller scale: one source gaining
+        # chunks while another loses the same number keeps `active_chunks == shadow_chunks`, so the
+        # per-source term is part of the verdict too, not merely reported beside it.
         "content_parity_holds": (
             not result.missing_sources
             and not result.extra_sources
             and not result.hash_mismatches
             and result.active_chunks == result.shadow_chunks
+            and not rechunked
         ),
         "controls": {
             "sources_compared": len(compared),
             "sources_expected": expected_sources,
+            # Not the number the validator returned: the per-source rule recomputed from the reads
+            # above, like the controls, and reported as evidence, not only in the boolean.
+            "sources_rechunked": len(rechunked),
             # Control 2: two empty generations yield an empty intersection and no mismatches.
             "coverage_ok": len(compared) == expected_sources and expected_sources > 0,
             # Control 1, reported rather than merely asserted, so the artifact carries the evidence.

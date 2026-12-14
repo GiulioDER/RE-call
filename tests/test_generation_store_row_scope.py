@@ -129,6 +129,7 @@ CALLS: dict[str, Callable[[GenerationStore], object]] = {
     "scope_centroids": lambda s: s.scope_centroids("folder"),
     "scope_inventory": lambda s: s.scope_inventory("folder"),
     "scope_undeclared_count": lambda s: s.scope_undeclared_count("folder"),
+    "source_chunk_counts": lambda s: s.source_chunk_counts(),
     "top_cosine": lambda s: s.top_cosine(VEC),
 }
 

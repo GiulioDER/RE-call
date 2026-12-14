@@ -813,6 +813,25 @@ class PgVectorStore(
         )
         return int(row[0]) if row else 0
 
+    def source_chunk_counts(self) -> dict[str, int]:
+        """Chunks per source, so a change of chunk boundaries is not summed away.
+
+        `count()` answers "how many rows" for the whole generation, and `source_raw_hashes()` is
+        keyed by source with one file digest, so neither can see that one source gained chunks
+        while another lost the same number. Same `_row_scope` as `count()`, so a generation view
+        counts only its pinned generation. `source` is NOT NULL in the chunk table, so no row is
+        counted under a NULL key.
+        """
+        scope, scope_args = self._row_scope_args()
+        rows = self._with_retry(
+            lambda conn: conn.execute(
+                f"SELECT {self._SOURCE_COL}, count(*) FROM {self._table} "
+                f"WHERE tenant_id = %s{scope} GROUP BY {self._SOURCE_COL}",
+                (self._tenant, *scope_args),
+            ).fetchall()
+        )
+        return {source: int(chunks) for source, chunks in rows}
+
     def holds_record_type(self, record_type: str, *, scope: Scope | None = None) -> bool:
         """Whether the bound tenant, generation and source scope contain this record type."""
         where, scope_params = coerce_scope(scope, None).predicate("c", source_column=self._SOURCE_COL)
