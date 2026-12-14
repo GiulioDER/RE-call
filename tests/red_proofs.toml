@@ -5704,6 +5704,7 @@ tests = [
     "tests/test_gc_retraction.py::test_gc_holds_generation_source_publication_until_the_retraction_finishes[fresh]",
     "tests/test_gc_retraction.py::test_gc_holds_generation_source_publication_until_the_retraction_finishes[reuse]",
 ]
+expect = "did-not-raise"
 recorded = "2026-12-13"
 
 [[proof]]
