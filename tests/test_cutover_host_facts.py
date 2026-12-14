@@ -1,8 +1,8 @@
 """`--allow-divergent-corpus` waives corpus divergence, never a host fact about a generation.
 
 STAKES-002. `ControlPlane.cutover(..., allow_divergent_corpus=True)` skipped `_require_parity`
-entirely, and `validate_generation_parity` folds two catalog facts -- `indexes_valid` and
-`rls_enabled` -- into the same verdict as the corpus comparison. The flag therefore waived them
+entirely, and `validate_generation_parity` folds two catalog facts (`indexes_valid` and
+`rls_enabled`) into the same verdict as the corpus comparison. The flag therefore waived them
 too, and promoted a shadow whose serving store refuses to open (`recall_mcp/stores.py`), leaving
 the tenant dark at the swap. `_require_non_empty_shadow` was moved out of parity for the same
 reason; so is this check.
@@ -155,7 +155,7 @@ def _cutover_env(monkeypatch, *, facts, hashes, counts):
     ]
     connection = _Connection(rows, declared)
     control = ControlPlane("postgresql:///unused")
-    control._connect = lambda: connection  # type: ignore[method-assign]
+    control._connect = lambda: connection  # type: ignore[method-assign]  # the scripted connection stands in for the database for this test
     monkeypatch.setattr(store_module, "PgVectorStore", _fake_store(facts, hashes, counts))
     return control, connection
 

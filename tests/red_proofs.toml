@@ -3000,7 +3000,25 @@ find = """            if allow_divergent_corpus:
 replace = """            if not allow_divergent_corpus:
 """
 expect = "did-not-raise"
-tests = ["tests/test_cutover_host_facts.py::test_the_flag_does_not_promote_a_shadow_whose_index_is_invalid"]
+tests = [
+    "tests/test_cutover_host_facts.py::test_the_flag_does_not_promote_a_shadow_whose_index_is_invalid",
+    "tests/test_cutover_host_facts.py::test_the_flag_does_not_promote_a_generation_without_forced_rls",
+]
+recorded = "2026-12-14"
+
+[[proof]]
+id = "cutover-host-refusal-advertises-flag"
+label = "a refusal caused by an invalid index or unforced RLS still offers --allow-divergent-corpus"
+target = "recall/control_plane.py"
+symbol = "ControlPlane._require_parity"
+find = """            if not host_failures:
+"""
+replace = """            if host_failures is not None:
+"""
+tests = [
+    "tests/test_cutover_host_facts.py::test_a_default_path_host_refusal_does_not_name_the_flag",
+    "tests/test_cutover_host_facts.py::test_a_combined_refusal_reports_both_causes_without_naming_the_flag",
+]
 recorded = "2026-12-14"
 
 [[proof]]
