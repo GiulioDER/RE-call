@@ -173,6 +173,12 @@ def lite_file_meta(path: str | Path, *, require_corpus: bool = False) -> dict[st
         conn.close()
 
 
+def _chunk_rows(conn: sqlite3.Connection, include_timestamps: bool) -> list[tuple]:
+    if include_timestamps:
+        return conn.execute("SELECT id, text, source, embedding, first_indexed_at, indexed_at FROM chunks").fetchall()
+    return conn.execute("SELECT id, text, source, embedding FROM chunks").fetchall()
+
+
 def inspect_lite_file(path: str | Path, *, include_timestamps: bool = False) -> LiteFileReport:
     """Read `path` as a lite store, read-only; an unreadable file is reported, never raised."""
     from recall.lite.calibration import (
@@ -208,12 +214,7 @@ def inspect_lite_file(path: str | Path, *, include_timestamps: bool = False) -> 
             embedder_spec=meta.get("embedder_spec"),
             embedder_profile=meta.get("embedder_profile"),
         )
-        if include_timestamps:
-            rows = conn.execute(
-                "SELECT id, text, source, embedding, first_indexed_at, indexed_at FROM chunks"
-            ).fetchall()
-        else:
-            rows = conn.execute("SELECT id, text, source, embedding FROM chunks").fetchall()
+        rows = _chunk_rows(conn, include_timestamps)
         latest = conn.execute(f"SELECT payload FROM calibrations {LATEST_CALIBRATION_ORDER} LIMIT 1").fetchone()  # noqa: S608  # a module constant
     except sqlite3.Error as exc:
         conn.close()

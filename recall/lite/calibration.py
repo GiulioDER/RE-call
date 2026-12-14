@@ -271,6 +271,12 @@ class CarrySource(Protocol):
 ARTIFACT_READ_ERRORS = (CalibrationError, ValueError, KeyError, TypeError)
 
 
+def _used_by_fit(embedder: Embedder, fit: CalibrationArtifactV2, fit_identity: tuple[str, int]) -> bool:
+    return _identity(embedder.name, embedder.dim) == fit_identity and profile_lineage_mismatch(
+        embedder, fit.embedder_identity.get("profile_id"), fit.embedder_identity.get("profile_fingerprint")
+    ) is None
+
+
 def carry_forward(
     store: CarrySource,
     fit: CalibrationArtifactV2 | None = None,
@@ -310,12 +316,7 @@ def carry_forward(
     if width is None:
         return refuse("the fit records no usable embedding width, so it cannot be shown to be any model's")
     fit_identity = (str(fit.embedder_identity.get("model")), width)
-    if embedder is not None and (
-        _identity(embedder.name, embedder.dim) != fit_identity
-        or profile_lineage_mismatch(
-            embedder, fit.embedder_identity.get("profile_id"), fit.embedder_identity.get("profile_fingerprint")
-        ) is not None
-    ):
+    if embedder is not None and not _used_by_fit(embedder, fit, fit_identity):
         return refuse("the embedder is not the one the fit used, and a threshold binds to one model")
     if fitted_for_another_profile(store.embedding_fingerprints(), fit):
         return refuse("the current vectors and previous calibration use different embedding profiles")
@@ -533,6 +534,28 @@ def resolve(store: LiteStore) -> CalibrationResolution:
     return CalibrationResolution(CalibrationStatus.CERTIFIED, artifact)
 
 
+def _coverage_note(
+    store: LiteStore,
+    snapshot: CorpusSnapshot,
+    embedder: Embedder,
+    calibration_id: str,
+    threshold: float,
+    texts: list[str],
+    labels: Sequence[Mapping[str, Any]],
+) -> str:
+    """Report near-miss coverage at the fitted threshold, never fed back into the fit or the
+    certified decision. See `recall.near_miss` for why the two are kept apart."""
+    try:
+        report = fit_coverage(cast("Any", snapshot), embedder, threshold, texts, labels)
+        store.save_near_miss_coverage(calibration_id, report)
+        return "; " + describe_near_miss(report)
+    except Exception as exc:  # BROAD-CATCH: fail-open
+        # The fit is already saved. Optional diagnostics cannot withdraw it, and
+        # provider errors may carry private input or credentials, so log only type.
+        _log.warning("Optional near-miss coverage unavailable (%s)", type(exc).__name__)
+        return "; " + UNAVAILABLE_MESSAGE
+
+
 def auto_calibrate(
     store: LiteStore,
     embedder: Embedder,
@@ -629,19 +652,9 @@ def auto_calibrate(
     if not published:
         current = resolve(store)
         return CalibrationOutcome(current.status, "a corpus deletion or embedding change overtook this fit", current.artifact)
-    coverage = ""
-    if runtime.threshold is not None:
-        # Report only: measured with the threshold just fitted, never fed back into the fit or the
-        # certified decision. See `recall.near_miss` for why the two are kept apart.
-        try:
-            report = fit_coverage(cast("Any", snapshot), embedder, float(runtime.threshold), texts, labels)
-            store.save_near_miss_coverage(artifact.calibration_id, report)
-            coverage = "; " + describe_near_miss(report)
-        except Exception as exc:  # BROAD-CATCH: fail-open
-            # The fit is already saved. Optional diagnostics cannot withdraw it, and
-            # provider errors may carry private input or credentials, so log only type.
-            _log.warning("Optional near-miss coverage unavailable (%s)", type(exc).__name__)
-            coverage = "; " + UNAVAILABLE_MESSAGE
+    coverage = "" if runtime.threshold is None else _coverage_note(
+        store, snapshot, embedder, artifact.calibration_id, float(runtime.threshold), texts, labels
+    )
     if certified:
         return CalibrationOutcome(
             CalibrationStatus.CERTIFIED,

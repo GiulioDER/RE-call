@@ -8158,6 +8158,7 @@ symbol = "LiteStore._calibration_state"
 find = '                binding["embedder_profile_fingerprint"] = str(identity["profile_fingerprint"])'
 replace = ""
 tests = ["tests/test_lite_calibration.py::test_lite_calibration_requires_the_recorded_embedding_fingerprint"]
+expect = "did-not-raise"
 recorded = "2026-12-13"
 
 [[proof]]
