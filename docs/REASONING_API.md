@@ -173,7 +173,10 @@ derives up to three literal, intent, anchor, or decomposition candidates from th
 text and controller output remains a proposal. Only ordinary trusted retrieval can become evidence.
 The controller permits two rounds, three candidates per round, and one challenge per round. A
 generation mismatch refuses continuation before retrieval. Graph expansion is deferred until a
-constructed query has produced trusted seed evidence.
+constructed query has produced trusted seed evidence. The reported new trusted IDs and count
+compare the final returned retrieval with the original query, including any trusted hits the
+graph hop added. When a trusted candidate retrieval has already embedded the exact query scored by
+the graph hop, that hop reuses its query vector.
 
 For public MCP reasoning with `graph_expansion=one_hop`, the retrieval boundary uses a wider hybrid
 pool of 20, expands from the top 8 provisional direct hits, scores the bounded graph candidates,

@@ -871,7 +871,7 @@ They are observations, not automatic failures.
 | `recall.fact_ledger` | 8 | 234 |
 | `recall.fact_ledger_local` | 3 | 234 |
 | `recall.fact_ledger_records` | 3 | 234 |
-| `recall.fact_observations` | 7 | 234 |
+| `recall.fact_observations` | 8 | 234 |
 | `recall.fact_probes` | 5 | 235 |
 | `recall.fact_projection` | 2 | 6 |
 | `recall.fact_redaction` | 10 | 234 |
@@ -888,7 +888,7 @@ They are observations, not automatic failures.
 | `recall.generation_promotion` | 6 | 235 |
 | `recall.generation_queries` | 5 | 56 |
 | `recall.generation_rescue` | 14 | 234 |
-| `recall.generation_retention` | 9 | 234 |
+| `recall.generation_retention` | 10 | 234 |
 | `recall.generation_source_build` | 18 | 63 |
 | `recall.generation_store` | 18 | 234 |
 | `recall.generation_types` | 2 | 16 |
@@ -1173,7 +1173,7 @@ They are observations, not automatic failures.
 | `recall_mcp.server_calibration` | 6 | 281 |
 | `recall_mcp.server_caller_model` | 17 | 281 |
 | `recall_mcp.server_common` | 11 | 269 |
-| `recall_mcp.server_facts` | 6 | 272 |
+| `recall_mcp.server_facts` | 5 | 272 |
 | `recall_mcp.server_ingest` | 21 | 294 |
 | `recall_mcp.server_lifespan` | 34 | 282 |
 | `recall_mcp.server_memory_admin` | 18 | 272 |

@@ -421,9 +421,13 @@ class _BoundFederation:
         primary_tenant = self.plan.primary_tenant
         k = request.k
         retrievals = request.retrievals
-        primary_retrieval = retrievals.get(primary_tenant)
+        primary_timed_out = any(
+            leg.tenant_id == primary_tenant and leg.rejection_reason == "latency_budget_exceeded"
+            for leg in result.diagnostics.legs
+        )
+        primary_retrieval = None if primary_timed_out else retrievals.get(primary_tenant)
         if primary_retrieval is None:
-            primary_failure = request.failures.get(primary_tenant)
+            primary_failure = None if primary_timed_out else request.failures.get(primary_tenant)
             if primary_failure is not None:
                 raise primary_failure
             if not result.active:

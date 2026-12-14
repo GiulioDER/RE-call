@@ -24,13 +24,15 @@ from typing import Any, Iterator, cast
 
 import pytest
 
+from recall.calibration import Calibration
+from recall.calibration_v2_artifact import CalibrationStatus
 from recall.compiled_graph.mentions import LABEL_KEY
 from recall.observability import PerformanceTrace
 from recall.reasoning import GenerationSelection, ReasoningPolicy, ReasoningProviderPorts, ReasoningRequest
 from recall.reasoning_planner import ReasoningBudget
 from recall.security_policy import AccessContext, SourceRule, SourceSecurityPolicy
 from recall.semantic_graph import SemanticGraphProjection
-from recall.types import Chunk, TrustedHit, TrustedResult
+from recall.types import Chunk, RetrievalResult, ScoredChunk, TrustedHit, TrustedResult
 from recall_mcp import graph_expansion, semantic_graph_cache, service
 from tests.test_graph_lazy_loading import (
     CORPUS,
@@ -444,6 +446,39 @@ def test_the_trusted_expansion_adds_budgeted_neighbours_and_drops_the_expired_on
     assert snapshot == EXPECTED_TRUSTED
 
 
+def test_trusted_expansion_keeps_seed_calibration_binding(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Red proof: red_proofs.toml#graph-expansion-keeps-seed-calibration-binding."""
+    retrieval, seed = _retrieval()
+    query_set_digest = "a" * 64
+    retrieval = replace(retrieval, calibration_id="calibration-a", query_set_digest=query_set_digest)
+    store = _Store(_semantic(1))
+    binding = {
+        "generation_id": GENERATION,
+        "corpus_fingerprint": CORPUS,
+        "query_set_digest": query_set_digest,
+    }
+    artifact = SimpleNamespace(
+        calibration_id="calibration-a",
+        runtime=Calibration(_Embedder.name, threshold=0.85),
+        **binding,
+    )
+    resolution = SimpleNamespace(status=CalibrationStatus.CERTIFIED, artifact=artifact)
+    monkeypatch.setattr(store, "resolve_calibration", lambda: resolution, raising=False)
+
+    matched = _run(store, retrieval=retrieval)
+    assert [hit[0] for hit in matched["hits"]] == [seed.id, "candidate-000000"]
+
+    resolution.artifact = SimpleNamespace(
+        calibration_id="calibration-b",
+        runtime=Calibration(_Embedder.name, threshold=0.8),
+        **binding,
+    )
+    recalibrated = _run(store, retrieval=retrieval)
+
+    assert recalibrated["hits"] == [_hit(hit) for hit in retrieval.hits]
+    assert recalibrated["new_trusted"] == {}
+
+
 def test_the_deferred_expansion_returns_scored_untrusted_candidates() -> None:
     snapshot = _run(_Store(_semantic(4)), defer=True, excluded=frozenset({"candidate-000002"}))
     assert snapshot == EXPECTED_DEFERRED
@@ -454,6 +489,38 @@ def test_the_metadata_first_expansion_fetches_text_only_for_ranked_unexcluded_id
     snapshot = _run(store, max_nodes=16, defer=True, excluded=frozenset({"candidate-000003"}))
     assert snapshot == EXPECTED_METADATA_FIRST
     assert "candidate-000003" not in store.batch_ids
+
+
+def test_graph_first_keeps_finite_context_when_a_neighbor_cosine_is_undefined(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Red proof: red_proofs.toml#graph-ranking-rejects-nonfinite-cosines."""
+    store = _MetadataFirstStore(_semantic(2))
+    zero_vector_id = "candidate-000000"
+    finite_neighbor_id = "candidate-000001"
+    cosines = {zero_vector_id: float("nan"), finite_neighbor_id: 0.9}
+    monkeypatch.setattr(store, "cosines_for", lambda ids, _vec: {chunk_id: cosines[chunk_id] for chunk_id in ids})
+    retrieval, seed = _retrieval()
+    request = ReasoningRequest(
+        query="q",
+        tenant_id="tenant-a",
+        generation=GenerationSelection(GENERATION, PIPELINE, CORPUS),
+        providers=ReasoningProviderPorts(retriever=lambda _: retrieval),
+        policy=ReasoningPolicy(graph_expansion="one_hop"),
+        budget=ReasoningBudget(max_graph_nodes=3, max_graph_hops=1),
+    )
+    direct = [ScoredChunk(seed, 1.0)]
+    direct.extend(ScoredChunk(_trusted(f"direct-{index}").chunk, 0.8) for index in range(9))
+    raw = RetrievalResult("q", direct, retrieval.gap_warning, retrieval.staleness)
+
+    expansion = service._expand_semantic_graph(
+        cast(Any, store), request, retrieval, None, _Embedder(), defer_trust_evaluation=True,
+    )
+    context = graph_expansion.assemble_graph_first_context(raw, expansion.scored_candidates)
+
+    assert [hit.chunk.id for hit in context.hits] == [
+        *(hit.chunk.id for hit in direct[:8]), finite_neighbor_id, "direct-7",
+    ]
 
 
 def test_a_request_without_a_generation_projects_the_store_graph() -> None:
