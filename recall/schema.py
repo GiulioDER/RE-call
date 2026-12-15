@@ -499,7 +499,11 @@ def _validate_existing_table(conn: Connection, table: str, dim: int) -> None:
     actual_dim = columns_row[1] if columns_row else None
     if actual_dim is None:
         raise SchemaIncompatible(f"table {table!r} has no embedding type modifier")
-    if actual_dim > 0 and actual_dim != dim:
+    if actual_dim <= 0:
+        raise SchemaIncompatible(
+            f"table {table!r} uses an unbounded embedding vector, requested dimension is {dim}"
+        )
+    if actual_dim != dim:
         raise SchemaIncompatible(
             f"table {table!r} uses vector({actual_dim}), requested dimension is {dim}"
         )
@@ -627,6 +631,10 @@ def _validate_idempotency_receipt_schema(conn: Connection) -> None:
 #: `GenerationStore.supersession_graph`'s cache key on a withdrawal; without it a stale supersession
 #: graph keeps being served.
 _FACT_STATE_OBJECTS: dict[str, tuple[tuple[str, ...], tuple[tuple[str, str], ...]]] = {
+    "0021": (
+        (),
+        (("recall_fact_materialization_immutable_event", "recall_fact_materialization_outbox"),),
+    ),
     "0029": (FACT_REDACTION_TABLES, (("recall_fact_redactions_no_update", "recall_fact_redactions"),)),
     "0030": (FACT_CURRENT_TABLES, ()),
     "0034": (
@@ -664,9 +672,9 @@ def _validate_fact_state_schema(conn: Connection, packaged: set[str]) -> None:
                 "AND t.tgname = %s AND NOT t.tgisinternal",
                 (table, trigger),
             ).fetchone()
-            if not enabled or enabled[0] == "D":
+            if not enabled or enabled[0] not in {"O", "A"}:
                 raise SchemaIncompatible(
-                    f"fact state schema drift: trigger {trigger} on {table} is missing or disabled"
+                    f"fact state schema drift: trigger {trigger} on {table} is missing or not enabled for ordinary sessions"
                 )
 
 
