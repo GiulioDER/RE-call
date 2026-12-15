@@ -73,7 +73,8 @@ _CLEARANCE_ORDER: dict[Classification, int] = {
 }
 #: The word that makes a name a credential. `pgpassword` because libpq's own variable has no
 #: separator before the word (`PGPASSWORD=`), so the prefix rule below never reached it.
-_CREDENTIAL_WORD = r"(?:api[_ -]?key|token|secret|pgpassword|password)"
+#: `/etc/passwd:` and `/usr/bin/passwd:` name the file and the command, not a credential.
+_CREDENTIAL_WORD = r"(?:api[_ -]?key|token|secret|pgpassword|password|(?<!/etc/|/bin/)passwd)"
 #: A credential name: the word with an optional prefix (`OPENAI_API_KEY`, `DB_PASSWORD`: `_` is a
 #: word character, so a bare `\b` never matched inside one) and an optional suffix from a closed
 #: list that must END in key, token, secret or value (`AWS_SECRET_ACCESS_KEY`), or `_id`
@@ -95,15 +96,30 @@ _CREDENTIAL_NAME_START = r"(?:[a-z0-9]+_)*" + _CREDENTIAL_WORD + _CREDENTIAL_SUF
 #: match of its own can begin.
 _VALUE_CHAR = r"(?:(?!(?<!\w)" + _CREDENTIAL_NAME + r"[\"']?\s*[:=])[^\s,;])"
 _QUOTED = r"(?:\"[^\"\n]*\"|'[^'\n]*')"
+#: A value may start with `,` or `;` (`password=,x`), but the same character ends an EMPTY field,
+#: so it counts only when a value follows it: not a blank (`f(token=, x)`, an INI `; comment`), a
+#: closing quote or bracket, or the next field's name (`Password=;Server=db`, while `==` is base64
+#: padding). A comma with a blank on both sides stands where the value does (`secret: , x`).
+_LEADING_DELIMITER = (
+    r"(?:[ \t]*+[,;]++|[ \t]++,[ \t]++)"
+    r"(?!\Z|[\s,;)\]}>\\`|]|[\"'](?!\w)|[\"']?[\w.-]{1,64}[\"']?[ \t]*[:=](?!=))"
+)
+#: A value that is itself an empty assignment (`token=secret=`), on the label's own line so that
+#: nested empty YAML keys stay. Only the last link of a chain is empty: one followed by a value,
+#: on the next line included, is matched on its own together with that value.
+_EMPTY_ASSIGNMENT = (
+    r"[ \t]*+" + _CREDENTIAL_NAME + r"[\"']?[ \t]*+[:=](?!\s*+[^\s,;]|" + _LEADING_DELIMITER + r")"
+)
 _SECRET_PATTERN = (
-    r"(?i)(?:\b" + _CREDENTIAL_NAME_START + r"[\"']?\s*[:=]\s*"
+    r"(?i)(?:\b" + _CREDENTIAL_NAME_START + r"[\"']?\s*[:=](?:" + _EMPTY_ASSIGNMENT
+    + r"|(?:" + _LEADING_DELIMITER + r"|\s*)"
     # A value that STARTS with a quote is a run of closed quoted segments and ordinary
     # characters (`TOKEN="abc"'def'` is abcdef to a shell). Any other value is the old unquoted
     # run: a quote after it is the closing quote of the string it sits in
     # (`"content": "set TOKEN=abc",`), and pairing that with the next field's quote would erase
     # the fields that follow.
     + r"(?:" + _QUOTED + r"(?:" + _QUOTED + r"|(?![\"'])" + _VALUE_CHAR + r")*" + _VALUE_CHAR + r"*"
-    + r"|" + _VALUE_CHAR + r"+)"
+    + r"|" + _VALUE_CHAR + r"+))"
     # A bare bearer value is redacted only when it is token shaped: 16 or more token characters,
     # at least one a digit. "The bearer of bad news" is prose, and a redaction cannot be undone
     # in the stored text. Accepted: a 16+ character hyphenated phrase with a digit after
@@ -251,7 +267,9 @@ def _phone_spans(text: str) -> Iterator[tuple[int, int]]:
 #: older rule stored: it reaches every reuse check through `build_digest`, and the read side
 #: `digest` stays, so chunks already stored remain readable until they are rebuilt.
 #: 2: the phone rule keeps dates, the secret rule reads any authorization scheme and URI userinfo.
-_REDACTION_RULES_VERSION = 2
+#: 3: the secret rule reads `passwd`, a value starting with `,` or `;`, and an empty assignment
+#: as a value.
+_REDACTION_RULES_VERSION = 3
 _EMAIL = re.compile(r"\b[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}\b")
 _REDACTIONS: dict[str, Callable[[str], Iterator[tuple[int, int]]]] = {
     "email": lambda text: (match.span() for match in _EMAIL.finditer(text)),

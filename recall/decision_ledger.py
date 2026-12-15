@@ -205,15 +205,6 @@ _CREDENTIAL = re.compile(
     r"\b(?:my|our)\s+(?:password|secret|token|api[_ -]?key)\s+is\s+\S|"
     r"(?<![\w+.-])(?>[\w+.-]*?\b[a-z])[\w+.-]*+://[^/\s:@]++:[^/\s@]++@)"
 )
-#: Assignments the `secret` rule of `recall.security_policy` does not read (`passwd`, a value
-#: starting with `,` or `;`, a value that is itself an empty assignment), kept until it does.
-#: A chain of 12 links is withheld whatever follows it: the bound keeps a long `token=token=...`
-#: run linear, and reaching it must not let the rest of the chain through.
-_ASSIGNMENT_LINK = r"[\w-]++(?: [\w-]++)*+[\"']?\s*+[:=]\s*+"
-_POLICY_GAP_ASSIGNMENT = re.compile(
-    r"(?i)\b(?:passwd\s*[:=]\s*\S|(?:passw(?:or)?d|secret|token|api[_ -]?key)\s*[:=]\s*"
-    r"(?:[,;]|(?:" + _ASSIGNMENT_LINK + r"){1,11}+(?:" + _ASSIGNMENT_LINK + r"|$|[,;])))"
-)
 _URL_SCHEME = re.compile(r"""(?<![\w+.-])[\w+.-]++://(?=[^\s<>"'])""")
 _URL_START = re.compile(r"(?i)\b[a-z]")
 _URL_STOP = re.compile(r"""[\s<>"']""")
@@ -270,7 +261,7 @@ def review_query(query: str) -> dict[str, Any]:
     ``redacted``, ``incomplete`` (truncated or sanitized), ``complete``. A blank query records
     ``query`` as None, with ``withheld`` when no other status applies.
     """
-    if contains_credential(query) or _POLICY_GAP_ASSIGNMENT.search(query):
+    if contains_credential(query):
         return {"query": None, "query_status": "withheld"}
     if _CREDENTIAL.search(query):
         return {"query": None, "query_status": "withheld"}
