@@ -1216,6 +1216,64 @@ def test_serving_check_refuses_fact_state_drift(drift, undo):
 
 
 @requires_db
+@pytest.mark.parametrize("drift", ["disabled", "replica-only", "missing"])
+@pytest.mark.parametrize(
+    ("table", "trigger", "family"),
+    [
+        ("recall_fact_ledger_events", "recall_fact_ledger_no_update", "fact state"),
+        ("recall_evidence_cards", "recall_evidence_cards_no_update", "fact state"),
+        (
+            "recall_fact_materialization_outbox",
+            "recall_fact_materialization_no_delete",
+            "fact state",
+        ),
+        ("recall_calibrations", "recall_calibrations_payload_immutable", "calibration"),
+        (
+            "recall_calibration_query_sets",
+            "recall_calibration_query_sets_immutable",
+            "calibration",
+        ),
+    ],
+    ids=["fact-ledger", "evidence-cards", "outbox-delete", "calibrations", "calibration-query-sets"],
+)
+def test_serving_check_refuses_a_lost_immutability_trigger(table, trigger, family, drift):
+    """A record whose immutability trigger cannot fire for a serving session is refused.
+
+    red_proofs.toml#schema-validates-fact-ledger-trigger
+    red_proofs.toml#schema-validates-evidence-card-trigger
+    red_proofs.toml#schema-validates-outbox-delete-trigger
+    red_proofs.toml#schema-validates-calibration-triggers
+    red_proofs.toml#schema-refuses-replica-only-fact-state-trigger
+    red_proofs.toml#schema-refuses-missing-trigger
+    """
+    statement = {
+        "disabled": f"ALTER TABLE {table} DISABLE TRIGGER {trigger}",
+        "replica-only": f"ALTER TABLE {table} ENABLE REPLICA TRIGGER {trigger}",
+        "missing": f"DROP TRIGGER {trigger} ON {table}",
+    }[drift]
+    with _target() as target:
+        apply_migrations(TEST_DSN, table=target, dim=DIM)
+        with PgVectorStore(TEST_DSN, dim=DIM, table=target) as store:
+            store.check_schema()
+            with psycopg.connect(TEST_DSN, autocommit=True) as conn:
+                definition = conn.execute(
+                    "SELECT pg_get_triggerdef(oid) FROM pg_trigger "
+                    "WHERE tgrelid = %s::regclass AND tgname = %s",
+                    (table, trigger),
+                ).fetchone()[0]
+                conn.execute(statement)
+                try:
+                    with pytest.raises(
+                        SchemaIncompatible, match=f"{family} schema drift: trigger {trigger} on {table} "
+                    ):
+                        store.check_schema()
+                finally:
+                    conn.execute(f"DROP TRIGGER IF EXISTS {trigger} ON {table}")
+                    conn.execute(definition)
+            store.check_schema()
+
+
+@requires_db
 @pytest.mark.parametrize(
     ("drift", "undo"),
     [
