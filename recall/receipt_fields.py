@@ -21,6 +21,11 @@ _FOOTER_ROW = re.compile(
     r"card payment|amount due|paid|service charge|items?)\b",
     re.IGNORECASE,
 )
+_CHARGE_LABEL = re.compile(
+    r"\b(?:tax(?:es)?|vat|[chips]?gst|hst|sst|ppn|pajak|phr|iva|tva|mwst|service|svc|tips?|gratuity|"
+    r"delivery|shipping|surcharge|fees?)\b",
+    re.IGNORECASE,
+)
 _FOOTER_VALUE = re.compile(r"[ \t:=]+" + _AMOUNT + r"[ \t]*")
 _QUANTITY = re.compile(r"(?P<qty>[1-9][0-9]?)[ \t]*[x×][ \t]+(?P<name>\S.*)", re.IGNORECASE)
 _MARKED_QUANTITY = re.compile(r"[0-9]+(?:[.,][0-9]+)*[ \t]*[x×][ \t]+", re.IGNORECASE)
@@ -134,6 +139,8 @@ def _parse_receipt(item: EvidenceItem) -> ReceiptFields | None:
         name, amount = row["label"], _integer(row["amount"])
         if not any(char.isalpha() for char in name):
             return None
+        if _CHARGE_LABEL.search(name):
+            return None
         if _SERVING_UNIT.match(name):
             return None
         if _MARKED_QUANTITY.match(name) and _QUANTITY.fullmatch(name) is None:
@@ -174,7 +181,8 @@ def extract_receipt_fields(bundle: EvidenceBundle, *, source: str | None = None)
     Grouped thousands separators are interpreted as integer grouping. Quantity is recognized
     from explicit multiplication markers or a consistent position across multiple rows.
     Names with an unresolved numeric column, visible decimal quantities, and recognized
-    serving-unit layouts are ineligible. Pass a caller-verified canonical source to
+    serving-unit layouts are ineligible, as is a tax, service, tip, delivery or fee row
+    printed before the total. Pass a caller-verified canonical source to
     limit extraction to matching evidence items before parsing.
     Character offsets refer to the unchanged text of the cited evidence item.
     """

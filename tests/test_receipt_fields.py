@@ -74,6 +74,24 @@ def test_footer_prefix_cannot_hide_a_trailing_item() -> None:
     assert extract_receipt_fields(bundle) is None
 
 
+@pytest.mark.parametrize("label", [
+    "GST", "VAT", "Sales VAT", "PPN", "Pajak", "Taxes", "State Tax", "Service", "Svc Chg", "Tip", "Delivery",
+    "Booking Fee",
+])
+def test_charge_before_the_total_is_not_an_item(label: str) -> None:
+    """Proof in red_proofs.toml#receipt-fields-charge-row."""
+    bundle = _bundle(f"Tea 3000\n{label} 300\nTOTAL 3300")
+    assert sum_receipt_item_totals(bundle, source="source-0") is None
+
+
+def test_item_names_containing_charge_letters_stay_items() -> None:
+    """Proof in red_proofs.toml#receipt-fields-charge-word-boundary."""
+    bundle = _bundle("Tiptree Jam 3000\nCoffee 2000\nTakeAway Charge 500\nTOTAL 5500")
+    result = sum_receipt_item_totals(bundle, source="source-0")
+    assert result is not None
+    assert result.value == 5500
+
+
 def test_incoherent_quantity_layout_refuses_the_receipt() -> None:
     """Proof in red_proofs.toml#receipt-fields-quantity-layout."""
     bundle = _bundle("2x Notebooks 40000\nPencil 3500\nTOTAL 43500")

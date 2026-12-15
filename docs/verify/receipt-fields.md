@@ -41,4 +41,5 @@ multiple chunks. The source completeness and evidence checks share a read snapsh
 
 - The caller can continue through its existing answer path when extraction returns `None`.
 - Use the extractor for simple integer layouts. An additional numeric column, decimal quantities, and common abbreviated serving units make receipt names ambiguous.
+- A recognized tax, service, tip, delivery or fee row before the total makes the receipt ineligible. An unrecognized charge label is counted as an item line, so audit operand names during shadow evaluation.
 - Rows after the subtotal must be recognized footer labels with integer amounts.

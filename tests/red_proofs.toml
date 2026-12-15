@@ -10716,6 +10716,26 @@ tests = ["tests/test_receipt_fields.py::test_verified_source_can_select_one_rece
 recorded = "2026-12-12"
 
 [[proof]]
+id = "receipt-fields-charge-row"
+label = "a tax, service, tip or delivery row before the total is summed as an item"
+target = "recall/receipt_fields.py"
+symbol = "_parse_receipt"
+find = "        if _CHARGE_LABEL.search(name):\n            return None\n"
+replace = ""
+tests = ["tests/test_receipt_fields.py::test_charge_before_the_total_is_not_an_item"]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "receipt-fields-charge-word-boundary"
+label = "an item whose name starts with a charge word is refused as a charge"
+target = "recall/receipt_fields.py"
+symbol = "_CHARGE_LABEL"
+find = "r\"delivery|shipping|surcharge|fees?)\\b\""
+replace = "r\"delivery|shipping|surcharge|fees?)\""
+tests = ["tests/test_receipt_fields.py::test_item_names_containing_charge_letters_stay_items"]
+recorded = "2026-12-15"
+
+[[proof]]
 id = "receipt-fields-footer-amount"
 label = "a footer prefix hides a trailing item"
 target = "recall/receipt_fields.py"

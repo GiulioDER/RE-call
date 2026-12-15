@@ -54,7 +54,9 @@ in this format.
 
 When the caller knows the receipt's canonical source, pass that exact `EvidenceItem.source`
 value as `source`. Extraction then considers only items from the selected source. An
-unresolved numeric column in an item name makes the receipt ineligible.
+unresolved numeric column in an item name makes the receipt ineligible. So does a row before the
+subtotal or total whose label contains a recognized tax, service, tip, delivery or fee word. The
+vocabulary is finite: an unrecognized charge label that reconciles is counted as an item line.
 
 The result gives each field's value, chunk ID, and character offsets into the original text.
 Use `field.quote(item.text)` with the matching evidence item to obtain its exact source span.

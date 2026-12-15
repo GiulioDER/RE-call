@@ -1,1 +1,1 @@
-* Add a Python extractor for source-bound receipt fields and an opt-in MCP tool for whole-receipt item sums. The calculator requires a single chunk and falls back when the quantity or footer layout is ambiguous.
+* Add a Python extractor for source-bound receipt fields and an opt-in MCP tool for whole-receipt item sums. The calculator requires a single chunk and falls back when the quantity or footer layout is ambiguous or a recognized tax, service, tip, delivery or fee row precedes the total.
