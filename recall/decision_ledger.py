@@ -16,15 +16,23 @@ thing a witness must not do is become load-bearing.
 
 **A record holds references, never corpus bytes.** Source, file, ord, chunk id, scores and
 verdicts go in; chunk text does not, so enabling the ledger cannot create a second, unguarded
-copy of the corpus. The query IS recorded — it is the trigger of the decision and the record is
-unreadable without it. That is deliberately a different rule than `TrustRefusal` follows (no
-query in exceptions): an exception leaks into every log line and traceback that touches it,
-while a ledger row lands only in a table that is RLS-isolated per tenant and reachable only
-through serving credentials.
+copy of the corpus. The query IS recorded (in review mode, below, only after screening): it is
+the trigger of the decision and the record is unreadable without it. That is deliberately a
+different rule than `TrustRefusal` follows (no query in exceptions): an exception leaks into
+every log line and traceback that touches it, while a ledger row lands only in a table that is
+RLS-isolated per tenant and reachable only through serving credentials.
 
 Off by default. Enable per process with ``RECALL_DECISION_LEDGER=1`` (read by the CLI ``search``
 command and the MCP service), or per call by passing a `DecisionLedger` to
 ``trusted_search(ledger=...)``.
+
+A second switch, ``RECALL_QUERY_REVIEW_TENANTS``, lists exact tenant names (comma separated). For
+a PostgreSQL store (one with a ``str`` dsn) whose tenant is listed, `DecisionLedger.from_env`
+returns a review mode ledger whatever ``RECALL_DECISION_LEDGER`` says. Review mode screens the
+query with `review_query` (a historical replay records no query at all), drops ``reason`` and each
+hit's ``source``, ``file`` and ``superseded_by``, and writes ``search_review_decision`` and
+``search_review_refusal`` events instead of the ordinary ones. docs/DECISION_LEDGER.md
+("Reviewing answerability") describes the rest.
 
 The record's shape follows the reasoning-ledger pattern (trigger, evidence with authority
 identity, losing evidence, outcome, two time axes): ``valid_time`` is the instant the verdicts
@@ -43,6 +51,7 @@ from datetime import UTC, datetime
 from typing import Any, Protocol
 
 from recall.observability import METRICS, get_logger
+from recall.security_policy import contains_credential
 from recall.trust_policy import TrustRefusal
 from recall.types import TrustedResult
 
@@ -59,6 +68,10 @@ REVIEW_REFUSAL_EVENT = "search_review_refusal"
 #: is written, by code that no longer remembers this release; the version is what lets that
 #: reader tell a missing field from a field that did not exist yet.
 RECORD_VERSION = 1
+
+#: Schema version of the review fields `_review_payload` adds, bumped when one changes meaning.
+#: `recall query-review` reads only rows at this version, so it reads the constant, not a copy.
+REVIEW_VERSION = 1
 
 #: Longest query recorded verbatim. The query is the trigger and belongs in the record, but the
 #: record must stay bounded: an unbounded caller string is an unbounded row. The MCP service
@@ -181,30 +194,88 @@ def _bounded_query(query: str) -> dict[str, Any]:
     return fields
 
 
+#: In the signed token (`eyJ`) and URL alternatives here, and in `_URL_SCHEME` and `_EMAIL`, a
+#: lookbehind lets a search start only where a run of its characters starts: all starts in a run
+#: share one end, so trying each would be quadratic.
 _CREDENTIAL = re.compile(
     r"(?i)(?:-----BEGIN [A-Z ]*PRIVATE KEY-----|"
     r"\b(?:sk-[a-z0-9_-]{16,}|gh[pousr]_[a-z0-9_]{16,}|github_pat_[a-z0-9_]{16,}|"
     r"xox[baprs]-[a-z0-9-]{12,}|(?:AKIA|ASIA)[a-z0-9]{16})\b|"
-    r"\beyJ[\w-]{8,}\.eyJ[\w-]{8,}\.[\w-]{12,}\b|"
+    r"(?<![\w-])(?>[\w-]*?\beyJ)[\w-]{8,}+\.eyJ[\w-]{8,}\.[\w-]{12,}\b|"
     r"\bBearer\s+[\w./+=-]{8,}|"
-    r"\b(?:passw(?:or)?d|secret|token|api[_ -]?key)\s*[:=]\s*\S|"
     r"\b(?:my|our)\s+(?:password|secret|token|api[_ -]?key)\s+is\s+\S|"
-    r"\b[a-z][\w+.-]*://[^/\s:@]+:[^/\s@]+@)"
+    r"(?<![\w+.-])(?>[\w+.-]*?\b[a-z])[\w+.-]*+://[^/\s:@]++:[^/\s@]++@)"
 )
+#: Assignments the `secret` rule of `recall.security_policy` does not read (`passwd`, a value
+#: starting with `,` or `;`, a value that is itself an empty assignment), kept until it does.
+#: A chain of 12 links is withheld whatever follows it: the bound keeps a long `token=token=...`
+#: run linear, and reaching it must not let the rest of the chain through.
+_ASSIGNMENT_LINK = r"[\w-]++(?: [\w-]++)*+[\"']?\s*+[:=]\s*+"
+_POLICY_GAP_ASSIGNMENT = re.compile(
+    r"(?i)\b(?:passwd\s*[:=]\s*\S|(?:passw(?:or)?d|secret|token|api[_ -]?key)\s*[:=]\s*"
+    r"(?:[,;]|(?:" + _ASSIGNMENT_LINK + r"){1,11}+(?:" + _ASSIGNMENT_LINK + r"|$|[,;])))"
+)
+_URL_SCHEME = re.compile(r"""(?<![\w+.-])[\w+.-]++://(?=[^\s<>"'])""")
+_URL_START = re.compile(r"(?i)\b[a-z]")
+_URL_STOP = re.compile(r"""[\s<>"']""")
+_EMAIL = re.compile(r"(?i)(?<![\w.+%-])[\w.+%-]++@(?=([\w.-]+\.[a-z]{2,}))")
 _PERSONAL = re.compile(
-    r"""(?ix)(?:\b[a-z][\w+.-]*://[^\s<>"']+|"""
-    r"""[\w.+%-]+@[\w.-]+\.[a-z]{2,}|"""
-    r"""\b(?:\d{1,3}\.){3}\d{1,3}\b|"""
+    r"""(?ix)(?:\b(?:\d{1,3}\.){3}\d{1,3}\b|"""
     r"""(?<!\w)\+?\(?\d(?:[ .()-]*\d){9,14}(?!\w)|"""
     r"""(?:\b[a-z]:[/\\]|/(?:home|Users|opt|srv)/|/var/(?:lib|log|tmp)/)[^\s<>"']+)"""
 )
 
 
+def _redact_personal(text: str) -> str:
+    """`text` with each URL, email and `_PERSONAL` match replaced, leftmost first.
+
+    The URL wins a tie, then the email. A URL starts at any word start letter of its run
+    (`1-http://x/y` keeps `1-`). An email starts where its run starts or, when the previous match
+    ended inside that run, right there (`a@b.com-x@y.com`), so the scan keeps its own position.
+    """
+    urls = (
+        (start.start(), scheme.end())
+        for scheme in _URL_SCHEME.finditer(text)
+        for start in _URL_START.finditer(text, scheme.start(), scheme.end())
+    )
+    emails = _EMAIL.finditer(text)
+    url, email, other = next(urls, None), next(emails, None), _PERSONAL.search(text)
+    pieces: list[str] = []
+    done = 0
+    while True:
+        while url is not None and url[0] < done:
+            url = next(urls, None)
+        while email is not None and email.end() - 1 <= done:
+            email = next(emails, None)
+        if other is not None and other.start() < done:
+            other = _PERSONAL.search(text, done)
+        url_at = url[0] if url is not None else len(text)
+        email_at = max(done, email.start()) if email is not None else len(text)
+        start = min(url_at, email_at, other.start() if other is not None else len(text))
+        pieces.append(text[done:start])
+        if url is not None and start == url_at:
+            stop = _URL_STOP.search(text, url[1])
+            done = stop.start() if stop is not None else len(text)
+        elif email is not None and start == email_at:
+            done = email.end(1)
+        elif other is not None:
+            done = other.end()
+        else:
+            return "[redacted]".join(pieces)
+
+
 def review_query(query: str) -> dict[str, Any]:
-    """Screen the full input before applying the existing ledger length and JSONB limits."""
+    """Screen the full input before applying the existing ledger length and JSONB limits.
+
+    ``query_status`` is the first that applies: ``withheld`` (a credential; ``query`` is None),
+    ``redacted``, ``incomplete`` (truncated or sanitized), ``complete``. A blank query records
+    ``query`` as None, with ``withheld`` when no other status applies.
+    """
+    if contains_credential(query) or _POLICY_GAP_ASSIGNMENT.search(query):
+        return {"query": None, "query_status": "withheld"}
     if _CREDENTIAL.search(query):
         return {"query": None, "query_status": "withheld"}
-    text = _PERSONAL.sub("[redacted]", query)
+    text = _redact_personal(query)
     fields = _bounded_query(text)
     if text != query:
         status = "redacted"
@@ -375,6 +446,10 @@ class DecisionLedger:
     ) -> "DecisionLedger | None":
         """A ledger when ``RECALL_DECISION_LEDGER`` enables one, else None.
 
+        Checked first: a store with a ``str`` dsn whose tenant is listed exactly in
+        ``RECALL_QUERY_REVIEW_TENANTS`` gets a review mode ledger (``query_review=True``) even
+        when ``RECALL_DECISION_LEDGER`` is off or malformed. See the module docstring.
+
         A malformed value disables the ledger with a once-per-process warning rather than
         raising. This runs on serving paths, per request: raising would turn a typo in an env
         var into a refusal of every search, which is enforcement — exactly what a witness must
@@ -455,7 +530,7 @@ class DecisionLedger:
             payload.pop(key, None)
         replay = payload["known_as_of"] is not None or payload.get("valid_time") is not None
         payload.update(
-            review_version=1,
+            review_version=REVIEW_VERSION,
             answerability_label="unreviewed",
             query_origin="historical_replay" if replay else "serving_call",
         )

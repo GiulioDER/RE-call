@@ -14,6 +14,7 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints, TypeAdapter, ValidationError
 
+from recall import decision_ledger
 from recall.cli_commands._input import read_input_bytes
 from recall.db_constants import TENANT_GUC
 from recall.decision_ledger import review_query
@@ -53,13 +54,13 @@ _REVIEWS = TypeAdapter(list[Review])
 _ARCHIVES = TypeAdapter(list[ArchivedCall])
 _RETENTION_INTERVAL = sql.Literal(f"{RETENTION_DAYS} days")
 _VISIBLE = sql.SQL("""
-    d.tenant_id = %s AND d.event_type IN ('search_review_decision', 'search_review_refusal', 'search_review_archive')
-    AND d.payload->>'review_version' = '1'
+    d.tenant_id = %s AND d.event_type = ANY(%s)
+    AND d.payload->>'review_version' = %s
     AND d.payload->>'query_status' = 'complete'
     AND d.created_at >= now() - interval {retention}
-    AND CASE WHEN d.event_type = 'search_review_archive'
+    AND CASE WHEN d.event_type = {archive}
         THEN (d.payload->>'expires_at')::timestamptz > now() ELSE TRUE END
-""").format(retention=_RETENTION_INTERVAL)
+""").format(retention=_RETENTION_INTERVAL, archive=sql.Literal(ARCHIVE_EVENT))
 _ORDER = {
     "recent": sql.SQL("d.created_at DESC, d.event_id"),
     "above": sql.SQL("margin ASC, d.event_id"),
@@ -72,6 +73,11 @@ _BAND = {
     "below": sql.SQL("(d.payload->>'score_margin')::double precision < 0"),
     "unmeasured": sql.SQL("d.payload->>'score_margin' IS NULL"),
 }
+
+
+def _visible_params(tenant: str) -> tuple[str, list[str], str]:
+    events = [decision_ledger.REVIEW_DECISION_EVENT, decision_ledger.REVIEW_REFUSAL_EVENT, ARCHIVE_EVENT]
+    return tenant, events, str(decision_ledger.REVIEW_VERSION)
 
 
 def register_query_review(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
@@ -112,7 +118,7 @@ def _sample(conn: psycopg.Connection[dict[str, Any]], args: argparse.Namespace) 
             SELECT DISTINCT ON (payload->>'decision_id')
                 payload->>'decision_id' AS decision_id, payload, actor, created_at
             FROM recall_audit_events
-            WHERE tenant_id = %s AND event_type = 'search_answerability_review'
+            WHERE tenant_id = %s AND event_type = {review_event}
               AND created_at >= now() - interval {retention}
             ORDER BY payload->>'decision_id', created_at DESC, event_id DESC
         )
@@ -128,9 +134,9 @@ def _sample(conn: psycopg.Connection[dict[str, Any]], args: argparse.Namespace) 
           AND (COALESCE(r.payload->>'label', 'unreviewed') <> 'unreviewed') = %s
         ORDER BY {order} LIMIT %s OFFSET %s
     """).format(
-        retention=_RETENTION_INTERVAL, visible=_VISIBLE, band=_BAND[args.band], order=_ORDER[args.band],
+        retention=_RETENTION_INTERVAL, review_event=sql.Literal(REVIEW_EVENT), visible=_VISIBLE, band=_BAND[args.band], order=_ORDER[args.band],
     ),
-        (args.tenant, args.include_query, args.tenant, args.calibration, args.calibration,
+        (args.tenant, args.include_query, *_visible_params(args.tenant), args.calibration, args.calibration,
          args.reviewed, args.limit, args.offset),
     ).fetchall()
     for row in rows:
@@ -152,7 +158,7 @@ def _record(
         raise ValueError("each decision can be reviewed once per batch")
     found = conn.execute(sql.SQL("""
         SELECT d.event_id FROM recall_audit_events d WHERE {visible} AND d.event_id = ANY(%s)
-    """).format(visible=_VISIBLE), (tenant, ids)).fetchall()
+    """).format(visible=_VISIBLE), (*_visible_params(tenant), ids)).fetchall()
     if len(found) != len(ids):
         raise ValueError("batch contains an unavailable or ineligible decision for this tenant")
     rows = []
@@ -195,7 +201,7 @@ def _import(
         if expires <= now:
             continue
         payload = {
-            "review_version": 1, "answerability_label": "unreviewed", "query_origin": "archived_call",
+            "review_version": decision_ledger.REVIEW_VERSION, "answerability_label": "unreviewed", "query_origin": "archived_call",
             "archive_ref": archive_ref, "row_ref": entry.row_ref, "k": entry.k,
             "observed_at": observed.isoformat(), "expires_at": expires.isoformat(),
             "client": entry.client,

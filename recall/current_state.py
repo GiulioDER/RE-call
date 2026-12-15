@@ -209,6 +209,8 @@ def project_current_state(
     Pass an explicit ``as_of`` instant when the projection must be reproducible across calls.
     ``max_records`` is an optional fail closed bound for serving surfaces.  The complete library
     projection remains available when it is ``None``.
+    ``known_as_of`` needs a store that offers ``iter_chunks_with_times``; any other store raises
+    ``ValueError``.
     """
     if max_records is not None and (
         isinstance(max_records, bool) or not isinstance(max_records, int) or max_records < 1
@@ -239,7 +241,7 @@ def _project(
     max_records: int | None,
     source_allowed: Callable[[str], bool] | None,
 ) -> CurrentStateProjection:
-    rows_by_file = _rows_by_file(store)
+    rows_by_file = _rows_by_file(store, known_as_of is not None)
 
     def selected(key: str, chunks: list[Chunk]) -> bool:
         return _selected(key, chunks, source, source_allowed)
@@ -323,8 +325,14 @@ def _project(
     )
 
 
-def _rows_by_file(store: StateStore) -> dict[str, list[tuple[Chunk, datetime | None]]]:
-    """Every chunk of the store with the instant it was first asserted, grouped by its file."""
+def _rows_by_file(
+    store: StateStore, needs_times: bool
+) -> dict[str, list[tuple[Chunk, datetime | None]]]:
+    """Every chunk of the store with the instant it was first asserted, grouped by its file.
+
+    With `needs_times` (a `known_as_of` replay) a store that cannot date its chunks is refused:
+    reading every chunk as undated would report each one as known before every instant.
+    """
     # Nothing here reads chunk text, so a store that can leave it out does: it is most of the
     # bytes each row carries, and this reads every row of the corpus.
     textless_reader = getattr(store, "_iter_chunks_with_times", None)
@@ -333,6 +341,11 @@ def _rows_by_file(store: StateStore) -> dict[str, list[tuple[Chunk, datetime | N
         chunk_rows = textless_reader(1000, include_text=False)
     elif callable(timed_reader):
         chunk_rows = timed_reader()
+    elif needs_times:
+        raise ValueError(
+            f"known_as_of needs each chunk's assertion instant, and {type(store).__name__} "
+            "offers no iter_chunks_with_times"
+        )
     else:
         chunk_rows = ((chunk, None) for chunk in store.iter_chunks())
     rows_by_file: dict[str, list[tuple[Chunk, datetime | None]]] = {}

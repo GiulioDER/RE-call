@@ -226,6 +226,11 @@ def _secret_spans(text: str) -> Iterator[tuple[int, int]]:
     yield from _userinfo_spans(text)
 
 
+def contains_credential(text: str) -> bool:
+    """Whether the `secret` redaction rule would hide anything in `text`."""
+    return any(start < end for start, end in _secret_spans(text))
+
+
 #: A date a phone must not swallow: dash-joined year, month and day, years 1000 to 2999 (owner,
 #: 2026-12-12). A 4-2-4 group such as `0201-12-1234` is no date, so it stays a phone.
 _ISO_DATE = re.compile(r"(?<!\d)[12]\d{3}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])(?!\d)")
@@ -574,6 +579,7 @@ __all__ = [
     "SOURCE_POLICY_ENV",
     "SourceSecurityPolicy",
     "access_context_from_environment",
+    "contains_credential",
     "load_source_policy",
     "source_policy_configured",
     "splice_spans",

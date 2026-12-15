@@ -2979,6 +2979,29 @@ tests = [
 recorded = "2026-12-10"
 
 [[proof]]
+id = "current-state-lite-transaction-time"
+label = "the lite timed reader drops first_indexed_at, so a replay before it reads current"
+target = "recall/lite/store_chunks.py"
+symbol = "LiteChunkReadsMixin._iter_chunks_with_times"
+find = "_parse_time(first_indexed_at)"
+replace = "None"
+tests = [
+    "tests/test_current_state.py::test_lite_projection_reports_a_chunk_first_indexed_after_known_as_of",
+    "tests/test_current_state.py::test_lite_projection_refuses_a_malformed_first_indexed_at_under_known_as_of",
+]
+recorded = "2026-12-14"
+
+[[proof]]
+id = "current-state-untimed-store-refuses-known-as-of"
+label = "a store without assertion times answers a known_as_of replay as undated"
+target = "recall/current_state.py"
+symbol = "_rows_by_file"
+find = "    elif needs_times:\n"
+replace = "    elif False:\n"
+tests = ["tests/test_current_state.py::test_current_state_refuses_known_as_of_on_a_store_without_assertion_times"]
+recorded = "2026-12-14"
+
+[[proof]]
 id = "cutover-check-holds-outbox-lock"
 label = "the final cutover check does not exclude outbox writers"
 target = "recall/control_plane.py"
@@ -11369,6 +11392,16 @@ tests = ["tests/test_decision_query_review.py::test_query_review_cli_roundtrip"]
 recorded = "2026-12-05"
 
 [[proof]]
+id = "query-review-reads-ledger-event-names"
+label = "query review finds a review row under the event name the ledger writes"
+target = "recall/cli_commands/query_review.py"
+symbol = "_visible_params"
+find = "decision_ledger.REVIEW_REFUSAL_EVENT"
+replace = "\"search_review_refusal\""
+tests = ["tests/test_decision_query_review.py::test_query_review_reads_the_event_the_ledger_writes"]
+recorded = "2026-12-14"
+
+[[proof]]
 id = "query-review-record-batches-inserts"
 label = "query reviews insert rows in one batch"
 target = "recall/cli_commands/query_review.py"
@@ -13875,6 +13908,148 @@ tests = [
     "tests/test_delivery_record.py::test_recall_search_on_the_cli_records_what_it_listed_and_what_the_cut_left_out",
 ]
 recorded = "2026-12-04"
+
+[[proof]]
+id = "review-query-finds-emails-in-linear-time"
+label = "the email scan restarts at every character of a run"
+target = "recall/decision_ledger.py"
+symbol = "_EMAIL"
+find = '(?<![\w.+%-])[\w.+%-]++@'
+replace = '[\w.+%-]+@'
+tests = [
+    "tests/test_decision_query_review.py::test_review_query_screens_a_long_run_in_linear_time[dotted]",
+    "tests/test_decision_query_review.py::test_review_query_screens_a_long_run_in_linear_time[word]",
+]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "review-query-finds-signed-tokens-in-linear-time"
+label = "the signed token scan restarts at every eyJ of a run"
+target = "recall/decision_ledger.py"
+symbol = "_CREDENTIAL"
+find = '(?<![\w-])(?>[\w-]*?\beyJ)[\w-]{8,}+'
+replace = '\beyJ[\w-]{8,}'
+tests = [
+    "tests/test_decision_query_review.py::test_review_query_screens_a_long_run_in_linear_time[jwt]",
+]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "review-query-finds-url-credentials-in-linear-time"
+label = "the URL credential scan restarts at every word of a run"
+target = "recall/decision_ledger.py"
+symbol = "_CREDENTIAL"
+find = '(?<![\w+.-])(?>[\w+.-]*?\b[a-z])[\w+.-]*+://'
+replace = '\b[a-z][\w+.-]*://'
+tests = [
+    "tests/test_decision_query_review.py::test_review_query_screens_a_long_run_in_linear_time[dotted]",
+]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "review-query-finds-urls-in-linear-time"
+label = "the URL scan restarts at every character of a run"
+target = "recall/decision_ledger.py"
+symbol = "_URL_SCHEME"
+find = '(?<![\w+.-])[\w+.-]++://'
+replace = '[\w+.-]+://'
+tests = [
+    "tests/test_decision_query_review.py::test_review_query_screens_a_long_run_in_linear_time[dotted]",
+    "tests/test_decision_query_review.py::test_review_query_screens_a_long_run_in_linear_time[word]",
+]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "review-query-redacts-a-url-inside-a-run"
+label = "a URL is redacted only where a run of scheme characters starts"
+target = "recall/decision_ledger.py"
+symbol = "_URL_START"
+find = '(?i)\b[a-z]")'
+replace = '(?i)(?<![\w+.-])[a-z]")'
+tests = [
+    "tests/test_decision_query_review.py::test_review_query_redacts_an_address_that_starts_inside_a_run[digit-url]",
+    "tests/test_decision_query_review.py::test_review_query_redacts_an_address_that_starts_inside_a_run[email-url]",
+    "tests/test_decision_query_review.py::test_review_query_redacts_an_address_that_starts_inside_a_run[plus-url]",
+]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "review-query-redacts-an-email-inside-a-run"
+label = "an email is redacted only where a run of address characters starts"
+target = "recall/decision_ledger.py"
+symbol = "_redact_personal"
+find = 'email.end() - 1 <= done:'
+replace = 'email.start() < done:'
+tests = [
+    "tests/test_decision_query_review.py::test_review_query_redacts_an_address_that_starts_inside_a_run[email-email]",
+    "tests/test_decision_query_review.py::test_review_query_redacts_an_address_that_starts_inside_a_run[email-plus-email]",
+    "tests/test_decision_query_review.py::test_review_query_redacts_an_address_that_starts_inside_a_run[phone-email]",
+]
+recorded = "2026-12-15"
+
+[[proof]]
+id = "review-query-uses-policy-credential-detector"
+label = "query review screens credentials without the source policy's secret rule"
+target = "recall/decision_ledger.py"
+symbol = "review_query"
+find = "    if contains_credential(query) or _POLICY_GAP_ASSIGNMENT.search(query):"
+replace = "    if False and contains_credential(query) or _POLICY_GAP_ASSIGNMENT.search(query):"
+tests = [
+    "tests/test_decision_query_review.py::test_review_query_still_withholds_what_it_withheld_before[API-KEY: abc]",
+    "tests/test_decision_query_review.py::test_review_query_still_withholds_what_it_withheld_before[Password: hunter22]",
+    "tests/test_decision_query_review.py::test_review_query_still_withholds_what_it_withheld_before[api key = abc]",
+    "tests/test_decision_query_review.py::test_review_query_still_withholds_what_it_withheld_before[api_key=abc]",
+    "tests/test_decision_query_review.py::test_review_query_still_withholds_what_it_withheld_before[password=hunter22]",
+    "tests/test_decision_query_review.py::test_review_query_still_withholds_what_it_withheld_before[secret: xyz]",
+    "tests/test_decision_query_review.py::test_review_query_still_withholds_what_it_withheld_before[token=abc]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_a_prefixed_credential_name[AWS_SECRET_ACCESS_KEY=abc]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_a_prefixed_credential_name[DB_PASSWORD = x]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_a_prefixed_credential_name[DB_PASSWORD=hunter22]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_a_prefixed_credential_name[RECALL_API_KEY=abc]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_a_prefixed_credential_name[client_secret: xyz]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_every_credential_shape_the_policy_hides[apikey-header]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_every_credential_shape_the_policy_hides[apikey-plain-word-header]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_every_credential_shape_the_policy_hides[bearer-colon-header]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_every_credential_shape_the_policy_hides[bearer-glued-plain-word-header]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_every_credential_shape_the_policy_hides[digest-glued-params-header]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_every_credential_shape_the_policy_hides[digest-header]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_every_credential_shape_the_policy_hides[env-api-key]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_every_credential_shape_the_policy_hides[env-password]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_every_credential_shape_the_policy_hides[json-password]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_every_credential_shape_the_policy_hides[nested-label-in-params-header]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_every_credential_shape_the_policy_hides[nested-label-in-quoted-param-header]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_every_credential_shape_the_policy_hides[pgpassword]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_every_credential_shape_the_policy_hides[token-colon-header]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_every_credential_shape_the_policy_hides[token-header]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_every_credential_shape_the_policy_hides[url-query-access-token]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_every_credential_shape_the_policy_hides[url-query-api-key]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_every_credential_shape_the_policy_hides[url-userinfo-token]",
+]
+recorded = "2026-12-14"
+
+[[proof]]
+id = "review-query-withholds-policy-gap-assignments"
+label = "query review drops the assignments the source policy's secret rule does not read"
+target = "recall/decision_ledger.py"
+symbol = "review_query"
+find = "    if contains_credential(query) or _POLICY_GAP_ASSIGNMENT.search(query):"
+replace = "    if contains_credential(query) or False:"
+tests = [
+    "tests/test_decision_query_review.py::test_review_query_still_withholds_what_it_withheld_before[passwd=hunter22]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_what_the_policy_grammar_does_not_read[13 links then comma]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_what_the_policy_grammar_does_not_read[13 links then nothing]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_what_the_policy_grammar_does_not_read[13 links then semicolon]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_what_the_policy_grammar_does_not_read[PASSWD: hunter22]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_what_the_policy_grammar_does_not_read[passwd=hunter22]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_what_the_policy_grammar_does_not_read[password=,hunter2]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_what_the_policy_grammar_does_not_read[secret: , x]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_what_the_policy_grammar_does_not_read[token=;x]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_what_the_policy_grammar_does_not_read[token=DB_PASSWORD=]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_what_the_policy_grammar_does_not_read[token=api key=]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_what_the_policy_grammar_does_not_read[token=password=]",
+    "tests/test_decision_query_review.py::test_review_query_withholds_what_the_policy_grammar_does_not_read[token=password=secret=;x]",
+]
+recorded = "2026-12-14"
 
 [[proof]]
 id = "rewrite-apply-preview-ignores-a-rejection"

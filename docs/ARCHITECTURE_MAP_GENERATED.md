@@ -783,7 +783,7 @@ They are observations, not automatic failures.
 | `recall.dashboard.server` | 16 | 320 |
 | `recall.dashboard.triage` | 6 | 234 |
 | `recall.db_constants` | 1 | 1 |
-| `recall.decision_ledger` | 3 | 234 |
+| `recall.decision_ledger` | 4 | 234 |
 | `recall.declared_keys` | 2 | 234 |
 | `recall.delivery` | 2 | 235 |
 | `recall.dependency_invalidation` | 5 | 29 |
